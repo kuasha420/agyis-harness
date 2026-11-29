@@ -250,6 +250,29 @@ class TestRelocateAndInjectTaggedBlock(unittest.TestCase):
         self.assertEqual(second, updated)
         self.assertEqual(second.count("## 2.1 Oracle Grounding Invariant"), 1)
 
+    def test_strips_legacy_v10x_boilerplate_and_preserves_custom_sections(self) -> None:
+        legacy_v10x = (
+            "## Mandatory Project-Native Automated Verification\n\n"
+            "- Always run pytest.\n\n"
+            "## The 5 Ground Rules\n\n"
+            "- Never swallow errors.\n\n"
+            "## Explicit Verification Commands\n\n"
+            "```bash\npytest\n```\n\n"
+            "## Custom Payment Reconciliation Invariant\n\n"
+            "- Ledger postings must remain idempotent.\n"
+        )
+        remaining, relocated = relocate_custom_tagged_sections(legacy_v10x)
+        self.assertNotIn("Custom Payment Reconciliation Invariant", remaining)
+        self.assertEqual(len(relocated), 1)
+        self.assertTrue(relocated[0].startswith("## Custom Payment Reconciliation Invariant"))
+        self.assertIn("Ledger postings must remain idempotent.", relocated[0])
+        for dropped in (
+            "Mandatory Project-Native Automated Verification",
+            "The 5 Ground Rules",
+            "Explicit Verification Commands",
+        ):
+            self.assertNotIn(dropped, "\n".join(relocated))
+
 
 class TestRewriteLegacyAgentReferences(unittest.TestCase):
     """Tests bare .agent/ and .agent prose rewriting without false positives."""

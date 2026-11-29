@@ -581,11 +581,17 @@ def _compute_honest_breakdown(
     return last_res[0], last_res[1], last_res[2], last_res[3], sys_slices, tool_slices
 
 
+MAX_INLINE_SUBAGENTS = 8
+MAX_INLINE_SUBAGENT_BYTES = 8 * 1024 * 1024
+
+
 def load_conversation_trajectory(
     conversation_id: str,
     brain_dir: Optional[Path] = None,
     _visited: Optional[Set[str]] = None,
     parent_id: Optional[str] = None,
+    max_inline_subagents: int = MAX_INLINE_SUBAGENTS,
+    max_inline_bytes: int = MAX_INLINE_SUBAGENT_BYTES,
 ) -> Dict[str, Any]:
     """Loads trajectory steps, SSOT metrics, and direct child subagents from disk & SQLite."""
     clean_cid = str(conversation_id or "").strip()
@@ -635,13 +641,39 @@ def load_conversation_trajectory(
             burn_rate = ((valid[-1][1] - valid[0][1]) / (valid[-1][0] - valid[0][0])) * 60.0
 
     subagent_trajectories: Dict[str, Any] = {}
-    if parent_id is None:
-        for sid in subagents:
-            if sid not in visited:
+    if parent_id is None and subagents:
+        ranked_sids: List[Tuple[float, int, str]] = []
+        for idx, sid in enumerate(subagents):
+            if sid in visited:
+                continue
+            t_path, _ = find_transcript_path(base_brain / sid)
+            mtime = 0.0
+            if t_path and t_path.is_file():
                 try:
-                    subagent_trajectories[sid] = load_conversation_trajectory(sid, brain_dir=base_brain, _visited=visited, parent_id=clean_cid)
-                except (OSError, ValueError, KeyError, json.JSONDecodeError):
-                    continue
+                    mtime = t_path.stat().st_mtime
+                except OSError:
+                    mtime = 0.0
+            ranked_sids.append((mtime, idx, sid))
+        ranked_sids.sort(key=lambda item: (item[0], item[1]), reverse=True)
+
+        inline_bytes = 0
+        for _, _, sid in ranked_sids:
+            if len(subagent_trajectories) >= max_inline_subagents:
+                break
+            try:
+                child_traj = load_conversation_trajectory(
+                    sid,
+                    brain_dir=base_brain,
+                    _visited=visited,
+                    parent_id=clean_cid,
+                )
+            except (OSError, ValueError, KeyError, json.JSONDecodeError):
+                continue
+            child_size = len(json.dumps(child_traj, default=str).encode("utf-8"))
+            if inline_bytes + child_size > max_inline_bytes:
+                continue
+            subagent_trajectories[sid] = child_traj
+            inline_bytes += child_size
 
     return {
         "conversation_id": clean_cid,

@@ -76,7 +76,28 @@
                     }
                     const paneMatch = paneId ? paneId.match(/^pane[-_](\d+)$/i) : null;
                     if (paneMatch) {
-                        const attrConvo = focusedPane.getAttribute("data-conversation-id") || focusedPane.getAttribute("data-cascade-id");
+                        let attrConvo = focusedPane.getAttribute("data-conversation-id")
+                            || focusedPane.getAttribute("data-cascade-id")
+                            || focusedPane.getAttribute("data-quotable-pane-cascade-id");
+                        if (!isConvoSlug(attrConvo) && typeof focusedPane.querySelectorAll === "function") {
+                            const descEls = focusedPane.querySelectorAll("[data-cascade-id], [data-quotable-pane-cascade-id], [data-conversation-id]");
+                            for (let i = 0; i < descEls.length; i++) {
+                                const cand = descEls[i].getAttribute("data-cascade-id")
+                                    || descEls[i].getAttribute("data-quotable-pane-cascade-id")
+                                    || descEls[i].getAttribute("data-conversation-id");
+                                if (isConvoSlug(cand)) {
+                                    attrConvo = cand;
+                                    break;
+                                }
+                            }
+                        } else if (!isConvoSlug(attrConvo) && typeof focusedPane.querySelector === "function") {
+                            const descEl = focusedPane.querySelector("[data-cascade-id], [data-quotable-pane-cascade-id], [data-conversation-id]");
+                            if (descEl) {
+                                attrConvo = descEl.getAttribute("data-cascade-id")
+                                    || descEl.getAttribute("data-quotable-pane-cascade-id")
+                                    || descEl.getAttribute("data-conversation-id");
+                            }
+                        }
                         if (isConvoSlug(attrConvo)) {
                             return attrConvo;
                         }
@@ -150,7 +171,7 @@
                     return true;
                 }
 
-                // Same conversation: unhide, sync/render immediately, and refresh live data
+                // Same conversation or empty stub: unhide, sync/render immediately, and force live ConnectRPC refresh
                 currentHud.style.display = "flex";
                 if (state && typeof global.__agyis_hud_sync === "function") {
                     global.__agyis_hud_sync(state);

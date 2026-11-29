@@ -120,7 +120,6 @@ def _load_cid_sticky_state(
         st_cp = load_sticky_role_state(state_dir / "checkpoints" / eff_cid, eff_cid)
         if st_cp is not None:
             return st_cp
-        return None
     ws_dir: Optional[Path] = None
     ws_paths = payload.get("workspacePaths")
     if isinstance(ws_paths, (list, tuple)) and ws_paths:

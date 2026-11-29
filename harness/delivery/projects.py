@@ -219,17 +219,142 @@ def list_registered_projects(config_dir: Optional[Union[str, Path]] = None) -> L
     return records
 
 
+def _prefer_single_folder(matches: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Prefer dedicated single-folder registrations (`len(folder_uris) == 1`) over multi-root containers."""
+    if len(matches) <= 1:
+        return matches
+    single = [rec for rec in matches if len(rec.get("folder_uris") or []) == 1]
+    return single if single else matches
+
+
+def _update_existing_project_entry(
+    existing: Dict[str, Any],
+    ws: Path,
+    target_uri: str,
+    *,
+    explicit_name: Optional[str],
+    default_branch: Optional[str],
+    dry_run: bool,
+) -> Dict[str, Any]:
+    """Update an existing project entry in place, upgrading legacy bare folderUri and stale branch."""
+    existing_path = Path(existing["file_path"])
+    try:
+        payload = json.loads(existing_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        return {
+            "success": False,
+            "action": "error",
+            "error": f"Failed to read existing project file {existing_path}: {exc}",
+            "project_id": existing.get("id"),
+            "name": existing.get("name"),
+            "project_file": str(existing_path),
+            "folder_uri": target_uri,
+            "default_branch": existing.get("default_branch"),
+            "dry_run": dry_run,
+        }
+
+    resolved_branch = (
+        default_branch.strip()
+        if isinstance(default_branch, str) and default_branch.strip()
+        else _detect_default_branch(ws)
+    )
+    changed = False
+
+    if explicit_name is not None and payload.get("name") != explicit_name:
+        payload["name"] = explicit_name
+        changed = True
+
+    project_resources = payload.get("projectResources")
+    resources = project_resources.get("resources") if isinstance(project_resources, dict) else None
+    if isinstance(resources, list):
+        for idx, resource in enumerate(resources):
+            if not isinstance(resource, dict):
+                continue
+            git_folder = resource.get("gitFolder")
+            if isinstance(git_folder, dict):
+                raw_u = git_folder.get("folderUri")
+                try:
+                    norm_u = normalize_folder_uri(raw_u) if isinstance(raw_u, str) and raw_u.strip() else None
+                except ValueError:
+                    norm_u = None
+                if norm_u == target_uri:
+                    if git_folder.get("folderUri") != target_uri:
+                        git_folder["folderUri"] = target_uri
+                        changed = True
+                    if git_folder.get("defaultBranch") != resolved_branch:
+                        git_folder["defaultBranch"] = resolved_branch
+                        changed = True
+                    if "allowWrite" not in git_folder:
+                        git_folder["allowWrite"] = True
+                        changed = True
+            else:
+                raw_u = resource.get("folderUri")
+                try:
+                    norm_u = normalize_folder_uri(raw_u) if isinstance(raw_u, str) and raw_u.strip() else None
+                except ValueError:
+                    norm_u = None
+                if norm_u == target_uri:
+                    upgraded = {k: v for k, v in resource.items() if k != "folderUri"}
+                    upgraded["gitFolder"] = {
+                        "folderUri": target_uri,
+                        "defaultBranch": resolved_branch,
+                        "allowWrite": True,
+                    }
+                    resources[idx] = upgraded
+                    changed = True
+
+    proj_id = payload.get("id") or existing["id"]
+    proj_name = payload.get("name") or existing["name"]
+    if not changed:
+        return {
+            "success": True,
+            "action": "already_registered",
+            "project_id": proj_id,
+            "name": proj_name,
+            "project_file": str(existing_path),
+            "folder_uri": target_uri,
+            "default_branch": resolved_branch,
+            "dry_run": dry_run,
+        }
+
+    if dry_run:
+        return {
+            "success": True,
+            "action": "would_update",
+            "project_id": proj_id,
+            "name": proj_name,
+            "project_file": str(existing_path),
+            "folder_uri": target_uri,
+            "default_branch": resolved_branch,
+            "dry_run": True,
+        }
+
+    atomic_write_text(existing_path, json.dumps(payload, indent=2) + "\n")
+    return {
+        "success": True,
+        "action": "updated",
+        "project_id": proj_id,
+        "name": proj_name,
+        "project_file": str(existing_path.resolve()),
+        "folder_uri": target_uri,
+        "default_branch": resolved_branch,
+        "dry_run": False,
+    }
+
+
 def ensure_project_registered(
     workspace_path: Union[str, Path],
     config_dir: Optional[Union[str, Path]] = None,
     name: Optional[str] = None,
     default_branch: Optional[str] = None,
     dry_run: bool = False,
+    update: bool = False,
 ) -> Dict[str, Any]:
     """Idempotently ensure workspace_path is registered in `<config_dir>/projects/<uuid>.json`."""
     ws = Path(workspace_path).expanduser().resolve()
     target_uri = normalize_folder_uri(ws)
-    resolved_name = name.strip() if isinstance(name, str) and name.strip() else ws.name
+    explicit_name = name.strip() if isinstance(name, str) and name.strip() else None
+    resolved_name = explicit_name if explicit_name is not None else ws.name
 
     if not ws.exists() or not ws.is_dir():
         return {
@@ -245,18 +370,31 @@ def ensure_project_registered(
         }
 
     cfg_dir = resolve_projects_config_dir(config_dir)
-    for existing in list_registered_projects(config_dir=cfg_dir):
-        if target_uri in existing["folder_uris"]:
-            return {
-                "success": True,
-                "action": "already_registered",
-                "project_id": existing["id"],
-                "name": existing["name"],
-                "project_file": existing["file_path"],
-                "folder_uri": target_uri,
-                "default_branch": existing["default_branch"],
-                "dry_run": dry_run,
-            }
+    matches = _prefer_single_folder([
+        rec for rec in list_registered_projects(config_dir=cfg_dir)
+        if target_uri in rec["folder_uris"]
+    ])
+    if matches:
+        existing = matches[0]
+        if update:
+            return _update_existing_project_entry(
+                existing,
+                ws,
+                target_uri,
+                explicit_name=explicit_name,
+                default_branch=default_branch,
+                dry_run=dry_run,
+            )
+        return {
+            "success": True,
+            "action": "already_registered",
+            "project_id": existing["id"],
+            "name": existing["name"],
+            "project_file": existing["file_path"],
+            "folder_uri": target_uri,
+            "default_branch": existing["default_branch"],
+            "dry_run": dry_run,
+        }
 
     resolved_branch = (
         default_branch.strip()
@@ -517,7 +655,7 @@ def resolve_project_target(
                 "dry_run": dry_run,
             }
 
-        path_matches = [rec for rec in registered if norm_uri in rec["folder_uris"]]
+        path_matches = _prefer_single_folder([rec for rec in registered if norm_uri in rec["folder_uris"]])
         if len(path_matches) == 1:
             return _resolved_project_payload(path_matches[0], matched_by="path", dry_run=dry_run)
         if len(path_matches) > 1:
@@ -557,15 +695,19 @@ def resolve_project_target(
             "dry_run": dry_run,
         }
 
-    # 3. Repository name or folder basename slug match
-    exact_matches = [
-        rec for rec in registered
-        if rec["name"] == raw or any(_uri_basename(u) == raw for u in rec["folder_uris"])
-    ]
-    slug_matches = exact_matches or [
-        rec for rec in registered
-        if rec["name"].lower() == raw_lower or any(_uri_basename(u).lower() == raw_lower for u in rec["folder_uris"])
-    ]
+    # 3. Repository name or folder basename slug match (single-folder precedence at each tier)
+    slug_tiers = (
+        lambda rec: rec["name"] == raw,
+        lambda rec: any(_uri_basename(u) == raw for u in rec["folder_uris"]),
+        lambda rec: rec["name"].lower() == raw_lower,
+        lambda rec: any(_uri_basename(u).lower() == raw_lower for u in rec["folder_uris"]),
+    )
+    slug_matches: List[Dict[str, Any]] = []
+    for predicate in slug_tiers:
+        tier_hits = [rec for rec in registered if predicate(rec)]
+        if tier_hits:
+            slug_matches = _prefer_single_folder(tier_hits)
+            break
     if len(slug_matches) == 1:
         return _resolved_project_payload(slug_matches[0], matched_by="slug", dry_run=dry_run)
     if len(slug_matches) > 1:

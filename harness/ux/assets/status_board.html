@@ -1,0 +1,380 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agyis Harness Status Board</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .sb-dot { width: 8px; height: 8px; border-radius: 9999px; display: inline-block; flex-shrink: 0; }
+    .sb-mono { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div id="sb-root" class="py-1.5 space-y-2 text-xs overflow-y-auto" style="max-height: 430px;">
+    <div class="pb-2 border-b border-[var(--card-border)] space-y-1.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="sb-title" class="text-sm font-medium text-[var(--foreground)] truncate">Agyis Harness Status</span>
+            <span id="sb-quota-badge" class="shrink-0 px-1.5 py-0.5 rounded border border-[var(--card-border)] font-mono text-[var(--muted-foreground)]">1x-builtin</span>
+          </div>
+          <p id="sb-subtitle" class="text-xs text-[var(--muted-foreground)] truncate mt-0.5"></p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span id="sb-zone-badge" class="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-[var(--card-border)] font-mono text-[var(--foreground)]">
+            <span id="sb-zone-dot" class="sb-dot" aria-hidden="true"></span>
+            <span id="sb-zone-text">HEALTHY</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <div class="flex items-center justify-between gap-2 font-mono sb-mono">
+          <span id="sb-token-line" class="text-[var(--foreground)] truncate">0 / 512,000 (0.0%)</span>
+          <span id="sb-burn-line" class="shrink-0 text-[var(--muted-foreground)]">SAFE</span>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-[var(--secondary)] border border-[var(--card-border)] overflow-hidden">
+          <div id="sb-token-bar" class="h-full bg-[var(--primary)]" style="width: 0%"></div>
+        </div>
+        <div id="sb-thresholds-line" class="text-[var(--muted-foreground)] font-mono sb-mono truncate"></div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <div id="sb-tabs" role="tablist" aria-label="Status sections" class="inline-flex items-center gap-3">
+          <button type="button" role="tab" data-tab="overview" aria-selected="true" class="sb-tab pb-0.5 border-b-2 border-[var(--primary)] text-[var(--foreground)] font-medium focus-visible:outline-none">Overview</button>
+          <button type="button" role="tab" data-tab="subagents" aria-selected="false" class="sb-tab pb-0.5 border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none">Subagents (<span id="sb-sub-count">0</span>)</button>
+          <button type="button" role="tab" data-tab="hooks" aria-selected="false" class="sb-tab pb-0.5 border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none">Hooks (<span id="sb-hook-count">0</span>)</button>
+        </div>
+        <span id="sb-session-chip" class="font-mono text-[var(--muted-foreground)] truncate"></span>
+      </div>
+    </div>
+
+    <div id="sb-panel-overview" class="space-y-2">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pb-2 border-b border-[var(--card-border)]">
+        <div class="min-w-0">
+          <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Runtime</div>
+          <div id="sb-runtime-main" class="font-mono text-[var(--foreground)] truncate mt-0.5"></div>
+          <div id="sb-runtime-sub" class="text-[var(--muted-foreground)] truncate"></div>
+        </div>
+        <div class="min-w-0">
+          <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Telemetry Sync</div>
+          <div id="sb-sync-main" class="font-mono sb-mono text-[var(--foreground)] truncate mt-0.5"></div>
+          <div id="sb-sync-sub" class="text-[var(--muted-foreground)] truncate"></div>
+        </div>
+        <div class="min-w-0">
+          <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Stage Heartbeat</div>
+          <div id="sb-hb-main" class="font-mono text-[var(--foreground)] truncate mt-0.5"></div>
+          <div id="sb-hb-sub" class="text-[var(--muted-foreground)] truncate"></div>
+        </div>
+      </div>
+
+      <div id="sb-overview-subagents-wrap" class="space-y-1 pb-2 border-b border-[var(--card-border)]">
+        <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Active Subagents</div>
+        <div id="sb-overview-subagents" class="divide-y divide-[var(--card-border)]"></div>
+      </div>
+
+      <div id="sb-artifacts-wrap" class="hidden space-y-1 pb-1">
+        <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Artifacts</div>
+        <div id="sb-artifacts-list" class="space-y-1"></div>
+      </div>
+    </div>
+
+    <div id="sb-panel-subagents" class="hidden space-y-1">
+      <div id="sb-subagents-list" class="divide-y divide-[var(--card-border)]"></div>
+      <div id="sb-subagents-empty" class="hidden py-2 text-[var(--muted-foreground)]">No active subagents discovered for this session.</div>
+    </div>
+
+    <div id="sb-panel-hooks" class="hidden space-y-1">
+      <div id="sb-hooks-list" class="divide-y divide-[var(--card-border)]"></div>
+      <div id="sb-hooks-empty" class="hidden py-2 text-[var(--muted-foreground)]">No lifecycle hooks loaded from hooks.json.</div>
+    </div>
+
+    <div class="pt-1 border-t border-[var(--card-border)] flex items-center justify-between gap-2 text-[var(--muted-foreground)] sb-mono">
+      <span id="sb-footer-repo" class="truncate font-mono"></span>
+      <span id="sb-footer-schema" class="shrink-0 font-mono"></span>
+    </div>
+  </div>
+
+  <script type="application/json" id="status-data">__STATUS_VIEW_DATA__</script>
+  <script>
+    (function () {
+      "use strict";
+
+      var state = { tab: "overview" };
+
+      function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function dotPalette() {
+        var isLight = document.documentElement.classList.contains("light");
+        return {
+          green: isLight ? "#63984f" : "#7aae66",
+          amber: isLight ? "#bca136" : "#cab43e",
+          red: isLight ? "#cb3d3d" : "#e05d5d",
+          muted: "var(--muted-foreground)"
+        };
+      }
+
+      function zoneColor(zone, pal) {
+        var z = String(zone || "HEALTHY").toUpperCase();
+        if (z === "RED_ALERT" || z === "CRITICAL" || z === "DEAD") return pal.red;
+        if (z === "AMBER" || z === "ELEVATED" || z === "STALE") return pal.amber;
+        if (z === "HEALTHY" || z === "ACTIVE" || z === "SAFE" || z === "PASS") return pal.green;
+        return pal.muted;
+      }
+
+      function fallbackCopy(text, done) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); } catch (_err) {}
+        document.body.removeChild(ta);
+        done();
+      }
+
+      function copyText(text, btn) {
+        if (!text) return;
+        function flashDone() {
+          if (!btn) return;
+          var prev = btn.textContent;
+          btn.textContent = "Copied";
+          setTimeout(function () { btn.textContent = prev; }, 1400);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(flashDone, function () {
+            fallbackCopy(text, flashDone);
+          });
+        } else {
+          fallbackCopy(text, flashDone);
+        }
+      }
+
+      function formatNumber(val) {
+        var n = Number(val || 0);
+        if (!isFinite(n)) return "0";
+        return Math.round(n).toLocaleString();
+      }
+
+      var rawEl = document.getElementById("status-data");
+      var data = {};
+      try {
+        data = JSON.parse((rawEl && rawEl.textContent) || "{}");
+      } catch (_err) {
+        data = {};
+      }
+
+      function buildSubagentRow(sub, pal) {
+        var row = el("div", "flex items-center justify-between gap-2 py-1");
+        var left = el("div", "min-w-0 flex-1");
+        var top = el("div", "flex items-center gap-1.5 min-w-0");
+
+        var dot = el("span", "sb-dot");
+        dot.style.backgroundColor = zoneColor(sub.health_zone, pal);
+        top.appendChild(dot);
+
+        top.appendChild(el("span", "font-medium text-[var(--foreground)] truncate", sub.role || "self"));
+        top.appendChild(el("span", "shrink-0 font-mono text-[var(--muted-foreground)]", sub.short_id || sub.id || ""));
+        top.appendChild(el("span", "shrink-0 px-1 py-0.5 rounded border border-[var(--card-border)] font-mono text-[var(--muted-foreground)]", sub.recommendation || "REUSE"));
+        left.appendChild(top);
+
+        var subline = formatNumber(sub.steps) + " steps · " + formatNumber(sub.tokens) + " tok · " + (sub.health_zone || "HEALTHY");
+        left.appendChild(el("div", "text-[var(--muted-foreground)] font-mono sb-mono truncate pl-3.5", subline));
+        row.appendChild(left);
+
+        var rawId = sub.id ? String(sub.id) : "";
+        var validId = Boolean(rawId && !rawId.includes("..") && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(rawId));
+        var cmd = sub.cli_command || (validId ? ("agy --conversation " + rawId) : "");
+        if (cmd) {
+          var btn = el("button", "shrink-0 px-1.5 py-0.5 rounded border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--primary)]", "Copy");
+          btn.type = "button";
+          btn.setAttribute("aria-label", "Copy command " + cmd);
+          btn.addEventListener("click", function () { copyText(cmd, btn); });
+          row.appendChild(btn);
+        }
+        return row;
+      }
+
+      function renderOverviewAndLists() {
+        var pal = dotPalette();
+        var tm = data.token_metrics || {};
+        var sync = data.telemetry_sync || {};
+        var hb = data.heartbeat || null;
+        var subs = Array.isArray(data.active_subagents) ? data.active_subagents : [];
+        var hooks = Array.isArray(data.hook_blocks) ? data.hook_blocks : [];
+        var arts = Array.isArray(data.artifacts) ? data.artifacts : [];
+
+        document.getElementById("sb-title").textContent = "Agyis Harness v" + (data.version || "1.2.1");
+        document.getElementById("sb-quota-badge").textContent = data.roles_quota_mode || "1x-builtin-roles";
+        document.getElementById("sb-subtitle").textContent =
+          (data.platform || "linux") + " · " + (data.skills_count || 0) + " skills · " + (data.subagents_count || 0) + " playbooks";
+
+        var zone = String(tm.zone || "HEALTHY").toUpperCase();
+        var velTier = String(tm.velocity_tier || "SAFE").toUpperCase();
+        document.getElementById("sb-zone-text").textContent = zone;
+        document.getElementById("sb-zone-dot").style.backgroundColor = zoneColor(zone, pal);
+
+        var activeTok = Number(tm.active_tokens || 0);
+        var maxCtx = Math.max(1, Number(tm.max_context_tokens || 512000));
+        var pct = Math.min(100, Math.max(0, Number(tm.pct !== undefined ? tm.pct : (activeTok / maxCtx) * 100)));
+        document.getElementById("sb-token-line").textContent =
+          formatNumber(activeTok) + " / " + formatNumber(maxCtx) + " (" + pct.toFixed(1) + "%)";
+
+        var burn = Number(tm.burn_rate_tokens_per_min || 0);
+        var eta = tm.mins_to_compaction;
+        var burnText = velTier;
+        if (burn > 0) {
+          burnText = "+" + formatNumber(burn) + " tok/min" + (eta !== null && eta !== undefined ? (" · ~" + Math.round(eta) + "m") : "") + " · " + velTier;
+        }
+        document.getElementById("sb-burn-line").textContent = burnText;
+
+        var bar = document.getElementById("sb-token-bar");
+        bar.style.width = pct.toFixed(1) + "%";
+        bar.style.backgroundColor = zoneColor(zone, pal);
+
+        var ambK = Math.round(Number(tm.amber_threshold || 360000) / 1000);
+        var redK = Math.round(Number(tm.red_threshold || 460000) / 1000);
+        document.getElementById("sb-thresholds-line").textContent =
+          "Healthy <" + ambK + "k · Amber " + ambK + "k–" + redK + "k · Red >=" + redK + "k";
+
+        var cid = tm.conversation_id ? String(tm.conversation_id) : "";
+        document.getElementById("sb-session-chip").textContent = cid ? ("cid:" + cid.slice(0, 8)) : "";
+
+        document.getElementById("sb-sub-count").textContent = String(subs.length);
+        document.getElementById("sb-hook-count").textContent = String((data.active_hooks || []).length || hooks.length);
+
+        document.getElementById("sb-runtime-main").textContent =
+          (data.hermetic_python ? "Hermetic Python Ready" : "System Python") + " · 0 custom .md";
+        document.getElementById("sb-runtime-sub").textContent =
+          (data.active_hooks || []).length + " checks across " + hooks.length + " hook blocks";
+
+        var syncState = sync.status || "not_initialized";
+        document.getElementById("sb-sync-main").textContent =
+          "state=" + syncState + " · " + formatNumber(sync.sessions_count || 0) + " sess";
+        document.getElementById("sb-sync-sub").textContent =
+          formatNumber(sync.steps_count || 0) + " steps · lag=" + Number(sync.unsynced_local || 0) + "/" + Number(sync.stale_local || 0);
+
+        if (hb && !hb.is_stale && hb.stage) {
+          document.getElementById("sb-hb-main").textContent =
+            String(hb.stage) + " (" + String(hb.status || "active").toUpperCase() + ")";
+          document.getElementById("sb-hb-sub").textContent =
+            String(hb.task_id || "task") + " · " + Number(hb.step_count || 0) + " steps";
+        } else {
+          document.getElementById("sb-hb-main").textContent = "No active stage";
+          document.getElementById("sb-hb-sub").textContent = "Idle / reactive wait";
+        }
+
+        var ovSub = document.getElementById("sb-overview-subagents");
+        ovSub.textContent = "";
+        if (subs.length === 0) {
+          ovSub.appendChild(el("div", "py-1 text-[var(--muted-foreground)]", "No active subagents discovered."));
+        } else {
+          subs.slice(0, 3).forEach(function (sub) {
+            ovSub.appendChild(buildSubagentRow(sub, pal));
+          });
+        }
+
+        var artWrap = document.getElementById("sb-artifacts-wrap");
+        var artList = document.getElementById("sb-artifacts-list");
+        artList.textContent = "";
+        if (arts.length > 0) {
+          artWrap.classList.remove("hidden");
+          arts.slice(0, 4).forEach(function (art) {
+            var row = el("div", "flex items-center justify-between gap-2");
+            row.appendChild(el("span", "text-[var(--foreground)] truncate", art.label || art.path || "Artifact"));
+            row.appendChild(el("span", "font-mono text-[var(--muted-foreground)] truncate", art.path || ""));
+            artList.appendChild(row);
+          });
+        } else {
+          artWrap.classList.add("hidden");
+        }
+
+        var subList = document.getElementById("sb-subagents-list");
+        var subEmpty = document.getElementById("sb-subagents-empty");
+        subList.textContent = "";
+        if (subs.length === 0) {
+          subEmpty.classList.remove("hidden");
+        } else {
+          subEmpty.classList.add("hidden");
+          subs.forEach(function (sub) {
+            subList.appendChild(buildSubagentRow(sub, pal));
+          });
+        }
+
+        var hookList = document.getElementById("sb-hooks-list");
+        var hookEmpty = document.getElementById("sb-hooks-empty");
+        hookList.textContent = "";
+        if (hooks.length === 0) {
+          hookEmpty.classList.remove("hidden");
+        } else {
+          hookEmpty.classList.add("hidden");
+          hooks.forEach(function (blk) {
+            var row = el("div", "py-1 space-y-0.5");
+            var top = el("div", "flex items-center justify-between gap-2");
+            var left = el("div", "flex items-center gap-1.5 min-w-0");
+            var dot = el("span", "sb-dot");
+            dot.style.backgroundColor = pal.green;
+            left.appendChild(dot);
+            var checksStr = Array.isArray(blk.checks) && blk.checks.length > 0 ? blk.checks.join(", ") : (blk.name || "hook");
+            left.appendChild(el("span", "font-mono font-medium text-[var(--foreground)] truncate", checksStr));
+            top.appendChild(left);
+            var eventsStr = Array.isArray(blk.events) ? blk.events.join("/") : "";
+            top.appendChild(el("span", "shrink-0 font-mono text-[var(--muted-foreground)]", eventsStr));
+            row.appendChild(top);
+            if (blk.description) {
+              row.appendChild(el("div", "text-[var(--muted-foreground)] truncate pl-3.5", blk.description));
+            }
+            hookList.appendChild(row);
+          });
+        }
+
+        document.getElementById("sb-footer-repo").textContent = data.repository_root || "";
+        document.getElementById("sb-footer-schema").textContent = "schema v" + (data.schema_version || "1.0");
+      }
+
+      function switchTab(nextTab) {
+        state.tab = nextTab;
+        var tabButtons = document.querySelectorAll(".sb-tab");
+        Array.prototype.forEach.call(tabButtons, function (btn) {
+          var active = btn.getAttribute("data-tab") === state.tab;
+          btn.setAttribute("aria-selected", active ? "true" : "false");
+          btn.classList.toggle("border-[var(--primary)]", active);
+          btn.classList.toggle("text-[var(--foreground)]", active);
+          btn.classList.toggle("font-medium", active);
+          btn.classList.toggle("border-transparent", !active);
+          btn.classList.toggle("text-[var(--muted-foreground)]", !active);
+        });
+        ["overview", "subagents", "hooks"].forEach(function (name) {
+          var panel = document.getElementById("sb-panel-" + name);
+          if (panel) panel.classList.toggle("hidden", name !== state.tab);
+        });
+      }
+
+      function renderAll() {
+        var isLight = document.documentElement.classList.contains("light");
+        document.body.dataset.theme = isLight ? "light" : "dark";
+        renderOverviewAndLists();
+      }
+
+      Array.prototype.forEach.call(document.querySelectorAll(".sb-tab"), function (btn) {
+        btn.addEventListener("click", function () {
+          switchTab(btn.getAttribute("data-tab") || "overview");
+        });
+      });
+
+      renderAll();
+      window.addEventListener("themechange", renderAll);
+    })();
+  </script>
+</body>
+</html>

@@ -71,7 +71,28 @@
         const rawPaneId = focusedPane ? focusedPane.getAttribute('data-pane-id') : null;
         let focusedPaneId = isUuidPattern(rawPaneId) ? rawPaneId : null;
         if (!focusedPaneId && focusedPane && rawPaneId && /^pane[-_](\d+)$/i.test(rawPaneId)) {
-            const attrConvo = focusedPane.getAttribute('data-conversation-id') || focusedPane.getAttribute('data-cascade-id');
+            let attrConvo = focusedPane.getAttribute('data-conversation-id')
+                || focusedPane.getAttribute('data-cascade-id')
+                || focusedPane.getAttribute('data-quotable-pane-cascade-id');
+            if (!isConvoSlug(attrConvo) && typeof focusedPane.querySelectorAll === "function") {
+                const descEls = focusedPane.querySelectorAll('[data-cascade-id], [data-quotable-pane-cascade-id], [data-conversation-id]');
+                for (let i = 0; i < descEls.length; i++) {
+                    const cand = descEls[i].getAttribute('data-cascade-id')
+                        || descEls[i].getAttribute('data-quotable-pane-cascade-id')
+                        || descEls[i].getAttribute('data-conversation-id');
+                    if (isConvoSlug(cand)) {
+                        attrConvo = cand;
+                        break;
+                    }
+                }
+            } else if (!isConvoSlug(attrConvo) && typeof focusedPane.querySelector === "function") {
+                const descEl = focusedPane.querySelector('[data-cascade-id], [data-quotable-pane-cascade-id], [data-conversation-id]');
+                if (descEl) {
+                    attrConvo = descEl.getAttribute('data-cascade-id')
+                        || descEl.getAttribute('data-quotable-pane-cascade-id')
+                        || descEl.getAttribute('data-conversation-id');
+                }
+            }
             if (isConvoSlug(attrConvo)) {
                 focusedPaneId = attrConvo;
             } else {
@@ -387,7 +408,9 @@
         const targetConvoId = opts.conversationId || extractHudFocusedConvoId();
         ensureHudDomAttached(openFlag);
         const state = window.__agyis_hud_state;
-        if (targetConvoId && state && targetConvoId !== state.convoId && typeof window.__agyis_hud_load_convo === "function") {
+        const curSteps = (state && state.currentData && Array.isArray(state.currentData.steps)) ? state.currentData.steps : [];
+        if (targetConvoId && state && (targetConvoId !== state.convoId || curSteps.length === 0) && typeof window.__agyis_hud_load_convo === "function") {
+            renderHud();
             window.__agyis_hud_load_convo(targetConvoId);
         } else {
             renderHud();
@@ -466,9 +489,10 @@
     // Initial check + SPA route sensitivity watcher (PSL-INV-010)
     const initialFocusedConvo = extractHudFocusedConvoId();
     const activeMountConvo = initialFocusedConvo || (initialData && initialData.conversation_id);
+    const initialHasNoSteps = !initialData || !Array.isArray(initialData.steps) || initialData.steps.length === 0;
     if (activeMountConvo) {
-        if (initialFocusedConvo && initialFocusedConvo !== (initialData && initialData.conversation_id) && typeof window.__agyis_hud_load_convo === "function") {
-            window.__agyis_hud_load_convo(initialFocusedConvo);
+        if (((initialFocusedConvo && initialFocusedConvo !== (initialData && initialData.conversation_id)) || (effectiveShouldOpen && initialHasNoSteps)) && typeof window.__agyis_hud_load_convo === "function") {
+            window.__agyis_hud_load_convo(activeMountConvo);
         } else {
             startStreamSubscription(activeMountConvo);
         }
@@ -541,8 +565,10 @@
             if (isHidden) {
                 const focusedConvoId = extractHudFocusedConvoId();
                 const state = window.__agyis_hud_state;
-                if (focusedConvoId && state && focusedConvoId !== state.convoId && typeof window.__agyis_hud_load_convo === "function") {
-                    window.__agyis_hud_load_convo(focusedConvoId);
+                const curSteps = (state && state.currentData && Array.isArray(state.currentData.steps)) ? state.currentData.steps : [];
+                const targetId = focusedConvoId || (state && state.convoId);
+                if (targetId && state && (targetId !== state.convoId || curSteps.length === 0) && typeof window.__agyis_hud_load_convo === "function") {
+                    window.__agyis_hud_load_convo(targetId);
                 } else if (state) {
                     syncToLatestState(state);
                     renderHud();

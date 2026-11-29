@@ -347,7 +347,7 @@ def check_crosstalk_role_guard(
     if role is None:
         explicit_raw = explicit_raw or _extract_explicit_raw_role(payload)
         resolved_role, exact_agent = resolve_hook_role_and_agent(
-            payload, role=explicit_raw or None, conv_id=conv_id,
+            payload, role=explicit_raw or None, conv_id=conv_id, state_dir=get_state_dir(),
         )
         role = explicit_raw or exact_agent or resolved_role or ""
 
@@ -397,6 +397,7 @@ def check_auditor_write_block(payload: dict) -> Optional[dict]:
         payload,
         role=explicit_raw or None,
         conv_id=conv_id,
+        state_dir=get_state_dir(),
     )
     eff_exact = exact_agent if (exact_agent and exact_agent.strip().lower() not in _WRAPPER_AGENT_NAMES) else ""
     eff_explicit = explicit_raw if (explicit_raw and explicit_raw.strip().lower() not in _WRAPPER_AGENT_NAMES) else ""
@@ -563,6 +564,7 @@ def check_flight_director_write_guard(payload: dict) -> Optional[dict]:
         payload,
         role=explicit_raw or None,
         conv_id=conv_id,
+        state_dir=get_state_dir(),
     )
     role = exact_agent or explicit_raw or resolved_role or ""
     r_lower = role.strip().lower().replace("-", "_")

@@ -1,0 +1,271 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agyis Onboarding Preflight</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .ob-dot { width: 8px; height: 8px; border-radius: 9999px; display: inline-block; flex-shrink: 0; }
+    .ob-mono { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div id="ob-root" class="py-1.5 space-y-2 text-xs">
+    <div class="flex items-start justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span id="ob-goal-title" class="text-sm font-medium text-[var(--foreground)] truncate">Onboarding Preflight</span>
+          <span id="ob-mode-badge" class="px-1.5 py-0.5 rounded border border-[var(--card-border)] text-[var(--muted-foreground)] font-mono">dry-run</span>
+        </div>
+        <p id="ob-goal-line" class="text-xs text-[var(--muted-foreground)] truncate mt-0.5"></p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="ob-vis-badge" class="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-[var(--card-border)] text-[var(--foreground)] font-medium">
+          <span id="ob-vis-dot" class="ob-dot" aria-hidden="true"></span>
+          <span id="ob-vis-text">Private</span>
+        </span>
+        <span id="ob-status-badge" class="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-[var(--card-border)] font-mono ob-mono text-[var(--muted-foreground)]">
+          <span id="ob-status-dot" class="ob-dot" aria-hidden="true"></span>
+          <span id="ob-status-text">READY</span>
+        </span>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pb-2 border-b border-[var(--card-border)]">
+      <div class="min-w-0">
+        <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Workspace &amp; Stack</div>
+        <div id="ob-ws-route" class="font-mono text-[var(--foreground)] truncate mt-0.5"></div>
+        <div id="ob-ws-meta" class="font-mono text-[var(--muted-foreground)] truncate"></div>
+      </div>
+      <div class="min-w-0 border-l-2 border-[var(--primary)] pl-2">
+        <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Target &amp; Actions</div>
+        <div id="ob-target-route" class="font-mono text-[var(--foreground)] truncate mt-0.5"></div>
+        <div id="ob-target-meta" class="font-mono text-[var(--muted-foreground)] truncate"></div>
+      </div>
+    </div>
+
+    <div class="pb-2 border-b border-[var(--card-border)] space-y-1">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 font-medium text-[var(--foreground)]">
+          <span id="ob-shield-dot" class="ob-dot" aria-hidden="true"></span>
+          <span id="ob-shield-status">Privacy &amp; Safety Shield</span>
+        </div>
+        <div id="ob-shield-counts" class="flex items-center gap-3 font-mono ob-mono text-[var(--muted-foreground)]"></div>
+      </div>
+      <div id="ob-checks-strip" class="hidden flex flex-wrap gap-1 pt-0.5"></div>
+      <div id="ob-warnings-list" class="hidden space-y-0.5 pt-0.5"></div>
+    </div>
+
+    <div id="ob-artifacts-section" class="hidden pb-2 border-b border-[var(--card-border)] space-y-1">
+      <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Workspace Artifacts</div>
+      <div id="ob-artifacts-list" class="space-y-1"></div>
+    </div>
+
+    <div id="ob-preview-section" class="hidden pb-2 border-b border-[var(--card-border)]">
+      <button id="ob-preview-toggle" type="button" aria-expanded="false" class="inline-flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--primary)] rounded px-1 py-0.5">
+        <span id="ob-preview-arrow">&#9656;</span>
+        <span id="ob-preview-label">Preview payload / MRE</span>
+      </button>
+      <pre id="ob-preview-body" class="hidden mt-1 p-2 rounded border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] font-mono overflow-y-auto whitespace-pre-wrap break-words" style="max-height: 96px; font-size: 12px;"></pre>
+    </div>
+
+    <div class="flex items-center justify-between gap-2 pt-0.5">
+      <code id="ob-cli-cmd" class="font-mono text-[var(--muted-foreground)] truncate select-all"></code>
+      <button id="ob-copy-btn" type="button" class="shrink-0 px-2 py-1 rounded border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--primary)] transition-colors">Copy CLI</button>
+    </div>
+  </div>
+
+  <script type="application/json" id="onboard-data">__ONBOARD_VIEW_DATA__</script>
+  <script>
+    (function () {
+      "use strict";
+
+      function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function isSafeHref(uri) {
+        if (!uri) return false;
+        var lower = String(uri).trim().toLowerCase();
+        return lower.indexOf("file://") === 0 || lower.indexOf("https://") === 0 || lower.indexOf("http://") === 0;
+      }
+
+      function dotPalette() {
+        var isLight = document.documentElement.classList.contains("light");
+        return {
+          green: isLight ? "#63984f" : "#7aae66",
+          amber: isLight ? "#bca136" : "#cab43e",
+          red: isLight ? "#cb3d3d" : "#e05d5d",
+          muted: "var(--muted-foreground)"
+        };
+      }
+
+      function copyText(text, btn) {
+        if (!text) return;
+        function flashDone() {
+          if (!btn) return;
+          var prev = btn.textContent;
+          btn.textContent = "Copied";
+          setTimeout(function () { btn.textContent = prev; }, 1400);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(flashDone, function () {
+            fallbackCopy(text, flashDone);
+          });
+        } else {
+          fallbackCopy(text, flashDone);
+        }
+      }
+
+      function fallbackCopy(text, done) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); } catch (_err) {}
+        document.body.removeChild(ta);
+        done();
+      }
+
+      var rawEl = document.getElementById("onboard-data");
+      var data = {};
+      try {
+        data = JSON.parse((rawEl && rawEl.textContent) || "{}");
+      } catch (_err) {
+        data = {};
+      }
+
+      var goal = data.goal || {};
+      var ws = data.workspace || {};
+      var target = data.target || {};
+      var shield = data.shield || {};
+      var checks = Array.isArray(data.checks) ? data.checks : [];
+      var artifacts = Array.isArray(data.artifacts) ? data.artifacts : [];
+
+      document.getElementById("ob-goal-title").textContent = goal.title || "Onboarding Preflight";
+      document.getElementById("ob-goal-line").textContent = goal.line || "";
+      document.getElementById("ob-mode-badge").textContent = data.mode || "dry-run";
+
+      var visLabel = target.visibility_badge || "Private";
+      document.getElementById("ob-vis-text").textContent = visLabel;
+
+      var blocked = Boolean(shield.blocked);
+      var hasWarn = Array.isArray(shield.warnings) && shield.warnings.length > 0;
+      var statusLabel = blocked ? "BLOCKED" : (hasWarn ? "WARN" : "READY");
+      document.getElementById("ob-status-text").textContent = statusLabel;
+
+      var wsBranch = ws.branch ? ("@" + ws.branch) : "";
+      document.getElementById("ob-ws-route").textContent = (ws.name || "workspace") + wsBranch;
+      var wsParts = [];
+      if (ws.stack) wsParts.push("stack: " + ws.stack);
+      if (ws.role && ws.role !== "none") wsParts.push("role: " + ws.role);
+      if (ws.package_manager) wsParts.push("pm: " + ws.package_manager);
+      document.getElementById("ob-ws-meta").textContent = wsParts.join(" · ") || "stack: auto";
+
+      document.getElementById("ob-target-route").textContent = target.repo || target.branch || "local";
+      var tgtParts = [];
+      if (typeof target.skills_count === "number") tgtParts.push("skills: " + target.skills_count);
+      if (typeof target.caches_count === "number" && target.caches_count > 0) tgtParts.push("caches: " + target.caches_count);
+      if (target.project_action) tgtParts.push("registry: " + target.project_action);
+      document.getElementById("ob-target-meta").textContent = tgtParts.join(" · ") || "preflight check";
+
+      var secCnt = Number(shield.secrets_redacted || 0);
+      var pathCnt = Number(shield.paths_anonymized || 0);
+      var blkCnt = Number(shield.blocked_refs || 0);
+      var countsEl = document.getElementById("ob-shield-counts");
+      countsEl.appendChild(el("span", "", "secrets: " + secCnt));
+      countsEl.appendChild(el("span", "", "paths: " + pathCnt));
+      countsEl.appendChild(el("span", "", "blocked: " + blkCnt));
+
+      var shieldMsg = blocked
+        ? ("Privacy Shield: Blocked (" + (shield.error_code || "dirtyroom_leakage") + ")")
+        : (secCnt > 0 || pathCnt > 0 || blkCnt > 0)
+          ? "Privacy Shield: Sanitized"
+          : "Privacy Shield: Clean";
+      document.getElementById("ob-shield-status").textContent = shieldMsg;
+
+      if (checks.length > 0) {
+        var checksWrap = document.getElementById("ob-checks-strip");
+        checksWrap.classList.remove("hidden");
+        checks.slice(0, 6).forEach(function (chk) {
+          checksWrap.appendChild(el("span", "px-1.5 py-0.5 rounded border border-[var(--card-border)] font-mono text-[var(--muted-foreground)]", (chk.label || "check") + ": " + (chk.status || "OK")));
+        });
+      }
+
+      var warnings = Array.isArray(shield.warnings) ? shield.warnings : [];
+      if (warnings.length > 0) {
+        var warnWrap = document.getElementById("ob-warnings-list");
+        warnWrap.classList.remove("hidden");
+        warnings.slice(0, 3).forEach(function (w) {
+          warnWrap.appendChild(el("div", "text-[var(--muted-foreground)]", "! " + w));
+        });
+      }
+
+      if (artifacts.length > 0) {
+        var artSec = document.getElementById("ob-artifacts-section");
+        var artList = document.getElementById("ob-artifacts-list");
+        artSec.classList.remove("hidden");
+        artifacts.slice(0, 4).forEach(function (art) {
+          var row = el("div", "flex items-center justify-between gap-2 font-mono");
+          if (isSafeHref(art.uri)) {
+            var link = el("a", "text-[var(--foreground)] underline truncate", art.label || art.path || "artifact");
+            link.setAttribute("href", art.uri);
+            row.appendChild(link);
+          } else {
+            row.appendChild(el("span", "text-[var(--foreground)] truncate", art.label || art.path || "artifact"));
+          }
+          row.appendChild(el("span", "text-[var(--muted-foreground)] truncate", art.path || ""));
+          artList.appendChild(row);
+        });
+      }
+
+      var previewText = String(data.preview || "").trim();
+      if (previewText) {
+        var pvSec = document.getElementById("ob-preview-section");
+        var pvToggle = document.getElementById("ob-preview-toggle");
+        var pvArrow = document.getElementById("ob-preview-arrow");
+        var pvBody = document.getElementById("ob-preview-body");
+        pvSec.classList.remove("hidden");
+        pvBody.textContent = previewText;
+        pvToggle.addEventListener("click", function () {
+          var open = pvToggle.getAttribute("aria-expanded") === "true";
+          pvToggle.setAttribute("aria-expanded", open ? "false" : "true");
+          pvArrow.textContent = open ? "\u25b8" : "\u25be";
+          pvBody.classList.toggle("hidden", open);
+        });
+      }
+
+      var cliCmd = data.cli_command || "agyis onboard --dry-run";
+      document.getElementById("ob-cli-cmd").textContent = cliCmd;
+      document.getElementById("ob-copy-btn").addEventListener("click", function () {
+        copyText(cliCmd, this);
+      });
+
+      function syncTheme() {
+        var pal = dotPalette();
+        var isLight = document.documentElement.classList.contains("light");
+        document.body.dataset.theme = isLight ? "light" : "dark";
+        var visLower = String(visLabel).toLowerCase();
+        document.getElementById("ob-vis-dot").style.backgroundColor =
+          visLower.indexOf("private -> oss") !== -1 ? pal.amber : (visLower.indexOf("oss") !== -1 ? pal.green : pal.muted);
+        document.getElementById("ob-status-dot").style.backgroundColor =
+          blocked ? pal.red : (hasWarn ? pal.amber : pal.green);
+        document.getElementById("ob-shield-dot").style.backgroundColor =
+          blocked ? pal.red : (warnings.length > 0 ? pal.amber : pal.green);
+      }
+
+      syncTheme();
+      window.addEventListener("themechange", syncTheme);
+    })();
+  </script>
+</body>
+</html>

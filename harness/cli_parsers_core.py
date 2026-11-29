@@ -264,6 +264,10 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
     # status / info
     p_status = subparsers.add_parser("status", help="Print harness installation and health summary")
     p_status.add_argument("--json", action="store_true", help="Output status report in JSON format")
+    p_status.add_argument("--widget", action="store_true", help="Render Generative UI <agent-embed> status board or CLI summary")
+    p_status.add_argument("--surface", choices=["auto", "desktop", "cli"], default="auto", help="Target UX surface for --widget (default: auto)")
+    p_status.add_argument("--artifact-dir", type=Path, default=None, help="Directory for rendered status_board.html artifact")
+    p_status.add_argument("--write", action="store_true", help="Write rendered status_board.html file to --artifact-dir or .agents/artifacts")
 
     # remote
     p_remote = subparsers.add_parser(
@@ -572,6 +576,72 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
         action="store_true",
         default=False,
         help="Ensure the workspace is registered in <config_dir>/projects/*.json for Antigravity desktop discovery",
+    )
+    p_onboard.add_argument(
+        "--update-project",
+        action="store_true",
+        default=False,
+        help="Update existing Antigravity project registry metadata (implies --ensure-project)",
+    )
+    p_onboard.add_argument(
+        "--diagnose",
+        action="store_true",
+        default=False,
+        help="Collect onboarding diagnostics (version, runtime, doctor checks, topology, test manifest) without mutating workspace",
+    )
+    p_onboard.add_argument(
+        "--report",
+        action="store_true",
+        default=False,
+        help="Generate visibility-aware redacted GitHub issue report preview (dry-run by default)",
+    )
+    p_onboard.add_argument(
+        "--visibility",
+        choices=["private", "oss"],
+        default=None,
+        help="Explicit repository visibility tier (default: auto-detect via gh repo view, fail-closed to private)",
+    )
+    p_onboard.add_argument(
+        "--mre",
+        action="store_true",
+        default=False,
+        help="Synthesize standalone tempfile.TemporaryDirectory() MRE snippet in --report",
+    )
+    p_onboard.add_argument(
+        "--submit-issue",
+        action="store_true",
+        default=False,
+        help="Submit redacted onboarding issue via 'gh issue create' when preflight shield passes",
+    )
+    p_onboard.add_argument(
+        "--issue-title",
+        type=str,
+        default=None,
+        help="Custom GitHub issue title for --report / --submit-issue",
+    )
+    p_onboard.add_argument(
+        "--target-repo",
+        type=str,
+        default="kuasha420/agyis-harness",
+        help="Target GitHub repository for --report / --submit-issue (default: kuasha420/agyis-harness)",
+    )
+    p_onboard.add_argument(
+        "--widget",
+        action="store_true",
+        default=False,
+        help="Render Onboarding Preflight Generative UI widget (or CLI fallback)",
+    )
+    p_onboard.add_argument(
+        "--surface",
+        choices=["auto", "desktop", "cli"],
+        default="auto",
+        help="Target UX surface for --widget output (default: auto)",
+    )
+    p_onboard.add_argument(
+        "--artifact-dir",
+        type=Path,
+        default=None,
+        help="Directory to write rendered onboard_preflight.html widget artifact",
     )
     p_onboard.add_argument(
         "--dry-run",

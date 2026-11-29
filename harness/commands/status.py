@@ -36,7 +36,7 @@ _HOOK_DESCRIPTIONS: Dict[str, str] = {
     "post-verification-fence": "verification command pass/fail state updater",
     "anti-drift": "plan boundary, flight-director & auditor write guard",
     "token-proximity": "proactive token horizon urgency monitor",
-    "pre-invocation": "PreInvocation compaction & role-pinning advisory",
+    "pre-invocation": "PreInvocation compaction & role-pinning advisory + SessionStart crosstalk baton boot",
 }
 
 
@@ -125,33 +125,49 @@ def _load_live_hooks_summary(hooks_path: Optional[Path] = None) -> tuple[List[st
     return checks, blocks
 
 
-def cmd_status(args: argparse.Namespace) -> int:
-    """Prints a high-level status summary of the Agyis Harness."""
-    if getattr(args, "json", False):
-        herm_py = psl_doctor.find_hermetic_uv_python()
-        from harness.skills import list_skills
-        from harness.subagents import list_active_subagent_statuses, list_agent_specs, list_role_playbooks
+def _discover_status_artifacts(workspace_dir: Optional[Path] = None) -> List[Dict[str, str]]:
+    """Discovers existing living continuity artifacts inside workspace `.agents/artifacts`."""
+    ws = Path(workspace_dir).expanduser().resolve() if workspace_dir else REPO_ROOT
+    art_dir = ws / ".agents" / "artifacts"
+    candidates = (
+        ("Compaction Checkpoint", "checkpoint", art_dir / "compaction_checkpoint_latest.md"),
+        ("Parked State Ledger", "parked", art_dir / "PARKED_STATE.md"),
+        ("Pause Gate", "gate", art_dir / "pause_gate.json"),
+    )
+    found: List[Dict[str, str]] = []
+    for label, kind, path in candidates:
+        if path.is_file():
+            found.append({"label": label, "path": str(path), "kind": kind})
+    return found
 
-        skills = list_skills()
-        agents = list_agent_specs()
-        playbooks = list_role_playbooks()
-        active_subagents = list_active_subagent_statuses()
 
-        from harness.telemetry.config import resolve_db_path
-        from harness.telemetry.sync.daemon import compute_telemetry_lag, read_sync_status
+def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], List[Any]]:
+    """Collects live harness status metrics and active subagent objects."""
+    herm_py = psl_doctor.find_hermetic_uv_python()
+    from harness.skills import list_skills
+    from harness.subagents import list_active_subagent_statuses, list_agent_specs, list_role_playbooks
 
-        db_target = DEFAULT_DB if DEFAULT_DB.exists() else resolve_db_path(must_exist=False)
-        sync_payload: Dict[str, Any] = {
-            "status": "not_initialized",
-            "db_present": db_target.exists(),
-        }
-        if db_target.exists():
-            import sqlite3
-            from harness.telemetry.db import get_db_connection
+    skills = list_skills()
+    agents = list_agent_specs()
+    playbooks = list_role_playbooks()
+    active_subagents = list_active_subagent_statuses()
 
-            sync_payload["db_path"] = str(db_target)
+    from harness.telemetry.config import resolve_db_path
+    from harness.telemetry.sync.daemon import compute_telemetry_lag, read_sync_status
+
+    db_target = DEFAULT_DB if DEFAULT_DB.exists() else resolve_db_path(must_exist=False)
+    sync_payload: Dict[str, Any] = {
+        "status": "not_initialized",
+        "db_present": db_target.exists(),
+    }
+    if db_target.exists():
+        import sqlite3
+        from harness.telemetry.db import get_db_connection
+
+        sync_payload["db_path"] = str(db_target)
+        try:
+            conn = get_db_connection(db_target)
             try:
-                conn = get_db_connection(db_target)
                 c = conn.cursor()
                 c.execute("SELECT COUNT(*), MAX(end_time) FROM sessions")
                 sess_row = c.fetchone()
@@ -163,124 +179,216 @@ def cmd_status(args: argparse.Namespace) -> int:
                     tc_cnt = c.fetchone()[0]
                 except sqlite3.Error:
                     tc_cnt = 0
+            finally:
                 conn.close()
-                sync_payload["sessions_count"] = sess_cnt
-                sync_payload["steps_count"] = step_cnt
-                sync_payload["tool_calls_count"] = tc_cnt
-                sync_payload["last_session_end"] = str(last_end) if last_end else None
-            except (sqlite3.Error, OSError):
-                pass
+            sync_payload["sessions_count"] = sess_cnt
+            sync_payload["steps_count"] = step_cnt
+            sync_payload["tool_calls_count"] = tc_cnt
+            sync_payload["last_session_end"] = str(last_end) if last_end else None
+        except (sqlite3.Error, OSError):
+            pass
 
-        try:
-            sync_st = read_sync_status()
-            lag = compute_telemetry_lag(db_path=db_target)
-            sync_payload["status"] = sync_st.get("status", "idle")
-            sync_payload["last_harvest_at"] = str(sync_st.get("last_harvest_at")) if sync_st.get("last_harvest_at") else None
-            sync_payload["consecutive_failures"] = sync_st.get("consecutive_failures", 0)
-            sync_payload["unsynced_local"] = lag.get("unsynced_local", 0)
-            sync_payload["stale_local"] = lag.get("stale_local", 0)
-            sync_payload["total_transcripts"] = lag.get("total_transcripts", 0)
-            sync_payload["last_error"] = sync_st.get("last_error")
-        except (OSError, ValueError, RuntimeError) as exc:
-            _logger.debug("Telemetry sync lag status unavailable: %s", exc)
+    try:
+        sync_st = read_sync_status()
+        lag = compute_telemetry_lag(db_path=db_target)
+        sync_payload["status"] = sync_st.get("status", "idle")
+        sync_payload["last_harvest_at"] = str(sync_st.get("last_harvest_at")) if sync_st.get("last_harvest_at") else None
+        sync_payload["consecutive_failures"] = sync_st.get("consecutive_failures", 0)
+        sync_payload["unsynced_local"] = lag.get("unsynced_local", 0)
+        sync_payload["stale_local"] = lag.get("stale_local", 0)
+        sync_payload["total_transcripts"] = lag.get("total_transcripts", 0)
+        sync_payload["last_error"] = sync_st.get("last_error")
+    except (OSError, ValueError, RuntimeError) as exc:
+        _logger.debug("Telemetry sync lag status unavailable: %s", exc)
 
-        import os
-        from harness.hooks.token_proximity_guard import (
-            AMBER_THRESHOLD,
-            COMPACTION_THRESHOLD,
-            CONTEXT_WINDOW_TOKENS,
-            RED_THRESHOLD,
-            get_active_conversation_context_window,
-            get_active_conversation_token_velocity,
-            get_active_conversation_tokens,
-            get_conversations_dir,
-        )
-        from harness.utils.context import get_active_conversation_id
+    import os
+    from harness.hooks.token_proximity_guard import (
+        AMBER_THRESHOLD,
+        COMPACTION_THRESHOLD,
+        CONTEXT_WINDOW_TOKENS,
+        RED_THRESHOLD,
+        get_active_conversation_context_window,
+        get_active_conversation_token_velocity,
+        get_active_conversation_tokens,
+        get_conversations_dir,
+    )
+    from harness.utils.context import get_active_conversation_id
 
-        conv_id = get_active_conversation_id(check_presence=True) or os.environ.get("CONVERSATION_ID")
-        if not conv_id:
-            conv_dir = get_conversations_dir()
-            if conv_dir.is_dir():
-                dbs = sorted([f for f in conv_dir.glob("*.db") if not f.name.endswith(".tmp")], key=lambda f: f.stat().st_mtime, reverse=True)
-                if dbs:
-                    conv_id = dbs[0].stem
+    conv_id = get_active_conversation_id(check_presence=True) or os.environ.get("CONVERSATION_ID")
+    if not conv_id:
+        conv_dir = get_conversations_dir()
+        if conv_dir.is_dir():
+            dbs = sorted(
+                [f for f in conv_dir.glob("*.db") if not f.name.endswith(".tmp")],
+                key=lambda f: f.stat().st_mtime,
+                reverse=True,
+            )
+            if dbs:
+                conv_id = dbs[0].stem
 
-        ctx_win = get_active_conversation_context_window(conv_id) if conv_id else {
-            "tokens": 0,
-            "max_context_tokens": CONTEXT_WINDOW_TOKENS,
-            "amber_threshold": AMBER_THRESHOLD,
-            "red_threshold": RED_THRESHOLD,
-            "compaction_threshold": COMPACTION_THRESHOLD,
+    ctx_win = get_active_conversation_context_window(conv_id) if conv_id else {
+        "tokens": 0,
+        "max_context_tokens": CONTEXT_WINDOW_TOKENS,
+        "amber_threshold": AMBER_THRESHOLD,
+        "red_threshold": RED_THRESHOLD,
+        "compaction_threshold": COMPACTION_THRESHOLD,
+    }
+    max_ctx = int(ctx_win.get("max_context_tokens") or CONTEXT_WINDOW_TOKENS)
+    amber_t = int(ctx_win.get("amber_threshold") or AMBER_THRESHOLD)
+    red_t = int(ctx_win.get("red_threshold") or RED_THRESHOLD)
+    comp_t = int(ctx_win.get("compaction_threshold") or COMPACTION_THRESHOLD)
+
+    vel = get_active_conversation_token_velocity(conv_id) if conv_id else {}
+    tokens = vel.get("tokens", 0) or ctx_win.get("tokens", 0)
+    if tokens <= 0 and conv_id:
+        tokens = get_active_conversation_tokens(conv_id)
+    burn_rate = vel.get("burn_rate_tokens_per_min", 0.0)
+    mins_to_comp = (
+        vel.get("mins_to_compaction")
+        if vel.get("mins_to_compaction") is not None
+        else vel.get("mins_to_50k")
+    )
+    raw_vel_tier = vel.get("velocity_tier", "SAFE")
+    vel_tier = resolve_display_velocity_tier(tokens, max_ctx, raw_vel_tier, mins_to_comp)
+
+    token_metrics = {
+        "active_tokens": tokens,
+        "max_context_tokens": max_ctx,
+        "amber_threshold": amber_t,
+        "red_threshold": red_t,
+        "compaction_threshold": comp_t,
+        "burn_rate_tokens_per_min": burn_rate,
+        "mins_to_compaction": mins_to_comp,
+        "velocity_tier": vel_tier,
+        "conversation_id": conv_id,
+    }
+
+    try:
+        from harness.subagents.heartbeat import read_stage_heartbeat
+        workspace_dir = getattr(args, "workspace_dir", None)
+        heartbeat = read_stage_heartbeat(workspace_dir=workspace_dir)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        _logger.debug("Stage heartbeat unavailable: %s", exc)
+        heartbeat = None
+
+    live_hook_checks, live_hook_blocks = _load_live_hooks_summary()
+
+    report = {
+        "version": harness.__version__,
+        "repository_root": str(REPO_ROOT),
+        "platform": f"{sys.platform} (Python {sys.version.split()[0]})",
+        "hermetic_python": str(herm_py) if herm_py else None,
+        "skills_count": len(skills),
+        "subagents_count": len(playbooks),
+        "custom_agent_files_count": len(agents),
+        "roles_quota_mode": "1x-builtin-roles",
+        "telemetry_sync": sync_payload,
+        "active_hooks": live_hook_checks,
+        "hook_blocks": live_hook_blocks,
+        "token_metrics": token_metrics,
+        "tokens": tokens,
+        "max_context_tokens": max_ctx,
+        "active_subagents_count": len(active_subagents),
+        "heartbeat": heartbeat,
+    }
+    return report, active_subagents
+
+
+def _handle_status_widget(args: argparse.Namespace) -> int:
+    """Renders `agyis status --widget` via `harness.ux.status_widget`."""
+    from harness.utils.state import atomic_write_text
+    from harness.ux import render_pill_strip, render_status_widget
+
+    report, active_subagents = _collect_status_report(args)
+    workspace_dir = getattr(args, "workspace_dir", None)
+    ws = Path(workspace_dir).expanduser().resolve() if workspace_dir else REPO_ROOT
+
+    enriched_blocks = [
+        {
+            **blk,
+            "description": "; ".join(
+                _HOOK_DESCRIPTIONS[c] for c in blk.get("checks", []) if c in _HOOK_DESCRIPTIONS
+            ),
         }
-        max_ctx = int(ctx_win.get("max_context_tokens") or CONTEXT_WINDOW_TOKENS)
-        amber_t = int(ctx_win.get("amber_threshold") or AMBER_THRESHOLD)
-        red_t = int(ctx_win.get("red_threshold") or RED_THRESHOLD)
-        comp_t = int(ctx_win.get("compaction_threshold") or COMPACTION_THRESHOLD)
+        for blk in report.get("hook_blocks", [])
+    ]
+    artifacts = _discover_status_artifacts(workspace_dir=ws)
 
-        vel = get_active_conversation_token_velocity(conv_id) if conv_id else {}
-        tokens = vel.get("tokens", 0) or ctx_win.get("tokens", 0)
-        if tokens <= 0 and conv_id:
-            tokens = get_active_conversation_tokens(conv_id)
-        burn_rate = vel.get("burn_rate_tokens_per_min", 0.0)
-        mins_to_comp = (
-            vel.get("mins_to_compaction")
-            if vel.get("mins_to_compaction") is not None
-            else vel.get("mins_to_50k")
-        )
-        raw_vel_tier = vel.get("velocity_tier", "SAFE")
-        vel_tier = resolve_display_velocity_tier(tokens, max_ctx, raw_vel_tier, mins_to_comp)
+    artifact_dir_arg = getattr(args, "artifact_dir", None)
+    write_flag = bool(getattr(args, "write", False))
+    eff_artifact_dir: Optional[Path] = None
+    if artifact_dir_arg is not None:
+        eff_artifact_dir = Path(artifact_dir_arg).expanduser().resolve()
+    elif write_flag:
+        eff_artifact_dir = ws / ".agents" / "artifacts"
 
-        token_metrics = {
-            "active_tokens": tokens,
-            "max_context_tokens": max_ctx,
-            "amber_threshold": amber_t,
-            "red_threshold": red_t,
-            "compaction_threshold": comp_t,
-            "burn_rate_tokens_per_min": burn_rate,
-            "mins_to_compaction": mins_to_comp,
-            "velocity_tier": vel_tier,
-            "conversation_id": conv_id,
+    if eff_artifact_dir is not None:
+        out_path = eff_artifact_dir / "status_board.html"
+        artifacts.append({"label": "Status Board", "path": str(out_path), "kind": "widget"})
+
+    raw_surface = str(getattr(args, "surface", "auto") or "auto").strip().lower()
+    eff_surface = None if raw_surface == "auto" else raw_surface
+
+    widget_input = {
+        **report,
+        "hook_blocks": enriched_blocks,
+        "active_subagents": active_subagents,
+        "artifacts": artifacts,
+    }
+    rendered = render_status_widget(
+        widget_input,
+        artifact_dir=eff_artifact_dir,
+        surface=eff_surface,
+    )
+
+    written_path: Optional[str] = None
+    if eff_artifact_dir is not None:
+        eff_artifact_dir.mkdir(parents=True, exist_ok=True)
+        out_path = eff_artifact_dir / rendered["suggested_filename"]
+        atomic_write_text(out_path, rendered["html"])
+        written_path = str(out_path)
+
+    if getattr(args, "json", False):
+        out_payload = {
+            "success": True,
+            "status": "ok",
+            "written_path": written_path,
+            **rendered,
         }
+        print(json.dumps(out_payload, indent=2))
+        return 0
 
-        try:
-            from harness.subagents.heartbeat import read_stage_heartbeat
-            workspace_dir = getattr(args, "workspace_dir", None)
-            heartbeat = read_stage_heartbeat(workspace_dir=workspace_dir)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            _logger.debug("Stage heartbeat unavailable: %s", exc)
-            heartbeat = None
+    if rendered["is_desktop"]:
+        print(rendered["embed_hint"])
+        links = rendered.get("json_payload", {}).get("links") or []
+        strip = render_pill_strip(item.get("markdown", "") for item in links[:6])
+        if strip:
+            print(strip)
+        if written_path:
+            print(f"Widget HTML: {written_path}")
+    else:
+        print(rendered["fallback_markdown"])
+    return 0
 
-        live_hook_checks, live_hook_blocks = _load_live_hooks_summary()
 
-        report = {
-            "version": harness.__version__,
-            "repository_root": str(REPO_ROOT),
-            "platform": f"{sys.platform} (Python {sys.version.split()[0]})",
-            "hermetic_python": str(herm_py) if herm_py else None,
-            "skills_count": len(skills),
-            "subagents_count": len(playbooks),
-            "custom_agent_files_count": len(agents),
-            "roles_quota_mode": "1x-builtin-roles",
-            "telemetry_sync": sync_payload,
-            "active_hooks": live_hook_checks,
-            "hook_blocks": live_hook_blocks,
-            "token_metrics": token_metrics,
-            "tokens": tokens,
-            "max_context_tokens": max_ctx,
-            "active_subagents_count": len(active_subagents),
-            "heartbeat": heartbeat,
-        }
+def cmd_status(args: argparse.Namespace) -> int:
+    """Prints a high-level status summary of the Agyis Harness."""
+    if getattr(args, "widget", False):
+        return _handle_status_widget(args)
+
+    if getattr(args, "json", False):
+        report, _ = _collect_status_report(args)
         print(json.dumps(report, indent=2))
         return 0
 
     print(theme.banner(f"Agyis Harness for Google Antigravity™ (v{harness.__version__})"))
-    print(f" Repository Root: {REPO_ROOT}")
-    print(f" Platform:        {sys.platform} (Python {sys.version.split()[0]})")
+    print(f" {theme.pad_display('Repository Root:', 17)} {REPO_ROOT}")
+    print(f" {theme.pad_display('Platform:', 17)} {sys.platform} (Python {sys.version.split()[0]})")
     herm_py = psl_doctor.find_hermetic_uv_python()
     if herm_py:
-        print(f" Hermetic Python: {herm_py} (Ready)")
+        print(f" {theme.pad_display('Hermetic Python:', 17)} {herm_py} (Ready)")
     else:
-        print(" Hermetic Python: Not found in uv cache")
+        print(f" {theme.pad_display('Hermetic Python:', 17)} Not found in uv cache")
 
     from harness.skills import list_skills
     from harness.subagents import list_active_subagent_statuses, list_agent_specs, list_role_playbooks
@@ -289,9 +397,9 @@ def cmd_status(args: argparse.Namespace) -> int:
     agents = list_agent_specs()
     playbooks = list_role_playbooks()
     active_subagents = list_active_subagent_statuses()
-    print(f" Modular Skills:  {len(skills)} installed")
+    print(f" {theme.pad_display('Modular Skills:', 17)} {len(skills)} installed")
     print(
-        f" Subagents:       {len(playbooks)} role playbooks (1x built-in dispatch; {len(agents)} custom .md files)"
+        f" {theme.pad_display('Subagents:', 17)} {len(playbooks)} role playbooks (1x built-in dispatch; {len(agents)} custom .md files)"
     )
 
     # Quick count of telemetry + daemon sync health/lag
@@ -305,24 +413,26 @@ def cmd_status(args: argparse.Namespace) -> int:
 
         try:
             conn = get_db_connection(db_target)
-            c = conn.cursor()
-            c.execute("SELECT COUNT(*), MAX(end_time) FROM sessions")
-            sess_row = c.fetchone()
-            sess_cnt, last_end = (sess_row[0], sess_row[1]) if sess_row else (0, None)
-            c.execute("SELECT COUNT(*) FROM steps")
-            step_cnt = c.fetchone()[0]
             try:
-                c.execute("SELECT COUNT(*) FROM tool_calls")
-                tc_cnt = c.fetchone()[0]
-            except sqlite3.Error:
-                tc_cnt = 0
-            conn.close()
+                c = conn.cursor()
+                c.execute("SELECT COUNT(*), MAX(end_time) FROM sessions")
+                sess_row = c.fetchone()
+                sess_cnt, last_end = (sess_row[0], sess_row[1]) if sess_row else (0, None)
+                c.execute("SELECT COUNT(*) FROM steps")
+                step_cnt = c.fetchone()[0]
+                try:
+                    c.execute("SELECT COUNT(*) FROM tool_calls")
+                    tc_cnt = c.fetchone()[0]
+                except sqlite3.Error:
+                    tc_cnt = 0
+            finally:
+                conn.close()
             end_part = f", last={str(last_end)[:19]}" if last_end else ""
-            print(f" Telemetry DB:    {db_target.name} ({sess_cnt:,} sessions, {step_cnt:,} steps, {tc_cnt:,} tools{end_part})")
+            print(f" {theme.pad_display('Telemetry DB:', 17)} {db_target.name} ({sess_cnt:,} sessions, {step_cnt:,} steps, {tc_cnt:,} tools{end_part})")
         except (sqlite3.Error, OSError):
-            print(f" Telemetry DB:    {db_target.name} (present)")
+            print(f" {theme.pad_display('Telemetry DB:', 17)} {db_target.name} (present)")
     else:
-        print(" Telemetry DB:    Not initialized")
+        print(f" {theme.pad_display('Telemetry DB:', 17)} Not initialized")
 
     try:
         sync_st = read_sync_status()
@@ -342,7 +452,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         if sync_st.get("last_error"):
             lag_parts.append(f"last_err={str(sync_st['last_error'])[:60]}")
         if lag_parts:
-            print(f" Telemetry Sync:  {', '.join(lag_parts)}")
+            print(f" {theme.pad_display('Telemetry Sync:', 17)} {', '.join(lag_parts)}")
     except (OSError, ValueError, RuntimeError) as exc:
         _logger.debug("Telemetry sync lag unavailable: %s", exc)
 
@@ -350,6 +460,18 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(theme.rule())
     print(f" Active Lifecycle Hooks ({len(live_hook_blocks)} blocks / {len(live_hook_checks)} checks from hooks.json):")
     if live_hook_blocks:
+        hook_check_w = max(
+            43,
+            max(
+                (
+                    theme.display_width(
+                        ", ".join(blk["checks"]) or "/".join(blk["events"]) or blk["name"]
+                    )
+                    for blk in live_hook_blocks
+                ),
+                default=43,
+            ),
+        )
         for blk in live_hook_blocks:
             events_str = "/".join(blk["events"]) or "unknown"
             checks_str = ", ".join(blk["checks"]) or events_str or blk["name"]
@@ -357,7 +479,7 @@ def cmd_status(args: argparse.Namespace) -> int:
                 _HOOK_DESCRIPTIONS[c] for c in blk["checks"] if c in _HOOK_DESCRIPTIONS
             )
             detail = f"{events_str}: {desc}" if desc else events_str
-            print(f"   {theme.badge('PASS')} {theme.pad_display(checks_str, 24)} ({detail})")
+            print(f"   {theme.badge('PASS')} {theme.pad_display(checks_str, hook_check_w)} ({detail})")
     else:
         print(f"   {theme.badge('WARN', 'No hooks loaded from hooks.json')}")
     print(theme.rule())
@@ -407,9 +529,9 @@ def cmd_status(args: argparse.Namespace) -> int:
         red_k = int(round(red_t / 1000))
 
         print(f" Cognitive Attention Horizon Gauge ({win_label} Model Context Window):")
-        print(f"   {theme.badge('HEALTHY')} Healthy Zone: <{amber_k}k tokens (Nominal / High Attention Aperture)")
-        print(f"   {theme.badge('AMBER')} Amber Zone:   {amber_k}k–{red_k}k tokens (Attention Compaction Advised)")
-        print(f"   {theme.badge('RED_ALERT')} Red Alert:    >={red_k}k tokens (Compaction Imminent, {win_label} Context Window)")
+        print(f"   {theme.badge('HEALTHY')} {theme.pad_display('Healthy Zone:', 13)} <{amber_k}k tokens (Nominal / High Attention Aperture)")
+        print(f"   {theme.badge('AMBER')} {theme.pad_display('Amber Zone:', 13)} {amber_k}k–{red_k}k tokens (Attention Compaction Advised)")
+        print(f"   {theme.badge('RED_ALERT')} {theme.pad_display('Red Alert:', 13)} >={red_k}k tokens (Compaction Imminent, {win_label} Context Window)")
 
         if conv_id:
             vel = get_active_conversation_token_velocity(conv_id)
@@ -444,14 +566,15 @@ def cmd_status(args: argparse.Namespace) -> int:
         amber_k = int(round(AMBER_THRESHOLD / 1000))
         red_k = int(round(RED_THRESHOLD / 1000))
         print(f" Cognitive Attention Horizon Gauge ({win_k}k Default / 512k-1M Model-Scaled Context Window):")
-        print(f"   {theme.badge('HEALTHY')} Healthy Zone: <{amber_k}k tokens (Nominal / High Attention Aperture)")
-        print(f"   {theme.badge('AMBER')} Amber Zone:   {amber_k}k–{red_k}k tokens (Attention Compaction Advised)")
-        print(f"   {theme.badge('RED_ALERT')} Red Alert:    >={red_k}k tokens (Compaction Imminent, {win_k}k Default Window)")
+        print(f"   {theme.badge('HEALTHY')} {theme.pad_display('Healthy Zone:', 13)} <{amber_k}k tokens (Nominal / High Attention Aperture)")
+        print(f"   {theme.badge('AMBER')} {theme.pad_display('Amber Zone:', 13)} {amber_k}k–{red_k}k tokens (Attention Compaction Advised)")
+        print(f"   {theme.badge('RED_ALERT')} {theme.pad_display('Red Alert:', 13)} >={red_k}k tokens (Compaction Imminent, {win_k}k Default Window)")
     print(theme.rule())
     print(" Specialist Subagents:")
+    stage_w = max((theme.display_width(f"({pb.stage})") for pb in playbooks), default=26)
     for pb in playbooks:
         print(
-            f"   {theme.badge('PASS')} {theme.pad_display(pb.role, 18)} ({pb.stage}) [TypeName={pb.default_typename} | 1x]"
+            f"   {theme.badge('PASS')} {theme.pad_display(pb.role, 18)} {theme.pad_display(f'({pb.stage})', stage_w)} [TypeName={pb.default_typename} | 1x]"
         )
     print(theme.rule())
     print(" Modular Skills:")

@@ -610,6 +610,11 @@ def evaluate_pre_invocation(
         agent_name = role_meta.get("agent_name")
         parent_cid = role_meta.get("parent_conversation_id")
         role_source = str(role_meta.get("source") or "unknown")
+        sticky_origin = str(
+            role_meta.get("sticky_origin")
+            or (sticky.get("sticky_origin") or sticky.get("source") if isinstance(sticky, dict) and role_source == "sticky" else role_source)
+            or role_source
+        )
         is_fallback = bool(role_meta.get("is_fallback", False))
 
         if state_dir and conv_id != "default":
@@ -621,6 +626,7 @@ def evaluate_pre_invocation(
                 or (parent_cid is not None and sticky.get("parent_conversation_id") != parent_cid)
                 or (bool(sticky.get("is_fallback")) and not is_fallback)
                 or ("source" not in sticky)
+                or ("sticky_origin" not in sticky)
             )
             if needs_persist:
                 save_sticky_role_state(
@@ -632,6 +638,7 @@ def evaluate_pre_invocation(
                         "agent_name": agent_name,
                         "parent_conversation_id": parent_cid,
                         "source": role_source,
+                        "sticky_origin": sticky_origin,
                         "is_fallback": is_fallback,
                         "pinned_at": time.time(),
                     },

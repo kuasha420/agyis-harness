@@ -17,6 +17,7 @@ This operational runbook governs non-destructive suspension of active sessions, 
 2. [Pause Gate and Living Artifacts](#2-pause-gate-and-living-artifacts)
 3. [4-Step Pause Execution Sequence](#3-4-step-pause-execution-sequence)
 4. [Quiescence Verification and Resume Handoff](#4-quiescence-verification-and-resume-handoff)
+5. [Tiered Native UX Briefing](#5-tiered-native-ux-briefing)
 
 ---
 
@@ -128,3 +129,16 @@ Record every discovered worker ID, `[AGYIS-ROLE: <role>]` / built-in type (`self
 
 ### Cross-Session Warm Handoff (`/crosstalk`)
 - If resuming in a new thread or bridging into another repository after quiescence, run `agyis crosstalk handoff --new --include-checkpoint --dry-run` (then `--send` after preflight review) so the target session inherits a sanitized baton on `SessionStart`, and inspect state with `agyis crosstalk status`.
+
+---
+
+## 5. Tiered Native UX Briefing
+
+Adapt the final pause quiescence summary to the active runtime surface (`harness.ux`):
+
+| Surface | Status / Roster Display | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | `<agent-embed src="file:///.../status_board.html"></agent-embed>` (or `crosstalk_constellation.html`) | Clickable `[<role> (<id>)](conversation://<id>)` + `[PARKED_STATE.md](file:///.../PARKED_STATE.md)` + `[pause_gate.json](file:///.../pause_gate.json)` | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Crisp plain-Unicode quiescence table (`Worker | Role | Ack | State`) | Plain `agy --conversation <id>` resume hints (zero `<agent-embed>` noise) | `agyis status --widget --surface cli` |
+
+- For multi-thread swarm or cross-project pause overviews on Desktop, also run `agyis crosstalk widget --kind constellation --artifact-dir <artifactDir> --write`.

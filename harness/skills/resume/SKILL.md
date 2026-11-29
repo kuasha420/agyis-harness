@@ -17,6 +17,7 @@ This operational runbook governs safe continuation of paused, rate-limited, comp
 2. [Step 1 Mandatory Live Roster and Checkpoint Audit](#2-step-1-mandatory-live-roster-and-checkpoint-audit)
 3. [Step 2 3-Branch Live Subagent Triage](#3-step-2-3-branch-live-subagent-triage)
 4. [Step 3 Pause Gate Removal and Execution Continuation](#4-step-3-pause-gate-removal-and-execution-continuation)
+5. [Tiered Native UX Triage Briefing](#5-tiered-native-ux-triage-briefing)
 
 ---
 
@@ -110,3 +111,16 @@ When a subagent is confirmed `DEAD`, crashed after power loss, or permanently un
 
 ### Cross-Session Baton Recovery (`/crosstalk`)
 - When resuming from a cross-thread or cross-project baton rather than an in-place checkpoint, run `agyis crosstalk status --json` and `agyis crosstalk inspect <cid> --steps 20` to recover origin context cleanly before spawning workers.
+
+---
+
+## 5. Tiered Native UX Triage Briefing
+
+Render the 3-branch live triage report cleanly for the active surface (`harness.ux`):
+
+| Surface | Triage & Status Visual | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | `<agent-embed src="file:///.../status_board.html"></agent-embed>` (or `crosstalk_constellation.html`) | Clickable `[<role> (<id>)](conversation://<id>)` + `[PARKED_STATE.md](file:///.../PARKED_STATE.md)` + `[REPLACEMENT_BRIEF.md](file:///.../REPLACEMENT_BRIEF.md)` | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode triage table (`Branch | Worker | Outcome | Command`) | Plain `agy --conversation <id>` commands (zero `<agent-embed>` HTML) | `agyis status --widget --surface cli` |
+
+- Use `agyis crosstalk widget --kind constellation --artifact-dir <artifactDir> --write` when resuming multi-thread `/crosstalk` graphs on Desktop.

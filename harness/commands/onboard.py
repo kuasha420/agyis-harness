@@ -25,8 +25,13 @@ from harness.commands.onboard_gates import (
     run_onboard_test_manifest_sync,
     run_onboard_verification,
 )
+from harness.delivery.onboard_report import (
+    DEFAULT_TARGET_REPO,
+    run_onboard_diagnostic_pipeline,
+)
 from harness.runtime.engine_checks import check_package_engines
 from harness.runtime.healing import provision_workspace_rea
+from harness.ux.onboard_widget import build_onboard_widget_data, emit_onboard_widget
 
 from harness.delivery import (
     GitTopology,
@@ -59,6 +64,84 @@ _logger = logging.getLogger(__name__)
 from harness.utils import theme
 
 
+def _handle_diagnose_or_report(
+    ws: Path,
+    *,
+    subproject: Optional[str],
+    config_dir: Optional[Union[Path, str]],
+    upstream_remote: Optional[str],
+    diagnose: bool,
+    report: bool,
+    visibility: Optional[str],
+    mre: bool,
+    submit_issue: bool,
+    issue_title: Optional[str],
+    target_repo: str,
+    last_failure_trace: Optional[str],
+    widget: bool,
+    surface: Optional[str],
+    artifact_dir: Optional[Union[Path, str]],
+    json_output: bool,
+) -> int:
+    """Thinly dispatch `--diagnose`, `--report`, and `--submit-issue`."""
+    cfg_path = Path(config_dir).expanduser().resolve() if config_dir else None
+    exit_code, payload = run_onboard_diagnostic_pipeline(
+        ws, subproject=subproject, config_dir=cfg_path, upstream_remote=upstream_remote,
+        diagnose=diagnose, report=report, visibility=visibility, mre=mre,
+        submit_issue=submit_issue, issue_title=issue_title, target_repo=target_repo,
+        last_failure_trace=last_failure_trace,
+    )
+    is_report_mode = bool(report or submit_issue)
+    rendered_widget: Optional[Dict[str, Any]] = None
+    if widget:
+        view_data = build_onboard_widget_data(
+            mode="report" if is_report_mode else "diagnose", workspace=ws,
+            report=payload if is_report_mode else None, diagnostics=payload.get("diagnostics"),
+        )
+        rendered_widget = emit_onboard_widget(
+            view_data, surface=surface, artifact_dir=artifact_dir, write_output=not json_output,
+        )
+        payload["widget"] = rendered_widget
+
+    if json_output:
+        print(json.dumps(payload, indent=2))
+        return exit_code
+    if rendered_widget is not None:
+        return exit_code
+    if is_report_mode:
+        if payload.get("blocked"):
+            sys.stderr.write(theme.badge("FAIL", str(payload.get("error")), stream=sys.stderr) + "\n")
+            return 1
+        cnt, sub = payload["counters"], payload["submission"]
+        print(theme.badge("PASS", f"Onboarding Report [{payload['visibility_badge']}]: {payload['target_repo']}"))
+        print(
+            f"  • Shield Counters: secrets={cnt['secrets_redacted']}, paths={cnt['paths_anonymized']}, "
+            f"blocked={cnt['blocked_refs']}, private_ids={cnt['private_identifiers_scrubbed']}"
+        )
+        if payload.get("cross_link_line"):
+            print(f"  • Cross-Link: {payload['cross_link_line']}")
+        if sub.get("submitted") and sub.get("issue_url"):
+            print(f"  • Issue Created: {sub['issue_url']}")
+        elif not sub.get("success"):
+            sys.stderr.write(theme.badge("FAIL", str(sub.get("error")), stream=sys.stderr) + "\n")
+        else:
+            print(f"  • Dry-Run Command: {payload['gh_command_str']}")
+        return exit_code
+
+    diag = payload["diagnostics"]
+    topo, doc = diag.get("topology") or {}, diag.get("doctor_checks") or {}
+    print(theme.badge("PASS", f"Onboarding Diagnostics: {ws}"))
+    print(f"  • Harness / Python: {diag['agyis_version']} / {diag['python_runtime']['version']}")
+    print(f"  • Visibility (fail-closed): {payload['visibility']} ({payload['visibility_info']['source']})")
+    print(f"  • Branch / Slug: {topo.get('current_branch') or '-'} / {topo.get('repo_slug') or 'local'}")
+    print(
+        f"  • Doctor: engines={(doc.get('engine_checks') or {}).get('status')} | "
+        f"dup_skills={(doc.get('duplicate_skills') or {}).get('status')} | "
+        f"hooks={(doc.get('hooks_health') or {}).get('status')}"
+    )
+    return 0
+
+
 def cmd_onboard(
     workspace: Union[Path, str, argparse.Namespace] = Path.cwd(),
     lang: Optional[str] = None,
@@ -83,6 +166,18 @@ def cmd_onboard(
     rea: bool = False,
     experimental_rea: bool = False,
     ensure_project: bool = False,
+    update_project: bool = False,
+    diagnose: bool = False,
+    report: bool = False,
+    visibility: Optional[str] = None,
+    mre: bool = False,
+    submit_issue: bool = False,
+    issue_title: Optional[str] = None,
+    target_repo: str = DEFAULT_TARGET_REPO,
+    last_failure_trace: Optional[str] = None,
+    widget: bool = False,
+    surface: Optional[str] = None,
+    artifact_dir: Optional[Union[Path, str]] = None,
 ) -> int:
     """
     Onboards a repository to the Agyis harness runtime.
@@ -124,7 +219,18 @@ def cmd_onboard(
         commit = bool(getattr(args, "commit", False))
         rea = bool(getattr(args, "rea", False))
         experimental_rea = bool(getattr(args, "experimental_rea", False))
-        ensure_project = bool(getattr(args, "ensure_project", False))
+        update_project = bool(getattr(args, "update_project", False))
+        ensure_project = bool(getattr(args, "ensure_project", False)) or update_project
+        diagnose = bool(getattr(args, "diagnose", False))
+        report = bool(getattr(args, "report", False))
+        visibility = getattr(args, "visibility", None)
+        mre = bool(getattr(args, "mre", False))
+        submit_issue = bool(getattr(args, "submit_issue", False))
+        issue_title = getattr(args, "issue_title", None)
+        target_repo = getattr(args, "target_repo", DEFAULT_TARGET_REPO) or DEFAULT_TARGET_REPO
+        widget = bool(getattr(args, "widget", False))
+        surface = getattr(args, "surface", None)
+        artifact_dir = getattr(args, "artifact_dir", None)
     else:
         target_path = Path(workspace)
         if isinstance(skills, str):
@@ -134,6 +240,7 @@ def cmd_onboard(
         effective_prune = False if no_prune else prune_legacy
         allow_dirty = bool(allow_dirty)
         effective_purge_caches = False if no_cache_purge else purge_caches
+        ensure_project = bool(ensure_project or update_project)
 
     ws = target_path.resolve()
     if not ws.exists() or not ws.is_dir():
@@ -143,6 +250,15 @@ def cmd_onboard(
         else:
             sys.stderr.write(theme.badge("FAIL", f"Error: {err_msg}", stream=sys.stderr) + "\n")
         return 1
+
+    if diagnose or report or submit_issue:
+        return _handle_diagnose_or_report(
+            ws, subproject=subproject, config_dir=config_dir, upstream_remote=upstream_remote,
+            diagnose=diagnose, report=report, visibility=visibility, mre=mre,
+            submit_issue=submit_issue, issue_title=issue_title, target_repo=target_repo,
+            last_failure_trace=last_failure_trace, widget=widget, surface=surface,
+            artifact_dir=artifact_dir, json_output=json_output,
+        )
 
     # 1. Probe git topology
     try:
@@ -481,12 +597,13 @@ def cmd_onboard(
 
     # 13a-post. Register workspace in Antigravity project registry when requested
     project_registry_res: Optional[Dict[str, Any]] = None
-    if ensure_project:
+    if ensure_project or update_project:
         project_registry_res = ensure_project_registered(
             ws,
             config_dir=config_dir_path,
             default_branch=topology.active_base_branch,
             dry_run=dry_run,
+            update=True,
         )
 
     # 13b. Atomic commit for onboarded files (--commit or --pr)
@@ -554,42 +671,36 @@ def cmd_onboard(
 
     polluting_files = verify_zero_git_pollution(ws)
 
-    # 14. Return JSON output or formatted terminal summary
-    if json_output:
+    # 14. Return JSON output, widget card, or formatted terminal summary
+    out_data: Optional[Dict[str, Any]] = None
+    if json_output or widget:
         out_data = {
-            "success": True,
-            "workspace": str(ws),
-            "target_workspace": str(subproject_path),
-            "subproject": subproject,
-            "dry_run": dry_run,
-            "stack": effective_stack,
-            "role": effective_role,
-            "rea": rea_enabled,
-            "experimental_rea": rea_enabled,
-            "topology": topology.to_dict(),
-            "harmonize": harm_res.to_dict(),
-            "skills_provisioned": skills_list,
-            "skills_deduplicated": pruned_skills,
-            "caches_purged": purged_caches,
-            "purged_caches": purged_caches,
-            "skipped_caches": skipped_caches,
-            "safety_patch": safety_patch_path,
-            "untracked_warning": untracked_warning,
-            "created_branch": created_branch_name,
-            "planned_branch": planned_branch_name,
-            "database_port_check": db_check,
-            "engine_check": engine_check,
-            "test_manifest": test_manifest_info,
-            "project_registry": project_registry_res,
-            "verification": verification_res,
-            "committed": commit_created,
-            "commit_sha": commit_sha,
-            "polluting_files": polluting_files,
-            "pr_opened": pr_created,
-            "pr_url": pr_url,
-            "pr_message": pr_msg,
-            "message": "Workspace onboarded successfully",
+            "success": True, "workspace": str(ws), "target_workspace": str(subproject_path),
+            "subproject": subproject, "dry_run": dry_run, "stack": effective_stack,
+            "role": effective_role, "rea": rea_enabled, "experimental_rea": rea_enabled,
+            "topology": topology.to_dict(), "harmonize": harm_res.to_dict(),
+            "skills_provisioned": skills_list, "skills_deduplicated": pruned_skills,
+            "caches_purged": purged_caches, "purged_caches": purged_caches,
+            "skipped_caches": skipped_caches, "safety_patch": safety_patch_path,
+            "untracked_warning": untracked_warning, "created_branch": created_branch_name,
+            "planned_branch": planned_branch_name, "database_port_check": db_check,
+            "engine_check": engine_check, "test_manifest": test_manifest_info,
+            "project_registry": project_registry_res, "verification": verification_res,
+            "committed": commit_created, "commit_sha": commit_sha,
+            "polluting_files": polluting_files, "pr_opened": pr_created,
+            "pr_url": pr_url, "pr_message": pr_msg, "message": "Workspace onboarded successfully",
         }
+    if widget and out_data is not None:
+        w_view = build_onboard_widget_data(
+            mode="dry-run" if dry_run else "onboard", workspace=ws, onboard_summary=out_data,
+        )
+        rendered_w = emit_onboard_widget(
+            w_view, surface=surface, artifact_dir=artifact_dir, write_output=not json_output,
+        )
+        out_data["widget"] = rendered_w
+        if not json_output:
+            return 0
+    if json_output and out_data is not None:
         print(json.dumps(out_data, indent=2))
         return 0
 
@@ -635,12 +746,15 @@ def cmd_onboard(
     if project_registry_res:
         proj_action = project_registry_res.get("action")
         proj_id = project_registry_res.get("project_id") or "-"
-        if proj_action == "would_create":
-            print(f"  • Project Registry: [dry-run] Would register project ({proj_id})")
-        elif proj_action == "already_registered":
-            print(f"  • Project Registry: already registered ({proj_id})")
-        elif proj_action == "created":
-            print(f"  • Project Registry: registered ({proj_id})")
+        proj_labels = {
+            "would_create": "[dry-run] Would register project",
+            "would_update": "[dry-run] Would update project",
+            "already_registered": "already registered",
+            "created": "registered",
+            "updated": "updated",
+        }
+        if proj_action in proj_labels:
+            print(f"  • Project Registry: {proj_labels[proj_action]} ({proj_id})")
         else:
             print(f"  • Project Registry: {proj_action} ({project_registry_res.get('error') or proj_id})")
     if db_check and db_check.get("status") == "WARNING":

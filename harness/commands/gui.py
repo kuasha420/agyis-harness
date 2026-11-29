@@ -20,6 +20,8 @@ via the local Chromium DevTools Protocol (CDP) WebSocket:
 from __future__ import annotations
 
 import argparse
+from contextvars import ContextVar
+from dataclasses import dataclass
 import importlib.resources
 import json
 import logging
@@ -29,7 +31,13 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Union
 
+@dataclass
+class _LsEndpointSlot:
+    endpoint: Optional[Dict[str, Any]] = None
+
+
 _logger = logging.getLogger(__name__)
+_WAIT_LS_ENDPOINT_SLOT: ContextVar[Optional[_LsEndpointSlot]] = ContextVar("agyis_wait_ls_endpoint_slot", default=None)
 
 from harness.utils import theme
 
@@ -201,33 +209,57 @@ def inject_trajectory_debug(
             m_port = re.search(r"https?://127\.0\.0\.1:(\d+)", page_url)
             if m_port:
                 candidate_ports.append(int(m_port.group(1)))
+    except CDPConnectionError:
+        raise
+    except (ConnectionResetError, BrokenPipeError) as exc:
+        raise CDPConnectionError(str(exc)) from exc
     except (CDPError, TimeoutError, OSError):
         pass
 
-    # Discover active language_server ConnectRPC port/URL with candidate ports
-    ls_endpoint = discover_language_server_endpoint(candidate_ports=candidate_ports)
+    # Discover active language_server ConnectRPC port/URL with candidate ports (reuse cached endpoint across --wait retries)
+    ls_slot = _WAIT_LS_ENDPOINT_SLOT.get()
+    if ls_slot is not None and ls_slot.endpoint is not None:
+        ls_endpoint = ls_slot.endpoint
+    else:
+        ls_endpoint = discover_language_server_endpoint(candidate_ports=candidate_ports)
+        if ls_slot is not None and ls_endpoint is not None:
+            ls_slot.endpoint = ls_endpoint
     connect_rpc_port = ls_endpoint["port"] if ls_endpoint else None
     connect_rpc_url = ls_endpoint["url"] if ls_endpoint else None
 
-    conversations = get_recent_conversations(brain_dir=brain_dir)
-    if not convo_id:
-        from harness.utils.context import get_active_conversation_id
-
-        active_cid = get_active_conversation_id() if brain_dir is None else "default"
-        if active_cid and active_cid != "default":
-            convo_id = active_cid
-        elif conversations:
-            convo_id = str(conversations[0].get("id") or "").strip()
+    no_popup_boot = (not open_view) and (not toggle)
+    if no_popup_boot:
+        conversations = []
+        trajectory_data = {
+            "conversation_id": "",
+            "steps": [],
+            "checkpoints": [],
+            "subagent_trajectories": {},
+            "step_count": 0,
+        }
+        hud_convo_id = ""
+        convo_id = convo_id or ""
+    else:
+        conversations = get_recent_conversations(brain_dir=brain_dir)
         if not convo_id:
-            convo_id = "active-session"
+            from harness.utils.context import get_active_conversation_id
 
-    # 2. Load trajectory data
-    resolved_parent_id = parent_convo_id if (parent_convo_id and convo_id != parent_convo_id) else None
-    trajectory_data = load_conversation_trajectory(convo_id, brain_dir=brain_dir, parent_id=resolved_parent_id)
+            active_cid = get_active_conversation_id() if brain_dir is None else "default"
+            if active_cid and active_cid != "default":
+                convo_id = active_cid
+            elif conversations:
+                convo_id = str(conversations[0].get("id") or "").strip()
+            if not convo_id:
+                convo_id = "active-session"
+
+        # 2. Load trajectory data
+        resolved_parent_id = parent_convo_id if (parent_convo_id and convo_id != parent_convo_id) else None
+        trajectory_data = load_conversation_trajectory(convo_id, brain_dir=brain_dir, parent_id=resolved_parent_id)
+        hud_convo_id = convo_id
 
     # 3. Build in-situ Trajectory Debug HUD script
     hud_script = build_trajectory_hud_script(
-        convo_id=convo_id,
+        convo_id=hud_convo_id,
         trajectory_data=trajectory_data,
         conversations=conversations,
         open_view=open_view,
@@ -241,6 +273,10 @@ def inject_trajectory_debug(
     persistent_script = _load_gui_asset("hotkey_persistent.js").replace("/* __HOTKEY_SCRIPT__ */", hotkey_script)
     try:
         client.send_command("Page.addScriptToEvaluateOnNewDocument", {"source": persistent_script})
+    except CDPConnectionError:
+        raise
+    except (ConnectionResetError, BrokenPipeError) as exc:
+        raise CDPConnectionError(str(exc)) from exc
     except (CDPError, TimeoutError, OSError) as exc:
         _logger.debug("addScriptToEvaluateOnNewDocument failed: %s", exc)
 
@@ -249,6 +285,10 @@ def inject_trajectory_debug(
             port_val = json.dumps(connect_rpc_port)
             url_val = json.dumps(connect_rpc_url)
             client.evaluate(f"window.__AGYIS_CONNECT_PORT__ = {port_val}; window.__AGYIS_CONNECT_URL__ = {url_val};")
+        except CDPConnectionError:
+            raise
+        except (ConnectionResetError, BrokenPipeError) as exc:
+            raise CDPConnectionError(str(exc)) from exc
         except (CDPError, TimeoutError, OSError) as exc:
             _logger.debug("Setting ConnectRPC globals failed: %s", exc)
 
@@ -260,6 +300,10 @@ def inject_trajectory_debug(
     )
     try:
         client.evaluate(flags_expr)
+    except CDPConnectionError:
+        raise
+    except (ConnectionResetError, BrokenPipeError) as exc:
+        raise CDPConnectionError(str(exc)) from exc
     except (CDPError, TimeoutError, OSError) as exc:
         _logger.debug("Setting localStorage developer flags failed: %s", exc)
 
@@ -442,104 +486,107 @@ def cmd_gui(args: argparse.Namespace) -> int:
     last_phase = "port"  # "port", "connection", "page", "injection"
     last_error: Optional[Exception] = None
     first_pass = True
+    ls_slot_token = _WAIT_LS_ENDPOINT_SLOT.set(_LsEndpointSlot())
+    try:
+        while first_pass or time.time() < deadline:
+            first_pass = False
+            try:
+                last_phase = "port"
+                port, browser_target = get_devtools_active_port(port_file)
 
-    while first_pass or time.time() < deadline:
-        first_pass = False
-        try:
-            last_phase = "port"
-            port, browser_target = get_devtools_active_port(port_file)
+                last_phase = "connection"
+                targets = get_cdp_targets(port, timeout=min(timeout, 2.0))
 
-            last_phase = "connection"
-            targets = get_cdp_targets(port, timeout=min(timeout, 2.0))
+                last_phase = "page"
+                cur_target = find_page_target(targets)
+                if not cur_target or not cur_target.get("webSocketDebuggerUrl"):
+                    raise CDPTargetNotFoundError(f"No active Antigravity page target found on 127.0.0.1:{port}")
 
-            last_phase = "page"
-            cur_target = find_page_target(targets)
-            if not cur_target or not cur_target.get("webSocketDebuggerUrl"):
-                raise CDPTargetNotFoundError(f"No active Antigravity page target found on 127.0.0.1:{port}")
+                if wait is not None and wait > 0:
+                    target_url = cur_target.get("url", "")
+                    if target_url.startswith("about:blank") or "127.0.0.1:" not in target_url:
+                        raise CDPTargetNotFoundError(f"Page target not fully hydrated ({target_url})")
 
-            if wait is not None and wait > 0:
-                target_url = cur_target.get("url", "")
-                if target_url.startswith("about:blank") or "127.0.0.1:" not in target_url:
-                    raise CDPTargetNotFoundError(f"Page target not fully hydrated ({target_url})")
-
-                # If waiting and page title is still empty (splash phase), await window hydration
-                target_title = (cur_target.get("title") or "").strip()
-                if not target_title and (deadline - time.time()) > 2.0:
-                    raise CDPTargetNotFoundError(
-                        f"Page target title not yet populated ({target_url}), awaiting window hydration"
-                    )
-
-            target = cur_target
-
-            # 2. Trajectory Debug Injection inside retry loop
-            if do_trajectory:
-                last_phase = "injection"
-                ws_url = target["webSocketDebuggerUrl"]
-                client = CDPWebSocketClient(timeout=timeout)
-                try:
-                    client.connect(ws_url)
-                    trajectory_result = inject_trajectory_debug(
-                        client,
-                        toggle=do_toggle,
-                        open_view=(not no_popup),
-                    )
-                finally:
-                    client.close()
-
-            # 3. HUD Injection / Removal
-            if do_hud or do_hud_remove:
-                last_phase = "injection"
-                ws_url = target["webSocketDebuggerUrl"]
-                client = CDPWebSocketClient(timeout=timeout)
-                try:
-                    client.connect(ws_url)
-                    if do_hud_remove:
-                        hud_result = inject_telemetry_hud(client, tokens=0, remove=True)
-                    else:
-                        from harness.hooks.token_proximity_guard import (
-                            get_active_conversation_token_velocity,
-                            get_active_conversation_tokens,
-                            get_conversations_dir,
+                    # If waiting and page title is still empty (splash phase), await window hydration
+                    target_title = (cur_target.get("title") or "").strip()
+                    if not target_title and (deadline - time.time()) > 2.0:
+                        raise CDPTargetNotFoundError(
+                            f"Page target title not yet populated ({target_url}), awaiting window hydration"
                         )
-                        from harness.utils.context import get_active_conversation_id
 
-                        c_id = get_active_conversation_id() or os.environ.get("CONVERSATION_ID")
-                        if not c_id:
-                            c_dir = get_conversations_dir()
-                            if c_dir.is_dir():
-                                dbs = sorted([f for f in c_dir.glob("*.db") if not f.name.endswith(".tmp")], key=lambda f: f.stat().st_mtime, reverse=True)
-                                if dbs:
-                                    c_id = dbs[0].stem
-                        c_id = c_id or "default"
-                        vel = get_active_conversation_token_velocity(c_id)
-                        t_cnt = vel.get("tokens", 0)
-                        if t_cnt <= 0:
-                            t_cnt = get_active_conversation_tokens(c_id)
-                        mins_left = vel.get("mins_to_compaction")
-                        if mins_left is None:
-                            mins_left = vel.get("mins_to_50k")
-                        hud_result = inject_telemetry_hud(
+                target = cur_target
+
+                # 2. Trajectory Debug Injection inside retry loop
+                if do_trajectory:
+                    last_phase = "injection"
+                    ws_url = target["webSocketDebuggerUrl"]
+                    client = CDPWebSocketClient(timeout=timeout)
+                    try:
+                        client.connect(ws_url)
+                        trajectory_result = inject_trajectory_debug(
                             client,
-                            tokens=t_cnt,
-                            burn_rate=vel.get("burn_rate_tokens_per_min", 0.0),
-                            mins_to_compaction=mins_left,
-                            velocity_tier=vel.get("velocity_tier"),
-                            remove=False,
+                            toggle=do_toggle,
+                            open_view=(not no_popup),
                         )
-                finally:
-                    client.close()
+                    finally:
+                        client.close()
 
-            # Successfully completed required actions
-            break
-        except Exception as exc:
-            last_error = exc
-            if time.time() < deadline:
-                if verbose:
-                    sys.stderr.write(f"[agyis gui] Retrying after {last_phase} error: {exc}\n")
-                    sys.stderr.flush()
-                time.sleep(0.5)
-                continue
-            break
+                # 3. HUD Injection / Removal
+                if do_hud or do_hud_remove:
+                    last_phase = "injection"
+                    ws_url = target["webSocketDebuggerUrl"]
+                    client = CDPWebSocketClient(timeout=timeout)
+                    try:
+                        client.connect(ws_url)
+                        if do_hud_remove:
+                            hud_result = inject_telemetry_hud(client, tokens=0, remove=True)
+                        else:
+                            from harness.hooks.token_proximity_guard import (
+                                get_active_conversation_token_velocity,
+                                get_active_conversation_tokens,
+                                get_conversations_dir,
+                            )
+                            from harness.utils.context import get_active_conversation_id
+
+                            c_id = get_active_conversation_id() or os.environ.get("CONVERSATION_ID")
+                            if not c_id:
+                                c_dir = get_conversations_dir()
+                                if c_dir.is_dir():
+                                    dbs = sorted([f for f in c_dir.glob("*.db") if not f.name.endswith(".tmp")], key=lambda f: f.stat().st_mtime, reverse=True)
+                                    if dbs:
+                                        c_id = dbs[0].stem
+                            c_id = c_id or "default"
+                            vel = get_active_conversation_token_velocity(c_id)
+                            t_cnt = vel.get("tokens", 0)
+                            if t_cnt <= 0:
+                                t_cnt = get_active_conversation_tokens(c_id)
+                            mins_left = vel.get("mins_to_compaction")
+                            if mins_left is None:
+                                mins_left = vel.get("mins_to_50k")
+                            hud_result = inject_telemetry_hud(
+                                client,
+                                tokens=t_cnt,
+                                burn_rate=vel.get("burn_rate_tokens_per_min", 0.0),
+                                mins_to_compaction=mins_left,
+                                velocity_tier=vel.get("velocity_tier"),
+                                remove=False,
+                            )
+                    finally:
+                        client.close()
+
+                # Successfully completed required actions
+                break
+            except Exception as exc:
+                last_error = exc
+                if time.time() < deadline:
+                    if verbose:
+                        sys.stderr.write(f"[agyis gui] Retrying after {last_phase} error: {exc}\n")
+                        sys.stderr.flush()
+                    time.sleep(0.5)
+                    continue
+                break
+    finally:
+        _WAIT_LS_ENDPOINT_SLOT.reset(ls_slot_token)
 
     success = (trajectory_result is not None) if do_trajectory else ((hud_result is not None) if (do_hud or do_hud_remove) else (target is not None and bool(target.get("webSocketDebuggerUrl"))))
 

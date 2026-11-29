@@ -17,6 +17,7 @@ This operational runbook governs non-destructive execution suspension across roo
 2. [Living Artifact Standard](#2-living-artifact-standard)
 3. [Bilateral Handshake Protocol](#3-bilateral-handshake-protocol)
 4. [Bilateral Resumption Protocol](#4-bilateral-resumption-protocol)
+5. [Tiered Native UX and Surface Adaptation](#5-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -123,3 +124,16 @@ To resume a quiescent swarm:
 
 ### Cross-Session Warm Handoff (`/crosstalk`)
 - When handing off a parked workspace into a fresh top-level thread or sibling project instead of resuming in-place, run `agyis crosstalk handoff --new --include-checkpoint --dry-run` (then `--send` after preflight review) and inspect `agyis crosstalk status`.
+
+---
+
+## 5. Tiered Native UX and Surface Adaptation
+
+Emit quiescence and resumption briefings using surface-aware `harness.ux` primitives while keeping intra-session roles on `1x` built-in dispatch (`TypeName="self"` / `"research"` + `[AGYIS-ROLE: <role>]`):
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | `<agent-embed src="file:///.../status_board.html"></agent-embed>` + `crosstalk_constellation.html` | Clickable `[<role> (<id>)](conversation://<id>)` + `[PARKED_STATE.md](file:///.../PARKED_STATE.md)` + `[pause_gate.json](file:///.../pause_gate.json)` | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Crisp plain-Unicode worker quiescence table | Plain `agy --conversation <id>` commands (no `<agent-embed>` noise) | `agyis status --widget --surface cli` |
+
+- For multi-repo or multi-thread swarm parking views on Desktop, pair with `agyis crosstalk widget --kind constellation --artifact-dir <artifactDir> --write`.

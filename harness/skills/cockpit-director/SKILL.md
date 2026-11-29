@@ -87,7 +87,9 @@ For full pipeline paths, invariant boundaries, and topology diagrams, see [Fligh
 Communication in Track C is partitioned into two orthogonal, non-interfering planes (see [Dual-Plane Communication Diagram](references/flight-control-diagrams.md#2-dual-plane-communication-topology)):
 
 ### 4.1 Plane 1: Human-in-the-Loop Operator Channel
-1. **Concise Presentation**: Clean markdown, structured comparison tables, and Mermaid flowcharts. Zero dense code dumps or raw terminal logs.
+1. **Concise Presentation & Tiered Native UX**:
+   - **Desktop App (`is_desktop_surface() == True`)**: Emit compact monochrome `<agent-embed>` widgets via `agyis status --widget --artifact-dir <artifactDir> --write` (`status_board.html`) and `agyis crosstalk widget --kind constellation --artifact-dir <artifactDir> --write` (`crosstalk_constellation.html`) for multi-worker/multi-thread views, paired with clickable `[<title>](conversation://<id>)` pills (`harness.ux.conversation_pill`) and `[<artifact>](file://...)` links.
+   - **CLI / Headless (`is_desktop_surface() == False`)**: Emit crisp plain-Unicode status tables, Mermaid flowcharts, and `agy --conversation <id>` resume hints (`agyis status --widget --surface cli`), suppressing `<agent-embed>` HTML and `conversation://` noise. Zero dense code dumps or raw terminal logs.
 2. **Artifact-First Proposals (PSL-INV-005 & ADR-012)**: Non-trivial architectural changes must immediately crystallize into an interactive `implementation_plan.md` artifact.
 3. **Dynamic Sliding Aperture**: High resolution for immediate active milestone; medium resolution for near-future boundaries; low resolution for long-term vision.
 4. **Proactive Confirmation Gates (PSL-INV-005)**: Pause for explicit confirmation before git resets (`git reset --hard`), branch force-pushes, file deletions, or service restarts.
@@ -148,6 +150,8 @@ The Cockpit Flight Director leverages deterministic CLI commands to govern the s
 # 📊 Cockpit Flight Deck Status & Swarm Continuity (Anti-Code-Monkey Trap)
 agyis cockpit status                          # Print attention horizon, active stage, and subagent telemetry
 agyis cockpit status --json                   # Machine-readable flight deck status
+agyis status --widget --artifact-dir <artifactDir> --write # Render Desktop <agent-embed> status board (or CLI summary)
+agyis crosstalk widget --kind constellation --artifact-dir <artifactDir> --write # Multi-thread constellation widget
 agyis subagents --liveness                    # Deterministic delegate heartbeat & liveness inspection
 agyis subagents --liveness --stale-threshold 180 # Custom staleness threshold (default: 300s)
 agyis subagents --liveness --json             # Machine-readable liveness ledger for automated audits

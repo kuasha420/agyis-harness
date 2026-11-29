@@ -144,6 +144,7 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "code-review",
         "psl-audit-toolkit",
         "crosstalk",
+        "onboard",
     ],
     "ladder": [
         "specialist-roles",
@@ -163,6 +164,7 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "milestone-handoff",
         "git-worktree-ops",
         "crosstalk",
+        "onboard",
     ],
     "pause-resume": [
         "pause",
