@@ -53,8 +53,8 @@ These operational rules govern cognitive discipline, epistemic honesty, and arch
    - Do not repeatedly call `read_file` on the same slice or repeat identical search queries.
    - Never poll `manage_task(Action='status')` or tail background logs (`tail`, `cat`); emit one concise update and await reactive wakeup (`swarm_wait` or turn completion).
 3. **Single-Source `.agents/` Hygiene & Delegation**:
-   - Maintain single-source `.agents/` skills, rules, and agent specs via symlinks rather than duplicating global plugin skills locally.
-   - Exhaust native tool/CLI flags before inspecting internals or monkeypatching, and delegate broad sweeps, parallel research, and multi-phase refactors to specialist subagents or swarm workers in isolated workspaces (`workspace:"share"` or `"branch"`).
+   - Maintain single-source `.agents/` skills and rules via symlinks rather than duplicating global plugin skills locally (`antigravity-cli#1876`).
+   - Exhaust native tool/CLI flags before inspecting internals or monkeypatching, and delegate broad sweeps, parallel research, and multi-phase refactors at **`1x` standard quota** via built-in `research` (pure read-only) or `self` (`Workspace="share"` or `"branch"`), `run_workflow`, and `/crosstalk` using `[AGYIS-ROLE: <role>]` Turn-0 role pinning (`specialist-roles` skill) — NEVER ship or dispatch custom `.agents/agents/*.md` files, which incur a `2.6–4x` quota tax (`antigravity-cli#1890`).
    - For horizontal context succession or cross-project handoffs (`/crosstalk`), enforce strict secret/path sanitization, `.dirtyroom/` cleanroom quarantine, hop ceilings, and non-destructive soft-archiving.
 
 ---
@@ -77,8 +77,8 @@ These operational rules govern cognitive discipline, epistemic honesty, and arch
    - Code authors never certify their own diffs; multi-phase engineering changes traverse independent diff review and QA verification against committed revisions.
 2. **Zero Coordinator Code Thrash**:
    - Orchestrators and flight directors decompose milestones, govern artifacts, and route defect ledgers without directly mutating product code.
-3. **Tool Ceiling & Canonical `v2.34+` Specs**:
-   - Agent specifications must declare `<=20` tools drawn exclusively from canonical `v2.34+` platform tools (never obsolete v1 names or static MCP tool names), enabling MCP via `inheritMcp`/`mcpServers`.
+3. **Role-Pinned Built-In Dispatch (`1x` Quota) & Tool Ceiling**:
+   - Execute specialist roles via built-in `research` or `self` (`[AGYIS-ROLE: <role>]` Turn-0 markers from `specialist-roles` / `agyis agents prompt <role>`) at `1x` quota rather than creating custom `.md` agent definitions (`antigravity-cli#1890`); legacy external custom specs must declare `<=20` tools drawn exclusively from canonical `v2.34+` platform tools (never obsolete v1 names or static MCP tool names), enabling MCP via `inheritMcp`/`mcpServers`.
 4. **Truthful Delegate Liveness**:
    - Verify delegate heartbeats and on-disk transition artifacts (`agyis subagents --liveness`) before reporting milestone progress.
 

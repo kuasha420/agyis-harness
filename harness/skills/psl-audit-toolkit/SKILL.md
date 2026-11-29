@@ -88,3 +88,6 @@ for r in c.fetchall():
 
 ### Cross-Session Handoff (`/crosstalk`)
 When sharing empirical audit summaries across workspaces or continuing a deep session in a fresh thread, use `agyis crosstalk handoff` (`--dry-run` first) to redact local paths/tokens automatically and link source threads with clickable `conversation://` pills.
+
+### Quota Burn Telemetry (`antigravity-cli#1890`)
+Audit custom `.md` subagent tax (`2.6–4x` per token vs `1x` for built-in `self`/`research` + `specialist-roles`, confirmed by `@yaoshengzhe` in [`#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)) in local session stores (`agyis audit sync-check`, `conversation_summaries.db`, `data/telemetry.db`) to verify child delegations carry `[AGYIS-ROLE: <role>]` without spawning custom agent personas.

@@ -8,7 +8,7 @@
 **Document Identifier**: `PSL-SPEC-2026-COCKPIT-DIRECTOR-001`  
 **Classification**: Authoritative System Living Contract & Track C Standard  
 **Governing ADRs**: ADR-012 (Artifact-First Planning), ADR-013 (Terminal Invariants), ADR-014 (Product vs. Project Bifurcation), ADR-015 (Clean-Room Testing & Verification), ADR-028 (Cleanroom Reconstruction), ADR-031A (Native Orchestration Alignment), ADR-032 (Tool-Native Primacy & Anti-Polling)  
-**System Target**: Google Antigravity (`Desktop v2.34.0+`, `agy v1.5.15`, `IDE v2.8.0`, Gemini 4 `512k`/`1M`) & Agyis Harness (`agyis-harness v1.2.0`)  
+**System Target**: Google Antigravity (`Desktop v2.34.0+`, `agy v1.5.15`, `IDE v2.8.0`, Gemini 4 `512k`/`1M`) & Agyis Harness (`agyis-harness v1.2.1`)  
 **Status**: APPROVED & LOCKED  
 **Date**: November 27, 2026  
 
@@ -18,7 +18,7 @@
 
 In enterprise-scale, autonomous software engineering (SWE), multi-agent systems routinely degrade when the root conversational interface attempts to execute continuous code edits, raw file mutations, and dense debugging loops directly in the primary context window. 
 
-Under the **Track C (Long-Horizon Autonomous Engineering)** operational regime, this document (`cockpit-director.md`) codifies the non-negotiable living contract governing root pairing sessions between human software architects and the **Agyis Cockpit Flight Director** (`cockpit_director` / `agyis_coordinator`).
+Under the **Track C (Long-Horizon Autonomous Engineering)** operational regime, this document (`cockpit-director.md`) codifies the non-negotiable living contract governing root pairing sessions between human software architects and the **Agyis Cockpit Flight Director** (`cockpit_director` / `[AGYIS-ROLE: coordinator]`).
 
 ```mermaid
 flowchart TD
@@ -34,15 +34,15 @@ flowchart TD
         FD --- CONFIRM
     end
 
-    subgraph SpecialistLadder["Agyis Subagent Ladder (Isolated Worktrees & Execution Contexts)"]
-        COORD["agyis_coordinator<br/>(Assembly Line Lead)"]
-        INV["agyis_investigator<br/>(Forensic RCA & Scratch Tests)"]
-        PLANNER["agyis_planner<br/>(Dependency & Architecture Plan)"]
-        BUILD["agyis_builder<br/>(Laser Executioner)"]
-        REV["agyis_reviewer<br/>(The Hammer: Rule Audit)"]
-        CUST["agyis_custodian<br/>(DRY Staging & HEAD Git Commit)"]
-        AUD["agyis_auditor<br/>(Victory Auditor: Sub-Second Benchmarks)"]
-        ARCH["agyis_architect<br/>(Deep Hybrid Systems Lead)"]
+    subgraph SpecialistLadder["Agyis 1x Subagent Ladder (Built-In self/research + [AGYIS-ROLE: *])"]
+        COORD["[AGYIS-ROLE: coordinator]<br/>(Assembly Line Lead, self)"]
+        INV["[AGYIS-ROLE: investigator]<br/>(Forensic RCA & Scratch Tests, research)"]
+        PLANNER["[AGYIS-ROLE: planner]<br/>(Dependency & Architecture Plan, research)"]
+        BUILD["[AGYIS-ROLE: builder]<br/>(Laser Executioner, self)"]
+        REV["[AGYIS-ROLE: reviewer]<br/>(The Hammer: Rule Audit, self)"]
+        CUST["[AGYIS-ROLE: custodian]<br/>(DRY Staging & HEAD Git Commit, self)"]
+        AUD["[AGYIS-ROLE: auditor]<br/>(Victory Auditor: Sub-Second Benchmarks, self)"]
+        ARCH["[AGYIS-ROLE: architect]<br/>(Deep Hybrid Systems Lead, self)"]
     end
 
     OP <-->|"High-Level Strategic Direction & Options (Plane 1)"| FD
@@ -78,7 +78,7 @@ The Cockpit Flight Director is bound by an absolute prohibition against continuo
 
 ### 1.1 Forbidden Root Anti-Patterns
 1. **Zero Code File Mutation (`PSL-INV-006`)**: The Flight Director must never call `edit_file` or `write_file` on product source files (`harness/**`, `src/**`, `lib/**`, `tests/**`). Direct code mutations are deterministically blocked by the PreToolUse `anti_drift_hook` for flight director roles.
-2. **Zero Dense In-Line Debugging**: The Flight Director must never analyze 500-line compiler errors, test failure stack traces, or binary coredumps in the root context. Diagnostic analysis belongs exclusively in Tier 2 scratch scripts executed by `agyis_investigator`.
+2. **Zero Dense In-Line Debugging**: The Flight Director must never analyze 500-line compiler errors, test failure stack traces, or binary coredumps in the root context. Diagnostic analysis belongs exclusively in Tier 2 scratch scripts executed by `[AGYIS-ROLE: investigator]` (`TypeName="research"` or `"self"`).
 3. **Zero Standalone Terminal Bash One-Liners (`PSL-INV-003`)**: Complex shell logic, multi-command pipelines, and sed/awk manipulations must never be executed via bash `-c` in root turns. Operational scripts must be written to `<appDataDir>/brain/<id>/scratch/` and executed as hermetic files.
 4. **Zero Exploration Sweeps (`PSL-INV-004`)**: The Flight Director must never execute unbounded `run_command` (`find`/`rg`/`ls`) sweeps across the repository.
 
@@ -86,7 +86,7 @@ The Cockpit Flight Director is bound by an absolute prohibition against continuo
 Root pairing context is preserved strictly for:
 1. **High-Level Strategic Direction**: Milestone decomposition, requirements clarification, domain modeling, and user journey synthesis.
 2. **Human-in-the-Loop Steering**: Reviewing architectural options with the human operator, evaluating trade-offs, and seeking explicit confirmation on irreversible operations.
-3. **Subagent Ladder Dispatch & Governance**: Invoking specialized subagent pipelines (`agyis_planner`, `agyis_investigator`, `agyis_builder`, etc.), monitoring milestone progress via reactive wakeups, and enforcing the Dual-Auditor Gate.
+3. **Subagent Ladder Dispatch & Governance (`1x` Standard Quota per `#1890`)**: Invoking specialized role pipelines via built-in `research` / `self` carrying Turn-0 `[AGYIS-ROLE: <role>]` headers (`planner`, `investigator`, `builder`, `reviewer`, `custodian`, `auditor`, `architect`, `coordinator` from `specialist-roles` / `agyis agents prompt`), monitoring milestone progress via reactive wakeups, and enforcing the Dual-Auditor Gate without incurring custom-agent `2.6–4x` quota multipliers.
 4. **Living Artifact Maintenance**: Updating `implementation_plan.md`, `project_ledger.md`, and `roadmap.md` (<50 lines retroactive compaction).
 
 ---
@@ -99,18 +99,18 @@ When the operator presents an objective, defect, or architectural mandate, the C
 flowchart TD
     START["Operator Objective / Trigger"] --> CLASS{"Classify Signature"}
 
-    CLASS -- "Bug / Regression" --> WA["Workflow A: agyis_investigator (RCA First)"]
-    CLASS -- "New Feature Milestone" --> WB["Workflow B: agyis_planner (Plan First)"]
-    CLASS -- "Single-Phase Task" --> WC["Workflow C: agyis_builder (Direct Execution)"]
-    CLASS -- "Cross-Module Overhaul" --> WD["Workflow D: agyis_architect (Deep Hybrid)"]
-    CLASS -- "Auditor QA Failure" --> WE["Workflow E: agyis_investigator (Heisenbug)"]
-    CLASS -- "Macro Build Break" --> WF["Workflow F: agyis_architect -> investigator"]
-    CLASS -- "Landscape Research" --> WG["Workflow G: agyis_coordinator (Parallel Fan-out)"]
-    CLASS -- "Cleanroom Spec Audit" --> WH["Workflow H: agyis_investigator (Ledger Audit)"]
-    CLASS -- "Branch Merge & Reconciliation" --> WI["Workflow I: agyis_architect (Golden Worktree)"]
+    CLASS -- "Bug / Regression" --> WA["Workflow A: [AGYIS-ROLE: investigator] (RCA First, research)"]
+    CLASS -- "New Feature Milestone" --> WB["Workflow B: [AGYIS-ROLE: planner] (Plan First, research)"]
+    CLASS -- "Single-Phase Task" --> WC["Workflow C: [AGYIS-ROLE: builder] (Direct Execution, self)"]
+    CLASS -- "Cross-Module Overhaul" --> WD["Workflow D: [AGYIS-ROLE: architect] (Deep Hybrid, self)"]
+    CLASS -- "Auditor QA Failure" --> WE["Workflow E: [AGYIS-ROLE: investigator] (Heisenbug, research)"]
+    CLASS -- "Macro Build Break" --> WF["Workflow F: [AGYIS-ROLE: architect] -> investigator"]
+    CLASS -- "Landscape Research" --> WG["Workflow G: [AGYIS-ROLE: coordinator] (Parallel Fan-out, self)"]
+    CLASS -- "Cleanroom Spec Audit" --> WH["Workflow H: [AGYIS-ROLE: investigator] (Ledger Audit, research)"]
+    CLASS -- "Branch Merge & Reconciliation" --> WI["Workflow I: [AGYIS-ROLE: architect] (Golden Worktree, self)"]
     CLASS -- "Out-of-Band Sign-Off" --> WJ["Workflow J: Dual-Auditor Council (HEAD Audit)"]
-    CLASS -- "Issue & Epic Sync" --> WK["Workflow K: agyis_custodian (gh CLI Governance)"]
-    CLASS -- "Fuzzing & Hardening" --> WL["Workflow L: agyis_investigator + builder"]
+    CLASS -- "Issue & Epic Sync" --> WK["Workflow K: [AGYIS-ROLE: custodian] (gh CLI Governance, self)"]
+    CLASS -- "Fuzzing & Hardening" --> WL["Workflow L: [AGYIS-ROLE: investigator] + builder"]
 
     WA --> COORD_PIPE["Subagent Assembly Pipeline"]
     WB --> COORD_PIPE
@@ -128,20 +128,20 @@ flowchart TD
 
 ### 2.1 The Master Routing Decision Matrix
 
-| Workflow Profile & Signature | Starting Specialist | Pipeline Route | Critical Invariants & Tool Boundaries | Primary Deliverable Artifact | Escalation / Verification Criterion |
+| Workflow Profile & Signature | Starting Role (`1x` Built-In) | Pipeline Route | Critical Invariants & Tool Boundaries | Primary Deliverable Artifact | Escalation / Verification Criterion |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **A. Bug Report / Test Regression / Silent Failure** | `agyis_investigator` | `Investigator` $\rightarrow$ `Planner` $\rightarrow$ `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Strict Read-Only on Code**: Must author a deterministic reproduction script in scratch (`scratch/reproduce_*.py`) before writing any fix. | `rca_report.md` + `reproduce_bug.py` | Reproduction script must fail pre-fix and pass post-fix. |
-| **B. New Feature / Multi-File Milestone** | `agyis_planner` | `Planner` $\rightarrow$ `Coordinator Lock-In` $\rightarrow$ `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Zero Speculative Code**: Evaluates imports, architecture, and contracts without touching source code. Drafts interactive implementation plan. | `implementation_plan.md` | Explicit operator approval via `RequestFeedback: true`. |
-| **C. Well-Defined Single-Phase Task** | `agyis_builder` | `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Laser Executioner**: Single contiguous replacements (`edit_file`). Zero scope creep. Self-verifies locally. | In-flight diff + local test pass | Targeted unit tests pass exit 0 prior to Gate 1. |
-| **D. Cross-Module Architectural Overhaul** | `agyis_architect` | `Architect` (delegates sub-parts) $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Deep Hybrid Orchestration**: Combines implementation with delegation to `agyis_planner` and `agyis_builder` to stay clear of the `70%/90%` scaled compaction runway (`512k`/`1M`). | Clean multi-module pull request / diff | Architectural fitness (`agyis audit aff`) and boundary invariants hold. |
-| **E. Heisenbug during Auditor QA Gate** | `agyis_investigator` | `Auditor (FAIL)` $\rightarrow$ `Investigator (RCA)` $\rightarrow$ `Builder (Fix)` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Anti-Bypass Invariant**: Under no circumstances may an Auditor failure bypass Hammer re-review or Custodian commit gate after remediation. | `heisenbug_rca.md` | Full Cycle re-certification on committed HEAD. |
-| **F. Obscure Regression during Macro Build** | `agyis_architect` | `Architect` $\rightarrow$ `Investigator (RCA)` $\rightarrow$ `Architect` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Architect-to-Investigator Delegation**: Pause macro edits on unexpected test breaks and delegate RCA to `agyis_investigator` instead of guess-editing. | `scratch/reproduce_*.py` + `rca_report.md` | Isolated deterministic reproducer before resuming build. |
-| **G. Multi-Track Parallel Research / Landscape Mapping** | `agyis_coordinator` | `Coordinator` $\rightarrow$ Fan-out parallel `agyis_planner` / `agyis_investigator` $\rightarrow$ `Coordinator Synthesis` | **Context Preservation (ADR-025)**: Independent research tracks run in parallel contexts without cross-contamination. Results chiseled into markdown. | `research_synthesis.md` / `track_*.md` | Reactive wakeup barrier join across all research tracks. |
-| **H. Cleanroom Specification Audit & Gap Ledger** | `agyis_investigator` | `Investigator` (Cleanroom Auditor) $\rightarrow$ `Coordinator` $\rightarrow$ `Builder` / `Swarm` | **Zero Production Mutation**: Evaluates baseline revision line-by-line against formal ACs. Documents gaps in `COMPLETION_LEDGER.md`. | `COMPLETION_LEDGER.md` | `agyis verify --spec` and cleanroom obligation checks pass. |
-| **I. Cross-Branch Golden Merge & Reconciliation** | `agyis_architect` | `Architect` (Synthesizer) $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Hermetic Worktree Isolation**: Reconciles divergent branches in a dedicated worktree and runs the cross-test matrix. | Clean unified commit on target branch | Zero merge regressions across full test matrix. |
-| **J. Out-of-Band Victory Certification Council** | `agyis_auditor` + `agyis_reviewer` | `Auditor` (Hermetic Benchmarks) + `Reviewer` (8 Invariants) $\rightarrow$ Dual Sign-Off | **Dual-Auditor Gate (`PSL-INV-006`)**: Independent auditors evaluate a clean committed revision on HEAD; never trust self-certification. | `victory_audit_report.md` | Signed dual verdict (`agyis audit certify` / Gate 2). |
-| **K. Milestone Governance & GitHub Issue Curation** | `agyis_custodian` | `Flight Director` / `Coordinator` $\rightarrow$ `Custodian` (Issue Formulation & Epic Sync via `gh` CLI) | **Zero Repository Document Pollution (AC5)**: Strictly zero scratch or progress notes in git tree; deterministic `gh` CLI sync. | GitHub Issues + Parent Epic Comment | `gh issue view` confirms tracked deliverables cleanly closed. |
-| **L. Adversarial Fuzzing & Stress Hardening Battery** | `agyis_builder` / `agyis_investigator` | `Investigator` (Fuzzing Vectors) $\rightarrow$ `Builder` (Adversarial Tests) $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Zero Error Swallowing & Sub-Second SLA**: Concurrency lock timeouts ($\le 0.5$s), corrupted inputs, and binary stream bursts execute hermetically in $<1.0$s. | `tests/test_*_adversarial.py` | Fail-open invariants proven under adversarial harness tests. |
+| **A. Bug Report / Test Regression / Silent Failure** | `[AGYIS-ROLE: investigator]` (`research`) | `Investigator` $\rightarrow$ `Planner` $\rightarrow$ `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Strict Read-Only on Code**: Must author a deterministic reproduction script in scratch (`scratch/reproduce_*.py`) before writing any fix. | `rca_report.md` + `reproduce_bug.py` | Reproduction script must fail pre-fix and pass post-fix. |
+| **B. New Feature / Multi-File Milestone** | `[AGYIS-ROLE: planner]` (`research`) | `Planner` $\rightarrow$ `Coordinator Lock-In` $\rightarrow$ `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Zero Speculative Code**: Evaluates imports, architecture, and contracts without touching source code. Drafts interactive implementation plan. | `implementation_plan.md` | Explicit operator approval via `RequestFeedback: true`. |
+| **C. Well-Defined Single-Phase Task** | `[AGYIS-ROLE: builder]` (`self`) | `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Laser Executioner**: Single contiguous replacements (`edit_file`). Zero scope creep. Self-verifies locally. | In-flight diff + local test pass | Targeted unit tests pass exit 0 prior to Gate 1. |
+| **D. Cross-Module Architectural Overhaul** | `[AGYIS-ROLE: architect]` (`self`) | `Architect` (delegates sub-parts) $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Deep Hybrid Orchestration**: Combines implementation with delegation to `[AGYIS-ROLE: planner]` (`research`) and `[AGYIS-ROLE: builder]` (`self`) to stay clear of the `70%/90%` scaled compaction runway (`512k`/`1M`). | Clean multi-module pull request / diff | Architectural fitness (`agyis audit aff`) and boundary invariants hold. |
+| **E. Heisenbug during Auditor QA Gate** | `[AGYIS-ROLE: investigator]` (`research`) | `Auditor (FAIL)` $\rightarrow$ `Investigator (RCA)` $\rightarrow$ `Builder (Fix)` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Anti-Bypass Invariant**: Under no circumstances may an Auditor failure bypass Hammer re-review or Custodian commit gate after remediation. | `heisenbug_rca.md` | Full Cycle re-certification on committed HEAD. |
+| **F. Obscure Regression during Macro Build** | `[AGYIS-ROLE: architect]` (`self`) | `Architect` $\rightarrow$ `Investigator (RCA)` $\rightarrow$ `Architect` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Architect-to-Investigator Delegation**: Pause macro edits on unexpected test breaks and delegate RCA to `[AGYIS-ROLE: investigator]` (`research`) instead of guess-editing. | `scratch/reproduce_*.py` + `rca_report.md` | Isolated deterministic reproducer before resuming build. |
+| **G. Multi-Track Parallel Research / Landscape Mapping** | `[AGYIS-ROLE: coordinator]` (`self`) | `Coordinator` $\rightarrow$ Fan-out parallel `[AGYIS-ROLE: planner]` / `[AGYIS-ROLE: investigator]` (`research`) $\rightarrow$ `Coordinator Synthesis` | **Context Preservation (ADR-025)**: Independent research tracks run in parallel contexts without cross-contamination. Results chiseled into markdown. | `research_synthesis.md` / `track_*.md` | Reactive wakeup barrier join across all research tracks. |
+| **H. Cleanroom Specification Audit & Gap Ledger** | `[AGYIS-ROLE: investigator]` (`research`) | `Investigator` (Cleanroom Auditor) $\rightarrow$ `Coordinator` $\rightarrow$ `Builder` / `Swarm` | **Zero Production Mutation**: Evaluates baseline revision line-by-line against formal ACs. Documents gaps in `COMPLETION_LEDGER.md`. | `COMPLETION_LEDGER.md` | `agyis verify --spec` and cleanroom obligation checks pass. |
+| **I. Cross-Branch Golden Merge & Reconciliation** | `[AGYIS-ROLE: architect]` (`self`) | `Architect` (Synthesizer) $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Hermetic Worktree Isolation**: Reconciles divergent branches in a dedicated worktree and runs the cross-test matrix. | Clean unified commit on target branch | Zero merge regressions across full test matrix. |
+| **J. Out-of-Band Victory Certification Council** | `[AGYIS-ROLE: auditor]` + `[AGYIS-ROLE: reviewer]` (`self`) | `Auditor` (Hermetic Benchmarks) + `Reviewer` (8 Invariants) $\rightarrow$ Dual Sign-Off | **Dual-Auditor Gate (`PSL-INV-006`)**: Independent auditors evaluate a clean committed revision on HEAD; never trust self-certification. | `victory_audit_report.md` | Signed dual verdict (`agyis audit certify` / Gate 2). |
+| **K. Milestone Governance & GitHub Issue Curation** | `[AGYIS-ROLE: custodian]` (`self`) | `Flight Director` / `Coordinator` $\rightarrow$ `Custodian` (Issue Formulation & Epic Sync via `gh` CLI) | **Zero Repository Document Pollution (AC5)**: Strictly zero scratch or progress notes in git tree; deterministic `gh` CLI sync. | GitHub Issues + Parent Epic Comment | `gh issue view` confirms tracked deliverables cleanly closed. |
+| **L. Adversarial Fuzzing & Stress Hardening Battery** | `[AGYIS-ROLE: builder]` / `[AGYIS-ROLE: investigator]` | `Investigator` (Fuzzing Vectors) $\rightarrow$ `Builder` (Adversarial Tests) $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Zero Error Swallowing & Sub-Second SLA**: Concurrency lock timeouts ($\le 0.5$s), corrupted inputs, and binary stream bursts execute hermetically in $<1.0$s. | `tests/test_*_adversarial.py` | Fail-open invariants proven under adversarial harness tests. |
 
 ---
 
@@ -156,8 +156,8 @@ flowchart LR
     end
 
     subgraph Plane2["Plane 2: Machine/Agent Private Channel"]
-        FD <-->|"send_message(Recipient, psl_stage_transition_payload.json)"| COORD["agyis_coordinator"]
-        COORD <-->|"Typed Stage Payloads & Defect Ledgers"| WORKERS["Specialist Workers<br/>(Investigator, Planner, Builder, Hammer, Custodian, Auditor)"]
+        FD <-->|"send_message(Recipient, psl_stage_transition_payload.json)"| COORD["[AGYIS-ROLE: coordinator]"]
+        COORD <-->|"Typed Stage Payloads & Defect Ledgers"| WORKERS["Built-In 1x Workers<br/>(Investigator, Planner, Builder, Hammer, Custodian, Auditor)"]
     end
 ```
 
@@ -176,7 +176,7 @@ flowchart LR
 
 ### 3.2 Plane 2: Machine/Agent Communication Channel
 1. **The Subagent Privacy Invariant**: Text generated outside `send_message` by a subagent (or `post_message` in native `/swarm`) is **never** relayed to the parent orchestrator's context. Subagents must transmit all findings, test results, diff summaries, and handoffs via `send_message` / `post_message`.
-2. **The Cockpit Demarcation Invariant**: The Cockpit Flight Director is the sole agent authorized to address the human operator in raw chat turns. Subagents (`agyis_builder`, `agyis_reviewer`, `agyis_auditor`) must never break encapsulation to query the user directly unless an explicit `ask_question` tool gate is authorized in their manifest.
+2. **The Cockpit Demarcation Invariant**: The Cockpit Flight Director is the sole agent authorized to address the human operator in raw chat turns. Subagents (`[AGYIS-ROLE: builder]`, `[AGYIS-ROLE: reviewer]`, `[AGYIS-ROLE: auditor]`) must never break encapsulation to query the user directly via `send_message`; questions route upward through the coordinator.
 3. **Strict Reactive Wait Invariant (`PSL-INV-004` & `ADR-032`)**:
    - When the Flight Director or Coordinator dispatches an asynchronous background task (`run_command` with large `WaitMsBeforeAsync`), subagent invocation (`invoke_subagent`), native swarm (`swarm` + `swarm_wait`), or timer (`schedule`), it must emit a single concise progress notification to the operator and **IMMEDIATELY STOP CALLING TOOLS** (or call `swarm_wait`).
    - **Zero Polling Loops**: Calling `manage_task(Action='status')`, `swarm(action='status')` loops, or running `tail -f`, `cat`, `grep`, or `read_file` on `.system_generated/tasks/*.log` in consecutive turns is **STRICTLY PROHIBITED**.
@@ -219,9 +219,13 @@ All stage handoffs along the subagent ladder must conform to the following forma
     "sender_role": {
       "type": "string",
       "enum": [
+        "coordinator", "planner", "investigator",
+        "builder", "reviewer", "custodian",
+        "auditor", "architect", "swarm_orchestrator",
+        "cockpit_director",
         "agyis_coordinator", "agyis_planner", "agyis_investigator",
         "agyis_builder", "agyis_reviewer", "agyis_custodian",
-        "agyis_auditor", "agyis_architect", "cockpit_director"
+        "agyis_auditor", "agyis_architect"
       ]
     },
     "next_recommended_stage": {
@@ -310,7 +314,7 @@ Scaled proportionally across `256k`, **Gemini 4 (`gemini-4-neon`, `gemini-4-hydr
 3. **🔴 Compaction Imminent (>=90% scaled window or Spawns >= 16; `>=460k` on `512k`, `>=230k` on `256k`)**:
    - `pre_invocation_hook.py` detects token proximity via read-only SQLite protobuf accounting (`input + cacheRead`) and injects a nested **`systemMessage`** (`{"systemMessage": {"systemMessage": "...", "metadata": {}}}`) **Compaction Imminent Advisory**.
    - Mandatory materialization of working memory: the Flight Director or Coordinator executes `agyis checkpoint generate` (`harness/delivery/compaction_checkpoint.py`) to assemble `.agents/artifacts/compaction_checkpoint_latest.md` (and CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`).
-   - The Flight Director prompts the operator for `/compact` or initiates clean horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new` — primary cross-thread / cross-project succession carrier), or dispatches a registered specialist persona (`invoke_subagent` with `TypeName="agyis_coordinator"` and `Workspace="inherit"`, or `swarm` `fork`; never pass `TypeName="self"` or unknown internal aliases, which risk platform hangs).
+   - The Flight Director prompts the operator for `/compact` or initiates clean horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new` — primary cross-thread / cross-project succession carrier), or dispatches a built-in child (`invoke_subagent` with `TypeName="self"`, `Workspace="inherit"`, and Turn-0 `[AGYIS-ROLE: coordinator]`, or `run_workflow(type_name="self")`, or `swarm` `fork`; never dispatch custom `.md` agents which incur `2.6–4x` quota multipliers per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
 
 ### 4.2 Compaction Mechanics in the Antigravity Engine
 Reverse engineering of the compiled binary (`/usr/bin/agy` `1.5.15` and `/opt/Antigravity/resources/bin/language_server`, `v2.34.0+`) confirmed that compaction operates as a two-phase pipeline:
@@ -400,7 +404,7 @@ flowchart TD
 | **Physical Paths** | `.agents/artifacts/`<br>`<appDataDir>/brain/<id>/` | `<appDataDir>/brain/<id>/scratch/`<br>`scratch/` | `harness/`, `tests/`, `docs/`, `pipeline/` |
 | **Persistence** | Durable across compaction, session resets, and agent lifecycles. | Ephemeral to the active mission or bug investigation. | Versioned permanently in git commit history. |
 | **Typical Contents** | `implementation_plan.md`, `rca_report.md`, `project_ledger.md`. | `reproduce_issue.py`, `fuzz_payload.bin`, `trace.log`. | Production Python modules, unit test files, docs. |
-| **Git Commit Rule** | Read-only reference or versioned documentation. | **STRICTLY FORBIDDEN IN GIT COMMITS**. | The only files staged by `agyis_custodian`. |
+| **Git Commit Rule** | Read-only reference or versioned documentation. | **STRICTLY FORBIDDEN IN GIT COMMITS**. | The only files staged by `[AGYIS-ROLE: custodian]`. |
 | **Tool Access** | `write_file`, `edit_file`, `read_file`. | `write_file`, `run_command` (Python/bash runner). | `edit_file` (surgical), `read_file`. |
 | **Anti-Drift Guard** | Exempt from plan matching restrictions. | Exempt from plan matching restrictions. | Strictly checked against `implementation_plan.md`. |
 
@@ -408,7 +412,7 @@ flowchart TD
 > **AC5 Mandate**: The git repository working tree and commit log must remain 100% free of temporary progress notes, ephemeral reproduction scripts, scratch markers, WIP scratchpads, or conversational compaction summaries.
 
 #### Mechanical Enforcement Rules:
-1. **The Custodian Staging Filter**: `agyis_custodian` must run `git status --porcelain` prior to staging. Any path matching `scratch/*`, `tmp/*`, `*.tmp`, `*.log`, `*.db`, or non-whitelisted markdown progress markers is rejected. Blind `git add .` or `git add -A` is an immediate fireable failure of the Custodian invariant.
+1. **The Custodian Staging Filter**: `[AGYIS-ROLE: custodian]` must run `git status --porcelain` prior to staging. Any path matching `scratch/*`, `tmp/*`, `*.tmp`, `*.log`, `*.db`, or non-whitelisted markdown progress markers is rejected. Blind `git add .` or `git add -A` is an immediate fireable failure of the Custodian invariant.
 2. **Anti-Drift File Boundary**: The `anti_drift_hook` deterministically blocks writes to undeclared code files while permitting edits to Tier 1 and Tier 2 paths. This guides models to place experimental code strictly into `scratch/`.
 3. **Spec-Dirty vs. Code-Dirty Segregation**: Modifying an artifact or specification in Tier 1 marks `spec_dirty = True` in verification state, which requires specification or schema verification, but does NOT trigger synthetic unit test obligations on non-existent code.
 
@@ -429,23 +433,23 @@ flowchart TD
 2. [ ] **Requirements Crystallization & Classification**:
    - Listen to operator objective.
    - Classify into one of the 12 Canonical Autonomous Routing Workflows (Workflows A–L).
-   - If bug or regression -> Route to `agyis_investigator` for scratch reproduction script.
-   - If new feature or multi-file milestone -> Route to `agyis_planner` for `implementation_plan.md`.
+   - If bug or regression -> Route to built-in `research` with `[AGYIS-ROLE: investigator]` for scratch reproduction script.
+   - If new feature or multi-file milestone -> Route to built-in `research` with `[AGYIS-ROLE: planner]` for `implementation_plan.md`.
 
 3. [ ] **Plan Lock-In & Operator Confirmation**:
    - Author interactive `implementation_plan.md` artifact (`RequestFeedback: true`).
    - Confirm target file declarations (`[MODIFY]`, `[NEW]`, `[DELETE]`).
    - Await explicit operator confirmation ("Proceed" / "Approved").
 
-4. [ ] **Subagent Ladder Dispatch & Reactive Wait**:
-   - Dispatch stage specialist (`invoke_subagent`).
+4. [ ] **Subagent Ladder Dispatch & Reactive Wait (`1x` Standard Quota)**:
+   - Dispatch built-in `research` / `self` carrying Turn-0 `[AGYIS-ROLE: <role>]` (`invoke_subagent`).
    - Emit a concise progress notification to the operator.
    - STOP CALLING TOOLS. Await reactive wakeup. Zero polling loops!
 
 5. [ ] **Dual-Auditor Gate Enforcement**:
-   - Verify that Stage 3 Hammer (`agyis_reviewer`) reviewed the diff against **Codex v2** (`PSL-INV-001`–`PSL-INV-008`, plus `PSL-RE-001` for RE) with verdict `PASS`.
-   - Verify that Stage 4 Custodian (`agyis_custodian`) verified DRY deduplication and committed atomically on HEAD.
-   - Verify that Stage 5 Victory Auditor (`agyis_auditor`) executed `./agyis test` on HEAD with exit code 0 (hermetic project suite across all `tests/test_*.py` test modules; unit/component benchmarks `<1.0s`).
+   - Verify that Stage 3 Hammer (`[AGYIS-ROLE: reviewer]`, `self`) reviewed the diff against **Codex v2** (`PSL-INV-001`–`PSL-INV-008`, plus `PSL-RE-001` for RE) with verdict `PASS`.
+   - Verify that Stage 4 Custodian (`[AGYIS-ROLE: custodian]`, `self`) verified DRY deduplication and committed atomically on HEAD.
+   - Verify that Stage 5 Victory Auditor (`[AGYIS-ROLE: auditor]`, `self`) executed `./agyis test` on HEAD with exit code 0 (hermetic project suite across all `tests/test_*.py` test modules; unit/component benchmarks `<1.0s`).
 
 6. [ ] **Milestone Promotion & Horizon Compaction**:
    - Update `project_ledger.md` (<50 lines compaction).

@@ -6,7 +6,7 @@
 # Agyis Harness — Canonical User & Operator Guide
 
 **Target Audience**: Engineers, Operators, and Teams Running Google Antigravity™  
-**Version**: `1.2.0` (`2026-11-28`)  
+**Version**: `1.2.1` (`2026-11-29`)  
 **Primary CLI Entrypoint**: `agyis` (backward-compatible alias: `psl`)  
 
 ---
@@ -24,7 +24,7 @@
 ### Three-Tier Precedence Hierarchy
 1. **Layer 3 — Workspace Local (`.agents/`)**: Repository-specific stack rules (`AGENTS.md`), project-only specialist skills/agents, and workspace commands (`agyis ext`).
 2. **Layer 2 — User Preferences (`~/.gemini/antigravity/`, `~/.gemini/config/`)**: Personal workstation defaults and user standalone skills (`~/.gemini/config/skills/`).
-3. **Layer 1 — Global Plugin (`~/.gemini/config/plugins/agyis-harness/`)**: Core **7** `hooks.json` blocks (**8** `doctor` hook runner checks), `GLOBAL_AGENTS.md` (Codex v2), **33** modular skills (`>100` lines include ToC, `<24,576` B cap), and **8** `agyis_*` agent personas (`<=20` canonical `v2.34+` tools).
+3. **Layer 1 — Global Plugin (`~/.gemini/config/plugins/agyis-harness/`)**: Core **7** `hooks.json` blocks (**8** `doctor` hook runner checks), `GLOBAL_AGENTS.md` (Codex v2), **34** modular skills (`>100` lines include ToC, `<24,576` B cap; incl. `specialist-roles` with **9** `1x`-quota role playbooks), and **0** shipped custom `.md` agents ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
 
 ---
 
@@ -72,7 +72,7 @@ For detailed human workflows, see:
 | **Lifecycle Hooks** | `hook` | Direct protojson execution of lifecycle guards |
 | **Cockpit & Subagent Routing** | `cockpit`, `router`, `ladder`, `checkpoint`, `subagents`, `crosstalk` | Flight direction (`A`–`L`), checkpoints, liveness, context gauges & cross-project batons |
 | **Workspace & Onboarding** | `init`, `harmonize`, `onboard`, `project`, `clean`, `ext` | Scaffolding, `.agent/` pruning, `projects/*.json` registry, cache/worktree cleanup, `.agents/commands/` |
-| **Governance & Discovery** | `rules`, `skills`, `agents` | Rule lint/dedup, 33 modular skills (incl. `crosstalk`, `pause`, `resume`), 8 `agyis_*` personas |
+| **Governance & Discovery** | `rules`, `skills`, `agents` | Rule lint/dedup, 34 modular skills (incl. `specialist-roles`, `crosstalk`, `pause`, `resume`), `0` shipped custom `.md` agents / `9` `1x` role prompts |
 | **Telemetry & AFF Audits** | `audit`, `sync`, `auth` | Transcript mining, AFF fitness checks, hub sync & systemd daemon |
 | **Cleanroom & Reverse Eng.** | `verify`, `re` | `docs/specs/` claim verification (`--spec`), ledgers, `.dirtyroom/` Ghidra |
 | **Delivery, GUI & Releases** | `install`, `uninstall`, `gui`, `remote`, `release`, `release-notes`, `changelog` | Global install, Electron CDP HUD, ControlMaster SSH, atomic release bump & changelogs |

@@ -71,7 +71,7 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
     if action in ("generate", "create"):
         plan_path = getattr(args, "plan", None)
         out_path = getattr(args, "out", None)
-        role = getattr(args, "role", None) or os.environ.get("AGYIS_ROLE", "agyis_coordinator")
+        role = getattr(args, "role", None) or os.environ.get("AGYIS_ROLE", "coordinator")
 
         from harness.trajectory.health import COMPACTION_THRESHOLD, DEFAULT_CONTEXT_WINDOW_TOKENS
 

@@ -55,6 +55,8 @@ _ORIG_GET_ACTIVE_BRAIN_DIR = get_active_brain_dir
 DEFAULT_ROLE_PINNING_CADENCE: int = 10
 _UUID_EXTRACT_RE = re.compile(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
 _CROSSTALK_ROLE_RE = re.compile(r"\[CROSSTALK-ROLE:\s*([A-Za-z0-9_:\-]+)\]", re.IGNORECASE)
+_AGYIS_ROLE_RE = re.compile(r"\[AGYIS-ROLE:\s*([A-Za-z0-9_:\-]+)\]", re.IGNORECASE)
+_WRAPPER_AGENT_NAMES = frozenset({"self", "research"})
 _EPHEMERAL_CIDS = frozenset({"", "default", "test", "conv_test"})
 _CANONICAL_ROLE_BUCKETS = frozenset({
     ROLE_FLIGHT_DIRECTOR,
@@ -404,14 +406,16 @@ def check_pillar_3_explicit_role(
 
 
 def extract_crosstalk_role_hint(text: Optional[str]) -> Optional[str]:
-    """Extracts explicit Turn-0 [CROSSTALK-ROLE: <role>] marker from non-SDK text."""
+    """Extracts explicit Turn-0 [AGYIS-ROLE: <role>] or [CROSSTALK-ROLE: <role>] marker from non-SDK text."""
     if not text or not isinstance(text, str) or _is_sdk_injection_text(text):
         return None
-    m = _CROSSTALK_ROLE_RE.search(text)
-    if not m:
-        return None
-    raw = m.group(1).strip()
-    return raw or None
+    for pattern in (_AGYIS_ROLE_RE, _CROSSTALK_ROLE_RE):
+        m = pattern.search(text)
+        if m:
+            raw = m.group(1).strip()
+            if raw:
+                return raw
+    return None
 
 
 def _iter_payload_prompt_snippets(payload: Dict[str, Any]) -> List[str]:
@@ -449,12 +453,12 @@ def extract_crosstalk_role_from_payload(
     db_metrics: Optional[TrajectoryMetrics] = None,
     brain_dir: Optional[Path] = None,
 ) -> Tuple[Optional[str], Optional[str]]:
-    """Resolves (canonical_role, raw_role_token) from [CROSSTALK-ROLE: ...] Turn-0 markers or metadata."""
+    """Resolves (canonical_role, raw_role_token) from [AGYIS-ROLE: ...] / [CROSSTALK-ROLE: ...] markers or metadata."""
     for holder in (
         payload,
         *(pd for pk in ("metadata", "crosstalk", "context") if isinstance((pd := payload.get(pk)), dict)),
     ):
-        for hk in ("role_hint", "roleHint", "crosstalkRole", "crosstalk_role"):
+        for hk in ("role_hint", "roleHint", "crosstalkRole", "crosstalk_role", "agyis_role", "agyisRole", "ag_role"):
             hv = holder.get(hk)
             if isinstance(hv, str) and hv.strip():
                 raw_h = hv.strip()
@@ -674,13 +678,19 @@ def classify_agent_role_details(
     )
     try:
         holders = [payload, *(pd for pk in ("agent", "subagent", "metadata", "context") if isinstance((pd := payload.get(pk)), dict))]
+        wrapper_explicit: Optional[Tuple[str, Dict[str, Any]]] = None
         for holder in holders:
             for key in explicit_keys:
                 raw_v = holder.get(key)
                 if isinstance(raw_v, str) and (matched := normalize_role_str(raw_v)):
                     ag = raw_v.strip() if raw_v.strip().lower() not in _CANONICAL_ROLE_BUCKETS else None
                     pid = holder.get("parentConversationId") or holder.get("parent_conversation_id")
-                    return matched, {"agent_name": ag, "parent_conversation_id": pid, "source": "explicit", "is_fallback": False}
+                    entry = (matched, {"agent_name": ag, "parent_conversation_id": pid, "source": "explicit", "is_fallback": False})
+                    if raw_v.strip().lower() in _WRAPPER_AGENT_NAMES:
+                        if wrapper_explicit is None:
+                            wrapper_explicit = entry
+                    else:
+                        return entry
 
         eff_cid, art_brain_dir = resolve_conv_and_brain(payload, conversation_id)
         eff_brain_dir = (
@@ -697,8 +707,15 @@ def classify_agent_role_details(
             db_metrics=db_metrics, brain_dir=eff_brain_dir,
         )
         if xt_role:
-            ag = xt_raw if (xt_raw and xt_raw.lower() not in _CANONICAL_ROLE_BUCKETS) else native_agent_name
+            ag = (
+                xt_raw
+                if (xt_raw and xt_raw.lower() not in _CANONICAL_ROLE_BUCKETS)
+                else (None if (native_agent_name or "").strip().lower() in _WRAPPER_AGENT_NAMES else native_agent_name)
+            )
             return xt_role, {"agent_name": ag, "parent_conversation_id": parent_cid, "source": "crosstalk_role", "is_fallback": False}
+
+        if wrapper_explicit is not None:
+            return wrapper_explicit
 
         p3 = check_pillar_3_explicit_role(payload, workspace_dir=workspace_dir, conversation_id=eff_cid, is_child=is_child)
         if p3:

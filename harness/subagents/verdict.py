@@ -28,7 +28,7 @@ class AuditVerdict:
     task_id: str
     verdict: str = "VICTORY CONFIRMED"
     protocol_version: str = "2026.1"
-    auditor_role: str = "agyis_auditor"
+    auditor_role: str = "auditor"
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     test_suite: dict = field(
         default_factory=lambda: {
@@ -71,7 +71,7 @@ class AuditVerdict:
             protocol_version=str(d.get("protocol_version", "2026.1")),
             verdict=str(d.get("verdict", "VICTORY CONFIRMED")),
             task_id=str(d.get("task_id", "DEFAULT")),
-            auditor_role=str(d.get("auditor_role", "agyis_auditor")),
+            auditor_role=str(d.get("auditor_role", "auditor")),
             timestamp=str(d.get("timestamp", "")),
             test_suite=dict(d.get("test_suite") or {}),
             doctor_audit=dict(d.get("doctor_audit") or {}),
@@ -241,7 +241,7 @@ def generate_audit_verdict(
     test_suite_result: Optional[dict] = None,
     doctor_result: Optional[dict] = None,
     output_path: Optional[Path] = None,
-    auditor_role: str = "agyis_auditor",
+    auditor_role: str = "auditor",
     aff_result: Optional[dict] = None,
 ) -> AuditVerdict:
     """

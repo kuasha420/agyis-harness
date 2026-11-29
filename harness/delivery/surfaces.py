@@ -36,59 +36,164 @@ def find_workspace_root(start_dir: Optional[Path] = None) -> Path:
     return curr
 
 
+_LEGACY_QUOTA_AGENT_FILES: frozenset[str] = frozenset({
+    "agyis_architect.md",
+    "agyis_auditor.md",
+    "agyis_builder.md",
+    "agyis_coordinator.md",
+    "agyis_custodian.md",
+    "agyis_investigator.md",
+    "agyis_planner.md",
+    "agyis_reviewer.md",
+    "swarm_orchestrator.md",
+})
+
+
+def is_obsolete_config_agents_symlink(slink: Path, config_dir: Path) -> bool:
+    """Return True only when ``slink`` is a symlink pointing to ``config_dir / 'agents'``."""
+    if not slink.is_symlink():
+        return False
+    cfg_agents_norm = os.path.normpath(str(config_dir / "agents"))
+    try:
+        cfg_agents = (config_dir / "agents").resolve()
+    except (OSError, RuntimeError):
+        cfg_agents = Path(cfg_agents_norm)
+
+    try:
+        if slink.resolve() == cfg_agents:
+            return True
+    except (OSError, RuntimeError):
+        pass
+
+    try:
+        raw_t = os.readlink(slink)
+    except OSError:
+        return False
+
+    raw_joined = os.path.join(str(slink.parent), raw_t) if not os.path.isabs(raw_t) else raw_t
+    raw_norm = os.path.normpath(raw_joined)
+    if raw_norm == cfg_agents_norm or raw_norm == str(cfg_agents):
+        return True
+
+    try:
+        if Path(raw_norm).resolve() == cfg_agents:
+            return True
+    except (OSError, RuntimeError):
+        pass
+    return False
+
+
+def _unlink_if_exists(path: Path, *, dry_run: bool) -> bool:
+    """Safely unlink a file or symlink (including dangling symlinks)."""
+    if not (path.is_symlink() or path.is_file()):
+        return False
+    if not dry_run:
+        try:
+            path.unlink()
+        except OSError:
+            return False
+    return True
+
+
 def enforce_single_source_agents_impl(
     plugin_agents_dir: Optional[Path],
     config_dir: Path,
     target: Path,
     source_dir: Path,
     dry_run: bool = False,
+    *,
+    workspace_dir: Optional[Path] = None,
+    surfaces: Optional[List[Path]] = None,
 ) -> List[str]:
     """
-    Enforces single-source agent delivery (Issue #30).
-    Removes standalone duplicate agent markdown files from candidate
-    global config/agents directories so the plugin bundle is the single source.
+    Prunes legacy quota-burning custom `.md` agent definitions and obsolete `agents`
+    surface symlinks across global config, plugin targets, workspaces, and surfaces.
     """
-    if not plugin_agents_dir or not plugin_agents_dir.is_dir():
-        return []
-
-    plugin_agent_names = {
-        f.name for f in plugin_agents_dir.glob("*.md")
-    }
-    if not plugin_agent_names:
-        return []
+    legacy_names: Set[str] = set(_LEGACY_QUOTA_AGENT_FILES)
+    if plugin_agents_dir and plugin_agents_dir.is_dir():
+        legacy_names.update(f.name for f in plugin_agents_dir.glob("*.md"))
 
     candidate_dirs = [config_dir / "agents"]
     if target.parent.name == "plugins":
         candidate_dirs.append(target.parent.parent / "agents")
+    if workspace_dir is not None:
+        candidate_dirs.append(Path(workspace_dir) / ".agents" / "agents")
 
     removed: List[str] = []
     seen_dirs: Set[Path] = set()
+    resolved_source = source_dir.resolve()
 
     for cand_dir in candidate_dirs:
+        if not cand_dir.exists() or not cand_dir.is_dir():
+            continue
         resolved_cand = cand_dir.resolve()
         if resolved_cand in seen_dirs:
             continue
         seen_dirs.add(resolved_cand)
 
-        if not cand_dir.exists() or not cand_dir.is_dir():
-            continue
-
-        # Safety guard: never touch inside source_dir
         try:
-            if resolved_cand.is_relative_to(source_dir.resolve()):
+            if resolved_cand.is_relative_to(resolved_source):
                 continue
         except (ValueError, OSError):
             pass
 
-        for fname in plugin_agent_names:
+        for fname in sorted(legacy_names):
             dup_file = cand_dir / fname
-            if dup_file.is_file() or dup_file.is_symlink():
-                if not dry_run:
-                    try:
-                        dup_file.unlink()
-                    except OSError:
-                        continue
+            if _unlink_if_exists(dup_file, dry_run=dry_run):
                 removed.append(str(dup_file))
+
+    # Clean stale custom agent artifacts inside installed plugin targets (COPY/WHEEL)
+    target_is_source = target.is_symlink() and target.resolve() == resolved_source
+    if not target_is_source:
+        try:
+            if target.exists() and target.resolve() == resolved_source:
+                target_is_source = True
+        except OSError:
+            pass
+    if not target_is_source:
+        target_agents = target / "agents"
+        try:
+            target_in_source = target.resolve().is_relative_to(resolved_source)
+        except (ValueError, OSError):
+            target_in_source = False
+        if not target_in_source:
+            if target_agents.is_symlink():
+                if _unlink_if_exists(target_agents, dry_run=dry_run):
+                    removed.append(str(target_agents))
+            elif target_agents.is_dir():
+                try:
+                    agents_in_source = target_agents.resolve().is_relative_to(resolved_source)
+                except (ValueError, OSError):
+                    agents_in_source = False
+                if not agents_in_source:
+                    if not dry_run:
+                        try:
+                            shutil.rmtree(target_agents)
+                            removed.append(str(target_agents))
+                        except OSError:
+                            pass
+                    else:
+                        removed.append(str(target_agents))
+
+        target_pkg_agents = target / "harness" / "agents"
+        if target_pkg_agents.is_dir() and not target_pkg_agents.is_symlink():
+            try:
+                pkg_agents_in_source = target_pkg_agents.resolve().is_relative_to(resolved_source)
+            except (ValueError, OSError):
+                pkg_agents_in_source = False
+            if not pkg_agents_in_source:
+                for md_file in sorted(target_pkg_agents.glob("*.md")):
+                    if _unlink_if_exists(md_file, dry_run=dry_run):
+                        removed.append(str(md_file))
+
+    # Unlink obsolete `agents` symlinks on Antigravity surfaces when pointing to config_dir / "agents"
+    surface_list = surfaces if surfaces is not None else [
+        (config_dir.parent / sname) for sname in DEFAULT_SURFACE_NAMES
+    ]
+    for surf in surface_list:
+        s_link = Path(surf) / "agents"
+        if is_obsolete_config_agents_symlink(s_link, config_dir) and _unlink_if_exists(s_link, dry_run=dry_run):
+            removed.append(str(s_link))
 
     return removed
 
@@ -230,8 +335,8 @@ def sync_surfaces_impl(
     if not dry_run:
         cfg_root.mkdir(parents=True, exist_ok=True)
 
-    # Ensure canonical config directories exist
-    for dname in ("agents", "skills", "plugins", "rules"):
+    # Ensure canonical config directories exist (agents directory no longer auto-synced)
+    for dname in ("skills", "plugins", "rules"):
         if not dry_run:
             (cfg_root / dname).mkdir(parents=True, exist_ok=True)
 
@@ -254,6 +359,19 @@ def sync_surfaces_impl(
         surface_resolved = Path(surface).resolve()
         if not dry_run:
             surface_resolved.mkdir(parents=True, exist_ok=True)
+
+        if surface_resolved == cfg_root:
+            continue
+
+        stale_agents_link = surface_resolved / "agents"
+        if is_obsolete_config_agents_symlink(stale_agents_link, cfg_root):
+            if _unlink_if_exists(stale_agents_link, dry_run=dry_run):
+                results.append({
+                    "surface": str(surface_resolved),
+                    "item": "agents",
+                    "status": "pruned",
+                    "target": str(cfg_root / "agents"),
+                })
 
         for item in SYNC_SURFACE_ITEMS:
             canonical_item = cfg_root / item

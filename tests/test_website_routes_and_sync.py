@@ -652,6 +652,18 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
                 f"website/index.html claims {claimed:,} tests != live {live_tests:,}",
             )
 
+    def test_hero_quota_notice_and_discussion_links(self) -> None:
+        index_text = (WEBSITE_DIR / "index.html").read_text(encoding="utf-8")
+        styles_text = (WEBSITE_DIR / "styles.css").read_text(encoding="utf-8")
+
+        self.assertIn('class="hero-notice"', index_text)
+        self.assertIn("1x Quota Notice", index_text)
+        self.assertIn('class="btn-secondary"', index_text)
+        self.assertIn("https://github.com/kuasha420/agyis-harness/discussions/126", index_text)
+        self.assertIn("https://github.com/google-antigravity/antigravity-cli/issues/1890", index_text)
+        self.assertIn(".hero-notice {", styles_text)
+        self.assertIn(".btn-secondary {", styles_text)
+
 
 if __name__ == "__main__":
     unittest.main()

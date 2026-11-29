@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>Agyis Harness 1.2.0 | Deterministic guardrails for Google Antigravity</title>
+  <title>Agyis Harness 1.2.1 | Deterministic guardrails for Google Antigravity</title>
   <meta name="description" content="Deterministic lifecycle hooks, 31-subcommand developer CLI, and empirical telemetry harness for Google Antigravity and Gemini 4.">
-  <meta property="og:title" content="Agyis Harness 1.2.0">
+  <meta property="og:title" content="Agyis Harness 1.2.1">
   <meta property="og:description" content="Deterministic lifecycle hooks, hermetic verification, and turnkey repository onboarding for Google Antigravity and Gemini 4.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/">
@@ -15,7 +15,7 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Agyis Harness 1.2.0">
+  <meta name="twitter:title" content="Agyis Harness 1.2.1">
   <meta name="twitter:description" content="Deterministic guardrails for Google Antigravity and Gemini 4.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
@@ -73,10 +73,21 @@
 
       <div class="container hero-inner">
         <h1 id="main-content" tabindex="-1">Deterministic guardrails for Antigravity.</h1>
-        <p class="hero-copy">Agyis Harness 1.2.0 stops output floods, runaway loops, and premature completions in deterministic Python hooks across Google Antigravity and Gemini 4.</p>
+        <p class="hero-copy">Agyis Harness 1.2.1 stops output floods, runaway loops, and premature completions in deterministic Python hooks across Google Antigravity and Gemini 4.</p>
         <div class="hero-cta">
-          <a href="#install" class="btn-primary">Install v1.2.0</a>
+          <a href="#install" class="btn-primary">Install v1.2.1</a>
+          <a href="https://github.com/kuasha420/agyis-harness/discussions/126" class="btn-secondary" target="_blank" rel="noopener noreferrer">Read Quota Discussion #126</a>
         </div>
+
+        <aside class="hero-notice" aria-label="1x Quota Architecture Notice">
+          <div class="hero-notice-head">
+            <span class="status-pill status-pill--warn">1x Quota Notice</span>
+            <p class="hero-notice-title"><strong>Zero custom <code>.md</code> agents in v1.2.1</strong> — built-in <code>1x</code> dispatch + deterministic hooks</p>
+          </div>
+          <p class="hero-notice-body">
+            Following upstream confirmation that <code>agy 1.5.17+</code> bills custom <code>.md</code> agents and their subagents at <code>2.6–4x</code> quota (<a href="https://github.com/google-antigravity/antigravity-cli/issues/1890" target="_blank" rel="noopener noreferrer"><code>antigravity-cli#1890</code></a>), Agyis Harness v1.2.1 removes all shipped custom <code>.md</code> agents cleanly in favor of <code>9</code> progressive-disclosure <code>1x</code> skill playbooks (<code>specialist-roles</code>) and deterministic lifecycle hooks. We invite Google Antigravity / DeepMind teams and ecosystem maintainers to review our empirical telemetry, DX critique, wasted-compute findings, and path forward in <a href="https://github.com/kuasha420/agyis-harness/discussions/126" target="_blank" rel="noopener noreferrer">Discussion #126</a>.
+          </p>
+        </aside>
 
         <div class="workbench" data-tabs="hero-workbench">
           <div class="workbench-header">
@@ -184,7 +195,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
       <div class="container hooks-layout">
         <div class="hooks-intro">
           <h2>Every tool call checked before and after execution</h2>
-          <p>Prompt instructions drift as context grows. Agyis enforces runtime invariants in deterministic Python hooks registered across seven blocks in <code>hooks.json</code>, backed by 19 canonical platform tools plus 4 swarm runtime tools (<code>MAX_AGENT_TOOLS = 20</code> ceiling, 2 root plan-mode tools, 9 legacy aliases across 30 platform tools, and 8 specialist personas).</p>
+          <p>Prompt instructions drift as context grows. Agyis enforces runtime invariants in deterministic Python hooks registered across seven blocks in <code>hooks.json</code>, backed by <code>specialist-roles</code> (9 1x-quota role playbooks on built-in <code>self</code>/<code>research</code>, 0 shipped custom <code>.md</code> agents per <a href="https://github.com/google-antigravity/antigravity-cli/issues/1890">antigravity-cli#1890</a>), 19 canonical platform tools, and 4 swarm runtime tools (<code>MAX_AGENT_TOOLS = 20</code> legacy validator ceiling across 30 platform tools).</p>
           <p>All runtime state isolates cleanly under <code>AGYIS_HARNESS_STATE_DIR</code>, targeting Antigravity Desktop v2.34.0+, <code>agy</code> v1.5.15, IDE v2.8.0, and Gemini 4.</p>
           <figure class="hooks-art" data-tilt>
             <picture>
@@ -193,7 +204,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
             </picture>
           </figure>
           <div class="inline-links">
-            <a class="text-link" href="./cognitive/">Explore Cognitive Architecture &amp; 8 Personas</a>
+            <a class="text-link" href="./cognitive/">Explore Cognitive Architecture &amp; 9 Role Playbooks</a>
             <a class="text-link" href="./hud-re/">Inspect Trajectory HUD &amp; Cleanroom RE</a>
           </div>
         </div>
@@ -222,7 +233,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
           <li class="hook-entry">
             <p class="hook-meta"><code>PreToolUse</code> / <code>psl-anti-drift-guard</code></p>
             <h3>Keep read-only roles and plan locks enforced</h3>
-            <p>Guards plan boundaries, native plan-mode locks, auditor write restrictions, and the Q5 read-only shell mutation fence across reviewer, planner, coordinator, auditor, and investigator personas.</p>
+            <p>Guards plan boundaries, native plan-mode locks, auditor write restrictions, and the Q5 read-only shell mutation fence across Turn-0 pinned <code>[AGYIS-ROLE: reviewer|planner|coordinator|auditor|investigator]</code> sessions.</p>
           </li>
           <li class="hook-entry">
             <p class="hook-meta"><code>PreToolUse</code> / <code>psl-token-proximity-guard</code></p>
@@ -503,7 +514,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                     </tr>
                     <tr>
                       <td data-label="Command"><code>agyis test [-v]</code></td>
-                      <td data-label="Purpose">Execute the full 2,732 hermetic tests suite (135 modules) and clear <code>code_dirty</code>.</td>
+                      <td data-label="Purpose">Execute the full 2,737 hermetic tests suite (135 modules) and clear <code>code_dirty</code>.</td>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis test" aria-label="Copy agyis test command">Copy</button></td>
                     </tr>
                     <tr>
@@ -519,7 +530,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
             <div role="tabpanel" aria-labelledby="cli-tab-skills" hidden="until-found">
               <div class="tab-panel-inner table-card-container">
                 <table class="cli-table">
-                  <caption>Modular skills, rules, and agent persona commands</caption>
+                  <caption>Modular skills, rules, and 1x-quota role prompt commands</caption>
                   <thead>
                     <tr>
                       <th scope="col">Command</th>
@@ -530,7 +541,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                   <tbody>
                     <tr>
                       <td data-label="Command"><code>agyis skills [--prune-duplicates]</code></td>
-                      <td data-label="Purpose">Inspect the 33 modular skills and prune duplicate workspace copies shadowing global plugins.</td>
+                      <td data-label="Purpose">Inspect the 34 modular skills (incl. <code>specialist-roles</code>) and prune duplicate workspace copies shadowing global plugins.</td>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis skills --prune-duplicates" aria-label="Copy agyis skills command">Copy</button></td>
                     </tr>
                     <tr>
@@ -539,9 +550,9 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis rules --lint" aria-label="Copy agyis rules lint command">Copy</button></td>
                     </tr>
                     <tr>
-                      <td data-label="Command"><code>agyis agents validate --json</code></td>
-                      <td data-label="Purpose">Validate the 8 specialist personas against the 20-tool ceiling (19 canonical plus 4 swarm tools).</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis agents validate --json" aria-label="Copy agyis agents validate command">Copy</button></td>
+                      <td data-label="Command"><code>agyis agents prompt &lt;role&gt;</code></td>
+                      <td data-label="Purpose">Render 1x-quota <code>[AGYIS-ROLE: &lt;role&gt;]</code> playbooks (0 custom <code>.md</code> agents shipped); <code>validate --json</code> audits legacy specs against the 20-tool ceiling.</td>
+                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis agents prompt reviewer" aria-label="Copy agyis agents prompt command">Copy</button></td>
                     </tr>
                     <tr>
                       <td data-label="Command"><code>agyis subagents --liveness</code></td>
@@ -692,7 +703,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
       <div class="container">
         <div class="section-header section-header-dark">
           <h2>Grounded in 3,856 audited agent sessions</h2>
-          <p>Every guardrail in Agyis 1.2.0 traces to empirical measurements from the 2026-05-24 to 2026-11-25 audited corpus across 742,273 steps and 405,666 tool calls.</p>
+          <p>Every guardrail in Agyis 1.2.1 traces to empirical measurements from the 2026-05-24 to 2026-11-25 audited corpus across 742,273 steps and 405,666 tool calls.</p>
         </div>
 
         <div class="telemetry-grid">
@@ -728,7 +739,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
 
           <div class="table-card-container">
             <table class="data-table">
-              <caption>Version 1.2.0 verification ledger &amp; empirical corpus baseline</caption>
+              <caption>Version 1.2.1 verification ledger &amp; empirical corpus baseline</caption>
               <thead>
                 <tr>
                   <th scope="col">Metric</th>
@@ -759,8 +770,8 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                 </tr>
                 <tr>
                   <td data-label="Metric">Hermetic verification</td>
-                  <td data-label="Observed figure" class="num">2,732 hermetic tests</td>
-                  <td data-label="Scope">135 test modules, 100.0 / 100 AFF score, 19 canonical + 4 swarm tools (max 20), 33 skills, 8 personas</td>
+                  <td data-label="Observed figure" class="num">2,737 hermetic tests</td>
+                  <td data-label="Scope">135 test modules, 100.0 / 100 AFF score, 19 canonical + 4 swarm tools (max 20), 34 skills, 0 custom .md agents (9 1x role playbooks)</td>
                 </tr>
               </tbody>
             </table>
@@ -787,15 +798,15 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
           <ol class="precedence-stack">
             <li>
               <span class="tier-name">Layer 3: Workspace local (<code>.agents/</code>)</span>
-              <span class="tier-desc">Highest precedence. Project-specific rules, bespoke specialists, and local commands.</span>
+              <span class="tier-desc">Highest precedence. Project-specific rules, bespoke skills, and local commands.</span>
             </li>
             <li>
               <span class="tier-name">Layer 2: Workstation user (<code>~/.gemini/config/</code>)</span>
-              <span class="tier-desc">Developer preferences, credentials, and personal agents across workspaces.</span>
+              <span class="tier-desc">Developer preferences, credentials, and personal overrides across workspaces.</span>
             </li>
             <li>
               <span class="tier-name">Layer 1: Global plugin (<code>agyis-harness</code>)</span>
-              <span class="tier-desc">Default baseline providing 7 hook blocks, 33 modular skills, and 8 specialist personas.</span>
+              <span class="tier-desc">Default baseline providing 7 hook blocks, 34 modular skills (incl. 9 1x role playbooks), and 0 shipped custom .md agents.</span>
             </li>
           </ol>
         </div>
@@ -805,7 +816,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
     <section id="install" class="section-install">
       <div class="container">
         <div class="section-header">
-          <h2>Install Agyis Harness 1.2.0</h2>
+          <h2>Install Agyis Harness 1.2.1</h2>
           <p>Deploy the workstation plugin and <code>agyis</code> CLI in under five minutes, then run <code>agyis doctor</code> to verify your host matrix.</p>
         </div>
 
@@ -821,7 +832,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
             <div role="tabpanel" aria-labelledby="inst-tab-plugin">
               <div class="tab-panel-inner install-box">
                 <div class="install-box-top">
-                  <p>Recommended: build and install the frozen v1.2.0 wheel across all Antigravity surfaces, then enable the optional Trajectory HUD launcher.</p>
+                  <p>Recommended: build and install the frozen v1.2.1 wheel across all Antigravity surfaces, then enable the optional Trajectory HUD launcher.</p>
                   <button type="button" class="copy-btn" data-copy="git clone https://github.com/kuasha420/agyis-harness.git&#10;cd agyis-harness&#10;./agyis install --global --wheel --all-surfaces&#10;agyis doctor" aria-label="Copy plugin wheel install commands">Copy</button>
                 </div>
                 <pre class="install-code"><code>git clone https://github.com/kuasha420/agyis-harness.git
@@ -873,7 +884,7 @@ agyis doctor</code></pre>
         </div>
 
         <div class="install-cta">
-          <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.0" class="btn-primary" target="_blank" rel="noopener noreferrer">View v1.2.0 release on GitHub</a>
+          <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.1" class="btn-primary" target="_blank" rel="noopener noreferrer">View v1.2.1 release on GitHub</a>
         </div>
       </div>
     </section>
@@ -897,7 +908,7 @@ agyis doctor</code></pre>
           <li><a href="./hud-re/">HUD &amp; RE</a></li>
           <li><a href="./brand/">Brand</a></li>
           <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">Repository</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.0" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.1" target="_blank" rel="noopener noreferrer">Releases</a></li>
         </ul>
       </nav>
     </div>

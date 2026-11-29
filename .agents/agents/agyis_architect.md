@@ -1,1 +1,0 @@
-../../harness/agents/agyis_architect.md

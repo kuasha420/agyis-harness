@@ -1,0 +1,100 @@
+---
+name: specialist-roles
+description: >-
+  Role playbooks and 1x-quota delegation templates for running specialist software engineering,
+  review, audit, investigation, planning, custody, and multi-node swarm workflows using built-in
+  agents (self, research, run_workflow, /crosstalk) with [AGYIS-ROLE: <role>] Turn-0 pinning
+  instead of custom agent definitions.
+---
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
+<!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
+<!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
+
+# Specialist Roles: `1x`-Quota Delegation Playbooks
+
+Agyis Harness ships **0 custom `.md` agent definitions** and instead runs all **9** specialist engineering roles at the **`1x` standard quota rate** over Google Antigravity's built-in agents (`self`, `research`, `browser`, `image-generator`), `run_workflow`, and `/crosstalk`.
+
+> [!WARNING]
+> **Why Custom `.md` Agents Were Retired (`2.6–4x` Quota Tax)**:
+> Upstream confirmed in [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890) (`@yaoshengzhe`, `2026-11-27`) that custom agents (`.agents/agents/*`, plugin `agents/*`, and their child subagents) consume **`2.6–4x`** Gemini quota per token, compounding `429` burn loops ([`#1886`](https://github.com/google-antigravity/antigravity-cli/issues/1886), [`#1876`](https://github.com/google-antigravity/antigravity-cli/issues/1876), [`#1660`](https://github.com/google-antigravity/antigravity-cli/issues/1660)), whereas default and built-in agents (`self`, `research`, `browser`, `image-generator`) bill at **`1x`**. Put role instructions in progressive-disclosure skills and Turn-0 `[AGYIS-ROLE: <role>]` prompts instead.
+
+## Table of Contents
+1. [1x-Quota Dispatch Matrix](#1-1x-quota-dispatch-matrix)
+2. [Deterministic Runtime Role Pinning and Guards](#2-deterministic-runtime-role-pinning-and-guards)
+3. [The 9 Progressive-Disclosure Role Playbooks](#3-the-9-progressive-disclosure-role-playbooks)
+4. [Turn-0 Prompt Template Contract](#4-turn-0-prompt-template-contract)
+
+---
+
+## 1. 1x-Quota Dispatch Matrix
+
+Select the lightest built-in primitive that satisfies the task's tool needs at **`1x`** billing:
+
+| Primitive | Built-In `TypeName` / Transport | Role Pinning Marker | Best Used For |
+| :--- | :--- | :--- | :--- |
+| **Pure Read-Only Research** | `invoke_subagent(TypeName="research", ...)` | `[AGYIS-ROLE: planner]` or `[AGYIS-ROLE: investigator]` | Codebase surveys, doc lookups, Workflow G parallel exploration tracks (no shell or file writes needed) |
+| **Tool-Enabled Specialist** | `invoke_subagent(TypeName="self", Workspace="share"\|"branch"\|"inherit", ...)` | `[AGYIS-ROLE: <role>]` | Any role needing `run_command` or edits (`builder`, `reviewer`, `auditor`, `custodian`, `investigator` with scratch, `planner` with `agyis audit aff`, `architect`, `coordinator`) |
+| **Multi-Worker Orchestration** | `run_workflow` (`type_name="self"`) / `/swarm` | `[AGYIS-ROLE: <role>]` per worker prompt | Parallel module fan-outs, multi-angle audits, competitive `/boost` passes |
+| **Top-Level Peer Succession** | `/crosstalk` (`agyis crosstalk handoff`) | `[CROSSTALK-ROLE: <role>]` + `role_hint` | Horizontal context succession (`--new`), cross-project sanitized batons (`--to <repo>`), Desktop/CLI bridges |
+
+Generate any ready-to-paste Turn-0 prompt block on demand:
+
+```bash
+agyis agents                   # List all 9 built-in role playbooks (0 custom .md agents)
+agyis agents prompt <role>     # Print [AGYIS-ROLE: <role>] Turn-0 prompt block
+agyis agents prompt reviewer   # Example: print read-only Hammer review header + invariants
+```
+
+---
+
+## 2. Deterministic Runtime Role Pinning and Guards
+
+Built-in `self` inherits full parent tools on the platform surface, so **deterministic Agyis hooks enforce role isolation in Python** regardless of model context drift:
+
+1. **Turn-0 Extraction & Sticky CID Pinning (`harness/hooks/role_pinning.py`)**:
+   - `PreInvocation` parses `[AGYIS-ROLE: <role>]` (and `[CROSSTALK-ROLE: <role>]` / `role_hint`) from the initial turn prompt and persists a per-conversation CID-scoped pin (`role_state_<cid>.json`), preserving sticky role identity across turns and post-compaction checkpoints (`256k` / `512k` / `1M`).
+2. **PreToolUse Write & Shell Guards (`harness/hooks/drift_guards.py`)**:
+   - `check_auditor_write_block()` blocks file mutation tools (`write_file`, `edit_file`) on product code for `reviewer`, `auditor`, `custodian`, `planner`, `coordinator`, and `investigator` (allowing Tier-1 artifacts / `scratch/*` exemptions for `investigator`, `planner`, and `coordinator`, and git-only custody for `custodian`).
+   - `_is_mutating_shell_command()` (Q5 shell guard) blocks destructive or mutating `run_command` pipelines (including nested `bash -c`, `python3 -c` file writes, `sed -i`, `git commit`/`reset`, unexempted redirects) for read-only roles (`reviewer`, `auditor`, `planner`, `coordinator`, `investigator` outside `scratch/`).
+   - `check_flight_director_write_guard()` flags root cockpit code thrash (>3 direct product file mutations without downstream delegation).
+3. **Subagent Privacy & Reactive Wait (`PSL-INV-004`, `ADR-032`)**:
+   - All child subagents report deliverables explicitly via `send_message(Recipient="<parent_cid>")`; orchestrators stop calling tools after dispatch and never poll `manage_task` status or `.system_generated/tasks/*.log` in loops.
+
+---
+
+## 3. The 9 Progressive-Disclosure Role Playbooks
+
+Load only the specific reference file required for the active workflow stage:
+
+| Role Tag (`[AGYIS-ROLE: ...]`) | Canonical Bucket | Write Posture | Playbook Reference |
+| :--- | :--- | :--- | :--- |
+| `architect` | `deep_execution` | Full (`Workspace="share"`/`"inherit"`) | [`references/architect.md`](references/architect.md) |
+| `auditor` | `forensic_auditor` | Read-only + `run_command` (Gate 2 `HEAD`) | [`references/auditor.md`](references/auditor.md) |
+| `builder` | `deep_execution` | Plan-scoped surgical edits | [`references/builder.md`](references/builder.md) |
+| `coordinator` | `flight_director` | Artifacts/plans/ledgers only | [`references/coordinator.md`](references/coordinator.md) |
+| `custodian` | `deep_execution` | Read-only edits + git staging/commit gate | [`references/custodian.md`](references/custodian.md) |
+| `investigator` | `forensic_auditor` | Read-only on code; `scratch/*` & RCA only | [`references/investigator.md`](references/investigator.md) |
+| `planner` | `flight_director` | Artifacts/plans only | [`references/planner.md`](references/planner.md) |
+| `reviewer` | `forensic_auditor` | Strictly read-only (`git diff -U3`) | [`references/reviewer.md`](references/reviewer.md) |
+| `swarm_orchestrator` | `swarm_orchestrator` | Anchor conductor (`knot` + PR merges) | [`references/swarm-orchestrator.md`](references/swarm-orchestrator.md) |
+
+---
+
+## 4. Turn-0 Prompt Template Contract
+
+Every `invoke_subagent(TypeName="self"|"research", ...)` or `run_workflow` call dispatching a specialist role MUST open its `Prompt` with the `[AGYIS-ROLE: <role>]` tag and explicit target files:
+
+```markdown
+[AGYIS-ROLE: reviewer]
+Read and follow `harness/skills/specialist-roles/references/reviewer.md`.
+
+Task: Audit unstaged/staged changes on `refactor/zero-custom-agents` (`git diff -U3`).
+Target files:
+- <exact/file/path>
+Constraints:
+- Strictly read-only (zero product edits; Q5 shell guard active).
+- Return prioritized defect ledger or PASS verdict via `send_message(Recipient="<parent_id>")`.
+```
+
+When spawning from CLI workflows or automation scripts, run `agyis agents prompt <role>` to retrieve the canonical Turn-0 header and operational checklist directly from the installed harness.

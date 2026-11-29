@@ -109,12 +109,13 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertEqual(result.mode, "symlink")
         self.assertTrue(self.target_dir.is_symlink())
         self.assertEqual(self.target_dir.resolve(), REPO_ROOT.resolve())
-        for item in ("plugin.json", "assets", "harness", "matrix.json", "hooks.json", "skills", "agents", "rules"):
+        for item in ("plugin.json", "assets", "harness", "matrix.json", "hooks.json", "skills", "rules"):
             self.assertIn(item, result.items_installed)
+        self.assertNotIn("agents", result.items_installed)
         self.assertTrue((self.target_dir / "assets" / "logo.svg").is_file())
         self.assertTrue((self.target_dir / "harness" / "gui" / "assets" / "hud.js").is_file())
         self.assertTrue((self.target_dir / "skills" / "cockpit-director" / "SKILL.md").is_file())
-        self.assertTrue((self.target_dir / "agents" / "agyis_builder.md").is_file())
+        self.assertFalse((self.target_dir / "agents").exists())
 
         # Validation
         self.assertTrue(installer.is_installed(self.target_dir))
@@ -148,7 +149,7 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertTrue((self.target_dir / "matrix.json").is_file())
         self.assertTrue((self.target_dir / "hooks.json").is_file())
         self.assertTrue((self.target_dir / "skills" / "cockpit-director" / "SKILL.md").is_file())
-        self.assertTrue((self.target_dir / "agents" / "agyis_builder.md").is_file())
+        self.assertFalse((self.target_dir / "agents").exists())
         self.assertTrue((self.target_dir / "rules" / "AGENTS.md").is_file())
 
         import tomllib
@@ -179,7 +180,7 @@ class TestPluginDelivery(unittest.TestCase):
             "harness/gui/assets/hud.js",
             "harness/hooks/hooks.json",
             "harness/runtime/matrix.json",
-            "harness/agents/agyis_builder.md",
+            "harness/agents/__init__.py",
             "harness/skills/cockpit-director/SKILL.md",
             "harness/rules/GLOBAL_AGENTS.md",
         ):
@@ -193,6 +194,8 @@ class TestPluginDelivery(unittest.TestCase):
                 dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
 
         copy_target = self.isolated_base / "copy_from_wheel_site"
+        (copy_target / "agents").mkdir(parents=True)
+        (copy_target / "agents" / "agyis_builder.md").write_text("# stale", encoding="utf-8")
         fallback_installer = PluginInstaller(
             source_dir=wheel_site,
             default_target_dir=copy_target,
@@ -207,7 +210,7 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertTrue((copy_target / "harness" / "gui" / "assets" / "hud.js").is_file())
         self.assertTrue((copy_target / "hooks.json").is_file())
         self.assertTrue((copy_target / "matrix.json").is_file())
-        self.assertTrue((copy_target / "agents" / "agyis_builder.md").is_file())
+        self.assertFalse((copy_target / "agents").exists())
         self.assertTrue((copy_target / "skills" / "cockpit-director" / "SKILL.md").is_file())
         self.assertTrue((copy_target / "rules" / "AGENTS.md").is_file())
         self.assertIn(
@@ -215,7 +218,7 @@ class TestPluginDelivery(unittest.TestCase):
             (copy_target / "rules" / "AGENTS.md").read_text(encoding="utf-8"),
         )
 
-        # 2. DeliveryMode.WHEEL from REPO_ROOT delivers full assets (mocked wheel zip for sub-second isolation)
+        # 2. DeliveryMode.WHEEL from REPO_ROOT delivers full assets and prunes stale custom .md agents
         fake_wheel = self.isolated_base / "agyis_harness-1.0.0rc9-py3-none-any.whl"
         with zipfile.ZipFile(fake_wheel, "w") as zf:
             zf.writestr("harness/__init__.py", (REPO_ROOT / "harness" / "__init__.py").read_text(encoding="utf-8"))
@@ -228,6 +231,8 @@ class TestPluginDelivery(unittest.TestCase):
             zf.writestr("agyis_harness-1.0.0rc9.dist-info/METADATA", "Name: agyis-harness\n")
 
         wheel_target = self.isolated_base / "wheel_target"
+        (wheel_target / "agents").mkdir(parents=True)
+        (wheel_target / "agents" / "agyis_builder.md").write_text("# stale", encoding="utf-8")
         wheel_installer = PluginInstaller(
             source_dir=REPO_ROOT,
             default_target_dir=wheel_target,
@@ -244,7 +249,7 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertTrue((wheel_target / "harness" / "assets" / "logo.svg").is_file())
         self.assertTrue((wheel_target / "hooks.json").is_file())
         self.assertTrue((wheel_target / "matrix.json").is_file())
-        self.assertTrue((wheel_target / "agents" / "agyis_builder.md").is_file())
+        self.assertFalse((wheel_target / "agents").exists())
         self.assertTrue((wheel_target / "skills" / "cockpit-director" / "SKILL.md").is_file())
         self.assertTrue((wheel_target / "rules" / "AGENTS.md").is_file())
         self.assertFalse((wheel_target / "rules" / "GLOBAL_AGENTS.md").exists())
@@ -588,10 +593,12 @@ class TestPluginDelivery(unittest.TestCase):
         )
         res = installer.install(mode=DeliveryMode.COPY)
         self.assertTrue(res.success)
-        for name in ("harness", "skills", "agents", "rules"):
+        for name in ("harness", "skills", "rules"):
             dst = self.target_dir / name
             self.assertFalse(dst.is_symlink(), f"{name} symlink should be unlinked")
             self.assertTrue(dst.is_dir())
+        self.assertFalse((self.target_dir / "agents").is_symlink())
+        self.assertFalse((self.target_dir / "agents").exists())
         self.assertFalse((self.target_dir / "dangling_stale").is_symlink())
         self.assertEqual((canary_dir / "keep.txt").read_text(encoding="utf-8"), "do not delete")
 

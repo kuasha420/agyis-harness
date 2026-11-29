@@ -362,10 +362,11 @@ class TestCrosstalkCliAndSkill(unittest.TestCase):
         self.assertIn("crosstalk", GROUP_PRESETS["workflow"])
         self.assertIn("crosstalk", GROUP_PRESETS["continuity"])
 
-        self.assertEqual(resolve_self_alias("coordinator"), "agyis_coordinator")
+        self.assertEqual(resolve_self_alias("coordinator"), "coordinator")
         prompt = build_succession_prompt(1, 2, "sess-x", 460_000)
-        self.assertNotIn('TypeName="self"', prompt)
-        self.assertNotIn("TypeName='self'", prompt)
+        self.assertIn('TypeName="self"', prompt)
+        self.assertIn("[AGYIS-ROLE: coordinator]", prompt)
+        self.assertNotIn("agyis_coordinator", prompt)
         self.assertIn("agyis crosstalk handoff --new", prompt)
 
 

@@ -49,7 +49,7 @@ The Cockpit Flight Director is bound by an absolute prohibition against continuo
 
 ### Forbidden Root Anti-Patterns
 1. **Zero Code File Mutation (`PSL-INV-006`)**: The Flight Director must never call `edit_file` or `write_file` on product source files (`harness/**`, `src/**`, `lib/**`, `tests/**`). Direct code mutations are intercepted by the PreToolUse `anti_drift_hook` for flight director roles.
-2. **Zero Dense In-Line Debugging**: The Flight Director must never analyze 500-line compiler errors, test failure stack traces, or binary coredumps in root context. Diagnostic analysis belongs exclusively in Tier 2 scratch scripts executed by `agyis_investigator`.
+2. **Zero Dense In-Line Debugging**: The Flight Director must never analyze 500-line compiler errors, test failure stack traces, or binary coredumps in root context. Diagnostic analysis belongs exclusively in Tier 2 scratch scripts executed via built-in `self` pinned with `[AGYIS-ROLE: investigator]`.
 3. **Zero Standalone Terminal Bash One-Liners**: Complex shell logic, multi-command pipelines, and sed/awk manipulations must never be executed via `bash -c` in root turns. Operational scripts must be written to `<artifactDir>/scratch/` and executed as hermetic files.
 4. **Zero Exploration Sweeps**: The Flight Director must never execute unbounded `run_command` (`find`/`rg`/`ls`) sweeps across the repository.
 
@@ -57,26 +57,26 @@ The Cockpit Flight Director is bound by an absolute prohibition against continuo
 Root pairing context is preserved strictly for:
 1. **Strategic Direction & Milestone Decomposition**: Requirements clarification, domain modeling, and user journey synthesis.
 2. **Human-in-the-Loop Steering**: Reviewing architectural options, evaluating trade-offs, and seeking explicit confirmation on irreversible operations.
-3. **Subagent Ladder Dispatch & Governance (`PSL-INV-006`, `PSL-INV-008`)**: Invoking specialized subagent pipelines via `subagent-router`, monitoring milestone progress via reactive wakeups, enforcing the Architectural Fitness Gate (`agyis audit aff`), and enforcing the Dual-Auditor Gate.
+3. **Subagent Ladder Dispatch & Governance (`PSL-INV-006`, `PSL-INV-008`)**: Invoking `1x`-quota specialist pipelines via `subagent-router` + `specialist-roles` (`TypeName="research"` or `TypeName="self"` with `[AGYIS-ROLE: <role>]`), monitoring milestone progress via reactive wakeups, enforcing the Architectural Fitness Gate (`agyis audit aff`), and enforcing the Dual-Auditor Gate.
 4. **Living Artifact Maintenance**: Updating `implementation_plan.md`, `project_ledger.md`, and `roadmap.md` (<50 lines retroactive compaction).
 
 ---
 
 ## 3. Pillar 2: The 12 Canonical Routing Workflows
 
-When the operator presents an objective, defect, or architectural mandate, the Cockpit Flight Director classifies the task into one of the 12 canonical routing workflows:
-- **A (`agyis_investigator`)**: Bug Report / Silent Failure (`rca_report.md` + scratch reproduction)
-- **B (`agyis_planner`)**: New Feature / Milestone (`implementation_plan.md`)
-- **C (`agyis_builder`)**: Single-Phase Task (contiguous edits + local tests)
-- **D (`agyis_architect`)**: Architectural Overhaul (delegated multi-module diff)
-- **E (`agyis_investigator`)**: Heisenbug during QA Gate (anti-bypass RCA -> remedy)
-- **F (`agyis_architect`)**: Macro Build Regression (pause and delegate RCA)
-- **G (`agyis_coordinator`)**: Parallel Research Mapping (`research_synthesis.md`)
-- **H (`agyis_investigator`)**: Cleanroom Spec Audit (`COMPLETION_LEDGER.md`)
-- **I (`agyis_architect`)**: Cross-Branch Golden Merge (isolated worktree synthesis)
-- **J (`agyis_auditor` + `agyis_reviewer`)**: Victory Certification Council (Dual-Auditor sign-off)
-- **K (`agyis_custodian`)**: Milestone Governance (GitHub Issues & Epic sync via `gh`)
-- **L (`agyis_builder` / `agyis_investigator`)**: Adversarial Fuzzing Battery (`tests/test_*_adversarial.py`)
+When the operator presents an objective, defect, or architectural mandate, the Cockpit Flight Director classifies the task into one of the 12 canonical routing workflows and dispatches built-in **`research`** (pure read-only exploration) or **`self`** (`[AGYIS-ROLE: <role>]` from `specialist-roles` / `agyis agents prompt <role>`) at **`1x` standard quota** (avoiding custom `.md` agent `2.6–4x` taxes per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)):
+- **A (`[AGYIS-ROLE: investigator]`)**: Bug Report / Silent Failure (`rca_report.md` + scratch reproduction)
+- **B (`[AGYIS-ROLE: planner]`)**: New Feature / Milestone (`implementation_plan.md`)
+- **C (`[AGYIS-ROLE: builder]`)**: Single-Phase Task (contiguous edits + local tests)
+- **D (`[AGYIS-ROLE: architect]`)**: Architectural Overhaul (delegated multi-module diff)
+- **E (`[AGYIS-ROLE: investigator]`)**: Heisenbug during QA Gate (anti-bypass RCA -> remedy)
+- **F (`[AGYIS-ROLE: architect]`)**: Macro Build Regression (pause and delegate RCA)
+- **G (`[AGYIS-ROLE: coordinator]`)**: Parallel Research Mapping (`research_synthesis.md` via `TypeName="research"`)
+- **H (`[AGYIS-ROLE: investigator]`)**: Cleanroom Spec Audit (`COMPLETION_LEDGER.md`)
+- **I (`[AGYIS-ROLE: architect]`)**: Cross-Branch Golden Merge (isolated worktree synthesis)
+- **J (`[AGYIS-ROLE: auditor]` + `[AGYIS-ROLE: reviewer]`)**: Victory Certification Council (Dual-Auditor sign-off)
+- **K (`[AGYIS-ROLE: custodian]`)**: Milestone Governance (GitHub Issues & Epic sync via `gh`)
+- **L (`[AGYIS-ROLE: builder]` / `[AGYIS-ROLE: investigator]`)**: Adversarial Fuzzing Battery (`tests/test_*_adversarial.py`)
 
 For full pipeline paths, invariant boundaries, and topology diagrams, see [Flight Control Topology & Workflow Diagrams](references/flight-control-diagrams.md) and [`workflow-routing-table.md`](../subagent-router/references/workflow-routing-table.md).
 
@@ -111,11 +111,11 @@ All stage handoffs along the execution pipeline must conform to the formal schem
 Scaled proportionally across `512k`/`1M` context windows (`SOFT_CHECKPOINT_STEP_ADVISORY = 80`):
 1. **🟢 Healthy Zone (<70% tokens and <80 checkpoint steps)**: Normal autonomous operations and subagent dispatches.
 2. **🟡 Amber Zone (~70% – 89% tokens or >=80 checkpoint steps)**: Soft convergence advisory. Complete active stages; commit in-flight diffs cleanly.
-3. **🔴 Compaction Imminent (>=90% tokens or Spawns >= 16)**: PreInvocation hook injects `systemMessage` advisory. Materialize working memory via `agyis checkpoint generate` (`harness.delivery.compaction_checkpoint`) to `.agents/artifacts/compaction_checkpoint_latest.md`. Prompt operator for `/compact` or invoke horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new`) or a registered specialist archetype (`TypeName="agyis_coordinator"`, `Workspace="inherit"`) / `swarm` `fork` (never `TypeName="self"`).
+3. **🔴 Compaction Imminent (>=90% tokens or Spawns >= 16)**: PreInvocation hook injects `systemMessage` advisory. Materialize working memory via `agyis checkpoint generate` (`harness.delivery.compaction_checkpoint`) to `.agents/artifacts/compaction_checkpoint_latest.md`. Prompt operator for `/compact` or invoke horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new`) or built-in `TypeName="self"` (`Workspace="inherit"`, `Prompt="[AGYIS-ROLE: coordinator] ..."`) / `swarm` `fork` at `1x` standard quota.
 
 ### Horizontal Succession and 4-Way Native Routing (`/crosstalk`)
-- **`invoke_subagent`**: Vertical specialist worker inside current session (`Workspace="share"`/`"inherit"`).
-- **`/swarm` (`run_workflow`)**: Multi-worker parallel DAG + blackboard inside current campaign.
+- **`invoke_subagent`**: Vertical specialist worker inside current session (`TypeName="research"` or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `Workspace="share"`/`"inherit"`, `1x` quota).
+- **`/swarm` (`run_workflow`)**: Multi-worker parallel DAG + blackboard inside current campaign (`type_name="self"`).
 - **`conversations` (Native)**: Read-only platform lookup of Desktop threads when available.
 - **`/crosstalk` (`agyis crosstalk`)**: Horizontal context succession (`--new`), cross-project sanitized baton handoff (`--to <repo>`), Desktop+CLI discovery, and mid-flight steering (`send`).
 

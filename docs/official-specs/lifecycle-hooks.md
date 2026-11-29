@@ -315,15 +315,15 @@ Non-code and operational files are never blocked by the anti-drift gate:
 * **Trigger Event**: `PreToolUse` (interception) and programmatic telemetry
 * **File Location**: `harness/hooks/anti_drift_hook.py`, `harness/subagents/`
 
-#### A. Auditor Permissions Paradox & Write-Block Guard
-In the PSL Subagent Ladder protocol, the **Auditor** (`agyis_auditor`) requires command execution privileges (`run_command`) to run automated tests and doctor diagnostics, but must never mutate source files or test fixtures. Because granting platform execute permissions often surfaces editing tools in the agent's environment, `check_auditor_write_block()` enforces a deterministic software fence in `PreToolUse`.
+#### A. Auditor Permissions Paradox & Write-Block Guard (`role_pinning.py` + `drift_guards.py`)
+In the PSL Subagent Ladder protocol, verification delegates carrying `[AGYIS-ROLE: auditor]` (running inside built-in `TypeName="self"` at `1x` standard quota) require command execution privileges (`run_command`) to run automated tests and doctor diagnostics, but must never mutate source files or test fixtures. Because built-in `self` grants write and execute tools in the agent's environment, `role_pinning.py` persists Turn-0 `[AGYIS-ROLE: <role>]` markers (`role_state_<cid>.json`) and `check_auditor_write_block()` in `drift_guards.py` enforces a deterministic software fence in `PreToolUse`.
 
-- **Interception Trigger**: Tool call is `write_file`, `edit_file` (or legacy `write_to_file`, `replace_file_content`, `multi_replace_file_content`), OR a mutating `run_command` shell command caught by the Q5 shell mutation guard (`_is_mutating_shell_command`), AND calling agent role is `agyis_auditor`, `agyis_reviewer`, `agyis_planner`, `agyis_coordinator`, or `agyis_investigator` (on product files).
+- **Interception Trigger**: Tool call is `write_file`, `edit_file` (or legacy `write_to_file`, `replace_file_content`, `multi_replace_file_content`), OR a mutating `run_command` shell command caught by the Q5 shell mutation guard (`_is_mutating_shell_command`), AND pinned calling role (`role_state_<cid>.json` or legacy `AGYIS_AGENT_NAME`) is `auditor`, `reviewer`, `planner`, `coordinator`, or `investigator` (on product files).
 - **Response Contract**:
   ```json
   {
     "decision": "deny",
-    "reason": "PSL Auditor Invariant: agyis_auditor is strictly verification-only and cannot mutate files."
+    "reason": "PSL Auditor Invariant: auditor role is strictly verification-only and cannot mutate files."
   }
   ```
 - **Allowed Tools**: Read and command execution tools (`run_command`, `read_file`, `manage_task`, `send_message`, `read_board`, `post_message`, `search_web`) remain available for hermetic verification.
@@ -338,7 +338,7 @@ In the PSL Subagent Ladder protocol, the **Auditor** (`agyis_auditor`) requires 
   - 🔴 **RED ALERT** (`>=80%` window fill): Context cliff active. Recommendation: `HANDOFF_OR_COMPACT`.
 
 #### C. Zero-Exploration Invariant
-All specialist subagent archetypes (`agyis_builder`, `agyis_reviewer`, `agyis_auditor`) enforce the **Zero-Exploration Invariant**:
+All execution and verification role playbooks (`[AGYIS-ROLE: builder]`, `[AGYIS-ROLE: reviewer]`, `[AGYIS-ROLE: auditor]`) enforce the **Zero-Exploration Invariant**:
 - Blind recursive shell sweeps (`ls -R`, `find`, unbounded `rg`) and legacy sweep aliases (`list_dir`, `find_by_name`) are prohibited.
 - Subagents open target files directly (`read_file`) from the plan or prompt instructions, or communicate back to the coordinator (`send_message` / `post_message`) and halt immediately.
 

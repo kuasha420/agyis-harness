@@ -80,10 +80,10 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
 ├── plugin.json       # Required: Manifest metadata marker
 ├── mcp_config.json   # Optional: Exposes stdio / HTTP MCP servers
 ├── hooks.json        # Optional: Registers lifecycle hooks (ADR-022..033)
-├── agents/           # Optional: Dual-mode agent personas (*.md)
+├── agents/           # Empty (0 shipped custom .md agents due to #1890 2.6-4x quota tax)
 ├── rules/            # Optional: Merged into active rules (AGENTS.md)
 │   └── GLOBAL_AGENTS.md
-└── skills/           # Optional: Progressive-disclosure skill definitions
+└── skills/           # Optional: Progressive-disclosure skills (incl. specialist-roles)
     └── <skill-name>/
         └── SKILL.md
 ```
@@ -92,7 +92,7 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
 {
   "name": "agyis-harness",
   "displayName": "Agyis Harness for Google Antigravity™",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
   "logo": "assets/logo.svg",
   "author": {
@@ -120,7 +120,7 @@ Antigravity evaluates extensions across **5 native discovery tiers** (highest to
 | Component | Global Plugin / User Tier | Workspace Local Tier (`<project>/.agents/`) | Precedence & Resolution Semantics |
 | :--- | :--- | :--- | :--- |
 | **Modular Skills** | `~/.gemini/config/skills/` or plugin `skills/` | `<project>/.agents/skills/<skill>/SKILL.md` | **Workspace > User > Plugin**: Local skills shadow global names; workspace skills matching plugin skills should be pruned or symlinked (`agyis skills --prune-duplicates`). |
-| **Specialist Agents** | `~/.gemini/config/agents/<name>.md` or plugin `agents/` | `<project>/.agents/agents/<name>.md` | **Workspace > User > Plugin**: Local agent definition overrides global persona while inheriting declared capability bundles. |
+| **Custom Agents (Deprecated `#1890`)** | `~/.gemini/config/agents/<name>.md` or legacy plugin `agents/` | `<project>/.agents/agents/<name>.md` | **Disabled in Product (`0` shipped; `2.6–4x` quota tax per `#1890`)**: Agyis delivers `9` `1x`-quota role playbooks via `specialist-roles` + built-in `self`/`research`; `agyis agents validate` remains available for opt-in workspace files. |
 | **Agent Rules** | `~/.gemini/config/AGENTS.md` & `rules/*.md` | `<project>/AGENTS.md` & `.agents/rules/*.md` | **Workspace > User > Plugin**: Additive rule composition bounded by platform size and token budgets. |
 | **Tooling & Runtimes** | System `$PATH`, `uv` user Python | Project `.venv`, `node_modules` | `agyis` and lifecycle hooks auto-promote project `.venv/bin/python` or `uv` CPython >= 3.12. |
 | **Lifecycle Hooks** | Plugin/global `hooks.json` | Project-level `hooks.json` | Deterministic fail-safe stdio subprocesses (`timeout=5s` default in harness). |
@@ -130,8 +130,8 @@ Antigravity evaluates extensions across **5 native discovery tiers** (highest to
 
 Antigravity enforces strict byte and token ceilings during customization ingestion:
 - **Per-Rule File Cap**: `24,000` bytes maximum per individual rule file.
-- **Aggregate Rules Token Budget**: `20,000` tokens (`defaultRulesBudget`) across combined user/workspace rules (built-in rules are exempt from this quota).
-- **Per-Skill `SKILL.md` Cap**: `24,576` bytes (`24 KB`) maximum; upstream silently truncates oversized `SKILL.md` definitions (`harness` additionally enforces `## Table of Contents` for any `SKILL.md` exceeding `100` lines).
+- **Aggregate Rules Token Budget (`#1876`)**: `20,000` tokens (`defaultRulesBudget`) across combined user/workspace rules (built-in rules are exempt from this quota; overly bloated `GEMINI.md` rules risk `HTTP 429 RESOURCE_EXHAUSTED` retry loops per [`antigravity-cli#1876`](https://github.com/google-antigravity/antigravity-cli/issues/1876)).
+- **Per-Skill `SKILL.md` Cap**: `24,576` bytes (`24 KB`) maximum; upstream silently truncates oversized `SKILL.md` definitions (`harness` additionally enforces `## Table of Contents` for any `SKILL.md` exceeding `100` lines, while `specialist-roles` keeps role manuals out of always-on rules at `1x` quota per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
 - **Progressive Disclosure & Duplicate Pruning**: Only `name` + `description` frontmatter loads at turn startup (`16` skills = `1,330` inline tokens vs `5` MCP servers = `263,759` schema tokens). Duplicate workspace skill copies shadow global skills and waste `~4,500` redundant tokens per turn until pruned via `agyis skills --prune-duplicates`.
 
 ---
@@ -529,8 +529,8 @@ Audited telemetry baselines in [`../taxonomy/empirical-baselines.md`](../taxonom
    - `output_compactor_hook.py`: Deterministic **`2 KB` / `32 KB` `overwriteResult`** output compactor (`<0.25 ms`; errors 100% verbatim `{}`).
    - `anti_drift_hook.py` & `completion_fence_hook.py`: Plan adherence, read-only auditor write fence, Q5 read-only shell mutation guard, and decoupled `code_dirty` / `spec_dirty` stop gating.
    - `token_proximity_guard.py` & `pre_invocation_hook.py`: Scaled **`256k` / Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`) / `1M`** runway gauges (`70%`/`90%`, `80`-step checkpoint), role pinning, nested `systemMessage` advisories, and `.agents/artifacts/compaction_checkpoint_latest.md` / `cockpit_checkpoint.md` succession.
-3. **Tier 3 — Modular Skills, Agent Personas & Remote CLI**:
-   - Package **30** progressive-disclosure skills (`<24,576 B` cap, `>100 L` ToC) and **8** dual-mode agent personas (`agyis_architect`, `agyis_coordinator`, `agyis_investigator`, `agyis_planner`, `agyis_builder`, `agyis_reviewer`, `agyis_custodian`, `agyis_auditor`, `<=20` canonical `v2.34+` tools).
+3. **Tier 3 — Modular Skills, Role Playbooks (`1x`) & Remote CLI**:
+   - Package **34** progressive-disclosure skills (`<24,576 B` cap, `>100 L` ToC; including `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research` at `1x` quota) and **0** shipped custom `.md` agents ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
    - Standardize remote execution through OpenSSH ControlMaster multiplexing via **`agyis remote`** (`ADR-027`) and the `remote-ops` skill, isolating network timeouts from context windows.
 
 ---

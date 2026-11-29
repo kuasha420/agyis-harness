@@ -270,6 +270,42 @@ class TestCrosstalkRolePinningAndPrompts(unittest.TestCase):
                 self.assertEqual(resolved_role, "forensic_auditor")
                 self.assertEqual(exact_agent, "auditor")
 
+                role_b, meta_b = role_pinning.classify_agent_role_details(
+                    {
+                        "conversationId": "cid-self-builder",
+                        "typeName": "self",
+                        "prompt": "[AGYIS-ROLE: builder] strictly read-only summary in body shouldn't mis-pin",
+                    },
+                    workspace_dir=ws,
+                )
+                self.assertEqual(role_b, "deep_execution")
+                self.assertEqual(meta_b["agent_name"], "builder")
+                self.assertIsNone(
+                    drift_guards.check_auditor_write_block({
+                        "conversationId": "cid-self-builder",
+                        "typeName": "self",
+                        "prompt": "[AGYIS-ROLE: builder] Edit code",
+                        "toolCall": {"name": "edit_file", "args": {"Path": "harness/a.py"}},
+                    })
+                )
+                for ro_role in ("reviewer", "auditor", "custodian", "planner", "coordinator"):
+                    with self.subTest(role=ro_role):
+                        blk = drift_guards.check_auditor_write_block({
+                            "conversationId": f"cid-self-{ro_role}",
+                            "agentName": "self",
+                            "prompt": f"[AGYIS-ROLE: {ro_role}] Check PR",
+                            "toolCall": {"name": "write_file", "args": {"Path": "harness/a.py"}},
+                        })
+                        self.assertIsNotNone(blk, f"Expected write block for TypeName=self [AGYIS-ROLE: {ro_role}]")
+                        self.assertEqual(blk["decision"], "deny")
+                res_ro_blk = drift_guards.check_auditor_write_block({
+                    "conversationId": "cid-research-1",
+                    "typeName": "research",
+                    "toolCall": {"name": "write_file", "args": {"Path": "harness/a.py"}},
+                })
+                self.assertIsNotNone(res_ro_blk)
+                self.assertEqual(res_ro_blk["decision"], "deny")
+
         self.assertNotIn("crosstalk", role_pinning.NATIVE_SYSTEM_SLASH_COMMANDS)
         self.assertFalse(role_pinning.is_native_slash_command("/crosstalk handoff"))
         advisory = role_prompts.build_compaction_advisory("flight_director", is_subagent=False, tokens=350_000, max_context_tokens=512_000)

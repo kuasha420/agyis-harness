@@ -140,7 +140,10 @@ class TestSubagentRoutingEngine(unittest.TestCase):
         self.assertIsNotNone(route)
         briefing = format_route_briefing(route, task_id="TASK-BUG-42")
         self.assertIn("ROUTE A: BUG REPORT", briefing)
-        self.assertIn("agyis_investigator", briefing)
+        self.assertIn("investigator", briefing)
+        self.assertIn("[AGYIS-ROLE: investigator]", briefing)
+        self.assertIn('TypeName="self"', briefing)
+        self.assertNotIn("agyis_investigator", briefing)
         self.assertIn("TASK-BUG-42", briefing)
         self.assertIn("psl_stage_transition_payload.json", briefing)
 

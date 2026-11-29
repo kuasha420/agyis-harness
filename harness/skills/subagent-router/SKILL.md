@@ -15,13 +15,13 @@ description: >-
 
 The **Subagent Router** (formerly known as `subagent-ladder`) formalizes the dynamic multi-agent execution engine for complex software engineering milestones, architectural refactorings, and multi-node delivery campaigns in Agyis Harness.
 
-Rather than enforcing a rigid 1-dimensional waterfall, the Subagent Router dynamically routes engineering tasks through specialized `agyis_*` agents across **12 canonical workflows** and **4 distinct execution modes** (Sequential Quality Gates, Parallel Fan-Out, Native Teamwork Task DAGs, and Tournament Boosts).
+Rather than enforcing a rigid 1-dimensional waterfall or paying the `2.6–4x` custom-agent quota tax (`antigravity-cli#1890`), the Subagent Router dynamically routes engineering tasks through **`9` role playbooks** in [`specialist-roles`](../specialist-roles/SKILL.md) executed on **`1x` built-in agents** (`research`, `self`, `run_workflow`, `/crosstalk`) with Turn-0 `[AGYIS-ROLE: <role>]` pinning (`role_pinning.py` + `drift_guards.py`) across **12 canonical workflows** and **4 distinct execution modes** (Sequential Quality Gates, Parallel Fan-Out, Native Teamwork Task DAGs, and Tournament Boosts).
 
 > [!NOTE]
-> **Invocation Contracts**:
+> **Invocation Contracts (`1x` Standard Quota)**:
 > - **Upstream Cockpit Dispatch**: Naturally dispatched downstream by the **Cockpit Flight Director** (`cockpit-director`) via typed stage transition payloads (`psl_stage_transition_payload.json`).
-> - **Operator / Manual Engagement**: Can also be engaged directly by human operators using `/subagent-router`, or via `agyis cockpit route <letter>`.
-> - **Specialist Orchestration**: Coordinated by `agyis_coordinator` (for assembly lines and research fan-outs) or `agyis_architect` (for cross-module overhauls).
+> - **Operator / Manual Engagement**: Can also be engaged directly by human operators using `/subagent-router`, `agyis cockpit route <letter>`, or `agyis agents prompt <role>`.
+> - **Specialist Orchestration**: Coordinated via `[AGYIS-ROLE: coordinator]` (for assembly lines and research fan-outs) or `[AGYIS-ROLE: architect]` (for cross-module overhauls) on built-in `self` / `research`.
 
 ## Table of Contents
 1. [Architectural Rationale and Dual-Sovereignty Model](#1-architectural-rationale-and-dual-sovereignty-model)
@@ -52,7 +52,7 @@ Key cognitive benefits include:
 
 ## 2. Autonomous Routing Architecture & 12-Workflow Decision Table
 
-The Subagent Router provides dynamic, autonomous routing across specialized `agyis_*` agents based on the operational profile of the incoming task.
+The Subagent Router provides dynamic, autonomous routing across the **9** role playbooks (`specialist-roles`, dispatched via `TypeName="research"` or `TypeName="self"` + `[AGYIS-ROLE: <role>]` at `1x` quota) based on the operational profile of the incoming task.
 
 For the complete visual flowchart and exhaustive 12-workflow decision matrix, see:
 - 🗺️ **[Workflow Routing Table & Decision Matrix](references/workflow-routing-table.md)**: Full visual topology and formal decision table for Workflows A through L.
@@ -77,12 +77,12 @@ For the complete visual flowchart and exhaustive 12-workflow decision matrix, se
 
 Every engineering milestone progressing through the sequential execution path advances through the **6-Stage Pipeline**:
 
-1. **Stage 1 — Planning and Operator Lock-In (`agyis_coordinator` / `agyis_planner`)**: Synthesizes architecture into `implementation_plan.md` and locks operator approval.
-2. **Stage 2 — Surgical Execution (`agyis_builder` / `agyis_architect`)**: Applies single contiguous edits (`edit_file`) and verifies locally via component tests (<1.0s benchmark).
-3. **Stage 3 — Code Review and Quality Audit (`agyis_reviewer` — The Hammer)**: Audits diffs against the 8 Universal Invariants (`PSL-INV-001`..`PSL-INV-008`), Zero Error Swallowing, and Zero Self-Certification; emits PASS or Defect Ledger.
-4. **Stage 4 — Macro Architectural Audit and Git Commit Gate (`agyis_custodian`)**: Runs the 4-Pillar Quality Gate (DRY, `agyis audit aff`, Asset Decoupling, Git Porcelain), stages plan-declared targets only, and commits on `HEAD`.
-5. **Stage 5 — Hermetic QA and Verification Audit (`agyis_auditor`)**: Evaluates strictly the committed `HEAD` revision using `agyis test` (2,732 hermetic tests) + <1.0s benchmarks; returns failures to Stage 2/RCA and back through Hammer.
-6. **Stage 6 — Phase Archival and Promotion (`cockpit-director` / `agyis_coordinator`)**: Archives delivery report to `.agents/artifacts/phase_X_delivery.md`, updates `docs/taxonomy/project-ledger.md`, retires subagents, and proposes Phase X+1.
+1. **Stage 1 — Planning and Operator Lock-In (`[AGYIS-ROLE: coordinator]` / `[AGYIS-ROLE: planner]`)**: Synthesizes architecture into `implementation_plan.md` and locks operator approval.
+2. **Stage 2 — Surgical Execution (`[AGYIS-ROLE: builder]` / `[AGYIS-ROLE: architect]`)**: Applies single contiguous edits (`edit_file`) and verifies locally via component tests (<1.0s benchmark).
+3. **Stage 3 — Code Review and Quality Audit (`[AGYIS-ROLE: reviewer]` — The Hammer)**: Audits diffs against the 8 Universal Invariants (`PSL-INV-001`..`PSL-INV-008`), Zero Error Swallowing, and Zero Self-Certification; emits PASS or Defect Ledger (`drift_guards.py` blocks edits).
+4. **Stage 4 — Macro Architectural Audit and Git Commit Gate (`[AGYIS-ROLE: custodian]`)**: Runs the 4-Pillar Quality Gate (DRY, `agyis audit aff`, Asset Decoupling, Git Porcelain), stages plan-declared targets only, and commits on `HEAD`.
+5. **Stage 5 — Hermetic QA and Verification Audit (`[AGYIS-ROLE: auditor]`)**: Evaluates strictly the committed `HEAD` revision using `agyis test` (2,737 hermetic tests) + <1.0s benchmarks; returns failures to Stage 2/RCA and back through Hammer.
+6. **Stage 6 — Phase Archival and Promotion (`cockpit-director` / `[AGYIS-ROLE: coordinator]`)**: Archives delivery report to `.agents/artifacts/phase_X_delivery.md`, updates `docs/taxonomy/project-ledger.md`, retires subagents, and proposes Phase X+1.
 
 For the full visual 6-Stage Pipeline diagram and state-transition formulas, see:
 - 🔁 **[Pipeline Lifecycle & State Transition Diagrams](references/pipeline-lifecycle.md)**
@@ -99,34 +99,34 @@ When coordinating distributed campaigns across parallel feature worktrees, multi
 
 ### 5.1 Anti-Bypass Invariant (Zero Shortcuts)
 > [!CAUTION]
-> If `agyis_auditor` detects a failure and `agyis_builder` produces a remedy patch:
+> If `[AGYIS-ROLE: auditor]` detects a failure and `[AGYIS-ROLE: builder]` produces a remedy patch:
 > $$\text{Auditor FAIL} \longrightarrow \text{Builder (Remedy)} \longrightarrow \mathbf{Reviewer\ (The\ Hammer\ Re\text{-}Review)} \longrightarrow \mathbf{Custodian\ (Commit\ Gate)} \longrightarrow \text{Auditor (QA)}$$
 > **Under NO circumstances may an Executioner remedy bypass Hammer review or Custodian commit gate.** An implementer fixing an edge case under test failure pressure is prone to introducing error-swallowing constructs or artificial mocks. Auditor must audit strictly the clean, committed revision.
 
 ### 5.2 Zero Coordinator Remediation Invariant
 > [!CRITICAL]
-> The Coordinator (`agyis_coordinator`) is **strictly forbidden from modifying product code, patching files directly, or self-resolving review defects**.
+> The Coordinator (`[AGYIS-ROLE: coordinator]`) is **strictly forbidden from modifying product code, patching files directly, or self-resolving review defects**.
 > - The Coordinator orchestrates the ladder, manages persistent artifacts, and routes diagnostics.
-> - Defect reports must be routed back to the designated `agyis_builder`.
+> - Defect reports must be routed back to the designated `[AGYIS-ROLE: builder]`.
 
 ### 5.3 Macro Architectural Audit & Git Commit Gate (The Custodian Mandate)
 > [!IMPORTANT]
-> The Custodian (`agyis_custodian`) is the sole entity authorized to stage and commit milestone deliverables, operating as the **4-Pillar Architectural & Git Commit Gate**:
+> The Custodian (`[AGYIS-ROLE: custodian]`) is the sole entity authorized to stage and commit milestone deliverables, operating as the **4-Pillar Architectural & Git Commit Gate**:
 > 1. **Pillar 4.1: DRY & Deduplication Audit**: Custodian sweeps repo (`run_command` with `rg`/`git`) to verify newly introduced helpers, utilities, and constants do NOT duplicate existing logic.
 > 2. **Pillar 4.2: Architectural Fitness Gate (`agyis audit aff`)**: Custodian executes the native AFF engine to assert zero boundary breaches (ADR-014 bifurcation), zero dependency cycles, zero foreign language monoliths, and zero unbounded state caches.
 > 3. **Pillar 4.3: Packaging & Asset Decoupling Audit**: Verify non-native assets (HTML, CSS, SQL, client JS scripts, templates, icons) are cleanly decoupled into dedicated `assets/` directories and declared in packaging manifests.
 > 4. **Pillar 4.4: Git Porcelain & Atomic Staging Gate**: Verify porcelain tree status (`git status --porcelain`), deliberately stage only files specified in the approved plan (never blind `git add .`), and seal an atomic conventional commit on HEAD.
 > - **Clean Revision Invariant**: The Auditor must certify a **committed git revision**, never a volatile, dirty working tree.
 > - **Zero Scratch Debris (AC5)**: Telemetry databases, temporary logs, and scratch artifacts must never be staged into version control.
-> - **Zero Direct Code Mutation**: The Custodian cannot modify product or test code (`write: false`).
+> - **Zero Direct Code Mutation**: The Custodian cannot modify product or test code (`drift_guards.py` blocks file edits).
 
 ### 5.4 Architectural Rejection Protocol
 > [!CAUTION]
-> If `agyis_custodian` detects a Pillar 4.1 duplication, a Pillar 4.2 architectural defect (`agyis audit aff` failure), or a Pillar 4.3 packaging coupling defect:
+> If `[AGYIS-ROLE: custodian]` detects a Pillar 4.1 duplication, a Pillar 4.2 architectural defect (`agyis audit aff` failure), or a Pillar 4.3 packaging coupling defect:
 > $$\text{Custodian REJECT} \longrightarrow \mathbf{Builder\ (Remediation)} \longrightarrow \mathbf{Reviewer\ (The\ Hammer\ Re\text{-}Review)} \longrightarrow \mathbf{Custodian\ (Re\text{-}Audit)}$$
 > - **Immediate Stage Rejection**: Custodian immediately halts the commit gate, aborts staging, and generates an Architectural Defect Report detailing exact boundary violations, cyclic imports, or embedded foreign language monoliths.
-> - **Mandatory Return to Stage 2**: Remediation must be performed by `agyis_builder`.
-> - **Hammer Re-Review Requirement**: Remediated diffs must re-traverse Hammer review (`agyis_reviewer`) before returning to Custodian.
+> - **Mandatory Return to Stage 2**: Remediation must be performed by `[AGYIS-ROLE: builder]`.
+> - **Hammer Re-Review Requirement**: Remediated diffs must re-traverse Hammer review (`[AGYIS-ROLE: reviewer]`) before returning to Custodian.
 > - **Zero Bypass to Auditor**: Under no circumstances may an architectural failure or boundary violation be bypassed to Stage 5 Auditor.
 
 ---
@@ -140,7 +140,7 @@ The Subagent Router supports 4 distinct execution topologies:
    - Used for production code modifications where independent quality gates prevent regression.
 2. **`PARALLEL_FANOUT` (Coordinator Diagnostic Exploration)**:
    - Used for Workflow G (Multi-Track Parallel Research).
-   - `agyis_coordinator` dispatches parallel read-only planners and investigators in isolated contexts.
+   - Coordinator dispatches parallel read-only `TypeName="research"` or `TypeName="self"` (`[AGYIS-ROLE: planner]` / `[AGYIS-ROLE: investigator]`) workers in isolated `1x` contexts.
    - Findings are chiseled into persistent reports and synthesized by the Coordinator.
 3. **`TEAMWORK_DAG` (Native `/teamwork` Task Graphs)**:
    - Native Antigravity multi-agent directed acyclic graph (DAG).
@@ -151,8 +151,8 @@ The Subagent Router supports 4 distinct execution topologies:
    - Evaluates alternative architectural solutions through competitive reasoning before synthesis.
 
 ### 4-Way Native Routing Boundary (`invoke_subagent` vs `/swarm` vs `conversations` vs `/crosstalk`)
-- **`invoke_subagent`**: Vertical child specialist inside the current session/workspace (`agyis_*`).
-- **`/swarm` (`swarm` / `run_workflow`)**: Coordinated multi-worker DAG + blackboard inside an active campaign.
+- **`invoke_subagent`**: Vertical child specialist inside the current session/workspace (`TypeName="research"` or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `Workspace="share"` or `"inherit"`, `1x` quota).
+- **`/swarm` (`swarm` / `run_workflow`)**: Coordinated multi-worker DAG + blackboard inside an active campaign (`type_name="self"`).
 - **`conversations`**: Native platform read-only thread lookup when available inside Desktop.
 - **`/crosstalk` (`agyis crosstalk`)**: Top-level peer conversation discovery across Desktop + CLI, horizontal context succession (`handoff --new`), cross-project sanitized batons (`handoff --to <repo>`), and mid-flight steering (`send`).
 

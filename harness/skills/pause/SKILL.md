@@ -87,7 +87,7 @@ Before broadcasting directives, enumerate every active agent and background proc
 3. `manage_task(Action='list')` — list active background shell tasks and daemons.
 4. `agyis subagents --liveness` — audit heartbeat freshness (`ACTIVE`, `STALE`, `PARKED`, `DEAD`).
 
-Record every discovered worker ID, role, branch/worktree, and task ID in `PARKED_STATE.md`.
+Record every discovered worker ID, `[AGYIS-ROLE: <role>]` / built-in type (`self` or `research`), branch/worktree, and task ID in `PARKED_STATE.md`.
 
 ### Step 3: Broadcast `[DIRECTIVE: PAUSE_EXECUTION]` and Await Reactive `[PARK_ACK: <UUID>]`
 1. For every active worker or child subagent, dispatch the standardized pause directive via `send_message`:

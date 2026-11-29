@@ -319,9 +319,13 @@ class TestCognitiveResilienceManifest(unittest.TestCase):
             f"Expected at least 20 unique code target paths, found {len(extracted_paths)}",
         )
 
+        migrated_targets = {
+            "harness/agents/agyis_coordinator.md": "harness/skills/specialist-roles/references/coordinator.md",
+            "harness/agents/agyis_planner.md": "harness/skills/specialist-roles/references/planner.md",
+        }
         missing_paths = []
         for rel_path in sorted(extracted_paths):
-            full_path = REPO_ROOT / rel_path
+            full_path = REPO_ROOT / migrated_targets.get(rel_path, rel_path)
             if not full_path.exists():
                 missing_paths.append(rel_path)
 

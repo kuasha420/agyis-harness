@@ -62,7 +62,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="rca",
         mnemonic_aliases=("rca", "bugfix", "bug", "defect", "patch", "investigate", "fix"),
         title="Bug Report / Test Regression / Silent Failure",
-        starting_specialist="agyis_investigator",
+        starting_specialist="investigator",
         pipeline_route="Investigator -> Planner -> Builder -> Reviewer -> Custodian -> Auditor",
         mode=WorkflowMode.LADDER,
         critical_invariants="Strict Read-Only on Code: Author scratch/reproduce_*.py before writing any fix.",
@@ -80,7 +80,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="feature",
         mnemonic_aliases=("feature", "plan", "spec", "milestone", "design"),
         title="New Feature / Multi-File Milestone",
-        starting_specialist="agyis_planner",
+        starting_specialist="planner",
         pipeline_route="Planner -> Coordinator Lock-In -> Builder -> Reviewer -> Custodian -> Auditor",
         mode=WorkflowMode.LADDER,
         critical_invariants="Zero Speculative Code: Evaluates contracts and imports without touching source code.",
@@ -98,7 +98,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="laser",
         mnemonic_aliases=("laser", "builder", "single", "hotfix", "task"),
         title="Well-Defined Single-Phase Task",
-        starting_specialist="agyis_builder",
+        starting_specialist="builder",
         pipeline_route="Builder -> Reviewer -> Custodian -> Auditor",
         mode=WorkflowMode.LADDER,
         critical_invariants="Laser Executioner: Single contiguous replacements (edit_file). Zero scope creep.",
@@ -116,7 +116,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="overhaul",
         mnemonic_aliases=("overhaul", "architect", "refactor", "macro", "cross-module"),
         title="Cross-Module Architectural Overhaul",
-        starting_specialist="agyis_architect",
+        starting_specialist="architect",
         pipeline_route="Architect (delegates sub-parts) -> Reviewer -> Custodian -> Auditor",
         mode=WorkflowMode.LADDER,
         critical_invariants="Deep Hybrid Orchestration: Combines implementation with delegation to prevent context bloating past 50k tokens.",
@@ -134,7 +134,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="heisenbug",
         mnemonic_aliases=("heisenbug", "flaky", "flake", "concurrency", "intermittent"),
         title="Heisenbug during Auditor QA Gate",
-        starting_specialist="agyis_investigator",
+        starting_specialist="investigator",
         pipeline_route="Auditor (FAIL) -> Investigator (RCA) -> Builder (Fix) -> Reviewer -> Custodian -> Auditor",
         mode=WorkflowMode.LADDER,
         critical_invariants="Anti-Bypass Invariant: Remediations must re-traverse Hammer review and Custodian commit gate.",
@@ -152,7 +152,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="regression",
         mnemonic_aliases=("regression", "side-effect", "breakage"),
         title="Obscure Regression during Macro Build",
-        starting_specialist="agyis_architect",
+        starting_specialist="architect",
         pipeline_route="Architect -> Investigator (RCA) -> Architect -> Reviewer -> Custodian -> Auditor",
         mode=WorkflowMode.LADDER,
         critical_invariants="Architect-to-Investigator Delegation: On mysterious test breakages, pause and delegate RCA instead of guess-editing.",
@@ -170,7 +170,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="research",
         mnemonic_aliases=("research", "fanout", "explore", "survey", "landscape", "discovery"),
         title="Multi-Track Parallel Research / Landscape Mapping",
-        starting_specialist="agyis_coordinator",
+        starting_specialist="coordinator",
         pipeline_route="Coordinator -> Fan-out parallel Planners / Investigators -> Coordinator Synthesis",
         mode=WorkflowMode.PARALLEL_FANOUT,
         critical_invariants="Context Preservation (ADR-025): Independent research tracks run in parallel contexts without cross-contamination.",
@@ -188,7 +188,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="cleanroom",
         mnemonic_aliases=("cleanroom", "spec-audit", "gap-ledger", "reverse-engineer"),
         title="Cleanroom Specification Audit & Gap Ledger",
-        starting_specialist="agyis_investigator",
+        starting_specialist="investigator",
         pipeline_route="Investigator (Cleanroom Auditor) -> Coordinator -> Builder / Swarm",
         mode=WorkflowMode.LADDER,
         critical_invariants="Zero Production Mutation: Evaluates baseline line-by-line against formal ACs. Documents gaps in COMPLETION_LEDGER.md.",
@@ -206,7 +206,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="merge",
         mnemonic_aliases=("merge", "reconcile", "golden-merge", "cross-branch"),
         title="Cross-Branch Golden Merge & Reconciliation",
-        starting_specialist="agyis_architect",
+        starting_specialist="architect",
         pipeline_route="Architect (Synthesizer) -> Reviewer -> Custodian -> Auditor",
         mode=WorkflowMode.LADDER,
         critical_invariants="Hermetic Worktree Isolation: Reconciles divergent branches in dedicated worktree. Runs cross-test matrix.",
@@ -224,7 +224,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="victory",
         mnemonic_aliases=("victory", "certification", "dual-audit", "release-gate"),
         title="Out-of-Band Victory Certification Council",
-        starting_specialist="agyis_auditor",
+        starting_specialist="auditor",
         pipeline_route="Auditor (Hermetic Benchmarks) + Reviewer (8 Rules) -> Dual Sign-Off",
         mode=WorkflowMode.LADDER,
         critical_invariants="Dual-Auditor Gate: Never trust in-band self-certification. Independent auditors evaluate clean committed revision on HEAD.",
@@ -242,7 +242,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="governance",
         mnemonic_aliases=("governance", "issues", "curation", "epic", "github", "custodian"),
         title="Milestone Governance & GitHub Issue Curation",
-        starting_specialist="agyis_custodian",
+        starting_specialist="custodian",
         pipeline_route="Flight Director / Coordinator -> Custodian (Issue Formulation & Epic Sync via gh CLI)",
         mode=WorkflowMode.LADDER,
         critical_invariants="Zero Repository Document Pollution (AC5): Strictly zero scratch notes in git tree; deterministic CLI execution via gh.",
@@ -260,7 +260,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         alias="fuzz",
         mnemonic_aliases=("fuzz", "adversarial", "stress", "hardening"),
         title="Adversarial Fuzzing & Stress Hardening Battery",
-        starting_specialist="agyis_builder",
+        starting_specialist="builder",
         pipeline_route="Investigator (Fuzzing Vectors) -> Builder (Adversarial Tests) -> Reviewer -> Custodian -> Auditor",
         mode=WorkflowMode.LADDER,
         critical_invariants="Zero Error Swallowing & Sub-Second SLA: Concurrency lock timeout <=0.5s, schema corruption tests must fail-open cleanly.",
@@ -401,6 +401,16 @@ def validate_stage_transition_payload(payload: Any) -> Tuple[bool, List[str]]:
 
 def format_route_briefing(route: WorkflowRoute, task_id: str = "TASK-001") -> str:
     """Formats a clean terminal/markdown dispatch briefing for the specified route."""
+    from harness.subagents.prompt_templates import (
+        get_role_playbook,
+        recommend_builtin_typename,
+    )
+
+    playbook = get_role_playbook(route.starting_specialist)
+    builtin_typename = recommend_builtin_typename(
+        playbook.role,
+        pure_readonly=(route.mode == WorkflowMode.PARALLEL_FANOUT),
+    )
     template_payload = build_stage_transition_payload(
         task_id=task_id,
         phase=f"Phase: {route.title}",
@@ -419,7 +429,9 @@ def format_route_briefing(route: WorkflowRoute, task_id: str = "TASK-001") -> st
         f"◆ ROUTE {route.letter}: {route.title.upper()}\n"
         f"{rule}\n"
         f"- **Mode**: {route.mode.value}\n"
-        f"- **Entry Specialist**: {route.starting_specialist}\n"
+        f"- **Entry Specialist**: {playbook.role}\n"
+        f"- **Built-in Dispatch (`1x` quota)**: `TypeName=\"{builtin_typename}\"` with Turn-0 `[AGYIS-ROLE: {playbook.role}]` (or `run_workflow` `type_name=\"self\"`)\n"
+        f"- **Skill Playbook**: `{playbook.skill_ref}` (`agyis agents prompt {playbook.role}`)\n"
         f"- **Ladder Sequence**: {route.pipeline_route}\n"
         f"- **Mnemonic Aliases**: {aliases_str}\n"
         f"- **Invariant Boundary**: {route.critical_invariants}\n"

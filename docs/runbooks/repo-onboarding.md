@@ -2,7 +2,7 @@
 title: Repository Onboarding, Agent Boundaries & Cross-Repo PR Runbook
 description: Human operator runbook for onboarding repositories with agyis onboard, maintaining 3-tier agent/skill boundaries, handling forks and cross-repo PRs, and checking port 5432 collisions.
 version: 2.1.0
-last_updated: 2026-11-28
+last_updated: 2026-11-29
 target_audience: [developer, operator, architect]
 related_adrs: [ADR-014, ADR-015, ADR-026, ADR-027, ADR-030, ADR-031B]
 ---
@@ -26,7 +26,7 @@ This human operator runbook establishes **`agyis onboard`** as the universal pat
 | **Python** | CPython >= 3.12 (`3.14` recommended) | `python3 --version` | Standard library only; zero external runtime dependencies. |
 | **Git** | 2.38+ | `git --version` | Safe worktree and exclude support. |
 | **GitHub CLI (`gh`)** | 2.30+ | `gh auth status` | Required for remote permission checks and PR creation. |
-| **Agyis Harness** | `1.2.0` | `agyis doctor` | Installed globally (`~/.local/bin/agyis`) or via `./agyis`. |
+| **Agyis Harness** | `1.2.1` | `agyis doctor` | Installed globally (`~/.local/bin/agyis`) or via `./agyis`. |
 
 For cross-organization PRs or fork provisioning, ensure `repo` and `read:org` scopes are active:
 
@@ -101,7 +101,7 @@ Copying standard harness skills into a client repository's `.agents/skills/` was
 
 | Tier | Location | Purpose |
 | :--- | :--- | :--- |
-| **Tier 1: Global Plugin** | `~/.gemini/config/plugins/agyis-harness/skills/` | Standard 33 harness capabilities (`db-ops`, `remote-ops`, `code-review`, stack/test skills). |
+| **Tier 1: Global Plugin** | `~/.gemini/config/plugins/agyis-harness/skills/` | Standard 34 harness capabilities (`specialist-roles`, `db-ops`, `remote-ops`, `code-review`, stack/test skills). |
 | **Tier 2: Project Specialist** | `<workspace>/.agents/skills/` | Bespoke repository-only workflows or domain codegen. |
 | **Tier 3: User Standalone** | `~/.gemini/config/skills/` | Personal cross-workspace user skills. |
 
@@ -116,15 +116,15 @@ agyis rules --dedup
 
 ---
 
-## 4. Human Workspace & Agent Boundary Controls
+## 4. Human Workspace & Zero-Custom-Agent Boundary Controls (`#1890`)
 
-Standard specialist personas (`agyis_architect`, `agyis_auditor`, `agyis_builder`, `agyis_coordinator`, `agyis_custodian`, `agyis_investigator`, `agyis_planner`, `agyis_reviewer`) live globally and must **never** be copied into client repositories.
+Agyis ships **`0` custom `.md` agent personas** in Layer 1 (`harness/agents/`) because custom `.agents/agents/*` and plugin agents incur a `2.6–4x` Gemini quota multiplier per token ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)). All `9` specialist roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) run at **`1x` standard quota** through the global `specialist-roles` skill + `agyis agents prompt <role>` on built-in `self` / `research`, and must **never** be copied into client repositories as custom `.md` files.
 
 | Precedence Layer | Location | Governance Rule |
 | :--- | :--- | :--- |
-| **Layer 3 (Highest): Workspace Local** | `<workspace>/.agents/agents/<name>.md` | Strictly reserved for project-unique domain specialists (e.g., `swarm_orchestrator.md` in `<mesh-repo>`, `kms_stream_specialist.md` in `<media-app-repo>`). |
-| **Layer 2: User Global** | `~/.gemini/config/agents/<name>.md` | Workstation-wide operator overrides. |
-| **Layer 1: Global Plugin** | `~/.gemini/config/plugins/agyis-harness/agents/` | Default 8 `agyis_*` baseline personas distributed by the harness. |
+| **Layer 3 (Highest): Workspace Local** | `<workspace>/.agents/agents/<name>.md` | Avoid creating custom `.md` files unless non-Gemini or offline workflows strictly require them (`2.6–4x` quota tax); prefer workspace skills in `.agents/skills/`. |
+| **Layer 2: User Global** | `~/.gemini/config/agents/<name>.md` | Optional workstation-wide legacy overrides only (`agyis agents validate` audits & warns). |
+| **Layer 1: Global Plugin** | `~/.gemini/config/plugins/agyis-harness/skills/specialist-roles/` | Canonical `9` role playbooks distributed cleanly via progressive-disclosure skill references (`0` custom `.md` agents shipped). |
 
 Verify which tier resolves each agent in your workspace:
 
@@ -187,7 +187,7 @@ python3 harness/skills/db-ops/scripts/detect_port_collision.py --find-free --reb
 - [ ] Legacy `.agent/` directory is absent (`test ! -d .agent`) and any pre-migration backup in `.agents/archive/` is gitignored.
 - [ ] Build caches (`.next/`, `.turbo/`, `node_modules/.cache/`) were purged prior to running verification tests.
 - [ ] `agyis skills --prune-duplicates --dry-run` reports zero shadowed global skills in `.agents/skills/`.
-- [ ] `<workspace>/.agents/agents/` contains zero copies of the 8 standard `agyis_*` personas (`agyis agents`).
+- [ ] `<workspace>/.agents/agents/` contains zero copied custom `.md` agents triggering the `#1890` `2.6–4x` quota multiplier (`agyis agents`).
 - [ ] `AGENTS.md` preserves existing repo rules alongside `<!-- Added by AGYIS-HARNESS -->` delimiters (`agyis rules --lint`).
 - [ ] Backend/fullstack services pass `detect_port_collision.py --check`.
 - [ ] Project-native tests pass cleanly before opening or merging the onboarding PR.

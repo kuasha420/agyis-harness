@@ -8,9 +8,9 @@ Agyis Harness: Horizontal Succession Protocol & Alias Mapper (ADR-031 / Issue #7
 
 Implements:
 1. Backward-compatible alias resolution (`resolve_self_alias`) mapping legacy aliases
-   to registered specialist archetypes (note: horizontal context succession now uses
-   `/crosstalk` via `agyis crosstalk handoff --new` or an explicit registered archetype
-   like `TypeName='agyis_coordinator'` / native `swarm` `fork`, NEVER `TypeName='self'`).
+   to canonical `1x`-quota role playbooks (horizontal context succession executes at
+   `1x` standard quota via `/crosstalk` (`agyis crosstalk handoff --new`) or built-in
+   `TypeName='self'` tagged with `[AGYIS-ROLE: coordinator]` / native `swarm` `fork`).
 2. Standardized 6-section Succession Prompt Blueprint for generation handoff.
 3. Structured Subagent Custody Transfer protocol.
 4. Successor generation directory scaffolding.
@@ -25,44 +25,50 @@ from typing import Any, Dict, List, Optional, Union
 
 ARCHETYPE_ALIAS_MAP: Dict[str, str] = {
     # Coordinator aliases
-    "self": "agyis_coordinator",
-    "coordinator": "agyis_coordinator",
-    "agyis_coordinator": "agyis_coordinator",
-    "flight_director": "agyis_coordinator",
-    "cockpit_director": "agyis_coordinator",
+    "self": "coordinator",
+    "coordinator": "coordinator",
+    "agyis_coordinator": "coordinator",
+    "flight_director": "coordinator",
+    "cockpit_director": "coordinator",
     # Architect aliases
-    "architect": "agyis_architect",
-    "agyis_architect": "agyis_architect",
+    "architect": "architect",
+    "agyis_architect": "architect",
     # Swarm orchestrator
     "swarm_orchestrator": "swarm_orchestrator",
     "agyis_swarm_orchestrator": "swarm_orchestrator",
     # Builder aliases
-    "builder": "agyis_builder",
-    "agyis_builder": "agyis_builder",
-    "deep_execution": "agyis_builder",
-    "executioner": "agyis_builder",
+    "builder": "builder",
+    "agyis_builder": "builder",
+    "deep_execution": "builder",
+    "executioner": "builder",
     # Reviewer aliases
-    "reviewer": "agyis_reviewer",
-    "agyis_reviewer": "agyis_reviewer",
+    "reviewer": "reviewer",
+    "agyis_reviewer": "reviewer",
     # Custodian aliases
-    "custodian": "agyis_custodian",
-    "agyis_custodian": "agyis_custodian",
+    "custodian": "custodian",
+    "agyis_custodian": "custodian",
     # Auditor aliases
-    "auditor": "agyis_auditor",
-    "agyis_auditor": "agyis_auditor",
+    "auditor": "auditor",
+    "agyis_auditor": "auditor",
+    # Investigator aliases
+    "investigator": "investigator",
+    "agyis_investigator": "investigator",
+    # Planner aliases
+    "planner": "planner",
+    "agyis_planner": "planner",
 }
 
-DEFAULT_ARCHETYPE: str = "agyis_coordinator"
+DEFAULT_ARCHETYPE: str = "coordinator"
 
 
 def resolve_self_alias(role_str: Optional[str] = None) -> str:
     """
-    Maps role strings (and backward-compatible `'self'` inputs) to a registered
-    specialist archetype (`agyis_coordinator`, `agyis_architect`, etc.).
+    Maps role strings and legacy `agyis_*` monikers to a canonical Skill/Prompt-Template
+    role slug (`coordinator`, `architect`, `builder`, etc.).
 
-    Note: Runtime callers must NOT pass `TypeName='self'` to `invoke_subagent`;
-    use `/crosstalk` (`agyis crosstalk handoff --new`) for horizontal succession or
-    pass an explicit registered specialist archetype (`TypeName='agyis_coordinator'`).
+    Horizontal succession executes at `1x` standard quota via `/crosstalk`
+    (`agyis crosstalk handoff --new`) or built-in `TypeName="self"` tagged with
+    `[AGYIS-ROLE: <role>]` (never quota-burning custom `agyis_*` agents).
     """
     target = role_str
     if not target or not isinstance(target, str) or target.strip().lower() == "self":
@@ -104,7 +110,8 @@ def build_succession_prompt(
             "  * Compact or replace RED_ALERT (>=80% window) subagents cleanly."
         )
 
-    return f"""<!-- SPDX-License-Identifier: Apache-2.0 -->
+    return f"""[AGYIS-ROLE: coordinator]
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Agyis Horizontal Succession Directive: Generation {current_gen} -> Generation {next_gen} -->
 
 # ◆ Generation {next_gen} Succession Hand-Off ({project_name})
@@ -142,7 +149,7 @@ You MUST execute the following sequence immediately upon awakening without pause
    Proceed directly with implementation!
 
 > [!NOTE]
-> **Horizontal Succession & Custody Transport**: Use `/crosstalk` (`agyis crosstalk handoff --new`) as the primary horizontal context-succession carrier across top-level threads or projects, or dispatch a registered specialist archetype (`TypeName="agyis_coordinator"`, `Workspace="inherit"`) / native `swarm` `fork`.
+> **Horizontal Succession & Custody Transport (`1x` Quota)**: Use `/crosstalk` (`agyis crosstalk handoff --new`) as the primary horizontal context-succession carrier across top-level threads or projects, or dispatch built-in `TypeName="self"` (`Workspace="inherit"`) tagged with `[AGYIS-ROLE: coordinator]` and `harness/skills/specialist-roles/SKILL.md` (or native `swarm` `fork`). Never use quota-burning custom `.md` agents.
 """
 
 
@@ -190,7 +197,7 @@ def build_custody_transfer_payload(
 
 def scaffold_successor_generation(
     workspace_dir: Union[Path, str],
-    orchestrator_role: str = "agyis_coordinator",
+    orchestrator_role: str = "coordinator",
     next_gen: int = 2,
 ) -> Path:
     """

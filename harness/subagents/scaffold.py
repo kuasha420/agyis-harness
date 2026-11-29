@@ -427,7 +427,7 @@ def scaffold_agent_markdown(
             "Author minimal standalone reproduction scripts in scratch (scratch/reproduce_issue.py) confirming "
             "deterministic red failure before proposing fixes. Strictly read-only on product code: forbidden from "
             "editing product source code or modifying existing test suites. Writes only to scratch and Tier 1 "
-            "rca_report.md with concrete fix specifications for agyis_builder."
+            "rca_report.md with concrete fix specifications for `[AGYIS-ROLE: builder]`."
         )
 
     body_lines.extend([
@@ -452,8 +452,8 @@ def scaffold_agent_markdown(
             "   - **ADR-013 (Terminal Invariants & Pattern Probing)**: Always use `set -euo pipefail`. Pattern probes (`grep`, `diff`) without conditionals must append `|| [ $? -eq 1 ]`. Pre-flight test tools with `command -v`.",
             "   - **ADR-014 (Product vs. Project Bifurcation)**: Distributable plugin and CLI toolchain live in `harness/`; pipeline scripts, test suites, and telemetry data live in `pipeline/`, `tests/`, and `data/`.",
             "   - **ADR-015 (Clean-Room Testing)**: All verification must be hermetic and execute strictly in <1.0s benchmark runtime.",
-            "5. **Subagent Delegation Ladder Protocol**:",
-            "   - Decompose multi-phase tasks and delegate using native `@<subagent>` syntax (e.g., `@agyis_architect`, `@harness_builder`, `@harness_reviewer`, `@harness_auditor`, `@planner`, `@coordinator`, `@harness_custodian`).",
+            "5. **Subagent Delegation Protocol (Zero-Custom-Agent `1x` Quota)**:",
+            "   - Delegate using built-in `TypeName='self'` / `'research'` with Turn-0 `[AGYIS-ROLE: <role>]` markers and `harness/skills/specialist-roles/` playbooks (`architect`, `builder`, `reviewer`, `auditor`, `planner`, `coordinator`, `custodian`, `investigator`).",
             "   - Follow the Ladder lifecycle: Plan -> Implement (Builder) -> Review (Reviewer) -> Audit (Auditor).",
             "6. **Toolgroup Capabilities**:",
             f"   - Full capability bundle enabled: {', '.join(tools)}.",

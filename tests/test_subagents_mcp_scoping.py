@@ -171,15 +171,20 @@ Zero-Exploration Invariant requires list_dir and find_by_name.
             errors = validate_agent_spec(spec_path)
             self.assertEqual(errors, [])
 
-    def test_agyis_investigator_spec_has_mcp_enabled(self):
-        """agyis_investigator agent definition has mcp enabled."""
+    def test_investigator_playbook_supports_rea_re_workflows(self):
+        """Investigator skill/prompt-template role replaces custom .md file with 1x rea guidance."""
+        from harness.subagents import build_role_subagent_prompt, get_role_playbook
+
         repo_root = Path(__file__).resolve().parent.parent
-        spec_path = repo_root / "harness" / "agents" / "agyis_investigator.md"
-        self.assertTrue(spec_path.is_file(), f"Missing {spec_path}")
-        spec = load_agent_spec(spec_path)
-        self.assertTrue(spec.can_mcp)
-        self.assertEqual(spec.allowed_mcp_servers, ())
-        self.assertIn("Read-only MCP diagnostic", spec.system_prompt)
+        legacy_md = repo_root / "harness" / "agents" / "agyis_investigator.md"
+        self.assertFalse(legacy_md.exists(), f"Legacy quota agent should be deleted: {legacy_md}")
+
+        pb = get_role_playbook("investigator")
+        self.assertEqual(pb.default_typename, "self")
+        prompt = build_role_subagent_prompt("investigator", task="Analyze ELF binary via rea")
+        self.assertIn("[AGYIS-ROLE: investigator]", prompt)
+        self.assertIn("rea", prompt)
+        self.assertIn("STRICTLY READ-ONLY on product code", prompt)
 
 
 if __name__ == "__main__":

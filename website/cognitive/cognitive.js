@@ -147,17 +147,20 @@ const TOOL_TAXONOMY = {
   },
 };
 
-// Ground-truth 8 specialist personas verified directly from harness/agents/*.md
+// Ground-truth 9 role playbooks (1x standard quota) verified from harness/skills/specialist-roles/references/*.md (0 custom .md agents shipped)
 const SPECIALIST_PERSONAS = [
   {
-    name: "agyis_architect",
+    name: "architect",
+    tag: "[AGYIS-ROLE: architect]",
+    builtin: "self",
+    ref: "harness/skills/specialist-roles/references/architect.md",
     archetype: "main",
     role: "Agyis Lead Architect & Deep Systems Implementer",
-    description: "Lead architect, systems engineer, master implementer, and cross-repo harmonizer with full tool capabilities, complete customization inheritance, and verified operational discipline.",
+    description: "Lead architect, systems engineer, master implementer, and cross-repo harmonizer running on built-in self at 1x standard quota.",
     writePosture: "Read/Write (Full)",
     execute: true,
     subagents: true,
-    inheritMcp: true,
+    quotaRate: "1x Standard",
     tools: [
       "read_file", "write_file", "edit_file", "run_command", "manage_task",
       "invoke_subagent", "send_message", "define_subagent", "schedule",
@@ -166,36 +169,45 @@ const SPECIALIST_PERSONAS = [
     ],
   },
   {
-    name: "agyis_auditor",
+    name: "auditor",
+    tag: "[AGYIS-ROLE: auditor]",
+    builtin: "self",
+    ref: "harness/skills/specialist-roles/references/auditor.md",
     archetype: "auditor",
     role: "Agyis Victory Auditor & Benchmark Verifier",
-    description: "Hermetic verification, architectural fitness gate, doctor audit, sub-second component benchmarking, and Victory Auditor certification.",
-    writePosture: "Read-only",
+    description: "Hermetic verification, architectural fitness gate, doctor audit, sub-second component benchmarking, and Gate 2 certification (write-blocked by drift_guards.py).",
+    writePosture: "Read-only (Hook-fenced)",
     execute: true,
     subagents: false,
-    inheritMcp: false,
+    quotaRate: "1x Standard",
     tools: ["read_file", "run_command", "manage_task", "schedule", "send_message", "search_web"],
   },
   {
-    name: "agyis_builder",
+    name: "builder",
+    tag: "[AGYIS-ROLE: builder]",
+    builtin: "self",
+    ref: "harness/skills/specialist-roles/references/builder.md",
     archetype: "executioner",
     role: "Agyis Executioner & Implementation Engineer",
-    description: "Surgical single-phase task execution following an approved implementation plan with zero speculative scope creep.",
+    description: "Surgical single-phase task execution following an approved implementation plan with zero speculative scope creep (`Workspace: share` when parallel).",
     writePosture: "Read/Write (Plan-scoped)",
     execute: true,
     subagents: false,
-    inheritMcp: false,
+    quotaRate: "1x Standard",
     tools: ["read_file", "write_file", "edit_file", "run_command", "manage_task", "send_message", "search_web", "finish"],
   },
   {
-    name: "agyis_coordinator",
+    name: "coordinator",
+    tag: "[AGYIS-ROLE: coordinator]",
+    builtin: "self",
+    ref: "harness/skills/specialist-roles/references/coordinator.md",
     archetype: "coordinator",
     role: "Agyis Swarm Coordinator & Multi-Agent Lead",
-    description: "Multi-agent swarm orchestration, milestone decomposition, and project ledger governance across /swarm, /boost, and /subagent-router.",
+    description: "Multi-agent swarm orchestration, milestone decomposition, and project ledger governance across /swarm, /boost, run_workflow, and /crosstalk.",
     writePosture: "Read/Write (Ledgers & Plans)",
     execute: true,
     subagents: true,
-    inheritMcp: false,
+    quotaRate: "1x Standard",
     tools: [
       "read_file", "write_file", "edit_file", "run_command", "invoke_subagent",
       "define_subagent", "send_message", "manage_task", "ask_question",
@@ -203,36 +215,45 @@ const SPECIALIST_PERSONAS = [
     ],
   },
   {
-    name: "agyis_custodian",
+    name: "custodian",
+    tag: "[AGYIS-ROLE: custodian]",
+    builtin: "self",
+    ref: "harness/skills/specialist-roles/references/custodian.md",
     archetype: "custodian",
     role: "Agyis Workspace Custodian & Git Commit Gate",
     description: "Macro architectural review, 4-pillar architectural fitness gate, DRY deduplication audit, workspace hygiene, and atomic git commit gate.",
     writePosture: "Read-only (Git custody)",
     execute: true,
     subagents: false,
-    inheritMcp: false,
+    quotaRate: "1x Standard",
     tools: ["read_file", "run_command", "manage_task", "send_message"],
   },
   {
-    name: "agyis_investigator",
+    name: "investigator",
+    tag: "[AGYIS-ROLE: investigator]",
+    builtin: "research / self",
+    ref: "harness/skills/specialist-roles/references/investigator.md",
     archetype: "investigator",
     role: "Agyis Root Cause Analyst & Forensic Investigator",
     description: "Hypothesis testing, minimal reproduction scripts in scratch, and root cause analysis. Strictly read-only on product code.",
     writePosture: "Scratch & RCA only",
     execute: true,
     subagents: false,
-    inheritMcp: true,
+    quotaRate: "1x Standard",
     tools: ["read_file", "write_file", "edit_file", "run_command", "manage_task", "send_message", "search_web"],
   },
   {
-    name: "agyis_planner",
+    name: "planner",
+    tag: "[AGYIS-ROLE: planner]",
+    builtin: "research",
+    ref: "harness/skills/specialist-roles/references/planner.md",
     archetype: "planner",
     role: "Agyis Solutions Architect & Plan Synthesizer",
     description: "Architectural research, aperture 1 topology probes, dependency analysis, and artifact-first implementation plan synthesis.",
     writePosture: "Artifact-only (Anti-drift)",
     execute: true,
     subagents: true,
-    inheritMcp: true,
+    quotaRate: "1x Standard",
     tools: [
       "read_file", "write_file", "edit_file", "run_command", "search_web",
       "manage_task", "ask_question", "invoke_subagent", "define_subagent",
@@ -240,26 +261,47 @@ const SPECIALIST_PERSONAS = [
     ],
   },
   {
-    name: "agyis_reviewer",
+    name: "reviewer",
+    tag: "[AGYIS-ROLE: reviewer]",
+    builtin: "self",
+    ref: "harness/skills/specialist-roles/references/reviewer.md",
     archetype: "hammer",
     role: "Agyis Code Reviewer & Empirical Standards Auditor",
-    description: "Delta-focused code review and architectural smell sensing against canonical empirical rules and stack invariants.",
+    description: "Delta-focused code review and architectural smell sensing against canonical empirical rules and stack invariants (write-blocked by drift_guards.py).",
     writePosture: "Read-only (Delta diff)",
     execute: true,
     subagents: false,
-    inheritMcp: false,
+    quotaRate: "1x Standard",
     tools: ["read_file", "run_command", "manage_task", "send_message", "search_web"],
+  },
+  {
+    name: "swarm_orchestrator",
+    tag: "[AGYIS-ROLE: swarm_orchestrator]",
+    builtin: "self",
+    ref: "harness/skills/specialist-roles/references/swarm-orchestrator.md",
+    archetype: "orchestrator",
+    role: "Knot Mesh Multi-Node Swarm Conductor",
+    description: "Multi-node fleet orchestration enforcing Conductor Invariant, D2D/A2A separation, homogeneous cluster dispatch, and 10-min PR delay fences.",
+    writePosture: "Orchestrator (Worktrees/LEDGER)",
+    execute: true,
+    subagents: true,
+    quotaRate: "1x Standard",
+    tools: [
+      "read_file", "write_file", "edit_file", "run_command", "invoke_subagent",
+      "define_subagent", "send_message", "manage_task", "ask_question",
+      "schedule", "run_workflow",
+    ],
   },
 ];
 
-// Ground-truth 12 Canonical Routing Workflows verified verbatim from harness/subagents/routing.py
+// Ground-truth 12 Canonical Routing Workflows verified against harness/subagents/routing.py (1x built-in dispatch)
 const CANONICAL_ROUTES = [
   {
     letter: "A",
     alias: "rca",
     mnemonic_aliases: ["rca", "bugfix", "bug", "defect", "patch", "investigate", "fix"],
     title: "Bug Report / Test Regression / Silent Failure",
-    starting_specialist: "agyis_investigator",
+    starting_specialist: "[AGYIS-ROLE: investigator] (research)",
     pipeline_route: "Investigator -> Planner -> Builder -> Reviewer -> Custodian -> Auditor",
     mode: "LADDER",
     critical_invariants: "Strict Read-Only on Code: Author scratch/reproduce_*.py before writing any fix.",
@@ -273,7 +315,7 @@ const CANONICAL_ROUTES = [
     alias: "feature",
     mnemonic_aliases: ["feature", "plan", "spec", "milestone", "design"],
     title: "New Feature / Multi-File Milestone",
-    starting_specialist: "agyis_planner",
+    starting_specialist: "[AGYIS-ROLE: planner] (research)",
     pipeline_route: "Planner -> Coordinator Lock-In -> Builder -> Reviewer -> Custodian -> Auditor",
     mode: "LADDER",
     critical_invariants: "Zero Speculative Code: Evaluates contracts and imports without touching source code.",
@@ -287,7 +329,7 @@ const CANONICAL_ROUTES = [
     alias: "laser",
     mnemonic_aliases: ["laser", "builder", "single", "hotfix", "task"],
     title: "Well-Defined Single-Phase Task",
-    starting_specialist: "agyis_builder",
+    starting_specialist: "[AGYIS-ROLE: builder] (self)",
     pipeline_route: "Builder -> Reviewer -> Custodian -> Auditor",
     mode: "LADDER",
     critical_invariants: "Laser Executioner: Single contiguous replacements (edit_file). Zero scope creep.",
@@ -301,7 +343,7 @@ const CANONICAL_ROUTES = [
     alias: "overhaul",
     mnemonic_aliases: ["overhaul", "architect", "refactor", "macro", "cross-module"],
     title: "Cross-Module Architectural Overhaul",
-    starting_specialist: "agyis_architect",
+    starting_specialist: "[AGYIS-ROLE: architect] (self)",
     pipeline_route: "Architect (delegates sub-parts) -> Reviewer -> Custodian -> Auditor",
     mode: "LADDER",
     critical_invariants: "Deep Hybrid Orchestration: Combines implementation with delegation to prevent context bloating past 50k tokens.",
@@ -315,7 +357,7 @@ const CANONICAL_ROUTES = [
     alias: "heisenbug",
     mnemonic_aliases: ["heisenbug", "flaky", "flake", "concurrency", "intermittent"],
     title: "Heisenbug during Auditor QA Gate",
-    starting_specialist: "agyis_investigator",
+    starting_specialist: "[AGYIS-ROLE: investigator] (research)",
     pipeline_route: "Auditor (FAIL) -> Investigator (RCA) -> Builder (Fix) -> Reviewer -> Custodian -> Auditor",
     mode: "LADDER",
     critical_invariants: "Anti-Bypass Invariant: Remediations must re-traverse Hammer review and Custodian commit gate.",
@@ -329,7 +371,7 @@ const CANONICAL_ROUTES = [
     alias: "regression",
     mnemonic_aliases: ["regression", "side-effect", "breakage"],
     title: "Obscure Regression during Macro Build",
-    starting_specialist: "agyis_architect",
+    starting_specialist: "[AGYIS-ROLE: architect] (self)",
     pipeline_route: "Architect -> Investigator (RCA) -> Architect -> Reviewer -> Custodian -> Auditor",
     mode: "LADDER",
     critical_invariants: "Architect-to-Investigator Delegation: On mysterious test breakages, pause and delegate RCA instead of guess-editing.",
@@ -343,7 +385,7 @@ const CANONICAL_ROUTES = [
     alias: "research",
     mnemonic_aliases: ["research", "fanout", "explore", "survey", "landscape", "discovery"],
     title: "Multi-Track Parallel Research / Landscape Mapping",
-    starting_specialist: "agyis_coordinator",
+    starting_specialist: "[AGYIS-ROLE: coordinator] (self)",
     pipeline_route: "Coordinator -> Fan-out parallel Planners / Investigators -> Coordinator Synthesis",
     mode: "PARALLEL_FANOUT",
     critical_invariants: "Context Preservation (ADR-025): Independent research tracks run in parallel contexts without cross-contamination.",
@@ -357,7 +399,7 @@ const CANONICAL_ROUTES = [
     alias: "cleanroom",
     mnemonic_aliases: ["cleanroom", "spec-audit", "gap-ledger", "reverse-engineer"],
     title: "Cleanroom Specification Audit & Gap Ledger",
-    starting_specialist: "agyis_investigator",
+    starting_specialist: "[AGYIS-ROLE: investigator] (research)",
     pipeline_route: "Investigator (Cleanroom Auditor) -> Coordinator -> Builder / Swarm",
     mode: "LADDER",
     critical_invariants: "Zero Production Mutation: Evaluates baseline line-by-line against formal ACs. Documents gaps in COMPLETION_LEDGER.md.",
@@ -371,7 +413,7 @@ const CANONICAL_ROUTES = [
     alias: "merge",
     mnemonic_aliases: ["merge", "reconcile", "golden-merge", "cross-branch"],
     title: "Cross-Branch Golden Merge & Reconciliation",
-    starting_specialist: "agyis_architect",
+    starting_specialist: "[AGYIS-ROLE: architect] (self)",
     pipeline_route: "Architect (Synthesizer) -> Reviewer -> Custodian -> Auditor",
     mode: "LADDER",
     critical_invariants: "Hermetic Worktree Isolation: Reconciles divergent branches in dedicated worktree. Runs cross-test matrix.",
@@ -385,7 +427,7 @@ const CANONICAL_ROUTES = [
     alias: "victory",
     mnemonic_aliases: ["victory", "certification", "dual-audit", "release-gate"],
     title: "Out-of-Band Victory Certification Council",
-    starting_specialist: "agyis_auditor",
+    starting_specialist: "[AGYIS-ROLE: auditor] (self)",
     pipeline_route: "Auditor (Hermetic Benchmarks) + Reviewer (8 Rules) -> Dual Sign-Off",
     mode: "LADDER",
     critical_invariants: "Dual-Auditor Gate: Never trust in-band self-certification. Independent auditors evaluate clean committed revision on HEAD.",
@@ -399,7 +441,7 @@ const CANONICAL_ROUTES = [
     alias: "governance",
     mnemonic_aliases: ["governance", "issues", "curation", "epic", "github", "custodian"],
     title: "Milestone Governance & GitHub Issue Curation",
-    starting_specialist: "agyis_custodian",
+    starting_specialist: "[AGYIS-ROLE: custodian] (self)",
     pipeline_route: "Flight Director / Coordinator -> Custodian (Issue Formulation & Epic Sync via gh CLI)",
     mode: "LADDER",
     critical_invariants: "Zero Repository Document Pollution (AC5): Strictly zero scratch notes in git tree; deterministic CLI execution via gh.",
@@ -413,7 +455,7 @@ const CANONICAL_ROUTES = [
     alias: "fuzz",
     mnemonic_aliases: ["fuzz", "adversarial", "stress", "hardening"],
     title: "Adversarial Fuzzing & Stress Hardening Battery",
-    starting_specialist: "agyis_builder",
+    starting_specialist: "[AGYIS-ROLE: builder] (self)",
     pipeline_route: "Investigator (Fuzzing Vectors) -> Builder (Adversarial Tests) -> Reviewer -> Custodian -> Auditor",
     mode: "LADDER",
     critical_invariants: "Zero Error Swallowing & Sub-Second SLA: Concurrency lock timeout <=0.5s, schema corruption tests must fail-open cleanly.",
@@ -452,9 +494,9 @@ const ARCHITECTURAL_ROLE_PRESETS = {
   cleanroom: ["re-ops"],
 };
 
-// Ground-truth 33 workspace skills verified against overview.json.workspace_inventory.skills.names
+// Ground-truth 34 workspace skills verified against overview.json.workspace_inventory.skills.names
 const SKILL_CATALOG = {
-  "agent-builder": { category: "workflow", desc: "Interactive creation, scaffolding, and validation of custom codebase-aware specialist subagents under <= 20 tool ceiling." },
+  "agent-builder": { category: "workflow", desc: "Role prompt guidance and legacy custom-agent validator warning against 2.6-4x .md quota multipliers (#1890)." },
   "audio-ops": { category: "ops", desc: "PipeWire, WirePlumber, Bluetooth audio codecs, wpctl sink diagnostics, and EBU R128 loudnorm normalization." },
   "cockpit-director": { category: "workflow", desc: "Root flight deck pairing protocol, milestone decomposition, 12-route dispatch, and compaction runway governance." },
   "code-review": { category: "workflow", desc: "Delta-focused code review and PR comment resolution protocol preventing full-repository re-reading loops." },
@@ -483,6 +525,7 @@ const SKILL_CATALOG = {
   "remote-ops": { category: "ops", desc: "OpenSSH ControlMaster multiplexing, zero-footprint stdin script streaming, and <2KB compact remote server triage." },
   "resume": { category: "workflow", desc: "Live-first /resume runbook auditing live subagents and checkpoints before 3-branch triage (reattach, in-place revival, recovery) and gate removal." },
   "sec-forensics": { category: "ops", desc: "Ephemeral read-only Docker container triage, cloud credential revocation, remote diagnostics, and forensics reports." },
+  "specialist-roles": { category: "workflow", desc: "9 1x-quota specialist role playbooks dispatched on built-in self/research with [AGYIS-ROLE: <role>] Turn-0 markers (0 custom .md agents)." },
   "storage-ops": { category: "ops", desc: "Bounded disk triage (du -h -d 1), pacman cache hygiene, journal vacuuming, Docker pruning, Btrfs, and ntfs3 mounts." },
   "subagent-ladder": { category: "workflow", desc: "Backwards-compatible alias for subagent-router routing specialist pipelines across 12 canonical workflows." },
   "subagent-router": { category: "workflow", desc: "Dynamic multi-agent SWE execution router across Ladder, Parallel Fan-Out, Teamwork DAG, and Tournament Boost." },
@@ -581,29 +624,29 @@ function initPersonaInspector() {
 
     panelEl.innerHTML = `
       <div>
-        <h3><code>${escapeHtml(spec.name)}</code> (${escapeHtml(spec.role)})</h3>
+        <h3><code>${escapeHtml(spec.tag)}</code> (${escapeHtml(spec.role)})</h3>
         <p style="margin-block-start: 0.375rem;">${escapeHtml(spec.description)}</p>
       </div>
       <div class="detail-kv-grid">
         <div class="detail-kv">
-          <span class="detail-kv-label">Archetype</span>
-          <span class="detail-kv-val">${escapeHtml(spec.archetype)}</span>
+          <span class="detail-kv-label">Built-in dispatch &amp; CLI</span>
+          <span class="detail-kv-val"><code>${escapeHtml(spec.builtin)}</code> &mdash; <code>agyis agents prompt ${escapeHtml(spec.name)}</code></span>
         </div>
         <div class="detail-kv">
-          <span class="detail-kv-label">Declared tools</span>
-          <span class="detail-kv-val">${spec.tools.length} / 20 max</span>
+          <span class="detail-kv-label">Quota &amp; legacy capability scope</span>
+          <span class="detail-kv-val">${escapeHtml(spec.quotaRate)} (${spec.tools.length} / 20 scoped tools)</span>
         </div>
         <div class="detail-kv">
           <span class="detail-kv-label">Write posture</span>
           <span class="detail-kv-val">${escapeHtml(spec.writePosture)}</span>
         </div>
         <div class="detail-kv">
-          <span class="detail-kv-label">Subagents / inheritMcp</span>
-          <span class="detail-kv-val">${spec.subagents ? "yes" : "no"} / ${spec.inheritMcp ? "true" : "false"}</span>
+          <span class="detail-kv-label">Subagents / Archetype</span>
+          <span class="detail-kv-val">${spec.subagents ? "yes" : "no"} / ${escapeHtml(spec.archetype)}</span>
         </div>
       </div>
       <div>
-        <span class="detail-kv-label" style="margin-block-end: 0.5rem;">Declared canonical tools (<code>harness/agents/${escapeHtml(spec.name)}.md</code>)</span>
+        <span class="detail-kv-label" style="margin-block-end: 0.5rem;">Capability scope &amp; playbook (<code>${escapeHtml(spec.ref)}</code>)</span>
         <div class="tool-list-grid" style="margin-block-start: 0;">
           ${spec.tools.map((t) => `<div class="tool-cell"><code>${escapeHtml(t)}</code></div>`).join("")}
         </div>
@@ -614,7 +657,7 @@ function initPersonaInspector() {
   listEl.innerHTML = SPECIALIST_PERSONAS.map((p) => `
     <button type="button" class="selector-item" role="option" data-persona="${escapeHtml(p.name)}">
       <code>${escapeHtml(p.name)}</code>
-      <span style="font-family: var(--font-mono); font-size: 0.8125rem;">${p.tools.length} tools</span>
+      <span style="font-family: var(--font-mono); font-size: 0.8125rem;">${escapeHtml(p.builtin)} (1x)</span>
     </button>
   `).join("");
 
@@ -628,12 +671,12 @@ function initPersonaInspector() {
   if (tbodyEl) {
     tbodyEl.innerHTML = SPECIALIST_PERSONAS.map((p) => `
       <tr>
-        <td data-label="Persona"><code>${escapeHtml(p.name)}</code></td>
-        <td data-label="Archetype"><code>${escapeHtml(p.archetype)}</code></td>
-        <td data-label="Tools">${p.tools.length} / 20</td>
+        <td data-label="Role playbook"><code>${escapeHtml(p.tag)}</code></td>
+        <td data-label="Built-in dispatch"><code>${escapeHtml(p.builtin)}</code></td>
+        <td data-label="Reference / capabilities">${p.tools.length} / 20</td>
         <td data-label="Write posture">${escapeHtml(p.writePosture)}</td>
         <td data-label="Subagents">${p.subagents ? '<span class="status-pill status-pill--info">allowed</span>' : '<span class="status-pill status-pill--warn">disabled</span>'}</td>
-        <td data-label="inheritMcp">${p.inheritMcp ? '<span class="status-pill status-pill--pass">true</span>' : 'false'}</td>
+        <td data-label="Quota rate"><span class="status-pill status-pill--pass">${escapeHtml(p.quotaRate)}</span></td>
       </tr>
     `).join("");
   }
@@ -708,7 +751,7 @@ function initWorkflowRouter() {
           <span class="detail-kv-val">${escapeHtml(route.mode)}</span>
         </div>
         <div class="detail-kv">
-          <span class="detail-kv-label">Starting specialist</span>
+          <span class="detail-kv-label">Starting role (1x)</span>
           <span class="detail-kv-val">${escapeHtml(route.starting_specialist)}</span>
         </div>
         <div class="detail-kv">
@@ -777,7 +820,7 @@ function initWorkflowRouter() {
         <tr>
           <td data-label="Route"><code>${escapeHtml(r.letter)}</code></td>
           <td data-label="Alias"><code>${escapeHtml(r.alias)}</code></td>
-          <td data-label="Entry specialist"><code>${escapeHtml(r.starting_specialist)}</code></td>
+          <td data-label="Entry role (1x)"><code>${escapeHtml(r.starting_specialist)}</code></td>
           <td data-label="Mode"><span class="status-pill status-pill--info">${escapeHtml(r.mode)}</span></td>
           <td data-label="Pipeline sequence">${escapeHtml(r.pipeline_route)}</td>
           <td data-label="Primary deliverable">${escapeHtml(r.primary_deliverable)}</td>
@@ -894,8 +937,8 @@ async function bootCognitivePage() {
     const inv = overview?.workspace_inventory || {};
     const agentsEl = document.getElementById("cog-kpi-agents");
     const skillsEl = document.getElementById("cog-kpi-skills");
-    if (agentsEl && inv.agents?.count) agentsEl.textContent = String(inv.agents.count);
-    if (skillsEl && inv.skills?.count) skillsEl.textContent = String(inv.skills.count);
+    if (agentsEl && typeof inv.agents?.count === "number") agentsEl.textContent = String(inv.agents.count);
+    if (skillsEl && typeof inv.skills?.count === "number") skillsEl.textContent = String(inv.skills.count);
     if (Array.isArray(inv.skills?.names)) {
       liveSkillNames = inv.skills.names;
     }

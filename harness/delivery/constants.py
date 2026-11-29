@@ -47,7 +47,6 @@ DEFAULT_SURFACE_NAMES: tuple[str, ...] = (
 )
 
 SYNC_SURFACE_ITEMS: tuple[str, ...] = (
-    "agents",
     "skills",
     "plugins",
     "rules",
@@ -95,7 +94,6 @@ DISTRIBUTABLE_ITEMS: frozenset[str] = frozenset({
     "matrix.json",
     "hooks.json",
     "skills",
-    "agents",
     "rules",
 })
 

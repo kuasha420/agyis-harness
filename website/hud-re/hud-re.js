@@ -85,8 +85,8 @@ const HUD_SCHEMATIC_PROFILES = {
     },
   },
   child: {
-    pill: "Wtc: agyis_builder (512k | <- Parent)",
-    status: "Active route: /c/ffa96935 (Split pane child subagent, 8 canonical tools, parent jump enabled)",
+    pill: "Wtc: [AGYIS-ROLE: builder] (512k | <- Parent)",
+    status: "Active route: /c/ffa96935 (Split pane built-in self child, [AGYIS-ROLE: builder], 1x quota, parent jump enabled)",
     capacity: 512000,
     checkpoints: {
       cp1: {
@@ -125,8 +125,8 @@ const HUD_SCHEMATIC_PROFILES = {
     },
   },
   auditor: {
-    pill: "Wtc: agyis_auditor (512k | Read-Only)",
-    status: "Active route: /c/4285221e (Split pane Gate 2 verifier, 6 canonical tools, zero write permissions)",
+    pill: "Wtc: [AGYIS-ROLE: auditor] (512k | Read-Only)",
+    status: "Active route: /c/4285221e (Split pane built-in self Gate 2 verifier, [AGYIS-ROLE: auditor], zero write permissions)",
     capacity: 512000,
     checkpoints: {
       cp1: {

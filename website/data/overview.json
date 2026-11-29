@@ -23,7 +23,7 @@
   },
   "workspace_inventory": {
     "skills": {
-      "count": 33,
+      "count": 34,
       "names": [
         "agent-builder",
         "audio-ops",
@@ -54,6 +54,7 @@
         "remote-ops",
         "resume",
         "sec-forensics",
+        "specialist-roles",
         "storage-ops",
         "subagent-ladder",
         "subagent-router",
@@ -61,17 +62,8 @@
       ]
     },
     "agents": {
-      "count": 8,
-      "names": [
-        "agyis_architect",
-        "agyis_auditor",
-        "agyis_builder",
-        "agyis_coordinator",
-        "agyis_custodian",
-        "agyis_investigator",
-        "agyis_planner",
-        "agyis_reviewer"
-      ]
+      "count": 0,
+      "names": []
     },
     "hooks": {
       "count": 7,

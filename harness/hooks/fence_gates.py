@@ -354,7 +354,18 @@ def evaluate_stop(
     is_orchestrator = (
         any(r in eff_role_token for r in ("cockpit", "orchestrator", "flight_director", "sentinel", "coordinator", "main", "main_agent"))
         or (resolved_role in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR))
-    ) and eff_role_token not in ("agyis_builder", "agyis_reviewer", "agyis_custodian", "agyis_auditor", "agyis_investigator")
+    ) and eff_role_token not in (
+        "builder",
+        "reviewer",
+        "custodian",
+        "auditor",
+        "investigator",
+        "agyis_builder",
+        "agyis_reviewer",
+        "agyis_custodian",
+        "agyis_auditor",
+        "agyis_investigator",
+    )
 
     if is_orchestrator:
         if not is_planner or _has_dispatched_subagents(effective_cwd, payload, conv_id=conv_id, brain_dir=brain_dir):

@@ -179,10 +179,13 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
         self.assertTrue(res3.success)
         self.assertIn("psl-stack-typescript", res3.skills_installed)
 
-        # 4. Opt-in local agents
-        res4 = install_workspace(ws_dir, source_dir=REPO_ROOT, include_agents=True)
+        # 4. Stale legacy agyis_*.md agents in .agents/agents are pruned on workspace init; 0 shipped custom .md agents
+        (ws_dir / ".agents" / "agents").mkdir(parents=True)
+        (ws_dir / ".agents" / "agents" / "agyis_builder.md").write_text("# stale", encoding="utf-8")
+        res4 = install_workspace(ws_dir, source_dir=REPO_ROOT)
         self.assertTrue(res4.success)
-        self.assertTrue((ws_dir / ".agents" / "agents" / "agyis_builder.md").is_file())
+        self.assertFalse((ws_dir / ".agents" / "agents" / "agyis_builder.md").exists())
+        self.assertFalse((ws_dir / ".agents" / "agents").exists())
 
     def test_workspace_rust_and_go_stack_instantiation(self) -> None:
         """Rust (Cargo.toml) and Go (go.mod) workspaces install respective stack and test runner skills."""

@@ -7,9 +7,10 @@
 Shared Role & Exact Agent-Name Resolver for Lifecycle Hooks (Wave 1.2 / RCA 450616c1).
 
 Propagates both the normalized canonical role bucket (`deep_execution`, `forensic_auditor`,
-`flight_director`, `swarm_orchestrator`) and exact specialist `agent_name` (`agyis_custodian`,
-`agyis_investigator`, `agyis_builder`, `agyis_reviewer`, `agyis_planner`, `agyis_auditor`)
-from payload, sticky CID state, and native `conversation_summaries.db` lineage.
+`flight_director`, `swarm_orchestrator`) and exact specialist role/agent token (`custodian`,
+`investigator`, `builder`, `reviewer`, `planner`, `auditor`, or legacy `agyis_*` monikers)
+from Turn-0 `[AGYIS-ROLE: ...]` / `[CROSSTALK-ROLE: ...]` markers, payload, sticky CID state,
+and native `conversation_summaries.db` lineage.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from typing import Any, Dict, Optional, Tuple
 from harness.hooks.role_pinning import (
     _CANONICAL_ROLE_BUCKETS,
     _EPHEMERAL_CIDS,
+    _WRAPPER_AGENT_NAMES,
     check_pillar_3_explicit_role,
     extract_crosstalk_role_from_payload,
     has_parent_conversation,
@@ -52,6 +54,8 @@ _EXPLICIT_ROLE_KEYS: Tuple[str, ...] = (
 def _extract_explicit_role_tokens(
     payload: Dict[str, Any],
     role: Optional[str],
+    *,
+    allow_wrappers: bool = False,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Extracts (normalized_role, exact_agent_name) from explicit role arg, payload, and env."""
     norm_role: Optional[str] = None
@@ -60,7 +64,7 @@ def _extract_explicit_role_tokens(
     if isinstance(role, str) and role.strip():
         raw_r = role.strip()
         matched_r = normalize_role_str(raw_r)
-        if matched_r:
+        if matched_r and (allow_wrappers or raw_r.lower() not in _WRAPPER_AGENT_NAMES):
             norm_role = matched_r
             if raw_r.lower() not in _CANONICAL_ROLE_BUCKETS:
                 exact_agent = raw_r
@@ -75,6 +79,8 @@ def _extract_explicit_role_tokens(
             if not isinstance(val, str) or not val.strip():
                 continue
             raw_v = val.strip()
+            if not allow_wrappers and raw_v.lower() in _WRAPPER_AGENT_NAMES:
+                continue
             matched = normalize_role_str(raw_v)
             if not matched:
                 continue
@@ -87,7 +93,7 @@ def _extract_explicit_role_tokens(
 
     for env_key in ("AGYIS_AGENT_NAME", "AGYIS_ROLE", "PSL_AGENT_ROLE", "ANTIGRAVITY_AGENT_ROLE"):
         env_val = (os.environ.get(env_key) or "").strip()
-        if not env_val:
+        if not env_val or (not allow_wrappers and env_val.lower() in _WRAPPER_AGENT_NAMES):
             continue
         matched = normalize_role_str(env_val)
         if not matched:
@@ -171,12 +177,19 @@ def resolve_hook_role_and_agent(
             or has_parent_conversation(eff_payload, eff_cid, brain_dir=eff_brain, db_dir=db_dir)
         )
 
+        wrapper_db_role: Optional[str] = None
+        wrapper_db_agent: Optional[str] = None
         if db_agent_name:
             db_role = normalize_role_str(db_agent_name)
-            if norm_role is None and db_role:
-                norm_role = db_role
-            if exact_agent is None and (db_role == norm_role or norm_role is None):
-                exact_agent = db_agent_name
+            is_wrapper_db = db_agent_name.strip().lower() in _WRAPPER_AGENT_NAMES
+            if is_wrapper_db:
+                wrapper_db_role = db_role
+                wrapper_db_agent = db_agent_name
+            else:
+                if norm_role is None and db_role:
+                    norm_role = db_role
+                if exact_agent is None:
+                    exact_agent = db_agent_name
 
         if has_cid and (norm_role is None or exact_agent is None):
             sticky = _load_cid_sticky_state(eff_cid, eff_payload, state_dir)
@@ -195,10 +208,29 @@ def resolve_hook_role_and_agent(
                         exact_agent = sticky_agent
 
         if norm_role is None:
+            w_role, w_agent = _extract_explicit_role_tokens(eff_payload, role, allow_wrappers=True)
+            if w_role is not None:
+                norm_role = w_role
+                if exact_agent is None:
+                    exact_agent = w_agent
+
+        if norm_role is None:
             norm_role = check_pillar_3_explicit_role(eff_payload, conversation_id=eff_cid, is_child=is_child)
+
+        if norm_role is None and wrapper_db_role:
+            norm_role = wrapper_db_role
 
         if norm_role is None and is_child:
             norm_role = ROLE_DEEP_EXECUTION
+
+        if exact_agent is None and wrapper_db_agent and (wrapper_db_role is None or wrapper_db_role == norm_role):
+            exact_agent = wrapper_db_agent
+    elif norm_role is None:
+        w_role, w_agent = _extract_explicit_role_tokens(eff_payload, role, allow_wrappers=True)
+        if w_role is not None:
+            norm_role = w_role
+            if exact_agent is None:
+                exact_agent = w_agent
 
     return norm_role, exact_agent
 

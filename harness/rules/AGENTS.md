@@ -15,7 +15,7 @@ These operational rules govern cognitive behavior and human-in-the-loop alignmen
 *Explicit CLI palettes yield 10x lower human intervention rates:*
 
 ```bash
-# 🧪 Verification & Testing (Hermetic, 2,732 tests, sub-second modules)
+# 🧪 Verification & Testing (Hermetic, 2,737 tests, sub-second modules)
 ./agyis test                                   # Run complete project test suite (~24s full suite, <1.0s modules)
 python3 -m harness.cli test                    # Run complete project test suite
 agyis verify --spec                            # Verify cleanroom specifications in docs/specs/**
@@ -66,14 +66,14 @@ agyis audit verdict                            # Inspect active out-of-band audi
 agyis audit aff                                # Audit architectural fitness, boundary violations & structural debt
 agyis audit sync-check                         # Audit manifest versions, live test counts, tools & empirical baselines
 
-# 🧩 Skills, Rules & Subagents Discovery & Deduplication
-agyis skills                                   # List installed modular skills & triggers
+# 🧩 Skills, Rules & 1x-Quota Role Playbooks
+agyis skills                                   # List installed modular skills & triggers (34 skills incl. specialist-roles)
 agyis skills --prune-duplicates                # Prune redundant workspace skills shadowing global plugin
 agyis skills --prune-duplicates --dry-run      # Preview duplicate skill pruning without mutating disk
 agyis rules --lint                             # Lint agent rule files for duplicates & rule echoes
 agyis rules --dedup                            # Harmonize & deduplicate redundant rule declarations
-agyis agents                                   # List registered specialist subagents & tools
-agyis agents validate --json                   # Validate <=20 tool ceiling and canonical v2.34+ tool specs
+agyis agents                                   # List 9 1x-quota role playbooks (0 shipped custom .md agents)
+agyis agents prompt <role>                     # Emit [AGYIS-ROLE: <role>] Turn-0 prompt for built-in self/research/run_workflow
 agyis subagents [--json]                       # Live active subagents status table & context health gauges
 agyis subagents --liveness [--stale-threshold N] # Sub-second delegate heartbeat liveness inspection & state audit
 
@@ -100,7 +100,8 @@ agyis clean [--all] [--checkpoints] [--worktrees] [--dist] # Purge stale checkpo
 rm -rf .next/ .turbo/ node_modules/.cache      # Invalidate stale build caches prior to verification gates
 python3 -c "from harness.delivery import purge_build_caches; purge_build_caches('.')" # Standalone cache purge
 
-# 🛠️ Workstation & Remote Modular Skills (33 Skills)
+# 🛠️ Workstation & Remote Modular Skills (34 Skills)
+# specialist-roles: 9 1x-quota specialist role playbooks + [AGYIS-ROLE: <role>] prompts on built-in self/research/run_workflow
 # crosstalk:        Cross-conversation & cross-project baton handoff, Desktop/CLI discovery, Generative UI widgets & D6 guards
 # cockpit-director: Air Traffic Control Tower runbook, root flight deck pairing, 12 routing workflows, compaction thresholds
 # subagent-router:  Dynamic subagent routing, 12 workflows, 4 execution modes (Ladder, Fan-Out, Teamwork, Boost), swarm PRs

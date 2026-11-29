@@ -20,6 +20,7 @@ import tomllib
 import unittest
 from typing import Any, Dict, List, Optional, Tuple
 
+from harness.agents import CANONICAL_ROLES
 from harness.cli_parsers_core import register_core_parsers
 from harness.cli_parsers_ops import register_ops_parsers
 from harness.subagents.spec import (
@@ -40,7 +41,6 @@ _TEST_PARITY_DOCS: Tuple[str, ...] = (
     "docs/official-specs/cli-palette.md",
     "docs/adr/README.md",
     "harness/rules/AGENTS.md",
-    "harness/agents/agyis_auditor.md",
     "harness/skills/subagent-router/SKILL.md",
     "harness/skills/psl-stack-python/SKILL.md",
     "harness/skills/subagent-router/references/pipeline-lifecycle.md",
@@ -122,6 +122,7 @@ def count_surface_inventory(workspace_root: Path) -> Dict[str, int]:
     return {
         "skills": skills,
         "agents": agents,
+        "roles": len(CANONICAL_ROLES),
         "hooks": hooks,
         "cli_subparsers": cli_subparsers,
         "cli_logical_subcommands": cli_logical_subcommands,

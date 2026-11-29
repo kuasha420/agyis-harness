@@ -10,7 +10,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Binary Entrypoint**: `agyis` (Primary) / `psl` (Deprecated Alias) / `python3 -m harness.cli`  
-**Last Updated**: 2026-11-28 (`v1.2.0`)  
+**Last Updated**: 2026-11-29 (`v1.2.1`)  
 
 ---
 
@@ -28,8 +28,8 @@ agyis [-h] [-v]
   ├── test          Run hermetic test suites with diff-aware filtering & benchmark timing
   ├── audit         Run empirical telemetry laboratory extraction, certification & AFF audit
   ├── rules         Audit, deduplicate, and harmonize global & workspace agent rule files
-  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (33)
-  ├── agents        Catalog, inspect, create, validate, and rehydrate specialist subagents (8)
+  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (34)
+  ├── agents        Catalog 0 custom .md agents, render 9 1x-quota role prompts, validate legacy specs
   ├── subagents     List active subagents, liveness status, and live context health gauges
   ├── status        Print harness health, active hooks (7 blocks / 8 checks), horizon & telemetry
   ├── remote        Remote agentic execution, SSH multiplexing & cloud/mesh triage (ADR-027)
@@ -93,7 +93,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **131** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `135` total, **2,732** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **131** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `135` total, **2,737** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -151,16 +151,18 @@ agyis [-h] [-v]
   - `--json`: Emits complete skill catalog and metadata in JSON format.
 
 ### 6. `agents`
-* **Syntax**: `agyis agents [name|action] [target_name] [--sync] [-w|--workspace [path]] [--agents <list>] [--override] [--no-dedup] [--json] [--id <conv_id>] [--recent-hours <h>] [--brain-dir <path>] [-a|--archetype <arch>] [-b|--bundle <bnd>] [--scope {project,global}] [-m|--model <model>]`
-* **Purpose**: Lists, inspects, scaffolds, validates, or rehydrates specialist subagent personas.
+* **Syntax**: `agyis agents [name|action] [target_name] [--task <text>] [--scope-desc <text>] [--deliverables <text>] [--pure-readonly] [--allow-custom-agent-4x-quota] [--wipe|--prune] [--dry-run] [--config-dir <path>] [--sync] [-w|--workspace [path]] [--agents <list>] [--override] [--no-dedup] [--json] [--id <conv_id>] [--recent-hours <h>] [--brain-dir <path>] [-a|--archetype <arch>] [-b|--bundle <bnd>] [--scope {project,global}] [-m|--model <model>]`
+* **Purpose**: Reports `0` shipped custom `.md` agents, renders `9` `1x`-quota specialist role prompts (`specialist-roles`), wipes stale quota-burning custom `.md` artifacts (`--wipe`), and validates/rehydrates any legacy workspace agent definitions ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
 * **Sub-Actions**:
-  - `agyis agents`: Lists all 8 registered specialist subagents.
-  - `agyis agents <name>`: Inspects agent specification, permissions, tools, and archetype.
-  - `agyis agents create <name> -a <archetype> -b <bundle> [--scope project|global]`: Scaffolds verified agent definition.
-  - `agyis agents validate [target_name]`: Validates YAML frontmatter, `<=20` canonical `v2.34+` tool ceiling (`CANONICAL_PLATFORM_TOOLS`), and hanging bug defenses (`PSL-INV-006`).
+  - `agyis agents [--json]`: Lists the `9` `1x`-quota role playbooks (`0` shipped custom `.md` agents) and audits any stale `2.6–4x` custom `.md` artifacts across workspace, global config, and plugin caches.
+  - `agyis agents prompt <role> [--json]`: Prints the Turn-0 `[AGYIS-ROLE: <role>]` preamble and playbook reference for `1x` dispatch on built-in `self` / `research`.
+  - `agyis agents --wipe [--dry-run]` (or `agyis agents wipe`): Non-destructively removes stale `2.6–4x` custom `.md` agent files and surface symlinks.
+  - `agyis agents <name>`: Inspects a role playbook or legacy agent specification.
+  - `agyis agents create <name> -a <archetype> -b <bundle> [--scope project|global]`: Legacy workspace agent scaffolding (deprecated for Gemini quota workloads; emits `#1890` warning).
+  - `agyis agents validate [target_name]`: Validates YAML frontmatter, `<=20` canonical `v2.34+` tool ceiling (`CANONICAL_PLATFORM_TOOLS`), hanging-bug defenses (`PSL-INV-006`), and `#1890` quota tax.
   - `agyis agents rehydrate [target_name] [--id <conv_id>]`: Reconstructs agent conversation context from disk.
-  - `agyis agents --sync`: Synchronizes agent definitions from `harness/agents/` to `.agents/agents/`.
-* **Key Flags**: `-a|--archetype {main,executioner,hammer,auditor,planner,coordinator,custodian,investigator}`, `-b|--bundle {read_only,verifier,adversarial_verifier,builder,investigator,orchestrator,full}`, `--scope {project,global}`, `-m|--model <model>`, `--agents <list>`, `-w|--workspace [path]`, `--override`, `--no-dedup`, `--id`, `--recent-hours`, `--brain-dir`, `--json`.
+  - `agyis agents --sync`: Deprecated (`#1890`); prunes stale workspace custom `.md` files rather than syncing them.
+* **Key Flags**: `--task`, `--scope-desc`, `--deliverables`, `--pure-readonly`, `--allow-custom-agent-4x-quota`, `--wipe|--prune`, `--dry-run`, `--config-dir <path>`, `-a|--archetype {architect,auditor,builder,coordinator,custodian,investigator,planner,reviewer,swarm_orchestrator}` (also accepts legacy aliases `main,executioner,hammer`), `-b|--bundle {read_only,verifier,adversarial_verifier,builder,investigator,orchestrator,full}`, `--scope {project,global}`, `-m|--model <model>`, `--agents <list>`, `-w|--workspace [path]`, `--override`, `--no-dedup`, `--id`, `--recent-hours`, `--brain-dir`, `--json`.
 
 ### 7. `subagents`
 * **Syntax**: `agyis subagents [--json] [--liveness] [--stale-threshold <sec>] [--dead-threshold <sec>] [-w|--workspace <path>] [--brain-dir <path>] [-a|--all] [--session|--conversation-id <id>]`
@@ -173,7 +175,7 @@ agyis [-h] [-v]
   - Active lifecycle hooks in `hooks.json`.
   - Cognitive Attention Horizon Gauge & active plan boundaries.
   - Modular skills catalog count & mirror synchronization status.
-  - Specialist subagents catalog & live active subagents health table.
+  - Specialist role playbooks (`specialist-roles`, `0` custom `.md` agents) & live active subagents health table.
 
 ### 9. `remote`
 * **Syntax**: `agyis remote <subcommand> [args]`
@@ -214,7 +216,7 @@ agyis [-h] [-v]
   - `-r`, `--role <role>`: Architectural role preset (`backend`, `frontend`, `fullstack`, `cli`, `library`, `mobile`, `desktop_gui`, `media`, `audio`, `infra`, `re`, `cleanroom`).
   - `--subproject <path>`: Relative path to subproject within workspace for targeted detection.
   - `--skills <list>`: Comma-separated list of modular skills to install to `<ws>/.agents/skills/`.
-  - `--agents [list]`: Installs specialist agent definitions into `<ws>/.agents/agents/`.
+  - `--agents [list]`: Opt-in legacy agent install into `<ws>/.agents/agents/` (omitted by default per `#1890`).
   - `--override`: Force overwrite existing files even if different.
   - `--no-dedup`: Disables content-hash deduplication.
   - `--dry-run`: Simulates workspace initialization without modifications.
@@ -312,7 +314,7 @@ agyis [-h] [-v]
 * **Syntax**: `agyis rules [--dedup] [--lint] [--dry-run] [-w|--workspace <path>] [--config-dir <path>] [--json]`
 * **Purpose**: Audits, deduplicates, and harmonizes agent rule files across global and workspace configurations (Phase 21).
 * **Flags**:
-  - `--lint`: Scans workspace skills and personas for verbatim rule repetition and outdated headers.
+  - `--lint`: Scans workspace skills, role playbooks, and legacy personas for verbatim rule repetition and outdated headers.
   - `--dedup`: Harmonizes duplicate rule declarations to eliminate redundant prompt context.
   - `--dry-run`, `-w|--workspace`, `--config-dir`, `--json`: Simulate without disk mutation, target specific workspace/config paths, or emit JSON output.
 
