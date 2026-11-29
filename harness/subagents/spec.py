@@ -73,7 +73,15 @@ class AgentArchetype(str, Enum):
                 return cls.AUDITOR
             elif check in ("planner", "agyis_planner", "designer", "researcher"):
                 return cls.PLANNER
-            elif check in ("coordinator", "agyis_coordinator", "orchestrator", "swarm_lead"):
+            elif check in (
+                "coordinator",
+                "agyis_coordinator",
+                "orchestrator",
+                "swarm_lead",
+                "swarm_orchestrator",
+                "agyis_swarm_orchestrator",
+                "knot_orchestrator",
+            ):
                 return cls.COORDINATOR
             elif check in ("custodian", "harness_custodian", "agyis_custodian", "git_custodian", "commit_gate", "subagent_x_custodian"):
                 return cls.CUSTODIAN

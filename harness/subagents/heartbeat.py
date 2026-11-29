@@ -127,7 +127,7 @@ def arm_stage_heartbeat(
         task_id: Unique task / phase identifier.
         stage: Ladder stage key (one of VALID_STAGES).
         agent_id: Active subagent identifier (e.g. conversation_id or agent archetype).
-        role_title: Descriptive role title (e.g. 'Stage 1: Executioner (agyis_builder)').
+        role_title: Descriptive role title (e.g. 'Stage 1: Executioner ([AGYIS-ROLE: builder])').
         workspace_dir: Optional workspace root path (defaults to Path.cwd()).
 
     Returns:

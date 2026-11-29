@@ -31,6 +31,7 @@ import sqlite3
 import sys
 from typing import Any, Dict, List, Optional
 
+from harness.agents import CANONICAL_ROLES
 from harness.runtime.aff import audit_architectural_fitness
 from harness.telemetry.config import infer_client_surface
 from harness.telemetry.db import get_db_connection
@@ -187,6 +188,8 @@ def _collect_workspace_inventory(repo_root: Path) -> Dict[str, Any]:
         "agents": {
             "count": len(agent_names),
             "names": agent_names,
+            "roles_count": len(CANONICAL_ROLES),
+            "roles": list(CANONICAL_ROLES),
         },
         "hooks": {
             "count": len(hooks_meta),

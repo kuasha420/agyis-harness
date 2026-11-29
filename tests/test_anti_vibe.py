@@ -168,14 +168,14 @@ class TestPSLINV007RuleCodification(unittest.TestCase):
         root_dir = Path(__file__).resolve().parents[1]
 
         personas = [
-            root_dir / "harness" / "agents" / "agyis_builder.md",
-            root_dir / "harness" / "agents" / "agyis_reviewer.md",
-            root_dir / "harness" / "agents" / "agyis_auditor.md",
-            root_dir / "harness" / "agents" / "agyis_custodian.md",
-            root_dir / ".agents" / "agents" / "agyis_builder.md",
-            root_dir / ".agents" / "agents" / "agyis_reviewer.md",
-            root_dir / ".agents" / "agents" / "agyis_auditor.md",
-            root_dir / ".agents" / "agents" / "agyis_custodian.md",
+            root_dir / "harness" / "skills" / "specialist-roles" / "references" / "builder.md",
+            root_dir / "harness" / "skills" / "specialist-roles" / "references" / "reviewer.md",
+            root_dir / "harness" / "skills" / "specialist-roles" / "references" / "auditor.md",
+            root_dir / "harness" / "skills" / "specialist-roles" / "references" / "custodian.md",
+            root_dir / ".agents" / "skills" / "specialist-roles" / "references" / "builder.md",
+            root_dir / ".agents" / "skills" / "specialist-roles" / "references" / "reviewer.md",
+            root_dir / ".agents" / "skills" / "specialist-roles" / "references" / "auditor.md",
+            root_dir / ".agents" / "skills" / "specialist-roles" / "references" / "custodian.md",
         ]
         for pf in personas:
             self.assertTrue(pf.is_file(), f"Persona file missing: {pf}")

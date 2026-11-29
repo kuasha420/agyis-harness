@@ -208,51 +208,78 @@ class TestPslCli(unittest.TestCase):
             self.assertGreaterEqual(len(data), 8)
 
     def test_cli_agents_subcommand(self):
-        """Verifies `psl agents` lists agents and inspects details."""
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = main(["agents"])
-            self.assertEqual(code, 0)
-            out = mock_out.getvalue()
-            self.assertTrue("Agyis Specialist Subagents" in out or "PSL Specialist Subagents" in out)
-            self.assertIn("agyis_builder", out)
+        """Verifies `agyis agents` lists 9 1x role playbooks, inspects, and renders Turn-0 prompts."""
+        fake_cfg = Path(self.temp_dir.name) / "cfg_list"
+        (fake_cfg / "agents").mkdir(parents=True, exist_ok=True)
+        (fake_cfg / "agents" / "agyis_builder.md").write_text("# stale", encoding="utf-8")
 
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = main(["agents", "harness_reviewer"])
-            self.assertEqual(code, 0)
-            out = mock_out.getvalue()
-            self.assertIn("Agent:       agyis_reviewer", out)
-            self.assertIn("Archetype:   hammer", out)
+        with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(fake_cfg)}):
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                code = main(["agents"])
+                self.assertEqual(code, 0)
+                out = mock_out.getvalue()
+                self.assertIn("Agyis Specialist Subagents", out)
+                self.assertIn("builder", out)
+                self.assertIn("swarm_orchestrator", out)
+                self.assertIn("antigravity-cli#1890", out)
 
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = main(["agents", "--json"])
-            self.assertEqual(code, 0)
-            data = json.loads(mock_out.getvalue().strip())
-            self.assertIsInstance(data, list)
-            self.assertEqual(len(data), 8)
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                code = main(["agents", "harness_reviewer"])
+                self.assertEqual(code, 0)
+                out = mock_out.getvalue()
+                self.assertIn("Role:              reviewer", out)
+                self.assertIn("Built-in TypeName: self", out)
+                self.assertIn("[AGYIS-ROLE: reviewer]", out)
+
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out, patch("sys.stderr", new_callable=io.StringIO):
+                code = main(["agents", "--json"])
+                self.assertEqual(code, 0)
+                data = json.loads(mock_out.getvalue().strip())
+                self.assertIsInstance(data, list)
+                self.assertEqual(len(data), 9)
+
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                code = main(["agents", "prompt", "reviewer", "--task", "Review PR #42", "--json"])
+                self.assertEqual(code, 0)
+                pdata = json.loads(mock_out.getvalue().strip())
+                self.assertEqual(pdata["role"], "reviewer")
+                self.assertEqual(pdata["recommended_typename"], "self")
+                self.assertEqual(pdata["quota_rate"], "1x")
+                self.assertIn("[AGYIS-ROLE: reviewer]", pdata["prompt"])
+                self.assertIn("Review PR #42", pdata["prompt"])
+
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                code = main(["agents", "--wipe", "--config-dir", str(fake_cfg)])
+                self.assertEqual(code, 0)
+                self.assertFalse((fake_cfg / "agents" / "agyis_builder.md").exists())
 
     def test_cli_agents_workspace_root_override(self):
-        """Verifies `_get_repo_root()` and `psl agents` respect _TEST_WORKSPACE_ROOT."""
+        """Verifies `_get_repo_root()` and `agyis agents --sync` deprecates and prunes workspace stale files."""
         import harness.cli
         from harness.commands.agents import _get_repo_root
 
         custom_root = Path(self.temp_dir.name) / "custom_ws"
-        custom_root.mkdir(parents=True)
+        stale_dir = custom_root / ".agents" / "agents"
+        stale_dir.mkdir(parents=True)
+        (stale_dir / "agyis_builder.md").write_text("# stale", encoding="utf-8")
+        fake_cfg = Path(self.temp_dir.name) / "cfg_ws"
 
-        with patch.object(harness.cli, "_TEST_WORKSPACE_ROOT", custom_root):
+        with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(fake_cfg)}), patch.object(harness.cli, "_TEST_WORKSPACE_ROOT", custom_root):
             self.assertEqual(_get_repo_root(), custom_root)
 
             with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 code = main(["agents", "--sync"])
                 self.assertEqual(code, 0)
                 out = mock_out.getvalue()
-                self.assertIn(str(custom_root / ".agents" / "agents"), out)
-                self.assertTrue((custom_root / ".agents" / "agents" / "agyis_builder.md").exists())
+                self.assertIn("deprecated", out.lower())
+                self.assertIn(str(stale_dir), out)
+                self.assertFalse((stale_dir / "agyis_builder.md").exists())
 
         self.assertNotEqual(_get_repo_root(), custom_root)
         self.assertIsNone(harness.cli._TEST_WORKSPACE_ROOT)
 
     def test_cli_agents_archetype_help_and_create(self):
-        """Verifies `agyis agents --help` documents custodian and investigator archetypes."""
+        """Verifies `agyis agents --help`, deprecated default `create`, and `--allow-custom-agent-4x-quota`."""
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             with self.assertRaises(SystemExit) as cm:
                 main(["agents", "--help"], prog="agyis")
@@ -260,24 +287,165 @@ class TestPslCli(unittest.TestCase):
             out = mock_out.getvalue()
             self.assertIn("custodian", out)
             self.assertIn("investigator", out)
+            self.assertIn("--allow-custom-agent-4x-quota", out)
 
         import harness.cli
         custom_root = Path(self.temp_dir.name) / "create_ws"
         custom_root.mkdir(parents=True)
-        with patch.object(harness.cli, "_TEST_WORKSPACE_ROOT", custom_root):
-            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-                code = main(["agents", "create", "test_custodian", "--archetype", "custodian", "--bundle", "verifier"])
+        fake_cfg = Path(self.temp_dir.name) / "cfg_create"
+        with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(fake_cfg)}), patch.object(harness.cli, "_TEST_WORKSPACE_ROOT", custom_root):
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out, patch("sys.stderr", new_callable=io.StringIO) as mock_err:
+                code = main(["agents", "create", "test_custodian", "--archetype", "custodian"])
                 self.assertEqual(code, 0)
-                out = mock_out.getvalue()
-                self.assertIn("Created agent 'test_custodian'", out)
-                self.assertTrue((custom_root / ".agents" / "agents" / "test_custodian.md").exists())
+                self.assertIn("antigravity-cli#1890", mock_err.getvalue())
+                self.assertIn("[AGYIS-ROLE: custodian]", mock_out.getvalue())
+                self.assertFalse((custom_root / ".agents" / "agents" / "test_custodian.md").exists())
+
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out, patch("sys.stderr", new_callable=io.StringIO) as mock_err:
+                code = main(["agents", "create", "test_investigator", "--archetype", "investigator", "--bundle", "verifier", "--allow-custom-agent-4x-quota"])
+                self.assertEqual(code, 0)
+                self.assertIn("Created agent 'test_investigator'", mock_out.getvalue())
+                self.assertIn("antigravity-cli#1890", mock_err.getvalue())
+                self.assertTrue((custom_root / ".agents" / "agents" / "test_investigator.md").exists())
+
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out, patch("sys.stderr", new_callable=io.StringIO):
+                code = main(["agents", "create", "test_global_builder", "--scope", "global", "--allow-custom-agent-4x-quota"])
+                self.assertEqual(code, 0)
+                self.assertIn("Created agent 'test_global_builder'", mock_out.getvalue())
+                self.assertTrue((fake_cfg / "agents" / "test_global_builder.md").is_file())
+
+    def test_cli_agents_wipe_and_sync_preserve_third_party_and_personal_agents(self):
+        """Verifies `agents --wipe --config-dir`, `validate`, and `--sync` never flag or delete third-party or personal agents."""
+        import harness.cli
+        from harness.commands.agents import _audit_stale_agent_files
+        from harness.subagents import AgentArchetype, scaffold_agent_markdown
+
+        base_gemini = Path(self.temp_dir.name) / "gemini_wipe_safety"
+        fake_cfg = base_gemini / "config"
+        custom_root = Path(self.temp_dir.name) / "ws_wipe_safety"
+
+        third_party_agent = fake_cfg / "plugins" / "firebase" / "agents" / "firestore-rules-author.md"
+        third_party_agent.parent.mkdir(parents=True, exist_ok=True)
+        third_party_agent.write_text("# Firebase rules author\n", encoding="utf-8")
+
+        personal_agent = fake_cfg / "agents" / "my_custom_agent.md"
+        personal_agent.parent.mkdir(parents=True, exist_ok=True)
+        personal_agent.write_text("# User personal custom agent\n", encoding="utf-8")
+
+        legacy_global = fake_cfg / "agents" / "agyis_builder.md"
+        legacy_global.write_text("# Legacy global agent\n", encoding="utf-8")
+
+        agyis_plugin_agent = fake_cfg / "plugins" / "agyis-harness" / "agents" / "agyis_architect.md"
+        agyis_plugin_agent.parent.mkdir(parents=True, exist_ok=True)
+        agyis_plugin_agent.write_text("# Legacy agyis-harness plugin agent\n", encoding="utf-8")
+
+        psl_plugin_agent = fake_cfg / "plugins" / "psl-agy-harness" / "harness" / "agents" / "agyis_auditor.md"
+        psl_plugin_agent.parent.mkdir(parents=True, exist_ok=True)
+        psl_plugin_agent.write_text("# Legacy psl-agy-harness plugin agent\n", encoding="utf-8")
+
+        ws_legacy = custom_root / ".agents" / "agents" / "agyis_reviewer.md"
+        ws_legacy.parent.mkdir(parents=True, exist_ok=True)
+        ws_legacy.write_text("# Legacy workspace agent\n", encoding="utf-8")
+
+        ws_custom = custom_root / ".agents" / "agents" / "my_custom_agent.md"
+        ws_custom.write_text(
+            scaffold_agent_markdown("my_custom_agent", AgentArchetype.EXECUTIONER),
+            encoding="utf-8",
+        )
+
+        # Third-party workspace `agents` symlink is preserved, whereas legacy `.agents/agents` symlink is flagged
+        ws_unrelated_link = custom_root / "agents"
+        ws_unrelated_link.symlink_to(third_party_agent.parent)
+        obs_ws = Path(self.temp_dir.name) / "ws_obsolete_link"
+        obs_ws.mkdir(parents=True, exist_ok=True)
+        (obs_ws / "agents").symlink_to(".agents/agents")
+        obs_stale_paths = {item["path"] for item in _audit_stale_agent_files(obs_ws, fake_cfg)}
+        self.assertIn(str(obs_ws / "agents"), obs_stale_paths)
+
+        # Surface `agents` symlinks: obsolete config_dir/agents removed; third-party / other-plugin preserved
+        obsolete_surf_link = base_gemini / "antigravity" / "agents"
+        obsolete_surf_link.parent.mkdir(parents=True, exist_ok=True)
+        obsolete_surf_link.symlink_to(fake_cfg / "agents")
+
+        third_party_surf_link = base_gemini / "antigravity-cli" / "agents"
+        third_party_surf_link.parent.mkdir(parents=True, exist_ok=True)
+        third_party_surf_link.symlink_to(third_party_agent.parent)
+
+        stale_paths = {item["path"] for item in _audit_stale_agent_files(custom_root, fake_cfg)}
+        self.assertNotIn(str(third_party_agent), stale_paths)
+        self.assertNotIn(str(personal_agent), stale_paths)
+        self.assertNotIn(str(ws_custom), stale_paths)
+        self.assertNotIn(str(ws_unrelated_link), stale_paths)
+        self.assertIn(str(legacy_global), stale_paths)
+        self.assertIn(str(agyis_plugin_agent), stale_paths)
+        self.assertIn(str(psl_plugin_agent), stale_paths)
+        self.assertIn(str(ws_legacy), stale_paths)
+
+        with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(fake_cfg)}), patch.object(harness.cli, "_TEST_WORKSPACE_ROOT", custom_root):
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                code = main(["agents", "--wipe", "--dry-run", "--config-dir", str(fake_cfg), "--json"])
+                self.assertEqual(code, 0)
+                dry_data = json.loads(mock_out.getvalue().strip())
+                self.assertTrue(dry_data["dry_run"])
+                dry_removed = set(dry_data["removed"])
+                dry_surf_removed = set(dry_data["surface_links_removed"])
+                self.assertNotIn(str(third_party_agent), dry_removed)
+                self.assertNotIn(str(personal_agent), dry_removed)
+                self.assertNotIn(str(ws_custom), dry_removed)
+                self.assertNotIn(str(ws_unrelated_link), dry_removed)
+                self.assertIn(str(legacy_global), dry_removed)
+                self.assertIn(str(agyis_plugin_agent), dry_removed)
+                self.assertIn(str(psl_plugin_agent), dry_removed)
+                self.assertIn(str(ws_legacy), dry_removed)
+                self.assertIn(str(obsolete_surf_link), dry_surf_removed)
+                self.assertNotIn(str(third_party_surf_link), dry_surf_removed)
+                self.assertTrue(ws_legacy.is_file())
+
+            with patch("sys.stdout", new_callable=io.StringIO):
+                code = main(["agents", "--sync"])
+                self.assertEqual(code, 0)
+                self.assertFalse(ws_legacy.exists())
+                self.assertTrue(ws_custom.is_file())
+                self.assertTrue(third_party_agent.is_file())
+                self.assertTrue(personal_agent.is_file())
+
+            # Restore ws_legacy so --wipe verifies workspace + global + agyis plugin + surface cleanup together
+            ws_legacy.write_text("# Legacy workspace agent\n", encoding="utf-8")
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                code = main(["agents", "--wipe", "--config-dir", str(fake_cfg), "--json"])
+                self.assertEqual(code, 0)
+                wipe_data = json.loads(mock_out.getvalue().strip())
+                removed = set(wipe_data["removed"])
+                surf_removed = set(wipe_data["surface_links_removed"])
+                self.assertNotIn(str(third_party_agent), removed)
+                self.assertNotIn(str(personal_agent), removed)
+                self.assertNotIn(str(ws_custom), removed)
+                self.assertNotIn(str(ws_unrelated_link), removed)
+                self.assertIn(str(legacy_global), removed)
+                self.assertIn(str(agyis_plugin_agent), removed)
+                self.assertIn(str(psl_plugin_agent), removed)
+                self.assertIn(str(ws_legacy), removed)
+                self.assertIn(str(obsolete_surf_link), surf_removed)
+                self.assertNotIn(str(third_party_surf_link), surf_removed)
 
             with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-                code = main(["agents", "create", "test_investigator", "--archetype", "investigator", "--bundle", "verifier"])
+                code = main(["agents", "validate", "--config-dir", str(fake_cfg), "--json"])
                 self.assertEqual(code, 0)
-                out = mock_out.getvalue()
-                self.assertIn("Created agent 'test_investigator'", out)
-                self.assertTrue((custom_root / ".agents" / "agents" / "test_investigator.md").exists())
+                val_data = json.loads(mock_out.getvalue().strip())
+                self.assertTrue(val_data["valid"])
+                self.assertEqual(val_data["stale_custom_agents"], [])
+                self.assertEqual(val_data["custom_agent_files"], 1)
+
+        self.assertTrue(third_party_agent.is_file())
+        self.assertTrue(personal_agent.is_file())
+        self.assertTrue(ws_custom.is_file())
+        self.assertTrue(ws_unrelated_link.is_symlink())
+        self.assertTrue(third_party_surf_link.is_symlink())
+        self.assertFalse(obsolete_surf_link.is_symlink())
+        self.assertFalse(legacy_global.exists())
+        self.assertFalse(agyis_plugin_agent.exists())
+        self.assertFalse(psl_plugin_agent.exists())
+        self.assertFalse(ws_legacy.exists())
 
     def test_cli_hook_dispatch_safety(self):
         """Verifies `psl hook safety` dispatches to command_safety_hook."""

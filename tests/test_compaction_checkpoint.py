@@ -1128,31 +1128,33 @@ class TestSuccessionProtocol(unittest.TestCase):
         """Verify self-alias resolution across 'self', case variants, env vars, and archetypes."""
         from harness.subagents import resolve_self_alias
 
-        # Baseline mappings
-        self.assertEqual(resolve_self_alias("coordinator"), "agyis_coordinator")
-        self.assertEqual(resolve_self_alias("agyis_coordinator"), "agyis_coordinator")
-        self.assertEqual(resolve_self_alias("architect"), "agyis_architect")
-        self.assertEqual(resolve_self_alias("flight_director"), "agyis_coordinator")
-        self.assertEqual(resolve_self_alias("cockpit_director"), "agyis_coordinator")
+        # Baseline mappings (normalized canonical role slugs for 1x built-in dispatch)
+        self.assertEqual(resolve_self_alias("coordinator"), "coordinator")
+        self.assertEqual(resolve_self_alias("agyis_coordinator"), "coordinator")
+        self.assertEqual(resolve_self_alias("architect"), "architect")
+        self.assertEqual(resolve_self_alias("flight_director"), "coordinator")
+        self.assertEqual(resolve_self_alias("cockpit_director"), "coordinator")
         self.assertEqual(resolve_self_alias("swarm_orchestrator"), "swarm_orchestrator")
-        self.assertEqual(resolve_self_alias("builder"), "agyis_builder")
-        self.assertEqual(resolve_self_alias("reviewer"), "agyis_reviewer")
-        self.assertEqual(resolve_self_alias("custodian"), "agyis_custodian")
-        self.assertEqual(resolve_self_alias("auditor"), "agyis_auditor")
-        self.assertEqual(resolve_self_alias("nonexistent_specialist"), "agyis_coordinator")
+        self.assertEqual(resolve_self_alias("builder"), "builder")
+        self.assertEqual(resolve_self_alias("reviewer"), "reviewer")
+        self.assertEqual(resolve_self_alias("custodian"), "custodian")
+        self.assertEqual(resolve_self_alias("auditor"), "auditor")
+        self.assertEqual(resolve_self_alias("investigator"), "investigator")
+        self.assertEqual(resolve_self_alias("planner"), "planner")
+        self.assertEqual(resolve_self_alias("nonexistent_specialist"), "coordinator")
 
         # Environment variable override test
         old_role = os.environ.get("AGYIS_ROLE")
         try:
             os.environ["AGYIS_ROLE"] = "builder"
-            self.assertEqual(resolve_self_alias("self"), "agyis_builder")
-            self.assertEqual(resolve_self_alias("Self"), "agyis_builder")
-            self.assertEqual(resolve_self_alias("SELF"), "agyis_builder")
-            self.assertEqual(resolve_self_alias(None), "agyis_builder")
-            self.assertEqual(resolve_self_alias(""), "agyis_builder")
+            self.assertEqual(resolve_self_alias("self"), "builder")
+            self.assertEqual(resolve_self_alias("Self"), "builder")
+            self.assertEqual(resolve_self_alias("SELF"), "builder")
+            self.assertEqual(resolve_self_alias(None), "builder")
+            self.assertEqual(resolve_self_alias(""), "builder")
 
             os.environ["AGYIS_ROLE"] = "architect"
-            self.assertEqual(resolve_self_alias("self"), "agyis_architect")
+            self.assertEqual(resolve_self_alias("self"), "architect")
         finally:
             if old_role is not None:
                 os.environ["AGYIS_ROLE"] = old_role

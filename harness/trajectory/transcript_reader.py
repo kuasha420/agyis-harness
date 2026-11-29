@@ -69,6 +69,9 @@ def extract_role_from_text(text: str) -> Optional[str]:
         return None
     if "continuing work" in text or "resuming work" in text:
         return None
+    m_role_tag = re.search(r"\[(?:AGYIS|CROSSTALK)-ROLE:\s*([A-Za-z0-9_:\-]+)\]", text, re.IGNORECASE)
+    if m_role_tag:
+        return m_role_tag.group(1).strip()
     m_bracket = re.search(r"<([A-Za-z0-9_\s\-]+)\s*\([A-Za-z0-9_\s\-]+\)>", text)
     if m_bracket:
         return m_bracket.group(1).strip()

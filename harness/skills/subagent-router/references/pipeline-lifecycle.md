@@ -11,23 +11,23 @@ Detailed flow diagram and stage gate contracts for [SKILL.md](../SKILL.md).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ STAGE 1: PLANNING & OPERATOR LOCK-IN (`agyis_coordinator` / `agyis_planner`) │
-│ - `agyis_planner` synthesizes architecture into `implementation_plan.md`.│
+│ STAGE 1: PLANNING & OPERATOR LOCK-IN (`[AGYIS-ROLE: coordinator/planner]`) │
+│ - `[AGYIS-ROLE: planner]` synthesizes architecture (`1x` self/research). │
 │ - Operator reviews, grills, refines, and formally locks in the plan.    │
 └────────────────────────────────────┬────────────────────────────────────┘
                                      │ (Approved)
                                      ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ STAGE 2: SURGICAL EXECUTION (`agyis_builder` / `agyis_architect`)       │◄────────────────────────┐
-│ - `agyis_builder` applies surgical contiguous edits (`edit_file`).      │                         │
-│ - Local self-verification via targeted component tests (<1.0s benchmark). │                         │
+│ STAGE 2: SURGICAL EXECUTION (`[AGYIS-ROLE: builder/architect]`)         │◄────────────────────────┐
+│ - `[AGYIS-ROLE: builder]` applies surgical contiguous edits (`edit_file`). │                       │
+│ - Local self-verification via targeted component tests (<1.0s benchmark). │                       │
 │ - Produces diff summary and local test pass.                            │                         │
 └────────────────────────────────────┬────────────────────────────────────┘                         │
                                      │ (Execution Complete OR Remedy Complete)                      │
                                      ▼                                                              │
 ┌─────────────────────────────────────────────────────────────────────────┐                         │
-│ STAGE 3: CODE REVIEW & QUALITY AUDIT (`agyis_reviewer` - The Hammer)    │                         │
-│ - Independent agent audits diff against the 8 Universal Invariants.     │                         │
+│ STAGE 3: CODE REVIEW & QUALITY AUDIT (`[AGYIS-ROLE: reviewer]`-Hammer)  │                         │
+│ - Independent built-in `self` audits diff vs 8 Universal Invariants.    │                         │
 │ - Zero Error Swallowing Invariant & Zero Self-Certification.            │                         │
 │ - Emits PASS verdict OR Defect Ledger with file/line/rule citations.   │                         │
 └────────────────────────────────────┬────────────────────────────────────┘                         │
@@ -36,19 +36,19 @@ Detailed flow diagram and stage gate contracts for [SKILL.md](../SKILL.md).
          │ (Passed Code Review)                                  │ (Rejected: Defect Ledger)        │
          ▼                                                       └──────────────────────────────────┤
 ┌─────────────────────────────────────────────────────────────────────────┐                         │
-│ STAGE 4: MACRO ARCHITECTURAL AUDIT & GIT COMMIT GATE (`agyis_custodian`)│                         │
+│ STAGE 4: MACRO ARCHITECTURAL AUDIT & GIT COMMIT GATE (`custodian` role) │                         │
 │ - 4-Pillar Quality Gate (DRY, AFF, Asset Decoupling, Git Porcelain).     │                         │
 │ - Executes `agyis audit aff` (zero boundary breaches, cycles, monoliths)│                         │
-│ - Stages ONLY target files declared in approved plan (no blind `git add`).│                         │
+│ - Stages ONLY target files declared in approved plan (no blind `git add`).│                       │
 │ - Asserts working tree is 100% clean of scratch debris (AC5).           │                         │
 │ - Executes atomic commit on HEAD.                                       │                         │
 └────────────────────────────────────┬────────────────────────────────────┘                         │
                                      │ (Committed Cleanly)                                          │
                                      ▼                                                              │
 ┌─────────────────────────────────────────────────────────────────────────┐                         │
-│ STAGE 5: HERMETIC QA & VERIFICATION AUDIT (`agyis_auditor`)             │                         │
+│ STAGE 5: HERMETIC QA & VERIFICATION AUDIT (`[AGYIS-ROLE: auditor]`)     │                         │
 │ - Strictly evaluates the COMMITTED git revision on HEAD (never dirty).  │                         │
-│ - Runs `agyis test` (2,732 hermetic tests) + <1.0s component benchmarks.│                         │
+│ - Runs `agyis test` (2,736 hermetic tests) + <1.0s component benchmarks.│                         │
 │ - Asserts exit code 0 across all hermetic suites.                       │                         │
 └──────────────────┬───────────────────────────────┘                                                │
                    │                                                                                │
@@ -57,7 +57,7 @@ Detailed flow diagram and stage gate contracts for [SKILL.md](../SKILL.md).
          │                   │                                 (MANDATORY: Return to Builder/Investigator,
          ▼                   │                                 THEN through Hammer!)
 ┌────────────────────────────┴────────────────────────────────────────────┐
-│ STAGE 6: PHASE ARCHIVAL & PROMOTION (`cockpit-director.md` / `agyis_coordinator`) │
+│ STAGE 6: PHASE ARCHIVAL & PROMOTION (`cockpit-director` / `coordinator`) │
 │ - Archives milestone plan into `.agents/artifacts/phase_X_delivery.md`. │
 │ - Records milestone completion in `docs/taxonomy/project-ledger.md`.     │
 │ - Subagents for completed phase are formally retired.                   │

@@ -137,6 +137,7 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "git-worktree-ops",
     ],
     "workflow": [
+        "specialist-roles",
         "agent-builder",
         "subagent-ladder",
         "milestone-handoff",
@@ -145,6 +146,7 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "crosstalk",
     ],
     "ladder": [
+        "specialist-roles",
         "agent-builder",
         "subagent-ladder",
         "milestone-handoff",
@@ -156,6 +158,7 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "storage-ops",
     ],
     "continuity": [
+        "specialist-roles",
         "graceful-parking",
         "milestone-handoff",
         "git-worktree-ops",

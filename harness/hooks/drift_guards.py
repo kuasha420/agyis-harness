@@ -25,7 +25,7 @@ import sys
 from typing import List, Optional
 
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
-from harness.hooks.role_pinning import resolve_conv_and_brain
+from harness.hooks.role_pinning import _WRAPPER_AGENT_NAMES, resolve_conv_and_brain
 from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_advisory
 from harness.trajectory import ROLE_FLIGHT_DIRECTOR
 from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
@@ -220,14 +220,14 @@ def _extract_target_file(payload: dict) -> str:
 
 
 def _extract_explicit_raw_role(payload: dict) -> str:
-    """Extracts raw role/agent string from legacy payload keys or environment variables."""
+    """Extracts raw non-wrapper role/agent string from payload keys or environment variables."""
     for key in _ROLE_EXTRACT_KEYS:
         val = payload.get(key)
-        if isinstance(val, str) and val.strip():
+        if isinstance(val, str) and val.strip() and val.strip().lower() not in _WRAPPER_AGENT_NAMES:
             return val.strip()
     for env_key in _ROLE_EXTRACT_ENV_KEYS:
         val = os.environ.get(env_key)
-        if isinstance(val, str) and val.strip():
+        if isinstance(val, str) and val.strip() and val.strip().lower() not in _WRAPPER_AGENT_NAMES:
             return val.strip()
     return ""
 
@@ -398,13 +398,15 @@ def check_auditor_write_block(payload: dict) -> Optional[dict]:
         role=explicit_raw or None,
         conv_id=conv_id,
     )
-    if exact_agent and (
-        not explicit_raw
-        or explicit_raw.strip().lower() in ("deep_execution", "forensic_auditor", "swarm_orchestrator", "flight_director")
+    eff_exact = exact_agent if (exact_agent and exact_agent.strip().lower() not in _WRAPPER_AGENT_NAMES) else ""
+    eff_explicit = explicit_raw if (explicit_raw and explicit_raw.strip().lower() not in _WRAPPER_AGENT_NAMES) else ""
+    if eff_exact and (
+        not eff_explicit
+        or eff_explicit.strip().lower() in ("deep_execution", "forensic_auditor", "swarm_orchestrator", "flight_director")
     ):
-        role = exact_agent
+        role = eff_exact
     else:
-        role = explicit_raw or exact_agent or resolved_role or ""
+        role = eff_explicit or eff_exact or resolved_role or exact_agent or explicit_raw or ""
     r_lower = role.strip().lower().replace("-", "_")
 
     is_investigator = (
@@ -413,7 +415,7 @@ def check_auditor_write_block(payload: dict) -> Optional[dict]:
         or "detective" in r_lower
     )
     is_auditor = (
-        r_lower in ("auditor", "harness_auditor", "agyis_auditor", "qa_verifier", "qa")
+        r_lower in ("auditor", "harness_auditor", "agyis_auditor", "qa_verifier", "qa", "research")
         or "auditor" in r_lower
     )
     is_planner = (
@@ -493,7 +495,7 @@ def check_auditor_write_block(payload: dict) -> Optional[dict]:
                 return None
             return {
                 "decision": "deny",
-                "reason": "[AGYIS WRITE GUARD] Investigator Invariant: agyis_investigator is strictly read-only on product code and can only write to scratch or artifacts.",
+                "reason": "[AGYIS WRITE GUARD] Investigator Invariant: investigator is strictly read-only on product code and can only write to scratch or artifacts.",
             }
         elif is_planner or is_coordinator:
             if target_path and is_exempt_file(target_path):
@@ -504,7 +506,7 @@ def check_auditor_write_block(payload: dict) -> Optional[dict]:
                 "reason": f"[AGYIS WRITE GUARD] {role or agent_type} is artifact-only and cannot mutate code files directly.",
             }
         elif is_auditor:
-            reason = "[AGYIS WRITE GUARD] Auditor Invariant: harness_auditor is strictly verification-only and cannot mutate files."
+            reason = "[AGYIS WRITE GUARD] Auditor Invariant: auditor is strictly verification-only and cannot mutate files."
         elif is_custodian:
             reason = "[AGYIS WRITE GUARD] Custodian Invariant: custodian is strictly git commit gate / workspace hygiene and cannot mutate code files directly."
         else:
@@ -610,7 +612,7 @@ def check_flight_director_write_guard(payload: dict) -> Optional[dict]:
         strict = os.environ.get("PSL_STRICT_FLIGHT_DIRECTOR", "").strip().lower() in ("1", "true", "yes")
         reason = (
             f"[AGYIS FLIGHT DIRECTOR] Advisory: Root cockpit has modified {count} product code files "
-            f"directly without delegating to an agyis_builder or specialist subagent. "
+            f"directly without delegating to a builder or specialist subagent. "
             f"The root cockpit is an Air Traffic Control Tower, not a construction site. "
             f"Delegate execution downstream to subagent-router to prevent context thrash."
         )

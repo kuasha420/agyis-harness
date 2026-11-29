@@ -25,7 +25,7 @@ agyis-harness/
 ├── harness/                  # [THE PRODUCT] Distributable core package
 │   ├── cli.py                # Unified 31-command `agyis` CLI dispatcher (`32` parser entries incl. `changelogs`; `psl` legacy alias)
 │   ├── discovery.py          # Global/workspace resource discovery, `.agyis/test_manifest.json` (`discovery_manifest.py`) & root path resolution
-│   ├── agents/               # 8 canonical `agyis_*` specialist personas (<=20 v2.34+ tools)
+│   ├── agents/               # Empty metadata package (`0` shipped custom `.md` agents per `#1890`)
 │   ├── cleanroom/            # Specification, obligation ledger (rea@6.9.0), and reconstruction verifiers
 │   ├── commands/             # 29 handler/helper modules + __init__.py backing 31 logical top-level subcommands
 │   ├── delivery/             # Installer, harmonizer, `rules_inject.py`, `projects.py`, onboarder, release bumper, git topology, checkpoints
@@ -38,7 +38,7 @@ agyis-harness/
 │   ├── remote/               # ControlMaster SSH multiplexing & compact triage (<2KB)
 │   ├── rules/                # Curated agent governance (Codex v2: PSL-INV-001..008 + PSL-RE-001; slim Prettier-clean `universal_agents.md`)
 │   ├── runtime/              # Diagnostics, `engine_checks.py` (`engines`/`packageManager`), `healing.py`, hygiene checks, AFF
-│   ├── skills/               # 33 modular skills (incl. `crosstalk`, `pause`, `resume`; `>100` L carry ToC, `<24,576` B cap; `.agents/skills/` symlinks)
+│   ├── skills/               # 34 modular skills (incl. `specialist-roles`, `crosstalk`, `pause`, `resume`; `>100` L carry ToC, `<24,576` B cap; `.agents/skills/` symlinks)
 │   ├── subagents/            # Routing (`routing.py`), liveness, truth, succession, spec & scaffolding
 │   ├── telemetry/            # Session harvester, hub sync client & systemd user daemon
 │   ├── ux/                   # Generative UI widget renderer & validated deep-link pills (`assets/` via importlib.resources)
@@ -95,11 +95,11 @@ All hooks fail open on malformed stdin. Full protojson payload contracts, scaled
 
 ---
 
-## 4. Agent Personas, Cockpit Director & Subagent Router
+## 4. `1x`-Quota Role Playbooks, Cockpit Director & Subagent Router
 
-- **8 Canonical `agyis_*` Personas** ([`harness/agents/__init__.py`](../harness/agents/__init__.py)): `agyis_architect`, `agyis_auditor`, `agyis_builder`, `agyis_coordinator`, `agyis_custodian`, `agyis_investigator`, `agyis_planner`, and `agyis_reviewer` (mapped from legacy aliases via `resolve_agent_name()`, enforcing `<=20` canonical `v2.34+` tools per `PSL-INV-006`).
+- **0 Custom `.md` Agents / 9 Role Playbooks (`1x` Quota)**: Due to upstream [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890) (`2.6–4x` custom-agent multiplier), `harness/agents/` ships `0` custom `.md` personas ([`harness/agents/__init__.py`](../harness/agents/__init__.py)). All `9` roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) live in [`harness/skills/specialist-roles/`](../harness/skills/specialist-roles/SKILL.md), rendered via `agyis agents prompt <role>` and pinned at `1x` quota onto built-in `self` / `research` by `role_pinning.py` + `drift_guards.py`.
 - **Cockpit & Routing**: Root sessions follow [`cockpit-director.md`](official-specs/cockpit-director.md) via `agyis cockpit` and `agyis router` (`agyis ladder`), with checkpoints serialized via `agyis checkpoint`.
-- **Custom Agents & Boundary Enforcement**: Frontmatter tool allowlists (`CANONICAL_PLATFORM_TOOLS` / `ANTIGRAVITY_PLATFORM_TOOLS`) and workspace boundaries are governed by [`custom-agents.md`](official-specs/custom-agents.md) and [`repo-onboarding.md`](runbooks/repo-onboarding.md).
+- **Legacy Validator & Boundary Enforcement**: Frontmatter tool allowlists (`CANONICAL_PLATFORM_TOOLS` / `ANTIGRAVITY_PLATFORM_TOOLS`) for legacy workspace custom `.md` auditing and quota warnings are governed by [`custom-agents.md`](official-specs/custom-agents.md) and [`repo-onboarding.md`](runbooks/repo-onboarding.md).
 
 ---
 
@@ -120,7 +120,7 @@ agyis audit aff                      # Layer boundaries, DAG acyclicity, externa
 agyis doctor                         # 3-tier runtime matrix, 8 hook runner checks, port 5432, symlinks
 agyis doctor --anti-synthetic        # Detect tautological / synthetic tests
 agyis verify --spec                  # Cleanroom specs (4 specifications in docs/specs/)
-agyis agents validate --json         # Validate all 8 canonical v2.34+ agent schemas (<=20 tools)
+agyis agents validate --json         # Validate legacy workspace .md schemas & audit #1890 quota tax
 agyis rules --lint                   # Agent rule echo & formatting audit
 uv lock --check                      # Ensure uv.lock stays synced with pyproject.toml for CI
 agyis audit certify                  # Out-of-band Gate 2 certification (audit_verdict.json)

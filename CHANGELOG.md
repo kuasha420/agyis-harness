@@ -13,7 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-*No changes.*
+### Architecture & Quota Optimization (`1x` Standard Rate)
+- feat(skills,roles): eliminate shipped custom `.md` agent definitions (`harness/agents/*.md`, `.agents/agents/*.md` -> `0` shipped custom `.md` agents) in favor of progressive-disclosure role playbooks under `harness/skills/specialist-roles/` (`SKILL.md` + `9` `references/*.md` covering `architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm-orchestrator`, symlinked via `.agents/skills/specialist-roles`, expanding modular skills to `34`) and `agyis agents prompt <role>` Turn-0 `[AGYIS-ROLE: <role>]` templates executed on built-in `self`, `research`, `run_workflow`, and `/crosstalk` at the **`1x` standard quota rate** (remediating the `2.6–4x` custom-agent quota tax confirmed in `google-antigravity/antigravity-cli#1890`, plus `429` burn-rate dynamics in `#1886`, `#1876`, and `#1660`, grounded in workstation telemetry showing `129/152` subagents / `88.1%` child steps in session `9bbbcf1e` and `1,226` runs / `130,064` steps burning `~338k–520k` standard equivalents across `conversation_summaries.db`)
+
+### Documentation, Rules & Website
+- docs(skills,rules,website): add `[!WARNING]` Quota Architecture Advisory to `README.md`, refactor orchestration/review/handoff/agent-builder skills (`cockpit-director`, `subagent-router`, `subagent-ladder`, `agent-builder`, `crosstalk`, `milestone-handoff`, `psl-audit-toolkit`, `code-review`, `pause`, `resume`), align `GLOBAL_AGENTS.md`, `harness/rules/{GLOBAL_AGENTS,AGENTS,universal_agents}.md`, `roadmap.md`, `docs/{user_guide,developer_guide}.md`, `docs/runbooks/repo-onboarding.md`, `docs/official-specs/{custom-agents,cockpit-director,cli-palette,platform-surface-mapping,lifecycle-hooks,testing-contracts}.md`, `docs/adr/README.md`, `docs/specs/antigravity_v2_34_compatibility_inventory.md`, and `website/` (`0` custom `.md` agents, `9` role playbooks, `34` skills)
 
 ---
 

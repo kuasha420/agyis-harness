@@ -204,7 +204,7 @@ def validate_agent_spec(file_path: Path | str) -> List[str]:
                 "System prompt must declare 'Zero-Exploration Invariant' or 'Targeted Macro & Deduplication Sweep Invariant'"
             )
 
-        if raw_arch in ("investigator", "rca", "root_cause_analyst") or name == "agyis_investigator":
+        if raw_arch in ("investigator", "rca", "root_cause_analyst") or name in ("investigator", "agyis_investigator"):
             if "Tool-Native Reverse Engineering Invariant" not in prompt:
                 errors.append(
                     "Investigator system prompt must declare 'Tool-Native Reverse Engineering Invariant' and reference 'rea'"

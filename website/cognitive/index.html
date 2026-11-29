@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>Cognitive Architecture &amp; Subagent Ladder | Agyis Harness 1.2.0</title>
-  <meta name="description" content="PSL Invariant Codex v2, 19+4 / max 20 tool ceiling, 8 specialist personas, Cockpit Flight Director A-L 12-workflow router, 512k/840k/1M checkpoint runway, and 33 provisionable skills.">
+  <meta name="description" content="PSL Invariant Codex v2, 19+4 / max 20 tool ceiling, 0 shipped custom agents / 9 1x-quota role playbooks, Cockpit Flight Director A-L 12-workflow router, 512k/840k/1M checkpoint runway, and 34 provisionable skills.">
   <meta property="og:title" content="Cognitive Architecture &amp; Subagent Ladder | Agyis Harness 1.2.0">
-  <meta property="og:description" content="Multi-agent governance, PSL Codex v2, tool ceiling validation, 12 canonical routing workflows, and 33 modular workspace skills.">
+  <meta property="og:description" content="Multi-agent governance, PSL Codex v2, 1x-quota role playbooks (0 custom agents), tool ceiling validation, 12 canonical routing workflows, and 34 modular workspace skills.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/cognitive/">
   <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
@@ -16,7 +16,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Cognitive Architecture | Agyis Harness 1.2.0">
-  <meta name="twitter:description" content="PSL Codex v2, 8 specialist personas, A-L 12-workflow router, and 33 modular skills.">
+  <meta name="twitter:description" content="PSL Codex v2, 9 1x-quota role playbooks (0 custom .md agents), A-L 12-workflow router, and 34 modular skills.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#080e1a" media="(prefers-color-scheme: dark)">
@@ -479,11 +479,11 @@
         <div class="split-grid" style="align-items: center;">
           <div>
             <h1 id="main-content" tabindex="-1">Cognitive architecture and subagent ladder</h1>
-            <p>Agyis pairs deterministic lifecycle hooks with explicit behavioral invariants, strict tool-ceiling enforcement, role-isolated specialist personas, and 12 canonical routing workflows verified against shipped source modules.</p>
+            <p>Agyis pairs deterministic lifecycle hooks with explicit behavioral invariants, <code>1x</code>-quota role playbooks (<code>0</code> shipped custom <code>.md</code> agents per <a href="https://github.com/google-antigravity/antigravity-cli/issues/1890">antigravity-cli#1890</a>), legacy tool-ceiling enforcement, and 12 canonical routing workflows verified against shipped source modules.</p>
             <div class="kpi-strip" style="margin-block-start: 1.5rem;" aria-label="Cognitive inventory metrics">
               <div class="kpi-card" data-tilt>
-                <span class="kpi-value" id="cog-kpi-agents">8</span>
-                <span class="kpi-label">Specialist personas</span>
+                <span class="kpi-value" id="cog-kpi-agents">0</span>
+                <span class="kpi-label">Custom .md agents (9 role playbooks)</span>
               </div>
               <div class="kpi-card" data-tilt>
                 <span class="kpi-value">19+4 / 20</span>
@@ -494,7 +494,7 @@
                 <span class="kpi-label">Canonical workflows (A to L)</span>
               </div>
               <div class="kpi-card" data-tilt>
-                <span class="kpi-value" id="cog-kpi-skills">33</span>
+                <span class="kpi-value" id="cog-kpi-skills">34</span>
                 <span class="kpi-label">Provisionable workspace skills</span>
               </div>
             </div>
@@ -505,7 +505,7 @@
               <source srcset="../assets/art/art-cognitive-lattice.webp" type="image/webp">
               <img src="../assets/art/art-cognitive-lattice.png" alt="Isometric 3D architectural lattice of 8 obsidian and sapphire nodes connected by cobalt and cyan optical filaments converging into a central verification prism" width="1200" height="900" decoding="async" fetchpriority="high">
             </picture>
-            <figcaption>Directed-acyclic subagent verification lattice: 8 specialist personas converging through independent review and Gate 2 certification.</figcaption>
+            <figcaption>Directed-acyclic subagent verification lattice: 9 role playbooks running on 1x built-in agents (<code>self</code>/<code>research</code>) converging through independent review and Gate 2 certification.</figcaption>
           </figure>
         </div>
       </div>
@@ -515,10 +515,10 @@
       <div class="container subnav-inner">
         <ul class="subnav-links">
           <li><a href="#codex">PSL Codex v2</a></li>
-          <li><a href="#personas">Tool ceiling &amp; personas</a></li>
+          <li><a href="#personas">Tool ceiling &amp; role playbooks</a></li>
           <li><a href="#router">Cockpit &amp; A-L router</a></li>
           <li><a href="#runway">Runway &amp; Gate 2</a></li>
-          <li><a href="#skills">33 skills catalog</a></li>
+          <li><a href="#skills">34 skills catalog</a></li>
         </ul>
       </div>
     </nav>
@@ -544,8 +544,8 @@
 
     <section id="personas" class="page-section page-section--tint cog-band cog-band--tint" aria-labelledby="personas-heading">
       <div class="container">
-        <h2 id="personas-heading">Tool ceiling and specialist persona matrix</h2>
-        <p>Defined in <code>harness/subagents/spec.py</code> and validated via <code>agyis agents validate --json</code>. Every specialist declares at most <code>MAX_AGENT_TOOLS = 20</code> tools drawn exclusively from Antigravity v2.34+ canonical names, never static MCP tool names or runtime-injected swarm board tools.</p>
+        <h2 id="personas-heading">Tool ceiling and 1x-quota role playbook matrix</h2>
+        <p>Legacy validator ceilings live in <code>harness/subagents/spec.py</code> (<code>MAX_AGENT_TOOLS = 20</code>, checked via <code>agyis agents validate --json</code>). Because custom <code>.agents/agents/*.md</code> and plugin agents burn <strong>2.6–4x Gemini quota per token</strong> (<a href="https://github.com/google-antigravity/antigravity-cli/issues/1890">antigravity-cli#1890</a>), Agyis ships <strong>0 custom <code>.md</code> agents</strong> and dispatches <strong>9 progressive-disclosure role playbooks</strong> (<code>harness/skills/specialist-roles/references/*.md</code> via <code>agyis agents prompt &lt;role&gt;</code>) on built-in <code>self</code> and <code>research</code> at <strong>1x standard rate</strong>.</p>
 
         <div class="control-bar" style="margin-block-start: 1.25rem;">
           <div id="tool-group-controls" class="segmented-group" role="radiogroup" aria-label="Platform tool taxonomy group">
@@ -559,11 +559,11 @@
         <p id="tool-group-description" style="margin-block-start: 0.75rem;"></p>
         <div id="tool-group-grid" class="tool-list-grid" aria-live="polite"></div>
 
-        <h3 style="margin-block-start: 2.25rem;">Registered specialist personas (8 specs in <code>harness/agents/*.md</code>)</h3>
-        <p>Select a persona to inspect its exact archetype, declared tool list, write-permission boundary, subagent spawning authority, and <code>inheritMcp</code> configuration.</p>
+        <h3 style="margin-block-start: 2.25rem;">Canonical role playbooks (9 refs in <code>harness/skills/specialist-roles/references/*.md</code>, 0 custom <code>.md</code> agents)</h3>
+        <p>Select a role playbook to inspect its Turn-0 <code>[AGYIS-ROLE: &lt;role&gt;]</code> tag, built-in <code>1x</code> dispatch tier (<code>research</code> or <code>self</code>), enforced write-permission boundary, subagent spawning authority, and workspace/hook isolation.</p>
 
         <div class="inspector-layout">
-          <div id="persona-selector-list" class="selector-list" role="listbox" aria-label="Specialist personas"></div>
+          <div id="persona-selector-list" class="selector-list" role="listbox" aria-label="1x role playbooks"></div>
           <article id="persona-detail-panel" class="inspector-panel" aria-live="polite"></article>
         </div>
 
@@ -571,12 +571,12 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th scope="col">Persona</th>
-                <th scope="col">Archetype</th>
-                <th scope="col">Tools</th>
+                <th scope="col">Role playbook</th>
+                <th scope="col">Built-in dispatch</th>
+                <th scope="col">Reference / capabilities</th>
                 <th scope="col">Write posture</th>
                 <th scope="col">Subagents</th>
-                <th scope="col">inheritMcp</th>
+                <th scope="col">Quota rate</th>
               </tr>
             </thead>
             <tbody id="persona-summary-tbody"></tbody>
@@ -633,7 +633,7 @@ agyis cockpit verify --allow-dirty</code></pre>
               <tr>
                 <th scope="col">Route</th>
                 <th scope="col">Alias</th>
-                <th scope="col">Entry specialist</th>
+                <th scope="col">Entry role (1x)</th>
                 <th scope="col">Mode</th>
                 <th scope="col">Pipeline sequence</th>
                 <th scope="col">Primary deliverable</th>
@@ -690,11 +690,11 @@ agyis checkpoint prune</code></pre>
 
           <article class="inspector-panel">
             <h2>Gate 2 dual-auditor certification</h2>
-            <p>Code authors never self-certify production diffs (PSL-INV-006). Before branch promotion, independent Reviewer and Auditor specialists evaluate the clean committed revision on HEAD.</p>
+            <p>Code authors never self-certify production diffs (PSL-INV-006). Before branch promotion, independent Reviewer and Auditor roles run on built-in <code>self</code> at 1x quota to evaluate the clean committed revision on HEAD.</p>
             <ul class="inspector-list">
-              <li><strong><code>agyis_reviewer</code> (Hammer):</strong> Delta-focused diff review (<code>git diff -U3</code>) checking DRY duplication and architectural smells.</li>
-              <li><strong><code>agyis_custodian</code> (Commit Gate):</strong> Enforces 4-pillar AFF hygiene and atomic commits without repo document pollution.</li>
-              <li><strong><code>agyis_auditor</code> (Victory Auditor):</strong> Executes the full hermetic test suite, <code>agyis audit aff</code> (100.0/100), and <code>agyis doctor</code>, writing signed <code>.agents/artifacts/audit_verdict.json</code>.</li>
+              <li><strong><code>[AGYIS-ROLE: reviewer]</code> (Hammer):</strong> Delta-focused diff review (<code>git diff -U3</code>) checking DRY duplication and architectural smells (`write: false` enforced by <code>drift_guards.py</code>).</li>
+              <li><strong><code>[AGYIS-ROLE: custodian]</code> (Commit Gate):</strong> Enforces 4-pillar AFF hygiene and atomic commits without repo document pollution.</li>
+              <li><strong><code>[AGYIS-ROLE: auditor]</code> (Victory Auditor):</strong> Executes the full hermetic test suite, <code>agyis audit aff</code> (100.0/100), and <code>agyis doctor</code>, writing signed <code>.agents/artifacts/audit_verdict.json</code>.</li>
             </ul>
             <pre class="code-panel"><code>agyis audit certify --task-id TASK-001
 agyis audit verdict</code></pre>
@@ -705,8 +705,8 @@ agyis audit verdict</code></pre>
 
     <section id="skills" class="page-section cog-band" aria-labelledby="skills-heading">
       <div class="container">
-        <h2 id="skills-heading">Provisionable skills catalog (33 skills, 9 languages, 12 roles)</h2>
-        <p>Verified against <code>overview.json.workspace_inventory.skills.names</code> and exact preset mappings in <code>harness/skills/presets.py</code>. Single-source symlink provisioning keeps repository <code>.agents/skills/</code> clean without duplicating global plugin skills.</p>
+        <h2 id="skills-heading">Provisionable skills catalog (34 skills, 9 languages, 12 roles)</h2>
+        <p>Verified against <code>overview.json.workspace_inventory.skills.names</code> and exact preset mappings in <code>harness/skills/presets.py</code>. Includes <code>specialist-roles</code> for 1x-quota role playbooks; single-source symlink provisioning keeps repository <code>.agents/skills/</code> clean without duplicating global plugin skills.</p>
 
         <div class="preset-box">
           <h3>Language and role preset resolver (<code>harness/skills/presets.py</code>)</h3>
@@ -752,17 +752,17 @@ agyis audit verdict</code></pre>
             <input type="search" id="skill-search-input" placeholder="Skill name or domain (e.g. db-ops, pytest)">
           </label>
           <div id="skill-category-group" class="segmented-group" role="group" aria-label="Filter skills by category">
-            <button type="button" class="segmented-btn is-active" data-skill-cat="all" aria-pressed="true">All (33)</button>
+            <button type="button" class="segmented-btn is-active" data-skill-cat="all" aria-pressed="true">All (34)</button>
             <button type="button" class="segmented-btn" data-skill-cat="stack" aria-pressed="false">Stack (5)</button>
             <button type="button" class="segmented-btn" data-skill-cat="testing" aria-pressed="false">Testing (5)</button>
             <button type="button" class="segmented-btn" data-skill-cat="ops" aria-pressed="false">Workstation &amp; ops (8)</button>
-            <button type="button" class="segmented-btn" data-skill-cat="workflow" aria-pressed="false">Workflow &amp; continuity (12)</button>
+            <button type="button" class="segmented-btn" data-skill-cat="workflow" aria-pressed="false">Workflow &amp; continuity (13)</button>
             <button type="button" class="segmented-btn" data-skill-cat="telemetry" aria-pressed="false">Telemetry (2)</button>
             <button type="button" class="segmented-btn" data-skill-cat="re" aria-pressed="false">Cleanroom RE (1)</button>
           </div>
         </div>
 
-        <p id="skills-count-status" style="font-family: var(--font-mono); font-size: var(--text-sm); margin-block-end: 0.75rem; font-variant-numeric: tabular-nums;">Showing 33 of 33 verified workspace skills</p>
+        <p id="skills-count-status" style="font-family: var(--font-mono); font-size: var(--text-sm); margin-block-end: 0.75rem; font-variant-numeric: tabular-nums;">Showing 34 of 34 verified workspace skills</p>
         <div id="skills-grid" class="card-grid-3"></div>
       </div>
     </section>

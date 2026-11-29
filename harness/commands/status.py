@@ -130,10 +130,11 @@ def cmd_status(args: argparse.Namespace) -> int:
     if getattr(args, "json", False):
         herm_py = psl_doctor.find_hermetic_uv_python()
         from harness.skills import list_skills
-        from harness.subagents import list_active_subagent_statuses, list_agent_specs
+        from harness.subagents import list_active_subagent_statuses, list_agent_specs, list_role_playbooks
 
         skills = list_skills()
         agents = list_agent_specs()
+        playbooks = list_role_playbooks()
         active_subagents = list_active_subagent_statuses()
 
         from harness.telemetry.config import resolve_db_path
@@ -257,7 +258,9 @@ def cmd_status(args: argparse.Namespace) -> int:
             "platform": f"{sys.platform} (Python {sys.version.split()[0]})",
             "hermetic_python": str(herm_py) if herm_py else None,
             "skills_count": len(skills),
-            "subagents_count": len(agents),
+            "subagents_count": len(playbooks),
+            "custom_agent_files_count": len(agents),
+            "roles_quota_mode": "1x-builtin-roles",
             "telemetry_sync": sync_payload,
             "active_hooks": live_hook_checks,
             "hook_blocks": live_hook_blocks,
@@ -280,14 +283,15 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(" Hermetic Python: Not found in uv cache")
 
     from harness.skills import list_skills
-    from harness.subagents import list_active_subagent_statuses, list_agent_specs
+    from harness.subagents import list_active_subagent_statuses, list_agent_specs, list_role_playbooks
 
     skills = list_skills()
     agents = list_agent_specs()
+    playbooks = list_role_playbooks()
     active_subagents = list_active_subagent_statuses()
     print(f" Modular Skills:  {len(skills)} installed")
     print(
-        f" Subagents:       {len(agents)} registered ({', '.join(a.archetype.value for a in agents)})"
+        f" Subagents:       {len(playbooks)} role playbooks (1x built-in dispatch; {len(agents)} custom .md files)"
     )
 
     # Quick count of telemetry + daemon sync health/lag
@@ -445,11 +449,10 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"   {theme.badge('RED_ALERT')} Red Alert:    >={red_k}k tokens (Compaction Imminent, {win_k}k Default Window)")
     print(theme.rule())
     print(" Specialist Subagents:")
-    for ag in agents:
-        caps = ["write" if ag.can_write else "read-only"]
-        if ag.can_execute:
-            caps.append("exec")
-        print(f"   {theme.badge('PASS')} {theme.pad_display(ag.name, 18)} ({ag.role}) [{' | '.join(caps)}]")
+    for pb in playbooks:
+        print(
+            f"   {theme.badge('PASS')} {theme.pad_display(pb.role, 18)} ({pb.stage}) [TypeName={pb.default_typename} | 1x]"
+        )
     print(theme.rule())
     print(" Modular Skills:")
     for sk in skills:

@@ -301,13 +301,29 @@ def install_workspace(
                 except OSError:
                     pass
 
-    # Agents installation
+    # Agents installation (deprecated; prune stale agyis_*/swarm_orchestrator.md unless explicitly requested)
     src_agents = (src / "harness" / "agents") if (src / "harness" / "agents").is_dir() else (src / "agents")
     agents_installed: List[str] = []
     agents_skipped: List[str] = []
+    target_agents_dir = ws / ".agents" / "agents"
+    if not dry_run and not include_agents and agents is None and target_agents_dir.is_dir():
+        from harness.delivery.surfaces import _LEGACY_QUOTA_AGENT_FILES
+
+        for fname in _LEGACY_QUOTA_AGENT_FILES:
+            stale_ws_agent = target_agents_dir / fname
+            if stale_ws_agent.is_file() or stale_ws_agent.is_symlink():
+                try:
+                    stale_ws_agent.unlink()
+                except OSError:
+                    pass
+        if target_agents_dir.is_dir() and not any(target_agents_dir.iterdir()):
+            try:
+                target_agents_dir.rmdir()
+            except OSError:
+                pass
     if agents is not None:
         selected_agents = list(agents)
-    elif include_agents:
+    elif include_agents and src_agents.is_dir():
         selected_agents = [p.stem for p in sorted(src_agents.glob("*.md"))]
     else:
         selected_agents = []

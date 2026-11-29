@@ -4,90 +4,121 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Specialist agent definitions and legacy alias bridge (ADR-014, Phase 3).
+Specialist role normalization and legacy agent moniker bridge (Zero-Custom-Agent v2).
 
-Transparently maps legacy agent names (harness_builder, harness_reviewer,
-harness_custodian, harness_auditor, coordinator, planner, psl_main)
-to the canonical unified agyis_* definitions.
+Custom `.md` agent definitions in `TypeName` (`agyis_*`) consume 2.6-4x quota
+(upstream `google-antigravity/antigravity-cli#1890`) and are no longer shipped.
+Instead, specialist roles execute at `1x` standard quota via built-in `self` /
+`research` subagents tagged with `[AGYIS-ROLE: <role>]` and paired with
+`harness/skills/specialist-roles/`.
+
+This module retains a clean Python normalization bridge mapping legacy monikers
+(`agyis_builder`, `harness_builder`, `psl_main`, etc.) to internal role slugs.
 """
 
 from __future__ import annotations
 
-from typing import Dict
+from typing import Dict, Tuple
 
-# Legacy name / alias -> canonical agyis_* agent definition name
+# Canonical 9 specialist role slugs (Zero-Custom-Agent Skill/Prompt-Template roles)
+CANONICAL_ROLES: Tuple[str, ...] = (
+    "architect",
+    "auditor",
+    "builder",
+    "coordinator",
+    "custodian",
+    "investigator",
+    "planner",
+    "reviewer",
+    "swarm_orchestrator",
+)
+
+# Backwards-compatible export referencing the canonical role slugs
+CANONICAL_AGENTS: Tuple[str, ...] = CANONICAL_ROLES
+
+# Legacy name / alias / custom agyis_* moniker -> canonical internal role slug
 LEGACY_AGENT_ALIASES: Dict[str, str] = {
     # Builder / Executioner
-    "harness_builder": "agyis_builder",
-    "harness-builder": "agyis_builder",
-    "builder": "agyis_builder",
-    "executioner": "agyis_builder",
-    "worker": "agyis_builder",
-    "implementer": "agyis_builder",
+    "agyis_builder": "builder",
+    "agyis-builder": "builder",
+    "harness_builder": "builder",
+    "harness-builder": "builder",
+    "builder": "builder",
+    "executioner": "builder",
+    "worker": "builder",
+    "implementer": "builder",
     # Reviewer / Hammer
-    "harness_reviewer": "agyis_reviewer",
-    "harness-reviewer": "agyis_reviewer",
-    "reviewer": "agyis_reviewer",
-    "hammer": "agyis_reviewer",
-    "inspector": "agyis_reviewer",
+    "agyis_reviewer": "reviewer",
+    "agyis-reviewer": "reviewer",
+    "harness_reviewer": "reviewer",
+    "harness-reviewer": "reviewer",
+    "reviewer": "reviewer",
+    "hammer": "reviewer",
+    "inspector": "reviewer",
     # Custodian / Git Commit Gate
-    "harness_custodian": "agyis_custodian",
-    "harness-custodian": "agyis_custodian",
-    "custodian": "agyis_custodian",
-    "git_custodian": "agyis_custodian",
-    "commit_gate": "agyis_custodian",
-    "subagent_x_custodian": "agyis_custodian",
+    "agyis_custodian": "custodian",
+    "agyis-custodian": "custodian",
+    "harness_custodian": "custodian",
+    "harness-custodian": "custodian",
+    "custodian": "custodian",
+    "git_custodian": "custodian",
+    "commit_gate": "custodian",
+    "subagent_x_custodian": "custodian",
     # Auditor / Verifier
-    "harness_auditor": "agyis_auditor",
-    "harness-auditor": "agyis_auditor",
-    "auditor": "agyis_auditor",
-    "qa": "agyis_auditor",
-    "qa_verifier": "agyis_auditor",
-    "verifier": "agyis_auditor",
+    "agyis_auditor": "auditor",
+    "agyis-auditor": "auditor",
+    "harness_auditor": "auditor",
+    "harness-auditor": "auditor",
+    "auditor": "auditor",
+    "qa": "auditor",
+    "qa_verifier": "auditor",
+    "verifier": "auditor",
     # Coordinator
-    "coordinator": "agyis_coordinator",
-    "orchestrator": "agyis_coordinator",
-    "swarm_lead": "agyis_coordinator",
+    "agyis_coordinator": "coordinator",
+    "agyis-coordinator": "coordinator",
+    "coordinator": "coordinator",
+    "orchestrator": "coordinator",
+    "swarm_lead": "coordinator",
     # Planner
-    "planner": "agyis_planner",
-    "designer": "agyis_planner",
-    "researcher": "agyis_planner",
+    "agyis_planner": "planner",
+    "agyis-planner": "planner",
+    "planner": "planner",
+    "designer": "planner",
+    "researcher": "planner",
     # Architect / Main
-    "architect": "agyis_architect",
-    "lead": "agyis_architect",
-    "main": "agyis_architect",
-    "psl_main": "agyis_architect",
-    "psl-main": "agyis_architect",
-    "general": "agyis_architect",
-    "default": "agyis_architect",
-    "master_implementer": "agyis_architect",
-    "deep_hybrid": "agyis_architect",
+    "agyis_architect": "architect",
+    "agyis-architect": "architect",
+    "architect": "architect",
+    "lead": "architect",
+    "main": "architect",
+    "psl_main": "architect",
+    "psl-main": "architect",
+    "general": "architect",
+    "default": "architect",
+    "master_implementer": "architect",
+    "deep_hybrid": "architect",
     # Investigator
-    "investigator": "agyis_investigator",
-    "detective": "agyis_investigator",
-    "forensic": "agyis_investigator",
-    "root_cause_analyst": "agyis_investigator",
-    "rca": "agyis_investigator",
+    "agyis_investigator": "investigator",
+    "agyis-investigator": "investigator",
+    "investigator": "investigator",
+    "detective": "investigator",
+    "forensic": "investigator",
+    "root_cause_analyst": "investigator",
+    "rca": "investigator",
+    # Swarm Orchestrator (Knot mesh)
+    "swarm_orchestrator": "swarm_orchestrator",
+    "swarm-orchestrator": "swarm_orchestrator",
+    "agyis_swarm_orchestrator": "swarm_orchestrator",
+    "agyis-swarm-orchestrator": "swarm_orchestrator",
+    "knot_orchestrator": "swarm_orchestrator",
+    "knot-orchestrator": "swarm_orchestrator",
 }
-
-# Canonical list of current agyis_* agent personas
-CANONICAL_AGENTS = (
-    "agyis_architect",
-    "agyis_auditor",
-    "agyis_builder",
-    "agyis_coordinator",
-    "agyis_custodian",
-    "agyis_investigator",
-    "agyis_planner",
-    "agyis_reviewer",
-)
 
 
 def resolve_agent_name(name: str) -> str:
     """
-    Resolve an agent name, alias, or legacy moniker to its canonical agyis_* name.
-    If the name is already canonical or unrecognized, it is returned normalized.
-    Supports variant suffixes via colon notation (e.g. 'builder:fast' -> 'agyis_builder:fast').
+    Normalize a legacy custom agent name, alias, or moniker to its canonical role slug.
+    Supports plugin namespace prefixes and colon variant suffixes (e.g. 'builder:fast' -> 'builder:fast').
     """
     norm = name.strip().lower()
     for pfx in ("psl-agy-harness:", "agyis-harness:", "psl_agy_harness:", "agyis_harness:", "psl:", "plugin:"):
@@ -105,6 +136,7 @@ def resolve_agent_name(name: str) -> str:
 
 
 __all__ = [
+    "CANONICAL_ROLES",
     "LEGACY_AGENT_ALIASES",
     "CANONICAL_AGENTS",
     "resolve_agent_name",

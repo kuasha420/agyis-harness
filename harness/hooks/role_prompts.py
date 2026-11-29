@@ -33,7 +33,7 @@ ROLE_PERSONA_PROMPTS: Dict[str, str] = {
         "   - Flush working memory, task rosters, and steering decisions to per-session checkpoints; zero repo pollution.\n"
         "2. ZERO COORDINATOR REMEDIATION:\n"
         "   - You are strictly forbidden from modifying product code, patching files directly, or self-resolving review defects.\n"
-        "   - Route all implementation and remediation tasks to specialist subagents (agyis_builder).\n"
+        "   - Route all implementation and remediation tasks to specialist subagents via built-in TypeName='self' + [AGYIS-ROLE: builder] and the specialist-roles skill.\n"
         "3. WORK PRESERVATION CONTRACT:\n"
         "   - Preserve all local worktree changes. Strictly prohibit 'git checkout -- .', 'git reset --hard', and 'git clean -fd'.\n"
         "4. NON-POLLING REACTIVE DISCIPLINE:\n"

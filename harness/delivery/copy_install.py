@@ -135,17 +135,15 @@ def copy_distributable_tree(
         )
         installed_items.append("skills")
 
-    # 6. agents/
-    agents_src = find_distributable_item("agents")
-    if agents_src and agents_src.is_dir():
-        agents_dst = target / "agents"
-        _remove_existing_path(agents_dst)
-        shutil.copytree(
-            agents_src,
-            agents_dst,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-        installed_items.append("agents")
+    # 6. Prune legacy custom agents directory from installed target (Zero-Custom-Agent migration)
+    stale_agents_dir = target / "agents"
+    if stale_agents_dir.exists() or stale_agents_dir.is_symlink():
+        _remove_existing_path(stale_agents_dir)
+    target_pkg_agents = target / "harness" / "agents"
+    if target_pkg_agents.is_dir():
+        for stale_md in target_pkg_agents.glob("*.md"):
+            if stale_md.is_file() or stale_md.is_symlink():
+                _remove_existing_path(stale_md)
 
     # 7. rules/
     rules_src = find_distributable_item("rules")

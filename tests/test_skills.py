@@ -1042,7 +1042,7 @@ class TestResilienceAndContinuitySkills(unittest.TestCase):
         )
         self.assertEqual(
             GROUP_PRESETS["continuity"],
-            ["graceful-parking", "milestone-handoff", "git-worktree-ops", "crosstalk"],
+            ["specialist-roles", "graceful-parking", "milestone-handoff", "git-worktree-ops", "crosstalk"],
         )
 
         resilience_synced = resolve_skills_to_sync(group="resilience")
@@ -1051,7 +1051,7 @@ class TestResilienceAndContinuitySkills(unittest.TestCase):
         continuity_synced = resolve_skills_to_sync(group="continuity")
         self.assertEqual(
             continuity_synced,
-            ["graceful-parking", "milestone-handoff", "git-worktree-ops", "crosstalk"],
+            ["specialist-roles", "graceful-parking", "milestone-handoff", "git-worktree-ops", "crosstalk"],
         )
 
 

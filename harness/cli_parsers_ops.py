@@ -316,7 +316,7 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
         "--role",
         type=str,
         default=None,
-        help="Orchestrator role identifier (default: from env or agyis_coordinator)",
+        help="Orchestrator role identifier (default: from env or coordinator)",
     )
     p_checkpoint.add_argument(
         "--trigger-tokens",

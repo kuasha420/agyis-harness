@@ -436,7 +436,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
             test_suite_result=test_suite_result,
             doctor_result=doctor_result,
             aff_result=aff_result,
-            auditor_role="agyis_auditor",
+            auditor_role="auditor",
         )
 
         if as_json:

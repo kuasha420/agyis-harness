@@ -94,7 +94,7 @@ When a subagent is confirmed `DEAD`, crashed after power loss, or permanently un
    ```
    Copy any dead worker `handoff.md`, `progress.md`, or scratch notes into `$BACKUP_DIR`.
 3. **Author `REPLACEMENT_BRIEF.md`**: Write `REPLACEMENT_BRIEF.md` inside `$BACKUP_DIR` (and/or the worker's teamwork folder) documenting the interrupted milestone, backup snapshot path, observed test state, and exact remaining tasks.
-4. **Spawn Replacement Only After Snapshot**: Launch a replacement worker **only after** `git_diff_backup.patch`, `git_status.txt`, and `REPLACEMENT_BRIEF.md` exist on disk, passing `REPLACEMENT_BRIEF.md` as its context anchor.
+4. **Spawn Replacement Only After Snapshot**: Launch a replacement built-in worker (`TypeName="self"` or `"research"`, carrying `[AGYIS-ROLE: <role>]` at `1x` standard quota — never custom `2.6–4x` agent files) **only after** `git_diff_backup.patch`, `git_status.txt`, and `REPLACEMENT_BRIEF.md` exist on disk, passing `REPLACEMENT_BRIEF.md` as its context anchor.
 5. **Safe Hygiene**: Run `agyis clean` to prune expired scratch debris without deleting working assets or backups.
 
 ---

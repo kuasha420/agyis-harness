@@ -509,11 +509,11 @@ class TestPluginNamespacedAgentLookups(unittest.TestCase):
         )
         self.assertEqual(
             resolve_agent_name("psl-agy-harness:agyis_builder"),
-            "agyis_builder",
+            "builder",
         )
         self.assertEqual(
             resolve_agent_name("psl-agy-harness:builder:fast"),
-            "agyis_builder:fast",
+            "builder:fast",
         )
 
 

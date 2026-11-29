@@ -27,6 +27,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+from harness.hooks.drift_guards import check_auditor_write_block
 from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.role_pinning import (
@@ -571,6 +572,102 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
 
         with patch.dict(os.environ, {"ANTIGRAVITY_CONVERSATION_ID": "env-fallback-cid"}, clear=True):
             self.assertEqual(resolve_conv_and_brain({})[0], "env-fallback-cid")
+
+    def test_wrapper_db_lineage_defers_to_sticky_state_and_write_guard(self) -> None:
+        parent_uuid = "9bbbcf1e-cefe-4948-af78-c7224ed40592"
+        cid_cust = "22222222-cccc-4ccc-8ccc-000000000001"
+        cid_inv = "22222222-cccc-4ccc-8ccc-000000000002"
+        cid_plan = "22222222-cccc-4ccc-8ccc-000000000003"
+        cid_res_plain = "22222222-cccc-4ccc-8ccc-000000000004"
+        cid_self_plain = "22222222-cccc-4ccc-8ccc-000000000005"
+
+        _create_summaries_db(
+            self.app_dir / "conversation_summaries.db",
+            [
+                (cid_cust, "self", parent_uuid, 1),
+                (cid_inv, "self", parent_uuid, 1),
+                (cid_plan, "research", parent_uuid, 1),
+                (cid_res_plain, "research", parent_uuid, 1),
+                (cid_self_plain, "self", parent_uuid, 1),
+            ],
+        )
+
+        for cid, s_role, s_agent in (
+            (cid_cust, ROLE_DEEP_EXECUTION, "custodian"),
+            (cid_inv, ROLE_FORENSIC_AUDITOR, "investigator"),
+            (cid_plan, ROLE_FLIGHT_DIRECTOR, "planner"),
+        ):
+            sdir = self.brain_dir / cid / ".agyis"
+            sdir.mkdir(parents=True, exist_ok=True)
+            (sdir / f"role_state_{cid}.json").write_text(
+                json.dumps({"conversation_id": cid, "checkpoint": 0, "role": s_role, "agent_name": s_agent}),
+                encoding="utf-8",
+            )
+        (self.brain_dir / cid_res_plain).mkdir(parents=True, exist_ok=True)
+        (self.brain_dir / cid_self_plain).mkdir(parents=True, exist_ok=True)
+
+        env = {"AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(resolve_hook_role_and_agent({"conversationId": cid_cust}), (ROLE_DEEP_EXECUTION, "custodian"))
+            self.assertEqual(resolve_hook_role_and_agent({"conversationId": cid_inv}), (ROLE_FORENSIC_AUDITOR, "investigator"))
+            self.assertEqual(resolve_hook_role_and_agent({"conversationId": cid_plan}), (ROLE_FLIGHT_DIRECTOR, "planner"))
+            self.assertEqual(resolve_hook_role_and_agent({"conversationId": cid_res_plain}), (ROLE_FORENSIC_AUDITOR, "research"))
+            self.assertEqual(resolve_hook_role_and_agent({"conversationId": cid_self_plain}), (ROLE_DEEP_EXECUTION, "self"))
+
+            cust_block = check_auditor_write_block({
+                "conversationId": cid_cust,
+                "toolCall": {"name": "edit_file", "args": {"Path": "harness/cli.py"}},
+            })
+            self.assertIsNotNone(cust_block)
+            assert cust_block is not None
+            self.assertEqual(cust_block["decision"], "deny")
+            self.assertIn("Custodian Invariant", cust_block["reason"])
+
+            inv_block = check_auditor_write_block({
+                "conversationId": cid_inv,
+                "toolCall": {"name": "edit_file", "args": {"Path": "harness/cli.py"}},
+            })
+            self.assertIsNotNone(inv_block)
+            assert inv_block is not None
+            self.assertEqual(inv_block["decision"], "deny")
+            self.assertIn("Investigator Invariant", inv_block["reason"])
+            self.assertIsNone(
+                check_auditor_write_block({
+                    "conversationId": cid_inv,
+                    "toolCall": {"name": "edit_file", "args": {"Path": "scratch/notes.py"}},
+                })
+            )
+
+            plan_block = check_auditor_write_block({
+                "conversationId": cid_plan,
+                "toolCall": {"name": "edit_file", "args": {"Path": "harness/cli.py"}},
+            })
+            self.assertIsNotNone(plan_block)
+            assert plan_block is not None
+            self.assertEqual(plan_block["decision"], "deny")
+            self.assertIn("planner is artifact-only", plan_block["reason"])
+            self.assertIsNone(
+                check_auditor_write_block({
+                    "conversationId": cid_plan,
+                    "toolCall": {"name": "write_file", "args": {"Path": ".agents/artifacts/plan.md"}},
+                })
+            )
+
+            res_block = check_auditor_write_block({
+                "conversationId": cid_res_plain,
+                "toolCall": {"name": "edit_file", "args": {"Path": "harness/cli.py"}},
+            })
+            self.assertIsNotNone(res_block)
+            assert res_block is not None
+            self.assertEqual(res_block["decision"], "deny")
+            self.assertIn("Auditor Invariant", res_block["reason"])
+
+            self.assertIsNone(
+                check_auditor_write_block({
+                    "conversationId": cid_self_plain,
+                    "toolCall": {"name": "edit_file", "args": {"Path": "harness/cli.py"}},
+                })
+            )
 
 
 class TestWireCompatAndV2352Models(unittest.TestCase):

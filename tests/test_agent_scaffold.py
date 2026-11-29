@@ -216,7 +216,7 @@ class TestAgentScaffoldAndValidation(unittest.TestCase):
         self.assertIn("ADR-013", prompt)
         self.assertIn("ADR-014", prompt)
         self.assertIn("ADR-015", prompt)
-        self.assertIn("@<subagent>", prompt)
+        self.assertIn("TypeName='self'", prompt)
         self.assertIn("Zero-Exploration Invariant", prompt)
         self.assertIn("read_file", prompt)
 
@@ -593,9 +593,26 @@ You are `careless_agent`. Explore the whole repository freely!
         with patch("harness.cli._TEST_WORKSPACE_ROOT", self.workspace), \
              patch("harness.subagents.REPO_ROOT", self.workspace):
             try:
-                # 1. Create agent via CLI
+                # 0. Default create is deprecated for .md and renders 1x built-in dispatch template
+                dep_out = io.StringIO()
+                dep_err = io.StringIO()
+                with patch("sys.stdout", dep_out), patch("sys.stderr", dep_err):
+                    dep_code = main([
+                        "agents",
+                        "create",
+                        agent_name,
+                        "--archetype",
+                        "planner",
+                    ])
+                self.assertEqual(dep_code, 0)
+                self.assertFalse(created_file.exists())
+                self.assertIn("antigravity-cli#1890", dep_err.getvalue())
+                self.assertIn("[AGYIS-ROLE: planner]", dep_out.getvalue())
+
+                # 1. Opt-in create with --allow-custom-agent-4x-quota scaffolds .md file
                 buf_out = io.StringIO()
-                with patch("sys.stdout", buf_out):
+                buf_err_4x = io.StringIO()
+                with patch("sys.stdout", buf_out), patch("sys.stderr", buf_err_4x):
                     exit_code = main([
                         "agents",
                         "create",
@@ -606,10 +623,12 @@ You are `careless_agent`. Explore the whole repository freely!
                         "read_only",
                         "--scope",
                         "project",
+                        "--allow-custom-agent-4x-quota",
                     ])
                 self.assertEqual(exit_code, 0)
                 self.assertTrue(created_file.is_file())
                 self.assertIn(f"Created agent '{agent_name}'", buf_out.getvalue())
+                self.assertIn("antigravity-cli#1890", buf_err_4x.getvalue())
 
                 # 2. Validate created agent via CLI by name
                 buf_out2 = io.StringIO()

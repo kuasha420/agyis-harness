@@ -183,7 +183,6 @@ class PluginInstaller:
         "matrix.json": ("harness", "runtime", "matrix.json"),
         "hooks.json": ("harness", "hooks", "hooks.json"),
         "skills": ("harness", "skills"),
-        "agents": ("harness", "agents"),
         "rules": ("harness", "rules"),
     }
 
@@ -204,14 +203,20 @@ class PluginInstaller:
     def _ensure_source_root_plugin_symlinks(self) -> None:
         """
         Ensures standard top-level plugin symlinks exist at source repository root:
-        skills -> harness/skills, agents -> harness/agents, rules -> harness/rules,
+        skills -> harness/skills, rules -> harness/rules,
         hooks.json -> harness/hooks/hooks.json, matrix.json -> harness/runtime/matrix.json.
+        Also prunes obsolete top-level `agents` symlink if present.
         """
         if not (self.source_dir / "pyproject.toml").is_file():
             return
+        stale_agents = self.source_dir / "agents"
+        if stale_agents.is_symlink():
+            try:
+                stale_agents.unlink()
+            except OSError:
+                pass
         links = {
             "skills": Path("harness/skills"),
-            "agents": Path("harness/agents"),
             "rules": Path("harness/rules"),
             "hooks.json": Path("harness/hooks/hooks.json"),
             "matrix.json": Path("harness/runtime/matrix.json"),
@@ -318,11 +323,19 @@ class PluginInstaller:
         target: Path,
         dry_run: bool = False,
         config_dir: Optional[Path] = None,
+        surfaces: Optional[List[Path]] = None,
     ) -> List[str]:
-        """Enforces single-source agent delivery (Issue #30)."""
-        plugin_agents_dir = self._find_distributable_item("agents")
+        """Prunes legacy custom agent files and obsolete surface `agents` symlinks."""
+        plugin_agents_dir = self.source_dir / "harness" / "agents"
+        if not plugin_agents_dir.is_dir():
+            plugin_agents_dir = self.source_dir / "agents"
         return enforce_single_source_agents_impl(
-            plugin_agents_dir, config_dir or self.config_dir, target, self.source_dir, dry_run=dry_run
+            plugin_agents_dir if plugin_agents_dir.is_dir() else None,
+            config_dir or self.config_dir,
+            target,
+            self.source_dir,
+            dry_run=dry_run,
+            surfaces=surfaces,
         )
 
     def _enforce_single_source_skills(
@@ -385,9 +398,9 @@ class PluginInstaller:
         eff_config = self._effective_config_dir(target)
         eff_surfaces = self._effective_surfaces(eff_config)
 
-        # Enforce single-source agent delivery (Issue #30)
+        # Prune legacy custom agent files and obsolete surface `agents` symlinks
         duplicates_removed = self._enforce_single_source_agents(
-            target, dry_run=dry_run, config_dir=eff_config
+            target, dry_run=dry_run, config_dir=eff_config, surfaces=eff_surfaces
         )
 
         # Enforce single-source skill delivery (Issue #52)
@@ -416,7 +429,6 @@ class PluginInstaller:
             "matrix.json",
             "hooks.json",
             "skills",
-            "agents",
             "rules",
         ):
             if self._find_distributable_item(item) is not None:
@@ -609,7 +621,7 @@ class PluginInstaller:
             for surface in eff_surfaces:
                 if not surface.exists():
                     continue
-                for item in SYNC_SURFACE_ITEMS:
+                for item in tuple(dict.fromkeys((*SYNC_SURFACE_ITEMS, "agents"))):
                     surface_item = surface / item
                     if surface_item.is_symlink():
                         should_unlink = False

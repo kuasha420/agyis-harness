@@ -361,7 +361,7 @@ def parse_implementation_plan(
 def generate_compaction_checkpoint(
     workspace_dir: Union[Path, str],
     session_id: Optional[str] = None,
-    orchestrator_role: str = "agyis_coordinator",
+    orchestrator_role: str = "coordinator",
     trigger_tokens: Optional[int] = None,
     plan_path: Optional[Union[Path, str]] = None,
     output_path: Optional[Union[Path, str]] = None,
@@ -499,7 +499,7 @@ def generate_compaction_checkpoint(
 def assemble_compaction_checkpoint(
     workspace_dir: Union[Path, str],
     session_id: Optional[str] = None,
-    orchestrator_role: str = "agyis_coordinator",
+    orchestrator_role: str = "coordinator",
     trigger_tokens: Optional[int] = None,
     brain_dir: Optional[Union[Path, str]] = None,
     plan_path: Optional[Union[Path, str]] = None,
@@ -514,7 +514,7 @@ def main() -> int:
 
     workspace = Path(os.environ.get("AGYIS_WORKSPACE_DIR", Path.cwd()))
     session_id = get_active_conversation_id(check_presence=True)
-    role = os.environ.get("AGYIS_ROLE", "agyis_coordinator")
+    role = os.environ.get("AGYIS_ROLE", "coordinator")
     res = generate_compaction_checkpoint(workspace_dir=workspace, session_id=session_id, orchestrator_role=role, trigger_tokens=COMPACTION_THRESHOLD)
     print(f"● Checkpoint written: {res.output_path} ({len(res.content):,} bytes, {res.elapsed_ms:.2f} ms)")
     return 0

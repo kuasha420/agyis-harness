@@ -10,13 +10,13 @@
 Every dispatched `handoff_conversation` prepends a deterministic `[CROSSTALK-V1]` block (`harness/delivery/crosstalk.py`):
 
 ```text
-[CROSSTALK-V1] [CROSSTALK-HOP: 1/2] [CROSSTALK-ROLE: agyis_coordinator]
+[CROSSTALK-V1] [CROSSTALK-HOP: 1/2] [CROSSTALK-ROLE: coordinator]
 from_cid: <caller-conversation-uuid-or-none>
 from_project: <source-project-slug>
 to_project: <target-project-slug>
 intent: handoff
 hop: 1/2
-role_hint: agyis_coordinator
+role_hint: coordinator
 group_id: <conversationGroupId-or-none>
 lineage: <comma-separated-cids>
 project_lineage: <comma-separated-projects>
@@ -39,7 +39,7 @@ Written atomically to `<target_ws>/.agents/artifacts/crosstalk/inbound_<new_cid>
   "intent": "handoff",
   "hop": 1,
   "max_hops": 2,
-  "role_hint": "agyis_coordinator",
+  "role_hint": "coordinator",
   "group_id": null,
   "title": "[handoff] target",
   "lineage": ["<caller_cid>"],

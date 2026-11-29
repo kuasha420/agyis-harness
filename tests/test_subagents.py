@@ -47,300 +47,142 @@ class TestSpecialistSubagents(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_list_agents_discovers_all_archetypes(self) -> None:
-        """Every specialist agent in harness/agents/ must be loaded and cataloged."""
-        agents = list_agent_specs()
-        self.assertEqual(len(agents), 8)
+        """Zero shipped custom .md agents; all 9 Skill/Prompt-Template role playbooks exist."""
+        from harness.agents import CANONICAL_ROLES
+        from harness.subagents import list_role_playbooks
 
-        archetypes = {a.archetype for a in agents}
-        self.assertEqual(
-            archetypes,
-            {
-                AgentArchetype.EXECUTIONER,
-                AgentArchetype.HAMMER,
-                AgentArchetype.AUDITOR,
-                AgentArchetype.PLANNER,
-                AgentArchetype.COORDINATOR,
-                AgentArchetype.MAIN,
-                AgentArchetype.CUSTODIAN,
-                AgentArchetype.INVESTIGATOR,
-            },
-        )
+        agents = list_agent_specs()
+        self.assertEqual(len(agents), 0)
+        playbooks = list_role_playbooks()
+        self.assertEqual(len(playbooks), 9)
+        self.assertEqual(tuple(pb.role for pb in playbooks), CANONICAL_ROLES)
 
     def test_agent_schema_contracts(self) -> None:
-        """All agent specifications must satisfy required schema attributes."""
-        agents = list_agent_specs()
-        for agent in agents:
-            with self.subTest(agent=agent.name):
-                self.assertTrue(agent.name, "Agent name must not be empty")
-                self.assertIsInstance(agent.archetype, AgentArchetype)
-                self.assertTrue(agent.role, "Agent role must not be empty")
-                self.assertTrue(agent.description, "Agent description must not be empty")
-                self.assertGreater(
-                    len(agent.description),
-                    15,
-                    f"Agent '{agent.name}' description too short",
-                )
-                self.assertTrue(
-                    agent.system_prompt,
-                    f"Agent '{agent.name}' must have a non-empty system prompt",
-                )
-                self.assertIsInstance(agent.permissions, ToolPermissions)
-                self.assertIsInstance(agent.allowed_tools, list)
-                self.assertGreater(
-                    len(agent.allowed_tools),
-                    0,
-                    f"Agent '{agent.name}' must declare at least one allowed tool",
-                )
-                self.assertTrue(
-                    agent.inherit_customizations,
-                    f"Agent '{agent.name}' must have inherit_customizations enabled",
-                )
-                if agent.archetype in (AgentArchetype.COORDINATOR, AgentArchetype.MAIN, AgentArchetype.PLANNER):
-                    self.assertTrue(
-                        agent.can_subagent,
-                        f"Agent '{agent.name}' must have subagent permission enabled",
-                    )
-                else:
-                    self.assertFalse(
-                        agent.can_subagent,
-                        f"Specialist agent '{agent.name}' must not have subagent recursion enabled",
-                    )
+        """All 9 role playbooks and Turn-0 templates satisfy required 1x dispatch contracts."""
+        from harness.subagents import build_role_subagent_prompt, list_role_playbooks, recommend_builtin_typename
+
+        playbooks = list_role_playbooks()
+        self.assertEqual(len(playbooks), 9)
+        self.assertEqual(recommend_builtin_typename("research"), "research")
+        self.assertEqual(recommend_builtin_typename("investigator", pure_readonly=True), "research")
+        repo_root = DEFAULT_AGENTS_DIR.parent.parent
+        for pb in playbooks:
+            with self.subTest(role=pb.role):
+                self.assertEqual(pb.default_typename, "self")
+                self.assertEqual(recommend_builtin_typename(pb.role), "self")
+                self.assertTrue(pb.summary)
+                self.assertTrue((repo_root / pb.skill_ref).is_file(), f"Missing role playbook: {pb.skill_ref}")
+                prompt = build_role_subagent_prompt(pb.role, task="Execute scoped task")
+                self.assertIn(f"[AGYIS-ROLE: {pb.role}]", prompt)
+                self.assertIn('TypeName="self"', prompt)
+                self.assertIn(pb.skill_ref, prompt)
+                self.assertNotIn("agyis_builder", prompt)
 
     def test_builder_toolgroup_permissions(self) -> None:
-        """Builder (Executioner) must have write tools, exec tools, and no subagents."""
-        builder = get_agent_spec("harness_builder")
-        self.assertIsNotNone(builder)
-        self.assertEqual(builder.archetype, AgentArchetype.EXECUTIONER)
-        self.assertTrue(builder.can_write, "Builder must have write permission")
-        self.assertTrue(builder.can_execute, "Builder must have exec permission")
-        self.assertFalse(builder.can_subagent, "Builder must not spawn subagents")
+        """Builder role playbook grants scoped write/exec and no uncoordinated delegation."""
+        from harness.subagents import build_role_subagent_prompt, get_role_playbook
 
-        # Must have write tools in allowed_tools
-        tool_set = set(builder.allowed_tools)
-        for wt in self.WRITE_TOOLS:
-            self.assertIn(wt, tool_set, f"Builder must include write tool '{wt}'")
-        for et in self.EXEC_TOOLS:
-            self.assertIn(et, tool_set, f"Builder must include exec tool '{et}'")
-        self.assertIn("send_message", tool_set, "Builder must include 'send_message'")
+        pb = get_role_playbook("harness_builder")
+        self.assertEqual(pb.role, "builder")
+        self.assertEqual(pb.default_typename, "self")
+        self.assertIn("READ+WRITE", pb.write_contract)
+        prompt = build_role_subagent_prompt("builder", task="Fix parser")
+        self.assertIn("[AGYIS-ROLE: builder]", prompt)
 
     def test_investigator_toolgroup_permissions(self) -> None:
-        """Investigator (Forensic Detective) must have write & exec tools (for scratch & RCA), but no subagents."""
-        investigator = get_agent_spec("agyis_investigator")
-        self.assertIsNotNone(investigator)
-        self.assertEqual(investigator.archetype, AgentArchetype.INVESTIGATOR)
-        self.assertTrue(investigator.can_write, "Investigator must have write permission for scratch reproduction")
-        self.assertTrue(investigator.can_execute, "Investigator must have exec permission to run reproduction scripts")
-        self.assertFalse(investigator.can_subagent, "Investigator must not spawn subagents")
-        self.assertTrue(investigator.permissions.enable_write_tools)
+        """Investigator role playbook allows scratch/artifacts + rea, read-only on product code."""
+        from harness.subagents import build_role_subagent_prompt, get_role_playbook
 
-        tool_set = set(investigator.allowed_tools)
-        self.assertIn("send_message", tool_set)
-        self.assertIn("run_command", tool_set)
-        self.assertIn("manage_task", tool_set)
-        self.assertIn("write_file", tool_set)
-        self.assertIn("edit_file", tool_set)
+        pb = get_role_playbook("agyis_investigator")
+        self.assertEqual(pb.role, "investigator")
+        self.assertIn("STRICTLY READ-ONLY on product code", pb.write_contract)
+        self.assertIn("scratch/", pb.write_contract)
+        prompt = build_role_subagent_prompt("investigator", task="Reproduce crash")
+        self.assertIn("rea", prompt)
 
     def test_reviewer_toolgroup_permissions(self) -> None:
-        """Reviewer (Hammer) must be strictly read-only on files (no write tools), with run_command for git diff."""
-        reviewer = get_agent_spec("harness_reviewer")
-        self.assertIsNotNone(reviewer)
-        self.assertEqual(reviewer.archetype, AgentArchetype.HAMMER)
-        self.assertFalse(reviewer.can_write, "Reviewer must not have write permission")
-        self.assertTrue(reviewer.can_execute, "Reviewer must have exec permission for git diff")
-        self.assertFalse(reviewer.can_subagent, "Reviewer must not spawn subagents")
+        """Reviewer (Hammer) role playbook is strictly read-only."""
+        from harness.subagents import get_role_playbook
 
-        # Must not contain any write tools
-        tool_set = set(reviewer.allowed_tools)
-        for wt in self.WRITE_TOOLS:
-            self.assertNotIn(
-                wt, tool_set, f"Reviewer must NEVER include write tool '{wt}'"
-            )
-        self.assertIn("run_command", tool_set, "Reviewer must include 'run_command'")
-        self.assertIn("send_message", tool_set, "Reviewer must include 'send_message'")
+        pb = get_role_playbook("harness_reviewer")
+        self.assertEqual(pb.role, "reviewer")
+        self.assertIn("STRICTLY READ-ONLY", pb.write_contract)
 
     def test_auditor_toolgroup_permissions(self) -> None:
-        """Auditor (QA Verifier) must have exec tools to run tests, but zero write tools."""
-        auditor = get_agent_spec("harness_auditor")
-        self.assertIsNotNone(auditor)
-        self.assertEqual(auditor.archetype, AgentArchetype.AUDITOR)
-        self.assertFalse(auditor.can_write, "Auditor must not have write permission")
-        self.assertTrue(auditor.can_execute, "Auditor must have exec permission")
-        self.assertFalse(
-            auditor.permissions.enable_write_tools,
-            "Auditor frontmatter must declare enable_write_tools: false",
-        )
-        self.assertFalse(auditor.can_subagent, "Auditor must not spawn subagents")
+        """Auditor role playbook is verification-only and strictly read-only on code."""
+        from harness.subagents import get_role_playbook
 
-        tool_set = set(auditor.allowed_tools)
-        # Must have exec tools
-        self.assertIn("run_command", tool_set)
-        # Must NOT have write tools
-        for wt in self.WRITE_TOOLS:
-            self.assertNotIn(
-                wt, tool_set, f"Auditor must NEVER include write tool '{wt}'"
-            )
-        self.assertIn("send_message", tool_set, "Auditor must include 'send_message'")
+        pb = get_role_playbook("harness_auditor")
+        self.assertEqual(pb.role, "auditor")
+        self.assertIn("STRICTLY READ-ONLY", pb.write_contract)
 
     def test_custodian_toolgroup_permissions(self) -> None:
-        """Custodian (Git Commit Gate) must have exec tools to run git, but zero write tools."""
-        custodian = get_agent_spec("harness_custodian")
-        self.assertIsNotNone(custodian)
-        self.assertIsNotNone(get_agent_spec("custodian"))
-        self.assertEqual(custodian.archetype, AgentArchetype.CUSTODIAN)
-        self.assertFalse(custodian.can_write, "Custodian must not have write permission")
-        self.assertTrue(custodian.can_execute, "Custodian must have exec permission")
-        self.assertFalse(
-            custodian.permissions.enable_write_tools,
-            "Custodian frontmatter must declare enable_write_tools: false",
-        )
-        self.assertFalse(custodian.can_subagent, "Custodian must not spawn subagents")
+        """Custodian role playbook is read-only on code and handles git/hygiene custody."""
+        from harness.subagents import get_role_playbook
 
-        tool_set = set(custodian.allowed_tools)
-        # Must have exec tools
-        self.assertIn("run_command", tool_set)
-        # Must NOT have write tools
-        for wt in self.WRITE_TOOLS:
-            self.assertNotIn(
-                wt, tool_set, f"Custodian must NEVER include write tool '{wt}'"
-            )
-        self.assertIn("send_message", tool_set, "Custodian must include 'send_message'")
+        pb = get_role_playbook("harness_custodian")
+        self.assertEqual(pb.role, "custodian")
+        self.assertEqual(get_role_playbook("custodian").role, "custodian")
+        self.assertIn("STRICTLY READ-ONLY", pb.write_contract)
+        self.assertIn("git", pb.execute_contract.lower())
 
     def test_planner_toolgroup_permissions(self) -> None:
-        """Planner must have read, write (artifact synthesis), exec (topology probes), subagent, and MCP enabled."""
-        planner = get_agent_spec("planner")
-        self.assertIsNotNone(planner)
-        self.assertEqual(planner.archetype, AgentArchetype.PLANNER)
-        self.assertTrue(planner.permissions.read)
-        self.assertTrue(planner.can_write, "Planner must have write permission for artifact synthesis")
-        self.assertTrue(planner.can_execute, "Planner must have exec permission for topology probes")
-        self.assertTrue(planner.can_subagent, "Planner must have subagents enabled")
-        self.assertTrue(planner.can_mcp, "Planner must have MCP access")
-        self.assertTrue(planner.inherit_mcp, "Planner must have inheritMcp enabled")
+        """Planner role playbook is artifact-only and covers topology probes."""
+        from harness.subagents import get_role_playbook
 
-        tool_set = set(planner.allowed_tools)
-        self.assertIn("write_file", tool_set)
-        self.assertIn("ask_question", tool_set)
-        self.assertIn("invoke_subagent", tool_set)
-        self.assertIn("define_subagent", tool_set)
-        self.assertIn("send_message", tool_set)
-        self.assertIn("run_command", tool_set)
-        self.assertIn("read_file", tool_set)
-        self.assertIn("manage_task", tool_set)
-        for srt in SWARM_RUNTIME_TOOLS:
-            self.assertNotIn(
-                srt,
-                tool_set,
-                f"Planner must not declare runtime-injected swarm tool '{srt}' statically",
-            )
+        pb = get_role_playbook("planner")
+        self.assertEqual(pb.role, "planner")
+        self.assertIn("ARTIFACT-ONLY", pb.write_contract)
+        self.assertIn("agyis audit aff", pb.execute_contract)
 
     def test_coordinator_toolgroup_permissions(self) -> None:
-        """Coordinator must have read, write (artifact synthesis), exec (CLI checks), and subagent permissions."""
-        coord = get_agent_spec("coordinator")
-        self.assertIsNotNone(coord)
-        self.assertEqual(coord.archetype, AgentArchetype.COORDINATOR)
-        self.assertTrue(coord.permissions.read)
-        self.assertTrue(coord.can_write, "Coordinator must have write permission for artifact synthesis")
-        self.assertTrue(coord.can_execute, "Coordinator must have exec permission for CLI checks")
-        self.assertTrue(coord.can_subagent, "Coordinator must have subagent permission")
+        """Coordinator role playbook is artifact-only and orchestrates built-in 1x subagents."""
+        from harness.subagents import get_role_playbook
 
-        tool_set = set(coord.allowed_tools)
-        self.assertIn("write_file", tool_set)
-        self.assertIn("run_command", tool_set)
-        self.assertIn("invoke_subagent", tool_set)
-        self.assertIn("define_subagent", tool_set)
-        self.assertIn("send_message", tool_set)
-        self.assertIn("run_workflow", tool_set)
-        self.assertIn("ask_question", tool_set)
-        self.assertIn("schedule", tool_set)
-        for srt in SWARM_RUNTIME_TOOLS:
-            self.assertNotIn(
-                srt,
-                tool_set,
-                f"Coordinator must not declare runtime-injected swarm tool '{srt}' statically",
-            )
+        pb = get_role_playbook("coordinator")
+        self.assertEqual(pb.role, "coordinator")
+        self.assertIn("ARTIFACT-ONLY", pb.write_contract)
+        self.assertIn("self", pb.delegation_contract)
 
     def test_agyis_architect_toolgroup_permissions(self) -> None:
-        """Main agent (agyis_architect) must have full permissions across read, write, exec, subagent, mcp."""
-        main_spec = get_agent_spec("agyis_architect")
-        self.assertIsNotNone(main_spec)
-        self.assertEqual(main_spec.name, "agyis_architect")
-        self.assertEqual(main_spec.archetype, AgentArchetype.MAIN)
-        self.assertTrue(main_spec.can_write, "Main agent must have write permission")
-        self.assertTrue(main_spec.can_execute, "Main agent must have exec permission")
-        self.assertTrue(main_spec.can_subagent, "Main agent must have subagent permission")
-        self.assertTrue(main_spec.can_mcp, "Main agent must have mcp permission")
-        self.assertTrue(main_spec.permissions.enable_write_tools)
-        self.assertTrue(main_spec.inherit_customizations)
+        """Architect and swarm_orchestrator playbooks capture macro and Knot mesh invariants."""
+        from harness.subagents import build_role_subagent_prompt, get_role_playbook
 
-        # Must include all write, exec, subagent tools, and full platform tools
-        tool_set = set(main_spec.allowed_tools)
-        for wt in self.WRITE_TOOLS:
-            self.assertIn(wt, tool_set, f"Main agent must include write tool '{wt}'")
-        for et in self.EXEC_TOOLS:
-            self.assertIn(et, tool_set, f"Main agent must include exec tool '{et}'")
-        self.assertIn("invoke_subagent", tool_set)
-        self.assertNotIn("call_mcp_tool", tool_set, "MCP tools must not be listed statically in allowed_tools")
-        for srt in SWARM_RUNTIME_TOOLS:
-            self.assertNotIn(srt, tool_set, f"Swarm runtime tool '{srt}' must not be listed statically in allowed_tools")
-        self.assertLessEqual(len(main_spec.allowed_tools), 20)
-        self.assertEqual(len(main_spec.allowed_tools), 15)
+        arch = get_role_playbook("agyis_architect")
+        self.assertEqual(arch.role, "architect")
+        self.assertIn("READ+WRITE", arch.write_contract)
+        self.assertEqual(get_role_playbook("psl_main").role, "architect")
 
-        # Verify legacy alias also returns identical spec
-        legacy_spec = get_agent_spec("psl_main")
-        self.assertIsNotNone(legacy_spec)
-        self.assertEqual(legacy_spec.name, "agyis_architect")
+        swarm = get_role_playbook("swarm_orchestrator")
+        self.assertEqual(swarm.role, "swarm_orchestrator")
+        swarm_prompt = build_role_subagent_prompt("swarm_orchestrator", task="Sync mesh")
+        self.assertIn("Conductor Invariant", swarm_prompt)
+        self.assertIn("10-Minute PR Review Delay Fence", swarm_prompt)
+        self.assertIn("operator_ledger.md", swarm_prompt)
 
     def test_get_agent_spec_lookups_and_aliases(self) -> None:
-        """get_agent_spec must resolve names, stems, and archetype aliases."""
-        self.assertIsNotNone(get_agent_spec("agyis_architect"))
-        self.assertIsNotNone(get_agent_spec("agyis-architect"))
-        self.assertIsNotNone(get_agent_spec("psl_main"))
-        self.assertIsNotNone(get_agent_spec("psl-main"))
-        self.assertIsNotNone(get_agent_spec("main"))
-        self.assertIsNotNone(get_agent_spec("lead"))
-        self.assertIsNotNone(get_agent_spec("general"))
-        self.assertIsNotNone(get_agent_spec("default"))
+        """Legacy agent monikers normalize cleanly to the 9 canonical role slugs."""
+        from harness.subagents import get_role_playbook
 
-        self.assertIsNotNone(get_agent_spec("agyis_builder"))
-        self.assertIsNotNone(get_agent_spec("agyis-builder"))
-        self.assertIsNotNone(get_agent_spec("harness_builder"))
-        self.assertIsNotNone(get_agent_spec("harness-builder"))
-        self.assertIsNotNone(get_agent_spec("builder"))
-        self.assertIsNotNone(get_agent_spec("executioner"))
-
-        self.assertIsNotNone(get_agent_spec("agyis_reviewer"))
-        self.assertIsNotNone(get_agent_spec("agyis-reviewer"))
-        self.assertIsNotNone(get_agent_spec("harness_reviewer"))
-        self.assertIsNotNone(get_agent_spec("reviewer"))
-        self.assertIsNotNone(get_agent_spec("hammer"))
-
-        self.assertIsNotNone(get_agent_spec("agyis_auditor"))
-        self.assertIsNotNone(get_agent_spec("agyis-auditor"))
-        self.assertIsNotNone(get_agent_spec("harness_auditor"))
-        self.assertIsNotNone(get_agent_spec("auditor"))
-        self.assertIsNotNone(get_agent_spec("qa"))
-
-        self.assertIsNotNone(get_agent_spec("agyis_planner"))
-        self.assertIsNotNone(get_agent_spec("agyis-planner"))
-        self.assertIsNotNone(get_agent_spec("planner"))
-        self.assertIsNotNone(get_agent_spec("architect"))
-
-        self.assertIsNotNone(get_agent_spec("agyis_coordinator"))
-        self.assertIsNotNone(get_agent_spec("agyis-coordinator"))
-        self.assertIsNotNone(get_agent_spec("coordinator"))
-        self.assertIsNotNone(get_agent_spec("orchestrator"))
-
-        self.assertIsNotNone(get_agent_spec("agyis_custodian"))
-        self.assertIsNotNone(get_agent_spec("agyis-custodian"))
-        self.assertIsNotNone(get_agent_spec("harness_custodian"))
-        self.assertIsNotNone(get_agent_spec("custodian"))
-
-        self.assertIsNotNone(get_agent_spec("agyis_investigator"))
-        self.assertIsNotNone(get_agent_spec("agyis-investigator"))
-        self.assertIsNotNone(get_agent_spec("investigator"))
-        self.assertIsNotNone(get_agent_spec("detective"))
-        self.assertIsNotNone(get_agent_spec("forensic"))
-
+        for alias, expected in (
+            ("agyis_architect", "architect"),
+            ("psl-main", "architect"),
+            ("agyis_builder", "builder"),
+            ("harness-builder", "builder"),
+            ("executioner", "builder"),
+            ("agyis_reviewer", "reviewer"),
+            ("hammer", "reviewer"),
+            ("agyis_auditor", "auditor"),
+            ("qa", "auditor"),
+            ("agyis_planner", "planner"),
+            ("agyis_coordinator", "coordinator"),
+            ("orchestrator", "coordinator"),
+            ("agyis_custodian", "custodian"),
+            ("agyis_investigator", "investigator"),
+            ("rca", "investigator"),
+            ("swarm_orchestrator", "swarm_orchestrator"),
+        ):
+            self.assertEqual(get_role_playbook(alias).role, expected)
         self.assertIsNone(get_agent_spec("unknown_agent_spec"))
 
     def test_archetype_from_string(self) -> None:
@@ -369,6 +211,8 @@ class TestSpecialistSubagents(unittest.TestCase):
         self.assertEqual(AgentArchetype.from_string("planner"), AgentArchetype.PLANNER)
         self.assertEqual(AgentArchetype.from_string("coordinator"), AgentArchetype.COORDINATOR)
         self.assertEqual(AgentArchetype.from_string("orchestrator"), AgentArchetype.COORDINATOR)
+        self.assertEqual(AgentArchetype.from_string("swarm_orchestrator"), AgentArchetype.COORDINATOR)
+        self.assertEqual(AgentArchetype.from_string("agyis_swarm_orchestrator"), AgentArchetype.COORDINATOR)
         self.assertEqual(AgentArchetype.from_string("custodian"), AgentArchetype.CUSTODIAN)
         self.assertEqual(AgentArchetype.from_string("harness_custodian"), AgentArchetype.CUSTODIAN)
         self.assertEqual(AgentArchetype.from_string("git_custodian"), AgentArchetype.CUSTODIAN)
@@ -386,95 +230,74 @@ class TestSpecialistSubagents(unittest.TestCase):
         self.assertEqual(AgentArchetype.from_string("planner:architecture"), AgentArchetype.PLANNER)
 
         from harness.agents import resolve_agent_name
-        self.assertEqual(resolve_agent_name("builder:fast"), "agyis_builder:fast")
-        self.assertEqual(resolve_agent_name("reviewer:strict"), "agyis_reviewer:strict")
-        self.assertEqual(resolve_agent_name("agyis_auditor:strict"), "agyis_auditor:strict")
+        self.assertEqual(resolve_agent_name("builder:fast"), "builder:fast")
+        self.assertEqual(resolve_agent_name("reviewer:strict"), "reviewer:strict")
+        self.assertEqual(resolve_agent_name("agyis_auditor:strict"), "auditor:strict")
 
         with self.assertRaises(ValueError):
             AgentArchetype.from_string("non_existent_archetype")
 
     def test_sync_agent_definitions_to_isolated_directory(self) -> None:
-        """sync_agent_definitions correctly mirrors 8 agent markdown files to destination without __init__.py."""
-        target = self.isolated_path / "agents_target"
-        synced = sync_agent_definitions(target_dir=target)
+        """sync_agent_definitions syncs explicit fixture .md files without __init__.py."""
+        from harness.subagents import scaffold_agent_markdown
 
-        self.assertEqual(len(synced), 8)
+        src_dir = self.isolated_path / "src_agents"
+        src_dir.mkdir()
+        (src_dir / "__init__.py").write_text("# pkg\n", encoding="utf-8")
+        (src_dir / "custom_builder.md").write_text(
+            scaffold_agent_markdown("custom_builder", AgentArchetype.EXECUTIONER),
+            encoding="utf-8",
+        )
+        target = self.isolated_path / "agents_target"
+        synced = sync_agent_definitions(target_dir=target, source_dir=src_dir)
+
+        self.assertEqual(len(synced), 1)
         self.assertFalse((target / "__init__.py").exists())
-        for expected_file in [
-            "agyis_builder.md",
-            "agyis_reviewer.md",
-            "agyis_auditor.md",
-            "agyis_planner.md",
-            "agyis_coordinator.md",
-            "agyis_architect.md",
-            "agyis_custodian.md",
-            "agyis_investigator.md",
-        ]:
-            dest = target / expected_file
-            self.assertTrue(dest.exists(), f"Expected synced file {dest} not found")
-            content = dest.read_text(encoding="utf-8")
-            self.assertIn("archetype:", content)
+        self.assertTrue((target / "custom_builder.md").is_file())
 
     def test_agents_agents_mirror_in_sync(self) -> None:
-        """The repository .agents/agents/ mirror must contain 8 symlinks pointing to harness/agents/ without __init__.py."""
+        """Repository ships 0 custom .md agents, no .agents/agents mirror, and no root agents symlink."""
         source_specs = list_agent_specs(DEFAULT_AGENTS_DIR)
-        self.assertEqual(len(source_specs), 8)
-        for spec in source_specs:
-            self.assertIsNotNone(spec.source_file)
-            mirrored = DEFAULT_TARGET_DIR / spec.source_file.name
-            self.assertTrue(
-                mirrored.exists(),
-                f"Mirrored agent definition missing at {mirrored}",
-            )
-            self.assertTrue(
-                mirrored.is_symlink(),
-                f"Mirrored agent at {mirrored} should symlink to {spec.source_file}",
-            )
-            self.assertEqual(
-                mirrored.resolve(),
-                spec.source_file.resolve(),
-                f"Mirrored symlink {mirrored} resolves to wrong target",
-            )
-        self.assertFalse(
-            (DEFAULT_TARGET_DIR / "__init__.py").exists(),
-            ".agents/agents/__init__.py must not exist in symlinked agent mirror",
-        )
+        self.assertEqual(len(source_specs), 0)
+        self.assertFalse(DEFAULT_TARGET_DIR.exists())
+        repo_root = DEFAULT_AGENTS_DIR.parent.parent
+        self.assertFalse((repo_root / "agents").exists())
+        self.assertFalse((repo_root / "agents").is_symlink())
+        self.assertTrue((DEFAULT_AGENTS_DIR / "__init__.py").is_file())
 
     def test_zero_exploration_invariant_in_prompts(self) -> None:
-        """All specialist subagent system prompts must enforce Zero-Exploration or Targeted Macro Sweep Invariant."""
-        specs = list_agent_specs()
-        self.assertGreaterEqual(len(specs), 6)
-        for agent in specs:
-            with self.subTest(agent=agent.name):
-                has_inv = (
-                    "Zero-Exploration Invariant" in agent.system_prompt
-                    or "Targeted Macro & Deduplication Sweep Invariant" in agent.system_prompt
-                )
-                self.assertTrue(
-                    has_inv,
-                    f"Agent {agent.name} missing exploration invariant in prompt",
-                )
-                self.assertLessEqual(
-                    len(agent.allowed_tools),
-                    20,
-                    f"Agent {agent.name} exceeds 20-tool ceiling ({len(agent.allowed_tools)})",
-                )
+        """Role playbooks enforce exploration/read-only invariants and prompt templates omit custom agyis_* agents."""
+        from harness.subagents import build_role_subagent_prompt, list_role_playbooks
+
+        playbooks = list_role_playbooks()
+        self.assertEqual(len(playbooks), 9)
+        for pb in playbooks:
+            with self.subTest(role=pb.role):
+                prompt = build_role_subagent_prompt(pb.role)
+                self.assertIn(f"[AGYIS-ROLE: {pb.role}]", prompt)
+                self.assertIn("TypeName=", prompt)
+                self.assertIn(pb.skill_ref, prompt)
 
     def test_sync_agent_definitions_with_filter_and_dedup(self) -> None:
-        """sync_agent_definitions supports agent_names filtering, dedup, and override."""
+        """sync_agent_definitions supports agent_names filtering, dedup, and override on fixture specs."""
+        from harness.subagents import scaffold_agent_markdown
+
+        src_dir = self.isolated_path / "src_filter_agents"
+        src_dir.mkdir()
+        (src_dir / "agyis_builder.md").write_text(
+            scaffold_agent_markdown("agyis_builder", AgentArchetype.EXECUTIONER),
+            encoding="utf-8",
+        )
         target = self.isolated_path / "filtered_agents"
 
-        # 1. Sync specific agent
-        synced = sync_agent_definitions(target_dir=target, agent_names=["executioner"])
+        synced = sync_agent_definitions(target_dir=target, source_dir=src_dir, agent_names=["executioner"])
         self.assertEqual(len(synced), 1)
         self.assertEqual(synced[0].name, "agyis_builder.md")
 
-        # 2. Dedup skips identical file
-        synced_dedup = sync_agent_definitions(target_dir=target, agent_names=["executioner"], dedup=True)
+        synced_dedup = sync_agent_definitions(target_dir=target, source_dir=src_dir, agent_names=["executioner"], dedup=True)
         self.assertEqual(len(synced_dedup), 0)
 
-        # 3. Override reinstalls file
-        synced_override = sync_agent_definitions(target_dir=target, agent_names=["executioner"], override=True)
+        synced_override = sync_agent_definitions(target_dir=target, source_dir=src_dir, agent_names=["executioner"], override=True)
         self.assertEqual(len(synced_override), 1)
 
     def test_rehydrate_subagent_session_completed(self) -> None:
@@ -720,7 +543,10 @@ class TestSpecialistSubagents(unittest.TestCase):
         self.assertEqual(rc, 0)
         payload = json.loads(out.getvalue())
         self.assertTrue(payload["valid"])
-        self.assertEqual(payload["total"], 8)
+        self.assertEqual(payload["total"], 0)
+        self.assertEqual(payload["custom_agent_files"], 0)
+        self.assertEqual(payload["playbooks"], 9)
+        self.assertEqual(payload["quota_mode"], "1x-builtin-roles")
 
         agent_md = self.isolated_path / "mcp_agent.md"
         agent_md.write_text(

@@ -83,6 +83,16 @@ from harness.subagents.routing import (
     list_routes,
     validate_stage_transition_payload,
 )
+from harness.subagents.prompt_templates import (
+    ROLE_PLAYBOOKS,
+    RolePlaybook,
+    SKILL_ROOT_REF,
+    build_role_subagent_prompt,
+    get_role_playbook,
+    list_role_playbooks,
+    normalize_role_slug,
+    recommend_builtin_typename,
+)
 from harness.subagents.truth import validate_transition_payload_truth
 from harness.subagents.verdict import (
     AuditVerdict,
@@ -147,6 +157,14 @@ __all__ = [
     "get_route",
     "list_routes",
     "validate_stage_transition_payload",
+    "ROLE_PLAYBOOKS",
+    "RolePlaybook",
+    "SKILL_ROOT_REF",
+    "build_role_subagent_prompt",
+    "get_role_playbook",
+    "list_role_playbooks",
+    "normalize_role_slug",
+    "recommend_builtin_typename",
     "validate_transition_payload_truth",
     "AuditVerdict",
     "validate_audit_verdict",

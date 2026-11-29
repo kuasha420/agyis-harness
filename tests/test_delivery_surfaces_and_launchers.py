@@ -204,16 +204,18 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         surf_1 = self.isolated_base / "surface_1"
         surf_2 = self.isolated_base / "surface_2"
 
-        # Pre-populate surface_1 / agents with a custom file to test migration
-        (surf_1 / "agents").mkdir(parents=True)
-        (surf_1 / "agents" / "migrated.md").write_text("# Migrated\n", encoding="utf-8")
+        # Pre-populate surface_1 / skills with a custom file to test migration, plus obsolete surface_1 / agents symlink
+        (surf_1 / "skills" / "migrated-skill").mkdir(parents=True)
+        (surf_1 / "skills" / "migrated-skill" / "SKILL.md").write_text("# Migrated\n", encoding="utf-8")
+        (surf_1 / "agents").symlink_to(fake_cfg / "agents")
 
         # First pass
         results = sync_surfaces(surfaces=[surf_1, surf_2], config_dir=fake_cfg)
         self.assertTrue(len(results) > 0)
 
-        # File was migrated to canonical config
-        self.assertTrue((fake_cfg / "agents" / "migrated.md").is_file())
+        # Skill migrated to canonical config and obsolete agents symlink pruned
+        self.assertTrue((fake_cfg / "skills" / "migrated-skill" / "SKILL.md").is_file())
+        self.assertFalse((surf_1 / "agents").is_symlink())
 
         for surface in (surf_1, surf_2):
             for item in SYNC_SURFACE_ITEMS:
@@ -287,9 +289,15 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         fake_agents = fake_cfg / "agents"
         fake_agents.mkdir(parents=True)
 
-        # Standalone agent duplicate
+        # Standalone legacy quota agent duplicate
         dup_agent = fake_agents / "agyis_builder.md"
         dup_agent.write_text("# Duplicate Standalone Agent\n", encoding="utf-8")
+        stale_swarm = fake_agents / "swarm_orchestrator.md"
+        stale_swarm.write_text("# Legacy Swarm\n", encoding="utf-8")
+
+        # Pre-existing stale plugin target agents
+        (self.target_dir / "agents").mkdir(parents=True)
+        (self.target_dir / "agents" / "agyis_builder.md").write_text("# Stale\n", encoding="utf-8")
 
         # Independent custom agent
         user_agent = fake_agents / "custom-operator.md"
@@ -303,13 +311,129 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
 
         res = installer.install(mode=DeliveryMode.COPY)
         self.assertTrue(res.success)
-        # Duplicate removed
         self.assertIn(str(dup_agent), res.duplicates_removed)
         self.assertFalse(dup_agent.exists())
+        self.assertFalse(stale_swarm.exists())
         # Non-colliding user agent remains intact
         self.assertTrue(user_agent.exists())
-        # Single source exists inside plugin directory
-        self.assertTrue((self.target_dir / "agents" / "agyis_builder.md").exists())
+        # Plugin bundle ships 0 custom .md agents and pruned stale target/agents/
+        self.assertFalse((self.target_dir / "agents").exists())
+
+    def test_enforce_single_source_agents_prunes_non_md_and_preserves_pkg_and_other_plugins(self) -> None:
+        """enforce_single_source_agents_impl removes target/agents/__init__.py while preserving harness/agents/__init__.py and other plugins."""
+        from harness.delivery.surfaces import enforce_single_source_agents_impl
+
+        fake_cfg = self.isolated_base / "cfg_agents_impl"
+        plugins_dir = fake_cfg / "plugins"
+        target = plugins_dir / "agyis-harness"
+        source = self.isolated_base / "repo_src"
+        (source / "harness" / "agents").mkdir(parents=True)
+        source_init = source / "harness" / "agents" / "__init__.py"
+        source_init.write_text("# source pkg init\n", encoding="utf-8")
+
+        # Stale top-level plugin agents/ with non-.md __init__.py and legacy .md
+        (target / "agents").mkdir(parents=True)
+        stale_top_init = target / "agents" / "__init__.py"
+        stale_top_init.write_text("# orphaned top-level init\n", encoding="utf-8")
+        (target / "agents" / "agyis_builder.md").write_text("# stale\n", encoding="utf-8")
+
+        # Installed Python package harness/agents/: keep __init__.py, prune *.md
+        (target / "harness" / "agents").mkdir(parents=True)
+        pkg_init = target / "harness" / "agents" / "__init__.py"
+        pkg_init.write_text("# installed pkg init\n", encoding="utf-8")
+        pkg_md = target / "harness" / "agents" / "agyis_builder.md"
+        pkg_md.write_text("# stale pkg md\n", encoding="utf-8")
+
+        # Unrelated plugin must remain completely untouched
+        other_agent = plugins_dir / "other_plugin" / "agents" / "custom.md"
+        other_agent.parent.mkdir(parents=True)
+        other_agent.write_text("# Other plugin custom agent\n", encoding="utf-8")
+
+        # Dry run leaves disk untouched and reports target/agents
+        dry_removed = enforce_single_source_agents_impl(None, fake_cfg, target, source, dry_run=True)
+        self.assertIn(str(target / "agents"), dry_removed)
+        self.assertTrue(stale_top_init.is_file())
+        self.assertTrue(pkg_md.is_file())
+
+        # Live run removes target/agents/__init__.py & dir, preserves harness/agents/__init__.py and other_plugin
+        removed = enforce_single_source_agents_impl(None, fake_cfg, target, source, dry_run=False)
+        self.assertIn(str(target / "agents"), removed)
+        self.assertIn(str(pkg_md), removed)
+        self.assertFalse(stale_top_init.exists())
+        self.assertFalse((target / "agents").exists())
+        self.assertTrue(pkg_init.is_file())
+        self.assertFalse(pkg_md.exists())
+        self.assertTrue(other_agent.is_file())
+
+        # Symlink target/agents -> source/harness/agents is unlinked without harming source
+        (target / "agents").symlink_to(source / "harness" / "agents")
+        sym_removed = enforce_single_source_agents_impl(None, fake_cfg, target, source, dry_run=False)
+        self.assertIn(str(target / "agents"), sym_removed)
+        self.assertFalse((target / "agents").is_symlink())
+        self.assertTrue(source_init.is_file())
+
+        # Explicit is_relative_to(resolved_source) guard protects source/harness/agents even if target == source/harness
+        guard_removed = enforce_single_source_agents_impl(None, fake_cfg, source / "harness", source, dry_run=False)
+        self.assertNotIn(str(source / "harness" / "agents"), guard_removed)
+        self.assertTrue(source_init.is_file())
+
+    def test_surface_agents_symlink_preserves_third_party_and_prunes_config_agents(self) -> None:
+        """sync_surfaces_impl and enforce_single_source_agents_impl preserve unrelated/third-party surface agents symlinks."""
+        from harness.delivery.surfaces import enforce_single_source_agents_impl, sync_surfaces_impl
+
+        fake_cfg = self.isolated_base / "cfg_surf_agents"
+        surf_cfg = self.isolated_base / "surf_points_cfg"
+        surf_other_plugin = self.isolated_base / "surf_points_other_plugin"
+        surf_external = self.isolated_base / "surf_points_external"
+        for surf in (surf_cfg, surf_other_plugin, surf_external):
+            surf.mkdir(parents=True, exist_ok=True)
+
+        other_plugin_agents = fake_cfg / "plugins" / "other" / "agents"
+        other_plugin_agents.mkdir(parents=True, exist_ok=True)
+        (other_plugin_agents / "helper.md").write_text("# Third-party plugin helper\n", encoding="utf-8")
+
+        external_agents = self.isolated_base / "third_party" / "agents"
+        external_agents.mkdir(parents=True, exist_ok=True)
+        (external_agents / "ext.md").write_text("# External agent\n", encoding="utf-8")
+
+        (surf_cfg / "agents").symlink_to(fake_cfg / "agents")
+        (surf_other_plugin / "agents").symlink_to(other_plugin_agents)
+        (surf_external / "agents").symlink_to(external_agents)
+
+        removed = enforce_single_source_agents_impl(
+            None,
+            fake_cfg,
+            fake_cfg / "plugins" / "agyis-harness",
+            REPO_ROOT,
+            dry_run=False,
+            surfaces=[surf_cfg, surf_other_plugin, surf_external],
+        )
+        self.assertIn(str(surf_cfg / "agents"), removed)
+        self.assertFalse((surf_cfg / "agents").is_symlink())
+        self.assertTrue((surf_other_plugin / "agents").is_symlink())
+        self.assertEqual((surf_other_plugin / "agents").resolve(), other_plugin_agents.resolve())
+        self.assertTrue((surf_external / "agents").is_symlink())
+        self.assertEqual((surf_external / "agents").resolve(), external_agents.resolve())
+
+        (fake_cfg / "agents").mkdir(parents=True, exist_ok=True)
+        (surf_cfg / "agents").symlink_to(fake_cfg / "agents")
+        results = sync_surfaces_impl([surf_cfg, surf_other_plugin, surf_external], fake_cfg, dry_run=False)
+        self.assertIn(
+            {
+                "surface": str(surf_cfg.resolve()),
+                "item": "agents",
+                "status": "pruned",
+                "target": str((fake_cfg / "agents").resolve()),
+            },
+            results,
+        )
+        self.assertFalse((surf_cfg / "agents").is_symlink())
+        self.assertTrue((surf_other_plugin / "agents").is_symlink())
+        self.assertEqual((surf_other_plugin / "agents").resolve(), other_plugin_agents.resolve())
+        self.assertTrue((surf_external / "agents").is_symlink())
+        self.assertEqual((surf_external / "agents").resolve(), external_agents.resolve())
+        self.assertTrue((other_plugin_agents / "helper.md").is_file())
+        self.assertTrue((external_agents / "ext.md").is_file())
 
     def test_single_source_skill_delivery(self) -> None:
         """Plugin installation purges duplicate standalone skills in ~/.gemini/config/skills/ (Issue #52)."""
@@ -420,14 +544,18 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
             surfaces=[surf],
         )
 
+        (surf / "agents").parent.mkdir(parents=True, exist_ok=True)
+        (surf / "agents").symlink_to(fake_cfg / "agents")
+
         installer.install(mode=DeliveryMode.SYMLINK, all_surfaces=True)
-        self.assertTrue((surf / "agents").is_symlink())
+        self.assertFalse((surf / "agents").is_symlink())
+        self.assertTrue((surf / "skills").is_symlink())
 
         installer.uninstall(clean_surfaces=True)
-        self.assertFalse((surf / "agents").exists())
-        self.assertFalse((surf / "agents").is_symlink())
+        self.assertFalse((surf / "skills").exists())
+        self.assertFalse((surf / "skills").is_symlink())
         # Canonical config remains intact
-        self.assertTrue((fake_cfg / "agents").is_dir())
+        self.assertTrue((fake_cfg / "skills").is_dir())
 
     def test_install_uninstall_never_mutates_live_home_config_or_surfaces(self) -> None:
         """Installing/uninstalling to custom target_dir never touches live ~/.gemini/config/config.json or surfaces."""

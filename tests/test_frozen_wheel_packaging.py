@@ -80,11 +80,12 @@ from hatchling.builders.sdist import SdistBuilder
 from hatchling.builders.wheel import WheelBuilder
 
 repo = Path(sys.argv[1])
-tracked = set(
-    subprocess.check_output(["git", "ls-files", "harness/"], cwd=repo, text=True).splitlines()
-)
-agent_mds = {p for p in tracked if p.startswith("harness/agents/") and p.endswith(".md")}
-assert len(agent_mds) == 8, sorted(agent_mds)
+tracked = {
+    p for p in subprocess.check_output(["git", "ls-files", "harness/"], cwd=repo, text=True).splitlines()
+    if (repo / p).is_file()
+}
+on_disk_agent_mds = [p.name for p in (repo / "harness" / "agents").glob("*.md") if p.is_file()]
+assert len(on_disk_agent_mds) == 0, on_disk_agent_mds
 
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp) / "out"
@@ -134,7 +135,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "site_p = Path(sys.argv[2]).resolve(); "
         "assert not any(Path(p).resolve() == repo_p for p in sys.path if p), sys.path; "
         "assert Path(harness.__file__).resolve().is_relative_to(site_p), harness.__file__; "
-        "assert resolve_agent_name('builder') == 'agyis_builder'; "
+        "assert resolve_agent_name('builder') == 'builder'; "
+        "assert resolve_agent_name('agyis_builder') == 'builder'; "
         "assert (ir.files('harness.gui.assets') / 'hud.js').is_file(); "
         "assert (ir.files('harness.re.assets') / 'launcher_direct_mount.js').is_file(); "
         "assert (ir.files('harness.telemetry.assets') / 'schema.sql').is_file(); "
@@ -142,7 +144,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "assert (ir.files('harness.ux.assets') / 'crosstalk_constellation.html').is_file(); "
         "assert (ir.files('harness.hooks') / 'hooks.json').is_file(); "
         "assert (ir.files('harness.runtime') / 'matrix.json').is_file(); "
-        "assert (ir.files('harness.agents') / 'agyis_builder.md').is_file(); "
+        "assert (ir.files('harness.agents') / '__init__.py').is_file(); "
+        "assert not [p for p in ir.files('harness.agents').iterdir() if p.name.endswith('.md')]; "
         "assert (ir.files('harness.skills') / 'cockpit-director' / 'SKILL.md').is_file(); "
         "assert (ir.files('harness.skills') / 'subagent-router' / 'SKILL.md').is_file(); "
         "assert (ir.files('harness.skills') / 'subagent-ladder' / 'SKILL.md').is_file(); "
