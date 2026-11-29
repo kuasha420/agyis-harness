@@ -74,30 +74,44 @@
             let attrConvo = focusedPane.getAttribute('data-conversation-id')
                 || focusedPane.getAttribute('data-cascade-id')
                 || focusedPane.getAttribute('data-quotable-pane-cascade-id');
-            if (!isConvoSlug(attrConvo) && typeof focusedPane.querySelectorAll === "function") {
-                const descEls = focusedPane.querySelectorAll('[data-cascade-id], [data-quotable-pane-cascade-id], [data-conversation-id]');
-                for (let i = 0; i < descEls.length; i++) {
-                    const cand = descEls[i].getAttribute('data-cascade-id')
-                        || descEls[i].getAttribute('data-quotable-pane-cascade-id')
-                        || descEls[i].getAttribute('data-conversation-id');
-                    if (isConvoSlug(cand)) {
-                        attrConvo = cand;
-                        break;
+            const descSelectors = [
+                'div[data-testid="conversation-view"][data-cascade-id], div[data-testid="conversation-view"][data-quotable-pane-cascade-id], [data-quotable-pane-cascade-id]',
+                'div[data-cascade-id], [data-conversation-id]',
+                '[data-cascade-id]:not(button)',
+            ];
+            const extractFromEl = (el) => el && (
+                el.getAttribute('data-cascade-id')
+                || el.getAttribute('data-quotable-pane-cascade-id')
+                || el.getAttribute('data-conversation-id')
+            );
+            const matchSelectors = (selectors) => {
+                for (let s = 0; s < selectors.length; s++) {
+                    if (typeof focusedPane.querySelectorAll === "function") {
+                        const descEls = focusedPane.querySelectorAll(selectors[s]);
+                        for (let i = 0; i < descEls.length; i++) {
+                            const cand = extractFromEl(descEls[i]);
+                            if (isConvoSlug(cand)) return cand;
+                        }
+                    } else if (typeof focusedPane.querySelector === "function") {
+                        const cand = extractFromEl(focusedPane.querySelector(selectors[s]));
+                        if (isConvoSlug(cand)) return cand;
                     }
                 }
-            } else if (!isConvoSlug(attrConvo) && typeof focusedPane.querySelector === "function") {
-                const descEl = focusedPane.querySelector('[data-cascade-id], [data-quotable-pane-cascade-id], [data-conversation-id]');
-                if (descEl) {
-                    attrConvo = descEl.getAttribute('data-cascade-id')
-                        || descEl.getAttribute('data-quotable-pane-cascade-id')
-                        || descEl.getAttribute('data-conversation-id');
-                }
+                return null;
+            };
+            if (!isConvoSlug(attrConvo)) {
+                attrConvo = matchSelectors(descSelectors);
             }
             if (isConvoSlug(attrConvo)) {
                 focusedPaneId = attrConvo;
             } else {
                 const paneIdx = parseInt(rawPaneId.match(/^pane[-_](\d+)$/i)[1], 10) - 1;
-                if (paneIdx >= 0 && paneIdx < routeParts.length) focusedPaneId = routeParts[paneIdx];
+                if (paneIdx >= 0 && paneIdx < routeParts.length && isConvoSlug(routeParts[paneIdx])) {
+                    focusedPaneId = routeParts[paneIdx];
+                } else {
+                    const genericFallback = matchSelectors(['[data-cascade-id], [data-quotable-pane-cascade-id], [data-conversation-id]']);
+                    if (isConvoSlug(genericFallback)) focusedPaneId = genericFallback;
+                }
             }
         }
 

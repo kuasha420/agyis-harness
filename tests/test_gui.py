@@ -2816,6 +2816,97 @@ class TestV122GuiHardening(unittest.TestCase):
         except FileNotFoundError:
             self.skipTest("node not installed")
 
+    def test_js_236_prefers_conversation_view_over_preceding_subagent_button(self) -> None:
+        hotkey_js = importlib.resources.files("harness.gui.assets").joinpath("hotkey.js").read_text(encoding="utf-8")
+        hud_js = importlib.resources.files("harness.gui.assets").joinpath("hud.js").read_text(encoding="utf-8")
+
+        sub_cid = "046d73d5-1111-2222-3333-444444444444"
+        root_cid = "5044f6e6-aaaa-bbbb-cccc-dddddddddddd"
+
+        js_harness = (
+            "const makeNode = (tag, attrs) => ({\n"
+            "  tagName: tag.toUpperCase(),\n"
+            "  attrs,\n"
+            "  getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },\n"
+            "});\n"
+            "const matchesPart = (node, part) => {\n"
+            "  let rest = part.trim();\n"
+            "  const tagMatch = rest.match(/^([a-zA-Z0-9_-]+)/);\n"
+            "  if (tagMatch) {\n"
+            "    if (node.tagName !== tagMatch[1].toUpperCase()) return false;\n"
+            "    rest = rest.slice(tagMatch[1].length);\n"
+            "  }\n"
+            "  const notMatches = [...rest.matchAll(/:not\\(([^)]+)\\)/g)];\n"
+            "  for (const m of notMatches) {\n"
+            "    if (node.tagName === m[1].trim().toUpperCase()) return false;\n"
+            "  }\n"
+            "  rest = rest.replace(/:not\\([^)]+\\)/g, '');\n"
+            "  const attrMatches = [...rest.matchAll(/\\[([a-zA-Z0-9_-]+)(?:=[\"']([^\"']*)[\"'])?\\]/g)];\n"
+            "  for (const m of attrMatches) {\n"
+            "    const val = node.getAttribute(m[1]);\n"
+            "    if (val === null) return false;\n"
+            "    if (m[2] !== undefined && val !== m[2]) return false;\n"
+            "  }\n"
+            "  return attrMatches.length > 0 || Boolean(tagMatch);\n"
+            "};\n"
+            "const matchAll = (nodes, selector) => {\n"
+            "  const parts = selector.split(',').map((s) => s.trim()).filter(Boolean);\n"
+            "  return nodes.filter((n) => parts.some((p) => matchesPart(n, p)));\n"
+            "};\n"
+            f"const subBtn = makeNode('button', {{ 'data-cascade-id': '{sub_cid}' }});\n"
+            f"const convDiv = makeNode('div', {{ 'data-testid': 'conversation-view', 'data-cascade-id': '{root_cid}', 'data-quotable-pane-cascade-id': '{root_cid}' }});\n"
+            f"const plainDiv = makeNode('div', {{ 'data-cascade-id': '{root_cid}' }});\n"
+            "let paneChildren = [subBtn, convDiv];\n"
+            "const mockPane = {\n"
+            "  getAttribute(k) { return k === 'data-pane-id' ? 'pane-1' : null; },\n"
+            "  querySelectorAll(sel) { return matchAll(paneChildren, sel); },\n"
+            "  querySelector(sel) { return matchAll(paneChildren, sel)[0] || null; },\n"
+            "};\n"
+            "const makeEl = () => ({ id: '', style: {}, textContent: '', appendChild() {}, remove() {}, addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; } });\n"
+            "global.window = {\n"
+            "  location: { search: '', pathname: '/c/stale-route-id' },\n"
+            "  addEventListener() {}, removeEventListener() {},\n"
+            "};\n"
+            "global.document = {\n"
+            "  head: makeEl(), body: makeEl(),\n"
+            "  getElementById() { return null; },\n"
+            "  createElement: makeEl,\n"
+            "  querySelector(sel) { return sel.includes('data-pane-id') ? mockPane : null; },\n"
+            "  querySelectorAll() { return []; },\n"
+            "  addEventListener() {}, removeEventListener() {},\n"
+            "};\n"
+            + hud_js
+            + "\n"
+            "const hudConvView = window.__agyis_extract_convo_id();\n"
+            "paneChildren = [subBtn, plainDiv];\n"
+            "const hudPlainDiv = window.__agyis_extract_convo_id();\n"
+            "paneChildren = [subBtn];\n"
+            f"window.location.pathname = '/c/{root_cid}';\n"
+            "const hudRouteOverBtn = window.__agyis_extract_convo_id();\n"
+            "window.location.pathname = '/c/stale-route-id';\n"
+            "paneChildren = [subBtn, convDiv];\n"
+            + hotkey_js
+            + "\n"
+            "const hotkeyConvView = window.detectActiveConversationContext();\n"
+            "paneChildren = [subBtn, plainDiv];\n"
+            "const hotkeyPlainDiv = window.detectActiveConversationContext();\n"
+            "paneChildren = [subBtn];\n"
+            f"window.location.pathname = '/c/{root_cid}';\n"
+            "const hotkeyRouteOverBtn = window.detectActiveConversationContext();\n"
+            "console.log(JSON.stringify({ hudConvView, hudPlainDiv, hudRouteOverBtn, hotkeyConvView, hotkeyPlainDiv, hotkeyRouteOverBtn }));\n"
+        )
+        try:
+            res = subprocess.run(["node", "-e", js_harness], capture_output=True, text=True, check=True)
+            out = json.loads(res.stdout.strip())
+            self.assertEqual(out["hudConvView"], root_cid)
+            self.assertEqual(out["hudPlainDiv"], root_cid)
+            self.assertEqual(out["hudRouteOverBtn"], root_cid)
+            self.assertEqual(out["hotkeyConvView"], root_cid)
+            self.assertEqual(out["hotkeyPlainDiv"], root_cid)
+            self.assertEqual(out["hotkeyRouteOverBtn"], root_cid)
+        except FileNotFoundError:
+            self.skipTest("node not installed")
+
 
 if __name__ == "__main__":
     unittest.main()
