@@ -82,11 +82,14 @@ jobs:
           from harness.agents import resolve_agent_name
 
           assert "site-packages" in str(Path(harness.__file__).resolve()), harness.__file__
-          assert resolve_agent_name("builder") == "agyis_builder"
+          assert resolve_agent_name("builder") == "builder"
+          assert resolve_agent_name("agyis_builder") == "builder"
           assert (ir.files("harness.gui.assets") / "hud.js").is_file()
           assert (ir.files("harness.hooks") / "hooks.json").is_file()
           assert (ir.files("harness.runtime") / "matrix.json").is_file()
-          assert (ir.files("harness.agents") / "agyis_builder.md").is_file()
+          assert not [p for p in ir.files("harness.agents").iterdir() if p.name.endswith(".md")]
+          assert (ir.files("harness.skills") / "specialist-roles" / "SKILL.md").is_file()
+          assert (ir.files("harness.skills") / "specialist-roles" / "references" / "builder.md").is_file()
           assert (ir.files("harness") / "plugin.json").is_file()
           print("CI isolated wheel importlib.resources check passed.")
           PY

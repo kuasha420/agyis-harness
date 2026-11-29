@@ -3,13 +3,14 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Agyis Harness Project Ledger (`v1.2.0` — Compacted)
+# Agyis Harness Project Ledger (`v1.2.1` — Compacted)
 
 > **Archive (`0069329`)**: [`project-ledger-rc10-historical.md`](../archive/README.md#ledger) · **Baselines**: [`empirical-baselines.md`](empirical-baselines.md) · **ADRs (`001–035`)**: [`docs/adr/README.md`](../adr/README.md)
 
-## 1. Current Release Baseline (`v1.2.0` — 2026-11-28)
-- **Verification**: **2,736 hermetic tests** across `131` `tests/test_*.py` + `4` `tests/e2e/test_*.py` modules (`135` total, `python3 -m harness.cli test`), **4** cleanroom specs (`agyis verify --spec`), `agyis audit sync-check` (`PASS`), and `agyis audit aff` (`100.0/100`, `PSL-INV-008`).
-- **Surface Inventory**: **31** logical CLI commands (`32` parser entries incl. `crosstalk`, `project`, `release` & `changelogs` alias; `router` & `ladder` separate), **34** modular skills (incl. `specialist-roles`, `crosstalk`, `pause` & `resume`; `>100` L ToC, `<24,576` B cap), **0** shipped custom `.md` agents / **9** `1x`-quota role playbooks ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)), **7** `hooks.json` blocks (**8** runner checks), **7** official specs, **4** runbooks.
+## 1. Current Release Baseline (`v1.2.1` — 2026-11-29)
+- **Zero-Custom-Agent `1x` Quota Architecture**: Ships **`0` custom `.md` agents** alongside **`9` progressive-disclosure `1x` role playbooks** (`specialist-roles`, `agyis agents prompt <role>`, `agyis agents --wipe`, wrapper lineage fallback, strict surface pruning; [`Discussion #126`](https://github.com/kuasha420/agyis-harness/discussions/126) & [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
+- **Verification**: **2,737 hermetic tests** across `131` `tests/test_*.py` + `4` `tests/e2e/test_*.py` modules (`135` total, `python3 -m harness.cli test`), **4** cleanroom specs (`agyis verify --spec`), `agyis audit sync-check` (`PASS`), and `agyis audit aff` (`100.0/100`, `PSL-INV-008`).
+- **Surface Inventory**: **31** logical CLI commands (`32` parser entries incl. `crosstalk`, `project`, `release` & `changelogs` alias; `router` & `ladder` separate), **34** modular skills (incl. `specialist-roles`, `crosstalk`, `pause` & `resume`; `>100` L ToC, `<24,576` B cap), **0** shipped custom `.md` agents / **9** `1x`-quota role playbooks, **7** `hooks.json` blocks (**8** runner checks), **7** official specs, **4** runbooks.
 - **Platform Targets**: Antigravity Desktop `v2.34.0+`, `agy v1.5.15`, `IDE v2.8.0`, `rea@6.9.0` (`255` MCP tools), CPython `>=3.12` (`3.14` recommended via `uv`), **Gemini 4** (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`/`1M` scaled runway, `70%`/`90%`, scaled step horizon `80`/`160`/`320`).
 - **Single-Source & Onboarding Hygiene**: `.agents/skills/` symlinks to `../../harness/skills/` (`~4,500` tok/turn saved; `0` `.agents/agents/*.md` files shipped); slim Prettier-clean `AGENTS.md` injection, non-mutating `.agyis/test_manifest.json` generation, `agyis project {list,ensure}`, `engines`/`packageManager` preflight, `#101`/`#94`/burn-rate/PreInvocation fixes; hook state defaults to `/tmp/agyis_harness_state_{uid}` (`AGYIS_HARNESS_STATE_DIR`).
 

@@ -17,7 +17,7 @@
    - Run `agyis audit certify --task-id <id>` (or `python3 -m harness.cli audit certify`) to execute the test suite, audit environment health, verify architectural fitness, and persist the signed `.agents/artifacts/audit_verdict.json` required to unblock Gate 2.
 
 2. **Benchmark Enforcement (`ADR-015`, `PSL-INV-001`) & Fitness Gate (`PSL-INV-008`)**:
-   - Validate that the complete test suite (`python3 -m harness.cli test` — across `2,736` hermetic tests) passes with exit code `0`, and individual unit/component test modules execute within sub-second benchmark latency (`<1.0s`).
+   - Validate that the complete test suite (`python3 -m harness.cli test` — across `2,737` hermetic tests) passes with exit code `0`, and individual unit/component test modules execute within sub-second benchmark latency (`<1.0s`).
    - Validate that `python3 -m harness.cli audit aff` passes with exit code `0` / `PASS` (`<0.25s`, `100.0/100`).
 
 3. **Communication Contract**:

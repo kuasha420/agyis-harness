@@ -236,17 +236,26 @@ jobs:
               "harness/skills/cockpit-director/SKILL.md",
               "harness/skills/subagent-router/SKILL.md",
               "harness/skills/subagent-ladder/SKILL.md",
+              "harness/skills/specialist-roles/SKILL.md",
+              "harness/skills/specialist-roles/references/architect.md",
+              "harness/skills/specialist-roles/references/auditor.md",
+              "harness/skills/specialist-roles/references/builder.md",
+              "harness/skills/specialist-roles/references/coordinator.md",
+              "harness/skills/specialist-roles/references/custodian.md",
+              "harness/skills/specialist-roles/references/investigator.md",
+              "harness/skills/specialist-roles/references/planner.md",
+              "harness/skills/specialist-roles/references/reviewer.md",
+              "harness/skills/specialist-roles/references/swarm-orchestrator.md",
               "harness/rules/GLOBAL_AGENTS.md",
           }
           agent_mds = {
               p for p in tracked_harness
               if p.startswith("harness/agents/") and p.endswith(".md")
           }
-          if len(agent_mds) != 8:
+          if agent_mds:
               raise SystemExit(
-                  f"Expected 8 agent markdown files, got {len(agent_mds)}: {sorted(agent_mds)}"
+                  f"Expected 0 custom agent markdown files, got {len(agent_mds)}: {sorted(agent_mds)}"
               )
-          required_harness |= agent_mds
 
           for archive_label, names in (("wheel", whl_names), ("sdist", sdist_names)):
               missing_req = sorted(required_harness - names)
@@ -267,7 +276,7 @@ jobs:
 
           print(
               f"Archive verification passed: {len(tracked_harness)} tracked harness/ files "
-              f"({len(agent_mds)} agent markdown files), plugin.json, assets/logo.svg, zero .agents/ leaks."
+              f"(0 custom agent markdown files, 9 specialist-roles playbooks), plugin.json, assets/logo.svg, zero .agents/ leaks."
           )
           PY
 
@@ -288,11 +297,14 @@ jobs:
           from harness.agents import resolve_agent_name
 
           assert "site-packages" in str(Path(harness.__file__).resolve()), harness.__file__
-          assert resolve_agent_name("builder") == "agyis_builder"
+          assert resolve_agent_name("builder") == "builder"
+          assert resolve_agent_name("agyis_builder") == "builder"
           assert (ir.files("harness.gui.assets") / "hud.js").is_file()
           assert (ir.files("harness.hooks") / "hooks.json").is_file()
           assert (ir.files("harness.runtime") / "matrix.json").is_file()
-          assert (ir.files("harness.agents") / "agyis_builder.md").is_file()
+          assert not [p for p in ir.files("harness.agents").iterdir() if p.name.endswith(".md")]
+          assert (ir.files("harness.skills") / "specialist-roles" / "SKILL.md").is_file()
+          assert (ir.files("harness.skills") / "specialist-roles" / "references" / "builder.md").is_file()
           assert (ir.files("harness.skills") / "cockpit-director" / "SKILL.md").is_file()
           assert (ir.files("harness.skills") / "subagent-router" / "SKILL.md").is_file()
           assert (ir.files("harness.skills") / "subagent-ladder" / "SKILL.md").is_file()

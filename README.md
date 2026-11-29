@@ -8,9 +8,9 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.34-4285F4.svg)](https://antigravity.google)
 [![Models](https://img.shields.io/badge/Models-Gemini_4_Ready_(512k%2F1M)-8E75B2.svg)](docs/specs/antigravity_v2_34_compatibility_inventory.md)
-[![Version](https://img.shields.io/badge/Version-v1.2.0-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.0)
+[![Version](https://img.shields.io/badge/Version-v1.2.1-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.1)
 [![CI](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Tests-2736_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-2737_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-1B4DFF.svg)](https://kuasha420.github.io/agyis-harness/)
 
@@ -25,8 +25,9 @@
 > **Unified CLI Nomenclature**: The primary CLI executable is **`agyis`**. The legacy command `psl` is maintained as a backward-compatible alias with an active deprecation lifecycle. All workflows, scripts, and documentation use `agyis`.
 
 > [!WARNING]
-> **Quota Architecture Advisory (`1x` Standard Rate vs. `2.6–4x` Custom-Agent Tax)**:
+> **Quota Architecture Advisory (`1x` Standard Rate vs. `2.6–4x` Custom-Agent Tax — [Discussion #126](https://github.com/kuasha420/agyis-harness/discussions/126))**:
 > Agyis Harness ships **`0` custom `.md` agent definitions** (replacing `.agents/agents/*` and plugin `agents/*` files with **`9` progressive-disclosure role playbooks** in the `specialist-roles` skill). Upstream confirmed in [`google-antigravity/antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890) (`@yaoshengzhe`, `2026-11-27T21:40:52Z`) that custom agents and their subagents consume a higher **`2.6–4x`** Gemini quota rate per token, compounding `429` safety/retry loops ([`#1886`](https://github.com/google-antigravity/antigravity-cli/issues/1886), [`#1876`](https://github.com/google-antigravity/antigravity-cli/issues/1876), [`#1660`](https://github.com/google-antigravity/antigravity-cli/issues/1660)), while built-in agents (`self`, `research`, `browser`, `image-generator`) stay at **`1x`** — advising: *"For the standard rate, run without `--agent` and put your instructions in rules (`AGENTS.md`/`GEMINI.md`) or skills."*
+> - **Full Empirical Analysis & Ecosystem Discussion**: Read the full telemetry audit, DX critique, wasted-compute findings, and migration path in [**Discussion #126**](https://github.com/kuasha420/agyis-harness/discussions/126) alongside [`#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890), [`#1886`](https://github.com/google-antigravity/antigravity-cli/issues/1886), [`#1876`](https://github.com/google-antigravity/antigravity-cli/issues/1876), and [`#1660`](https://github.com/google-antigravity/antigravity-cli/issues/1660).
 > - **Local Workstation Empirical Telemetry**: In flagship session `9bbbcf1e`, **`129` of `152`** subagents (`15,472` of `17,566` child steps = **`88.1%`**) ran as `agyis_*` custom plugin agents at `2.6–4x`; across `conversation_summaries.db`, **`1,226`** custom runs (`130,064` steps across `agyis_*`, `swarm_orchestrator`, and legacy `harness_*`/aliases) burned **`~338k–520k`** standard-step quota equivalents — exceeding all `260,459` default conversation steps combined.
 > - **Zero-Custom-Agent Replacement (`1x` Quota + Hook Enforcement)**: Dispatch built-in `invoke_subagent(TypeName="research" | "self", Prompt="[AGYIS-ROLE: <role>] ...")`, `run_workflow(type_name="self")`, or `/crosstalk`, backed by [`harness/skills/specialist-roles/`](harness/skills/specialist-roles/SKILL.md) + `agyis agents prompt <role>`, while `PreInvocation` (`role_pinning.py`) and `PreToolUse` (`drift_guards.py`) enforce sticky role pins and read-only / Q5 shell write guards deterministically.
 
@@ -294,7 +295,7 @@ Full reconciled tables and Issue #83 Route A/B/C scorecards:
 
 ## 🧪 Verification & Testing Contract
 
-All **2,736** unit, integration, and contract tests across **135 modules** (`131` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
+All **2,737** unit, integration, and contract tests across **135 modules** (`131` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
 
 ```bash
 ./agyis test                         # Full hermetic suite (~24s; sub-second component modules)
@@ -312,8 +313,8 @@ python3 -m harness.cli rules --lint  # Verify agent rules & zero echo duplicatio
 
 ## 🗺️ Master Roadmap & Architectural Horizons
 
-- **Horizon 0 & 1 (Completed — `v1.0.0` GA -> `v1.2.0` Uplift)**: Empirical taxonomy (`3,856`-session Gate 0 corpus), **PSL Invariant Codex v2** (`PSL-INV-001`–`008` + `PSL-RE-001`), **7** lifecycle hook blocks (**8** runner checks), **31**-command CLI suite (`32` parser entries incl. `crosstalk`, `project`, `release` & `changelogs`), **34** modular skills (incl. `specialist-roles`, `crosstalk`, `pause` & `resume`), **0** shipped custom `.md` agents / **9** skill & prompt-template role playbooks (`1x` standard quota via built-in `self`/`research`, superseding the `8` custom `.md` personas per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)), strict `exa.hooks_pb` wire compatibility, Option-B checkpoint ConnectRPC Trajectory HUD & `:40624` playback parity, Orbital Aegis 5-route Light/Dark `2.5D` showcase, ELF/PE cleanroom RE tooling, **29/29** Antigravity `v2.34.0` / Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`/`1M`) compatibility drifts resolved, hardened sync-daemon/COPY/launcher stability (`#119`, `#120`, `#121`), CPython `3.14` recommended runtime, slim Prettier-clean `AGENTS.md` injection & non-mutating `.agyis/test_manifest.json` onboarding (`agyis project {list,ensure}`, `--ensure-project`, `engines`/`packageManager` preflight, `#101`/`#94`/burn-rate/PreInvocation fixes), and CI/release wheel publishing.
-- **Horizon 2 (Post-`v1.2.0`)**: Deferred `ADR-029` Spatial Terminal Multiplexing, Cross-Node Swarm & Publication, and RE & Audit Hardening.
+- **Horizon 0 & 1 (Completed — `v1.0.0` GA -> `v1.2.1` Uplift)**: Empirical taxonomy (`3,856`-session Gate 0 corpus), **PSL Invariant Codex v2** (`PSL-INV-001`–`008` + `PSL-RE-001`), **7** lifecycle hook blocks (**8** runner checks), **31**-command CLI suite (`32` parser entries incl. `crosstalk`, `project`, `release` & `changelogs`), **34** modular skills (incl. `specialist-roles`, `crosstalk`, `pause` & `resume`), **0** shipped custom `.md` agents / **9** skill & prompt-template role playbooks (`1x` standard quota via built-in `self`/`research`, superseding the `8` custom `.md` personas per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)), strict `exa.hooks_pb` wire compatibility, Option-B checkpoint ConnectRPC Trajectory HUD & `:40624` playback parity, Orbital Aegis 5-route Light/Dark `2.5D` showcase, ELF/PE cleanroom RE tooling, **29/29** Antigravity `v2.34.0` / Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`/`1M`) compatibility drifts resolved, hardened sync-daemon/COPY/launcher stability (`#119`, `#120`, `#121`), CPython `3.14` recommended runtime, slim Prettier-clean `AGENTS.md` injection & non-mutating `.agyis/test_manifest.json` onboarding (`agyis project {list,ensure}`, `--ensure-project`, `engines`/`packageManager` preflight, `#101`/`#94`/burn-rate/PreInvocation fixes), and CI/release wheel publishing.
+- **Horizon 2 (Post-`v1.2.1`)**: Deferred `ADR-029` Spatial Terminal Multiplexing, Cross-Node Swarm & Publication, and RE & Audit Hardening.
 
 👉 **[roadmap.md](roadmap.md)** | **[CHANGELOG.md](CHANGELOG.md)** | **[docs/taxonomy/project-ledger.md](docs/taxonomy/project-ledger.md)** | **[docs/adr/README.md](docs/adr/README.md)**
 

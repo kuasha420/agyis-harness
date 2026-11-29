@@ -1507,36 +1507,126 @@
 
   .hero-cta {
     margin-block-start: 0.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    justify-content: center;
   }
 
-  .btn-primary {
+  .btn-primary,
+  .btn-secondary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-block-size: 2.875rem;
     padding: 0.75rem 1.5rem;
     border-radius: var(--radius-sm);
-    background-color: var(--accent-solid);
-    color: var(--accent-solid-ink);
     font-size: var(--text-body);
     font-weight: 600;
     text-decoration: none;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 24px -10px rgba(27, 77, 255, 0.58);
     transition:
       background-color 180ms var(--ease-out),
+      border-color 180ms var(--ease-out),
+      color 180ms var(--ease-out),
       box-shadow 180ms var(--ease-out);
 
     @media (prefers-reduced-motion: no-preference) {
       transition:
         background-color 180ms var(--ease-out),
+        border-color 180ms var(--ease-out),
+        color 180ms var(--ease-out),
         transform 180ms var(--ease-out),
         box-shadow 180ms var(--ease-out);
     }
   }
 
+  .btn-primary {
+    border: 1px solid transparent;
+    background-color: var(--accent-solid);
+    color: var(--accent-solid-ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 24px -10px rgba(27, 77, 255, 0.58);
+  }
+
   .btn-primary:hover {
     background-color: var(--accent-solid-hover);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 14px 28px -10px rgba(27, 77, 255, 0.68);
+  }
+
+  .btn-secondary {
+    border: 1px solid var(--border-strong);
+    background:
+      linear-gradient(180deg, var(--sheen-top), var(--sheen-bot)),
+      var(--surface-elevated);
+    color: var(--ink);
+    box-shadow: var(--shadow-card);
+  }
+
+  .btn-secondary:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .hero-notice {
+    inline-size: 100%;
+    max-inline-size: 56rem;
+    min-inline-size: 0;
+    margin-block-start: 0.25rem;
+    padding: 1rem 1.25rem;
+    text-align: start;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    border-inline-start: 3px solid var(--semantic-warn);
+    background:
+      radial-gradient(50% 90% at 0% 0%, color-mix(in srgb, var(--semantic-warn) 11%, transparent), transparent 72%),
+      linear-gradient(180deg, var(--sheen-top), var(--sheen-bot)),
+      var(--surface-glass);
+    backdrop-filter: blur(14px) saturate(135%);
+    -webkit-backdrop-filter: blur(14px) saturate(135%);
+    color: var(--ink);
+    box-shadow: var(--shadow-card);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.55rem;
+  }
+
+  .hero-notice-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .hero-notice-title {
+    font-size: var(--text-body);
+    color: var(--ink);
+    max-inline-size: none;
+  }
+
+  .hero-notice-body {
+    font-size: var(--text-sm);
+    line-height: 1.55;
+    color: var(--ink-muted);
+    max-inline-size: none;
+  }
+
+  .hero-notice code {
+    color: var(--ink);
+    background-color: var(--surface-elevated);
+    border: 1px solid var(--border);
+    padding: 0.08rem 0.32rem;
+    border-radius: 0.25rem;
+  }
+
+  .hero-notice a {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.18em;
+  }
+
+  .hero-notice a:hover {
+    color: var(--accent-hover);
   }
 
   /* Wide 2.5D Unified Workbench Stage (Adapts to Light Porcelain or Dark Obsidian Chassis) */
@@ -3054,6 +3144,10 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
+    .hero-notice {
+      padding: 0.875rem 1rem;
+    }
+
     .workbench-header {
       padding-inline: 0.75rem;
     }
@@ -3143,6 +3237,7 @@
     }
 
     .btn-primary:hover,
+    .btn-secondary:hover,
     .kpi-card:hover,
     .pillar-card:hover,
     .surface-card:hover,
@@ -3200,6 +3295,9 @@
   .nav-cta,
   .nav-toggle,
   .btn-primary,
+  .btn-secondary,
+  .hero-notice,
+  .hero-notice a,
   .segmented-control button,
   .segmented-control label,
   .segmented-btn,

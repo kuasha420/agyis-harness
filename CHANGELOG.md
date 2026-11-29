@@ -13,11 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+*No changes.*
+
+---
+
+## [1.2.1] - 2026-11-29
+
 ### Architecture & Quota Optimization (`1x` Standard Rate)
-- feat(skills,roles): eliminate shipped custom `.md` agent definitions (`harness/agents/*.md`, `.agents/agents/*.md` -> `0` shipped custom `.md` agents) in favor of progressive-disclosure role playbooks under `harness/skills/specialist-roles/` (`SKILL.md` + `9` `references/*.md` covering `architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm-orchestrator`, symlinked via `.agents/skills/specialist-roles`, expanding modular skills to `34`) and `agyis agents prompt <role>` Turn-0 `[AGYIS-ROLE: <role>]` templates executed on built-in `self`, `research`, `run_workflow`, and `/crosstalk` at the **`1x` standard quota rate** (remediating the `2.6–4x` custom-agent quota tax confirmed in `google-antigravity/antigravity-cli#1890`, plus `429` burn-rate dynamics in `#1886`, `#1876`, and `#1660`, grounded in workstation telemetry showing `129/152` subagents / `88.1%` child steps in session `9bbbcf1e` and `1,226` runs / `130,064` steps burning `~338k–520k` standard equivalents across `conversation_summaries.db`)
+- feat(skills,roles): eliminate all shipped custom `.md` agent definitions (`harness/agents/agyis_*.md`, `.agents/agents/agyis_*.md`, and root `agents` symlink -> `0` shipped custom `.md` agents) in favor of progressive-disclosure role playbooks under `harness/skills/specialist-roles/` (`SKILL.md` + `9` `references/*.md` covering `architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm-orchestrator`, symlinked via `.agents/skills/specialist-roles`, expanding modular skills to `34`) and `harness/subagents/prompt_templates.py` (`agyis agents prompt <role>`) rendering Turn-0 `[AGYIS-ROLE: <role>]` prompts executed on built-in `self`, `research`, `run_workflow`, and `/crosstalk` at the **`1x` standard quota rate** (see [`Discussion #126`](https://github.com/kuasha420/agyis-harness/discussions/126) alongside upstream `google-antigravity/antigravity-cli#1890`, `#1886`, `#1876`, `#1660`, grounded in workstation telemetry showing `129/152` subagents / `88.1%` child steps in session `9bbbcf1e` and `1,226` runs / `130,064` steps burning `~338k–520k` standard equivalents across `conversation_summaries.db`)
+- feat(cli,agents): add `agyis agents --wipe` (`_audit_stale_agent_files`, `_wipe_stale_agent_files` in `harness/commands/agents.py`) to detect and remove legacy quota-burning `.md` agent files and obsolete surface `agents` symlinks, plus `--allow-custom-agent-4x-quota` deprecation gating on `agyis agents create`
+
+### Bug Fixes & Hardening
+- fix(hooks,lineage): defer wrapper `db_agent_name` (`self`, `research`) fallback in `harness/hooks/role_lineage.py::resolve_hook_role_and_agent` so sticky CID role state (`_load_cid_sticky_state` / `role_state_<cid>.json`), Turn-0 `[AGYIS-ROLE: ...]` markers, and `check_pillar_3_explicit_role` override generic wrapper defaults (`harness/hooks/role_pinning.py`)
+- fix(hooks,guards): filter `_WRAPPER_AGENT_NAMES` (`self`, `research`) in `harness/hooks/drift_guards.py` (`_extract_explicit_raw_role` and `check_auditor_write_block`) so built-in `self` permits authorized execution while respecting pinned specialist write guards (`custodian`, `investigator`, `planner`, `reviewer`, `auditor`) and `research` enforces read-only auditor protection
+- fix(delivery,surfaces): tighten `harness/delivery/surfaces.py` (`enforce_single_source_agents_impl`, `is_obsolete_config_agents_symlink`, `_LEGACY_QUOTA_AGENT_FILES`), `harness/delivery/copy_install.py`, `harness/delivery/installer.py`, and `harness/commands/agents.py` scoping to prune only known legacy Agyis `.md` files and obsolete `config_dir / "agents"` surface symlinks, remove orphaned `target / "agents"` trees cleanly while preserving installed `target / "harness" / "agents" / "__init__.py"`, protect source checkouts via `is_relative_to(resolved_source)`, and keep third-party plugins and non-legacy user `.agents/agents/*.md` files untouched
 
 ### Documentation, Rules & Website
-- docs(skills,rules,website): add `[!WARNING]` Quota Architecture Advisory to `README.md`, refactor orchestration/review/handoff/agent-builder skills (`cockpit-director`, `subagent-router`, `subagent-ladder`, `agent-builder`, `crosstalk`, `milestone-handoff`, `psl-audit-toolkit`, `code-review`, `pause`, `resume`), align `GLOBAL_AGENTS.md`, `harness/rules/{GLOBAL_AGENTS,AGENTS,universal_agents}.md`, `roadmap.md`, `docs/{user_guide,developer_guide}.md`, `docs/runbooks/repo-onboarding.md`, `docs/official-specs/{custom-agents,cockpit-director,cli-palette,platform-surface-mapping,lifecycle-hooks,testing-contracts}.md`, `docs/adr/README.md`, `docs/specs/antigravity_v2_34_compatibility_inventory.md`, and `website/` (`0` custom `.md` agents, `9` role playbooks, `34` skills)
+- docs(website,rules,skills): add high-visibility `.hero-notice` (`1x Quota Notice`) and `.btn-secondary` CTA linking [`Discussion #126`](https://github.com/kuasha420/agyis-harness/discussions/126) and `antigravity-cli#1890` to `website/index.html` & `website/styles.css` (with regression coverage in `tests/test_website_routes_and_sync.py`), update `README.md` `[!WARNING]` Quota Architecture Advisory, refactor orchestration/review/handoff/agent-builder skills (`cockpit-director`, `subagent-router`, `subagent-ladder`, `agent-builder`, `crosstalk`, `milestone-handoff`, `psl-audit-toolkit`, `code-review`, `pause`, `resume`), align `GLOBAL_AGENTS.md`, `harness/rules/{GLOBAL_AGENTS,AGENTS,universal_agents}.md`, `docs/{user_guide,developer_guide}.md`, `docs/runbooks/repo-onboarding.md`, `docs/official-specs/{custom-agents,cockpit-director,cli-palette,platform-surface-mapping,lifecycle-hooks,testing-contracts}.md`, `docs/adr/README.md`, `docs/specs/antigravity_v2_34_compatibility_inventory.md`, `docs/taxonomy/project-ledger.md`, defer `/onboard` + pilot + Wave 2/3 tracks to `v1.2.2+` in `roadmap.md`, and bump `v1.2.1` manifests, `uv.lock`, `website/`, and Open Graph cards (`2,737` hermetic tests across `135` modules, `31` logical subcommands / `32` subparsers, `34` modular skills, `0` shipped custom `.md` agents)
 
 ---
 
@@ -630,7 +642,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/kuasha420/agyis-harness/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/kuasha420/agyis-harness/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/kuasha420/agyis-harness/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/kuasha420/agyis-harness/compare/v1.1.0...v1.1.1
