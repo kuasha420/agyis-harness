@@ -23,6 +23,7 @@ from harness.delivery import (
     extract_project_folder_uris,
     list_registered_projects,
     normalize_folder_uri,
+    resolve_project_target,
 )
 from harness.delivery.projects import resolve_projects_config_dir
 
@@ -310,6 +311,158 @@ class TestAntigravityProjectRegistry(unittest.TestCase):
         parser = build_parser()
         self.assertFalse(parser.parse_args(["onboard"]).ensure_project)
         self.assertTrue(parser.parse_args(["onboard", "--ensure-project"]).ensure_project)
+
+    def test_ensure_project_registered_update_upgrades_legacy_and_preserves_fields(self) -> None:
+        projects_dir = self.config_dir / "projects"
+        projects_dir.mkdir(parents=True, exist_ok=True)
+
+        ws = self.root / "legacy-repo"
+        ws.mkdir()
+        subprocess.run(["git", "init", "-b", "develop"], cwd=ws, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        other_ws = self.root / "other-repo"
+        other_ws.mkdir()
+
+        proj_id = "11111111-2222-3333-4444-555555555555"
+        proj_file = projects_dir / f"{proj_id}.json"
+        proj_file.write_text(
+            json.dumps({
+                "id": proj_id,
+                "name": "Custom Kept Name",
+                "projectResources": {
+                    "resources": [
+                        {"gitFolder": {"folderUri": normalize_folder_uri(other_ws), "defaultBranch": "main", "allowWrite": True}},
+                        {"folderUri": f"file://{ws.resolve()}"},
+                    ]
+                },
+                "permissionGrants": {"v2Migrated": True, "customGrant": "keep"},
+                "settings": {"theme": "dark"},
+                "isWorkspaceOnly": False,
+            }),
+            encoding="utf-8",
+        )
+
+        # Dry-run --update previews without writing
+        dry = ensure_project_registered(ws, dry_run=True, update=True)
+        self.assertTrue(dry["success"])
+        self.assertEqual(dry["action"], "would_update")
+        self.assertEqual(dry["name"], "Custom Kept Name")
+        self.assertEqual(dry["default_branch"], "develop")
+
+        # Real update upgrades bare folderUri, preserves id/resources/grants/settings/name
+        updated = ensure_project_registered(ws, update=True)
+        self.assertTrue(updated["success"])
+        self.assertEqual(updated["action"], "updated")
+        self.assertEqual(updated["name"], "Custom Kept Name")
+        self.assertEqual(updated["default_branch"], "develop")
+
+        saved = json.loads(proj_file.read_text(encoding="utf-8"))
+        self.assertEqual(saved["id"], proj_id)
+        self.assertEqual(saved["name"], "Custom Kept Name")
+        self.assertEqual(saved["permissionGrants"], {"v2Migrated": True, "customGrant": "keep"})
+        self.assertEqual(saved["settings"], {"theme": "dark"})
+        self.assertEqual(len(saved["projectResources"]["resources"]), 2)
+        self.assertEqual(
+            saved["projectResources"]["resources"][1],
+            {
+                "gitFolder": {
+                    "folderUri": normalize_folder_uri(ws),
+                    "defaultBranch": "develop",
+                    "allowWrite": True,
+                }
+            },
+        )
+
+        # Re-running update with nothing changed returns already_registered
+        unchanged = ensure_project_registered(ws, update=True)
+        self.assertTrue(unchanged["success"])
+        self.assertEqual(unchanged["action"], "already_registered")
+
+        # Explicit name + branch via CLI `agyis project ensure --update`
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = cli_main([
+                "project", "ensure", str(ws),
+                "--name", "Renamed Repo",
+                "--branch", "main",
+                "--update", "--json",
+            ])
+        self.assertEqual(rc, 0)
+        cli_res = json.loads(buf.getvalue())
+        self.assertEqual(cli_res["action"], "updated")
+        self.assertEqual(cli_res["name"], "Renamed Repo")
+        self.assertEqual(cli_res["default_branch"], "main")
+
+    def test_single_folder_precedence_over_multi_root_in_ensure_and_resolve(self) -> None:
+        projects_dir = self.config_dir / "projects"
+        projects_dir.mkdir(parents=True, exist_ok=True)
+
+        target_ws = self.root / "mi34-ultra"
+        extra_ws = self.root / "extra-folder"
+        target_ws.mkdir()
+        extra_ws.mkdir()
+
+        multi_id = "aaaa1111-1111-1111-1111-111111111111"
+        single_id = "bbbb2222-2222-2222-2222-222222222222"
+
+        (projects_dir / f"{multi_id}.json").write_text(
+            json.dumps({
+                "id": multi_id,
+                "name": "mi34-ultra",
+                "projectResources": {
+                    "resources": [
+                        {"gitFolder": {"folderUri": normalize_folder_uri(target_ws), "defaultBranch": "stale", "allowWrite": True}},
+                        {"gitFolder": {"folderUri": normalize_folder_uri(extra_ws), "defaultBranch": "main", "allowWrite": True}},
+                    ]
+                },
+            }),
+            encoding="utf-8",
+        )
+        (projects_dir / f"{single_id}.json").write_text(
+            json.dumps({
+                "id": single_id,
+                "name": "mi34-ultra",
+                "projectResources": {
+                    "resources": [
+                        {"folderUri": f"file://{target_ws.resolve()}"}
+                    ]
+                },
+            }),
+            encoding="utf-8",
+        )
+
+        # Step 2 (path / URI lookup) prefers single-folder over multi-root
+        by_path = resolve_project_target(target_ws, config_dir=self.config_dir)
+        self.assertTrue(by_path["success"])
+        self.assertEqual(by_path["project_id"], single_id)
+
+        # Step 3 (name/slug lookup) prefers single-folder over multi-root
+        by_slug = resolve_project_target("mi34-ultra", config_dir=self.config_dir)
+        self.assertTrue(by_slug["success"])
+        self.assertEqual(by_slug["project_id"], single_id)
+
+        # Tier ordering in Step 3: exact display name > _uri_basename > case-insensitive name > case-insensitive _uri_basename
+        alias_ws = self.root / "dir-alias"
+        alias_ws.mkdir()
+        exact_name_id = "cccc3333-3333-3333-3333-333333333333"
+        (projects_dir / f"{exact_name_id}.json").write_text(
+            json.dumps({
+                "id": exact_name_id,
+                "name": "MI34-ULTRA",
+                "projectResources": {"resources": [{"gitFolder": {"folderUri": normalize_folder_uri(alias_ws), "defaultBranch": "main"}}]},
+            }),
+            encoding="utf-8",
+        )
+        ci_name_hit = resolve_project_target("MI34-ULTRA", config_dir=self.config_dir)
+        self.assertTrue(ci_name_hit["success"])
+        self.assertEqual(ci_name_hit["project_id"], exact_name_id)
+
+        # ensure_project_registered(..., update=True) targets single-folder registration over multi-root
+        upd = ensure_project_registered(target_ws, config_dir=self.config_dir, default_branch="main", update=True)
+        self.assertTrue(upd["success"])
+        self.assertEqual(upd["action"], "updated")
+        self.assertEqual(upd["project_id"], single_id)
+        multi_saved = json.loads((projects_dir / f"{multi_id}.json").read_text(encoding="utf-8"))
+        self.assertEqual(multi_saved["projectResources"]["resources"][0]["gitFolder"]["defaultBranch"], "stale")
 
 
 if __name__ == "__main__":

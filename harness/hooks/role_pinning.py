@@ -595,6 +595,7 @@ def check_pillar_2_behavior(
     db_dir: Optional[Path] = None,
     timeout: Optional[float] = None,
     db_metrics: Optional[TrajectoryMetrics] = None,
+    is_post_compaction: bool = False,
 ) -> Optional[str]:
     """
     Behavioral diagnostic (stateless fallback & drift check only; never overrides pinned Turn-0 role,
@@ -648,11 +649,12 @@ def check_pillar_2_behavior(
 
         if subagent_spawns > 0:
             return ROLE_SWARM_ORCHESTRATOR if is_swarm else ROLE_FLIGHT_DIRECTOR
-        if explicit_audit >= 3 and explicit_audit > edit_test:
+        forbid_root_auditor = is_post_compaction and not is_child
+        if not forbid_root_auditor and explicit_audit >= 3 and explicit_audit > edit_test:
             return ROLE_FORENSIC_AUDITOR
         if edit_test > 0:
             return ROLE_DEEP_EXECUTION
-        if explicit_audit > 0 or read_grep > 0:
+        if not forbid_root_auditor and (explicit_audit > 0 or read_grep > 0):
             return ROLE_FORENSIC_AUDITOR
     except Exception as exc:
         sys.stderr.write(f"[AGYIS ROLE PINNING] Pillar 2 behavior check error: {exc}\n")
@@ -724,25 +726,44 @@ def classify_agent_role_details(
         if native_agent_name and (native_role := normalize_role_str(native_agent_name)):
             return native_role, {"agent_name": native_agent_name, "parent_conversation_id": parent_cid, "source": "lineage", "is_fallback": False}
 
-        if not is_post_compaction and eff_cid not in _EPHEMERAL_CIDS:
+        if eff_cid not in _EPHEMERAL_CIDS:
             sticky = load_sticky_role_state(resolve_cid_state_dir(eff_cid, workspace_dir, payload), eff_cid)
             cp_idx = db_metrics.checkpoint_index if db_metrics is not None else 0
-            if sticky and int(sticky.get("checkpoint", sticky.get("epoch", 0))) == cp_idx:
+            if sticky:
+                sticky_cp = int(sticky.get("checkpoint", sticky.get("epoch", 0)))
                 pinned = normalize_role_str(sticky.get("role"))
                 sticky_agent = sticky.get("agent_name")
                 sticky_agent_role = normalize_role_str(sticky_agent) if isinstance(sticky_agent, str) else None
+                sticky_origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
                 invalidated = bool(
                     (is_child and pinned == ROLE_FLIGHT_DIRECTOR and sticky_agent_role != ROLE_FLIGHT_DIRECTOR)
                     or (sticky_agent_role is not None and pinned != sticky_agent_role)
                     or sticky.get("is_fallback")
                 )
-                if pinned and not invalidated:
-                    return pinned, {"agent_name": sticky_agent or native_agent_name, "parent_conversation_id": parent_cid or sticky.get("parent_conversation_id"), "source": "sticky", "is_fallback": False}
+                same_cp = (not is_post_compaction) and (sticky_cp == cp_idx)
+                carry_across_compaction = (
+                    not invalidated
+                    and (
+                        (not is_child and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR))
+                        or sticky_origin in ("explicit", "crosstalk_role", "crosstalk_baton", "pillar_3", "lineage")
+                    )
+                )
+                if pinned and not invalidated and (same_cp or carry_across_compaction):
+                    return pinned, {
+                        "agent_name": sticky_agent or native_agent_name,
+                        "parent_conversation_id": parent_cid or sticky.get("parent_conversation_id"),
+                        "source": "sticky",
+                        "sticky_origin": sticky_origin or "sticky",
+                        "is_fallback": False,
+                    }
 
         if p1 := check_pillar_1_intent(payload, conversation_id=eff_cid, db_dir=db_dir, timeout=timeout, db_metrics=db_metrics):
             return p1, {"agent_name": native_agent_name, "parent_conversation_id": parent_cid, "source": "pillar_1", "is_fallback": False}
 
-        if p2 := check_pillar_2_behavior(payload, conversation_id=eff_cid, tokens=tokens, db_dir=db_dir, timeout=timeout, db_metrics=db_metrics):
+        if p2 := check_pillar_2_behavior(
+            payload, conversation_id=eff_cid, tokens=tokens, db_dir=db_dir,
+            timeout=timeout, db_metrics=db_metrics, is_post_compaction=is_post_compaction,
+        ):
             return p2, {"agent_name": native_agent_name, "parent_conversation_id": parent_cid, "source": "pillar_2", "is_fallback": False}
 
         for root in _collect_search_paths(payload, workspace_dir, include_cwd=False):  # Exclude generic Path.cwd() tail

@@ -250,6 +250,67 @@ class TestRelocateAndInjectTaggedBlock(unittest.TestCase):
         self.assertEqual(second, updated)
         self.assertEqual(second.count("## 2.1 Oracle Grounding Invariant"), 1)
 
+    def test_strips_legacy_v10x_boilerplate_and_preserves_custom_sections(self) -> None:
+        legacy_v10x = (
+            "## Mandatory Project-Native Automated Verification\n\n"
+            "- Always run pytest.\n\n"
+            "## The 5 Ground Rules\n\n"
+            "- Never swallow errors.\n\n"
+            "## Explicit Verification Commands\n\n"
+            "```bash\npytest\n```\n\n"
+            "## Custom Payment Reconciliation Invariant\n\n"
+            "- Ledger postings must remain idempotent.\n"
+        )
+        remaining, relocated = relocate_custom_tagged_sections(legacy_v10x)
+        self.assertNotIn("Custom Payment Reconciliation Invariant", remaining)
+        self.assertEqual(len(relocated), 1)
+        self.assertTrue(relocated[0].startswith("## Custom Payment Reconciliation Invariant"))
+        self.assertIn("Ledger postings must remain idempotent.", relocated[0])
+        for dropped in (
+            "Mandatory Project-Native Automated Verification",
+            "The 5 Ground Rules",
+            "Explicit Verification Commands",
+        ):
+            self.assertNotIn(dropped, "\n".join(relocated))
+
+    def test_inject_strips_previously_relocated_legacy_v10x_after_fence(self) -> None:
+        existing = (
+            "# Purrmission Codex Guide\n\n"
+            "- Keep queue handlers deterministic.\n\n"
+            f"{TAG_START}\n\n"
+            "Outdated tagged content.\n\n"
+            f"{TAG_END}\n\n"
+            "## 2. Mandatory Project-Native Automated Verification Contract\n\n"
+            "- Always run `pnpm test` after edits.\n\n"
+            "---\n\n"
+            "## 7. The 5 Ground Rules\n\n"
+            "1. Never hide errors.\n\n"
+            "---\n\n"
+            "## Project-Specific Domain Rules\n\n"
+            "- Never mutate production ledger rows directly.\n"
+        )
+        slim_body = (
+            "<!-- SPDX-License-Identifier: Apache-2.0 -->\n\n"
+            f"{PLUGIN_INHERITANCE_POINTER}\n\n"
+            "## 1. Explicit Project Command Dictionary (The Victory Pattern)\n\n"
+            "```bash\n"
+            "pnpm test\n"
+            "```\n"
+        )
+        updated = inject_tagged_block_clean(existing, slim_body)
+        self.assertIn("# Purrmission Codex Guide", updated)
+        self.assertIn("- Keep queue handlers deterministic.", updated)
+        self.assertNotIn("Outdated tagged content.", updated)
+        self.assertNotIn("Mandatory Project-Native Automated Verification Contract", updated)
+        self.assertNotIn("The 5 Ground Rules", updated)
+        self.assertIn(f"{TAG_END}\n\n## Project-Specific Domain Rules", updated)
+        self.assertIn("- Never mutate production ledger rows directly.", updated)
+        _assert_prettier_clean(self, updated)
+
+        # Idempotent on subsequent injections
+        second = inject_tagged_block_clean(updated, slim_body)
+        self.assertEqual(second, updated)
+
 
 class TestRewriteLegacyAgentReferences(unittest.TestCase):
     """Tests bare .agent/ and .agent prose rewriting without false positives."""

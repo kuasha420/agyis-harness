@@ -76,13 +76,47 @@
                     }
                     const paneMatch = paneId ? paneId.match(/^pane[-_](\d+)$/i) : null;
                     if (paneMatch) {
-                        const attrConvo = focusedPane.getAttribute("data-conversation-id") || focusedPane.getAttribute("data-cascade-id");
+                        let attrConvo = focusedPane.getAttribute("data-conversation-id")
+                            || focusedPane.getAttribute("data-cascade-id")
+                            || focusedPane.getAttribute("data-quotable-pane-cascade-id");
+                        const descSelectors = [
+                            'div[data-testid="conversation-view"][data-cascade-id], div[data-testid="conversation-view"][data-quotable-pane-cascade-id], [data-quotable-pane-cascade-id]',
+                            "div[data-cascade-id], [data-conversation-id]",
+                            "[data-cascade-id]:not(button)",
+                        ];
+                        const extractFromEl = (el) => el && (
+                            el.getAttribute("data-cascade-id")
+                            || el.getAttribute("data-quotable-pane-cascade-id")
+                            || el.getAttribute("data-conversation-id")
+                        );
+                        const matchSelectors = (selectors) => {
+                            for (let s = 0; s < selectors.length; s++) {
+                                if (typeof focusedPane.querySelectorAll === "function") {
+                                    const descEls = focusedPane.querySelectorAll(selectors[s]);
+                                    for (let i = 0; i < descEls.length; i++) {
+                                        const cand = extractFromEl(descEls[i]);
+                                        if (isConvoSlug(cand)) return cand;
+                                    }
+                                } else if (typeof focusedPane.querySelector === "function") {
+                                    const cand = extractFromEl(focusedPane.querySelector(selectors[s]));
+                                    if (isConvoSlug(cand)) return cand;
+                                }
+                            }
+                            return null;
+                        };
+                        if (!isConvoSlug(attrConvo)) {
+                            attrConvo = matchSelectors(descSelectors);
+                        }
                         if (isConvoSlug(attrConvo)) {
                             return attrConvo;
                         }
                         const paneIdx = parseInt(paneMatch[1], 10) - 1;
                         if (paneIdx >= 0 && paneIdx < routeParts.length && isConvoSlug(routeParts[paneIdx])) {
                             return routeParts[paneIdx];
+                        }
+                        const genericFallback = matchSelectors(["[data-cascade-id], [data-quotable-pane-cascade-id], [data-conversation-id]"]);
+                        if (isConvoSlug(genericFallback)) {
+                            return genericFallback;
                         }
                     }
                 }
@@ -150,7 +184,7 @@
                     return true;
                 }
 
-                // Same conversation: unhide, sync/render immediately, and refresh live data
+                // Same conversation or empty stub: unhide, sync/render immediately, and force live ConnectRPC refresh
                 currentHud.style.display = "flex";
                 if (state && typeof global.__agyis_hud_sync === "function") {
                     global.__agyis_hud_sync(state);

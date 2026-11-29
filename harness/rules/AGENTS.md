@@ -15,7 +15,7 @@ These operational rules govern cognitive behavior and human-in-the-loop alignmen
 *Explicit CLI palettes yield 10x lower human intervention rates:*
 
 ```bash
-# 🧪 Verification & Testing (Hermetic, 2,737 tests, sub-second modules)
+# 🧪 Verification & Testing (Hermetic, 2,768 tests, sub-second modules)
 ./agyis test                                   # Run complete project test suite (~24s full suite, <1.0s modules)
 python3 -m harness.cli test                    # Run complete project test suite
 agyis verify --spec                            # Verify cleanroom specifications in docs/specs/**
@@ -25,17 +25,17 @@ python3 -m unittest discover -s tests -v        # Standard unittest runner
 # 🩺 Environment Diagnostics, Auto-Healing & Port Collision
 agyis doctor                                   # Audit 3-tier runtime matrix, AFF & port 5432 collisions
 agyis doctor --heal                            # Safe zero-sudo user-space repair
-agyis status                                   # Print harness health, active hooks, attention horizon & telemetry
+agyis status [--widget]                        # Print harness health, hooks, horizon, telemetry & <agent-embed> board
 python3 harness/skills/db-ops/scripts/detect_port_collision.py --find-free --rebind --env .env # Auto-rebind DB port collision
 
 # 🚀 Turnkey Workspace Onboarding & Scaffolding
-agyis onboard [path] [flags]                   # Golden path onboarding (branch isolation, cache purge, PR delivery)
+agyis onboard [path] [flags]                   # Golden path onboarding (--diagnose, --report, --submit-issue, --widget)
 agyis onboard . --create-branch chore/onboard  # Onboard target repository in isolated git branch
 agyis onboard . --allow-dirty                  # Proceed safely on dirty tree with pre-onboard safety patch
 agyis onboard . --skills db-ops,remote-ops     # Explicitly provision specialist skills override
-agyis onboard . --ensure-project               # Onboard and idempotently register workspace in projects/*.json
+agyis onboard . --ensure-project               # Onboard and idempotently register/upgrade workspace in projects/*.json
 agyis project list                             # List workspaces registered in <config_dir>/projects/*.json
-agyis project ensure [path] [--dry-run]        # Register workspace in Antigravity desktop project registry
+agyis project ensure [path] [--update] [--dry-run] # Register or upgrade workspace in Antigravity desktop registry
 agyis init [path] [-s <stack>] [-r <role>]     # Initialize workspace project with stack skills & tagged rules
 agyis harmonize [path] [--dry-run|--apply]     # Harmonize legacy .agent/ directories into modern .agents/
 
@@ -67,7 +67,7 @@ agyis audit aff                                # Audit architectural fitness, bo
 agyis audit sync-check                         # Audit manifest versions, live test counts, tools & empirical baselines
 
 # 🧩 Skills, Rules & 1x-Quota Role Playbooks
-agyis skills                                   # List installed modular skills & triggers (34 skills incl. specialist-roles)
+agyis skills                                   # List installed modular skills & triggers (35 skills incl. onboard, specialist-roles)
 agyis skills --prune-duplicates                # Prune redundant workspace skills shadowing global plugin
 agyis skills --prune-duplicates --dry-run      # Preview duplicate skill pruning without mutating disk
 agyis rules --lint                             # Lint agent rule files for duplicates & rule echoes
@@ -82,6 +82,7 @@ agyis gui                                      # Unlock Trajectory Debug View vi
 agyis gui --devtools                           # Inspect DevToolsActivePort and print Chrome Inspect URLs
 agyis gui --no-popup                           # Prime DevTools flags and hotkeys (F12, Ctrl+Shift+T) without auto-popup
 agyis gui --toggle                             # Toggle Trajectory Debug View open/closed
+agyis gui --service restart                    # Manage/restart background Trajectory HUD systemd unit
 agyis gui --install-launcher                   # Install desktop launcher primed with Antigravity DevTools flags
 
 # 🛫 Cockpit Flight Director & Subagent Router (PSL-SPEC-2026-COCKPIT-DIRECTOR-001)
@@ -100,7 +101,8 @@ agyis clean [--all] [--checkpoints] [--worktrees] [--dist] # Purge stale checkpo
 rm -rf .next/ .turbo/ node_modules/.cache      # Invalidate stale build caches prior to verification gates
 python3 -c "from harness.delivery import purge_build_caches; purge_build_caches('.')" # Standalone cache purge
 
-# 🛠️ Workstation & Remote Modular Skills (34 Skills)
+# 🛠️ Workstation & Remote Modular Skills (35 Skills)
+# onboard:          Guided 5-stage repo onboarding, visual preflight card & fail-closed permissioned-github issue reporter
 # specialist-roles: 9 1x-quota specialist role playbooks + [AGYIS-ROLE: <role>] prompts on built-in self/research/run_workflow
 # crosstalk:        Cross-conversation & cross-project baton handoff, Desktop/CLI discovery, Generative UI widgets & D6 guards
 # cockpit-director: Air Traffic Control Tower runbook, root flight deck pairing, 12 routing workflows, compaction thresholds

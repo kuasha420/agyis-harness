@@ -89,6 +89,7 @@ def _handle_ensure(args: argparse.Namespace, *, is_json: bool) -> int:
     name = getattr(args, "name", None)
     branch = getattr(args, "branch", None)
     dry_run = bool(getattr(args, "dry_run", False))
+    update = bool(getattr(args, "update", False))
 
     result = ensure_project_registered(
         workspace_path=raw_path,
@@ -96,6 +97,7 @@ def _handle_ensure(args: argparse.Namespace, *, is_json: bool) -> int:
         name=name,
         default_branch=branch,
         dry_run=dry_run,
+        update=update,
     )
 
     if is_json:
@@ -110,6 +112,10 @@ def _handle_ensure(args: argparse.Namespace, *, is_json: bool) -> int:
     action = result.get("action")
     if action == "already_registered":
         badge_msg = f"Project already registered: {result['name']} ({result['project_id']})"
+    elif action == "would_update":
+        badge_msg = f"[DRY-RUN] Would update project: {result['name']} ({result['project_id']})"
+    elif action == "updated":
+        badge_msg = f"Updated project: {result['name']} ({result['project_id']})"
     elif action == "would_create":
         badge_msg = f"[DRY-RUN] Would register project: {result['name']} ({result['project_id']})"
     else:

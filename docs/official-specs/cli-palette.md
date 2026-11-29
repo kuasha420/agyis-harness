@@ -10,7 +10,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Binary Entrypoint**: `agyis` (Primary) / `psl` (Deprecated Alias) / `python3 -m harness.cli`  
-**Last Updated**: 2026-11-29 (`v1.2.1`)  
+**Last Updated**: 2026-11-29 (`v1.2.2`)  
 
 ---
 
@@ -28,7 +28,7 @@ agyis [-h] [-v]
   ├── test          Run hermetic test suites with diff-aware filtering & benchmark timing
   ├── audit         Run empirical telemetry laboratory extraction, certification & AFF audit
   ├── rules         Audit, deduplicate, and harmonize global & workspace agent rule files
-  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (34)
+  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (35)
   ├── agents        Catalog 0 custom .md agents, render 9 1x-quota role prompts, validate legacy specs
   ├── subagents     List active subagents, liveness status, and live context health gauges
   ├── status        Print harness health, active hooks (7 blocks / 8 checks), horizon & telemetry
@@ -93,7 +93,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **131** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `135` total, **2,737** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **134** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `138` total, **2,768** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -169,12 +169,12 @@ agyis [-h] [-v]
 * **Purpose**: Renders live subagent status and heartbeat liveness tables, estimating step count, character volume, token consumption, and context health zone (`HEALTHY/REUSE`, `AMBER/COMPACT_SOON`, `RED_ALERT/HANDOFF_OR_COMPACT`) in microseconds without API token overhead.
 
 ### 8. `status`
-* **Syntax**: `agyis status`
-* **Purpose**: Prints a unified system status dashboard:
+* **Syntax**: `agyis status [--widget] [--surface {auto,desktop,cli}] [--artifact-dir <path>] [--write] [--json]`
+* **Purpose**: Prints a unified system status dashboard (with `NO_COLOR=1` column alignment and Desktop `<agent-embed>` `status_board.html` / CLI plain-Unicode `--widget` output):
   - Repository & working tree status.
-  - Active lifecycle hooks in `hooks.json`.
+  - Active lifecycle hooks in `hooks.json` (including `SessionStart` descriptions).
   - Cognitive Attention Horizon Gauge & active plan boundaries.
-  - Modular skills catalog count & mirror synchronization status.
+  - Modular skills catalog count (`35`) & mirror synchronization status.
   - Specialist role playbooks (`specialist-roles`, `0` custom `.md` agents) & live active subagents health table.
 
 ### 9. `remote`
@@ -251,7 +251,8 @@ agyis [-h] [-v]
   - `--purge-caches` / `--no-cache-purge`: Purge untracked build caches (`.next`, `.turbo`) while protecting `git ls-files`-tracked paths before verification (default: True).
   - `--prune-legacy` / `--no-prune`: Safely archive legacy `.agent/` to tar.gz and prune (default: True).
   - `--config-dir`: Optional custom configuration directory (overrides `AGYIS_CONFIG_DIR` / `PSL_CONFIG_DIR` / `~/.gemini/config`).
-  - `--ensure-project`: Ensure the workspace is registered in `<config_dir>/projects/*.json` for Antigravity desktop discovery.
+  - `--ensure-project` / `--update-project`: Ensure/upgrade workspace registration in `<config_dir>/projects/*.json` (`gitFolder` + `defaultBranch`) for Antigravity desktop discovery.
+  - `--diagnose` / `--report` / `--mre` / `--submit-issue` / `--widget`: Collect onboarding diagnostics, build privacy-shielded reports (fail-closed `private` scrubbing & `.dirtyroom/` hard block), synthesize an MRE, file via `permissioned-github`, or render `onboard_preflight.html`.
   - `--pr`, `--open-pr`, `--create-pr`: Open GitHub Pull Request via `gh pr create` upon verified test pass.
   - `--verify` / `--no-verify`: Run strict native test verification before commit/PR (automatically active with `--pr` unless `--no-verify` is specified).
   - `--commit`: Create an atomic git commit for onboarded files (automatically active with `--pr`).
@@ -293,7 +294,7 @@ agyis [-h] [-v]
 * **Exit Codes**: `0` on satisfied specifications/manifests; `1` if executable code exists in `docs/specs/` or if obligations remain unsatisfied.
 
 ### 18. `gui`
-* **Syntax**: `agyis gui [--install-launcher] [--devtools] [--trajectory-debug] [--toggle] [--no-popup] [--wait <sec>] [--port-file <path>] [--timeout <sec>] [--hud] [--hud-remove] [--server] [--server-port <port>] [--service {install,status,start,stop,uninstall}] [--json] [-v]`
+* **Syntax**: `agyis gui [--install-launcher] [--devtools] [--trajectory-debug] [--toggle] [--no-popup] [--wait <sec>] [--port-file <path>] [--timeout <sec>] [--hud] [--hud-remove] [--server] [--server-port <port>] [--service {install,status,start,stop,restart,uninstall}] [--json] [-v]`
 * **Purpose**: Introspect and control Google Antigravity's Electron GUI via Chromium DevTools Protocol (CDP) WebSocket (ADR-014 / REA-SPEC-001).
 * **Flags**:
   - `--install-launcher`: Installs `~/.local/share/applications/antigravity.desktop` with `--remote-debugging-port=0 %U`; restart Antigravity completely from your desktop launcher so single-instance Electron binds CDP and emits `DevToolsActivePort`.
@@ -304,7 +305,7 @@ agyis [-h] [-v]
   - `--wait <sec>` / `--port-file <path>` / `--timeout <sec>`: Polling wait timeout, `DevToolsActivePort` path override, and CDP connection timeout (default `5.0s`).
   - `--hud` / `--hud-remove`: Injects, updates, or removes real-time token burn velocity HUD badge in Antigravity GUI.
   - `--server` / `--server-port <port>`: Starts background Trajectory HTTP API server (default port `40624`).
-  - `--service {install,status,start,stop,uninstall}`: Manages automatic GUI HUD unlock systemd user service.
+  - `--service {install,status,start,stop,restart,uninstall}`: Manages automatic GUI HUD unlock systemd user service.
   - `-v`, `--verbose` / `--json`: Verbose retry diagnostics to stderr / structured JSON report.
 * **Exit Codes**: `0` on successful injection; `1` if Antigravity GUI is not running or CDP fails.
 
@@ -377,7 +378,7 @@ agyis [-h] [-v]
 * **Purpose**: Inspects and idempotently registers Antigravity desktop workspace entries inside `<config_dir>/projects/*.json` (`harness/commands/project.py`, `harness/delivery/projects.py`), deduplicating normalized `file:///.../` folder URIs across both `gitFolder.folderUri` and bare `folderUri` entries.
 * **Subcommands**:
   - `list [--config-dir <path>] [--json]`: Lists registered Antigravity projects (`name`, `id`, `kind`, `default_branch`, `folder_uris`).
-  - `ensure [path] [--config-dir <path>] [--name <name>] [--branch <branch>] [--dry-run] [--json]`: Idempotently registers `path` (default: CWD) with canonical `gitFolder` schema unless already registered (`action: "already_registered" | "would_create" | "created"`).
+  - `ensure [path] [--config-dir <path>] [--name <name>] [--branch <branch>] [--update] [--dry-run] [--json]`: Idempotently registers `path` (default: CWD) with canonical `gitFolder` schema unless already registered (`--update` upgrades legacy bare `folderUri` entries and refreshes `defaultBranch`).
 
 ### 29. `crosstalk`
 * **Syntax**: `agyis crosstalk {list,search,status,inspect,widget,handoff,send,archive} [args]`

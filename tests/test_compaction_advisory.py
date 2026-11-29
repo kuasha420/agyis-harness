@@ -1478,6 +1478,100 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
         finally:
             unreadable_dir.chmod(0o755)
 
+    def test_post_compaction_carries_sticky_root_pins_and_blocks_root_auditor_hijack(self):
+        """Post-compaction preserves non-fallback root/Turn-0 pins and forbids Pillar 2 root forensic_auditor."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws = root / "ws"
+            ws.mkdir()
+            brain = root / "brain"
+            cid_fd = "aaaaaaaa-1111-4111-8111-000000000001"
+            cid_swarm = "aaaaaaaa-1111-4111-8111-000000000002"
+            cid_xt = "aaaaaaaa-1111-4111-8111-000000000003"
+            plugin_data = root / "plugin_data"
+            plugin_data.mkdir()
+
+            for cid, role_val, src_val, agent_val in (
+                (cid_fd, ROLE_FLIGHT_DIRECTOR, "pillar_1", None),
+                (cid_swarm, ROLE_SWARM_ORCHESTRATOR, "pillar_1", None),
+                (cid_xt, ROLE_DEEP_EXECUTION, "crosstalk_role", "builder"),
+            ):
+                sdir = brain / cid / ".agyis"
+                sdir.mkdir(parents=True, exist_ok=True)
+                (sdir / f"role_state_{cid}.json").write_text(
+                    json.dumps({
+                        "conversation_id": cid,
+                        "checkpoint": 0,
+                        "role": role_val,
+                        "agent_name": agent_val,
+                        "source": src_val,
+                        "is_fallback": False,
+                    }),
+                    encoding="utf-8",
+                )
+
+            env = {"AGYIS_BRAIN_DIR": str(brain), "PLUGIN_DATA": str(plugin_data), "AGYIS_HARNESS_STATE_DIR": str(plugin_data)}
+            with patch.dict(os.environ, env, clear=True):
+                # 1. Sticky root flight_director & swarm_orchestrator & [AGYIS-ROLE] survive compaction even with audit text
+                comp_prompt = "# Resuming from a compaction...\n<CONTEXT_SUMMARY>code review and audit report</CONTEXT_SUMMARY>"
+                self.assertEqual(
+                    classify_agent_role({"conversationId": cid_fd, "prompt": comp_prompt}, workspace_dir=ws, is_post_compaction=True),
+                    ROLE_FLIGHT_DIRECTOR,
+                )
+                self.assertEqual(
+                    classify_agent_role({"conversationId": cid_swarm, "prompt": comp_prompt}, workspace_dir=ws, is_post_compaction=True),
+                    ROLE_SWARM_ORCHESTRATOR,
+                )
+                self.assertEqual(
+                    classify_agent_role({"conversationId": cid_xt, "prompt": comp_prompt}, workspace_dir=ws, is_post_compaction=True),
+                    ROLE_DEEP_EXECUTION,
+                )
+
+                # 2. Explicit override wins even when sticky pin is present
+                self.assertEqual(
+                    classify_agent_role(
+                        {"conversationId": cid_fd, "prompt": comp_prompt, "role": "forensic_auditor"},
+                        workspace_dir=ws,
+                        is_post_compaction=True,
+                    ),
+                    ROLE_FORENSIC_AUDITOR,
+                )
+
+                # 3. Pillar 2 forbids returning forensic_auditor during post-compaction for root (is_child=False)
+                p2_payload = {
+                    "tokens": 240_000,
+                    "tool_calls": ["read_file", "grep_search", {"tool_name": "run_command", "arguments": "agyis audit all"}],
+                }
+                self.assertIsNone(check_pillar_2_behavior(p2_payload, tokens=240_000, is_post_compaction=True))
+                self.assertEqual(check_pillar_2_behavior(p2_payload, tokens=240_000, is_post_compaction=False), ROLE_FORENSIC_AUDITOR)
+
+                # 4. PLUGIN_DATA fallthrough in _load_cid_sticky_state + drift_guards passing state_dir=get_state_dir()
+                from harness.hooks.drift_guards import check_auditor_write_block, check_flight_director_write_guard
+                cid_rev = "aaaaaaaa-1111-4111-8111-000000000004"
+                rev_dir = brain / cid_rev / ".agyis"
+                rev_dir.mkdir(parents=True, exist_ok=True)
+                (rev_dir / f"role_state_{cid_rev}.json").write_text(
+                    json.dumps({
+                        "conversation_id": cid_rev,
+                        "checkpoint": 0,
+                        "role": ROLE_FORENSIC_AUDITOR,
+                        "agent_name": "reviewer",
+                        "source": "crosstalk_role",
+                        "is_fallback": False,
+                    }),
+                    encoding="utf-8",
+                )
+                block = check_auditor_write_block({
+                    "conversationId": cid_rev,
+                    "toolCall": {"name": "edit_file", "args": {"Path": str(ws / "app.py")}},
+                })
+                self.assertIsNotNone(block)
+                self.assertEqual(block["decision"], "deny")
+                self.assertIsNone(check_flight_director_write_guard({
+                    "conversationId": cid_fd,
+                    "toolCall": {"name": "edit_file", "args": {"Path": str(ws / "app.py")}},
+                }))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -75,6 +75,36 @@ _STANDARD_HEADING_KEYWORDS = (
     "universal architectural fitness invariant",
     "agyis harness workspace rules",
     "agyis harness command dictionary",
+    "mandatory project-native automated verification",
+    "the 5 ground rules",
+    "explicit verification commands",
+    "sub-second benchmark invariant",
+    "mandatory build cache invalidation",
+    "zero cross-layer boundary breaches",
+    "zero unseparated foreign language monoliths",
+    "bounded state & cache capacity",
+    "dependency cycle prohibition",
+    "zero static snapshot faking",
+    "spa route sensitivity",
+    "mandatory stale dom",
+    "dynamic traversal testing",
+    "psl invariant codex",
+    "agyis invariant codex",
+    "empirical agent rules",
+    "pre-flight checks, bounded output",
+    "zero error swallowing",
+    "anti-loop & reactive wait",
+    "blast-radius-scaled planning",
+    "two-failure escalation",
+    "author != verifier",
+)
+
+_LEGACY_RELOCATED_BOILERPLATE_KEYWORDS = (
+    "mandatory project-native automated verification",
+    "the 5 ground rules",
+    "explicit verification commands",
+    "explicit project command dictionary",
+    "universal automated verification standard",
 )
 
 _STRAY_MARKER_HEADING_RE = re.compile(
@@ -433,6 +463,51 @@ def _clean_tag_markers(text: str) -> str:
     )
 
 
+def _is_legacy_relocated_boilerplate(heading_line: str) -> bool:
+    """Returns True if heading_line matches unambiguous legacy v1.0.x relocated boilerplate."""
+    lower = heading_line.lstrip("#").strip().lower()
+    return any(kw in lower for kw in _LEGACY_RELOCATED_BOILERPLATE_KEYWORDS)
+
+
+def _strip_legacy_relocated_from_after(after: str) -> str:
+    """Strips previously relocated legacy v1.0.x boilerplate sections from post-tag text."""
+    if not after.strip():
+        return after
+    preamble, sections = _split_level2_sections(after)
+    if not sections:
+        return after
+
+    kept_parts: List[str] = []
+    if preamble.strip():
+        kept_parts.append(preamble.strip("\n"))
+
+    stripped_any = False
+    for heading, sec_text in sections:
+        if _is_legacy_relocated_boilerplate(heading):
+            stripped_any = True
+            continue
+        kept_parts.append(sec_text.strip("\n"))
+
+    if not stripped_any:
+        return after
+
+    # Trim any trailing horizontal-rule divider attached to the preceding kept part
+    # when the final legacy section(s) were stripped.
+    if _is_legacy_relocated_boilerplate(sections[-1][0]):
+        while kept_parts:
+            lines = kept_parts[-1].splitlines()
+            while lines and (
+                not lines[-1].strip() or re.match(r"^---+$", lines[-1].strip())
+            ):
+                lines.pop()
+            if lines:
+                kept_parts[-1] = "\n".join(lines)
+                break
+            kept_parts.pop()
+
+    return "\n\n".join(kept_parts)
+
+
 def _dedup_relocated_against_outside(
     relocated: List[str], outside_text: str
 ) -> List[str]:
@@ -493,7 +568,7 @@ def inject_tagged_block_clean(
             segment = normalized[seg_start:seg_end]
             if segment.strip():
                 after_parts.append(segment.strip("\n"))
-        after = "\n\n".join(after_parts)
+        after = _strip_legacy_relocated_from_after("\n\n".join(after_parts))
 
         outside_text = f"{before}\n{after}"
         dedup_relocated = _dedup_relocated_against_outside(raw_relocated, outside_text)

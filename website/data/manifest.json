@@ -4,8 +4,8 @@
   "source_db": "telemetry.db",
   "bundles": {
     "overview.json": {
-      "bytes": 2395,
-      "sha256": "2e02963281f92ac1f27d36fc961f8091b15e04ae8fa5418beb8128e5b4a2e00d"
+      "bytes": 2414,
+      "sha256": "e64de0e2f1b418303938a8d9fc858c44ec8caef9ced31bf10d7980debd16a42e"
     },
     "eras.json": {
       "bytes": 79717,

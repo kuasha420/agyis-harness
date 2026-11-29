@@ -14,6 +14,11 @@ description: >-
 
 This skill codifies the verified milestone handoff procedure that prevents cognitive drift, attention sink collapse, and context saturation across long engineering sessions.
 
+## Table of Contents
+1. [When to Trigger](#1-when-to-trigger)
+2. [Step-by-Step Execution Sequence](#2-step-by-step-execution-sequence)
+3. [Tiered Native UX and Handoff Surfaces](#3-tiered-native-ux-and-handoff-surfaces)
+
 ---
 
 ## 1. When to Trigger
@@ -80,5 +85,16 @@ Record the completed phase in the project ledger (e.g. `docs/taxonomy/project-le
 Because attention degradation and compaction pressure increase once a session enters the `~70%`/`~90%` context runway (of the `512k`/`1M` window) or crosses the `80`-step soft checkpoint horizon, always recommend that the operator reset into a fresh session for the next milestone:
 > *"Milestone completed and committed. All tests pass. Working tree clean. To maintain maximum reasoning aperture and prevent cognitive degradation, please reset into a fresh conversation turn for the next milestone."*
 
-- **Optional `/crosstalk` Succession Carrier**: When handing off directly into a follow-up thread or sibling repository, run `agyis crosstalk handoff --new --title "<milestone>" --summary "<brief>" --include-checkpoint --dry-run` (confirm via Visual Preflight Shield before `--send`) and reference target threads cleanly via clickable `[<title>](conversation://<id>)` pills on Desktop (or `agy --conversation <id>` on CLI).
+- **Optional `/crosstalk` Succession Carrier**: When handing off directly into a follow-up thread or sibling repository, run `agyis crosstalk handoff --new --title "<milestone>" --summary "<brief>" --include-checkpoint --dry-run` (confirm via Visual Preflight Shield `agyis crosstalk widget --kind preflight --artifact-dir <artifactDir> --write` before `--send`) and reference target threads cleanly via clickable `[<title>](conversation://<id>)` pills on Desktop (or `agy --conversation <id>` on CLI).
 - **Zero-Custom-Agent Verification (`1x` Standard Quota)**: Before signing off, dispatch review/certification delegates exclusively via built-in `self` / `research` with `[AGYIS-ROLE: reviewer]` or `[AGYIS-ROLE: auditor]` (`agyis agents prompt <role>`, `specialist-roles` skill) so verification stays on `1x` quota ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
+
+---
+
+## 3. Tiered Native UX and Handoff Surfaces
+
+Adapt the milestone handoff summary to the active runtime surface (`harness.ux`):
+
+| Surface | Primary Visual / Embed | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | `<agent-embed src="file:///.../status_board.html"></agent-embed>` or `crosstalk_preflight.html` | Clickable `[<title>](conversation://<id>)` + `[walkthrough.md](file:///.../walkthrough.md)` | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Crisp plain-Unicode status & verification table | Plain `agy --conversation <id>` + repo-relative artifact paths | `agyis status --widget --surface cli` |

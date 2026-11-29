@@ -80,10 +80,10 @@ After=default.target
 [Service]
 Type=oneshot
 KillMode=process
-WorkingDirectory="{work_dir}"
+WorkingDirectory={work_dir}
 ExecStart={exec_cmd}
-MemoryMax=500M
-MemoryHigh=300M
+MemoryHigh=512M
+MemoryMax=1G
 Environment=PYTHONUNBUFFERED=1
 
 [Install]
@@ -255,6 +255,60 @@ def handle_gui_service_command(
         )
         return 0
 
+    if action == "restart":
+        if not path_file.exists():
+            err_msg = f"Service not installed at {path_file}. Run 'agyis gui --service install' first."
+            _emit_gui_service_msg(
+                json_output,
+                {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": err_msg},
+                err_msg,
+                err=True,
+            )
+            return 1
+        try:
+            res_stop = systemctl_fn(["stop", GUI_PATH_UNIT])
+            if res_stop.returncode != 0:
+                err_txt = (res_stop.stderr or "").strip()
+                lower_err = err_txt.lower()
+                if not any(tok in lower_err for tok in ("not loaded", "does not exist", "not found", "no such file")):
+                    err = err_txt or f"stop failed with exit code {res_stop.returncode}"
+                    _emit_gui_service_msg(
+                        json_output,
+                        {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": err},
+                        f"Failed to stop service: {err}",
+                        err=True,
+                    )
+                    return 1
+            for sc_args, label in (
+                (["daemon-reload"], "reload systemd daemon"),
+                (["start", GUI_PATH_UNIT], f"start {GUI_PATH_UNIT}"),
+            ):
+                res = systemctl_fn(sc_args)
+                if res.returncode != 0:
+                    err = res.stderr.strip() or f"{sc_args[0]} failed with exit code {res.returncode}"
+                    _emit_gui_service_msg(
+                        json_output,
+                        {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": err},
+                        f"Failed to {label}: {err}",
+                        err=True,
+                    )
+                    return 1
+        except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
+            _emit_gui_service_msg(
+                json_output,
+                {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": str(exc)},
+                f"Failed to restart service: {exc}",
+                err=True,
+            )
+            return 1
+
+        _emit_gui_service_msg(
+            json_output,
+            {"service": "antigravity-trajectory", "action": "restart", "success": True},
+            "● Restarted antigravity-trajectory.path monitor",
+        )
+        return 0
+
     if action == "uninstall":
         warnings: List[str] = []
         for sc_args in (
@@ -304,5 +358,5 @@ def handle_gui_service_command(
         )
         return 0
 
-    sys.stderr.write(f"✕ Unknown service action '{action}'. Choose from: install, status, start, stop, uninstall.\n")
+    sys.stderr.write(f"✕ Unknown service action '{action}'. Choose from: install, status, start, stop, restart, uninstall.\n")
     return 1
