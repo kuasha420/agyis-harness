@@ -6,7 +6,7 @@
 # Agyis Harness — Developer & Architecture Guide
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
-**Version**: `1.2.1` (`2026-11-29`)  
+**Version**: `1.2.2` (`2026-11-29`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---
@@ -38,7 +38,7 @@ agyis-harness/
 │   ├── remote/               # ControlMaster SSH multiplexing & compact triage (<2KB)
 │   ├── rules/                # Curated agent governance (Codex v2: PSL-INV-001..008 + PSL-RE-001; slim Prettier-clean `universal_agents.md`)
 │   ├── runtime/              # Diagnostics, `engine_checks.py` (`engines`/`packageManager`), `healing.py`, hygiene checks, AFF
-│   ├── skills/               # 34 modular skills (incl. `specialist-roles`, `crosstalk`, `pause`, `resume`; `>100` L carry ToC, `<24,576` B cap; `.agents/skills/` symlinks)
+│   ├── skills/               # 35 modular skills (incl. `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`; `>100` L carry ToC, `<24,576` B cap; `.agents/skills/` symlinks)
 │   ├── subagents/            # Routing (`routing.py`), liveness, truth, succession, spec & scaffolding
 │   ├── telemetry/            # Session harvester, hub sync client & systemd user daemon
 │   ├── ux/                   # Generative UI widget renderer & validated deep-link pills (`assets/` via importlib.resources)
@@ -47,7 +47,7 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–035`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 131 test_*.py + 4 e2e/test_*.py hermetic suites (135 total)
+└── tests/                    # [THE PROJECT] 134 test_*.py + 4 e2e/test_*.py hermetic suites (138 total)
 ```
 
 ### Key Non-Negotiable Architecture Rules

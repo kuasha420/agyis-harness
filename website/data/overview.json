@@ -23,7 +23,7 @@
   },
   "workspace_inventory": {
     "skills": {
-      "count": 34,
+      "count": 35,
       "names": [
         "agent-builder",
         "audio-ops",
@@ -36,6 +36,7 @@
         "graceful-parking",
         "media-ops",
         "milestone-handoff",
+        "onboard",
         "pause",
         "powerloss-resume",
         "psl-audit-toolkit",
@@ -96,8 +97,8 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 164,
-      "scanned_assets": 16,
+      "scanned_files": 203,
+      "scanned_assets": 20,
       "defects_count": 0
     }
   }

@@ -494,7 +494,7 @@ const ARCHITECTURAL_ROLE_PRESETS = {
   cleanroom: ["re-ops"],
 };
 
-// Ground-truth 34 workspace skills verified against overview.json.workspace_inventory.skills.names
+// Ground-truth 35 workspace skills verified against overview.json.workspace_inventory.skills.names
 const SKILL_CATALOG = {
   "agent-builder": { category: "workflow", desc: "Role prompt guidance and legacy custom-agent validator warning against 2.6-4x .md quota multipliers (#1890)." },
   "audio-ops": { category: "ops", desc: "PipeWire, WirePlumber, Bluetooth audio codecs, wpctl sink diagnostics, and EBU R128 loudnorm normalization." },
@@ -507,6 +507,7 @@ const SKILL_CATALOG = {
   "graceful-parking": { category: "workflow", desc: "Zero-kill multi-agent swarm parking, context checkpoint handoff, and deterministic resumption under token pressure." },
   "media-ops": { category: "ops", desc: "Native stream acquisition (yt-dlp impersonation ladder) and lossless ffmpeg transforms with hardware acceleration probes." },
   "milestone-handoff": { category: "workflow", desc: "Milestone completion protocol, ledger compaction (<50 lines), roadmap alignment, and fresh session reset criteria." },
+  "onboard": { category: "workflow", desc: "Guided 5-stage workspace onboarding (/onboard), visual preflight card (onboard_preflight.html), and fail-closed permissioned-github issue reporting." },
   "pause": { category: "workflow", desc: "Zero-kill /pause execution suspension runbook enforcing pause_gate.json, subagent quiescence handshakes, PARKED_STATE.md, and checkpoints." },
   "powerloss-resume": { category: "workflow", desc: "Non-destructive disaster recovery runbook for resuming workspaces after power outages or workstation crashes." },
   "psl-audit-toolkit": { category: "telemetry", desc: "Empirical telemetry analysis toolkit for session performance, failure classification, loop detection, and harness tuning." },

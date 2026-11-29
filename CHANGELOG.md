@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.2] - 2026-11-29
+
+### Features & Architecture
+- feat(onboard,skills): add native `/onboard` skill (`harness/skills/onboard/SKILL.md`, `references/gotchas-and-issue-reporting.md`, `.agents/skills/onboard`, `GROUP_PRESETS`, expanding modular skills to `35` alongside `0` shipped custom `.md` agents / `9` `1x` role playbooks), visual preflight widget (`harness/ux/onboard_widget.py`, `harness/ux/assets/onboard_preflight.html`), and diagnostic issue reporter (`harness/delivery/onboard_report.py`) supporting `--diagnose`, `--report`, `--mre` (`synthesize_mre_snippet`), fail-closed `private` visibility scrubbing, `.dirtyroom/` `dirtyroom_leakage` hard block, and `permissioned-github` `--submit-issue`
+- feat(ux,status,skills): deliver Wave 2 Tiered UX (`harness/commands/status.py`, `harness/ux/status_widget.py`, `harness/ux/assets/status_board.html`) with `agyis status --widget` (`--surface`, `--artifact-dir`, `--write`), `NO_COLOR=1` alignment, `SessionStart` hook descriptions (`_load_live_hooks_summary()`), and Desktop `<agent-embed>` vs CLI plain-Unicode updates across `cockpit-director`, `milestone-handoff`, `pause`, `resume`, and `graceful-parking`
+- feat(project,cli): extract `harness/cli_parsers_project.py` (`harness/cli_parsers_core.py`, `harness/cli_parsers_ops.py`) and add `agyis project ensure --update` (plus `agyis onboard --update-project`), upgrading legacy bare `folderUri` entries to `gitFolder`, refreshing `defaultBranch`, and enforcing single-folder precedence (`_prefer_single_folder`) on path/name resolution (`harness/delivery/projects.py`)
+
+### Bug Fixes & Hardening
+- fix(gui,systemd): emit unquoted `WorkingDirectory` for `systemd 262`, add `agyis gui --service restart` (`harness/gui/systemd.py`), refine `--no-popup` lightweight stub injection (`harness/commands/gui.py`), bound `load_conversation_trajectory()` inline subagents (`MAX_INLINE_SUBAGENTS = 8`, `MAX_INLINE_SUBAGENT_BYTES = 8 * 1024 * 1024` in `harness/gui/trajectory_hud.py`), and prioritize `div[data-testid="conversation-view"][data-cascade-id]` over subagent buttons in Antigravity `v2.36.0` (`harness/gui/assets/{hud,hotkey}.js`)
+- fix(rules,hooks): strip previously relocated legacy `v1.0.x` boilerplate after `<!-- End AGYIS-HARNESS -->` (`_strip_legacy_relocated_from_after` in `harness/delivery/rules_inject.py`), honor `PLUGIN_DATA` CID-scoped sticky role lookups across `drift_guards.py` and `role_lineage.py`, and preserve post-compaction root coordinator (`ROLE_FLIGHT_DIRECTOR` / `ROLE_SWARM_ORCHESTRATOR`) continuity in `harness/hooks/role_pinning.py` and `harness/hooks/pre_invocation_hook.py`
+
+### Documentation & Website
+- docs(release): reconcile `README.md`, `roadmap.md`, `CHANGELOG.md`, `docs/taxonomy/project-ledger.md`, `docs/{user_guide,developer_guide}.md`, `docs/runbooks/repo-onboarding.md`, `docs/official-specs/{cli-palette,platform-surface-mapping,testing-contracts}.md`, `docs/adr/README.md`, `harness/rules/AGENTS.md`, `harness/skills/{psl-stack-python,subagent-router,specialist-roles}/`, `website/**/*.html`, `website/cognitive/cognitive.js`, `website/data/overview.json`, and `v1.2.2` Open Graph cards (`2,768` hermetic tests across `138` modules, `31` logical subcommands / `32` subparsers, `35` modular skills, `0` shipped custom `.md` agents)
+
+---
+
 ## [1.2.1] - 2026-11-29
 
 ### Architecture & Quota Optimization (`1x` Standard Rate)
@@ -642,7 +658,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/kuasha420/agyis-harness/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/kuasha420/agyis-harness/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/kuasha420/agyis-harness/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/kuasha420/agyis-harness/compare/v1.1.1...v1.1.2
