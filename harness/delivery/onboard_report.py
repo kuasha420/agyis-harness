@@ -28,7 +28,11 @@ from typing import Any, Dict, List, Mapping, Optional, Set, Tuple, Union
 
 from harness.delivery.git_topology import GitTopology, GitTopologyProbe
 from harness.runtime.engine_checks import check_package_engines
-from harness.runtime.hygiene_checks import check_duplicate_skills, check_hooks_health
+from harness.runtime.hygiene_checks import (
+    check_duplicate_skills,
+    check_hooks_health,
+    check_workspace_readiness,
+)
 from harness.telemetry.redaction import sanitize_crosstalk_payload
 
 DEFAULT_TARGET_REPO = "kuasha420/agyis-harness"
@@ -193,6 +197,7 @@ def collect_onboard_diagnostics(
         engine_chk = {"status": "SKIPPED", "details": "Doctor checks skipped."}
         dup_skills = {"status": "SKIPPED", "duplicates": []}
         hooks_chk = {"status": "SKIPPED", "failures": []}
+    readiness = check_workspace_readiness(subproject_path, git_root=ws)
 
     return {
         "collected_at": datetime.now(timezone.utc).isoformat(),
@@ -216,6 +221,8 @@ def collect_onboard_diagnostics(
             "duplicate_skills": dup_skills,
             "hooks_health": hooks_chk,
         },
+        "readiness": readiness,
+        "readiness_warnings": list(readiness.get("warnings") or []),
         "topology": topology_dict,
         "test_manifest": _read_test_manifest_summary(subproject_path),
         "last_failure_trace": str(last_failure_trace) if last_failure_trace else None,
@@ -381,6 +388,62 @@ def _scrub_private_identifiers(text: str, diagnostics: Mapping[str, Any]) -> Tup
     return cleaned, scrubbed
 
 
+def _mre_manifest_setup(tm: Mapping[str, Any], eng: Mapping[str, Any]) -> str:
+    """Build native minimal manifest setup lines for the diagnosed repository stack."""
+    mtype = str(tm.get("manifest_type") or "").strip().lower()
+    fw = str(tm.get("framework") or "").strip().lower()
+    pm = str(tm.get("package_manager") or "").strip().lower()
+    eng_status = str(eng.get("status") or "SKIPPED")
+
+    if mtype in ("tests", "test") or fw == "unittest":
+        return (
+            '    # Python unittest workspace (tests/)\n'
+            '    (repo / "tests").mkdir(exist_ok=True)\n'
+            '    (repo / "tests" / "test_sample.py").write_text(\n'
+            '        "import unittest\\n\\nclass TestSample(unittest.TestCase):\\n    def test_ok(self):\\n        self.assertTrue(True)\\n",\n'
+            '        encoding="utf-8",\n'
+            '    )'
+        )
+    if mtype in ("pyproject.toml", "setup.py", "setup.cfg", "requirements.txt") or (
+        not mtype and (pm in ("uv", "pip", "poetry", "pdm", "pipenv") or fw in ("pytest", "tox"))
+    ):
+        return '    (repo / "pyproject.toml").write_text(\'[project]\\nname = "mre-repro"\\nversion = "0.1.0"\\n\', encoding="utf-8")'
+    if mtype == "cargo.toml" or pm == "cargo" or fw in ("cargo", "rust"):
+        return '    (repo / "Cargo.toml").write_text(\'[package]\\nname = "mre-repro"\\nversion = "0.1.0"\\nedition = "2021"\\n\', encoding="utf-8")'
+    if mtype == "go.mod" or pm == "go" or fw in ("go", "gotest"):
+        return '    (repo / "go.mod").write_text("module example.com/mre-repro\\n\\ngo 1.22\\n", encoding="utf-8")'
+    if mtype == "makefile" or pm == "make" or fw == "make":
+        return '    (repo / "Makefile").write_text("test:\\n\\t@echo ok\\n", encoding="utf-8")'
+
+    is_node = mtype == "package.json" or (
+        mtype not in ("pyproject.toml", "cargo.toml", "makefile", "go.mod")
+        and (pm in ("npm", "pnpm", "yarn", "bun") or fw in ("vitest", "jest", "mocha", "ava", "playwright", "node:test", "bun:test", "bun"))
+    )
+    if not is_node:
+        return "    # No manifest setup required"
+
+    pkg_obj: Dict[str, Any] = {"name": "mre-repro"}
+    if eng_status in ("WARNING", "ERROR"):
+        raw_pm = eng.get("package_manager")
+        if isinstance(raw_pm, str) and raw_pm.strip():
+            pkg_obj["packageManager"] = raw_pm.strip()
+        engines_map: Dict[str, str] = {}
+        for chk in eng.get("checks") or []:
+            if not isinstance(chk, Mapping):
+                continue
+            if chk.get("source") == "packageManager" and "packageManager" not in pkg_obj:
+                req = chk.get("required")
+                if isinstance(req, str) and "@" in req:
+                    pkg_obj["packageManager"] = req
+                elif chk.get("tool") and chk.get("installed"):
+                    pkg_obj["packageManager"] = f"{chk['tool']}@{chk['installed']}"
+            elif chk.get("source") == "engines" and chk.get("tool") and chk.get("required"):
+                engines_map[str(chk["tool"])] = str(chk["required"])
+        if engines_map:
+            pkg_obj["engines"] = engines_map
+    return f'    (repo / "package.json").write_text({json.dumps(pkg_obj)!r}, encoding="utf-8")'
+
+
 def synthesize_mre_snippet(diagnostics: Mapping[str, Any], *, visibility: str = "private") -> str:
     """Synthesize a standalone, non-proprietary `tempfile.TemporaryDirectory()` MRE snippet."""
     topo = diagnostics.get("topology") if isinstance(diagnostics.get("topology"), Mapping) else {}
@@ -388,19 +451,10 @@ def synthesize_mre_snippet(diagnostics: Mapping[str, Any], *, visibility: str = 
     doctor = diagnostics.get("doctor_checks") if isinstance(diagnostics.get("doctor_checks"), Mapping) else {}
     eng = doctor.get("engine_checks") if isinstance(doctor.get("engine_checks"), Mapping) else {}
 
-    framework = str(tm.get("framework") or "unittest")
-    pkg_mgr = str(tm.get("package_manager") or "none")
+    framework = str(tm.get("framework") or "none")
     branch = str(topo.get("current_branch") or "main")
     eng_status = str(eng.get("status") or "SKIPPED")
-
-    pkg_setup = ""
-    if pkg_mgr != "none":
-        pkg_setup = (
-            '    (repo / "package.json").write_text(\n'
-            f'        \'{{"name": "mre-repro", "packageManager": "{pkg_mgr}@10.0.0"}}\',\n'
-            '        encoding="utf-8",\n'
-            "    )\n"
-        )
+    manifest_setup = _mre_manifest_setup(tm, eng)
 
     lines = [
         "```python",
@@ -417,7 +471,7 @@ def synthesize_mre_snippet(diagnostics: Mapping[str, Any], *, visibility: str = 
         '    subprocess.run(["git", "config", "user.name", "MRE"], cwd=repo, check=True)',
         '    subprocess.run(["git", "config", "user.email", "mre-local"], cwd=repo, check=True)',
         '    (repo / "README.md").write_text("# MRE\\n", encoding="utf-8")',
-        pkg_setup.rstrip("\n") if pkg_setup else "    # No JS manifest setup required",
+        manifest_setup,
         '    subprocess.run(["git", "add", "."], cwd=repo, check=True)',
         '    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True)',
         "    rc = cmd_onboard(repo, dry_run=True, json_output=True)",

@@ -529,6 +529,118 @@ def _dedup_relocated_against_outside(
     return kept
 
 
+_HARNESS_BUILTIN_CMD_RE = re.compile(
+    r"^(?:agyis\s+(?:test|verify|audit|doctor|status|clean|skills|rules|agents|subagents|"
+    r"cockpit|router|ladder|checkpoint|crosstalk|remote|sync|onboard|init|harmonize|"
+    r"install|uninstall|project|release|gui|re)\b|psl\s+|\./agyis\b|"
+    r"python3\s+-m\s+harness\.cli\b|rm\s+-rf\s+\.next/|python3\s+-c\s+[\"']from\s+harness\.)",
+    re.IGNORECASE,
+)
+
+
+def _split_cmd_and_comment(raw_line: str) -> Tuple[str, str]:
+    """Split a shell command dictionary line into `(normalized_cmd, description)`."""
+    stripped = raw_line.strip()
+    in_s, in_d = False, False
+    for idx, ch in enumerate(stripped):
+        if ch == "'" and not in_d:
+            in_s = not in_s
+        elif ch == '"' and not in_s:
+            in_d = not in_d
+        elif ch == "#" and not in_s and not in_d and idx > 0 and stripped[idx - 1].isspace():
+            return " ".join(stripped[:idx].split()), " ".join(stripped[idx + 1 :].split())
+    return " ".join(stripped.split()), ""
+
+
+def _find_cmd_dict_fence(lines: List[str]) -> Optional[Tuple[int, int]]:
+    """Return `(start_idx, end_idx)` of the first fenced block under Command Dictionary."""
+    in_sec, fence_ch, fence_len, start_idx = False, None, 0, None
+    for idx, line in enumerate(lines):
+        fence_m = _FENCE_OPEN_RE.match(line)
+        if fence_m:
+            marker = fence_m.group(1)
+            if fence_ch is None:
+                fence_ch, fence_len = marker[0], len(marker)
+                if in_sec and start_idx is None:
+                    start_idx = idx
+            elif marker[0] == fence_ch and len(marker) >= fence_len and line.strip() == marker:
+                fence_ch, fence_len = None, 0
+                if in_sec and start_idx is not None:
+                    return start_idx, idx
+        elif fence_ch is None and re.match(r"^##(?!#)\s+\S", line):
+            if in_sec:
+                return None
+            if "command dictionary" in line.lower():
+                in_sec = True
+    return None
+
+
+def _extract_command_entries_from_tagged(inner_text: str) -> List[Tuple[str, str]]:
+    """Extract `(cmd_norm, desc)` pairs from fenced blocks under Command Dictionary headings."""
+    entries: List[Tuple[str, str]] = []
+    for heading, sec_text in _split_level2_sections(inner_text)[1]:
+        if "command dictionary" not in heading.lower():
+            continue
+        sec_lines = sec_text.splitlines()
+        bounds = _find_cmd_dict_fence(sec_lines)
+        if bounds is None:
+            continue
+        for line in sec_lines[bounds[0] + 1 : bounds[1]]:
+            s = line.strip()
+            if s and not s.startswith("#"):
+                cmd_norm, desc = _split_cmd_and_comment(s)
+                if cmd_norm:
+                    entries.append((cmd_norm, desc))
+    return entries
+
+
+def _merge_custom_commands_into_body(body_clean: str, prior_inners: List[str]) -> str:
+    """Merge unrecognized custom command entries/descriptions from prior tagged Command Dictionary."""
+    prior_entries = [
+        (c, d)
+        for inner in prior_inners
+        for c, d in _extract_command_entries_from_tagged(inner)
+        if not _HARNESS_BUILTIN_CMD_RE.match(c)
+    ]
+    if not body_clean or not prior_entries:
+        return body_clean
+
+    lines = body_clean.splitlines()
+    bounds = _find_cmd_dict_fence(lines)
+    if bounds is None:
+        return body_clean
+
+    inner_fence = lines[bounds[0] + 1 : bounds[1]]
+    existing_idx = {}
+    for idx, fline in enumerate(inner_fence):
+        s = fline.strip()
+        if s and not s.startswith("#"):
+            cmd_norm, _ = _split_cmd_and_comment(s)
+            if cmd_norm:
+                existing_idx.setdefault(cmd_norm, idx)
+
+    custom_to_add: List[str] = []
+    seen_custom: set[str] = set()
+    for cmd_norm, desc in prior_entries:
+        if cmd_norm in existing_idx:
+            e_idx = existing_idx[cmd_norm]
+            _, cur_desc = _split_cmd_and_comment(inner_fence[e_idx])
+            if desc and not desc.startswith("Execute ") and (not cur_desc or cur_desc.startswith("Execute ")):
+                inner_fence[e_idx] = f"{cmd_norm:<46} # {desc}".rstrip()
+        elif cmd_norm not in seen_custom:
+            seen_custom.add(cmd_norm)
+            custom_to_add.append(f"{cmd_norm:<46} # {desc}".rstrip() if desc else cmd_norm)
+
+    if custom_to_add:
+        if not any("Custom Workspace Commands" in ln for ln in inner_fence):
+            if inner_fence and inner_fence[-1].strip():
+                inner_fence.append("")
+            inner_fence.append("# ◆ Custom Workspace Commands")
+        inner_fence.extend(custom_to_add)
+
+    return "\n".join([*lines[: bounds[0] + 1], *inner_fence, *lines[bounds[1] :]])
+
+
 def inject_tagged_block_clean(
     existing_content: str,
     block_body: str,
@@ -537,25 +649,32 @@ def inject_tagged_block_clean(
     """Injects block_body inside isolated AGYIS-HARNESS fences and appends relocated sections."""
     normalized = _clean_tag_markers(existing_content or "")
     body_clean = normalize_prettier_markdown(strip_yaml_frontmatter(block_body)).strip()
+
+    matches = list(TAGGED_BLOCK_PATTERN.finditer(normalized))
+    prior_inners: List[str] = []
+    for m in matches:
+        inner = re.sub(
+            r"^<!-- Added by (?:AGYIS|PSL)-HARNESS -->[ \t]*\n?", "", m.group(0)
+        )
+        inner = re.sub(
+            r"\n?[ \t]*<!-- End (?:AGYIS|PSL)-HARNESS -->$", "", inner
+        )
+        prior_inners.append(inner)
+
+    if body_clean and prior_inners:
+        body_clean = _merge_custom_commands_into_body(body_clean, prior_inners)
+
     tagged_block = (
         f"{TAG_START}\n\n{body_clean}\n\n{TAG_END}"
         if body_clean
         else f"{TAG_START}\n{TAG_END}"
     )
 
-    matches = list(TAGGED_BLOCK_PATTERN.finditer(normalized))
-
     if relocated_sections is not None:
         raw_relocated = [s.strip() for s in relocated_sections if s and s.strip()]
     else:
         raw_relocated = []
-        for m in matches:
-            inner = re.sub(
-                r"^<!-- Added by (?:AGYIS|PSL)-HARNESS -->[ \t]*\n?", "", m.group(0)
-            )
-            inner = re.sub(
-                r"\n?[ \t]*<!-- End (?:AGYIS|PSL)-HARNESS -->$", "", inner
-            )
+        for inner in prior_inners:
             _, rel = relocate_custom_tagged_sections(inner)
             raw_relocated.extend(rel)
 

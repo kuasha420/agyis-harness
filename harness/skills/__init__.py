@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 import shutil
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
@@ -350,53 +351,20 @@ def detect_workspace_role(
                 return "desktop_gui"
 
             # Fullstack frameworks
-            if any(
-                f in deps_lower
-                for f in (
-                    "next",
-                    "remix",
-                    "@remix-run/node",
-                    "nuxt",
-                    "@sveltejs/kit",
-                    "astro",
-                )
-            ):
+            if any(f in deps_lower for f in ("next", "remix", "@remix-run/node", "nuxt", "@sveltejs/kit", "astro")):
                 has_frontend = True
                 has_backend = True
 
-            # Frontend libraries
-            if any(
-                f in deps_lower
-                for f in (
-                    "react",
-                    "vue",
-                    "svelte",
-                    "vite",
-                    "tailwindcss",
-                    "@angular/core",
-                    "solid-js",
-                    "preact",
-                )
-            ):
+            # Frontend libraries (exclude bare build/CSS tools like vite/tailwindcss)
+            if any(f in deps_lower for f in ("react", "react-dom", "vue", "svelte", "@angular/core", "solid-js", "preact")):
                 has_frontend = True
 
             # Backend libraries
             if any(
                 b in deps_lower
                 for b in (
-                    "express",
-                    "fastify",
-                    "@nestjs/core",
-                    "koa",
-                    "@prisma/client",
-                    "prisma",
-                    "typeorm",
-                    "sequelize",
-                    "mongoose",
-                    "pg",
-                    "mysql2",
-                    "knex",
-                    "sqlite3",
+                    "express", "fastify", "@nestjs/core", "koa", "@prisma/client",
+                    "prisma", "typeorm", "sequelize", "mongoose", "pg", "mysql2", "knex", "sqlite3",
                 )
             ):
                 has_backend = True
@@ -419,26 +387,12 @@ def detect_workspace_role(
 
     if py_text:
         # Desktop GUI
-        if any(
-            gui in py_text
-            for gui in ("pyqt5", "pyqt6", "pyside2", "pyside6", "kivy", "wxpython")
-        ):
+        if any(gui in py_text for gui in ("pyqt5", "pyqt6", "pyside2", "pyside6", "kivy", "wxpython")):
             return "desktop_gui"
         # Backend / Database
         if any(
             be in py_text
-            for be in (
-                "fastapi",
-                "django",
-                "flask",
-                "sqlalchemy",
-                "alembic",
-                "tortoise-orm",
-                "psycopg",
-                "databases",
-                "sqlmodel",
-                "peewee",
-            )
+            for be in ("fastapi", "django", "flask", "sqlalchemy", "alembic", "tortoise-orm", "psycopg", "databases", "sqlmodel", "peewee")
         ):
             has_backend = True
 
@@ -450,13 +404,8 @@ def detect_workspace_role(
             if any(
                 be in go_text
                 for be in (
-                    "gorm.io",
-                    "github.com/gin-gonic/gin",
-                    "github.com/jackc/pgx",
-                    "github.com/jmoiron/sqlx",
-                    "github.com/labstack/echo",
-                    "github.com/go-chi/chi",
-                    "github.com/lib/pq",
+                    "gorm.io", "github.com/gin-gonic/gin", "github.com/jackc/pgx",
+                    "github.com/jmoiron/sqlx", "github.com/labstack/echo", "github.com/go-chi/chi", "github.com/lib/pq",
                 )
             ):
                 has_backend = True
@@ -470,10 +419,7 @@ def detect_workspace_role(
             cargo_text = cargo.read_text(encoding="utf-8", errors="replace").lower()
             if any(gui in cargo_text for gui in ("tauri", "egui", "iced", "slint")):
                 return "desktop_gui"
-            if any(
-                be in cargo_text
-                for be in ("actix-web", "axum", "rocket", "diesel", "sqlx", "sea-orm")
-            ):
+            if any(be in cargo_text for be in ("actix-web", "axum", "rocket", "diesel", "sqlx", "sea-orm")):
                 has_backend = True
         except (OSError, ValueError, TypeError):
             pass
@@ -483,13 +429,8 @@ def detect_workspace_role(
         dc_file = root / compose_name
         if dc_file.is_file():
             try:
-                dc_text = dc_file.read_text(
-                    encoding="utf-8", errors="replace"
-                ).lower()
-                if any(
-                    db in dc_text
-                    for db in ("postgres", "mysql", "mariadb", "mongo", "redis")
-                ):
+                dc_text = dc_file.read_text(encoding="utf-8", errors="replace").lower()
+                if any(db in dc_text for db in ("postgres", "mysql", "mariadb", "mongo", "redis")):
                     has_backend = True
             except (OSError, ValueError, TypeError):
                 pass
@@ -504,24 +445,78 @@ def detect_workspace_role(
     return None
 
 
+def _parse_pnpm_workspace_packages(yaml_path: Path) -> List[str]:
+    """Extract non-empty package globs from pnpm-workspace.yaml `packages:`."""
+    def _strip_comment(raw: str) -> str:
+        in_sq = in_dq = False
+        for idx, ch in enumerate(raw):
+            if ch == "'" and not in_dq:
+                in_sq = not in_sq
+            elif ch == '"' and not in_sq:
+                in_dq = not in_dq
+            elif ch == "#" and not in_sq and not in_dq:
+                return raw[:idx]
+        return raw
+
+    try:
+        lines = yaml_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    packages: List[str] = []
+    in_packages = False
+    for raw_line in lines:
+        cleaned = _strip_comment(raw_line).rstrip()
+        stripped = cleaned.strip()
+        if not stripped:
+            continue
+        if not raw_line[0].isspace():
+            if re.match(r"^packages\s*:", stripped):
+                in_packages = True
+                rest = stripped.split(":", 1)[1].strip()
+                if rest.startswith("[") and rest.endswith("]"):
+                    packages.extend(
+                        v for v in (item.strip().strip("'\"").strip() for item in rest[1:-1].split(",")) if v
+                    )
+                    in_packages = False
+                continue
+            in_packages = False
+            continue
+        if in_packages and stripped.startswith("-"):
+            val = stripped[1:].strip().strip("'\"").strip()
+            if val:
+                packages.append(val)
+    return packages
+
+
+def _read_toml_section(toml_path: Path, *keys: str) -> Optional[Dict[str, Any]]:
+    """Read a nested TOML table if present and valid."""
+    if not toml_path.is_file():
+        return None
+    try:
+        import tomllib
+        node: Any = tomllib.loads(toml_path.read_text(encoding="utf-8", errors="replace"))
+        for key in keys:
+            node = node.get(key) if isinstance(node, dict) else None
+        return node if isinstance(node, dict) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
 def is_monorepo(workspace_root: Path) -> bool:
     """Evaluates whether workspace root exhibits monorepo orchestrator characteristics."""
     root = Path(workspace_root)
-    if (
-        (root / "pnpm-workspace.yaml").is_file()
-        or (root / "turbo.json").is_file()
-        or (root / "lerna.json").is_file()
-        or (root / "nx.json").is_file()
-    ):
+    pnpm_ws = root / "pnpm-workspace.yaml"
+    if pnpm_ws.is_file() and any(not p.startswith("!") for p in _parse_pnpm_workspace_packages(pnpm_ws)):
+        return True
+    if (root / "turbo.json").is_file() or (root / "lerna.json").is_file() or (root / "nx.json").is_file():
         return True
 
     pkg_json = root / "package.json"
     if pkg_json.is_file():
         try:
             import json
-
             data = json.loads(pkg_json.read_text(encoding="utf-8"))
-            if "workspaces" in data:
+            if bool(data.get("workspaces")):
                 return True
         except (OSError, ValueError, TypeError):
             pass
@@ -534,26 +529,20 @@ def is_monorepo(workspace_root: Path) -> bool:
                     return True
             except OSError:
                 pass
-    for toml_name, keys in (("Cargo.toml", ("workspace",)), ("pyproject.toml", ("tool", "uv", "workspace"))):
-        toml_path = root / toml_name
-        if toml_path.is_file():
-            try:
-                import tomllib
-                node: Any = tomllib.loads(toml_path.read_text(encoding="utf-8", errors="replace"))
-                for key in keys:
-                    node = node.get(key) if isinstance(node, dict) else None
-                if isinstance(node, dict):
-                    return True
-            except (OSError, ValueError, TypeError):
-                pass
+    for rel, keys in (
+        ("Cargo.toml", ("workspace",)),
+        ("src-tauri/Cargo.toml", ("workspace",)),
+        ("native/Cargo.toml", ("workspace",)),
+        ("pyproject.toml", ("tool", "uv", "workspace")),
+    ):
+        if _read_toml_section(root / rel, *keys) is not None:
+            return True
     return False
 
 
 def detect_monorepo_stack(workspace_root: Path) -> Tuple[Set[str], Set[str]]:
     """
-    Sweeps child directories at bounded depth 2 across standard monorepo directories:
-    apps/, services/, packages/, modules/.
-
+    Sweeps child directories across standard monorepo dirs and workspace member globs.
     Returns (detected_languages, detected_roles).
     Preserves sub-second execution benchmark by strictly avoiding recursive walks.
     """
@@ -561,34 +550,63 @@ def detect_monorepo_stack(workspace_root: Path) -> Tuple[Set[str], Set[str]]:
     detected_languages: Set[str] = set()
     detected_roles: Set[str] = set()
 
-    # Root manifest check
-    root_lang = detect_workspace_stack(root)
-    if root_lang:
-        detected_languages.add(root_lang)
-    root_role = detect_workspace_role(root)
-    if root_role:
-        detected_roles.add(root_role)
+    def _record(target: Path) -> None:
+        lang = detect_workspace_stack(target)
+        if lang:
+            detected_languages.add(lang)
+        role = detect_workspace_role(target)
+        if role:
+            detected_roles.add(role)
+
+    _record(root)
+    member_dirs: List[Path] = []
+    seen_dirs: Set[Path] = {root.resolve()}
+
+    def _add_glob_dirs(base: Path, patterns: Any) -> None:
+        if not isinstance(patterns, list):
+            return
+        for pat in patterns:
+            if not isinstance(pat, str):
+                continue
+            pat_clean = pat.strip().rstrip("/")
+            if not pat_clean or pat_clean.startswith("!"):
+                continue
+            try:
+                for cand in sorted(base.glob(pat_clean)):
+                    if cand.is_dir() and not cand.name.startswith(".") and cand.name not in ("node_modules", "target", ".venv"):
+                        res = cand.resolve()
+                        if res not in seen_dirs:
+                            seen_dirs.add(res)
+                            member_dirs.append(cand)
+            except OSError:
+                continue
 
     for parent_name in ("apps", "services", "packages", "modules"):
         parent_dir = root / parent_name
-        if not parent_dir.is_dir():
-            continue
+        if parent_dir.is_dir():
+            try:
+                for child in parent_dir.iterdir():
+                    if child.is_dir() and not child.name.startswith("."):
+                        res = child.resolve()
+                        if res not in seen_dirs:
+                            seen_dirs.add(res)
+                            member_dirs.append(child)
+            except OSError:
+                continue
 
-        try:
-            for child in parent_dir.iterdir():
-                if not child.is_dir() or child.name.startswith("."):
-                    continue
+    pnpm_ws = root / "pnpm-workspace.yaml"
+    if pnpm_ws.is_file():
+        _add_glob_dirs(root, _parse_pnpm_workspace_packages(pnpm_ws))
+    for rel in ("Cargo.toml", "src-tauri/Cargo.toml", "native/Cargo.toml"):
+        ws_tbl = _read_toml_section(root / rel, "workspace")
+        if ws_tbl:
+            _add_glob_dirs((root / rel).parent, ws_tbl.get("members"))
+    uv_tbl = _read_toml_section(root / "pyproject.toml", "tool", "uv", "workspace")
+    if uv_tbl:
+        _add_glob_dirs(root, uv_tbl.get("members"))
 
-                lang = detect_workspace_stack(child)
-                if lang:
-                    detected_languages.add(lang)
-
-                role = detect_workspace_role(child)
-                if role:
-                    detected_roles.add(role)
-        except OSError:
-            continue
-
+    for child in member_dirs:
+        _record(child)
     return detected_languages, detected_roles
 
 
@@ -602,6 +620,10 @@ def resolve_skills_to_sync(
 ) -> Optional[List[str]]:
     """Resolve list of skill names to sync based on explicit names, group, stack, or role."""
     resolved: List[str] = []
+    role_norm = role.strip().lower() if isinstance(role, str) and role.strip() else None
+    role_suppressed = role_norm == "none"
+    if role_suppressed:
+        role_norm = None
 
     if skill_names:
         resolved.extend(skill_names)
@@ -634,7 +656,7 @@ def resolve_skills_to_sync(
                     for l in mono_langs:
                         if l in LANGUAGE_RUNTIME_PRESETS:
                             resolved.extend(LANGUAGE_RUNTIME_PRESETS[l])
-                    if role is None:
+                    if not role_norm and not role_suppressed:
                         for r in mono_roles:
                             if r in ARCHITECTURAL_ROLE_PRESETS:
                                 resolved.extend(ARCHITECTURAL_ROLE_PRESETS[r])
@@ -645,7 +667,7 @@ def resolve_skills_to_sync(
                             resolved.extend(LANGUAGE_RUNTIME_PRESETS[detected])
                         elif detected in STACK_PRESETS:
                             resolved.extend(STACK_PRESETS[detected])
-                    if role is None and target_ws:
+                    if not role_norm and not role_suppressed and target_ws:
                         detected_r = detect_workspace_role(target_ws)
                         if detected_r and detected_r in ARCHITECTURAL_ROLE_PRESETS:
                             resolved.extend(ARCHITECTURAL_ROLE_PRESETS[detected_r])
@@ -661,8 +683,7 @@ def resolve_skills_to_sync(
                     f"Unknown stack preset '{stk_norm}'. Choose from: {', '.join(valid_choices)}"
                 )
 
-    if role:
-        role_norm = role.strip().lower()
+    if role_norm:
         if role_norm in ARCHITECTURAL_ROLE_PRESETS:
             resolved.extend(ARCHITECTURAL_ROLE_PRESETS[role_norm])
         else:
@@ -670,7 +691,7 @@ def resolve_skills_to_sync(
                 f"Unknown architectural role '{role}'. Choose from: {', '.join(sorted(ARCHITECTURAL_ROLE_PRESETS.keys()))}"
             )
 
-    if not skill_names and not group and not stack and not role:
+    if not skill_names and not group and not stack and not role_norm and not role_suppressed:
         return None
 
     seen: set[str] = set()
@@ -719,28 +740,16 @@ def sync_skills(
         )
     )
     filter_names = resolve_skills_to_sync(
-        skill_names=skill_names,
-        group=group,
-        stack=stack,
-        role=role,
-        workspace_root=ws_root,
-        subproject=subproject,
+        skill_names=skill_names, group=group, stack=stack, role=role,
+        workspace_root=ws_root, subproject=subproject,
     )
-    norm_filter = (
-        {s.strip().lower().replace("_", "-") for s in filter_names}
-        if filter_names is not None
-        else None
-    )
+    norm_filter = {s.strip().lower().replace("_", "-") for s in filter_names} if filter_names is not None else None
 
     synced: List[Path] = []
     for spec in list_skills(src):
         name_norm = spec.name.lower().replace("_", "-")
         dir_norm = spec.path.parent.name.lower().replace("_", "-")
-        if (
-            norm_filter is not None
-            and name_norm not in norm_filter
-            and dir_norm not in norm_filter
-        ):
+        if norm_filter is not None and name_norm not in norm_filter and dir_norm not in norm_filter:
             continue
 
         dest_dir = dst / spec.path.parent.name

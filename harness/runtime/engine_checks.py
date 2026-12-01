@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 _ENGINE_KEYS = ("node", "pnpm", "yarn")
@@ -132,27 +133,98 @@ def semver_satisfies(version_str: str, range_expr: str) -> bool:
     return False
 
 
-def _probe_cli_version(tool: str) -> Tuple[Optional[str], Optional[str]]:
-    """Locate `tool` on PATH and extract its `--version` string."""
+def _extract_version(stdout: Optional[str], stderr: Optional[str]) -> Optional[str]:
+    """Extract first semver-like token from command stdout/stderr."""
+    combined = f"{stdout or ''} {stderr or ''}".strip()
+    match = _VERSION_OUT_RE.search(combined)
+    return match.group(1) if match else None
+
+
+def _probe_cli_version_detail(
+    tool: str,
+    workspace_root: Optional[Union[str, Path]] = None,
+) -> Dict[str, Any]:
+    """Locate `tool` on PATH, run `--version`, and retry in an isolated tmpdir on workspace config failure."""
     binary = shutil.which(tool)
     if not binary:
-        return None, None
+        return {"binary": None, "version": None, "stderr": None, "fallback_used": False, "workspace_warning": None}
+
+    cwd_arg: Optional[str] = None
+    if workspace_root is not None:
+        ws_path = Path(workspace_root).resolve()
+        if ws_path.is_dir():
+            cwd_arg = str(ws_path)
+
     try:
         proc = subprocess.run(
             [binary, "--version"],
+            cwd=cwd_arg,
             capture_output=True,
             text=True,
             errors="replace",
             timeout=2.0,
             check=False,
         )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"binary": binary, "version": None, "stderr": str(exc), "fallback_used": False, "workspace_warning": None}
+
+    if proc.returncode == 0:
+        return {
+            "binary": binary,
+            "version": _extract_version(proc.stdout, proc.stderr),
+            "stderr": None,
+            "fallback_used": False,
+            "workspace_warning": None,
+        }
+
+    err_text = (proc.stderr or proc.stdout or "").strip() or None
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            retry_proc = subprocess.run(
+                [binary, "--version"],
+                cwd=tmpdir,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=2.0,
+                check=False,
+            )
     except (OSError, subprocess.SubprocessError):
-        return binary, None
-    if proc.returncode != 0:
-        return binary, None
-    combined = f"{proc.stdout or ''} {proc.stderr or ''}".strip()
-    match = _VERSION_OUT_RE.search(combined)
-    return binary, (match.group(1) if match else None)
+        return {"binary": binary, "version": None, "stderr": err_text, "fallback_used": False, "workspace_warning": None}
+
+    if retry_proc.returncode == 0:
+        ver = _extract_version(retry_proc.stdout, retry_proc.stderr)
+        if ver:
+            reason = err_text or f"exit {proc.returncode}"
+            warn = (
+                f"{tool} --version failed inside workspace ({reason}) but resolved {ver} in an isolated directory; "
+                "check workspace config (e.g., pnpm-workspace.yaml)."
+            )
+            return {
+                "binary": binary,
+                "version": ver,
+                "stderr": err_text,
+                "fallback_used": True,
+                "workspace_warning": warn,
+            }
+
+    retry_err = (retry_proc.stderr or retry_proc.stdout or "").strip() or None
+    return {
+        "binary": binary,
+        "version": None,
+        "stderr": err_text or retry_err,
+        "fallback_used": False,
+        "workspace_warning": None,
+    }
+
+
+def _probe_cli_version(
+    tool: str,
+    workspace_root: Optional[Union[str, Path]] = None,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Locate `tool` on PATH and extract its `--version` string."""
+    detail = _probe_cli_version_detail(tool, workspace_root=workspace_root)
+    return detail["binary"], detail["version"]
 
 
 def _hints_for_tool(tool: str, constraint: str, pm_spec: Optional[Tuple[str, str]]) -> List[str]:
@@ -245,17 +317,24 @@ def check_package_engines(workspace_root: Union[str, Path]) -> Dict[str, Any]:
             "details": "No engines or packageManager constraints declared in package.json.",
         }
 
-    probed: Dict[str, Tuple[Optional[str], Optional[str]]] = {}
+    probed: Dict[str, Dict[str, Any]] = {}
     checks: List[Dict[str, Any]] = []
     issues: List[str] = []
     fix_hints: List[str] = []
+    workspace_warnings: List[str] = []
     has_error = False
     has_warning = False
 
     for tool, source, req_expr in constraints:
         if tool not in probed:
-            probed[tool] = _probe_cli_version(tool)
-        binary, inst_ver = probed[tool]
+            probed[tool] = _probe_cli_version_detail(tool, workspace_root=ws)
+        probe_info = probed[tool]
+        binary = probe_info["binary"]
+        inst_ver = probe_info["version"]
+        probe_stderr = probe_info.get("stderr")
+        ws_warning = probe_info.get("workspace_warning")
+        if ws_warning and ws_warning not in workspace_warnings:
+            workspace_warnings.append(ws_warning)
         disp_req = pm_str if (source == "packageManager" and pm_str) else req_expr
 
         if not binary:
@@ -263,7 +342,8 @@ def check_package_engines(workspace_root: Union[str, Path]) -> Dict[str, Any]:
             msg = f"Required {tool} binary not found on PATH ({source} requires '{disp_req}')."
         elif not inst_ver:
             chk_status = "WARNING"
-            msg = f"{tool} binary found at {binary}, but version could not be determined ({source} requires '{disp_req}')."
+            err_suffix = f"; stderr: {probe_stderr}" if probe_stderr else ""
+            msg = f"{tool} binary found at {binary}, but version could not be determined ({source} requires '{disp_req}'{err_suffix})."
         elif semver_satisfies(inst_ver, req_expr):
             chk_status = "OK"
             msg = f"{tool} {inst_ver} satisfies {source} '{disp_req}'."
@@ -272,7 +352,7 @@ def check_package_engines(workspace_root: Union[str, Path]) -> Dict[str, Any]:
             target_lbl = f"engines.{tool}" if source == "engines" else "packageManager"
             msg = f"{tool} {inst_ver} does not satisfy {target_lbl} '{disp_req}'."
 
-        checks.append({
+        chk_entry: Dict[str, Any] = {
             "tool": tool,
             "source": source,
             "required": disp_req,
@@ -280,7 +360,12 @@ def check_package_engines(workspace_root: Union[str, Path]) -> Dict[str, Any]:
             "binary": binary,
             "status": chk_status,
             "message": msg,
-        })
+        }
+        if probe_stderr:
+            chk_entry["probe_stderr"] = probe_stderr
+        if ws_warning:
+            chk_entry["workspace_warning"] = ws_warning
+        checks.append(chk_entry)
         if chk_status != "OK":
             issues.append(msg)
             if chk_status == "ERROR":
@@ -293,6 +378,8 @@ def check_package_engines(workspace_root: Union[str, Path]) -> Dict[str, Any]:
 
     status = "ERROR" if has_error else ("WARNING" if has_warning else "OK")
     details = "; ".join(issues) if issues else f"All {len(checks)} package.json engine constraint(s) satisfied."
+    if workspace_warnings:
+        details = f"{details} Workspace config note: {'; '.join(workspace_warnings)}"
     return {
         "status": status,
         "package_json": str(pkg_path),
@@ -300,5 +387,6 @@ def check_package_engines(workspace_root: Union[str, Path]) -> Dict[str, Any]:
         "checks": checks,
         "issues": issues,
         "fix_hints": fix_hints,
+        "workspace_warnings": workspace_warnings,
         "details": details,
     }

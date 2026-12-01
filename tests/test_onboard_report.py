@@ -105,6 +105,10 @@ class TestOnboardReport(unittest.TestCase):
         self.assertEqual(diag["topology"]["repo_slug"], "acme-corp/secret-proj")
         self.assertTrue(diag["test_manifest"]["exists"])
         self.assertEqual(diag["test_manifest"]["framework"], "vitest")
+        self.assertIn("readiness", diag)
+        self.assertIn("readiness_warnings", diag)
+        self.assertEqual(diag["readiness"]["status"], "OK")
+        self.assertEqual(diag["readiness_warnings"], [])
         self.assertNotIn(".dirtyroom", json.dumps(diag).lower())
 
     def test_detect_target_visibility_and_fail_closed_defaults(self) -> None:
@@ -308,13 +312,80 @@ class TestOnboardReport(unittest.TestCase):
         mre = synthesize_mre_snippet(
             {
                 "topology": {"current_branch": "develop"},
-                "test_manifest": {"framework": "pytest", "package_manager": "uv"},
-                "doctor_checks": {"engine_checks": {"status": "OK"}},
+                "test_manifest": {"framework": "pytest", "package_manager": "uv", "manifest_type": "pyproject.toml"},
+                "doctor_checks": {"engine_checks": {"status": "SKIPPED"}},
             },
             visibility="private",
         )
         self.assertIn("tempfile.TemporaryDirectory()", mre)
+        self.assertIn("pyproject.toml", mre)
+        self.assertIn("[project]", mre)
+        self.assertNotIn("package.json", mre)
+        self.assertNotIn("@10.0.0", mre)
         self.assertNotIn(".dirtyroom", mre.lower())
+
+    def test_synthesize_mre_snippet_native_stacks_and_real_engine_versions(self) -> None:
+        cargo_mre = synthesize_mre_snippet(
+            {"test_manifest": {"manifest_type": "Cargo.toml", "framework": "cargo", "package_manager": "cargo"}}
+        )
+        self.assertIn("Cargo.toml", cargo_mre)
+        self.assertIn("[package]", cargo_mre)
+        self.assertNotIn("package.json", cargo_mre)
+
+        make_mre = synthesize_mre_snippet(
+            {"test_manifest": {"manifest_type": "Makefile", "framework": "make", "package_manager": "make"}}
+        )
+        self.assertIn("Makefile", make_mre)
+        self.assertNotIn("package.json", make_mre)
+
+        go_mre = synthesize_mre_snippet(
+            {"test_manifest": {"manifest_type": "go.mod", "framework": "go", "package_manager": "go"}}
+        )
+        self.assertIn("go.mod", go_mre)
+        self.assertNotIn("package.json", go_mre)
+
+        empty_mre = synthesize_mre_snippet({"doctor_checks": {"engine_checks": {"status": "SKIPPED"}}})
+        self.assertIn("# No manifest setup required", empty_mre)
+        self.assertNotIn("package.json", empty_mre)
+
+        tests_mre = synthesize_mre_snippet(
+            {"test_manifest": {"manifest_type": "tests", "framework": "unittest", "package_manager": "python"}}
+        )
+        self.assertIn("# Python unittest workspace (tests/)", tests_mre)
+        self.assertIn("test_sample.py", tests_mre)
+        self.assertNotIn("package.json", tests_mre)
+        self.assertNotIn("# No manifest setup required", tests_mre)
+
+        test_dir_mre = synthesize_mre_snippet({"test_manifest": {"manifest_type": "test"}})
+        self.assertIn("# Python unittest workspace (tests/)", test_dir_mre)
+        self.assertIn("test_sample.py", test_dir_mre)
+        self.assertNotIn("package.json", test_dir_mre)
+
+        node_ok_mre = synthesize_mre_snippet(
+            {
+                "test_manifest": {"manifest_type": "package.json", "framework": "vitest", "package_manager": "pnpm"},
+                "doctor_checks": {"engine_checks": {"status": "SKIPPED"}},
+            }
+        )
+        self.assertIn("package.json", node_ok_mre)
+        self.assertNotIn("packageManager", node_ok_mre)
+        self.assertNotIn("@10.0.0", node_ok_mre)
+
+        node_warn_mre = synthesize_mre_snippet(
+            {
+                "test_manifest": {"manifest_type": "package.json", "framework": "vitest", "package_manager": "pnpm"},
+                "doctor_checks": {
+                    "engine_checks": {
+                        "status": "ERROR",
+                        "package_manager": "pnpm@9.15.9",
+                        "checks": [{"tool": "node", "source": "engines", "required": ">=22.0.0", "installed": "20.11.0"}],
+                    }
+                },
+            }
+        )
+        self.assertIn("pnpm@9.15.9", node_warn_mre)
+        self.assertIn(">=22.0.0", node_warn_mre)
+        self.assertNotIn("@10.0.0", node_warn_mre)
 
 
 if __name__ == "__main__":

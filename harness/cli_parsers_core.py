@@ -395,6 +395,7 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
         "infra",
         "re",
         "cleanroom",
+        "none",
     ]
 
     # init
@@ -642,6 +643,20 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
         type=Path,
         default=None,
         help="Directory to write rendered onboard_preflight.html widget artifact",
+    )
+    p_onboard.add_argument(
+        "--refresh",
+        "--maintenance",
+        dest="refresh",
+        action="store_true",
+        default=False,
+        help="Re-run onboarding in maintenance/refresh mode with compact diff-only output when unchanged",
+    )
+    p_onboard.add_argument(
+        "--last-failure-trace",
+        type=str,
+        default=None,
+        help="Optional failure trace or stderr tail to attach to --report / --diagnose",
     )
     p_onboard.add_argument(
         "--dry-run",

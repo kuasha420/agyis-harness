@@ -720,6 +720,247 @@ class TestWS2ProbesAndManifestFidelity(unittest.TestCase):
         self.assertEqual(partial_res.manifest_data["tiers"]["tier_1b_affected"]["command"], "make test:diff")
         self.assertEqual(partial_res.manifest_data["tiers"]["tier_2b_full"]["command"], "make test")
 
+        with self.subTest("stack_and_role_propagation_precedence"):
+            self._verify_stack_and_role_propagation()
+        with self.subTest("no_synthetic_pm_test_and_watch_ranking"):
+            self._verify_no_synthetic_pm_test_and_watch_ranking()
+        with self.subTest("pnpm_v10_nested_inheritance_and_cargo_workspace"):
+            self._verify_pnpm_v10_nested_and_cargo_workspace()
+        with self.subTest("python_unittest_and_ui_mounting_parity"):
+            self._verify_python_unittest_and_ui_mounting_parity()
+
+    def _verify_stack_and_role_propagation(self):
+        ws = self.ws / "prop_ws"
+        ws.mkdir()
+        (ws / "package.json").write_text(
+            json.dumps({"name": "web-app", "dependencies": {"react": "^19.0.0"}, "scripts": {"test": "vitest run"}}),
+            encoding="utf-8",
+        )
+        auto_res = harmonize_test_runners(ws, dry_run=True)
+        self.assertEqual(auto_res.manifest_data["stack"], "typescript")
+        self.assertEqual(auto_res.manifest_data["role"], "frontend")
+
+        (ws / ".agyis").mkdir()
+        (ws / ".agyis" / "config.json").write_text(
+            json.dumps({"stack": "custom-ts", "role": "fullstack"}),
+            encoding="utf-8",
+        )
+        cfg_res = harmonize_test_runners(ws, dry_run=False, apply=True, mutate_package_json=False)
+        self.assertEqual(cfg_res.manifest_data["stack"], "custom-ts")
+        self.assertEqual(cfg_res.manifest_data["role"], "fullstack")
+
+        exp_res = harmonize_test_runners(
+            ws, dry_run=False, apply=True, mutate_package_json=False, stack="python", role="backend"
+        )
+        written = json.loads((ws / ".agyis" / "test_manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(exp_res.audit.detected_stack, "python")
+        self.assertEqual(exp_res.audit.detected_role, "backend")
+        self.assertEqual(written["stack"], "python")
+        self.assertEqual(written["role"], "backend")
+
+        none_res = harmonize_test_runners(ws, dry_run=True, mutate_package_json=False, role="none")
+        self.assertIsNone(none_res.audit.detected_role)
+        self.assertIsNone(none_res.manifest_data["role"])
+
+    def _verify_no_synthetic_pm_test_and_watch_ranking(self):
+        from harness.commands.onboard_gates import run_onboard_test_manifest_sync, run_onboard_verification
+        from harness.discovery_manifest import detect_node_runner_command, resolve_manifest_full_command
+        from harness.harmonize.test_probes import build_secondary_runners_map, resolve_node_manifest_commands
+
+        no_test_ws = self.ws / "no_test_yarn"
+        no_test_ws.mkdir()
+        (no_test_ws / "yarn.lock").write_text("", encoding="utf-8")
+        (no_test_ws / "package.json").write_text(
+            json.dumps({"name": "site", "scripts": {"build": "vite build"}}),
+            encoding="utf-8",
+        )
+
+        sync_res = run_onboard_test_manifest_sync(no_test_ws, dry_run=False)
+        self.assertTrue(sync_res["generated"])
+        self.assertIsNone(sync_res["tiers"]["tier_2b_full"]["command"])
+        self.assertFalse(sync_res["tiers"]["tier_2b_full"]["supported"])
+        manifest = json.loads((no_test_ws / ".agyis" / "test_manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["status"], "no_test_script")
+        self.assertIsNone(resolve_manifest_full_command(no_test_ws))
+
+        verify_res = run_onboard_verification(no_test_ws, dry_run=False)
+        self.assertTrue(verify_res["passed"])
+        self.assertTrue(verify_res["skipped"])
+        self.assertEqual(verify_res["status"], "no_test_script")
+        self.assertEqual(verify_res["reason"], "no_test_script")
+
+        # Non-Python test surface with actual test files and no runner still fails verification
+        unconfigured_test_ws = self.ws / "unconfigured_test_files"
+        unconfigured_test_ws.mkdir()
+        (unconfigured_test_ws / "package.json").write_text(json.dumps({"name": "app"}), encoding="utf-8")
+        (unconfigured_test_ws / "app.test.ts").write_text("test('x', () => {})\n", encoding="utf-8")
+        fail_verify = run_onboard_verification(unconfigured_test_ws, dry_run=False)
+        self.assertFalse(fail_verify["passed"])
+        self.assertEqual(fail_verify["status"], "no_executable_runner")
+
+        sec_map = build_secondary_runners_map(
+            self.ws,
+            [{"manifest_type": "no_test_yarn/package.json", "manifest_path": str(no_test_ws / "package.json"), "test_framework": "node--test", "package_manager": "yarn"}],
+            {"diff_command": "pytest", "affected_command": "pytest", "full_command": "pytest", "watch_command": "pytest"},
+            assume_scripts_injected=False,
+        )
+        self.assertIsNone(sec_map["no_test_yarn/package.json"]["full"])
+        self.assertEqual(sec_map["no_test_yarn/package.json"]["status"], "no_test_script")
+
+        rank_ws = self.ws / "rank_watch"
+        rank_ws.mkdir()
+        (rank_ws / "pnpm-lock.yaml").write_text("", encoding="utf-8")
+        (rank_ws / "package.json").write_text(json.dumps({
+            "scripts": {"test": "vitest", "test:run": "vitest run", "test:ci": "vitest run --reporter=dot"}
+        }), encoding="utf-8")
+        self.assertEqual(detect_node_runner_command(rank_ws), "pnpm test:ci")
+        _, _, _, full_cmd, _ = resolve_node_manifest_commands(
+            "pnpm", "vitest", False, {"test": "vitest", "test:run": "vitest run", "test:ci": "vitest run --reporter=dot"}, False
+        )
+        self.assertEqual(full_cmd, "pnpm test:ci")
+
+        (rank_ws / "package.json").write_text(json.dumps({
+            "scripts": {"test": "jest --watch", "test:run": "jest"}
+        }), encoding="utf-8")
+        self.assertEqual(detect_node_runner_command(rank_ws), "pnpm test:run")
+
+        (rank_ws / "package.json").write_text(json.dumps({
+            "scripts": {"test": "playwright test --ui", "test:full": "playwright test"}
+        }), encoding="utf-8")
+        self.assertEqual(detect_node_runner_command(rank_ws), "pnpm test:full")
+
+        (rank_ws / "package.json").write_text(json.dumps({
+            "scripts": {"test": "vitest run", "test:ci": "vitest run --coverage"}
+        }), encoding="utf-8")
+        self.assertEqual(detect_node_runner_command(rank_ws), "pnpm test")
+
+    def _verify_pnpm_v10_nested_and_cargo_workspace(self):
+        from harness.discovery import resolve_affected_tests
+        from harness.skills import is_monorepo
+
+        single_pnpm = self.ws / "pnpm_v10_single"
+        single_pnpm.mkdir()
+        (single_pnpm / "pnpm-workspace.yaml").write_text("ignoredBuiltDependencies:\n  - esbuild\n", encoding="utf-8")
+        (single_pnpm / "package.json").write_text(json.dumps({"name": "solo", "scripts": {"test": "vitest run"}}), encoding="utf-8")
+        self.assertFalse(is_monorepo(single_pnpm))
+
+        mono = self.ws / "pnpm_turbo_mono"
+        mono.mkdir()
+        (mono / "pnpm-lock.yaml").write_text("", encoding="utf-8")
+        (mono / "pnpm-workspace.yaml").write_text("packages:\n  - 'apps/*'\n", encoding="utf-8")
+        (mono / "turbo.json").write_text("{}", encoding="utf-8")
+        (mono / "package.json").write_text(json.dumps({
+            "name": "root",
+            "scripts": {"test": "turbo run test"},
+            "devDependencies": {"turbo": "^2.0.0", "vitest": "^2.0.0"},
+        }), encoding="utf-8")
+        (mono / "apps" / "web").mkdir(parents=True)
+        (mono / "apps" / "web" / "package.json").write_text(json.dumps({
+            "name": "@app/web",
+            "scripts": {"test:ci": "vitest run"},
+            "dependencies": {"react": "^19.0.0"},
+        }), encoding="utf-8")
+
+        audit = TestHarmonizer(mono).audit()
+        self.assertTrue(audit.is_monorepo)
+        web_sec = next(r for r in audit.secondary_runners if r["manifest_type"] == "apps/web/package.json")
+        self.assertEqual(web_sec["package_manager"], "pnpm")
+        self.assertEqual(web_sec["test_framework"], "vitest")
+        manifest = TestHarmonizer(mono).build_test_manifest(audit, assume_scripts_injected=False)
+        self.assertEqual(manifest["runners"]["apps/web/package.json"]["full"], "pnpm test:ci")
+
+        (mono / "src-tauri" / "crates" / "core").mkdir(parents=True)
+        (mono / "src-tauri" / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\n', encoding="utf-8")
+        (mono / "src-tauri" / "crates" / "core" / "Cargo.toml").write_text('[package]\nname = "core-crate"\n', encoding="utf-8")
+        tauri_manifest = harmonize_test_runners(mono, dry_run=True, mutate_package_json=False).manifest_data
+        self.assertEqual(tauri_manifest["runners"]["cargo"]["full"], "cargo test --manifest-path src-tauri/Cargo.toml --workspace")
+
+        cargo_js = self.ws / "cargo_single_with_js_dirs"
+        (cargo_js / "packages" / "ui").mkdir(parents=True)
+        (cargo_js / "Cargo.toml").write_text('[package]\nname = "cli"\n', encoding="utf-8")
+        cargo_manifest = harmonize_test_runners(cargo_js, dry_run=True, mutate_package_json=False).manifest_data
+        self.assertEqual(cargo_manifest["tiers"]["tier_2b_full"]["command"], "cargo test")
+        self.assertFalse(cargo_manifest["tiers"]["tier_2a_pkg"]["supported"])
+
+        cargo_ws = self.ws / "cargo_ws"
+        (cargo_ws / "crates" / "alpha" / "src").mkdir(parents=True)
+        (cargo_ws / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\n', encoding="utf-8")
+        (cargo_ws / "crates" / "alpha" / "Cargo.toml").write_text('[package]\nname = "alpha-core"\n', encoding="utf-8")
+        res_member = resolve_affected_tests(cargo_ws, modified_files=["crates/alpha/src/lib.rs"])
+        self.assertEqual(res_member.runner_cmd, "cargo test -p alpha-core")
+        res_pkg = resolve_affected_tests(cargo_ws, modified_files=["crates/alpha/src/lib.rs"], pkg="alpha-core")
+        self.assertEqual(res_pkg.runner_cmd, "cargo test -p alpha-core")
+        res_root = resolve_affected_tests(cargo_ws, modified_files=["Cargo.toml"])
+        self.assertEqual(res_root.runner_cmd, "cargo test --workspace")
+
+    def _verify_python_unittest_and_ui_mounting_parity(self):
+        from harness.harmonize.test_probes import detect_python_framework, detect_python_runner_caps
+
+        py_ws = self.ws / "py_setup_unittest"
+        (py_ws / "tests").mkdir(parents=True)
+        (py_ws / "setup.py").write_text("from setuptools import setup\nsetup(name='demo')\n", encoding="utf-8")
+        (py_ws / "tests" / "test_app.py").write_text("import unittest\n", encoding="utf-8")
+        self.assertEqual(detect_python_framework(py_ws), "unittest")
+        py_res = harmonize_test_runners(py_ws, dry_run=True, mutate_package_json=False)
+        self.assertEqual(py_res.audit.manifest_type, "setup.py")
+        self.assertEqual(py_res.audit.test_framework, "unittest")
+        self.assertEqual(py_res.manifest_data["tiers"]["tier_2b_full"]["command"], "python3 -m unittest discover -s tests")
+        self.assertIsNone(py_res.manifest_data["human_loop"]["watch_command"])
+
+        agents_py = self.ws / "py_agents_unittest"
+        agents_py.mkdir()
+        (agents_py / "pyproject.toml").write_text("[project]\nname = 'demo'\n", encoding="utf-8")
+        (agents_py / "AGENTS.md").write_text("Run `python3 -m unittest discover -s tests -v`\n", encoding="utf-8")
+        self.assertEqual(detect_python_framework(agents_py), "unittest")
+        self.assertIsNone(detect_python_runner_caps(agents_py)["watch_command"])
+
+        (agents_py / "pyproject.toml").write_text("[tool.pytest.ini_options]\n", encoding="utf-8")
+        self.assertEqual(detect_python_framework(agents_py), "pytest")
+
+        tauri_ui = self.ws / "tauri_ui"
+        tauri_ui.mkdir()
+        (tauri_ui / "package.json").write_text(json.dumps({
+            "dependencies": {"@tauri-apps/api": "^2.0.0", "react": "^19.0.0"},
+            "devDependencies": {"jest": "^29.0.0"},
+        }), encoding="utf-8")
+        (tauri_ui / "jest.config.js").write_text("module.exports = { testEnvironment: 'jsdom' };\n", encoding="utf-8")
+        tauri_res = harmonize_test_runners(tauri_ui, dry_run=True, mutate_package_json=False)
+        self.assertEqual(tauri_res.audit.detected_role, "desktop_gui")
+        self.assertTrue(tauri_res.manifest_data["ui_mounting"]["detected_frontend"])
+        self.assertEqual(tauri_res.manifest_data["ui_mounting"]["environment"], "jsdom")
+        self.assertEqual(tauri_res.manifest_data["ui_mounting"]["anti_synthetic_score"], "passing")
+
+        comp_lib = self.ws / "comp_lib"
+        (comp_lib / "src").mkdir(parents=True)
+        (comp_lib / "package.json").write_text(json.dumps({
+            "name": "ui-kit",
+            "peerDependencies": {"react": ">=18"},
+            "devDependencies": {"vitest": "^2.0.0"},
+        }), encoding="utf-8")
+        (comp_lib / "src" / "Btn.test.tsx").write_text("// @vitest-environment happy-dom\nexport {};\n", encoding="utf-8")
+        comp_res = harmonize_test_runners(comp_lib, dry_run=True, mutate_package_json=False)
+        self.assertTrue(comp_res.manifest_data["ui_mounting"]["detected_frontend"])
+        self.assertEqual(comp_res.manifest_data["ui_mounting"]["environment"], "happy-dom")
+
+        inline_ws = self.ws / "inline_jest"
+        inline_ws.mkdir()
+        (inline_ws / "package.json").write_text(json.dumps({
+            "dependencies": {"vue": "^3.4.0"},
+            "jest": {"testEnvironment": "jsdom"},
+        }), encoding="utf-8")
+        inline_res = harmonize_test_runners(inline_ws, dry_run=True, mutate_package_json=False)
+        self.assertTrue(inline_res.manifest_data["ui_mounting"]["detected_frontend"])
+        self.assertEqual(inline_res.manifest_data["ui_mounting"]["environment"], "jsdom")
+
+        nested_ui = self.ws / "nested_ui_mono"
+        (nested_ui / "apps" / "web").mkdir(parents=True)
+        (nested_ui / "package.json").write_text(json.dumps({"name": "mono", "workspaces": ["apps/*"]}), encoding="utf-8")
+        (nested_ui / "apps" / "web" / "package.json").write_text(json.dumps({"dependencies": {"svelte": "^5.0.0"}}), encoding="utf-8")
+        (nested_ui / "apps" / "web" / "vitest.config.ts").write_text("export default { test: { environment: 'happy-dom' } };\n", encoding="utf-8")
+        nested_res = harmonize_test_runners(nested_ui, dry_run=True, mutate_package_json=False)
+        self.assertTrue(nested_res.manifest_data["ui_mounting"]["detected_frontend"])
+        self.assertEqual(nested_res.manifest_data["ui_mounting"]["environment"], "happy-dom")
+
 
 if __name__ == "__main__":
     unittest.main()

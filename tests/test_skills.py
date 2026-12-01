@@ -788,6 +788,15 @@ class TestModularSkills(unittest.TestCase):
         (ws_plain / "pyproject.toml").write_text("[project]\nname = 'simple-cli'\n", encoding="utf-8")
         self.assertIsNone(detect_workspace_role(ws_plain))
 
+        with self.subTest("no_bare_vite_tailwind_false_positive"):
+            ws_vite = self.isolated_path / "vite_lib_only"
+            ws_vite.mkdir(parents=True)
+            (ws_vite / "package.json").write_text(
+                json.dumps({"name": "build-tool", "devDependencies": {"vite": "^6.0.0", "tailwindcss": "^4.0.0"}}),
+                encoding="utf-8",
+            )
+            self.assertIsNone(detect_workspace_role(ws_vite))
+
     def test_monorepo_bounded_depth_scanning(self) -> None:
         """detect_monorepo_stack sweeps depth 2 across standard directories and aggregates polyglot stacks."""
         import time
@@ -832,6 +841,35 @@ class TestModularSkills(unittest.TestCase):
         self.assertIn("rust", langs)
         self.assertIn("fullstack", roles)
         self.assertIn("backend", roles)
+
+        with self.subTest("pnpm_v10_and_cargo_workspace_globs"):
+            ws_single = self.isolated_path / "pnpm_v10_single"
+            ws_single.mkdir(parents=True)
+            (ws_single / "pnpm-workspace.yaml").write_text(
+                "ignoredBuiltDependencies:\n  - esbuild\nonlyBuiltDependencies:\n  - sharp\n",
+                encoding="utf-8",
+            )
+            self.assertFalse(is_monorepo(ws_single))
+
+            ws_empty_pkgs = self.isolated_path / "pnpm_empty_pkgs"
+            ws_empty_pkgs.mkdir(parents=True)
+            (ws_empty_pkgs / "pnpm-workspace.yaml").write_text(
+                "packages:\n  # - 'apps/*'\n  - ''\nignoredBuiltDependencies:\n  - esbuild\n",
+                encoding="utf-8",
+            )
+            self.assertFalse(is_monorepo(ws_empty_pkgs))
+
+            ws_cargo_nested = self.isolated_path / "tauri_cargo_ws"
+            (ws_cargo_nested / "src-tauri" / "crates" / "api").mkdir(parents=True)
+            (ws_cargo_nested / "src-tauri" / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\n', encoding="utf-8")
+            (ws_cargo_nested / "src-tauri" / "crates" / "api" / "Cargo.toml").write_text(
+                '[package]\nname = "api"\n[dependencies]\naxum = "0.7"\n',
+                encoding="utf-8",
+            )
+            self.assertTrue(is_monorepo(ws_cargo_nested))
+            c_langs, c_roles = detect_monorepo_stack(ws_cargo_nested)
+            self.assertIn("rust", c_langs)
+            self.assertIn("backend", c_roles)
 
     def test_detect_workspace_stack_with_subproject(self) -> None:
         """detect_workspace_stack targets subproject when specified."""

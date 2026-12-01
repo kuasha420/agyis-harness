@@ -92,6 +92,9 @@ def resolve_skills_for_workspace(
     root_ws = Path(workspace_dir).resolve()
     stk_norm = stack.strip().lower() if stack else None
     role_norm = role.strip().lower() if role else None
+    role_suppressed = role_norm == "none"
+    if role_suppressed:
+        role_norm = None
 
     if role_norm and role_norm not in ARCHITECTURAL_ROLE_PRESETS:
         raise ValueError(
@@ -101,7 +104,7 @@ def resolve_skills_for_workspace(
     if not stk_norm or stk_norm == "auto":
         resolved_skills = resolve_skills_to_sync(
             stack="auto",
-            role=role_norm,
+            role="none" if role_suppressed else role_norm,
             workspace_root=root_ws,
             subproject=subproject,
         )
