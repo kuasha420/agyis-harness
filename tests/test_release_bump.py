@@ -72,7 +72,7 @@ def _populate_rich_release_fixture(root: Path, version: str = "1.1.0", date_str:
     _write_file(
         root,
         "website/brand/svg/og-overlay.svg",
-        f'<svg><text>Version {version}  ·  agyis-harness.io</text></svg>\n',
+        f'<svg><text>Version {version}  ·  kuasha420.github.io/agyis-harness</text></svg>\n',
     )
     backdrop = root / "website" / "assets" / "art" / "og-backdrop-1-0.png"
     backdrop.parent.mkdir(parents=True, exist_ok=True)
@@ -308,7 +308,13 @@ class TestReleaseBump(unittest.TestCase):
         self.assertIn("[1.1.1]: https://github.com/kuasha420/agyis-harness/compare/v1.1.0...v1.1.1", cl_text)
 
         # OG SVG & all 5 website routes updated while preserving Export schema & historical v1.0.0 HEAD
-        self.assertIn("Version 1.1.1  ·  agyis-harness.io", (self.root / "website/brand/svg/og-overlay.svg").read_text(encoding="utf-8"))
+        self.assertIn("Version 1.1.1  ·  kuasha420.github.io/agyis-harness", (self.root / "website/brand/svg/og-overlay.svg").read_text(encoding="utf-8"))
+        # Legacy agyis-harness.io domain also remains supported by _OG_SVG_RULE
+        from harness.delivery.release_bump import _OG_SVG_RULE
+        self.assertEqual(
+            _OG_SVG_RULE[0].sub(_OG_SVG_RULE[1].format(ver="1.1.1"), "Version 1.0.0  ·  agyis-harness.io"),
+            "Version 1.1.1  ·  agyis-harness.io",
+        )
         for rel_html in (
             "website/index.html",
             "website/cognitive/index.html",

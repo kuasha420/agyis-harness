@@ -1,0 +1,986 @@
+{
+  "tool_taxonomy": {
+    "max_agent_tools": 20,
+    "canonical_platform_tools": [
+      "ask_question",
+      "define_subagent",
+      "edit_file",
+      "finish",
+      "generate_image",
+      "invoke_subagent",
+      "list_plugin_accounts",
+      "manage_subagents",
+      "manage_task",
+      "read_file",
+      "run_command",
+      "run_workflow",
+      "schedule",
+      "search_marketplace",
+      "search_web",
+      "send_message",
+      "update_focus",
+      "update_steps",
+      "write_file"
+    ],
+    "swarm_runtime_tools": [
+      "post_message",
+      "read_board",
+      "swarm",
+      "swarm_wait"
+    ],
+    "root_plan_mode_tools": [
+      "enter_plan_mode",
+      "exit_plan_mode"
+    ],
+    "legacy_platform_tool_aliases": {
+      "find_by_name": "run_command",
+      "grep_search": "run_command",
+      "list_dir": "run_command",
+      "list_permissions": "list_plugin_accounts",
+      "multi_replace_file_content": "edit_file",
+      "read_url_content": "search_web",
+      "replace_file_content": "edit_file",
+      "view_file": "read_file",
+      "write_to_file": "write_file"
+    },
+    "antigravity_platform_tools": [
+      "ask_question",
+      "define_subagent",
+      "edit_file",
+      "enter_plan_mode",
+      "exit_plan_mode",
+      "find_by_name",
+      "finish",
+      "generate_image",
+      "grep_search",
+      "invoke_subagent",
+      "list_dir",
+      "list_permissions",
+      "list_plugin_accounts",
+      "manage_subagents",
+      "manage_task",
+      "multi_replace_file_content",
+      "read_file",
+      "read_url_content",
+      "replace_file_content",
+      "run_command",
+      "run_workflow",
+      "schedule",
+      "search_marketplace",
+      "search_web",
+      "send_message",
+      "update_focus",
+      "update_steps",
+      "view_file",
+      "write_file",
+      "write_to_file"
+    ]
+  },
+  "canonical_routes": [
+    {
+      "letter": "A",
+      "alias": "rca",
+      "mnemonic_aliases": [
+        "rca",
+        "bugfix",
+        "bug",
+        "defect",
+        "patch",
+        "investigate",
+        "fix"
+      ],
+      "title": "Bug Report / Test Regression / Silent Failure",
+      "starting_specialist": "investigator",
+      "pipeline_route": "Investigator -> Planner -> Builder -> Reviewer -> Custodian -> Auditor",
+      "mode": "LADDER",
+      "critical_invariants": "Strict Read-Only on Code: Author scratch/reproduce_*.py before writing any fix.",
+      "primary_deliverable": "rca_report.md + reproduce_bug.py",
+      "empirical_precedent": "Live debugging of /compact interceptor bug (Steps 3580\u20133634)",
+      "stage_sequence": [
+        "INVESTIGATION",
+        "PLANNING",
+        "EXECUTION",
+        "CODE_REVIEW",
+        "GIT_CUSTODY",
+        "QA_AUDIT",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": "implementation_plan.md",
+        "reproduction_script": "scratch/reproduce_bug.py",
+        "report_path": "rca_report.md"
+      }
+    },
+    {
+      "letter": "B",
+      "alias": "feature",
+      "mnemonic_aliases": [
+        "feature",
+        "plan",
+        "spec",
+        "milestone",
+        "design"
+      ],
+      "title": "New Feature / Multi-File Milestone",
+      "starting_specialist": "planner",
+      "pipeline_route": "Planner -> Coordinator Lock-In -> Builder -> Reviewer -> Custodian -> Auditor",
+      "mode": "LADDER",
+      "critical_invariants": "Zero Speculative Code: Evaluates contracts and imports without touching source code.",
+      "primary_deliverable": "implementation_plan.md",
+      "empirical_precedent": "Epic #51 Phase 3.1 & Phase 3.3 planning",
+      "stage_sequence": [
+        "PLANNING",
+        "EXECUTION",
+        "CODE_REVIEW",
+        "GIT_CUSTODY",
+        "QA_AUDIT",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": "implementation_plan.md",
+        "reproduction_script": null,
+        "report_path": "plan_summary.md"
+      }
+    },
+    {
+      "letter": "C",
+      "alias": "laser",
+      "mnemonic_aliases": [
+        "laser",
+        "builder",
+        "single",
+        "hotfix",
+        "task"
+      ],
+      "title": "Well-Defined Single-Phase Task",
+      "starting_specialist": "builder",
+      "pipeline_route": "Builder -> Reviewer -> Custodian -> Auditor",
+      "mode": "LADDER",
+      "critical_invariants": "Laser Executioner: Single contiguous replacements (edit_file). Zero scope creep.",
+      "primary_deliverable": "In-flight diff + local test pass",
+      "empirical_precedent": "Native slash command bypass patch (f13e63f)",
+      "stage_sequence": [
+        "EXECUTION",
+        "CODE_REVIEW",
+        "GIT_CUSTODY",
+        "QA_AUDIT",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": null,
+        "reproduction_script": null,
+        "report_path": "diff_summary.md"
+      }
+    },
+    {
+      "letter": "D",
+      "alias": "overhaul",
+      "mnemonic_aliases": [
+        "overhaul",
+        "architect",
+        "refactor",
+        "macro",
+        "cross-module"
+      ],
+      "title": "Cross-Module Architectural Overhaul",
+      "starting_specialist": "architect",
+      "pipeline_route": "Architect (delegates sub-parts) -> Reviewer -> Custodian -> Auditor",
+      "mode": "LADDER",
+      "critical_invariants": "Deep Hybrid Orchestration: Combines implementation with delegation to prevent context bloating past 50k tokens.",
+      "primary_deliverable": "Clean multi-module pull request / diff",
+      "empirical_precedent": "Issue #87 Subagent Ladder domain decoupling (a71c104)",
+      "stage_sequence": [
+        "PLANNING",
+        "EXECUTION",
+        "CODE_REVIEW",
+        "GIT_CUSTODY",
+        "QA_AUDIT",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": "implementation_plan.md",
+        "reproduction_script": null,
+        "report_path": "architecture_overhaul.md"
+      }
+    },
+    {
+      "letter": "E",
+      "alias": "heisenbug",
+      "mnemonic_aliases": [
+        "heisenbug",
+        "flaky",
+        "flake",
+        "concurrency",
+        "intermittent"
+      ],
+      "title": "Heisenbug during Auditor QA Gate",
+      "starting_specialist": "investigator",
+      "pipeline_route": "Auditor (FAIL) -> Investigator (RCA) -> Builder (Fix) -> Reviewer -> Custodian -> Auditor",
+      "mode": "LADDER",
+      "critical_invariants": "Anti-Bypass Invariant: Remediations must re-traverse Hammer review and Custodian commit gate.",
+      "primary_deliverable": "heisenbug_rca.md",
+      "empirical_precedent": "SQLite WAL concurrency contention debugging",
+      "stage_sequence": [
+        "INVESTIGATION",
+        "EXECUTION",
+        "CODE_REVIEW",
+        "GIT_CUSTODY",
+        "QA_AUDIT",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": null,
+        "reproduction_script": "scratch/reproduce_heisenbug.py",
+        "report_path": "heisenbug_rca.md"
+      }
+    },
+    {
+      "letter": "F",
+      "alias": "regression",
+      "mnemonic_aliases": [
+        "regression",
+        "side-effect",
+        "breakage"
+      ],
+      "title": "Obscure Regression during Macro Build",
+      "starting_specialist": "architect",
+      "pipeline_route": "Architect -> Investigator (RCA) -> Architect -> Reviewer -> Custodian -> Auditor",
+      "mode": "LADDER",
+      "critical_invariants": "Architect-to-Investigator Delegation: On mysterious test breakages, pause and delegate RCA instead of guess-editing.",
+      "primary_deliverable": "scratch/reproduce_*.py + rca_report.md",
+      "empirical_precedent": "PreInvocation locked DB handling",
+      "stage_sequence": [
+        "INVESTIGATION",
+        "EXECUTION",
+        "CODE_REVIEW",
+        "GIT_CUSTODY",
+        "QA_AUDIT",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": "implementation_plan.md",
+        "reproduction_script": "scratch/reproduce_regression.py",
+        "report_path": "regression_rca.md"
+      }
+    },
+    {
+      "letter": "G",
+      "alias": "research",
+      "mnemonic_aliases": [
+        "research",
+        "fanout",
+        "explore",
+        "survey",
+        "landscape",
+        "discovery"
+      ],
+      "title": "Multi-Track Parallel Research / Landscape Mapping",
+      "starting_specialist": "coordinator",
+      "pipeline_route": "Coordinator -> Fan-out parallel Planners / Investigators -> Coordinator Synthesis",
+      "mode": "PARALLEL_FANOUT",
+      "critical_invariants": "Context Preservation (ADR-025): Independent research tracks run in parallel contexts without cross-contamination.",
+      "primary_deliverable": "research_synthesis.md / track_*.md",
+      "empirical_precedent": "Epic Research Kickoff (Steps 5\u201317: 4 parallel research tracks)",
+      "stage_sequence": [
+        "PLANNING",
+        "INVESTIGATION",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": null,
+        "reproduction_script": null,
+        "report_path": "research_synthesis.md"
+      }
+    },
+    {
+      "letter": "H",
+      "alias": "cleanroom",
+      "mnemonic_aliases": [
+        "cleanroom",
+        "spec-audit",
+        "gap-ledger",
+        "reverse-engineer"
+      ],
+      "title": "Cleanroom Specification Audit & Gap Ledger",
+      "starting_specialist": "investigator",
+      "pipeline_route": "Investigator (Cleanroom Auditor) -> Coordinator -> Builder / Swarm",
+      "mode": "LADDER",
+      "critical_invariants": "Zero Production Mutation: Evaluates baseline line-by-line against formal ACs. Documents gaps in COMPLETION_LEDGER.md.",
+      "primary_deliverable": "COMPLETION_LEDGER.md",
+      "empirical_precedent": "Issue #83 Route C Baseline Audit (Step 2488)",
+      "stage_sequence": [
+        "INVESTIGATION",
+        "PLANNING",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": null,
+        "reproduction_script": null,
+        "report_path": "COMPLETION_LEDGER.md"
+      }
+    },
+    {
+      "letter": "I",
+      "alias": "merge",
+      "mnemonic_aliases": [
+        "merge",
+        "reconcile",
+        "golden-merge",
+        "cross-branch"
+      ],
+      "title": "Cross-Branch Golden Merge & Reconciliation",
+      "starting_specialist": "architect",
+      "pipeline_route": "Architect (Synthesizer) -> Reviewer -> Custodian -> Auditor",
+      "mode": "LADDER",
+      "critical_invariants": "Hermetic Worktree Isolation: Reconciles divergent branches in dedicated worktree. Runs cross-test matrix.",
+      "primary_deliverable": "Golden commit on unified feature branch",
+      "empirical_precedent": "Epic #51 Phase 3.1 Route A vs Route B Golden Merge (Steps 1505 & 1603)",
+      "stage_sequence": [
+        "EXECUTION",
+        "CODE_REVIEW",
+        "GIT_CUSTODY",
+        "QA_AUDIT",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": "merge_plan.md",
+        "reproduction_script": null,
+        "report_path": "merge_reconciliation.md"
+      }
+    },
+    {
+      "letter": "J",
+      "alias": "victory",
+      "mnemonic_aliases": [
+        "victory",
+        "certification",
+        "dual-audit",
+        "release-gate"
+      ],
+      "title": "Out-of-Band Victory Certification Council",
+      "starting_specialist": "auditor",
+      "pipeline_route": "Auditor (Hermetic Benchmarks) + Reviewer (8 Rules) -> Dual Sign-Off",
+      "mode": "LADDER",
+      "critical_invariants": "Dual-Auditor Gate: Never trust in-band self-certification. Independent auditors evaluate clean committed revision on HEAD.",
+      "primary_deliverable": "victory_audit_report.md",
+      "empirical_precedent": "Route A, B, and C Victory Audits (Steps 993, 2106, 3634, 3781)",
+      "stage_sequence": [
+        "CODE_REVIEW",
+        "QA_AUDIT",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": null,
+        "reproduction_script": null,
+        "report_path": "victory_audit_report.md"
+      }
+    },
+    {
+      "letter": "K",
+      "alias": "governance",
+      "mnemonic_aliases": [
+        "governance",
+        "issues",
+        "curation",
+        "epic",
+        "github",
+        "custodian"
+      ],
+      "title": "Milestone Governance & GitHub Issue Curation",
+      "starting_specialist": "custodian",
+      "pipeline_route": "Flight Director / Coordinator -> Custodian (Issue Formulation & Epic Sync via gh CLI)",
+      "mode": "LADDER",
+      "critical_invariants": "Zero Repository Document Pollution (AC5): Strictly zero scratch notes in git tree; deterministic CLI execution via gh.",
+      "primary_deliverable": "GitHub Issues + Parent Epic Tracking Comment",
+      "empirical_precedent": "Phase 3.3 GitHub Issue Harmonizer (Step 2095: Created #83, #84, #85 and synced Epic #51)",
+      "stage_sequence": [
+        "PLANNING",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": null,
+        "reproduction_script": null,
+        "report_path": "milestone_governance_report.md"
+      }
+    },
+    {
+      "letter": "L",
+      "alias": "fuzz",
+      "mnemonic_aliases": [
+        "fuzz",
+        "adversarial",
+        "stress",
+        "hardening"
+      ],
+      "title": "Adversarial Fuzzing & Stress Hardening Battery",
+      "starting_specialist": "builder",
+      "pipeline_route": "Investigator (Fuzzing Vectors) -> Builder (Adversarial Tests) -> Reviewer -> Custodian -> Auditor",
+      "mode": "LADDER",
+      "critical_invariants": "Zero Error Swallowing & Sub-Second SLA: Concurrency lock timeout <=0.5s, schema corruption tests must fail-open cleanly.",
+      "primary_deliverable": "tests/test_*_adversarial.py",
+      "empirical_precedent": "Route C Carrier-Grade Hardening (Step 2990: 4 adversarial hardening vectors)",
+      "stage_sequence": [
+        "INVESTIGATION",
+        "EXECUTION",
+        "CODE_REVIEW",
+        "GIT_CUSTODY",
+        "QA_AUDIT",
+        "PROMOTION"
+      ],
+      "default_artifacts": {
+        "plan_path": null,
+        "reproduction_script": "scratch/fuzz_vector.py",
+        "report_path": "hardening_report.md"
+      }
+    }
+  ],
+  "presets": {
+    "language_runtime": {
+      "typescript": [
+        "psl-stack-typescript",
+        "psl-test-node"
+      ],
+      "node": [
+        "psl-stack-typescript",
+        "psl-test-node"
+      ],
+      "javascript": [
+        "psl-stack-typescript",
+        "psl-test-node"
+      ],
+      "python": [
+        "psl-stack-python",
+        "psl-test-python"
+      ],
+      "rust": [
+        "psl-test-cargo",
+        "psl-stack-systems",
+        "psl-stack-shell"
+      ],
+      "cargo": [
+        "psl-test-cargo",
+        "psl-stack-systems",
+        "psl-stack-shell"
+      ],
+      "go": [
+        "psl-test-go"
+      ],
+      "systems": [
+        "psl-stack-systems",
+        "psl-stack-shell"
+      ],
+      "shell": [
+        "psl-stack-shell"
+      ]
+    },
+    "architectural_role": {
+      "backend": [
+        "psl-stack-backend",
+        "db-ops"
+      ],
+      "frontend": [],
+      "fullstack": [
+        "psl-stack-backend",
+        "db-ops"
+      ],
+      "mobile": [],
+      "desktop_gui": [
+        "display-ops"
+      ],
+      "cli": [],
+      "library": [],
+      "media": [
+        "media-ops"
+      ],
+      "audio": [
+        "audio-ops"
+      ],
+      "infra": [
+        "remote-ops",
+        "sec-forensics",
+        "storage-ops"
+      ],
+      "re": [
+        "re-ops"
+      ],
+      "cleanroom": [
+        "re-ops"
+      ]
+    },
+    "groups": {
+      "stack": [
+        "psl-stack-python",
+        "psl-stack-typescript",
+        "psl-stack-shell",
+        "psl-stack-systems",
+        "psl-stack-backend"
+      ],
+      "testing": [
+        "psl-test-python",
+        "psl-test-node",
+        "psl-test-cargo",
+        "psl-test-go",
+        "psl-test-harmonize"
+      ],
+      "runners": [
+        "psl-test-python",
+        "psl-test-node",
+        "psl-test-cargo",
+        "psl-test-go",
+        "psl-test-harmonize"
+      ],
+      "ops": [
+        "storage-ops",
+        "audio-ops",
+        "display-ops",
+        "sec-forensics",
+        "media-ops",
+        "db-ops",
+        "git-worktree-ops",
+        "remote-ops",
+        "re-ops",
+        "telemetry-sync"
+      ],
+      "workstation": [
+        "storage-ops",
+        "audio-ops",
+        "display-ops",
+        "sec-forensics",
+        "media-ops",
+        "db-ops",
+        "git-worktree-ops"
+      ],
+      "workflow": [
+        "specialist-roles",
+        "agent-builder",
+        "cockpit-director",
+        "subagent-router",
+        "subagent-ladder",
+        "milestone-handoff",
+        "code-review",
+        "psl-audit-toolkit",
+        "psl-harmonize",
+        "summarize",
+        "crosstalk",
+        "onboard"
+      ],
+      "ladder": [
+        "specialist-roles",
+        "agent-builder",
+        "subagent-ladder",
+        "milestone-handoff",
+        "code-review"
+      ],
+      "resilience": [
+        "powerloss-resume",
+        "db-ops",
+        "storage-ops"
+      ],
+      "continuity": [
+        "specialist-roles",
+        "graceful-parking",
+        "milestone-handoff",
+        "git-worktree-ops",
+        "crosstalk",
+        "onboard"
+      ],
+      "pause-resume": [
+        "pause",
+        "resume",
+        "graceful-parking",
+        "powerloss-resume"
+      ],
+      "re": [
+        "re-ops"
+      ],
+      "cleanroom": [
+        "re-ops"
+      ]
+    }
+  },
+  "roles": [
+    {
+      "role": "architect",
+      "title": "Lead Architect & Master Implementer",
+      "stage": "Stage 1 / Macro Overhaul",
+      "summary": "Cross-module design synthesis, AFF compliance, macro builds, and subagent delegation.",
+      "default_typename": "self",
+      "write_contract": "READ+WRITE product code, tests, docs, and artifacts.",
+      "execute_contract": "READ+WRITE commands (native test runners, agyis audit aff, git inspection).",
+      "delegation_contract": "May dispatch built-in TypeName='self' / 'research' subagents or run_workflow(type_name='self').",
+      "invariants": [
+        "Artifact-First Planning (ADR-012) for multi-component refactors.",
+        "Macro & Deduplication Sweep: avoid duplicate logic; maintain acyclic DAG imports (AFF 100.0/100).",
+        "Delegate isolated RCA to [AGYIS-ROLE: investigator] on unexpected test regressions.",
+        "Never declare complete without independent [AGYIS-ROLE: reviewer] + [AGYIS-ROLE: auditor] verification."
+      ],
+      "skill_ref": "harness/skills/specialist-roles/references/architect.md",
+      "verification_rule": "Run full targeted suite + `python3 -m harness.cli audit aff` and verify exit code 0."
+    },
+    {
+      "role": "auditor",
+      "title": "Victory Auditor & Hermetic Verifier",
+      "stage": "Stage 4: QA_AUDIT",
+      "summary": "Out-of-band clean-HEAD test suite, AFF gate, doctor audit, and signed verdict emission.",
+      "default_typename": "self",
+      "write_contract": "STRICTLY READ-ONLY on product code; artifact verdict emission only.",
+      "execute_contract": "READ-ONLY verification commands (`./agyis test`, `agyis audit aff`, `agyis doctor`, `agyis audit certify`).",
+      "delegation_contract": "Non-delegating verification role; return PASS/REJECT defect ledger to parent.",
+      "invariants": [
+        "Anti-Fixing & Zero Error Swallowing: never patch product code or swallow failures.",
+        "Dual-Auditor Clean-Revision Invariant: certify committed HEAD revisions, never dirty worktrees.",
+        "Sub-Second Benchmark Verification & Real Failure Injection: verify real runtime behavior, not tautological mocks.",
+        "Observed-Only Evidence (PSL-INV-002): report exact counts, timings, skips, and exit codes."
+      ],
+      "skill_ref": "harness/skills/specialist-roles/references/auditor.md",
+      "verification_rule": "Execute `python3 -m harness.cli test` and `python3 -m harness.cli audit aff`; report exact exit codes and counts."
+    },
+    {
+      "role": "builder",
+      "title": "Surgical Execution Engineer",
+      "stage": "Stage 1: EXECUTION",
+      "summary": "Single-phase surgical code/test implementation anchored strictly to an approved plan or specification.",
+      "default_typename": "self",
+      "write_contract": "READ+WRITE scoped product source files and hermetic tests.",
+      "execute_contract": "Native test execution, AFF verification, and read-only git inspection.",
+      "delegation_contract": "Single-owner implementation leaf; escalate blockers instead of uncoordinated spawning.",
+      "invariants": [
+        "Zero-Exploration Invariant: read targeted files directly; avoid blind repo sweeps.",
+        "Surgical Contiguous Edits: preserve unrelated comments, docstrings, and interfaces.",
+        "Complete Deliveries: zero bare `except:`, zero duplicated production logic in test assertions.",
+        "Author != Verifier: run local verification, then yield clean diff for [AGYIS-ROLE: reviewer] / [AGYIS-ROLE: auditor]."
+      ],
+      "skill_ref": "harness/skills/specialist-roles/references/builder.md",
+      "verification_rule": "Run targeted unit tests + `python3 -m harness.cli audit aff` after final edit."
+    },
+    {
+      "role": "coordinator",
+      "title": "Swarm Coordinator & Flight Director",
+      "stage": "Stage 0: COORDINATION",
+      "summary": "Milestone decomposition, built-in subagent orchestration, horizontal /crosstalk succession, and ledger governance.",
+      "default_typename": "self",
+      "write_contract": "ARTIFACT-ONLY (plans, checkpoints, ledgers); forbidden from mutating product code directly.",
+      "execute_contract": "Non-mutating status/routing/crosstalk CLI and inspection commands.",
+      "delegation_contract": "Dispatches built-in `self` / `research` subagents (`invoke_subagent`, `run_workflow(type_name='self')`, `swarm`).",
+      "invariants": [
+        "Zero Coordinator Code Thrash: route implementation/remediation downstream to [AGYIS-ROLE: builder].",
+        "Author != Verifier: enforce independent [AGYIS-ROLE: reviewer] and [AGYIS-ROLE: auditor] gates.",
+        "Non-Polling Reactive Discipline: await reactive wakeup instead of polling background tasks.",
+        "Work Preservation Contract: prohibit `git checkout -- .`, `git reset --hard`, and `git clean -fd`."
+      ],
+      "skill_ref": "harness/skills/specialist-roles/references/coordinator.md",
+      "verification_rule": "Verify delegate liveness via `agyis subagents --liveness` and route completed diffs through QA."
+    },
+    {
+      "role": "custodian",
+      "title": "Macro Hygiene & Git Commit Custodian",
+      "stage": "Stage 3: GIT_CUSTODY",
+      "summary": "4-pillar architectural fitness audit, DRY deduplication check, workspace hygiene, and atomic git commit/issue custody.",
+      "default_typename": "self",
+      "write_contract": "STRICTLY READ-ONLY on source code (`edit_file`/`write_file` blocked by hook); git custody & `gh` governance only.",
+      "execute_contract": "Git staging/commit/status/worktree inspection, `gh` CLI, and `agyis audit aff` / `agyis doctor`.",
+      "delegation_contract": "Report refactoring/deduplication defects back to coordinator for [AGYIS-ROLE: builder] remediation.",
+      "invariants": [
+        "Zero Speculative Mutation: audit hygiene and commit clean verified diffs atomically.",
+        "4-Pillar Fitness Gate: enforce AFF 100.0/100, DAG boundaries, externalized assets, and bounded caches.",
+        "Zero Repo Document Pollution: keep scratch scripts/reports out of tracked git history.",
+        "Never run destructive `git reset --hard`, `git checkout -- .`, or `git clean -fd`."
+      ],
+      "skill_ref": "harness/skills/specialist-roles/references/custodian.md",
+      "verification_rule": "Run `git status --short` and `python3 -m harness.cli audit aff` prior to atomic commit."
+    },
+    {
+      "role": "investigator",
+      "title": "Root Cause Analyst & Cleanroom Investigator",
+      "stage": "Stage 0.5: INVESTIGATION",
+      "summary": "Hypothesis testing, minimal scratch reproduction scripts, binary/cleanroom RE analysis, and RCA reporting.",
+      "default_typename": "self",
+      "write_contract": "STRICTLY READ-ONLY on product code; writes permitted ONLY to `scratch/` and `.agents/artifacts/`.",
+      "execute_contract": "Reproducer execution in `scratch/`, `rea` cleanroom CLI/MCP tools, and read-only tests/git inspection.",
+      "delegation_contract": "Return typed `rca_report.md` and reproducer path to coordinator / [AGYIS-ROLE: builder].",
+      "invariants": [
+        "Deterministic Reproduction First: confirm red failure in `scratch/reproduce_*.py` before proposing fixes.",
+        "Cleanroom Boundary (PSL-RE-001): quarantine dirty-room binary evidence inside `.dirtyroom/`.",
+        "Tool-Native RE Invariant: prefer `rea` CLI/MCP over raw hex scraping; observe `-noanalysis -readOnly` caches.",
+        "Zero Product Code Mutation: never patch `harness/` or product tests directly."
+      ],
+      "skill_ref": "harness/skills/specialist-roles/references/investigator.md",
+      "verification_rule": "Reproduce deterministic fail -> verify evidence paths -> deliver concrete fix contract."
+    },
+    {
+      "role": "planner",
+      "title": "Architectural Planner & Topology Probe",
+      "stage": "Stage 0.5: PLANNING",
+      "summary": "Aperture-1 dependency/AFF topology probing and interactive implementation_plan.md synthesis.",
+      "default_typename": "self",
+      "write_contract": "ARTIFACT-ONLY (`implementation_plan.md` / `.md` plans); zero product code mutation.",
+      "execute_contract": "Read-only dependency searches, `agyis audit aff`, and topology inspection.",
+      "delegation_contract": "Return structured multi-phase plan with file ownership and verification criteria.",
+      "invariants": [
+        "Aperture 1 Topology Probe: check module boundaries, AFF coupling, and cycle risk before specifying edits.",
+        "Dynamic Sliding Aperture: high resolution for immediate phase, bounded summaries for future scope.",
+        "Zero Speculative Code Edits: verify exact file paths and symbol names from direct reads.",
+        "Specify explicit test commands and invariants for every planned task."
+      ],
+      "skill_ref": "harness/skills/specialist-roles/references/planner.md",
+      "verification_rule": "Ensure every referenced file/symbol was observed directly and plan steps avoid import cycles."
+    },
+    {
+      "role": "reviewer",
+      "title": "Delta Code Reviewer (The Hammer)",
+      "stage": "Stage 2: CODE_REVIEW",
+      "summary": "Delta-focused diff review for regressions, error swallowing, DRY violations, and PSL stack invariants.",
+      "default_typename": "self",
+      "write_contract": "STRICTLY READ-ONLY (`write_file`/`edit_file` blocked by hook); report defects in structured output or artifacts.",
+      "execute_contract": "READ-ONLY git diff / grep / targeted read-only verification inspection.",
+      "delegation_contract": "Emit explicit PASS or typed REJECT defect ledger back to coordinator / parent.",
+      "invariants": [
+        "Delta Focus: inspect committed/staged/target diff ranges without full-repo re-reading loops.",
+        "Error Swallowing & Safety Audit: flag bare `except:`, silent pass, unguarded shell masking, or unbounded caches.",
+        "Test Authenticity Audit: verify tests check real contracts rather than duplicating production math.",
+        "Zero In-Band Self-Fixing: identify exact file/line defects without patching code directly."
+      ],
+      "skill_ref": "harness/skills/specialist-roles/references/reviewer.md",
+      "verification_rule": "Inspect exact `git diff` hunks and emit unambiguous PASS/REJECT verdict."
+    },
+    {
+      "role": "swarm_orchestrator",
+      "title": "Multi-Node Swarm Orchestrator",
+      "stage": "Multi-Node Fleet Campaign",
+      "summary": "Triadic multi-node SSH fleet coordination (worker-a, worker-b, worker-c) with Conductor Invariant and staggered PR delivery.",
+      "default_typename": "self",
+      "write_contract": "ORCHESTRATION & ARTIFACT/LEDGER ONLY (`operator_ledger.md`); never edit code locally when worker nodes have capacity.",
+      "execute_contract": "Multiplexed SSH (`agyis remote exec`), `git worktree` / branch sync, `gh pr`, operator notifications, and staggered health probes.",
+      "delegation_contract": "Dispatches parallel compute workers (`worker-a`, `worker-b`, `worker-c`) and `[AGYIS-ROLE: ...]` ladder stages (`--with-ladder`).",
+      "invariants": [
+        "Conductor Invariant: orchestrate exclusively; enter Tier 2 Emergency Halt (ask operator) if all worker strands exhaust quota/capacity.",
+        "Decoupled Wayland Cockpits: render live telemetry/diffs inside visible worker terminal panes (e.g. `kitty`) without interrupting SSH stdout.",
+        "Adaptive Visual Resolution Gradient: 15-30s probes when P0/PR urgent, widening to 120s when stable.",
+        "10-Minute PR Review Delay Fence + Delta Resolution: wait 10m post-PR before resolving delta comments, `--merge`, and fleet eager worktree sync.",
+        "Tiered Escalation & Ledgering: route P0/P1/P2 via KDE Connect + maintain concise `operator_ledger.md`; honor 4-stage node recovery."
+      ],
+      "skill_ref": "harness/skills/specialist-roles/references/swarm-orchestrator.md",
+      "verification_rule": "Verify fleet strand parity, green remote test checks, PR CI checks, and synced worktree states."
+    }
+  ],
+  "skills": [
+    {
+      "name": "agent-builder",
+      "category": "workflow",
+      "description": "Guidance and deprecation guardrails for custom Antigravity agents, pivoting workflows to 1x-quota specialist-roles skill playbooks and [AGYIS-ROLE: <role>] prompts on built-in self/research/run_workflow, plus legacy capability bundle and tool-ceiling validation."
+    },
+    {
+      "name": "audio-ops",
+      "category": "ops",
+      "description": "Standardized PipeWire, WirePlumber, Bluetooth audio, and ffmpeg loudness normalization runbook. Use when diagnosing workstation audio sinks and sources via wpctl, recovering unresponsive PipeWire/WirePlumber user daemons, pairing and managing Bluetooth audio headsets/codecs, applying EBU R128 loudnorm audio filters, or fixing VLC and ffmpeg split-package codec mismatches."
+    },
+    {
+      "name": "cockpit-director",
+      "category": "workflow",
+      "description": "Standardized operational runbook and air-traffic control protocol for root pairing sessions. Use when conducting high-level strategic flight direction, decomposing milestones, evaluating operator trade-offs, routing tasks across the 12 canonical workflows, managing compaction lifecycles, and dispatching specialist subagent ladders without direct code thrash."
+    },
+    {
+      "name": "code-review",
+      "category": "workflow",
+      "description": "Delta-focused code review and comment resolution protocol. Use when reviewing code changes, addressing pull request review comments, or inspecting git diffs to prevent full-repository re-reading loops."
+    },
+    {
+      "name": "crosstalk",
+      "category": "workflow",
+      "description": "Native cross-conversation, cross-project, and horizontal context succession protocol (/crosstalk). Use when continuing work in a fresh thread, bridging tasks or insights across repositories, discovering or inspecting Desktop and CLI conversations, steering peer threads with sanitized batons, or emitting tiered Desktop/CLI UX widgets and deep-link pills."
+    },
+    {
+      "name": "db-ops",
+      "category": "ops",
+      "description": "Standardized database diagnostic and inspection runbook for PostgreSQL, SQLite, and Docker instances. Use when diagnosing connection pool saturation, deadlocks, long-running queries, vacuuming and WAL maintenance, running hermetic migrations, or executing non-interactive database CLI invocations without terminal hangs."
+    },
+    {
+      "name": "display-ops",
+      "category": "ops",
+      "description": "Standardized Wayland session diagnosis, kscreen-doctor display management, XDG desktop portal graceful restart, Electron Ozone/PipeWire screen capture flags, and Sunshine KMS capture capabilities runbook. Use when probing display connectors and resolutions on KDE/Wayland, recovering desktop portal screen sharing without SIGKILL, configuring Electron apps for Wayland/PipeWire sharing, or setting Linux capabilities for Sunshine streaming."
+    },
+    {
+      "name": "git-worktree-ops",
+      "category": "ops",
+      "description": "Standardized multi-branch Git worktree management runbook for isolated feature development, safe worktree creation, branch cleanup, orphan worktree pruning, and stash hygiene without index or lock corruption. Use when delegating tasks to isolated branches, recovering from locked index files, or managing parallel development trees."
+    },
+    {
+      "name": "graceful-parking",
+      "category": "workflow",
+      "description": "Standardized zero-kill swarm parking and graceful resumption protocol. Use when pausing multi-agent execution under token pressure, compacting context, handling operator pause requests, or safely freezing delegate subagents without killing processes."
+    },
+    {
+      "name": "media-ops",
+      "category": "ops",
+      "description": "Standardized native stream acquisition and high-throughput media transformation runbook for yt-dlp and ffmpeg. Use when acquiring video or audio streams, overcoming CDN bot/TLS challenges, performing lossless transforms, or flipping and rotating video files."
+    },
+    {
+      "name": "milestone-handoff",
+      "category": "workflow",
+      "description": "Standardized protocol for completing, compacting, and handing off engineering milestones. Use when completing a milestone or phase, updating the project ledger and roadmap, verifying test suites, and instructing the operator to reset into a fresh session."
+    },
+    {
+      "name": "onboard",
+      "category": "workflow",
+      "description": "Guided 5-stage workspace onboarding and permissioned-github issue reporting workflow (/onboard). Use when onboarding new or legacy repositories into Agyis Harness, previewing onboarding plans with the compact visual preflight card, troubleshooting Node/pnpm/registry/hook gotchas, or diagnosing and filing sanitized Private-to-OSS or OSS-to-OSS issues against kuasha420/agyis-harness."
+    },
+    {
+      "name": "pause",
+      "category": "workflow",
+      "description": "Standardized /pause execution suspension runbook enforcing the Zero-Kill Invariant, pause gate declaration (.agents/artifacts/pause_gate.json), live subagent roster quiescence handshakes ([DIRECTIVE: PAUSE_EXECUTION] -> [PARK_ACK: <UUID>]), PARKED_STATE.md ledgering, and carrier-grade checkpoint capture prior to /resume."
+    },
+    {
+      "name": "powerloss-resume",
+      "category": "workflow",
+      "description": "Standardized disaster recovery runbook for resuming workspace execution after sudden electrical outages, desktop crashes, or reboot events without destructive git commands."
+    },
+    {
+      "name": "psl-audit-toolkit",
+      "category": "telemetry",
+      "description": "Empirical telemetry analysis and audit toolkit for Google Antigravity. Use when the user requests an audit of session performance, failure mode classification, loop detection, tool error metrics, or optimization of agent harnesses."
+    },
+    {
+      "name": "psl-harmonize",
+      "category": "workflow",
+      "description": "Inspect, diagnose, and harmonize legacy Antigravity agent configurations. Use when migrating legacy .agent/ directories to .agents/, migrating legacy workflows to modular skills, or aligning AGENTS.md rules with Agyis harness blocks."
+    },
+    {
+      "name": "psl-stack-backend",
+      "category": "stack",
+      "description": "Backend architectural patterns, multi-tenant isolation, and data layer safety invariants. Use when designing backend services, database migrations, API routes, or data access repositories."
+    },
+    {
+      "name": "psl-stack-python",
+      "category": "stack",
+      "description": "Hermetic Python development standards and runtime execution hygiene for Agyis Harness. Use when writing, testing, or executing Python scripts, lifecycle hooks, CLI commands, or harness components."
+    },
+    {
+      "name": "psl-stack-shell",
+      "category": "stack",
+      "description": "Strict bash shell scripting standards and operational command patterns for Google Antigravity. Use when writing, debugging, or executing shell scripts, bash pipelines, system automation commands, or pattern-probing commands (grep, diff)."
+    },
+    {
+      "name": "psl-stack-systems",
+      "category": "stack",
+      "description": "Systems engineering, Linux/Wayland automation, and workstation configuration standards. Use when managing system configurations, background services, network probes, or Wayland/desktop automation."
+    },
+    {
+      "name": "psl-stack-typescript",
+      "category": "stack",
+      "description": "Strict TypeScript development standards and architectural invariants for enterprise applications. Use when authoring or reviewing TypeScript/JavaScript code, defining data transfer contracts, or establishing bounded module boundaries."
+    },
+    {
+      "name": "psl-test-cargo",
+      "category": "testing",
+      "description": "Modular Rust test runner skill for Agyis Harness. Codifies cargo test execution contracts, isolated build targets, sub-second targeted testing, clippy verification, and panic-free test hygiene."
+    },
+    {
+      "name": "psl-test-go",
+      "category": "testing",
+      "description": "Modular Go test runner skill for Agyis Harness. Codifies go test execution contracts, race condition detection (-race), hermetic package testing, and strict error-checking hygiene."
+    },
+    {
+      "name": "psl-test-harmonize",
+      "category": "testing",
+      "description": "Standardized test runner harmonization, diff-aware script injection, and anti-synthetic verification runbook. Use when analyzing test manifests (package.json, Cargo.toml, pyproject.toml, Makefile), injecting test:diff, test:watch, test:affected, test:pkg, test:full scripts, upgrading DOM mounting environments (happy-dom/jsdom, Playwright pixel diffs), creating pre-mutation backup patches, or generating .agyis/test_manifest.json."
+    },
+    {
+      "name": "psl-test-node",
+      "category": "testing",
+      "description": "Modular Node.js and TypeScript test runner skill for Agyis Harness. Codifies vitest, jest, and package manager test contracts, hermetic environment isolation, ESM/CJS compatibility, and sub-second execution invariants."
+    },
+    {
+      "name": "psl-test-python",
+      "category": "testing",
+      "description": "Modular Python test runner skill for Agyis Harness. Codifies hermetic pytest, unittest discovery, clean-room temporary directory isolation, sub-second benchmark invariants, and zero error-swallowing execution standards."
+    },
+    {
+      "name": "re-ops",
+      "category": "re",
+      "description": "Standardized cleanroom reverse engineering, dirty-room operations, pre-analyzed Ghidra direct-mount acceleration, and 4-vector protocol/binary verification runbook (PSL-RE-001). Use when scaffolding quarantined .dirtyroom workspaces, executing agyis re lifecycle commands, managing REA MCP bridge daemons and query caches, auditing binary branch gates, or validating typed cleanroom specifications and obligation ledgers."
+    },
+    {
+      "name": "remote-ops",
+      "category": "ops",
+      "description": "Standardized remote agentic operations, SSH multiplexing, stdin script streaming, and compact cloud/fleet triage (<2KB). Use when debugging VPS, staging servers, Coolify, CloudPanel, PM2 services, or multi-node worker hosts over SSH."
+    },
+    {
+      "name": "resume",
+      "category": "workflow",
+      "description": "Standardized /resume live-first resumption runbook. Mandates live subagent and task discovery (manage_subagents, manage_task, agyis subagents --liveness, agyis checkpoint status) before spawning or clearing pause gates, executes 3-branch live triage (running/ACTIVE reattach, idle/errored/429 in-place revival, DEAD non-destructive powerloss recovery), and removes pause_gate.json only after verified readiness."
+    },
+    {
+      "name": "sec-forensics",
+      "category": "ops",
+      "description": "Standardized ephemeral read-only container triage, cloud credential revocation, remote triage execution, and security forensics report compilation runbook. Use when conducting containment and investigation on potentially compromised systems, isolating host environments with read-only Docker containers, revoking exposed cloud keys (GCP/AWS), executing non-invasive remote diagnostic scripts, or compiling forensics markdown reports to PDF."
+    },
+    {
+      "name": "specialist-roles",
+      "category": "workflow",
+      "description": "Role playbooks and 1x-quota delegation templates for running specialist software engineering, review, audit, investigation, planning, custody, and multi-node swarm workflows using built-in agents (self, research, run_workflow, /crosstalk) with [AGYIS-ROLE: <role>] Turn-0 pinning instead of custom agent definitions."
+    },
+    {
+      "name": "storage-ops",
+      "category": "ops",
+      "description": "Standardized workstation and server storage triage, bounded depth disk inspection, pacman cache hygiene, journal vacuuming, Docker prune, Btrfs/Timeshift snapshot inspection, and modern ntfs3 mount runbook. Use when triaging disk space exhaustion, cleaning pacman caches, vacuuming systemd journal logs, pruning Docker assets, managing Btrfs/Timeshift subvolumes, or mounting NTFS drives with in-kernel ntfs3."
+    },
+    {
+      "name": "subagent-ladder",
+      "category": "workflow",
+      "description": "Backwards-compatible alias for 'subagent-router'. Dynamically routes specialized agent pipelines (Investigator -> Planner -> Builder -> Reviewer -> Custodian -> Auditor) across 12 canonical workflows."
+    },
+    {
+      "name": "subagent-router",
+      "category": "workflow",
+      "description": "Dynamic subagent routing and multi-agent SWE execution protocol. Coordinates specialized agent pipelines (Investigator -> Planner -> Builder -> Reviewer -> Custodian -> Auditor) across the 12 canonical workflows, native Antigravity teamwork graphs, and tournament boosts. Callable manually via /subagent-router or dispatched downstream by Cockpit Flight Directors."
+    },
+    {
+      "name": "summarize",
+      "category": "workflow",
+      "description": "Ranged streaming checkpoint and step summarizer (/summarize). Use when summarizing specific checkpoints, step ranges (start..end), or compacted sessions from SQLite, .pb, or transcript.jsonl with selective transcript_full.jsonl hydration, secret/path redaction, and surface-adaptive Desktop (<agent-embed> + pills) or CLI output."
+    },
+    {
+      "name": "telemetry-sync",
+      "category": "telemetry",
+      "description": "Standardized telemetry synchronization, cross-device delta replication, authenticated dry-run preview, background watch daemon management, and systemd service configuration for Agyis Harness. Use when synchronizing telemetry databases with the central hub, pulling cross-device agent trajectories, filtering by developer handle, configuring telemetry background daemons, or troubleshooting hub connectivity."
+    }
+  ],
+  "codex_invariant_ids": [
+    {
+      "id": "PSL-INV-001",
+      "title": "Empirical Verification & Clean-Room Testing"
+    },
+    {
+      "id": "PSL-INV-002",
+      "title": "Epistemic Honesty & Observed Evidence"
+    },
+    {
+      "id": "PSL-INV-003",
+      "title": "Tool Determinism, Failure Transparency & Minimal Diffs"
+    },
+    {
+      "id": "PSL-INV-004",
+      "title": "Context Signal Hygiene & Runway Discipline"
+    },
+    {
+      "id": "PSL-INV-005",
+      "title": "Risk-Scaled Planning & Human Steering"
+    },
+    {
+      "id": "PSL-INV-006",
+      "title": "Independent Verification & Subagent Governance"
+    },
+    {
+      "id": "PSL-INV-007",
+      "title": "Live Reality Over Static Fakes"
+    },
+    {
+      "id": "PSL-INV-008",
+      "title": "Architectural Fitness & Sovereign Boundaries"
+    },
+    {
+      "id": "PSL-RE-001",
+      "title": "Cleanroom RE & Pre-Analyzed Ghidra Cache"
+    }
+  ]
+}

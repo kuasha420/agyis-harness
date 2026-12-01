@@ -16,13 +16,14 @@ _Explicit CLI palettes yield 10x lower human intervention rates:_
 agyis test --diff                              # Run fast targeted tests for uncommitted changes
 agyis test --full                              # Run complete project verification suite
 agyis verify --spec                            # Verify cleanroom specifications in docs/specs/**
+agyis verify --anti-synthetic                  # Audit test suite for anti-synthetic smells (SM001-SM006)
 agyis verify                                   # Formally verify cleanroom obligations against evidence
-agyis audit aff                                # Audit architectural fitness, boundary & cycle compliance
+agyis audit aff --tests                        # Audit architectural fitness, boundary & cycle compliance
 
 # ◆ Environment Diagnostics, Auto-Healing & Hygiene
 agyis doctor                                   # Audit 3-tier runtime matrix, hooks & DB port collisions
 agyis status                                   # Print harness health, active hooks, horizon & telemetry
-agyis clean                                    # Clean stale checkpoints, dead worktrees & scratchpads
+agyis clean [-f]                               # Clean stale checkpoints, dead worktrees & scratchpads
 
 # ◆ Skills, Rules, Role Playbooks & Cockpit Routing
 agyis skills                                   # List installed modular skills & stack triggers
@@ -33,6 +34,7 @@ agyis subagents --liveness                     # Inspect active subagents & hear
 agyis cockpit status                           # Print flight deck status, runway tokens & git state
 agyis router <workflow>                        # Display dynamic subagent router briefing & payload
 agyis checkpoint status                        # Check pre-compaction state capture & horizon status
+agyis summarize --checkpoint latest            # Summarize checkpoint & ranged trajectory steps
 agyis crosstalk status                         # Check inbound crosstalk baton, active hops & surface
 agyis crosstalk list                           # List Desktop & CLI peer conversations across projects
 

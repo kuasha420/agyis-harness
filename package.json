@@ -10,6 +10,8 @@
     "status": "python3 -m harness.cli status",
     "doctor": "python3 -m harness.cli doctor",
     "test": "python3 -m harness.cli test",
+    "ci:verify": "python3 -m harness.cli verify --spec && python3 -m harness.cli agents validate --json && python3 -m harness.cli rules --lint && python3 -m harness.cli audit aff --tests && python3 -m harness.cli verify --anti-synthetic && python3 -m harness.cli audit sync-check --include-site && python3 -m harness.cli test",
+    "ci:site": "python3 -m harness.cli audit sync-check --include-site && python3 -m unittest tests/test_website_routes_and_sync.py",
     "inventory": "python3 pipeline/inventory_customizations.py",
     "extract": "python3 pipeline/extract_transcripts.py",
     "classify": "python3 pipeline/classify_failures.py",

@@ -94,7 +94,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **146** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `150` total, **2,828** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **146** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `150` total, **2,831** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -129,10 +129,13 @@ agyis [-h] [-v]
   - `clusters`: Mined cross-model failure clusters and intervention hotspots.
   - `artifacts` / `configs` / `project-configs`: Audits workspace/plugin artifacts, configurations, and per-project overrides (also accepts `project_configs`).
   - `prune`: Prunes older telemetry sessions beyond `--days` (`--dry-run` supported).
+  - `db-integrity`: Audits SQLite telemetry DB integrity (`--repair` supported).
+  - `eras`: Analyzes historical telemetry eras (`data/telemetry.db`).
+  - `export-site`: Exports anonymized website telemetry bundles (`--out`, `--surfaces-only`).
   - `certify` / `verdict`: Runs full suite + doctor audit to issue/inspect out-of-band `audit_verdict.json` (Gate 2).
-  - `aff` (aliases: `macro`, `fitness`): Evaluates automated architectural fitness, module boundaries, and dependency acyclicity (`PSL-INV-008`).
-  - `sync-check`: Audits manifest versions, live discovered test/module counts, tool registry parity, surface inventory, and Gate 0 empirical baselines (`--include-site` also checks static `website/*.html`).
-* **Key Flags**: `--db <path>`, `--conv-dir <path>`, `--backfill`, `-s|--session-id <id>`, `--save-db`, `--out <path>`, `--json`, `--output-json <path>`, `--output-report <path>`, `--quiet`, `--days <N>`, `--dry-run`, `--task-id <id>`, `--verdict <verdict>`, `--skip-tests`, `--include-site`, `-w|--workspace <path>`.
+  - `aff` (aliases: `macro`, `fitness`): Evaluates automated architectural fitness, module boundaries, and dependency acyclicity (`PSL-INV-008`; `--tests` also scans `tests/`).
+  - `sync-check`: Audits manifest versions, live discovered test/module counts, tool registry parity, surface inventory, and Gate 0 empirical baselines (`--include-site` also checks static `website/*.html` and `website/data/*` bundles).
+* **Key Flags**: `--db <path>`, `--conv-dir <path>`, `--backfill`, `-s|--session-id <id>`, `--save-db`, `--out <path>`, `--json`, `--output-json <path>`, `--output-report <path>`, `--quiet`, `--days <N>`, `--dry-run`, `--repair`, `--tests`, `--task-id <id>`, `--verdict <verdict>`, `--skip-tests`, `--include-site`, `-w|--workspace <path>`.
 
 ### 5. `skills`
 * **Syntax**: `agyis skills [name] [--sync] [-g|--group <grp>] [-s|--stack <stk>] [--skills <list>] [--override] [-w|--workspace [path]] [--no-dedup] [--prune-duplicates] [--dry-run] [--config-dir <path>] [--json]`
@@ -175,7 +178,7 @@ agyis [-h] [-v]
   - Repository & working tree status.
   - Active lifecycle hooks in `hooks.json` (including `SessionStart` descriptions).
   - Cognitive Attention Horizon Gauge & active plan boundaries.
-  - Modular skills catalog count (`35`) & mirror synchronization status.
+  - Modular skills catalog count (`36`) & mirror synchronization status.
   - Specialist role playbooks (`specialist-roles`, `0` custom `.md` agents) & live active subagents health table.
 
 ### 9. `remote`
@@ -214,7 +217,7 @@ agyis [-h] [-v]
 * **Flags & Options**:
   - `path`: Target workspace directory (defaults to current directory).
   - `-s`, `--stack`, `--lang <stk>`: Language runtime preset (`typescript`, `node`, `javascript`, `python`, `rust`, `go`, `systems`, `shell`, `audit`, `all`). Auto-detects if omitted.
-  - `-r`, `--role <role>`: Architectural role preset (`backend`, `frontend`, `fullstack`, `cli`, `library`, `mobile`, `desktop_gui`, `media`, `audio`, `infra`, `re`, `cleanroom`).
+  - `-r`, `--role <role>`: Architectural role preset (`backend`, `frontend`, `fullstack`, `cli`, `library`, `mobile`, `desktop_gui`, `media`, `audio`, `infra`, `re`, `cleanroom`, `none`).
   - `--subproject <path>`: Relative path to subproject within workspace for targeted detection.
   - `--skills <list>`: Comma-separated list of modular skills to install to `<ws>/.agents/skills/`.
   - `--agents [list]`: Opt-in legacy agent install into `<ws>/.agents/agents/` (omitted by default per `#1890`).
@@ -242,7 +245,7 @@ agyis [-h] [-v]
 * **Flags**:
   - `path`: Target workspace path (defaults to current directory).
   - `--lang`, `--stack`, `-s`: Language preset (`typescript`, `node`, `javascript`, `python`, `rust`, `go`, `systems`, `shell`, `auto`).
-  - `--role`, `-r`: Architectural role preset (`backend`, `frontend`, `fullstack`, `cli`, `library`, `mobile`, `desktop_gui`, `media`, `audio`, `infra`, `re`, `cleanroom`).
+  - `--role`, `-r`: Architectural role preset (`backend`, `frontend`, `fullstack`, `cli`, `library`, `mobile`, `desktop_gui`, `media`, `audio`, `infra`, `re`, `cleanroom`, `none`).
   - `--skills`: Comma-separated list of explicit skills to provision (overrides preset inference).
   - `--subproject`: Scoped subproject relative path for monorepos (e.g. `services/billing`).
   - `--upstream-remote`: Explicit upstream canonical remote name (e.g. `upstream`, `canonical`, `<upstream-remote>`).
@@ -253,7 +256,7 @@ agyis [-h] [-v]
   - `--prune-legacy` / `--no-prune`: Safely archive legacy `.agent/` to tar.gz and prune (default: True).
   - `--config-dir`: Optional custom configuration directory (overrides `AGYIS_CONFIG_DIR` / `PSL_CONFIG_DIR` / `~/.gemini/config`).
   - `--ensure-project` / `--update-project`: Ensure/upgrade workspace registration in `<config_dir>/projects/*.json` (`gitFolder` + `defaultBranch`) for Antigravity desktop discovery.
-  - `--diagnose` / `--report` / `--mre` / `--submit-issue` / `--widget`: Collect onboarding diagnostics, build privacy-shielded reports (fail-closed `private` scrubbing & `.dirtyroom/` hard block), synthesize an MRE, file via `permissioned-github`, or render `onboard_preflight.html`.
+  - `--diagnose` / `--report` / `--mre` / `--submit-issue` / `--widget` / `--refresh` / `--last-failure-trace` / `--visibility`: Collect onboarding diagnostics, build privacy-shielded reports (fail-closed `--visibility private|oss` scrubbing & `.dirtyroom/` hard block), refresh existing `.agents/` (`--refresh`), inspect `--last-failure-trace`, synthesize an MRE, file via `permissioned-github`, or render `onboard_preflight.html`.
   - `--pr`, `--open-pr`, `--create-pr`: Open GitHub Pull Request via `gh pr create` upon verified test pass.
   - `--verify` / `--no-verify`: Run strict native test verification before commit/PR (automatically active with `--pr` unless `--no-verify` is specified).
   - `--commit`: Create an atomic git commit for onboarded files (automatically active with `--pr`).
@@ -263,7 +266,7 @@ agyis [-h] [-v]
 * **Exit Codes**: `0` on success; `1` on dirty tree without `--allow-dirty`, invalid git repository, verification failure, or missing path.
 
 ### 15. `install`
-* **Syntax**: `agyis install [-g|--global] [--bin-dir <path>] [--copy|--symlink] [--wheel] [--dry-run] [--all-surfaces] [--target <path>] [-w|--workspace [path]] [-s|--stack <stk>] [-r|--role <role>] [--subproject <path>] [--skills <list>] [--agents [list]] [--override] [--no-dedup] [--json] [--rea]`
+* **Syntax**: `agyis install [-g|--global] [--bin-dir <path>] [--copy|--symlink] [--wheel] [--no-restart] [--dry-run] [--all-surfaces] [--target <path>] [-w|--workspace [path]] [-s|--stack <stk>] [-r|--role <role>] [--subproject <path>] [--skills <list>] [--agents [list]] [--override] [--no-dedup] [--json] [--rea]`
 * **Purpose**: Installs `agyis-harness` globally into Antigravity extension surfaces (`~/.gemini/config/plugins/agyis-harness/`) and deploys standalone executable (`~/.local/bin/agyis` and backward-compatible alias `~/.local/bin/psl`), OR initializes a project workspace when `-w`/`--workspace` is provided.
 * **Flags**:
   - `-g`, `--global`: Installs standalone launcher scripts into user binary path (`~/.local/bin/agyis` and `~/.local/bin/psl`, `0o755`).
@@ -271,6 +274,7 @@ agyis [-h] [-v]
   - `--symlink`: Installs plugin via symlink (default; tracks development changes).
   - `--copy`: Installs plugin via hermetic file copy, enforcing ADR-014 packaging filters.
   - `--wheel`: Builds and installs frozen release wheel via `uv build`.
+  - `--no-restart`: Skips restarting the background GUI/sync service after installation.
   - `--dry-run`: Validates path safety guards and prints planned actions without mutating disk.
   - `--all-surfaces`: Synchronizes all auxiliary Antigravity surface configurations.
   - `--target`: Custom target installation directory.
@@ -284,10 +288,11 @@ agyis [-h] [-v]
 * **Purpose**: Unlinks or removes installed plugin and standalone launcher script cleanly, enforcing path safety guards to guarantee `REPO_ROOT` is never touched.
 
 ### 17. `verify`
-* **Syntax**: `agyis verify [--spec] [--scaffold] [-w|--workspace <path>] [--json]`
-* **Purpose**: Cleanroom specification and reconstruction verification engine (ADR-028).
+* **Syntax**: `agyis verify [--spec] [--anti-synthetic] [--scaffold] [-w|--workspace <path>] [--json]`
+* **Purpose**: Cleanroom specification, anti-synthetic test audit, and reconstruction verification engine (ADR-028, Issue #88).
 * **Flags**:
   - `--spec`: Verifies cleanroom specifications in `docs/specs/**`. Asserts zero executable code files exist inside specification directories and resets `spec_dirty = False` in the completion fence.
+  - `--anti-synthetic`: Audits workspace test suites for anti-synthetic smells (`SM001`–`SM006`).
   - `--scaffold`: Scaffolds a typed `.agents/ledger/obligation_ledger.json` adhering to `REA 6.9.0` strictObject schema.
   - Without `--spec` / `--scaffold`: When `.agents/ledger/obligation_ledger.json` or `.agents/ledger/obligations.json` exists, delegates to `rea build-reconstruction-obligation-ledger` and `rea evaluate-reconstruction-coverage` (otherwise attempts `rea verify-reconstruction`), falling back to native validation of `.agents/ledger/{obligation_ledger.json,obligations.json,manifest.json}` and `docs/specs/**` when `rea` is unavailable.
   - `--workspace`, `-w`: Target workspace root path (default: current directory).
@@ -366,13 +371,13 @@ agyis [-h] [-v]
 * **Purpose**: Backwards-compatible sibling top-level subparser aliasing `router` across the 12 canonical workflows.
 
 ### 27. `clean`
-* **Syntax**: `agyis clean [--checkpoints] [--worktrees] [--branches] [--scratch] [--dist] [--caches] [--all] [--retention <N>] [--scratch-hours <H>] [--dry-run] [-w|--workspace <path>] [--json]`
+* **Syntax**: `agyis clean [--checkpoints] [--worktrees] [--branches] [--scratch] [--dist] [--caches] [--all] [--retention <N>] [--scratch-hours <H>] [-f|--force] [--dry-run] [-w|--workspace <path>] [--json]`
 * **Purpose**: Multi-branch workspace hygiene, orphaned git worktree pruning, merged ephemeral branch cleanup, checkpoint retention, scratchpad expiry, build artifact removal, and build cache purging (ADR-031A, ADR-031B).
 * **Flags**:
   - `--all`: Executes all standard cleanup actions (`checkpoints`, `worktrees`, `branches`, `scratch`; excludes `dist/` and `--caches` unless explicitly passed).
   - `--worktrees`, `--branches`, `--checkpoints`, `--scratch`, `--dist`, `--caches`: Individual cleanup scopes (`--caches` purges `.next/`, `.turbo/`, `node_modules/.cache/`).
   - `--retention <N>` / `--scratch-hours <H>`: Checkpoint retention count (default `5`) and scratchpad age threshold in hours (default `24.0`).
-  - `--dry-run`, `-w|--workspace`, `--json`: Preview mode, workspace root override, and JSON report.
+  - `-f`, `--force` / `--dry-run`, `-w|--workspace`, `--json`: Force removal of active worktrees/branches, preview mode, workspace root override, and JSON report.
 
 ### 28. `project`
 * **Syntax**: `agyis project {list,ensure} [args]`

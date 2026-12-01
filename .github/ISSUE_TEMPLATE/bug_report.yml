@@ -69,38 +69,6 @@ body:
     validations:
       required: false
   - type: input
-    id: python_version
-    attributes:
-      label: Host Python Runtime (Optional)
-      description: Host Python runtime version (e.g., output of `python3 --version`).
-      placeholder: "e.g., CPython 3.12.3"
-    validations:
-      required: false
-  - type: input
-    id: node_package_manager
-    attributes:
-      label: Node & Package Manager Versions (Optional)
-      description: Node.js and package manager versions (e.g., `node -v`, `pnpm -v`).
-      placeholder: "e.g., Node.js v22.4.1, pnpm 9.4.0"
-    validations:
-      required: false
-  - type: input
-    id: vcs_tooling
-    attributes:
-      label: VCS & Platform Tooling (Optional)
-      description: Git and GitHub CLI versions (e.g., `git --version`, `gh --version`).
-      placeholder: "e.g., git 2.45.2, gh 2.50.0"
-    validations:
-      required: false
-  - type: input
-    id: rea_tooling
-    attributes:
-      label: REA CLI & Analysis Providers (Optional)
-      description: Reverse engineering and analysis tooling version and active providers (output of `rea --version`, `rea providers`).
-      placeholder: "e.g., rea 6.9.0 (providers: native, electron, ghidra)"
-    validations:
-      required: false
-  - type: input
     id: reproduction_repo
     attributes:
       label: Reference Codebase or Reproduction Repository (Optional)

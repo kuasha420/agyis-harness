@@ -62,7 +62,7 @@ _HTML_RULE_SPECS: Tuple[Tuple[re.Pattern[str], str], ...] = (
 )
 
 _OG_SVG_RULE = (
-    re.compile(rf"(\bVersion\s+){_SV}(\s*(?:·|&#183;|&middot;)\s*agyis-harness\.io)"),
+    re.compile(rf"(\bVersion\s+){_SV}(\s*(?:·|&#183;|&middot;)\s*(?:agyis-harness\.io|kuasha420\.github\.io/agyis-harness))"),
     r"\g<1>{ver}\g<2>",
 )
 

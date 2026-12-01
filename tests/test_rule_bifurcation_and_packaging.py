@@ -117,40 +117,46 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
         )
 
     def test_release_workflow_hardened_contracts(self) -> None:
-        """.github/workflows/release.yml enforces lockfile hygiene, deterministic tag validation, gates, smoke test, and race-safe publish."""
+        """.github/workflows/release.yml delegates verification to _verify.yml and enforces release check, archive completeness, and race-safe publish."""
         wf_path = REPO_ROOT / ".github" / "workflows" / "release.yml"
+        verify_path = REPO_ROOT / ".github" / "workflows" / "_verify.yml"
         self.assertTrue(wf_path.is_file(), f"Missing {wf_path}")
+        self.assertTrue(verify_path.is_file(), f"Missing {verify_path}")
         wf_text = wf_path.read_text(encoding="utf-8")
+        verify_text = verify_path.read_text(encoding="utf-8")
 
         # Stale rc5 fallback must be completely eliminated
         self.assertNotIn("v1.0.0-rc5", wf_text)
 
-        # Triggers, inputs, concurrency, checkout tags
+        # Triggers, inputs, concurrency, checkout tags, reusable verify gate
         self.assertIn("workflow_dispatch:", wf_text)
         self.assertIn("type: string", wf_text)
         self.assertIn("${{ github.workflow }}-${{ github.event.inputs.tag || github.ref }}", wf_text)
         self.assertIn("fetch-tags: true", wf_text)
+        self.assertIn("uses: ./.github/workflows/_verify.yml", wf_text)
+        self.assertIn("needs: verify", wf_text)
 
         # Lockfile & frozen sync
         self.assertIn("uv lock --check", wf_text)
         self.assertIn("uv sync --frozen --extra dev", wf_text)
 
-        # Deterministic tag resolution + pyproject.toml validation + outputs
+        # Deterministic tag resolution + unified release check + outputs
         self.assertIn("id: meta", wf_text)
-        self.assertIn("tomllib", wf_text)
-        self.assertIn("pyproject.toml", wf_text)
+        self.assertIn('release check --version "$TAG" --include-site', wf_text)
         self.assertIn("is_prerelease", wf_text)
         self.assertIn("refs/tags/$TAG", wf_text)
 
-        # Pre-build CI verification gates
+        # Pre-build CI verification gates in shared _verify.yml
         for gate in (
             "uv run --frozen python3 -m harness.cli verify --spec",
             "uv run --frozen python3 -m harness.cli agents validate --json",
             "uv run --frozen python3 -m harness.cli rules --lint",
-            "uv run --frozen python3 -m harness.cli audit aff",
+            "uv run --frozen python3 -m harness.cli audit aff --tests",
+            "uv run --frozen python3 -m harness.cli verify --anti-synthetic",
+            "uv run --frozen python3 -m harness.cli audit sync-check --include-site",
             "uv run --frozen python3 -m harness.cli test",
         ):
-            self.assertIn(gate, wf_text)
+            self.assertIn(gate, verify_text)
 
         # Build & archive content verification
         self.assertIn("uv build --clear", wf_text)
@@ -173,10 +179,10 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
         ):
             self.assertIn(required_entry, wf_text)
 
-        # Isolated wheel smoke verification
-        self.assertIn("uv run --no-project --isolated --with \"$ABS_WHL\"", wf_text)
-        self.assertIn("importlib.resources", wf_text)
-        self.assertIn("agyis --version", wf_text)
+        # Isolated wheel smoke verification in shared _verify.yml
+        self.assertIn('uv run --no-project --isolated --with "$ABS_WHL"', verify_text)
+        self.assertIn("importlib.resources", verify_text)
+        self.assertIn("agyis --version", verify_text)
 
         # Release notes & race-safe GitHub release publish
         self.assertIn('uv run --frozen python3 -m harness.cli release-notes --tag "$TAG" --output dist/RELEASE_NOTES.md', wf_text)
@@ -202,10 +208,14 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
         )
 
     def test_ci_workflow_present_and_hardened(self) -> None:
-        """.github/workflows/ci.yml runs lockfile, spec, schema, AFF, test, and wheel smoke checks on main/PRs."""
+        """.github/workflows/ci.yml delegates to _verify.yml covering lockfile, spec, schema, AFF, test, and wheel smoke checks."""
         ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+        verify_path = REPO_ROOT / ".github" / "workflows" / "_verify.yml"
         self.assertTrue(ci_path.is_file(), f"Missing {ci_path}")
+        self.assertTrue(verify_path.is_file(), f"Missing {verify_path}")
         ci_text = ci_path.read_text(encoding="utf-8")
+        self.assertIn("uses: ./.github/workflows/_verify.yml", ci_text)
+        verify_text = verify_path.read_text(encoding="utf-8")
         for required in (
             "fetch-depth: 0",
             "fetch-tags: true",
@@ -214,11 +224,11 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
             "uv run --frozen python3 -m harness.cli verify --spec",
             "uv run --frozen python3 -m harness.cli agents validate --json",
             "uv run --frozen python3 -m harness.cli rules --lint",
-            "uv run --frozen python3 -m harness.cli audit aff",
+            "uv run --frozen python3 -m harness.cli audit aff --tests",
             "uv run --frozen python3 -m harness.cli test",
             "uv build --clear",
         ):
-            self.assertIn(required, ci_text)
+            self.assertIn(required, verify_text)
 
 
 class TestSingleSourceRuleDeduplication(unittest.TestCase):

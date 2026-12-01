@@ -7,7 +7,7 @@
 
 - **Document Identifier:** `REA-INV-ANTIGRAVITY-V2_34-2026-11-21`
 - **Governing Standards:** ADR-014, ADR-028, Codex v2 (`PSL-INV-002`, `PSL-INV-007`, `PSL-RE-001`)
-- **Purpose:** Canonical living inventory tracking breaking deltas and compatibility drift between `agyis-harness` (`v1.0.0`/`v1.1.0`, evolved from the `v1.0.0-rc13` / `agy 1.5.14` baseline) and the upgraded Google Antigravity platform stack (`v2.34.0+` / `agy v1.5.15`).
+- **Purpose:** Canonical living inventory tracking breaking deltas and compatibility drift between `agyis-harness` (`v1.2.5`, evolved from the `v1.0.0-rc13` / `agy 1.5.14` baseline) and the upgraded Google Antigravity platform stack (`v2.34.0+` / `agy v1.5.15`).
 
 ---
 
@@ -33,7 +33,7 @@
 | **`DRIFT-P0-04`** | **Subagent Platform Tool Allowlist** | `P0` | Resolved in `v1.0.0-rc12` | `harness/subagents/{spec,validator,scaffold}.py`, `harness/skills/agent-builder/SKILL.md` | `ANTIGRAVITY_PLATFORM_TOOLS` hardcoded 17 legacy tools and rejected `read_file`, `write_file`, `edit_file`, `swarm`, `run_workflow`, `finish`, etc. |
 | **`DRIFT-P0-05`** | **`agyis clean --worktrees` & `--checkpoints`** | `P0` | Resolved in `v1.0.0-rc12` | `harness/commands/clean.py` | `--worktrees` forcefully deleted active dirty worktrees and missed UUID worktrees; `--checkpoints` scanned `.agents/artifacts/` instead of `.agents/artifacts/checkpoints/`. |
 | **`DRIFT-P0-06`** (`AGY-DRIFT-001`) | **GUI CDP `DevToolsActivePort` Purged on Startup** | `P0` | Resolved in `v1.0.0-rc12` | `harness/commands/gui.py`, `harness/gui/{cdp,launcher,systemd}.py`, `harness/cli_parsers_ops.py` | `v2.34.0` `dist/main.js:372-376` deletes `DevToolsActivePort` without `--remote-debugging-port`. Added live PID detection + restart guidance and `agyis gui --install-launcher`. |
-| **`DRIFT-P1-01`** | **Agent Definitions Tool Starvation (`agyis_*.md`, Superseded)** | `P1` | Resolved in `v1.0.0-rc12` (superseded `v1.2.1`) | `harness/skills/specialist-roles/`, `harness/agents/` *(removed `[Unreleased]`)* | Historically resolved retired tool names in `agyis_*.md`; later superseded by `0` shipped custom `.md` agents and `9` `1x`-quota role playbooks (`specialist-roles`) due to `antigravity-cli#1890` (`2.6–4x` custom-agent quota multiplier). |
+| **`DRIFT-P1-01`** | **Agent Definitions Tool Starvation (`agyis_*.md`, Superseded)** | `P1` | Resolved in `v1.0.0-rc12` (superseded `v1.2.1`) | `harness/skills/specialist-roles/`, `harness/agents/` *(removed in `v1.2.1`)* | Historically resolved retired tool names in `agyis_*.md`; later superseded by `0` shipped custom `.md` agents and `9` `1x`-quota role playbooks (`specialist-roles`) due to `antigravity-cli#1890` (`2.6–4x` custom-agent quota multiplier). |
 | **`DRIFT-P1-02`** | **Presence Locks, `conversation_summaries.db`, `/swarm` Lineage** | `P1` | Resolved in `v1.0.0-rc12` | `harness/utils/context.py`, `harness/trajectory/transcript_reader.py`, `harness/subagents/{context,liveness}.py`, `harness/commands/{checkpoint,cockpit}.py` | Blind to `presence/*.lock`, `conversation_summaries.db`, `swarm{action:"add"}`, and `post_message+swarm_wait`; `checkpoint status` leaked 43 unrelated sessions. |
 | **`DRIFT-P1-03`** | **Protobuf `ModelUsageStats` & `TokenType` 8..10** | `P1` | Resolved in `v1.0.0-rc12` | `harness/trajectory/protobuf.py` | Swapped `output_tokens` (`fn=10`) / `thought_tokens` (`fn=9`) and dropped `TokenType` 8..10 (`WORKFLOWS`, `PLUGINS`, `FLOWS`). |
 | **`DRIFT-P1-04`** | **SQLite `step_type` Shift & `harvest_conversations.py`** | `P1` | Resolved in `v1.0.0-rc12` | `harness/trajectory/{sqlite_reader,protobuf}.py`, `pipeline/harvest_conversations.py` | `132 GENERIC`, `101 SYSTEM_MESSAGE`, `fn=29 modified_tool_call`; `harvest_conversations.py` opened live DBs RW and misparsed `fn=18`. |
@@ -72,7 +72,7 @@
 
 ---
 
-## 4. Upstream Quota Multiplier Advisory & Zero-Custom-Agent Pivot (`[Unreleased]`)
+## 4. Upstream Quota Multiplier Advisory & Zero-Custom-Agent Pivot (`v1.2.1+`)
 
 | Tracking Reference | Observed Upstream Behavior | Local Telemetry Impact | Mitigating Harness Architecture |
 | :--- | :--- | :--- | :--- |

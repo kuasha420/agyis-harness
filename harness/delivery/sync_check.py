@@ -62,12 +62,55 @@ _MODULE_COUNT_RE = re.compile(
     re.I,
 )
 _HISTORICAL_LINE_MARKERS = (
-    "| **`v0.",
-    "| **`v1.0.",
-    "| **`v1.1.",
-    "(historical baseline",
+    "Phases 1",
+    "historical baseline",
     "pre-hardening baseline",
 )
+_HISTORICAL_ROW_VER_RE = re.compile(r"^\|\s*\*\*`v(?P<ver>[^`]+)`")
+
+_SURFACE_PARITY_DOCS: Tuple[str, ...] = (
+    "README.md",
+    "roadmap.md",
+    "docs/user_guide.md",
+    "docs/developer_guide.md",
+    "docs/adr/README.md",
+    "docs/taxonomy/project-ledger.md",
+    "docs/official-specs/cli-palette.md",
+    "docs/official-specs/platform-surface-mapping.md",
+    "docs/official-specs/lifecycle-hooks.md",
+)
+_SKILL_COUNT_RE = re.compile(
+    r"(?:\*\*)?(?P<count>\d{2})\s+(?:modular\s+|product\s+|built-in\s+|shipped\s+)?skills(?:\*\*)?\b",
+    re.I,
+)
+_LOGICAL_CLI_RE = re.compile(
+    r"(?:\*\*)?(?P<count>\d{2})\s+logical\s+(?:CLI\s+)?(?:subcommands|commands)(?:\*\*)?\b",
+    re.I,
+)
+_SUBPARSER_COUNT_RE = re.compile(
+    r"(?:\*\*)?(?P<count>\d{2})\s+(?:CLI\s+)?subparsers?(?:\s+entries)?(?:\*\*)?\b",
+    re.I,
+)
+_HOOK_BLOCK_COUNT_RE = re.compile(
+    r"(?:\*\*)?(?P<count>\d+)\s+(?:hooks\.json\s+|hook\s+)blocks(?:\*\*)?\b",
+    re.I,
+)
+_GLOBAL_AGENTS_LEAK_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("repo-local './agyis test' invocation", re.compile(r"\./agyis\s+test\b")),
+    ("repo-local 'harness.cli test' invocation", re.compile(r"\bharness\.cli\s+test\b")),
+    ("repo-local 'python3 -m harness.cli' invocation", re.compile(r"python3\s+-m\s+harness\.cli\b")),
+)
+
+
+def _is_historical_line(line: str, current_ver: Optional[str]) -> bool:
+    if any(marker in line for marker in _HISTORICAL_LINE_MARKERS):
+        return True
+    row_match = _HISTORICAL_ROW_VER_RE.match(line)
+    if row_match:
+        row_ver = row_match.group("ver").strip()
+        if not current_ver or row_ver != current_ver:
+            return True
+    return False
 _SEMVER_PATTERN = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
 _OG_OVERLAY_VER_RE = re.compile(rf"\bVersion\s+(?P<ver>{_SEMVER_PATTERN})\b")
 _SITE_RELEASE_VERSION_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
@@ -295,7 +338,7 @@ def _check_test_and_empirical_parity(
             if not fpath.is_file():
                 continue
             for idx, line in enumerate(fpath.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if any(marker in line for marker in _HISTORICAL_LINE_MARKERS):
+                if _is_historical_line(line, py_ver):
                     continue
                 for tm in _TOTAL_TEST_RE.finditer(line):
                     raw_num = (tm.group("badge") or tm.group("bold") or tm.group("count") or "").replace(",", "")
@@ -355,7 +398,7 @@ def _check_test_and_empirical_parity(
             rel_html = html_file.relative_to(root).as_posix()
             htxt = html_file.read_text(encoding="utf-8", errors="replace")
             for idx, line in enumerate(htxt.splitlines(), 1):
-                if any(marker in line for marker in _HISTORICAL_LINE_MARKERS):
+                if _is_historical_line(line, py_ver):
                     continue
                 if live_tests > 0:
                     for tm in _TOTAL_TEST_RE.finditer(line):
@@ -387,6 +430,67 @@ def _check_skill_purity(root: Path, mismatches: List[str]) -> None:
                     mismatches.append(f"{rel_path}:{idx} violates Product-Skill Purity ({label})")
 
 
+def _check_doc_surface_parity(
+    root: Path,
+    surface: Dict[str, int],
+    py_ver: Optional[str],
+    mismatches: List[str],
+) -> None:
+    """Verify doc surface-count parity (skills, logical CLI commands, subparsers, hook blocks)."""
+    live_skills = surface.get("skills", 0)
+    live_logical = surface.get("cli_logical_subcommands", 0)
+    live_subparsers = surface.get("cli_subparsers", 0)
+    live_hooks = surface.get("hooks", 0)
+
+    for rel_path in _SURFACE_PARITY_DOCS:
+        fpath = root / rel_path
+        if not fpath.is_file():
+            continue
+        for idx, line in enumerate(fpath.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if _is_historical_line(line, py_ver):
+                continue
+            if live_skills > 0:
+                for m in _SKILL_COUNT_RE.finditer(line):
+                    claimed = int(m.group("count"))
+                    if claimed >= 20 and claimed != live_skills:
+                        mismatches.append(f"{rel_path}:{idx} claims {claimed} skills (live: {live_skills})")
+            if live_logical > 0:
+                for m in _LOGICAL_CLI_RE.finditer(line):
+                    claimed = int(m.group("count"))
+                    if claimed >= 20 and claimed != live_logical:
+                        mismatches.append(
+                            f"{rel_path}:{idx} claims {claimed} logical CLI commands (live: {live_logical})"
+                        )
+            if live_subparsers > 0:
+                for m in _SUBPARSER_COUNT_RE.finditer(line):
+                    claimed = int(m.group("count"))
+                    if claimed >= 20 and claimed != live_subparsers:
+                        mismatches.append(
+                            f"{rel_path}:{idx} claims {claimed} CLI subparsers (live: {live_subparsers})"
+                        )
+            if live_hooks > 0:
+                for m in _HOOK_BLOCK_COUNT_RE.finditer(line):
+                    claimed = int(m.group("count"))
+                    if claimed != live_hooks:
+                        mismatches.append(f"{rel_path}:{idx} claims {claimed} hook blocks (live: {live_hooks})")
+
+
+def _check_global_agents_ssot(root: Path, mismatches: List[str]) -> None:
+    """Enforce GLOBAL_AGENTS.md SSOT at harness/rules/GLOBAL_AGENTS.md with zero repo-local CLI leaks."""
+    canonical = root / "harness" / "rules" / "GLOBAL_AGENTS.md"
+    stale_root = root / "GLOBAL_AGENTS.md"
+    if stale_root.is_file() and canonical.is_file():
+        mismatches.append(
+            "Stale root GLOBAL_AGENTS.md exists alongside harness/rules/GLOBAL_AGENTS.md (SSOT violation)"
+        )
+    if canonical.is_file():
+        text = canonical.read_text(encoding="utf-8", errors="replace")
+        for idx, line in enumerate(text.splitlines(), 1):
+            for label, pattern in _GLOBAL_AGENTS_LEAK_PATTERNS:
+                if pattern.search(line):
+                    mismatches.append(f"harness/rules/GLOBAL_AGENTS.md:{idx} leaks {label}")
+
+
 def run_sync_check(
     workspace_root: Optional[Path] = None,
     *,
@@ -399,7 +503,9 @@ def run_sync_check(
     manifests = _check_manifests(root, mismatches)
     tool_registry = _check_tool_registry(root, mismatches)
     _check_skill_purity(root, mismatches)
+    _check_global_agents_ssot(root, mismatches)
     surface = count_surface_inventory(root)
+    _check_doc_surface_parity(root, surface, manifests.get("pyproject_version"), mismatches)
     live_tests, live_modules = count_live_tests_and_modules(root / "tests", root)
     empirical = _check_test_and_empirical_parity(
         root,
@@ -410,6 +516,10 @@ def run_sync_check(
         mismatches,
         py_ver=manifests.get("pyproject_version"),
     )
+    if include_site:
+        from harness.delivery.sync_check_site import check_website_bundles
+
+        check_website_bundles(root, mismatches)
 
     return {
         "status": "PASS" if not mismatches else "FAIL",

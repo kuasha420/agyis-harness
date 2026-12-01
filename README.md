@@ -10,7 +10,7 @@
 [![Models](https://img.shields.io/badge/Models-Gemini_4_Ready_(512k%2F1M)-8E75B2.svg)](docs/specs/antigravity_v2_34_compatibility_inventory.md)
 [![Version](https://img.shields.io/badge/Version-v1.2.5-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.5)
 [![CI](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Tests-2828_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-2831_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-1B4DFF.svg)](https://kuasha420.github.io/agyis-harness/)
 
@@ -218,7 +218,7 @@ agyis remote triage <host>       # Compact (<2KB) multi-system health report
 agyis sync                       # Bi-directional telemetry synchronization
 agyis sync --service {install,status,start,stop,uninstall} # Background sync systemd user daemon
 agyis auth <login|status|logout> # GitHub organization telemetry authentication
-agyis audit [stage]              # Empirical telemetry mining, AFF audit (`aff`) & Gate 2 (`certify`)
+agyis audit [stage]              # Empirical telemetry mining, AFF (`aff --tests`), DB integrity & Gate 2 (`certify`)
 
 # 📦 Release Automation, GUI & Deployment
 agyis release bump <ver> [--dry-run|--apply] # Atomic SemVer bump across manifests, lockfile, OG card, site & docs
@@ -242,7 +242,7 @@ Agyis declares **7** registration blocks in [`hooks.json`](hooks.json) (symlink 
 4. **`psl-stop-verification-fence` (`PreToolUse`, `PostToolUse`, `Stop`)**: Tracks decoupled `code_dirty` vs `spec_dirty` via `verification-fence` and `post-verification-fence`; inspects `hookEventName` and `payload["error"]`, honors `StopHookArgs.continuationActive`, verifies native `invoke_subagent` / `run_workflow` / swarm dispatch Stop-Gate truth, and clears on `agyis test` or `agyis verify --spec`.
 5. **`psl-anti-drift-guard` (`PreToolUse`)**: Enforces plan boundaries (uppercase `Path`/`Content`/`Replacement`), `#93` anti-clobber & append-only checks, Native Plan-Mode Lock (`ADR-031A`), read-only Auditor write-blocks, and the Q5 read-only shell mutation guard for Turn-0 pinned roles (`[AGYIS-ROLE: reviewer|planner|coordinator|auditor|investigator]`).
 6. **`psl-token-proximity-guard` (`PreToolUse`)**: Monitors active-checkpoint token accumulation with dynamic scaling across **`256k` / `512k` / `1M`** context windows in read-only SQLite URI mode (honoring `ANTIGRAVITY_APP_DATA_DIR`).
-7. **`psl-compaction-advisory` (`PreInvocation`)**: Pins session roles, tracks the window-scaled soft checkpoint step horizon (`256k -> 80`, `512k -> 160`, `1M -> 320`), auto-saves CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`, and emits `v2.34.0` nested `systemMessage` advisories (`ADR-033`).
+7. **`psl-compaction-advisory` (`PreInvocation`, `SessionStart`)**: Pins session roles, tracks the window-scaled soft checkpoint step horizon (`256k -> 80`, `512k -> 160`, `1M -> 320`), auto-saves CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`, and emits `v2.34.0` nested `systemMessage` advisories (`ADR-033`).
 
 > Full schema & event contract: 👉 **[docs/official-specs/lifecycle-hooks.md](docs/official-specs/lifecycle-hooks.md)**
 
@@ -296,13 +296,14 @@ Full reconciled tables and Issue #83 Route A/B/C scorecards:
 
 ## 🧪 Verification & Testing Contract
 
-All **2,828** unit, integration, and contract tests across **150 modules** (`146` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
+All **2,831** unit, integration, and contract tests across **150 modules** (`146` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
 
 ```bash
 ./agyis test                         # Full hermetic suite (~24s; sub-second component modules)
 python3 -m harness.cli verify --spec # Verify 4 cleanroom RE specifications in docs/specs/
-python3 -m harness.cli audit aff     # Enforce Product/Project isolation, DAG acyclicity & PSL-INV-008 (100/100)
-python3 -m harness.cli audit sync-check # Verify manifest, live test counts, tool catalog & empirical parity
+python3 -m harness.cli verify --anti-synthetic # Audit tests for anti-synthetic smells (SM001-SM006)
+python3 -m harness.cli audit aff --tests # Enforce Product/Project isolation, DAG acyclicity & test AFF (100/100)
+python3 -m harness.cli audit sync-check --include-site # Verify manifest, live test counts, tool catalog & site parity
 python3 -m harness.cli agents --json      # Inspect 9 1x-quota role playbooks (0 custom .md agents shipped)
 python3 -m harness.cli rules --lint  # Verify agent rules & zero echo duplication
 ```

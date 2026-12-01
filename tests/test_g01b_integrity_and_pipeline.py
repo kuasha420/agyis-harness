@@ -631,10 +631,17 @@ class TestErasAndWebsiteExporter(unittest.TestCase):
             rc_site = cli_main(["audit", "export-site", "--db", str(db_path), "--out", str(site_out), "--json"])
         self.assertEqual(rc_site, 0)
         site_res = json.loads(site_buf.getvalue())
-        self.assertEqual(site_res["bundle_count"], 6)
+        self.assertEqual(site_res["bundle_count"], 7)
 
-        expected_files = {"manifest.json", "overview.json", "eras.json", "models.json", "fleet_and_team.json", "deep_metrics.json"}
+        expected_files = {"manifest.json", "overview.json", "surfaces.json", "eras.json", "models.json", "fleet_and_team.json", "deep_metrics.json"}
         self.assertEqual({p.name for p in site_out.glob("*.json")}, expected_files)
+
+        import hashlib
+        manifest_obj = json.loads((site_out / "manifest.json").read_text(encoding="utf-8"))
+        for bname, meta in manifest_obj["bundles"].items():
+            raw_b = (site_out / bname).read_bytes()
+            self.assertEqual(len(raw_b), meta["bytes"])
+            self.assertEqual(hashlib.sha256(raw_b).hexdigest(), meta["sha256"])
 
         for jf in site_out.glob("*.json"):
             raw = jf.read_text(encoding="utf-8")

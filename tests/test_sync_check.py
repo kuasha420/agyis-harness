@@ -142,13 +142,14 @@ class TestSyncCheckUplift(unittest.TestCase):
         self.assertEqual(report["status"], "PASS", f"Historical v1.1.0 row should be exempt: {report['mismatches']}")
 
     def test_ci_and_release_workflows_enforce_sync_check_and_changelog_section(self) -> None:
+        verify_text = (REPO_ROOT / ".github" / "workflows" / "_verify.yml").read_text(encoding="utf-8")
         ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         rel_text = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
 
-        self.assertIn("uv run --frozen python3 -m harness.cli audit sync-check --include-site", ci_text)
-        self.assertIn("uv run --frozen python3 -m harness.cli audit sync-check --include-site", rel_text)
-        self.assertIn("parse_changelog_document", rel_text)
-        self.assertIn("normalize_changelog_version", rel_text)
+        self.assertIn("uv run --frozen python3 -m harness.cli audit sync-check --include-site", verify_text)
+        self.assertIn("uses: ./.github/workflows/_verify.yml", ci_text)
+        self.assertIn("uses: ./.github/workflows/_verify.yml", rel_text)
+        self.assertIn('release check --version "$TAG" --include-site', rel_text)
 
     def test_surface_inventory_reports_33_subparsers_and_32_logical_subcommands(self) -> None:
         surface = count_surface_inventory(REPO_ROOT)
@@ -201,6 +202,103 @@ class TestSyncCheckUplift(unittest.TestCase):
         self.assertIn("repo-local './agyis test' invocation", joined)
         self.assertIn("repo-local 'python3 -m harness.cli' invocation", joined)
         self.assertIn("repo-local 'harness.cli ' reference", joined)
+
+    def test_include_site_validates_manifest_overview_surfaces_and_undeclared_siblings(self) -> None:
+        from harness.delivery.sync_check_site import build_website_surfaces_payload
+
+        data_dir = self.root / "website" / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        # Create minimal live skills/hooks so overview/surfaces checks match
+        (self.root / "harness" / "skills" / "demo-skill").mkdir(parents=True, exist_ok=True)
+        (self.root / "harness" / "skills" / "demo-skill" / "SKILL.md").write_text(
+            "---\nname: demo-skill\ndescription: Demo skill\n---\n# Demo\n",
+            encoding="utf-8",
+        )
+        (self.root / "harness" / "hooks").mkdir(parents=True, exist_ok=True)
+        (self.root / "harness" / "hooks" / "hooks.json").write_text(
+            json.dumps({"psl-compaction-advisory": {"PreInvocation": [], "SessionStart": []}}),
+            encoding="utf-8",
+        )
+        (self.root / "harness" / "rules").mkdir(parents=True, exist_ok=True)
+        (self.root / "harness" / "rules" / "GLOBAL_AGENTS.md").write_text(
+            "## 1. Empirical Verification (PSL-INV-001)\n",
+            encoding="utf-8",
+        )
+
+        surfaces_payload = build_website_surfaces_payload(self.root)
+        surfaces_bytes = (json.dumps(surfaces_payload, indent=2) + "\n").encode("utf-8")
+        (data_dir / "surfaces.json").write_bytes(surfaces_bytes)
+
+        overview_payload = {
+            "workspace_inventory": {
+                "skills": {"count": 1, "names": ["demo-skill"]},
+                "agents": {"count": 0, "names": [], "roles_count": 9, "roles": [r["role"] for r in surfaces_payload["roles"]]},
+                "hooks": {"count": 1, "events_by_hook": {"psl-compaction-advisory": ["PreInvocation", "SessionStart"]}},
+            }
+        }
+        overview_bytes = (json.dumps(overview_payload, indent=2) + "\n").encode("utf-8")
+        (data_dir / "overview.json").write_bytes(overview_bytes)
+
+        import hashlib
+        manifest_payload = {
+            "schema_version": "1.1.0",
+            "bundles": {
+                "overview.json": {"bytes": len(overview_bytes), "sha256": hashlib.sha256(overview_bytes).hexdigest()},
+                "surfaces.json": {"bytes": len(surfaces_bytes), "sha256": hashlib.sha256(surfaces_bytes).hexdigest()},
+            },
+        }
+        (data_dir / "manifest.json").write_text(json.dumps(manifest_payload, indent=2) + "\n", encoding="utf-8")
+
+        ok_report = run_sync_check(workspace_root=self.root, include_site=True)
+        self.assertEqual(ok_report["status"], "PASS", f"Unexpected mismatches: {ok_report['mismatches']}")
+
+        # Undeclared sibling JSON & tampered surfaces.json must fail
+        (data_dir / "extra.json").write_text("{}\n", encoding="utf-8")
+        surfaces_payload["skills"] = []
+        (data_dir / "surfaces.json").write_text(json.dumps(surfaces_payload) + "\n", encoding="utf-8")
+        bad_report = run_sync_check(workspace_root=self.root, include_site=True)
+        self.assertEqual(bad_report["status"], "FAIL")
+        joined = "\n".join(bad_report["mismatches"])
+        self.assertIn("undeclared in website/data/manifest.json", joined)
+        self.assertIn("sha256=", joined)
+        self.assertIn("surfaces.json section 'skills'", joined)
+
+    def test_doc_surface_parity_and_global_agents_ssot_guards(self) -> None:
+        (self.root / "README.md").write_text(
+            "Ships 99 modular skills, 99 logical CLI commands, 99 CLI subparsers, and 99 hook blocks.\n"
+            "| **`v1.0.0`** | 2026-10-01 | 20 modular skills |\n",
+            encoding="utf-8",
+        )
+        (self.root / "harness" / "rules").mkdir(parents=True, exist_ok=True)
+        (self.root / "harness" / "rules" / "GLOBAL_AGENTS.md").write_text(
+            "Run `./agyis test` or `python3 -m harness.cli test`.\n",
+            encoding="utf-8",
+        )
+        (self.root / "GLOBAL_AGENTS.md").write_text("# Stale\n", encoding="utf-8")
+        (self.root / "harness" / "skills" / "demo-skill").mkdir(parents=True, exist_ok=True)
+        (self.root / "harness" / "skills" / "demo-skill" / "SKILL.md").write_text("---\nname: demo-skill\n---\n", encoding="utf-8")
+        (self.root / "harness" / "hooks").mkdir(parents=True, exist_ok=True)
+        (self.root / "harness" / "hooks" / "hooks.json").write_text('{"h1": {"PreToolUse": []}}\n', encoding="utf-8")
+
+        report = run_sync_check(workspace_root=self.root, include_site=False)
+        self.assertEqual(report["status"], "FAIL")
+        joined = "\n".join(report["mismatches"])
+        self.assertIn("claims 99 skills", joined)
+        self.assertIn("claims 99 logical CLI commands", joined)
+        self.assertIn("claims 99 CLI subparsers", joined)
+        self.assertIn("claims 99 hook blocks", joined)
+        self.assertNotIn("claims 20 skills", joined)
+        self.assertIn("Stale root GLOBAL_AGENTS.md", joined)
+        self.assertIn("leaks repo-local './agyis test'", joined)
+
+    def test_repo_ci_workflows_use_shared_verify_reusable_workflow(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        verify_wf = repo_root / ".github" / "workflows" / "_verify.yml"
+        ci_wf = repo_root / ".github" / "workflows" / "ci.yml"
+        release_wf = repo_root / ".github" / "workflows" / "release.yml"
+        self.assertTrue(verify_wf.is_file())
+        self.assertIn("uses: ./.github/workflows/_verify.yml", ci_wf.read_text(encoding="utf-8"))
+        self.assertIn("uses: ./.github/workflows/_verify.yml", release_wf.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
