@@ -997,6 +997,91 @@ class TestAntiDriftHook(unittest.TestCase):
             res3 = json.loads(buf3.getvalue().strip())
             self.assertEqual(res3["decision"], "allow")
 
+    def test_subagent_invocation_marks_has_delegated_preserving_sticky_role_state(self):
+        """invoke_subagent / swarm add / run_workflow record has_delegated=True without clobbering pinned role fields."""
+        import io
+        from harness.hooks import anti_drift_hook
+        from harness.hooks.role_pinning import load_sticky_role_state, save_sticky_role_state
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "ws"
+            ws.mkdir()
+            state_root = root / "state"
+            state_root.mkdir()
+
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_root)}, clear=False):
+                # 1. Pre-existing sticky role_state_<cid>.json retains pinned_role, role, source, etc.
+                cid_existing = "11111111-1111-4111-8111-111111111111"
+                cid_state_dir = state_root / "checkpoints" / cid_existing
+                save_sticky_role_state(cid_state_dir, {
+                    "conversation_id": cid_existing,
+                    "checkpoint": 0,
+                    "role": "flight_director",
+                    "pinned_role": "flight_director",
+                    "source": "explicit",
+                    "sticky_origin": "explicit",
+                    "agent_name": "coordinator",
+                })
+
+                for tool_call in (
+                    {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Builder", "Prompt": "Do work"}},
+                    {"name": "swarm", "args": {"action": "add", "name": "worker-1"}},
+                    {"name": "run_workflow", "args": {"Description": "Fan out"}},
+                ):
+                    payload = {
+                        "conversationId": cid_existing,
+                        "workspacePaths": [str(ws)],
+                        "toolCall": tool_call,
+                    }
+                    out_buf = io.StringIO()
+                    with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", out_buf):
+                        anti_drift_hook.main()
+                    self.assertEqual(json.loads(out_buf.getvalue().strip())["decision"], "allow")
+
+                    stored = load_sticky_role_state(cid_state_dir, cid_existing)
+                    self.assertIsNotNone(stored)
+                    self.assertTrue(stored.get("has_delegated"))
+                    self.assertEqual(stored.get("role"), "flight_director")
+                    self.assertEqual(stored.get("pinned_role"), "flight_director")
+                    self.assertEqual(stored.get("source"), "explicit")
+                    self.assertEqual(stored.get("sticky_origin"), "explicit")
+                    self.assertEqual(stored.get("agent_name"), "coordinator")
+
+                # 2. Fresh CID without pre-existing role_state creates minimal has_delegated record in workspace checkpoint dir
+                cid_fresh = "22222222-2222-4222-8222-222222222222"
+                payload_fresh = {
+                    "conversationId": cid_fresh,
+                    "workspacePaths": [str(ws)],
+                    "toolCall": {"name": "swarm", "args": {"action": "add", "name": "worker-2"}},
+                }
+                out_fresh = io.StringIO()
+                with patch("sys.stdin", io.StringIO(json.dumps(payload_fresh))), patch("sys.stdout", out_fresh):
+                    anti_drift_hook.main()
+                fresh_dir = ws / ".agents" / "artifacts" / "checkpoints" / cid_fresh
+                fresh_stored = load_sticky_role_state(fresh_dir, cid_fresh)
+                self.assertEqual(
+                    fresh_stored,
+                    {
+                        "conversation_id": cid_fresh,
+                        "has_delegated": True,
+                        "pinned_prompt_emitted": False,
+                        "last_reanchor_step": None,
+                    },
+                )
+
+                # 3. Non-spawning swarm status check must NOT set has_delegated
+                cid_status = "33333333-3333-4333-8333-333333333333"
+                payload_status = {
+                    "conversationId": cid_status,
+                    "workspacePaths": [str(ws)],
+                    "toolCall": {"name": "swarm", "args": {"action": "status"}},
+                }
+                with patch("sys.stdin", io.StringIO(json.dumps(payload_status))), patch("sys.stdout", io.StringIO()):
+                    anti_drift_hook.main()
+                self.assertIsNone(load_sticky_role_state(ws / ".agents" / "artifacts" / "checkpoints" / cid_status, cid_status))
+                self.assertIsNone(load_sticky_role_state(state_root / "checkpoints" / cid_status, cid_status))
+
 
 if __name__ == "__main__":
     unittest.main()

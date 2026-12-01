@@ -23,6 +23,14 @@ import time
 import traceback
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from harness.hooks.compaction_advisory import (
+    evaluate_red_zone_advisory,
+    load_compaction_alert_state as _load_compaction_alert_state,
+    load_role_prompt_state as _load_role_prompt_state,
+    save_compaction_alert_state as _save_compaction_alert_state,
+    save_role_prompt_state as _save_role_prompt_state,
+    should_emit_horizon_advisory as _should_emit_horizon_advisory,
+)
 from harness.hooks.role_pinning import (
     CODING_KEYWORDS,
     DEFAULT_ROLE_PINNING_CADENCE,
@@ -47,6 +55,21 @@ from harness.hooks.role_pinning import (
     resolve_conv_and_brain,
     save_sticky_role_state,
 )
+from harness.hooks.session_start_hook import (
+    MAX_PAYLOAD_BYTES,
+    _build_crosstalk_session_boot_step,
+    _collect_workspaces,
+    _consume_inbound_baton,
+    _drain_cid_pending_steps,
+    _is_fresh_latest_baton,
+    _latest_baton_matches_workspaces,
+    _mark_baton_consumed,
+    _parse_payload,
+    _read_baton_json,
+    _resolve_workspace,
+    evaluate_session_start,
+    is_session_start_event,
+)
 from harness.hooks.wire_compat import (
     build_system_message_step,
     drain_pending_advisories,
@@ -68,11 +91,9 @@ from harness.trajectory import (
     resolve_checkpoint_step_count,
 )
 from harness.utils.state import atomic_write_json, sanitize_conv_id
-from harness.ux.pills import conversation_pill
 
 DEFAULT_COMPACTION_ADVISORY_THRESHOLD: int = 230_000
 DEFAULT_SQLITE_TIMEOUT: float = 0.5
-MAX_PAYLOAD_BYTES: int = 10_485_760
 EXECUTIONER_HORIZON_STEPS: int = SOFT_CHECKPOINT_STEP_ADVISORY
 
 CALIBRATION_METADATA: Dict[str, Any] = {
@@ -169,331 +190,11 @@ def _parse_int_field(payload: Dict[str, Any], keys: Tuple[str, ...]) -> Optional
     for k in keys:
         if k in payload:
             v = payload[k]
-            if isinstance(v, (int, float)):
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
                 return int(v)
             if isinstance(v, str) and v.strip().isdigit():
                 return int(v.strip())
     return None
-
-
-def _resolve_workspace(payload: Dict[str, Any], explicit_ws: Optional[Path]) -> Optional[Path]:
-    if explicit_ws is not None:
-        return explicit_ws
-    for k in ("workspace", "workspacePath", "workspacePaths", "activeWorkspaces", "cwd"):
-        wv = payload.get(k)
-        s = wv if isinstance(wv, str) else (
-            wv[0] if isinstance(wv, (list, tuple)) and wv and isinstance(wv[0], str) else (
-                wv[0].get("path") if isinstance(wv, (list, tuple)) and wv and isinstance(wv[0], dict) else None
-            )
-        )
-        if isinstance(s, str) and s.strip():
-            return Path(os.path.expanduser(s.strip()))
-    return None
-
-
-def _parse_payload(payload_str: Union[str, bytes, bytearray, Dict[str, Any]]) -> Dict[str, Any]:
-    try:
-        if isinstance(payload_str, dict):
-            return payload_str
-        if isinstance(payload_str, (bytes, bytearray)):
-            text = bytes(payload_str[:MAX_PAYLOAD_BYTES]).decode("utf-8", errors="replace")
-        elif isinstance(payload_str, str):
-            text = payload_str[:MAX_PAYLOAD_BYTES]
-        else:
-            return {}
-        parsed = json.loads(text) if text and text.strip() else {}
-        return parsed if isinstance(parsed, dict) else {}
-    except (json.JSONDecodeError, ValueError, TypeError):
-        return {}
-
-
-def _should_emit_horizon_advisory(
-    state_dir: Path,
-    conv_id: str,
-    cp_idx: int,
-    step_count: int,
-    horizon: int,
-    horizon_cadence: int,
-) -> bool:
-    """Gates checkpoint horizon advisories through a CID-scoped cooldown state file."""
-    alert_path = state_dir / f".horizon_alert_{sanitize_conv_id(conv_id)}.json"
-    existing: Dict[str, Any] = {}
-    if alert_path.is_file():
-        try:
-            parsed = json.loads(alert_path.read_text(encoding="utf-8"))
-            if isinstance(parsed, dict):
-                existing = parsed
-        except (OSError, json.JSONDecodeError, ValueError, TypeError):
-            existing = {}
-
-    prev_cp = existing.get("checkpoint")
-    prev_horizon = existing.get("horizon")
-    prev_step = existing.get("last_step")
-    same_window = (
-        isinstance(prev_cp, int)
-        and prev_cp == cp_idx
-        and isinstance(prev_horizon, int)
-        and prev_horizon == horizon
-        and isinstance(prev_step, int)
-    )
-    if same_window and (step_count - prev_step) < horizon_cadence:
-        return False
-
-    try:
-        state_dir.mkdir(parents=True, exist_ok=True)
-        atomic_write_json(
-            alert_path,
-            {
-                "session_id": conv_id,
-                "checkpoint": cp_idx,
-                "horizon": horizon,
-                "last_step": step_count,
-                "timestamp": time.time(),
-            },
-        )
-    except OSError:
-        pass
-    return True
-
-
-def _collect_workspaces(payload: Dict[str, Any], explicit_ws: Optional[Path]) -> List[Path]:
-    """Collects ordered unique workspace paths without falling back to CWD."""
-    cands: List[Path] = []
-    seen: set[str] = set()
-    raw_items: List[Any] = [str(explicit_ws)] if explicit_ws is not None else []
-    raw_items.extend(payload.get(k) for k in ("workspace", "workspacePath", "cwd"))
-    for k in ("workspacePaths", "activeWorkspaces", "workspace_paths", "active_workspaces"):
-        if isinstance((lst := payload.get(k)), (list, tuple)):
-            raw_items.extend(lst)
-    for item in raw_items:
-        raw = item if isinstance(item, str) else (item.get("path") if isinstance(item, dict) else None)
-        if isinstance(raw, str) and raw.strip():
-            p = Path(os.path.expanduser(raw.strip()))
-            if str(p) not in seen:
-                seen.add(str(p))
-                cands.append(p)
-    return cands
-
-
-def is_session_start_event(payload: Dict[str, Any]) -> bool:
-    """Returns True when payload represents a SessionStart lifecycle hook invocation."""
-    if not isinstance(payload, dict):
-        return False
-    event = str(
-        payload.get("hookEventName") or payload.get("hookEvent") or payload.get("hook_event") or payload.get("event") or ""
-    ).strip().lower().replace("-", "").replace("_", "")
-    return event == "sessionstart"
-
-
-def _read_baton_json(path: Path) -> Optional[Dict[str, Any]]:
-    try:
-        if not path.is_file() or not (0 < path.stat().st_size <= 131_072):
-            return None
-        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-        return data if isinstance(data, dict) else None
-    except (OSError, json.JSONDecodeError, ValueError):
-        return None
-
-
-def _mark_baton_consumed(path: Path, data: Dict[str, Any], conv_id: str) -> None:
-    updated = dict(data)
-    updated["consumed"] = True
-    updated["consumed_at"] = time.time()
-    if conv_id and conv_id != "default":
-        updated["consumed_by"] = conv_id
-    try:
-        atomic_write_json(path, updated, indent=2)
-    except OSError as exc:
-        sys.stderr.write(f"[AGYIS SESSION START] Warning: Failed marking baton consumed '{path}': {exc}\n")
-
-
-def _is_fresh_latest_baton(data: Dict[str, Any], path: Path, max_age_s: float = 3600.0) -> bool:
-    from datetime import datetime
-    ts: Optional[float] = None
-    for tk in ("created_at", "timestamp", "createdAt", "ts"):
-        val = data.get(tk)
-        if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
-            fval = float(val)
-            ts = fval / 1e6 if fval > 1e14 else (fval / 1e3 if fval > 1e11 else fval)
-            break
-        if isinstance(val, str) and val.strip():
-            try:
-                ts = float(val.strip())
-                break
-            except ValueError:
-                try:
-                    ts = datetime.fromisoformat(val.strip().replace("Z", "+00:00")).timestamp()
-                    break
-                except (ValueError, TypeError):
-                    pass
-    if ts is None:
-        try:
-            ts = path.stat().st_mtime
-        except OSError:
-            return False
-    return (time.time() - ts) <= max_age_s
-
-
-def _latest_baton_matches_workspaces(data: Dict[str, Any], ws: Path, active_ws: List[Path]) -> bool:
-    declared: List[str] = [
-        v.strip() for k in ("to_workspace", "target_workspace", "workspace_path", "workspace")
-        if isinstance((v := data.get(k)), str) and v.strip()
-    ]
-    for item in (data.get("workspacePaths") or data.get("workspace_paths") or []):
-        raw = item if isinstance(item, str) else (item.get("path") if isinstance(item, dict) else None)
-        if isinstance(raw, str) and raw.strip():
-            declared.append(raw.strip())
-    if not declared:
-        return True
-    active_resolved = {ws.resolve()}
-    for aws in active_ws:
-        try:
-            active_resolved.add(aws.resolve())
-        except OSError:
-            pass
-    for raw_p in declared:
-        dp = Path(os.path.expanduser(raw_p))
-        try:
-            if dp.resolve() in active_resolved:
-                return True
-        except OSError:
-            if str(dp) == str(ws):
-                return True
-    return False
-
-
-def _consume_inbound_baton(conv_id: str, workspaces: List[Path]) -> Optional[Tuple[Dict[str, Any], Path, Path]]:
-    """Finds and atomically marks one unconsumed inbound crosstalk baton as consumed."""
-    for ws in workspaces:
-        xt_dir = ws / ".agents" / "artifacts" / "crosstalk"
-        if not xt_dir.is_dir():
-            continue
-        consumed_sig: Optional[Tuple[Any, Any, Any]] = None
-        if conv_id and conv_id != "default":
-            cands = list(dict.fromkeys([xt_dir / f"inbound_{sanitize_conv_id(conv_id)}.json", xt_dir / f"inbound_{conv_id}.json"]))
-            for cand in cands:
-                if (data := _read_baton_json(cand)) is None:
-                    continue
-                if data.get("consumed") or data.get("consumed_at") or data.get("consumed_by"):
-                    consumed_sig = (
-                        data.get("baton_id"),
-                        str(data.get("from_cid") or data.get("origin_cid") or data.get("source_cid") or "").strip(),
-                        data.get("created_at") or data.get("timestamp"),
-                    )
-                    continue
-                _mark_baton_consumed(cand, data, conv_id)
-                return data, cand, ws
-
-        latest_path = xt_dir / "inbound_latest.json"
-        if (data := _read_baton_json(latest_path)) is None:
-            continue
-        if data.get("consumed") or data.get("consumed_at") or data.get("consumed_by"):
-            continue
-        target_cid = str(data.get("target_cid") or data.get("to_cid") or data.get("conversation_id") or "").strip()
-        from_cid = str(data.get("from_cid") or data.get("origin_cid") or data.get("source_cid") or "").strip()
-        if (target_cid and conv_id != "default" and target_cid != conv_id) or (from_cid and conv_id != "default" and from_cid == conv_id):
-            continue
-        sig = (data.get("baton_id"), from_cid, data.get("created_at") or data.get("timestamp"))
-        if consumed_sig is not None and any(consumed_sig) and sig == consumed_sig:
-            continue
-        if not _is_fresh_latest_baton(data, latest_path) or not _latest_baton_matches_workspaces(data, ws, workspaces):
-            continue
-        _mark_baton_consumed(latest_path, data, conv_id)
-        return data, latest_path, ws
-    return None
-
-
-def _build_crosstalk_session_boot_step(baton: Dict[str, Any], baton_file: Path, ws: Path) -> Dict[str, Any]:
-    """Formats one-shot user_markdown handover banner and compact model systemMessage."""
-    from_cid = str(baton.get("from_cid") or baton.get("origin_cid") or baton.get("source_cid") or "").strip()
-    from_title = str(baton.get("from_title") or baton.get("origin_title") or baton.get("title") or "Origin").strip() or "Origin"
-    from_proj = str(baton.get("from_project") or baton.get("source_project") or baton.get("from_repo") or "").strip()
-    to_proj = str(baton.get("to_project") or baton.get("target_project") or baton.get("to_repo") or ws.name or "workspace").strip()
-    hop, max_hops = int(baton.get("hop", 1) or 1), int(baton.get("max_hops", 2) or 2)
-    role_hint = str(baton.get("role_hint") or baton.get("role") or "").strip()
-    cp_raw = str(baton.get("checkpoint_path") or baton.get("checkpoint") or "").strip()
-    baton_ref = str(baton.get("baton_path") or baton.get("artifact_path") or baton_file).strip()
-    intent = str(baton.get("intent") or baton.get("summary") or "").strip()
-    redacted_flag = bool(baton.get("redacted")) or bool(str(baton.get("redaction_summary") or "").strip())
-
-    safe_origin_title = (
-        re.sub(r"\s+", " ", re.sub(r"[\r\n\t\x00-\x1f\x7f]+", " ", from_title))
-        .strip()
-        .replace("[", "(")
-        .replace("]", ")")[:120]
-        or "Origin"
-    )
-    if from_cid:
-        try:
-            origin_pill = conversation_pill(from_cid, from_title, surface="desktop")
-        except ValueError:
-            origin_pill = safe_origin_title
-    else:
-        origin_pill = safe_origin_title
-    proj_badge = f"`{from_proj}` -> `{to_proj}`" if from_proj else f"`{to_proj}`"
-    privacy_badge = " · Redacted OK" if redacted_flag else ""
-    cp_pill = ""
-    if cp_raw:
-        cp_url = cp_raw if cp_raw.startswith(("file://", "http://", "https://")) else f"file://{Path(cp_raw) if Path(cp_raw).is_absolute() else (ws / cp_raw)}"
-        cp_pill = f" · [Checkpoint]({cp_url})"
-
-    user_markdown = f"> **Crosstalk Baton** from {origin_pill} ({proj_badge} · Hop `{hop}/{max_hops}`{privacy_badge}){cp_pill}"
-    model_lines = [
-        "[AGYIS CROSSTALK SESSION BOOT]",
-        f"Role Hint: {role_hint or 'general'} | Hop Budget: {hop}/{max_hops} (remaining: {max(0, max_hops - hop)})",
-        f"Baton Artifact: {baton_ref}" + (f" | Checkpoint: {cp_raw}" if cp_raw else ""),
-    ]
-    if intent:
-        model_lines.append(f"Intent: {intent[:160]}")
-    return build_system_message_step("\n".join(model_lines), user_markdown=user_markdown)
-
-
-def _drain_cid_pending_steps(conv_id: str, state_dir: Optional[Path]) -> List[Dict[str, Any]]:
-    has_state_env = any((os.environ.get(k) or "").strip() for k in ("AGYIS_HARNESS_STATE_DIR", "PSL_HARNESS_STATE_DIR", "PLUGIN_DATA"))
-    if conv_id == "default" and not has_state_env:
-        return []
-    steps = drain_pending_advisory_steps(conv_id)
-    if state_dir is not None and conv_id != "default":
-        for extra in drain_pending_advisory_steps(conv_id, state_dir=state_dir):
-            if extra not in steps:
-                steps.append(extra)
-    return steps
-
-
-def evaluate_session_start(
-    payload_str: Union[str, bytes, bytearray, Dict[str, Any]] = "",
-    db_dir: Optional[Path] = None,
-    workspace_dir: Optional[Path] = None,
-    sqlite_timeout: Optional[float] = None,
-) -> Dict[str, Any]:
-    """Evaluates SessionStart for one-shot inbound crosstalk handover banners and queued advisories."""
-    payload = _parse_payload(payload_str)
-    try:
-        conv_id, brain_path = resolve_conv_and_brain(payload, str(payload.get("conversationId") or payload.get("conversation_id") or ""))
-        eff_ws, workspaces = _resolve_workspace(payload, workspace_dir), _collect_workspaces(payload, workspace_dir)
-        state_dir = resolve_cid_state_dir(conv_id, eff_ws, payload) or (brain_path / ".agyis" if brain_path else None)
-        inject_steps: List[Dict[str, Any]] = []
-
-        if (consumed := _consume_inbound_baton(conv_id, workspaces)) is not None:
-            baton, baton_file, matched_ws = consumed
-            inject_steps.append(_build_crosstalk_session_boot_step(baton, baton_file, matched_ws))
-            raw_role = str(baton.get("role_hint") or baton.get("role") or "").strip()
-            norm_role = normalize_role_str(raw_role) if raw_role else None
-            if norm_role and state_dir and conv_id != "default" and not load_sticky_role_state(state_dir, conv_id):
-                ag_name = raw_role if raw_role.lower() not in (
-                    ROLE_DEEP_EXECUTION, ROLE_FLIGHT_DIRECTOR, ROLE_FORENSIC_AUDITOR, ROLE_SWARM_ORCHESTRATOR,
-                ) else None
-                save_sticky_role_state(state_dir, {
-                    "conversation_id": conv_id, "checkpoint": 0, "role": norm_role,
-                    "agent_name": ag_name, "parent_conversation_id": None,
-                    "source": "crosstalk_baton", "is_fallback": False, "pinned_at": time.time(),
-                })
-
-        inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
-        return {"injectSteps": inject_steps}
-    except Exception as exc:
-        sys.stderr.write(f"[AGYIS SESSION START] Unexpected evaluation error: {exc}\n")
-        return {"injectSteps": []}
 
 
 def evaluate_pre_invocation(
@@ -579,8 +280,10 @@ def evaluate_pre_invocation(
             if (db_metrics and db_metrics.total_steps > 0)
             else (payload_cp_idx if payload_cp_idx is not None else 0)
         )
+        alert_file = state_dir / f".compaction_alert_{sanitize_conv_id(conv_id)}.json" if state_dir and conv_id != "default" else None
+        existing_alert = _load_compaction_alert_state(alert_file)
 
-        is_post_compaction = bool(
+        raw_is_post_compaction = bool(
             _has_native_compaction_marker(prompt_text)
             or (db_metrics and _has_native_compaction_marker(db_metrics.latest_user_prompt))
             or payload.get("isPostCompaction")
@@ -594,6 +297,14 @@ def evaluate_pre_invocation(
                 )
             )
         )
+        acked_cp = existing_alert.get("compacted_checkpoint_ack")
+        already_acked_cp = (
+            conv_id != "default"
+            and isinstance(acked_cp, int)
+            and not isinstance(acked_cp, bool)
+            and acked_cp == cp_idx
+        )
+        is_post_compaction = bool(raw_is_post_compaction and not already_acked_cp)
 
         if classify_agent_role is not _ORIG_CLASSIFY_AGENT_ROLE:
             role = classify_agent_role(
@@ -616,8 +327,28 @@ def evaluate_pre_invocation(
             or role_source
         )
         is_fallback = bool(role_meta.get("is_fallback", False))
+        eff_has_delegated = bool(
+            not role_meta.get("is_child")
+            and (
+                role_meta.get("has_delegated")
+                or (isinstance(sticky, dict) and sticky.get("has_delegated"))
+                or payload.get("has_delegated")
+            )
+        )
+        eff_crosstalk_role = role_meta.get("crosstalk_role") or (
+            sticky.get("crosstalk_role") if isinstance(sticky, dict) else None
+        )
 
-        if state_dir and conv_id != "default":
+        defer_fallback_step0 = bool(
+            has_explicit_step
+            and step_count == 0
+            and is_fallback
+            and role_source in ("root_fallback", "child_fallback")
+            and not prompt_text
+            and (db_metrics is None or db_metrics.total_steps == 0)
+        )
+
+        if state_dir and conv_id != "default" and not defer_fallback_step0:
             needs_persist = (
                 not sticky
                 or int(sticky.get("checkpoint", sticky.get("epoch", -1))) != cp_idx
@@ -625,33 +356,78 @@ def evaluate_pre_invocation(
                 or (agent_name is not None and sticky.get("agent_name") != agent_name)
                 or (parent_cid is not None and sticky.get("parent_conversation_id") != parent_cid)
                 or (bool(sticky.get("is_fallback")) and not is_fallback)
+                or (eff_has_delegated and not bool(sticky.get("has_delegated")))
                 or ("source" not in sticky)
                 or ("sticky_origin" not in sticky)
             )
             if needs_persist:
-                save_sticky_role_state(
-                    state_dir,
-                    {
-                        "conversation_id": conv_id,
-                        "checkpoint": cp_idx,
-                        "role": role,
-                        "agent_name": agent_name,
-                        "parent_conversation_id": parent_cid,
-                        "source": role_source,
-                        "sticky_origin": sticky_origin,
-                        "is_fallback": is_fallback,
-                        "pinned_at": time.time(),
-                    },
-                )
+                merged_sticky = dict(sticky) if isinstance(sticky, dict) else {}
+                merged_sticky.update({
+                    "conversation_id": conv_id,
+                    "checkpoint": cp_idx,
+                    "role": role,
+                    "pinned_role": role,
+                    "agent_name": agent_name,
+                    "parent_conversation_id": parent_cid,
+                    "source": role_source,
+                    "sticky_origin": sticky_origin,
+                    "is_fallback": is_fallback,
+                    "has_delegated": eff_has_delegated,
+                    "pinned_at": time.time(),
+                })
+                if eff_crosstalk_role is not None:
+                    merged_sticky["crosstalk_role"] = eff_crosstalk_role
+                save_sticky_role_state(state_dir, merged_sticky)
 
         cadence = get_role_pinning_cadence()
         cp_rel = f".agents/artifacts/checkpoints/{conv_id}.md" if conv_id != "default" else ".agents/artifacts/checkpoints/session.md"
         inject_steps: List[Dict[str, Any]] = []
+        prompt_state = _load_role_prompt_state(state_dir, conv_id, cp_idx)
+        pinning_or_post_compaction_emitted = False
+        reanchor_emitted = False
 
         if is_post_compaction:
             inject_steps.append(build_system_message_step(build_post_compaction_persona_prompt(role, checkpoint_path=cp_rel)))
+            pinning_or_post_compaction_emitted = True
+            if state_dir and conv_id != "default":
+                prompt_state.update({
+                    "pinned_prompt_emitted": True,
+                    "deferred": False,
+                    "last_reanchor_step": step_count if step_count is not None else 0,
+                })
+                _save_role_prompt_state(state_dir, conv_id, prompt_state)
+                existing_alert = dict(existing_alert)
+                existing_alert.setdefault("session_id", conv_id)
+                existing_alert.setdefault("checkpoint", cp_idx)
+                existing_alert.setdefault("active", False)
+                existing_alert["compacted_checkpoint_ack"] = cp_idx
+                _save_compaction_alert_state(alert_file, existing_alert)
         elif has_explicit_step and step_count == 0:
+            if defer_fallback_step0:
+                if state_dir and conv_id != "default":
+                    prompt_state.update({"pinned_prompt_emitted": False, "deferred": True, "last_reanchor_step": 0})
+                    _save_role_prompt_state(state_dir, conv_id, prompt_state)
+            elif conv_id == "default" or state_dir is None or not prompt_state.get("pinned_prompt_emitted"):
+                inject_steps.append(build_system_message_step(build_role_persona_prompt(role)))
+                pinning_or_post_compaction_emitted = True
+                if state_dir and conv_id != "default":
+                    prompt_state.update({"pinned_prompt_emitted": True, "deferred": False, "last_reanchor_step": 0})
+                    _save_role_prompt_state(state_dir, conv_id, prompt_state)
+        elif (
+            state_dir is not None
+            and conv_id != "default"
+            and prompt_state.get("deferred")
+            and not prompt_state.get("pinned_prompt_emitted")
+            and not is_fallback
+        ):
             inject_steps.append(build_system_message_step(build_role_persona_prompt(role)))
+            pinning_or_post_compaction_emitted = True
+            prompt_state.update({
+                "pinned_prompt_emitted": True,
+                "deferred": False,
+                "last_reanchor_step": step_count if step_count is not None else 0,
+            })
+            _save_role_prompt_state(state_dir, conv_id, prompt_state)
         elif has_explicit_step and step_count is not None and step_count > 0:
             horizon = get_scaled_step_horizon(max_ctx)
             horizon_cadence = max(25, horizon // 4)
@@ -663,76 +439,52 @@ def evaluate_pre_invocation(
                     emit_horizon = _should_emit_horizon_advisory(
                         state_dir, conv_id, cp_idx, step_count, horizon, horizon_cadence
                     )
+            last_reanchor = prompt_state.get("last_reanchor_step")
+            if conv_id == "default" or state_dir is None:
+                should_reanchor = (step_count % cadence == 0)
+            elif isinstance(last_reanchor, int) and not isinstance(last_reanchor, bool):
+                should_reanchor = (step_count - last_reanchor) >= cadence
+            else:
+                should_reanchor = (step_count % cadence == 0)
+                if not should_reanchor and not emit_horizon:
+                    prompt_state["last_reanchor_step"] = (step_count // cadence) * cadence
+                    _save_role_prompt_state(state_dir, conv_id, prompt_state)
+
             if emit_horizon:
                 reanchor = build_role_reanchor_advisory(role, step_count, cadence)
                 soft_adv = f"[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step {step_count}/{horizon} — consider verifying diff & checkpoints]"
                 inject_steps.append(build_system_message_step(f"{soft_adv}\n\n{reanchor}"))
-            elif step_count % cadence == 0:
+                reanchor_emitted = True
+            elif should_reanchor:
                 inject_steps.append(build_system_message_step(build_role_reanchor_advisory(role, step_count, cadence)))
+                reanchor_emitted = True
+
+            if reanchor_emitted and state_dir and conv_id != "default":
+                prompt_state["last_reanchor_step"] = step_count
+                _save_role_prompt_state(state_dir, conv_id, prompt_state)
 
         is_specialist_stage = bool(stage_role_data and stage_num > 0 and conv_id != "default" and stage_cid == conv_id)
         eff_brain_parent = brain_path.parent if (brain_path is not None and brain_path.name == conv_id) else None
         is_subagent = bool(parent_cid) or has_parent_conversation(payload, conv_id, brain_dir=eff_brain_parent, db_dir=db_dir) or is_specialist_stage
-        alert_file = state_dir / f".compaction_alert_{conv_id}.json" if state_dir and conv_id != "default" else None
-        existing_alert: Dict[str, Any] = {}
-        if alert_file and alert_file.is_file():
-            try:
-                parsed_alert = json.loads(alert_file.read_text(encoding="utf-8"))
-                if isinstance(parsed_alert, dict):
-                    existing_alert = parsed_alert
-            except (OSError, json.JSONDecodeError, ValueError) as exc:
-                sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed reading alert state '{alert_file}': {exc}\n")
-        if tokens >= eff_thresh:
-            already_alerted = bool(
-                existing_alert
-                and existing_alert.get("session_id") == conv_id
-                and int(existing_alert.get("checkpoint", existing_alert.get("epoch", -1))) == cp_idx
-                and existing_alert.get("active", True)
-                and (time.time() - existing_alert.get("timestamp", 0) < 900)
+        inject_steps.extend(
+            evaluate_red_zone_advisory(
+                conv_id=conv_id,
+                cp_idx=cp_idx,
+                role=role,
+                tokens=tokens,
+                eff_thresh=eff_thresh,
+                max_ctx=max_ctx,
+                cp_rel=cp_rel,
+                is_subagent=is_subagent,
+                suppress_red_gauge=bool(pinning_or_post_compaction_emitted or reanchor_emitted),
+                step_count=step_count,
+                state_dir=state_dir,
+                alert_file=alert_file,
+                existing_alert=existing_alert,
+                eff_ws=eff_ws,
+                brain_path=brain_path,
             )
-            if eff_ws is not None:
-                try:
-                    from harness.delivery.compaction_checkpoint import generate_compaction_checkpoint
-                    cp_target = eff_ws / ".agents" / "artifacts" / "checkpoints" / (f"{conv_id}.md" if conv_id != "default" else "session.md")
-                    if not cp_target.is_file() or (time.time() - cp_target.stat().st_mtime) >= 5.0:
-                        generate_compaction_checkpoint(
-                            workspace_dir=eff_ws,
-                            session_id=conv_id if conv_id != "default" else None,
-                            orchestrator_role=role,
-                            trigger_tokens=eff_thresh,
-                            brain_dir=brain_path,
-                        )
-                except Exception as exc:
-                    sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed to serialize compaction checkpoint: {exc}\n")
-                    sys.stderr.flush()
-
-            if not already_alerted:
-                inject_steps.append(build_system_message_step(build_compaction_advisory(role, tokens, eff_thresh, max_context_tokens=max_ctx, checkpoint_path=cp_rel, is_subagent=is_subagent)))
-                if alert_file and state_dir:
-                    try:
-                        state_dir.mkdir(parents=True, exist_ok=True)
-                        raw_hist = existing_alert.get("alerted_checkpoints") or existing_alert.get("alerted_epochs")
-                        hist = raw_hist if isinstance(raw_hist, list) else []
-                        alerted_checkpoints = sorted({int(x) for x in hist if isinstance(x, (int, float))} | {cp_idx})
-                        alert_file.write_text(json.dumps({
-                            "session_id": conv_id, "checkpoint": cp_idx, "active": True,
-                            "tokens": tokens, "threshold": eff_thresh, "timestamp": time.time(),
-                            "alerted_checkpoints": alerted_checkpoints,
-                        }), encoding="utf-8")
-                    except OSError:
-                        pass
-            else:
-                gauge_tag = "Subagent Auto-Compaction Ready" if is_subagent else "Compaction Checkpoint Active"
-                inject_steps.append(build_system_message_step(f"[AGYIS TOKEN GAUGE: ~{tokens:,} / {max_ctx:,} TOKENS | {gauge_tag}]"))
-        elif alert_file and alert_file.is_file():
-            try:
-                updated = dict(existing_alert)
-                if "alerted_checkpoints" not in updated and isinstance(updated.get("alerted_epochs"), list):
-                    updated["alerted_checkpoints"] = list(updated["alerted_epochs"])
-                updated.update({"session_id": conv_id, "checkpoint": cp_idx, "active": False, "tokens": tokens, "cleared_at": time.time()})
-                alert_file.write_text(json.dumps(updated), encoding="utf-8")
-            except OSError:
-                pass
+        )
 
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
 

@@ -23,6 +23,7 @@ from harness.hooks.role_pinning import (
     _CANONICAL_ROLE_BUCKETS,
     _EPHEMERAL_CIDS,
     _WRAPPER_AGENT_NAMES,
+    _collect_search_paths,
     check_pillar_3_explicit_role,
     extract_crosstalk_role_from_payload,
     has_parent_conversation,
@@ -33,6 +34,7 @@ from harness.hooks.role_pinning import (
 from harness.trajectory import (
     ROLE_DEEP_EXECUTION,
     ROLE_FLIGHT_DIRECTOR,
+    ROLE_SWARM_ORCHESTRATOR,
     normalize_role_str,
     read_conversation_lineage,
 )
@@ -110,27 +112,36 @@ def _load_cid_sticky_state(
     payload: Dict[str, Any],
     state_dir: Optional[Path],
 ) -> Optional[Dict[str, Any]]:
-    """Loads sticky role state from explicit state_dir or CID-scoped state directory."""
+    """Loads sticky role state across explicit state_dir, brain/<cid>/.agyis, and workspace checkpoints."""
     if not eff_cid or eff_cid in _EPHEMERAL_CIDS:
         return None
+    cand_dirs: list[Path] = []
+
+    def _add_dir(d: Optional[Path]) -> None:
+        if d is not None and d not in cand_dirs:
+            cand_dirs.append(d)
+
     if state_dir is not None:
-        st = load_sticky_role_state(state_dir, eff_cid)
-        if st is not None:
+        _add_dir(state_dir)
+        _add_dir(state_dir / "checkpoints" / eff_cid)
+
+    ws_dirs = _collect_search_paths(payload, include_cwd=False)
+    for ws_dir in ws_dirs:
+        _add_dir(resolve_cid_state_dir(eff_cid, workspace_dir=ws_dir, payload=payload))
+        _add_dir(ws_dir / ".agents" / "artifacts" / "checkpoints" / eff_cid)
+    if not ws_dirs:
+        _add_dir(resolve_cid_state_dir(eff_cid, workspace_dir=None, payload=payload))
+
+    fallback_match: Optional[Dict[str, Any]] = None
+    for d in cand_dirs:
+        st = load_sticky_role_state(d, eff_cid)
+        if st is None:
+            continue
+        if not st.get("is_fallback"):
             return st
-        st_cp = load_sticky_role_state(state_dir / "checkpoints" / eff_cid, eff_cid)
-        if st_cp is not None:
-            return st_cp
-    ws_dir: Optional[Path] = None
-    ws_paths = payload.get("workspacePaths")
-    if isinstance(ws_paths, (list, tuple)) and ws_paths:
-        first = ws_paths[0]
-        raw_ws = first if isinstance(first, str) else (first.get("path") if isinstance(first, dict) else None)
-        if isinstance(raw_ws, str) and raw_ws.strip():
-            ws_dir = Path(os.path.expanduser(raw_ws.strip()))
-    elif isinstance(ws_paths, str) and ws_paths.strip():
-        ws_dir = Path(os.path.expanduser(ws_paths.strip()))
-    cand_dir = resolve_cid_state_dir(eff_cid, workspace_dir=ws_dir, payload=payload)
-    return load_sticky_role_state(cand_dir, eff_cid) if cand_dir is not None else None
+        if fallback_match is None:
+            fallback_match = st
+    return fallback_match
 
 
 def resolve_hook_role_and_agent(
@@ -193,12 +204,20 @@ def resolve_hook_role_and_agent(
         if has_cid and (norm_role is None or exact_agent is None):
             sticky = _load_cid_sticky_state(eff_cid, eff_payload, state_dir)
             if sticky:
-                sticky_role = normalize_role_str(sticky.get("role"))
+                sticky_role = normalize_role_str(sticky.get("pinned_role") or sticky.get("role"))
                 sticky_agent = sticky.get("agent_name") if isinstance(sticky.get("agent_name"), str) else None
                 sticky_agent_role = normalize_role_str(sticky_agent) if sticky_agent else None
+                sticky_origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
+                has_delegated = bool(sticky.get("has_delegated"))
+                allow_coordinator_fallback = bool(
+                    not is_child
+                    and sticky_role in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR)
+                    and (has_delegated or sticky_origin in ("explicit", "crosstalk_role", "crosstalk_baton", "pillar_3", "pillar_1", "pillar_2"))
+                )
                 poisoned = bool(
                     (is_child and sticky_role == ROLE_FLIGHT_DIRECTOR and sticky_agent_role != ROLE_FLIGHT_DIRECTOR)
                     or (sticky_agent_role is not None and sticky_role != sticky_agent_role)
+                    or (bool(sticky.get("is_fallback")) and not allow_coordinator_fallback)
                 )
                 if not poisoned:
                     if norm_role is None and sticky_role:

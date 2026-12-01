@@ -1250,6 +1250,175 @@ class TestDynamicContextWindowScaling(unittest.TestCase):
             self.assertIn("ELEVATED", rendered)
             self.assertNotIn("CRITICAL", rendered)
 
+        with self.subTest("flock_cooldown_across_parallel_calls_and_triggers"):
+            from concurrent.futures import ThreadPoolExecutor
+            import time
+
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                db_dir = root / "convs"
+                state_dir = root / "state"
+                db_dir.mkdir(parents=True, exist_ok=True)
+                state_dir.mkdir(parents=True, exist_ok=True)
+
+                cid_par = "aaaaaaaa-9999-4999-8999-000000000001"
+                p_db = db_dir / f"{cid_par}.db"
+                c_par = sqlite3.connect(p_db)
+                c_par.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_data TEXT)")
+                c_par.execute("INSERT INTO steps VALUES (1, 15, ?)", (json.dumps({"step_type": 15, "token_count": 195_000}),))
+                c_par.commit()
+                c_par.close()
+
+                def _call_guard(_idx: int) -> str:
+                    buf = io.StringIO()
+                    run_token_proximity_guard(
+                        {"conversationId": cid_par},
+                        stderr=buf,
+                        state_dir=state_dir,
+                    )
+                    return buf.getvalue()
+
+                with patch.dict(os.environ, {"AGYIS_CONVERSATIONS_DIR": str(db_dir), "AGYIS_HARNESS_STATE_DIR": str(state_dir)}):
+                    with ThreadPoolExecutor(max_workers=8) as pool:
+                        outs = list(pool.map(_call_guard, range(8)))
+                    emitted = [o for o in outs if o.strip()]
+                    self.assertEqual(len(emitted), 1)
+                    self.assertTrue((state_dir / f".token_gauge_{cid_par}.json").is_file())
+
+                    # Within <5 steps on same tier -> suppressed
+                    c_step3 = sqlite3.connect(p_db)
+                    for i in range(2, 4):
+                        c_step3.execute("INSERT INTO steps VALUES (?, 15, ?)", (i, json.dumps({"step_type": 15, "token_count": 195_000})))
+                    c_step3.commit()
+                    c_step3.close()
+                    err_s3 = io.StringIO()
+                    run_token_proximity_guard({"conversationId": cid_par}, stderr=err_s3, state_dir=state_dir)
+                    self.assertEqual(err_s3.getvalue(), "")
+
+                    # >=5 steps on same tier -> re-emits
+                    c_step6 = sqlite3.connect(p_db)
+                    for i in range(4, 7):
+                        c_step6.execute("INSERT INTO steps VALUES (?, 15, ?)", (i, json.dumps({"step_type": 15, "token_count": 195_000})))
+                    c_step6.commit()
+                    c_step6.close()
+                    err_s6 = io.StringIO()
+                    run_token_proximity_guard({"conversationId": cid_par}, stderr=err_s6, state_dir=state_dir)
+                    self.assertIn("ELEVATED", err_s6.getvalue())
+
+                    # Escalation ELEVATED -> CRITICAL at same step emits immediately
+                    c_esc = sqlite3.connect(p_db)
+                    c_esc.execute("INSERT INTO steps VALUES (7, 15, ?)", (json.dumps({"step_type": 15, "token_count": 235_000}),))
+                    c_esc.commit()
+                    c_esc.close()
+                    err_crit = io.StringIO()
+                    run_token_proximity_guard({"conversationId": cid_par}, stderr=err_crit, state_dir=state_dir)
+                    self.assertIn("CRITICAL", err_crit.getvalue())
+
+        with self.subTest("eff_checkpoint_steps_clamp_fix_when_invocation_num_below_start_idx"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                db_dir = root / "convs"
+                state_dir = root / "state"
+                db_dir.mkdir(parents=True, exist_ok=True)
+                state_dir.mkdir(parents=True, exist_ok=True)
+
+                cid_clamp = "bbbbbbbb-9999-4999-8999-000000000002"
+                p_db = db_dir / f"{cid_clamp}.db"
+                c_clamp = sqlite3.connect(p_db)
+                c_clamp.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_data TEXT)")
+                for i in range(1, 150):
+                    c_clamp.execute("INSERT INTO steps VALUES (?, ?, ?)", (i, 15, json.dumps({"step_type": 15, "token_count": 10_000})))
+                c_clamp.execute("INSERT INTO steps VALUES (150, 23, ?)", (json.dumps({"step_type": 23}),))
+                for i in range(151, 236):
+                    c_clamp.execute("INSERT INTO steps VALUES (?, ?, ?)", (i, 15, json.dumps({"step_type": 15, "token_count": 15_000})))
+                c_clamp.commit()
+                c_clamp.close()
+
+                with patch.dict(os.environ, {"AGYIS_CONVERSATIONS_DIR": str(db_dir), "AGYIS_HARNESS_STATE_DIR": str(state_dir)}):
+                    err_clamp = io.StringIO()
+                    run_token_proximity_guard(
+                        {"conversationId": cid_clamp, "invocationNum": 2, "role": "deep_execution"},
+                        stderr=err_clamp,
+                        state_dir=state_dir,
+                    )
+                    self.assertIn("[CHECKPOINT HORIZON: 85/80 STEPS]", err_clamp.getvalue())
+
+        with self.subTest("workspace_based_cid_resolution_when_omitted_in_payload"):
+            from harness.trajectory.sqlite_reader import read_active_workspace_cid
+
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                app_dir = root / "app"
+                db_dir = app_dir / "conversations"
+                state_dir = root / "state"
+                ws_dir = root / "repo_ws"
+                app_dir.mkdir(parents=True, exist_ok=True)
+                db_dir.mkdir(parents=True, exist_ok=True)
+                state_dir.mkdir(parents=True, exist_ok=True)
+                ws_dir.mkdir(parents=True, exist_ok=True)
+
+                cid_ws = "cccccccc-9999-4999-8999-000000000003"
+                sum_db = app_dir / "conversation_summaries.db"
+                sc = sqlite3.connect(sum_db)
+                sc.execute("CREATE TABLE conversation_summaries (conversation_id TEXT, workspace_uris TEXT, last_modified_time REAL, killed INTEGER)")
+                sc.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?, 0)", (cid_ws, json.dumps([ws_dir.as_uri()]), time.time()))
+                sc.commit()
+                sc.close()
+
+                conv_db = db_dir / f"{cid_ws}.db"
+                cc = sqlite3.connect(conv_db)
+                cc.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_data TEXT)")
+                cc.execute("INSERT INTO steps VALUES (1, 15, ?)", (json.dumps({"step_type": 15, "token_count": 235_000}),))
+                cc.commit()
+                cc.close()
+
+                with patch.dict(os.environ, {
+                    "AGYIS_APP_DATA_DIR": str(app_dir),
+                    "AGYIS_CONVERSATIONS_DIR": str(db_dir),
+                    "AGYIS_HARNESS_STATE_DIR": str(state_dir),
+                }):
+                    self.assertEqual(read_active_workspace_cid(ws_dir), cid_ws)
+                    err_ws = io.StringIO()
+                    run_token_proximity_guard({"workspace": str(ws_dir)}, stderr=err_ws, state_dir=state_dir)
+                    self.assertIn("CRITICAL", err_ws.getvalue())
+
+        with self.subTest("boolean_fields_ignored_and_state_dir_forwarded_to_role_resolution"):
+            from harness.hooks.token_proximity_guard import _extract_payload_step
+
+            self.assertIsNone(_extract_payload_step({"step_count": True, "invocationNum": False}))
+
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                db_dir = root / "convs"
+                custom_state = root / "custom_state"
+                db_dir.mkdir(parents=True, exist_ok=True)
+                custom_state.mkdir(parents=True, exist_ok=True)
+                cid_sd = "dddddddd-9999-4999-8999-000000000004"
+
+                (custom_state / f"role_state_{cid_sd}.json").write_text(
+                    json.dumps({
+                        "conversation_id": cid_sd,
+                        "checkpoint": 0,
+                        "role": "deep_execution",
+                        "pinned_role": "deep_execution",
+                        "agent_name": "builder",
+                        "source": "crosstalk_role",
+                        "is_fallback": False,
+                    }),
+                    encoding="utf-8",
+                )
+
+                with patch.dict(os.environ, {"AGYIS_CONVERSATIONS_DIR": str(db_dir)}, clear=True):
+                    err_sd = io.StringIO()
+                    run_token_proximity_guard(
+                        {"conversationId": cid_sd, "step_count": 85, "checkpoint_index": True},
+                        stderr=err_sd,
+                        state_dir=custom_state,
+                    )
+                    self.assertIn("[CHECKPOINT HORIZON: 85/80 STEPS]", err_sd.getvalue())
+                    gauge_data = json.loads((custom_state / f".token_gauge_{cid_sd}.json").read_text(encoding="utf-8"))
+                    self.assertEqual(gauge_data["checkpoint"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

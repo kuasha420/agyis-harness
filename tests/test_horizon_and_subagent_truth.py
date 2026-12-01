@@ -157,12 +157,21 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
         self.assertFalse(any("CHECKPOINT HORIZON ADVISORY" in m for m in msgs_170))
         self.assertTrue(any("ROLE RE-ANCHOR" in m for m in msgs_170))
 
-        # Step 199 (delta 39 < 40) stays silent
+        # Step 175 (delta 5 < 10 re-anchor cadence, inside 40-step horizon cooldown) stays silent
+        res_175 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 175, "role": ROLE_DEEP_EXECUTION},
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(res_175, {"injectSteps": []})
+
+        # Step 199 (horizon delta 39 < 40, re-anchor delta 29 >= 10) fires interval ROLE RE-ANCHOR without horizon advisory
         res_199 = evaluate_pre_invocation(
             {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 199, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
         )
-        self.assertEqual(res_199, {"injectSteps": []})
+        msgs_199 = _extract_inject_messages(res_199)
+        self.assertFalse(any("CHECKPOINT HORIZON ADVISORY" in m for m in msgs_199))
+        self.assertTrue(any("ROLE RE-ANCHOR" in m for m in msgs_199))
 
         # Step 200 (delta 40 >= 40) fires again
         res_200 = evaluate_pre_invocation(

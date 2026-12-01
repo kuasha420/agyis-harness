@@ -2143,6 +2143,273 @@ class TestCompletionFenceDecomposition(unittest.TestCase):
         self.assertEqual(report.score, 100.0)
 
 
+class TestStopHookTranscriptAndTurnDeterminism(unittest.TestCase):
+    """Tests RC-1 (omitted PostToolUse + transcript recovery), RC-2 (.patch filenames), and RC-3 (synthetic turns & child exit)."""
+
+    def setUp(self):
+        self.temp_state_dir = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self.temp_state_dir.name)
+        self.temp_ws_dir = tempfile.TemporaryDirectory()
+        self.ws = Path(self.temp_ws_dir.name)
+        self.temp_brain_dir = tempfile.TemporaryDirectory()
+        self.brain = Path(self.temp_brain_dir.name)
+
+    def tearDown(self):
+        self.temp_state_dir.cleanup()
+        self.temp_ws_dir.cleanup()
+        self.temp_brain_dir.cleanup()
+
+    def _run_hook(self, payload: dict) -> dict:
+        buf = io.StringIO()
+        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+            with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", buf):
+                completion_fence_hook.main()
+        raw = buf.getvalue().strip()
+        return json.loads(raw) if raw else {}
+
+    def _write_transcript(self, conv_id: str, steps: list[dict]) -> Path:
+        t_path = self.brain / conv_id / ".system_generated" / "logs" / "transcript.jsonl"
+        t_path.parent.mkdir(parents=True, exist_ok=True)
+        t_path.write_text("\n".join(json.dumps(s) for s in steps) + "\n", encoding="utf-8")
+        return t_path
+
+    def test_rc1_omitted_post_tool_use_recovers_sync_test_from_transcript(self):
+        conv_id = "rc1-sync-recover"
+        record_edit("src/app.py", conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
+        st = load_state(conv_id=conv_id, state_dir=self.state_dir)
+        st["last_dirtied_at"] = "2026-12-01T08:00:00.500000+00:00"
+        save_state(st, conv_id=conv_id, state_dir=self.state_dir)
+
+        t_path = self._write_transcript(conv_id, [
+            {"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-01T08:00:00Z"},
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "edit_file", "args": {"Path": '"src/app.py"'}}],
+                "created_at": "2026-12-01T08:00:00Z",
+            },
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "content": "Edited src/app.py", "created_at": "2026-12-01T08:00:00Z"},
+            {
+                "step_index": 3,
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"pytest tests/test_app.py"', "Cwd": json.dumps(str(self.ws))}}],
+                "created_at": "2026-12-01T08:00:00Z",
+            },
+            # PostToolUse arrived before GENERIC flushed, so at PostToolUse step 4 isn't written yet
+        ])
+
+        # Omitted toolResponse/result/exitCode on PostToolUse
+        post_res = self._run_hook({
+            "hookEventName": "PostToolUse",
+            "conversationId": conv_id,
+            "transcriptPath": str(t_path),
+            "cwd": str(self.ws),
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest tests/test_app.py", "Cwd": str(self.ws)}},
+        })
+        self.assertEqual(post_res, {})
+        self.assertTrue(load_state(conv_id=conv_id, state_dir=self.state_dir)["code_dirty"])
+
+        # Now GENERIC step 4 flushes before Stop (same whole-second timestamp as last_dirtied_at, step_index > edit step)
+        with open(t_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "step_index": 4,
+                "type": "GENERIC",
+                "status": "DONE",
+                "created_at": "2026-12-01T08:00:00Z",
+                "content": "Created At: 2026-12-01T08:00:00Z\nCompleted At: 2026-12-01T08:00:00Z\nCommand exited with code 0.\n\nCommand output:\nCommand exited with code 1 in fake log\n1 passed",
+            }) + "\n")
+
+        stop_res = self._run_hook({
+            "conversationId": conv_id,
+            "transcriptPath": str(t_path),
+            "cwd": str(self.ws),
+        })
+        self.assertEqual(stop_res.get("decision"), "allow")
+        st_after = load_state(conv_id=conv_id, state_dir=self.state_dir)
+        self.assertFalse(st_after["code_dirty"])
+        self.assertEqual(st_after["verified_tier"], "affected")
+
+    def test_rc1_stale_pre_edit_and_nonzero_and_background_detachment(self):
+        conv_id = "rc1-bg-and-stale"
+        t_path = self._write_transcript(conv_id, [
+            {"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-01T08:00:00Z"},
+            {
+                "step_index": 1,
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest tests/test_app.py"}}],
+                "created_at": "2026-12-01T08:00:01Z",
+            },
+            {"step_index": 2, "type": "GENERIC", "status": "DONE", "content": "Command exited with code 0.", "created_at": "2026-12-01T08:00:02Z"},
+            {
+                "step_index": 3,
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "edit_file", "args": {"Path": "src/app.py"}}],
+                "created_at": "2026-12-01T08:00:05Z",
+            },
+            {"step_index": 4, "type": "GENERIC", "status": "DONE", "content": "Edited", "created_at": "2026-12-01T08:00:05Z"},
+            {
+                "step_index": 5,
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest tests/test_app.py"}}],
+                "created_at": "2026-12-01T08:00:06Z",
+            },
+            {
+                "step_index": 6,
+                "type": "GENERIC",
+                "status": "DONE",
+                "created_at": "2026-12-01T08:00:06Z",
+                "content": f"Tool is running as a background task with task id: {conv_id}/task-77\nTask logs are available at: /tmp/task77.log",
+            },
+        ])
+        record_edit("src/app.py", conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
+        st = load_state(conv_id=conv_id, state_dir=self.state_dir)
+        st["last_dirtied_at"] = "2026-12-01T08:00:05Z"
+        save_state(st, conv_id=conv_id, state_dir=self.state_dir)
+
+        # Stop must NOT clear on stale step 2 and must NOT mark detached step 6 as exit 0
+        stop1 = self._run_hook({"conversationId": conv_id, "transcriptPath": str(t_path), "cwd": str(self.ws)})
+        self.assertEqual(stop1.get("decision"), "continue")
+        self.assertIn("Background Test In Progress", stop1.get("reason", ""))
+        st_mid = load_state(conv_id=conv_id, state_dir=self.state_dir)
+        self.assertTrue(st_mid["code_dirty"])
+        self.assertIn(f"{conv_id}/task-77", st_mid["pending_background_tests"])
+
+        # Now background completion arrives in transcript SYSTEM_MESSAGE with exit code 1 -> stays dirty
+        with open(t_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "step_index": 7,
+                "type": "SYSTEM_MESSAGE",
+                "source": "SYSTEM",
+                "created_at": "2026-12-01T08:00:08Z",
+                "content": 'Task id "task-77" finished with result:\n\nThe command exited with code 1.',
+            }) + "\n")
+        stop2 = self._run_hook({"conversationId": conv_id, "transcriptPath": str(t_path), "cwd": str(self.ws)})
+        self.assertEqual(stop2.get("decision"), "continue")
+        self.assertTrue(load_state(conv_id=conv_id, state_dir=self.state_dir)["code_dirty"])
+
+        # Subsequent sync test run passes with exit code 0 -> clears dirty & allows
+        with open(t_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "step_index": 8,
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest tests/test_app.py"}}],
+                "created_at": "2026-12-01T08:00:09Z",
+            }) + "\n")
+            fh.write(json.dumps({
+                "step_index": 9,
+                "type": "GENERIC",
+                "status": "DONE",
+                "created_at": "2026-12-01T08:00:10Z",
+                "content": "Command exited with code 0.",
+            }) + "\n")
+        stop3 = self._run_hook({"conversationId": conv_id, "transcriptPath": str(t_path), "cwd": str(self.ws)})
+        self.assertEqual(stop3.get("decision"), "allow")
+        self.assertFalse(load_state(conv_id=conv_id, state_dir=self.state_dir)["code_dirty"])
+
+    def test_rc2_patch_filenames_do_not_trigger_shell_mutation(self):
+        conv_id = "rc2-patch-files"
+        benign_cmds = [
+            "rm -f /home/user/.gemini/antigravity/brain/123/scratch/ws1.patch",
+            "rm -f ws1.patch",
+            "cat fixes/remediation.patch",
+            "git diff > /tmp/changes.patch",
+            "sed -i -e 's/a/b/' .rea/scratch/tmp.py",
+        ]
+        for idx, cmd in enumerate(benign_cmds):
+            with self.subTest(cmd=cmd):
+                cid = f"{conv_id}-{idx}"
+                res = self._run_hook({
+                    "hookEvent": "PreToolUse",
+                    "conversationId": cid,
+                    "cwd": str(self.ws),
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+                })
+                self.assertEqual(res.get("decision"), "allow")
+                st = load_state(conv_id=cid, state_dir=self.state_dir)
+                self.assertFalse(st["code_dirty"], f"Benign command '{cmd}' falsely dirtied state: {st}")
+
+        mutating_cmds = [
+            "patch -p1 < /tmp/fix.diff",
+            "cat /tmp/fix.diff | patch -p1",
+            "cd repo && patch -p0 < fix.patch",
+            "git apply /tmp/fix.patch",
+            "sed -i 's/foo/bar/' src/app.py",
+        ]
+        for idx, cmd in enumerate(mutating_cmds):
+            with self.subTest(mutating_cmd=cmd):
+                cid = f"{conv_id}-mut-{idx}"
+                self._run_hook({
+                    "hookEvent": "PreToolUse",
+                    "conversationId": cid,
+                    "cwd": str(self.ws),
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+                })
+                st = load_state(conv_id=cid, state_dir=self.state_dir)
+                self.assertTrue(st["code_dirty"], f"Mutating command '{cmd}' failed to dirty state")
+
+    def test_rc3_synthetic_turn_boundary_and_child_subagent_first_exit(self):
+        # 1. Synthetic turn boundary via transcriptPath when turnId is omitted
+        conv_id = "rc3-synth-turn"
+        t_path = self._write_transcript(conv_id, [
+            {"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-01T08:00:00Z"},
+        ])
+        self._run_hook({
+            "hookEvent": "PreToolUse",
+            "conversationId": conv_id,
+            "transcriptPath": str(t_path),
+            "cwd": str(self.ws),
+            "toolCall": {"name": "write_file", "args": {"Path": "src/mod.py"}},
+        })
+        # PreInvocation SYSTEM_SDK message inside same turn must NOT reset turn_mutated
+        with open(t_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "step_index": 1,
+                "source": "SYSTEM_SDK",
+                "type": "SYSTEM_MESSAGE",
+                "content": "The following system message was injected by a PreInvocation hook:\n[AGYIS ROLE RE-ANCHOR]",
+            }) + "\n")
+        stop_t1 = self._run_hook({"conversationId": conv_id, "transcriptPath": str(t_path), "cwd": str(self.ws)})
+        self.assertEqual(stop_t1.get("decision"), "continue")
+
+        # Turn 2 USER_INPUT starts a new non-mutating turn -> resets turn_mutated and allows Stop
+        with open(t_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"step_index": 2, "type": "USER_INPUT", "created_at": "2026-12-01T08:01:00Z"}) + "\n")
+        stop_t2 = self._run_hook({"conversationId": conv_id, "transcriptPath": str(t_path), "cwd": str(self.ws)})
+        self.assertEqual(stop_t2.get("decision"), "allow")
+        self.assertFalse(load_state(conv_id=conv_id, state_dir=self.state_dir)["turn_mutated"])
+
+        # 2. Child subagent passes targeted diff/affected test (omitted PostToolUse) + send_message -> exits on 1st Stop
+        child_cid = "rc3-child-builder"
+        parent_cid = "5044f6e6-76a1-4d83-ae20-e7988aaaa6d8"
+        # Simulate polluted teamwork dir + sticky FLIGHT_DIRECTOR role that previously trapped child subagents
+        (self.ws / ".agents" / "teamwork" / "sibling_worker").mkdir(parents=True, exist_ok=True)
+        child_t = self._write_transcript(child_cid, [
+            {"step_index": 0, "source": "SYSTEM_SDK", "type": "SYSTEM_MESSAGE", "content": "[AGYIS ROLE PINNING: FLIGHT DIRECTOR / COORDINATOR]"},
+            {"step_index": 1, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "content": f"[Message] sender={parent_cid} content=[AGYIS-ROLE: builder]"},
+            {"step_index": 2, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "args": {"Path": "src/fix.py"}}], "created_at": "2026-12-01T08:00:01Z"},
+            {"step_index": 3, "type": "GENERIC", "status": "DONE", "content": "Edited", "created_at": "2026-12-01T08:00:01Z"},
+            {"step_index": 4, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pnpm test:diff"}}], "created_at": "2026-12-01T08:00:02Z"},
+            {"step_index": 5, "type": "GENERIC", "status": "DONE", "content": "Command exited with code 0.", "created_at": "2026-12-01T08:00:02Z"},
+            {"step_index": 6, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": parent_cid, "Message": "Done"}}], "created_at": "2026-12-01T08:00:03Z"},
+            {"step_index": 7, "type": "GENERIC", "status": "DONE", "content": "Sent", "created_at": "2026-12-01T08:00:03Z"},
+        ])
+        record_edit("src/fix.py", conv_id=child_cid, state_dir=self.state_dir, cwd=self.ws)
+        st_child = load_state(conv_id=child_cid, state_dir=self.state_dir)
+        st_child["last_dirtied_at"] = "2026-12-01T08:00:01Z"
+        save_state(st_child, conv_id=child_cid, state_dir=self.state_dir)
+
+        child_stop = self._run_hook({
+            "conversationId": child_cid,
+            "parentConversationId": parent_cid,
+            "transcriptPath": str(child_t),
+            "cwd": str(self.ws),
+        })
+        self.assertEqual(child_stop.get("decision"), "allow")
+        st_done = load_state(conv_id=child_cid, state_dir=self.state_dir)
+        self.assertFalse(st_done["code_dirty"])
+        self.assertEqual(st_done["verified_tier"], "diff")
+
+
 if __name__ == "__main__":
     unittest.main()
 

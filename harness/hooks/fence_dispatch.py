@@ -100,6 +100,10 @@ def _has_crosstalk_handoff(
     """
     Returns True when this workspace/conversation has an active unconsumed `/crosstalk`
     handover baton in `.agents/artifacts/crosstalk/*.json` originating from `conv_id`.
+
+    Passive `outbound_*.json` audit ledgers (`direction == "outbound"` /
+    `kind == "outbound_ledger"`) are never consumed and are excluded so they
+    cannot permanently exempt the origin workspace from Gate 2 checks.
     """
     crosstalk_dir = Path(effective_cwd) / ".agents" / "artifacts" / "crosstalk"
     if not crosstalk_dir.is_dir():
@@ -112,13 +116,18 @@ def _has_crosstalk_handoff(
         return False
 
     for path in entries:
-        if not path.is_file():
+        if not path.is_file() or path.name.startswith("outbound_"):
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
         except (OSError, json.JSONDecodeError, ValueError, TypeError):
             continue
         if not isinstance(data, dict):
+            continue
+        if (
+            str(data.get("direction") or "").strip().lower() == "outbound"
+            or str(data.get("kind") or "").strip().lower() == "outbound_ledger"
+        ):
             continue
         if data.get("consumed") is True or str(data.get("status") or "").strip().lower() == "consumed":
             continue
@@ -135,12 +144,10 @@ def _has_crosstalk_handoff(
         if eff_cid and eff_cid != "default":
             if origin == eff_cid:
                 return True
-            if not origin and path.name == f"outbound_{eff_cid}.json":
-                return True
             if target == eff_cid:
                 continue
         else:
-            if path.name.startswith(("inbound_", "outbound_", "handoff_")) or origin:
+            if path.name.startswith(("inbound_", "handoff_")) or origin:
                 return True
     return False
 
@@ -281,7 +288,7 @@ def _evaluate_orchestrator_stop(
     if is_pause_gate_active(ws_path):
         return {"decision": "allow"}
 
-    if _has_crosstalk_handoff(ws_path, conv_id=conv_id):
+    if not state.get("code_dirty") and not state.get("spec_dirty") and _has_crosstalk_handoff(ws_path, conv_id=conv_id):
         return {"decision": "allow"}
 
     dispatch_mode = _classify_dispatched_subagents(effective_cwd, payload, conv_id=conv_id, brain_dir=brain_dir)

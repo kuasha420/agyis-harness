@@ -868,6 +868,79 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
         finally:
             os.chdir(orig_cwd)
 
+    def test_baton_direction_role_reconciliation_and_steer_role_preservation(self) -> None:
+        """Verifies direction/kind ledger tags, role_hint resolution, SessionStart race reconciliation, and steer [AGYIS-ROLE:]."""
+        from harness.delivery.crosstalk import reconcile_inbound_baton, resolve_crosstalk_role_hint
+
+        self.assertEqual(resolve_crosstalk_role_hint("coordinator"), "coordinator")
+        self.assertEqual(resolve_crosstalk_role_hint("agyis_coordinator"), "coordinator")
+        self.assertEqual(resolve_crosstalk_role_hint("builder"), "builder")
+        self.assertEqual(resolve_crosstalk_role_hint("agyis_builder"), "builder")
+        self.assertEqual(resolve_crosstalk_role_hint(None, "[CROSSTALK-ROLE: coordinator] Hand off"), "coordinator")
+        self.assertEqual(resolve_crosstalk_role_hint(None, "[AGYIS-ROLE: builder] Fix tests"), "builder")
+
+        live = handoff_conversation(
+            "repo-beta",
+            "[AGYIS-ROLE: coordinator] Coordinate Wave 3 validation",
+            caller_cid="caller-role-1",
+            source_ws=self.ws_a,
+            config_dir=self.config_dir,
+            ls_address=self.ls_addr,
+            csrf_token="ls-csrf",
+        )
+        self.assertTrue(live["success"])
+        self.assertEqual(live["role_hint"], "coordinator")
+        new_cid = live["conversation_id"]
+
+        inbound = read_inbound_baton(self.ws_b, new_cid)
+        self.assertIsNotNone(inbound)
+        self.assertEqual(inbound["direction"], "inbound")
+        self.assertEqual(inbound["kind"], "inbound_baton")
+        self.assertEqual(inbound["role_hint"], "coordinator")
+        self.assertEqual(inbound["to_cid"], new_cid)
+
+        outbound = json.loads(Path(live["outbound_ledger_path"]).read_text(encoding="utf-8"))
+        self.assertEqual(outbound["direction"], "outbound")
+        self.assertEqual(outbound["kind"], "outbound_ledger")
+        self.assertEqual(outbound["role_hint"], "coordinator")
+
+        # Simulate SessionStart consuming inbound_<cid>.json prior to reconciliation
+        inbound_path = Path(live["inbound_baton_path"])
+        consumed_data = dict(inbound)
+        consumed_data["consumed"] = True
+        consumed_data["consumed_by"] = new_cid
+        consumed_data["role_hint"] = None
+        inbound_path.write_text(json.dumps(consumed_data), encoding="utf-8")
+
+        reconcile_inbound_baton(self.ws_b, new_cid, {**inbound, "consumed": False, "role_hint": "coordinator"})
+        reconciled = read_inbound_baton(self.ws_b, new_cid)
+        self.assertTrue(reconciled["consumed"])
+        self.assertEqual(reconciled["consumed_by"], new_cid)
+        self.assertEqual(reconciled["role_hint"], "coordinator")
+        self.assertEqual(reconciled["direction"], "inbound")
+
+        # Steer injects [AGYIS-ROLE:] when role_hint is supplied and preserves explicit markers
+        steer_dry = steer_conversation(
+            new_cid,
+            "Verify AFF after edit",
+            role_hint="agyis_builder",
+            dry_run=True,
+        )
+        self.assertEqual(steer_dry["role_hint"], "builder")
+        self.assertTrue(steer_dry["message_preview"].startswith("[AGYIS-ROLE: builder] Verify AFF"))
+
+        steer_explicit = steer_conversation(
+            new_cid,
+            "[AGYIS-ROLE: reviewer] Review diff",
+            role_hint="reviewer",
+            transport="ls_rpc",
+            ls_address=self.ls_addr,
+            csrf_token="ls-csrf",
+        )
+        self.assertTrue(steer_explicit["success"])
+        self.assertEqual(steer_explicit["role_hint"], "reviewer")
+        self.assertEqual(self.ls_state.ls_messages[-1]["items"][0]["text"], "[AGYIS-ROLE: reviewer] Review diff")
+
 
 if __name__ == "__main__":
     unittest.main()

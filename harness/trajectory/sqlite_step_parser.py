@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import re
 import sqlite3
 from typing import Any, Dict, Optional, Tuple
 
@@ -29,15 +30,32 @@ from harness.trajectory.protobuf import (
 
 _PB_UINT64_SENTINEL: int = (1 << 63) - 1
 
-_SDK_INJECTION_MARKERS: Tuple[str, ...] = (
+_SDK_ENVELOPE_PREFIXES: Tuple[str, ...] = (
+    "<system_message>",
+    "the following is a <system_message>",
+    "the following system message was injected by a preinvocation hook:",
     "injected by a preinvocation hook:",
-    "[agyis role ",
-    "[agyis subagent context",
+    "system_sdk",
+)
+
+_SDK_BANNER_PREFIXES: Tuple[str, ...] = (
+    "[agyis role pinning:",
+    "[agyis role re-anchor:",
+    "[agyis post-compaction",
     "[agyis system directive:",
-    "[agyis post-compaction succession directive]",
-    "[agyis checkpoint horizon advisory:",
-    "[agyis epoch horizon advisory:",
+    "[agyis checkpoint horizon",
+    "[agyis epoch horizon",
+    "[agyis subagent context",
     "[agyis token gauge:",
+    "[agyis crosstalk session boot]",
+)
+
+_NATIVE_COMPACT_HEADER_RE = re.compile(r"(?:^|\n)\s*#\s*Resuming from a compaction\b", re.IGNORECASE)
+_NATIVE_COMPACT_HEADER_LINE_RE = re.compile(r"(?:^|\n)\s*#\s*Resuming from a compaction[^\n]*", re.IGNORECASE)
+_NATIVE_CONTEXT_SUMMARY_START_RE = re.compile(r"(?:^|\n)\s*<CONTEXT_SUMMARY>", re.IGNORECASE)
+_NATIVE_CONTEXT_SUMMARY_BLOCK_RE = re.compile(
+    r"(?:^|\n)\s*<CONTEXT_SUMMARY>[\s\S]*?(?:</CONTEXT_SUMMARY>|\Z)",
+    re.IGNORECASE,
 )
 
 _PROMPT_JSON_KEYS: Tuple[str, ...] = (
@@ -55,12 +73,51 @@ _PROMPT_JSON_KEYS: Tuple[str, ...] = (
 )
 
 
-def _is_sdk_injection_text(text: Optional[str]) -> bool:
-    """Returns True if text is a PreInvocation SDK/harness injection rather than a user or parent prompt."""
+def has_native_compaction_summary(text: Optional[str]) -> bool:
+    """Returns True when text contains an Antigravity native compaction summary or /compact resume header."""
     if not text or not isinstance(text, str):
         return False
-    lower = text.lower()
-    return any(marker in lower for marker in _SDK_INJECTION_MARKERS)
+    if _NATIVE_COMPACT_HEADER_RE.search(text):
+        return True
+    if "<CONTEXT_SUMMARY>" in text and (
+        bool(_NATIVE_CONTEXT_SUMMARY_START_RE.search(text))
+        or "RESUMING MY OWN TASK" in text
+        or "summary of the conversation history" in text.lower()
+    ):
+        return True
+    return False
+
+
+def strip_compaction_summary_text(text: Optional[str]) -> str:
+    """Removes native compaction summary blocks/headers while preserving genuine user follow-up prose."""
+    if not text or not isinstance(text, str):
+        return ""
+    if not has_native_compaction_summary(text):
+        return text
+    has_ctx_tag = "<CONTEXT_SUMMARY>" in text
+    cleaned = _NATIVE_CONTEXT_SUMMARY_BLOCK_RE.sub("\n", text)
+    cleaned = _NATIVE_COMPACT_HEADER_LINE_RE.sub("\n", cleaned)
+    if not has_ctx_tag and re.match(r"^\s*#\s*Resuming from a compaction\b", text, re.IGNORECASE):
+        return ""
+    return cleaned.strip()
+
+
+def _is_sdk_injection_text(text: Optional[str]) -> bool:
+    """Returns True if text is a PreInvocation SDK/harness injection envelope rather than a user or parent prompt."""
+    if not text or not isinstance(text, str):
+        return False
+    lower = text.lstrip().lower()
+    if not lower:
+        return False
+    if any(lower.startswith(prefix) for prefix in _SDK_ENVELOPE_PREFIXES):
+        return True
+    body = lower
+    if lower.startswith("[message]"):
+        rest = lower[len("[message]"):].lstrip()
+        if any(rest.startswith(prefix) for prefix in _SDK_ENVELOPE_PREFIXES):
+            return True
+        body = rest
+    return any(body.startswith(prefix) for prefix in _SDK_BANNER_PREFIXES)
 
 
 def parse_step_timestamp(val: Any) -> Optional[float]:
@@ -375,5 +432,7 @@ __all__ = [
     "_is_sdk_injection_text",
     "_prompt_from_json_val",
     "_read_gen_metadata",
+    "has_native_compaction_summary",
     "parse_step_timestamp",
+    "strip_compaction_summary_text",
 ]

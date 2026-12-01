@@ -27,6 +27,39 @@ from harness.hooks.role_prompts import (
     build_role_persona_prompt,
     build_role_reanchor_advisory,
 )
+from harness.hooks.role_state_store import (
+    CODING_KEYWORDS,
+    DEFAULT_ROLE_PINNING_CADENCE,
+    NATIVE_SYSTEM_SLASH_COMMANDS,
+    ORCHESTRATOR_KEYWORDS,
+    REVIEWER_AUDITOR_KEYWORDS,
+    TEST_RUNNER_KEYWORDS,
+    _CANONICAL_ROLE_BUCKETS,
+    _CHILD_INDICATOR_KEYS,
+    _EPHEMERAL_CIDS,
+    _WRAPPER_AGENT_NAMES,
+    _build_fallback_checkpoint_dirs,
+    _build_role_meta,
+    _collect_search_paths,
+    _collect_tool_pairs,
+    _extract_plan_role_from_file,
+    _find_transcript_crosstalk_role,
+    _has_child_indicator_in_payload,
+    _iter_payload_prompt_snippets,
+    _read_role_json_file,
+    _score_pillar_1_combined,
+    extract_crosstalk_role_hint,
+    get_role_pinning_cadence,
+    has_delegation_tool_calls,
+    is_native_slash_command,
+    load_sticky_role_state,
+    migrate_sticky_role_state,
+    normalize_sticky_role_state,
+    resolve_conv_and_brain,
+    save_sticky_role_state,
+    score_pillar_2_tools,
+    update_sticky_role_state,
+)
 from harness.trajectory import (
     DEFAULT_CONTEXT_WINDOW_TOKENS,
     ROLE_DEEP_EXECUTION,
@@ -42,132 +75,20 @@ from harness.trajectory import (
     read_conversation_lineage,
     read_db_trajectory_state,
 )
-from harness.trajectory.sqlite_step_parser import _is_sdk_injection_text
+from harness.trajectory.sqlite_step_parser import (
+    _is_sdk_injection_text,
+    has_native_compaction_summary,
+    strip_compaction_summary_text,
+)
 from harness.utils.context import (
     get_active_brain_dir,
     get_active_conversation_id,
     is_in_live_home_gemini,
     is_in_temp_dir,
 )
+from harness.utils.state import sanitize_conv_id
 
 _ORIG_GET_ACTIVE_BRAIN_DIR = get_active_brain_dir
-
-DEFAULT_ROLE_PINNING_CADENCE: int = 10
-_UUID_EXTRACT_RE = re.compile(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
-_CROSSTALK_ROLE_RE = re.compile(r"\[CROSSTALK-ROLE:\s*([A-Za-z0-9_:\-]+)\]", re.IGNORECASE)
-_AGYIS_ROLE_RE = re.compile(r"\[AGYIS-ROLE:\s*([A-Za-z0-9_:\-]+)\]", re.IGNORECASE)
-_WRAPPER_AGENT_NAMES = frozenset({"self", "research"})
-_EPHEMERAL_CIDS = frozenset({"", "default", "test", "conv_test"})
-_CANONICAL_ROLE_BUCKETS = frozenset({
-    ROLE_FLIGHT_DIRECTOR,
-    ROLE_SWARM_ORCHESTRATOR,
-    ROLE_DEEP_EXECUTION,
-    ROLE_FORENSIC_AUDITOR,
-})
-
-NATIVE_SYSTEM_SLASH_COMMANDS: frozenset[str] = frozenset({
-    "compact", "clear", "reset", "goal", "plan", "boost",
-    "teamwork", "teamwork-preview", "grill-me", "browser",
-    "schedule", "learn", "automation", "plugin",
-    "context", "model", "usage", "quota", "thinking",
-    "config", "skills", "swarm", "btw",
-})
-
-ORCHESTRATOR_KEYWORDS: Tuple[str, ...] = (
-    "/cockpit-director", "/subagent-router", "/subagent-ladder",
-    "/teamwork-preview", "/teamwork", "/plan", "/grill-me",
-    "/boost", "/goal", "orchestrate", "coordinate swarm",
-)
-
-REVIEWER_AUDITOR_KEYWORDS: Tuple[str, ...] = (
-    "code review", "hammer review", "read-only", "strictly read-only",
-    "root cause analysis", "rca", "qa audit", "defects ledger",
-    "audit report", "victory auditor",
-)
-
-CODING_KEYWORDS: Tuple[str, ...] = (
-    "fix", "bug", "bugfix", "issue", "error", "repair", "patch",
-    "implement", "refactor", "test", "tests", "unit test",
-    "write code", "feature", "compile", "build", "coding",
-    "debug", "modify", "update", "/fix", "/test", "/code",
-)
-
-TEST_RUNNER_KEYWORDS: Tuple[str, ...] = (
-    "pytest", "unittest", "-m unittest", "cargo test", "go test",
-    "npm test", "pnpm test", "yarn test", "jest", "vitest",
-    "harness.cli test", "agyis test", "./agyis test",
-    "python3 -m unittest", "python -m unittest",
-)
-
-
-def get_role_pinning_cadence(override: Optional[int] = None) -> int:
-    """Returns effective cadence for intra-checkpoint periodic role re-anchors (default 10)."""
-    for candidate in (override, os.environ.get("AGYIS_ROLE_PINNING_CADENCE")):
-        if candidate is not None:
-            try:
-                val = int(str(candidate).strip())
-                if val > 0:
-                    return val
-            except (ValueError, TypeError):
-                pass
-    return DEFAULT_ROLE_PINNING_CADENCE
-
-
-def is_native_slash_command(text: str) -> bool:
-    """Checks if user input begins with an Antigravity native system slash command."""
-    if not text or not isinstance(text, str):
-        return False
-    cleaned = re.sub(r"</?USER_REQUEST>", "", text, flags=re.IGNORECASE).strip()
-    cleaned = re.sub(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", "", cleaned, flags=re.DOTALL | re.IGNORECASE).strip()
-    if not cleaned.startswith("/"):
-        return False
-    m = re.match(r"^/([a-zA-Z0-9_-]+)(?:\s|$)", cleaned)
-    return bool(m and m.group(1).lower() in NATIVE_SYSTEM_SLASH_COMMANDS)
-
-
-def resolve_conv_and_brain(payload: Dict[str, Any], conversation_id: str = "") -> Tuple[str, Optional[Path]]:
-    """Extracts normalized conversation_id and artifact brain directory from payload or env."""
-    cid = normalize_cid(conversation_id or str(payload.get("conversationId") or payload.get("conversation_id") or ""))
-    brain_path: Optional[Path] = None
-    for k in ("artifactDirectoryPath", "artifact_directory_path", "artifactDirectory", "artifact_dir", "transcriptPath", "transcript_path"):
-        val = payload.get(k)
-        if isinstance(val, str) and val.strip():
-            expanded = Path(os.path.expanduser(val.strip()))
-            if "artifact" in k.lower() and brain_path is None:
-                brain_path = expanded
-            if not cid or cid == "default":
-                if m := _UUID_EXTRACT_RE.search(val):
-                    cid = normalize_cid(m.group(1).lower())
-    explicit_null_cid = (
-        ("conversationId" in payload and payload["conversationId"] is None and not payload.get("conversation_id"))
-        or ("conversation_id" in payload and payload["conversation_id"] is None and not payload.get("conversationId"))
-    )
-    if (not cid or cid == "default") and not explicit_null_cid and (active_cid := get_active_conversation_id()):
-        agyis_cid = (os.environ.get("AGYIS_CONVERSATION_ID") or "").strip()
-        gemini_cid = (os.environ.get("GEMINI_CONVERSATION_ID") or "").strip()
-        ambient_run_cmd = False
-        if meta_raw := (os.environ.get("ANTIGRAVITY_SOURCE_METADATA") or "").strip():
-            try:
-                meta_obj = json.loads(meta_raw)
-                tool_dict = meta_obj.get("tool") if isinstance(meta_obj, dict) else None
-                tc = tool_dict.get("toolCall") if isinstance(tool_dict, dict) else None
-                meta_cid = (
-                    str(tool_dict.get("conversationId") or tool_dict.get("conversation_id") or "").strip()
-                    if isinstance(tool_dict, dict)
-                    else ""
-                )
-                ambient_run_cmd = (
-                    isinstance(tc, dict)
-                    and tc.get("name") == "run_command"
-                    and (not meta_cid or meta_cid == active_cid)
-                )
-            except (json.JSONDecodeError, ValueError, TypeError, AttributeError):
-                pass
-        if not ambient_run_cmd:
-            cid = normalize_cid(active_cid)
-        elif agyis_cid or gemini_cid:
-            cid = normalize_cid(agyis_cid or gemini_cid)
-    return cid or "default", brain_path
 
 
 def _resolve_isolated_brain_root(
@@ -215,50 +136,41 @@ def resolve_cid_state_dir(
     workspace_dir: Optional[Path] = None,
     payload: Optional[Dict[str, Any]] = None,
 ) -> Optional[Path]:
-    """Resolves isolated per-conversation state directory (never shared global workspace or CWD)."""
+    """Resolves isolated per-conversation state directory, migrating early SessionStart state if needed."""
     norm_cid = normalize_cid(conv_id)
     if norm_cid in _EPHEMERAL_CIDS:
         return None
+    canonical_dir: Optional[Path] = None
     if payload:
         _, art_dir = resolve_conv_and_brain(payload, norm_cid)
         if art_dir is not None and art_dir.name == norm_cid:
-            return art_dir / ".agyis"
+            canonical_dir = art_dir / ".agyis"
     brain_root, state_root = _resolve_isolated_brain_root(workspace_dir=workspace_dir, payload=payload)
-    if brain_root is not None and (session_brain := brain_root / norm_cid).is_dir():
-        return session_brain / ".agyis"
+    if canonical_dir is None and brain_root is not None and (session_brain := brain_root / norm_cid).is_dir():
+        canonical_dir = session_brain / ".agyis"
+    if canonical_dir is not None:
+        safe_cid = sanitize_conv_id(norm_cid)
+        missing_state = any(
+            not (canonical_dir / fname).is_file()
+            for fname in (
+                f"role_state_{norm_cid}.json",
+                f".role_prompt_{safe_cid}.json",
+                f".compaction_alert_{safe_cid}.json",
+                f".horizon_alert_{safe_cid}.json",
+            )
+        )
+        if missing_state:
+            fb_dirs = _build_fallback_checkpoint_dirs(norm_cid, workspace_dir, payload, state_root)
+            migrate_sticky_role_state(canonical_dir, fb_dirs, norm_cid)
+        return canonical_dir
     if workspace_dir is not None:
         return workspace_dir / ".agents" / "artifacts" / "checkpoints" / norm_cid
+    safe_cid = sanitize_conv_id(norm_cid)
+    for root in _collect_search_paths(payload or {}, None, include_cwd=False):
+        cand = root / ".agents" / "artifacts" / "checkpoints" / norm_cid
+        if (cand / f"role_state_{norm_cid}.json").is_file() or (cand / f".role_prompt_{safe_cid}.json").is_file():
+            return cand
     return (Path(os.path.expanduser(state_root)) / "checkpoints" / norm_cid) if state_root else None
-
-
-def load_sticky_role_state(state_dir: Optional[Path], conv_id: str) -> Optional[Dict[str, Any]]:
-    """Loads persisted sticky role state for a specific conversation ID."""
-    if not state_dir:
-        return None
-    path = state_dir / f"role_state_{normalize_cid(conv_id)}.json"
-    try:
-        if path.is_file() and 0 < path.stat().st_size <= 65_536:
-            data = json.loads(path.read_text(encoding="utf-8", errors="ignore"))
-            if isinstance(data, dict) and data.get("conversation_id") == normalize_cid(conv_id):
-                return data
-    except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
-        sys.stderr.write(f"[AGYIS ROLE PINNING] Failed loading sticky role state '{path}': {exc}\n")
-    return None
-
-
-def save_sticky_role_state(state_dir: Optional[Path], state: Dict[str, Any]) -> None:
-    """Atomically persists per-conversation sticky role state."""
-    if not state_dir or not state.get("conversation_id"):
-        return
-    try:
-        state_dir.mkdir(parents=True, exist_ok=True)
-        cid = normalize_cid(str(state["conversation_id"]))
-        target = state_dir / f"role_state_{cid}.json"
-        tmp = state_dir / f".role_state_{cid}.tmp.{os.getpid()}"
-        tmp.write_text(json.dumps(state), encoding="utf-8")
-        tmp.replace(target)
-    except OSError:
-        pass
 
 
 def has_parent_conversation(
@@ -276,16 +188,8 @@ def has_parent_conversation(
         eff_payload = payload if isinstance(payload, dict) else {}
         eff_conv_id = conv_id if isinstance(conv_id, str) else ""
 
-    for k in ("parentConversationId", "parent_conversation_id", "parentId", "parent_id",
-              "subagentRole", "subagent_role", "subagentType", "subagent_type"):
-        if isinstance(eff_payload.get(k), str) and eff_payload[k].strip():
-            return True
-    for pk in ("agent", "subagent", "metadata"):
-        pd = eff_payload.get(pk)
-        if isinstance(pd, dict):
-            for k in ("parentConversationId", "parent_conversation_id", "subagentRole", "subagent_role", "subagentType"):
-                if isinstance(pd.get(k), str) and pd[k].strip():
-                    return True
+    if _has_child_indicator_in_payload(eff_payload):
+        return True
     norm_cid = normalize_cid(eff_conv_id)
     if norm_cid in _EPHEMERAL_CIDS:
         return False
@@ -300,49 +204,6 @@ def has_parent_conversation(
 
     parent_cid, _, depth = read_conversation_lineage(norm_cid, brain_dir=eff_brain_dir, db_dir=db_dir)
     return bool(parent_cid or depth > 0)
-
-
-def _collect_search_paths(
-    payload: Dict[str, Any],
-    workspace_dir: Optional[Path] = None,
-    *,
-    include_cwd: bool = True,
-) -> List[Path]:
-    paths: List[Path] = []
-
-    def _add(val: Any) -> None:
-        s = val if isinstance(val, str) else (val.get("path") if isinstance(val, dict) else None)
-        if isinstance(s, str) and s.strip() and (p := Path(os.path.expanduser(s.strip()))) not in paths:
-            paths.append(p)
-
-    if workspace_dir:
-        _add(str(workspace_dir))
-    for k in ("workspace", "worktree", "cwd", "workspacePath", "workspaceDir", "worktreePath", "path",
-              "artifactDirectoryPath", "artifact_directory_path", "artifactDirectory", "artifact_dir"):
-        _add(payload.get(k))
-    for k in ("activeWorkspaces", "workspacePaths", "active_workspaces", "workspace_paths"):
-        if isinstance((lst := payload.get(k)), (list, tuple)):
-            for item in lst:
-                _add(item)
-    if include_cwd and Path.cwd() not in paths:
-        paths.append(Path.cwd())
-    return paths
-
-
-def _read_role_json_file(cand: Path, expected_cid: str = "") -> Optional[str]:
-    try:
-        if cand.is_file() and 0 < cand.stat().st_size <= 65_536:
-            data = json.loads(cand.read_text(encoding="utf-8", errors="ignore").strip() or "{}")
-            if isinstance(data, dict):
-                file_cid = str(data.get("conversation_id") or "").strip()
-                if expected_cid and expected_cid != "default" and file_cid and file_cid != expected_cid:
-                    return None
-                for rk in ("role", "agent_role", "session_role", "archetype"):
-                    if matched := normalize_role_str(data.get(rk)):
-                        return matched
-    except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
-        sys.stderr.write(f"[AGYIS ROLE PINNING] Failed reading role JSON '{cand}': {exc}\n")
-    return None
 
 
 def check_pillar_3_explicit_role(
@@ -388,16 +249,8 @@ def check_pillar_3_explicit_role(
             plan_path = find_active_plan(conv_id=eff_cid if eff_cid != "default" else None, workspace_root=plan_ws, brain_dir=art_brain_dir)
             if is_child and plan_path is not None and not (eff_cid != "default" and eff_cid in str(plan_path)) and not (art_brain_dir is not None and art_brain_dir in plan_path.parents):
                 plan_path = None
-            if plan_path and plan_path.is_file() and 0 < plan_path.stat().st_size <= 65_536:
-                if plan_path.suffix == ".json":
-                    if matched := _read_role_json_file(plan_path):
-                        return matched
-                else:
-                    txt = plan_path.read_text(encoding="utf-8", errors="ignore")[:8192]
-                    for pat in (r"(?:^|\n)\s*(?:\*\*)?[Rr]ole(?:\*\*)?:\s*([a-zA-Z0-9_\-]+)", r"<!--\s*role:\s*([a-zA-Z0-9_\-]+)\s*-->"):
-                        if m := re.search(pat, txt, re.IGNORECASE):
-                            if matched := normalize_role_str(m.group(1).strip()):
-                                return matched
+            if matched := _extract_plan_role_from_file(plan_path):
+                return matched
     except Exception as exc:
         sys.stderr.write(f"[AGYIS ROLE PINNING] Failed inspecting active plan role: {exc}\n")
 
@@ -405,44 +258,30 @@ def check_pillar_3_explicit_role(
     return normalize_role_str(env_role) if env_role else None
 
 
-def extract_crosstalk_role_hint(text: Optional[str]) -> Optional[str]:
-    """Extracts explicit Turn-0 [AGYIS-ROLE: <role>] or [CROSSTALK-ROLE: <role>] marker from non-SDK text."""
-    if not text or not isinstance(text, str) or _is_sdk_injection_text(text):
-        return None
-    for pattern in (_AGYIS_ROLE_RE, _CROSSTALK_ROLE_RE):
-        m = pattern.search(text)
-        if m:
-            raw = m.group(1).strip()
-            if raw:
-                return raw
-    return None
-
-
-def _iter_payload_prompt_snippets(payload: Dict[str, Any]) -> List[str]:
-    snippets: List[str] = []
-    for k in (
-        "lastUserInput", "last_user_input", "prompt", "user_prompt",
-        "userPrompt", "message", "query", "input", "initial_prompt", "task", "content",
-    ):
-        v = payload.get(k)
-        if isinstance(v, str) and v.strip() and not _is_sdk_injection_text(v):
-            snippets.append(v.strip())
-    steps = payload.get("steps")
-    if isinstance(steps, list):
-        for s in steps[:5]:
-            if isinstance(s, dict):
-                if str(s.get("source") or "").strip().upper() == "SYSTEM_SDK":
-                    continue
-                for sk in (
-                    "lastUserInput", "prompt", "user_input", "userPrompt",
-                    "message", "text", "query", "input", "step_data", "content",
-                ):
-                    sv = s.get(sk)
-                    if isinstance(sv, str) and sv.strip() and not _is_sdk_injection_text(sv):
-                        snippets.append(sv.strip())
-            elif isinstance(s, str) and s.strip() and not _is_sdk_injection_text(s):
-                snippets.append(s.strip())
-    return snippets
+def _load_crosstalk_sticky_fallback(
+    eff_cid: str,
+    payload: Dict[str, Any],
+    workspace_dir: Optional[Path],
+    brain_dir: Optional[Path],
+) -> Tuple[Optional[str], Optional[str]]:
+    """Honors persisted `crosstalk_role`/`crosstalk_baton` sticky state so steers don't revert to Turn 0."""
+    cand_dirs: List[Optional[Path]] = [resolve_cid_state_dir(eff_cid, workspace_dir, payload)]
+    if brain_dir is not None:
+        cand_dirs.append(brain_dir / eff_cid / ".agyis")
+    for sdir in cand_dirs:
+        sticky = load_sticky_role_state(sdir, eff_cid)
+        if not sticky or sticky.get("is_fallback"):
+            continue
+        origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
+        if origin not in ("crosstalk_role", "crosstalk_baton"):
+            continue
+        pinned = normalize_role_str(sticky.get("pinned_role") or sticky.get("role"))
+        ag = sticky.get("agent_name") if isinstance(sticky.get("agent_name"), str) else None
+        ag_role = normalize_role_str(ag) if ag else None
+        if pinned and (ag_role is None or ag_role == pinned):
+            raw_tok = sticky.get("crosstalk_role") or ag or pinned
+            return pinned, str(raw_tok).strip() if raw_tok else pinned
+    return None, None
 
 
 def extract_crosstalk_role_from_payload(
@@ -452,6 +291,7 @@ def extract_crosstalk_role_from_payload(
     timeout: Optional[float] = None,
     db_metrics: Optional[TrajectoryMetrics] = None,
     brain_dir: Optional[Path] = None,
+    workspace_dir: Optional[Path] = None,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Resolves (canonical_role, raw_role_token) from [AGYIS-ROLE: ...] / [CROSSTALK-ROLE: ...] markers or metadata."""
     for holder in (
@@ -477,28 +317,26 @@ def extract_crosstalk_role_from_payload(
     metrics = db_metrics
     if metrics is None:
         metrics = read_db_trajectory_state(eff_cid, db_dir=db_dir, timeout=timeout)
-    if metrics is not None:
-        for txt in (metrics.turn0_prompt, metrics.latest_user_prompt):
-            if raw_tag := extract_crosstalk_role_hint(txt):
-                if matched := normalize_role_str(raw_tag):
-                    return matched, raw_tag
+    if metrics is not None and metrics.latest_user_prompt:
+        if raw_tag := extract_crosstalk_role_hint(metrics.latest_user_prompt):
+            if matched := normalize_role_str(raw_tag):
+                return matched, raw_tag
 
     b_dir = brain_dir or (
         art_brain.parent if (art_brain is not None and art_brain.name == eff_cid)
         else (get_active_brain_dir() if get_active_brain_dir is not _ORIG_GET_ACTIVE_BRAIN_DIR else None)
     )
+    sticky_role, sticky_raw = _load_crosstalk_sticky_fallback(eff_cid, payload, workspace_dir, b_dir)
+    if sticky_role:
+        return sticky_role, sticky_raw
+
+    if metrics is not None and metrics.turn0_prompt:
+        if raw_tag := extract_crosstalk_role_hint(metrics.turn0_prompt):
+            if matched := normalize_role_str(raw_tag):
+                return matched, raw_tag
+
     t_path, _ = find_transcript_path(eff_cid, brain_dir=b_dir)
-    if t_path is not None:
-        t_steps, _, _ = load_transcript_steps(t_path)
-        for ts in t_steps[:5]:
-            if not isinstance(ts, dict) or str(ts.get("source") or "").strip().upper() == "SYSTEM_SDK":
-                continue
-            content = ts.get("content") or ts.get("userInput") or ""
-            if isinstance(content, str) and content.strip() and "PreInvocation hook" not in content:
-                if raw_tag := extract_crosstalk_role_hint(content):
-                    if matched := normalize_role_str(raw_tag):
-                        return matched, raw_tag
-    return None, None
+    return _find_transcript_crosstalk_role(t_path)
 
 
 def check_pillar_1_intent(
@@ -517,9 +355,13 @@ def check_pillar_1_intent(
         metrics = read_db_trajectory_state(eff_cid, db_dir=db_dir, timeout=timeout)
     if metrics is not None:
         if metrics.turn0_prompt and not _is_sdk_injection_text(metrics.turn0_prompt):
-            snippets.append(metrics.turn0_prompt)
+            cleaned_t0 = strip_compaction_summary_text(metrics.turn0_prompt).strip()
+            if cleaned_t0:
+                snippets.append(cleaned_t0)
         if metrics.latest_user_prompt and not snippets and not _is_sdk_injection_text(metrics.latest_user_prompt):
-            snippets.append(metrics.latest_user_prompt)
+            cleaned_lu = strip_compaction_summary_text(metrics.latest_user_prompt).strip()
+            if cleaned_lu:
+                snippets.append(cleaned_lu)
 
     for snip in snippets:
         if raw_tag := extract_crosstalk_role_hint(snip):
@@ -539,53 +381,22 @@ def check_pillar_1_intent(
                     continue
                 content = ts.get("content") or ts.get("userInput") or ""
                 if isinstance(content, str) and content.strip():
-                    if _is_sdk_injection_text(content) or "PreInvocation hook" in content:
+                    if _is_sdk_injection_text(content):
                         continue
-                    snippets.append(content.strip())
-                    if raw_xt := extract_crosstalk_role_hint(content):
+                    cleaned = strip_compaction_summary_text(content).strip()
+                    if not cleaned:
+                        continue
+                    snippets.append(cleaned)
+                    if raw_xt := extract_crosstalk_role_hint(cleaned):
                         if matched_xt := normalize_role_str(raw_xt):
                             return matched_xt
-                    role_hint = extract_role_from_text(content)
+                    role_hint = extract_role_from_text(cleaned)
                     if role_hint:
                         matched = normalize_role_str(role_hint)
                         if matched:
                             return matched
 
-    if not snippets:
-        return None
-    combined = " ".join(snippets).lower()
-    if any(kw in combined for kw in ORCHESTRATOR_KEYWORDS):
-        return ROLE_FLIGHT_DIRECTOR
-    if any(kw in combined for kw in REVIEWER_AUDITOR_KEYWORDS):
-        return ROLE_FORENSIC_AUDITOR
-    if any(kw in combined for kw in CODING_KEYWORDS):
-        return ROLE_DEEP_EXECUTION
-    return None
-
-
-def _collect_tool_pairs(
-    payload: Dict[str, Any],
-    eff_cid: str,
-    db_dir: Optional[Path],
-    timeout: Optional[float],
-    db_metrics: Optional[TrajectoryMetrics],
-) -> List[Tuple[str, str]]:
-    pairs: List[Tuple[str, str]] = []
-    if db_metrics is not None and db_metrics.recent_tools:
-        pairs.extend(db_metrics.recent_tools)
-    elif eff_cid and eff_cid != "default":
-        m = read_db_trajectory_state(eff_cid, db_dir=db_dir, timeout=timeout)
-        if m.recent_tools:
-            pairs.extend(m.recent_tools)
-    for item in (payload.get("tool_calls") or payload.get("tools") or []):
-        if isinstance(item, str) and item.strip():
-            pairs.append((item, ""))
-        elif isinstance(item, dict):
-            tn = item.get("tool_name") or item.get("tool") or item.get("name") or ""
-            args = item.get("arguments") or item.get("command") or item.get("args") or ""
-            if tn:
-                pairs.append((str(tn), str(args)))
-    return pairs
+    return _score_pillar_1_combined(snippets)
 
 
 def check_pillar_2_behavior(
@@ -604,58 +415,40 @@ def check_pillar_2_behavior(
     try:
         payload_tok = next(
             (int(v) for k in ("tokens", "token_count", "tokenCount", "num_tokens", "numTokens")
-             if isinstance((v := payload.get(k)), (int, float)) and int(v) > 0),
+             if isinstance((v := payload.get(k)), (int, float)) and not isinstance(v, bool) and int(v) > 0),
             0,
         )
         eff_cid, art_brain = resolve_conv_and_brain(payload, conversation_id)
         m = db_metrics or (read_db_trajectory_state(eff_cid, db_dir=db_dir, timeout=timeout) if eff_cid and eff_cid != "default" else None)
+        eff_brain_dir = art_brain.parent if (art_brain is not None and art_brain.name == eff_cid) else None
+        is_child = has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir)
+        sticky = load_sticky_role_state(resolve_cid_state_dir(eff_cid, None, payload), eff_cid) if eff_cid not in _EPHEMERAL_CIDS else None
+        sticky_delegated = bool(sticky and sticky.get("has_delegated"))
+        has_delegated = (not is_child) and (bool(payload.get("has_delegated")) or sticky_delegated)
+
+        pairs = _collect_tool_pairs(payload, eff_cid, db_dir, timeout, m)
+        spawned_in_pairs, is_swarm_pairs = has_delegation_tool_calls(pairs) if not is_child else (False, False)
+        if has_delegated:
+            sticky_role = normalize_role_str((sticky or {}).get("pinned_role") or (sticky or {}).get("role"))
+            return ROLE_SWARM_ORCHESTRATOR if (is_swarm_pairs or sticky_role == ROLE_SWARM_ORCHESTRATOR) else ROLE_FLIGHT_DIRECTOR
+
         cur_tokens = max(tokens, payload_tok, m.tokens if m else 0)
         step_val = payload.get("step_count") or payload.get("stepCount") or payload.get("initialNumSteps") or 0
-        total_steps = max(int(step_val) if isinstance(step_val, (int, float)) else 0, m.total_steps if m else 0)
+        total_steps = max(
+            int(step_val) if isinstance(step_val, (int, float)) and not isinstance(step_val, bool) else 0,
+            m.total_steps if m else 0,
+        )
         raw_win = payload.get("maxContextTokens") or payload.get("max_context_tokens")
-        eff_win = int(raw_win) if isinstance(raw_win, (int, float)) and int(raw_win) > 0 else (
+        eff_win = int(raw_win) if isinstance(raw_win, (int, float)) and not isinstance(raw_win, bool) and int(raw_win) > 0 else (
             m.max_context_tokens if m and m.max_context_tokens > 0 else DEFAULT_CONTEXT_WINDOW_TOKENS
         )
         if cur_tokens < int(round(eff_win * 200_000 / DEFAULT_CONTEXT_WINDOW_TOKENS)) and total_steps < 100 and not payload.get("force_pillar_2"):
             return None
-        pairs = _collect_tool_pairs(payload, eff_cid, db_dir, timeout, m)
         if not pairs:
             return None
-
-        eff_brain_dir = art_brain.parent if (art_brain is not None and art_brain.name == eff_cid) else None
-        is_child = has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir)
-        subagent_spawns = edit_test = explicit_audit = read_grep = 0
-        is_swarm = False
-        edit_tools = ("edit_file", "write_file", "create_file", "insert_edit_into_file", "replace_file_content", "multi_replace_file_content", "write_to_file", "apply_diff")
-        for tool_name, args in pairs:
-            tn, al = tool_name.lower().strip(), args.lower()
-            if not is_child and (tn in ("invoke_subagent", "manage_task", "schedule", "swarm", "run_workflow") or "subagent" in tn):
-                subagent_spawns += 1
-                if any(k in al or k in tn for k in ("swarm", "mesh", "strand")):
-                    is_swarm = True
-            elif tn in edit_tools:
-                edit_test += 1
-            elif tn in ("run_command", "bash", "terminal", "exec_command", "shell"):
-                if any(kw in al for kw in TEST_RUNNER_KEYWORDS):
-                    edit_test += 1
-                elif any(kw in al for kw in ("audit", "verify", "doctor", "inspect")):
-                    explicit_audit += 1
-            elif any(kw in tn for kw in ("pytest", "unittest", "test_runner")):
-                edit_test += 1
-            elif any(k in tn for k in ("audit", "verify", "doctor", "inspect")):
-                explicit_audit += 1
-            elif tn in ("read_file", "view_file", "read_url_content", "read_browser_page", "grep_search", "find_by_name", "file_search"):
-                read_grep += 1
-
-        if subagent_spawns > 0:
-            return ROLE_SWARM_ORCHESTRATOR if is_swarm else ROLE_FLIGHT_DIRECTOR
-        forbid_root_auditor = is_post_compaction and not is_child
-        if not forbid_root_auditor and explicit_audit >= 3 and explicit_audit > edit_test:
-            return ROLE_FORENSIC_AUDITOR
-        if edit_test > 0:
-            return ROLE_DEEP_EXECUTION
-        if not forbid_root_auditor and (explicit_audit > 0 or read_grep > 0):
-            return ROLE_FORENSIC_AUDITOR
+        if spawned_in_pairs:
+            return ROLE_SWARM_ORCHESTRATOR if is_swarm_pairs else ROLE_FLIGHT_DIRECTOR
+        return score_pillar_2_tools(pairs, is_post_compaction=is_post_compaction, is_child=is_child)
     except Exception as exc:
         sys.stderr.write(f"[AGYIS ROLE PINNING] Pillar 2 behavior check error: {exc}\n")
     return None
@@ -674,11 +467,52 @@ def classify_agent_role_details(
     """Classifies role and returns (canonical_role, lineage_metadata) across priority tiers."""
     parent_cid: Optional[str] = None
     native_agent_name: Optional[str] = None
+    is_child = False
+    sticky: Optional[Dict[str, Any]] = None
+    has_delegated = bool(payload.get("has_delegated"))
     explicit_keys = (
         "agentName", "agent_name", "subagentType", "subagent_role", "subagentRole",
         "typeName", "agentType", "agent_type", "archetype", "role",
     )
+
+    _UNSET = object()
+
+    def _ret(
+        role: str,
+        source: str,
+        *,
+        agent: Any = _UNSET,
+        pid: Any = _UNSET,
+        fb: bool = False,
+        child: Optional[bool] = None,
+        delegated: Optional[bool] = None,
+        xt: Optional[str] = None,
+        origin: Optional[str] = None,
+    ) -> Tuple[str, Dict[str, Any]]:
+        return role, _build_role_meta(
+            role,
+            agent_name=native_agent_name if agent is _UNSET else agent,
+            parent_cid=parent_cid if pid is _UNSET else pid,
+            source=source,
+            is_fallback=fb,
+            is_child=is_child if child is None else child,
+            has_delegated=has_delegated if delegated is None else delegated,
+            sticky=sticky,
+            crosstalk_role=xt,
+            sticky_origin=origin,
+        )
+
     try:
+        eff_cid, art_brain_dir = resolve_conv_and_brain(payload, conversation_id)
+        eff_brain_dir = (
+            art_brain_dir.parent if (art_brain_dir is not None and art_brain_dir.name == eff_cid)
+            else (get_active_brain_dir() if get_active_brain_dir is not _ORIG_GET_ACTIVE_BRAIN_DIR else None)
+        )
+        if eff_cid not in _EPHEMERAL_CIDS:
+            sticky = load_sticky_role_state(resolve_cid_state_dir(eff_cid, workspace_dir, payload), eff_cid)
+            if sticky and sticky.get("has_delegated"):
+                has_delegated = True
+
         holders = [payload, *(pd for pk in ("agent", "subagent", "metadata", "context") if isinstance((pd := payload.get(pk)), dict))]
         wrapper_explicit: Optional[Tuple[str, Dict[str, Any]]] = None
         for holder in holders:
@@ -687,94 +521,104 @@ def classify_agent_role_details(
                 if isinstance(raw_v, str) and (matched := normalize_role_str(raw_v)):
                     ag = raw_v.strip() if raw_v.strip().lower() not in _CANONICAL_ROLE_BUCKETS else None
                     pid = holder.get("parentConversationId") or holder.get("parent_conversation_id")
-                    entry = (matched, {"agent_name": ag, "parent_conversation_id": pid, "source": "explicit", "is_fallback": False})
+                    exp_child = bool(pid) or has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir)
+                    entry = _ret(
+                        matched, "explicit", agent=ag, pid=pid, child=exp_child,
+                        delegated=(has_delegated and not exp_child),
+                    )
                     if raw_v.strip().lower() in _WRAPPER_AGENT_NAMES:
                         if wrapper_explicit is None:
                             wrapper_explicit = entry
                     else:
                         return entry
 
-        eff_cid, art_brain_dir = resolve_conv_and_brain(payload, conversation_id)
-        eff_brain_dir = (
-            art_brain_dir.parent if (art_brain_dir is not None and art_brain_dir.name == eff_cid)
-            else (get_active_brain_dir() if get_active_brain_dir is not _ORIG_GET_ACTIVE_BRAIN_DIR else None)
-        )
         parent_cid, native_agent_name, depth = read_conversation_lineage(
             eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir, timeout=timeout or 0.5,
         )
         is_child = bool(parent_cid or depth > 0 or has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir))
+        if is_child:
+            has_delegated = False
+        elif not has_delegated:
+            if db_metrics and db_metrics.recent_tools and has_delegation_tool_calls(db_metrics.recent_tools)[0]:
+                has_delegated = True
+            elif payload.get("tool_calls") or payload.get("tools"):
+                has_delegated = has_delegation_tool_calls(_collect_tool_pairs(payload, eff_cid, db_dir, timeout, db_metrics))[0]
 
         xt_role, xt_raw = extract_crosstalk_role_from_payload(
             payload, conversation_id=eff_cid, db_dir=db_dir, timeout=timeout,
-            db_metrics=db_metrics, brain_dir=eff_brain_dir,
+            db_metrics=db_metrics, brain_dir=eff_brain_dir, workspace_dir=workspace_dir,
         )
         if xt_role:
             ag = (
-                xt_raw
-                if (xt_raw and xt_raw.lower() not in _CANONICAL_ROLE_BUCKETS)
+                xt_raw if (xt_raw and xt_raw.lower() not in _CANONICAL_ROLE_BUCKETS)
                 else (None if (native_agent_name or "").strip().lower() in _WRAPPER_AGENT_NAMES else native_agent_name)
             )
-            return xt_role, {"agent_name": ag, "parent_conversation_id": parent_cid, "source": "crosstalk_role", "is_fallback": False}
+            return _ret(xt_role, "crosstalk_role", agent=ag, xt=xt_raw or xt_role)
 
         if wrapper_explicit is not None:
             return wrapper_explicit
 
-        p3 = check_pillar_3_explicit_role(payload, workspace_dir=workspace_dir, conversation_id=eff_cid, is_child=is_child)
-        if p3:
-            return p3, {"agent_name": native_agent_name, "parent_conversation_id": parent_cid, "source": "pillar_3", "is_fallback": False}
+        if p3 := check_pillar_3_explicit_role(payload, workspace_dir=workspace_dir, conversation_id=eff_cid, is_child=is_child):
+            return _ret(p3, "pillar_3")
 
         if native_agent_name and (native_role := normalize_role_str(native_agent_name)):
-            return native_role, {"agent_name": native_agent_name, "parent_conversation_id": parent_cid, "source": "lineage", "is_fallback": False}
+            return _ret(native_role, "lineage")
 
-        if eff_cid not in _EPHEMERAL_CIDS:
-            sticky = load_sticky_role_state(resolve_cid_state_dir(eff_cid, workspace_dir, payload), eff_cid)
+        if eff_cid not in _EPHEMERAL_CIDS and sticky:
             cp_idx = db_metrics.checkpoint_index if db_metrics is not None else 0
-            if sticky:
-                sticky_cp = int(sticky.get("checkpoint", sticky.get("epoch", 0)))
-                pinned = normalize_role_str(sticky.get("role"))
-                sticky_agent = sticky.get("agent_name")
-                sticky_agent_role = normalize_role_str(sticky_agent) if isinstance(sticky_agent, str) else None
-                sticky_origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
-                invalidated = bool(
-                    (is_child and pinned == ROLE_FLIGHT_DIRECTOR and sticky_agent_role != ROLE_FLIGHT_DIRECTOR)
-                    or (sticky_agent_role is not None and pinned != sticky_agent_role)
-                    or sticky.get("is_fallback")
+            sticky_cp = int(sticky.get("checkpoint", sticky.get("epoch", 0)))
+            pinned = normalize_role_str(sticky.get("pinned_role") or sticky.get("role"))
+            sticky_agent = sticky.get("agent_name")
+            sticky_agent_role = normalize_role_str(sticky_agent) if isinstance(sticky_agent, str) else None
+            sticky_origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
+            coordinator_carry = bool(
+                not is_child
+                and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR)
+                and (is_post_compaction or has_delegated)
+            )
+            invalidated = bool(
+                (is_child and pinned == ROLE_FLIGHT_DIRECTOR and sticky_agent_role != ROLE_FLIGHT_DIRECTOR)
+                or (sticky_agent_role is not None and pinned != sticky_agent_role)
+                or (sticky.get("is_fallback") and not coordinator_carry)
+            )
+            same_cp = (not is_post_compaction) and (sticky_cp == cp_idx)
+            carry_across_compaction = (
+                not invalidated
+                and (
+                    (not is_child and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR))
+                    or sticky_origin in ("explicit", "crosstalk_role", "crosstalk_baton", "pillar_3", "lineage")
                 )
-                same_cp = (not is_post_compaction) and (sticky_cp == cp_idx)
-                carry_across_compaction = (
-                    not invalidated
-                    and (
-                        (not is_child and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR))
-                        or sticky_origin in ("explicit", "crosstalk_role", "crosstalk_baton", "pillar_3", "lineage")
-                    )
+            )
+            if pinned and not invalidated and (same_cp or carry_across_compaction):
+                xt_saved = sticky.get("crosstalk_role") or (
+                    sticky_agent if sticky_origin in ("crosstalk_role", "crosstalk_baton") else None
                 )
-                if pinned and not invalidated and (same_cp or carry_across_compaction):
-                    return pinned, {
-                        "agent_name": sticky_agent or native_agent_name,
-                        "parent_conversation_id": parent_cid or sticky.get("parent_conversation_id"),
-                        "source": "sticky",
-                        "sticky_origin": sticky_origin or "sticky",
-                        "is_fallback": False,
-                    }
+                return _ret(
+                    pinned, "sticky",
+                    agent=(sticky_agent or native_agent_name),
+                    pid=(parent_cid or sticky.get("parent_conversation_id")),
+                    xt=xt_saved,
+                    origin=(sticky_origin or "sticky"),
+                )
 
         if p1 := check_pillar_1_intent(payload, conversation_id=eff_cid, db_dir=db_dir, timeout=timeout, db_metrics=db_metrics):
-            return p1, {"agent_name": native_agent_name, "parent_conversation_id": parent_cid, "source": "pillar_1", "is_fallback": False}
+            return _ret(p1, "pillar_1")
 
         if p2 := check_pillar_2_behavior(
             payload, conversation_id=eff_cid, tokens=tokens, db_dir=db_dir,
             timeout=timeout, db_metrics=db_metrics, is_post_compaction=is_post_compaction,
         ):
-            return p2, {"agent_name": native_agent_name, "parent_conversation_id": parent_cid, "source": "pillar_2", "is_fallback": False}
+            return _ret(p2, "pillar_2")
 
-        for root in _collect_search_paths(payload, workspace_dir, include_cwd=False):  # Exclude generic Path.cwd() tail
+        for root in _collect_search_paths(payload, workspace_dir, include_cwd=False):
             if (matched := normalize_role_str(str(root))) and not (is_child and matched == ROLE_FLIGHT_DIRECTOR):
-                return matched, {"agent_name": native_agent_name, "parent_conversation_id": parent_cid, "source": "workspace", "is_fallback": False}
+                return _ret(matched, "workspace")
 
         if is_child:
-            return ROLE_DEEP_EXECUTION, {"agent_name": native_agent_name, "parent_conversation_id": parent_cid, "source": "child_fallback", "is_fallback": True}
+            return _ret(ROLE_DEEP_EXECUTION, "child_fallback", fb=True, child=True, delegated=False)
     except Exception as exc:
         sys.stderr.write(f"[AGYIS ROLE PINNING] Role classification fallback error: {exc}\n")
-    return ROLE_FLIGHT_DIRECTOR, {"agent_name": native_agent_name, "parent_conversation_id": parent_cid, "source": "root_fallback", "is_fallback": True}
+    return _ret(ROLE_FLIGHT_DIRECTOR, "root_fallback", fb=True)
 
 
 def classify_agent_role(
@@ -793,3 +637,18 @@ def classify_agent_role(
         tokens=tokens, timeout=timeout, db_metrics=db_metrics, is_post_compaction=is_post_compaction,
     )
     return role
+
+
+__all__ = [
+    "CODING_KEYWORDS", "DEFAULT_ROLE_PINNING_CADENCE", "NATIVE_SYSTEM_SLASH_COMMANDS",
+    "ORCHESTRATOR_KEYWORDS", "REVIEWER_AUDITOR_KEYWORDS", "ROLE_PERSONA_PROMPTS",
+    "TEST_RUNNER_KEYWORDS", "build_compaction_advisory", "build_post_compaction_persona_prompt",
+    "build_role_persona_prompt", "build_role_reanchor_advisory", "check_pillar_1_intent",
+    "check_pillar_2_behavior", "check_pillar_3_explicit_role", "classify_agent_role",
+    "classify_agent_role_details", "extract_crosstalk_role_from_payload", "extract_crosstalk_role_hint",
+    "get_role_pinning_cadence", "has_delegation_tool_calls", "has_native_compaction_summary",
+    "has_parent_conversation", "is_native_slash_command", "load_sticky_role_state",
+    "migrate_sticky_role_state", "normalize_sticky_role_state", "resolve_cid_state_dir",
+    "resolve_conv_and_brain", "save_sticky_role_state", "strip_compaction_summary_text",
+    "update_sticky_role_state",
+]
