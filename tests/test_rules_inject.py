@@ -311,6 +311,92 @@ class TestRelocateAndInjectTaggedBlock(unittest.TestCase):
         second = inject_tagged_block_clean(updated, slim_body)
         self.assertEqual(second, updated)
 
+        with self.subTest(case="workspace_probe_makefile_and_extensions"):
+            self._verify_workspace_probe_makefile_comments_and_extension_commands()
+        with self.subTest(case="preserve_custom_commands_in_command_dictionary"):
+            self._verify_inject_preserves_custom_commands_idempotently()
+
+    def _verify_workspace_probe_makefile_comments_and_extension_commands(self) -> None:
+        from harness.delivery.workspace_probe import (
+            extract_command_descriptions,
+            extract_command_dictionary,
+            format_command_dictionary,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "makefile").write_text(
+                "# Run hardware smoke checks\n"
+                ".PHONY: hw-check\n"
+                "hw-check:\n"
+                "\t@echo hw\n\n"
+                "deploy: build ## Deploy release artifacts to staging\n"
+                "\t@echo deploy\n",
+                encoding="utf-8",
+            )
+            cmd_dir = ws / ".agents" / "commands"
+            cmd_dir.mkdir(parents=True)
+            ext_py = cmd_dir / "seed.py"
+            ext_py.write_text("# Seed local development fixtures\nprint('ok')\n", encoding="utf-8")
+            (cmd_dir / "ship.md").write_text("---\ndescription: Ship release bundle\n---\n# /ship\n", encoding="utf-8")
+
+            cmds = extract_command_dictionary(ws)
+            self.assertEqual(cmds["hw-check"], "make hw-check")
+            self.assertEqual(cmds["deploy"], "make deploy")
+            self.assertEqual(cmds["seed"], "agyis seed")
+            self.assertEqual(cmds["/ship"], "/ship")
+
+            descs = extract_command_descriptions(ws)
+            self.assertEqual(descs["hw-check"], "Run hardware smoke checks")
+            self.assertEqual(descs["deploy"], "Deploy release artifacts to staging")
+            self.assertEqual(descs["seed"], "Seed local development fixtures")
+            self.assertEqual(descs["/ship"], "Ship release bundle")
+
+            formatted = format_command_dictionary(cmds, workspace_dir=ws)
+            self.assertIn("make deploy", formatted)
+            self.assertIn("# Deploy release artifacts to staging", formatted)
+            self.assertIn("agyis seed", formatted)
+            self.assertIn("# Seed local development fixtures", formatted)
+            self.assertIn("/ship", formatted)
+            self.assertIn("# Ship release bundle", formatted)
+
+    def _verify_inject_preserves_custom_commands_idempotently(self) -> None:
+        existing = (
+            "# Repo Guide\n\n"
+            f"{TAG_START}\n\n"
+            f"{PLUGIN_INHERITANCE_POINTER}\n\n"
+            "## 1. Explicit Project Command Dictionary (The Victory Pattern)\n\n"
+            "```bash\n"
+            "pnpm test                                      # Run tests\n"
+            "pnpm db:seed                                   # Seed local dev database\n"
+            "./scripts/smoke.sh                             # Run custom smoke suite\n"
+            "make deploy                                    # Deploy release to staging\n"
+            "agyis audit aff                                # Old boilerplate to drop\n"
+            "```\n\n"
+            f"{TAG_END}\n"
+        )
+        new_body = (
+            "<!-- SPDX-License-Identifier: Apache-2.0 -->\n\n"
+            f"{PLUGIN_INHERITANCE_POINTER}\n\n"
+            "## Explicit Project Command Dictionary\n\n"
+            "```bash\n"
+            "pnpm test                                      # Run complete project test suite\n"
+            "make deploy                                    # Execute deploy\n"
+            "agyis test --diff                              # Run fast targeted tests\n"
+            "```\n"
+        )
+        updated = inject_tagged_block_clean(existing, new_body)
+        self.assertIn("pnpm db:seed", updated)
+        self.assertIn("# Seed local dev database", updated)
+        self.assertIn("./scripts/smoke.sh", updated)
+        self.assertIn("# Run custom smoke suite", updated)
+        self.assertIn("# Deploy release to staging", updated)
+        self.assertNotIn("agyis audit aff", updated)
+        _assert_prettier_clean(self, updated)
+
+        second = inject_tagged_block_clean(updated, new_body)
+        self.assertEqual(second, updated)
+
 
 class TestRewriteLegacyAgentReferences(unittest.TestCase):
     """Tests bare .agent/ and .agent prose rewriting without false positives."""

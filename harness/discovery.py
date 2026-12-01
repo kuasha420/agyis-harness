@@ -28,6 +28,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import tomllib
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from harness.discovery_manifest import (
@@ -377,6 +378,46 @@ def _resolve_js_file_runner_cmd(root: Path, quoted_tests: str, pkg_data: Optiona
     return f"{pm} test -- {quoted_tests}"
 
 
+def _discover_cargo_workspace(root: Path) -> Tuple[Optional[str], bool, Dict[str, str]]:
+    """Inspect primary Cargo.toml (root or src-tauri/native) and resolve [workspace].members globs."""
+    for rel in ("src-tauri/Cargo.toml", "native/Cargo.toml", "Cargo.toml"):
+        cand = root / rel
+        if not cand.is_file():
+            continue
+        members: Dict[str, str] = {}
+        is_ws = False
+        try:
+            data = tomllib.loads(cand.read_text(encoding="utf-8", errors="replace"))
+            ws_tbl = data.get("workspace") if isinstance(data, dict) else None
+            if isinstance(ws_tbl, dict):
+                is_ws = True
+                raw_members = ws_tbl.get("members") if isinstance(ws_tbl.get("members"), list) else []
+                for pat in raw_members:
+                    if not isinstance(pat, str):
+                        continue
+                    pat_clean = pat.strip().rstrip("/")
+                    if not pat_clean or pat_clean.startswith("!"):
+                        continue
+                    for mdir in sorted(cand.parent.glob(pat_clean)):
+                        if not mdir.is_dir() or mdir.name.startswith("."):
+                            continue
+                        mcargo = mdir / "Cargo.toml"
+                        crate_name = mdir.name
+                        if mcargo.is_file():
+                            try:
+                                mdata = tomllib.loads(mcargo.read_text(encoding="utf-8", errors="replace"))
+                                pkg_tbl = mdata.get("package") if isinstance(mdata, dict) else None
+                                if isinstance(pkg_tbl, dict) and isinstance(pkg_tbl.get("name"), str) and pkg_tbl["name"].strip():
+                                    crate_name = pkg_tbl["name"].strip()
+                            except (OSError, ValueError, TypeError):
+                                pass
+                        members[mdir.relative_to(root).as_posix()] = crate_name
+        except (OSError, ValueError, TypeError):
+            pass
+        return rel, is_ws, members
+    return None, False, {}
+
+
 def resolve_affected_tests(
     repo_root: Union[Path, str, None] = None,
     modified_files: Optional[List[str]] = None,
@@ -392,10 +433,16 @@ def resolve_affected_tests(
     """
     root = Path(repo_root or Path.cwd()).resolve()
     files = get_git_modified_files(cwd=root, branch=branch) if modified_files is None else list(modified_files)
+    cargo_rel, is_cargo_ws, cargo_members = _discover_cargo_workspace(root)
+    matched_cargo_pkg: Optional[str] = None
 
     if pkg:
-        prefix_matches = (f"packages/{pkg}/", f"apps/{pkg}/", f"{pkg}/")
-        files = [f for f in files if any(f.startswith(p) for p in prefix_matches)]
+        prefix_list = [f"packages/{pkg}/", f"apps/{pkg}/", f"{pkg}/"]
+        for mrel, crate_name in cargo_members.items():
+            if crate_name == pkg or Path(mrel).name == pkg or mrel == pkg:
+                prefix_list.append(f"{mrel}/")
+                matched_cargo_pkg = crate_name
+        files = [f for f in files if any(f.startswith(p) for p in prefix_list)]
 
     if not files:
         return ResolvedTests(
@@ -407,7 +454,13 @@ def resolve_affected_tests(
     js_ts_files = [f for f in files if Path(f).suffix.lower() in js_ts_exts]
     rust_files = [
         f for f in files
-        if Path(f).suffix.lower() == ".rs" or (Path(f).parts and Path(f).parts[0] in ("src-tauri", "native"))
+        if Path(f).suffix.lower() == ".rs"
+        or (Path(f).parts and Path(f).parts[0] in ("src-tauri", "native"))
+        or (
+            is_cargo_ws
+            and Path(f).suffix.lower() not in js_ts_exts
+            and (f == cargo_rel or any(f.startswith(f"{mrel}/") for mrel in cargo_members))
+        )
     ]
 
     package_json = root / "package.json"
@@ -434,16 +487,30 @@ def resolve_affected_tests(
     )
     pm_exec = pm_exec_prefix(resolve_node_package_manager(root, pkg_data)) if (package_json.is_file() or has_node_lock) else ""
 
-    cargo_manifest_arg = ""
-    has_cargo = False
-    for sub in ("src-tauri", "native"):
-        if (root / sub / "Cargo.toml").is_file():
-            cargo_manifest_arg = f" --manifest-path {sub}/Cargo.toml"
-            has_cargo = True
-            break
-    if not has_cargo and (root / "Cargo.toml").is_file():
-        has_cargo = True
-    cargo_cmd = f"cargo test{cargo_manifest_arg}"
+    has_cargo = cargo_rel is not None
+    cargo_manifest_arg = f" --manifest-path {cargo_rel}" if (cargo_rel and cargo_rel != "Cargo.toml") else ""
+    if has_cargo and is_cargo_ws:
+        if matched_cargo_pkg:
+            cargo_cmd = f"cargo test{cargo_manifest_arg} -p {shlex.quote(matched_cargo_pkg)}"
+        else:
+            touched_crates: Set[str] = set()
+            has_workspace_wide_rust = False
+            for rf in rust_files:
+                matched_member = next(
+                    (cname for mrel, cname in cargo_members.items() if rf.startswith(f"{mrel}/")),
+                    None,
+                )
+                if matched_member:
+                    touched_crates.add(matched_member)
+                else:
+                    has_workspace_wide_rust = True
+            if touched_crates and not has_workspace_wide_rust:
+                pkg_flags = " ".join(f"-p {shlex.quote(c)}" for c in sorted(touched_crates))
+                cargo_cmd = f"cargo test{cargo_manifest_arg} {pkg_flags}"
+            else:
+                cargo_cmd = f"cargo test{cargo_manifest_arg} --workspace"
+    else:
+        cargo_cmd = f"cargo test{cargo_manifest_arg}"
 
     level1 = _resolve_native_js_rust_tests(
         root, files, js_ts_files, rust_files, pm_exec, cargo_cmd,

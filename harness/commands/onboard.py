@@ -20,43 +20,47 @@ import sys
 from typing import Any, Dict, List, Optional, Union
 
 from harness.commands.onboard_gates import (
+    checkout_onboarding_branch,
+    collect_global_shadowed_skills,
+    collect_onboard_readiness_warnings,
     commit_onboarded_files,
+    filter_non_harness_untracked,
+    load_workspace_config_overrides,
+    persist_workspace_config,
+    record_pre_onboard_safety_patch,
+    resolve_explicit_base_branch,
     resolve_workspace_rea_enabled,
     run_onboard_test_manifest_sync,
     run_onboard_verification,
 )
-from harness.delivery.onboard_report import (
-    DEFAULT_TARGET_REPO,
-    run_onboard_diagnostic_pipeline,
+from harness.commands.onboard_helpers import (
+    parse_onboard_options,
+    select_workspace_skills,
 )
+from harness.commands.onboard_summary import (
+    emit_onboard_error as _emit_onboard_error,
+    emit_onboard_result,
+    handle_diagnose_or_report as _handle_diagnose_or_report,
+)
+from harness.delivery.onboard_report import DEFAULT_TARGET_REPO
 from harness.runtime.engine_checks import check_package_engines
 from harness.runtime.healing import provision_workspace_rea
-from harness.ux.onboard_widget import build_onboard_widget_data, emit_onboard_widget
 
 from harness.delivery import (
-    GitTopology,
     GitTopologyProbe,
-    RemoteInfo,
     configure_git_exclude,
     create_pull_request,
     enforce_single_source_rules,
     enforce_single_source_skills,
     ensure_project_registered,
-    get_plugin_provided_skills,
     harmonize_workspace,
     install_workspace,
     purge_build_caches,
-    resolve_skills_for_workspace,
     verify_zero_git_pollution,
 )
 from harness.skills import (
-    ARCHITECTURAL_ROLE_PRESETS,
-    LANGUAGE_RUNTIME_PRESETS,
-    detect_monorepo_stack,
     detect_workspace_role,
-    detect_workspace_stack,
     detect_workspace_stacks,
-    is_monorepo,
 )
 
 _logger = logging.getLogger(__name__)
@@ -64,82 +68,41 @@ _logger = logging.getLogger(__name__)
 from harness.utils import theme
 
 
-def _handle_diagnose_or_report(
+def _find_existing_open_pr(
     ws: Path,
+    head_branch: str,
+    target_repo: Optional[str],
     *,
-    subproject: Optional[str],
-    config_dir: Optional[Union[Path, str]],
-    upstream_remote: Optional[str],
-    diagnose: bool,
-    report: bool,
-    visibility: Optional[str],
-    mre: bool,
-    submit_issue: bool,
-    issue_title: Optional[str],
-    target_repo: str,
-    last_failure_trace: Optional[str],
-    widget: bool,
-    surface: Optional[str],
-    artifact_dir: Optional[Union[Path, str]],
-    json_output: bool,
-) -> int:
-    """Thinly dispatch `--diagnose`, `--report`, and `--submit-issue`."""
-    cfg_path = Path(config_dir).expanduser().resolve() if config_dir else None
-    exit_code, payload = run_onboard_diagnostic_pipeline(
-        ws, subproject=subproject, config_dir=cfg_path, upstream_remote=upstream_remote,
-        diagnose=diagnose, report=report, visibility=visibility, mre=mre,
-        submit_issue=submit_issue, issue_title=issue_title, target_repo=target_repo,
-        last_failure_trace=last_failure_trace,
-    )
-    is_report_mode = bool(report or submit_issue)
-    rendered_widget: Optional[Dict[str, Any]] = None
-    if widget:
-        view_data = build_onboard_widget_data(
-            mode="report" if is_report_mode else "diagnose", workspace=ws,
-            report=payload if is_report_mode else None, diagnostics=payload.get("diagnostics"),
+    fork_owner: Optional[str] = None,
+    requires_fork: bool = False,
+) -> Optional[tuple[int, str]]:
+    """Query `gh pr list --head <branch> --state open --json url,number` and return first open PR."""
+    effective_head = head_branch
+    if requires_fork and fork_owner and ":" not in head_branch:
+        effective_head = f"{fork_owner}:{head_branch}"
+    cmd = ["gh", "pr", "list", "--head", effective_head, "--state", "open", "--json", "url,number"]
+    if target_repo:
+        cmd.extend(["--repo", target_repo])
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=ws,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=10,
+            check=False,
         )
-        rendered_widget = emit_onboard_widget(
-            view_data, surface=surface, artifact_dir=artifact_dir, write_output=not json_output,
-        )
-        payload["widget"] = rendered_widget
-
-    if json_output:
-        print(json.dumps(payload, indent=2))
-        return exit_code
-    if rendered_widget is not None:
-        return exit_code
-    if is_report_mode:
-        if payload.get("blocked"):
-            sys.stderr.write(theme.badge("FAIL", str(payload.get("error")), stream=sys.stderr) + "\n")
-            return 1
-        cnt, sub = payload["counters"], payload["submission"]
-        print(theme.badge("PASS", f"Onboarding Report [{payload['visibility_badge']}]: {payload['target_repo']}"))
-        print(
-            f"  • Shield Counters: secrets={cnt['secrets_redacted']}, paths={cnt['paths_anonymized']}, "
-            f"blocked={cnt['blocked_refs']}, private_ids={cnt['private_identifiers_scrubbed']}"
-        )
-        if payload.get("cross_link_line"):
-            print(f"  • Cross-Link: {payload['cross_link_line']}")
-        if sub.get("submitted") and sub.get("issue_url"):
-            print(f"  • Issue Created: {sub['issue_url']}")
-        elif not sub.get("success"):
-            sys.stderr.write(theme.badge("FAIL", str(sub.get("error")), stream=sys.stderr) + "\n")
-        else:
-            print(f"  • Dry-Run Command: {payload['gh_command_str']}")
-        return exit_code
-
-    diag = payload["diagnostics"]
-    topo, doc = diag.get("topology") or {}, diag.get("doctor_checks") or {}
-    print(theme.badge("PASS", f"Onboarding Diagnostics: {ws}"))
-    print(f"  • Harness / Python: {diag['agyis_version']} / {diag['python_runtime']['version']}")
-    print(f"  • Visibility (fail-closed): {payload['visibility']} ({payload['visibility_info']['source']})")
-    print(f"  • Branch / Slug: {topo.get('current_branch') or '-'} / {topo.get('repo_slug') or 'local'}")
-    print(
-        f"  • Doctor: engines={(doc.get('engine_checks') or {}).get('status')} | "
-        f"dup_skills={(doc.get('duplicate_skills') or {}).get('status')} | "
-        f"hooks={(doc.get('hooks_health') or {}).get('status')}"
-    )
-    return 0
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return None
+        parsed = json.loads(proc.stdout)
+        if isinstance(parsed, list) and parsed:
+            first = parsed[0]
+            if isinstance(first, dict) and first.get("url"):
+                return int(first.get("number") or 0), str(first["url"]).strip()
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError, TypeError):
+        return None
+    return None
 
 
 def cmd_onboard(
@@ -178,6 +141,7 @@ def cmd_onboard(
     widget: bool = False,
     surface: Optional[str] = None,
     artifact_dir: Optional[Union[Path, str]] = None,
+    refresh: bool = False,
 ) -> int:
     """
     Onboards a repository to the Agyis harness runtime.
@@ -186,70 +150,59 @@ def cmd_onboard(
     provisions decoupled stack & role modular skills, configures exclusions,
     and optionally opens a GitHub Pull Request against the active base branch.
     """
-    if isinstance(workspace, argparse.Namespace):
-        args = workspace
-        raw_path = getattr(args, "path", None) or getattr(args, "workspace", None) or Path.cwd()
-        target_path = Path(raw_path)
-        lang = getattr(args, "lang", None) or getattr(args, "stack", None)
-        role = getattr(args, "role", None)
-        subproject = getattr(args, "subproject", None)
-        skills_arg = getattr(args, "skills", None)
-        if isinstance(skills_arg, str):
-            skills = [s.strip() for s in skills_arg.split(",") if s.strip()]
-        elif isinstance(skills_arg, (list, tuple, set)):
-            skills = list(skills_arg)
-        else:
-            skills = None
-        no_prune = bool(getattr(args, "no_prune", False))
-        prune_legacy = bool(getattr(args, "prune_legacy", True) or getattr(args, "clean_agent_dir", False))
-        effective_prune = False if no_prune else prune_legacy
-        allow_dirty = bool(getattr(args, "allow_dirty", False))
-        create_branch = getattr(args, "create_branch", None)
-        no_cache_purge = bool(getattr(args, "no_cache_purge", False))
-        purge_caches = bool(getattr(args, "purge_caches", True))
-        effective_purge_caches = False if no_cache_purge else purge_caches
-        dry_run = bool(getattr(args, "dry_run", False))
-        json_output = bool(getattr(args, "json", False))
-        open_pr = bool(getattr(args, "pr", False) or getattr(args, "open_pr", False) or getattr(args, "create_pr", False))
-        upstream_remote = getattr(args, "upstream_remote", None)
-        base_branch = getattr(args, "base_branch", None)
-        config_dir = getattr(args, "config_dir", None)
-        verify = bool(getattr(args, "verify", False))
-        no_verify = bool(getattr(args, "no_verify", False))
-        commit = bool(getattr(args, "commit", False))
-        rea = bool(getattr(args, "rea", False))
-        experimental_rea = bool(getattr(args, "experimental_rea", False))
-        update_project = bool(getattr(args, "update_project", False))
-        ensure_project = bool(getattr(args, "ensure_project", False)) or update_project
-        diagnose = bool(getattr(args, "diagnose", False))
-        report = bool(getattr(args, "report", False))
-        visibility = getattr(args, "visibility", None)
-        mre = bool(getattr(args, "mre", False))
-        submit_issue = bool(getattr(args, "submit_issue", False))
-        issue_title = getattr(args, "issue_title", None)
-        target_repo = getattr(args, "target_repo", DEFAULT_TARGET_REPO) or DEFAULT_TARGET_REPO
-        widget = bool(getattr(args, "widget", False))
-        surface = getattr(args, "surface", None)
-        artifact_dir = getattr(args, "artifact_dir", None)
-    else:
-        target_path = Path(workspace)
-        if isinstance(skills, str):
-            skills = [s.strip() for s in skills.split(",") if s.strip()]
-        elif isinstance(skills, (list, tuple, set)):
-            skills = list(skills)
-        effective_prune = False if no_prune else prune_legacy
-        allow_dirty = bool(allow_dirty)
-        effective_purge_caches = False if no_cache_purge else purge_caches
-        ensure_project = bool(ensure_project or update_project)
+    opts = parse_onboard_options(
+        workspace,
+        lang=lang, role=role, subproject=subproject, skills=skills,
+        prune_legacy=prune_legacy, no_prune=no_prune, allow_dirty=allow_dirty,
+        create_branch=create_branch, purge_caches=purge_caches, no_cache_purge=no_cache_purge,
+        dry_run=dry_run, json_output=json_output, open_pr=open_pr,
+        upstream_remote=upstream_remote, base_branch=base_branch, config_dir=config_dir,
+        verify=verify, no_verify=no_verify, commit=commit, rea=rea,
+        experimental_rea=experimental_rea, ensure_project=ensure_project,
+        update_project=update_project, diagnose=diagnose, report=report,
+        visibility=visibility, mre=mre, submit_issue=submit_issue, issue_title=issue_title,
+        target_repo=target_repo, last_failure_trace=last_failure_trace,
+        widget=widget, surface=surface, artifact_dir=artifact_dir, refresh=refresh,
+        default_target_repo=DEFAULT_TARGET_REPO,
+    )
+    target_path = opts["target_path"]
+    lang = opts["lang"]
+    role = opts["role"]
+    subproject = opts["subproject"]
+    skills = opts["skills"]
+    effective_prune = opts["effective_prune"]
+    allow_dirty = opts["allow_dirty"]
+    create_branch = opts["create_branch"]
+    effective_purge_caches = opts["effective_purge_caches"]
+    dry_run = opts["dry_run"]
+    json_output = opts["json_output"]
+    open_pr = opts["open_pr"]
+    upstream_remote = opts["upstream_remote"]
+    base_branch = opts["base_branch"]
+    config_dir = opts["config_dir"]
+    verify = opts["verify"]
+    no_verify = opts["no_verify"]
+    commit = opts["commit"]
+    rea = opts["rea"]
+    experimental_rea = opts["experimental_rea"]
+    ensure_project = opts["ensure_project"]
+    update_project = opts["update_project"]
+    diagnose = opts["diagnose"]
+    report = opts["report"]
+    visibility = opts["visibility"]
+    mre = opts["mre"]
+    submit_issue = opts["submit_issue"]
+    issue_title = opts["issue_title"]
+    target_repo = opts["target_repo"]
+    last_failure_trace = opts["last_failure_trace"]
+    widget = opts["widget"]
+    surface = opts["surface"]
+    artifact_dir = opts["artifact_dir"]
+    refresh = opts["refresh"]
 
     ws = target_path.resolve()
     if not ws.exists() or not ws.is_dir():
-        err_msg = f"Workspace directory does not exist: {ws}"
-        if json_output:
-            print(json.dumps({"success": False, "error": err_msg, "workspace": str(ws)}, indent=2))
-        else:
-            sys.stderr.write(theme.badge("FAIL", f"Error: {err_msg}", stream=sys.stderr) + "\n")
-        return 1
+        return _emit_onboard_error(f"Workspace directory does not exist: {ws}", ws, json_output)
 
     if diagnose or report or submit_issue:
         return _handle_diagnose_or_report(
@@ -264,117 +217,70 @@ def cmd_onboard(
     try:
         topology = GitTopologyProbe.probe(ws, upstream_remote=upstream_remote, dry_run=dry_run)
     except Exception as exc:
-        if json_output:
-            print(json.dumps({"success": False, "error": str(exc), "workspace": str(ws)}, indent=2))
-        else:
-            sys.stderr.write(theme.badge("FAIL", f"Error: {exc}", stream=sys.stderr) + "\n")
-        return 1
+        return _emit_onboard_error(str(exc), ws, json_output)
 
+    resolved_base_ref: Optional[str] = None
     if base_branch:
+        resolved_base_ref = resolve_explicit_base_branch(ws, base_branch)
+        if resolved_base_ref is None:
+            return _emit_onboard_error(
+                f"Specified --base-branch '{base_branch}' was not found locally or on origin.",
+                ws,
+                json_output,
+            )
         topology.pr_base_branch = base_branch
         topology.active_base_branch = base_branch
 
-    # 2. Self-referential harness host check
-    if topology.is_harness_host:
-        msg = "Notice: Workspace is the Agyis harness host repository. Skipping self-referential onboarding."
-        if json_output:
-            print(json.dumps({
-                "success": True,
-                "workspace": str(ws),
-                "is_harness_host": True,
-                "message": msg,
-                "topology": topology.to_dict(),
-            }, indent=2))
-        else:
-            print(theme.badge("WARN", msg))
-        return 0
-
-    # 3. Auxiliary clone check
-    if topology.is_auxiliary_clone:
-        msg = "Notice: Workspace is an auxiliary clone. Skipping duplicate onboarding."
-        if json_output:
-            print(json.dumps({
-                "success": True,
-                "workspace": str(ws),
-                "is_auxiliary_clone": True,
-                "message": msg,
-                "topology": topology.to_dict(),
-            }, indent=2))
-        else:
-            print(theme.badge("WARN", msg))
-        return 0
+    # 2-3. Self-referential harness host & auxiliary clone checks
+    for flag_key, flag_val, msg in (
+        ("is_harness_host", topology.is_harness_host, "Notice: Workspace is the Agyis harness host repository. Skipping self-referential onboarding."),
+        ("is_auxiliary_clone", topology.is_auxiliary_clone, "Notice: Workspace is an auxiliary clone. Skipping duplicate onboarding."),
+    ):
+        if flag_val:
+            if json_output:
+                print(json.dumps({"success": True, "workspace": str(ws), flag_key: True, "message": msg, "topology": topology.to_dict()}, indent=2))
+            else:
+                print(theme.badge("WARN", msg))
+            return 0
 
     # 4. Working tree dirty safety check
     safety_patch_path: Optional[str] = None
     untracked_warning: Optional[str] = None
     if topology.is_dirty:
         if not allow_dirty:
-            err_msg = "Working tree has uncommitted changes. Stash/commit your changes or use --allow-dirty."
-            if json_output:
-                print(json.dumps({
-                    "success": False,
-                    "error": err_msg,
-                    "workspace": str(ws),
-                    "is_dirty": True,
-                }, indent=2))
-            else:
-                sys.stderr.write(theme.badge("FAIL", f"Error: {err_msg}", stream=sys.stderr) + "\n")
-            return 1
-
-        if topology.untracked_files:
-            sample = ", ".join(topology.untracked_files[:5]) + (
-                "..." if len(topology.untracked_files) > 5 else ""
+            return _emit_onboard_error(
+                "Working tree has uncommitted changes. Stash/commit your changes or use --allow-dirty.",
+                ws,
+                json_output,
+                is_dirty=True,
             )
+
+        non_harness_untracked = filter_non_harness_untracked(ws, topology.untracked_files, subproject)
+        if non_harness_untracked:
+            sample = ", ".join(non_harness_untracked[:5]) + ("..." if len(non_harness_untracked) > 5 else "")
             untracked_warning = (
-                f"{len(topology.untracked_files)} untracked file(s) present ({sample}); "
+                f"{len(non_harness_untracked)} untracked file(s) present ({sample}); "
                 "untracked files are NOT included in pre_onboard_safety.patch."
             )
             sys.stderr.write(f"Warning: {untracked_warning}\n")
 
-        patch_file = ws / ".agents" / "artifacts" / "pre_onboard_safety.patch"
-        compat_patch_file = ws / ".agents" / "artifacts" / "wip-safety-pre-onboard.patch"
-        safety_patch_path = str(patch_file)
-        if not dry_run:
-            patch_file.parent.mkdir(parents=True, exist_ok=True)
+        if dry_run:
+            if topology.modified_files:
+                safety_patch_path = str(ws / ".agents" / "artifacts" / "pre_onboard_safety.patch")
+        else:
             try:
                 configure_git_exclude(ws)
             except OSError as exc:
                 _logger.debug("configure_git_exclude skipped before safety patch: %s", exc)
-            diff_proc = subprocess.run(
-                ["git", "diff", "HEAD"],
-                cwd=ws,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=15,
-                check=False,
-            )
-            diff_content = diff_proc.stdout
-            if diff_proc.returncode != 0 or not diff_content:
-                diff_proc2 = subprocess.run(
-                    ["git", "diff"],
-                    cwd=ws,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    timeout=15,
-                    check=False,
-                )
-                diff_content = diff_proc2.stdout
-            patch_file.write_text(diff_content, encoding="utf-8")
-            try:
-                if compat_patch_file.is_symlink() or compat_patch_file.exists():
-                    compat_patch_file.unlink()
-                compat_patch_file.symlink_to(patch_file.name)
-            except (OSError, NotImplementedError):
-                compat_patch_file.write_text(diff_content, encoding="utf-8")
+            safety_patch_path = record_pre_onboard_safety_patch(ws)
 
     # 5. Dedicated branch isolation
     created_branch_name: Optional[str] = None
     planned_branch_name: Optional[str] = None
+    switched_branch = False
     if create_branch:
         branch_name = (
-            create_branch
+            create_branch.strip()
             if isinstance(create_branch, str) and create_branch.strip()
             else "chore/agyis-harness-onboarding"
         )
@@ -384,54 +290,43 @@ def cmd_onboard(
                 planned_branch_name = branch_name
                 topology.planned_branch = branch_name
             else:
-                base_b = topology.active_base_branch or "main"
-                checkout_proc = subprocess.run(
-                    ["git", "checkout", "-b", branch_name, base_b],
-                    cwd=ws,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    timeout=10,
-                    check=False,
-                )
-                if checkout_proc.returncode != 0:
-                    checkout_proc = subprocess.run(
-                        ["git", "checkout", "-b", branch_name],
-                        cwd=ws,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                        timeout=10,
-                        check=False,
-                    )
-                if checkout_proc.returncode != 0:
-                    checkout_proc = subprocess.run(
-                        ["git", "checkout", branch_name],
-                        cwd=ws,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                        timeout=10,
-                        check=False,
-                    )
-                if checkout_proc.returncode != 0:
-                    err_msg = f"Failed to checkout branch '{branch_name}': {checkout_proc.stderr.strip()}"
-                    if json_output:
-                        print(json.dumps({"success": False, "error": err_msg, "workspace": str(ws)}, indent=2))
-                    else:
-                        sys.stderr.write(theme.badge("FAIL", f"Error: {err_msg}", stream=sys.stderr) + "\n")
-                    return 1
+                checkout_err = checkout_onboarding_branch(ws, branch_name, resolved_base_ref or "HEAD")
+                if checkout_err:
+                    return _emit_onboard_error(f"Failed to checkout branch '{branch_name}': {checkout_err}", ws, json_output)
                 topology.apply_checked_out_branch(branch_name)
+                switched_branch = True
 
     # 6. Monorepo subproject path resolution & pre-flight checks
     subproject_path = (ws / subproject).resolve() if subproject else ws
     if subproject and not subproject_path.is_dir():
-        err_msg = f"Subproject directory '{subproject}' does not exist in {ws}"
-        if json_output:
-            print(json.dumps({"success": False, "error": err_msg, "workspace": str(ws)}, indent=2))
-        else:
-            sys.stderr.write(theme.badge("FAIL", f"Error: {err_msg}", stream=sys.stderr) + "\n")
-        return 1
+        return _emit_onboard_error(f"Subproject directory '{subproject}' does not exist in {ws}", ws, json_output)
+
+    was_previously_onboarded = (
+        (subproject_path / "AGENTS.md").is_file()
+        and (subproject_path / ".agyis" / "test_manifest.json").is_file()
+    )
+    persisted_cfg = load_workspace_config_overrides(ws, subproject_path)
+    explicit_stack = lang.strip() if isinstance(lang, str) and lang.strip() else None
+    explicit_role_raw = role.strip() if isinstance(role, str) and role.strip() else None
+    persisted_stack = (
+        str(persisted_cfg["stack"]).strip()
+        if isinstance(persisted_cfg.get("stack"), str) and str(persisted_cfg["stack"]).strip()
+        else None
+    )
+    persisted_role_raw = (
+        str(persisted_cfg["role"]).strip()
+        if isinstance(persisted_cfg.get("role"), str) and str(persisted_cfg["role"]).strip()
+        else None
+    )
+    override_stack = explicit_stack or persisted_stack
+    override_role_raw = explicit_role_raw or persisted_role_raw
+    role_suppressed = bool(override_role_raw and override_role_raw.lower() == "none")
+    override_role = None if role_suppressed else override_role_raw
+    explicit_role = (
+        "none"
+        if explicit_role_raw and explicit_role_raw.lower() == "none"
+        else explicit_role_raw
+    )
 
     rea_enabled = resolve_workspace_rea_enabled(
         ws,
@@ -481,42 +376,24 @@ def cmd_onboard(
         rea_enabled=rea_enabled,
     )
     if not harm_res.success:
-        if json_output:
-            print(json.dumps({
-                "success": False,
-                "workspace": str(ws),
-                "error": harm_res.message,
-            }, indent=2))
-        else:
-            sys.stderr.write(theme.badge("FAIL", f"Error: {harm_res.message}", stream=sys.stderr) + "\n")
-        return 1
-
-    # 10. Provision skills with decoupled presets or explicit list
-    skills_list: List[str] = []
-    if skills is not None:
-        skills_list = list(skills)
-    elif is_monorepo(ws) and not subproject and not lang and not role:
-        mono_langs, mono_roles = detect_monorepo_stack(ws)
-        s_set: set[str] = set()
-        for l in mono_langs:
-            if l in LANGUAGE_RUNTIME_PRESETS:
-                s_set.update(LANGUAGE_RUNTIME_PRESETS[l])
-        for r in mono_roles:
-            if r in ARCHITECTURAL_ROLE_PRESETS:
-                s_set.update(ARCHITECTURAL_ROLE_PRESETS[r])
-        if s_set:
-            skills_list = sorted(s_set)
-
-    if not skills_list and skills is None:
-        skills_list = resolve_skills_for_workspace(
-            workspace_dir=subproject_path,
-            stack=lang or "auto",
-            role=role,
-        )
+        return _emit_onboard_error(harm_res.message, ws, json_output)
 
     detected_stacks = detect_workspace_stacks(subproject_path)
-    effective_stack = lang or (",".join(detected_stacks) if detected_stacks else "generic")
-    effective_role = role or detect_workspace_role(subproject_path)
+    effective_stack = override_stack or (",".join(detected_stacks) if detected_stacks else "generic")
+    effective_role = None if role_suppressed else (override_role or detect_workspace_role(subproject_path))
+
+    # 10. Provision skills with decoupled presets or explicit list
+    skills_list = select_workspace_skills(
+        ws,
+        subproject_path,
+        skills=skills,
+        subproject=subproject,
+        override_stack=override_stack,
+        override_role=override_role,
+        role_suppressed=role_suppressed,
+        effective_stack=effective_stack,
+        detected_stacks=detected_stacks,
+    )
 
     # 11. Database port collision audit for backend/fullstack roles
     db_check: Optional[Dict[str, Any]] = None
@@ -525,20 +402,19 @@ def cmd_onboard(
 
         db_check = check_database_port_conflicts(workspace_root=subproject_path)
 
-    # Filter out skills already supplied by installed global plugins before writing to disk
-    plugin_shadowed = {
-        s.strip().lower().replace("_", "-")
-        for s in get_plugin_provided_skills(config_dir_path)
-    }
+    # Filter out skills already supplied by global plugins or standalone config_dir/skills before writing
+    plugin_shadowed = collect_global_shadowed_skills(config_dir_path)
+    global_skill_count = len(plugin_shadowed)
     skills_to_install = [
         s for s in skills_list if s.strip().lower().replace("_", "-") not in plugin_shadowed
     ]
 
+    install_res = None
     if skills_to_install:
-        install_workspace(
+        install_res = install_workspace(
             workspace_dir=subproject_path,
             stack=effective_stack,
-            role=role,
+            role=override_role,
             skills=skills_to_install,
             include_agents=False,
             dedup=True,
@@ -561,18 +437,45 @@ def cmd_onboard(
         dry_run=dry_run,
     )
 
-    # 12c. Provision REA config, ledger & re-ops skill when REA is active
+    # 12c. Provision REA config, ledger & re-ops skill when REA is active; persist explicit stack/role
+    rea_provisioned = False
     if rea_enabled:
-        provision_workspace_rea(subproject_path, dry_run=dry_run, config_dir=config_dir_path)
+        rea_provisioned, _ = provision_workspace_rea(subproject_path, dry_run=dry_run, config_dir=config_dir_path)
 
-    # 12d. Auto-write .agyis/test_manifest.json without mutating package.json
-    test_manifest_info = run_onboard_test_manifest_sync(subproject_path, dry_run=dry_run)
+    config_changed = False
+    if explicit_stack or explicit_role:
+        config_changed, _ = persist_workspace_config(
+            subproject_path,
+            stack=explicit_stack,
+            role=explicit_role,
+            dry_run=dry_run,
+        )
+
+    # 12d. Auto-write .agyis/test_manifest.json idempotently without mutating package.json
+    test_manifest_info = run_onboard_test_manifest_sync(
+        subproject_path,
+        dry_run=dry_run,
+        stack=effective_stack,
+        role="none" if role_suppressed else effective_role,
+    )
+    readiness_warnings = collect_onboard_readiness_warnings(
+        engine_check,
+        db_check,
+        test_manifest_info,
+        untracked_warning,
+        subproject_path=subproject_path,
+        git_root=ws,
+    )
 
     # 13a. Optional native test verification gate before commit / PR
     should_verify = bool((verify or open_pr) and not no_verify)
     verification_res: Optional[Dict[str, Any]] = None
     if should_verify:
-        verification_res = run_onboard_verification(subproject_path, dry_run=dry_run)
+        verification_res = run_onboard_verification(
+            subproject_path,
+            dry_run=dry_run,
+            manifest=test_manifest_info,
+        )
         if not verification_res.get("passed", False):
             err_msg = (
                 f"Native verification failed ({verification_res.get('command')}; "
@@ -591,6 +494,9 @@ def cmd_onboard(
                 }, indent=2))
             else:
                 sys.stderr.write(theme.badge("FAIL", f"Error: {err_msg}", stream=sys.stderr) + "\n")
+                err_tail = str(verification_res.get("error") or "").strip()
+                if err_tail:
+                    sys.stderr.write(f"{err_tail[-500:]}\n")
                 for hint in engine_check.get("fix_hints") or []:
                     sys.stderr.write(f"  Fix hint: {hint}\n")
             return 1
@@ -607,6 +513,7 @@ def cmd_onboard(
         )
 
     # 13b. Atomic commit for onboarded files (--commit or --pr)
+    is_refresh_mode = bool(refresh or was_previously_onboarded)
     commit_created = False
     commit_sha: Optional[str] = None
     if (commit or open_pr) and not dry_run:
@@ -614,21 +521,14 @@ def cmd_onboard(
             ws,
             subproject=subproject,
             include_legacy_agent=bool(harm_res.legacy_agent_dir_found),
+            refresh=is_refresh_mode,
         )
         if commit_err:
-            err_msg = f"Failed to commit onboarded files: {commit_err}"
-            if json_output:
-                print(json.dumps({
-                    "success": False,
-                    "workspace": str(ws),
-                    "error": err_msg,
-                }, indent=2))
-            else:
-                sys.stderr.write(theme.badge("FAIL", f"Error: {err_msg}", stream=sys.stderr) + "\n")
-            return 1
+            return _emit_onboard_error(f"Failed to commit onboarded files: {commit_err}", ws, json_output)
 
-    # 13c. Pull Request creation if requested
+    # 13c. Pull Request creation / reuse if requested
     pr_created = False
+    pr_reused = False
     pr_url: Optional[str] = None
     pr_msg: Optional[str] = None
 
@@ -650,130 +550,91 @@ def cmd_onboard(
             except (subprocess.SubprocessError, OSError) as exc:
                 _logger.debug("git push before PR creation failed: %s", exc)
 
-            title = f"chore: onboard workspace to Agyis Harness"
-            body = (
-                f"Onboards `{ws.name}` to the Agyis Harness runtime.\n\n"
-                f"- Harmonized `.agents/` structure\n"
-                f"- Tagged AGYIS-HARNESS invariant rules injected\n"
-                f"- Stack skills provisioned: {', '.join(skills_list) if skills_list else 'none'}\n"
+            fork_owner: Optional[str] = None
+            if topology.requires_fork:
+                if topology.pr_head_branch and ":" in topology.pr_head_branch:
+                    fork_owner = topology.pr_head_branch.split(":", 1)[0]
+                elif topology.authenticated_user:
+                    fork_owner = topology.authenticated_user
+                elif "fork" in topology.remotes and topology.remotes["fork"].owner:
+                    fork_owner = topology.remotes["fork"].owner
+            existing_pr = _find_existing_open_pr(
+                ws,
+                topology.current_branch,
+                topology.pr_target_repo,
+                fork_owner=fork_owner,
+                requires_fork=topology.requires_fork,
             )
-            ok, res_str = create_pull_request(
-                topology=topology,
-                title=title,
-                body=body,
-                draft=False,
-                base=topology.pr_base_branch,
-            )
-            pr_created = ok
-            pr_msg = res_str
-            if ok:
+            if existing_pr is not None:
+                pr_num, existing_url = existing_pr
+                pr_created = True
+                pr_reused = True
+                pr_url = existing_url
+                pr_msg = f"Reused existing open PR #{pr_num}: {existing_url}"
+            else:
+                title = (
+                    "chore: refresh agyis-harness onboarding"
+                    if is_refresh_mode
+                    else "chore: onboard workspace to Agyis Harness"
+                )
+                body = (
+                    f"Onboards `{ws.name}` to the Agyis Harness runtime.\n\n"
+                    f"- Harmonized `.agents/` structure\n"
+                    f"- Tagged AGYIS-HARNESS invariant rules injected\n"
+                    f"- Stack skills provisioned: {', '.join(skills_list) if skills_list else 'inherited from global plugin'}\n"
+                )
+                ok, res_str = create_pull_request(
+                    topology=topology,
+                    title=title,
+                    body=body,
+                    draft=False,
+                    base=topology.pr_base_branch,
+                )
+                pr_created = ok
+                pr_msg = res_str
+                if not ok:
+                    return _emit_onboard_error(
+                        f"Failed to create pull request: {res_str}",
+                        ws,
+                        json_output,
+                        pr_opened=False,
+                        pr_message=res_str,
+                    )
                 pr_url = res_str
 
     polluting_files = verify_zero_git_pollution(ws)
+    refresh_changed = bool(
+        harm_res.modified
+        or (install_res and install_res.skills_installed)
+        or pruned_skills
+        or (rule_dedup_res or {}).get("pruned_files")
+        or rea_provisioned
+        or config_changed
+        or (test_manifest_info and not test_manifest_info.get("unchanged"))
+        or purged_caches
+        or commit_created
+        or switched_branch
+    )
 
     # 14. Return JSON output, widget card, or formatted terminal summary
-    out_data: Optional[Dict[str, Any]] = None
-    if json_output or widget:
-        out_data = {
-            "success": True, "workspace": str(ws), "target_workspace": str(subproject_path),
-            "subproject": subproject, "dry_run": dry_run, "stack": effective_stack,
-            "role": effective_role, "rea": rea_enabled, "experimental_rea": rea_enabled,
-            "topology": topology.to_dict(), "harmonize": harm_res.to_dict(),
-            "skills_provisioned": skills_list, "skills_deduplicated": pruned_skills,
-            "caches_purged": purged_caches, "purged_caches": purged_caches,
-            "skipped_caches": skipped_caches, "safety_patch": safety_patch_path,
-            "untracked_warning": untracked_warning, "created_branch": created_branch_name,
-            "planned_branch": planned_branch_name, "database_port_check": db_check,
-            "engine_check": engine_check, "test_manifest": test_manifest_info,
-            "project_registry": project_registry_res, "verification": verification_res,
-            "committed": commit_created, "commit_sha": commit_sha,
-            "polluting_files": polluting_files, "pr_opened": pr_created,
-            "pr_url": pr_url, "pr_message": pr_msg, "message": "Workspace onboarded successfully",
-        }
-    if widget and out_data is not None:
-        w_view = build_onboard_widget_data(
-            mode="dry-run" if dry_run else "onboard", workspace=ws, onboard_summary=out_data,
-        )
-        rendered_w = emit_onboard_widget(
-            w_view, surface=surface, artifact_dir=artifact_dir, write_output=not json_output,
-        )
-        out_data["widget"] = rendered_w
-        if not json_output:
-            return 0
-    if json_output and out_data is not None:
-        print(json.dumps(out_data, indent=2))
-        return 0
-
-    prefix = "[DRY-RUN] " if dry_run else ""
-    print(theme.badge("PASS", f"{prefix}Workspace onboarded: {ws}"))
-    print(f"  • Current branch: {topology.current_branch} (base: {topology.active_base_branch})")
-    if created_branch_name:
-        prefix_branch = "[dry-run] Would checkout" if dry_run else "Switched to"
-        print(f"  • {prefix_branch} onboarding branch: {created_branch_name}")
-    print(f"  • Remote target: {topology.push_target_remote} -> {topology.pr_target_repo or 'origin'}")
-    if topology.requires_fork:
-        print(f"  • Fork required: yes (viewer permission: {topology.viewer_permission or 'read-only'})")
-    if subproject:
-        print(f"  • Subproject: {subproject}")
-    print(f"  • Stack: {effective_stack} (role: {effective_role or 'none'})")
-    if rea_enabled:
-        label_rea = "Would scaffold" if dry_run else "Enabled"
-        print(f"  • REA: {label_rea} Reverse Engineer Anything support (.agents/ledger/)")
-    print(f"  • Skills: {', '.join(skills_list) if skills_list else 'none'}")
-    if pruned_skills:
-        prefix_dedup = "[dry-run] Would prune" if dry_run else "Pruned"
-        print(f"  • {prefix_dedup} {len(pruned_skills)} duplicate skill(s) shadowing global plugin: {', '.join(Path(p).name for p in pruned_skills)}")
-    if untracked_warning:
-        print(f"  • Warning: {untracked_warning}")
-    if safety_patch_path:
-        prefix_patch = "[dry-run] Would record" if dry_run else "Recorded"
-        print(f"  • {prefix_patch} pre-onboard safety patch: .agents/artifacts/pre_onboard_safety.patch")
-    if purged_caches:
-        prefix_cache = "[dry-run] Would purge" if dry_run else "Purged"
-        print(f"  • {prefix_cache} {len(purged_caches)} build cache directory(ies): {', '.join(Path(p).name for p in purged_caches)}")
-    if skipped_caches:
-        print(f"  • Preserved {len(skipped_caches)} git-tracked cache directory(ies): {', '.join(Path(p).name for p in skipped_caches)}")
-    if harm_res.legacy_agent_dir_found:
-        print(f"  • Harmonized legacy .agent/: yes (pruned: {'yes' if effective_prune else 'no'})")
-    if engine_check and engine_check.get("status") in ("WARNING", "ERROR"):
-        print(f"  • Engine Check ({engine_check['status']}): {engine_check.get('details')}")
-        hints = engine_check.get("fix_hints") or []
-        if hints:
-            print(f"    Fix hints: {' | '.join(hints)}")
-    if test_manifest_info:
-        tm_label = "[dry-run] Would write" if dry_run else "Generated"
-        print(f"  • Test Manifest: {tm_label} .agyis/test_manifest.json ({test_manifest_info['framework']} / {test_manifest_info['package_manager']})")
-    if project_registry_res:
-        proj_action = project_registry_res.get("action")
-        proj_id = project_registry_res.get("project_id") or "-"
-        proj_labels = {
-            "would_create": "[dry-run] Would register project",
-            "would_update": "[dry-run] Would update project",
-            "already_registered": "already registered",
-            "created": "registered",
-            "updated": "updated",
-        }
-        if proj_action in proj_labels:
-            print(f"  • Project Registry: {proj_labels[proj_action]} ({proj_id})")
-        else:
-            print(f"  • Project Registry: {proj_action} ({project_registry_res.get('error') or proj_id})")
-    if db_check and db_check.get("status") == "WARNING":
-        print(f"  • Warning: Database port conflict detected on port {db_check.get('port')}: {db_check.get('details')}")
-    if verification_res:
-        if verification_res.get("skipped"):
-            print(f"  • Verification: skipped ({verification_res.get('reason')})")
-        else:
-            print(f"  • Verification: passed ({verification_res.get('command')})")
-    if commit_created:
-        print(f"  • Commit: {commit_sha or 'created'} (atomic onboarding commit)")
-    elif commit and dry_run:
-        print("  • [dry-run] Would commit onboarded files atomically")
-    if open_pr:
-        print(f"  • Pull Request: {pr_msg}")
-    if polluting_files:
-        print(f"  • Warning: {len(polluting_files)} polluting files detected: {', '.join(polluting_files[:3])}")
-
-    return 0
+    return emit_onboard_result(
+        ws=ws, subproject_path=subproject_path, subproject=subproject,
+        dry_run=dry_run, refresh=refresh, refresh_changed=refresh_changed,
+        json_output=json_output, widget=widget, surface=surface, artifact_dir=artifact_dir,
+        effective_stack=effective_stack, effective_role=effective_role, rea_enabled=rea_enabled,
+        topology=topology, harm_res=harm_res, skills_list=skills_list,
+        pruned_skills=pruned_skills, global_skill_count=global_skill_count,
+        purged_caches=purged_caches, skipped_caches=skipped_caches,
+        safety_patch_path=safety_patch_path, untracked_warning=untracked_warning,
+        created_branch_name=created_branch_name, planned_branch_name=planned_branch_name,
+        switched_branch=switched_branch, db_check=db_check, engine_check=engine_check,
+        readiness_warnings=readiness_warnings, test_manifest_info=test_manifest_info,
+        project_registry_res=project_registry_res, verification_res=verification_res,
+        commit_created=commit_created, commit_sha=commit_sha, commit=commit,
+        open_pr=open_pr, pr_created=pr_created, pr_reused=pr_reused,
+        pr_url=pr_url, pr_msg=pr_msg, polluting_files=polluting_files,
+        effective_prune=effective_prune,
+    )
 
 
-__all__ = ["cmd_onboard"]
+__all__ = ["_emit_onboard_error", "_find_existing_open_pr", "_handle_diagnose_or_report", "cmd_onboard"]

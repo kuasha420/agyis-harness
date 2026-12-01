@@ -396,9 +396,9 @@ def extract_command_dictionary(workspace_dir: Path) -> Dict[str, str]:
         if "vet" not in commands:
             commands["vet"] = "go vet ./..."
 
-    # 5. Systems / C / Shell (Makefile)
-    makefile = ws / "Makefile"
-    if makefile.is_file():
+    # 5. Systems / C / Shell (Makefile / makefile)
+    makefile = next((p for p in (ws / "Makefile", ws / "makefile") if p.is_file()), None)
+    if makefile is not None:
         try:
             content = makefile.read_text(encoding="utf-8", errors="replace")
             targets = re.findall(r"^([a-zA-Z0-9_\.-]+)\s*:(?!=)", content, re.MULTILINE)
@@ -428,7 +428,107 @@ def extract_command_dictionary(workspace_dir: Path) -> Dict[str, str]:
         except _PARSE_IO_ERRORS:
             pass
 
+    # 6. Workspace extension commands (ADR-034) and .agents/commands/*.md slash commands
+    try:
+        from harness.runtime.extensions import discover_workspace_commands
+
+        ext_cmds = discover_workspace_commands(ws)
+        reserved_cli = {
+            "doctor", "hook", "test", "audit", "rules", "skills", "agents",
+            "subagents", "status", "remote", "auth", "sync", "init",
+            "harmonize", "onboard", "install", "uninstall", "verify",
+            "gui", "cockpit", "checkpoint", "router", "ladder", "crosstalk",
+            "clean", "project", "release", "re", "ext",
+        }
+        for name in sorted(ext_cmds):
+            verb = name if name not in commands else f"ext:{name}"
+            if verb not in commands and len(commands) < 32:
+                commands[verb] = (
+                    f"agyis ext run {name}" if name in reserved_cli else f"agyis {name}"
+                )
+    except (ImportError, OSError):
+        pass
+
+    cmd_md_dir = ws / ".agents" / "commands"
+    if cmd_md_dir.is_dir():
+        try:
+            for md_file in sorted(cmd_md_dir.glob("*.md")):
+                stem = md_file.stem
+                if not stem or stem.startswith(".") or stem == "manifest":
+                    continue
+                verb = f"/{stem}"
+                if verb not in commands and len(commands) < 32:
+                    commands[verb] = f"/{stem}"
+        except OSError:
+            pass
+
     return commands
+
+
+def _extract_markdown_command_description(md_file: Path, stem: str) -> str:
+    """Extract a concise description from a `.agents/commands/*.md` file."""
+    try:
+        text = md_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return f"Workspace command /{stem}"
+    lines = text.splitlines()
+    if lines and lines[0].strip() == "---":
+        for line in lines[1:20]:
+            s = line.strip()
+            if s == "---":
+                break
+            m = re.match(r"^description\s*:\s*(.+)$", s, re.IGNORECASE)
+            if m:
+                val = m.group(1).strip().strip("'\"")
+                if val and val not in (">-", "|"):
+                    return val
+    for line in lines[:20]:
+        s = line.strip()
+        if not s or s == "---" or s.startswith("<!--"):
+            continue
+        if s.startswith("#"):
+            heading = s.lstrip("#").strip()
+            if heading:
+                return heading
+        if not re.match(r"^[A-Za-z0-9_.-]+\s*:", s):
+            return s[:100]
+    return f"Workspace command /{stem}"
+
+
+def _parse_makefile_comment_descriptions(content: str) -> Dict[str, str]:
+    """Parse `target: ... ## <desc>` inline comments and preceding `#` comments from Makefile content."""
+    descs: Dict[str, str] = {}
+    pending_comments: list[str] = []
+    for raw_line in content.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            pending_comments.clear()
+            continue
+        if stripped.startswith("#"):
+            c = stripped.lstrip("#").strip()
+            if (
+                c
+                and not c.startswith(("SPDX-", "Copyright"))
+                and not set(c) <= {"=", "-", "*", "#"}
+            ):
+                pending_comments.append(c)
+            continue
+        if stripped.startswith(".PHONY:"):
+            continue
+        m = re.match(r"^([a-zA-Z0-9_\.-]+)\s*:(?!=)(.*)$", raw_line)
+        if m:
+            target = m.group(1)
+            rest = m.group(2)
+            if not target.startswith(".") and not target.startswith("_") and "%" not in target:
+                inline_m = re.search(r"##\s*(.+)$", rest)
+                if inline_m:
+                    descs[target] = inline_m.group(1).strip()
+                elif pending_comments:
+                    descs[target] = pending_comments[-1]
+            pending_comments.clear()
+            continue
+        pending_comments.clear()
+    return descs
 
 
 def extract_command_descriptions(workspace_dir: Path) -> Dict[str, str]:
@@ -472,11 +572,14 @@ def extract_command_descriptions(workspace_dir: Path) -> Dict[str, str]:
         except _PARSE_IO_ERRORS:
             pass
 
-    # 2. Makefile inspection
-    makefile = ws / "Makefile"
-    if makefile.is_file():
+    # 2. Makefile / makefile inspection (inline ## comments, preceding # comments, and recipe heuristics)
+    makefile = next((p for p in (ws / "Makefile", ws / "makefile") if p.is_file()), None)
+    if makefile is not None:
         try:
             content = makefile.read_text(encoding="utf-8", errors="replace")
+            for target, comment_desc in _parse_makefile_comment_descriptions(content).items():
+                if target not in descriptions and comment_desc:
+                    descriptions[target] = comment_desc
             target_matches = re.finditer(
                 r"^([a-zA-Z0-9_\.-]+)\s*:(?!=)[^\n]*\n((?:[ \t]+[^\n]*\n?)*)",
                 content,
@@ -495,6 +598,30 @@ def extract_command_descriptions(workspace_dir: Path) -> Dict[str, str]:
                     if any(kw in recipe for kw in ["cargo run", "go run", "python", "watch"]):
                         descriptions["dev"] = "Run local development instance"
         except _PARSE_IO_ERRORS:
+            pass
+
+    # 3. Workspace extension commands & .agents/commands/*.md
+    try:
+        from harness.runtime.extensions import discover_workspace_commands
+
+        for name, ext_cmd in discover_workspace_commands(ws).items():
+            if ext_cmd.description:
+                descriptions.setdefault(name, ext_cmd.description)
+                descriptions.setdefault(f"ext:{name}", ext_cmd.description)
+    except (ImportError, OSError):
+        pass
+
+    cmd_md_dir = ws / ".agents" / "commands"
+    if cmd_md_dir.is_dir():
+        try:
+            for md_file in sorted(cmd_md_dir.glob("*.md")):
+                stem = md_file.stem
+                if not stem or stem.startswith(".") or stem == "manifest":
+                    continue
+                verb = f"/{stem}"
+                if verb not in descriptions:
+                    descriptions[verb] = _extract_markdown_command_description(md_file, stem)
+        except OSError:
             pass
 
     return descriptions

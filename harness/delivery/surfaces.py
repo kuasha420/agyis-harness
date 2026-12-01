@@ -654,36 +654,53 @@ def enforce_single_source_rules(
 
 def lint_rule_echo(workspace_dir: Path | str) -> Dict[str, Any]:
     """
-    Scans workspace skills and agent personas for verbatim universal rule block repetition.
-    Returns findings summary.
+    Scans workspace skills, agent personas, rules directories, and root AGENTS.md
+    for verbatim universal rule block repetition. Returns findings summary.
     """
     ws_root = Path(workspace_dir).resolve()
     findings: List[Dict[str, Any]] = []
     scanned_files: List[str] = []
+    seen_resolved: Set[Path] = set()
 
     scan_dirs = [
         ws_root / ".agents" / "skills",
         ws_root / ".agents" / "agents",
+        ws_root / ".agents" / "rules",
+        ws_root / "rules",
         ws_root / "harness" / "skills",
         ws_root / "harness" / "agents",
     ]
 
+    candidate_files: List[Path] = []
     for sdir in scan_dirs:
-        if not sdir.is_dir():
+        if not sdir.is_dir() or sdir.is_symlink():
             continue
-        for md_file in sdir.glob("**/*.md"):
+        for md_file in sorted(sdir.glob("**/*.md")):
             if md_file.is_file() and not md_file.is_symlink():
-                scanned_files.append(str(md_file))
-                try:
-                    text = md_file.read_text(encoding="utf-8")
-                except OSError:
-                    continue
-                matches = [snippet for snippet in VERBATIM_RULE_ECHO_SNIPPETS if snippet in text]
-                if matches:
-                    findings.append({
-                        "file": str(md_file),
-                        "matched_echoes": matches,
-                    })
+                resolved = md_file.resolve()
+                if resolved not in seen_resolved:
+                    seen_resolved.add(resolved)
+                    candidate_files.append(md_file)
+
+    root_agents_md = ws_root / "AGENTS.md"
+    if root_agents_md.is_file() and not root_agents_md.is_symlink():
+        resolved = root_agents_md.resolve()
+        if resolved not in seen_resolved:
+            seen_resolved.add(resolved)
+            candidate_files.append(root_agents_md)
+
+    for md_file in candidate_files:
+        scanned_files.append(str(md_file))
+        try:
+            text = md_file.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        matches = [snippet for snippet in VERBATIM_RULE_ECHO_SNIPPETS if snippet in text]
+        if matches:
+            findings.append({
+                "file": str(md_file),
+                "matched_echoes": matches,
+            })
 
     return {
         "workspace": str(ws_root),

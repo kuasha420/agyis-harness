@@ -306,6 +306,54 @@ class TestOnboardWidgetCliAndSkill(unittest.TestCase):
         self.assertEqual(os.readlink(symlink_path), "../../harness/skills/onboard")
         self.assertIn("onboard", GROUP_PRESETS["workflow"])
         self.assertIn("onboard", GROUP_PRESETS["continuity"])
+        self.assertIn("agyis onboard . --dry-run --widget --json --artifact-dir", content)
+        self.assertIn("Pre-`--verify` JSON Decision Gate", content)
+        self.assertIn("--refresh", content)
+        self.assertIn("--last-failure-trace", content)
+        self.assertIn('"rea": true', content)
+
+    def test_onboard_and_init_role_none_suppresses_role_detection_and_persists_none(self) -> None:
+        from harness.delivery.workspace import resolve_skills_for_workspace
+
+        py_api_ws = self.root / "role-none-onboard"
+        _init_repo(py_api_ws)
+        (py_api_ws / "pyproject.toml").write_text('[project]\nname="api"\ndependencies=["fastapi"]\n', encoding="utf-8")
+        resolved = resolve_skills_for_workspace(py_api_ws, stack="auto", role=" NONE ")
+        self.assertIn("psl-stack-python", resolved)
+        self.assertNotIn("psl-stack-backend", resolved)
+
+        # onboard --role none suppresses backend role detection, persists "none", emits role=null
+        rc_onb, out_onb, _ = _run_cli(
+            ["onboard", str(py_api_ws), "--allow-dirty", "--role", "none", "--json", "--config-dir", str(self.cfg_dir)],
+        )
+        self.assertEqual(rc_onb, 0)
+        d_onb = json.loads(out_onb)
+        self.assertIsNone(d_onb["role"])
+        self.assertNotIn("psl-stack-backend", d_onb["skills_provisioned"])
+        cfg_onb = json.loads((py_api_ws / ".agyis" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg_onb["role"], "none")
+        tm_onb = json.loads((py_api_ws / ".agyis" / "test_manifest.json").read_text(encoding="utf-8"))
+        self.assertIsNone(tm_onb["role"])
+
+        # Subsequent --refresh preserves persisted "role": "none" without re-detecting backend
+        with patch("sys.stdout", new_callable=io.StringIO) as out_ref, \
+             patch("sys.stderr", new_callable=io.StringIO):
+            rc_ref = cmd_onboard(py_api_ws, allow_dirty=True, refresh=True, json_output=True, config_dir=self.cfg_dir)
+        self.assertEqual(rc_ref, 0)
+        self.assertIsNone(json.loads(out_ref.getvalue())["role"])
+
+        # init --role none works cleanly via CLI and persists "role": "none"
+        init_ws = self.root / "role-none-init"
+        _init_repo(init_ws)
+        (init_ws / "pyproject.toml").write_text('[project]\nname="svc"\ndependencies=["fastapi"]\n', encoding="utf-8")
+        rc_init, out_init, _ = _run_cli(
+            ["init", str(init_ws), "--role", "none", "--json", "--config-dir", str(self.cfg_dir)],
+        )
+        self.assertEqual(rc_init, 0)
+        d_init = json.loads(out_init)
+        self.assertIsNone(d_init["role"])
+        self.assertNotIn("psl-stack-backend", d_init["skills_installed"])
+        self.assertEqual(json.loads((init_ws / ".agyis" / "config.json").read_text(encoding="utf-8"))["role"], "none")
 
 
 if __name__ == "__main__":

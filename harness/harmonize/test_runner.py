@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from harness.discovery_manifest import (
+    detect_ui_mounting_env,
+    has_python_unittest_files,
     resolve_node_package_manager,
 )
 from harness.harmonize.test_probes import (
@@ -30,9 +32,11 @@ from harness.harmonize.test_probes import (
     collect_secondary_polyglot_runners,
     detect_node_e2e_and_a11y,
     detect_node_framework,
+    detect_python_framework,
     detect_python_runner_caps,
     format_json_with_style,
     inspect_nested_node_manifests,
+    is_cargo_workspace,
     read_json_formatting,
     resolve_makefile_manifest_commands,
     resolve_node_manifest_commands,
@@ -92,6 +96,8 @@ class TestAuditReport:
     a11y_axe: bool = False
     all_scripts: Dict[str, str] = field(default_factory=dict)
     nested_manifests: List[str] = field(default_factory=list)
+    is_frontend: bool = False
+    ui_mounting_env: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -153,6 +159,82 @@ class HarmonizeTestResult:
         }
 
 
+_FRONTEND_DEPS = frozenset({
+    "react", "react-dom", "vue", "svelte", "solid-js", "preact", "@angular/core",
+    "next", "nuxt", "astro", "@sveltejs/kit", "remix", "@remix-run/react",
+    "@testing-library/react", "@testing-library/vue", "@testing-library/svelte",
+    "@vue/test-utils", "@sveltejs/testing-library",
+    "happy-dom", "jsdom", "jest-environment-jsdom",
+})
+
+
+def _load_workspace_config(ws: Path) -> Dict[str, Any]:
+    """Read persisted workspace config from .agyis/config.json or .psl/config.json."""
+    for rel in (".agyis/config.json", ".psl/config.json"):
+        cfg_path = ws / rel
+        if cfg_path.is_file():
+            try:
+                data = json.loads(cfg_path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except (OSError, json.JSONDecodeError, ValueError):
+                pass
+    return {}
+
+
+def _resolve_stack_and_role(
+    ws: Path,
+    stack: Optional[str] = None,
+    role: Optional[str] = None,
+) -> Tuple[str, Optional[str]]:
+    """Resolve stack & role with precedence: explicit arg -> config.json -> auto-detect."""
+    cfg = _load_workspace_config(ws)
+
+    explicit_stack = stack.strip() if isinstance(stack, str) and stack.strip() else None
+    cfg_stack = str(cfg.get("stack")).strip() if isinstance(cfg.get("stack"), str) and cfg.get("stack", "").strip() else None
+    resolved_stack = explicit_stack or cfg_stack or detect_workspace_stack(ws) or "unknown"
+
+    resolved_role: Optional[str]
+    if isinstance(role, str) and role.strip():
+        role_clean = role.strip()
+        resolved_role = None if role_clean.lower() == "none" else role_clean
+    elif isinstance(cfg.get("role"), str) and cfg["role"].strip():
+        cfg_role = cfg["role"].strip()
+        resolved_role = None if cfg_role.lower() == "none" else cfg_role
+    else:
+        resolved_role = detect_workspace_role(ws)
+
+    return resolved_stack, resolved_role
+
+
+def _extract_pkg_deps(pkg_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Combine dependencies, devDependencies, and peerDependencies safely."""
+    merged: Dict[str, Any] = {}
+    for key in ("dependencies", "devDependencies", "peerDependencies"):
+        section = pkg_data.get(key)
+        if isinstance(section, dict):
+            merged.update(section)
+    return merged
+
+
+def _find_python_manifest(ws: Path) -> Tuple[Optional[str], Optional[Path]]:
+    """Locate primary Python manifest or unittest tests directory."""
+    for cand_name in ("pyproject.toml", "pytest.ini", "setup.cfg", "setup.py"):
+        cand = ws / cand_name
+        if cand.is_file():
+            return cand_name, cand
+    if (ws / "requirements.txt").is_file() and (
+        has_python_unittest_files(ws / "tests") or has_python_unittest_files(ws / "test")
+    ):
+        return "requirements.txt", ws / "requirements.txt"
+    for test_dir_name in ("tests", "test"):
+        if has_python_unittest_files(ws / test_dir_name) and not (
+            (ws / "Makefile").is_file() or (ws / "makefile").is_file()
+        ):
+            return test_dir_name, ws / test_dir_name
+    return None, None
+
+
 class TestHarmonizer:
     """
     Core engine for auditing, diff-generating, patching, and applying
@@ -163,11 +245,14 @@ class TestHarmonizer:
     def __init__(self, workspace_root: Union[Path, str]) -> None:
         self.workspace_root = Path(workspace_root).resolve()
 
-    def audit(self) -> TestAuditReport:
+    def audit(
+        self,
+        stack: Optional[str] = None,
+        role: Optional[str] = None,
+    ) -> TestAuditReport:
         """Audits the workspace for existing test manifests, runners, and gaps."""
         ws = self.workspace_root
-        stack = detect_workspace_stack(ws) or "unknown"
-        role = detect_workspace_role(ws)
+        resolved_stack, resolved_role = _resolve_stack_and_role(ws, stack=stack, role=role)
         mono = is_monorepo(ws)
 
         manifest_type: Optional[str] = None
@@ -180,7 +265,9 @@ class TestHarmonizer:
         preserved_scripts: List[str] = []
         gaps: List[str] = []
         ui_mounting_status = "unsupported"
+        ui_mounting_env: Optional[str] = None
         has_dom_testing_library = False
+        is_frontend = False
         vrt_status = "unsupported"
         vrt_pixel_diff = False
         a11y_axe = False
@@ -198,7 +285,7 @@ class TestHarmonizer:
                 break
 
         pyproject_file = ws / "pyproject.toml"
-        has_py = pyproject_file.is_file()
+        py_manifest_type, py_manifest_path = _find_python_manifest(ws)
         make_file = ws / "Makefile" if (ws / "Makefile").is_file() else (ws / "makefile" if (ws / "makefile").is_file() else None)
 
         if package_json.is_file():
@@ -209,12 +296,12 @@ class TestHarmonizer:
                 pkg_manager = resolve_node_package_manager(ws, data)
                 raw_scripts = data.get("scripts", {})
                 all_scripts = {str(k): str(v) for k, v in raw_scripts.items()} if isinstance(raw_scripts, dict) else {}
-                raw_deps = data.get("dependencies") if isinstance(data.get("dependencies"), dict) else {}
-                raw_dev = data.get("devDependencies") if isinstance(data.get("devDependencies"), dict) else {}
-                deps = {**raw_deps, **raw_dev}
+                deps = _extract_pkg_deps(data)
 
                 framework = detect_node_framework(data, ws)
-                nested_manifests, nested_runners, delegated_frm = inspect_nested_node_manifests(ws, all_scripts)
+                nested_manifests, nested_runners, delegated_frm = inspect_nested_node_manifests(
+                    ws, all_scripts, root_pkg_manager=pkg_manager, root_deps=deps
+                )
                 if framework == "node--test" and delegated_frm:
                     framework = delegated_frm
 
@@ -238,24 +325,33 @@ class TestHarmonizer:
                         missing_scripts.append(name)
                         gaps.append(f"Missing standardized tier script '{name}'")
 
+                all_node_deps = dict(deps)
+                for rel in nested_manifests:
+                    try:
+                        ndata = json.loads((ws / rel).read_text(encoding="utf-8"))
+                        if isinstance(ndata, dict):
+                            all_node_deps.update(_extract_pkg_deps(ndata))
+                    except (OSError, json.JSONDecodeError, ValueError):
+                        pass
+
                 has_dom_testing_library = any(
                     k.startswith("@testing-library/") or k in ("@vue/test-utils", "@sveltejs/testing-library")
-                    for k in deps
+                    for k in all_node_deps
                 )
-                is_frontend = role in ("frontend", "fullstack") or any(
-                    f in deps for f in ("react", "vue", "svelte", "@testing-library/react")
+                is_frontend = (
+                    (resolved_role or "").lower() in ("frontend", "fullstack")
+                    or any(f in all_node_deps for f in _FRONTEND_DEPS)
                 )
                 if is_frontend:
-                    vitest_configs = list(ws.glob("vitest.config.*")) + list(ws.glob("vite.config.*"))
-                    if vitest_configs:
-                        cfg_content = vitest_configs[0].read_text(encoding="utf-8", errors="replace")
-                        if "happy-dom" in cfg_content or "jsdom" in cfg_content:
-                            ui_mounting_status = "optimal"
-                        else:
-                            ui_mounting_status = "missing_dom_env"
-                            gaps.append("Missing DOM mounting environment in vitest config (0% UI mounting risk). Recommend environment: 'happy-dom'")
+                    detected_env, has_dom_cfg = detect_ui_mounting_env(ws, data, nested_manifests)
+                    if detected_env:
+                        ui_mounting_status = "optimal"
+                        ui_mounting_env = detected_env
+                    elif has_dom_cfg:
+                        ui_mounting_status = "missing_dom_env"
+                        gaps.append("Missing DOM mounting environment in vitest config (0% UI mounting risk). Recommend environment: 'happy-dom'")
                     else:
-                        ui_mounting_status = "configured" if "@testing-library/react" in deps else "missing_dom_env"
+                        ui_mounting_status = "configured" if "@testing-library/react" in all_node_deps else "missing_dom_env"
             except Exception as exc:
                 pkg_manager = resolve_node_package_manager(ws)
                 gaps.append(f"Failed to parse package.json: {exc}")
@@ -271,17 +367,17 @@ class TestHarmonizer:
             framework = "cargo"
             pkg_manager = "cargo"
             missing_scripts = ["test:diff", "test:watch", "test:affected", "test:full"]
-            if mono:
+            if is_cargo_workspace(cargo_path):
                 missing_scripts.insert(3, "test:pkg")
             secondary_runners.extend(
                 collect_secondary_polyglot_runners(
                     ws, cargo_path, cargo_type, pyproject_file, make_file, False, True
                 )
             )
-        elif has_py:
-            manifest_type = "pyproject.toml"
-            manifest_path = pyproject_file
-            framework = "pytest"
+        elif py_manifest_type and py_manifest_path:
+            manifest_type = py_manifest_type
+            manifest_path = py_manifest_path
+            framework = detect_python_framework(ws)
             pkg_manager = "uv" if (ws / "uv.lock").exists() else "pip"
             missing_scripts = ["test:diff", "test:watch", "test:affected", "test:full"]
             secondary_runners.extend(
@@ -298,8 +394,8 @@ class TestHarmonizer:
 
         return TestAuditReport(
             workspace_root=ws,
-            detected_stack=stack,
-            detected_role=role,
+            detected_stack=resolved_stack,
+            detected_role=resolved_role,
             test_framework=framework,
             package_manager=pkg_manager,
             is_monorepo=mono,
@@ -317,6 +413,8 @@ class TestHarmonizer:
             a11y_axe=a11y_axe,
             all_scripts=all_scripts,
             nested_manifests=nested_manifests,
+            is_frontend=is_frontend,
+            ui_mounting_env=ui_mounting_env,
         )
 
     def plan_mutations(self, audit: TestAuditReport) -> List[FileMutation]:
@@ -354,16 +452,24 @@ class TestHarmonizer:
                     )
             except (json.JSONDecodeError, OSError, ValueError):
                 pass
-        elif audit.manifest_type in ("pyproject.toml", "Makefile"):
+        elif audit.manifest_type in ("pyproject.toml", "setup.py", "setup.cfg", "pytest.ini", "requirements.txt", "Makefile"):
             make_file = ws / "Makefile"
             if make_file.is_file():
                 orig_make = make_file.read_text(encoding="utf-8")
-                py_caps = detect_python_runner_caps(ws)
+                py_caps = detect_python_runner_caps(
+                    ws, framework=audit.test_framework if audit.test_framework in ("pytest", "unittest") else None
+                )
+                watch_block = (
+                    f"test:watch:\n\t{py_caps['watch_command']}\n\n"
+                    if py_caps.get("watch_command")
+                    else ""
+                )
+                phony_targets = "test:diff test:watch test:affected test:full" if watch_block else "test:diff test:affected test:full"
                 addition = (
                     "\n# Added by AGYIS-HARNESS (psl-test-harmonize)\n"
-                    ".PHONY: test:diff test:watch test:affected test:full\n\n"
+                    f".PHONY: {phony_targets}\n\n"
                     f"test:diff:\n\t{py_caps['diff_command']}\n\n"
-                    f"test:watch:\n\t{py_caps['watch_command']}\n\n"
+                    f"{watch_block}"
                     f"test:affected:\n\t{py_caps['affected_command']}\n\n"
                     f"test:full:\n\t{py_caps['full_command']}\n"
                 )
@@ -406,20 +512,28 @@ class TestHarmonizer:
         now_iso = datetime.now(timezone.utc).isoformat()
         pm = audit.package_manager
         frm = audit.test_framework
-        py_caps = detect_python_runner_caps(self.workspace_root)
+        py_caps = detect_python_runner_caps(
+            self.workspace_root, framework=frm if frm in ("pytest", "unittest") else None
+        )
 
         pkg_cmd: Optional[str] = None
         watch_cmd: Optional[str] = None
+        diff_cmd: Optional[str] = None
+        affected_cmd: Optional[str] = None
+        full_cmd: Optional[str] = None
+        is_cargo_ws = False
         if audit.manifest_type == "package.json":
             diff_cmd, affected_cmd, pkg_cmd, full_cmd, watch_cmd = resolve_node_manifest_commands(
-                pm, frm, audit.is_monorepo, audit.all_scripts, assume_scripts_injected
+                pm, frm, audit.is_monorepo, audit.all_scripts, assume_scripts_injected,
+                workspace_path=self.workspace_root,
             )
         elif audit.manifest_type and "Cargo.toml" in audit.manifest_type:
+            is_cargo_ws = is_cargo_workspace(audit.manifest_path)
             manifest_flag = f" --manifest-path {audit.manifest_type}" if audit.manifest_type != "Cargo.toml" else ""
             diff_cmd = f"cargo test{manifest_flag}"
             affected_cmd = diff_cmd
-            pkg_cmd = f"cargo test{manifest_flag} --package" if audit.is_monorepo else diff_cmd
-            full_cmd = f"cargo test{manifest_flag} --workspace" if audit.is_monorepo else diff_cmd
+            pkg_cmd = f"cargo test{manifest_flag} --package" if is_cargo_ws else None
+            full_cmd = f"cargo test{manifest_flag} --workspace" if is_cargo_ws else diff_cmd
             watch_cmd = f"cargo watch -x test{manifest_flag}"
         elif audit.manifest_type == "Makefile":
             make_target_path = audit.manifest_path or (
@@ -428,9 +542,7 @@ class TestHarmonizer:
                 else self.workspace_root / "makefile"
             )
             diff_cmd, affected_cmd, pkg_cmd, full_cmd, watch_cmd = resolve_makefile_manifest_commands(
-                make_target_path,
-                audit.is_monorepo,
-                assume_scripts_injected,
+                make_target_path, audit.is_monorepo, assume_scripts_injected,
             )
         else:
             diff_cmd = py_caps["diff_command"]
@@ -446,22 +558,25 @@ class TestHarmonizer:
             except ValueError:
                 backup_patch_str = str(backup_patch)
 
-        detected_frontend = audit.detected_role in ("frontend", "fullstack")
+        detected_frontend = bool(audit.is_frontend or (audit.detected_role or "").lower() in ("frontend", "fullstack"))
         anti_synthetic_score = (
             ("passing" if audit.ui_mounting_status == "optimal" else "warning")
             if detected_frontend
             else "not_applicable"
         )
-        scripts_map: Dict[str, str] = {
-            "test:diff": diff_cmd,
-            "test:affected": affected_cmd,
-            "test:full": full_cmd,
-        }
+        scripts_map: Dict[str, str] = {}
+        if diff_cmd:
+            scripts_map["test:diff"] = diff_cmd
+        if affected_cmd:
+            scripts_map["test:affected"] = affected_cmd
+        if full_cmd:
+            scripts_map["test:full"] = full_cmd
         if watch_cmd:
             scripts_map["test:watch"] = watch_cmd
         if audit.is_monorepo and pkg_cmd:
             scripts_map["test:pkg"] = pkg_cmd
 
+        pkg_supported = (is_cargo_ws if (audit.manifest_type and "Cargo.toml" in audit.manifest_type) else bool(audit.is_monorepo and full_cmd is not None))
         manifest: Dict[str, Any] = {
             "$schema": "https://raw.githubusercontent.com/kuasha420/agyis-harness/main/docs/schemas/test_manifest.schema.json",
             "version": "1.0.0",
@@ -480,29 +595,29 @@ class TestHarmonizer:
                     "name": "test:diff",
                     "command": diff_cmd,
                     "description": "Diff-targeted immediate test execution (<1.0s) for active turn",
-                    "supported": True,
-                    "native_support": frm in ("vitest", "jest", "turbo"),
-                    "clears_turn_code_dirty": True,
+                    "supported": bool(diff_cmd),
+                    "native_support": bool(diff_cmd) and frm in ("vitest", "jest", "turbo"),
+                    "clears_turn_code_dirty": bool(diff_cmd),
                 },
                 "tier_1b_affected": {
                     "name": "test:affected",
                     "command": affected_cmd,
                     "description": "Blast-radius integration and component tests affected by diff",
-                    "supported": True,
-                    "required_for_handoff": True,
+                    "supported": bool(affected_cmd),
+                    "required_for_handoff": bool(affected_cmd),
                 },
                 "tier_2a_pkg": {
                     "name": "test:pkg",
                     "command": pkg_cmd,
                     "description": "Filtered package execution in monorepos",
-                    "supported": audit.is_monorepo,
+                    "supported": pkg_supported,
                 },
                 "tier_2b_full": {
                     "name": "test:full",
                     "command": full_cmd,
                     "description": "Complete workspace test suite for final commit and PR gates",
-                    "supported": True,
-                    "required_for_commit": True,
+                    "supported": bool(full_cmd),
+                    "required_for_commit": bool(full_cmd),
                 },
             },
             "human_loop": {
@@ -511,7 +626,7 @@ class TestHarmonizer:
             },
             "ui_mounting": {
                 "detected_frontend": detected_frontend,
-                "environment": "happy-dom" if audit.ui_mounting_status == "optimal" else None,
+                "environment": audit.ui_mounting_env if audit.ui_mounting_status == "optimal" else None,
                 "has_dom_testing_library": audit.has_dom_testing_library,
                 "vrt_pixel_diff": audit.vrt_pixel_diff,
                 "a11y_axe": audit.a11y_axe,
@@ -519,15 +634,20 @@ class TestHarmonizer:
             },
             "scripts": scripts_map,
         }
+        if full_cmd is None:
+            manifest["status"] = "no_test_script"
 
         runners: Dict[str, Any] = {}
         if audit.manifest_type:
-            primary_key = (
-                "node"
-                if audit.manifest_type == "package.json"
-                else ("cargo" if "Cargo" in audit.manifest_type else ("pytest" if "pyproject" in audit.manifest_type else "make"))
-            )
-            runners[primary_key] = {
+            if audit.manifest_type == "package.json":
+                primary_key = "node"
+            elif "Cargo" in audit.manifest_type:
+                primary_key = "cargo"
+            elif audit.manifest_type == "Makefile":
+                primary_key = "make"
+            else:
+                primary_key = frm if frm in ("pytest", "unittest") else "pytest"
+            primary_entry: Dict[str, Any] = {
                 "manifest": str(audit.manifest_path.relative_to(self.workspace_root)) if audit.manifest_path else audit.manifest_type,
                 "framework": frm,
                 "package_manager": pm,
@@ -536,13 +656,13 @@ class TestHarmonizer:
                 "full": full_cmd,
                 "watch": watch_cmd,
             }
+            if full_cmd is None:
+                primary_entry["status"] = "no_test_script"
+            runners[primary_key] = primary_entry
 
         runners.update(
             build_secondary_runners_map(
-                self.workspace_root,
-                audit.secondary_runners,
-                py_caps,
-                assume_scripts_injected=assume_scripts_injected,
+                self.workspace_root, audit.secondary_runners, py_caps, assume_scripts_injected=assume_scripts_injected,
             )
         )
         manifest["runners"] = runners if runners else None
@@ -557,10 +677,8 @@ class TestHarmonizer:
             rel = path.name
         return "".join(
             difflib.unified_diff(
-                original.splitlines(keepends=True),
-                updated.splitlines(keepends=True),
-                fromfile=f"a/{rel}",
-                tofile=f"b/{rel}",
+                original.splitlines(keepends=True), updated.splitlines(keepends=True),
+                fromfile=f"a/{rel}", tofile=f"b/{rel}",
             )
         )
 
@@ -573,6 +691,8 @@ def harmonize_test_runners(
     backup_dir: Optional[Path] = None,
     mutate_package_json: bool = True,
     write_manifest: Optional[bool] = None,
+    stack: Optional[str] = None,
+    role: Optional[str] = None,
 ) -> HarmonizeTestResult:
     """
     Main orchestration entrypoint for test runner harmonization.
@@ -580,7 +700,7 @@ def harmonize_test_runners(
     """
     ws = Path(workspace_dir or Path.cwd()).resolve()
     harmonizer = TestHarmonizer(ws)
-    audit = harmonizer.audit()
+    audit = harmonizer.audit(stack=stack, role=role)
     all_mutations = harmonizer.plan_mutations(audit)
     mutations = [
         m for m in all_mutations

@@ -17,9 +17,9 @@ import json
 import os
 from pathlib import Path
 import re
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
-_NODE_LOCKFILES = (
+NODE_LOCKFILES = (
     "pnpm-lock.yaml",
     ".pnpm-lock.yaml",
     "yarn.lock",
@@ -29,6 +29,7 @@ _NODE_LOCKFILES = (
     "package-lock.json",
     "npm-shrinkwrap.json",
 )
+_NODE_LOCKFILES = NODE_LOCKFILES
 _IGNORED_SCAN_DIRS = frozenset({
     ".git",
     "node_modules",
@@ -182,6 +183,41 @@ def pm_script_command(pm: str, script_name: str) -> str:
     return f"{pm} run {script_name}"
 
 
+def is_watch_mode_node_script(script_body: str) -> bool:
+    """Return True when a package.json script launches an interactive/watch runner."""
+    body = str(script_body or "").strip()
+    if not body:
+        return False
+    if re.search(r"\bvitest\b", body) and not re.search(r"(?:^|\s)(?:run|--run|--no-watch)(?:\s|$)", body):
+        return True
+    if re.search(r"\bjest\b", body) and re.search(r"(?:^|\s)--watch(?:All)?(?:\s|$)", body):
+        return True
+    if re.search(r"\bplaywright\b", body) and re.search(r"(?:^|\s)--ui(?:\s|$)", body):
+        return True
+    if re.search(r"(?:^|\s)--watch(?:All)?(?:\s|$)", body) and "--no-watch" not in body:
+        return True
+    return False
+
+
+def pick_best_node_test_script(scripts: Dict[str, Any]) -> Optional[str]:
+    """Rank non-watch full/CI/run scripts ahead of watch-mode `test`."""
+    non_empty = {str(k): str(v).strip() for k, v in scripts.items() if str(v).strip()}
+    if "test:full" in non_empty:
+        return "test:full"
+    test_body = non_empty.get("test")
+    if test_body and not is_watch_mode_node_script(test_body):
+        return "test"
+    for cand in ("test:ci", "test:run"):
+        if cand in non_empty:
+            return cand
+    if test_body:
+        return "test"
+    for cand in ("test:unit", "test:e2e", "e2e"):
+        if cand in non_empty:
+            return cand
+    return None
+
+
 def detect_node_runner_command(root: Path) -> Optional[str]:
     """Detect executable Node/JS/TS/Playwright test command when manifest lacks override."""
     has_marker = (root / "package.json").is_file() or any((root / lf).exists() for lf in _NODE_LOCKFILES)
@@ -195,12 +231,9 @@ def detect_node_runner_command(root: Path) -> Optional[str]:
     raw_dev = data.get("devDependencies") if isinstance(data, dict) and isinstance(data.get("devDependencies"), dict) else {}
     deps = {**raw_deps, **raw_dev}
 
-    if "test" in scripts and str(scripts["test"]).strip():
-        return f"{pm} test"
-
-    for alt_script in ("test:full", "test:unit", "test:e2e", "e2e"):
-        if alt_script in scripts and str(scripts[alt_script]).strip():
-            return pm_script_command(pm, alt_script)
+    chosen_script = pick_best_node_test_script(scripts)
+    if chosen_script:
+        return pm_script_command(pm, chosen_script)
 
     if "@playwright/test" in deps or "playwright" in deps or any(root.glob("playwright.config.*")):
         return f"{pm_exec_prefix(pm)}playwright test"
@@ -265,6 +298,33 @@ def has_python_unittest_files(tests_dir: Path) -> bool:
     return False
 
 
+def has_non_python_test_files(workspace_path: Union[Path, str]) -> bool:
+    """Return True when non-Python test files (JS/TS/Playwright/Go) exist on disk."""
+    root = Path(workspace_path)
+    if not root.is_dir():
+        return False
+
+    try:
+        for dirpath, dirnames, filenames in os.walk(root):
+            rel_parts = Path(dirpath).relative_to(root).parts
+            dirnames[:] = [
+                d for d in dirnames
+                if d not in _IGNORED_SCAN_DIRS and not d.startswith(".")
+            ]
+            if len(rel_parts) >= 4:
+                dirnames[:] = []
+            for fname in filenames:
+                if _NON_PYTHON_TEST_RE.search(fname):
+                    return True
+                if rel_parts and rel_parts[-1] in ("e2e", "__tests__") and fname.endswith(
+                    (".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs")
+                ):
+                    return True
+    except OSError:
+        return False
+    return False
+
+
 def has_non_python_test_surface(workspace_path: Union[Path, str]) -> bool:
     """Return True when non-Python manifests or JS/TS/Playwright/Go test files exist."""
     root = Path(workspace_path)
@@ -276,23 +336,7 @@ def has_non_python_test_surface(workspace_path: Union[Path, str]) -> bool:
     if any(root.glob("*.sln")) or any(root.glob("*.csproj")) or any(root.glob("*.fsproj")):
         return True
 
-    try:
-        for dirpath, dirnames, filenames in os.walk(root):
-            rel_parts = Path(dirpath).relative_to(root).parts
-            dirnames[:] = [
-                d for d in dirnames
-                if d not in _IGNORED_SCAN_DIRS and not d.startswith(".")
-            ]
-            if len(rel_parts) >= 3:
-                dirnames[:] = []
-            for fname in filenames:
-                if _NON_PYTHON_TEST_RE.search(fname):
-                    return True
-                if rel_parts and rel_parts[-1] == "e2e" and fname.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs")):
-                    return True
-    except OSError:
-        return False
-    return False
+    return has_non_python_test_files(root)
 
 
 def guard_package_manager_cmd(clean_cmd: str, cwd: Union[Path, str, None] = None) -> str:
@@ -338,3 +382,99 @@ def guard_package_manager_cmd(clean_cmd: str, cwd: Union[Path, str, None] = None
         return clean_cmd
 
     return clean_cmd + (" -- --no-watch" if " -- " not in clean_cmd else " --no-watch")
+
+
+_ENV_PRAGMA_RE = re.compile(r"@(?:vitest|jest)-environment\s+(happy-dom|jsdom)\b")
+
+
+def _detect_inline_pkg_dom_env(pkg_data: Dict[str, Any]) -> Tuple[Optional[str], bool]:
+    """Inspect package.json inline `jest` and `vitest` testEnvironment fields."""
+    has_cfg = False
+    for tool_key in ("jest", "vitest"):
+        sec = pkg_data.get(tool_key)
+        if not isinstance(sec, dict):
+            continue
+        has_cfg = True
+        candidates = [sec.get("testEnvironment"), sec.get("environment")]
+        nested_test = sec.get("test")
+        if isinstance(nested_test, dict):
+            candidates.append(nested_test.get("environment"))
+        for raw in candidates:
+            if isinstance(raw, str):
+                low = raw.lower()
+                if "happy-dom" in low:
+                    return "happy-dom", True
+                if "jsdom" in low:
+                    return "jsdom", True
+    return None, has_cfg
+
+
+def detect_ui_mounting_env(
+    ws: Path,
+    root_pkg_data: Dict[str, Any],
+    nested_manifests: List[str],
+) -> Tuple[Optional[str], bool]:
+    """Probe vitest/vite/jest configs, inline package.json configs, and @vitest-environment pragmas."""
+    has_config = False
+    search_dirs: List[Path] = [ws]
+    seen_dirs = {ws.resolve()}
+    pkg_datas: List[Dict[str, Any]] = [root_pkg_data]
+
+    for rel in nested_manifests:
+        sub_pkg = ws / rel
+        sub_dir = sub_pkg.parent
+        res_dir = sub_dir.resolve()
+        if res_dir not in seen_dirs:
+            seen_dirs.add(res_dir)
+            search_dirs.append(sub_dir)
+        loaded = _load_package_json(sub_dir)
+        if loaded is not None:
+            pkg_datas.append(loaded)
+
+    for sdir in search_dirs:
+        for pat in ("vitest.config.*", "vite.config.*", "jest.config.*"):
+            for cfg in sorted(sdir.glob(pat)):
+                if not cfg.is_file():
+                    continue
+                has_config = True
+                try:
+                    content = cfg.read_text(encoding="utf-8", errors="replace").lower()
+                except OSError:
+                    continue
+                if "happy-dom" in content:
+                    return "happy-dom", True
+                if "jsdom" in content:
+                    return "jsdom", True
+
+    for pdata in pkg_datas:
+        inline_env, inline_cfg = _detect_inline_pkg_dom_env(pdata)
+        if inline_cfg:
+            has_config = True
+        if inline_env:
+            return inline_env, True
+
+    for dirpath, dirnames, filenames in os.walk(ws):
+        rel_parts = Path(dirpath).relative_to(ws).parts
+        dirnames[:] = sorted(
+            d for d in dirnames if d not in _IGNORED_SCAN_DIRS and not d.startswith(".")
+        )
+        if len(rel_parts) >= 4:
+            dirnames[:] = []
+        for fname in filenames:
+            if not fname.endswith((".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs")):
+                continue
+            if not (
+                ".test." in fname or ".spec." in fname
+                or any(part in ("tests", "test", "__tests__") for part in rel_parts)
+            ):
+                continue
+            try:
+                with (Path(dirpath) / fname).open("r", encoding="utf-8", errors="replace") as fh:
+                    head = fh.read(512)
+            except OSError:
+                continue
+            match = _ENV_PRAGMA_RE.search(head)
+            if match:
+                return match.group(1), True
+
+    return None, has_config

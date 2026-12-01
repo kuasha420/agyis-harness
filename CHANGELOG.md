@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.3] - 2026-12-01
+
+### Features & Architecture
+- feat(onboard,runtime): add environment readiness preflight checks (`harness/runtime/readiness_checks.py`) detecting missing `node_modules`, missing Python virtualenvs, and stale Husky v4 hooks, add pnpm v10 neutral engine probe fallback (`harness/runtime/engine_checks.py`), and expand `onboard_report.py` MRE synthesis (`synthesize_mre_snippet`) for native Python, Cargo, Makefile, Go, and no-manifest repositories
+- feat(onboard,cli): add `agyis onboard --refresh` / `--maintenance` and `--last-failure-trace`, propagate `-s` / `-r` / `role="none"` with `.agyis/config.json` persistence (`harness/commands/init.py`, `harness/commands/onboard.py`), preserve custom `Makefile` targets and `.agents/commands/` workflows (`harness/delivery/workspace_probe.py`), and streamline `/onboard` into a single-shot workflow (`harness/skills/onboard/SKILL.md`)
+- refactor(onboard,aff): decompose `harness/commands/onboard.py` and `harness/runtime/hygiene_checks.py` into `harness/commands/onboard_helpers.py`, `harness/commands/onboard_summary.py`, and `harness/runtime/readiness_checks.py` to sustain `100.0/100` AFF modular fitness (`PSL-INV-008`)
+
+### Bug Fixes & Hardening
+- fix(test,discovery): eliminate synthetic `yarn test` fallback while guarding unconfigured test files on `--verify`, rank non-watch `test:ci` / `test:run` scripts first (`harness/harmonize/test_probes.py`, `harness/harmonize/test_runner.py`), inherit pnpm v10 / Turbo subpackage package-manager commands and Cargo `[workspace]` scoping (`harness/discovery_manifest.py`), and improve Python `unittest` runner resolution and `ui_mounting.detected_frontend` accuracy (`harness/discovery.py`)
+- fix(onboard,git): anchor default `--create-branch` to `HEAD` with explicit `--base-branch` validation, reuse existing PRs and exit non-zero on gate failure (`harness/commands/onboard_gates.py`), stage tracked `.agyis/config.json` updates (`harness/delivery/workspace.py`), and scan workspace `.agents/rules/` + `AGENTS.md` in `agyis rules --lint` (`harness/delivery/rules_inject.py`)
+
+### Documentation & Tests
+- docs(release): reconcile `README.md`, `roadmap.md`, `CHANGELOG.md`, `docs/taxonomy/project-ledger.md`, `docs/{user_guide,developer_guide}.md`, `docs/runbooks/repo-onboarding.md`, `docs/official-specs/{cli-palette,cockpit-director,testing-contracts,platform-surface-mapping}.md`, `docs/adr/README.md`, `website/**/*.html`, and Open Graph cards (`2,783` hermetic tests across `140` modules, `35` modular skills, `0` shipped custom `.md` agents)
+
+---
+
 ## [1.2.2] - 2026-11-29
 
 ### Features & Architecture
@@ -658,7 +674,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.3...HEAD
+[1.2.3]: https://github.com/kuasha420/agyis-harness/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/kuasha420/agyis-harness/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/kuasha420/agyis-harness/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/kuasha420/agyis-harness/compare/v1.1.2...v1.2.0

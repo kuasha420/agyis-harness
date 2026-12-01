@@ -25,19 +25,21 @@ Detailed remediation playbook for **Stage 4 (Gotcha Troubleshooting)** and **Sta
      ```
   3. Re-run `agyis onboard . --diagnose` to verify `engine_checks.status == "OK"`.
 
-### 1.2 `npx --no-install` Refusal During `--verify`
-- **Signal**: `run_onboard_verification` fails with `npx: could not determine executable to run` because `onboard_gates.py` injects `--no-install` and `NPM_CONFIG_YES=false` to block unvetted network downloads.
-- **Remediation**: Install project dependencies cleanly (`pnpm install --frozen-lockfile` or `npm ci`) or pass `--no-verify` only when explicitly deferring tests to CI.
-
-### 1.3 Legacy `.agent/` Harmonization & Duplicate Skills/Rules
-- **Signal**: `agyis doctor` reports `duplicate_skills` or `agyis rules --lint` reports rule echoes after migrating a legacy `.agent/` repository.
+### 1.2 `npx --no-install` Refusal & `no_test_script` During `--verify`
+- **Signal**: `--verify` fails with `npx: could not determine executable to run` (network downloads are blocked via `--no-install` and `NPM_CONFIG_YES=false`), or prints the trailing 500 characters of test stderr/stdout directly to `stderr`.
 - **Remediation**:
-  - `agyis onboard` archives legacy `.agent/` into `.agents/archive/` (unless `--no-prune` is passed), strips legacy `v1.0.x` boilerplate sections while preserving custom repository sections, and prunes workspace skills shadowed by global plugins.
-  - Run `agyis skills --prune-duplicates` and `agyis rules --dedup` if custom edits reintroduced shadows.
+  - Install project dependencies cleanly (`pnpm install --frozen-lockfile` or `npm ci`) before re-running `--verify`.
+  - When `test_manifest.full_command` is `null` (`no_test_script`), `--verify` skips cleanly with `skipped: true, reason: "no_test_script"`. Pass `--no-verify` only when explicitly deferring tests to CI.
+
+### 1.3 Legacy `.agent/`, Maintenance `--refresh`, & Custom Command Preservation
+- **Signal**: `duplicate_skills` or rule echoes after migrating a legacy `.agent/` repo, or repeated onboard runs churning `.agyis/test_manifest.json` timestamps.
+- **Remediation**:
+  - `agyis onboard` archives legacy `.agent/` into `.agents/archive/` (unless `--no-prune`), strips legacy boilerplate while preserving custom `Makefile`/`AGENTS.md` commands, and excludes plugin + standalone global skills before writing.
+  - Use `agyis onboard . --refresh --verify --commit --json` for maintenance updates: persisted `.agyis/config.json` `stack`/`role`/`"rea": true` overrides are reused, unchanged `.agyis/test_manifest.json` keeps its timestamp, and `agyis rules --lint` + `agyis project ensure . --update` complete the fast-path.
 
 ### 1.4 Dirty Working Trees & Untracked Files
 - **Signal**: `Working tree has uncommitted changes. Stash/commit your changes or use --allow-dirty.`
-- **Remediation**: Pass `--allow-dirty` to record tracked modifications in `.agents/artifacts/pre_onboard_safety.patch` (git-excluded). Note that untracked files are listed in `untracked_warning` and are **not** included in the safety patch.
+- **Remediation**: Pass `--allow-dirty` to record tracked diffs in `.agents/artifacts/pre_onboard_safety.patch` (empty patches are omitted; harness-managed files `AGENTS.md`, `.agents/{rules,skills,ledger}/` are filtered from untracked warnings). Non-harness untracked files appear in `untracked_warning` and are **not** included in the patch.
 
 ### 1.5 Project Registry (`projects/*.json`) Legacy Upgrades & Precedence
 - **Signal**: Antigravity Desktop fails to detect `gitFolder` / `defaultBranch` or routes to a multi-root container instead of the dedicated repo project.

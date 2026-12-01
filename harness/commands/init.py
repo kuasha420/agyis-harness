@@ -16,6 +16,10 @@ from pathlib import Path
 import sys
 from typing import List, Optional
 
+from harness.commands.onboard_gates import (
+    load_workspace_config_overrides,
+    persist_workspace_config,
+)
 from harness.delivery import (
     enforce_single_source_rules,
     enforce_single_source_skills,
@@ -44,28 +48,57 @@ def cmd_init(args: argparse.Namespace) -> int:
     stack = getattr(args, "stack", None)
     skills_arg = getattr(args, "skills", None)
 
+    explicit_role_raw = role.strip() if isinstance(role, str) and role.strip() else None
+    explicit_stack = stack.strip() if isinstance(stack, str) and stack.strip() else None
+    persisted_cfg = load_workspace_config_overrides(target_ws)
+    persisted_stack = (
+        str(persisted_cfg["stack"]).strip()
+        if isinstance(persisted_cfg.get("stack"), str) and str(persisted_cfg["stack"]).strip()
+        else None
+    )
+    persisted_role_raw = (
+        str(persisted_cfg["role"]).strip()
+        if isinstance(persisted_cfg.get("role"), str) and str(persisted_cfg["role"]).strip()
+        else None
+    )
+    effective_override_stack = explicit_stack or persisted_stack
+    effective_override_role_raw = explicit_role_raw or persisted_role_raw
+    role_suppressed = bool(effective_override_role_raw and effective_override_role_raw.lower() == "none")
+    effective_override_role = None if role_suppressed else effective_override_role_raw
+    explicit_role = (
+        "none"
+        if explicit_role_raw and explicit_role_raw.lower() == "none"
+        else explicit_role_raw
+    )
+    effective_stack = effective_override_stack or detect_workspace_stack(target_ws) or "generic"
+    effective_role = None if role_suppressed else (effective_override_role or detect_workspace_role(target_ws))
+
     # Determine skills via language+role resolver (supports all/audit/auto parity with onboard)
     skills_list: Optional[List[str]] = None
     if skills_arg:
         skills_list = [s.strip() for s in skills_arg.split(",") if s.strip()]
     else:
-        if is_monorepo(raw_path) and not subproject and not stack and not role:
+        if is_monorepo(raw_path) and not subproject and not effective_override_stack and not effective_override_role:
             mono_langs, mono_roles = detect_monorepo_stack(raw_path)
             skills_set: set[str] = set()
             for l in mono_langs:
                 if l in LANGUAGE_RUNTIME_PRESETS:
                     skills_set.update(LANGUAGE_RUNTIME_PRESETS[l])
-            for r in mono_roles:
-                if r in ARCHITECTURAL_ROLE_PRESETS:
-                    skills_set.update(ARCHITECTURAL_ROLE_PRESETS[r])
+            if not role_suppressed:
+                for r in mono_roles:
+                    if r in ARCHITECTURAL_ROLE_PRESETS:
+                        skills_set.update(ARCHITECTURAL_ROLE_PRESETS[r])
             if skills_set:
                 skills_list = sorted(skills_set)
 
         if skills_list is None:
+            skills_stack = effective_stack if role_suppressed else (effective_override_stack or "auto")
+            if role_suppressed and skills_stack.lower() == "auto":
+                skills_stack = detect_workspace_stack(target_ws) or "generic"
             skills_list = resolve_skills_for_workspace(
                 workspace_dir=target_ws,
-                stack=stack or "auto",
-                role=role,
+                stack=skills_stack,
+                role=effective_override_role,
             )
 
     include_agents = bool(getattr(args, "agents", False))
@@ -105,13 +138,10 @@ def cmd_init(args: argparse.Namespace) -> int:
             else:
                 filtered_skills.append(s)
 
-    effective_stack = stack or detect_workspace_stack(target_ws) or "generic"
-    effective_role = role or detect_workspace_role(target_ws)
-
     res = install_workspace(
         workspace_dir=target_ws,
         stack=effective_stack,
-        role=role,
+        role=effective_override_role,
         skills=filtered_skills,
         agents=agents_list,
         include_agents=include_agents,
@@ -135,6 +165,14 @@ def cmd_init(args: argparse.Namespace) -> int:
         config_dir=config_dir_path,
         dry_run=dry_run,
     )
+
+    if res.success and (explicit_stack or explicit_role):
+        persist_workspace_config(
+            target_ws,
+            stack=explicit_stack,
+            role=explicit_role,
+            dry_run=dry_run,
+        )
 
     rea_enabled = bool(getattr(args, "rea", False) or getattr(args, "experimental_rea", False))
     if rea_enabled and res.success:
