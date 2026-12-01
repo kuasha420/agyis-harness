@@ -126,7 +126,11 @@ HARNESS_TEST_RUNNER_PATTERNS: tuple[re.Pattern, ...] = (
 
 SHELL_MUTATION_PATTERNS = (
     re.compile(r"\bsed\s+(?:-[a-zA-Z]*i|--in-place)\b"),
-    re.compile(r"\b(?:git\s+(?:apply|restore|checkout\s+--)|patch)\b"),
+    re.compile(r"\bgit\s+(?:apply|restore|checkout\s+--)\b"),
+    re.compile(
+        r"(?:^|[;&|(\n])\s*(?:\b(?:sudo|nohup|exec|time|command|env)\s+)*"
+        r"(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)*patch(?=$|[\s<;|&)])"
+    ),
 )
 
 

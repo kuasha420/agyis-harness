@@ -38,7 +38,8 @@ from harness.hooks.fence_state import (
 )
 from harness.hooks.fence_tasks import (
     check_background_task_detachment, check_command_verification,
-    check_shell_command_mutation, handle_post_tool_use, sync_background_tasks,
+    check_shell_command_mutation, handle_post_tool_use, resolve_turn_id,
+    sync_background_tasks, sync_transcript_test_evidence,
 )
 from harness.hooks.wire_compat import PRE_TOOL_WIRE_KEYS, STOP_WIRE_KEYS, strip_wire_keys
 from harness.utils.state import get_state_dir
@@ -110,6 +111,8 @@ def _handle_action(
 
 def _handle_pre_tool_commit_gate(cmd: str, payload: dict, conv_id: str, state_dir: Path | None, cwd: Path | str | None) -> dict | None:
     """Enforces full test suite and micro-mutation verification before git commit / PR commands."""
+    if is_commit_or_pr_command(cmd):
+        sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     effective_cwd = cwd if cwd is not None else state.get("cwd")
     return evaluate_commit_gate(state=state, effective_cwd=effective_cwd, payload=payload, cmd=cmd)
@@ -184,6 +187,18 @@ def _handle_post_tool_run_command(
 ) -> None:
     """Processes PostToolUse state updates for shell commands."""
     result_keys = ("toolResponse", "result", "toolOutput", "toolResult", "tool_result")
+    has_result_fields = (
+        any(payload.get(k) is not None for k in result_keys)
+        or payload.get("exitCode") is not None
+        or payload.get("exit_code") is not None
+        or payload.get("returncode") is not None
+        or payload.get("error") is not None
+    )
+    if not has_result_fields:
+        check_shell_command_mutation(cmd, cwd=cwd, conv_id=conv_id, state_dir=state_dir, turn_id=turn_id)
+        sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
+        return
+
     raw_out = str(next((payload.get(k) for k in result_keys if payload.get(k) is not None), "") or "")
     detached = check_background_task_detachment(tool_name, tool_args, raw_out, conv_id=conv_id, state_dir=state_dir, cwd=cwd)
     exit_code = extract_exit_code(payload)
@@ -244,10 +259,16 @@ def _handle_tool_call_event(
             "toolResult", "tool_result", "result", "response", "exitCode", "exit_code",
         ))
 
+    turn_id = resolve_turn_id(payload, conv_id=conv_id, cwd=cwd, turn_id=turn_id)
     if turn_id is not None:
         state = load_state(conv_id=conv_id, state_dir=state_dir)
         if state.get("active_turn_id") is not None and turn_id != state.get("active_turn_id"):
-            state.update({"active_turn_id": turn_id, "turn_mutated": False, "turn_modified_files": []})
+            state.update({
+                "active_turn_id": turn_id,
+                "turn_mutated": False,
+                "turn_modified_files": [],
+                "handoff_modified": False,
+            })
             save_state(state, conv_id=conv_id, state_dir=state_dir)
         elif state.get("active_turn_id") is None:
             state["active_turn_id"] = turn_id
@@ -283,6 +304,8 @@ def _handle_tool_call_event(
                 check_shell_command_mutation(cmd, cwd=cwd, conv_id=conv_id, state_dir=state_dir, turn_id=turn_id)
         elif is_post:
             _handle_post_tool_run_command(tool_name, tool_args, payload, cmd, conv_id, state_dir, cwd, turn_id)
+    elif is_post and (payload.get("transcriptPath") or payload.get("transcript_path")):
+        sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
 
     if is_post:
         raw_res = (
@@ -332,10 +355,16 @@ def main() -> None:
     action = payload.get("action")
     ws_paths = payload.get("workspacePaths") or []
     cwd = payload.get("cwd") or payload.get("workspace") or payload.get("working_directory") or (ws_paths[0] if ws_paths else None)
-    turn_id = payload.get("turnId") or payload.get("turn_id")
     raw_sd = payload.get("state_dir") if "state_dir" in payload else payload.get("stateDir")
     state_dir = Path(raw_sd) if raw_sd is not None else None
     brain_dir = payload.get("brain_dir") or payload.get("brainDirectory") or payload.get("brainPath")
+    turn_id = resolve_turn_id(
+        payload,
+        conv_id=conv_id,
+        brain_dir=brain_dir,
+        cwd=cwd,
+        turn_id=payload.get("turnId") or payload.get("turn_id"),
+    )
 
     if action in ("record_edit", "record_verification", "task_completed", "check_command_verification", "clear_spec_dirty", "reset", "evaluate_stop"):
         result = _handle_action(action, payload, conv_id, state_dir, cwd, turn_id, brain_dir)

@@ -31,8 +31,9 @@ from harness.hooks.fence_dispatch import (
     _resolve_isolated_native_dirs,
 )
 from harness.hooks.fence_state import clear_spec_dirty, get_brain_dir, load_state, save_state
-from harness.hooks.fence_tasks import sync_background_tasks
+from harness.hooks.fence_tasks import _resolve_transcript_path, resolve_turn_id, sync_background_tasks
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
+from harness.hooks.role_pinning import has_parent_conversation
 from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_advisory
 from harness.trajectory.health import (
     CONTEXT_WINDOW_TOKENS,
@@ -41,6 +42,7 @@ from harness.trajectory.health import (
     get_scaled_step_horizon,
 )
 from harness.trajectory.sqlite_reader import read_db_trajectory_state, resolve_checkpoint_step_count
+from harness.trajectory.transcript_reader import load_transcript_steps
 from harness.utils.workspace import is_harness_workspace
 
 _STOP_BYPASS_TERMINATION_REASONS: frozenset[str] = frozenset({
@@ -351,8 +353,26 @@ def evaluate_stop(
     ).strip().lower()
     eff_role_token = (exact_agent or resolved_role or raw_role or "").strip().lower()
     is_planner = "planner" in eff_role_token or "planner" in raw_role
+    orch_tokens = ("cockpit", "orchestrator", "flight_director", "sentinel", "coordinator", "main", "main_agent")
+    has_explicit_orch_raw = any(r in raw_role for r in orch_tokens)
+    is_child = has_parent_conversation(payload or {}, conv_id, brain_dir=eff_brain_parent)
+    if not is_child:
+        t_path = _resolve_transcript_path(conv_id, payload=payload, brain_dir=brain_dir, cwd=effective_cwd)
+        if t_path is not None:
+            t_steps, _, _ = load_transcript_steps(t_path)
+            for st in t_steps[:5]:
+                if (
+                    isinstance(st, dict)
+                    and str(st.get("type") or "").upper() == "SYSTEM_MESSAGE"
+                    and str(st.get("source") or "").upper() == "SYSTEM"
+                    and "[Message]" in str(st.get("content") or "")
+                    and "sender=" in str(st.get("content") or "")
+                ):
+                    is_child = True
+                    break
+
     is_orchestrator = (
-        any(r in eff_role_token for r in ("cockpit", "orchestrator", "flight_director", "sentinel", "coordinator", "main", "main_agent"))
+        any(r in eff_role_token for r in orch_tokens)
         or (resolved_role in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR))
     ) and eff_role_token not in (
         "builder",
@@ -366,20 +386,30 @@ def evaluate_stop(
         "agyis_auditor",
         "agyis_investigator",
     )
+    if is_child and not has_explicit_orch_raw:
+        is_orchestrator = False
 
     if is_orchestrator:
         if not is_planner or _has_dispatched_subagents(effective_cwd, payload, conv_id=conv_id, brain_dir=brain_dir):
             return _evaluate_orchestrator_stop(state, effective_cwd, conv_id, state_dir, brain_dir, payload)
 
-    if turn_id is not None:
+    effective_turn_id = resolve_turn_id(
+        payload,
+        conv_id=conv_id,
+        brain_dir=brain_dir,
+        cwd=effective_cwd,
+        turn_id=turn_id,
+    )
+    if effective_turn_id is not None:
         current_turn = state.get("active_turn_id")
-        if current_turn is not None and turn_id != current_turn:
-            state["active_turn_id"] = turn_id
+        if current_turn is not None and effective_turn_id != current_turn:
+            state["active_turn_id"] = effective_turn_id
             state["turn_mutated"] = False
             state["turn_modified_files"] = []
+            state["handoff_modified"] = False
             save_state(state, conv_id=conv_id, state_dir=state_dir)
         elif current_turn is None:
-            state["active_turn_id"] = turn_id
+            state["active_turn_id"] = effective_turn_id
             save_state(state, conv_id=conv_id, state_dir=state_dir)
 
     code_dirty = state.get("code_dirty", False)

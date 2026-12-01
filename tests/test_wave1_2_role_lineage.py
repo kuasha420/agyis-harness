@@ -444,15 +444,42 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
                         workspace_dir=self.ws_dir,
                     )
                     msgs = [s["systemMessage"]["systemMessage"] for s in res.get("injectSteps", [])]
-                    self.assertTrue(msgs)
-                    self.assertIn(expected_header, msgs[0])
-                    sticky = load_sticky_role_state(self.brain_dir / cid / ".agyis", cid)
-                    self.assertIsNotNone(sticky)
-                    assert sticky is not None
-                    self.assertEqual(sticky["role"], expected_role)
-                    self.assertEqual(sticky["agent_name"], agent)
-                    self.assertEqual(sticky["parent_conversation_id"], parent_uuid)
-                    self.assertEqual(sticky["is_fallback"], agent == "self")
+                    if agent == "self":
+                        # Empty Step-0 child_fallback defers pinning and writes .role_prompt_<cid>.json
+                        self.assertEqual(msgs, [])
+                        self.assertIsNone(load_sticky_role_state(self.brain_dir / cid / ".agyis", cid))
+                        rp_path = self.brain_dir / cid / ".agyis" / f".role_prompt_{cid}.json"
+                        self.assertTrue(rp_path.is_file())
+                        rp = json.loads(rp_path.read_text(encoding="utf-8"))
+                        self.assertTrue(rp["deferred"])
+                        self.assertFalse(rp["pinned_prompt_emitted"])
+
+                        # Turn 1 with prompt resolves and emits pin once
+                        res_t1 = evaluate_pre_invocation(
+                            {"conversationId": cid, "initialNumSteps": 1, "prompt": "Implement the fix"},
+                            db_dir=self.db_dir,
+                            workspace_dir=self.ws_dir,
+                        )
+                        msgs_t1 = [s["systemMessage"]["systemMessage"] for s in res_t1.get("injectSteps", [])]
+                        self.assertEqual(len(msgs_t1), 1)
+                        self.assertIn(expected_header, msgs_t1[0])
+                        sticky = load_sticky_role_state(self.brain_dir / cid / ".agyis", cid)
+                        self.assertIsNotNone(sticky)
+                        assert sticky is not None
+                        self.assertEqual(sticky["role"], expected_role)
+                        self.assertEqual(sticky["agent_name"], agent)
+                        self.assertEqual(sticky["parent_conversation_id"], parent_uuid)
+                        self.assertFalse(sticky["is_fallback"])
+                    else:
+                        self.assertTrue(msgs)
+                        self.assertIn(expected_header, msgs[0])
+                        sticky = load_sticky_role_state(self.brain_dir / cid / ".agyis", cid)
+                        self.assertIsNotNone(sticky)
+                        assert sticky is not None
+                        self.assertEqual(sticky["role"], expected_role)
+                        self.assertEqual(sticky["agent_name"], agent)
+                        self.assertEqual(sticky["parent_conversation_id"], parent_uuid)
+                        self.assertFalse(sticky["is_fallback"])
 
     def test_poisoned_sticky_state_self_heals_from_lineage_and_wal_lag(self) -> None:
         parent_uuid = "9bbbcf1e-cefe-4948-af78-c7224ed40592"

@@ -1572,6 +1572,187 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
                     "toolCall": {"name": "edit_file", "args": {"Path": str(ws / "app.py")}},
                 }))
 
+                # 5. WS2 v1.2.4 regressions (Step-0 deferral, SessionStart scope, sticky post-compaction, interval re-anchor, FD prompts, Red-zone de-spam)
+                from harness.hooks.pre_invocation_hook import (
+                    build_post_compaction_persona_prompt,
+                    build_role_reanchor_advisory,
+                    evaluate_session_start,
+                )
+                db_dir = root / "convs"
+                db_dir.mkdir(parents=True, exist_ok=True)
+
+                with self.subTest("step0_empty_fallback_defers_and_pins_once_at_turn1"):
+                    cid_sub = "bbbbbbbb-2222-4222-8222-000000000001"
+                    (brain / cid_sub).mkdir(parents=True, exist_ok=True)
+                    res_s0 = evaluate_pre_invocation(
+                        {"conversationId": cid_sub, "step_count": 0},
+                        db_dir=db_dir,
+                        workspace_dir=ws,
+                    )
+                    self.assertEqual(res_s0, {"injectSteps": []})
+                    self.assertFalse((brain / cid_sub / ".agyis" / f"role_state_{cid_sub}.json").exists())
+                    rp_state = json.loads((brain / cid_sub / ".agyis" / f".role_prompt_{cid_sub}.json").read_text(encoding="utf-8"))
+                    self.assertFalse(rp_state["pinned_prompt_emitted"])
+                    self.assertTrue(rp_state["deferred"])
+
+                    # Turn 1 resolves [AGYIS-ROLE: builder] -> emits DEEP EXECUTION once even at step_count=1
+                    res_t1 = evaluate_pre_invocation(
+                        {"conversationId": cid_sub, "step_count": 1, "prompt": "[AGYIS-ROLE: builder] Build WS2"},
+                        db_dir=db_dir,
+                        workspace_dir=ws,
+                    )
+                    self.assertEqual(len(res_t1["injectSteps"]), 1)
+                    self.assertIn("DEEP EXECUTION", res_t1["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    rp_done = json.loads((brain / cid_sub / ".agyis" / f".role_prompt_{cid_sub}.json").read_text(encoding="utf-8"))
+                    self.assertTrue(rp_done["pinned_prompt_emitted"])
+
+                    # Turn 2 must NOT re-emit Turn-0 pinning
+                    res_t2 = evaluate_pre_invocation(
+                        {"conversationId": cid_sub, "step_count": 2},
+                        db_dir=db_dir,
+                        workspace_dir=ws,
+                    )
+                    self.assertEqual(res_t2, {"injectSteps": []})
+
+                with self.subTest("session_start_skips_inbound_latest_for_child_and_already_consumed"):
+                    ws_xt = root / "ws_xt"
+                    xt_dir = ws_xt / ".agents" / "artifacts" / "crosstalk"
+                    xt_dir.mkdir(parents=True, exist_ok=True)
+                    latest_f = xt_dir / "inbound_latest.json"
+                    latest_f.write_text(json.dumps({
+                        "baton_id": "xt-v124-1",
+                        "from_cid": "origin-root-1",
+                        "target_workspace": str(ws_xt),
+                        "created_at": time.time(),
+                        "role_hint": "reviewer",
+                    }), encoding="utf-8")
+
+                    res_child = evaluate_session_start(
+                        {"hookEventName": "SessionStart", "conversationId": "child-xt-1", "parentConversationId": "origin-root-1", "workspacePaths": [str(ws_xt)]},
+                        workspace_dir=ws_xt,
+                    )
+                    self.assertEqual(res_child, {"injectSteps": []})
+                    self.assertFalse(json.loads(latest_f.read_text(encoding="utf-8")).get("consumed", False))
+
+                    res_self = evaluate_session_start(
+                        {"hookEventName": "SessionStart", "conversationId": "child-xt-2", "agentName": "self", "workspacePaths": [str(ws_xt)]},
+                        workspace_dir=ws_xt,
+                    )
+                    self.assertEqual(res_self, {"injectSteps": []})
+
+                    # Another CID already consumed same baton_id -> inbound_latest must be skipped
+                    other_f = xt_dir / "inbound_other-cid.json"
+                    other_f.write_text(json.dumps({"baton_id": "xt-v124-1", "consumed": True, "consumed_by": "other-cid"}), encoding="utf-8")
+                    res_dup = evaluate_session_start(
+                        {"hookEventName": "SessionStart", "conversationId": "unrelated-root", "workspacePaths": [str(ws_xt)]},
+                        workspace_dir=ws_xt,
+                    )
+                    self.assertEqual(res_dup, {"injectSteps": []})
+                    other_f.unlink()
+
+                    # Clean root session consumes inbound_latest once
+                    res_root = evaluate_session_start(
+                        {"hookEventName": "SessionStart", "conversationId": "clean-root-1", "workspacePaths": [str(ws_xt)]},
+                        workspace_dir=ws_xt,
+                    )
+                    self.assertEqual(len(res_root["injectSteps"]), 1)
+                    self.assertTrue(json.loads(latest_f.read_text(encoding="utf-8")).get("consumed"))
+
+                with self.subTest("post_compaction_fires_once_per_checkpoint_even_with_sticky_summary"):
+                    cid_pc = "cccccccc-3333-4333-8333-000000000001"
+                    (brain / cid_pc).mkdir(parents=True, exist_ok=True)
+                    db_pc = db_dir / f"{cid_pc}.db"
+                    conn = sqlite3.connect(db_pc)
+                    conn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB, step_data TEXT)")
+                    conn.execute("INSERT INTO steps VALUES (1, 23, NULL, ?)", (json.dumps({"step_type": 23}),))
+                    conn.execute("INSERT INTO steps VALUES (2, 14, NULL, ?)", (json.dumps({"step_type": 14, "prompt": "<CONTEXT_SUMMARY>\nRESUMING MY OWN TASK\n</CONTEXT_SUMMARY>"}),))
+                    conn.execute("INSERT INTO steps VALUES (3, 15, NULL, ?)", (json.dumps({"step_type": 15, "token_count": 30_000}),))
+                    conn.commit()
+                    conn.close()
+
+                    r1 = evaluate_pre_invocation({"conversationId": cid_pc, "step_count": 2, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
+                    m1 = [s["systemMessage"]["systemMessage"] for s in r1["injectSteps"]]
+                    self.assertEqual(len(m1), 1)
+                    self.assertIn("[AGYIS POST-COMPACTION SUCCESSION DIRECTIVE]", m1[0])
+                    self.assertIn("ZERO COORDINATOR EDITS", m1[0])
+                    alert_data = json.loads((brain / cid_pc / ".agyis" / f".compaction_alert_{cid_pc}.json").read_text(encoding="utf-8"))
+                    self.assertEqual(alert_data["compacted_checkpoint_ack"], 1)
+
+                    # Autonomous turns 3 & 4 in same cp_idx=1 must NOT repeat post-compaction directive
+                    r2 = evaluate_pre_invocation({"conversationId": cid_pc, "step_count": 3, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(r2, {"injectSteps": []})
+
+                    # Checkpoint 2 fires post-compaction once again
+                    conn = sqlite3.connect(db_pc)
+                    conn.execute("INSERT INTO steps VALUES (4, 23, NULL, ?)", (json.dumps({"step_type": 23}),))
+                    conn.execute("INSERT INTO steps VALUES (5, 15, NULL, ?)", (json.dumps({"step_type": 15, "token_count": 30_000}),))
+                    conn.commit()
+                    conn.close()
+                    r_cp2 = evaluate_pre_invocation({"conversationId": cid_pc, "step_count": 1, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(len(r_cp2["injectSteps"]), 1)
+                    self.assertIn("[AGYIS POST-COMPACTION SUCCESSION DIRECTIVE]", r_cp2["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+                with self.subTest("interval_reanchor_catches_multi_tool_jumps_and_tailors_fd_prompts"):
+                    fd_post = build_post_compaction_persona_prompt(ROLE_FLIGHT_DIRECTOR)
+                    self.assertIn("ZERO COORDINATOR EDITS", fd_post)
+                    self.assertIn("1x subagents", fd_post)
+                    fd_re = build_role_reanchor_advisory(ROLE_FLIGHT_DIRECTOR, 10, 10)
+                    self.assertIn("Zero Direct Product Edits", fd_re)
+                    self.assertIn("1x subagents", fd_re)
+                    self.assertNotIn("Validate modifications with native test commands", fd_re)
+
+                    cid_iv = "dddddddd-4444-4444-8444-000000000001"
+                    (brain / cid_iv).mkdir(parents=True, exist_ok=True)
+                    r0 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 0, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(len(r0["injectSteps"]), 1)
+                    self.assertEqual(evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 8, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws), {"injectSteps": []})
+                    r11 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 11, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(len(r11["injectSteps"]), 1)
+                    self.assertIn("STEP 11 | CADENCE 10", r11["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    self.assertEqual(evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 19, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws), {"injectSteps": []})
+                    r22 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 22, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(len(r22["injectSteps"]), 1)
+                    self.assertIn("STEP 22 | CADENCE 10", r22["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+                with self.subTest("red_zone_single_shot_and_gauge_throttling"):
+                    cid_rz = "eeeeeeee-5555-4555-8555-000000000001"
+                    (brain / cid_rz).mkdir(parents=True, exist_ok=True)
+                    rz1 = evaluate_pre_invocation({"conversationId": cid_rz, "step_count": 1, "tokens": 235_000, "role": ROLE_DEEP_EXECUTION}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertIn("COMPACTION IMMINENT", rz1["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+                    # Initial gauge allowed on step 2, then step 3..9 with <5% delta throttled
+                    rz2 = evaluate_pre_invocation({"conversationId": cid_rz, "step_count": 2, "tokens": 235_000, "role": ROLE_DEEP_EXECUTION}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertIn("[AGYIS TOKEN GAUGE:", rz2["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    rz3 = evaluate_pre_invocation({"conversationId": cid_rz, "step_count": 3, "tokens": 236_000, "role": ROLE_DEEP_EXECUTION}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(rz3, {"injectSteps": []})
+
+                    # +5% token jump (>= 12,800) emits gauge; re-anchor turn suppresses duplicate gauge
+                    rz4 = evaluate_pre_invocation({"conversationId": cid_rz, "step_count": 4, "tokens": 250_000, "role": ROLE_DEEP_EXECUTION}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertIn("[AGYIS TOKEN GAUGE:", rz4["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    rz10 = evaluate_pre_invocation({"conversationId": cid_rz, "step_count": 10, "tokens": 250_000, "role": ROLE_DEEP_EXECUTION}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(len(rz10["injectSteps"]), 1)
+                    self.assertIn("ROLE RE-ANCHOR", rz10["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    self.assertNotIn("AGYIS TOKEN GAUGE", rz10["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+                with self.subTest("boolean_fields_do_not_coerce_to_int_step_or_checkpoint"):
+                    from harness.hooks.compaction_advisory import should_emit_horizon_advisory
+                    from harness.hooks.pre_invocation_hook import _parse_int_field
+                    from harness.trajectory.sqlite_reader import resolve_checkpoint_step_count
+
+                    self.assertIsNone(_parse_int_field({"tokens": True, "maxContextTokens": False}, ("tokens", "maxContextTokens")))
+                    self.assertIsNone(resolve_checkpoint_step_count({"checkpoint_steps": True, "step_count": False}))
+
+                    cid_bool = "ffffffff-6666-4666-8666-000000000001"
+                    bool_state_dir = brain / cid_bool / ".agyis"
+                    bool_state_dir.mkdir(parents=True, exist_ok=True)
+                    (bool_state_dir / f".horizon_alert_{cid_bool}.json").write_text(
+                        json.dumps({"session_id": cid_bool, "checkpoint": False, "horizon": True, "last_step": False}),
+                        encoding="utf-8",
+                    )
+                    self.assertTrue(
+                        should_emit_horizon_advisory(bool_state_dir, cid_bool, cp_idx=0, step_count=1, horizon=1, horizon_cadence=10)
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

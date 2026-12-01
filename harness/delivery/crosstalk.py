@@ -18,11 +18,26 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
+from harness.delivery.crosstalk_baton import (
+    CROSSTALK_LEDGER_SUBDIR,
+    CROSSTALK_TAG_PREFIX,
+    HARD_MAX_CROSSTALK_HOPS,
+    MAX_CROSSTALK_HOPS,
+    _persist_crosstalk_ledger,
+    has_explicit_role_marker,
+    load_checkpoint_attachment as _load_checkpoint_attachment,
+    parse_crosstalk_envelope,
+    read_inbound_baton,
+    reconcile_inbound_baton,
+    resolve_crosstalk_role_hint,
+    serialize_crosstalk_envelope,
+    validate_crosstalk_guards,
+    write_handoff_ledgers,
+)
 from harness.delivery.crosstalk_db import (
     call_conversation_service,
     call_ls_service,
@@ -33,24 +48,9 @@ from harness.delivery.crosstalk_db import (
     resolve_app_data_roots,
     resolve_ls_credentials,
 )
-from harness.delivery.git_hygiene import configure_git_exclude
 from harness.delivery.projects import list_registered_projects, resolve_project_target
 from harness.telemetry.redaction import sanitize_crosstalk_payload
 from harness.utils.context import get_active_conversation_id
-from harness.utils.state import atomic_write_json, sanitize_conv_id
-
-MAX_CROSSTALK_HOPS: int = 2
-HARD_MAX_CROSSTALK_HOPS: int = 3
-CROSSTALK_LEDGER_SUBDIR: str = ".agents/artifacts/crosstalk"
-CROSSTALK_TAG_PREFIX: str = "crosstalk"
-
-_ENVELOPE_BLOCK_RE = re.compile(
-    r"\[CROSSTALK-V1\][^\n]*\n(?P<body>[\s\S]*?)\n\[/CROSSTALK-V1\]",
-)
-_INLINE_HOP_RE = re.compile(r"\[CROSSTALK-HOP:\s*(\d+)\s*/\s*(\d+)\s*\]", re.IGNORECASE)
-_INLINE_ROLE_RE = re.compile(r"\[CROSSTALK-ROLE:\s*([^\]\r\n]+?)\s*\]", re.IGNORECASE)
-_DIRTYROOM_TEXT_RE = re.compile(r"(?:^|[\s\"'`(/\\])\.dirtyroom(?:[/\\]|$|\s|[\"'`),;:\]])", re.IGNORECASE)
-_SENSITIVE_ARTIFACT_RE = re.compile(r"(?:^|[/\\])(?:\.env(?:\.[^/\\]+)?|[^/\\]+\.(?:pem|key))$", re.IGNORECASE)
 
 
 def _utc_now_iso() -> str:
@@ -68,158 +68,6 @@ def _fail_res(status: str, error: str, *, dry_run: bool = False, blocked: bool =
     }
     out.update(extra)
     return out
-
-
-def serialize_crosstalk_envelope(envelope: Dict[str, Any]) -> str:
-    """Serializes a structured `[CROSSTALK-V1]` baton header block for prompt handoffs."""
-    hop = int(envelope.get("hop") or 1)
-    max_hops = int(envelope.get("max_hops") or MAX_CROSSTALK_HOPS)
-    role_hint = str(envelope.get("role_hint") or "").strip()
-    header_parts = ["[CROSSTALK-V1]", f"[CROSSTALK-HOP: {hop}/{max_hops}]"]
-    if role_hint:
-        header_parts.append(f"[CROSSTALK-ROLE: {role_hint}]")
-    lineage = [str(x).strip() for x in (envelope.get("lineage") or []) if str(x).strip()]
-    proj_lineage = [str(x).strip() for x in (envelope.get("project_lineage") or []) if str(x).strip()]
-    artifacts = [str(x).strip() for x in (envelope.get("artifacts") or []) if str(x).strip()]
-    return "\n".join([
-        " ".join(header_parts),
-        f"from_cid: {str(envelope.get('from_cid') or 'none').strip() or 'none'}",
-        f"from_project: {str(envelope.get('from_project') or 'unknown').strip() or 'unknown'}",
-        f"to_project: {str(envelope.get('to_project') or 'unknown').strip() or 'unknown'}",
-        f"intent: {str(envelope.get('intent') or 'handoff').strip() or 'handoff'}",
-        f"hop: {hop}/{max_hops}",
-        f"role_hint: {role_hint or 'none'}",
-        f"group_id: {str(envelope.get('group_id') or 'none').strip() or 'none'}",
-        f"lineage: {','.join(lineage) if lineage else 'none'}",
-        f"project_lineage: {','.join(proj_lineage) if proj_lineage else 'none'}",
-        f"artifacts: {','.join(artifacts) if artifacts else 'none'}",
-        "[/CROSSTALK-V1]",
-    ])
-
-
-def parse_crosstalk_envelope(text: str) -> Optional[Dict[str, Any]]:
-    """Parses a `[CROSSTALK-V1]` baton header (or inline hop/role markers) from prompt text."""
-    if not text or not isinstance(text, str):
-        return None
-    m = _ENVELOPE_BLOCK_RE.search(text)
-    if m:
-        parsed: Dict[str, Any] = {
-            "from_cid": None, "from_project": None, "to_project": None, "intent": "handoff",
-            "hop": 1, "max_hops": MAX_CROSSTALK_HOPS, "role_hint": None, "group_id": None,
-            "lineage": [], "project_lineage": [], "artifacts": [],
-        }
-        for raw_line in m.group("body").splitlines():
-            if ":" not in raw_line:
-                continue
-            key, val = raw_line.split(":", 1)
-            k, v = key.strip().lower(), val.strip()
-            if k in ("from_cid", "from_project", "to_project", "intent", "role_hint", "group_id"):
-                parsed[k] = None if (not v or v.lower() == "none") else v
-            elif k == "hop":
-                if "/" in v:
-                    h_part, m_part = v.split("/", 1)
-                    if h_part.strip().isdigit():
-                        parsed["hop"] = int(h_part.strip())
-                    if m_part.strip().isdigit():
-                        parsed["max_hops"] = int(m_part.strip())
-                elif v.isdigit():
-                    parsed["hop"] = int(v)
-            elif k == "max_hops" and v.isdigit():
-                parsed["max_hops"] = int(v)
-            elif k in ("lineage", "project_lineage", "artifacts") and v and v.lower() != "none":
-                parsed[k] = [item.strip() for item in v.split(",") if item.strip()]
-        return parsed
-
-    hop_m, role_m = _INLINE_HOP_RE.search(text), _INLINE_ROLE_RE.search(text)
-    if hop_m or role_m:
-        return {
-            "from_cid": None, "from_project": None, "to_project": None, "intent": "handoff",
-            "hop": int(hop_m.group(1)) if hop_m else 1,
-            "max_hops": int(hop_m.group(2)) if hop_m else MAX_CROSSTALK_HOPS,
-            "role_hint": role_m.group(1).strip() if role_m else None,
-            "group_id": None, "lineage": [], "project_lineage": [], "artifacts": [],
-        }
-    return None
-
-
-def validate_crosstalk_guards(
-    *,
-    hop: int,
-    max_hops: int = MAX_CROSSTALK_HOPS,
-    caller_cid: Optional[str] = None,
-    target_cid: Optional[str] = None,
-    from_project: Optional[str] = None,
-    to_project: Optional[str] = None,
-    lineage: Optional[Sequence[str]] = None,
-    project_lineage: Optional[Sequence[str]] = None,
-    artifacts: Optional[Sequence[str]] = None,
-    raw_text: str = "",
-) -> Tuple[bool, Optional[str], Optional[str]]:
-    """Enforces hop bounds, self-target/cycle bans, and `.dirtyroom/` outbound blocks."""
-    if max_hops < 1 or max_hops > HARD_MAX_CROSSTALK_HOPS:
-        return False, "hop_limit_exceeded", f"max_hops={max_hops} exceeds HARD_MAX_CROSSTALK_HOPS={HARD_MAX_CROSSTALK_HOPS}."
-    if hop < 1 or hop > max_hops:
-        return False, "hop_limit_exceeded", f"Crosstalk hop {hop}/{max_hops} exceeds hop budget (hard ceiling {HARD_MAX_CROSSTALK_HOPS})."
-
-    c_cid, t_cid = (caller_cid or "").strip(), (target_cid or "").strip()
-    if c_cid and t_cid and c_cid == t_cid:
-        return False, "self_target", f"Self-target crosstalk blocked: target_cid '{t_cid}' matches caller_cid."
-
-    cid_hist = [str(x).strip() for x in (lineage or []) if str(x).strip()]
-    if t_cid and t_cid in cid_hist:
-        return False, "cycle_detected", f"Crosstalk CID cycle detected: target '{t_cid}' is already in lineage {cid_hist}."
-
-    from_norm, to_norm = (from_project or "").strip().lower(), (to_project or "").strip().lower()
-    proj_hist = [str(x).strip().lower() for x in (project_lineage or []) if str(x).strip()]
-    if to_norm and from_norm and from_norm != to_norm and to_norm in proj_hist:
-        return False, "cycle_detected", f"Cross-project cycle blocked ({from_project} -> {to_project} revisits {proj_hist})."
-
-    for art in artifacts or ():
-        art_s = str(art or "").strip()
-        if not art_s:
-            continue
-        if ".dirtyroom" in art_s.lower():
-            return False, "dirtyroom_leakage", f"Outbound `.dirtyroom/` artifact blocked: '{art_s}'."
-        if _SENSITIVE_ARTIFACT_RE.search(art_s):
-            return False, "sensitive_artifact_blocked", f"Outbound sensitive artifact blocked: '{art_s}'."
-
-    if raw_text and _DIRTYROOM_TEXT_RE.search(raw_text):
-        return False, "dirtyroom_leakage", "Outbound payload references `.dirtyroom/` and was blocked cleanly."
-    return True, None, None
-
-
-def read_inbound_baton(workspace_path: Union[str, Path], conversation_id: str) -> Optional[Dict[str, Any]]:
-    """Reads `<workspace>/.agents/artifacts/crosstalk/inbound_<cid>.json` if present."""
-    cid = sanitize_conv_id(conversation_id, default="")
-    if not cid:
-        return None
-    baton_path = Path(workspace_path) / CROSSTALK_LEDGER_SUBDIR / f"inbound_{cid}.json"
-    if not baton_path.is_file():
-        return None
-    try:
-        data = json.loads(baton_path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
-    except (OSError, json.JSONDecodeError, ValueError):
-        return None
-
-
-def _persist_crosstalk_ledger(
-    workspace_path: Union[str, Path],
-    direction: str,
-    conversation_id: str,
-    payload: Dict[str, Any],
-) -> Path:
-    """Atomically writes inbound/outbound Tier-1 ledger JSON and ensures git exclude hygiene."""
-    ws = Path(workspace_path).resolve()
-    safe_id = sanitize_conv_id(conversation_id)
-    target_path = ws / CROSSTALK_LEDGER_SUBDIR / f"{direction}_{safe_id}.json"
-    atomic_write_json(target_path, payload, indent=2)
-    if (ws / ".git").exists():
-        try:
-            configure_git_exclude(ws)
-        except (OSError, ValueError):
-            pass
-    return target_path
 
 
 def _normalize_rpc_conversation(conv: Dict[str, Any], default_root: str, default_surf: str) -> Dict[str, Any]:
@@ -403,44 +251,6 @@ def get_conversation(
     }
 
 
-def _load_checkpoint_attachment(
-    source_ws: Optional[Path],
-    caller_cid: Optional[str],
-    checkpoint_path: Optional[Union[str, Path]],
-) -> Tuple[Optional[str], str]:
-    """Loads bounded checkpoint excerpt and workspace-relative pointer if requested."""
-    cand: Optional[Path] = None
-    if checkpoint_path is not None and str(checkpoint_path).strip():
-        cand = Path(checkpoint_path).expanduser()
-        if not cand.is_absolute() and source_ws is not None:
-            cand = source_ws / cand
-    elif source_ws is not None:
-        cp_dir = source_ws / ".agents" / "artifacts" / "checkpoints"
-        if caller_cid:
-            safe = sanitize_conv_id(caller_cid, default="")
-            if safe and (cp_dir / f"{safe}.md").is_file():
-                cand = cp_dir / f"{safe}.md"
-        if cand is None and (cp_dir / "latest.md").is_file():
-            cand = cp_dir / "latest.md"
-
-    if cand is None or not cand.is_file():
-        return None, ""
-    try:
-        text = cand.read_text(encoding="utf-8", errors="replace").strip()
-    except OSError:
-        return None, ""
-
-    rel_or_path = str(cand)
-    if source_ws is not None:
-        try:
-            rel_or_path = cand.resolve().relative_to(source_ws.resolve()).as_posix()
-        except (ValueError, OSError):
-            rel_or_path = str(cand)
-
-    excerpt = text[:1200] + ("\n...[checkpoint truncated]" if len(text) > 1200 else "")
-    return rel_or_path, excerpt
-
-
 def handoff_conversation(
     target: Union[str, Path],
     brief: str,
@@ -536,10 +346,11 @@ def handoff_conversation(
             dry_run=dry_run, blocked=True, reason="dirtyroom_leakage", redaction=audit_summary, target=target_res,
         )
 
+    eff_role_hint = resolve_crosstalk_role_hint(role_hint, combined_raw_body)
     next_proj_lineage = list(dict.fromkeys([*proj_lineage, target_project_name]))
     envelope = {
         "from_cid": eff_caller_cid, "from_project": src_project_label, "to_project": target_project_name,
-        "intent": intent, "hop": eff_hop, "max_hops": eff_max_hops, "role_hint": role_hint,
+        "intent": intent, "hop": eff_hop, "max_hops": eff_max_hops, "role_hint": eff_role_hint,
         "group_id": eff_group_id, "lineage": cid_lineage, "project_lineage": next_proj_lineage, "artifacts": art_list,
     }
     envelope_header = serialize_crosstalk_envelope(envelope)
@@ -552,9 +363,9 @@ def handoff_conversation(
         return {
             "success": True, "status": "dry_run", "blocked": False, "dry_run": True, "sandbox_blocked": False,
             "conversation_id": None, "group_id": eff_group_id, "title": resolved_title, "intent": intent,
-            "hop": eff_hop, "max_hops": eff_max_hops, "target": target_res, "redaction": audit_summary,
-            "envelope": envelope, "prompt_preview": full_prompt[:600], "rpc_payload": create_payload,
-            "pill_markdown": None, "cli_command": None,
+            "hop": eff_hop, "max_hops": eff_max_hops, "role_hint": eff_role_hint, "target": target_res,
+            "redaction": audit_summary, "envelope": envelope, "prompt_preview": full_prompt[:600],
+            "rpc_payload": create_payload, "pill_markdown": None, "cli_command": None,
         }
 
     create_res = call_conversation_service("CreateConversation", create_payload, ls_address=ls_address, csrf_token=csrf_token, timeout=timeout)
@@ -570,6 +381,15 @@ def handoff_conversation(
     if not new_cid:
         return _fail_res("rpc_error", "CreateConversation succeeded without returning conversation.id.", target=target_res, redaction=audit_summary)
 
+    baton_record: Dict[str, Any] = {
+        "schema_version": "crosstalk.baton.v1", "conversation_id": new_cid, "from_cid": eff_caller_cid,
+        "from_project": src_project_label, "to_project": target_project_name, "to_project_id": target_project_id,
+        "intent": intent, "hop": eff_hop, "max_hops": eff_max_hops, "role_hint": eff_role_hint, "group_id": eff_group_id,
+        "title": resolved_title, "lineage": cid_lineage, "project_lineage": next_proj_lineage, "artifacts": art_list,
+        "brief_preview": sanitized_body[:240], "redaction": audit_summary, "created_at": _utc_now_iso(), "consumed": False,
+    }
+    inbound_path, outbound_path = write_handoff_ledgers(tgt_ws_path, src_ws_path, new_cid, baton_record)
+
     group_warning: Optional[str] = None
     if eff_group_id:
         upd_res = call_conversation_service(
@@ -579,20 +399,11 @@ def handoff_conversation(
         if not upd_res["ok"]:
             group_warning = upd_res["error"]
 
-    baton_record: Dict[str, Any] = {
-        "schema_version": "crosstalk.baton.v1", "conversation_id": new_cid, "from_cid": eff_caller_cid,
-        "from_project": src_project_label, "to_project": target_project_name, "to_project_id": target_project_id,
-        "intent": intent, "hop": eff_hop, "max_hops": eff_max_hops, "role_hint": role_hint, "group_id": eff_group_id,
-        "title": resolved_title, "lineage": cid_lineage, "project_lineage": next_proj_lineage, "artifacts": art_list,
-        "brief_preview": sanitized_body[:240], "redaction": audit_summary, "created_at": _utc_now_iso(), "consumed": False,
-    }
-    inbound_path = _persist_crosstalk_ledger(tgt_ws_path, "inbound", new_cid, baton_record) if (tgt_ws_path and tgt_ws_path.is_dir()) else None
-    outbound_path = _persist_crosstalk_ledger(src_ws_path, "outbound", new_cid, baton_record) if (src_ws_path and src_ws_path.is_dir()) else None
-
     out: Dict[str, Any] = {
         "success": True, "status": "dispatched", "blocked": False, "dry_run": False, "sandbox_blocked": False,
         "conversation_id": new_cid, "group_id": eff_group_id, "title": resolved_title, "intent": intent,
-        "hop": eff_hop, "max_hops": eff_max_hops, "target": target_res, "redaction": audit_summary, "envelope": envelope,
+        "hop": eff_hop, "max_hops": eff_max_hops, "role_hint": eff_role_hint, "target": target_res,
+        "redaction": audit_summary, "envelope": envelope,
         "inbound_baton_path": str(inbound_path) if inbound_path else None,
         "outbound_ledger_path": str(outbound_path) if outbound_path else None,
         "pill_markdown": f"[{resolved_title}](conversation://{new_cid})",
@@ -638,6 +449,7 @@ def steer_conversation(
     caller_cid: Optional[str] = None,
     source_ws: Optional[Union[str, Path]] = None,
     target_ws: Optional[Union[str, Path]] = None,
+    role_hint: Optional[str] = None,
     intent: str = "steer",
     hop: int = 1,
     max_hops: int = MAX_CROSSTALK_HOPS,
@@ -673,8 +485,14 @@ def steer_conversation(
             dry_run=dry_run, blocked=True, reason="dirtyroom_leakage", conversation_id=t_cid, redaction=audit_summary,
         )
 
+    eff_role_hint = resolve_crosstalk_role_hint(role_hint, sanitized_msg)
+    if role_hint and eff_role_hint and not has_explicit_role_marker(sanitized_msg):
+        eff_msg = f"[AGYIS-ROLE: {eff_role_hint}] {sanitized_msg}".strip()
+    else:
+        eff_msg = sanitized_msg
+
     exe = _resolve_agentapi_exe(agentapi_exe)
-    cmd = _build_agentapi_send_cmd(exe, title, t_cid, sanitized_msg)
+    cmd = _build_agentapi_send_cmd(exe, title, t_cid, eff_msg)
     pill_markdown = f"[{(title or f'Conversation {t_cid[:8]}').strip()}](conversation://{t_cid})"
     cli_command = f"agy --conversation {t_cid}"
 
@@ -682,7 +500,7 @@ def steer_conversation(
         return {
             "success": True, "status": "dry_run", "blocked": False, "dry_run": True, "sandbox_blocked": False,
             "conversation_id": t_cid, "transport": transport, "command": cmd, "redaction": audit_summary,
-            "message_preview": sanitized_msg[:240], "pill_markdown": pill_markdown, "cli_command": cli_command,
+            "role_hint": eff_role_hint, "message_preview": eff_msg[:240], "pill_markdown": pill_markdown, "cli_command": cli_command,
         }
 
     agentapi_err: Optional[str] = None
@@ -695,7 +513,7 @@ def steer_conversation(
                 return {
                     "success": True, "status": "sent", "blocked": False, "dry_run": False, "sandbox_blocked": False,
                     "conversation_id": t_cid, "transport_used": "agentapi", "stdout": proc.stdout, "stderr": proc.stderr,
-                    "redaction": audit_summary, "pill_markdown": pill_markdown, "cli_command": cli_command,
+                    "role_hint": eff_role_hint, "redaction": audit_summary, "pill_markdown": pill_markdown, "cli_command": cli_command,
                 }
             agentapi_sandbox = is_sandbox_refusal(None, combined_out)
             agentapi_err = combined_out or f"agentapi exited with code {proc.returncode}"
@@ -710,26 +528,30 @@ def steer_conversation(
             )
 
     if ls_fallback_hook is not None:
-        hook_res = ls_fallback_hook(t_cid, sanitized_msg, {"title": title, "intent": intent, "ls_address": ls_address, "csrf_token": csrf_token, "timeout": timeout})
+        hook_ctx = {
+            "title": title, "intent": intent, "role_hint": eff_role_hint,
+            "ls_address": ls_address, "csrf_token": csrf_token, "timeout": timeout,
+        }
+        hook_res = ls_fallback_hook(t_cid, eff_msg, hook_ctx)
         ok = bool(hook_res.get("success", hook_res.get("ok", False)))
         return {
             "success": ok, "status": "sent" if ok else "transport_error", "blocked": False, "dry_run": False,
             "sandbox_blocked": bool(hook_res.get("sandbox_blocked", False) or agentapi_sandbox),
             "conversation_id": t_cid, "transport_used": hook_res.get("transport_used", "ls_fallback_hook"),
-            "redaction": audit_summary, "pill_markdown": pill_markdown, "cli_command": cli_command,
+            "role_hint": eff_role_hint, "redaction": audit_summary, "pill_markdown": pill_markdown, "cli_command": cli_command,
             "data": hook_res.get("data"), "error": hook_res.get("error") or (None if ok else agentapi_err),
         }
 
     addr, token = resolve_ls_credentials(ls_address, csrf_token)
     if addr and token and transport in ("auto", "ls_rpc"):
         ls_res = call_ls_service(
-            "SendUserCascadeMessage", {"cascadeId": t_cid, "items": [{"text": sanitized_msg}]},
+            "SendUserCascadeMessage", {"cascadeId": t_cid, "items": [{"text": eff_msg}]},
             ls_address=addr, csrf_token=token, timeout=timeout,
         )
         return {
             "success": ls_res["ok"], "status": "sent" if ls_res["ok"] else "rpc_error", "blocked": False, "dry_run": False,
             "sandbox_blocked": bool(ls_res["sandbox_blocked"] or agentapi_sandbox),
-            "conversation_id": t_cid, "transport_used": "ls_rpc", "redaction": audit_summary,
+            "conversation_id": t_cid, "transport_used": "ls_rpc", "role_hint": eff_role_hint, "redaction": audit_summary,
             "pill_markdown": pill_markdown, "cli_command": cli_command, "data": ls_res["data"],
             "error": ls_res["error"] or (None if ls_res["ok"] else agentapi_err),
         }
@@ -790,6 +612,8 @@ __all__ = [
     "inspect_conversation_steps",
     "parse_crosstalk_envelope",
     "read_inbound_baton",
+    "reconcile_inbound_baton",
+    "resolve_crosstalk_role_hint",
     "serialize_crosstalk_envelope",
     "steer_conversation",
     "validate_crosstalk_guards",

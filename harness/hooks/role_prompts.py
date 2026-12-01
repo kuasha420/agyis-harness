@@ -100,6 +100,21 @@ def build_role_persona_prompt(role: str) -> str:
 def build_post_compaction_persona_prompt(role: str, checkpoint_path: Optional[str] = None) -> str:
     """Returns post-compaction re-anchor prompt referencing per-conversation checkpoint artifact."""
     cp_hint = checkpoint_path or ".agents/artifacts/checkpoints/<session_id>.md"
+    if role == ROLE_FLIGHT_DIRECTOR:
+        return (
+            f"{build_role_persona_prompt(role)}\n\n"
+            "[AGYIS POST-COMPACTION SUCCESSION DIRECTIVE]\n"
+            "You have resumed coordination following a context window compaction event.\n\n"
+            "1. GROUND TRUTH CHECKPOINT RESTORATION:\n"
+            f"   - Read your session-scoped pre-compaction ground truth checkpoint immediately: `{cp_hint}`\n"
+            "   - Restore situational awareness: active milestone phase, task roster, active subagents, and git status.\n\n"
+            "2. WORK PRESERVATION CONTRACT:\n"
+            "   - Strictly prohibit destructive git resets: NEVER execute 'git reset --hard', 'git checkout -- .', or 'git clean -fd'.\n\n"
+            "3. ZERO COORDINATOR EDITS & MANDATORY 1x SUBAGENT DELEGATION:\n"
+            "   - Zero direct product code edits or defect remediation: delegate all code changes, reviews, and audits to 1x subagents (`self` / `research` with `[AGYIS-ROLE: ...]` via `specialist-roles`).\n\n"
+            "4. AUTONOMOUS CONTINUATION:\n"
+            "   - Resume orchestration directly from the checkpoint roster without asking the operator re-orientation questions."
+        )
     return (
         f"{build_role_persona_prompt(role)}\n\n"
         "[AGYIS POST-COMPACTION SUCCESSION DIRECTIVE]\n"
@@ -116,6 +131,14 @@ def build_post_compaction_persona_prompt(role: str, checkpoint_path: Optional[st
 
 def build_role_reanchor_advisory(role: str, step_count: int, cadence: int) -> str:
     """Returns intra-checkpoint periodic re-anchor systemMessage directive."""
+    if role == ROLE_FLIGHT_DIRECTOR:
+        return (
+            f"[AGYIS ROLE RE-ANCHOR: {role.upper()} (STEP {step_count} | CADENCE {cadence})]\n"
+            f"PERIODIC COGNITIVE ATTENTION AUDIT — Reinforcing active invariants for '{role}':\n"
+            "1. Work Preservation: Preserve in-flight edits; destructive git commands are banned.\n"
+            "2. Zero Direct Product Edits & Remediation: Route all code edits, reviews, and fixes to 1x subagents (built-in 'self' / 'research' with [AGYIS-ROLE: ...]).\n"
+            "3. Delegation Governance: Verify progress via subagent reports, checkpoint artifacts, and audit verdicts."
+        )
     return (
         f"[AGYIS ROLE RE-ANCHOR: {role.upper()} (STEP {step_count} | CADENCE {cadence})]\n"
         f"PERIODIC COGNITIVE ATTENTION AUDIT — Reinforcing active invariants for '{role}':\n"

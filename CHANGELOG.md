@@ -17,6 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.4] - 2026-12-01
+
+### Features & Architecture
+- refactor(hooks,delivery,aff): extract bounded leaf submodules `harness/hooks/role_state_store.py`, `harness/hooks/session_start_hook.py`, `harness/hooks/compaction_advisory.py`, and `harness/delivery/crosstalk_baton.py` from `harness/hooks/role_pinning.py`, `harness/hooks/pre_invocation_hook.py`, and `harness/delivery/crosstalk.py` with backward-compatible re-exports to preserve `100.0/100` AFF fitness (`PSL-INV-008`)
+
+### Bug Fixes & Hardening
+- fix(hooks,role-pinning): harden deterministic role pinning, sticky `role_state_<cid>.json` persistence, and CID/parent-lineage resolution across `harness/hooks/role_pinning.py`, `harness/hooks/role_state_store.py`, `harness/hooks/role_lineage.py`, `harness/trajectory/lineage.py` (`_read_transcript_tail_steps`, `_find_recent_parent_transcripts`), and `harness/trajectory/sqlite_reader.py` (`read_active_workspace_cid`)
+- fix(hooks,compaction): detect and strip native `# Resuming from a compaction` / `<CONTEXT_SUMMARY>` blocks (`has_native_compaction_summary`, `strip_compaction_summary_text` in `harness/trajectory/sqlite_step_parser.py`), enforce post-compaction persona continuity (`build_post_compaction_persona_prompt` in `harness/hooks/role_prompts.py`), gate cooldown/red-zone advisories and `SessionStart` baton consumption (`harness/hooks/pre_invocation_hook.py`, `harness/hooks/session_start_hook.py`, `harness/hooks/compaction_advisory.py`), and align window-scaled `token_proximity_guard.py` cadence (`_resolve_guard_conv_id`, `_should_emit_token_gauge`)
+- fix(hooks,fences): preserve coordinator `has_delegated` state on subagent/swarm dispatch (`mark_role_state_delegated` in `harness/hooks/drift_guards.py` wired via `harness/hooks/anti_drift_hook.py`), refine crosstalk handoff checks in `harness/hooks/fence_dispatch.py`, tighten shell `patch` mutation detection (`harness/hooks/fence_classifiers.py`), and reconcile transcript command verification/mutation evidence (`resolve_turn_id`, `sync_transcript_test_evidence` in `harness/hooks/fence_tasks.py`) across `harness/hooks/completion_fence_hook.py` and `harness/hooks/fence_gates.py`
+
+### Documentation & Tests
+- docs(release): reconcile `README.md`, `roadmap.md`, `CHANGELOG.md`, `docs/taxonomy/project-ledger.md`, `docs/{user_guide,developer_guide}.md`, `docs/runbooks/repo-onboarding.md`, `docs/official-specs/{cli-palette,cockpit-director,testing-contracts,platform-surface-mapping}.md`, `harness/rules/AGENTS.md`, `harness/skills/{psl-stack-python,subagent-router}/`, `website/**/*.html`, and `v1.2.4` Open Graph cards (`2,803` hermetic tests across `141` modules, `35` modular skills, `0` shipped custom `.md` agents)
+
+---
+
 ## [1.2.3] - 2026-12-01
 
 ### Features & Architecture
@@ -674,7 +689,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.3...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.4...HEAD
+[1.2.4]: https://github.com/kuasha420/agyis-harness/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/kuasha420/agyis-harness/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/kuasha420/agyis-harness/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/kuasha420/agyis-harness/compare/v1.2.0...v1.2.1

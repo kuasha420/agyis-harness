@@ -18,11 +18,14 @@ Fail-open invariant:
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import sys
+import time
 from typing import Any, Dict, Optional, TextIO, Tuple
 
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
@@ -56,9 +59,12 @@ from harness.trajectory import (
     unlock_conversation,
 )
 from harness.trajectory.health import resolve_display_velocity_tier
+from harness.trajectory.sqlite_reader import read_active_workspace_cid
+from harness.utils.context import get_active_brain_dir, is_in_temp_dir
 from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
 
 LOCK_EXPIRY_SECONDS: float = 2.0
+_UUID_RE = re.compile(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
 
 
 class _LockedConversationsProxy(set):
@@ -368,71 +374,105 @@ def render_terminal_gauge(tokens: int) -> str:
     return format_terminal_gauge(tokens, CONTEXT_WINDOW_TOKENS)
 
 
-def _should_emit_horizon_gauge(
+def _resolve_guard_state_dir(
+    conv_id: str,
+    metrics: Any,
+    state_dir: Optional[Path],
+) -> Optional[Path]:
+    """Resolves isolated state directory for .token_gauge_{cid}.json cooldown locks."""
+    if state_dir is not None:
+        return Path(state_dir)
+    if any((os.environ.get(k) or "").strip() for k in ("AGYIS_HARNESS_STATE_DIR", "PSL_HARNESS_STATE_DIR", "PLUGIN_DATA")):
+        return get_state_dir()
+    conv_dir = get_conversations_dir()
+    if is_in_temp_dir(conv_dir):
+        return conv_dir / ".agyis_state"
+    if getattr(metrics, "total_steps", 0) > 0 or _UUID_RE.fullmatch(conv_id) or (get_active_brain_dir() / conv_id).is_dir():
+        return get_state_dir()
+    return None
+
+
+def _should_emit_token_gauge(
     conv_id: Optional[str],
     metrics: Any,
-    step_count: int,
+    step_count: Optional[int],
     horizon: int,
+    eff_tier: str,
     *,
     state_dir: Optional[Path] = None,
     checkpoint_index: Optional[int] = None,
 ) -> bool:
-    """Gates horizon-only stderr gauges via CID-scoped .gauge_horizon_{cid}.json cooldown."""
+    """Gates all token/burn/horizon stderr gauges via an fcntl.flock-locked .token_gauge_{cid}.json state file."""
     if not conv_id or conv_id == "default":
         return True
-    target_dir: Optional[Path] = None
-    if state_dir is not None:
-        target_dir = Path(state_dir)
-    elif (os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR") or "").strip():
-        target_dir = get_state_dir()
-    elif getattr(metrics, "total_steps", 0) > 0:
-        target_dir = get_state_dir()
-    else:
-        from harness.utils.context import get_active_brain_dir
-        if (get_active_brain_dir() / conv_id).is_dir():
-            target_dir = get_state_dir()
+    target_dir = _resolve_guard_state_dir(conv_id, metrics, state_dir)
     if target_dir is None:
         return True
 
-    horizon_cadence = max(25, horizon // 4)
+    safe_cid = sanitize_conv_id(conv_id)
     cp_idx = checkpoint_index if checkpoint_index is not None else int(getattr(metrics, "checkpoint_index", 0) or 0)
-    gauge_file = target_dir / f".gauge_horizon_{sanitize_conv_id(conv_id)}.json"
-    existing: Dict[str, Any] = {}
-    if gauge_file.is_file():
-        try:
-            parsed = json.loads(gauge_file.read_text(encoding="utf-8"))
-            if isinstance(parsed, dict):
-                existing = parsed
-        except (OSError, json.JSONDecodeError, ValueError, TypeError):
-            existing = {}
-
-    prev_cp = existing.get("checkpoint")
-    prev_horizon = existing.get("horizon")
-    prev_step = existing.get("last_step")
-    same_window = (
-        isinstance(prev_cp, int)
-        and prev_cp == cp_idx
-        and isinstance(prev_horizon, int)
-        and prev_horizon == horizon
-        and isinstance(prev_step, int)
-    )
-    if same_window and (step_count - prev_step) < horizon_cadence:
-        return False
-
+    gauge_file = target_dir / f".token_gauge_{safe_cid}.json"
+    lock_file = target_dir / f".token_gauge_{safe_cid}.lock"
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
-        atomic_write_json(
-            gauge_file,
-            {
-                "session_id": conv_id,
-                "checkpoint": cp_idx,
-                "horizon": horizon,
-                "last_step": step_count,
-            },
-        )
+        with lock_file.open("a+", encoding="utf-8") as lf:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            try:
+                existing: Dict[str, Any] = {}
+                if gauge_file.is_file():
+                    try:
+                        parsed = json.loads(gauge_file.read_text(encoding="utf-8"))
+                        if isinstance(parsed, dict):
+                            existing = parsed
+                    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+                        existing = {}
+
+                prev_cp = existing.get("checkpoint")
+                prev_tier = existing.get("tier")
+                prev_horizon = existing.get("horizon")
+                prev_step = existing.get("last_step")
+                prev_ts = existing.get("timestamp")
+                now = time.time()
+
+                if eff_tier == "HORIZON":
+                    horizon_cadence = max(25, horizon // 4)
+                    if (
+                        isinstance(prev_cp, int)
+                        and not isinstance(prev_cp, bool)
+                        and prev_cp == cp_idx
+                        and prev_tier == "HORIZON"
+                        and isinstance(prev_horizon, int)
+                        and not isinstance(prev_horizon, bool)
+                        and prev_horizon == horizon
+                        and isinstance(prev_step, int)
+                        and not isinstance(prev_step, bool)
+                        and step_count is not None
+                        and (step_count - prev_step) < horizon_cadence
+                    ):
+                        return False
+                elif isinstance(prev_cp, int) and not isinstance(prev_cp, bool) and prev_cp == cp_idx and prev_tier == eff_tier:
+                    if step_count is not None and isinstance(prev_step, int) and not isinstance(prev_step, bool):
+                        if 0 <= (step_count - prev_step) < 5:
+                            return False
+                    elif isinstance(prev_ts, (int, float)) and not isinstance(prev_ts, bool) and (now - float(prev_ts)) < 30.0:
+                        return False
+
+                atomic_write_json(
+                    gauge_file,
+                    {
+                        "session_id": conv_id,
+                        "checkpoint": cp_idx,
+                        "tier": eff_tier,
+                        "horizon": horizon,
+                        "last_step": step_count,
+                        "timestamp": now,
+                    },
+                )
+                return True
+            finally:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
     except OSError:
-        pass
-    return True
+        return True
 
 
 def _evaluate_and_emit_gauge(
@@ -446,6 +486,7 @@ def _evaluate_and_emit_gauge(
     conv_id: Optional[str] = None,
     state_dir: Optional[Path] = None,
     checkpoint_index: Optional[int] = None,
+    use_cooldown: bool = True,
 ) -> bool:
     """Formats and emits the ANSI token gauge when runway, horizon, or burn-rate thresholds trigger."""
     tokens = metrics.tokens or int(vel.get("tokens") or 0)
@@ -460,16 +501,6 @@ def _evaluate_and_emit_gauge(
     rapid_burn = burn_rate >= MAX_SAFE_BURN_RATE_PER_MIN
     if not (token_pressure or horizon_active or rapid_burn):
         return False
-    if horizon_active and not token_pressure and not rapid_burn and emit_stderr and step_count is not None:
-        if not _should_emit_horizon_gauge(
-            conv_id,
-            metrics,
-            step_count,
-            horizon,
-            state_dir=state_dir,
-            checkpoint_index=checkpoint_index,
-        ):
-            return False
 
     target_err = out_err if out_err is not None else sys.stderr
     raw_vel_tier = str(vel.get("velocity_tier", "SAFE"))
@@ -477,6 +508,23 @@ def _evaluate_and_emit_gauge(
     display_vel_tier = resolve_display_velocity_tier(
         tokens, metrics.max_context_tokens, raw_vel_tier, mins_to_comp
     )
+    if token_pressure or rapid_burn:
+        eff_tier = "CRITICAL" if (tokens >= metrics.red_threshold or display_vel_tier == "CRITICAL") else "ELEVATED"
+    else:
+        eff_tier = "HORIZON"
+
+    if emit_stderr and use_cooldown:
+        if not _should_emit_token_gauge(
+            conv_id,
+            metrics,
+            step_count,
+            horizon,
+            eff_tier,
+            state_dir=state_dir,
+            checkpoint_index=checkpoint_index,
+        ):
+            return False
+
     gauge = format_terminal_gauge(
         tokens,
         threshold=metrics.max_context_tokens,
@@ -525,6 +573,7 @@ def check_token_proximity(
         emit_stderr=emit_stderr,
         conv_id=conversation_id,
         state_dir=state_dir,
+        use_cooldown=(state_dir is not None),
     )
     return {
         "decision": "allow",
@@ -543,11 +592,33 @@ def check_token_proximity(
 def _extract_payload_step(parsed: Dict[str, Any]) -> Optional[int]:
     for k in ("step_count", "stepCount", "step", "current_step", "currentStep", "step_idx", "stepIdx", "initialNumSteps", "initial_num_steps", "invocationNum", "invocation_num"):
         v = parsed.get(k)
-        if isinstance(v, (int, float)):
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
             return int(v)
         if isinstance(v, str) and v.strip().isdigit():
             return int(v.strip())
     return None
+
+
+def _resolve_guard_conv_id(parsed: Dict[str, Any]) -> str:
+    """Resolves conversation_id from payload, path UUID, or active workspace before defaulting."""
+    raw = str(parsed.get("conversationId") or parsed.get("conversation_id") or "").strip()
+    if raw and raw != "default":
+        return _normalize_cid(raw)
+    for k in ("artifactDirectoryPath", "artifact_directory_path", "artifactDirectory", "artifact_dir", "transcriptPath", "transcript_path"):
+        val = parsed.get(k)
+        if isinstance(val, str) and (m := _UUID_RE.search(val)):
+            return _normalize_cid(m.group(1).lower())
+    for wk in ("workspace", "workspacePath", "workspacePaths", "activeWorkspaces", "cwd"):
+        wv = parsed.get(wk)
+        ws_str = wv if isinstance(wv, str) else (
+            wv[0] if isinstance(wv, (list, tuple)) and wv and isinstance(wv[0], str) else (
+                wv[0].get("path") if isinstance(wv, (list, tuple)) and wv and isinstance(wv[0], dict) else None
+            )
+        )
+        if isinstance(ws_str, str) and ws_str.strip():
+            if resolved := read_active_workspace_cid(ws_str.strip()):
+                return resolved
+    return "default"
 
 
 def run_token_proximity_guard(
@@ -566,7 +637,7 @@ def run_token_proximity_guard(
     else:
         parsed = {}
 
-    conv_id = str(parsed.get("conversationId") or parsed.get("conversation_id") or "default")
+    conv_id = _resolve_guard_conv_id(parsed)
     metrics = read_db_trajectory_state(conv_id)
     payload_max_ctx = extract_payload_context_window(parsed)
     has_explicit_payload_mct = any(
@@ -580,15 +651,19 @@ def run_token_proximity_guard(
         metrics.compaction_threshold = red_t
     vel = _metrics_to_velocity_dict(metrics, conv_id)
     raw_step = _extract_payload_step(parsed)
-    eff_checkpoint_steps = (
-        max(0, raw_step - metrics.checkpoint_start_idx) if (raw_step is not None and metrics.checkpoint_start_idx > 0)
-        else (metrics.checkpoint_steps if metrics.total_steps > 0 else raw_step)
-    )
+    if raw_step is not None and metrics.checkpoint_start_idx > 0:
+        eff_checkpoint_steps = (
+            metrics.checkpoint_steps
+            if raw_step < metrics.checkpoint_start_idx
+            else (raw_step - metrics.checkpoint_start_idx)
+        )
+    else:
+        eff_checkpoint_steps = metrics.checkpoint_steps if metrics.total_steps > 0 else raw_step
     raw_cp_idx = parsed.get("checkpoint_index") if "checkpoint_index" in parsed else parsed.get("checkpointIndex")
     eff_cp_idx: Optional[int] = None
     if metrics.total_steps > 0:
         eff_cp_idx = metrics.checkpoint_index
-    elif isinstance(raw_cp_idx, (int, float)):
+    elif isinstance(raw_cp_idx, (int, float)) and not isinstance(raw_cp_idx, bool):
         eff_cp_idx = int(raw_cp_idx)
     elif isinstance(raw_cp_idx, str) and raw_cp_idx.strip().isdigit():
         eff_cp_idx = int(raw_cp_idx.strip())
@@ -602,6 +677,7 @@ def run_token_proximity_guard(
         parsed,
         role=str(explicit_role) if explicit_role else None,
         conv_id=conv_id,
+        state_dir=state_dir,
     )
     role = (
         resolved_role

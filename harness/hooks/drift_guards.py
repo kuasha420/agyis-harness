@@ -25,7 +25,14 @@ import sys
 from typing import List, Optional
 
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
-from harness.hooks.role_pinning import _WRAPPER_AGENT_NAMES, resolve_conv_and_brain
+from harness.hooks.role_pinning import (
+    _EPHEMERAL_CIDS,
+    _WRAPPER_AGENT_NAMES,
+    load_sticky_role_state,
+    resolve_cid_state_dir,
+    resolve_conv_and_brain,
+    save_sticky_role_state,
+)
 from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_advisory
 from harness.trajectory import ROLE_FLIGHT_DIRECTOR
 from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
@@ -640,3 +647,53 @@ def reset_flight_director_edits(conv_id: str = "default") -> None:
             edits_file.unlink()
         except OSError as exc:
             sys.stderr.write(f"[AGYIS ANTI-DRIFT] Failed resetting cockpit edits state: {exc}\n")
+
+
+def mark_role_state_delegated(
+    conv_id: str = "",
+    *,
+    payload: Optional[dict] = None,
+    workspace_dir: Optional[Path] = None,
+    brain_path: Optional[Path] = None,
+) -> bool:
+    """Atomically sets `has_delegated: True` in `role_state_<cid>.json` without clobbering pinned role fields."""
+    eff_payload = payload if isinstance(payload, dict) else {}
+    eff_cid, resolved_brain = resolve_conv_and_brain(eff_payload, conv_id)
+    if not eff_cid or eff_cid in _EPHEMERAL_CIDS:
+        return False
+
+    ws_dir = workspace_dir
+    if ws_dir is None:
+        ws_paths = eff_payload.get("workspacePaths") or eff_payload.get("activeWorkspaces") or []
+        raw_ws = ws_paths[0] if isinstance(ws_paths, (list, tuple)) and ws_paths else (
+            eff_payload.get("workspace") or eff_payload.get("workspacePath") or eff_payload.get("cwd")
+        )
+        ws_str = raw_ws.get("path") if isinstance(raw_ws, dict) else raw_ws
+        if isinstance(ws_str, str) and ws_str.strip():
+            ws_dir = Path(os.path.expanduser(ws_str.strip()))
+
+    eff_brain = brain_path or resolved_brain
+    state_dir = resolve_cid_state_dir(eff_cid, workspace_dir=ws_dir, payload=eff_payload) or (
+        eff_brain / ".agyis" if eff_brain is not None else None
+    )
+    fallback_dir = get_state_dir() / "checkpoints" / eff_cid
+    if state_dir is None:
+        state_dir = fallback_dir
+
+    target_dir = state_dir
+    existing = load_sticky_role_state(state_dir, eff_cid)
+    if existing is None and fallback_dir != state_dir:
+        fb_existing = load_sticky_role_state(fallback_dir, eff_cid)
+        if isinstance(fb_existing, dict):
+            target_dir = fallback_dir
+            existing = fb_existing
+
+    if isinstance(existing, dict):
+        if existing.get("has_delegated") is True:
+            return True
+        updated = dict(existing)
+        updated["has_delegated"] = True
+    else:
+        updated = {"conversation_id": eff_cid, "has_delegated": True}
+    save_sticky_role_state(target_dir, updated)
+    return True

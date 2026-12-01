@@ -29,6 +29,7 @@ from harness.hooks.drift_guards import (
     check_flight_director_write_guard,
     check_plan_mode_lock,
     is_exempt_file,
+    mark_role_state_delegated,
     reset_flight_director_edits,
 )
 from harness.hooks.drift_validators import (
@@ -84,6 +85,7 @@ __all__ = [
     "check_plan_mode_lock",
     "check_auditor_write_block",
     "check_flight_director_write_guard",
+    "mark_role_state_delegated",
     "reset_flight_director_edits",
     "_is_mutating_shell_command",
     "_extract_target_file",
@@ -244,13 +246,21 @@ def main() -> None:
 
     tool_lower = str(tool_name).strip().lower()
     tool_action = str(tool_args.get("action") or tool_args.get("Action") or "").strip().lower()
-    # Wire Flight Director edit counter reset when delegating to subagents/swarm/workflows
+    # Wire Flight Director edit counter reset & has_delegated continuity when delegating to subagents/swarm/workflows
     if (
         tool_lower in ("invoke_subagent", "run_workflow")
-        or (tool_lower == "swarm" and tool_action in ("add", ""))
+        or (tool_lower in ("swarm", "swarm_manage") and tool_action in ("add", ""))
         or (tool_lower == "manage_subagents" and tool_action in ("spawn", "create", "start", "add", "launch", ""))
     ):
-        reset_flight_director_edits(conv_id=resolve_conv_and_brain(payload)[0])
+        delegated_cid, delegated_brain = resolve_conv_and_brain(payload)
+        reset_flight_director_edits(conv_id=delegated_cid)
+        ws_dir = Path(os.path.expanduser(workspace_root.strip())) if isinstance(workspace_root, str) and workspace_root.strip() else None
+        mark_role_state_delegated(
+            conv_id=delegated_cid,
+            payload=payload,
+            workspace_dir=ws_dir,
+            brain_path=delegated_brain,
+        )
 
     # Auto-record telemetry proof & enforce Linux MemAvailable guard (Issue #67) before file extraction
     if tool_lower in ("run_command", "execute_command", "bash"):

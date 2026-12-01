@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from harness.trajectory.sqlite_reader import normalize_cid
@@ -106,7 +107,7 @@ def _resolve_lineage_dirs(
     if app_dirs or brain_dirs:
         return app_dirs, brain_dirs
 
-    if isolated:
+    if isolated or not is_non_test_uuid:
         return [], []
 
     for cand in get_app_data_dir_candidates():
@@ -156,142 +157,206 @@ def _query_summaries_db_lineage(
     return None, None, 0
 
 
+_RECENT_PARENT_SCAN_WINDOW_S: float = 60.0
+_RECENT_PARENT_SCAN_LIMIT: int = 10
+
+
+def _read_transcript_tail_steps(t_path: Path, tail_bytes: int = 262_144) -> List[Dict[str, Any]]:
+    """Reads recent JSONL step dicts from the tail of a transcript file."""
+    try:
+        with open(t_path, "rb") as pf:
+            pf.seek(0, os.SEEK_END)
+            sz = pf.tell()
+            offset = max(0, sz - tail_bytes)
+            pf.seek(offset, os.SEEK_SET)
+            chunk = pf.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    raw_lines = chunk.splitlines()
+    if offset > 0 and raw_lines:
+        raw_lines = raw_lines[1:]
+    steps: List[Dict[str, Any]] = []
+    for ln in raw_lines:
+        s = ln.strip()
+        if s.startswith("{"):
+            try:
+                parsed = json.loads(s)
+                if isinstance(parsed, dict):
+                    steps.append(parsed)
+            except (json.JSONDecodeError, ValueError):
+                pass
+    return steps
+
+
+def _find_recent_parent_transcripts(
+    b_dir: Path,
+    child_cid: str,
+    max_age_s: float = _RECENT_PARENT_SCAN_WINDOW_S,
+    limit: int = _RECENT_PARENT_SCAN_LIMIT,
+) -> List[Tuple[str, Path]]:
+    """Lists up to `limit` sibling transcripts modified within `max_age_s`, newest first."""
+    b_str = str(b_dir)
+    if not os.path.isdir(b_str):
+        return []
+    now = time.time()
+    candidates: List[Tuple[float, str, str]] = []
+    rel_suffixes = (
+        os.path.join(".system_generated", "logs", "transcript.jsonl"),
+        os.path.join(".system_generated", "logs", "transcript_full.jsonl"),
+        "transcript.jsonl",
+        "transcript_full.jsonl",
+    )
+    try:
+        with os.scandir(b_str) as it:
+            for entry in it:
+                name = entry.name
+                if name == child_cid or name.startswith(".") or not entry.is_dir(follow_symlinks=False):
+                    continue
+                cand_path = entry.path
+                best_path: Optional[str] = None
+                best_mtime = -1.0
+                for suffix in rel_suffixes:
+                    rel_path = os.path.join(cand_path, suffix)
+                    try:
+                        st = os.stat(rel_path)
+                        if st.st_mtime > best_mtime:
+                            best_mtime = st.st_mtime
+                            best_path = rel_path
+                    except OSError:
+                        continue
+                if best_path is not None and (now - best_mtime) <= max_age_s:
+                    candidates.append((best_mtime, name, best_path))
+    except OSError:
+        return []
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return [(cand_cid, Path(path)) for _, cand_cid, path in candidates[:limit]]
+
+
 def _fallback_brain_lineage(
     brain_dirs: List[Path],
     cid: str,
 ) -> Tuple[Optional[str], Optional[str], int]:
-    """WAL-lag fallback inspecting session metadata, first 5 transcript lines, and parent tail."""
+    """WAL-lag fallback inspecting session metadata, early transcript headers, and recent parent transcripts."""
     for b_dir in brain_dirs:
-        convo_dir = b_dir / cid
-        if not convo_dir.is_dir():
+        if not b_dir.is_dir():
             continue
+        convo_dir = b_dir / cid
         parent_cid: Optional[str] = None
         agent_name: Optional[str] = None
         depth = 0
 
-        for meta_name in (".metadata", "metadata.json", "session_meta.json", "meta.json"):
-            mp = convo_dir / meta_name
-            try:
-                if mp.is_file() and 0 < mp.stat().st_size <= 65_536:
-                    data = json.loads(mp.read_text(encoding="utf-8", errors="replace"))
-                    if isinstance(data, dict):
-                        if not parent_cid:
-                            raw_p = (
-                                data.get("parent_conversation_id")
-                                or data.get("parentConversationId")
-                                or data.get("parentId")
-                                or data.get("parent_id")
-                            )
-                            if isinstance(raw_p, str) and raw_p.strip():
-                                parent_cid = raw_p.strip()
-                        if not agent_name:
-                            for ak in ("agent_name", "agentName", "subagent_role", "subagentRole", "subagentType", "typeName", "role"):
-                                raw_a = data.get(ak)
-                                if isinstance(raw_a, str) and raw_a.strip() and raw_a.strip().lower() != "subagent":
-                                    agent_name = raw_a.strip()
-                                    break
-                        raw_d = data.get("nesting_depth") if data.get("nesting_depth") is not None else data.get("nestingDepth")
-                        if isinstance(raw_d, (int, float)) and int(raw_d) > 0:
-                            depth = int(raw_d)
-            except (OSError, json.JSONDecodeError, ValueError, TypeError):
-                pass
-
-        if not parent_cid or not agent_name:
-            for rel in (
-                convo_dir / ".system_generated" / "logs" / "transcript_full.jsonl",
-                convo_dir / "transcript_full.jsonl",
-                convo_dir / ".system_generated" / "logs" / "transcript.jsonl",
-                convo_dir / "transcript.jsonl",
-            ):
-                if not rel.is_file():
-                    continue
+        if convo_dir.is_dir():
+            for meta_name in (".metadata", "metadata.json", "session_meta.json", "meta.json"):
+                mp = convo_dir / meta_name
                 try:
-                    with open(rel, "r", encoding="utf-8", errors="replace") as f:
-                        lines_read = 0
-                        while lines_read < 5:
-                            raw_line = f.readline(65536)
-                            if not raw_line:
-                                break
-                            stripped = raw_line.strip()
-                            if not stripped:
-                                continue
-                            lines_read += 1
-                            line_source = ""
-                            line_type = ""
-                            content = stripped
-                            if stripped.startswith("{"):
-                                try:
-                                    obj = json.loads(stripped)
-                                except (json.JSONDecodeError, ValueError):
-                                    obj = None
-                                if isinstance(obj, dict):
-                                    line_source = str(obj.get("source") or "").strip().upper()
-                                    line_type = str(obj.get("type") or "").strip().upper()
-                                    meta = obj.get("_meta") if isinstance(obj.get("_meta"), dict) else {}
-                                    if not parent_cid:
-                                        raw_p = (
-                                            obj.get("parent_conversation_id")
-                                            or obj.get("parentConversationId")
-                                            or meta.get("antigravity.google/root_conversation_id")
-                                            or obj.get("root_conversation_id")
-                                        )
-                                        if isinstance(raw_p, str) and raw_p.strip():
-                                            parent_cid = raw_p.strip()
-                                    if not agent_name:
-                                        for ak in ("agent_name", "agentName", "subagentType", "subagentRole"):
-                                            raw_a = obj.get(ak)
-                                            if isinstance(raw_a, str) and raw_a.strip():
-                                                agent_name = raw_a.strip()
-                                                break
-                                    content = str(obj.get("content") or "")
+                    if mp.is_file() and 0 < mp.stat().st_size <= 65_536:
+                        data = json.loads(mp.read_text(encoding="utf-8", errors="replace"))
+                        if isinstance(data, dict):
                             if not parent_cid:
-                                m_send = _MESSAGE_SENDER_RE.search(content or stripped)
-                                if m_send and m_send.group(1).strip() != cid:
-                                    parent_cid = m_send.group(1).strip()
-                            if (
-                                not agent_name
-                                and content
-                                and line_type != "PLANNER_RESPONSE"
-                                and (line_source in ("SYSTEM", "SYSTEM_SDK") or bool(parent_cid))
-                                and not _is_sdk_injection_text(content)
-                            ):
-                                extracted = extract_role_from_text(content)
-                                if extracted:
-                                    agent_name = extracted
-                except OSError:
+                                raw_p = (
+                                    data.get("parent_conversation_id")
+                                    or data.get("parentConversationId")
+                                    or data.get("parentId")
+                                    or data.get("parent_id")
+                                )
+                                if isinstance(raw_p, str) and raw_p.strip():
+                                    parent_cid = raw_p.strip()
+                            if not agent_name:
+                                for ak in ("agent_name", "agentName", "subagent_role", "subagentRole", "subagentType", "typeName", "role"):
+                                    raw_a = data.get(ak)
+                                    if isinstance(raw_a, str) and raw_a.strip() and raw_a.strip().lower() != "subagent":
+                                        agent_name = raw_a.strip()
+                                        break
+                            raw_d = data.get("nesting_depth") if data.get("nesting_depth") is not None else data.get("nestingDepth")
+                            if isinstance(raw_d, (int, float)) and int(raw_d) > 0:
+                                depth = int(raw_d)
+                except (OSError, json.JSONDecodeError, ValueError, TypeError):
                     pass
-                if parent_cid and agent_name:
-                    break
+
+            if not parent_cid or not agent_name:
+                for rel in (
+                    convo_dir / ".system_generated" / "logs" / "transcript_full.jsonl",
+                    convo_dir / "transcript_full.jsonl",
+                    convo_dir / ".system_generated" / "logs" / "transcript.jsonl",
+                    convo_dir / "transcript.jsonl",
+                ):
+                    if not rel.is_file():
+                        continue
+                    try:
+                        with open(rel, "r", encoding="utf-8", errors="replace") as f:
+                            lines_read = 0
+                            while lines_read < 5:
+                                raw_line = f.readline(65536)
+                                if not raw_line:
+                                    break
+                                stripped = raw_line.strip()
+                                if not stripped:
+                                    continue
+                                lines_read += 1
+                                line_source = ""
+                                line_type = ""
+                                content = stripped
+                                if stripped.startswith("{"):
+                                    try:
+                                        obj = json.loads(stripped)
+                                    except (json.JSONDecodeError, ValueError):
+                                        obj = None
+                                    if isinstance(obj, dict):
+                                        line_source = str(obj.get("source") or "").strip().upper()
+                                        line_type = str(obj.get("type") or "").strip().upper()
+                                        meta = obj.get("_meta") if isinstance(obj.get("_meta"), dict) else {}
+                                        if not parent_cid:
+                                            raw_p = (
+                                                obj.get("parent_conversation_id")
+                                                or obj.get("parentConversationId")
+                                                or meta.get("antigravity.google/root_conversation_id")
+                                                or obj.get("root_conversation_id")
+                                            )
+                                            if isinstance(raw_p, str) and raw_p.strip():
+                                                parent_cid = raw_p.strip()
+                                        if not agent_name:
+                                            for ak in ("agent_name", "agentName", "subagentType", "subagentRole"):
+                                                raw_a = obj.get(ak)
+                                                if isinstance(raw_a, str) and raw_a.strip():
+                                                    agent_name = raw_a.strip()
+                                                    break
+                                        content = str(obj.get("content") or "")
+                                if not parent_cid:
+                                    m_send = _MESSAGE_SENDER_RE.search(content or stripped)
+                                    if m_send and m_send.group(1).strip() != cid:
+                                        parent_cid = m_send.group(1).strip()
+                                if (
+                                    not agent_name
+                                    and content
+                                    and line_type != "PLANNER_RESPONSE"
+                                    and (line_source in ("SYSTEM", "SYSTEM_SDK") or bool(parent_cid))
+                                    and not _is_sdk_injection_text(content)
+                                ):
+                                    extracted = extract_role_from_text(content)
+                                    if extracted:
+                                        agent_name = extracted
+                    except OSError:
+                        pass
+                    if parent_cid and agent_name:
+                        break
 
         if parent_cid and not agent_name:
             parent_t, _ = find_transcript_path(parent_cid, brain_dir=b_dir)
             if parent_t is not None and parent_t.is_file():
-                try:
-                    with open(parent_t, "rb") as pf:
-                        pf.seek(0, os.SEEK_END)
-                        sz = pf.tell()
-                        offset = max(0, sz - 262_144)
-                        pf.seek(offset, os.SEEK_SET)
-                        chunk = pf.read().decode("utf-8", errors="replace")
-                    raw_lines = chunk.splitlines()
-                    if offset > 0 and raw_lines:
-                        raw_lines = raw_lines[1:]
-                    tail_steps: List[Dict[str, Any]] = []
-                    for ln in raw_lines:
-                        s = ln.strip()
-                        if s.startswith("{"):
-                            try:
-                                parsed = json.loads(s)
-                                if isinstance(parsed, dict):
-                                    tail_steps.append(parsed)
-                            except (json.JSONDecodeError, ValueError):
-                                pass
-                    spawned = extract_spawned_subagents(tail_steps, parent_cid=parent_cid)
+                spawned = extract_spawned_subagents(_read_transcript_tail_steps(parent_t), parent_cid=parent_cid)
+                cand_name = spawned.get(cid)
+                if cand_name and cand_name != "subagent":
+                    agent_name = cand_name
+
+        if not parent_cid:
+            for cand_cid, parent_t in _find_recent_parent_transcripts(b_dir, cid):
+                spawned = extract_spawned_subagents(_read_transcript_tail_steps(parent_t), parent_cid=cand_cid)
+                if cid in spawned:
+                    parent_cid = cand_cid
                     cand_name = spawned.get(cid)
-                    if cand_name and cand_name != "subagent":
+                    if cand_name and cand_name != "subagent" and not agent_name:
                         agent_name = cand_name
-                except OSError:
-                    pass
+                    break
 
         if parent_cid or agent_name:
             eff_depth = depth if depth > 0 else (1 if parent_cid else 0)

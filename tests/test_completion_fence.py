@@ -1322,6 +1322,80 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
         detected = detect_project_test_runner(self.cwd)
         self.assertEqual(detected, "cargo test")
 
+    def test_sync_transcript_evidence_and_commit_gate_recovery(self):
+        """RC-1: sync_transcript_test_evidence recovers omitted PostToolUse test runs before Stop and git commit."""
+        from harness.hooks.fence_tasks import sync_transcript_test_evidence
+
+        conv_id = "test-transcript-commit-gate"
+        record_edit("src/core.py", conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd)
+        st = load_state(conv_id=conv_id, state_dir=self.state_dir)
+        st["last_dirtied_at"] = "2026-12-01T09:00:00Z"
+        save_state(st, conv_id=conv_id, state_dir=self.state_dir)
+
+        t_path = Path(self.temp_dir.name) / "transcript.jsonl"
+        t_path.write_text(
+            "\n".join([
+                json.dumps({"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-01T09:00:00Z"}),
+                json.dumps({
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pnpm test:full"}}],
+                    "created_at": "2026-12-01T09:00:01Z",
+                }),
+                json.dumps({
+                    "step_index": 2,
+                    "type": "GENERIC",
+                    "status": "DONE",
+                    "content": "Command exited with code 0.",
+                    "created_at": "2026-12-01T09:00:02Z",
+                }),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+
+        # PreToolUse for git commit recovers full test verification from transcriptPath
+        commit_payload = {
+            "hookEvent": "PreToolUse",
+            "conversationId": conv_id,
+            "transcriptPath": str(t_path),
+            "cwd": str(self.cwd),
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m 'test'"}},
+        }
+        buf = io.StringIO()
+        with patch.dict(os.environ, {"AGYIS_NO_MUTATION": "1", "PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+            with patch("sys.stdin", io.StringIO(json.dumps(commit_payload))), patch("sys.stdout", buf):
+                completion_fence_hook.main()
+        out = json.loads(buf.getvalue().strip())
+        self.assertEqual(out.get("decision"), "allow")
+        self.assertEqual(load_state(conv_id=conv_id, state_dir=self.state_dir)["verified_tier"], "full")
+        self.assertFalse(sync_transcript_test_evidence(conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd, payload={"transcriptPath": str(t_path)}))
+
+    def test_synthetic_turn_id_invocation_num_fallback_and_patch_scratch(self):
+        """RC-2 & RC-3: .patch filenames never mutate, and invocationNum acts as synthetic turn boundary fallback."""
+        from harness.hooks.fence_tasks import resolve_turn_id
+
+        conv_id = "test-inv-fallback"
+        # .patch removal must not dirty
+        self.assertFalse(
+            completion_fence_hook.check_shell_command_mutation(
+                "rm -f /tmp/brain/123/scratch/ws1.patch",
+                cwd=self.cwd,
+                conv_id=conv_id,
+                state_dir=self.state_dir,
+            )
+        )
+        # invocationNum fallback when turnId and transcriptPath are omitted
+        self.assertEqual(resolve_turn_id({"invocationNum": 3}, conv_id=conv_id), "invocation:3")
+        record_edit("src/app.py", conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd, turn_id="invocation:3")
+        self.assertEqual(
+            evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd, payload={"invocationNum": 3})["decision"],
+            "continue",
+        )
+        self.assertEqual(
+            evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd, payload={"invocationNum": 4})["decision"],
+            "allow",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

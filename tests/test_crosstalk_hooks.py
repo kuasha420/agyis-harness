@@ -540,6 +540,84 @@ class TestFenceDispatchSplit(unittest.TestCase):
             self.assertIn("Unsafe (v2) Origin", umd_bad)
             self.assertNotIn("conversation://", umd_bad)
 
+    def test_outbound_crosstalk_ledger_never_bypasses_gate2(self) -> None:
+        """Passive outbound_*.json ledgers must never bypass Gate 2 on code_dirty or legacy dispatches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "ws"
+            state_dir = root / "state"
+            xt_dir = ws / ".agents" / "artifacts" / "crosstalk"
+            tw_dir = ws / ".agents" / "teamwork" / "worker-1"
+            xt_dir.mkdir(parents=True)
+            tw_dir.mkdir(parents=True)
+            state_dir.mkdir()
+
+            (ws / "plan.md").write_text("# Plan", encoding="utf-8")
+            from harness.subagents.routing import build_stage_transition_payload
+            (ws / "psl_stage_transition_payload.json").write_text(
+                json.dumps(build_stage_transition_payload(
+                    task_id="T-OUT-1", phase="Phase 1", stage="BUILD", status="PASS",
+                    plan_path=str(ws / "plan.md"), exit_code=0, total_tests=1, passed_tests=1, failed_tests=0,
+                )),
+                encoding="utf-8",
+            )
+
+            conv_id = "cid-origin-gate2"
+            # Legacy and modern outbound_*.json audit ledgers remain consumed=False forever
+            (xt_dir / "outbound_cid-target-1.json").write_text(
+                json.dumps({
+                    "from_cid": conv_id,
+                    "to_cid": "cid-target-1",
+                    "direction": "outbound",
+                    "kind": "outbound_ledger",
+                    "consumed": False,
+                }),
+                encoding="utf-8",
+            )
+            (xt_dir / f"outbound_{conv_id}.json").write_text(
+                json.dumps({"consumed": False}),
+                encoding="utf-8",
+            )
+
+            self.assertFalse(fence_dispatch._has_crosstalk_handoff(ws, conv_id=conv_id))
+            self.assertFalse(fence_dispatch._has_crosstalk_handoff(ws, conv_id="default"))
+
+            with mock.patch.dict(os.environ, _isolated_env(state_dir, AGYIS_SYNTHETIC_TEST="1"), clear=True):
+                stop_legacy = fence_dispatch._evaluate_orchestrator_stop(
+                    {"code_dirty": True, "spec_dirty": False},
+                    ws,
+                    conv_id,
+                    state_dir,
+                    None,
+                    {"conversationId": conv_id},
+                )
+            self.assertEqual(stop_legacy["decision"], "continue")
+            self.assertIn("Gate 2", stop_legacy["reason"])
+
+            # Even if an unconsumed inbound_*.json exists, local code_dirty work still requires Gate 2
+            (xt_dir / "inbound_cid-target-2.json").write_text(
+                json.dumps({
+                    "from_cid": conv_id,
+                    "to_cid": "cid-target-2",
+                    "direction": "inbound",
+                    "kind": "inbound_baton",
+                    "consumed": False,
+                }),
+                encoding="utf-8",
+            )
+            self.assertTrue(fence_dispatch._has_crosstalk_handoff(ws, conv_id=conv_id))
+            with mock.patch.dict(os.environ, _isolated_env(state_dir, AGYIS_SYNTHETIC_TEST="1"), clear=True):
+                stop_dirty = fence_dispatch._evaluate_orchestrator_stop(
+                    {"code_dirty": True, "spec_dirty": False},
+                    ws,
+                    conv_id,
+                    state_dir,
+                    None,
+                    {"conversationId": conv_id},
+                )
+            self.assertEqual(stop_dirty["decision"], "continue")
+            self.assertIn("Gate 2", stop_dirty["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()
