@@ -177,7 +177,7 @@ def _write_status_data(payload: Dict[str, Any], root: Optional[Path] = None) -> 
     try:
         _atomic_write_text(st_p, json.dumps(payload, indent=2) + "\n")
     except OSError as exc:
-        sys.stderr.write(f"[!] Warning: Could not update daemon status file {st_p}: {exc}\n")
+        sys.stderr.write(theme.badge("WARN", f"Warning: Could not update daemon status file {st_p}: {exc}", stream=sys.stderr) + "\n")
 
 
 def get_daemon_status(root: Optional[Path] = None) -> Dict[str, Any]:
@@ -347,7 +347,7 @@ def _run_worker(root: Optional[Path] = None) -> int:
         for state_p in (pid_p, log_p, sock_path, get_status_file(root), lock_path):
             _reject_symlink(state_p)
     except OSError as exc:
-        sys.stderr.write(f"[!] {exc}\n")
+        sys.stderr.write(theme.badge("FAIL", str(exc), stream=sys.stderr) + "\n")
         return 1
 
     lock_f = open(lock_path, "a+", encoding="utf-8")
@@ -356,13 +356,13 @@ def _run_worker(root: Optional[Path] = None) -> int:
             fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             lock_f.close()
-            sys.stderr.write("[!] Another REA bridge daemon instance holds rea_daemon.lock.\n")
+            sys.stderr.write(theme.badge("FAIL", "Another REA bridge daemon instance holds rea_daemon.lock.", stream=sys.stderr) + "\n")
             return 1
 
     rea_bin = find_rea_binary() or shutil.which("rea")
     if not rea_bin:
         lock_f.close()
-        sys.stderr.write("[!] 'rea' binary not found in PATH.\n")
+        sys.stderr.write(theme.badge("FAIL", "'rea' binary not found in PATH.", stream=sys.stderr) + "\n")
         return 1
 
     env = _prepare_daemon_env(root)
@@ -512,7 +512,7 @@ def _run_worker(root: Optional[Path] = None) -> int:
                 return child.returncode or 0
 
             except Exception as exc:
-                log_f.write(f"[!] REA Daemon Exception: {exc}\n")
+                log_f.write(theme.badge("FAIL", f"REA Daemon Exception: {exc}", stream=log_f) + "\n")
                 log_f.flush()
                 if child and child.poll() is None:
                     _kill_process_group_safe(child.pid, signal.SIGTERM)
@@ -605,7 +605,7 @@ def start_daemon(
         configure_rea_mcp_server()
     except (OSError, ValueError, RuntimeError) as exc:
         mcp_warning = f"Warning: Failed to configure REA MCP server entry: {exc}"
-        sys.stderr.write(f"[!] {mcp_warning}\n")
+        sys.stderr.write(theme.badge("WARN", mcp_warning, stream=sys.stderr) + "\n")
 
     res: Dict[str, Any] = {
         "success": True,
@@ -643,19 +643,19 @@ def query_daemon_tool(
             with cli.makefile("r", encoding="utf-8", errors="replace") as reader:
                 raw = reader.readline()
     except OSError as exc:
-        sys.stderr.write(f"[!] Warning: REA daemon socket query ({tool_name}) failed: {exc}; falling back to CLI.\n")
+        sys.stderr.write(theme.badge("WARN", f"Warning: REA daemon socket query ({tool_name}) failed: {exc}; falling back to CLI.", stream=sys.stderr) + "\n")
         return None
     if not raw:
-        sys.stderr.write(f"[!] Warning: REA daemon returned empty response for {tool_name}; falling back to CLI.\n")
+        sys.stderr.write(theme.badge("WARN", f"Warning: REA daemon returned empty response for {tool_name}; falling back to CLI.", stream=sys.stderr) + "\n")
         return None
     try:
         resp = json.loads(raw)
     except json.JSONDecodeError as exc:
-        sys.stderr.write(f"[!] Warning: REA daemon returned invalid JSON for {tool_name}: {exc}; falling back to CLI.\n")
+        sys.stderr.write(theme.badge("WARN", f"Warning: REA daemon returned invalid JSON for {tool_name}: {exc}; falling back to CLI.", stream=sys.stderr) + "\n")
         return None
     if not isinstance(resp, dict) or "error" in resp:
         err_detail = resp.get("error") if isinstance(resp, dict) else type(resp).__name__
-        sys.stderr.write(f"[!] Warning: REA daemon RPC error for {tool_name}: {err_detail}; falling back to CLI.\n")
+        sys.stderr.write(theme.badge("WARN", f"Warning: REA daemon RPC error for {tool_name}: {err_detail}; falling back to CLI.", stream=sys.stderr) + "\n")
         return None
     result = resp.get("result")
     return result if isinstance(result, dict) else {"value": result}
@@ -696,13 +696,13 @@ def cmd_daemon(args: argparse.Namespace) -> int:
 
         if res.get("success"):
             if res.get("already_running"):
-                print(f"[*] {res['message']}")
+                print(theme.badge("INFO", str(res["message"])))
             else:
-                print(f"[+] {res['message']}")
+                print(theme.badge("PASS", str(res["message"])))
                 print(f"    - Logs: {res.get('log_file')}")
             return 0
         else:
-            print(f"[!] Error starting daemon: {res.get('error')}", file=sys.stderr)
+            print(theme.badge("FAIL", f"Error starting daemon: {res.get('error')}", stream=sys.stderr), file=sys.stderr)
             return 1
 
     if action == "stop":
@@ -711,10 +711,10 @@ def cmd_daemon(args: argparse.Namespace) -> int:
             print(json.dumps(res, indent=2))
             return 0 if res.get("success") else 1
 
-        print(f"[+] {res['message']}")
+        print(theme.badge("PASS", str(res["message"])))
         return 0
 
-    print(f"[!] Unknown daemon action '{action}'. Use 'status', 'start', or 'stop'.", file=sys.stderr)
+    print(theme.badge("FAIL", f"Unknown daemon action '{action}'. Use 'status', 'start', or 'stop'.", stream=sys.stderr), file=sys.stderr)
     return 1
 
 

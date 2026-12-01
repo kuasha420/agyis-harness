@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -106,16 +107,102 @@ def _handle_action(
         return {"status": "ok", "state": clear_spec_dirty(conv_id=conv_id, state_dir=state_dir)}
     if action == "reset":
         return {"status": "ok", "state": reset_state(conv_id=conv_id, state_dir=state_dir)}
-    return evaluate_stop(conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, brain_dir=brain_dir, payload=payload)
+    return _evaluate_stop_with_evasion(conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, brain_dir=brain_dir, payload=payload)
+
+
+def _check_assertion_evasion_smells(effective_cwd: Path | str | None) -> list:
+    """Run SM006 diff-based assertion evasion check when not explicitly bypassed."""
+    if os.environ.get("AGYIS_ANTI_SYNTHETIC_BYPASS") == "1" or os.environ.get("PSL_FENCE_BYPASS") == "1":
+        return []
+    try:
+        from harness.doctor.assertion_evasion import audit_workspace_assertion_evasion
+        return audit_workspace_assertion_evasion(workspace_root=effective_cwd)
+    except Exception as exc:
+        sys.stderr.write(f"[AGYIS FENCE] Warning: Assertion evasion check failed: {exc}\n")
+        return []
+
+
+def _evaluate_stop_with_evasion(
+    conv_id: str = "default",
+    state_dir: Path | None = None,
+    cwd: Path | str | None = None,
+    turn_id: str | None = None,
+    brain_dir: Path | str | None = None,
+    payload: dict | None = None,
+) -> dict:
+    """Delegate to evaluate_stop and enforce SM006 diff assertion-evasion check on test edits."""
+    res = evaluate_stop(conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, brain_dir=brain_dir, payload=payload)
+    if res.get("decision") != "allow":
+        return res
+    if os.environ.get("PSL_COMPLETION_FENCE_DISABLED", "").lower() in ("1", "true", "yes"):
+        return res
+    if payload and (payload.get("continuationActive") or payload.get("error")):
+        return res
+
+    state = load_state(conv_id=conv_id, state_dir=state_dir)
+    candidate_files = list(dict.fromkeys(
+        state.get("turn_modified_files", []) + state.get("last_modified_files", []) + state.get("session_modified_files", [])
+    ))
+    if not any(is_test_file(f) or f == "<shell-mutation>" for f in candidate_files):
+        return res
+
+    effective_cwd = cwd if cwd is not None else state.get("cwd")
+    smells = _check_assertion_evasion_smells(effective_cwd)
+    if not smells:
+        return res
+
+    hard = [s for s in smells if getattr(s, "severity", "").lower() in ("hard_rejection", "error", "reject", "hard_reject")]
+    for w in smells:
+        if w not in hard:
+            sys.stderr.write(f"[AGYIS FENCE] Warning ({w.rule_id}): {w.message} in {w.file_path}:{w.line_number}\n")
+    if not hard:
+        return res
+
+    first = hard[0]
+    block_count = state.get("block_count", 0)
+    if block_count < 2:
+        state["block_count"] = block_count + 1
+        save_state(state, conv_id=conv_id, state_dir=state_dir)
+        return {
+            "decision": "continue",
+            "reason": (
+                f"Anti-Synthetic Assertion Evasion Blocked ({first.rule_id} / assertion-evasion): "
+                f"{first.message} in {first.file_path}:{first.line_number}. "
+                "Restore deleted/weakened assertions or update the SUT alongside deliberate test changes "
+                "(or document '# agyis: no-smell SM006')."
+            ),
+        }
+
+    state["turn_mutated"] = False
+    state["turn_modified_files"] = []
+    state["block_count"] = 0
+    save_state(state, conv_id=conv_id, state_dir=state_dir)
+    sys.stderr.write("[AGYIS FENCE] Anti-deadlock valve tripped after 2 assertion-evasion blocks.\n")
+    return res
 
 
 def _handle_pre_tool_commit_gate(cmd: str, payload: dict, conv_id: str, state_dir: Path | None, cwd: Path | str | None) -> dict | None:
-    """Enforces full test suite and micro-mutation verification before git commit / PR commands."""
+    """Enforces full test suite, micro-mutation, and assertion-evasion checks before git commit / PR commands."""
     if is_commit_or_pr_command(cmd):
         sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     effective_cwd = cwd if cwd is not None else state.get("cwd")
-    return evaluate_commit_gate(state=state, effective_cwd=effective_cwd, payload=payload, cmd=cmd)
+    gate_res = evaluate_commit_gate(state=state, effective_cwd=effective_cwd, payload=payload, cmd=cmd)
+    if gate_res is not None:
+        return gate_res
+    if is_commit_or_pr_command(cmd):
+        smells = _check_assertion_evasion_smells(effective_cwd)
+        hard = [s for s in smells if getattr(s, "severity", "").lower() in ("hard_rejection", "error", "reject", "hard_reject")]
+        if hard:
+            first = hard[0]
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"Anti-Synthetic Assertion Evasion Blocked ({first.rule_id} / assertion-evasion): "
+                    f"{first.message} in {first.file_path}:{first.line_number}."
+                ),
+            }
+    return None
 
 
 def _is_pre_tool_denied_by_guards(
@@ -377,7 +464,7 @@ def main() -> None:
         result = {"status": "ok", "matched": matched, "state": load_state(conv_id=conv_id, state_dir=state_dir), "decision": "allow"}
     else:
         result = strip_wire_keys(
-            evaluate_stop(conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, brain_dir=brain_dir, payload=payload),
+            _evaluate_stop_with_evasion(conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, brain_dir=brain_dir, payload=payload),
             allowed_keys=STOP_WIRE_KEYS,
         )
     print(json.dumps(result))

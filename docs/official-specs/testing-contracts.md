@@ -9,7 +9,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Scope**: Project-Internal Test Standards & Product-Delivered Testing Invariants  
-**Last Updated**: 2026-12-01 (`v1.2.4`)  
+**Last Updated**: 2026-12-01 (`v1.2.5`)  
 
 ---
 
@@ -37,7 +37,7 @@ All unit, integration, and replay tests inside `tests/` must adhere to five inva
 - Fixtures must allocate isolated temporary directories (`tempfile.TemporaryDirectory()`) and clean up on teardown.
 
 ### B. The Sub-Second Benchmark Invariant (`PSL-INV-001`)
-- Individual component test modules must execute cleanly in **under 1.0 second**, while the macro repository suite across **137** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules (`141` total, **2,803** tests) executes hermetically (`./agyis test` or `python3 -m harness.cli test`) with zero external service dependencies.
+- Individual component test modules must execute cleanly in **under 1.0 second**, while the macro repository suite across **146** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules (`150` total, **2,848** tests) executes hermetically (`./agyis test` or `python3 -m harness.cli test`) with zero external service dependencies.
 - Unbounded sleeps, slow model invocations, and whole-filesystem sweeps are strictly prohibited in unit and integration tests.
 - Hook dispatch overhead remains sub-millisecond in steady state (verified at `<0.25 ms` / `241.3 us` on `50 KB` payloads for the 2 KB output compactor).
 
@@ -51,13 +51,13 @@ Every lifecycle hook must be validated against Antigravity's camelCase protojson
 - Defensive hooks include regression replay cases derived from historical failure trajectories recorded in `data/telemetry.db` (e.g., [test_command_safety.py](../../tests/test_command_safety.py) replays the PEP 701 f-string syntax trap to guarantee CPython >= 3.12 sanitization).
 
 ### E. Suite Layout & Execution Commands
-The `tests/` tree comprises **137** `tests/test_*.py` + **4** `tests/e2e/test_*.py` hermetic modules (`141` total, **2,803** tests) covering hooks, CLI commands, subagent contracts, delivery, cleanroom verification, and empirical pipeline stages (representative suites):
+The `tests/` tree comprises **146** `tests/test_*.py` + **4** `tests/e2e/test_*.py` hermetic modules (`150` total, **2,848** tests) covering hooks, CLI commands, subagent contracts, delivery, cleanroom verification, and empirical pipeline stages (representative suites):
 ```text
 tests/
 ├── test_agent_scaffold.py           # Agent scaffolding, workspace discovery, YAML frontmatter
 ├── test_anti_drift.py               # Plan boundary enforcement, native plan-mode lock, exemptions
 ├── test_anti_loop.py                # Repeat thresholds, reactive wait invariant, Issue #41 manage_task advisory
-├── test_cli.py                      # 31-command CLI dispatcher, 32 subparsers, lazy pipeline loading
+├── test_cli.py                      # 32-command CLI dispatcher, 33 subparsers, lazy pipeline loading
 ├── test_command_safety.py           # Dangerous patterns, TUI blocks, hermetic CPython, grep rewrite
 ├── test_command_safety_remote.py    # Remote grep rewrite, ControlMaster multiplexing, SSH timeouts
 ├── test_completion_fence.py         # Decoupled code_dirty/spec_dirty gating, exemptions, 2-block safety valve
@@ -69,7 +69,7 @@ tests/
 ├── test_psl_doctor.py               # 3-tier matrix auditing, uv auto-healing, distro detection
 ├── test_redaction.py                # Private key scrub, API tokens, path anonymization
 ├── test_remote_runner.py            # SSH runner, stdin script streaming, compact triage reports
-├── test_skills.py                   # Skill discovery, <24,576 B cap, >100 L ToC, specialist-roles (35 skills)
+├── test_skills.py                   # Skill discovery, <24,576 B cap, >100 L ToC, specialist-roles (36 skills)
 ├── test_subagent_context.py         # Microsecond token estimation, health zones (healthy/amber/red)
 ├── test_subagents.py                # 1x-quota role playbooks (0 custom .md agents), 7 bundles, <=20 v2.34+ validator
 ├── test_telemetry_sync.py           # Bi-directional sync, chunked push, anti-echo filter, ADR-014

@@ -14,6 +14,11 @@ description: >-
 
 This skill establishes empirical, tool-native runbooks for media stream acquisition and video transformation within Google Antigravity environments.
 
+## Table of Contents
+1. [Stream Acquisition (`yt-dlp`) Escalation Ladder](#1-stream-acquisition-yt-dlp-escalation-ladder)
+2. [Native Media Transformation (`ffmpeg`)](#2-native-media-transformation-ffmpeg)
+3. [Tiered Native UX and Surface Adaptation](#3-tiered-native-ux-and-surface-adaptation)
+
 ---
 
 ## 1. Stream Acquisition (`yt-dlp`) Escalation Ladder
@@ -73,3 +78,14 @@ ffmpeg -encoders 2>/dev/null | grep nvenc
 ffmpeg -encoders 2>/dev/null | grep vaapi
 ```
 If available, substitute `-c:v h264_nvenc` or `-c:v h264_vaapi` for ultra-fast rendering.
+
+---
+
+## 3. Tiered Native UX and Surface Adaptation
+
+Report media pipeline status and artifact outputs via surface-aware `harness.ux` primitives:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[output](file:///.../output.mp4)` + `[Thread (<id>)](conversation://<id>)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode job summary (`Stream \| Codec \| Size \| Path`) | Plain path & `agy --conversation <id>` hints (no HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

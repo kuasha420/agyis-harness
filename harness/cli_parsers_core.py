@@ -147,6 +147,11 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
         action="store_true",
         help="Include static website/*.html surface checks during audit sync-check",
     )
+    p_audit.add_argument(
+        "--tests",
+        action="store_true",
+        help="Include AST/JS Mock Density Index (MDI) and anti-synthetic test smell metrics in audit aff",
+    )
     p_audit.add_argument("--db", type=str, default=None, help="Path to SQLite database")
     p_audit.add_argument("--conv-dir", type=str, default=None, help="Path to conversations directory containing .db files")
     p_audit.add_argument("--backfill", action="store_true", help="Force volume backfill from transcripts")
@@ -744,6 +749,11 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
         "--scaffold",
         action="store_true",
         help="Scaffold a typed .agents/ledger/obligation_ledger.json adhering to REA 6.9.0 schema",
+    )
+    p_verify.add_argument(
+        "--anti-synthetic",
+        action="store_true",
+        help="Verify test suites against anti-synthetic AST smells (SM001-SM005) and diff assertion evasion (SM006)",
     )
     p_verify.add_argument(
         "--workspace",

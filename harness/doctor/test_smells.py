@@ -22,8 +22,9 @@ import os
 from pathlib import Path
 import re
 import sys
-from typing import List, Optional, Tuple, Union
+from typing import List, Optional, Set, Tuple, Union
 
+from harness.doctor.assertion_evasion import audit_workspace_assertion_evasion
 from harness.doctor.python_smell_visitor import PythonTestSmellVisitor
 from harness.doctor.smell_models import (
     ADAPTER_DECORATORS,
@@ -57,6 +58,7 @@ from harness.doctor.smell_models import (
     _is_rule_suppressed,
     _is_trivial_call_assertion,
     _is_trivial_expression,
+    mask_js_strings_and_comments_preserve_lines,
     print_ansi_smell_report,
 )
 
@@ -104,6 +106,29 @@ __all__ = [
 ]
 
 
+_UI_FRAMEWORK_IMPORT_RE = re.compile(
+    r"""(?:from\s+['"]|require\s*\(\s*['"])(?:react|vue|svelte|solid-js|preact|@testing-library/|enzyme|[^'"]*\.(?:vue|svelte|tsx|jsx))""",
+    re.IGNORECASE,
+)
+_SM002_PRECEDING_RE = re.compile(
+    r"(?:\.|\?\.|<|\bnew|\bfunction(?:\s*\*)?|\bclass|\bextends|\bimplements|\btypeof|\binstanceof)$"
+)
+_NON_JSX_FACTORY_PREFIXES = (
+    "Create", "Build", "Make", "Get", "Set", "Fetch", "Load", "Parse", "Format",
+    "Validate", "Mock", "Stub", "Spy", "Setup", "Init", "Compute", "Calculate",
+    "Convert", "Transform", "Resolve", "Find", "Filter", "Merge", "Clone",
+    "Serialize", "Deserialize", "Encode", "Decode",
+)
+_NON_JSX_FACTORY_SUFFIXES = (
+    "Factory", "Builder", "Helper", "Validator", "Parser", "Serializer",
+    "Formatter", "Encoder", "Decoder", "Client", "Service", "Store",
+    "Manager", "Config", "Options", "Schema", "Error", "Exception",
+)
+_UI_NOUN_SUFFIXES = (
+    "Component", "Modal", "Dialog", "Form", "Card", "Button", "Page", "View", "Panel", "Widget",
+)
+
+
 class TSJSTestSmellScanner:
     """
     Fast lexical and AST-like scanner auditing TypeScript and JavaScript test suites.
@@ -117,6 +142,51 @@ class TSJSTestSmellScanner:
         self.smells: List[TestSmell] = []
         self.exemptions: List[BoundaryExemptionRecord] = []
         self.scanned_tests = 0
+        self._masked_file = self._mask_js_strings_and_comments_preserve_lines(content)
+        self._jsx_tags: Set[str] = set(re.findall(r"<\s*([A-Z][a-zA-Z0-9_]*)\b", self._masked_file))
+        self._has_ui_context = (
+            Path(file_path).suffix.lower() in {".tsx", ".jsx"}
+            or bool(self._jsx_tags)
+            or bool(_UI_FRAMEWORK_IMPORT_RE.search(content))
+        )
+        self._local_non_jsx_funcs = self._find_local_non_jsx_functions(self._masked_file)
+
+    @classmethod
+    def _find_local_non_jsx_functions(cls, masked_code: str) -> Set[str]:
+        """Identify PascalCase `function Foo(...) { ... }` helpers in file whose body contains no JSX."""
+        non_jsx: Set[str] = set()
+        for m in re.finditer(r"\bfunction(?:\s*\*)?\s+([A-Z][a-zA-Z0-9_]*)\s*\([^)]*\)\s*\{", masked_code):
+            name = m.group(1)
+            end_idx = cls._find_block_end(masked_code, m.end() - 1, len(masked_code))
+            body = masked_code[m.end() : end_idx]
+            if not re.search(r"<\s*(?:[A-Za-z][A-Za-z0-9_.-]*|>)", body) and not re.search(
+                r"\b(?:createElement|jsx|jsxs)\s*\(", body
+            ):
+                non_jsx.add(name)
+        return non_jsx
+
+    @staticmethod
+    def _find_jsx_mount_spans(masked_block: str) -> List[Tuple[int, int]]:
+        """Return parenthesized argument spans of render/mount/createElement calls containing JSX or createElement."""
+        spans: List[Tuple[int, int]] = []
+        n = len(masked_block)
+        for m in re.finditer(r"\b(?:render|mount|shallow|renderHook|createElement|jsx|jsxs)\s*\(", masked_block):
+            open_idx = m.end() - 1
+            depth = 0
+            i = open_idx
+            while i < n:
+                ch = masked_block[i]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        inner = masked_block[open_idx + 1 : i]
+                        if re.search(r"<\s*(?:[A-Z][A-Za-z0-9_]*|>)|\b(?:createElement|jsx|jsxs)\s*\(", inner):
+                            spans.append((open_idx, i))
+                        break
+                i += 1
+        return spans
 
     @staticmethod
     def _find_block_end(content: str, open_brace_idx: int, hard_limit: int) -> int:
@@ -221,111 +291,7 @@ class TSJSTestSmellScanner:
     @staticmethod
     def _mask_js_strings_and_comments_preserve_lines(code: str) -> str:
         """Masks single/double/template string literals and JS comments while preserving line count."""
-        out: List[str] = []
-        i = 0
-        n = len(code)
-
-        def _consume_quoted(quote_char: str, pos: int) -> int:
-            out.append(" ")
-            pos += 1
-            while pos < n:
-                ch = code[pos]
-                if ch == "\\":
-                    out.append(" ")
-                    if pos + 1 < n:
-                        out.append("\n" if code[pos + 1] == "\n" else " ")
-                        pos += 2
-                    else:
-                        pos += 1
-                    continue
-                out.append("\n" if ch == "\n" else " ")
-                pos += 1
-                if ch == quote_char:
-                    break
-            return pos
-
-        def _consume_template(pos: int) -> int:
-            out.append(" ")
-            pos += 1
-            while pos < n:
-                ch = code[pos]
-                nxt = code[pos + 1] if pos + 1 < n else ""
-                if ch == "\\":
-                    out.append(" ")
-                    if pos + 1 < n:
-                        out.append("\n" if nxt == "\n" else " ")
-                        pos += 2
-                    else:
-                        pos += 1
-                    continue
-                if ch == "`":
-                    out.append(" ")
-                    return pos + 1
-                if ch == "$" and nxt == "{":
-                    out.extend((" ", " "))
-                    pos += 2
-                    depth = 1
-                    while pos < n and depth > 0:
-                        c = code[pos]
-                        c_nxt = code[pos + 1] if pos + 1 < n else ""
-                        if c in ("'", '"'):
-                            pos = _consume_quoted(c, pos)
-                        elif c == "`":
-                            pos = _consume_template(pos)
-                        elif c == "/" and c_nxt == "/":
-                            while pos < n and code[pos] != "\n":
-                                out.append(" ")
-                                pos += 1
-                        elif c == "/" and c_nxt == "*":
-                            out.extend((" ", " "))
-                            pos += 2
-                            while pos < n:
-                                if code[pos] == "*" and pos + 1 < n and code[pos + 1] == "/":
-                                    out.extend((" ", " "))
-                                    pos += 2
-                                    break
-                                out.append("\n" if code[pos] == "\n" else " ")
-                                pos += 1
-                        else:
-                            if c == "{":
-                                depth += 1
-                            elif c == "}":
-                                depth -= 1
-                            out.append("\n" if c == "\n" else " ")
-                            pos += 1
-                    continue
-                out.append("\n" if ch == "\n" else " ")
-                pos += 1
-            return pos
-
-        while i < n:
-            ch = code[i]
-            nxt = code[i + 1] if i + 1 < n else ""
-            if ch in ("'", '"'):
-                i = _consume_quoted(ch, i)
-                continue
-            if ch == "`":
-                i = _consume_template(i)
-                continue
-            if ch == "/" and nxt == "/":
-                while i < n and code[i] != "\n":
-                    out.append(" ")
-                    i += 1
-                continue
-            if ch == "/" and nxt == "*":
-                out.extend((" ", " "))
-                i += 2
-                while i < n:
-                    if code[i] == "*" and i + 1 < n and code[i + 1] == "/":
-                        out.extend((" ", " "))
-                        i += 2
-                        break
-                    out.append("\n" if code[i] == "\n" else " ")
-                    i += 1
-                continue
-            out.append(ch)
-            i += 1
-        return "".join(out)
+        return mask_js_strings_and_comments_preserve_lines(code)
 
     def scan(self) -> Tuple[List[TestSmell], List[BoundaryExemptionRecord], int]:
         """Executes lexical analysis on the test file."""
@@ -417,46 +383,48 @@ class TSJSTestSmellScanner:
 
         # SM002: Direct Component Function Calls vs Mounting
         # Detect Header(props) or Button({ onClick }) instead of render(<Header />)
-        # Exclude dot-preceded property calls like ApiClient.Connect(), Result.Ok(), DateTime.Now()
-        pascal_call_pattern = re.compile(r'(?<!\.)(?<!\?)(?<!new\s)(?<!<\s)\b([A-Z][a-zA-Z0-9]+)\s*\(')
-        sm002_lines = self._mask_js_strings_and_comments_preserve_lines(block_code).splitlines()
-        for offset, bline in enumerate(sm002_lines):
-            cur_line = start_line + offset
-            # Skip lines with mounting or standard react creation
-            if any(m in bline for m in ("render(", "mount(", "shallow(", "renderHook(", "createElement(", "jsx(", "jsxs(")):
+        masked_block = self._mask_js_strings_and_comments_preserve_lines(block_code)
+        mount_spans = self._find_jsx_mount_spans(masked_block)
+        block_jsx_tags = set(re.findall(r"<\s*([A-Z][a-zA-Z0-9_]*)\b", masked_block))
+        pascal_call_pattern = re.compile(r"\b([A-Z][a-zA-Z0-9]+)\s*\(")
+        for p_match in pascal_call_pattern.finditer(masked_block):
+            callee = p_match.group(1)
+            callee_start = p_match.start(1)
+            cur_line = start_line + masked_block[:callee_start].count("\n")
+
+            if callee in JS_BUILTIN_PASCAL_CASE or callee in block_jsx_tags or callee in self._jsx_tags:
                 continue
-
-            for p_match in pascal_call_pattern.finditer(bline):
-                callee = p_match.group(1)
-                callee_start = p_match.start(1)
-
-                # Check preceding token context on the line:
-                # Exclude static methods and chained calls preceded by '.' or '?.'
-                prefix = bline[:callee_start].rstrip()
-                if prefix.endswith(".") or prefix.endswith("?.") or prefix.endswith("new"):
+            if callee in self._local_non_jsx_funcs:
+                continue
+            prefix = masked_block[:callee_start].rstrip()
+            if _SM002_PRECEDING_RE.search(prefix):
+                continue
+            if any(s_idx <= callee_start <= e_idx for s_idx, e_idx in mount_spans):
+                continue
+            if not callee.endswith("Component"):
+                if not self._has_ui_context:
                     continue
-
-                if callee not in JS_BUILTIN_PASCAL_CASE:
-                    # Ensure it's not a JSX tag on the same line
-                    if f"<{callee}" in bline:
-                        continue
-                    if not _is_rule_suppressed("SM002", cur_line, start_line, end_line, self.pragmas):
-                        self.smells.append(
-                            TestSmell(
-                                file_path=self.file_path,
-                                line_number=cur_line,
-                                rule_id=SmellType.DIRECT_COMPONENT_CALL.value,
-                                severity=SmellSeverity.HARD_REJECTION.value,
-                                message=(
-                                    f"Direct component function call detected: Invoking '{callee}()' directly "
-                                    f"instead of mounting via render() / mount()."
-                                ),
-                                context_snippet=_get_context_snippet(self.lines, cur_line),
-                                test_name=test_name,
-                                remediation="Mount the component using @testing-library/react ('render(<Component />)') or @vue/test-utils ('mount(Component)').",
-                                metrics={"component": callee},
-                            )
-                        )
+                if callee.endswith(_NON_JSX_FACTORY_SUFFIXES):
+                    continue
+                if callee.startswith(_NON_JSX_FACTORY_PREFIXES) and not callee.endswith(_UI_NOUN_SUFFIXES):
+                    continue
+            if not _is_rule_suppressed("SM002", cur_line, start_line, end_line, self.pragmas):
+                self.smells.append(
+                    TestSmell(
+                        file_path=self.file_path,
+                        line_number=cur_line,
+                        rule_id=SmellType.DIRECT_COMPONENT_CALL.value,
+                        severity=SmellSeverity.HARD_REJECTION.value,
+                        message=(
+                            f"Direct component function call detected: Invoking '{callee}()' directly "
+                            f"instead of mounting via render() / mount()."
+                        ),
+                        context_snippet=_get_context_snippet(self.lines, cur_line),
+                        test_name=test_name,
+                        remediation="Mount the component using @testing-library/react ('render(<Component />)') or @vue/test-utils ('mount(Component)').",
+                        metrics={"component": callee},
+                    )
+                )
 
         # SM003: Fake Visual Regression Tests (Fake VRT)
         # expect(fs.existsSync('screenshot.png')).toBe(true)
@@ -658,6 +626,7 @@ def _audit_target_file_into_report(tf: Path, report: SmellAuditReport) -> None:
 def audit_workspace_test_smells(
     target_path: Optional[Union[str, Path]] = None,
     workspace_root: Optional[Union[str, Path]] = None,
+    include_assertion_evasion: bool = True,
 ) -> SmellAuditReport:
     """
     Scans a workspace or target directory for synthetic test smells across all test suites.
@@ -695,6 +664,10 @@ def audit_workspace_test_smells(
     # 2. Audit each test file
     for tf in target_files:
         _audit_target_file_into_report(tf, report)
+
+    if include_assertion_evasion:
+        for ev_smell in audit_workspace_assertion_evasion(workspace_root=root_dir, target_path=target_path):
+            (report.hard_rejections if ev_smell.severity == SmellSeverity.HARD_REJECTION.value else report.warnings).append(ev_smell)
 
     report.passed = len(report.hard_rejections) == 0
     return report

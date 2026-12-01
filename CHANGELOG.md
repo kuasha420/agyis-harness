@@ -17,6 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.5] - 2026-12-01
+
+### Features & Architecture
+- feat(summarize,skills,cli): add ranged streaming checkpoint & step summarizer (`/summarize` skill in `harness/skills/summarize/SKILL.md` with `.agents/skills/summarize` symlink, `harness/trajectory/checkpoint_summarizer.py`, and `harness/commands/summarize.py`, expanding to `36` modular skills and `32` logical CLI subcommands / `33` subparsers) supporting SQLite, `.pb`, and `transcript.jsonl` with selective `transcript_full.jsonl` hydration, secret/path redaction, and Desktop `<agent-embed>` / CLI adaptive UX (Track B)
+- feat(ux,skills,cli): ship Wave 3 tiered UX polish across `16/16` remaining modular skills (`agent-builder`, `audio-ops`, `code-review`, `db-ops`, `display-ops`, `git-worktree-ops`, `media-ops`, `psl-audit-toolkit`, `psl-harmonize`, `psl-test-harmonize`, `re-ops`, `remote-ops`, `sec-forensics`, `specialist-roles`, `storage-ops`, `subagent-router`), align `agyis doctor` single `--heal` and `psl_doctor` alias cleanup, fix `SIGPIPE` / `RE` badges and `harness/hooks/drift_validators.py`, and fix `#tool-dist-svg` rendering in `website/telemetry/telemetry.js` (Track C)
+- feat(verify,doctor,aff): close **Issue `#88`** with `agyis verify --anti-synthetic`, `agyis audit aff --tests` (`MDI` & smell fitness metrics), `SM006` Assertion Evasion detection (`harness/doctor/assertion_evasion.py`, `harness/doctor/smell_models.py`, `harness/doctor/test_smells.py`), and `SM002` masking improvements (Track D)
+- refactor(gui,hooks,aff,tests): decompose `evaluate_pre_invocation` (`harness/hooks/pre_invocation_hook.py`) and `read_db_trajectory_state` (`harness/trajectory/sqlite_reader.py`), extract `harness/gui/assets/{hud_deck,hud_inspector}.js` from `hud_rpc.js`, and modularize `tests/test_gui.py` into 5 focused suites (`test_gui_cdp.py`, `test_gui_cli.py`, `test_gui_hud_data_model.py`, `test_gui_hud_layout_and_checkpoints.py`, `test_gui_parity_and_hardening.py`) preserving `100.0/100` AFF fitness (`PSL-INV-008`)
+
+### Bug Fixes & Hardening
+- fix(gui,hooks): harden HUD payload injection, playback cleanup, status badges, and 1-based checkpoint indexing (`harness/gui/trajectory_hud.py`, `harness/gui/assets/playback_boot.js`), preserve `>512`-char command error context in `harness/hooks/anti_loop_hook.py`, handle multiline `_INLINE_FILE_WRITE_RE` payloads in `harness/hooks/drift_guards.py`, strip JS comments in `harness/runtime/aff_extract.py`, and resolve Node/git/redaction test flakes (Track D)
+- fix(onboard,cache): purge `.turbo/cache/` subpaths in `harness/delivery/cache.py` and enforce fail-closed `agyis onboard --refresh --verify` rollback when run without `--allow-dirty` (Track E; `Issue #91` and Horizon 3 remain scoped for `v1.3.0`)
+
+### Documentation & Tests
+- docs(release): reconcile `README.md`, `roadmap.md`, `CHANGELOG.md`, `docs/taxonomy/project-ledger.md`, `docs/{user_guide,developer_guide}.md`, `docs/adr/README.md`, `docs/runbooks/repo-onboarding.md`, `docs/official-specs/{cli-palette,cockpit-director,testing-contracts,platform-surface-mapping}.md`, `harness/rules/AGENTS.md`, `harness/skills/{psl-stack-python,subagent-router}/`, `website/**/*.html`, `website/cognitive/cognitive.js`, `website/data/{overview,manifest}.json`, and `v1.2.5` Open Graph cards (`2,848` hermetic tests across `150` modules, `32` logical CLI subcommands / `33` subparsers, `36` modular skills, `0` shipped custom `.md` agents)
+
+---
+
 ## [1.2.4] - 2026-12-01
 
 ### Features & Architecture
@@ -689,7 +706,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.4...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.5...HEAD
+[1.2.5]: https://github.com/kuasha420/agyis-harness/compare/v1.2.4...v1.2.5
 [1.2.4]: https://github.com/kuasha420/agyis-harness/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/kuasha420/agyis-harness/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/kuasha420/agyis-harness/compare/v1.2.1...v1.2.2

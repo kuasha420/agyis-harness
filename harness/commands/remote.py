@@ -22,7 +22,7 @@ def cmd_remote(args: argparse.Namespace) -> int:
     """Dispatches remote execution, script streaming, and triage subcommands."""
     sub = getattr(args, "remote_cmd", None)
     if not sub:
-        sys.stderr.write("Usage: agyis remote <exec|script|triage|socket> ...\n")
+        sys.stderr.write(theme.badge("FAIL", "Usage: agyis remote <exec|script|triage|socket> ...", stream=sys.stderr) + "\n")
         return 1
 
     from harness.remote import RemoteRunner, ScriptStreamer, RemoteTriage
@@ -56,7 +56,7 @@ def cmd_remote(args: argparse.Namespace) -> int:
     elif sub == "script":
         script_path = Path(args.script)
         if not script_path.exists():
-            sys.stderr.write(f"Error: Local script not found: {script_path}\n")
+            sys.stderr.write(theme.badge("FAIL", f"Local script not found: {script_path}", stream=sys.stderr) + "\n")
             return 1
 
         script_args = getattr(args, "args", [])

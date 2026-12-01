@@ -688,6 +688,30 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
     # crosstalk
     register_crosstalk_parser(subparsers)
 
+    # summarize
+    p_summarize = subparsers.add_parser(
+        "summarize",
+        help="Summarize conversation checkpoints and step ranges with selective hydration",
+        description="Ranged Streaming Checkpoint & Step Summarizer (/summarize)",
+    )
+    p_summarize.add_argument("conversation_id", nargs="?", default=None, help="Target conversation ID, .db, .jsonl, or .pb path")
+    p_summarize.add_argument("--cid", "--conversation-id", dest="cid", type=str, default=None, help="Target conversation ID, .db, .jsonl, or .pb path")
+    p_summarize.add_argument("--range", type=str, default=None, help="Inclusive step index range (e.g., 5..20, 10:, ..15, 7)")
+    p_summarize.add_argument("--checkpoint", type=str, default="all", help="Checkpoint epoch selector: all (default), latest, or 0-based index")
+    p_summarize.add_argument("--format", choices=["summary", "timeline", "brief"], default="summary", help="Output density format (default: summary)")
+    p_summarize.add_argument("--max-chars", type=int, default=4000, help="Hard character ceiling for summary output (default: 4000)")
+    p_summarize.add_argument("--surface", choices=["auto", "desktop", "cli"], default="auto", help="UX surface adaptation mode (default: auto)")
+    p_summarize.add_argument("--widget", action="store_true", help="Render Generative UI <agent-embed> card (Desktop) or CLI fallback")
+    p_summarize.add_argument("--artifact-dir", type=Path, default=None, help="Directory for rendered HTML widget artifact")
+    p_summarize.add_argument("--write", action="store_true", help="Write widget HTML artifact to --artifact-dir or .agents/artifacts/")
+    p_summarize.add_argument("--redact", action="store_true", help="Redact secrets, tokens, and user/workspace paths")
+    p_summarize.add_argument("--strict", action="store_true", help="Apply strict cross-project redaction")
+    p_summarize.add_argument("--workspace", "-w", type=Path, default=None, help="Workspace root override")
+    p_summarize.add_argument("--config-dir", type=Path, default=None, help="Optional configuration directory override")
+    p_summarize.add_argument("--db-dir", type=Path, default=None, help="Optional conversations DB directory override")
+    p_summarize.add_argument("--brain-dir", type=Path, default=None, help="Optional brain directory override")
+    p_summarize.add_argument("--json", action="store_true", help="Output structured summary result in JSON format")
+
     # re
     p_re = subparsers.add_parser(
         "re",

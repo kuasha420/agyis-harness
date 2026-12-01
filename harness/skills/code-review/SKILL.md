@@ -14,6 +14,11 @@ description: >-
 
 This skill codifies the delta-focused review workflow derived from high-performing repositories in our empirical dataset (such as CLI-first TypeScript and web application repositories), where focused line-level reviews reduced human interventions by 10x compared to whole-repo re-reading. Run subagent reviews at `1x` standard quota using built-in `self` with `[AGYIS-ROLE: reviewer]` (`agyis agents prompt reviewer`, `specialist-roles/references/reviewer.md`).
 
+## Table of Contents
+1. [Core Principles](#1-core-principles)
+2. [Review Invocations](#2-review-invocations)
+3. [Tiered Native UX and Surface Adaptation](#3-tiered-native-ux-and-surface-adaptation)
+
 ---
 
 ## 1. Core Principles
@@ -60,3 +65,14 @@ git diff --cached -U3
 
 ### Cross-Session Handoff (`/crosstalk`)
 When passing review findings or PR defect ledgers to another repository or fresh thread, use `agyis crosstalk handoff --to <repo>` (confirming Visual Preflight Shield before `--send`) or `agyis crosstalk send <cid>` to keep diffs and tokens redacted across boundaries.
+
+---
+
+## 3. Tiered Native UX and Surface Adaptation
+
+Deliver code review briefings and defect ledgers using surface-aware `harness.ux` primitives:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[Reviewer (<id>)](conversation://<id>)` + `[file](file:///...)` diff line links | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Crisp plain-Unicode defect table (`Severity \| File \| Line \| Fix`) | Plain `agy --conversation <id>` hints (suppressing HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

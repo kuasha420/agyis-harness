@@ -21,6 +21,7 @@ This skill establishes empirical, tool-native runbooks for modern Linux audio st
 3. [Bluetooth Audio Pairing and Codec Negotiation](#3-bluetooth-audio-pairing-and-codec-negotiation)
 4. [Audio Loudness Normalization](#4-audio-loudness-normalization)
 5. [VLC and ffmpeg Split-Package Resolution](#5-vlc-and-ffmpeg-split-package-resolution)
+6. [Tiered Native UX and Surface Adaptation](#6-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -183,3 +184,14 @@ sudo /usr/lib/vlc/vlc-cache-gen -f /usr/lib/vlc/plugins
 # Reset user-specific cache and configuration if playback remains broken
 rm -rf ~/.config/vlc ~/.cache/vlc
 ```
+
+---
+
+## 6. Tiered Native UX and Surface Adaptation
+
+Report audio sink diagnostics and loudnorm results via surface-aware `harness.ux` primitives:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[output](file:///.../normalized.mkv)` + `[Thread (<id>)](conversation://<id>)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode sink & LUFS table (`Endpoint \| Codec \| Status`) | Plain paths & `agy --conversation <id>` hints (no HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

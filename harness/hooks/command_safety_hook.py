@@ -5,7 +5,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-PSL Harness: PreToolUse Command Safety & Hermetic Runtime Hook
+Agyis Harness: PreToolUse Command Safety & Hermetic Runtime Hook
 
 Audits, sanitizes, and normalizes terminal and MCP tool calls before execution:
 1. Blocks destructive patterns and interactive TUI traps.
@@ -29,7 +29,6 @@ from typing import Any, Dict, List, Optional, Tuple
 from harness.hooks.anti_clobber import WRITE_CLOBBER_TOOLS, check_anti_clobber
 from harness.hooks.inline_script_guard import (
     INLINE_INTERPRETER_CONFIGS,
-    INLINE_INTERPRETER_PATTERNS,
     INLINE_SCRIPT_DENY_REASON,
     check_inline_script_hygiene,
     extract_command_binary,
@@ -42,20 +41,11 @@ from harness.hooks.inline_script_guard import (
 from harness.hooks.resource_semaphore import evaluate_resource_semaphore
 from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_advisory
 from harness.hooks.mcp_normalizer import (
-    FILE_PATH_TOOLS,
-    REA_BYTE_TOOLS,
-    REA_INSPECTION_TOOLS,
-    REA_PROCEDURE_TOOLS,
-    REA_SEARCH_TOOLS,
-    get_schema_properties,
     load_mcp_tool_schema,
     normalize_mcp_tool_call,
     normalize_rea_mcp_tool_call,
 )
 from harness.remote.safety import (
-    REMOTE_TOOLCHAINS,
-    REMOTE_TOOLCHAIN_REGEX,
-    SSH_OPTION_FLAGS_WITH_ARG,
     SSH_PATTERN,
     SSH_TIMEOUT_OPTIONS,
     ensure_ssh_socket_dir,

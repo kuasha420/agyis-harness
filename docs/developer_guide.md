@@ -6,7 +6,7 @@
 # Agyis Harness — Developer & Architecture Guide
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
-**Version**: `1.2.4` (`2026-12-01`)  
+**Version**: `1.2.5` (`2026-12-01`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---
@@ -23,11 +23,11 @@ agyis-harness/
 ├── hooks.json                # Declarative lifecycle hook registrations (7 blocks -> 8 runner targets)
 │
 ├── harness/                  # [THE PRODUCT] Distributable core package
-│   ├── cli.py                # Unified 31-command `agyis` CLI dispatcher (`32` parser entries incl. `changelogs`; `psl` legacy alias)
+│   ├── cli.py                # Unified 32-command `agyis` CLI dispatcher (`33` parser entries incl. `summarize` & `changelogs`; `psl` legacy alias)
 │   ├── discovery.py          # Global/workspace resource discovery, `.agyis/test_manifest.json` (`discovery_manifest.py`) & root path resolution
 │   ├── agents/               # Empty metadata package (`0` shipped custom `.md` agents per `#1890`)
 │   ├── cleanroom/            # Specification, obligation ledger (rea@6.9.0), and reconstruction verifiers
-│   ├── commands/             # 29 handler/helper modules + __init__.py backing 31 logical top-level subcommands
+│   ├── commands/             # 32 handler/helper modules + __init__.py backing 32 logical top-level subcommands
 │   ├── delivery/             # Installer, harmonizer, `rules_inject.py`, `projects.py`, onboarder, release bumper, git topology, checkpoints
 │   ├── doctor/               # Modular diagnostics & health check runners (incl. `SM002` comment/string masking & Qt/PySide6 exclusions)
 │   ├── gui/                  # Electron CDP WebSocket unlockers & HUD (`assets/` via importlib.resources)
@@ -38,7 +38,7 @@ agyis-harness/
 │   ├── remote/               # ControlMaster SSH multiplexing & compact triage (<2KB)
 │   ├── rules/                # Curated agent governance (Codex v2: PSL-INV-001..008 + PSL-RE-001; slim Prettier-clean `universal_agents.md`)
 │   ├── runtime/              # Diagnostics, `engine_checks.py` (`engines`/`packageManager`), `healing.py`, hygiene checks, AFF
-│   ├── skills/               # 35 modular skills (incl. `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`; `>100` L carry ToC, `<24,576` B cap; `.agents/skills/` symlinks)
+│   ├── skills/               # 36 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`; `>100` L carry ToC, `<24,576` B cap; `.agents/skills/` symlinks)
 │   ├── subagents/            # Routing (`routing.py`), liveness, truth, succession, spec & scaffolding
 │   ├── telemetry/            # Session harvester, hub sync client & systemd user daemon
 │   ├── ux/                   # Generative UI widget renderer & validated deep-link pills (`assets/` via importlib.resources)
@@ -47,7 +47,7 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–035`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 134 test_*.py + 4 e2e/test_*.py hermetic suites (138 total)
+└── tests/                    # [THE PROJECT] 146 test_*.py + 4 e2e/test_*.py hermetic suites (150 total)
 ```
 
 ### Key Non-Negotiable Architecture Rules
@@ -58,15 +58,15 @@ agyis-harness/
 
 ---
 
-## 2. Unified 31-Command CLI Architecture (`harness/cli.py`)
+## 2. Unified 32-Command CLI Architecture (`harness/cli.py`)
 
-`harness/cli.py` registers **31** logical top-level subcommands (`32` top-level subparsers incl. `changelogs` alias on `changelog`; `router` and `ladder` as sibling subparsers) backed by 29 handler/helper modules in `harness/commands/`:
+`harness/cli.py` registers **32** logical top-level subcommands (`33` top-level subparsers incl. `summarize` & `changelogs` alias on `changelog`; `router` and `ladder` as sibling subparsers) backed by 32 handler/helper modules in `harness/commands/`:
 
-| Domain | Top-Level Subcommands (`31`) | Primary Backing Modules |
+| Domain | Top-Level Subcommands (`32`) | Primary Backing Modules |
 | :--- | :--- | :--- |
 | **Diagnostics & Testing** | `doctor`, `test`, `status` | `harness/commands/{doctor,test,status}.py`, `harness/runtime/` |
 | **Lifecycle Hooks** | `hook` | `harness/commands/hook.py`, `harness/hooks/runner.py` |
-| **Cockpit & Routing** | `cockpit`, `router`, `ladder`, `checkpoint`, `subagents`, `crosstalk` | `harness/commands/{cockpit,checkpoint,subagents,crosstalk}.py`, `harness/subagents/routing.py` |
+| **Cockpit & Routing** | `cockpit`, `router`, `ladder`, `checkpoint`, `subagents`, `crosstalk`, `summarize` | `harness/commands/{cockpit,checkpoint,subagents,crosstalk,summarize}.py`, `harness/subagents/routing.py` |
 | **Workspace & Onboarding** | `init`, `harmonize`, `onboard`, `project`, `clean`, `ext` | `harness/commands/{init,harmonize,onboard,project,clean,ext}.py`, `harness/delivery/` |
 | **Governance & Discovery** | `rules`, `skills`, `agents` | `harness/commands/{rules,skills,agents}.py`, `harness/subagents/` |
 | **Telemetry & AFF Audits** | `audit`, `sync`, `auth` | `harness/commands/{audit,sync,auth}.py`, `harness/telemetry/` |

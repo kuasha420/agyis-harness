@@ -21,6 +21,7 @@ This skill establishes empirical, tool-native runbooks for emergency security co
 2. [Emergency Cloud Credential Revocation](#2-emergency-cloud-credential-revocation)
 3. [Remote Forensics via Stdin Script Streaming](#3-remote-forensics-via-stdin-script-streaming)
 4. [Forensic Audit Report and Headless PDF Compilation](#4-forensic-audit-report-and-headless-pdf-compilation)
+5. [Tiered Native UX and Surface Adaptation](#5-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -150,3 +151,14 @@ python3 -m weasyprint forensics_report.html forensics_report.pdf
 ```bash
 chromium --headless --disable-gpu --run-all-compositor-stages-before-draw --print-to-pdf=forensics_report.pdf forensics_report.html
 ```
+
+---
+
+## 5. Tiered Native UX and Surface Adaptation
+
+Deliver containment status and forensic report links through surface-aware `harness.ux` primitives:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[forensics_report.pdf](file:///.../forensics_report.pdf)` + `[Thread (<id>)](conversation://<id>)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode containment table (`Check \| Scope \| Outcome`) | Plain paths & `agy --conversation <id>` hints (no HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

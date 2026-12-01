@@ -102,12 +102,41 @@ _NON_FUNCTIONAL_METADATA_KEYS: frozenset[str] = frozenset({
 })
 
 
+_COMPACT_PRESERVE_MARKERS: tuple[str, ...] = (
+    ".system_generated/tasks",
+    ".system_generated/logs",
+    "/tasks/task-",
+)
+
+
+def _extract_preserved_classification_markers(text: str) -> str:
+    """Extracts normalized classification tokens from >max_len args so polling/test checks remain accurate."""
+    markers: list[str] = []
+    for pat in TEST_VERIFICATION_PATTERNS:
+        m = re.search(pat, text)
+        if m:
+            markers.append(m.group(0).strip())
+            break
+    m_ct = _CROSSTALK_POLL_RE.search(text)
+    if m_ct:
+        markers.append(m_ct.group(0).strip())
+    for needle in _COMPACT_PRESERVE_MARKERS:
+        if needle in text:
+            markers.append(needle)
+    if text.rstrip().endswith(".log") or ".log" in text:
+        markers.append(".log")
+    return " ".join(markers)
+
+
 def _compact_history_args(args: Any, max_len: int = 512) -> Any:
-    """Hash and truncate oversized string arguments before storing anti-loop signatures."""
+    """Hash and truncate oversized string arguments while preserving classification markers and tail."""
     if isinstance(args, str):
         if len(args) > max_len:
             digest16 = hashlib.sha256(args.encode("utf-8", errors="replace")).hexdigest()[:16]
-            return f"__sha256:{digest16}:{len(args)}:{args[:64]}..."
+            markers = _extract_preserved_classification_markers(args)
+            tail = args[-128:]
+            mid = f"|{markers}|" if markers else ""
+            return f"__sha256:{digest16}:{len(args)}:{args[:64]}...{mid}{tail}"
         return args
     if isinstance(args, dict):
         return {k: _compact_history_args(v, max_len=max_len) for k, v in args.items()}

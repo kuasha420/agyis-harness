@@ -6,7 +6,7 @@
 # Agyis Harness — Canonical User & Operator Guide
 
 **Target Audience**: Engineers, Operators, and Teams Running Google Antigravity™  
-**Version**: `1.2.4` (`2026-12-01`)  
+**Version**: `1.2.5` (`2026-12-01`)  
 **Primary CLI Entrypoint**: `agyis` (backward-compatible alias: `psl`)  
 
 ---
@@ -62,17 +62,17 @@ For detailed human workflows, see:
 
 ---
 
-## 4. Consolidated 31-Command CLI Overview
+## 4. Consolidated 32-Command CLI Overview
 
-`agyis` (legacy alias `psl`) registers **31** logical top-level subcommands (`32` parser entries including `crosstalk`, `project`, `release` & `changelogs` alias; `router` and `ladder` registered separately):
+`agyis` (legacy alias `psl`) registers **32** logical top-level subcommands (`33` parser entries including `summarize`, `crosstalk`, `project`, `release` & `changelogs` alias; `router` and `ladder` registered separately):
 
-| Domain | Top-Level Commands (`31`) | Primary Focus |
+| Domain | Top-Level Commands (`32`) | Primary Focus |
 | :--- | :--- | :--- |
 | **Diagnostics & Testing** | `doctor`, `test`, `status` | Host matrix/`engines`/port audits, hermetic & diff-aware testing, live dashboard |
 | **Lifecycle Hooks** | `hook` | Direct protojson execution of lifecycle guards |
-| **Cockpit & Subagent Routing** | `cockpit`, `router`, `ladder`, `checkpoint`, `subagents`, `crosstalk` | Flight direction (`A`–`L`), checkpoints, liveness, context gauges & cross-project batons |
+| **Cockpit & Subagent Routing** | `cockpit`, `router`, `ladder`, `checkpoint`, `subagents`, `crosstalk`, `summarize` | Flight direction (`A`–`L`), checkpoints, liveness, context gauges, cross-project batons & ranged step summarization |
 | **Workspace & Onboarding** | `init`, `harmonize`, `onboard`, `project`, `clean`, `ext` | Scaffolding, `.agent/` pruning, `projects/*.json` registry, cache/worktree cleanup, `.agents/commands/` |
-| **Governance & Discovery** | `rules`, `skills`, `agents` | Rule lint/dedup, 35 modular skills (incl. `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`), `0` shipped custom `.md` agents / `9` `1x` role prompts |
+| **Governance & Discovery** | `rules`, `skills`, `agents` | Rule lint/dedup, 36 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`), `0` shipped custom `.md` agents / `9` `1x` role prompts |
 | **Telemetry & AFF Audits** | `audit`, `sync`, `auth` | Transcript mining, AFF fitness checks, hub sync & systemd daemon |
 | **Cleanroom & Reverse Eng.** | `verify`, `re` | `docs/specs/` claim verification (`--spec`), ledgers, `.dirtyroom/` Ghidra |
 | **Delivery, GUI & Releases** | `install`, `uninstall`, `gui`, `remote`, `release`, `release-notes`, `changelog` | Global install, Electron CDP HUD, ControlMaster SSH, atomic release bump & changelogs |

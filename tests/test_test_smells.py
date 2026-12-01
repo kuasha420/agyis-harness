@@ -927,6 +927,86 @@ describe('Component Calls', () => {
         sm002 = [s for s in smells if s.rule_id == SmellType.DIRECT_COMPONENT_CALL.value]
         self.assertEqual(len(sm002), 1)
 
+    def test_sm002_ignores_function_declarations_and_multiline_new(self):
+        code = """
+import { render } from '@testing-library/react';
+describe('SM002 Precision', () => {
+    it('ignores function declarations and multiline new constructors', () => {
+        function Foo(props: { name: string }) {
+            return { ok: props.name };
+        }
+        async function BarHelper() {
+            return true;
+        }
+        const a = new
+          WidgetInstance('x');
+        const b = new  WidgetInstance('y');
+        const r = Foo({ name: 'test' });
+        expect(a).toBeDefined();
+        expect(b).toBeDefined();
+        expect(r.ok).toBe('test');
+    });
+});
+"""
+        smells = audit_file_smells("precision.test.tsx", content=code)
+        sm002 = [s for s in smells if s.rule_id == SmellType.DIRECT_COMPONENT_CALL.value]
+        self.assertEqual(len(sm002), 0)
+
+    def test_sm002_ignores_builtins_and_non_jsx_factories(self):
+        code = """
+describe('Builtins and Factories', () => {
+    it('ignores standard builtins and factory helpers', () => {
+        const d = Date();
+        const u = new URL('https://example.com');
+        const err = Error('boom');
+        const m = new Map();
+        const s = new Set();
+        const p = Promise.resolve(1);
+        const re = RegExp('^a$');
+        const usr = CreateUser({ name: 'alice' });
+        const fac = UserFactory('bob');
+        const cfg = BuildConfig({ port: 8080 });
+        expect(d).toBeDefined();
+        expect(u.hostname).toBe('example.com');
+        expect(err.message).toBe('boom');
+        expect(m.size).toBe(0);
+        expect(s.size).toBe(0);
+        expect(p).toBeDefined();
+        expect(re.test('a')).toBe(true);
+        expect(usr).toBeDefined();
+        expect(fac).toBeDefined();
+        expect(cfg).toBeDefined();
+    });
+});
+"""
+        smells = audit_file_smells("factories.test.tsx", content=code)
+        sm002 = [s for s in smells if s.rule_id == SmellType.DIRECT_COMPONENT_CALL.value]
+        self.assertEqual(len(sm002), 0)
+
+    def test_sm002_ignores_multiline_render_jsx(self):
+        code = """
+import { render, screen } from '@testing-library/react';
+import { Foo, Bar } from './Foo';
+
+describe('Multiline JSX render', () => {
+    it('does not flag multiline JSX inside render()', () => {
+        render(
+          <Foo
+            onClick={() => HandleClick()}
+            label={FormatLabel('hi')}
+          />
+        );
+        render(
+          <Bar />
+        );
+        expect(screen.getByText('hi')).toBeInTheDocument();
+    });
+});
+"""
+        smells = audit_file_smells("multiline.test.tsx", content=code)
+        sm002 = [s for s in smells if s.rule_id == SmellType.DIRECT_COMPONENT_CALL.value]
+        self.assertEqual(len(sm002), 0)
+
 
 class TestSM003FakeVRTHardening(unittest.TestCase):
     """

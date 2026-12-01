@@ -21,6 +21,7 @@ This skill establishes empirical, tool-native runbooks for Wayland display confi
 2. [XDG Desktop Portal Graceful Recovery](#2-xdg-desktop-portal-graceful-recovery)
 3. [Electron Ozone and PipeWire Screen Capture Flags](#3-electron-ozone-and-pipewire-screen-capture-flags)
 4. [Sunshine Low-Latency Streaming and KMS Capture Capabilities](#4-sunshine-low-latency-streaming-and-kms-capture-capabilities)
+5. [Tiered Native UX and Surface Adaptation](#5-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -156,3 +157,14 @@ ls -la /dev/dri/
 ```bash
 journalctl --user -u sunshine -n 50 --no-pager
 ```
+
+---
+
+## 5. Tiered Native UX and Surface Adaptation
+
+Report Wayland output states, portal health, and Sunshine diagnostics via `harness.ux`:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[config](file:///.../sunshine.conf)` + `[Thread (<id>)](conversation://<id>)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode display output table (`Output \| Mode \| Scale`) | Plain paths & `agy --conversation <id>` hints (no HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

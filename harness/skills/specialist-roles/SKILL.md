@@ -24,6 +24,7 @@ Agyis Harness ships **0 custom `.md` agent definitions** and instead runs all **
 2. [Deterministic Runtime Role Pinning and Guards](#2-deterministic-runtime-role-pinning-and-guards)
 3. [The 9 Progressive-Disclosure Role Playbooks](#3-the-9-progressive-disclosure-role-playbooks)
 4. [Turn-0 Prompt Template Contract](#4-turn-0-prompt-template-contract)
+5. [Tiered Native UX and Surface Adaptation](#5-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -98,3 +99,14 @@ Constraints:
 ```
 
 When spawning from CLI workflows or automation scripts, run `agyis agents prompt <role>` to retrieve the canonical Turn-0 header and operational checklist directly from the installed harness.
+
+---
+
+## 5. Tiered Native UX and Surface Adaptation
+
+Display active role-pinned subagents and playbooks using surface-aware `harness.ux` primitives:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[Role (<id>)](conversation://<id>)` + `[playbook.md](file:///.../references/...)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode role & liveness table (`Role \| State \| CID`) | Plain `agy --conversation <id>` commands (suppressing HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

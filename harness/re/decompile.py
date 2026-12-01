@@ -23,6 +23,7 @@ from harness.re.cache import compute_cache_key, record_cache_hit, record_cache_m
 from harness.re.daemon import get_socket_file, query_daemon_tool
 from harness.re.registry import try_register_dirtyroom
 from harness.re.scaffold import get_dirtyroom_root, resolve_binary_path
+from harness.utils import theme
 
 
 def _extract_mcp_text(result: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -66,7 +67,7 @@ def decompile_via_daemon(
     if open_res is None:
         return None
     if open_res.get("isError"):
-        sys.stderr.write(f"[!] Warning: REA daemon open_binary reported error for {target_path}; falling back to CLI.\n")
+        sys.stderr.write(theme.badge("WARN", f"Warning: REA daemon open_binary reported error for {target_path}; falling back to CLI.", stream=sys.stderr) + "\n")
         return None
     proc_res = query_daemon_tool(
         "procedure_pseudo_code",
@@ -77,11 +78,11 @@ def decompile_via_daemon(
     if proc_res is None:
         return None
     if proc_res.get("isError"):
-        sys.stderr.write(f"[!] Warning: REA daemon procedure_pseudo_code reported error for {procedure}; falling back to CLI.\n")
+        sys.stderr.write(theme.badge("WARN", f"Warning: REA daemon procedure_pseudo_code reported error for {procedure}; falling back to CLI.", stream=sys.stderr) + "\n")
         return None
     text_out = _extract_mcp_text(proc_res)
     if not text_out:
-        sys.stderr.write(f"[!] Warning: REA daemon returned empty pseudocode for {procedure}; falling back to CLI.\n")
+        sys.stderr.write(theme.badge("WARN", f"Warning: REA daemon returned empty pseudocode for {procedure}; falling back to CLI.", stream=sys.stderr) + "\n")
     return text_out
 
 
@@ -118,7 +119,7 @@ def _resolve_proc_and_binary(
                     resolved_name = fn_row[0]
                     base_addr = int(fn_row[1])
                     delta = proc_val - base_addr
-                    print(f"[*] Auto-resolved interior address 0x{proc_val:x} to procedure {resolved_name} (+0x{delta:x}).")
+                    print(theme.badge("INFO", f"Auto-resolved interior address 0x{proc_val:x} to procedure {resolved_name} (+0x{delta:x})."))
                     proc = resolved_name
 
             if not binary:
@@ -135,7 +136,7 @@ def _resolve_proc_and_binary(
                 if c.fetchone():
                     binary_in_db = True
         except sqlite3.Error as exc:
-            sys.stderr.write(f"[!] Warning: Dirtyroom SQLite lookup failed: {exc}\n")
+            sys.stderr.write(theme.badge("WARN", f"Warning: Dirtyroom SQLite lookup failed: {exc}", stream=sys.stderr) + "\n")
 
     return proc, binary, binary_in_db
 
@@ -192,7 +193,7 @@ def execute_cmd_decompile(
         conn,
     )
     if not binary:
-        print("[!] No binary specified and no binary registered in dirtyroom. Use --binary <name>.", file=sys.stderr)
+        print(theme.badge("FAIL", "No binary specified and no binary registered in dirtyroom. Use --binary <name>.", stream=sys.stderr), file=sys.stderr)
         return 1
 
     bin_path = resolve_binary_fn(binary)
@@ -204,7 +205,11 @@ def execute_cmd_decompile(
         if file_size > 10 * 1024 * 1024 and not _has_preanalyzed_gpr(bin_path, binary_in_db, get_root_fn):
             size_mb = file_size / (1024 * 1024)
             print(
-                f"[!] PSL-INV-009 §1 Violation: Target binary '{binary}' exceeds 10MB ({size_mb:.1f}MB) and is not pre-analyzed. Run 'agyis re preanalyze {binary}' first to prevent decompiler timeout.",
+                theme.badge(
+                    "FAIL",
+                    f"PSL-INV-009 §1 Violation: Target binary '{binary}' exceeds 10MB ({size_mb:.1f}MB) and is not pre-analyzed. Run 'agyis re preanalyze {binary}' first to prevent decompiler timeout.",
+                    stream=sys.stderr,
+                ),
                 file=sys.stderr,
             )
             return 1
@@ -266,7 +271,7 @@ def execute_cmd_decompile(
 
     rea_bin = shutil.which("rea")
     if not rea_bin:
-        print("[!] 'rea' CLI not found in PATH.", file=sys.stderr)
+        print(theme.badge("FAIL", "'rea' CLI not found in PATH.", stream=sys.stderr), file=sys.stderr)
         return 1
 
     cmd = [rea_bin, "decompile", target_target, "--procedure", str(proc)]
@@ -289,8 +294,8 @@ def execute_cmd_decompile(
         return res.returncode
     except subprocess.TimeoutExpired as e:
         actual_sla = getattr(e, "timeout", None) or timeout_s
-        print(f"[!] PSL-INV-009 §2 Benchmark Violation: Decompilation exceeded {actual_sla:.0f}s SLA (potential cache bypass).", file=sys.stderr)
+        print(theme.badge("FAIL", f"PSL-INV-009 §2 Benchmark Violation: Decompilation exceeded {actual_sla:.0f}s SLA (potential cache bypass).", stream=sys.stderr), file=sys.stderr)
         return 1
     except (subprocess.SubprocessError, OSError) as e:
-        print(f"[!] Error executing rea decompile: {e}", file=sys.stderr)
+        print(theme.badge("FAIL", f"Error executing rea decompile: {e}", stream=sys.stderr), file=sys.stderr)
         return 1

@@ -24,6 +24,7 @@ This skill houses the complete **`PSL-RE-001` On-Demand Domain Pack** (Cleanroom
 5. [The 5-Step REA Surgical Escalation Ladder](#5-the-5-step-rea-surgical-escalation-ladder)
 6. [Cleanroom Verification Gates and Obligation Ledgers](#6-cleanroom-verification-gates-and-obligation-ledgers)
 7. [References and Layer Extensibility](#7-references-and-layer-extensibility)
+8. [Tiered Native UX and Surface Adaptation](#8-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -330,3 +331,14 @@ rea evaluate-coverage
 - **REA Native Architecture Specification**: `docs/official-specs/rea-antigravity-architecture.md` (in `agyis-harness`) — `PSL-SPEC-2026-REA-001` covering the 255 MCP tools (`rea@6.9.0`), CLI commands, provider matrix, direct-mount benchmarks, and cleanroom contracts.
 - **Upstream REA Dynamic Skill**: `reverse-engineer-anything` (provisioned dynamically via `agyis doctor --rea --heal`, `agyis init --rea`, or `agyis onboard --rea`; never vendored in-tree).
 - **3-Tier Skill Extensibility (Layer 1 vs. Layer 3)**: This `re-ops` skill is the target-agnostic **Layer 1** product skill distributed with `agyis-harness` (provisioned via `--role re`, `--role cleanroom`, or the `ops` skill group). Target-specific protocol constants, engine quirks, and workspace CLI extensions (`agyis ext`) belong exclusively in project-scoped **Layer 3** skills under `<workspace>/.agents/skills/` to preserve **ADR-014** Product vs. Project bifurcation.
+
+---
+
+## 8. Tiered Native UX and Surface Adaptation
+
+Report cleanroom verification coverage via `harness.ux` (never linking `.dirtyroom/` paths in outbound pills):
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px`) | `[spec](file:///.../docs/specs/...)` + `[Thread (<id>)](conversation://<id>)` | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode coverage table (`Obligation \| Status \| Evidence`) | Plain paths & `agy --conversation <id>` (no HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

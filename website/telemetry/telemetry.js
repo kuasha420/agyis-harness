@@ -775,12 +775,24 @@ function initCompactorSimulator(deepData) {
     }
   }
 
+  function formatToolDistLabel(name, maxChars = 27) {
+    const raw = String(name || "");
+    if (raw.length <= maxChars) return { text: raw, truncated: false };
+    const head = Math.max(4, Math.floor((maxChars - 1) * 0.52));
+    const tail = Math.max(4, maxChars - 1 - head);
+    return {
+      text: `${raw.slice(0, head)}…${raw.slice(raw.length - tail)}`,
+      truncated: true,
+    };
+  }
+
   // Render stacked tool output distribution SVG
   function renderToolDist() {
     distSvg.innerHTML = "";
-    const W = 540;
+    const W = 620;
     const H = 280;
-    const pad = { top: 14, right: 64, bottom: 16, left: 136 };
+    const pad = { top: 14, right: 68, bottom: 16, left: 196 };
+    distSvg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const plotW = W - pad.left - pad.right;
     const rowH = (H - pad.top - pad.bottom) / Math.max(tools.length, 1);
 
@@ -799,6 +811,7 @@ function initCompactorSimulator(deepData) {
         bucketSpecs.reduce((s, b) => s + Number(buckets[b.key] || 0), 0),
         1
       );
+      const formattedLabel = formatToolDistLabel(tool.tool_name, 27);
 
       const g = svgEl("g", {
         tabindex: "0",
@@ -806,15 +819,16 @@ function initCompactorSimulator(deepData) {
         class: "chart-point-target",
         "aria-label": `${tool.tool_name}: ${formatInt(tool.call_count)} calls, ${formatPct(tool.pct_exceeding_2kb, 2)} exceeding 2KB`,
       });
+      g.appendChild(svgEl("title", {}, `${tool.tool_name} (${formatInt(tool.call_count)} calls, ${formatPct(tool.pct_exceeding_2kb, 2)} >2KB)`));
 
       g.appendChild(svgEl("text", {
-        x: pad.left - 8,
+        x: pad.left - 10,
         y: y + rowH * 0.62,
         fill: "var(--chart-ink)",
         "text-anchor": "end",
         "font-family": "JetBrains Mono, monospace",
         "font-size": 11,
-      }, tool.tool_name));
+      }, formattedLabel.text));
 
       let offsetX = pad.left;
       bucketSpecs.forEach((spec) => {

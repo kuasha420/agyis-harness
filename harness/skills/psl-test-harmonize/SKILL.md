@@ -21,9 +21,10 @@ This skill codifies the operational protocol for inspecting, auditing, and harmo
 2. [Safe Dual-Mode Harmonization Lifecycle](#2-safe-dual-mode-harmonization-lifecycle)
 3. [Standardized Test Script Conventions](#3-standardized-test-script-conventions)
 4. [Polyglot Manifest Ingestion and Injection](#4-polyglot-manifest-ingestion-and-injection)
-5. [Anti-Synthetic Runner Upgrades](#5-anti-synthetic-runner-upgrades)
+5. [Anti-Synthetic Runner Upgrades & Issue #88 Enforcement](#5-anti-synthetic-runner-upgrades--issue-88-enforcement)
 6. [The Harmonization Manifest](#6-the-harmonization-manifest)
-7. [Operational Verification](#7-operational-verification)
+7. [Wave 3 Surface-Adaptive UX (`<agent-embed>` & CLI Fallback)](#7-wave-3-surface-adaptive-ux-agent-embed--cli-fallback)
+8. [Operational Verification](#8-operational-verification)
 
 ---
 
@@ -113,11 +114,19 @@ For exact polyglot JSON/TOML/Makefile templates, see [Templates, Runner Upgrades
 
 ---
 
-## 5. Anti-Synthetic Runner Upgrades
+## 5. Anti-Synthetic Runner Upgrades & Issue #88 Enforcement
 
-1. **Eliminating 0% UI Mounting**: When React, Vue, or Svelte is detected, upgrade `vitest.config.ts` `test.environment` to `'happy-dom'` or `'jsdom'` and require `@testing-library/react` (`render(<Component />)`).
-2. **Pixel-Based Visual Regression Testing (VRT)**: Ban synthetic `expect(fs.existsSync('screenshot.png')).toBe(true)`; require `await expect(page).toHaveScreenshot(...)` with `maxDiffPixelRatio`.
+1. **Eliminating 0% UI Mounting (`SM002`)**: When React, Vue, or Svelte is detected, upgrade `vitest.config.ts` `test.environment` to `'happy-dom'` or `'jsdom'` and require `@testing-library/react` (`render(<Component />)`). The `TSJSTestSmellScanner` distinguishes real direct component invocations (`Header(props)`) from JSX mounts (`render(\n  <Foo />\n)`), constructors (`new Foo()`), declarations (`function Foo()`), and standard non-JSX factories/builtins (`Date`, `URL`, `Error`, `Map`, `Set`, `Promise`, `RegExp`).
+2. **Pixel-Based Visual Regression Testing (`SM003`)**: Ban synthetic `expect(fs.existsSync('screenshot.png')).toBe(true)`; require `await expect(page).toHaveScreenshot(...)` with `maxDiffPixelRatio`.
 3. **Computed Style & Contrast Auditing**: Enforce `@axe-core/playwright` (`injectAxe`, `checkA11y`) in real browser viewports.
+4. **Stateful Fakes Over Brittle Mock Chains (`SM001`, `SM004`, `SM005`)**:
+   - Replace chained `MagicMock()` / `vi.fn().mockReturnValue(...)` stubs with lightweight in-memory stateful fakes or `tempfile.TemporaryDirectory()` fixtures that exercise authentic state transitions instead of echoing mock inputs (`SM004`) or asserting zero state (`SM001`).
+   - Reserve heavy mock density (`SM005`) strictly for verified system boundary adapters (`socket`, `subprocess`, `docker`, `pty`), which receive automatic boundary exemptions.
+5. **Diff Assertion-Evasion Gate (`SM006` / `ASSERTION_EVASION`)**:
+   - `agyis doctor --anti-synthetic` and `agyis verify --anti-synthetic` inspect unified git diff hunks of modified test files for deleted assertions, relaxed numeric/equality thresholds, newly added `.skip` / `@unittest.skip` directives, and commented-out assertions lacking corresponding System-Under-Test edits.
+   - The `completion_fence_hook` stop and commit gates enforce `SM006` automatically before allowing turn stop or `git commit` (honoring explicit `# agyis: no-smell SM006` waivers when justified).
+6. **Sub-50ms AST/JS Mock Density Index (`agyis audit aff --tests`)**:
+   - Computes per-file and workspace-wide `MDI = mocks / assertions` alongside `SM001`–`SM005` counts with blake2b caching (`<50ms` warm scan), rendering a ranked human summary table or `--json` payload.
 
 Full configuration and test snippets are documented in [Templates, Runner Upgrades, and Manifest Schema](references/templates-and-manifest.md#2-anti-synthetic-runner-snippets).
 
@@ -129,7 +138,16 @@ Applying harmonization generates `.agyis/test_manifest.json` capturing `stack`, 
 
 ---
 
-## 7. Operational Verification
+## 7. Wave 3 Surface-Adaptive UX (`<agent-embed>` & CLI Fallback)
+
+Agyis Wave 3 reporting adapts automatically across Desktop and headless CLI environments via `harness.ux`:
+- **Desktop Surface (`--widget --surface desktop` / `auto`)**: Emits compact monochrome `<agent-embed>` HTML cards with HTML-escaped JSON payloads and clickable `file://` artifact pills pointing to `.agyis/test_manifest.json` and `.agyis/backups/test_harmonize_*.patch`.
+- **CLI / Headless Fallback (`--surface cli` or non-interactive terminals)**: Falls back automatically to bounded plain-Unicode status tables and structured `--json` output with zero HTML noise.
+- **Canonical Widget Entry Points**: Use `agyis onboard . --widget` for onboarding preflight + manifest readiness cards, and `agyis status --widget` for live test/fence/subagent telemetry boards.
+
+---
+
+## 8. Operational Verification
 
 ```bash
 # 1. Preview harmonization
@@ -144,6 +162,11 @@ ls -la .agyis/backups/test_harmonize_*.patch
 # 4. Execute Tier 1A diff test
 agyis test --diff
 
-# 5. Check completion fence status
-agyis status
+# 5. Run anti-synthetic + SM006 assertion-evasion verification & AFF test MDI audit
+agyis verify --anti-synthetic
+agyis doctor --anti-synthetic
+agyis audit aff --tests
+
+# 6. Check completion fence & Wave 3 widget status
+agyis status --widget
 ```

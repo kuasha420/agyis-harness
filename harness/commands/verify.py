@@ -15,7 +15,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional
 
 from harness.hooks.completion_fence_hook import clear_spec_dirty, is_manifest_verified
 from harness.hooks.fence_classifiers import resolve_cleanroom_ledger_path
@@ -51,6 +50,38 @@ def cmd_verify(args: argparse.Namespace) -> int:
     is_spec = getattr(args, "spec", False)
     is_json = getattr(args, "json", False)
     is_scaffold = getattr(args, "scaffold", False)
+    is_anti_synthetic = getattr(args, "anti_synthetic", False)
+
+    # -1. Anti-Synthetic Verification Mode (Issue #88: SM001-SM005 + SM006 Assertion Evasion)
+    if is_anti_synthetic:
+        from harness.doctor.smell_models import print_ansi_smell_report
+        from harness.doctor.test_smells import audit_workspace_test_smells
+
+        test_path = getattr(args, "test_path", None)
+        report = audit_workspace_test_smells(
+            target_path=test_path,
+            workspace_root=workspace,
+            include_assertion_evasion=True,
+        )
+        if is_json:
+            payload = report.to_dict()
+            payload["status"] = "verified" if report.passed else "failed"
+            payload["anti_synthetic"] = True
+            print(json.dumps(payload, indent=2))
+        else:
+            print_ansi_smell_report(report)
+            if report.passed:
+                print(theme.badge("PASS", "Anti-synthetic & assertion-evasion verification passed."))
+            else:
+                print(
+                    theme.badge(
+                        "FAIL",
+                        f"Anti-synthetic verification failed ({len(report.hard_rejections)} hard rejection(s)).",
+                        stream=sys.stderr,
+                    ),
+                    file=sys.stderr,
+                )
+        return 0 if report.passed else 1
 
     # 0. Scaffold Mode: generate typed obligation ledger adhering to REA 6.9.0
     if is_scaffold:

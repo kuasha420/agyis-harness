@@ -24,6 +24,7 @@ description: >-
 3. [Legacy Capability Bundles and Tool Ceiling](#3-legacy-capability-bundles-and-tool-ceiling)
 4. [CLI Role Prompts and Legacy Validation](#4-cli-role-prompts-and-legacy-validation)
 5. [Runtime Role Enforcement via Hooks](#5-runtime-role-enforcement-via-hooks)
+6. [Tiered Native UX and Surface Adaptation](#6-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -96,3 +97,14 @@ agyis agents validate .agents/agents/custom_specialist.md --json
 Even without `.agents/agents/*.md` files, `agyis-harness` enforces strict role safety on built-in `self` / `research` conversations:
 1. **`PreInvocation` (`role_pinning.py`)**: Extracts Turn-0 `[AGYIS-ROLE: <role>]` (or `[CROSSTALK-ROLE: <role>]`), writes CID-scoped sticky role state, and re-anchors across checkpoints.
 2. **`PreToolUse` (`drift_guards.py`)**: Blocks `write_file`/`edit_file` and mutating shell commands (Q5 `_is_mutating_shell_command`) for `reviewer`, `auditor`, `custodian`, `planner`, `coordinator`, and `investigator` (on product code).
+
+---
+
+## 6. Tiered Native UX and Surface Adaptation
+
+Render role-dispatch and agent-audit summaries using surface-aware `harness.ux` primitives:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[Role (<id>)](conversation://<id>)` + `[SKILL.md](file:///.../SKILL.md)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Crisp plain-Unicode role & liveness table (`Role \| Mode \| Quota`) | Plain `agy --conversation <id>` hints (suppressing HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

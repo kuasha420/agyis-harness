@@ -322,6 +322,7 @@ class TestCognitiveResilienceManifest(unittest.TestCase):
         migrated_targets = {
             "harness/agents/agyis_coordinator.md": "harness/skills/specialist-roles/references/coordinator.md",
             "harness/agents/agyis_planner.md": "harness/skills/specialist-roles/references/planner.md",
+            "tests/test_gui.py": "tests/test_gui_cdp.py",
         }
         missing_paths = []
         for rel_path in sorted(extracted_paths):

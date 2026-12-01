@@ -129,6 +129,40 @@ def _has_git_tracked_files(ws_resolved: Path, target: Path, ws: Path) -> bool:
     return False
 
 
+def _remove_cache_target(target: Path) -> bool:
+    """Safely remove a cache symlink, directory, or file without following external symlinks."""
+    try:
+        if target.is_symlink():
+            try:
+                target.unlink()
+            except PermissionError:
+                parent = target.parent
+                if parent.exists():
+                    os.chmod(parent, stat.S_IRWXU | stat.S_IRWXG | stat.S_IRWXO)
+                target.unlink()
+        elif target.is_dir():
+            try:
+                os.chmod(target, stat.S_IRWXU | stat.S_IRWXG | stat.S_IRWXO)
+            except OSError:
+                pass
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(target, onexc=_onexc_readonly)
+            else:
+                shutil.rmtree(target, onerror=_handle_remove_readonly)
+        elif target.is_file():
+            try:
+                target.unlink()
+            except PermissionError:
+                parent = target.parent
+                if parent.exists():
+                    os.chmod(parent, stat.S_IRWXU | stat.S_IRWXG | stat.S_IRWXO)
+                os.chmod(target, stat.S_IRWXU | stat.S_IRWXG | stat.S_IRWXO)
+                target.unlink()
+    except OSError:
+        pass
+    return not target.exists() and not target.is_symlink()
+
+
 def purge_workspace_build_caches(
     workspace_dir: Union[Path, str],
     target_dirs: Optional[Sequence[str]] = None,
@@ -240,41 +274,22 @@ def purge_workspace_build_caches(
         if in_git_tree and _has_git_tracked_files(ws_resolved, target, ws):
             if skipped_tracked is not None:
                 skipped_tracked.append(str(target))
+            # Tracked .turbo (e.g. .turbo/config.json or apps/*/.turbo/turbo-test.log) must not block clearing untracked .turbo/cache/
+            if target.name == ".turbo" and target.is_dir() and not target.is_symlink():
+                turbo_cache = target / "cache"
+                if turbo_cache.is_symlink() or turbo_cache.exists():
+                    _assert_contained(turbo_cache, ws_resolved)
+                    if _has_git_tracked_files(ws_resolved, turbo_cache, ws):
+                        if skipped_tracked is not None:
+                            skipped_tracked.append(str(turbo_cache))
+                    elif dry_run:
+                        purged.append(str(turbo_cache))
+                    elif _remove_cache_target(turbo_cache):
+                        purged.append(str(turbo_cache))
             continue
         if dry_run:
             purged.append(str(target))
-        else:
-            try:
-                if target.is_symlink():
-                    try:
-                        target.unlink()
-                    except PermissionError:
-                        parent = target.parent
-                        if parent.exists():
-                            os.chmod(parent, stat.S_IRWXU | stat.S_IRWXG | stat.S_IRWXO)
-                        target.unlink()
-                elif target.is_dir():
-                    try:
-                        os.chmod(target, stat.S_IRWXU | stat.S_IRWXG | stat.S_IRWXO)
-                    except OSError:
-                        pass
-                    if sys.version_info >= (3, 12):
-                        shutil.rmtree(target, onexc=_onexc_readonly)
-                    else:
-                        shutil.rmtree(target, onerror=_handle_remove_readonly)
-                elif target.is_file():
-                    try:
-                        target.unlink()
-                    except PermissionError:
-                        parent = target.parent
-                        if parent.exists():
-                            os.chmod(parent, stat.S_IRWXU | stat.S_IRWXG | stat.S_IRWXO)
-                        os.chmod(target, stat.S_IRWXU | stat.S_IRWXG | stat.S_IRWXO)
-                        target.unlink()
-            except OSError:
-                pass
-
-            if not target.exists() and not target.is_symlink():
-                purged.append(str(target))
+        elif _remove_cache_target(target):
+            purged.append(str(target))
 
     return sorted(purged)

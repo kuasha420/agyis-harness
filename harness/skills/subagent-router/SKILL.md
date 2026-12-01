@@ -31,6 +31,7 @@ Rather than enforcing a rigid 1-dimensional waterfall or paying the `2.6–4x` c
 5. [Strict State Machine Invariants](#5-strict-state-machine-invariants)
 6. [The 4 Multi-Agent Execution Modes](#6-the-4-multi-agent-execution-modes)
 7. [Interactive CLI Routing Integration and Swarm Monitoring](#7-interactive-cli-routing-integration-and-swarm-monitoring)
+8. [Tiered Native UX and Surface Adaptation](#8-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -81,7 +82,7 @@ Every engineering milestone progressing through the sequential execution path ad
 2. **Stage 2 — Surgical Execution (`[AGYIS-ROLE: builder]` / `[AGYIS-ROLE: architect]`)**: Applies single contiguous edits (`edit_file`) and verifies locally via component tests (<1.0s benchmark).
 3. **Stage 3 — Code Review and Quality Audit (`[AGYIS-ROLE: reviewer]` — The Hammer)**: Audits diffs against the 8 Universal Invariants (`PSL-INV-001`..`PSL-INV-008`), Zero Error Swallowing, and Zero Self-Certification; emits PASS or Defect Ledger (`drift_guards.py` blocks edits).
 4. **Stage 4 — Macro Architectural Audit and Git Commit Gate (`[AGYIS-ROLE: custodian]`)**: Runs the 4-Pillar Quality Gate (DRY, `agyis audit aff`, Asset Decoupling, Git Porcelain), stages plan-declared targets only, and commits on `HEAD`.
-5. **Stage 5 — Hermetic QA and Verification Audit (`[AGYIS-ROLE: auditor]`)**: Evaluates strictly the committed `HEAD` revision using `agyis test` (2,803 hermetic tests) + <1.0s benchmarks; returns failures to Stage 2/RCA and back through Hammer.
+5. **Stage 5 — Hermetic QA and Verification Audit (`[AGYIS-ROLE: auditor]`)**: Evaluates strictly the committed `HEAD` revision using `agyis test` (2,848 hermetic tests) + <1.0s benchmarks; returns failures to Stage 2/RCA and back through Hammer.
 6. **Stage 6 — Phase Archival and Promotion (`cockpit-director` / `[AGYIS-ROLE: coordinator]`)**: Archives delivery report to `.agents/artifacts/phase_X_delivery.md`, updates `docs/taxonomy/project-ledger.md`, retires subagents, and proposes Phase X+1.
 
 For the full visual 6-Stage Pipeline diagram and state-transition formulas, see:
@@ -180,3 +181,14 @@ agyis subagents --liveness --json             # Machine-readable liveness ledger
 
 ### Reactive Wakeup & Swarm Liveness Invariant (`PSL-INV-004`, `PSL-INV-006`)
 Never poll `agyis subagents --liveness`, `manage_task(Action='status')`, or `swarm(action='status')` in loops. Await reactive wakeups (`swarm_wait` or turn completion) and run `agyis subagents --liveness` strictly on reactive wakeups, before reporting milestone progress, or when a scheduled timer fires. If a delegate stalls into `STALE` (>300s) or `DEAD` (>1800s) state without an active pause gate, halt and intervene rather than guessing progress.
+
+---
+
+## 8. Tiered Native UX and Surface Adaptation
+
+Render pipeline stage transitions and multi-agent constellation overviews using `harness.ux`:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` + `crosstalk_constellation.html` (`<= 450px` height) | Clickable `[<role> (<id>)](conversation://<id>)` + `[ledger](file:///.../project-ledger.md)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode stage & delegate table (`Stage \| Role \| State`) | Plain `agy --conversation <id>` commands (suppressing HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

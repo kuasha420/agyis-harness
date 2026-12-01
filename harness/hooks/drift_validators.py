@@ -49,7 +49,7 @@ def record_telemetry_proof(
     if not command:
         return False
     clean = command.strip()
-    if not re.search(r"\b(?:knot\s+(?:ledger\s+generate|status)|agyis\s+(?:status|remote\s+triage))\b", clean):
+    if not re.search(r"\b(?:knot\s+(?:ledger\s+generate|status)|agyis\s+(?:checkpoint\s+generate|status|remote\s+triage))\b", clean):
         return False
 
     target_dir = state_dir or get_state_dir()
@@ -103,7 +103,7 @@ def has_telemetry_proof(
                 for item in history:
                     args = item.get("args") or {}
                     cmd = args.get("CommandLine") or args.get("command") or ""
-                    if re.search(r"\b(?:knot\s+(?:ledger\s+generate|status)|agyis\s+(?:status|remote\s+triage))\b", cmd):
+                    if re.search(r"\b(?:knot\s+(?:ledger\s+generate|status)|agyis\s+(?:checkpoint\s+generate|status|remote\s+triage))\b", cmd):
                         return True
         except (json.JSONDecodeError, OSError):
             pass
@@ -156,7 +156,7 @@ def check_ledger_cluster_tables(
             "reason": (
                 f"[AGYIS ANTI-DRIFT] Gate: Modification to '{target_name}' contains cluster status "
                 "or node metrics tables without live CLI telemetry proof. "
-                "Execute 'knot ledger generate --json' or 'knot status --json' to verify "
+                "Execute 'agyis checkpoint generate --json' or 'agyis status --json' to verify "
                 "live cluster metrics before updating ledger."
             ),
         }
