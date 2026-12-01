@@ -10,7 +10,7 @@
 [![Models](https://img.shields.io/badge/Models-Gemini_4_Ready_(512k%2F1M)-8E75B2.svg)](docs/specs/antigravity_v2_34_compatibility_inventory.md)
 [![Version](https://img.shields.io/badge/Version-v1.2.5-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.5)
 [![CI](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Tests-2848_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-2816_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-1B4DFF.svg)](https://kuasha420.github.io/agyis-harness/)
 
@@ -39,8 +39,8 @@ Antigravity agents powered by the **Gemini 4 model family (`gemini-4-neon`, `gem
 
 | Friction Point | What Breaks in Raw Agent Sessions | How Agyis Deterministically Solves It |
 | :--- | :--- | :--- |
-| **Output Flooding** | Long command dumps saturate context toward the degradation cliff (`45.9x` error / `32.0x` intervention surge in `200k+` trajectories). | **Smart `PostToolUse` Compactor (`overwriteResult`)** compacts succeeding `run_command` outputs `>2KB` and `read_file` outputs `>32KB` while keeping failing commands (`exitCode != 0` / `error`) **100% verbatim** (`39.69%` volume / `21.31%` context saved). |
-| **Terminal False Panics** | `run_command` errors (`4.54%` failure rate across `101,940` calls; `19.24%` of Exit `1` failures from benign `grep`/`diff` probes) plus pager/shim hangs. | **Command Safety Guard** normalizes eager/lazy MCP args, enforces `PAGER=cat` & `SYSTEMD_PAGER=cat`, promotes fragile multi-line inline scripts, and guards `/swarm` pause states. |
+| **Output Flooding** | Long command dumps saturate context toward the degradation cliff (`45.9x` error / `32.0x` intervention surge in `200k+` trajectories). | **Smart `PostToolUse` Compactor (`overwriteResult`)** compacts succeeding `run_command` outputs `>2KB` and `read_file` outputs `>32KB` while keeping failing commands (`exitCode != 0` / `error`) **100% verbatim** (`58.3%` `>2KB` output savings in the `3,856`-session Gate 0 corpus; `39.69%` volume / `21.31%` context saved in the `N=1,734` pre-GA audit). |
+| **Terminal False Panics** | `run_command` errors (`4.54%` failure rate across `101,940` calls; `20.11%` of Exit `1` probes in the `3,856`-session Gate 0 corpus / `19.24%` in the `N=1,734` pre-GA audit from benign `grep`/`diff` probes) plus pager/shim hangs. | **Command Safety Guard** normalizes eager/lazy MCP args, enforces `PAGER=cat` & `SYSTEMD_PAGER=cat`, promotes fragile multi-line inline scripts, and guards `/swarm` pause states. |
 | **Runaway Loops** | Agents repeat failing tool calls or identical searches (`21,410` loop candidates observed across `1,734` sessions). | **Anti-Loop Breaker** tracks canonical `v2.34` tools (`read_file`, `write_file`, `edit_file`, `swarm`, `run_workflow`), denies 3+ identical consecutive calls, and blocks background log-polling loops. |
 | **Premature Completion** | Agents declare tasks "complete" with failing tests, unverified specs, or read-only roles mutating files via shell. | **Phase-Aware Completion Fence & Q5 Shell Guard** halts termination until native tests (`code_dirty`) or cleanroom specs (`spec_dirty`) verify, and blocks mutating shell commands for review/planning/auditor roles. |
 | **Prompt Token Bloat** | Workspaces duplicate global skills in `.agents/skills/`, wasting ~4,500 tokens on every turn. | **Single-Source Skill & Rule Deduplication** purges shadowed skills and duplicate global rules across the 3-tier hierarchy, keeping workspaces ultra-lean. |
@@ -272,7 +272,7 @@ Agyis declares **7** registration blocks in [`hooks.json`](hooks.json) (symlink 
 
 Agyis Harness is grounded in reconciled empirical audits (`data/*.json`, `website/data/*.json`, and read-only `data/telemetry.db` — canonical Gate 0 snapshot `2026-05-24`–`2026-11-25`: **3,856 sessions (`3,552` IDE / `304` CLI), 742,273 steps, 405,666 deduplicated tool calls (`256,841` duplicate rows repaired), 13,128 tool errors (`3.24%`), 7,056 interventions (`1.83/sess`), 92 titan sessions (`236,861` steps / `31.9%`), 12 chronological eras, `58.3%` `>2KB` output compaction savings (`0` failure-preservation violations)**):
 
-> **Corpus Provenance**: The audited Gate 0 corpus (`3,856` sessions spanning `2026-05-24`–`2026-11-25`) reflects historical Antigravity engineering trajectories collected on the author's local workstation corpus rather than third-party opt-in telemetry; `agyis-harness` itself performs zero background upload without explicit operator opt-in and GitHub authentication.
+> **Corpus Provenance**: The audited Gate 0 corpus (`3,856` sessions spanning `2026-05-24`–`2026-11-25`) combines `3,460` founder multi-device personal captures (`@kuasha420` + `local`) and `396` voluntary, client-side-redacted Purrfect Software Limited (PSL) team submissions routed via the open-source `server/` code in this repository; `agyis-harness` performs zero third-party SaaS analytics or background upload without explicit operator opt-in and GitHub authentication.
 
 <details>
 <summary><strong>Click to expand reconciled empirical baseline metrics</strong></summary>
@@ -296,7 +296,7 @@ Full reconciled tables and Issue #83 Route A/B/C scorecards:
 
 ## 🧪 Verification & Testing Contract
 
-All **2,848** unit, integration, and contract tests across **150 modules** (`146` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
+All **2,816** unit, integration, and contract tests across **149 modules** (`145` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
 
 ```bash
 ./agyis test                         # Full hermetic suite (~24s; sub-second component modules)

@@ -25,7 +25,7 @@ SSH_TIMEOUT_OPTIONS = (
 )
 
 SSH_PATTERN = re.compile(
-    r"(^|[;&|]\s*|(?:sudo|nohup|timeout\s+\S+)\s+)((?:\S+/)?(?:ssh|knot\s+exec|(?:agyis|psl)\s+remote\s+exec))(\s+|$)"
+    r"(^|[;&|]\s*|(?:sudo|nohup|timeout\s+\S+)\s+)((?:\S+/)?(?:ssh|(?:agyis|psl)\s+remote\s+exec))(\s+|$)"
 )
 
 SSH_OPTION_FLAGS_WITH_ARG = {

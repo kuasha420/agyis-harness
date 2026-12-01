@@ -8,9 +8,7 @@
 Comprehensive Unit and Contract Test Suite for Diff-Aware In-Harness Micro-Mutator Engine.
 
 Governing Specifications:
-- ORIGINAL_REQUEST.md (§R2 Diff-Aware In-Harness Micro-Mutator Engine)
-- PROJECT.md (§M2 Interface Contracts)
-- TEST_READY.md (Milestone M2 Verification)
+- docs/official-specs/testing-contracts.md (Diff-Aware Micro-Mutator & Verification Contracts)
 
 Architectural Invariants Enforced:
 1. Hermetic Isolation: Tests execute in temporary clean-room workspaces.

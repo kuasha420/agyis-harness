@@ -106,7 +106,8 @@ with tempfile.TemporaryDirectory() as tmp:
         zf.extractall(whl_extract)
 
     missing_sdist = sorted(tracked - sdist_names)
-    missing_whl = sorted(tracked - whl_names)
+    # harness/rules/GLOBAL_AGENTS.md is force-included in the wheel as harness/GLOBAL_AGENTS.md
+    missing_whl = sorted(tracked - whl_names - {"harness/rules/GLOBAL_AGENTS.md"})
     assert not missing_sdist, f"Sdist missing tracked harness/ files: {missing_sdist}"
     assert not missing_whl, f"Wheel missing tracked harness/ files: {missing_whl}"
     assert "harness/plugin.json" in whl_names
@@ -118,7 +119,6 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "harness/GLOBAL_AGENTS.md" in whl_names
     assert "plugin.json" in sdist_names
     assert "assets/logo.svg" in sdist_names
-    assert "GLOBAL_AGENTS.md" in sdist_names
     for label, names in (("wheel", whl_names), ("sdist", sdist_names)):
         leaks = [n for n in names if n.startswith(".agents/") or "/.agents/" in n]
         assert not leaks, f"{label} leaked .agents/: {leaks}"

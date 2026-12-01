@@ -106,9 +106,9 @@ You are `codebase_planner`, specialized in codebase exploration, architectural d
 
 ---
 
-### C. Empirical Research: Model Selection & Reasoning Dynamics
+### B. Empirical Research: Model Selection & Reasoning Dynamics
 
-Our previous empirical investigations into Antigravity's internal protobuf contracts and model reasoning benchmarks revealed critical, non-obvious dynamics that must govern custom agent design:
+Our empirical investigations into Antigravity's internal protobuf contracts and model reasoning benchmarks revealed critical, non-obvious dynamics that must govern custom agent design:
 
 #### 1. The Compiled Protobuf Enum Boundary (`invoke_subagent`)
 Reverse-engineering of the `/usr/bin/agy` platform binary and runtime tool schemas revealed that the C++ proto definition for `invoke_subagent` strictly hardcodes the model tier enum:
@@ -119,17 +119,17 @@ Reverse-engineering of the `/usr/bin/agy` platform binary and runtime tool schem
 - **The Power of `Model: inherit` & Gemini 4 (`512k`/`1M`)**: When a subagent specifies `model: inherit`, it automatically inherits both the parent session's active model (**Gemini 4 `gemini-4-neon` / `gemini-4-hydrogen` (`512k`/`1M` windows)**, or Gemini `3.8`/`3.1`) **and** the user-configured reasoning effort tier (e.g., High). `harness/trajectory/health.py` explicitly maps `gemini-4-hydrogen` and `gemini-4-neon` (`512_000`) and `1m`/`1000k` variants (`1_000_000`) so context gauges scale accurately without premature `256k` alerts.
 - **Standalone Entrypoint Flexibility**: When an agent is launched as a top-level conversation from the UI agent dropdown, it operates as a full session, unlocking specific model bindings and effort controls.
 
-#### 2. The Accuracy vs. Latency Paradox (Historical `data/reasoning_benchmark_results.json`)
-In our historical empirical benchmark across multi-constraint deduction, Python mutable default simulation, conditional probability, and distributed causality (Gemini 3.8 cohort):
+#### 2. The Accuracy vs. Latency Paradox (Reconciled `N=1,734` Audit in [`docs/taxonomy/empirical-baselines.md`](../taxonomy/empirical-baselines.md#3-reconciled-contradictions-reasoning-tiers--plan-to-walkthrough-fidelity))
+Across the reconciled `N=1,734` session cohort (`reasoning_benchmark_results.json`):
 
-| Model & Effort Tier | Tasks Passed | Accuracy | Avg Thinking Tokens | Avg Latency | Latency Multiplier |
+| Reasoning Tier (`N=1,734`) | Sessions (`N`) | Heuristic Acc | Avg Steps | Avg Thinking Tok | Avg Wall-Clock |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`gemini-3.8-flash-low` (Low Effort)** | **4 / 4** | **100%** | **370.0** | **3.63s** | **1.0x (Baseline)** |
-| **`gemini-3.8-flash-medium` (Medium Effort)** | **4 / 4** | **100%** | **610.5** | **4.43s** | **1.22x** |
-| **`gemini-3.8-flash-high` (High Effort)** | **4 / 4** | **100%** | **1,146.5** | **9.26s** | **2.55x** |
+| **`gemini-3.8-flash-low`** | **252** | **46.8%** | **137.9** | **0** | **1,196.46s** |
+| **`gemini-3.8-flash-high`** | **635** | **46.6%** | **387.2** | **2,051** | **47,287.14s** |
+| **`gemini-3.1-pro`** | **847** | **35.7%** | **128.3** | **2,926** | **1,162.47s** |
 
-**The Surprising Takeaway**:
-- For deterministic software engineering tasks, logic verification, and test execution, low-effort fast tiers delivered identical 100% accuracy on bounded probes while executing 2.55x faster and consuming 3.1x fewer thinking tokens than High effort.
+**The Empirical Takeaway**:
+- Low-effort `gemini-3.8-flash-low` (`46.8%` heuristic accuracy, `1,196.46s` avg wall-clock) matches `gemini-3.8-flash-high` (`46.6%` heuristic accuracy, `47,287.14s` avg wall-clock) at **~40x lower wall-clock latency** with zero thinking-token overhead.
 - Forcing high reasoning effort onto routine verifiers, doctors, or auditors creates substantial latency drag without accuracy improvement.
 - **Product Rule**: Default custom and specialist agents to `inherit` (inheriting active Gemini 4 `gemini-4-neon` / `gemini-4-hydrogen` or `flash` sessions) for high-throughput operational velocity, reserving `pro` / high effort strictly for complex multi-file architectural planning.
 
@@ -141,7 +141,7 @@ Our cognitive trace deep-dive (`0069329:docs/archive/taxonomy/cognitive-failure-
 
 ---
 
-### B. Python SDK (`google-antigravity`) Architecture
+### C. Python SDK (`google-antigravity`) Architecture
 
 The public Python SDK provides headless, programmatic orchestration of these agents:
 
@@ -238,7 +238,7 @@ harness/skills/specialist-roles/
     ├── investigator.md            # Forensic RCA & scratch reproducer ([AGYIS-ROLE: investigator])
     ├── planner.md                 # Dependency topology & implementation_plan.md ([AGYIS-ROLE: planner])
     ├── reviewer.md                # Rule, security & invariant Hammer audit ([AGYIS-ROLE: reviewer])
-    └── swarm-orchestrator.md      # Multi-node Knot fleet conductor ([AGYIS-ROLE: swarm_orchestrator])
+    └── swarm-orchestrator.md      # Multi-node SSH fleet conductor ([AGYIS-ROLE: swarm_orchestrator])
 ```
 
 ### Canonical Role Playbook Profiles
@@ -356,7 +356,7 @@ Every `1x` role playbook (`[AGYIS-ROLE: <role>]` / `specialist-roles/references/
 | `[AGYIS-ROLE: custodian]` (`custodian.md`) | Git Custodian (`self`) | `verifier` | DRY staging audit, AC5 scratch filtering, atomic HEAD commits; never edits product features. |
 | `[AGYIS-ROLE: auditor]` (`auditor.md`) | Gate 2 Victory (`self`) | `verifier` | Strictly verification-only (`check_auditor_write_block`); execute native suites and certify HEAD. |
 | `[AGYIS-ROLE: architect]` (`architect.md`) | Systems Hybrid (`self`) | `full` | Cross-module architecture overhaul, boundary refactoring, and subagent worktree synthesis. |
-| `[AGYIS-ROLE: swarm_orchestrator]` (`swarm-orchestrator.md`) | Knot Mesh Conductor (`self`) | `orchestrator` | Conductor Invariant, D2D/A2A separation, homogeneous cluster dispatch, and 10-min PR review fence. |
+| `[AGYIS-ROLE: swarm_orchestrator]` (`swarm-orchestrator.md`) | Multi-Node Swarm Conductor (`self`) | `orchestrator` | Conductor Invariant, D2D/A2A separation, homogeneous cluster dispatch, and 10-min PR review fence. |
 
 ---
 

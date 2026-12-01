@@ -218,12 +218,12 @@ class TestRemoteUrlAndTagResolution(unittest.TestCase):
             repo_path = Path(td)
             subprocess.run(["git", "init", "-b", "main"], cwd=repo_path, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             subprocess.run(
-                ["git", "remote", "add", "origin", "git@github.com:purrfectsoft/sample.git"],
+                ["git", "remote", "add", "origin", "git@github.com:example-org/sample.git"],
                 cwd=repo_path,
                 check=True,
             )
             url = get_repo_remote_url(repo_path)
-            self.assertEqual(url, "https://github.com/purrfectsoft/sample")
+            self.assertEqual(url, "https://github.com/example-org/sample")
 
     def test_remote_url_fallback(self):
         with tempfile.TemporaryDirectory() as td:

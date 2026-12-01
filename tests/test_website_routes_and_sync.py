@@ -377,8 +377,8 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         }
         self.assertEqual(set(manifest["bundles"].keys()), expected_bundle_names)
         for bundle_name, meta in manifest["bundles"].items():
-            # Exporter hashes UTF-8 JSON body prior to POSIX trailing newline
-            canonical_bytes = (DATA_DIR / bundle_name).read_bytes().rstrip(b"\n")
+            # Exporter hashes exact raw UTF-8 JSON bytes including POSIX trailing newline
+            canonical_bytes = (DATA_DIR / bundle_name).read_bytes()
             self.assertEqual(
                 len(canonical_bytes),
                 meta["bytes"],

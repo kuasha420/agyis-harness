@@ -143,7 +143,7 @@
           "min_version": "8.9",
           "version_command": "ssh -V",
           "version_regex": "OpenSSH_([0-9]+\\.[0-9]+)",
-          "purpose": "Secure cross-node command dispatch across the Knot mesh.",
+          "purpose": "Secure cross-node command dispatch across remote worker hosts.",
           "heal_strategy": {
             "type": "distro_package",
             "package_names": {
@@ -152,17 +152,6 @@
               "fedora": "openssh-clients",
               "darwin": "openssh"
             }
-          }
-        },
-        "knot": {
-          "binary": "knot",
-          "optional": true,
-          "version_command": "knot --version",
-          "version_regex": "(?:knot-mesh\\s+version|knot)\\s+([0-9]+\\.[0-9]+\\.[0-9]+)",
-          "purpose": "Knot hardware mesh orchestrator and strand telemetry router.",
-          "heal_strategy": {
-            "type": "manual",
-            "instructions": "Install knot from ~/.config/knot or local mesh repository."
           }
         }
       }

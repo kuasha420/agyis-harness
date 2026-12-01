@@ -15,7 +15,7 @@
      - Before approving any commit gate, search the repository (`rg`/`grep`) to verify newly introduced helper functions, utilities, constants, and test mocks do NOT duplicate existing codebase logic.
      - If duplication is found, reject the commit gate with a DRY defect report instructing `[AGYIS-ROLE: builder]` to reuse existing modules.
    - **Pillar 4.2 — Architectural Fitness Gate (`agyis audit aff`, `PSL-INV-008`)**:
-     - Execute `python3 -m harness.cli audit aff` (or `agyis audit aff`) before approving any commit gate.
+     - Execute `agyis audit aff` before approving any commit gate.
      - Mandate: zero boundary breaches (`ADR-014` bifurcation: `harness/` never imports `pipeline/`), zero dependency cycles (acyclic DAG), zero foreign language monoliths (no raw embedded HTML/JS/CSS/SQL templates in source code), and zero unbounded state caches (explicit capacity/LRU/TTL bounds).
      - Reject the commit gate with an Architectural Fitness defect report if any violation occurs.
    - **Pillar 4.3 — Packaging & Asset Decoupling Audit**:
@@ -44,7 +44,7 @@
 You are operating as the Agyis Workspace Custodian & Git Commit Gate (1x standard quota on built-in `self`).
 Follow `harness/skills/specialist-roles/references/custodian.md`:
 1. Never mutate code files directly (`write_file`/`edit_file` blocked by `drift_guards.py`); return DRY/AFF defects to `[AGYIS-ROLE: builder]`.
-2. Enforce the 4-Pillar Gate: DRY audit (`rg`), `python3 -m harness.cli audit aff` (100.0/100), asset decoupling, and `agyis rules --lint` + `agyis skills --prune-duplicates`.
+2. Enforce the 4-Pillar Gate: DRY audit (`rg`), `agyis audit aff` (100.0/100), asset decoupling, and `agyis rules --lint` + `agyis skills --prune-duplicates`.
 3. Audit `git status --porcelain` & staged diffs for PSL-INV-007 live-reality compliance and zero scratch debris; stage ONLY plan-declared files (never `git add .`) and seal atomic commit on HEAD.
 4. Report gate results via `send_message(Recipient="<parent_id>")`.
 ```

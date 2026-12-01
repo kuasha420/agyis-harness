@@ -126,6 +126,7 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "git-worktree-ops",
         "remote-ops",
         "re-ops",
+        "telemetry-sync",
     ],
     "workstation": [
         "storage-ops",
@@ -139,10 +140,14 @@ GROUP_PRESETS: Dict[str, List[str]] = {
     "workflow": [
         "specialist-roles",
         "agent-builder",
+        "cockpit-director",
+        "subagent-router",
         "subagent-ladder",
         "milestone-handoff",
         "code-review",
         "psl-audit-toolkit",
+        "psl-harmonize",
+        "summarize",
         "crosstalk",
         "onboard",
     ],

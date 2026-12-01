@@ -913,7 +913,7 @@ class TestAntiDriftHook(unittest.TestCase):
 | @desktop | Anchor | ACTIVE |
 """
         # Record proof
-        ok = record_telemetry_proof("knot status --json", conv_id=conv_id, state_dir=self.workspace)
+        ok = record_telemetry_proof("agyis status --json", conv_id=conv_id, state_dir=self.workspace)
         self.assertTrue(ok)
         self.assertTrue(has_telemetry_proof(conv_id=conv_id, state_dir=self.workspace))
 
@@ -928,7 +928,7 @@ class TestAntiDriftHook(unittest.TestCase):
         conv_id = "test-oserror-handling"
         stderr_buf = io.StringIO()
         with patch("pathlib.Path.write_text", side_effect=OSError("Disk full")), patch("sys.stderr", stderr_buf):
-            ok = record_telemetry_proof("knot status --json", conv_id=conv_id, state_dir=self.workspace)
+            ok = record_telemetry_proof("agyis status --json", conv_id=conv_id, state_dir=self.workspace)
         self.assertFalse(ok)
         self.assertIn("[AGYIS ANTI-DRIFT] Failed to record telemetry proof: Disk full", stderr_buf.getvalue())
 
@@ -983,7 +983,7 @@ class TestAntiDriftHook(unittest.TestCase):
                 "conversationId": "cli-ledger-conv",
                 "toolCall": {
                     "name": "run_command",
-                    "args": {"CommandLine": "knot ledger generate --json"},
+                    "args": {"CommandLine": "agyis checkpoint generate --json"},
                 },
             }
             buf2 = io.StringIO()

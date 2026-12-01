@@ -66,7 +66,7 @@ agyis [-h] [-v]
 * **Purpose**: Audits the host environment against the 3-tier runtime compatibility matrix ([matrix.json](../../harness/runtime/matrix.json)), `package.json` `engines`/`packageManager` constraints, and active `hooks.json` registration (`7` hook blocks / `8` verified hook runner checks):
   - **Tier 1 (Languages/Packaging)**: Python >= 3.12 (`3.14` recommended via `uv`, PEP 701 f-strings; shim warnings downgrade to `[INFO]` when hermetic `uv` Python satisfies `min_version`), Node >= 20, `uv`, `pnpm`.
   - **Tier 2 (Core SWE CLI)**: `git >= 2.38`, `gh >= 2.30`, `ripgrep >= 13.0`, `fd >= 8.7`.
-  - **Tier 3 (Mesh Host)**: `ssh >= 8.9`, `knot >= 1.0`.
+  - **Tier 3 (Remote Host)**: `ssh >= 8.9`.
   - **Port Collision Probing**: Probes TCP port 5432 to identify foreign container collisions and recommends dynamic port re-binding.
 * **Flags**:
   - `--matrix <path>`: Custom path to runtime matrix configuration (defaults to `harness/runtime/matrix.json`).
@@ -94,7 +94,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **146** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `150` total, **2,848** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **145** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `149` total, **2,816** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).

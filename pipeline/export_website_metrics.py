@@ -419,7 +419,7 @@ def export_website_metrics(
     bundle_hashes: Dict[str, Dict[str, Any]] = {}
     for fname, payload in bundles.items():
         clean_obj = _sanitize_payload(payload, workspace_root=root)
-        text = json.dumps(clean_obj, indent=2)
+        text = json.dumps(clean_obj, indent=2) + "\n"
         _assert_no_leaks(text, fname)
         sanitized_serialized[fname] = text
         bundle_hashes[fname] = {
@@ -440,7 +440,7 @@ def export_website_metrics(
             "leak_checks_passed": True,
         },
     }, workspace_root=root)
-    manifest_text = json.dumps(manifest, indent=2)
+    manifest_text = json.dumps(manifest, indent=2) + "\n"
     _assert_no_leaks(manifest_text, "manifest.json")
     sanitized_serialized["manifest.json"] = manifest_text
 
@@ -448,7 +448,7 @@ def export_website_metrics(
     written_files: List[str] = []
     for fname, text in sanitized_serialized.items():
         dest = out_path / fname
-        dest.write_text(text + "\n", encoding="utf-8")
+        dest.write_text(text, encoding="utf-8")
         written_files.append(str(dest))
 
     return {

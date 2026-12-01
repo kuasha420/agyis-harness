@@ -1,6 +1,8 @@
 ---
 name: powerloss-resume
-description: Standardized disaster recovery runbook for resuming workspace execution after sudden electrical outages, desktop crashes, or reboot events without destructive git commands.
+description: >-
+  Standardized disaster recovery runbook for resuming workspace execution after sudden
+  electrical outages, desktop crashes, or reboot events without destructive git commands.
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0 -->

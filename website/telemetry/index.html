@@ -518,7 +518,7 @@
 
           <article class="stream-card">
             <h3>Self-hosted open-source sync architecture</h3>
-            <p>Built with Starlette ASGI (<code>server/app.py</code>), GitHub PAT and <code>purrfectsoft</code> organization verification cached for 300 seconds (<code>server/auth.py</code>), and dual PostgreSQL/SQLite storage (<code>server/storage.py</code>). Corpus hygiene also repaired <strong>256,841</strong> duplicate telemetry rows via <code>harness/telemetry/integrity_dedup.py</code>.</p>
+            <p>Built with Starlette ASGI (<code>server/app.py</code>), GitHub PAT and configured GitHub organization (<code>PSL_GITHUB_ORG</code>) verification cached for 300 seconds (<code>server/auth.py</code>), and dual PostgreSQL/SQLite storage (<code>server/storage.py</code>). Corpus hygiene also repaired <strong>256,841</strong> duplicate telemetry rows via <code>harness/telemetry/integrity_dedup.py</code>.</p>
             <div class="table-card-container">
               <table class="data-table">
                 <thead>
@@ -596,8 +596,28 @@
             <tbody id="manifest-bundles-tbody">
               <tr>
                 <td data-label="Bundle file"><code>overview.json</code></td>
-                <td data-label="Size (bytes)">2,531</td>
-                <td data-label="SHA-256 digest"><code class="hash-code">e3e217c8e6cdec030f462782afcb65cec87f649fec531f7630ec78fdbb0541e2</code></td>
+                <td data-label="Size (bytes)">2,436</td>
+                <td data-label="SHA-256 digest"><code class="hash-code">68d66410f43076c667b7d19b4c5733d62e0e0e26866f45fc914c8f2571dacd68</code></td>
+              </tr>
+              <tr>
+                <td data-label="Bundle file"><code>eras.json</code></td>
+                <td data-label="Size (bytes)">79,718</td>
+                <td data-label="SHA-256 digest"><code class="hash-code">c110b9657cc9b000fbda3d38ff7c39ec6fb5df63e384a65228b6c2785700a6f3</code></td>
+              </tr>
+              <tr>
+                <td data-label="Bundle file"><code>models.json</code></td>
+                <td data-label="Size (bytes)">33,883</td>
+                <td data-label="SHA-256 digest"><code class="hash-code">07960e3b0fa43c668464a444b6f2efa3835cef0da9613a85f2969e5eeac70a26</code></td>
+              </tr>
+              <tr>
+                <td data-label="Bundle file"><code>fleet_and_team.json</code></td>
+                <td data-label="Size (bytes)">8,205</td>
+                <td data-label="SHA-256 digest"><code class="hash-code">a492ca61856ca19c8ed1d54eff8c2efb5bf6f2c1233d2c9c9a468e4668892993</code></td>
+              </tr>
+              <tr>
+                <td data-label="Bundle file"><code>deep_metrics.json</code></td>
+                <td data-label="Size (bytes)">71,641</td>
+                <td data-label="SHA-256 digest"><code class="hash-code">0c5a465f79c7f670649c14674527a113a152a5bf5a88891d30e18b24b6bae72d</code></td>
               </tr>
             </tbody>
           </table>

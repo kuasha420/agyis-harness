@@ -48,7 +48,7 @@ Detailed flow diagram and stage gate contracts for [SKILL.md](../SKILL.md).
 ┌─────────────────────────────────────────────────────────────────────────┐                         │
 │ STAGE 5: HERMETIC QA & VERIFICATION AUDIT (`[AGYIS-ROLE: auditor]`)     │                         │
 │ - Strictly evaluates the COMMITTED git revision on HEAD (never dirty).  │                         │
-│ - Runs `agyis test` (2,848 hermetic tests) + <1.0s component benchmarks.│                         │
+│ - Runs native test suite (or `agyis test`) + <1.0s component benchmarks. │                         │
 │ - Asserts exit code 0 across all hermetic suites.                       │                         │
 └──────────────────┬───────────────────────────────┘                                                │
                    │                                                                                │
@@ -59,7 +59,7 @@ Detailed flow diagram and stage gate contracts for [SKILL.md](../SKILL.md).
 ┌────────────────────────────┴────────────────────────────────────────────┐
 │ STAGE 6: PHASE ARCHIVAL & PROMOTION (`cockpit-director` / `coordinator`) │
 │ - Archives milestone plan into `.agents/artifacts/phase_X_delivery.md`. │
-│ - Records milestone completion in `docs/taxonomy/project-ledger.md`.     │
+│ - Records milestone completion in the repository project ledger.          │
 │ - Subagents for completed phase are formally retired.                   │
 │ - Presents Phase X+1 Implementation Plan to user.                       │
 └─────────────────────────────────────────────────────────────────────────┘

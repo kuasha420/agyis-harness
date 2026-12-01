@@ -1,6 +1,10 @@
 ---
 name: pause
-description: Standardized /pause execution suspension runbook enforcing the Zero-Kill Invariant, pause gate declaration (.agents/artifacts/pause_gate.json), live subagent roster quiescence handshakes ([DIRECTIVE: PAUSE_EXECUTION] -> [PARK_ACK: <UUID>]), PARKED_STATE.md ledgering, and carrier-grade checkpoint capture prior to /resume.
+description: >-
+  Standardized /pause execution suspension runbook enforcing the Zero-Kill Invariant,
+  pause gate declaration (.agents/artifacts/pause_gate.json), live subagent roster
+  quiescence handshakes ([DIRECTIVE: PAUSE_EXECUTION] -> [PARK_ACK: <UUID>]),
+  PARKED_STATE.md ledgering, and carrier-grade checkpoint capture prior to /resume.
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0 -->

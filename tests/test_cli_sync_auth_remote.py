@@ -65,7 +65,7 @@ class TestCliSyncAuthRemote(unittest.TestCase):
 
     def test_cli_auth_login(self):
         """Verifies `psl auth login` validates token and saves credentials."""
-        with patch("harness.telemetry.sync.verify_auth_token", return_value={"status": "ok", "authenticated": True, "username": "alice", "org": "purrfectsoft"}), \
+        with patch("harness.telemetry.sync.verify_auth_token", return_value={"status": "ok", "authenticated": True, "username": "alice", "org": "example-org"}), \
              patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = main(["auth", "login", "--token", "test-token-123", "--endpoint", "https://hub.example.com"])
             self.assertEqual(code, 0)
@@ -367,7 +367,7 @@ class TestCliSyncAuthRemote(unittest.TestCase):
             self.assertEqual(code, 1)
             err = mock_err.getvalue()
             self.assertIn("Telemetry sync authorization failed (HTTP 403: Forbidden)", err)
-            self.assertIn("purrfectsoft", err)
+            self.assertIn("configured GitHub organization", err)
 
     def test_cli_sync_error_connection(self):
         """Verifies actionable stderr diagnostics on network connection error."""

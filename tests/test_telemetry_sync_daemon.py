@@ -48,12 +48,12 @@ class TestVerifyAuthToken(unittest.TestCase):
     """Verifies verify_auth_token behavior."""
 
     def test_verify_auth_token_success(self):
-        resp = _JsonHttpResponse({"status": "ok", "authenticated": True, "username": "alice", "org": "purrfectsoft"})
+        resp = _JsonHttpResponse({"status": "ok", "authenticated": True, "username": "alice", "org": "example-org"})
         with patch("urllib.request.urlopen", return_value=resp):
             res = sync.verify_auth_token(endpoint="http://localhost:8000", token="valid-tok")
             self.assertTrue(res["authenticated"])
             self.assertEqual(res["username"], "alice")
-            self.assertEqual(res["org"], "purrfectsoft")
+            self.assertEqual(res["org"], "example-org")
 
     def test_verify_auth_token_missing_token_raises(self):
         with patch("harness.telemetry.config.get_auth_token", return_value=None):

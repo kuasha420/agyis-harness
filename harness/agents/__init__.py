@@ -105,13 +105,11 @@ LEGACY_AGENT_ALIASES: Dict[str, str] = {
     "forensic": "investigator",
     "root_cause_analyst": "investigator",
     "rca": "investigator",
-    # Swarm Orchestrator (Knot mesh)
+    # Swarm Orchestrator (multi-node fleet)
     "swarm_orchestrator": "swarm_orchestrator",
     "swarm-orchestrator": "swarm_orchestrator",
     "agyis_swarm_orchestrator": "swarm_orchestrator",
     "agyis-swarm-orchestrator": "swarm_orchestrator",
-    "knot_orchestrator": "swarm_orchestrator",
-    "knot-orchestrator": "swarm_orchestrator",
 }
 
 

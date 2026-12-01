@@ -56,7 +56,7 @@ def _init_repo(repo: Path) -> None:
     _git(repo, "init", "-b", "main")
     _git(repo, "config", "user.name", "Tester")
     _git(repo, "config", "user.email", "tester@example.com")
-    _git(repo, "remote", "add", "origin", "https://github.com/purrfectsoft/demo-repo.git")
+    _git(repo, "remote", "add", "origin", "https://github.com/example-org/demo-repo.git")
 
 
 def _commit(repo: Path, message: str, ts: str = "2026-10-15T12:00:00Z") -> None:
@@ -128,11 +128,11 @@ class TestChangelogFormattingAndUpsert(unittest.TestCase):
                 "v1.0.0-rc9": "## [1.0.0-rc9] - 2026-11-03\n\n### Fixes\n- fix: rc9",
             },
             link_updates={
-                "Unreleased": "https://github.com/purrfectsoft/demo-repo/compare/v1.0.0-rc10...HEAD",
-                "1.0.0-rc10": "https://github.com/purrfectsoft/demo-repo/compare/v1.0.0-rc9...v1.0.0-rc10",
-                "1.0.0-rc9": "https://github.com/purrfectsoft/demo-repo/compare/v1.0.0-rc2...v1.0.0-rc9",
-                "1.0.0-rc2": "https://github.com/purrfectsoft/demo-repo/compare/v1.0.0-rc0...v1.0.0-rc2",
-                "1.0.0-rc0": "https://github.com/purrfectsoft/demo-repo/commits/v1.0.0-rc0",
+                "Unreleased": "https://github.com/example-org/demo-repo/compare/v1.0.0-rc10...HEAD",
+                "1.0.0-rc10": "https://github.com/example-org/demo-repo/compare/v1.0.0-rc9...v1.0.0-rc10",
+                "1.0.0-rc9": "https://github.com/example-org/demo-repo/compare/v1.0.0-rc2...v1.0.0-rc9",
+                "1.0.0-rc2": "https://github.com/example-org/demo-repo/compare/v1.0.0-rc0...v1.0.0-rc2",
+                "1.0.0-rc0": "https://github.com/example-org/demo-repo/commits/v1.0.0-rc0",
             },
         )
         self.assertTrue(updated.startswith("<!-- SPDX-License-Identifier: Apache-2.0 -->\n<!-- Custom Header -->"))
@@ -218,11 +218,11 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
             for i in range(2, 10):
                 self.assertIn(f"## [1.0.0-rc{i}] - 2026-10-{10 + i:02d}", first_pass)
             self.assertIn(
-                "[Unreleased]: https://github.com/purrfectsoft/demo-repo/compare/v1.0.0-rc9...HEAD",
+                "[Unreleased]: https://github.com/example-org/demo-repo/compare/v1.0.0-rc9...HEAD",
                 first_pass,
             )
             self.assertIn(
-                "[1.0.0-rc0]: https://github.com/purrfectsoft/demo-repo/commits/v1.0.0-rc0",
+                "[1.0.0-rc0]: https://github.com/example-org/demo-repo/commits/v1.0.0-rc0",
                 first_pass,
             )
 

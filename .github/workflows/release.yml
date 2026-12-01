@@ -270,7 +270,7 @@ jobs:
           for req_whl in ("harness/plugin.json", "harness/assets/logo.svg", "harness/GLOBAL_AGENTS.md"):
               if req_whl not in whl_names:
                   raise SystemExit(f"Wheel missing required asset: {req_whl}")
-          for req_sdist in ("plugin.json", "assets/logo.svg", "GLOBAL_AGENTS.md"):
+          for req_sdist in ("plugin.json", "assets/logo.svg"):
               if req_sdist not in sdist_names:
                   raise SystemExit(f"Sdist missing required asset: {req_sdist}")
 

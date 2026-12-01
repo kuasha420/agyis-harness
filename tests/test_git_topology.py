@@ -50,9 +50,9 @@ class TestGitTopologyProbe(unittest.TestCase):
     def test_remote_url_parsing(self):
         """Verifies regex extraction of owner, repo, and GitHub flag across URL formats."""
         # SSH SCP format
-        owner, repo, is_gh = _parse_remote_url("git@github.com:purrfectsoft/purrmission.git")
-        self.assertEqual(owner, "purrfectsoft")
-        self.assertEqual(repo, "purrmission")
+        owner, repo, is_gh = _parse_remote_url("git@github.com:example-org/sample-repo.git")
+        self.assertEqual(owner, "example-org")
+        self.assertEqual(repo, "sample-repo")
         self.assertTrue(is_gh)
 
         # HTTPS GitHub format with .git
@@ -96,7 +96,7 @@ class TestGitTopologyProbe(unittest.TestCase):
         """Verifies standard repository where authenticated user has WRITE or ADMIN rights."""
         self._init_git_repo(self.ws, branch="main")
         subprocess.run(
-            ["git", "remote", "add", "origin", "https://github.com/purrfectsoft/purrmission.git"],
+            ["git", "remote", "add", "origin", "https://github.com/example-org/sample-repo.git"],
             cwd=self.ws,
             check=True,
         )
@@ -104,8 +104,8 @@ class TestGitTopologyProbe(unittest.TestCase):
         def mock_subprocess_run(cmd, *args, **kwargs):
             cmd_str = " ".join(str(c) for c in cmd)
             if "gh api user --jq .login" in cmd_str:
-                return subprocess.CompletedProcess(cmd, 0, stdout="purrfectsoft\n", stderr="")
-            if "gh repo view purrfectsoft/purrmission --json viewerPermission,defaultBranchRef" in cmd_str:
+                return subprocess.CompletedProcess(cmd, 0, stdout="example-org\n", stderr="")
+            if "gh repo view example-org/sample-repo --json viewerPermission,defaultBranchRef" in cmd_str:
                 payload = json.dumps({"viewerPermission": "ADMIN", "defaultBranchRef": {"name": "main"}})
                 return subprocess.CompletedProcess(cmd, 0, stdout=payload, stderr="")
             return real_subprocess_run(cmd, *args, **kwargs)
@@ -114,9 +114,9 @@ class TestGitTopologyProbe(unittest.TestCase):
         with patch("subprocess.run", side_effect=mock_subprocess_run):
             topology = GitTopologyProbe.probe(self.ws)
 
-        self.assertEqual(topology.authenticated_user, "purrfectsoft")
+        self.assertEqual(topology.authenticated_user, "example-org")
         self.assertEqual(topology.push_target_remote, "origin")
-        self.assertEqual(topology.pr_target_repo, "purrfectsoft/purrmission")
+        self.assertEqual(topology.pr_target_repo, "example-org/sample-repo")
         self.assertEqual(topology.pr_head_branch, "main")
         self.assertEqual(topology.pr_base_branch, "main")
         self.assertFalse(topology.requires_fork)
@@ -126,12 +126,12 @@ class TestGitTopologyProbe(unittest.TestCase):
         """Verifies inverted fork where origin is personal fork and upstream is canonical."""
         self._init_git_repo(self.ws, branch="feat/custom-sync")
         subprocess.run(
-            ["git", "remote", "add", "origin", "https://github.com/kuasha420/purrmission.git"],
+            ["git", "remote", "add", "origin", "https://github.com/kuasha420/sample-repo.git"],
             cwd=self.ws,
             check=True,
         )
         subprocess.run(
-            ["git", "remote", "add", "upstream", "https://github.com/purrfectsoft/purrmission.git"],
+            ["git", "remote", "add", "upstream", "https://github.com/example-org/sample-repo.git"],
             cwd=self.ws,
             check=True,
         )
@@ -140,7 +140,7 @@ class TestGitTopologyProbe(unittest.TestCase):
             cmd_str = " ".join(str(c) for c in cmd)
             if "gh api user --jq .login" in cmd_str:
                 return subprocess.CompletedProcess(cmd, 0, stdout="kuasha420\n", stderr="")
-            if "gh repo view purrfectsoft/purrmission --json viewerPermission,defaultBranchRef" in cmd_str:
+            if "gh repo view example-org/sample-repo --json viewerPermission,defaultBranchRef" in cmd_str:
                 payload = json.dumps({"viewerPermission": "READ", "defaultBranchRef": {"name": "master"}})
                 return subprocess.CompletedProcess(cmd, 0, stdout=payload, stderr="")
             return real_subprocess_run(cmd, *args, **kwargs)
@@ -152,7 +152,7 @@ class TestGitTopologyProbe(unittest.TestCase):
         self.assertEqual(topology.authenticated_user, "kuasha420")
         self.assertEqual(topology.push_target_remote, "origin")
         self.assertEqual(topology.canonical_upstream_remote, "upstream")
-        self.assertEqual(topology.pr_target_repo, "purrfectsoft/purrmission")
+        self.assertEqual(topology.pr_target_repo, "example-org/sample-repo")
         self.assertEqual(topology.pr_head_branch, "kuasha420:feat/custom-sync")
         self.assertEqual(topology.pr_base_branch, "master")
         self.assertFalse(topology.requires_fork)

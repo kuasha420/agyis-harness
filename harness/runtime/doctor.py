@@ -12,7 +12,7 @@ Antigravity Immune System (Self-Healing Runtime Architecture)
 Audits host workstation runtimes against harness/runtime/matrix.json across:
 - Tier 1: Core Languages & Package Managers (Python >= 3.12, Node >= 20, uv, pnpm)
 - Tier 2: Core SWE CLI (git, gh, ripgrep, fd)
-- Tier 3: Mesh/Host (ssh, knot)
+- Tier 3: Remote/Host (ssh)
 
 Detects pyenv/conda shim hijacking, audits hermetic uv toolchains, probes agyis/psl
 CLI binaries, and provides zero-sudo auto-healing via `--heal`.

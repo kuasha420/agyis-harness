@@ -1,6 +1,11 @@
 ---
 name: resume
-description: Standardized /resume live-first resumption runbook. Mandates live subagent and task discovery (manage_subagents, manage_task, agyis subagents --liveness, agyis checkpoint status) before spawning or clearing pause gates, executes 3-branch live triage (running/ACTIVE reattach, idle/errored/429 in-place revival, DEAD non-destructive powerloss recovery), and removes pause_gate.json only after verified readiness.
+description: >-
+  Standardized /resume live-first resumption runbook. Mandates live subagent and task
+  discovery (manage_subagents, manage_task, agyis subagents --liveness, agyis checkpoint
+  status) before spawning or clearing pause gates, executes 3-branch live triage
+  (running/ACTIVE reattach, idle/errored/429 in-place revival, DEAD non-destructive
+  powerloss recovery), and removes pause_gate.json only after verified readiness.
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0 -->

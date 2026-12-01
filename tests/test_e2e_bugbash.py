@@ -276,7 +276,7 @@ class BaseBugBashTestCase(unittest.TestCase):
 # =============================================================================
 
 class TestTier1FeatureCoverage(BaseBugBashTestCase):
-    """Tier 1: Nominal feature coverage across all 14 features in PROJECT.md (5 tests each = 70 tests)."""
+    """Tier 1: Nominal feature coverage across all 14 features in docs/official-specs/testing-contracts.md (5 tests each = 70 tests)."""
 
     # --- Feature 1: Harmonization Detection & Migration ---
 

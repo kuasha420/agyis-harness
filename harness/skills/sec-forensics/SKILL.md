@@ -98,7 +98,7 @@ aws iam delete-access-key \
 ## 3. Remote Forensics via Stdin Script Streaming
 
 ### Invariant: Zero-Disk-Footprint Script Streaming
-Never copy diagnostic scripts to remote target disks during live triage. Use `harness.cli remote script` to stream Python or shell scripts directly into remote interpreters over stdin.
+Never copy diagnostic scripts to remote target disks during live triage. Use `agyis remote script` to stream Python or shell scripts directly into remote interpreters over stdin.
 
 ### Step 3.1: Stream Non-Invasive Diagnostic Script
 Stream local forensic triage script directly into the remote target without writing to remote storage:

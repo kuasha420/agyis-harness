@@ -14,7 +14,7 @@ description: >-
 
 # Dedicated Project Test Harmonization Protocol (`psl-test-harmonize`)
 
-This skill codifies the operational protocol for inspecting, auditing, and harmonizing test runners and project manifests into the **Diff-Aware Affected Testing Architecture** (`agyis test --harmonize`). It eliminates synthetic tautological verification (e.g. 1,150 tests passing with 0% UI mounting) and equips workspaces with tiered test dispatch capabilities.
+This skill codifies the operational protocol for inspecting, auditing, and harmonizing test runners and project manifests into the **Diff-Aware Affected Testing Architecture** (`agyis test --harmonize`). It eliminates synthetic tautological verification (e.g. hundreds of unit tests passing with 0% UI mounting) and equips workspaces with tiered test dispatch capabilities.
 
 ## Table of Contents
 1. [When to Use](#1-when-to-use)

@@ -127,7 +127,7 @@ When waking up in a compacted session or successor context:
 - **MANDATORY WAKE-UP CHECKLIST**:
   1. [ ] Run `git status` to verify in-flight modifications survived intact.
   2. [ ] Read `.agents/artifacts/compaction_checkpoint_latest.md` and `implementation_plan.md`.
-  3. [ ] Run `./agyis test` (or `python3 -m harness.cli test`) to assert baseline verification health.
+  3. [ ] Run the repository's native verification command (e.g., `agyis test`, `pytest`, `pnpm test`, `cargo test`) to assert baseline verification health.
   4. [ ] Autonomously resume execution of the current pending phase!
 
 ---

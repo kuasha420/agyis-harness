@@ -41,9 +41,13 @@ _TEST_PARITY_DOCS: Tuple[str, ...] = (
     "docs/official-specs/cli-palette.md",
     "docs/adr/README.md",
     "harness/rules/AGENTS.md",
-    "harness/skills/subagent-router/SKILL.md",
-    "harness/skills/psl-stack-python/SKILL.md",
-    "harness/skills/subagent-router/references/pipeline-lifecycle.md",
+)
+
+_SKILL_PURITY_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("hardcoded repo test count", re.compile(r"\b\d,\d{3}\s+(?:hermetic\s+|automated\s+|unit\s+)?tests\b", re.I)),
+    ("repo-local './agyis test' invocation", re.compile(r"\./agyis\s+test\b")),
+    ("repo-local 'python3 -m harness.cli' invocation", re.compile(r"python3\s+-m\s+harness\.cli\b")),
+    ("repo-local 'harness.cli ' reference", re.compile(r"\bharness\.cli\s+")),
 )
 
 _TOTAL_TEST_RE = re.compile(
@@ -369,6 +373,20 @@ def _check_test_and_empirical_parity(
     return empirical
 
 
+def _check_skill_purity(root: Path, mismatches: List[str]) -> None:
+    """Enforce ADR-014 / PSL-INV-008 Product-Skill Purity across harness/skills/**/*.md."""
+    skills_dir = root / "harness" / "skills"
+    if not skills_dir.is_dir():
+        return
+    for md_file in sorted(skills_dir.rglob("*.md")):
+        rel_path = md_file.relative_to(root).as_posix()
+        text = md_file.read_text(encoding="utf-8", errors="replace")
+        for idx, line in enumerate(text.splitlines(), 1):
+            for label, pattern in _SKILL_PURITY_PATTERNS:
+                if pattern.search(line):
+                    mismatches.append(f"{rel_path}:{idx} violates Product-Skill Purity ({label})")
+
+
 def run_sync_check(
     workspace_root: Optional[Path] = None,
     *,
@@ -380,6 +398,7 @@ def run_sync_check(
 
     manifests = _check_manifests(root, mismatches)
     tool_registry = _check_tool_registry(root, mismatches)
+    _check_skill_purity(root, mismatches)
     surface = count_surface_inventory(root)
     live_tests, live_modules = count_live_tests_and_modules(root / "tests", root)
     empirical = _check_test_and_empirical_parity(

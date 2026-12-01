@@ -49,14 +49,14 @@ class TestRuleBifurcation(unittest.TestCase):
     """Test suite verifying separation of universal and harness-specific rules."""
 
     def test_global_agents_authored_with_universal_invariants(self) -> None:
-        """GLOBAL_AGENTS.md must exist and contain universal rules without harness-specific mandates."""
+        """harness/rules/GLOBAL_AGENTS.md must be the sole physical SSOT with universal rules."""
         root_global = REPO_ROOT / "GLOBAL_AGENTS.md"
         template_global = REPO_ROOT / "harness" / "rules" / "GLOBAL_AGENTS.md"
 
-        self.assertTrue(root_global.exists(), f"Missing root GLOBAL_AGENTS.md at {root_global}")
-        self.assertTrue(template_global.exists(), f"Missing template GLOBAL_AGENTS.md at {template_global}")
+        self.assertFalse(root_global.exists(), f"Duplicate root GLOBAL_AGENTS.md should not exist at {root_global}")
+        self.assertTrue(template_global.exists(), f"Missing canonical GLOBAL_AGENTS.md at {template_global}")
 
-        content = root_global.read_text(encoding="utf-8")
+        content = template_global.read_text(encoding="utf-8")
 
         # Must NOT contain harness-specific commands or benchmarks
         self.assertNotIn("./agyis test", content)
@@ -532,7 +532,6 @@ class TestWheelInstallModesAndManifest(unittest.TestCase):
             "harness",
             "assets",
             "plugin.json",
-            "GLOBAL_AGENTS.md",
             "pyproject.toml",
             "README.md",
             "LICENSE",
@@ -550,7 +549,7 @@ class TestWheelInstallModesAndManifest(unittest.TestCase):
             {
                 "plugin.json": "harness/plugin.json",
                 "assets/logo.svg": "harness/assets/logo.svg",
-                "GLOBAL_AGENTS.md": "harness/GLOBAL_AGENTS.md",
+                "harness/rules/GLOBAL_AGENTS.md": "harness/GLOBAL_AGENTS.md",
             },
         )
 

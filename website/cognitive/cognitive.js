@@ -280,7 +280,7 @@ const SPECIALIST_PERSONAS = [
     builtin: "self",
     ref: "harness/skills/specialist-roles/references/swarm-orchestrator.md",
     archetype: "orchestrator",
-    role: "Knot Mesh Multi-Node Swarm Conductor",
+    role: "Multi-Node Swarm Conductor",
     description: "Multi-node fleet orchestration enforcing Conductor Invariant, D2D/A2A separation, homogeneous cluster dispatch, and 10-min PR delay fences.",
     writePosture: "Orchestrator (Worktrees/LEDGER)",
     execute: true,

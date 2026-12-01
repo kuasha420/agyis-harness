@@ -172,6 +172,36 @@ class TestSyncCheckUplift(unittest.TestCase):
         })
         self.assertIn("cli_subparsers=33 (32 logical)", formatted)
 
+    def test_product_skill_purity_catches_repo_leaks_and_passes_clean_skills(self) -> None:
+        skills_dir = self.root / "harness" / "skills" / "demo-skill"
+        skills_dir.mkdir(parents=True, exist_ok=True)
+        skill_md = skills_dir / "SKILL.md"
+
+        # Clean skill passes
+        skill_md.write_text(
+            "# Demo Skill\nRun `agyis test` or the repository's native test runner.\n",
+            encoding="utf-8",
+        )
+        clean_report = run_sync_check(workspace_root=self.root, include_site=False)
+        self.assertEqual(clean_report["status"], "PASS", f"Unexpected mismatches: {clean_report['mismatches']}")
+
+        # Leaky skill fails on hardcoded test counts, ./agyis test, python3 -m harness.cli, and harness.cli
+        skill_md.write_text(
+            "# Leaky Skill\n"
+            "- Runs 2,815 hermetic tests.\n"
+            "- Execute `./agyis test`.\n"
+            "- Run `python3 -m harness.cli test`.\n"
+            "- Use `harness.cli remote script`.\n",
+            encoding="utf-8",
+        )
+        leaky_report = run_sync_check(workspace_root=self.root, include_site=False)
+        self.assertEqual(leaky_report["status"], "FAIL")
+        joined = "\n".join(leaky_report["mismatches"])
+        self.assertIn("hardcoded repo test count", joined)
+        self.assertIn("repo-local './agyis test' invocation", joined)
+        self.assertIn("repo-local 'python3 -m harness.cli' invocation", joined)
+        self.assertIn("repo-local 'harness.cli ' reference", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

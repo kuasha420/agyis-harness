@@ -78,7 +78,6 @@ class AgentArchetype(str, Enum):
                 "swarm_lead",
                 "swarm_orchestrator",
                 "agyis_swarm_orchestrator",
-                "knot_orchestrator",
             ):
                 return cls.COORDINATOR
             elif check in ("custodian", "harness_custodian", "agyis_custodian", "git_custodian", "commit_gate", "subagent_x_custodian"):

@@ -78,7 +78,7 @@ Load only the specific reference file required for the active workflow stage:
 | `investigator` | `forensic_auditor` | Read-only on code; `scratch/*` & RCA only | [`references/investigator.md`](references/investigator.md) |
 | `planner` | `flight_director` | Artifacts/plans only | [`references/planner.md`](references/planner.md) |
 | `reviewer` | `forensic_auditor` | Strictly read-only (`git diff -U3`) | [`references/reviewer.md`](references/reviewer.md) |
-| `swarm_orchestrator` | `swarm_orchestrator` | Anchor conductor (`knot` + PR merges) | [`references/swarm-orchestrator.md`](references/swarm-orchestrator.md) |
+| `swarm_orchestrator` | `swarm_orchestrator` | Anchor conductor (multi-node SSH + PR merges) | [`references/swarm-orchestrator.md`](references/swarm-orchestrator.md) |
 
 ---
 

@@ -1,6 +1,9 @@
 ---
 name: graceful-parking
-description: Standardized zero-kill swarm parking and graceful resumption protocol. Use when pausing multi-agent execution under token pressure, compacting context, handling operator pause requests, or safely freezing delegate subagents without killing processes.
+description: >-
+  Standardized zero-kill swarm parking and graceful resumption protocol. Use when pausing
+  multi-agent execution under token pressure, compacting context, handling operator pause
+  requests, or safely freezing delegate subagents without killing processes.
 ---
 
 <!-- SPDX-License-Identifier: Apache-2.0 -->
