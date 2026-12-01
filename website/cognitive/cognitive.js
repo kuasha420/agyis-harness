@@ -494,7 +494,7 @@ const ARCHITECTURAL_ROLE_PRESETS = {
   cleanroom: ["re-ops"],
 };
 
-// Ground-truth 35 workspace skills verified against overview.json.workspace_inventory.skills.names
+// Ground-truth 36 workspace skills verified against overview.json.workspace_inventory.skills.names
 const SKILL_CATALOG = {
   "agent-builder": { category: "workflow", desc: "Role prompt guidance and legacy custom-agent validator warning against 2.6-4x .md quota multipliers (#1890)." },
   "audio-ops": { category: "ops", desc: "PipeWire, WirePlumber, Bluetooth audio codecs, wpctl sink diagnostics, and EBU R128 loudnorm normalization." },
@@ -530,6 +530,7 @@ const SKILL_CATALOG = {
   "storage-ops": { category: "ops", desc: "Bounded disk triage (du -h -d 1), pacman cache hygiene, journal vacuuming, Docker pruning, Btrfs, and ntfs3 mounts." },
   "subagent-ladder": { category: "workflow", desc: "Backwards-compatible alias for subagent-router routing specialist pipelines across 12 canonical workflows." },
   "subagent-router": { category: "workflow", desc: "Dynamic multi-agent SWE execution router across Ladder, Parallel Fan-Out, Teamwork DAG, and Tournament Boost." },
+  "summarize": { category: "workflow", desc: "Ranged streaming checkpoint and step summarizer (/summarize) across SQLite, .pb, or transcript.jsonl with redaction and adaptive UX." },
   "telemetry-sync": { category: "telemetry", desc: "Cross-device telemetry delta replication, dry-run previews, systemd watch daemon setup, and self-hosted hub auth." },
 };
 

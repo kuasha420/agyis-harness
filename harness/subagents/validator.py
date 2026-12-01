@@ -14,7 +14,6 @@ from typing import List
 
 from harness.utils.frontmatter import parse_frontmatter
 from harness.subagents.spec import (
-    ANTIGRAVITY_PLATFORM_TOOLS,
     CANONICAL_PLATFORM_TOOLS,
     LEGACY_PLATFORM_TOOL_ALIASES,
     MAX_AGENT_TOOLS,

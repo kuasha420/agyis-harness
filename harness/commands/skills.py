@@ -100,7 +100,7 @@ def cmd_skills(args: argparse.Namespace) -> int:
                 override=override_arg,
             )
         except ValueError as exc:
-            sys.stderr.write(f"Error: {exc}\n")
+            sys.stderr.write(theme.badge("FAIL", str(exc), stream=sys.stderr) + "\n")
             return 1
 
         label = "all"
@@ -119,7 +119,7 @@ def cmd_skills(args: argparse.Namespace) -> int:
     if getattr(args, "name", None):
         spec = get_skill(args.name)
         if not spec:
-            sys.stderr.write(f"Error: Skill '{args.name}' not found.\n")
+            sys.stderr.write(theme.badge("FAIL", f"Skill '{args.name}' not found.", stream=sys.stderr) + "\n")
             return 1
         if getattr(args, "json", False):
             print(

@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import io
+import os
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Tuple
@@ -57,6 +59,7 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "cmd_cockpit": ("harness.commands.cockpit", "cmd_cockpit"),
     "cmd_clean": ("harness.commands.clean", "cmd_clean"),
     "cmd_crosstalk": ("harness.commands.crosstalk", "cmd_crosstalk"),
+    "cmd_summarize": ("harness.commands.summarize", "cmd_summarize"),
     "cmd_project": ("harness.commands.project", "cmd_project"),
     "cmd_re": ("harness.commands.re", "main"),
     "cmd_ext": ("harness.commands.ext", "main"),
@@ -94,6 +97,7 @@ _SUBCOMMAND_ATTRS: Dict[str, str] = {
     "ladder": "cmd_cockpit",
     "clean": "cmd_clean",
     "crosstalk": "cmd_crosstalk",
+    "summarize": "cmd_summarize",
     "project": "cmd_project",
 }
 
@@ -161,6 +165,22 @@ def deprecated_psl_main(argv: Optional[List[str]] = None) -> int:
     return main(argv=argv, prog="psl", _warned=True)
 
 
+def _silence_broken_pipe() -> None:
+    """Safely redirect stdout after downstream pipe closure to prevent teardown tracebacks."""
+    try:
+        if sys.stdout is sys.__stdout__:
+            fd = sys.stdout.fileno()
+            devnull_fd = os.open(os.devnull, os.O_WRONLY)
+            try:
+                os.dup2(devnull_fd, fd)
+            finally:
+                os.close(devnull_fd)
+        else:
+            sys.stdout = io.StringIO()
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
 def main(
     argv: Optional[List[str]] = None,
     prog: Optional[str] = None,
@@ -182,37 +202,49 @@ def main(
 
     reserved_subcommands = set(_SUBCOMMAND_ATTRS.keys()) | {"re", "ext"}
 
-    raw_argv = sys.argv[1:] if argv is None else list(argv)
-    if raw_argv and not raw_argv[0].startswith("-"):
-        first_tok = raw_argv[0]
-        if first_tok == "re":
-            return _resolve_export("cmd_re")(raw_argv[1:])
-        if first_tok == "ext":
-            return _resolve_export("cmd_ext")(raw_argv[1:])
-        # Check if first token matches a workspace extension command (never shadow built-ins)
-        if first_tok not in reserved_subcommands:
-            exts = _resolve_export("discover_workspace_commands")()
-            if first_tok in exts:
-                return _resolve_export("execute_extension_command")(exts[first_tok], raw_argv[1:])
+    try:
+        raw_argv = sys.argv[1:] if argv is None else list(argv)
+        if raw_argv and not raw_argv[0].startswith("-"):
+            first_tok = raw_argv[0]
+            if first_tok == "re":
+                rc = _resolve_export("cmd_re")(raw_argv[1:])
+                if hasattr(sys.stdout, "flush"):
+                    sys.stdout.flush()
+                return rc
+            if first_tok == "ext":
+                rc = _resolve_export("cmd_ext")(raw_argv[1:])
+                if hasattr(sys.stdout, "flush"):
+                    sys.stdout.flush()
+                return rc
+            # Check if first token matches a workspace extension command (never shadow built-ins)
+            if first_tok not in reserved_subcommands:
+                exts = _resolve_export("discover_workspace_commands")()
+                if first_tok in exts:
+                    rc = _resolve_export("execute_extension_command")(exts[first_tok], raw_argv[1:])
+                    if hasattr(sys.stdout, "flush"):
+                        sys.stdout.flush()
+                    return rc
 
-    parser = build_parser(prog=prog)
-    args = parser.parse_args(argv)
+        parser = build_parser(prog=prog)
+        args = parser.parse_args(argv)
 
-    if not args.subcommand:
-        parser.print_help()
+        if not args.subcommand:
+            parser.print_help()
+            rc = 0
+        elif args.subcommand == "re":
+            rc = _resolve_export("cmd_re")(getattr(args, "re_args", []))
+        elif args.subcommand == "ext":
+            rc = _resolve_export("cmd_ext")(getattr(args, "ext_args", []))
+        else:
+            handler_attr = _SUBCOMMAND_ATTRS.get(args.subcommand)
+            rc = _resolve_export(handler_attr)(args) if handler_attr else 0
+
+        if hasattr(sys.stdout, "flush"):
+            sys.stdout.flush()
+        return rc
+    except BrokenPipeError:
+        _silence_broken_pipe()
         return 0
-
-    if args.subcommand == "re":
-        return _resolve_export("cmd_re")(getattr(args, "re_args", []))
-
-    if args.subcommand == "ext":
-        return _resolve_export("cmd_ext")(getattr(args, "ext_args", []))
-
-    handler_attr = _SUBCOMMAND_ATTRS.get(args.subcommand)
-    if handler_attr:
-        return _resolve_export(handler_attr)(args)
-
-    return 0
 
 
 __all__ = [

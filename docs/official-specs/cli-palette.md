@@ -3,20 +3,20 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Official Specification: Consolidated 31-Command / 32-Subparser CLI Palette
+# Official Specification: Consolidated 32-Command / 33-Subparser CLI Palette
 
 **Document**: Canonical CLI Subcommand Palette & Reference Guide  
 **Project**: Agyis Harness for Google Antigravity™ (`agyis-harness`)  
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Binary Entrypoint**: `agyis` (Primary) / `psl` (Deprecated Alias) / `python3 -m harness.cli`  
-**Last Updated**: 2026-12-01 (`v1.2.4`)  
+**Last Updated**: 2026-12-01 (`v1.2.5`)  
 
 ---
 
 ## 1. Executive Overview
 
-The unified developer CLI (`agyis` or `python3 -m harness.cli`, with backward-compatible alias `psl`) registers **31 logical top-level subcommands** (`32` registered subparsers including `changelogs` alias; `router` and `ladder` registered as sibling subparsers) across `harness/commands/`, `harness/delivery/`, `harness/subagents/`, `harness/remote/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
+The unified developer CLI (`agyis` or `python3 -m harness.cli`, with backward-compatible alias `psl`) registers **32 logical top-level subcommands** (`33` registered subparsers including `changelogs` alias; `router` and `ladder` registered as sibling subparsers) across `harness/commands/`, `harness/delivery/`, `harness/subagents/`, `harness/remote/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
 
 > [!NOTE]
 > **CLI Nomenclature & Deprecation Lifecycle**: `agyis` is the primary executable. The legacy command `psl` is preserved as a backward-compatible alias (`DeprecationWarning: 'psl' is deprecated and will be removed in 3 months. Use 'agyis' instead.` on `stderr`).
@@ -28,7 +28,7 @@ agyis [-h] [-v]
   ├── test          Run hermetic test suites with diff-aware filtering & benchmark timing
   ├── audit         Run empirical telemetry laboratory extraction, certification & AFF audit
   ├── rules         Audit, deduplicate, and harmonize global & workspace agent rule files
-  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (35)
+  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (36)
   ├── agents        Catalog 0 custom .md agents, render 9 1x-quota role prompts, validate legacy specs
   ├── subagents     List active subagents, liveness status, and live context health gauges
   ├── status        Print harness health, active hooks (7 blocks / 8 checks), horizon & telemetry
@@ -52,6 +52,7 @@ agyis [-h] [-v]
   ├── clean         Multi-branch workspace hygiene, worktree pruning & build artifact removal (ADR-031A, ADR-031B)
   ├── project       List or idempotently register workspaces in Antigravity desktop project registry
   ├── crosstalk     Discover Desktop/CLI threads, sanitize cross-project batons & render widgets
+  ├── summarize     Ranged streaming checkpoint & step summarizer with adaptive Desktop/CLI UX
   ├── re            Cleanroom reverse engineering toolsuite & Ghidra acceleration (ADR-028, ADR-034)
   └── ext           Extensible workspace CLI command runner & scaffolding suite (ADR-034)
 ```
@@ -93,7 +94,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **137** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `141` total, **2,803** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **146** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `150` total, **2,848** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -421,18 +422,22 @@ agyis [-h] [-v]
   - `run <name> [-w|--workspace <path>] [args...]`: Executes a workspace extension command with runtime injection.
   - `init <name> [--type {py,sh}] [-w|--workspace <path>]`: Scaffolds a new workspace extension template.
 
+### 32. `summarize`
+* **Syntax**: `agyis summarize [conversation_id] [--cid <id>] [--range <start..end>] [--checkpoint <all|latest|N>] [--format {summary,timeline,brief}] [--max-chars <N>] [--surface {auto,desktop,cli}] [--widget] [--artifact-dir <dir>] [--write] [--redact] [--strict] [--workspace <path>] [--json]`
+* **Purpose**: Ranged streaming checkpoint and step summarizer (`/summarize`, `harness/commands/summarize.py`, `harness/trajectory/checkpoint_summarizer.py`) reading SQLite (`?mode=ro`), `.pb`, or `transcript.jsonl` with selective `transcript_full.jsonl` hydration, optional secret/path redaction, and Desktop `<agent-embed>` vs CLI adaptive output.
+
 ---
 
 ## 3. Verification & Compliance
 To verify the CLI palette programmatically:
 
 ```bash
-# Verify all 31 logical subcommands (32 subparser entries incl. changelogs alias; router and ladder separate subparsers) are registered:
+# Verify all 32 logical subcommands (33 subparser entries incl. changelogs alias; router and ladder separate subparsers) are registered:
 agyis --help
 # or: python3 -m harness.cli --help
 
 # Verify individual subcommand help dispatch:
-for cmd in doctor hook test audit rules skills agents subagents status remote auth sync init harmonize onboard install uninstall verify gui release release-notes changelog checkpoint cockpit router ladder clean project crosstalk re ext; do
+for cmd in doctor hook test audit rules skills agents subagents status remote auth sync init harmonize onboard install uninstall verify gui release release-notes changelog checkpoint cockpit router ladder clean project crosstalk summarize re ext; do
     agyis "$cmd" --help > /dev/null
 done
 ```

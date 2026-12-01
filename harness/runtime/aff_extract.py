@@ -105,23 +105,122 @@ def _has_multiline_block(src: str) -> bool:
     return False
 
 
+_JS_REGEX_PREFIX_CHARS = frozenset("=(,[!:&|?{};\n")
+_JS_REGEX_PREFIX_WORDS = ("return", "throw", "case", "typeof", "void", "delete", "await", "yield", "else", "do")
+
+
+def _strip_js_comments(js_content: str) -> str:
+    """Strips // and /* ... */ JS comments while preserving strings, regexes, and line numbers."""
+    out: List[str] = []
+    n = len(js_content)
+    i = 0
+    last_sig = "\n"
+    last_word = ""
+    prev_was_word = False
+    while i < n:
+        ch = js_content[i]
+        if ch in ("'", '"', "`"):
+            quote = ch
+            start = i
+            i += 1
+            while i < n:
+                c = js_content[i]
+                if c == "\\":
+                    i += 2
+                    continue
+                if c == quote:
+                    i += 1
+                    break
+                if c == "\n" and quote != "`":
+                    break
+                i += 1
+            out.append(js_content[start:i])
+            last_sig = quote
+            last_word = ""
+            prev_was_word = False
+            continue
+        if ch == "/" and i + 1 < n:
+            nxt = js_content[i + 1]
+            if nxt == "/":
+                i += 2
+                while i < n and js_content[i] != "\n":
+                    i += 1
+                continue
+            if nxt == "*":
+                nl_count = 0
+                i += 2
+                while i < n:
+                    if js_content[i] == "\n":
+                        nl_count += 1
+                    elif js_content[i] == "*" and i + 1 < n and js_content[i + 1] == "/":
+                        i += 2
+                        break
+                    i += 1
+                if nl_count:
+                    out.append("\n" * nl_count)
+                continue
+            if last_sig in _JS_REGEX_PREFIX_CHARS or last_word in _JS_REGEX_PREFIX_WORDS:
+                start = i
+                i += 1
+                in_class = False
+                while i < n:
+                    c = js_content[i]
+                    if c == "\\":
+                        i += 2
+                        continue
+                    if c == "\n":
+                        break
+                    if c == "[":
+                        in_class = True
+                    elif c == "]" and in_class:
+                        in_class = False
+                    elif c == "/" and not in_class:
+                        i += 1
+                        while i < n and js_content[i].isalpha():
+                            i += 1
+                        break
+                    i += 1
+                out.append(js_content[start:i])
+                last_sig = "/"
+                last_word = ""
+                prev_was_word = False
+                continue
+        out.append(ch)
+        if not ch.isspace():
+            if ch.isalnum() or ch in ("_", "$"):
+                last_word = (last_word + ch) if prev_was_word else ch
+                prev_was_word = True
+            else:
+                last_word = ""
+                prev_was_word = False
+            last_sig = ch
+        else:
+            prev_was_word = False
+            if ch == "\n":
+                last_sig = "\n"
+                last_word = ""
+        i += 1
+    return "".join(out)
+
+
 def _extract_js_cache_smells(rel_posix: str, js_content: str) -> List[List[Any]]:
     """Detect unbounded in-memory Map/Set/object/array caches in JavaScript assets."""
     smells: List[List[Any]] = []
     if _is_exempt_file(js_content):
         return smells
 
-    lines = js_content.splitlines()
+    raw_lines = js_content.splitlines()
+    stripped_js = _strip_js_comments(js_content)
     candidates: List[Tuple[str, int]] = []
     seen_names: Set[str] = set()
 
     for pattern in (_JS_NAMED_CACHE_DECL_RE, _JS_TOP_COLLECTION_DECL_RE):
-        for match in pattern.finditer(js_content):
+        for match in pattern.finditer(stripped_js):
             name = match.group(1)
             if name in seen_names:
                 continue
-            line_no = js_content.count("\n", 0, match.start()) + 1
-            raw_line = lines[line_no - 1] if 0 < line_no <= len(lines) else ""
+            line_no = stripped_js.count("\n", 0, match.start()) + 1
+            raw_line = raw_lines[line_no - 1] if 0 < line_no <= len(raw_lines) else ""
             if _is_exempt_line(raw_line):
                 continue
             seen_names.add(name)
@@ -130,11 +229,11 @@ def _extract_js_cache_smells(rel_posix: str, js_content: str) -> List[List[Any]]
     for var_name, decl_line in candidates:
         esc = re.escape(var_name)
         mut_re = re.compile(rf"\b{esc}\s*(?:\.(?:set|add|push)\s*\(|\[[^\]]+\]\s*=)")
-        mut_match = mut_re.search(js_content)
+        mut_match = mut_re.search(stripped_js)
         if not mut_match:
             continue
-        mut_line_no = js_content.count("\n", 0, mut_match.start()) + 1
-        mut_line = lines[mut_line_no - 1] if 0 < mut_line_no <= len(lines) else ""
+        mut_line_no = stripped_js.count("\n", 0, mut_match.start()) + 1
+        mut_line = raw_lines[mut_line_no - 1] if 0 < mut_line_no <= len(raw_lines) else ""
         if _is_exempt_line(mut_line):
             continue
         bound_re = re.compile(
@@ -142,7 +241,7 @@ def _extract_js_cache_smells(rel_posix: str, js_content: str) -> List[List[Any]]
             rf"|\b{esc}\.(?:size|length)\s*[><=]"
             rf"|MAX_\w*(?:CACHE|ENTRIES|ITEMS|SIZE|LIMIT)?)",
         )
-        if not bound_re.search(js_content):
+        if not bound_re.search(stripped_js):
             smells.append([
                 decl_line,
                 "UNBOUNDED_CACHE",

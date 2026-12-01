@@ -177,13 +177,19 @@ VRT_DIFF_INDICATORS: Set[str] = {
 JS_BUILTIN_PASCAL_CASE: Set[str] = {
     "Array", "Object", "Function", "Boolean", "Number", "String", "Symbol", "BigInt",
     "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError",
-    "RegExp", "Date", "Promise", "Map", "Set", "WeakMap", "WeakSet", "ArrayBuffer",
+    "AggregateError", "RegExp", "Date", "Promise", "Map", "Set", "WeakMap", "WeakSet", "ArrayBuffer",
     "SharedArrayBuffer", "DataView", "Int8Array", "Uint8Array", "Uint8ClampedArray",
     "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array",
-    "BigInt64Array", "BigUint64Array", "URL", "URLSearchParams", "JSON", "Math", "Reflect",
+    "BigInt64Array", "BigUint64Array", "URL", "URLSearchParams", "URLPattern", "JSON", "Math", "Reflect",
     "Proxy", "Intl", "Buffer", "Path", "File", "Blob", "FormData", "Headers", "Request",
-    "Response", "AbortController", "Event", "CustomEvent", "EventTarget", "Describe",
-    "Test", "It", "Expect", "BeforeEach", "AfterEach", "BeforeAll", "AfterAll", "Suite",
+    "Response", "AbortController", "AbortSignal", "Event", "CustomEvent", "EventTarget", "EventEmitter",
+    "TextEncoder", "TextDecoder", "ReadableStream", "WritableStream", "TransformStream",
+    "WebSocket", "Worker", "MessageChannel", "BroadcastChannel", "XMLHttpRequest", "DOMParser",
+    "MutationObserver", "IntersectionObserver", "ResizeObserver", "PerformanceObserver",
+    "ImageData", "Crypto", "SubtleCrypto", "WeakRef", "FinalizationRegistry",
+    "Record", "Partial", "Required", "Readonly", "Pick", "Omit", "Exclude", "Extract",
+    "NonNullable", "ReturnType", "Parameters", "InstanceType", "Awaited",
+    "Describe", "Test", "It", "Expect", "BeforeEach", "AfterEach", "BeforeAll", "AfterAll", "Suite",
 }
 
 
@@ -221,11 +227,13 @@ class RuleIdStr(str):
         "sm003": "fake-vrt",
         "sm004": "echo-assertion",
         "sm005": "mock-density-warning",
+        "sm006": "assertion-evasion",
         "zero-state-tautology": "sm001",
         "direct-component-call": "sm002",
         "fake-vrt": "sm003",
         "echo-assertion": "sm004",
         "mock-density-warning": "sm005",
+        "assertion-evasion": "sm006",
     }
 
     def __eq__(self, other: Any) -> bool:
@@ -258,6 +266,7 @@ class SmellType(str, Enum):
     FAKE_VRT = RuleIdStr("SM003")
     ECHO_ASSERTION = RuleIdStr("SM004")
     MOCK_DENSITY_WARNING = RuleIdStr("SM005")
+    ASSERTION_EVASION = RuleIdStr("SM006")
     BOUNDARY_EXEMPT = RuleIdStr("BOUNDARY_EXEMPT")
 
 
@@ -608,3 +617,112 @@ def print_ansi_smell_report(report: SmellAuditReport) -> None:
         f"{len(report.exemptions)} Exemptions"
     )
     print(f"Result: {status_str} (Exit Code {'0' if report.passed else '1'})")
+
+
+def mask_js_strings_and_comments_preserve_lines(code: str) -> str:
+    """Masks single/double/template string literals and JS comments while preserving line count."""
+    out: List[str] = []
+    i = 0
+    n = len(code)
+
+    def _consume_quoted(quote_char: str, pos: int) -> int:
+        out.append(" ")
+        pos += 1
+        while pos < n:
+            ch = code[pos]
+            if ch == "\\":
+                out.append(" ")
+                if pos + 1 < n:
+                    out.append("\n" if code[pos + 1] == "\n" else " ")
+                    pos += 2
+                else:
+                    pos += 1
+                continue
+            out.append("\n" if ch == "\n" else " ")
+            pos += 1
+            if ch == quote_char:
+                break
+        return pos
+
+    def _consume_template(pos: int) -> int:
+        out.append(" ")
+        pos += 1
+        while pos < n:
+            ch = code[pos]
+            nxt = code[pos + 1] if pos + 1 < n else ""
+            if ch == "\\":
+                out.append(" ")
+                if pos + 1 < n:
+                    out.append("\n" if nxt == "\n" else " ")
+                    pos += 2
+                else:
+                    pos += 1
+                continue
+            if ch == "`":
+                out.append(" ")
+                return pos + 1
+            if ch == "$" and nxt == "{":
+                out.extend((" ", " "))
+                pos += 2
+                depth = 1
+                while pos < n and depth > 0:
+                    c = code[pos]
+                    c_nxt = code[pos + 1] if pos + 1 < n else ""
+                    if c in ("'", '"'):
+                        pos = _consume_quoted(c, pos)
+                    elif c == "`":
+                        pos = _consume_template(pos)
+                    elif c == "/" and c_nxt == "/":
+                        while pos < n and code[pos] != "\n":
+                            out.append(" ")
+                            pos += 1
+                    elif c == "/" and c_nxt == "*":
+                        out.extend((" ", " "))
+                        pos += 2
+                        while pos < n:
+                            if code[pos] == "*" and pos + 1 < n and code[pos + 1] == "/":
+                                out.extend((" ", " "))
+                                pos += 2
+                                break
+                            out.append("\n" if code[pos] == "\n" else " ")
+                            pos += 1
+                    else:
+                        if c == "{":
+                            depth += 1
+                        elif c == "}":
+                            depth -= 1
+                        out.append("\n" if c == "\n" else " ")
+                        pos += 1
+                continue
+            out.append("\n" if ch == "\n" else " ")
+            pos += 1
+        return pos
+
+    while i < n:
+        ch = code[i]
+        nxt = code[i + 1] if i + 1 < n else ""
+        if ch in ("'", '"'):
+            i = _consume_quoted(ch, i)
+            continue
+        if ch == "`":
+            i = _consume_template(i)
+            continue
+        if ch == "/" and nxt == "/":
+            while i < n and code[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            out.extend((" ", " "))
+            i += 2
+            while i < n:
+                if code[i] == "*" and i + 1 < n and code[i + 1] == "/":
+                    out.extend((" ", " "))
+                    i += 2
+                    break
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)

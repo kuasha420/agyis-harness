@@ -19,6 +19,7 @@ This skill provides deterministic standard operating procedures (SOP) for execut
 2. [Standard Operating Procedure](#2-standard-operating-procedure)
 3. [Command Reference](#3-command-reference)
 4. [Invariants and Guardrails](#4-invariants-and-guardrails)
+5. [Tiered Native UX and Surface Adaptation](#5-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -129,3 +130,14 @@ agyis remote socket cleanup
 
 ### Cross-Session Handoff (`/crosstalk`)
 When transferring host triage findings or service recovery steps to a sibling project or fresh thread, dispatch via `agyis crosstalk handoff --dry-run` (review redacted output before `--send`) so host paths, tokens, and `.env`/key references never leak across boundaries.
+
+---
+
+## 5. Tiered Native UX and Surface Adaptation
+
+Render remote triage reports and socket inventories cleanly across surfaces (`harness.ux`):
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[triage.md](file:///.../triage.md)` + `[Thread (<id>)](conversation://<id>)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode host & socket table (`Target \| Status \| Latency`) | Plain `agy --conversation <id>` commands (suppressing HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

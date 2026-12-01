@@ -59,68 +59,230 @@ def _free_port() -> int:
 class TestGuiV235ParityAndOrbitalAegis(unittest.TestCase):
     """Sub-second hermetic verification of 2.35.2 parity and Orbital Aegis HUD refresh."""
 
-    def _run_node(self, script: str) -> dict:
+    _batched_node_out: dict | None = None
+
+    @classmethod
+    def _ensure_batched_node(cls, test_case: unittest.TestCase) -> dict:
+        """Runs all 5 JS/DOM unit scenarios in a single Node vm subprocess (<=2 total spawns)."""
+        if cls._batched_node_out is not None:
+            return cls._batched_node_out
         node_bin = shutil.which("node")
         if not node_bin:
-            self.skipTest("node binary unavailable")
-        proc = subprocess.run([node_bin, "-"], input=script, capture_output=True, text=True, timeout=5, check=False)
-        self.assertEqual(proc.returncode, 0, f"Node failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")
-        return json.loads(proc.stdout.strip().splitlines()[-1])
+            test_case.skipTest("node binary unavailable")
 
-    def test_step_offset_and_generator_metadata_pagination_in_node(self) -> None:
         assets = importlib.resources.files("harness.gui.assets")
-        stream_js = assets.joinpath("hud_stream.js").read_text(encoding="utf-8")
-        rpc_js = assets.joinpath("hud_rpc.js").read_text(encoding="utf-8")
-        out = self._run_node(
-            "global.window = { location: { origin: 'https://127.0.0.1:40623' } };\n"
-            + stream_js + "\n" + rpc_js
-            + r"""
-const stepCalls = [];
-const genCalls = [];
-const allSteps = Array.from({ length: 600 }, (_, i) => ({
-    stepIndex: i,
-    type: i === 0 ? "CORTEX_STEP_TYPE_USER_INPUT" : "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
-    content: "step-" + i,
-}));
-const allGen = Array.from({ length: 600 }, (_, i) => ({
-    stepIndex: i,
-    model: "gemini-4-carbon",
-    chatStartMetadata: { contextWindowMetadata: { maxContextTokens: 512000, estimatedTokensUsed: 1000 + i } },
-}));
-global.fetch = async (url, init) => {
-    const body = init && init.body ? JSON.parse(init.body) : {};
-    if (url.endsWith("/GetCascadeTrajectorySteps")) {
-        stepCalls.push(body);
-        const off = body.stepOffset || 0;
-        return { ok: true, status: 200, async json() { return { steps: allSteps.slice(off, off + 500), totalLength: 600 }; } };
-    }
-    if (url.endsWith("/GetCascadeTrajectoryGeneratorMetadata")) {
-        genCalls.push(body);
-        const off = body.generatorMetadataOffset || 0;
-        return { ok: true, status: 200, async json() { return { generatorMetadata: allGen.slice(off, off + 500), totalLength: 600 }; } };
-    }
-    if (url.endsWith("/GetCascadeTrajectoryExecutorMetadatas")) {
-        return { ok: false, status: 404, async json() { return {}; } };
-    }
-    return { ok: true, status: 200, async json() { return {}; } };
-};
+        asset_texts = {
+            name: assets.joinpath(name).read_text(encoding="utf-8")
+            for name in (
+                "hud_theme.js", "hud_utils.js", "hud_header.js", "hud_context_bar.js",
+                "hud_timeline.js", "hud_inspector.js", "hud_deck.js", "hud_stream.js",
+                "hud_rpc.js", "playback_boot.js", "hotkey.js", "hud.js",
+            )
+        }
+        sample_hud = build_trajectory_hud_script("v2352-tools", {"conversation_id": "v2352-tools", "steps": []}, [])
+        m_payload = re.search(r"const __PAYLOAD__ = (\{.*?\});", sample_hud, re.S)
+        payload_json = json.loads(m_payload.group(1)) if m_payload else {}
+
+        driver = r"""
+const vm = require("vm");
+const fs = require("fs");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const A = input.assets;
+
+function runCtx(setupFn, scripts) {
+    const ctx = {
+        console, JSON, Math, Date, Number, String, Array, Object, Boolean, RegExp, Error,
+        Set, Map, URLSearchParams, Promise, setTimeout, clearTimeout, setInterval, clearInterval,
+    };
+    ctx.global = ctx;
+    ctx.globalThis = ctx;
+    setupFn(ctx);
+    vm.createContext(ctx);
+    for (const s of scripts) vm.runInContext(s, ctx);
+    return ctx;
+}
+
 (async () => {
-    const traj = await window.loadConversationViaRpc("convo-600");
+    const c1 = runCtx((ctx) => {
+        ctx.window = { location: { origin: "https://127.0.0.1:40623" } };
+        ctx.__stepCalls = [];
+        ctx.__genCalls = [];
+        const allSteps = Array.from({ length: 600 }, (_, i) => ({
+            stepIndex: i,
+            type: i === 0 ? "CORTEX_STEP_TYPE_USER_INPUT" : "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+            content: "step-" + i,
+        }));
+        const allGen = Array.from({ length: 600 }, (_, i) => ({
+            stepIndex: i,
+            model: "gemini-4-carbon",
+            chatStartMetadata: { contextWindowMetadata: { maxContextTokens: 512000, estimatedTokensUsed: 1000 + i } },
+        }));
+        ctx.fetch = async (url, init) => {
+            const body = init && init.body ? JSON.parse(init.body) : {};
+            if (url.endsWith("/GetCascadeTrajectorySteps")) {
+                ctx.__stepCalls.push(body);
+                const off = body.stepOffset || 0;
+                return { ok: true, status: 200, async json() { return { steps: allSteps.slice(off, off + 500), totalLength: 600 }; } };
+            }
+            if (url.endsWith("/GetCascadeTrajectoryGeneratorMetadata")) {
+                ctx.__genCalls.push(body);
+                const off = body.generatorMetadataOffset || 0;
+                return { ok: true, status: 200, async json() { return { generatorMetadata: allGen.slice(off, off + 500), totalLength: 600 }; } };
+            }
+            if (url.endsWith("/GetCascadeTrajectoryExecutorMetadatas")) {
+                return { ok: false, status: 404, async json() { return {}; } };
+            }
+            return { ok: true, status: 200, async json() { return {}; } };
+        };
+    }, [A["hud_stream.js"], A["hud_rpc.js"]]);
+    const traj1 = await c1.window.loadConversationViaRpc("convo-600");
     const streamSeen = [];
-    const client = new window.InSituConnectClient();
-    const coord = new window.StreamRenderCoordinator((s) => streamSeen.push(s));
-    await client._fetchRemainingStreamSlice("convo-600", coord, 500, 600, null);
-    console.log(JSON.stringify({
-        stepCount: traj.steps.length,
-        maxCtx: traj.max_context_tokens,
-        stepOffsets: stepCalls.map(c => c.stepOffset),
-        genOffsets: genCalls.map(c => c.generatorMetadataOffset),
-        usedLegacyStartIdx: stepCalls.some(c => "startIndex" in c || "endIndexExclusive" in c),
-        lastGenToken: traj.total_tokens,
-    }));
+    const client1 = new c1.window.InSituConnectClient();
+    const coord1 = new c1.window.StreamRenderCoordinator((s) => streamSeen.push(s));
+    await client1._fetchRemainingStreamSlice("convo-600", coord1, 500, 600, null);
+    const pagination = {
+        stepCount: traj1.steps.length,
+        maxCtx: traj1.max_context_tokens,
+        stepOffsets: c1.__stepCalls.map(c => c.stepOffset),
+        genOffsets: c1.__genCalls.map(c => c.generatorMetadataOffset),
+        usedLegacyStartIdx: c1.__stepCalls.some(c => "startIndex" in c || "endIndexExclusive" in c),
+        lastGenToken: traj1.total_tokens,
+    };
+
+    const c2 = runCtx((ctx) => {
+        ctx.window = {};
+    }, [`const __PAYLOAD__ = ${JSON.stringify(input.payload)};`, A["hud_stream.js"], A["hud_rpc.js"]]);
+    const infer = c2.window.__agyis_utils.inferModelContextWindow;
+    const v235Tools = [
+        "update_focus", "update_steps", "enter_plan_mode", "exit_plan_mode",
+        "ask_question", "search_marketplace", "list_plugin_accounts",
+        "call_mcp_tool", "list_resources", "read_resource",
+    ];
+    const traj2 = c2.window.buildHudTrajectoryData(
+        "v2352-tools",
+        v235Tools.map((name, i) => ({ stepIndex: i, type: "TOOL_CALL", tool_calls: [{ name }] })),
+        [], [], null
+    );
+    const parity = {
+        windows: {
+            carbon: infer("gemini-4-carbon"),
+            orch: infer("gemini-pro-orchestrator-neon"),
+            orchDisplay: infer("Orchestrator (Carbon)"),
+            coord: infer("gemini-pro-coordinator"),
+            opus55: infer("claude-opus-5-5"),
+            sonnet55: infer("claude-sonnet-5.5"),
+            sonnet46: infer("claude-sonnet-4-6"),
+            gptOss: infer("gpt-oss-120b"),
+            oneM: infer("gemini-1m"),
+        },
+        mappedTypes: traj2.steps.map(s => s.type),
+    };
+
+    const c3 = runCtx((ctx) => {
+        ctx.__activePane = null;
+        ctx.document = {
+            getElementById() { return null; },
+            createElement() { return { id: "", style: {}, appendChild() {}, remove() {} }; },
+            head: { appendChild() {} },
+            body: { appendChild() {} },
+            querySelector(sel) { return sel.includes("data-pane-id") ? ctx.__activePane : null; },
+            querySelectorAll() { return []; },
+            addEventListener() {}, removeEventListener() {},
+        };
+        ctx.window = {
+            location: { origin: "https://127.0.0.1:40623", pathname: "/c/alpha+beta", search: "" },
+            addEventListener() {}, removeEventListener() {},
+        };
+    }, [A["hotkey.js"], A["hud.js"]]);
+    c3.__activePane = { getAttribute(k) { return k === "data-pane-id" ? "pane-2" : null; } };
+    const pane2 = c3.window.detectActiveConversationContext();
+    const hudPane2 = c3.window.__agyis_extract_convo_id();
+    c3.window.location.search = "?tab=bgtask__task-xyz";
+    const bgTask = c3.window.detectActiveConversationContext();
+    c3.window.location.search = "?tab=side_question__sq-42";
+    const sideQ = c3.window.detectActiveConversationContext();
+    c3.__activePane = { getAttribute(k) { return k === "data-pane-id" ? "pane-1" : (k === "data-conversation-id" ? "convo-attr-9" : null); } };
+    const paneAttr = c3.window.detectActiveConversationContext();
+    c3.window.location.search = "?tab=subagent_convo__sub-101";
+    const subWin = c3.window.detectActiveConversationContext();
+    const splitPane = { pane2, hudPane2, bgTask, sideQ, paneAttr, subWin };
+
+    const c4 = runCtx((ctx) => { ctx.window = {}; }, [A["hud_theme.js"], A["hud_utils.js"], A["hud_header.js"], A["hud_inspector.js"]]);
+    const headerHtml = c4.window.renderHudHeader({ layoutOrientation: "horizontal" }, { conversation_id: "oa-1", steps: [] }, []);
+    const html1 = c4.window.renderMarkdownPreview("```py\nprint(1)\n```\n\n```js\nconsole.log(2)\n```");
+    const orbitalAegis = {
+        has1: html1.includes('id="agyis-code-1"'),
+        has2: html1.includes('id="agyis-code-2"'),
+        hasShieldEdge: headerHtml.includes('id="agyis-hud-edge"'),
+        hasShieldBody: headerHtml.includes('id="agyis-hud-body"'),
+    };
+
+    const c5 = runCtx((ctx) => {
+        const els = {};
+        const mk = (id) => ({
+            id, style: {}, value: "", innerHTML: "", textContent: "", className: "",
+            addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; },
+        });
+        els["agyis-trajectory-hud"] = mk("agyis-trajectory-hud");
+        els["agyis-playback-convo"] = mk("agyis-playback-convo");
+        els["agyis-playback-status"] = mk("agyis-playback-status");
+        ctx.__els = els;
+        ctx.document = {
+            readyState: "complete",
+            getElementById: (id) => els[id] || null,
+            addEventListener() {},
+        };
+        ctx.window = {
+            innerWidth: 1280,
+            location: { origin: "http://127.0.0.1:40624", pathname: "/", search: "" },
+            addEventListener() {},
+        };
+        ctx.fetch = async (url) => {
+            if (url.startsWith("/api/conversations")) {
+                return { ok: true, status: 200, async json() { return { conversations: [{ id: "pb-1", summary: "Playback 1", mtime: 1 }] }; } };
+            }
+            if (url.startsWith("/api/trajectory")) {
+                return { ok: true, status: 200, async json() {
+                    return {
+                        conversation_id: "pb-1", model: "gemini-4-carbon", total_tokens: 1200, max_context_tokens: 512000,
+                        steps: [{ step_index: 0, type: "USER_INPUT", content: "hi", tokens: 200 }],
+                        checkpoints: [{ checkpoint_index: 0, start_index: 0, end_index: 0, total_tokens: 1200, token_breakdown: { user: 200 } }],
+                        token_breakdown: { user: 200 },
+                    };
+                } };
+            }
+            return { ok: false, status: 404 };
+        };
+    }, [
+        A["hud_theme.js"], A["hud_utils.js"], A["hud_header.js"], A["hud_context_bar.js"],
+        A["hud_timeline.js"], A["hud_inspector.js"], A["hud_deck.js"], A["hud_stream.js"],
+        A["hud_rpc.js"], A["playback_boot.js"],
+    ]);
+    await new Promise(r => setTimeout(r, 25));
+    const hudHtml = c5.__els["agyis-trajectory-hud"].innerHTML;
+    const playbackBoot = {
+        mounted: hudHtml.includes("Trajectory Debug View") && hudHtml.includes("Context Window"),
+        statusText: c5.__els["agyis-playback-status"].textContent,
+        convoId: c5.window.__agyis_hud_state && c5.window.__agyis_hud_state.convoId,
+    };
+
+    console.log(JSON.stringify({ pagination, parity, splitPane, orbitalAegis, playbackBoot }));
 })();
 """
+        proc = subprocess.run(
+            [node_bin, "-e", driver],
+            input=json.dumps({"assets": asset_texts, "payload": payload_json}),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
         )
+        test_case.assertEqual(proc.returncode, 0, f"Batched Node run failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")
+        cls._batched_node_out = json.loads(proc.stdout.strip().splitlines()[-1])
+        return cls._batched_node_out
+
+    def test_step_offset_and_generator_metadata_pagination_in_node(self) -> None:
+        out = self._ensure_batched_node(self)["pagination"]
         self.assertEqual(out["stepCount"], 600)
         self.assertEqual(out["maxCtx"], 512000)
         self.assertEqual(out["stepOffsets"], [0, 500, 500])
@@ -133,40 +295,7 @@ global.fetch = async (url, init) => {
         self.assertIs(ytc_layout_pass, trajectory_catalog.ytc_layout_pass)
         self.assertIs(ztc_row_count, trajectory_catalog.ztc_row_count)
 
-        assets = importlib.resources.files("harness.gui.assets")
-        stream_js = assets.joinpath("hud_stream.js").read_text(encoding="utf-8")
-        rpc_js = assets.joinpath("hud_rpc.js").read_text(encoding="utf-8")
-        out = self._run_node(
-            "global.window = {};\n"
-            + stream_js + "\n" + rpc_js
-            + r"""
-const infer = window.__agyis_utils.inferModelContextWindow;
-const v235Tools = [
-    "update_focus", "update_steps", "enter_plan_mode", "exit_plan_mode",
-    "ask_question", "search_marketplace", "list_plugin_accounts",
-    "call_mcp_tool", "list_resources", "read_resource",
-];
-const traj = window.buildHudTrajectoryData(
-    "v2352-tools",
-    v235Tools.map((name, i) => ({ stepIndex: i, type: "TOOL_CALL", tool_calls: [{ name }] })),
-    [], [], null
-);
-console.log(JSON.stringify({
-    windows: {
-        carbon: infer("gemini-4-carbon"),
-        orch: infer("gemini-pro-orchestrator-neon"),
-        orchDisplay: infer("Orchestrator (Carbon)"),
-        coord: infer("gemini-pro-coordinator"),
-        opus55: infer("claude-opus-5-5"),
-        sonnet55: infer("claude-sonnet-5.5"),
-        sonnet46: infer("claude-sonnet-4-6"),
-        gptOss: infer("gpt-oss-120b"),
-        oneM: infer("gemini-1m"),
-    },
-    mappedTypes: traj.steps.map(s => s.type),
-}));
-"""
-        )
+        out = self._ensure_batched_node(self)["parity"]
         self.assertEqual(out["windows"], {
             "carbon": 512000, "orch": 512000, "orchDisplay": 512000, "coord": 512000,
             "opus55": 840000, "sonnet55": 840000, "sonnet46": 160000, "gptOss": 80000, "oneM": 1000000,
@@ -191,44 +320,7 @@ console.log(JSON.stringify({
             self.assertEqual([s["type"] for s in py_traj["steps"]], out["mappedTypes"])
 
     def test_split_pane_and_tab_token_resolution_in_node(self) -> None:
-        assets = importlib.resources.files("harness.gui.assets")
-        hotkey_js = assets.joinpath("hotkey.js").read_text(encoding="utf-8")
-        hud_js = assets.joinpath("hud.js").read_text(encoding="utf-8")
-        out = self._run_node(
-            """
-let activePane = null;
-global.document = {
-    getElementById() { return null; },
-    createElement() { return { id: "", style: {}, appendChild() {}, remove() {} }; },
-    head: { appendChild() {} },
-    body: { appendChild() {} },
-    querySelector(sel) { return sel.includes("data-pane-id") ? activePane : null; },
-    querySelectorAll() { return []; },
-    addEventListener() {}, removeEventListener() {},
-};
-global.window = {
-    location: { origin: "https://127.0.0.1:40623", pathname: "/c/alpha+beta", search: "" },
-    addEventListener() {}, removeEventListener() {},
-};
-"""
-            + hotkey_js
-            + "\n"
-            + hud_js
-            + r"""
-activePane = { getAttribute(k) { return k === "data-pane-id" ? "pane-2" : null; } };
-const pane2 = window.detectActiveConversationContext();
-const hudPane2 = window.__agyis_extract_convo_id();
-window.location.search = "?tab=bgtask__task-xyz";
-const bgTask = window.detectActiveConversationContext();
-window.location.search = "?tab=side_question__sq-42";
-const sideQ = window.detectActiveConversationContext();
-activePane = { getAttribute(k) { return k === "data-pane-id" ? "pane-1" : (k === "data-conversation-id" ? "convo-attr-9" : null); } };
-const paneAttr = window.detectActiveConversationContext();
-window.location.search = "?tab=subagent_convo__sub-101";
-const subWin = window.detectActiveConversationContext();
-console.log(JSON.stringify({ pane2, hudPane2, bgTask, sideQ, paneAttr, subWin }));
-"""
-        )
+        out = self._ensure_batched_node(self)["splitPane"]
         self.assertEqual(out, {
             "pane2": "beta",
             "hudPane2": "beta",
@@ -266,24 +358,7 @@ console.log(JSON.stringify({ pane2, hudPane2, bgTask, sideQ, paneAttr, subWin })
         self.assertIn("renderShieldMarkSvg", script)
         self.assertIn("SHIELD_MARK_SVG", script)
 
-        theme_js = assets.joinpath("hud_theme.js").read_text(encoding="utf-8")
-        utils_js = assets.joinpath("hud_utils.js").read_text(encoding="utf-8")
-        header_js = assets.joinpath("hud_header.js").read_text(encoding="utf-8")
-        insp_js = assets.joinpath("hud_inspector.js").read_text(encoding="utf-8")
-        out = self._run_node(
-            "global.window = {};\n"
-            + theme_js + "\n" + utils_js + "\n" + header_js + "\n" + insp_js + "\n"
-            + r"""
-const headerHtml = window.renderHudHeader({ layoutOrientation: "horizontal" }, { conversation_id: "oa-1", steps: [] }, []);
-const html1 = window.renderMarkdownPreview("```py\nprint(1)\n```\n\n```js\nconsole.log(2)\n```");
-console.log(JSON.stringify({
-    has1: html1.includes('id="agyis-code-1"'),
-    has2: html1.includes('id="agyis-code-2"'),
-    hasShieldEdge: headerHtml.includes('id="agyis-hud-edge"'),
-    hasShieldBody: headerHtml.includes('id="agyis-hud-body"'),
-}));
-"""
-        )
+        out = self._ensure_batched_node(self)["orbitalAegis"]
         self.assertTrue(out["has1"])
         self.assertTrue(out["has2"])
         self.assertTrue(out["hasShieldEdge"])
@@ -328,64 +403,7 @@ console.log(JSON.stringify({
                 srv.shutdown()
                 srv.server_close()
 
-        assets = importlib.resources.files("harness.gui.assets")
-        pb_assets = "\n".join(
-            assets.joinpath(n).read_text(encoding="utf-8")
-            for n in (
-                "hud_theme.js", "hud_utils.js", "hud_header.js", "hud_context_bar.js",
-                "hud_timeline.js", "hud_inspector.js", "hud_deck.js", "hud_stream.js", "hud_rpc.js", "playback_boot.js",
-            )
-        )
-        out = self._run_node(
-            """
-const els = {};
-const mk = (id) => ({
-    id, style: {}, value: "", innerHTML: "", textContent: "", className: "",
-    addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; },
-});
-els["agyis-trajectory-hud"] = mk("agyis-trajectory-hud");
-els["agyis-playback-convo"] = mk("agyis-playback-convo");
-els["agyis-playback-status"] = mk("agyis-playback-status");
-global.document = {
-    readyState: "complete",
-    getElementById: (id) => els[id] || null,
-    addEventListener() {},
-};
-global.window = {
-    innerWidth: 1280,
-    location: { origin: "http://127.0.0.1:40624", pathname: "/", search: "" },
-    addEventListener() {},
-};
-global.fetch = async (url) => {
-    if (url.startsWith("/api/conversations")) {
-        return { ok: true, status: 200, async json() { return { conversations: [{ id: "pb-1", summary: "Playback 1", mtime: 1 }] }; } };
-    }
-    if (url.startsWith("/api/trajectory")) {
-        return { ok: true, status: 200, async json() {
-            return {
-                conversation_id: "pb-1", model: "gemini-4-carbon", total_tokens: 1200, max_context_tokens: 512000,
-                steps: [{ step_index: 0, type: "USER_INPUT", content: "hi", tokens: 200 }],
-                checkpoints: [{ checkpoint_index: 0, start_index: 0, end_index: 0, total_tokens: 1200, token_breakdown: { user: 200 } }],
-                token_breakdown: { user: 200 },
-            };
-        } };
-    }
-    return { ok: false, status: 404 };
-};
-"""
-            + pb_assets
-            + r"""
-(async () => {
-    await new Promise(r => setTimeout(r, 25));
-    const hudHtml = els["agyis-trajectory-hud"].innerHTML;
-    console.log(JSON.stringify({
-        mounted: hudHtml.includes("Trajectory Debug View") && hudHtml.includes("Context Window"),
-        statusText: els["agyis-playback-status"].textContent,
-        convoId: window.__agyis_hud_state && window.__agyis_hud_state.convoId,
-    }));
-})();
-"""
-        )
+        out = self._ensure_batched_node(self)["playbackBoot"]
         self.assertTrue(out["mounted"])
         self.assertIn("1,200 tok", out["statusText"])
         self.assertEqual(out["convoId"], "pb-1")

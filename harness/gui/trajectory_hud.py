@@ -35,6 +35,8 @@ from harness.gui.trajectory_convo_helpers import (
 )
 from harness.trajectory.health import (
     DEFAULT_CONTEXT_WINDOW_TOKENS,
+    MODEL_CONTEXT_WINDOW_RULES,
+    MODEL_ID_PATTERN,
     TrajectoryMetrics,
     infer_model_context_window,
     is_transcript_checkpoint_step,
@@ -251,6 +253,16 @@ def _resolve_session_metadata(
             session_model = m_cand.strip()
     if not session_model and db_metrics.model_name:
         session_model = db_metrics.model_name
+    if not session_model:
+        for raw in reversed(raw_steps):
+            if not isinstance(raw, dict):
+                continue
+            content_str = str(raw.get("content") or "")
+            if content_str:
+                m_id = MODEL_ID_PATTERN.search(content_str)
+                if m_id:
+                    session_model = m_id.group(1).strip()
+                    break
 
     for raw in reversed(raw_steps):
         if isinstance(raw, dict):
@@ -739,5 +751,15 @@ def build_trajectory_hud_script(
         "isToggle": toggle,
         "connectRpcPort": connect_rpc_port,
         "connectRpcUrl": connect_rpc_url,
+        "defaultContextWindowTokens": DEFAULT_CONTEXT_WINDOW_TOKENS,
+        "modelContextWindowRules": [
+            {"tokens": window_tokens, "tags": list(tags)}
+            for window_tokens, tags in MODEL_CONTEXT_WINDOW_RULES
+        ],
+        "v234ToolMap": {
+            needle: ctype
+            for needle, ctype in _TC_TYPE_NEEDLES
+            if needle != "subagent"
+        },
     }
     return _load_hud_template().replace("const __PAYLOAD__ = null;", f"const __PAYLOAD__ = {json.dumps(payload)};", 1)

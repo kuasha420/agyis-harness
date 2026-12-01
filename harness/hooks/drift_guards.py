@@ -65,12 +65,12 @@ _INPLACE_OR_GIT_MUTATION_RE = re.compile(
     re.I,
 )
 _INLINE_FILE_WRITE_RE = re.compile(
-    r"(?:\bpython3?(?:\.\d+)?\s+(?:-[^\s]+\s+)*-c\b[^\n]*"
+    r"(?:\bpython3?(?:\.\d+)?\s+(?:-[^\s]+\s+)*-c\b.*?"
     r"(?:write_text|write_bytes|os\.remove|os\.unlink|os\.replace|os\.rename|os\.mkdir|os\.makedirs|os\.chmod|os\.chown"
     r"|\.unlink\s*\(|Path\([^)]*\)\.(?:rename|replace|mkdir|rmdir|touch|write_text|write_bytes)\s*\(|shutil\."
     r"|open\([^)]*(?:,\s*['\"][^'\"]*[wax+]|\bmode\s*=\s*['\"][^'\"]*[wax+]))"
-    r"|\bnode\s+(?:-[^\s]+\s+)*-e\b[^\n]*(?:fs\.writeFile(?:Sync)?|fs\.appendFile(?:Sync)?|fs\.rm(?:Sync)?|fs\.unlink(?:Sync)?|fs\.mkdir(?:Sync)?|fs\.rename(?:Sync)?))",
-    re.I,
+    r"|\bnode\s+(?:-[^\s]+\s+)*-e\b.*?(?:fs\.writeFile(?:Sync)?|fs\.appendFile(?:Sync)?|fs\.rm(?:Sync)?|fs\.unlink(?:Sync)?|fs\.mkdir(?:Sync)?|fs\.rename(?:Sync)?))",
+    re.I | re.DOTALL,
 )
 _NESTED_SHELL_C_RE = re.compile(
     r"(?:^|[;&|(\n]\s*)(?:(?:sudo|env|xargs|nohup|exec|time|command)(?:\s+-[^\s]+)*\s+)*"

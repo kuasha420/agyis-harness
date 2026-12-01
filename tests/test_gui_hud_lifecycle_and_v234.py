@@ -480,7 +480,7 @@ if (res1 !== "uuid-route-1234-5678") {
 // Test Case 2: If no route, but pane has a valid UUID, use pane UUID
 window.location = { pathname: "/", search: "" };
 global.document.querySelector = function(sel) {
-    return { getAttribute(a) { return "e8c67662-8c67-4674-b4f0-4760bd3fec59"; } };
+    return { getAttribute(a) { return a === "data-pane-id" ? "e8c67662-8c67-4674-b4f0-4760bd3fec59" : null; } };
 };
 const res2 = window.__agyis_extract_convo_id();
 if (res2 !== "e8c67662-8c67-4674-b4f0-4760bd3fec59") {
@@ -491,7 +491,7 @@ if (res2 !== "e8c67662-8c67-4674-b4f0-4760bd3fec59") {
 // Test Case 3: If no route and generic pane ID "pane-2", reject pane ID and fallback to search param
 window.location = { pathname: "/", search: "?cascadeId=cascade-uuid-9999" };
 global.document.querySelector = function(sel) {
-    return { getAttribute(a) { return "pane-2"; } };
+    return { getAttribute(a) { return a === "data-pane-id" ? "pane-2" : null; } };
 };
 const res3 = window.__agyis_extract_convo_id();
 if (res3 !== "cascade-uuid-9999") {

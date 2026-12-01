@@ -75,6 +75,7 @@ __all__ = [
     "check_tool",
     "deprecated_psl_doctor_main",
     "detect_os_family",
+    "execute_doctor_cli",
     "find_hermetic_uv_python",
     "find_rea_binary",
     "heal_environment",
@@ -443,29 +444,29 @@ def print_cli_report(audit: Dict[str, Any]) -> None:
     cli_bin = audit.get("cli_binary")
     if cli_bin:
         if cli_bin.get("collision") or cli_bin.get("status") == "WARNING":
-            _format_status_row("Agyis Launcher:", "WARN", str(cli_bin.get("details", "")), cli_bin.get("remediation"), 20)
+            _format_status_row("Agyis Launcher:", "WARN", str(cli_bin.get("details", "")), cli_bin.get("remediation"), 21)
         elif cli_bin.get("status") == "OK" or cli_bin.get("agyis_status") == "OK":
-            _format_status_row("Agyis Launcher:", "PASS", str(cli_bin.get("agyis_path") or cli_bin.get("path") or ""), None, 20)
+            _format_status_row("Agyis Launcher:", "PASS", str(cli_bin.get("agyis_path") or cli_bin.get("path") or ""), None, 21)
         else:
-            _format_status_row("Agyis Launcher:", "INFO", str(cli_bin.get("details", "")), None, 20)
+            _format_status_row("Agyis Launcher:", "INFO", str(cli_bin.get("details", "")), None, 21)
 
         psl_details = cli_bin.get("psl_details") or cli_bin.get("psl_collision") or audit.get("psl_collision")
         if psl_details:
             if psl_details.get("collision"):
-                _format_status_row("Legacy 'psl' Alias:", "WARN", str(psl_details.get("details", "")), psl_details.get("remediation"), 20)
+                _format_status_row("Legacy 'psl' Alias:", "WARN", str(psl_details.get("details", "")), psl_details.get("remediation"), 21)
             elif psl_details.get("status") == "OK":
-                _format_status_row("Legacy 'psl' Alias:", "PASS", f"{psl_details.get('path')} (Deprecated shim)", None, 20)
+                _format_status_row("Legacy 'psl' Alias:", "PASS", f"{psl_details.get('path')} (Deprecated shim)", None, 21)
             else:
-                _format_status_row("Legacy 'psl' Alias:", "INFO", str(psl_details.get("details", "")), None, 20)
+                _format_status_row("Legacy 'psl' Alias:", "INFO", str(psl_details.get("details", "")), None, 21)
     else:
         psl_col = audit.get("psl_collision")
         if psl_col:
             if psl_col.get("collision"):
-                _format_status_row("Legacy 'psl' Alias:", "WARN", str(psl_col.get("details", "")), psl_col.get("remediation"), 20)
+                _format_status_row("Legacy 'psl' Alias:", "WARN", str(psl_col.get("details", "")), psl_col.get("remediation"), 21)
             elif psl_col.get("status") == "OK":
-                _format_status_row("Legacy 'psl' Alias:", "PASS", str(psl_col.get("path", "")), None, 20)
+                _format_status_row("Legacy 'psl' Alias:", "PASS", str(psl_col.get("path", "")), None, 21)
             else:
-                _format_status_row("Legacy 'psl' Alias:", "INFO", str(psl_col.get("details", "")), None, 20)
+                _format_status_row("Legacy 'psl' Alias:", "INFO", str(psl_col.get("details", "")), None, 21)
 
     for key, label, lw in (
         ("duplicate_agents", "Duplicate Agents:", 21),
@@ -631,6 +632,61 @@ def print_cli_report(audit: Dict[str, Any]) -> None:
     print(theme.rule("━") + "\n")
 
 
+def execute_doctor_cli(
+    matrix_path: Path,
+    *,
+    workspace_root: Optional[Path] = None,
+    rea: bool = False,
+    re_toolchain: bool = False,
+    heal: bool = False,
+    as_json: bool = False,
+) -> int:
+    """Shared doctor execution and optional --heal flow for CLI and standalone entrypoints."""
+    audit = run_doctor(
+        matrix_path,
+        workspace_root=workspace_root,
+        rea=rea,
+        experimental_rea=rea,
+        re_toolchain=re_toolchain,
+    )
+
+    if heal:
+        if not as_json:
+            print_cli_report(audit)
+            print(f"\n{theme.badge('BRAND')} {theme.style('Executing Auto-Healing...', 'ink', bold=True)}")
+        actions = heal_environment(
+            audit,
+            matrix_path,
+            rea=rea,
+            experimental_rea=rea,
+            re_toolchain=re_toolchain,
+            workspace_dir=workspace_root or Path.cwd().resolve(),
+        )
+        if not as_json:
+            for act in actions:
+                print(f"  {theme.badge('PASS')} {act}")
+            print()
+        audit = run_doctor(
+            matrix_path,
+            workspace_root=workspace_root,
+            rea=rea,
+            experimental_rea=rea,
+            re_toolchain=re_toolchain,
+        )
+        if as_json:
+            audit = dict(audit)
+            audit["heal_actions"] = actions
+    elif not as_json:
+        print_cli_report(audit)
+
+    if as_json:
+        print(json.dumps(audit, indent=2))
+
+    if audit["summary"]["missing"] > 0 or audit["summary"]["outdated"] > 0:
+        return 1
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Agyis Workstation Diagnostic & Runtime Guarantee (Antigravity Immune System)"
@@ -684,51 +740,14 @@ def main() -> int:
     rea_flag = bool(getattr(args, "rea", False) or getattr(args, "experimental_rea", False))
     re_tool = bool(getattr(args, "re_toolchain", False) or getattr(args, "re", False))
     ws_root = Path(args.workspace).resolve() if getattr(args, "workspace", None) else Path.cwd().resolve()
-    audit = run_doctor(
+    return execute_doctor_cli(
         args.matrix,
         workspace_root=ws_root,
         rea=rea_flag,
-        experimental_rea=rea_flag,
         re_toolchain=re_tool,
+        heal=bool(getattr(args, "heal", False)),
+        as_json=bool(getattr(args, "json", False)),
     )
-
-    is_json = bool(getattr(args, "json", False))
-    if args.heal:
-        if not is_json:
-            print_cli_report(audit)
-            print(f"\n{theme.badge('BRAND')} {theme.style('Executing Auto-Healing...', 'ink', bold=True)}")
-        actions = heal_environment(
-            audit,
-            args.matrix,
-            rea=rea_flag,
-            experimental_rea=rea_flag,
-            re_toolchain=re_tool,
-            workspace_dir=ws_root,
-        )
-        if not is_json:
-            for act in actions:
-                print(f"  {theme.badge('PASS')} {act}")
-            print()
-        audit = run_doctor(
-            args.matrix,
-            workspace_root=ws_root,
-            rea=rea_flag,
-            experimental_rea=rea_flag,
-            re_toolchain=re_tool,
-        )
-        if is_json:
-            audit = dict(audit)
-            audit["heal_actions"] = actions
-    elif not is_json:
-        print_cli_report(audit)
-
-    if is_json:
-        print(json.dumps(audit, indent=2))
-
-    # Non-zero exit if required tools are missing or outdated
-    if audit["summary"]["missing"] > 0 or audit["summary"]["outdated"] > 0:
-        return 1
-    return 0
 
 
 def deprecated_psl_doctor_main() -> int:

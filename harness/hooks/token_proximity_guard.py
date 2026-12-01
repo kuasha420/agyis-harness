@@ -29,7 +29,7 @@ import time
 from typing import Any, Dict, Optional, TextIO, Tuple
 
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
-from harness.trajectory import (
+from harness.trajectory import (  # noqa: F401 - re-exported for CLI/test contracts
     AMBER_THRESHOLD,
     CHECKPOINT_STEP_TYPE,
     COMPACTION_THRESHOLD,
@@ -39,7 +39,6 @@ from harness.trajectory import (
     MAX_SAFE_BURN_RATE_PER_MIN,
     RED_THRESHOLD,
     ROLE_DEEP_EXECUTION,
-    SOFT_CHECKPOINT_STEP_ADVISORY,
     clear_locked_conversations,
     extract_context_window_from_protobuf_metadata,
     extract_payload_context_window,
@@ -53,7 +52,6 @@ from harness.trajectory import (
     is_conversation_locked,
     normalize_cid as _normalize_cid,
     normalize_role_str as _normalize_role_str,
-    parse_protobuf_varint,
     read_db_trajectory_state,
     record_locked_conversation,
     unlock_conversation,

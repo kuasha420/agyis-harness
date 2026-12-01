@@ -29,11 +29,12 @@ def _import_pipeline_module(module_name: str, stage: str) -> Optional[Any]:
         return importlib.import_module(f"pipeline.{module_name}")
     except ModuleNotFoundError as exc:
         if exc.name == "pipeline" or (exc.name or "").startswith("pipeline."):
-            sys.stderr.write(
+            err_msg = (
                 f"Error: Telemetry stage '{stage}' requires the 'pipeline' package from an "
                 "agyis-harness source checkout (not included in wheel distributions). "
-                "Run from a source checkout or use portable stages: aff, certify, verdict, prune, db-integrity.\n"
+                "Run from a source checkout or use portable stages: aff, certify, verdict, prune, db-integrity."
             )
+            sys.stderr.write(theme.badge("FAIL", err_msg, stream=sys.stderr) + "\n")
             return None
         raise
 
@@ -213,7 +214,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
             s_dir = analyze_live_session.find_latest_session_dir()
 
         if not s_dir or not s_dir.exists():
-            sys.stderr.write(f"Error: Session directory not found for {session_id or 'latest'}\n")
+            sys.stderr.write(theme.badge("FAIL", f"Session directory not found for {session_id or 'latest'}", stream=sys.stderr) + "\n")
             return 1
 
         report = analyze_live_session.analyze_session(s_dir)
@@ -272,7 +273,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         as_json = getattr(args, "json", False)
 
         if not db_path.exists():
-            sys.stderr.write(f"Error: Database file not found at {db_path}\n")
+            sys.stderr.write(theme.badge("FAIL", f"Database file not found at {db_path}", stream=sys.stderr) + "\n")
             return 1
 
         result = prune_historical_tool_arguments(db_path, days=days, dry_run=dry_run)
@@ -287,7 +288,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         raw_db = getattr(args, "db", None)
         db_path = Path(raw_db) if raw_db else DEFAULT_DB
         if not db_path.exists():
-            sys.stderr.write(f"Error: Database file not found at {db_path}\n")
+            sys.stderr.write(theme.badge("FAIL", f"Database file not found at {db_path}", stream=sys.stderr) + "\n")
             return 1
 
         do_repair = getattr(args, "repair", False)
@@ -509,23 +510,29 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
         return 0 if valid else 1
     elif sub in ("aff", "macro", "fitness"):
-        from harness.runtime.aff import audit_architectural_fitness
+        from harness.runtime.aff import audit_architectural_fitness, audit_test_fitness
 
         cwd = Path(getattr(args, "workspace", None) or Path.cwd()).resolve()
         as_json = getattr(args, "json", False)
+        include_tests = bool(getattr(args, "tests", False))
 
         report = audit_architectural_fitness(workspace_root=cwd)
+        test_fitness = audit_test_fitness(workspace_root=cwd) if include_tests else None
 
         if as_json:
-            print(json.dumps(report.to_dict(), indent=2))
+            payload = report.to_dict()
+            if test_fitness is not None:
+                payload["test_fitness"] = test_fitness
+            print(json.dumps(payload, indent=2))
         else:
-            print_aff_report(report, cwd)
+            print_aff_report(report, cwd, test_fitness=test_fitness)
 
         has_critical_or_major = any(
             d.severity in ("CRITICAL", "MAJOR")
             for d in (report.boundary_defects + report.cycle_defects + report.smell_defects)
         )
-        return 1 if (report.status == "FAIL" or has_critical_or_major) else 0
+        tests_failed = bool(test_fitness and test_fitness.get("hard_rejections_count", 0) > 0)
+        return 1 if (report.status == "FAIL" or has_critical_or_major or tests_failed) else 0
     elif sub == "sync-check":
         from harness.delivery.sync_check import format_sync_check_report, run_sync_check
 
@@ -540,13 +547,13 @@ def cmd_audit(args: argparse.Namespace) -> int:
             print(format_sync_check_report(report))
         return 0 if report.get("status") == "PASS" else 1
     else:
-        sys.stderr.write(f"Error: Unknown audit stage '{sub}'.\n")
+        sys.stderr.write(theme.badge("FAIL", f"Unknown audit stage '{sub}'.", stream=sys.stderr) + "\n")
         return 1
 
     return 0
 
 
-def print_aff_report(report: Any, cwd: Path) -> None:
+def print_aff_report(report: Any, cwd: Path, test_fitness: Optional[dict[str, Any]] = None) -> None:
     """Renders beautifully styled terminal report for Architectural Fitness Functions."""
     badge_kind = "PASS" if report.status == "PASS" else ("WARN" if report.status == "WARNING" else "FAIL")
     badge_label = "PASS" if report.status == "PASS" else ("WARN" if report.status == "WARNING" else "FAIL")
@@ -598,6 +605,31 @@ def print_aff_report(report: Any, cwd: Path) -> None:
                 print(f"  {sev_badge} {s.file}:{s.line_number} -> {s.smell_type}: {s.description}")
                 if s.remediation:
                     print(f"         Remediation: {s.remediation}")
+
+    if test_fitness is not None:
+        print(f"\n{arrow} ANTI-SYNTHETIC TEST FITNESS & MDI (Mock Density Index):")
+        print(
+            f"  Test Files: {test_fitness['scanned_files']} | Tests: {test_fitness['scanned_tests']} | "
+            f"Mocks: {test_fitness['total_mocks']} | Assertions: {test_fitness['total_assertions']} | "
+            f"MDI: {test_fitness['mdi']:.3f} | Scan: {test_fitness['benchmark_latency_ms']:.1f}ms"
+        )
+        print(
+            f"  Hard Rejections: {test_fitness['hard_rejections_count']} | "
+            f"Warnings: {test_fitness['warnings_count']} | "
+            f"Exemptions: {test_fitness['exemptions_count']}"
+        )
+        top_files = test_fitness.get("top_files") or []
+        if top_files:
+            print("  File                                               Tests  Mocks  Asserts    MDI  Hard  Warn")
+            print("  " + "-" * 90)
+            for row in top_files:
+                fname = str(row["file"])
+                if len(fname) > 48:
+                    fname = "..." + fname[-45:]
+                print(
+                    f"  {fname:<48} {row['tests']:>5} {row['mocks']:>6} {row['assertions']:>8} "
+                    f"{row['mdi']:>6.2f} {row['hard_rejections']:>5} {row['warnings']:>5}"
+                )
 
     print(theme.rule("━"))
 

@@ -52,11 +52,18 @@
             const s = steps[idx];
             const type = s.type || "STEP";
             const pillClass = stepPillClassForType(type);
-            const status = s.status || "DONE";
+            const rawStatus = s.status || "DONE";
+            let status = typeof _u().normalizeStepStatus === "function"
+                ? _u().normalizeStepStatus(rawStatus)
+                : String(rawStatus).trim().toUpperCase();
+            if (status.startsWith("CORTEX_STEP_STATUS_")) status = status.slice("CORTEX_STEP_STATUS_".length);
+            else if (status.startsWith("STATUS_")) status = status.slice("STATUS_".length);
+            if (status === "COMPLETED") status = "DONE";
+            if (!status) status = "DONE";
             let statusPillClass = "agyis-hud-pill-green";
-            if (status === "ERROR") statusPillClass = "agyis-hud-pill-red";
-            else if (status === "RUNNING") statusPillClass = "agyis-hud-pill-blue";
-            else if (status === "WAITING") statusPillClass = "agyis-hud-pill-amber";
+            if (status === "ERROR" || status === "FAILED" || status === "CANCELLED") statusPillClass = "agyis-hud-pill-red";
+            else if (status === "RUNNING" || status === "GENERATING" || status === "IN_PROGRESS") statusPillClass = "agyis-hud-pill-blue";
+            else if (status === "WAITING" || status === "PENDING") statusPillClass = "agyis-hud-pill-amber";
 
             let details = s.thinking || s.content || "";
             if (type === "CHECKPOINT") details = s.compaction_summary || s.summary || s.sessionSummary || details || "Checkpoint";

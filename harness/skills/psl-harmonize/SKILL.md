@@ -14,6 +14,11 @@ description: >-
 
 This skill provides deterministic instructions for inspecting, diagnosing, and harmonizing legacy Google Antigravity configurations across internal and external repositories (TypeScript monorepos, CLI utilities, web frontends, and systems tooling) into the unified Agyis 3-tier architecture.
 
+## Table of Contents
+1. [When to Use](#1-when-to-use)
+2. [Harmonization Lifecycle](#2-harmonization-lifecycle)
+3. [Tiered Native UX and Surface Adaptation](#3-tiered-native-ux-and-surface-adaptation)
+
 ---
 
 ## 1. When to Use
@@ -83,3 +88,14 @@ agyis status
 # 3. Verify clean git status (zero runtime debris)
 git status -s
 ```
+
+---
+
+## 3. Tiered Native UX and Surface Adaptation
+
+Emit harmonization plans and post-apply summaries through surface-aware `harness.ux` primitives:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[AGENTS.md](file:///.../AGENTS.md)` + `[Thread (<id>)](conversation://<id>)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode migration diff summary (`Phase \| Asset \| Action`) | Plain paths & `agy --conversation <id>` hints (no HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

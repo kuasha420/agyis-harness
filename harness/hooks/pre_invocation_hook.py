@@ -31,13 +31,9 @@ from harness.hooks.compaction_advisory import (
     save_role_prompt_state as _save_role_prompt_state,
     should_emit_horizon_advisory as _should_emit_horizon_advisory,
 )
-from harness.hooks.role_pinning import (
-    CODING_KEYWORDS,
+from harness.hooks.role_pinning import (  # noqa: F401 - re-exported for test contracts
     DEFAULT_ROLE_PINNING_CADENCE,
     NATIVE_SYSTEM_SLASH_COMMANDS,
-    ORCHESTRATOR_KEYWORDS,
-    ROLE_PERSONA_PROMPTS,
-    TEST_RUNNER_KEYWORDS,
     build_compaction_advisory,
     build_post_compaction_persona_prompt,
     build_role_persona_prompt,
@@ -57,25 +53,14 @@ from harness.hooks.role_pinning import (
 )
 from harness.hooks.session_start_hook import (
     MAX_PAYLOAD_BYTES,
-    _build_crosstalk_session_boot_step,
-    _collect_workspaces,
-    _consume_inbound_baton,
     _drain_cid_pending_steps,
-    _is_fresh_latest_baton,
-    _latest_baton_matches_workspaces,
-    _mark_baton_consumed,
     _parse_payload,
-    _read_baton_json,
     _resolve_workspace,
     evaluate_session_start,
     is_session_start_event,
 )
-from harness.hooks.wire_compat import (
-    build_system_message_step,
-    drain_pending_advisories,
-    drain_pending_advisory_steps,
-)
-from harness.trajectory import (
+from harness.hooks.wire_compat import build_system_message_step
+from harness.trajectory import (  # noqa: F401 - re-exported for test contracts
     CONTEXT_WINDOW_TOKENS,
     ROLE_DEEP_EXECUTION,
     ROLE_FLIGHT_DIRECTOR,
@@ -90,7 +75,7 @@ from harness.trajectory import (
     read_db_trajectory_state,
     resolve_checkpoint_step_count,
 )
-from harness.utils.state import atomic_write_json, sanitize_conv_id
+from harness.utils.state import sanitize_conv_id
 
 DEFAULT_COMPACTION_ADVISORY_THRESHOLD: int = 230_000
 DEFAULT_SQLITE_TIMEOUT: float = 0.5
@@ -197,6 +182,328 @@ def _parse_int_field(payload: Dict[str, Any], keys: Tuple[str, ...]) -> Optional
     return None
 
 
+def _resolve_context_budget(
+    payload: Dict[str, Any],
+    db_metrics: Optional[Any],
+    threshold: Optional[int],
+) -> Tuple[int, int, int]:
+    """Resolves active context window limit, effective red threshold, and token count."""
+    csm = payload.get("chatStartMetadata") if isinstance(payload.get("chatStartMetadata"), dict) else {}
+    cwm = payload.get("contextWindowMetadata") or csm.get("contextWindowMetadata") or {}
+    payload_mct = _parse_int_field(payload, ("maxContextTokens", "max_context_tokens")) or (
+        _parse_int_field(cwm, ("maxContextTokens", "max_context_tokens")) if isinstance(cwm, dict) else None
+    )
+    payload_model = str(
+        payload.get("model")
+        or payload.get("modelName")
+        or payload.get("model_name")
+        or csm.get("model")
+        or csm.get("modelName")
+        or ""
+    ).strip()
+    if payload_mct:
+        max_ctx = payload_mct
+    elif db_metrics and db_metrics.has_explicit_max_context:
+        max_ctx = db_metrics.max_context_tokens
+    elif payload_model and not (db_metrics and db_metrics.model_name):
+        max_ctx = infer_model_context_window(payload_model)
+    elif db_metrics:
+        max_ctx = db_metrics.max_context_tokens
+    else:
+        max_ctx = CONTEXT_WINDOW_TOKENS
+    eff_thresh = int(threshold) if threshold is not None else get_compaction_advisory_threshold(max_ctx)
+    payload_tokens = _parse_int_field(payload, ("tokens", "token_count", "tokenCount", "num_tokens", "numTokens")) or 0
+    tokens = max(db_metrics.tokens if db_metrics else 0, payload_tokens)
+    return max_ctx, eff_thresh, tokens
+
+
+def _resolve_stage_and_step(
+    payload: Dict[str, Any],
+    conv_id: str,
+    eff_ws: Optional[Path],
+    db_metrics: Optional[Any],
+) -> Tuple[Optional[int], bool, Optional[Dict[str, Any]], int, str]:
+    """Resolves checkpoint step count and matching specialist stage-role metadata."""
+    step_count = resolve_checkpoint_step_count(payload, conv_id=conv_id, db_metrics=db_metrics)
+    has_explicit_step = step_count is not None
+
+    stage_role_data = None
+    if eff_ws is not None or conv_id != "default":
+        try:
+            from harness.subagents.stage_role import read_stage_role
+            stage_role_data = read_stage_role(
+                eff_ws,
+                conversation_id=conv_id if conv_id != "default" else None,
+            )
+        except Exception as exc:
+            sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed reading stage role: {exc}\n")
+    stage_num = int(stage_role_data.get("stage", 0) or 0) if stage_role_data else -1
+    stage_cid = str(stage_role_data.get("conversation_id") or "").strip() if stage_role_data else ""
+    stage_matches_cid = stage_role_data is not None and (conv_id == "default" or stage_cid == conv_id)
+    if not has_explicit_step and stage_matches_cid:
+        step_count = 0
+        has_explicit_step = True
+    return step_count, has_explicit_step, stage_role_data, stage_num, stage_cid
+
+
+def _detect_post_compaction(
+    payload: Dict[str, Any],
+    prompt_text: str,
+    db_metrics: Optional[Any],
+    sticky: Optional[Dict[str, Any]],
+    cp_idx: int,
+    conv_id: str,
+    existing_alert: Dict[str, Any],
+) -> bool:
+    """Returns True when the current invocation is an unacknowledged post-compaction resume."""
+    raw_is_post_compaction = bool(
+        _has_native_compaction_marker(prompt_text)
+        or (db_metrics and _has_native_compaction_marker(db_metrics.latest_user_prompt))
+        or payload.get("isPostCompaction")
+        or payload.get("resumedFromCompaction")
+        or (
+            db_metrics
+            and db_metrics.checkpoint_count > 0
+            and (
+                (sticky is not None and int(sticky.get("checkpoint", sticky.get("epoch", -1))) < cp_idx)
+                or (sticky is None and db_metrics.checkpoint_steps == 0)
+            )
+        )
+    )
+    acked_cp = existing_alert.get("compacted_checkpoint_ack")
+    already_acked_cp = (
+        conv_id != "default"
+        and isinstance(acked_cp, int)
+        and not isinstance(acked_cp, bool)
+        and acked_cp == cp_idx
+    )
+    return bool(raw_is_post_compaction and not already_acked_cp)
+
+
+def _classify_and_persist_role(
+    payload: Dict[str, Any],
+    conv_id: str,
+    db_dir: Optional[Path],
+    eff_ws: Optional[Path],
+    tokens: int,
+    timeout: float,
+    db_metrics: Optional[Any],
+    is_post_compaction: bool,
+    sticky: Optional[Dict[str, Any]],
+    state_dir: Optional[Path],
+    cp_idx: int,
+    has_explicit_step: bool,
+    step_count: Optional[int],
+    prompt_text: str,
+) -> Tuple[str, Optional[str], bool, bool]:
+    """Classifies agent role (honoring monkeypatched classify_agent_role) and persists sticky state."""
+    if classify_agent_role is not _ORIG_CLASSIFY_AGENT_ROLE:
+        role = classify_agent_role(
+            payload, conversation_id=conv_id, db_dir=db_dir, workspace_dir=eff_ws,
+            tokens=tokens, timeout=timeout, db_metrics=db_metrics, is_post_compaction=is_post_compaction,
+        )
+        role_meta: Dict[str, Any] = {"agent_name": None, "parent_conversation_id": None, "source": "custom", "is_fallback": False}
+    else:
+        role, role_meta = classify_agent_role_details(
+            payload, conversation_id=conv_id, db_dir=db_dir, workspace_dir=eff_ws,
+            tokens=tokens, timeout=timeout, db_metrics=db_metrics, is_post_compaction=is_post_compaction,
+        )
+
+    agent_name = role_meta.get("agent_name")
+    parent_cid = role_meta.get("parent_conversation_id")
+    role_source = str(role_meta.get("source") or "unknown")
+    sticky_origin = str(
+        role_meta.get("sticky_origin")
+        or (sticky.get("sticky_origin") or sticky.get("source") if isinstance(sticky, dict) and role_source == "sticky" else role_source)
+        or role_source
+    )
+    is_fallback = bool(role_meta.get("is_fallback", False))
+    eff_has_delegated = bool(
+        not role_meta.get("is_child")
+        and (
+            role_meta.get("has_delegated")
+            or (isinstance(sticky, dict) and sticky.get("has_delegated"))
+            or payload.get("has_delegated")
+        )
+    )
+    eff_crosstalk_role = role_meta.get("crosstalk_role") or (
+        sticky.get("crosstalk_role") if isinstance(sticky, dict) else None
+    )
+
+    defer_fallback_step0 = bool(
+        has_explicit_step
+        and step_count == 0
+        and is_fallback
+        and role_source in ("root_fallback", "child_fallback")
+        and not prompt_text
+        and (db_metrics is None or db_metrics.total_steps == 0)
+    )
+
+    if state_dir and conv_id != "default" and not defer_fallback_step0:
+        needs_persist = (
+            not sticky
+            or int(sticky.get("checkpoint", sticky.get("epoch", -1))) != cp_idx
+            or normalize_role_str(sticky.get("role")) != role
+            or (agent_name is not None and sticky.get("agent_name") != agent_name)
+            or (parent_cid is not None and sticky.get("parent_conversation_id") != parent_cid)
+            or (bool(sticky.get("is_fallback")) and not is_fallback)
+            or (eff_has_delegated and not bool(sticky.get("has_delegated")))
+            or ("source" not in sticky)
+            or ("sticky_origin" not in sticky)
+        )
+        if needs_persist:
+            merged_sticky = dict(sticky) if isinstance(sticky, dict) else {}
+            merged_sticky.update({
+                "conversation_id": conv_id,
+                "checkpoint": cp_idx,
+                "role": role,
+                "pinned_role": role,
+                "agent_name": agent_name,
+                "parent_conversation_id": parent_cid,
+                "source": role_source,
+                "sticky_origin": sticky_origin,
+                "is_fallback": is_fallback,
+                "has_delegated": eff_has_delegated,
+                "pinned_at": time.time(),
+            })
+            if eff_crosstalk_role is not None:
+                merged_sticky["crosstalk_role"] = eff_crosstalk_role
+            save_sticky_role_state(state_dir, merged_sticky)
+
+    return role, parent_cid, is_fallback, defer_fallback_step0
+
+
+def _build_pinning_and_reanchor_steps(
+    *,
+    role: str,
+    conv_id: str,
+    cp_idx: int,
+    cp_rel: str,
+    max_ctx: int,
+    has_explicit_step: bool,
+    step_count: Optional[int],
+    is_post_compaction: bool,
+    is_fallback: bool,
+    defer_fallback_step0: bool,
+    state_dir: Optional[Path],
+    alert_file: Optional[Path],
+    existing_alert: Dict[str, Any],
+) -> Tuple[List[Dict[str, Any]], bool, bool]:
+    """Builds role persona pinning, post-compaction anchor, and horizon/cadence re-anchor steps."""
+    cadence = get_role_pinning_cadence()
+    inject_steps: List[Dict[str, Any]] = []
+    prompt_state = _load_role_prompt_state(state_dir, conv_id, cp_idx)
+    pinning_or_post_compaction_emitted = False
+    reanchor_emitted = False
+
+    if is_post_compaction:
+        inject_steps.append(build_system_message_step(build_post_compaction_persona_prompt(role, checkpoint_path=cp_rel)))
+        pinning_or_post_compaction_emitted = True
+        if state_dir and conv_id != "default":
+            prompt_state.update({
+                "pinned_prompt_emitted": True,
+                "deferred": False,
+                "last_reanchor_step": step_count if step_count is not None else 0,
+            })
+            _save_role_prompt_state(state_dir, conv_id, prompt_state)
+            existing_alert.setdefault("session_id", conv_id)
+            existing_alert.setdefault("checkpoint", cp_idx)
+            existing_alert.setdefault("active", False)
+            existing_alert["compacted_checkpoint_ack"] = cp_idx
+            _save_compaction_alert_state(alert_file, existing_alert)
+    elif has_explicit_step and step_count == 0:
+        if defer_fallback_step0:
+            if state_dir and conv_id != "default":
+                prompt_state.update({"pinned_prompt_emitted": False, "deferred": True, "last_reanchor_step": 0})
+                _save_role_prompt_state(state_dir, conv_id, prompt_state)
+        elif conv_id == "default" or state_dir is None or not prompt_state.get("pinned_prompt_emitted"):
+            inject_steps.append(build_system_message_step(build_role_persona_prompt(role)))
+            pinning_or_post_compaction_emitted = True
+            if state_dir and conv_id != "default":
+                prompt_state.update({"pinned_prompt_emitted": True, "deferred": False, "last_reanchor_step": 0})
+                _save_role_prompt_state(state_dir, conv_id, prompt_state)
+    elif (
+        state_dir is not None
+        and conv_id != "default"
+        and prompt_state.get("deferred")
+        and not prompt_state.get("pinned_prompt_emitted")
+        and not is_fallback
+    ):
+        inject_steps.append(build_system_message_step(build_role_persona_prompt(role)))
+        pinning_or_post_compaction_emitted = True
+        prompt_state.update({
+            "pinned_prompt_emitted": True,
+            "deferred": False,
+            "last_reanchor_step": step_count if step_count is not None else 0,
+        })
+        _save_role_prompt_state(state_dir, conv_id, prompt_state)
+    elif has_explicit_step and step_count is not None and step_count > 0:
+        reanchor_emitted = _maybe_emit_reanchor(
+            inject_steps=inject_steps,
+            prompt_state=prompt_state,
+            role=role,
+            conv_id=conv_id,
+            cp_idx=cp_idx,
+            max_ctx=max_ctx,
+            step_count=step_count,
+            cadence=cadence,
+            state_dir=state_dir,
+        )
+
+    return inject_steps, pinning_or_post_compaction_emitted, reanchor_emitted
+
+
+def _maybe_emit_reanchor(
+    *,
+    inject_steps: List[Dict[str, Any]],
+    prompt_state: Dict[str, Any],
+    role: str,
+    conv_id: str,
+    cp_idx: int,
+    max_ctx: int,
+    step_count: int,
+    cadence: int,
+    state_dir: Optional[Path],
+) -> bool:
+    """Evaluates soft checkpoint horizon and cadence-based periodic role re-anchoring."""
+    horizon = get_scaled_step_horizon(max_ctx)
+    horizon_cadence = max(25, horizon // 4)
+    emit_horizon = False
+    if step_count >= horizon:
+        if conv_id == "default" or state_dir is None:
+            emit_horizon = (step_count == horizon or step_count % cadence == 0)
+        else:
+            emit_horizon = _should_emit_horizon_advisory(
+                state_dir, conv_id, cp_idx, step_count, horizon, horizon_cadence
+            )
+
+    last_reanchor = prompt_state.get("last_reanchor_step")
+    if conv_id == "default" or state_dir is None:
+        should_reanchor = (step_count % cadence == 0)
+    elif isinstance(last_reanchor, int) and not isinstance(last_reanchor, bool):
+        should_reanchor = (step_count - last_reanchor) >= cadence
+    else:
+        should_reanchor = (step_count % cadence == 0)
+        if not should_reanchor and not emit_horizon:
+            prompt_state["last_reanchor_step"] = (step_count // cadence) * cadence
+            _save_role_prompt_state(state_dir, conv_id, prompt_state)
+
+    reanchor_emitted = False
+    if emit_horizon:
+        reanchor = build_role_reanchor_advisory(role, step_count, cadence)
+        soft_adv = f"[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step {step_count}/{horizon} — consider verifying diff & checkpoints]"
+        inject_steps.append(build_system_message_step(f"{soft_adv}\n\n{reanchor}"))
+        reanchor_emitted = True
+    elif should_reanchor:
+        inject_steps.append(build_system_message_step(build_role_reanchor_advisory(role, step_count, cadence)))
+        reanchor_emitted = True
+
+    if reanchor_emitted and state_dir and conv_id != "default":
+        prompt_state["last_reanchor_step"] = step_count
+        _save_role_prompt_state(state_dir, conv_id, prompt_state)
+    return reanchor_emitted
+
+
 def evaluate_pre_invocation(
     payload_str: Union[str, bytes, bytearray, Dict[str, Any]] = "",
     threshold: Optional[int] = None,
@@ -225,52 +532,10 @@ def evaluate_pre_invocation(
         if is_native_slash_command(prompt_text):
             return {"injectSteps": []}
 
-        csm = payload.get("chatStartMetadata") if isinstance(payload.get("chatStartMetadata"), dict) else {}
-        cwm = payload.get("contextWindowMetadata") or csm.get("contextWindowMetadata") or {}
-        payload_mct = _parse_int_field(payload, ("maxContextTokens", "max_context_tokens")) or (
-            _parse_int_field(cwm, ("maxContextTokens", "max_context_tokens")) if isinstance(cwm, dict) else None
+        max_ctx, eff_thresh, tokens = _resolve_context_budget(payload, db_metrics, threshold)
+        step_count, has_explicit_step, stage_role_data, stage_num, stage_cid = _resolve_stage_and_step(
+            payload, conv_id, eff_ws, db_metrics
         )
-        payload_model = str(
-            payload.get("model")
-            or payload.get("modelName")
-            or payload.get("model_name")
-            or csm.get("model")
-            or csm.get("modelName")
-            or ""
-        ).strip()
-        if payload_mct:
-            max_ctx = payload_mct
-        elif db_metrics and db_metrics.has_explicit_max_context:
-            max_ctx = db_metrics.max_context_tokens
-        elif payload_model and not (db_metrics and db_metrics.model_name):
-            max_ctx = infer_model_context_window(payload_model)
-        elif db_metrics:
-            max_ctx = db_metrics.max_context_tokens
-        else:
-            max_ctx = CONTEXT_WINDOW_TOKENS
-        eff_thresh = int(threshold) if threshold is not None else get_compaction_advisory_threshold(max_ctx)
-        payload_tokens = _parse_int_field(payload, ("tokens", "token_count", "tokenCount", "num_tokens", "numTokens")) or 0
-        tokens = max(db_metrics.tokens if db_metrics else 0, payload_tokens)
-
-        step_count = resolve_checkpoint_step_count(payload, conv_id=conv_id, db_metrics=db_metrics)
-        has_explicit_step = step_count is not None
-
-        stage_role_data = None
-        if eff_ws is not None or conv_id != "default":
-            try:
-                from harness.subagents.stage_role import read_stage_role
-                stage_role_data = read_stage_role(
-                    eff_ws,
-                    conversation_id=conv_id if conv_id != "default" else None,
-                )
-            except Exception as exc:
-                sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed reading stage role: {exc}\n")
-        stage_num = int(stage_role_data.get("stage", 0) or 0) if stage_role_data else -1
-        stage_cid = str(stage_role_data.get("conversation_id") or "").strip() if stage_role_data else ""
-        stage_matches_cid = stage_role_data is not None and (conv_id == "default" or stage_cid == conv_id)
-        if not has_explicit_step and stage_matches_cid:
-            step_count = 0
-            has_explicit_step = True
 
         state_dir = resolve_cid_state_dir(conv_id, eff_ws, payload) or (brain_path / ".agyis" if brain_path else None)
         sticky = load_sticky_role_state(state_dir, conv_id)
@@ -283,185 +548,30 @@ def evaluate_pre_invocation(
         alert_file = state_dir / f".compaction_alert_{sanitize_conv_id(conv_id)}.json" if state_dir and conv_id != "default" else None
         existing_alert = _load_compaction_alert_state(alert_file)
 
-        raw_is_post_compaction = bool(
-            _has_native_compaction_marker(prompt_text)
-            or (db_metrics and _has_native_compaction_marker(db_metrics.latest_user_prompt))
-            or payload.get("isPostCompaction")
-            or payload.get("resumedFromCompaction")
-            or (
-                db_metrics
-                and db_metrics.checkpoint_count > 0
-                and (
-                    (sticky is not None and int(sticky.get("checkpoint", sticky.get("epoch", -1))) < cp_idx)
-                    or (sticky is None and db_metrics.checkpoint_steps == 0)
-                )
-            )
+        is_post_compaction = _detect_post_compaction(
+            payload, prompt_text, db_metrics, sticky, cp_idx, conv_id, existing_alert
         )
-        acked_cp = existing_alert.get("compacted_checkpoint_ack")
-        already_acked_cp = (
-            conv_id != "default"
-            and isinstance(acked_cp, int)
-            and not isinstance(acked_cp, bool)
-            and acked_cp == cp_idx
-        )
-        is_post_compaction = bool(raw_is_post_compaction and not already_acked_cp)
-
-        if classify_agent_role is not _ORIG_CLASSIFY_AGENT_ROLE:
-            role = classify_agent_role(
-                payload, conversation_id=conv_id, db_dir=db_dir, workspace_dir=eff_ws,
-                tokens=tokens, timeout=to, db_metrics=db_metrics, is_post_compaction=is_post_compaction,
-            )
-            role_meta: Dict[str, Any] = {"agent_name": None, "parent_conversation_id": None, "source": "custom", "is_fallback": False}
-        else:
-            role, role_meta = classify_agent_role_details(
-                payload, conversation_id=conv_id, db_dir=db_dir, workspace_dir=eff_ws,
-                tokens=tokens, timeout=to, db_metrics=db_metrics, is_post_compaction=is_post_compaction,
-            )
-
-        agent_name = role_meta.get("agent_name")
-        parent_cid = role_meta.get("parent_conversation_id")
-        role_source = str(role_meta.get("source") or "unknown")
-        sticky_origin = str(
-            role_meta.get("sticky_origin")
-            or (sticky.get("sticky_origin") or sticky.get("source") if isinstance(sticky, dict) and role_source == "sticky" else role_source)
-            or role_source
-        )
-        is_fallback = bool(role_meta.get("is_fallback", False))
-        eff_has_delegated = bool(
-            not role_meta.get("is_child")
-            and (
-                role_meta.get("has_delegated")
-                or (isinstance(sticky, dict) and sticky.get("has_delegated"))
-                or payload.get("has_delegated")
-            )
-        )
-        eff_crosstalk_role = role_meta.get("crosstalk_role") or (
-            sticky.get("crosstalk_role") if isinstance(sticky, dict) else None
+        role, parent_cid, is_fallback, defer_fallback_step0 = _classify_and_persist_role(
+            payload, conv_id, db_dir, eff_ws, tokens, to, db_metrics, is_post_compaction,
+            sticky, state_dir, cp_idx, has_explicit_step, step_count, prompt_text,
         )
 
-        defer_fallback_step0 = bool(
-            has_explicit_step
-            and step_count == 0
-            and is_fallback
-            and role_source in ("root_fallback", "child_fallback")
-            and not prompt_text
-            and (db_metrics is None or db_metrics.total_steps == 0)
-        )
-
-        if state_dir and conv_id != "default" and not defer_fallback_step0:
-            needs_persist = (
-                not sticky
-                or int(sticky.get("checkpoint", sticky.get("epoch", -1))) != cp_idx
-                or normalize_role_str(sticky.get("role")) != role
-                or (agent_name is not None and sticky.get("agent_name") != agent_name)
-                or (parent_cid is not None and sticky.get("parent_conversation_id") != parent_cid)
-                or (bool(sticky.get("is_fallback")) and not is_fallback)
-                or (eff_has_delegated and not bool(sticky.get("has_delegated")))
-                or ("source" not in sticky)
-                or ("sticky_origin" not in sticky)
-            )
-            if needs_persist:
-                merged_sticky = dict(sticky) if isinstance(sticky, dict) else {}
-                merged_sticky.update({
-                    "conversation_id": conv_id,
-                    "checkpoint": cp_idx,
-                    "role": role,
-                    "pinned_role": role,
-                    "agent_name": agent_name,
-                    "parent_conversation_id": parent_cid,
-                    "source": role_source,
-                    "sticky_origin": sticky_origin,
-                    "is_fallback": is_fallback,
-                    "has_delegated": eff_has_delegated,
-                    "pinned_at": time.time(),
-                })
-                if eff_crosstalk_role is not None:
-                    merged_sticky["crosstalk_role"] = eff_crosstalk_role
-                save_sticky_role_state(state_dir, merged_sticky)
-
-        cadence = get_role_pinning_cadence()
         cp_rel = f".agents/artifacts/checkpoints/{conv_id}.md" if conv_id != "default" else ".agents/artifacts/checkpoints/session.md"
-        inject_steps: List[Dict[str, Any]] = []
-        prompt_state = _load_role_prompt_state(state_dir, conv_id, cp_idx)
-        pinning_or_post_compaction_emitted = False
-        reanchor_emitted = False
-
-        if is_post_compaction:
-            inject_steps.append(build_system_message_step(build_post_compaction_persona_prompt(role, checkpoint_path=cp_rel)))
-            pinning_or_post_compaction_emitted = True
-            if state_dir and conv_id != "default":
-                prompt_state.update({
-                    "pinned_prompt_emitted": True,
-                    "deferred": False,
-                    "last_reanchor_step": step_count if step_count is not None else 0,
-                })
-                _save_role_prompt_state(state_dir, conv_id, prompt_state)
-                existing_alert = dict(existing_alert)
-                existing_alert.setdefault("session_id", conv_id)
-                existing_alert.setdefault("checkpoint", cp_idx)
-                existing_alert.setdefault("active", False)
-                existing_alert["compacted_checkpoint_ack"] = cp_idx
-                _save_compaction_alert_state(alert_file, existing_alert)
-        elif has_explicit_step and step_count == 0:
-            if defer_fallback_step0:
-                if state_dir and conv_id != "default":
-                    prompt_state.update({"pinned_prompt_emitted": False, "deferred": True, "last_reanchor_step": 0})
-                    _save_role_prompt_state(state_dir, conv_id, prompt_state)
-            elif conv_id == "default" or state_dir is None or not prompt_state.get("pinned_prompt_emitted"):
-                inject_steps.append(build_system_message_step(build_role_persona_prompt(role)))
-                pinning_or_post_compaction_emitted = True
-                if state_dir and conv_id != "default":
-                    prompt_state.update({"pinned_prompt_emitted": True, "deferred": False, "last_reanchor_step": 0})
-                    _save_role_prompt_state(state_dir, conv_id, prompt_state)
-        elif (
-            state_dir is not None
-            and conv_id != "default"
-            and prompt_state.get("deferred")
-            and not prompt_state.get("pinned_prompt_emitted")
-            and not is_fallback
-        ):
-            inject_steps.append(build_system_message_step(build_role_persona_prompt(role)))
-            pinning_or_post_compaction_emitted = True
-            prompt_state.update({
-                "pinned_prompt_emitted": True,
-                "deferred": False,
-                "last_reanchor_step": step_count if step_count is not None else 0,
-            })
-            _save_role_prompt_state(state_dir, conv_id, prompt_state)
-        elif has_explicit_step and step_count is not None and step_count > 0:
-            horizon = get_scaled_step_horizon(max_ctx)
-            horizon_cadence = max(25, horizon // 4)
-            emit_horizon = False
-            if step_count >= horizon:
-                if conv_id == "default" or state_dir is None:
-                    emit_horizon = (step_count == horizon or step_count % cadence == 0)
-                else:
-                    emit_horizon = _should_emit_horizon_advisory(
-                        state_dir, conv_id, cp_idx, step_count, horizon, horizon_cadence
-                    )
-            last_reanchor = prompt_state.get("last_reanchor_step")
-            if conv_id == "default" or state_dir is None:
-                should_reanchor = (step_count % cadence == 0)
-            elif isinstance(last_reanchor, int) and not isinstance(last_reanchor, bool):
-                should_reanchor = (step_count - last_reanchor) >= cadence
-            else:
-                should_reanchor = (step_count % cadence == 0)
-                if not should_reanchor and not emit_horizon:
-                    prompt_state["last_reanchor_step"] = (step_count // cadence) * cadence
-                    _save_role_prompt_state(state_dir, conv_id, prompt_state)
-
-            if emit_horizon:
-                reanchor = build_role_reanchor_advisory(role, step_count, cadence)
-                soft_adv = f"[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step {step_count}/{horizon} — consider verifying diff & checkpoints]"
-                inject_steps.append(build_system_message_step(f"{soft_adv}\n\n{reanchor}"))
-                reanchor_emitted = True
-            elif should_reanchor:
-                inject_steps.append(build_system_message_step(build_role_reanchor_advisory(role, step_count, cadence)))
-                reanchor_emitted = True
-
-            if reanchor_emitted and state_dir and conv_id != "default":
-                prompt_state["last_reanchor_step"] = step_count
-                _save_role_prompt_state(state_dir, conv_id, prompt_state)
+        inject_steps, pinning_or_post_compaction_emitted, reanchor_emitted = _build_pinning_and_reanchor_steps(
+            role=role,
+            conv_id=conv_id,
+            cp_idx=cp_idx,
+            cp_rel=cp_rel,
+            max_ctx=max_ctx,
+            has_explicit_step=has_explicit_step,
+            step_count=step_count,
+            is_post_compaction=is_post_compaction,
+            is_fallback=is_fallback,
+            defer_fallback_step0=defer_fallback_step0,
+            state_dir=state_dir,
+            alert_file=alert_file,
+            existing_alert=existing_alert,
+        )
 
         is_specialist_stage = bool(stage_role_data and stage_num > 0 and conv_id != "default" and stage_cid == conv_id)
         eff_brain_parent = brain_path.parent if (brain_path is not None and brain_path.name == conv_id) else None
@@ -485,9 +595,7 @@ def evaluate_pre_invocation(
                 brain_path=brain_path,
             )
         )
-
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
-
         return {"injectSteps": inject_steps}
     except Exception as exc:
         sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Unexpected evaluation error: {exc}\n")

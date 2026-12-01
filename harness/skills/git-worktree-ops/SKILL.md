@@ -19,6 +19,7 @@ This skill establishes empirical runbooks for Git worktree isolation, multi-bran
 2. [Worktree Lifecycle and Creation Patterns](#2-worktree-lifecycle-and-creation-patterns)
 3. [Worktree Removal and Orphan Pruning](#3-worktree-removal-and-orphan-pruning)
 4. [Git Index Locks and Stash Hygiene](#4-git-index-locks-and-stash-hygiene)
+5. [Tiered Native UX and Surface Adaptation](#5-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -134,3 +135,14 @@ git branch --merged
 # Delete merged branch safely
 git branch -d feat/isolated-task
 ```
+
+---
+
+## 5. Tiered Native UX and Surface Adaptation
+
+Present parallel worktree topology and branch-handoff state via `harness.ux`:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[Worker (<id>)](conversation://<id>)` + `[worktree](file:///.../worktrees)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode worktree table (`Branch \| Path \| HEAD`) | Plain paths & `agy --conversation <id>` hints (no HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

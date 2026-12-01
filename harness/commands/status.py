@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 
 import harness
 from harness.commands.subagents import format_subagents_table
-from harness.runtime import doctor as psl_doctor
+from harness.runtime import doctor
 from harness.trajectory.health import resolve_display_velocity_tier
 from harness.utils import theme
 
@@ -143,7 +143,7 @@ def _discover_status_artifacts(workspace_dir: Optional[Path] = None) -> List[Dic
 
 def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], List[Any]]:
     """Collects live harness status metrics and active subagent objects."""
-    herm_py = psl_doctor.find_hermetic_uv_python()
+    herm_py = doctor.find_hermetic_uv_python()
     from harness.skills import list_skills
     from harness.subagents import list_active_subagent_statuses, list_agent_specs, list_role_playbooks
 
@@ -384,7 +384,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(theme.banner(f"Agyis Harness for Google Antigravity™ (v{harness.__version__})"))
     print(f" {theme.pad_display('Repository Root:', 17)} {REPO_ROOT}")
     print(f" {theme.pad_display('Platform:', 17)} {sys.platform} (Python {sys.version.split()[0]})")
-    herm_py = psl_doctor.find_hermetic_uv_python()
+    herm_py = doctor.find_hermetic_uv_python()
     if herm_py:
         print(f" {theme.pad_display('Hermetic Python:', 17)} {herm_py} (Ready)")
     else:

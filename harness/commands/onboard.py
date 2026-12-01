@@ -15,6 +15,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Union
@@ -34,6 +35,7 @@ from harness.commands.onboard_gates import (
     run_onboard_verification,
 )
 from harness.commands.onboard_helpers import (
+    is_harness_managed_path,
     parse_onboard_options,
     select_workspace_skills,
 )
@@ -103,6 +105,127 @@ def _find_existing_open_pr(
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError, TypeError):
         return None
     return None
+
+
+def _ensure_turbo_cache_excluded(exclude_file: Path, subproject: Optional[str] = None) -> None:
+    """Ensure `.turbo/cache/` patterns are excluded in `.git/info/exclude` without touching tracked `.turbo/` files."""
+    if not exclude_file.exists():
+        return
+    patterns = [".turbo/cache/", "**/.turbo/cache/"]
+    if subproject:
+        sub_clean = subproject.strip().strip("/").replace("\\", "/")
+        if sub_clean:
+            patterns.append(f"{sub_clean}/.turbo/cache/")
+    existing = {line.strip() for line in exclude_file.read_text(encoding="utf-8", errors="replace").splitlines()}
+    missing = [p for p in patterns if p not in existing]
+    if missing:
+        with open(exclude_file, "a", encoding="utf-8") as fh:
+            for pat in missing:
+                fh.write(f"{pat}\n")
+
+
+def _collect_scoped_runtime_path_hints(
+    ws: Path,
+    subproject_path: Path,
+    engine_check: Dict[str, Any],
+) -> List[str]:
+    """Collect non-invasive scoped runtime path hints (`nvm`, `corepack`, `.venv`) for diagnostics."""
+    hints: List[str] = []
+    eng_status = str(engine_check.get("status") or "").upper()
+    pm_str = engine_check.get("package_manager")
+    has_nvm_cfg = any((d / name).is_file() for d in (subproject_path, ws) for name in (".nvmrc", ".node-version"))
+    nvm_dir = Path(os.environ.get("NVM_DIR") or (Path.home() / ".nvm")).expanduser()
+    if has_nvm_cfg or (eng_status in ("WARNING", "ERROR") and (nvm_dir / "versions" / "node").is_dir()):
+        hints.append("nvm scope: run 'nvm use' (or prepend ~/.nvm/versions/node/<ver>/bin to PATH) for scoped Node.")
+    if pm_str and (eng_status in ("WARNING", "ERROR") or shutil.which("corepack")):
+        hints.append(f"corepack scope: run 'corepack enable' or 'corepack prepare {pm_str} --activate'.")
+    active_venv = os.environ.get("VIRTUAL_ENV", "").strip()
+    for base in (subproject_path, ws):
+        for vname in (".venv", "venv"):
+            vdir = base / vname
+            if (vdir / "bin" / "python").is_file() or (vdir / "Scripts" / "python.exe").is_file():
+                try:
+                    is_active = bool(active_venv and Path(active_venv).resolve() == vdir.resolve())
+                except OSError:
+                    is_active = False
+                if not is_active:
+                    rel_v = vdir.relative_to(ws).as_posix() if vdir.is_relative_to(ws) else str(vdir)
+                    hints.append(f"venv scope: activate '{rel_v}' via 'source {rel_v}/bin/activate' or prefix PATH with '{rel_v}/bin'.")
+                return hints
+    return hints
+
+
+def _rollback_clean_onboard_mutations(
+    ws: Path,
+    subproject_path: Path,
+    *,
+    subproject: Optional[str],
+    pre_manifest_existed: bool,
+    pre_manifest_bytes: Optional[bytes],
+) -> List[str]:
+    """Fail-closed rollback of managed files touched during onboarding back to HEAD on clean trees."""
+    rolled_back: List[str] = []
+    st = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=ws, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10, check=False,
+    )
+    if st.returncode == 0:
+        tracked_mods: List[str] = []
+        staged_mods: List[str] = []
+        untracked_mods: List[str] = []
+        for raw_line in st.stdout.splitlines():
+            if len(raw_line) < 4:
+                continue
+            xy, rel = raw_line[:2], raw_line[3:].strip().strip('"')
+            if " -> " in rel:
+                rel = rel.split(" -> ", 1)[1].strip('"')
+            norm = rel.replace("\\", "/").removeprefix("./").rstrip("/")
+            if not (is_harness_managed_path(rel, subproject) or norm == ".agent" or norm.startswith(".agent/")):
+                continue
+            if xy == "??":
+                untracked_mods.append(rel)
+            else:
+                if xy[0] not in (" ", "?"):
+                    staged_mods.append(rel)
+                tracked_mods.append(rel)
+
+        if staged_mods:
+            subprocess.run(["git", "reset", "-q", "HEAD", "--", *staged_mods], cwd=ws, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        if tracked_mods:
+            subprocess.run(["git", "checkout", "--", *tracked_mods], cwd=ws, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+            rolled_back.extend(tracked_mods)
+        for rel in untracked_mods:
+            cand = (ws / rel).resolve()
+            if not cand.is_relative_to(ws) or cand == ws:
+                continue
+            try:
+                if cand.is_symlink() or cand.is_file():
+                    cand.unlink()
+                elif cand.is_dir():
+                    shutil.rmtree(cand)
+                rolled_back.append(rel)
+                cur = cand.parent
+                while cur != ws and cur.is_relative_to(ws):
+                    if cur.is_dir() and not any(cur.iterdir()):
+                        cur.rmdir()
+                        cur = cur.parent
+                    else:
+                        break
+            except OSError:
+                pass
+
+    manifest_file = subproject_path / ".agyis" / "test_manifest.json"
+    try:
+        if pre_manifest_existed and pre_manifest_bytes is not None:
+            manifest_file.parent.mkdir(parents=True, exist_ok=True)
+            manifest_file.write_bytes(pre_manifest_bytes)
+        elif not pre_manifest_existed and manifest_file.is_file():
+            manifest_file.unlink()
+            if manifest_file.parent.is_dir() and not any(manifest_file.parent.iterdir()):
+                manifest_file.parent.rmdir()
+    except OSError:
+        pass
+    return sorted(set(rolled_back))
 
 
 def cmd_onboard(
@@ -350,9 +473,20 @@ def cmd_onboard(
     # 8. Configure git exclusions for runtime safety
     if not dry_run:
         try:
-            configure_git_exclude(ws)
+            exclude_file = configure_git_exclude(ws)
+            _ensure_turbo_cache_excluded(exclude_file, subproject=subproject)
         except OSError as exc:
             _logger.debug("configure_git_exclude skipped: %s", exc)
+
+    should_verify = bool((verify or open_pr) and not no_verify)
+    pre_manifest_file = subproject_path / ".agyis" / "test_manifest.json"
+    pre_manifest_existed = pre_manifest_file.is_file()
+    pre_manifest_bytes: Optional[bytes] = None
+    if should_verify and not dry_run and not topology.is_dirty and not allow_dirty and pre_manifest_existed:
+        try:
+            pre_manifest_bytes = pre_manifest_file.read_bytes()
+        except OSError:
+            pre_manifest_bytes = None
 
     # Resolve canonical config_dir up front to avoid installing+immediately-pruning plugin-shadowed skills
     raw_cfg_dir = (
@@ -466,9 +600,12 @@ def cmd_onboard(
         subproject_path=subproject_path,
         git_root=ws,
     )
+    runtime_path_hints = _collect_scoped_runtime_path_hints(ws, subproject_path, engine_check)
+    for r_hint in runtime_path_hints:
+        if r_hint not in readiness_warnings:
+            readiness_warnings.append(r_hint)
 
     # 13a. Optional native test verification gate before commit / PR
-    should_verify = bool((verify or open_pr) and not no_verify)
     verification_res: Optional[Dict[str, Any]] = None
     if should_verify:
         verification_res = run_onboard_verification(
@@ -477,6 +614,17 @@ def cmd_onboard(
             manifest=test_manifest_info,
         )
         if not verification_res.get("passed", False):
+            rolled_back_files: List[str] = []
+            rolled_back = False
+            if not dry_run and not topology.is_dirty and not allow_dirty:
+                rolled_back_files = _rollback_clean_onboard_mutations(
+                    ws,
+                    subproject_path,
+                    subproject=subproject,
+                    pre_manifest_existed=pre_manifest_existed,
+                    pre_manifest_bytes=pre_manifest_bytes,
+                )
+                rolled_back = True
             err_msg = (
                 f"Native verification failed ({verification_res.get('command')}; "
                 f"exit {verification_res.get('exit_code')})"
@@ -491,6 +639,9 @@ def cmd_onboard(
                     "error": err_msg,
                     "engine_check": engine_check,
                     "verification": verification_res,
+                    "runtime_path_hints": runtime_path_hints,
+                    "rolled_back": rolled_back,
+                    "rolled_back_files": rolled_back_files,
                 }, indent=2))
             else:
                 sys.stderr.write(theme.badge("FAIL", f"Error: {err_msg}", stream=sys.stderr) + "\n")
@@ -499,6 +650,12 @@ def cmd_onboard(
                     sys.stderr.write(f"{err_tail[-500:]}\n")
                 for hint in engine_check.get("fix_hints") or []:
                     sys.stderr.write(f"  Fix hint: {hint}\n")
+                for r_hint in runtime_path_hints:
+                    sys.stderr.write(f"  Runtime hint: {r_hint}\n")
+                if rolled_back:
+                    sys.stderr.write(
+                        f"  Rolled back {len(rolled_back_files)} managed file(s) to clean HEAD state.\n"
+                    )
             return 1
 
     # 13a-post. Register workspace in Antigravity project registry when requested

@@ -15,6 +15,11 @@ description: >-
 The PSL Audit Toolkit provides empirical telemetry extraction, classification, and reporting
 for Antigravity developer sessions across workstations and the Knot mesh.
 
+## Table of Contents
+1. [Quick Capabilities](#1-quick-capabilities)
+2. [Command Reference](#2-command-reference)
+3. [Tiered Native UX and Surface Adaptation](#3-tiered-native-ux-and-surface-adaptation)
+
 ---
 
 ## 1. Quick Capabilities
@@ -91,3 +96,14 @@ When sharing empirical audit summaries across workspaces or continuing a deep se
 
 ### Quota Burn Telemetry (`antigravity-cli#1890`)
 Audit custom `.md` subagent tax (`2.6–4x` per token vs `1x` for built-in `self`/`research` + `specialist-roles`, confirmed by `@yaoshengzhe` in [`#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)) in local session stores (`agyis audit sync-check`, `conversation_summaries.db`, `data/telemetry.db`) to verify child delegations carry `[AGYIS-ROLE: <role>]` without spawning custom agent personas.
+
+---
+
+## 3. Tiered Native UX and Surface Adaptation
+
+Present audit verifications and telemetry findings cleanly for the active surface (`harness.ux`):
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[Session (<id>)](conversation://<id>)` + `[audit_verdict.json](file:///.../audit_verdict.json)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode telemetry & verdict table (`Metric \| Value \| Status`) | Plain `agy --conversation <id>` commands (suppressing HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

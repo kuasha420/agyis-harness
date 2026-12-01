@@ -102,7 +102,7 @@ def strip_compaction_summary_text(text: Optional[str]) -> str:
     return cleaned.strip()
 
 
-def _is_sdk_injection_text(text: Optional[str]) -> bool:
+def is_sdk_injection_text(text: Optional[str]) -> bool:
     """Returns True if text is a PreInvocation SDK/harness injection envelope rather than a user or parent prompt."""
     if not text or not isinstance(text, str):
         return False
@@ -118,6 +118,9 @@ def _is_sdk_injection_text(text: Optional[str]) -> bool:
             return True
         body = rest
     return any(body.startswith(prefix) for prefix in _SDK_BANNER_PREFIXES)
+
+
+_is_sdk_injection_text = is_sdk_injection_text
 
 
 def parse_step_timestamp(val: Any) -> Optional[float]:
@@ -152,7 +155,7 @@ def parse_step_timestamp(val: Any) -> Optional[float]:
     return None
 
 
-def _extract_step_fields(
+def extract_step_fields(
     row: Tuple[Any, ...],
     col_map: Dict[str, int],
     transcript_timestamps: Optional[Dict[int, float]] = None,
@@ -313,7 +316,7 @@ def _prompt_from_json_val(raw: Any) -> str:
     return ""
 
 
-def _extract_prompt_from_step(parsed: Dict[str, Any]) -> str:
+def extract_prompt_from_step(parsed: Dict[str, Any]) -> str:
     """Extracts readable prompt text from step_data, step_payload protobuf/JSON, or metadata."""
     for holder in (parsed.get("data"), parsed.get("meta_json")):
         if isinstance(holder, dict) and holder:
@@ -337,7 +340,7 @@ def _extract_prompt_from_step(parsed: Dict[str, Any]) -> str:
         msg_strings = [
             s
             for s in strings
-            if ("[Message]" in s or "Message from Parent Agent" in s) and not _is_sdk_injection_text(s)
+            if ("[Message]" in s or "Message from Parent Agent" in s) and not is_sdk_injection_text(s)
         ]
         if msg_strings:
             return max(msg_strings, key=len)
@@ -348,7 +351,7 @@ def _extract_prompt_from_step(parsed: Dict[str, Any]) -> str:
     return ""
 
 
-def _extract_tool_from_step(parsed: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+def extract_tool_from_step(parsed: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     """Extracts (tool_name, args_str) from a normalized SQLite step record."""
     for holder in (parsed.get("data"), parsed.get("meta_json")):
         if isinstance(holder, dict):
@@ -375,7 +378,7 @@ def _extract_tool_from_step(parsed: Dict[str, Any]) -> Optional[Tuple[str, str]]
     return None
 
 
-def _read_gen_metadata(cursor: sqlite3.Cursor, tables: set[str]) -> Tuple[int, int, int, int, str, Dict[str, int]]:
+def read_gen_metadata(cursor: sqlite3.Cursor, tables: set[str]) -> Tuple[int, int, int, int, str, Dict[str, int]]:
     """Reads (estimated_tokens, max_context_tokens, usage_tokens, checkpoint_idx, model_name, tb_extras)."""
     if "gen_metadata" not in tables:
         return 0, 0, 0, 0, "", {}
@@ -424,6 +427,12 @@ def _read_gen_metadata(cursor: sqlite3.Cursor, tables: set[str]) -> Tuple[int, i
     return est, mct, usage, ckpt_idx, model, tb_extras
 
 
+_extract_step_fields = extract_step_fields
+_extract_prompt_from_step = extract_prompt_from_step
+_extract_tool_from_step = extract_tool_from_step
+_read_gen_metadata = read_gen_metadata
+
+
 __all__ = [
     "_PB_UINT64_SENTINEL",
     "_extract_prompt_from_step",
@@ -432,7 +441,12 @@ __all__ = [
     "_is_sdk_injection_text",
     "_prompt_from_json_val",
     "_read_gen_metadata",
+    "extract_prompt_from_step",
+    "extract_step_fields",
+    "extract_tool_from_step",
     "has_native_compaction_summary",
+    "is_sdk_injection_text",
     "parse_step_timestamp",
+    "read_gen_metadata",
     "strip_compaction_summary_text",
 ]

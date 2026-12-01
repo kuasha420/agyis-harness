@@ -16,7 +16,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from harness.delivery import (
     ArtifactLink,
@@ -41,8 +41,14 @@ class TestCompactionCheckpoint(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.ws = Path(self.temp_dir.name)
+        self._git_patcher = patch(
+            "harness.delivery.compaction_checkpoint.subprocess.run",
+            return_value=MagicMock(returncode=128, stdout="", stderr="not a git repository"),
+        )
+        self._mock_git_run = self._git_patcher.start()
 
     def tearDown(self) -> None:
+        self._git_patcher.stop()
         self.temp_dir.cleanup()
 
     def test_delivery_exports(self) -> None:
@@ -244,13 +250,23 @@ class TestCompactionCheckpoint(unittest.TestCase):
         self.assertEqual(git_state.untracked_files, [])
 
     def test_inspect_git_state_real_repo(self) -> None:
-        """Inspect git state on the active repository root."""
-        repo_root = Path(__file__).resolve().parent.parent
-        git_state = inspect_git_state(repo_root)
-        self.assertTrue(len(git_state.branch) > 0)
+        """Inspect git state on mocked clean git repository without spawning real git."""
+        def _fake_git(cmd, **_kwargs):
+            sub = cmd[1] if len(cmd) > 1 else ""
+            if sub == "status":
+                return MagicMock(returncode=0, stdout="")
+            if sub == "branch":
+                return MagicMock(returncode=0, stdout="main\n")
+            if sub == "rev-parse":
+                return MagicMock(returncode=0, stdout=f"{'a' * 40}\naaaaaaa\n")
+            return MagicMock(returncode=0, stdout="")
+
+        self._mock_git_run.side_effect = _fake_git
+        git_state = inspect_git_state(self.ws)
+        self.assertEqual(git_state.branch, "main")
         self.assertEqual(len(git_state.commit_hash), 40)
         self.assertGreaterEqual(len(git_state.commit_short), 7)
-        self.assertIsInstance(git_state.is_dirty, bool)
+        self.assertFalse(git_state.is_dirty)
 
     def test_collect_active_subagents_with_brain_dir(self) -> None:
         """Collect active subagent statuses from mock brain session directory."""
@@ -366,41 +382,25 @@ class TestCompactionCheckpoint(unittest.TestCase):
         self.assertIn("agyis_architect", content)
 
     def test_inspect_git_state_unstaged_file_parsing(self) -> None:
-        """Assert unstaged modified files preserve leading character in filename."""
-        import subprocess
+        """Assert unstaged modified files preserve leading character in filename via mocked git output."""
+        def _fake_git(cmd, **_kwargs):
+            sub = cmd[1] if len(cmd) > 1 else ""
+            if sub == "status":
+                return MagicMock(returncode=0, stdout=" M path_test.py\n?? untracked.txt\n")
+            if sub == "branch":
+                return MagicMock(returncode=0, stdout="main\n")
+            if sub == "rev-parse":
+                return MagicMock(returncode=0, stdout=f"{'b' * 40}\nbbbbbbb\n")
+            if sub == "diff":
+                return MagicMock(returncode=0, stdout=" path_test.py | 1 +\n 1 file changed\n")
+            return MagicMock(returncode=0, stdout="")
 
-        # Initialize temporary git repository
-        subprocess.run(["git", "init"], cwd=str(self.ws), capture_output=True, check=True)
-        subprocess.run(
-            ["git", "config", "user.name", "Tester"],
-            cwd=str(self.ws),
-            capture_output=True,
-            check=True,
-        )
-        subprocess.run(
-            ["git", "config", "user.email", "tester@example.com"],
-            cwd=str(self.ws),
-            capture_output=True,
-            check=True,
-        )
-
-        test_file = self.ws / "path_test.py"
-        test_file.write_text("initial content\n", encoding="utf-8")
-        subprocess.run(["git", "add", "path_test.py"], cwd=str(self.ws), capture_output=True, check=True)
-        subprocess.run(
-            ["git", "commit", "-m", "init"],
-            cwd=str(self.ws),
-            capture_output=True,
-            check=True,
-        )
-
-        # Make an unstaged edit (porcelain outputs ' M path_test.py')
-        test_file.write_text("unstaged change\n", encoding="utf-8")
-
+        self._mock_git_run.side_effect = _fake_git
         git_state = inspect_git_state(self.ws)
         self.assertTrue(git_state.is_dirty)
         self.assertIn("path_test.py", git_state.modified_files)
         self.assertNotIn("ath_test.py", git_state.modified_files)
+        self.assertIn("untracked.txt", git_state.untracked_files)
 
     def test_subagent_full_uuid_preservation(self) -> None:
         """Verify that Section 4 rendered markdown preserves full 36-character UUIDs."""

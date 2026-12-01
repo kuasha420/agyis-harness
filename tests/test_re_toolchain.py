@@ -2085,7 +2085,7 @@ class TestAddressInspectionAndToolchainHardening(unittest.TestCase):
             code = cmd_decompile(args)
             self.assertEqual(code, 0)
             txt = out_buf.getvalue()
-            self.assertIn("[*] Auto-resolved interior address 0x140001050 to procedure FUN_140001000 (+0x50).", txt)
+            self.assertIn("Auto-resolved interior address 0x140001050 to procedure FUN_140001000 (+0x50).", txt)
             # Verify subprocess was called with resolved procedure name
             call_cmd = mock_run.call_args[0][0]
             self.assertIn("--procedure", call_cmd)

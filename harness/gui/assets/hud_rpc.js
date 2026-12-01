@@ -12,33 +12,47 @@
 (function(global) {
     "use strict";
 
+    const _hudPayload = (typeof __PAYLOAD__ !== "undefined" && __PAYLOAD__)
+        ? __PAYLOAD__
+        : (global.__AGYIS_HUD_PAYLOAD__ || (typeof globalThis !== "undefined" && globalThis.__AGYIS_HUD_PAYLOAD__) || null);
+    const _DEFAULT_CONTEXT_WINDOW = (_hudPayload && Number.isFinite(_hudPayload.defaultContextWindowTokens)) ? _hudPayload.defaultContextWindowTokens : 256000;
+    const _MODEL_CONTEXT_WINDOW_RULES = (_hudPayload && Array.isArray(_hudPayload.modelContextWindowRules))
+        ? _hudPayload.modelContextWindowRules
+        : [
+            { tokens: 1000000, tags: ["1m", "1000k", "1048576"] },
+            { tokens: 512000, tags: ["512k"] },
+            { tokens: 200000, tags: ["200k"] },
+            { tokens: 128000, tags: ["128k"] },
+        ];
+
     function inferModelContextWindow(modelName) {
-        if (!modelName) return 256000;
+        if (!modelName) return _DEFAULT_CONTEXT_WINDOW;
         const lower = String(modelName).toLowerCase();
-        if (lower.includes("1m") || lower.includes("1000k") || lower.includes("1048576")) return 1000000;
-        if (lower.includes("gpt-oss-120b") || lower.includes("gpt oss 120b")) return 80000;
-        if (["claude-sonnet-4-6", "claude-sonnet-4.6", "claude sonnet 4.6", "claude-4-6-sonnet", "claude-4.6-sonnet"].some(t => lower.includes(t))) return 160000;
-        if (["claude-sonnet-5-5", "claude-sonnet-5.5", "claude sonnet 5.5", "claude-5-5-sonnet", "claude-5.5-sonnet", "claude-opus-5-5", "claude-opus-5.5", "claude opus 5.5", "claude-5-5-opus", "claude-5.5-opus"].some(t => lower.includes(t))) return 840000;
-        if (lower.includes("512k") || ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-argon", "gemini-4-carbon", "gemini 4 hydrogen", "gemini 4 neon", "gemini 4 argon", "gemini 4 carbon", "gemini-pro-orchestrator", "gemini pro orchestrator", "gemini-pro-coordinator", "gemini pro coordinator", "orchestrator (", "gemini-3.8-flash-s", "gemini-3.8-flash-h", "gemini-3.8-flash-medium", "gemini-3.8-flash-low", "gemini 3.8 flash"].some(t => lower.includes(t))) return 512000;
-        if (lower.includes("200k")) return 200000;
-        if (lower.includes("128k")) return 128000;
-        return 256000;
+        for (const rule of _MODEL_CONTEXT_WINDOW_RULES) {
+            if (rule && Array.isArray(rule.tags) && rule.tags.some(t => lower.includes(t))) {
+                return Number(rule.tokens) || _DEFAULT_CONTEXT_WINDOW;
+            }
+        }
+        return _DEFAULT_CONTEXT_WINDOW;
     }
 
-    global.__agyis_utils = Object.assign(global.__agyis_utils || {}, { inferModelContextWindow, _rpcInferCtx: inferModelContextWindow });
+    function normalizeStepStatus(rawStatus) {
+        let s = String(rawStatus || "DONE").trim().toUpperCase();
+        if (s.startsWith("CORTEX_STEP_STATUS_")) s = s.slice("CORTEX_STEP_STATUS_".length);
+        else if (s.startsWith("STATUS_")) s = s.slice("STATUS_".length);
+        if (s === "COMPLETED") return "DONE";
+        return s || "DONE";
+    }
 
-    const _V234_TOOL_MAP = {
-        run_command: "RUN_COMMAND", bash: "RUN_COMMAND", read_file: "READ_FILE", view_file: "VIEW_FILE",
-        edit_file: "EDIT_FILE", replace_file_content: "REPLACE_FILE_CONTENT", write_file: "WRITE_FILE", write_to_file: "WRITE_FILE",
-        grep_search: "GREP_SEARCH", search_web: "SEARCH_WEB", find_by_name: "FIND_FILES", find_files: "FIND_FILES",
-        post_message: "POST_MESSAGE", send_message: "SEND_MESSAGE", read_board: "READ_BOARD", swarm_wait: "SWARM_WAIT",
-        swarm: "SWARM", run_workflow: "RUN_WORKFLOW", define_subagent: "DEFINE_SUBAGENT",
-        manage_subagents: "MANAGE_SUBAGENTS", manage_task: "MANAGE_TASK", invoke_subagent: "INVOKE_SUBAGENT",
-        update_focus: "UPDATE_FOCUS", update_steps: "UPDATE_STEPS", enter_plan_mode: "ENTER_PLAN_MODE",
-        exit_plan_mode: "EXIT_PLAN_MODE", ask_question: "ASK_QUESTION", search_marketplace: "SEARCH_MARKETPLACE",
-        list_plugin_accounts: "LIST_PLUGIN_ACCOUNTS", call_mcp_tool: "CALL_MCP_TOOL",
-        list_resources: "LIST_RESOURCES", read_resource: "READ_RESOURCE",
-    };
+    global.__agyis_utils = Object.assign(global.__agyis_utils || {}, {
+        inferModelContextWindow,
+        _rpcInferCtx: inferModelContextWindow,
+        normalizeStepStatus,
+    });
+
+    const _V234_TOOL_MAP = (_hudPayload && _hudPayload.v234ToolMap && typeof _hudPayload.v234ToolMap === "object")
+        ? _hudPayload.v234ToolMap
+        : {};
 
     /**
      * Parses step timestamp in epoch milliseconds from varied metadata formats.
@@ -270,7 +284,7 @@
             const totalDurationMs = thinkingDurationMs + streamingDurationMs;
 
             return Object.assign({
-                step_index: stepIdx, type: cortexType, status: rs.status || "STATUS_COMPLETED",
+                step_index: stepIdx, type: cortexType, status: normalizeStepStatus(rs.status),
                 content: rs.content || rs.text || "", thinking: rs.thinking || rs.reasoning || "",
                 tool_calls: rs.tool_calls || rs.toolCalls || [], timestamp_ms: tsMs,
                 created_at: rs.created_at || (tsMs ? new Date(tsMs).toISOString() : null),

@@ -23,6 +23,7 @@ This skill establishes empirical, tool-native runbooks for storage triage, cache
 4. [Docker Storage Reclamation and Prune](#4-docker-storage-reclamation-and-prune)
 5. [Btrfs Subvolume and Timeshift Snapshot Inspection](#5-btrfs-subvolume-and-timeshift-snapshot-inspection)
 6. [Modern Kernel NTFS3 Mounting](#6-modern-kernel-ntfs3-mounting)
+7. [Tiered Native UX and Surface Adaptation](#7-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -205,3 +206,14 @@ If `ntfs3` refuses to mount read-write due to a dirty bit or Windows Fast Startu
 sudo ntfsfix -d /dev/sdXN
 ```
 Re-attempt mount with `ntfs3`. If problems persist, boot into Windows and disable "Fast Startup" or run `chkdsk /f`.
+
+---
+
+## 7. Tiered Native UX and Surface Adaptation
+
+Summarize disk usage, reclaimed cache, and mount states via surface-aware `harness.ux` primitives:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[mount](file:///...)` + `[Thread (<id>)](conversation://<id>)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode reclamation table (`Volume \| Used \| Reclaimed`) | Plain paths & `agy --conversation <id>` hints (no HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

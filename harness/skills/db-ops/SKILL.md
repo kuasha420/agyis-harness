@@ -19,6 +19,7 @@ This skill establishes empirical, tool-native runbooks for database diagnostics,
 2. [PostgreSQL Diagnostics and Lock Resolution](#2-postgresql-diagnostics-and-lock-resolution)
 3. [SQLite Diagnostics and WAL Maintenance](#3-sqlite-diagnostics-and-wal-maintenance)
 4. [Docker Containerized Database Inspection](#4-docker-containerized-database-inspection)
+5. [Tiered Native UX and Surface Adaptation](#5-tiered-native-ux-and-surface-adaptation)
 
 ---
 
@@ -200,3 +201,14 @@ python3 harness/skills/db-ops/scripts/detect_port_collision.py --find-free
 # Re-bind local .env file preserving URL query params, passwords, and comments
 python3 harness/skills/db-ops/scripts/detect_port_collision.py --find-free --rebind --env .env
 ```
+
+---
+
+## 5. Tiered Native UX and Surface Adaptation
+
+Surface database lock triage, WAL health, and port-rebind results using `harness.ux`:
+
+| Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` (`<= 450px` height) | Clickable `[.env](file:///.../.env)` + `[Thread (<id>)](conversation://<id>)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode lock & port summary (`Engine \| Port \| State`) | Plain paths & `agy --conversation <id>` hints (no HTML/`conversation://` noise) | `agyis status --widget --surface cli` |

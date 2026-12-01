@@ -18,6 +18,7 @@
     let conversationList = [];
     let liveIntervalId = null;
     let loadSeq = 0;
+    let beforeUnloadBound = false;
 
     function setPlaybackStatus(text, isError = false) {
         const el = document.getElementById("agyis-playback-status");
@@ -155,6 +156,16 @@
         }
         const shellSelect = document.getElementById("agyis-playback-convo");
         if (shellSelect && shellSelect.value !== convoId) shellSelect.value = convoId;
+        if (global.history && typeof global.history.replaceState === "function" && global.location) {
+            try {
+                const sp = new URLSearchParams(global.location.search || "");
+                sp.set("id", convoId);
+                sp.delete("conversation_id");
+                const qs = sp.toString();
+                const nextUrl = `${global.location.pathname || "/"}${qs ? `?${qs}` : ""}${global.location.hash || ""}`;
+                global.history.replaceState(null, "", nextUrl);
+            } catch (_) {}
+        }
         setPlaybackStatus(`${(data.steps || []).length} steps • ${(data.total_tokens || 0).toLocaleString()} tok`);
         renderPlaybackHud();
         return data;
@@ -199,6 +210,12 @@
                 }, 3000);
             }
         });
+        if (!beforeUnloadBound && typeof global.addEventListener === "function") {
+            beforeUnloadBound = true;
+            global.addEventListener("beforeunload", () => {
+                if (liveIntervalId) { clearInterval(liveIntervalId); liveIntervalId = null; }
+            });
+        }
         const params = new URLSearchParams(global.location ? global.location.search : "");
         const initialId = params.get("id") || params.get("conversation_id") || (conversationList[0] && conversationList[0].id);
         if (initialId) await loadPlaybackConversation(initialId);

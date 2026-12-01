@@ -424,7 +424,7 @@ def inspect_address(
             conn = get_dirtyroom_db()
             own_conn = conn is not None
         except (sqlite3.Error, OSError, ImportError) as exc:
-            sys.stderr.write(f"[!] Warning: Could not open dirtyroom symbol database: {exc}\n")
+            sys.stderr.write(theme.badge("WARN", f"Warning: Could not open dirtyroom symbol database: {exc}", stream=sys.stderr) + "\n")
             conn = None
 
     if conn is not None:
@@ -645,7 +645,7 @@ def execute_cmd_addr(args: argparse.Namespace, conn: Optional[sqlite3.Connection
     bin_path = resolve_binary_path(binary)
     if not bin_path:
         target_name = binary or "target binary"
-        print(f"[!] Error: Binary '{target_name}' not found. Specify --binary or place in .dirtyroom/binaries/.", file=sys.stderr)
+        print(theme.badge("FAIL", f"Error: Binary '{target_name}' not found. Specify --binary or place in .dirtyroom/binaries/.", stream=sys.stderr), file=sys.stderr)
         _safe_close_conn(conn)
         return 1
 
@@ -654,13 +654,13 @@ def execute_cmd_addr(args: argparse.Namespace, conn: Optional[sqlite3.Connection
             from harness.re.scaffold import get_dirtyroom_db
             conn = get_dirtyroom_db()
         except (sqlite3.Error, OSError, ImportError) as exc:
-            sys.stderr.write(f"[!] Warning: Could not open dirtyroom database: {exc}\n")
+            sys.stderr.write(theme.badge("WARN", f"Warning: Could not open dirtyroom database: {exc}", stream=sys.stderr) + "\n")
             conn = None
 
     try:
         info = inspect_address(bin_path, addr_input, db_conn=conn)
     except Exception as e:
-        print(f"[!] Error inspecting address '{addr_input}': {e}", file=sys.stderr)
+        print(theme.badge("FAIL", f"Error inspecting address '{addr_input}': {e}", stream=sys.stderr), file=sys.stderr)
         return 1
     finally:
         _safe_close_conn(conn)

@@ -234,11 +234,17 @@
             }
             const canJumpPrev = (state && typeof state.activeCheckpointIndex === "number" ? state.activeCheckpointIndex : 0) > 0;
             const jumpPrevStyle = `padding: 3px 8px; font-size: 11px; background: rgba(42, 208, 137, 0.16); border: 1px solid #2AD089; color: #2AD089; ${canJumpPrev ? "cursor: pointer;" : "opacity: 0.4; cursor: default;"}`;
+            const rawCpIdx = currentStep.checkpoint_index;
+            const displayCpNum = (rawCpIdx !== undefined && rawCpIdx !== null && !Number.isNaN(Number(rawCpIdx)))
+                ? Number(rawCpIdx) + 1
+                : (state && typeof state.activeCheckpointIndex === "number" && state.activeCheckpointIndex > 0
+                    ? state.activeCheckpointIndex
+                    : ((Number.isFinite(Number(currentStep.step_index)) ? Number(currentStep.step_index) : Number(state?.selectedIndex || 0)) + 1));
             return `
                 <div class="agyis-checkpoint-card" style="background: rgba(42, 208, 137, 0.08); border: 1px solid #2AD089; border-radius: 6px; padding: 14px; margin-bottom: 10px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                         <span class="agyis-hud-pill agyis-hud-pill-green" style="font-size: 12px; font-weight: 700;">
-                            ${svgIcon("shield", 13)} Compaction Checkpoint #${escapeHtml(currentStep.checkpoint_index ?? currentStep.step_index ?? state.selectedIndex)}
+                            ${svgIcon("shield", 13)} Compaction Checkpoint #${escapeHtml(displayCpNum)}
                         </span>
                         <button id="agyis-jump-prev-checkpoint" class="agyis-hud-btn agyis-jump-prev-checkpoint" style="${jumpPrevStyle}" ${canJumpPrev ? "" : "disabled"}>
                             Jump to Previous Checkpoint ◀

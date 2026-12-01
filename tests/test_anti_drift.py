@@ -901,7 +901,8 @@ class TestAntiDriftHook(unittest.TestCase):
         self.assertIsNotNone(res)
         self.assertEqual(res["decision"], "deny")
         self.assertIn("[AGYIS ANTI-DRIFT] Gate", res["reason"])
-        self.assertIn("knot ledger generate --json", res["reason"])
+        self.assertIn("agyis checkpoint generate --json", res["reason"])
+        self.assertIn("agyis status --json", res["reason"])
 
     def test_operator_ledger_with_telemetry_proof_allowed(self):
         """Writing cluster tables to operator_ledger.md with live telemetry proof is allowed."""

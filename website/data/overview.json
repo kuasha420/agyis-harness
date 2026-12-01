@@ -23,7 +23,7 @@
   },
   "workspace_inventory": {
     "skills": {
-      "count": 35,
+      "count": 36,
       "names": [
         "agent-builder",
         "audio-ops",
@@ -59,6 +59,7 @@
         "storage-ops",
         "subagent-ladder",
         "subagent-router",
+        "summarize",
         "telemetry-sync"
       ]
     },
@@ -97,7 +98,7 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 203,
+      "scanned_files": 213,
       "scanned_assets": 20,
       "defects_count": 0
     }

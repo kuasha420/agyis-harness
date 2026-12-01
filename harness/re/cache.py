@@ -156,7 +156,7 @@ def _write_cache_stats(stats: Dict[str, Any], root: Optional[Path] = None) -> No
     except OSError as exc:
         if tmp_name:
             Path(tmp_name).unlink(missing_ok=True)
-        sys.stderr.write(f"[!] Warning: Could not write cache stats {path}: {exc}\n")
+        sys.stderr.write(theme.badge("WARN", f"Warning: Could not write cache stats {path}: {exc}", stream=sys.stderr) + "\n")
 
 
 def record_cache_hit(root: Optional[Path] = None, category: str = "decompile", key: Optional[str] = None) -> None:
@@ -416,12 +416,13 @@ def cmd_cache(args: argparse.Namespace) -> int:
             return 0 if res.get("success") else 1
 
         if not res.get("success"):
-            print(f"[!] Error clearing cache: {res.get('error')}", file=sys.stderr)
+            print(theme.badge("FAIL", f"Error clearing cache: {res.get('error')}", stream=sys.stderr), file=sys.stderr)
             return 1
 
-        prefix = "[DRY-RUN] Would clear" if dry_run else "[+] Purged"
-        print(f"{prefix} {res['deleted_count']} cache file(s) ({res['reclaimed_human']}) for category '{cat}'.")
+        badge_kind = "INFO" if dry_run else "PASS"
+        prefix = "[DRY-RUN] Would clear" if dry_run else "Purged"
+        print(theme.badge(badge_kind, f"{prefix} {res['deleted_count']} cache file(s) ({res['reclaimed_human']}) for category '{cat}'."))
         return 0
 
-    print(f"[!] Unknown cache action '{action}'. Use 'status' or 'clear'.", file=sys.stderr)
+    print(theme.badge("FAIL", f"Unknown cache action '{action}'. Use 'status' or 'clear'.", stream=sys.stderr), file=sys.stderr)
     return 1

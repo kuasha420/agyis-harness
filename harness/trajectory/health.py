@@ -10,6 +10,7 @@ Canonical context window calibration, health grading, and breakdown models (ADR-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from typing import Any, Dict, Optional, Tuple
 
 CONTEXT_WINDOW_TOKENS: int = 256_000
@@ -196,29 +197,34 @@ def is_transcript_checkpoint_step(step: Any) -> bool:
     )
 
 
-def infer_model_context_window(model_name: Optional[str]) -> int:
-    """Infers model context capacity from model name when explicit metadata is absent."""
-    if not model_name:
-        return DEFAULT_CONTEXT_WINDOW_TOKENS
-    lower = model_name.lower()
-    if "1m" in lower or "1000k" in lower or "1048576" in lower:
-        return 1_000_000
-    if any(tag in lower for tag in ("gpt-oss-120b", "gpt oss 120b")):
-        return 80_000
-    if any(
-        tag in lower
-        for tag in (
+MODEL_ID_PATTERN: re.Pattern[str] = re.compile(
+    r"\b(gemini-4-(?:neon|hydrogen|argon|carbon|1m)(?:-[a-z0-9._-]+)?|"
+    r"gemini-pro-(?:orchestrator|coordinator)(?:-[a-z0-9._-]+)?|"
+    r"gemini-3\.8-flash(?:-[a-z0-9._-]+)?|"
+    r"gemini-[234](?:\.\d+)?-(?:pro|flash|ultra)(?:-[a-z0-9._-]+)?|"
+    r"claude-(?:sonnet|opus|haiku)-[0-9a-z._-]+|"
+    r"claude-[0-9._-]+-(?:sonnet|opus|haiku)(?:-[a-z0-9._-]+)?|"
+    r"gpt-oss-120b(?:-[a-z0-9._-]+)?|"
+    r"gpt-[45](?:\.\d+)?(?:-[a-z0-9._-]+)?)\b",
+    re.IGNORECASE,
+)
+
+MODEL_CONTEXT_WINDOW_RULES: Tuple[Tuple[int, Tuple[str, ...]], ...] = (
+    (1_000_000, ("1m", "1000k", "1048576")),
+    (80_000, ("gpt-oss-120b", "gpt oss 120b")),
+    (
+        160_000,
+        (
             "claude-sonnet-4-6",
             "claude-sonnet-4.6",
             "claude sonnet 4.6",
             "claude-4-6-sonnet",
             "claude-4.6-sonnet",
-        )
-    ):
-        return 160_000
-    if any(
-        tag in lower
-        for tag in (
+        ),
+    ),
+    (
+        840_000,
+        (
             "claude-sonnet-5-5",
             "claude-sonnet-5.5",
             "claude sonnet 5.5",
@@ -229,12 +235,12 @@ def infer_model_context_window(model_name: Optional[str]) -> int:
             "claude opus 5.5",
             "claude-5-5-opus",
             "claude-5.5-opus",
-        )
-    ):
-        return 840_000
-    if "512k" in lower or any(
-        tag in lower
-        for tag in (
+        ),
+    ),
+    (
+        512_000,
+        (
+            "512k",
             "gemini-4-hydrogen",
             "gemini-4-neon",
             "gemini-4-argon",
@@ -253,13 +259,21 @@ def infer_model_context_window(model_name: Optional[str]) -> int:
             "gemini-3.8-flash-medium",
             "gemini-3.8-flash-low",
             "gemini 3.8 flash",
-        )
-    ):
-        return 512_000
-    if "200k" in lower:
-        return 200_000
-    if "128k" in lower:
-        return 128_000
+        ),
+    ),
+    (200_000, ("200k",)),
+    (128_000, ("128k",)),
+)
+
+
+def infer_model_context_window(model_name: Optional[str]) -> int:
+    """Infers model context capacity from model name when explicit metadata is absent."""
+    if not model_name:
+        return DEFAULT_CONTEXT_WINDOW_TOKENS
+    lower = model_name.lower()
+    for window_tokens, tags in MODEL_CONTEXT_WINDOW_RULES:
+        if any(tag in lower for tag in tags):
+            return window_tokens
     return DEFAULT_CONTEXT_WINDOW_TOKENS
 
 
