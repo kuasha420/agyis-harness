@@ -84,8 +84,9 @@ def read_sibling_gen_metadata(db_path: Optional[Path]) -> Dict[str, Any]:
     gen_rows = []
     step_meta_rows = []
     try:
-        conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=0.5)
-        conn.execute("PRAGMA query_only = ON")
+        from harness.utils.sqlite import open_readonly_sqlite
+
+        conn = open_readonly_sqlite(db_path, timeout=0.5)
         cur = conn.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
         tables = {r[0] for r in cur.fetchall()}

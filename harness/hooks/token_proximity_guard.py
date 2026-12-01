@@ -151,8 +151,9 @@ def get_active_conversation_tokens(
 def _velocity_from_telemetry_db(db_path: Path, norm_cid: str, window_seconds: int) -> Dict[str, Any]:
     """Fallback burn-rate calculation against telemetry.db `steps` table by session_id."""
     from harness.trajectory.sqlite_reader import parse_step_timestamp
+    from harness.utils.sqlite import open_readonly_sqlite
 
-    conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=0.5)
+    conn = open_readonly_sqlite(db_path, timeout=0.5)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -262,43 +263,23 @@ def _resolve_gauge_style(
     use_color_override: Optional[bool] = None,
 ) -> Tuple[Dict[str, str], str]:
     """Resolves Orbital Aegis TrueColor/256-color SGR escapes respecting NO_COLOR/TERM/TTY."""
+    from harness.utils.theme import fg_escape, supports_truecolor as _theme_truecolor, use_color as _theme_use_color
+
     target = stream if stream is not None else sys.stderr
     if use_color_override is not None:
         enabled = use_color_override
-        truecolor = os.environ.get("COLORTERM", "").strip().lower() in ("truecolor", "24bit") if enabled else False
     else:
-        try:
-            from harness.utils.theme import supports_truecolor as _theme_truecolor, use_color as _theme_use_color
-            enabled = _theme_use_color(target)
-            truecolor = _theme_truecolor() if enabled else False
-        except ImportError:
-            if os.environ.get("NO_COLOR", "") != "" or os.environ.get("TERM", "") == "dumb":
-                enabled = False
-            elif any(
-                os.environ.get(k, "").strip().lower() not in ("", "0", "false", "no")
-                for k in ("FORCE_COLOR", "CLICOLOR_FORCE")
-            ):
-                enabled = True
-            else:
-                enabled = bool(getattr(target, "isatty", lambda: False)())
-            truecolor = os.environ.get("COLORTERM", "").strip().lower() in ("truecolor", "24bit") if enabled else False
+        enabled = _theme_use_color(target)
 
     if not enabled:
         return {"CRITICAL": "", "ELEVATED": "", "SAFE": ""}, ""
-    if truecolor:
-        return (
-            {
-                "CRITICAL": "\033[1m\033[38;2;255;107;107m",
-                "ELEVATED": "\033[1m\033[38;2;245;183;79m",
-                "SAFE": "\033[1m\033[38;2;42;208;137m",
-            },
-            "\033[0m",
-        )
+    truecolor = _theme_truecolor()
+    bold = "\033[1m"
     return (
         {
-            "CRITICAL": "\033[1m\033[38;5;203m",
-            "ELEVATED": "\033[1m\033[38;5;214m",
-            "SAFE": "\033[1m\033[38;5;42m",
+            "CRITICAL": f"{bold}{fg_escape('fail', truecolor=truecolor)}",
+            "ELEVATED": f"{bold}{fg_escape('warn', truecolor=truecolor)}",
+            "SAFE": f"{bold}{fg_escape('pass', truecolor=truecolor)}",
         },
         "\033[0m",
     )

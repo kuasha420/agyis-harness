@@ -25,7 +25,7 @@ _COMMAND_MAP: Dict[str, Tuple[str, str]] = {
     "cmd_subagents": ("harness.commands.subagents", "cmd_subagents"),
     "cmd_remote": ("harness.commands.remote", "cmd_remote"),
     "cmd_status": ("harness.commands.status", "cmd_status"),
-    "cmd_init": ("harness.commands.install", "cmd_init"),
+    "cmd_init": ("harness.commands.init", "cmd_init"),
     "cmd_install": ("harness.commands.install", "cmd_install"),
     "cmd_uninstall": ("harness.commands.install", "cmd_uninstall"),
     "cmd_harmonize": ("harness.commands.harmonize", "cmd_harmonize"),

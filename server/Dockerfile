@@ -9,11 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-COPY <<EOF requirements.txt
-starlette>=0.37.0
-uvicorn[standard]>=0.29.0
-psycopg[binary]>=3.1.18
-EOF
+COPY server/requirements.txt ./requirements.txt
 
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
@@ -25,7 +21,7 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
-    PSL_GITHUB_ORG=purrfectsoft
+    PSL_GITHUB_ORG=""
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \

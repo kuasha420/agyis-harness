@@ -7,18 +7,19 @@
 Authentication and Authorization Module for PSL Telemetry Hub (ADR-030).
 
 Verifies GitHub Personal Access Tokens (PAT) against GitHub API for organization
-membership (`purrfectsoft`), with 300s in-memory token caching and hermetic test mode.
+membership (``PSL_GITHUB_ORG``), with bounded LRU token caching and hermetic test mode.
 """
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 import hashlib
 import json
 import os
 import threading
 import time
-from typing import Dict, Optional, Tuple
+from typing import Optional, Tuple
 import urllib.error
 import urllib.request
 
@@ -35,14 +36,41 @@ class AuthResult:
     error: Optional[str] = None
 
 
-# Thread-safe in-memory cache: token_hash -> (expiry_timestamp, AuthResult)
-_TOKEN_CACHE: Dict[str, Tuple[float, AuthResult]] = {}
+# Thread-safe bounded LRU in-memory cache: token_hash -> (expiry_timestamp, AuthResult)
+_TOKEN_CACHE: "OrderedDict[str, Tuple[float, AuthResult]]" = OrderedDict()
 _CACHE_LOCK = threading.Lock()
 CACHE_TTL_SECONDS = 300.0
+MAX_TOKEN_CACHE_ENTRIES = max(1, int(os.environ.get("PSL_AUTH_CACHE_MAX_ENTRIES", "1024")))
 
 
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _cache_get(token_key: str, now: float) -> Optional[AuthResult]:
+    with _CACHE_LOCK:
+        entry = _TOKEN_CACHE.get(token_key)
+        if entry is None:
+            return None
+        expires_at, cached_res = entry
+        if now < expires_at:
+            _TOKEN_CACHE.move_to_end(token_key)
+            return cached_res
+        del _TOKEN_CACHE[token_key]
+        return None
+
+
+def _cache_put(token_key: str, expires_at: float, result: AuthResult, now: Optional[float] = None) -> None:
+    cur_now = time.time() if now is None else now
+    with _CACHE_LOCK:
+        expired = [k for k, (exp, _) in _TOKEN_CACHE.items() if exp <= cur_now]
+        for k in expired:
+            del _TOKEN_CACHE[k]
+        if token_key in _TOKEN_CACHE:
+            _TOKEN_CACHE.move_to_end(token_key)
+        _TOKEN_CACHE[token_key] = (expires_at, result)
+        while len(_TOKEN_CACHE) > MAX_TOKEN_CACHE_ENTRIES:
+            _TOKEN_CACHE.popitem(last=False)
 
 
 def clear_auth_cache() -> None:
@@ -64,7 +92,14 @@ def verify_github_token(token: Optional[str]) -> AuthResult:
     if token_clean.lower().startswith("bearer "):
         token_clean = token_clean[7:].strip()
 
-    org = os.environ.get("PSL_GITHUB_ORG", "purrfectsoft").strip()
+    org = os.environ.get("PSL_GITHUB_ORG", "").strip()
+    if not org:
+        return AuthResult(
+            authenticated=False,
+            status_code=503,
+            org="",
+            error="Server misconfigured: PSL_GITHUB_ORG is not set",
+        )
     team = os.environ.get("PSL_GITHUB_TEAM")
 
     # 1. Hermetic test bypass mode
@@ -106,13 +141,9 @@ def verify_github_token(token: Optional[str]) -> AuthResult:
     # 2. Check token cache
     token_key = _hash_token(token_clean)
     now = time.time()
-    with _CACHE_LOCK:
-        if token_key in _TOKEN_CACHE:
-            expires_at, cached_res = _TOKEN_CACHE[token_key]
-            if now < expires_at:
-                return cached_res
-            else:
-                del _TOKEN_CACHE[token_key]
+    cached_res = _cache_get(token_key, now)
+    if cached_res is not None:
+        return cached_res
 
     # 3. Query GitHub API: User Profile (/user)
     headers = {
@@ -142,8 +173,7 @@ def verify_github_token(token: Optional[str]) -> AuthResult:
                 org=org,
                 error="Invalid or expired GitHub token",
             )
-            with _CACHE_LOCK:
-                _TOKEN_CACHE[token_key] = (now + 60.0, res)
+            _cache_put(token_key, now + 60.0, res, now=now)
             return res
         return AuthResult(
             authenticated=False,
@@ -176,8 +206,7 @@ def verify_github_token(token: Optional[str]) -> AuthResult:
                 org=org,
                 error=f"User '{username}' is not an authorized member of organization '{org}'",
             )
-            with _CACHE_LOCK:
-                _TOKEN_CACHE[token_key] = (now + CACHE_TTL_SECONDS, res)
+            _cache_put(token_key, now + CACHE_TTL_SECONDS, res, now=now)
             return res
         return AuthResult(
             authenticated=False,
@@ -213,8 +242,7 @@ def verify_github_token(token: Optional[str]) -> AuthResult:
                 org=org,
                 error=f"User '{username}' is not a member of team '{team}': {err.reason}",
             )
-            with _CACHE_LOCK:
-                _TOKEN_CACHE[token_key] = (now + CACHE_TTL_SECONDS, res)
+            _cache_put(token_key, now + CACHE_TTL_SECONDS, res, now=now)
             return res
 
     # 6. Verification Succeeded
@@ -224,6 +252,5 @@ def verify_github_token(token: Optional[str]) -> AuthResult:
         org=org,
         status_code=200,
     )
-    with _CACHE_LOCK:
-        _TOKEN_CACHE[token_key] = (now + CACHE_TTL_SECONDS, success_res)
+    _cache_put(token_key, now + CACHE_TTL_SECONDS, success_res, now=now)
     return success_res

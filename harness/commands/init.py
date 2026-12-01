@@ -111,17 +111,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     override = bool(getattr(args, "override", False))
     dry_run = bool(getattr(args, "dry_run", False))
 
-    config_dir_arg = getattr(args, "config_dir", None)
-    raw_cfg_dir = (
-        config_dir_arg
-        if config_dir_arg is not None and str(config_dir_arg).strip()
-        else (
-            os.environ.get("AGYIS_CONFIG_DIR")
-            or os.environ.get("PSL_CONFIG_DIR")
-            or (Path.home() / ".gemini" / "config")
-        )
-    )
-    config_dir_path = Path(raw_cfg_dir).expanduser().resolve()
+    from harness.utils.context import get_config_dir
+
+    config_dir_path = get_config_dir(getattr(args, "config_dir", None))
 
     # Avoid installing skills already provided by global plugins (PSL-INV-004)
     plugin_shadowed = {

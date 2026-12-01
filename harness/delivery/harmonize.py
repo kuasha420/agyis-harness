@@ -61,25 +61,9 @@ def _find_git_root(path: Path) -> Optional[Path]:
     Resolves the root directory of the git repository containing path, if any.
     Correctly resolves repositories when path is a monorepo subproject.
     """
-    curr = path.resolve()
-    for p in [curr, *curr.parents]:
-        if (p / ".git").exists():
-            return p
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(path), "rev-parse", "--show-toplevel"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
-        if proc.returncode == 0 and proc.stdout.strip():
-            root = Path(proc.stdout.strip()).resolve()
-            if root.is_dir():
-                return root
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return None
+    from harness.utils.git import find_git_root
+
+    return find_git_root(path, fallback_subprocess=True)
 
 
 def _rewrite_legacy_agent_references(text: str) -> str:

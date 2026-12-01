@@ -199,13 +199,9 @@ def save_config(
     else:
         raise ValueError(f"Invalid config scope: '{scope}'. Must be 'global' or 'workspace'.")
 
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = p.parent / f"{p.name}.tmp.{os.getpid()}"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp_path, p)
+    from harness.utils.state import atomic_write_json
+
+    atomic_write_json(p, config, indent=2)
     return p
 
 
@@ -228,19 +224,10 @@ def load_credentials() -> Dict[str, Any]:
 
 def save_credentials(credentials: Dict[str, Any]) -> Path:
     """Atomically writes credentials to credentials.json with mode 0o600."""
+    from harness.utils.state import atomic_write_json
+
     p = get_credentials_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = p.parent / f"{p.name}.tmp.{os.getpid()}"
-    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with open(fd, "w", encoding="utf-8") as f:
-        json.dump(credentials, f, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp_path, p)
-    try:
-        os.chmod(p, 0o600)
-    except OSError:
-        pass
+    atomic_write_json(p, credentials, indent=2, mode=0o600)
     return p
 
 

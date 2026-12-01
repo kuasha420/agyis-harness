@@ -235,9 +235,9 @@ def prime_cache(
                 timeout=per_call_timeout,
             )
             if proc_res.returncode == 0 and proc_res.stdout.strip():
-                tmp_file = cache_file.with_suffix(f".c.tmp.{os.getpid()}")
-                tmp_file.write_text(proc_res.stdout, encoding="utf-8")
-                os.replace(tmp_file, cache_file)
+                from harness.utils.state import atomic_write_text
+
+                atomic_write_text(cache_file, proc_res.stdout)
                 primed_count += 1
                 results.append({"procedure": proc, "status": "primed", "key": cache_key})
             else:

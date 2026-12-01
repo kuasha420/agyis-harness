@@ -489,16 +489,9 @@ def cmd_onboard(
             pre_manifest_bytes = None
 
     # Resolve canonical config_dir up front to avoid installing+immediately-pruning plugin-shadowed skills
-    raw_cfg_dir = (
-        config_dir
-        if config_dir is not None and str(config_dir).strip()
-        else (
-            os.environ.get("AGYIS_CONFIG_DIR")
-            or os.environ.get("PSL_CONFIG_DIR")
-            or (Path.home() / ".gemini" / "config")
-        )
-    )
-    config_dir_path = Path(raw_cfg_dir).expanduser().resolve()
+    from harness.utils.context import get_config_dir
+
+    config_dir_path = get_config_dir(config_dir)
 
     # 9. Harmonize workspace (legacy .agent/ migration, rules tags, archive/prune; skills handled in step 10/11)
     harm_res = harmonize_workspace(

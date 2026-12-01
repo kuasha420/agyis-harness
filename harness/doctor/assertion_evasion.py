@@ -484,12 +484,9 @@ def scan_diff_for_assertion_evasion(
 
 def _find_git_root(start_dir: Path) -> Optional[Path]:
     """Return nearest ancestor directory containing .git, else None."""
-    resolved = start_dir.resolve()
-    cand_start = resolved if resolved.is_dir() else resolved.parent
-    for cand in (cand_start, *cand_start.parents):
-        if (cand / ".git").exists():
-            return cand
-    return None
+    from harness.utils.git import find_git_root
+
+    return find_git_root(start_dir)
 
 
 def audit_workspace_assertion_evasion(

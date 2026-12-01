@@ -144,13 +144,12 @@ def save_sticky_role_state(state_dir: Optional[Path], state: Dict[str, Any]) -> 
     if not state_dir or not state.get("conversation_id"):
         return
     try:
-        state_dir.mkdir(parents=True, exist_ok=True)
+        from harness.utils.state import atomic_write_json
+
         cid = normalize_cid(str(state["conversation_id"]))
         payload = normalize_sticky_role_state(state)
         target = state_dir / f"role_state_{cid}.json"
-        tmp = state_dir / f".role_state_{cid}.tmp.{os.getpid()}"
-        tmp.write_text(json.dumps(payload), encoding="utf-8")
-        tmp.replace(target)
+        atomic_write_json(target, payload)
     except OSError:
         pass
 

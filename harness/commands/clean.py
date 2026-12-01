@@ -173,18 +173,10 @@ def clean_worktrees(
     """Prunes dead git worktrees and orphaned directories without deleting active/dirty worktrees."""
     pruned_worktrees: List[str] = []
 
+    from harness.utils.git import run_git
+
     def _run_git(args: List[str]) -> subprocess.CompletedProcess[str] | None:
-        try:
-            return subprocess.run(
-                ["git"] + args,
-                cwd=str(workspace_dir),
-                capture_output=True,
-                text=True,
-                timeout=3.0,
-                check=False,
-            )
-        except Exception:
-            return None
+        return run_git(args, cwd=str(workspace_dir), timeout=3.0)
 
     # 1. Prune registered ephemeral worktrees only when safe (or --force)
     wt_res = _run_git(["worktree", "list", "--porcelain"])
@@ -310,19 +302,10 @@ def clean_branches(
     """Discovers and deletes safely merged ephemeral subagent-* git branches."""
     deleted_branches: List[str] = []
 
+    from harness.utils.git import run_git_stdout
+
     def _run_git(args: List[str]) -> str:
-        try:
-            res = subprocess.run(
-                ["git"] + args,
-                cwd=str(workspace_dir),
-                capture_output=True,
-                text=True,
-                timeout=3.0,
-                check=False,
-            )
-            return res.stdout.strip()
-        except Exception:
-            return ""
+        return run_git_stdout(args, cwd=str(workspace_dir), timeout=3.0) or ""
 
     current_branch = _run_git(["branch", "--show-current"]).strip()
     active_branches: Set[str] = {current_branch} if current_branch else set()

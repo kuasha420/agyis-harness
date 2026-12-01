@@ -265,7 +265,9 @@ def vacuum_database(
     for db_file in target_dbs:
         try:
             # Set isolation_level=None for autocommit mode so VACUUM runs outside any transaction
-            conn = sqlite3.connect(db_file, isolation_level=None)
+            from harness.utils.sqlite import get_db_connection
+
+            conn = get_db_connection(db_file, isolation_level=None, wal_mode=False, row_factory=False)
             try:
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
                 conn.execute("PRAGMA optimize;")

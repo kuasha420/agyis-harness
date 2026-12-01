@@ -35,7 +35,9 @@ _MAX_SESSION_ERRORS = 20
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    from harness.utils.state import utc_now_iso
+
+    return utc_now_iso()
 
 
 def _trim_process_memory() -> None:
@@ -100,10 +102,9 @@ def _write_sync_status(payload: Dict[str, Any], state_dir: Optional[Path] = None
     enriched.setdefault("pid", os.getpid())
     enriched.setdefault("started_at", enriched.get("updated_at") or _utc_now_iso())
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(f".tmp.{os.getpid()}")
-        tmp.write_text(json.dumps(enriched, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        from harness.utils.state import atomic_write_json
+
+        atomic_write_json(path, enriched, indent=2)
     except OSError as exc:
         sys.stderr.write(f"[agyis-sync] Failed writing sync status {path}: {exc}\n")
 

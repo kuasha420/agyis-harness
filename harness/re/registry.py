@@ -121,7 +121,9 @@ def _read_registered_binaries(dirtyroom_root: Path) -> Dict[str, str]:
             if not cand.is_file() or cand.stat().st_size <= 0 or (rp := cand.resolve()) in seen:
                 continue
             seen.add(rp)
-            with closing(sqlite3.connect(f"{rp.as_uri()}?mode=ro", uri=True)) as conn:
+            from harness.utils.sqlite import open_readonly_sqlite
+
+            with closing(open_readonly_sqlite(rp)) as conn:
                 with closing(conn.execute("SELECT name, sha256 FROM binaries")) as cursor:
                     for name, sha256 in cursor:
                         if len(binaries) >= MAX_BINARIES_PER_DIRTYROOM:
@@ -151,18 +153,9 @@ def load_dirtyroom_registry(registry_path: Optional[Path] = None) -> Dict[str, A
 
 
 def _atomic_write_json(target: Path, payload: Dict[str, Any]) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_name: Optional[str] = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, prefix=".agyis_dirtyrooms.", suffix=".tmp", delete=False) as tmp_f:
-            tmp_name = tmp_f.name
-            json.dump(payload, tmp_f, indent=2)
-            tmp_f.write("\n")
-        os.replace(tmp_name, target)
-    except OSError:
-        if tmp_name:
-            Path(tmp_name).unlink(missing_ok=True)
-        raise
+    from harness.utils.state import atomic_write_json
+
+    atomic_write_json(target, payload, indent=2, trailing_newline=True)
 
 
 def register_dirtyroom(dirtyroom_root: Path, registry_path: Optional[Path] = None) -> Dict[str, Any]:

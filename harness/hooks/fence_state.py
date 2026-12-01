@@ -109,14 +109,12 @@ def load_state(conv_id: str = "default", state_dir: Path | None = None) -> dict:
 
 def save_state(state: dict, conv_id: str = "default", state_dir: Path | None = None) -> None:
     """Saves state atomically to disk."""
+    from harness.utils.state import atomic_write_json
+
     target_dir = _resolve_state_dir(state_dir)
-    target_dir.mkdir(parents=True, exist_ok=True)
     state_file = get_state_file(conv_id, target_dir)
-    safe_conv_id = re.sub(r"[^a-zA-Z0-9_\-]", "_", conv_id)
-    tmp_file = target_dir / f".tmp_verification_state_{safe_conv_id}_{os.getpid()}.json"
     try:
-        tmp_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
-        tmp_file.replace(state_file)
+        atomic_write_json(state_file, state, indent=2)
     except OSError:
         state_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
 

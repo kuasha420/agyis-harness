@@ -325,8 +325,9 @@ def _query_conversation_summaries_children(
     result: Dict[str, Dict[str, Any]] = {}
     conn: Optional[sqlite3.Connection] = None
     try:
-        conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=0.5)
-        conn.execute("PRAGMA query_only = ON")
+        from harness.utils.sqlite import open_readonly_sqlite
+
+        conn = open_readonly_sqlite(db_path, timeout=0.5)
         rows = conn.execute(
             "SELECT conversation_id, agent_name, nesting_depth, not_fully_idle, killed "
             "FROM conversation_summaries WHERE parent_conversation_id = ?",
@@ -361,8 +362,9 @@ def _query_conversation_summary_parent(
         return None, None
     conn: Optional[sqlite3.Connection] = None
     try:
-        conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=0.5)
-        conn.execute("PRAGMA query_only = ON")
+        from harness.utils.sqlite import open_readonly_sqlite
+
+        conn = open_readonly_sqlite(db_path, timeout=0.5)
         row = conn.execute(
             "SELECT parent_conversation_id, agent_name FROM conversation_summaries WHERE conversation_id = ?",
             (cid,),

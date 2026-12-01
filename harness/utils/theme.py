@@ -13,6 +13,7 @@ display-width-aligned terminal output.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -168,6 +169,39 @@ def style(
     if token_key == "ink" and use_bold:
         return f"\033[1;37m{raw}\033[0m"
     return f"\033[{prefix}38;5;{idx256}m{raw}\033[0m"
+
+
+def fg_escape(token: str, *, truecolor: Optional[bool] = None) -> str:
+    """Return bare ANSI foreground escape sequence for an Orbital Aegis token."""
+    key = str(token).strip().lower()
+    if key not in TOKENS:
+        key = _ROLE_MAP.get(str(token).strip().upper(), ("◆", "ink"))[1]
+    _, (r, g, b), idx256, _ = TOKENS[key]
+    use_tc = supports_truecolor() if truecolor is None else bool(truecolor)
+    if use_tc:
+        return f"\033[38;2;{r};{g};{b}m"
+    return f"\033[38;5;{idx256}m"
+
+
+def emit_cli_error(
+    message: str,
+    *,
+    is_json: bool,
+    status: Optional[str] = "error",
+    prefix_error: bool = True,
+    **extra: Any,
+) -> None:
+    """Emit a structured JSON error to stdout or themed FAIL badge to stderr."""
+    if is_json:
+        payload: Dict[str, Any] = {"success": False}
+        if status is not None:
+            payload["status"] = status
+        payload["error"] = message
+        payload.update(extra)
+        print(json.dumps(payload, indent=2))
+    else:
+        text = f"Error: {message}" if prefix_error else message
+        sys.stderr.write(badge("FAIL", text, stream=sys.stderr) + "\n")
 
 
 def term_width(min_w: int = 64, max_w: int = 88) -> int:

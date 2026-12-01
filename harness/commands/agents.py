@@ -51,13 +51,9 @@ def _get_repo_root() -> Path:
 
 
 def _resolve_config_dir(args: argparse.Namespace) -> Path:
-    cfg_arg = getattr(args, "config_dir", None)
-    if cfg_arg is not None and str(cfg_arg).strip():
-        return Path(cfg_arg).expanduser().resolve()
-    env_cfg = os.environ.get("AGYIS_CONFIG_DIR") or os.environ.get("PSL_CONFIG_DIR")
-    if env_cfg and env_cfg.strip():
-        return Path(env_cfg.strip()).expanduser().resolve()
-    return (Path.home() / ".gemini" / "config").expanduser().resolve()
+    from harness.utils.context import get_config_dir
+
+    return get_config_dir(getattr(args, "config_dir", None))
 
 
 def _is_obsolete_repo_agents_symlink(root_link: Path, ws_root: Path) -> bool:

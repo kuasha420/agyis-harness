@@ -62,23 +62,20 @@ class PluginInstaller:
         else:
             self.default_target_dir = DEFAULT_PLUGIN_DIR
 
+        from harness.utils.context import get_config_dir
+
         env_config_dir = os.environ.get("AGYIS_CONFIG_DIR") or os.environ.get("PSL_CONFIG_DIR")
-        if config_dir is not None:
-            self.config_dir = Path(config_dir).expanduser().resolve()
+        if config_dir is not None or (env_config_dir and env_config_dir.strip()):
+            self.config_dir = get_config_dir(config_dir)
             self._config_dir_explicit = True
-        elif env_config_dir and env_config_dir.strip():
-            self.config_dir = Path(env_config_dir.strip()).expanduser().resolve()
-            self._config_dir_explicit = True
-        elif default_target_dir is not None or (
-            "AGYIS_PLUGINS_DIR" in os.environ or "PSL_PLUGINS_DIR" in os.environ
-        ):
+        elif default_target_dir is not None:
             if self.default_target_dir.parent.name == "plugins":
                 self.config_dir = self.default_target_dir.parent.parent.resolve()
             else:
                 self.config_dir = (self.default_target_dir.parent / "config").resolve()
             self._config_dir_explicit = False
         else:
-            self.config_dir = (Path.home() / ".gemini" / "config").resolve()
+            self.config_dir = get_config_dir(respect_plugins_env=True)
             self._config_dir_explicit = False
 
         env_surfaces = os.environ.get("AGYIS_SURFACES")
@@ -252,24 +249,9 @@ class PluginInstaller:
     @staticmethod
     def _write_json_atomic(config_path: Path, data: Dict[str, Any]) -> None:
         """Atomically writes JSON config with 0o600 permissions via temp-file + os.replace."""
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(data, indent=2) + "\n"
-        fd, tmp_name = tempfile.mkstemp(
-            prefix=f".{config_path.name}.", suffix=".tmp", dir=str(config_path.parent)
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                os.fchmod(fh.fileno(), 0o600)
-                fh.write(payload)
-                fh.flush()
-                os.fsync(fh.fileno())
-            os.replace(tmp_name, config_path)
-        except BaseException:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
-            raise
+        from harness.utils.state import atomic_write_json
+
+        atomic_write_json(config_path, data, indent=2, trailing_newline=True, mode=0o600)
 
     def _enable_in_config(
         self,

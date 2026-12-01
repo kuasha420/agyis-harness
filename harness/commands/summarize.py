@@ -34,12 +34,7 @@ from harness.ux import is_desktop_surface, render_crosstalk_widget, render_pill_
 
 def _emit_error(message: str, *, is_json: bool, status: str = "error", **extra: Any) -> int:
     """Emit a structured JSON or themed stderr error and return exit code 1."""
-    if is_json:
-        payload: Dict[str, Any] = {"success": False, "status": status, "error": message}
-        payload.update(extra)
-        print(json.dumps(payload, indent=2))
-    else:
-        sys.stderr.write(theme.badge("FAIL", f"Error: {message}", stream=sys.stderr) + "\n")
+    theme.emit_cli_error(message, is_json=is_json, status=status, **extra)
     return 1
 
 

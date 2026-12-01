@@ -47,12 +47,9 @@ _PARENT_KEY_RE = re.compile(
 
 def get_app_data_dir(app_data_dir: Optional[Path] = None) -> Path:
     """Resolve the active Antigravity appDataDir (respects ANTIGRAVITY_APP_DATA_DIR)."""
-    if app_data_dir is not None:
-        return Path(app_data_dir).expanduser()
-    env_dir = os.environ.get("ANTIGRAVITY_APP_DATA_DIR", "").strip()
-    if env_dir:
-        return Path(env_dir).expanduser()
-    return Path.home() / ".gemini" / "antigravity"
+    from harness.utils.context import get_active_app_data_dir
+
+    return get_active_app_data_dir(app_data_dir, check_brain_env=False, fallback_cli=False)
 
 
 def _climb_to_root_conversation_id(
@@ -255,7 +252,9 @@ def _discover_active_session_subagents(
     summaries_db = app_dir / "conversation_summaries.db"
     if summaries_db.is_file():
         try:
-            conn = sqlite3.connect(f"file:{summaries_db}?mode=ro", uri=True, timeout=0.5)
+            from harness.utils.sqlite import open_readonly_sqlite
+
+            conn = open_readonly_sqlite(summaries_db, timeout=0.5)
             try:
                 cur = conn.execute(
                     "SELECT conversation_id, agent_name FROM conversation_summaries WHERE parent_conversation_id = ?",

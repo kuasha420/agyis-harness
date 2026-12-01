@@ -108,11 +108,10 @@ def materialize_stage_role(
     if not isinstance(task_id, str) or not task_id.strip():
         raise ValueError("task_id must be a non-empty string")
 
+    from harness.utils.state import atomic_write_json
+
     ws = Path(workspace_dir).resolve() if workspace_dir else Path.cwd().resolve()
     target_file, cid = _resolve_stage_role_file(ws, conversation_id)
-    target_dir = target_file.parent
-    target_dir.mkdir(parents=True, exist_ok=True)
-    tmp_file = target_dir / f".session_role.json.tmp.{os.getpid()}"
 
     payload: Dict[str, Any] = {
         "$schema": STAGE_ROLE_SCHEMA_URI,
@@ -126,16 +125,7 @@ def materialize_stage_role(
     if cid:
         payload["conversation_id"] = cid
 
-    try:
-        tmp_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        tmp_file.replace(target_file)
-    except Exception:
-        if tmp_file.exists():
-            try:
-                tmp_file.unlink()
-            except OSError:
-                pass
-        raise
+    atomic_write_json(target_file, payload, indent=2)
 
     return target_file
 

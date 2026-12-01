@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-psl_telemetry}
       POSTGRES_USER: ${POSTGRES_USER:-psl_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-psl_secure_default_pass_change_in_production}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -25,9 +25,10 @@ services:
       # Bound to 127.0.0.1 for CloudPanel NGINX reverse-proxy routing
       - "127.0.0.1:8000:8000"
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-psl_admin}:${POSTGRES_PASSWORD:-psl_secure_default_pass_change_in_production}@db:5432/${POSTGRES_DB:-psl_telemetry}
-      PSL_GITHUB_ORG: ${PSL_GITHUB_ORG:-purrfectsoft}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-psl_admin}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/${POSTGRES_DB:-psl_telemetry}
+      PSL_GITHUB_ORG: ${PSL_GITHUB_ORG:-}
       PSL_GITHUB_TEAM: ${PSL_GITHUB_TEAM:-}
+      AGYIS_CORS_ORIGINS: ${AGYIS_CORS_ORIGINS:-}
       PORT: 8000
     depends_on:
       db:

@@ -27,6 +27,8 @@ import sqlite3
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from harness.trajectory.health import is_checkpoint_step, is_transcript_checkpoint_step
+from harness.utils.context import get_config_dir
+from harness.utils.sqlite import open_readonly_sqlite
 from harness.trajectory.protobuf import (
     extract_compaction_summary_from_protobuf,
     extract_usage_from_protobuf,
@@ -130,8 +132,7 @@ def _resolve_app_roots(app_data_roots: Optional[Sequence[Union[str, Path]]] = No
     elif config_dir is not None and str(config_dir).strip():
         candidates = [Path(config_dir).expanduser().parent / name for name in _SURFACE_DIRS]
     elif os.environ.get("AGYIS_CONFIG_DIR") or os.environ.get("PSL_CONFIG_DIR"):
-        cfg = os.environ.get("AGYIS_CONFIG_DIR") or os.environ.get("PSL_CONFIG_DIR") or ""
-        candidates = [Path(cfg).expanduser().parent / name for name in _SURFACE_DIRS]
+        candidates = [get_config_dir().parent / name for name in _SURFACE_DIRS]
     else:
         candidates = list(get_app_data_dir_candidates())
     out: List[Path] = []
@@ -153,8 +154,7 @@ def _query_summaries_meta(cid: Optional[str], app_roots: Sequence[Path], *, time
             continue
         conn: Optional[sqlite3.Connection] = None
         try:
-            conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=min(max(timeout, 0.1), 2.0))
-            conn.execute("PRAGMA query_only = ON")
+            conn = open_readonly_sqlite(db_path, timeout=min(max(timeout, 0.1), 2.0))
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
             if "conversation_summaries" not in tables:
                 continue
@@ -336,8 +336,7 @@ def _stream_sqlite_steps(db_path: Path, *, start_step: Optional[int], end_step: 
     """Streams SQLite `steps` read-only using `sqlite_step_parser` helpers."""
     conn: Optional[sqlite3.Connection] = None
     try:
-        conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=0.5)
-        conn.execute("PRAGMA query_only = ON")
+        conn = open_readonly_sqlite(db_path, timeout=0.5)
         cursor = conn.cursor()
         tables = {r[0] for r in cursor.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         gen_est, gen_mct, gen_usage, _, gen_model, _ = read_gen_metadata(cursor, tables)

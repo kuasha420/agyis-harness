@@ -481,10 +481,9 @@ def generate_compaction_checkpoint(
         cid_slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw_sess) if raw_sess else "session"
         out_file = out_dir / f"{cid_slug}.md"
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    tmp_file = out_dir / f".{out_file.name}.{os.getpid()}.tmp"
-    tmp_file.write_text(markdown, encoding="utf-8")
-    os.replace(tmp_file, out_file)
+    from harness.utils.state import atomic_write_text
+
+    atomic_write_text(out_file, markdown)
 
     try:
         prune_stale_checkpoints(out_dir)

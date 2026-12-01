@@ -64,7 +64,9 @@ def cmd_install(args: argparse.Namespace) -> int:
         configured_paths, rea_mcp_errors = configure_rea_mcp_server()
         rea_mcp_configured = bool(configured_paths)
 
-        global_skills = Path.home() / ".gemini" / "config" / "skills"
+        from harness.utils.context import get_config_dir
+
+        global_skills = get_config_dir() / "skills"
         prov = provision_rea_skill(global_skills, link=True, allow_download=False)
         rea_skill_provisioned = bool(prov)
 

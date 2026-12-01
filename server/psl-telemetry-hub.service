@@ -6,7 +6,8 @@ After=docker.service network.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-WorkingDirectory=/home/psl-telemetry/htdocs/bd.purrfectsoft.co.uk/server
+WorkingDirectory=/opt/agyis/telemetry-hub/server
+EnvironmentFile=-/etc/agyis/telemetry-hub.env
 ExecStart=/usr/bin/docker compose -f docker-compose.yml up -d --build --remove-orphans
 ExecStop=/usr/bin/docker compose -f docker-compose.yml down
 ExecReload=/usr/bin/docker compose -f docker-compose.yml restart

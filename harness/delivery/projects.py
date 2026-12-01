@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Union
 from urllib.parse import unquote, urlparse
 import uuid
 
-from harness.delivery.surfaces import resolve_canonical_config_dir
+from harness.utils.context import get_config_dir
 from harness.utils.state import atomic_write_text
 
 _logger = logging.getLogger(__name__)
@@ -29,13 +29,7 @@ _logger = logging.getLogger(__name__)
 
 def resolve_projects_config_dir(config_dir: Optional[Union[str, Path]] = None) -> Path:
     """Resolve canonical config directory honoring explicit arg, AGYIS_CONFIG_DIR, and PSL_CONFIG_DIR."""
-    if config_dir is not None and str(config_dir).strip():
-        return Path(str(config_dir).strip()).expanduser().resolve()
-    for env_key in ("AGYIS_CONFIG_DIR", "PSL_CONFIG_DIR"):
-        env_val = os.environ.get(env_key)
-        if env_val and env_val.strip():
-            return Path(env_val.strip()).expanduser().resolve()
-    return resolve_canonical_config_dir(None)
+    return get_config_dir(config_dir, respect_plugins_env=True)
 
 
 def normalize_folder_uri(uri_or_path: Union[str, Path]) -> str:
@@ -95,20 +89,9 @@ def extract_project_folder_uris(payload: Dict[str, Any]) -> List[str]:
 
 def _run_git_query(workspace: Path, git_args: List[str]) -> Optional[str]:
     """Run a read-only local git query and return stripped stdout on exit 0."""
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(workspace), *git_args],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-        if proc.returncode == 0:
-            return proc.stdout.strip()
-    except (OSError, subprocess.SubprocessError) as exc:
-        _logger.debug("Git query %s failed in %s: %s", git_args, workspace, exc)
-    return None
+    from harness.utils.git import run_git_stdout
+
+    return run_git_stdout(git_args, cwd=workspace, timeout=5.0)
 
 
 def _detect_default_branch(workspace: Path) -> str:

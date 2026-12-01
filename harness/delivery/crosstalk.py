@@ -54,7 +54,9 @@ from harness.utils.context import get_active_conversation_id
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    from harness.utils.state import utc_now_iso
+
+    return utc_now_iso(strip_microseconds=True)
 
 
 def _fail_res(status: str, error: str, *, dry_run: bool = False, blocked: bool = False, sandbox_blocked: bool = False, **extra: Any) -> Dict[str, Any]:

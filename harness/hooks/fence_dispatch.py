@@ -242,7 +242,9 @@ def _classify_dispatched_subagents(
         summaries_db = eff_app / "conversation_summaries.db"
         if summaries_db.is_file():
             try:
-                conn = sqlite3.connect(f"file:{summaries_db.resolve()}?mode=ro", uri=True, timeout=0.2)
+                from harness.utils.sqlite import open_readonly_sqlite
+
+                conn = open_readonly_sqlite(summaries_db, timeout=0.2)
                 try:
                     cur = conn.execute(
                         "SELECT 1 FROM conversation_summaries WHERE parent_conversation_id = ? LIMIT 1",

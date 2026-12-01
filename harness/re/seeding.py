@@ -31,7 +31,9 @@ _LOOPBACK_IPV6_FAMILIES = frozenset({10, 24, 28, 30})
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    from harness.utils.state import utc_now_iso
+
+    return utc_now_iso()
 
 
 def ensure_db_schema_extended(conn: sqlite3.Connection) -> None:

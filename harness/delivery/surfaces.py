@@ -423,18 +423,9 @@ def sync_surfaces_impl(
 
 def resolve_canonical_config_dir(config_dir: Optional[Path] = None) -> Path:
     """Resolves canonical config directory respecting AGYIS_CONFIG_DIR/PSL_CONFIG_DIR."""
-    if config_dir is not None:
-        return Path(config_dir).expanduser().resolve()
-    env_cfg = os.environ.get("AGYIS_CONFIG_DIR") or os.environ.get("PSL_CONFIG_DIR")
-    if env_cfg and env_cfg.strip():
-        return Path(env_cfg.strip()).expanduser().resolve()
-    env_plugins = os.environ.get("AGYIS_PLUGINS_DIR") or os.environ.get("PSL_PLUGINS_DIR")
-    if env_plugins and env_plugins.strip():
-        pdir = Path(env_plugins.strip())
-        if pdir.parent.name == "plugins":
-            return pdir.parent.parent.resolve()
-        return (pdir.parent / "config").resolve()
-    return (Path.home() / ".gemini" / "config").resolve()
+    from harness.utils.context import get_config_dir
+
+    return get_config_dir(config_dir, respect_plugins_env=True)
 
 
 _resolve_canonical_config_dir = resolve_canonical_config_dir
