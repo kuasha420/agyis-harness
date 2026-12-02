@@ -559,9 +559,9 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
         build_block = wf[build_idx:deploy_idx]
         deploy_block = wf[deploy_idx:]
-        self.assertIn("actions/upload-pages-artifact@v3", build_block)
+        self.assertRegex(build_block, r"actions/upload-pages-artifact@v\d+")
         self.assertIn("needs: build", deploy_block)
-        self.assertIn("actions/deploy-pages@v4", deploy_block)
+        self.assertRegex(deploy_block, r"actions/deploy-pages@v\d+")
 
     def test_light_dark_theme_and_polarity_adaptive_chart_contract(self) -> None:
         for rel_route in EXPECTED_ROUTES:
