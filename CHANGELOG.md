@@ -17,6 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.6] - 2026-12-02
+
+### Stage 1 — Truthfulness, Public IP Scrub & Dead-Weight Purge
+- fix(metrics,docs): fix `+1`-byte trailing-`\n` SHA-256 bug in `pipeline/export_website_metrics.py`, sync `website/data/manifest.json` & `website/telemetry/index.html`, replace refuted `4/4` reasoning table in `docs/official-specs/custom-agents.md`, and reconcile `README.md` & `docs/taxonomy/empirical-baselines.md`
+- chore(ip-scrub,skills): scrub `purrfectsoft` / `Knot Mesh` / `knot` / `steamdeck` / `rog-ally` leaks from non-`server/` product surfaces, enforce Product-Skill Purity across `harness/skills/**` via `sync_check.py`, fix `harness/skills/pause/SKILL.md` YAML & `GROUP_PRESETS`, and clean `.gitignore` + tracked `matrix.json` symlink
+- chore(cleanup): delete 26 dead `scripts/*`, `harness/hooks/{state,exec_wrap}.py`, `pipeline/benchmark_reasoning.py`, `tests/test_output_compactor_hook.py` (+27 duplicate runs), stale `v1.0.0` root docs, and root `GLOBAL_AGENTS.md` (single physical SSOT in `harness/rules/GLOBAL_AGENTS.md`)
+
+### Stage 2 — Shared Core Utilities & `server/` Hardening
+- refactor(utils): add pure-stdlib `harness/utils/{sqlite,git}.py`, upgrade `harness/utils/{context,state,theme}.py` (`get_config_dir`, `atomic_write_bytes`, `utc_now_iso`, `fg_escape`, `emit_cli_error`), and migrate callers across `harness/`
+- fix(server,tests): harden `server/auth.py` (LRU-bounded `_TOKEN_CACHE`, fail-closed `PSL_GITHUB_ORG`) and `server/app.py` (lazy `_lifespan`, fail-closed CORS), scrub corporate/VPS defaults from `server/{Dockerfile,docker-compose.yml,deploy.sh,psl-telemetry-hub.service}`, and add `tests/test_utils_core.py` + `TestServerHardeningUnit` schema-parity tests
+
+### Stage 5 — Docs, Website SSOT & CI/CD Unification
+- feat(sync,website): add `harness/delivery/sync_check_site.py` (`build_website_surfaces_payload()`, raw-byte `manifest.json` / `overview.json` / `surfaces.json` parity), expand `sync_check.py` (doc surface-count parity + `GLOBAL_AGENTS.md` SSOT guard), hydrate `website/cognitive/cognitive.js` from `website/data/surfaces.json`, and update `v1.2.5` -> `v1.2.6` docs/site parity (`SessionStart`, `36` skills, CLI flags, scaled `80/160/320` step horizons)
+- ci(workflows): unify CI & Release via `.github/workflows/_verify.yml` (Python `3.12` + `3.14` matrix), upgrade `pages.yml`, and deduplicate `bug_report.yml` (`2,831` hermetic tests across `150` modules: `146` `tests/test_*.py` + `4` `tests/e2e/test_*.py`)
+
+---
+
 ## [1.2.5] - 2026-12-01
 
 ### Features & Architecture
@@ -706,7 +723,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.5...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.6...HEAD
+[1.2.6]: https://github.com/kuasha420/agyis-harness/compare/v1.2.5...v1.2.6
 [1.2.5]: https://github.com/kuasha420/agyis-harness/compare/v1.2.4...v1.2.5
 [1.2.4]: https://github.com/kuasha420/agyis-harness/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/kuasha420/agyis-harness/compare/v1.2.2...v1.2.3

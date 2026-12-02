@@ -10,7 +10,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Binary Entrypoint**: `agyis` (Primary) / `psl` (Deprecated Alias) / `python3 -m harness.cli`  
-**Last Updated**: 2026-12-01 (`v1.2.5`)  
+**Last Updated**: 2026-12-02 (`v1.2.6`)  
 
 ---
 

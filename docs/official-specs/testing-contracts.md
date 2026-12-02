@@ -9,7 +9,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Scope**: Project-Internal Test Standards & Product-Delivered Testing Invariants  
-**Last Updated**: 2026-12-01 (`v1.2.5`)  
+**Last Updated**: 2026-12-02 (`v1.2.6`)  
 
 ---
 
