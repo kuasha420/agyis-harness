@@ -6,7 +6,7 @@
 # Agyis Harness — Developer & Architecture Guide
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
-**Version**: `1.2.5` (`2026-12-01`)  
+**Version**: `1.2.6` (`2026-12-02`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---
@@ -89,9 +89,9 @@ Authoritative flags, sub-actions, and platform boundaries live in [`cli-palette.
 | `psl-output-compactor` | `PostToolUse` | [`output_compactor_hook.py`](../harness/hooks/output_compactor_hook.py) | `compactor` |
 | `psl-stop-verification-fence` | `PreToolUse`, `PostToolUse`, `Stop` | [`completion_fence_hook.py`](../harness/hooks/completion_fence_hook.py) | `verification-fence`, `post-verification-fence` |
 | `psl-token-proximity-guard` | `PreToolUse` | [`token_proximity_guard.py`](../harness/hooks/token_proximity_guard.py) | `token-proximity` |
-| `psl-compaction-advisory` | `PreInvocation` | [`pre_invocation_hook.py`](../harness/hooks/pre_invocation_hook.py) | `pre-invocation` |
+| `psl-compaction-advisory` | `PreInvocation`, `SessionStart` | [`pre_invocation_hook.py`](../harness/hooks/pre_invocation_hook.py) | `pre-invocation` |
 
-All hooks fail open on malformed stdin. Full protojson payload contracts, scaled thresholds (`256k` / **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`) `512k`** / `1M` windows at `70%` amber / `90%` red, `80`-step soft checkpoint horizon, nested `systemMessage` payloads, and `PostToolUse` `overwriteResult`), and state machine rules live in [`lifecycle-hooks.md`](official-specs/lifecycle-hooks.md) and [`platform-surface-mapping.md`](official-specs/platform-surface-mapping.md).
+All hooks fail open on malformed stdin. Full protojson payload contracts, scaled thresholds (`256k` / **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`) `512k`** / `1M` windows at `70%` amber / `90%` red, window-scaled `80`/`160`/`320` soft checkpoint step horizon, nested `systemMessage` payloads, and `PostToolUse` `overwriteResult`), and state machine rules live in [`lifecycle-hooks.md`](official-specs/lifecycle-hooks.md) and [`platform-surface-mapping.md`](official-specs/platform-surface-mapping.md).
 
 ---
 
@@ -116,9 +116,9 @@ All hooks fail open on malformed stdin. Full protojson payload contracts, scaled
 ```bash
 ./agyis test                         # Full hermetic suite (sub-second component modules)
 agyis test --diff                    # Diff-aware tests vs working tree (--affected, --pkg)
-agyis audit aff                      # Layer boundaries, DAG acyclicity, external assets, bounded caches
+agyis audit aff --tests              # Layer boundaries, DAG acyclicity, external assets & test AFF
 agyis doctor                         # 3-tier runtime matrix, 8 hook runner checks, port 5432, symlinks
-agyis doctor --anti-synthetic        # Detect tautological / synthetic tests
+agyis verify --anti-synthetic        # Detect tautological / synthetic tests (SM001-SM006)
 agyis verify --spec                  # Cleanroom specs (4 specifications in docs/specs/)
 agyis agents validate --json         # Validate legacy workspace .md schemas & audit #1890 quota tax
 agyis rules --lint                   # Agent rule echo & formatting audit

@@ -526,7 +526,7 @@ To resolve the frictions documented in Issues #44 and #45, the four primary life
   1. Add `"rea"` to `USER_TOOLCHAINS` in `harness/hooks/command_safety_hook.py`:
      ```python
      USER_TOOLCHAINS = (
-         "agyis", "psl", "knot", "uv", "pnpm", "npm", "npx", "cargo", "rustc",
+         "agyis", "psl", "uv", "pnpm", "npm", "npx", "cargo", "rustc",
          "pytest", "ruff", "black", "mypy", "flake8", "tsc", "rea",
      )
      ```

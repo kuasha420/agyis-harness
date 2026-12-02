@@ -183,7 +183,7 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
     p_skills = subparsers.add_parser("skills", help="List, inspect, and synchronize modular product skills")
     p_skills.add_argument("name", nargs="?", default=None, help="Name of specific skill to view or sync")
     p_skills.add_argument("--sync", action="store_true", help="Sync skills to .agents/skills")
-    p_skills.add_argument("--group", "-g", type=str, default=None, help="Sync skills by group preset (stack, testing, runners, ops, workstation, workflow, ladder, resilience, continuity, re, cleanroom)")
+    p_skills.add_argument("--group", "-g", type=str, default=None, help="Sync skills by group preset (stack, testing, runners, ops, workstation, workflow, ladder, resilience, continuity, pause-resume, re, cleanroom)")
     p_skills.add_argument("--stack", "-s", type=str, default=None, help="Sync skills tailored for stack preset (python, typescript, rust, go, systems, shell, auto)")
     p_skills.add_argument("--skills", type=str, default=None, help="Comma-separated skill names to sync")
     p_skills.add_argument("--override", action="store_true", help="Force overwrite existing skill files")
@@ -502,7 +502,7 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
         "--upstream-remote",
         type=str,
         default=None,
-        help="Explicit upstream canonical remote name (e.g. upstream, canonical, purrfectsoft)",
+        help="Explicit upstream canonical remote name (e.g. upstream, canonical)",
     )
     p_onboard.add_argument(
         "--base-branch",

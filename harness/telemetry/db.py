@@ -16,49 +16,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 
-def get_db_connection(
-    db_file: Union[str, Path],
-    timeout: float = 30.0,
-    row_factory: bool = True,
-    read_only: bool = False,
-) -> sqlite3.Connection:
-    """Connect to SQLite database with WAL mode (for writers) or URI ?mode=ro (for readers).
-
-    Parameters:
-        db_file: Path to SQLite database file
-        timeout: SQLite connection timeout in seconds (default: 30.0)
-        row_factory: Whether to set conn.row_factory to sqlite3.Row (default: True)
-        read_only: If True, opens file in read-only URI mode (?mode=ro) without WAL write pragma.
-    """
-    path_str = str(db_file)
-    if read_only and path_str != ":memory:":
-        resolved = Path(path_str).resolve()
-        wal_path = Path(f"{resolved}-wal")
-        has_nonempty_wal = wal_path.exists() and wal_path.stat().st_size > 0
-        db_unwritable = resolved.exists() and (
-            (resolved.stat().st_mode & 0o222) == 0 or not os.access(resolved, os.W_OK)
-        )
-        dir_unwritable = not os.access(resolved.parent, os.W_OK)
-        is_immutable = resolved.exists() and (db_unwritable or dir_unwritable) and not has_nonempty_wal
-        query = "?mode=ro&immutable=1" if is_immutable else "?mode=ro"
-        uri = f"{resolved.as_uri()}{query}"
-        conn = sqlite3.connect(uri, timeout=timeout, uri=True)
-        if row_factory:
-            conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA query_only = ON")
-        conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
-        return conn
-
-    if path_str != ":memory:":
-        Path(path_str).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path_str, timeout=timeout)
-    if row_factory:
-        conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
-    conn.execute("PRAGMA synchronous = NORMAL")
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+from harness.utils.sqlite import get_db_connection
 
 
 def prune_historical_tool_arguments(

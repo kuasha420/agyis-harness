@@ -65,10 +65,9 @@ _EXTRA_IGNORED_DIRS = {"public", "dist-scripts", "out", ".out", "coverage"}
 
 def _find_git_root(resolved_base: Path) -> Optional[Path]:
     """Return nearest ancestor directory containing .git, else None."""
-    for cand in (resolved_base, *resolved_base.parents):
-        if (cand / ".git").exists():
-            return cand
-    return None
+    from harness.utils.git import find_git_root
+
+    return find_git_root(resolved_base)
 
 
 def filter_gitignored_paths(base_dir: Path, paths: List[Path]) -> List[Path]:

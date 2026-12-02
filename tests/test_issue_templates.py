@@ -241,15 +241,16 @@ class TestIssueTemplates(unittest.TestCase):
         self.assertFalse(ids["antigravity_ide_version"].get("validations", {}).get("required", False))
 
     def test_bug_report_ac3_host_swe_toolchain_fields(self) -> None:
-        """AC-3: Structured optional fields for host SWE toolchain dependencies."""
+        """AC-3: Consolidated optional field for host SWE toolchain dependencies."""
         data = parse_yaml_simple((TEMPLATE_DIR / "bug_report.yml").read_text(encoding="utf-8"))
         body = data.get("body", [])
         ids = {item.get("id"): item for item in body if isinstance(item, dict)}
 
-        for field_id in ("python_version", "node_package_manager", "vcs_tooling", "rea_tooling"):
-            self.assertIn(field_id, ids, f"Field '{field_id}' missing from bug_report.yml")
-            self.assertEqual(ids[field_id].get("type"), "input")
-            self.assertFalse(ids[field_id].get("validations", {}).get("required", False))
+        self.assertIn("host_toolchain_versions", ids, "Field 'host_toolchain_versions' missing from bug_report.yml")
+        self.assertEqual(ids["host_toolchain_versions"].get("type"), "input")
+        self.assertFalse(ids["host_toolchain_versions"].get("validations", {}).get("required", False))
+        for redundant_id in ("python_version", "node_package_manager", "vcs_tooling", "rea_tooling"):
+            self.assertNotIn(redundant_id, ids)
 
     def test_bug_report_ac4_reproduction_repo_field(self) -> None:
         """AC-4: Optional/recommended field for reference codebase or reproduction repository."""

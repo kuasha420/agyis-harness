@@ -48,7 +48,9 @@ _DAEMON_READ_TIMEOUT_S = 10.0
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    from harness.utils.state import utc_now_iso
+
+    return utc_now_iso()
 
 
 def _reject_symlink(path: Path) -> None:
@@ -57,25 +59,9 @@ def _reject_symlink(path: Path) -> None:
 
 
 def _atomic_write_text(target: Path, content: str) -> None:
-    _reject_symlink(target)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_name: Optional[str] = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as tmp_f:
-            tmp_name = tmp_f.name
-            tmp_f.write(content)
-        os.replace(tmp_name, target)
-    except OSError:
-        if tmp_name:
-            Path(tmp_name).unlink(missing_ok=True)
-        raise
+    from harness.utils.state import atomic_write_text
+
+    atomic_write_text(target, content, reject_symlink=True)
 
 
 def _read_line_with_timeout(stream: IO[str], timeout_s: float = _DAEMON_READ_TIMEOUT_S) -> Optional[str]:

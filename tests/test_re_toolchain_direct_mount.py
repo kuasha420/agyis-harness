@@ -858,7 +858,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
             def close(self):
                 self._inner.close()
 
-        with patch("harness.re.registry.sqlite3.connect", side_effect=lambda *a, **kw: _StreamingConnProxy(real_connect(*a, **kw))):
+        with patch("sqlite3.connect", side_effect=lambda *a, **kw: _StreamingConnProxy(real_connect(*a, **kw))):
             binaries = _read_registered_binaries(dr)
 
         self.assertEqual(len(binaries), MAX_BINARIES_PER_DIRTYROOM)

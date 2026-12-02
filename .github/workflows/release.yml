@@ -24,8 +24,13 @@ permissions:
   contents: write
 
 jobs:
+  verify:
+    name: Pre-Release Hermetic Verification
+    uses: ./.github/workflows/_verify.yml
+
   release:
     name: Build & Publish Release
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -82,94 +87,19 @@ jobs:
             exit 1
           fi
 
-          TAG="$TAG" uv run --frozen python3 - <<'PY'
-          import os
-          import re
-          import sys
-          import tomllib
+          uv run --frozen python3 -m harness.cli release check --version "$TAG" --include-site
 
-          tag = os.environ["TAG"].strip()
-          with open("pyproject.toml", "rb") as f:
-              pyproject_version = str(tomllib.load(f)["project"]["version"]).strip()
-
-          def normalize_pep440(raw: str) -> str:
-              cleaned = raw.strip()
-              if cleaned.startswith(("v", "V")):
-                  cleaned = cleaned[1:]
-              try:
-                  from packaging.version import Version
-                  return str(Version(cleaned))
-              except ImportError:
-                  s = cleaned.lower()
-                  s = re.sub(r"[._-]+(alpha|a)[._-]*", "a", s)
-                  s = re.sub(r"[._-]+(beta|b)[._-]*", "b", s)
-                  s = re.sub(r"[._-]+rc[._-]*", "rc", s)
-                  s = re.sub(r"[._-]+dev[._-]*", ".dev", s)
-                  return s
-
-          try:
-              from packaging.version import InvalidVersion, Version
-              Version(tag[1:])
-          except ImportError:
-              pass
-          except InvalidVersion as exc:
-              print(f"::error::Tag '{tag}' is not a valid PEP 440 version: {exc}", file=sys.stderr)
-              sys.exit(1)
-
-          norm_tag = normalize_pep440(tag)
-          norm_proj = normalize_pep440(pyproject_version)
-          if norm_tag != norm_proj:
-              print(
-                  f"::error::Tag '{tag}' (normalized '{norm_tag}') does not match "
-                  f"pyproject.toml [project].version '{pyproject_version}' (normalized '{norm_proj}').",
-                  file=sys.stderr,
-              )
-              sys.exit(1)
-
-          from pathlib import Path
-          from harness.delivery.changelog import normalize_changelog_version, parse_changelog_document
-
-          changelog_path = Path("CHANGELOG.md")
-          if not changelog_path.is_file():
-              print("::error::CHANGELOG.md is missing.", file=sys.stderr)
-              sys.exit(1)
-          _, changelog_sections, _ = parse_changelog_document(changelog_path.read_text(encoding="utf-8"))
-          expected_changelog_ver = normalize_changelog_version(tag)
-          if expected_changelog_ver not in changelog_sections:
-              print(
-                  f"::error::CHANGELOG.md is missing required release section "
-                  f"'## [{expected_changelog_ver}]' for tag '{tag}'.",
-                  file=sys.stderr,
-              )
-              sys.exit(1)
-
-          is_pre = bool(re.search(r"(rc|alpha|beta|dev)", tag, re.IGNORECASE))
-          try:
-              from packaging.version import Version
-              v_obj = Version(tag[1:])
-              if v_obj.is_prerelease or v_obj.is_devrelease:
-                  is_pre = True
-          except ImportError:
-              pass
-
-          github_output = os.environ.get("GITHUB_OUTPUT")
-          if github_output:
-              with open(github_output, "a", encoding="utf-8") as out:
-                  out.write(f"tag={tag}\n")
-                  out.write(f"is_prerelease={'true' if is_pre else 'false'}\n")
-          print(f"Resolved tag={tag} (pyproject={pyproject_version}, is_prerelease={is_pre})")
-          PY
-
-      - name: Run pre-build CI verification gates
-        run: |
-          set -euo pipefail
-          uv run --frozen python3 -m harness.cli verify --spec
-          uv run --frozen python3 -m harness.cli agents validate --json
-          uv run --frozen python3 -m harness.cli rules --lint
-          uv run --frozen python3 -m harness.cli audit aff
-          uv run --frozen python3 -m harness.cli audit sync-check --include-site
-          uv run --frozen python3 -m harness.cli doctor --anti-synthetic --test-path tests
-          uv run --frozen python3 -m harness.cli test
+          IS_PRE="false"
+          if [[ "$TAG" =~ (rc|alpha|beta|dev) ]]; then
+            IS_PRE="true"
+          fi
+          if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+            {
+              echo "tag=$TAG"
+              echo "is_prerelease=$IS_PRE"
+            } >> "$GITHUB_OUTPUT"
+          fi
+          echo "Resolved tag=$TAG (is_prerelease=$IS_PRE)"
 
       - name: Build wheel and source distribution
         run: |
@@ -267,10 +197,10 @@ jobs:
               if leaked_agents_dir:
                   raise SystemExit(f"{archive_label} leaked .agents/ entries: {leaked_agents_dir}")
 
-          for req_whl in ("harness/plugin.json", "harness/assets/logo.svg", "harness/GLOBAL_AGENTS.md"):
+          for req_whl in ("harness/plugin.json", "harness/assets/logo.svg"):
               if req_whl not in whl_names:
                   raise SystemExit(f"Wheel missing required asset: {req_whl}")
-          for req_sdist in ("plugin.json", "assets/logo.svg", "GLOBAL_AGENTS.md"):
+          for req_sdist in ("plugin.json", "assets/logo.svg"):
               if req_sdist not in sdist_names:
                   raise SystemExit(f"Sdist missing required asset: {req_sdist}")
 
@@ -279,80 +209,6 @@ jobs:
               f"(0 custom agent markdown files, 9 specialist-roles playbooks), plugin.json, assets/logo.svg, zero .agents/ leaks."
           )
           PY
-
-      - name: Smoke-test installed wheel in isolated environment
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          WHL_FILES=(dist/agyis_harness-*.whl)
-          test "${#WHL_FILES[@]}" -eq 1
-          ABS_WHL="$(realpath "${WHL_FILES[0]}")"
-          TMP_SMOKE="$(mktemp -d)"
-          trap 'rm -rf "$TMP_SMOKE"' EXIT
-          cd "$TMP_SMOKE"
-          uv run --no-project --isolated --with "$ABS_WHL" python3 - <<'PY'
-          import importlib.resources as ir
-          from pathlib import Path
-          import harness
-          from harness.agents import resolve_agent_name
-
-          assert "site-packages" in str(Path(harness.__file__).resolve()), harness.__file__
-          assert resolve_agent_name("builder") == "builder"
-          assert resolve_agent_name("agyis_builder") == "builder"
-          assert (ir.files("harness.gui.assets") / "hud.js").is_file()
-          assert (ir.files("harness.hooks") / "hooks.json").is_file()
-          assert (ir.files("harness.runtime") / "matrix.json").is_file()
-          assert not [p for p in ir.files("harness.agents").iterdir() if p.name.endswith(".md")]
-          assert (ir.files("harness.skills") / "specialist-roles" / "SKILL.md").is_file()
-          assert (ir.files("harness.skills") / "specialist-roles" / "references" / "builder.md").is_file()
-          assert (ir.files("harness.skills") / "cockpit-director" / "SKILL.md").is_file()
-          assert (ir.files("harness.skills") / "subagent-router" / "SKILL.md").is_file()
-          assert (ir.files("harness.skills") / "subagent-ladder" / "SKILL.md").is_file()
-          assert (ir.files("harness") / "plugin.json").is_file()
-          assert (ir.files("harness") / "assets" / "logo.svg").is_file()
-          assert (ir.files("harness.assets") / "logo.svg").is_file()
-          print("Isolated wheel importlib.resources verification passed.")
-          PY
-          uv run --no-project --isolated --with "$ABS_WHL" agyis --version
-
-          uv venv "$TMP_SMOKE/venv" --python 3.12
-          uv pip install --python "$TMP_SMOKE/venv/bin/python" "$ABS_WHL"
-          SAMPLE_REPO="$TMP_SMOKE/sample-repo"
-          mkdir -p "$SAMPLE_REPO/pkg" "$SAMPLE_REPO/tests"
-          git -C "$SAMPLE_REPO" init -q
-          cat > "$SAMPLE_REPO/pkg/__init__.py" <<'EOF'
-          """Sample Python package."""
-          def add(a: int, b: int) -> int:
-              """Return sum."""
-              return a + b
-          EOF
-          cat > "$SAMPLE_REPO/tests/test_sample.py" <<'EOF'
-          from pathlib import Path
-          import sys
-          import unittest
-
-          sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-          from pkg import add
-
-          class SampleTest(unittest.TestCase):
-              def test_add(self) -> None:
-                  self.assertEqual(add(2, 3), 5)
-          EOF
-          export HOME="$TMP_SMOKE/home"
-          export AGYIS_CONFIG_DIR="$TMP_SMOKE/cfg"
-          export PSL_HARNESS_STATE_DIR="$TMP_SMOKE/state"
-          mkdir -p "$HOME" "$AGYIS_CONFIG_DIR" "$PSL_HARNESS_STATE_DIR"
-          cd "$SAMPLE_REPO"
-          "$TMP_SMOKE/venv/bin/agyis" --version
-          "$TMP_SMOKE/venv/bin/agyis" audit aff
-          "$TMP_SMOKE/venv/bin/agyis" init --yes --stack python
-          "$TMP_SMOKE/venv/bin/agyis" test
-          if "$TMP_SMOKE/venv/bin/agyis" audit inventory 2>"$TMP_SMOKE/audit_err.log"; then
-            echo "::error::Expected pipeline-only audit stage to exit non-zero in wheel distribution"
-            exit 1
-          fi
-          grep -q "source checkout" "$TMP_SMOKE/audit_err.log"
-          echo "Release isolated wheel end-to-end smoke test passed."
 
       - name: Generate conventional release notes
         env:

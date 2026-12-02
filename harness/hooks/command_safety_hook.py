@@ -65,7 +65,7 @@ DANGEROUS_PATTERNS = [
     r"\bmkfs\b", r"\bdd\s+if=.*?of=/dev/[sh]d[a-z]\b",
 ]
 INTERACTIVE_COMMANDS = ["nano", "vim", "vi", "emacs", "less", "more", "top", "htop", "glances"]
-USER_TOOLCHAINS = ("agyis", "psl", "knot", "uv", "pnpm", "npm", "npx", "cargo", "rustc", "pytest", "ruff", "black", "mypy", "flake8", "tsc", "rea")
+USER_TOOLCHAINS = ("agyis", "psl", "uv", "pnpm", "npm", "npx", "cargo", "rustc", "pytest", "ruff", "black", "mypy", "flake8", "tsc", "rea")
 USER_TOOLCHAIN_REGEX = re.compile(
     r"(?:^|[;&|]\s*|\b(?:sudo|xargs|nohup|exec|env|time|command)(?:\s+-[^\s]+)*\s+)"
     r"(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"[^\"]*\"|[^\s]*)\s+)*"

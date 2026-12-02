@@ -30,7 +30,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify required static routes and data bundles
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify required static routes, data bundles, and site SSOT
         run: |
           test -f website/index.html
           test -f website/telemetry/index.html
@@ -39,10 +44,13 @@ jobs:
           test -f website/brand/index.html
           test -f website/data/manifest.json
           test -f website/data/overview.json
+          test -f website/data/surfaces.json
           test -f website/data/eras.json
           test -f website/data/models.json
           test -f website/data/fleet_and_team.json
           test -f website/data/deep_metrics.json
+          python3 -m harness.cli audit sync-check --include-site
+          python3 -m unittest tests/test_website_routes_and_sync.py
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5

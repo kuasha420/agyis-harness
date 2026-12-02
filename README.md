@@ -8,9 +8,9 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.34-4285F4.svg)](https://antigravity.google)
 [![Models](https://img.shields.io/badge/Models-Gemini_4_Ready_(512k%2F1M)-8E75B2.svg)](docs/specs/antigravity_v2_34_compatibility_inventory.md)
-[![Version](https://img.shields.io/badge/Version-v1.2.5-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.5)
+[![Version](https://img.shields.io/badge/Version-v1.2.6-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.6)
 [![CI](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Tests-2848_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-2831_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-1B4DFF.svg)](https://kuasha420.github.io/agyis-harness/)
 
@@ -39,8 +39,8 @@ Antigravity agents powered by the **Gemini 4 model family (`gemini-4-neon`, `gem
 
 | Friction Point | What Breaks in Raw Agent Sessions | How Agyis Deterministically Solves It |
 | :--- | :--- | :--- |
-| **Output Flooding** | Long command dumps saturate context toward the degradation cliff (`45.9x` error / `32.0x` intervention surge in `200k+` trajectories). | **Smart `PostToolUse` Compactor (`overwriteResult`)** compacts succeeding `run_command` outputs `>2KB` and `read_file` outputs `>32KB` while keeping failing commands (`exitCode != 0` / `error`) **100% verbatim** (`39.69%` volume / `21.31%` context saved). |
-| **Terminal False Panics** | `run_command` errors (`4.54%` failure rate across `101,940` calls; `19.24%` of Exit `1` failures from benign `grep`/`diff` probes) plus pager/shim hangs. | **Command Safety Guard** normalizes eager/lazy MCP args, enforces `PAGER=cat` & `SYSTEMD_PAGER=cat`, promotes fragile multi-line inline scripts, and guards `/swarm` pause states. |
+| **Output Flooding** | Long command dumps saturate context toward the degradation cliff (`45.9x` error / `32.0x` intervention surge in `200k+` trajectories). | **Smart `PostToolUse` Compactor (`overwriteResult`)** compacts succeeding `run_command` outputs `>2KB` and `read_file` outputs `>32KB` while keeping failing commands (`exitCode != 0` / `error`) **100% verbatim** (`58.3%` `>2KB` output savings in the `3,856`-session Gate 0 corpus; `39.69%` volume / `21.31%` context saved in the `N=1,734` pre-GA audit). |
+| **Terminal False Panics** | `run_command` errors (`4.54%` failure rate across `101,940` calls; `20.11%` of Exit `1` probes in the `3,856`-session Gate 0 corpus / `19.24%` in the `N=1,734` pre-GA audit from benign `grep`/`diff` probes) plus pager/shim hangs. | **Command Safety Guard** normalizes eager/lazy MCP args, enforces `PAGER=cat` & `SYSTEMD_PAGER=cat`, promotes fragile multi-line inline scripts, and guards `/swarm` pause states. |
 | **Runaway Loops** | Agents repeat failing tool calls or identical searches (`21,410` loop candidates observed across `1,734` sessions). | **Anti-Loop Breaker** tracks canonical `v2.34` tools (`read_file`, `write_file`, `edit_file`, `swarm`, `run_workflow`), denies 3+ identical consecutive calls, and blocks background log-polling loops. |
 | **Premature Completion** | Agents declare tasks "complete" with failing tests, unverified specs, or read-only roles mutating files via shell. | **Phase-Aware Completion Fence & Q5 Shell Guard** halts termination until native tests (`code_dirty`) or cleanroom specs (`spec_dirty`) verify, and blocks mutating shell commands for review/planning/auditor roles. |
 | **Prompt Token Bloat** | Workspaces duplicate global skills in `.agents/skills/`, wasting ~4,500 tokens on every turn. | **Single-Source Skill & Rule Deduplication** purges shadowed skills and duplicate global rules across the 3-tier hierarchy, keeping workspaces ultra-lean. |
@@ -218,7 +218,7 @@ agyis remote triage <host>       # Compact (<2KB) multi-system health report
 agyis sync                       # Bi-directional telemetry synchronization
 agyis sync --service {install,status,start,stop,uninstall} # Background sync systemd user daemon
 agyis auth <login|status|logout> # GitHub organization telemetry authentication
-agyis audit [stage]              # Empirical telemetry mining, AFF audit (`aff`) & Gate 2 (`certify`)
+agyis audit [stage]              # Empirical telemetry mining, AFF (`aff --tests`), DB integrity & Gate 2 (`certify`)
 
 # 📦 Release Automation, GUI & Deployment
 agyis release bump <ver> [--dry-run|--apply] # Atomic SemVer bump across manifests, lockfile, OG card, site & docs
@@ -242,7 +242,7 @@ Agyis declares **7** registration blocks in [`hooks.json`](hooks.json) (symlink 
 4. **`psl-stop-verification-fence` (`PreToolUse`, `PostToolUse`, `Stop`)**: Tracks decoupled `code_dirty` vs `spec_dirty` via `verification-fence` and `post-verification-fence`; inspects `hookEventName` and `payload["error"]`, honors `StopHookArgs.continuationActive`, verifies native `invoke_subagent` / `run_workflow` / swarm dispatch Stop-Gate truth, and clears on `agyis test` or `agyis verify --spec`.
 5. **`psl-anti-drift-guard` (`PreToolUse`)**: Enforces plan boundaries (uppercase `Path`/`Content`/`Replacement`), `#93` anti-clobber & append-only checks, Native Plan-Mode Lock (`ADR-031A`), read-only Auditor write-blocks, and the Q5 read-only shell mutation guard for Turn-0 pinned roles (`[AGYIS-ROLE: reviewer|planner|coordinator|auditor|investigator]`).
 6. **`psl-token-proximity-guard` (`PreToolUse`)**: Monitors active-checkpoint token accumulation with dynamic scaling across **`256k` / `512k` / `1M`** context windows in read-only SQLite URI mode (honoring `ANTIGRAVITY_APP_DATA_DIR`).
-7. **`psl-compaction-advisory` (`PreInvocation`)**: Pins session roles, tracks the window-scaled soft checkpoint step horizon (`256k -> 80`, `512k -> 160`, `1M -> 320`), auto-saves CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`, and emits `v2.34.0` nested `systemMessage` advisories (`ADR-033`).
+7. **`psl-compaction-advisory` (`PreInvocation`, `SessionStart`)**: Pins session roles, tracks the window-scaled soft checkpoint step horizon (`256k -> 80`, `512k -> 160`, `1M -> 320`), auto-saves CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`, and emits `v2.34.0` nested `systemMessage` advisories (`ADR-033`).
 
 > Full schema & event contract: 👉 **[docs/official-specs/lifecycle-hooks.md](docs/official-specs/lifecycle-hooks.md)**
 
@@ -272,7 +272,7 @@ Agyis declares **7** registration blocks in [`hooks.json`](hooks.json) (symlink 
 
 Agyis Harness is grounded in reconciled empirical audits (`data/*.json`, `website/data/*.json`, and read-only `data/telemetry.db` — canonical Gate 0 snapshot `2026-05-24`–`2026-11-25`: **3,856 sessions (`3,552` IDE / `304` CLI), 742,273 steps, 405,666 deduplicated tool calls (`256,841` duplicate rows repaired), 13,128 tool errors (`3.24%`), 7,056 interventions (`1.83/sess`), 92 titan sessions (`236,861` steps / `31.9%`), 12 chronological eras, `58.3%` `>2KB` output compaction savings (`0` failure-preservation violations)**):
 
-> **Corpus Provenance**: The audited Gate 0 corpus (`3,856` sessions spanning `2026-05-24`–`2026-11-25`) reflects historical Antigravity engineering trajectories collected on the author's local workstation corpus rather than third-party opt-in telemetry; `agyis-harness` itself performs zero background upload without explicit operator opt-in and GitHub authentication.
+> **Corpus Provenance**: The audited Gate 0 corpus (`3,856` sessions spanning `2026-05-24`–`2026-11-25`) combines `3,460` founder multi-device personal captures (`@kuasha420` + `local`) and `396` voluntary, client-side-redacted Purrfect Software Limited (PSL) team submissions routed via the open-source `server/` code in this repository; `agyis-harness` performs zero third-party SaaS analytics or background upload without explicit operator opt-in and GitHub authentication.
 
 <details>
 <summary><strong>Click to expand reconciled empirical baseline metrics</strong></summary>
@@ -296,13 +296,14 @@ Full reconciled tables and Issue #83 Route A/B/C scorecards:
 
 ## 🧪 Verification & Testing Contract
 
-All **2,848** unit, integration, and contract tests across **150 modules** (`146` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
+All **2,831** unit, integration, and contract tests across **150 modules** (`146` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
 
 ```bash
 ./agyis test                         # Full hermetic suite (~24s; sub-second component modules)
 python3 -m harness.cli verify --spec # Verify 4 cleanroom RE specifications in docs/specs/
-python3 -m harness.cli audit aff     # Enforce Product/Project isolation, DAG acyclicity & PSL-INV-008 (100/100)
-python3 -m harness.cli audit sync-check # Verify manifest, live test counts, tool catalog & empirical parity
+python3 -m harness.cli verify --anti-synthetic # Audit tests for anti-synthetic smells (SM001-SM006)
+python3 -m harness.cli audit aff --tests # Enforce Product/Project isolation, DAG acyclicity & test AFF (100/100)
+python3 -m harness.cli audit sync-check --include-site # Verify manifest, live test counts, tool catalog & site parity
 python3 -m harness.cli agents --json      # Inspect 9 1x-quota role playbooks (0 custom .md agents shipped)
 python3 -m harness.cli rules --lint  # Verify agent rules & zero echo duplication
 ```
@@ -314,8 +315,8 @@ python3 -m harness.cli rules --lint  # Verify agent rules & zero echo duplicatio
 
 ## 🗺️ Master Roadmap & Architectural Horizons
 
-- **Horizon 0 & 1 (Completed — `v1.0.0` GA -> `v1.2.5` Uplift)**: Empirical taxonomy (`3,856`-session Gate 0 corpus), **PSL Invariant Codex v2** (`PSL-INV-001`–`008` + `PSL-RE-001`), **7** lifecycle hook blocks (**8** runner checks), **32**-command CLI suite (`33` parser entries incl. `summarize`, `crosstalk`, `project`, `release` & `changelogs`), **36** modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause` & `resume`), **0** shipped custom `.md` agents / **9** skill & prompt-template role playbooks (`1x` standard quota via built-in `self`/`research`, superseding the `8` custom `.md` personas per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)), strict `exa.hooks_pb` wire compatibility, Option-B checkpoint ConnectRPC Trajectory HUD (`v2.36.0` `conversation-view` parity, `max_inline=8`/`8 MB` bounds, `systemd 262` `--service restart`) & `:40624` playback parity, Orbital Aegis 5-route Light/Dark `2.5D` showcase, ELF/PE cleanroom RE tooling, **29/29** Antigravity `v2.34.0` / Gemini 4 compatibility drifts resolved, hardened sync-daemon/COPY/launcher stability (`#119`–`#121`), CPython `3.14` recommended runtime, slim Prettier-clean `AGENTS.md` injection (`v1.0.x` post-fence strip), non-mutating `.agyis/test_manifest.json` + privacy-shielded `/onboard` issue reporting (`onboard_report.py`, `onboard_preflight.html`), Wave 2 `agyis status --widget`, `agyis project {list,ensure --update}`, post-compaction root coordinator continuity, ranged streaming `/summarize`, Wave 3 UX polish (`16/16` skills), Issue `#88` (`verify --anti-synthetic`, `audit aff --tests`, `SM006`), and CI/release wheel publishing.
-- **Horizon 2 (Post-`v1.2.5`)**: Deferred `ADR-029` Spatial Terminal Multiplexing, Cross-Node Swarm & Publication, and RE & Audit Hardening.
+- **Horizon 0 & 1 (Completed — `v1.0.0` GA -> `v1.2.6` Uplift)**: Empirical taxonomy (`3,856`-session Gate 0 corpus), **PSL Invariant Codex v2** (`PSL-INV-001`–`008` + `PSL-RE-001`), **7** lifecycle hook blocks (**8** runner checks), **32**-command CLI suite (`33` parser entries incl. `summarize`, `crosstalk`, `project`, `release` & `changelogs`), **36** modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause` & `resume`), **0** shipped custom `.md` agents / **9** skill & prompt-template role playbooks (`1x` standard quota via built-in `self`/`research`, superseding the `8` custom `.md` personas per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)), strict `exa.hooks_pb` wire compatibility, Option-B checkpoint ConnectRPC Trajectory HUD (`v2.36.0` `conversation-view` parity, `max_inline=8`/`8 MB` bounds, `systemd 262` `--service restart`) & `:40624` playback parity, Orbital Aegis 5-route Light/Dark `2.5D` showcase, ELF/PE cleanroom RE tooling, **29/29** Antigravity `v2.34.0` / Gemini 4 compatibility drifts resolved, hardened sync-daemon/COPY/launcher stability (`#119`–`#121`), CPython `3.14` recommended runtime, slim Prettier-clean `AGENTS.md` injection (`v1.0.x` post-fence strip), non-mutating `.agyis/test_manifest.json` + privacy-shielded `/onboard` issue reporting (`onboard_report.py`, `onboard_preflight.html`), Wave 2 `agyis status --widget`, `agyis project {list,ensure --update}`, post-compaction root coordinator continuity, ranged streaming `/summarize`, Wave 3 UX polish (`16/16` skills), Issue `#88` (`verify --anti-synthetic`, `audit aff --tests`, `SM006`), and CI/release wheel publishing.
+- **Horizon 2 (Post-`v1.2.6`)**: Deferred `ADR-029` Spatial Terminal Multiplexing, Cross-Node Swarm & Publication, and RE & Audit Hardening.
 
 👉 **[roadmap.md](roadmap.md)** | **[CHANGELOG.md](CHANGELOG.md)** | **[docs/taxonomy/project-ledger.md](docs/taxonomy/project-ledger.md)** | **[docs/adr/README.md](docs/adr/README.md)**
 

@@ -157,56 +157,33 @@ def filter_non_harness_untracked(
 
 def resolve_explicit_base_branch(ws: Path, base_branch: str) -> Optional[str]:
     """Resolve explicit `--base-branch` against local branch or `origin/<branch>`."""
+    from harness.utils.git import run_git
+
     for candidate in (base_branch, f"origin/{base_branch}"):
-        proc = subprocess.run(
-            ["git", "rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}"],
-            cwd=ws,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=10,
-            check=False,
-        )
-        if proc.returncode == 0:
+        proc = run_git(["rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}"], cwd=ws, timeout=10.0)
+        if proc is not None and proc.returncode == 0:
             return candidate
     return None
 
 
 def checkout_onboarding_branch(ws: Path, branch_name: str, start_point: str) -> Optional[str]:
     """Checkout existing `branch_name` or create it from `start_point`. Returns error string or None."""
-    exists_proc = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"],
-        cwd=ws,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=10,
-        check=False,
-    )
-    if exists_proc.returncode == 0:
-        cmd = ["git", "checkout", branch_name]
+    from harness.utils.git import run_git
+
+    exists_proc = run_git(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch_name}"], cwd=ws, timeout=10.0)
+    if exists_proc is not None and exists_proc.returncode == 0:
+        cmd = ["checkout", branch_name]
     else:
-        cmd = ["git", "checkout", "-b", branch_name]
+        cmd = ["checkout", "-b", branch_name]
         if start_point == "HEAD":
-            head_proc = subprocess.run(
-                ["git", "rev-parse", "--verify", "--quiet", "HEAD"],
-                cwd=ws,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-                check=False,
-            )
-            if head_proc.returncode == 0:
+            head_proc = run_git(["rev-parse", "--verify", "--quiet", "HEAD"], cwd=ws, timeout=10.0)
+            if head_proc is not None and head_proc.returncode == 0:
                 cmd.append(start_point)
         elif start_point:
             cmd.append(start_point)
-    proc = subprocess.run(
-        cmd,
-        cwd=ws,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        timeout=10,
-        check=False,
-    )
+    proc = run_git(cmd, cwd=ws, timeout=10.0)
+    if proc is None:
+        return "git checkout failed"
     if proc.returncode != 0:
         return (proc.stderr or proc.stdout or "git checkout failed").strip()
     return None
@@ -214,17 +191,15 @@ def checkout_onboarding_branch(ws: Path, branch_name: str, start_point: str) -> 
 
 def record_pre_onboard_safety_patch(ws: Path) -> Optional[str]:
     """Capture tracked uncommitted diff into `.agents/artifacts/pre_onboard_safety.patch`; omit if empty."""
+    from harness.utils.git import run_git
+
     patch_file = ws / ".agents" / "artifacts" / "pre_onboard_safety.patch"
     compat_patch_file = ws / ".agents" / "artifacts" / "wip-safety-pre-onboard.patch"
-    diff_proc = subprocess.run(
-        ["git", "diff", "HEAD"], cwd=ws, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15, check=False,
-    )
-    diff_content = diff_proc.stdout
-    if diff_proc.returncode != 0 or not diff_content:
-        diff_proc2 = subprocess.run(
-            ["git", "diff"], cwd=ws, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15, check=False,
-        )
-        diff_content = diff_proc2.stdout
+    diff_proc = run_git(["diff", "HEAD"], cwd=ws, timeout=15.0)
+    diff_content = diff_proc.stdout if diff_proc is not None else ""
+    if diff_proc is None or diff_proc.returncode != 0 or not diff_content:
+        diff_proc2 = run_git(["diff"], cwd=ws, timeout=15.0)
+        diff_content = diff_proc2.stdout if diff_proc2 is not None else ""
     if not diff_content.strip():
         return None
     patch_file.parent.mkdir(parents=True, exist_ok=True)

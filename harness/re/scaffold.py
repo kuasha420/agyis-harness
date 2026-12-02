@@ -171,7 +171,9 @@ def get_dirtyroom_db(dirtyroom_root: Optional[Path] = None) -> Optional[sqlite3.
     for c in valid_cands:
         conn = None
         try:
-            conn = sqlite3.connect(c)
+            from harness.utils.sqlite import open_readonly_sqlite
+
+            conn = open_readonly_sqlite(c, timeout=5.0)
             cursor = conn.cursor()
             cursor.execute("SELECT count(*) FROM functions")
             cnt = cursor.fetchone()[0]
@@ -189,15 +191,18 @@ def get_dirtyroom_db(dirtyroom_root: Optional[Path] = None) -> Optional[sqlite3.
                     pass
 
     if best_cand:
-        return sqlite3.connect(best_cand)
+        from harness.utils.sqlite import get_db_connection
+
+        return get_db_connection(best_cand, row_factory=False, wal_mode=False)
 
     return None
 
 
 def init_dirtyroom_db(db_path: Path) -> None:
     """Initializes the dirtyroom SQLite schema."""
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path)
+    from harness.utils.sqlite import get_db_connection
+
+    conn = get_db_connection(db_path, row_factory=False, wal_mode=False)
     try:
         conn.executescript(SCHEMA_SQL)
         conn.commit()

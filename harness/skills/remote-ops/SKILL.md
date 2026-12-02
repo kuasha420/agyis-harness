@@ -2,8 +2,8 @@
 name: remote-ops
 description: >-
   Standardized remote agentic operations, SSH multiplexing, stdin script streaming,
-  and compact cloud/mesh triage (<2KB). Use when debugging VPS, staging servers, Coolify,
-  CloudPanel, PM2 services, or Knot mesh strands over SSH.
+  and compact cloud/fleet triage (<2KB). Use when debugging VPS, staging servers, Coolify,
+  CloudPanel, PM2 services, or multi-node worker hosts over SSH.
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
@@ -39,8 +39,8 @@ This skill provides deterministic standard operating procedures (SOP) for execut
    - No temporary script files or lingering artifacts remain on remote servers.
 5. **Bounded Triage Output (<2KB Markdown)**:
    - Diagnostic probes are compacted into structured tables bounded under 2KB, preventing context flooding and attention saturation.
-6. **Physical Knot Mesh Interoperability**:
-   - For targets within the physical Knot Mesh cluster (`desktop`, `laptop`, `steamdeck`, `rog-ally`), use `knot exec <target> "<cmd>"` as the preferred transport whenever the `knot` CLI is available, providing native LAN mDNS, WireGuard fallback, and zero-token cockpit forwarding.
+6. **Multi-Node Fleet Interoperability**:
+   - For multi-node worker fleets (`worker-a`, `worker-b`, `worker-c`), use `agyis remote exec <target> "<cmd>"` (with OpenSSH `ControlMaster` multiplexing and login-shell promotion) as the standard transport across LAN/VPN hosts.
 
 ---
 

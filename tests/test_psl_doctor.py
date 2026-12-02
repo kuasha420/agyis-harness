@@ -113,8 +113,6 @@ class TestPslDoctor(unittest.TestCase):
                 proc.stdout = "fd 9.0.0"
             elif "ssh" in cmd_str:
                 proc.stdout = "OpenSSH_9.5"
-            elif "knot" in cmd_str:
-                proc.stdout = "knot 1.0.0"
             else:
                 proc.stdout = "99.0.0"
             return proc

@@ -43,7 +43,7 @@ EXTERNAL_SCHEMES: Tuple[str, ...] = (
 _HOME_PATH_RE = re.compile(r"/home/[A-Za-z0-9._-]+")
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _RAW_SECRET_PREFIX_RE = re.compile(
-    r"(?:ghp_|github_pat_|AKIA|sk-|AIza|-----BEGIN)"
+    r"(?:ghp_|github_pat_|AKIA|\bsk-|AIza|-----BEGIN)"
 )
 _HTML_SECRET_TOKEN_RE = re.compile(
     r"(?:ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|AKIA[0-9A-Z]{12,}"
@@ -338,6 +338,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "assets/art/art-telemetry-optics.png",
             "data/manifest.json",
             "data/overview.json",
+            "data/surfaces.json",
             "data/eras.json",
             "data/models.json",
             "data/fleet_and_team.json",
@@ -370,6 +371,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
         expected_bundle_names = {
             "overview.json",
+            "surfaces.json",
             "eras.json",
             "models.json",
             "fleet_and_team.json",
@@ -377,8 +379,8 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         }
         self.assertEqual(set(manifest["bundles"].keys()), expected_bundle_names)
         for bundle_name, meta in manifest["bundles"].items():
-            # Exporter hashes UTF-8 JSON body prior to POSIX trailing newline
-            canonical_bytes = (DATA_DIR / bundle_name).read_bytes().rstrip(b"\n")
+            # Exporter hashes exact raw UTF-8 JSON bytes including POSIX trailing newline
+            canonical_bytes = (DATA_DIR / bundle_name).read_bytes()
             self.assertEqual(
                 len(canonical_bytes),
                 meta["bytes"],
@@ -431,8 +433,15 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         self.assertIn("sessions", deep["titan_sessions"])
 
     def test_zero_secret_email_or_home_path_leaks_across_data_and_html(self) -> None:
+        surfaces = json.loads((DATA_DIR / "surfaces.json").read_text(encoding="utf-8"))
+        for section in ("tool_taxonomy", "canonical_routes", "presets", "roles", "skills", "codex_invariant_ids"):
+            self.assertIn(section, surfaces)
+        self.assertEqual(len(surfaces["canonical_routes"]), 12)
+        self.assertEqual(len(surfaces["roles"]), 9)
+        self.assertGreaterEqual(len(surfaces["skills"]), 36)
+
         json_files = sorted(DATA_DIR.glob("*.json"))
-        self.assertEqual(len(json_files), 6)
+        self.assertEqual(len(json_files), 7)
         for jpath in json_files:
             content = jpath.read_text(encoding="utf-8")
             self.assertIsNone(

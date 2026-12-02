@@ -62,7 +62,7 @@ _HTML_RULE_SPECS: Tuple[Tuple[re.Pattern[str], str], ...] = (
 )
 
 _OG_SVG_RULE = (
-    re.compile(rf"(\bVersion\s+){_SV}(\s*(?:·|&#183;|&middot;)\s*agyis-harness\.io)"),
+    re.compile(rf"(\bVersion\s+){_SV}(\s*(?:·|&#183;|&middot;)\s*(?:agyis-harness\.io|kuasha420\.github\.io/agyis-harness))"),
     r"\g<1>{ver}\g<2>",
 )
 
@@ -289,19 +289,9 @@ def _apply_rules_counting_changes(text: str, rules: Sequence[Tuple[re.Pattern[st
 
 def _atomic_write_text(target: Path, content: str) -> None:
     """Atomically replace `target` with UTF-8 `content`, preserving existing file mode."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    mode = target.stat().st_mode & 0o777 if target.exists() else None
-    fd, tmp_path = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(content)
-        if mode is not None:
-            os.chmod(tmp_path, mode)
-        os.replace(tmp_path, target)
-    except Exception:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-        raise
+    from harness.utils.state import atomic_write_text
+
+    atomic_write_text(target, content, preserve_mode=True)
 
 
 def _update_pyproject_version(raw: str, version: str) -> Tuple[str, int]:

@@ -253,31 +253,31 @@ class TestCommandSafety(unittest.TestCase):
 
     def test_ssh_timeout_injection(self):
         # Simple SSH invocation
-        mod, changed = inject_ssh_timeouts("ssh knot-desktop")
+        mod, changed = inject_ssh_timeouts("ssh worker-a")
         self.assertTrue(changed)
-        expected = "ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 knot-desktop"
+        expected = "ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 worker-a"
         self.assertEqual(mod, expected)
 
         # SSH with user, host, and remote command
-        mod, changed = inject_ssh_timeouts("ssh user@knot-laptop uptime")
+        mod, changed = inject_ssh_timeouts("ssh user@worker-b uptime")
         self.assertTrue(changed)
-        expected = "ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 user@knot-laptop uptime"
+        expected = "ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 user@worker-b uptime"
         self.assertEqual(mod, expected)
 
         # Absolute binary path
-        mod, changed = inject_ssh_timeouts("/usr/bin/ssh knot-deck")
+        mod, changed = inject_ssh_timeouts("/usr/bin/ssh worker-c")
         self.assertTrue(changed)
-        expected = "/usr/bin/ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 knot-deck"
+        expected = "/usr/bin/ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 worker-c"
         self.assertEqual(mod, expected)
 
         # Chained command
-        mod, changed = inject_ssh_timeouts("echo ping && ssh knot-desktop")
+        mod, changed = inject_ssh_timeouts("echo ping && ssh worker-a")
         self.assertTrue(changed)
-        expected = "echo ping && ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 knot-desktop"
+        expected = "echo ping && ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 worker-a"
         self.assertEqual(mod, expected)
 
         # End-to-end via sanitize_command
-        decision, mod_cmd, reason = sanitize_command("ssh knot-desktop")
+        decision, mod_cmd, reason = sanitize_command("ssh worker-a")
         self.assertEqual(decision, "allow")
         self.assertIn("-o ControlMaster=auto", mod_cmd)
         self.assertIn("-o ConnectTimeout=10", mod_cmd)
@@ -285,7 +285,7 @@ class TestCommandSafety(unittest.TestCase):
         self.assertIn("injected non-blocking SSH timeout and batch mode guards", reason)
 
         # Existing ConnectTimeout should not be touched
-        existing_timeout = "ssh -o ConnectTimeout=10 knot-desktop"
+        existing_timeout = "ssh -o ConnectTimeout=10 worker-a"
         mod, changed = inject_ssh_timeouts(existing_timeout)
         self.assertFalse(changed)
         self.assertEqual(mod, existing_timeout)
@@ -294,7 +294,7 @@ class TestCommandSafety(unittest.TestCase):
         non_ssh = [
             "cat ~/.ssh/config",
             "ssh-keygen -t ed25519",
-            "ssh-copy-id knot-desktop",
+            "ssh-copy-id worker-a",
             "git clone git@github.com:foo/bar.git",
         ]
         for cmd in non_ssh:
@@ -312,14 +312,14 @@ class TestCommandSafety(unittest.TestCase):
             self.assertEqual(mod1, mod2)
 
         # SSH timeout idempotency
-        mod1, changed1 = inject_ssh_timeouts("ssh knot-desktop")
+        mod1, changed1 = inject_ssh_timeouts("ssh worker-a")
         self.assertTrue(changed1)
         mod2, changed2 = inject_ssh_timeouts(mod1)
         self.assertFalse(changed2)
         self.assertEqual(mod1, mod2)
 
         # Full sanitize_command pipeline idempotency
-        for cmd in ("pnpm test", "ssh knot-desktop"):
+        for cmd in ("pnpm test", "ssh worker-a"):
             decision1, mod1, reason1 = sanitize_command(cmd)
             self.assertEqual(decision1, "allow")
             self.assertIsNotNone(mod1)
@@ -398,8 +398,23 @@ class TestCommandSafety(unittest.TestCase):
                 self.assertIn("PSL-INV-003 VIOLATION", denied_reason or "")
 
                 # When bypassed via PSL_ALLOW_INLINE_SCRIPTS=1, verify hermetic Python injection occurs
+                fake_py = (
+                    tmp_path
+                    / ".local"
+                    / "share"
+                    / "uv"
+                    / "python"
+                    / "cpython-3.14.0-linux-x86_64-gnu"
+                    / "bin"
+                    / "python3"
+                )
+                fake_py.parent.mkdir(parents=True, exist_ok=True)
+                fake_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                fake_py.chmod(0o755)
                 old_bypass = os.environ.get("PSL_ALLOW_INLINE_SCRIPTS")
+                old_home = os.environ.get("HOME")
                 try:
+                    os.environ["HOME"] = str(tmp_path)
                     os.environ["PSL_ALLOW_INLINE_SCRIPTS"] = "1"
                     decision, mod_cmd, reason = sanitize_command(cmd)
                     self.assertEqual(decision, "allow")
@@ -408,18 +423,17 @@ class TestCommandSafety(unittest.TestCase):
                     self.assertIn("PATH=", mod_cmd)
                     self.assertIn("python3 -c", mod_cmd)
                 finally:
+                    if old_home is not None:
+                        os.environ["HOME"] = old_home
+                    else:
+                        os.environ.pop("HOME", None)
                     if old_bypass is not None:
                         os.environ["PSL_ALLOW_INLINE_SCRIPTS"] = old_bypass
                     else:
                         os.environ.pop("PSL_ALLOW_INLINE_SCRIPTS", None)
 
-    def test_knot_exec_and_psl_remote_exec_ssh_pattern_matching(self):
-        """Verifies SSH_PATTERN regex matches knot exec, agyis remote exec, and psl remote exec."""
-        # Simple commands
-        m_knot = SSH_PATTERN.search("knot exec laptop 'uptime'")
-        self.assertIsNotNone(m_knot)
-        self.assertEqual(m_knot.group(2), "knot exec")
-
+    def test_agyis_remote_exec_and_psl_remote_exec_ssh_pattern_matching(self):
+        """Verifies SSH_PATTERN regex matches agyis remote exec, psl remote exec, and standard ssh."""
         m_agyis = SSH_PATTERN.search("agyis remote exec user@host 'uname -a'")
         self.assertIsNotNone(m_agyis)
         self.assertEqual(m_agyis.group(2), "agyis remote exec")
@@ -429,19 +443,15 @@ class TestCommandSafety(unittest.TestCase):
         self.assertEqual(m_psl.group(2), "psl remote exec")
 
         # Prefixed with sudo or nohup
-        m_sudo_knot = SSH_PATTERN.search("sudo knot exec steamdeck 'whoami'")
-        self.assertIsNotNone(m_sudo_knot)
-        self.assertEqual(m_sudo_knot.group(2), "knot exec")
-
-        m_sudo_agyis = SSH_PATTERN.search("sudo agyis remote exec worker 'whoami'")
+        m_sudo_agyis = SSH_PATTERN.search("sudo agyis remote exec worker-a 'whoami'")
         self.assertIsNotNone(m_sudo_agyis)
         self.assertEqual(m_sudo_agyis.group(2), "agyis remote exec")
 
-        m_nohup_psl = SSH_PATTERN.search("nohup psl remote exec worker 'sleep 10' &")
+        m_nohup_psl = SSH_PATTERN.search("nohup psl remote exec worker-b 'sleep 10' &")
         self.assertIsNotNone(m_nohup_psl)
         self.assertEqual(m_nohup_psl.group(2), "psl remote exec")
 
-        m_nohup_agyis = SSH_PATTERN.search("nohup agyis remote exec worker 'sleep 10' &")
+        m_nohup_agyis = SSH_PATTERN.search("nohup agyis remote exec worker-c 'sleep 10' &")
         self.assertIsNotNone(m_nohup_agyis)
         self.assertEqual(m_nohup_agyis.group(2), "agyis remote exec")
 
@@ -450,41 +460,31 @@ class TestCommandSafety(unittest.TestCase):
         self.assertIsNotNone(m_ssh)
         self.assertEqual(m_ssh.group(2), "ssh")
 
-    def test_knot_exec_and_psl_remote_exec_path_shims(self):
-        """Verifies toolchain PATH shims apply cleanly to knot exec, agyis remote exec, and psl remote exec."""
-        mod_knot, changed_knot = inject_path_shims("knot exec laptop 'uptime'")
-        self.assertTrue(changed_knot)
-        self.assertIn('export PATH="', mod_knot)
-        self.assertIn(':$PATH"; knot exec laptop \'uptime\'', mod_knot)
-
-        mod_agyis, changed_agyis = inject_path_shims("agyis remote exec worker 'uptime'")
+    def test_agyis_remote_exec_and_psl_remote_exec_path_shims(self):
+        """Verifies toolchain PATH shims apply cleanly to agyis remote exec and psl remote exec."""
+        mod_agyis, changed_agyis = inject_path_shims("agyis remote exec worker-a 'uptime'")
         self.assertTrue(changed_agyis)
         self.assertIn('export PATH="', mod_agyis)
-        self.assertIn(':$PATH"; agyis remote exec worker \'uptime\'', mod_agyis)
+        self.assertIn(':$PATH"; agyis remote exec worker-a \'uptime\'', mod_agyis)
 
-        mod_psl, changed_psl = inject_path_shims("psl remote exec worker 'uptime'")
+        mod_psl, changed_psl = inject_path_shims("psl remote exec worker-b 'uptime'")
         self.assertTrue(changed_psl)
         self.assertIn('export PATH="', mod_psl)
-        self.assertIn(':$PATH"; psl remote exec worker \'uptime\'', mod_psl)
+        self.assertIn(':$PATH"; psl remote exec worker-b \'uptime\'', mod_psl)
 
-    def test_knot_exec_does_not_inject_openssh_options(self):
-        """Knot exec, agyis remote exec, and psl remote exec do not receive OpenSSH -o multiplex options directly."""
-        mod_knot, changed_knot = inject_ssh_timeouts("knot exec laptop 'uptime'")
-        self.assertFalse(changed_knot)
-        self.assertEqual(mod_knot, "knot exec laptop 'uptime'")
-
-        mod_agyis, changed_agyis = inject_ssh_timeouts("agyis remote exec worker 'uptime'")
+    def test_remote_exec_does_not_inject_openssh_options(self):
+        """agyis remote exec and psl remote exec do not receive OpenSSH -o multiplex options directly."""
+        mod_agyis, changed_agyis = inject_ssh_timeouts("agyis remote exec worker-a 'uptime'")
         self.assertFalse(changed_agyis)
-        self.assertEqual(mod_agyis, "agyis remote exec worker 'uptime'")
+        self.assertEqual(mod_agyis, "agyis remote exec worker-a 'uptime'")
 
-        mod_psl, changed_psl = inject_ssh_timeouts("psl remote exec worker 'uptime'")
+        mod_psl, changed_psl = inject_ssh_timeouts("psl remote exec worker-b 'uptime'")
         self.assertFalse(changed_psl)
-        self.assertEqual(mod_psl, "psl remote exec worker 'uptime'")
+        self.assertEqual(mod_psl, "psl remote exec worker-b 'uptime'")
 
-    def test_knot_exec_remote_sanitization(self):
-        """Verifies knot exec, agyis remote exec, and psl remote exec sanitize remote grep pattern probes and toolchains."""
-        # Grep probe in knot exec
-        mod1, changed1, reasons1 = sanitize_ssh_remote_payload("knot exec laptop 'grep -rn needle src/'")
+    def test_remote_exec_remote_sanitization(self):
+        """Verifies agyis remote exec and psl remote exec sanitize remote grep pattern probes and toolchains."""
+        mod1, changed1, reasons1 = sanitize_ssh_remote_payload("agyis remote exec worker-a 'grep -rn needle src/'")
         self.assertTrue(changed1)
         self.assertIn("|| [ $? -eq 1 ]", mod1)
 

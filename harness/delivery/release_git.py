@@ -38,22 +38,11 @@ def resolve_git_ref(
     if not ref_s or ref_s.startswith("-"):
         return None
 
+    from harness.utils.git import run_git_stdout
+
     repo_path = Path(repo_dir).resolve()
-    try:
-        proc = subprocess.run(
-            ["git", "rev-parse", "--verify", "--quiet", f"{ref_s}^{{commit}}"],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        if proc.returncode == 0:
-            sha = proc.stdout.strip()
-            return sha if sha else None
-        return None
-    except (OSError, subprocess.SubprocessError):
-        return None
+    sha = run_git_stdout(["rev-parse", "--verify", "--quiet", f"{ref_s}^{{commit}}"], cwd=repo_path, timeout=5.0)
+    return sha or None
 
 
 def parse_semver_tag(
@@ -94,27 +83,19 @@ def parse_semver_tag(
 
 def _read_tag_records(repo_path: Path) -> List[Tuple[str, int]]:
     """Read `(tag_name, creatordate_unix)` pairs across all local git tags."""
-    try:
-        proc = subprocess.run(
-            [
-                "git",
-                "for-each-ref",
-                "--format=%(refname:short)\t%(creatordate:unix)",
-                "refs/tags",
-            ],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        if proc.returncode != 0:
-            return []
-    except (OSError, subprocess.SubprocessError):
+    from harness.utils.git import run_git_stdout
+
+    stdout = run_git_stdout(
+        ["for-each-ref", "--format=%(refname:short)\t%(creatordate:unix)", "refs/tags"],
+        cwd=repo_path,
+        timeout=5.0,
+        strip=False,
+    )
+    if stdout is None:
         return []
 
     records: List[Tuple[str, int]] = []
-    for line in proc.stdout.splitlines():
+    for line in stdout.splitlines():
         if not line.strip():
             continue
         name, _, ts_raw = line.partition("\t")
@@ -169,63 +150,34 @@ def get_tag_date(
     if not ref_s or ref_s.startswith("-"):
         return None
 
+    from harness.utils.git import run_git_stdout
+
     repo_path = Path(repo_dir).resolve()
     tag_short = ref_s[len("refs/tags/"):] if ref_s.startswith("refs/tags/") else ref_s
-    try:
-        proc = subprocess.run(
-            [
-                "git",
-                "for-each-ref",
-                "--format=%(refname:short)\t%(creatordate:short)",
-                f"refs/tags/{tag_short}",
-            ],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        if proc.returncode == 0:
-            for line in proc.stdout.splitlines():
-                name, _, date_str = line.partition("\t")
-                if name.strip() == tag_short and date_str.strip():
-                    return date_str.strip()
-    except (OSError, subprocess.SubprocessError):
-        pass
+    refs_out = run_git_stdout(
+        ["for-each-ref", "--format=%(refname:short)\t%(creatordate:short)", f"refs/tags/{tag_short}"],
+        cwd=repo_path,
+        timeout=5.0,
+        strip=False,
+    )
+    if refs_out is not None:
+        for line in refs_out.splitlines():
+            name, _, date_str = line.partition("\t")
+            if name.strip() == tag_short and date_str.strip():
+                return date_str.strip()
 
-    try:
-        proc = subprocess.run(
-            ["git", "log", "-1", "--format=%cs", f"{ref_s}^{{commit}}"],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        if proc.returncode == 0:
-            date_str = proc.stdout.strip()
-            return date_str if date_str else None
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return None
+    date_str = run_git_stdout(["log", "-1", "--format=%cs", f"{ref_s}^{{commit}}"], cwd=repo_path, timeout=5.0)
+    return date_str or None
 
 
 def _git_tags_query(repo_path: Path, args: List[str]) -> List[str]:
     """Execute a bounded `git tag` query returning stripped non-empty tag names."""
-    try:
-        proc = subprocess.run(
-            ["git", "tag", *args],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        if proc.returncode != 0:
-            return []
-        return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-    except (OSError, subprocess.SubprocessError):
+    from harness.utils.git import run_git_stdout
+
+    out = run_git_stdout(["tag", *args], cwd=repo_path, timeout=5.0, strip=False)
+    if out is None:
         return []
+    return [line.strip() for line in out.splitlines() if line.strip()]
 
 
 def find_previous_tag(
@@ -280,34 +232,20 @@ def find_previous_tag(
         if semver_ordered:
             return semver_ordered[-1]
 
+        from harness.utils.git import run_git_stdout
+
         spec = f"{commit_sha}^" if co_located else commit_sha
-        try:
-            tag = subprocess.check_output(
-                ["git", "describe", "--tags", "--abbrev=0", spec],
-                cwd=repo_path,
-                text=True,
-                stderr=subprocess.DEVNULL,
-                timeout=5,
-            ).strip()
-            if tag and tag in remaining:
-                return tag
-        except (OSError, subprocess.SubprocessError):
-            pass
+        tag = run_git_stdout(["describe", "--tags", "--abbrev=0", spec], cwd=repo_path, timeout=5.0)
+        if tag and tag in remaining:
+            return tag
         return ordered[-1] if ordered else None
 
+    from harness.utils.git import run_git_stdout
+
     spec = f"{commit_sha}^" if co_located else commit_sha
-    try:
-        tag = subprocess.check_output(
-            ["git", "describe", "--tags", "--abbrev=0", spec],
-            cwd=repo_path,
-            text=True,
-            stderr=subprocess.DEVNULL,
-            timeout=5,
-        ).strip()
-        if tag and tag not in excluded:
-            return tag
-    except (OSError, subprocess.SubprocessError):
-        pass
+    tag = run_git_stdout(["describe", "--tags", "--abbrev=0", spec], cwd=repo_path, timeout=5.0)
+    if tag and tag not in excluded:
+        return tag
     return None
 
 
@@ -321,45 +259,30 @@ def get_repo_remote_url(
     Normalizes git@github.com:owner/repo.git and https://... to clean HTTPS URLs.
     Falls back to DEFAULT_REPO_URL on lookup failure.
     """
+    from harness.utils.git import run_git_stdout
+
     repo_path = Path(repo_dir).resolve()
-    try:
-        url = subprocess.check_output(
-            ["git", "remote", "get-url", remote_name],
-            cwd=repo_path,
-            text=True,
-            stderr=subprocess.DEVNULL,
-            timeout=5,
-        ).strip()
-        if not url:
-            return DEFAULT_REPO_URL
-
-        if url.endswith(".git"):
-            url = url[:-4]
-
-        if url.startswith("git@github.com:"):
-            path_part = url[len("git@github.com:"):]
-            return f"https://github.com/{path_part}"
-        elif url.startswith("https://") or url.startswith("http://"):
-            return url
+    url = run_git_stdout(["remote", "get-url", remote_name], cwd=repo_path, timeout=5.0)
+    if not url:
         return DEFAULT_REPO_URL
-    except (OSError, subprocess.SubprocessError):
-        return DEFAULT_REPO_URL
+
+    if url.endswith(".git"):
+        url = url[:-4]
+
+    if url.startswith("git@github.com:"):
+        path_part = url[len("git@github.com:"):]
+        return f"https://github.com/{path_part}"
+    elif url.startswith("https://") or url.startswith("http://"):
+        return url
+    return DEFAULT_REPO_URL
 
 
 def _is_git_repository(repo_path: Path) -> bool:
     """Return True when `repo_path` resides inside a valid git repository."""
-    try:
-        proc = subprocess.run(
-            ["git", "rev-parse", "--git-dir"],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        return proc.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+    from harness.utils.git import run_git
+
+    proc = run_git(["rev-parse", "--git-dir"], cwd=repo_path, timeout=5.0)
+    return bool(proc is not None and proc.returncode == 0)
 
 
 def _run_gh_upload(

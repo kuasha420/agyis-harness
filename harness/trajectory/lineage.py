@@ -128,8 +128,9 @@ def _query_summaries_db_lineage(
             continue
         conn: Optional[sqlite3.Connection] = None
         try:
-            conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=eff_timeout)
-            conn.execute("PRAGMA query_only = ON")
+            from harness.utils.sqlite import open_readonly_sqlite
+
+            conn = open_readonly_sqlite(db_path, timeout=eff_timeout)
             cols = {r[1] for r in conn.execute("PRAGMA table_info(conversation_summaries)").fetchall()}
             if "conversation_id" not in cols or "parent_conversation_id" not in cols:
                 continue

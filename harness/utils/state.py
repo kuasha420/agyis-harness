@@ -9,6 +9,7 @@ Canonical state directory helper and atomic persistence for Agyis Harness (ADR-0
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -57,38 +58,107 @@ def get_state_dir(default_name: Optional[str] = None) -> Path:
     return path
 
 
-def atomic_write_text(path: Path | str, content: str, encoding: str = "utf-8") -> None:
-    """
-    Atomically writes text to target path using NamedTemporaryFile in the same directory and os.replace.
-    """
-    target = Path(path).resolve()
+def utc_now_iso(*, strip_microseconds: bool = False) -> str:
+    """Returns the current UTC timestamp as an ISO-8601 string ending in 'Z'."""
+    now = datetime.now(timezone.utc)
+    if strip_microseconds:
+        now = now.replace(microsecond=0)
+    return now.isoformat().replace("+00:00", "Z")
+
+
+def atomic_write_bytes(
+    path: Path | str,
+    data: bytes,
+    *,
+    mode: Optional[int] = None,
+    preserve_mode: bool = False,
+    fsync: bool = True,
+    reject_symlink: bool = False,
+) -> None:
+    """Atomically writes raw bytes to target path via mkstemp, optional chmod/fsync, and os.replace."""
+    raw_path = Path(path)
+    if reject_symlink and raw_path.is_symlink():
+        raise OSError(f"Refusing to overwrite symlink: {path}")
+    target = raw_path.resolve()
     parent = target.parent
     try:
         parent.mkdir(parents=True, exist_ok=True)
     except OSError:
         pass
 
-    with tempfile.NamedTemporaryFile(
-        "w",
-        dir=parent,
-        prefix=f".{target.name}.tmp_",
-        delete=False,
-        encoding=encoding,
-    ) as tf:
-        tf.write(content)
-        tf.flush()
-        os.fsync(tf.fileno())
-        temp_name = tf.name
+    fd, tmp_name = tempfile.mkstemp(dir=parent, prefix=f".{target.name}.tmp_")
+    fd_closed = False
+    try:
+        if mode is not None:
+            os.fchmod(fd, mode)
+        elif preserve_mode and target.exists():
+            os.fchmod(fd, target.stat().st_mode & 0o777)
+        with os.fdopen(fd, "wb") as tf:
+            fd_closed = True
+            tf.write(data)
+            tf.flush()
+            if fsync:
+                os.fsync(tf.fileno())
+        os.replace(tmp_name, target)
+    except BaseException:
+        if not fd_closed:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
-    os.replace(temp_name, target)
+
+def atomic_write_text(
+    path: Path | str,
+    content: str,
+    encoding: str = "utf-8",
+    *,
+    mode: Optional[int] = None,
+    preserve_mode: bool = False,
+    fsync: bool = True,
+    reject_symlink: bool = False,
+) -> None:
+    """Atomically writes text to target path via atomic_write_bytes."""
+    atomic_write_bytes(
+        path,
+        content.encode(encoding),
+        mode=mode,
+        preserve_mode=preserve_mode,
+        fsync=fsync,
+        reject_symlink=reject_symlink,
+    )
 
 
-def atomic_write_json(path: Path | str, data: Any, indent: Optional[int] = None) -> None:
-    """
-    Atomically serializes data to JSON and persists to path.
-    """
-    content = json.dumps(data, indent=indent)
-    atomic_write_text(path, content)
+def atomic_write_json(
+    path: Path | str,
+    data: Any,
+    indent: Optional[int] = None,
+    *,
+    sort_keys: bool = False,
+    ensure_ascii: bool = True,
+    trailing_newline: bool = False,
+    mode: Optional[int] = None,
+    preserve_mode: bool = False,
+    fsync: bool = True,
+    reject_symlink: bool = False,
+) -> None:
+    """Atomically serializes data to JSON and persists to path."""
+    content = json.dumps(data, indent=indent, sort_keys=sort_keys, ensure_ascii=ensure_ascii)
+    if trailing_newline:
+        content += "\n"
+    atomic_write_text(
+        path,
+        content,
+        mode=mode,
+        preserve_mode=preserve_mode,
+        fsync=fsync,
+        reject_symlink=reject_symlink,
+    )
 
 
 def save_history(conv_id: str, history: List[Any], target_dir: Optional[Path] = None) -> Path:
@@ -123,6 +193,8 @@ def load_history(conv_id: str, target_dir: Optional[Path] = None) -> List[Any]:
 __all__ = [
     "get_state_dir",
     "sanitize_conv_id",
+    "utc_now_iso",
+    "atomic_write_bytes",
     "atomic_write_text",
     "atomic_write_json",
     "save_history",

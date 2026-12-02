@@ -135,10 +135,9 @@ def provision_rea_skill(
                         return None
                     if not decoded.lstrip().startswith("---"):
                         return None
-                    dest_dir.mkdir(parents=True, exist_ok=True)
-                    tmp_skill = dest_dir / f"SKILL.md.tmp.{os.getpid()}"
-                    tmp_skill.write_bytes(raw)
-                    os.replace(tmp_skill, dest_dir / "SKILL.md")
+                    from harness.utils.state import atomic_write_bytes
+
+                    atomic_write_bytes(dest_dir / "SKILL.md", raw)
                     return dest_dir
         except (urllib.error.URLError, OSError, TimeoutError, ValueError):
             return None
@@ -302,7 +301,9 @@ def heal_rea_tooling(audit: Dict[str, Any]) -> List[str]:
         actions.append(err)
 
     # 3. Provision official skill dynamically into global skills directory
-    global_skills_dir = Path.home() / ".gemini" / "config" / "skills"
+    from harness.utils.context import get_config_dir
+
+    global_skills_dir = get_config_dir() / "skills"
     prov_path = provision_rea_skill(global_skills_dir, link=True, allow_download=False)
     if prov_path:
         actions.append(f"Provisioned 'reverse-engineer-anything' skill dynamically in {prov_path}.")
@@ -506,8 +507,10 @@ def heal_environment(
         try:
             from harness.delivery.surfaces import enforce_single_source_skills
 
+            from harness.utils.context import get_config_dir
+
             removed_skills = enforce_single_source_skills(
-                config_dir=Path.home() / ".gemini" / "config",
+                config_dir=get_config_dir(),
                 workspace_dir=workspace_dir,
                 dry_run=False,
             )

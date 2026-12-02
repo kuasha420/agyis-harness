@@ -414,8 +414,9 @@ def read_db_trajectory_state(
     eff_timeout = min(float(timeout), 0.5) if (timeout is not None and float(timeout) > 0) else 0.5
     conn: Optional[sqlite3.Connection] = None
     try:
-        conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=eff_timeout)
-        conn.execute("PRAGMA query_only = ON")
+        from harness.utils.sqlite import open_readonly_sqlite
+
+        conn = open_readonly_sqlite(db_path, timeout=eff_timeout)
         cursor = conn.cursor()
 
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -627,8 +628,9 @@ def read_active_workspace_cid(
             continue
         conn: Optional[sqlite3.Connection] = None
         try:
-            conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=eff_timeout)
-            conn.execute("PRAGMA query_only = ON")
+            from harness.utils.sqlite import open_readonly_sqlite
+
+            conn = open_readonly_sqlite(db_path, timeout=eff_timeout)
             cols = {r[1] for r in conn.execute("PRAGMA table_info(conversation_summaries)").fetchall()}
             if "conversation_id" not in cols or "workspace_uris" not in cols:
                 continue

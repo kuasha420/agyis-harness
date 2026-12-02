@@ -76,13 +76,13 @@ Returning `{"decision": "continue", "reason": "..."}` blocks termination and re-
 
 `hooks.json` registers **7** named hook blocks dispatching **7** Python hook modules via `python3 -m harness.hooks.runner <name>` across **8** verified hook check slots (`psl-stop-verification-fence` registers both `verification-fence` on `PreToolUse`/`Stop` and `post-verification-fence` on `PostToolUse`, so `doctor.py` / `hygiene_checks.py` verifies 8 command entries across the 7 blocks). Ephemeral state caches default to `/tmp/agyis_harness_state_{uid}` (overridable via `AGYIS_HARNESS_STATE_DIR` / `PSL_HARNESS_STATE_DIR`):
 
-1. `command_safety_hook.py` (`psl-command-safety-guard`): PreToolUse shell sanitizer (`run_command`, `manage_task`, `swarm`, `run_workflow`, `call_mcp_tool`, `mcp_.*`), Python >= 3.12 runtime injector, eager/lazy MCP normalization, `/swarm` pause guard, SSH timeouts, grep/diff exit normalizer (ADR-013), **#93 Anti-Clobber Guard** (`anti_clobber.py`), and **#67 Memory Guard & Cross-Worktree Concurrency Semaphore** (`resource_semaphore.py`, `matrix.json` `system_thresholds`).
+1. `command_safety_hook.py` (`psl-command-safety-guard`): PreToolUse shell sanitizer (`run_command`, `manage_task`, `manage_subagents`, `swarm`, `run_workflow`, `call_mcp_tool`, `mcp_.*`), Python >= 3.12 runtime injector, eager/lazy MCP normalization, `/swarm` pause guard, SSH timeouts, grep/diff exit normalizer (ADR-013), **#93 Anti-Clobber Guard** (`anti_clobber.py`), and **#67 Memory Guard & Cross-Worktree Concurrency Semaphore** (`resource_semaphore.py`, `matrix.json` `system_thresholds`).
 2. `anti_loop_hook.py` (`psl-anti-loop-guard`): PreToolUse repetitive call breaker across canonical `v2.34+` and alias tools (`read_file`, `write_file`, `edit_file`, `run_command`, `swarm`, `run_workflow`, `read_board`, `manage_task`), Issue #41 `manage_task(Action='status')` advisory allow, `.system_generated/{tasks,logs}/` log-polling Exit 2 deny, and non-blocking scaled checkpoint step horizon advisory (`256k -> 80`, `512k -> 160`, `1M -> 320` via `get_scaled_step_horizon()`).
 3. `output_compactor_hook.py` (`psl-output-compactor`): PostToolUse deterministic compactor emitting `{"overwriteResult": compacted}` for succeeding `>2KB` `run_command` and `>32KB` `read_file`/`view_file` outputs while returning `{}` on errors (`exitCode != 0` / `error`) or smaller outputs, with DEF-04 character pre-slicing (`>200KB`).
 4. `completion_fence_hook.py` (`psl-stop-verification-fence` -> `verification-fence` + `post-verification-fence`): PreToolUse/PostToolUse/Stop fence with decoupled dirty state (`code_dirty` vs `spec_dirty`), scaled checkpoint horizon advisories, and native `invoke_subagent` / `run_workflow` / swarm Stop-Gate truth verification.
 5. `token_proximity_guard.py` (`psl-token-proximity-guard`): PreToolUse SQLite URI monitor decoding protobuf token gauges scaled across `256k` / **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`) `512k`** / `1M` windows (`70%` amber / `90%` red).
 6. `anti_drift_hook.py` (`psl-anti-drift-guard`): PreToolUse plan adherence guard, **#93 Anti-Clobber & Append-Only Monotonic Guard** (`anti_clobber.py`), Plan-Mode code lock (ADR-031A), Auditor write-block, and Q5 read-only shell mutation guard.
-7. `pre_invocation_hook.py` (`psl-compaction-advisory`): PreInvocation dynamic attention runway evaluator (window-scaled `256k -> 80`, `512k -> 160`, `1M -> 320` step horizon) and role-anchored nested `systemMessage` compaction advisory (ADR-033, ADR-035).
+7. `pre_invocation_hook.py` (`psl-compaction-advisory`): PreInvocation & SessionStart dynamic attention runway evaluator (window-scaled `256k -> 80`, `512k -> 160`, `1M -> 320` step horizon) and role-anchored nested `systemMessage` compaction advisory (ADR-033, ADR-035).
 
 ### 3.1 The `psl-stop-verification-fence` Contract (ADR-022 / ADR-028)
 
@@ -196,7 +196,7 @@ The token proximity guard monitors active session context accumulation proportio
 3. **Dynamically Scaled Thresholds (`get_scaled_thresholds`)**: Scales the `256,000`-token baseline (`AMBER_THRESHOLD = 180_000`, `RED_THRESHOLD = 230_000`) proportionally against the active model's detected context window (`128k`–`1M`, e.g., `512k` Gemini 4 -> `360k` amber / `460k` red):
    - `< amber_threshold`: Silent (nominal operation within healthy runway).
    - `amber_threshold .. red_threshold - 1`: Emits an ANSI amber warning gauge + `tok/min` burn rate to `stderr`.
-   - `>= red_threshold`: Emits a bold ANSI red alert and terminal bell (`\a`) synchronized with §3.6 `psl-compaction-advisory`.
+   - `>= red_threshold`: Emits a bold ANSI red alert synchronized with §3.6 `psl-compaction-advisory`.
 4. **Fail-Open Invariant**: Always outputs `{"decision": "allow"}` and exits 0. Tool calls are never interrupted.
 
 
@@ -256,7 +256,7 @@ The `anti_drift_hook.py` hook (`psl-anti-drift-guard`) intercepts file modificat
   "psl-anti-drift-guard": {
     "PreToolUse": [
       {
-        "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|invoke_subagent|swarm|run_workflow",
+        "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|invoke_subagent|manage_subagents|swarm|run_workflow",
         "hooks": [
           {
             "type": "command",
@@ -348,15 +348,22 @@ All execution and verification role playbooks (`[AGYIS-ROLE: builder]`, `[AGYIS-
 
 ---
 
-### 3.6 The `psl-compaction-advisory` Contract (PreInvocation, ADR-033)
+### 3.6 The `psl-compaction-advisory` Contract (PreInvocation & SessionStart, ADR-033)
 
-The compaction advisory hook operates at the `PreInvocation` event boundary, evaluating model token runway *before* prompts are submitted to the underlying LLM.
+The compaction advisory hook operates at the `PreInvocation` and `SessionStart` event boundaries, evaluating model token runway *before* prompts are submitted to the underlying LLM.
 
 #### A. Registration in `hooks.json`
 ```json
 {
   "psl-compaction-advisory": {
     "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 -m harness.hooks.runner pre-invocation",
+        "timeout": 5
+      }
+    ],
+    "SessionStart": [
       {
         "type": "command",
         "command": "python3 -m harness.hooks.runner pre-invocation",

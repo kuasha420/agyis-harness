@@ -115,10 +115,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "harness/telemetry/assets/schema.sql" in whl_names
     assert "harness/ux/assets/crosstalk_preflight.html" in whl_names
     assert "harness/ux/assets/crosstalk_constellation.html" in whl_names
-    assert "harness/GLOBAL_AGENTS.md" in whl_names
+    assert "harness/rules/GLOBAL_AGENTS.md" in whl_names
     assert "plugin.json" in sdist_names
     assert "assets/logo.svg" in sdist_names
-    assert "GLOBAL_AGENTS.md" in sdist_names
     for label, names in (("wheel", whl_names), ("sdist", sdist_names)):
         leaks = [n for n in names if n.startswith(".agents/") or "/.agents/" in n]
         assert not leaks, f"{label} leaked .agents/: {leaks}"
@@ -152,7 +151,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "assert (ir.files('harness') / 'plugin.json').is_file(); "
         "assert (ir.files('harness') / 'assets' / 'logo.svg').is_file(); "
         "assert (ir.files('harness.assets') / 'logo.svg').is_file(); "
-        "assert (ir.files('harness') / 'GLOBAL_AGENTS.md').is_file(); "
+        "assert (ir.files('harness.rules') / 'GLOBAL_AGENTS.md').is_file(); "
         "print('HATCHLING_WHEEL_OK')"
     )
     subprocess.run(

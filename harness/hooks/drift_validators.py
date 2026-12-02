@@ -43,13 +43,13 @@ def record_telemetry_proof(
     state_dir: Path | None = None,
 ) -> bool:
     """
-    Records live CLI telemetry proof if command matches 'knot ledger generate --json'
-    or 'knot status --json' (or knot status/ledger commands).
+    Records live CLI telemetry proof if command matches 'agyis checkpoint generate --json',
+    'agyis status --json', or 'agyis remote triage'.
     """
     if not command:
         return False
     clean = command.strip()
-    if not re.search(r"\b(?:knot\s+(?:ledger\s+generate|status)|agyis\s+(?:checkpoint\s+generate|status|remote\s+triage))\b", clean):
+    if not re.search(r"\bagyis\s+(?:checkpoint\s+generate|status|remote\s+triage)\b", clean):
         return False
 
     target_dir = state_dir or get_state_dir()
@@ -78,7 +78,7 @@ def has_telemetry_proof(
     Checks whether live CLI telemetry proof has been established for this session:
     1. Explicit proof in payload ('telemetry_proof', 'live_telemetry_proof').
     2. Dedicated proof file 'telemetry_proof_{conv_id}.json'.
-    3. Tool execution history in 'history_{conv_id}.json' with matching knot command.
+    3. Tool execution history in 'history_{conv_id}.json' with matching agyis telemetry command.
     """
     if payload:
         if payload.get("telemetry_proof") or payload.get("live_telemetry_proof"):
@@ -103,7 +103,7 @@ def has_telemetry_proof(
                 for item in history:
                     args = item.get("args") or {}
                     cmd = args.get("CommandLine") or args.get("command") or ""
-                    if re.search(r"\b(?:knot\s+(?:ledger\s+generate|status)|agyis\s+(?:checkpoint\s+generate|status|remote\s+triage))\b", cmd):
+                    if re.search(r"\bagyis\s+(?:checkpoint\s+generate|status|remote\s+triage)\b", cmd):
                         return True
         except (json.JSONDecodeError, OSError):
             pass

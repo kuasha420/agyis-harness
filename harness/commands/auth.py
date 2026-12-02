@@ -80,7 +80,7 @@ def cmd_auth(args: argparse.Namespace) -> int:
             return 1
 
         username = verify_res.get("username")
-        org = verify_res.get("org", "purrfectsoft")
+        org = verify_res.get("org", "configured-org")
 
         config.save_credentials({
             "token": token,

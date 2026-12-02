@@ -73,27 +73,16 @@ def safe_read_text(path: Optional[Path]) -> str:
 
 def atomic_write_bytes(target: Path, data: bytes) -> None:
     """Atomically writes bytes to target using a same-directory temporary file."""
-    tmp_name: Optional[str] = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=target.parent,
-            prefix=f".{target.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as tmp_f:
-            tmp_name = tmp_f.name
-            tmp_f.write(data)
-        os.replace(tmp_name, target)
-    except OSError:
-        if tmp_name:
-            Path(tmp_name).unlink(missing_ok=True)
-        raise
+    from harness.utils.state import atomic_write_bytes as _atomic_write_bytes
+
+    _atomic_write_bytes(target, data)
 
 
 def atomic_write_text(target: Path, content: str) -> None:
     """Atomically writes UTF-8 text to target."""
-    atomic_write_bytes(target, content.encode("utf-8"))
+    from harness.utils.state import atomic_write_text as _atomic_write_text
+
+    _atomic_write_text(target, content)
 
 
 def validate_dist_file(target: Path, dist_dir: Path) -> Optional[str]:

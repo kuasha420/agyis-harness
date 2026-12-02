@@ -76,19 +76,10 @@ EXEMPT_EXTENSIONS: Set[str] = {
 
 def is_git_repo(cwd: Union[Path, str, None] = None) -> bool:
     """Verifies that cwd is inside a valid git working tree."""
+    from harness.utils.git import run_git_stdout
+
     target_dir = Path(cwd or Path.cwd()).resolve()
-    try:
-        res = subprocess.run(
-            ["git", "rev-parse", "--is-inside-work-tree"],
-            cwd=target_dir,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
-        return res.returncode == 0 and res.stdout.strip() == "true"
-    except (FileNotFoundError, OSError):
-        return False
+    return run_git_stdout(["rev-parse", "--is-inside-work-tree"], cwd=target_dir) == "true"
 
 
 def is_ephemeral_scratch_path(file_path: str, cwd: Path | str | None = None) -> bool:
@@ -167,71 +158,37 @@ def get_git_modified_files(
     if not is_git_repo(target_dir):
         return []
 
+    from harness.utils.git import run_git, run_git_stdout
+
     modified_files: Set[str] = set()
 
     # Check if HEAD exists
-    head_check = subprocess.run(
-        ["git", "rev-parse", "--verify", "HEAD"],
-        cwd=target_dir,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        check=False,
-    )
-    has_head = head_check.returncode == 0
+    head_check = run_git(["rev-parse", "--verify", "HEAD"], cwd=target_dir)
+    has_head = head_check is not None and head_check.returncode == 0
 
     if has_head:
         if branch:
             # Find merge-base with target branch
-            mb_res = subprocess.run(
-                ["git", "merge-base", "HEAD", branch],
-                cwd=target_dir,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                check=False,
-            )
-            base_ref = mb_res.stdout.strip() if mb_res.returncode == 0 and mb_res.stdout.strip() else branch
-            diff_res = subprocess.run(
-                ["git", "diff", "--name-only", base_ref],
-                cwd=target_dir,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                check=False,
-            )
-            if diff_res.returncode == 0:
-                for line in diff_res.stdout.splitlines():
+            base_ref = run_git_stdout(["merge-base", "HEAD", branch], cwd=target_dir) or branch
+            diff_out = run_git_stdout(["diff", "--name-only", base_ref], cwd=target_dir, strip=False)
+            if diff_out is not None:
+                for line in diff_out.splitlines():
                     f = line.strip()
                     if f:
                         modified_files.add(Path(f).as_posix())
         else:
             # Strict working tree anchor: diff HEAD captures staged & unstaged modifications
-            diff_res = subprocess.run(
-                ["git", "diff", "--name-only", "HEAD"],
-                cwd=target_dir,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                check=False,
-            )
-            if diff_res.returncode == 0:
-                for line in diff_res.stdout.splitlines():
+            diff_out = run_git_stdout(["diff", "--name-only", "HEAD"], cwd=target_dir, strip=False)
+            if diff_out is not None:
+                for line in diff_out.splitlines():
                     f = line.strip()
                     if f:
                         modified_files.add(Path(f).as_posix())
 
     # Untracked and staged/unstaged files via git status --porcelain -uall
-    status_res = subprocess.run(
-        ["git", "status", "--porcelain", "-uall"],
-        cwd=target_dir,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        check=False,
-    )
-    if status_res.returncode == 0:
-        for line in status_res.stdout.splitlines():
+    status_out = run_git_stdout(["status", "--porcelain", "-uall"], cwd=target_dir, strip=False)
+    if status_out is not None:
+        for line in status_out.splitlines():
             line_str = line.strip()
             if not line_str:
                 continue

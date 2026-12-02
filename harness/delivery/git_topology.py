@@ -343,7 +343,7 @@ class GitTopologyProbe:
                     break
 
         if not is_harness_host:
-            if (ws / "harness" / "__init__.py").exists() and (ws / "matrix.json").exists() and (ws / "plugin.json").exists():
+            if (ws / "harness" / "__init__.py").exists() and ((ws / "matrix.json").exists() or (ws / "harness" / "runtime" / "matrix.json").exists()) and (ws / "plugin.json").exists():
                 try:
                     pj_data = json.loads((ws / "plugin.json").read_text(encoding="utf-8"))
                     if pj_data.get("name") in ("agyis-harness", "psl-agy-harness"):
@@ -402,7 +402,7 @@ class GitTopologyProbe:
                     cand_upstream = remotes["upstream"]
                 else:
                     for rname, rinfo in remotes.items():
-                        if rname != "origin" and ((rinfo.owner and rinfo.owner.lower() != auth_user.lower()) or rname in ("canonical", "purrfectsoft")):
+                        if rname != "origin" and ((rinfo.owner and rinfo.owner.lower() != auth_user.lower()) or rname in ("canonical",)):
                             cand_upstream = rinfo
                             break
                 if cand_upstream:

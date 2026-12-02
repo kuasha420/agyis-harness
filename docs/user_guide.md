@@ -6,7 +6,7 @@
 # Agyis Harness — Canonical User & Operator Guide
 
 **Target Audience**: Engineers, Operators, and Teams Running Google Antigravity™  
-**Version**: `1.2.5` (`2026-12-01`)  
+**Version**: `1.2.6` (`2026-12-02`)  
 **Primary CLI Entrypoint**: `agyis` (backward-compatible alias: `psl`)  
 
 ---
@@ -17,14 +17,14 @@
 
 - **Silent Runtime & Shell Failures**: Injects a certified CPython >= 3.12 (`3.14` recommended via `uv`) runtime, disables interactive terminal pagers (`PAGER=cat`, `SYSTEMD_PAGER=cat`), and neutralizes benign exit-code-1 returns on standalone `grep`/`rg`/`diff` probes.
 - **Runaway Tool Loops & Polling**: Breaks 3+ identical consecutive tool invocations and blocks token-wasting `manage_task(status)` / log-tailing polling loops.
-- **Context Runway & Compaction Succession**: Dynamically scales across **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`/`1M`)** and **`256k`** context windows (`70%` amber, `90%` red, `80`-step soft checkpoint horizon), emitting `v2.34.0+` nested `systemMessage` advisories and serializing CID-scoped checkpoints (`.agents/artifacts/checkpoints/<conv_id>.md`).
+- **Context Runway & Compaction Succession**: Dynamically scales across **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`/`1M`)** and **`256k`** context windows (`70%` amber, `90%` red, window-scaled checkpoint step horizon `256k -> 80`, `512k -> 160`, `1M -> 320`), emitting `v2.34.0+` nested `systemMessage` advisories and serializing CID-scoped checkpoints (`.agents/artifacts/checkpoints/<conv_id>.md`).
 - **Premature Completion & Cleanroom Fences**: Blocks stopping until modified source (`code_dirty`) clears `agyis test` or modified cleanroom contracts (`spec_dirty`) clear `agyis verify --spec`.
 - **Single-Source Workspace Hygiene**: Onboards repositories on isolated branches without duplicating global rules, skills, or agents across precedence tiers.
 
 ### Three-Tier Precedence Hierarchy
 1. **Layer 3 — Workspace Local (`.agents/`)**: Repository-specific stack rules (`AGENTS.md`), project-only specialist skills/agents, and workspace commands (`agyis ext`).
 2. **Layer 2 — User Preferences (`~/.gemini/antigravity/`, `~/.gemini/config/`)**: Personal workstation defaults and user standalone skills (`~/.gemini/config/skills/`).
-3. **Layer 1 — Global Plugin (`~/.gemini/config/plugins/agyis-harness/`)**: Core **7** `hooks.json` blocks (**8** `doctor` hook runner checks), `GLOBAL_AGENTS.md` (Codex v2), **35** modular skills (`>100` lines include ToC, `<24,576` B cap; incl. `onboard` and `specialist-roles` with **9** `1x`-quota role playbooks), and **0** shipped custom `.md` agents ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
+3. **Layer 1 — Global Plugin (`~/.gemini/config/plugins/agyis-harness/`)**: Core **7** `hooks.json` blocks (**8** `doctor` hook runner checks), `GLOBAL_AGENTS.md` (Codex v2), **36** modular skills (`>100` lines include ToC, `<24,576` B cap; incl. `summarize`, `onboard`, and `specialist-roles` with **9** `1x`-quota role playbooks), and **0** shipped custom `.md` agents ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
 
 ---
 
@@ -86,7 +86,7 @@ Authoritative flags, sub-actions, and exit codes live in **[cli-palette.md](offi
 Agyis registers **7** hook blocks in `hooks.json` covering **8** runner targets verified by `agyis doctor`:
 - `PreToolUse`: `command-safety` (CPython `>=3.12` / `3.14` recommended, `#101` POSIX quote-aware inline script promotion, eager/lazy MCP normalization, `/swarm` pause guard, `#93` anti-clobber guard, `#67` memory/concurrency semaphore), `anti-loop`, `anti-drift` (plan boundaries, `#94` static `*PLAN*.md` exclusion, `#93` anti-clobber, Auditor write-block, Q5 read-only shell guard), `token-proximity` (`resolve_display_velocity_tier` `<25%` fill burn-rate gate), and `verification-fence` dirty tracking.
 - `PostToolUse`: `compactor` (`overwriteResult` on `>2KB` succeeding `run_command` & `>32KB` `read_file`, 100% verbatim on errors) and `post-verification-fence`.
-- `PreInvocation`: `pre-invocation` (scaled `256k`/`512k`/`1M` runway, window-scaled checkpoint step horizon `80`/`160`/`320`, and `systemMessage` advisories + checkpoint auto-save).
+- `PreInvocation`, `SessionStart`: `pre-invocation` (scaled `256k`/`512k`/`1M` runway, window-scaled checkpoint step horizon `80`/`160`/`320`, and `systemMessage` advisories + checkpoint auto-save).
 - `Stop`: `verification-fence` (`code_dirty` vs `spec_dirty` clearance with `continuationActive` awareness, native `invoke_subagent` Stop-Gate truth & 2-block anti-deadlock valve).
 
 Hook state persists under `/tmp/agyis_harness_state_{uid}` by default (override via `AGYIS_HARNESS_STATE_DIR` or `PSL_HARNESS_STATE_DIR`). For JSON payload schemas and event contracts, see **[lifecycle-hooks.md](official-specs/lifecycle-hooks.md)** and **[platform-surface-mapping.md](official-specs/platform-surface-mapping.md)**.
@@ -100,6 +100,7 @@ Hook state persists under `/tmp/agyis_harness_state_{uid}` by default (override 
 agyis cockpit status              # Inspect flight deck health, tokens, subagents & git state
 agyis cockpit route rca           # Generate structured workflow briefing (routes A–L)
 agyis checkpoint create           # Save compaction_checkpoint_latest.md & cockpit_checkpoint.md
+agyis summarize --checkpoint latest # Summarize latest checkpoint & active trajectory steps
 agyis clean --all                 # Prune expired checkpoints, dead worktrees, branches & scratch
 ```
 
@@ -117,6 +118,8 @@ agyis sync --service install && agyis sync --service status
 ### Cleanroom Specs, RE & Antigravity GUI
 ```bash
 agyis verify --spec               # Verify 4 cleanroom RE specs (including v2.34.0 drift inventory)
+agyis verify --anti-synthetic     # Audit test suites for anti-synthetic smells (SM001-SM006)
+agyis audit aff --tests           # Enforce architectural fitness across harness/ and tests/
 agyis verify                      # Validate .agents/ledger/{obligation_ledger.json,obligations.json} (rea@6.9.0 schema)
 agyis re init && agyis re pre-analyze ./target.bin
 agyis re addr 0x401000 --binary ./target.bin # Inspect PE32/PE32+ & Linux ELF64/ELF32 addresses/symbols

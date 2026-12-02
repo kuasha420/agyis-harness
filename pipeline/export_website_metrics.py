@@ -32,6 +32,7 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from harness.agents import CANONICAL_ROLES
+from harness.delivery.sync_check_site import KNOWN_HOOK_EVENTS, build_website_surfaces_payload
 from harness.runtime.aff import audit_architectural_fitness
 from harness.telemetry.config import infer_client_surface
 from harness.telemetry.db import get_db_connection
@@ -172,7 +173,7 @@ def _collect_workspace_inventory(repo_root: Path) -> Dict[str, Any]:
                 for h_name, h_spec in raw_hooks.items():
                     if isinstance(h_spec, dict):
                         hooks_meta[h_name] = [
-                            evt for evt in ("PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop")
+                            evt for evt in KNOWN_HOOK_EVENTS
                             if evt in h_spec
                         ]
         except (OSError, json.JSONDecodeError, ValueError):
@@ -413,13 +414,14 @@ def export_website_metrics(
         "models.json": models_bundle,
         "fleet_and_team.json": {"generated_at": generated_at, **fleet_data},
         "deep_metrics.json": deep_bundle,
+        "surfaces.json": build_website_surfaces_payload(root),
     }
 
     sanitized_serialized: Dict[str, str] = {}
     bundle_hashes: Dict[str, Dict[str, Any]] = {}
     for fname, payload in bundles.items():
         clean_obj = _sanitize_payload(payload, workspace_root=root)
-        text = json.dumps(clean_obj, indent=2)
+        text = json.dumps(clean_obj, indent=2) + "\n"
         _assert_no_leaks(text, fname)
         sanitized_serialized[fname] = text
         bundle_hashes[fname] = {
@@ -440,7 +442,7 @@ def export_website_metrics(
             "leak_checks_passed": True,
         },
     }, workspace_root=root)
-    manifest_text = json.dumps(manifest, indent=2)
+    manifest_text = json.dumps(manifest, indent=2) + "\n"
     _assert_no_leaks(manifest_text, "manifest.json")
     sanitized_serialized["manifest.json"] = manifest_text
 
@@ -448,7 +450,7 @@ def export_website_metrics(
     written_files: List[str] = []
     for fname, text in sanitized_serialized.items():
         dest = out_path / fname
-        dest.write_text(text + "\n", encoding="utf-8")
+        dest.write_text(text, encoding="utf-8")
         written_files.append(str(dest))
 
     return {
@@ -461,19 +463,111 @@ def export_website_metrics(
     }
 
 
+def export_website_surfaces_only(
+    out_dir: Path,
+    repo_root: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Refresh surfaces.json, overview.json.workspace_inventory, and manifest.json without telemetry.db."""
+    root = Path(repo_root).resolve() if repo_root else REPO_ROOT
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    inventory = _collect_workspace_inventory(root)
+    surfaces_payload = build_website_surfaces_payload(root)
+
+    overview_path = out_path / "overview.json"
+    if overview_path.is_file():
+        overview_obj = json.loads(overview_path.read_text(encoding="utf-8"))
+    else:
+        overview_obj = {}
+    if not isinstance(overview_obj, dict):
+        overview_obj = {}
+    overview_obj["generated_at"] = generated_at
+    overview_obj["workspace_inventory"] = inventory
+
+    written_files: List[str] = []
+    for fname, payload in (("overview.json", overview_obj), ("surfaces.json", surfaces_payload)):
+        clean_obj = _sanitize_payload(payload, workspace_root=root)
+        text = json.dumps(clean_obj, indent=2) + "\n"
+        _assert_no_leaks(text, fname)
+        dest = out_path / fname
+        dest.write_text(text, encoding="utf-8")
+        written_files.append(str(dest))
+
+    manifest_path = out_path / "manifest.json"
+    existing_manifest: Dict[str, Any] = {}
+    if manifest_path.is_file():
+        try:
+            loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing_manifest = loaded
+        except (OSError, json.JSONDecodeError, ValueError):
+            existing_manifest = {}
+
+    bundle_hashes: Dict[str, Dict[str, Any]] = {}
+    for sibling in sorted(p for p in out_path.glob("*.json") if p.is_file() and p.name != "manifest.json"):
+        raw_bytes = sibling.read_bytes()
+        bundle_hashes[sibling.name] = {
+            "bytes": len(raw_bytes),
+            "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+        }
+
+    manifest = _sanitize_payload(
+        {
+            "schema_version": existing_manifest.get("schema_version", "1.1.0"),
+            "generated_at": generated_at,
+            "source_db": existing_manifest.get("source_db", "telemetry.db"),
+            "bundles": bundle_hashes,
+            "privacy_audit": existing_manifest.get(
+                "privacy_audit",
+                {
+                    "raw_prompts_included": False,
+                    "emails_redacted": True,
+                    "secrets_stripped": True,
+                    "home_paths_anonymized": True,
+                    "leak_checks_passed": True,
+                },
+            ),
+        },
+        workspace_root=root,
+    )
+    manifest_text = json.dumps(manifest, indent=2) + "\n"
+    _assert_no_leaks(manifest_text, "manifest.json")
+    manifest_path.write_text(manifest_text, encoding="utf-8")
+    written_files.append(str(manifest_path))
+
+    return {
+        "status": "exported_surfaces_only",
+        "out_dir": str(out_path),
+        "generated_at": generated_at,
+        "files_written": sorted(written_files),
+        "bundle_count": len(bundle_hashes) + 1,
+        "privacy_audit": manifest["privacy_audit"],
+    }
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Export anonymized, grounded telemetry JSON bundles for the website.")
     parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite telemetry database")
     parser.add_argument("--out", default="website/data", help="Output directory for website JSON bundles")
+    parser.add_argument(
+        "--surfaces-only",
+        action="store_true",
+        help="Refresh surfaces.json, overview.json.workspace_inventory, and manifest.json without telemetry.db",
+    )
     parser.add_argument("--json", action="store_true", help="Emit export summary as JSON")
     args = parser.parse_args(argv)
 
-    db_path = Path(args.db)
-    if not db_path.is_file():
-        sys.stderr.write(f"Error: Telemetry database not found at {db_path}\n")
-        return 1
+    if args.surfaces_only:
+        res = export_website_surfaces_only(out_dir=Path(args.out))
+    else:
+        db_path = Path(args.db)
+        if not db_path.is_file():
+            sys.stderr.write(f"Error: Telemetry database not found at {db_path}\n")
+            return 1
+        res = export_website_metrics(db_path=db_path, out_dir=Path(args.out))
 
-    res = export_website_metrics(db_path=db_path, out_dir=Path(args.out))
     if args.json:
         print(json.dumps(res, indent=2))
     else:

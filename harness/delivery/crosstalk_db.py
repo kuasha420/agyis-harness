@@ -205,8 +205,9 @@ def _query_single_summaries_db(
     q_lower = query.strip().lower() if query and query.strip() else ""
     conn: Optional[sqlite3.Connection] = None
     try:
-        conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=eff_timeout)
-        conn.execute("PRAGMA query_only = ON")
+        from harness.utils.sqlite import open_readonly_sqlite
+
+        conn = open_readonly_sqlite(db_path, timeout=eff_timeout)
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         if "conversation_summaries" not in tables:
             return []

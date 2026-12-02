@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+name: Reusable Hermetic Verification
+
+on:
+  workflow_call:
+    inputs:
+      python_versions:
+        description: JSON array of Python versions to verify
+        required: false
+        type: string
+        default: '["3.12", "3.14"]'
+      run_wheel_smoke:
+        description: Whether to build and smoke-test the wheel in an isolated venv
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  verify:
+    name: Verify (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ fromJson(inputs.python_versions) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Set up Python ${{ matrix.python-version }} and uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+
+      - name: Verify lockfile and install frozen dependencies
+        run: |
+          set -euo pipefail
+          uv lock --check
+          uv sync --frozen --extra dev --python ${{ matrix.python-version }}
+
+      - name: Verify root symlinks and cleanroom specs
+        run: |
+          set -euo pipefail
+          test -L hooks.json
+          test "$(readlink hooks.json)" = "harness/hooks/hooks.json"
+          test -L matrix.json
+          test "$(readlink matrix.json)" = "harness/runtime/matrix.json"
+          uv run --frozen python3 -m harness.cli verify --spec
+
+      - name: Run static governance & schema gates
+        run: |
+          set -euo pipefail
+          uv run --frozen python3 -m harness.cli agents validate --json
+          uv run --frozen python3 -m harness.cli rules --lint
+          uv run --frozen python3 -m harness.cli audit aff --tests
+          uv run --frozen python3 -m harness.cli verify --anti-synthetic
+          uv run --frozen python3 -m harness.cli audit sync-check --include-site
+
+      - name: Run full hermetic test suite
+        run: |
+          set -euo pipefail
+          uv run --frozen python3 -m harness.cli test
+
+      - name: Build and smoke-test wheel in isolated environment
+        if: ${{ inputs.run_wheel_smoke }}
+        run: |
+          set -euo pipefail
+          uv build --clear
+          shopt -s nullglob
+          WHL_FILES=(dist/agyis_harness-*.whl)
+          test "${#WHL_FILES[@]}" -eq 1
+          ABS_WHL="$(realpath "${WHL_FILES[0]}")"
+          TMP_SMOKE="$(mktemp -d)"
+          trap 'rm -rf "$TMP_SMOKE"' EXIT
+          cd "$TMP_SMOKE"
+          uv run --no-project --isolated --with "$ABS_WHL" python3 - <<'PY'
+          import importlib.resources as ir
+          from pathlib import Path
+          import harness
+          from harness.agents import resolve_agent_name
+
+          assert "site-packages" in str(Path(harness.__file__).resolve()), harness.__file__
+          assert resolve_agent_name("builder") == "builder"
+          assert resolve_agent_name("agyis_builder") == "builder"
+          assert (ir.files("harness.gui.assets") / "hud.js").is_file()
+          assert (ir.files("harness.hooks") / "hooks.json").is_file()
+          assert (ir.files("harness.runtime") / "matrix.json").is_file()
+          assert not [p for p in ir.files("harness.agents").iterdir() if p.name.endswith(".md")]
+          assert (ir.files("harness.skills") / "specialist-roles" / "SKILL.md").is_file()
+          assert (ir.files("harness.skills") / "specialist-roles" / "references" / "builder.md").is_file()
+          assert (ir.files("harness.skills") / "cockpit-director" / "SKILL.md").is_file()
+          assert (ir.files("harness.skills") / "subagent-router" / "SKILL.md").is_file()
+          assert (ir.files("harness.skills") / "subagent-ladder" / "SKILL.md").is_file()
+          assert (ir.files("harness") / "plugin.json").is_file()
+          assert (ir.files("harness") / "assets" / "logo.svg").is_file()
+          assert (ir.files("harness.assets") / "logo.svg").is_file()
+          assert (ir.files("harness.rules") / "GLOBAL_AGENTS.md").is_file()
+          print("Isolated wheel importlib.resources verification passed.")
+          PY
+          uv run --no-project --isolated --with "$ABS_WHL" agyis --version
+
+          uv venv "$TMP_SMOKE/venv" --python ${{ matrix.python-version }}
+          uv pip install --python "$TMP_SMOKE/venv/bin/python" "$ABS_WHL"
+          SAMPLE_REPO="$TMP_SMOKE/sample-repo"
+          mkdir -p "$SAMPLE_REPO/pkg" "$SAMPLE_REPO/tests"
+          git -C "$SAMPLE_REPO" init -q
+          cat > "$SAMPLE_REPO/pkg/__init__.py" <<'EOF'
+          """Sample Python package."""
+          def add(a: int, b: int) -> int:
+              """Return sum."""
+              return a + b
+          EOF
+          cat > "$SAMPLE_REPO/tests/test_sample.py" <<'EOF'
+          from pathlib import Path
+          import sys
+          import unittest
+
+          sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+          from pkg import add
+
+          class SampleTest(unittest.TestCase):
+              def test_add(self) -> None:
+                  self.assertEqual(add(2, 3), 5)
+          EOF
+          export HOME="$TMP_SMOKE/home"
+          export AGYIS_CONFIG_DIR="$TMP_SMOKE/cfg"
+          export PSL_HARNESS_STATE_DIR="$TMP_SMOKE/state"
+          mkdir -p "$HOME" "$AGYIS_CONFIG_DIR" "$PSL_HARNESS_STATE_DIR"
+          cd "$SAMPLE_REPO"
+          "$TMP_SMOKE/venv/bin/agyis" --version
+          "$TMP_SMOKE/venv/bin/agyis" audit aff
+          "$TMP_SMOKE/venv/bin/agyis" init --yes --stack python
+          "$TMP_SMOKE/venv/bin/agyis" test
+          if "$TMP_SMOKE/venv/bin/agyis" audit inventory 2>"$TMP_SMOKE/audit_err.log"; then
+            echo "::error::Expected pipeline-only audit stage to exit non-zero in wheel distribution"
+            exit 1
+          fi
+          grep -q "source checkout" "$TMP_SMOKE/audit_err.log"
+          echo "Isolated wheel end-to-end smoke test passed."

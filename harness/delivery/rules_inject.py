@@ -116,8 +116,8 @@ _MARKER_NORMALIZE_RE = re.compile(
 _UNCLOSED_MARKER_RE = re.compile(
     r"(?m)^[ \t]*<!--\s*(?:Added by|End)\s+(?:AGYIS|PSL)-HARNESS\s*-->[ \t]*\n?"
 )
-_VERIFY_CMD_RE = re.compile(r"^[ \t]*agyis\s+verify(?:\s+--spec)?(?:\s+#|\s*$)")
-_AFF_CMD_RE = re.compile(r"^[ \t]*agyis\s+audit\s+aff(?:\s+#|\s*$)")
+_VERIFY_CMD_RE = re.compile(r"^[ \t]*agyis\s+verify(?:\s+(?:--spec|--anti-synthetic))?(?:\s+#|\s*$)")
+_AFF_CMD_RE = re.compile(r"^[ \t]*agyis\s+audit\s+aff(?:\s+--tests)?(?:\s+#|\s*$)")
 _FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 _YAML_KEY_RE = re.compile(r"^[A-Za-z0-9_.-]+\s*:")
 _ITALICS_SEGMENT_RE = re.compile(r"(?<![*\\])\*([^\s*][^*\n]*?[^\s*]|[^\s*])\*(?!\*)")

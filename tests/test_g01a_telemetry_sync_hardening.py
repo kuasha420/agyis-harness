@@ -596,8 +596,10 @@ class TestServerStorageAndAppDirect(unittest.TestCase):
                     self.status_code = status_code
 
             class _StubApp:
-                def __init__(self, routes=None, middleware=None):
+                def __init__(self, routes=None, middleware=None, lifespan=None):
                     self.routes = routes or []
+                    self.middleware = middleware or []
+                    self.lifespan = lifespan
                     self.state = types.SimpleNamespace()
 
             st_mod = types.ModuleType("starlette")
@@ -625,7 +627,7 @@ class TestServerStorageAndAppDirect(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"PSL_HUB_TEST_AUTH": "1", "PSL_GITHUB_ORG": "purrfectsoft", "DATABASE_URL": "sqlite:///:memory:"},
+            {"PSL_HUB_TEST_AUTH": "1", "PSL_GITHUB_ORG": "example-org", "DATABASE_URL": "sqlite:///:memory:"},
         ), patch.dict(sys.modules, fake_starlette_mods):
             sys.modules.pop("server.app", None)
             import server.storage as storage_mod

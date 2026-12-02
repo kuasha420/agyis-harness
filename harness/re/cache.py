@@ -35,7 +35,9 @@ DEFAULT_MAX_CACHE_ENTRIES = 5000
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    from harness.utils.state import utc_now_iso
+
+    return utc_now_iso()
 
 
 def _format_size(num_bytes: int) -> str:
@@ -135,27 +137,14 @@ def read_cache_stats(root: Optional[Path] = None) -> Dict[str, Any]:
 
 
 def _write_cache_stats(stats: Dict[str, Any], root: Optional[Path] = None) -> None:
+    from harness.utils.state import atomic_write_json
+
     path = get_stats_file(root)
     if path.is_symlink():
         return
-    tmp_name: Optional[str] = None
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=".stats.",
-            suffix=".tmp",
-            delete=False,
-        ) as tmp_f:
-            tmp_name = tmp_f.name
-            json.dump(stats, tmp_f, indent=2)
-            tmp_f.write("\n")
-        os.replace(tmp_name, path)
+        atomic_write_json(path, stats, indent=2, trailing_newline=True, reject_symlink=True)
     except OSError as exc:
-        if tmp_name:
-            Path(tmp_name).unlink(missing_ok=True)
         sys.stderr.write(theme.badge("WARN", f"Warning: Could not write cache stats {path}: {exc}", stream=sys.stderr) + "\n")
 
 

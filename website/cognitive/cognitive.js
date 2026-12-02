@@ -280,7 +280,7 @@ const SPECIALIST_PERSONAS = [
     builtin: "self",
     ref: "harness/skills/specialist-roles/references/swarm-orchestrator.md",
     archetype: "orchestrator",
-    role: "Knot Mesh Multi-Node Swarm Conductor",
+    role: "Multi-Node Swarm Conductor",
     description: "Multi-node fleet orchestration enforcing Conductor Invariant, D2D/A2A separation, homogeneous cluster dispatch, and 10-min PR delay fences.",
     writePosture: "Orchestrator (Worktrees/LEDGER)",
     execute: true,
@@ -927,27 +927,127 @@ function initSkillsAndPresets(liveSkillNames) {
   renderSkills();
 }
 
-async function bootCognitivePage() {
-  initCodex();
-  initToolTaxonomy();
-  initPersonaInspector();
-  initWorkflowRouter();
+function hydrateFromSurfaces(surfaces) {
+  if (!surfaces || typeof surfaces !== "object") return;
 
+  const tax = surfaces.tool_taxonomy;
+  if (tax && typeof tax === "object") {
+    if (Array.isArray(tax.canonical_platform_tools)) {
+      TOOL_TAXONOMY.canonical.description =
+        `CANONICAL_PLATFORM_TOOLS (${tax.canonical_platform_tools.length} tools): Standard Antigravity v2.34+ built-in platform tools permitted in specialist agent frontmatter subject to MAX_AGENT_TOOLS = ${tax.max_agent_tools || 20}.`;
+      TOOL_TAXONOMY.canonical.items = tax.canonical_platform_tools.map((name) => ({
+        name,
+        note: "Canonical v2.34+",
+      }));
+    }
+    if (Array.isArray(tax.swarm_runtime_tools)) {
+      const noteByName = new Map(TOOL_TAXONOMY.swarm.items.map((i) => [i.name, i.note]));
+      TOOL_TAXONOMY.swarm.items = tax.swarm_runtime_tools.map((name) => ({
+        name,
+        note: noteByName.get(name) || "Runtime-injected",
+      }));
+    }
+    if (Array.isArray(tax.root_plan_mode_tools)) {
+      TOOL_TAXONOMY.plan.items = tax.root_plan_mode_tools.map((name) => ({
+        name,
+        note: "Root session only",
+      }));
+    }
+    if (tax.legacy_platform_tool_aliases && typeof tax.legacy_platform_tool_aliases === "object") {
+      TOOL_TAXONOMY.legacy.items = Object.entries(tax.legacy_platform_tool_aliases).map(([name, target]) => ({
+        name,
+        note: `Normalized -> ${target}`,
+      }));
+    }
+  }
+
+  if (Array.isArray(surfaces.canonical_routes) && surfaces.canonical_routes.length > 0) {
+    CANONICAL_ROUTES.length = 0;
+    for (const r of surfaces.canonical_routes) {
+      CANONICAL_ROUTES.push({
+        letter: r.letter,
+        alias: r.alias,
+        mnemonics: Array.isArray(r.mnemonic_aliases) ? r.mnemonic_aliases : [],
+        title: r.title,
+        starter: r.starting_specialist,
+        pipeline: r.pipeline_route,
+        mode: r.mode,
+        invariant: r.critical_invariants,
+        deliverable: r.primary_deliverable,
+        stages: Array.isArray(r.stage_sequence) ? r.stage_sequence : [],
+      });
+    }
+  }
+
+  const presets = surfaces.presets;
+  if (presets && typeof presets === "object") {
+    if (presets.language_runtime && typeof presets.language_runtime === "object") {
+      for (const k of Object.keys(LANGUAGE_RUNTIME_PRESETS)) delete LANGUAGE_RUNTIME_PRESETS[k];
+      Object.assign(LANGUAGE_RUNTIME_PRESETS, presets.language_runtime);
+    }
+    if (presets.architectural_role && typeof presets.architectural_role === "object") {
+      for (const k of Object.keys(ARCHITECTURAL_ROLE_PRESETS)) delete ARCHITECTURAL_ROLE_PRESETS[k];
+      Object.assign(ARCHITECTURAL_ROLE_PRESETS, presets.architectural_role);
+    }
+  }
+
+  if (Array.isArray(surfaces.roles)) {
+    const byName = new Map(SPECIALIST_PERSONAS.map((p) => [p.name, p]));
+    for (const r of surfaces.roles) {
+      const existing = byName.get(r.role);
+      if (existing) {
+        existing.builtin = r.default_typename || existing.builtin;
+        existing.ref = r.skill_ref || existing.ref;
+        existing.role = r.title || existing.role;
+        existing.description = r.summary || existing.description;
+        if (Array.isArray(r.invariants) && r.invariants.length > 0) {
+          existing.invariants = r.invariants;
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(surfaces.skills)) {
+    for (const k of Object.keys(SKILL_CATALOG)) delete SKILL_CATALOG[k];
+    for (const s of surfaces.skills) {
+      if (s && s.name) {
+        SKILL_CATALOG[s.name] = {
+          category: s.category || "workflow",
+          desc: s.description || "Verified workspace modular skill.",
+        };
+      }
+    }
+  }
+}
+
+async function bootCognitivePage() {
   let liveSkillNames = null;
   try {
-    const overview = await fetchBundle("overview.json");
-    const inv = overview?.workspace_inventory || {};
-    const agentsEl = document.getElementById("cog-kpi-agents");
-    const skillsEl = document.getElementById("cog-kpi-skills");
-    if (agentsEl && typeof inv.agents?.count === "number") agentsEl.textContent = String(inv.agents.count);
-    if (skillsEl && typeof inv.skills?.count === "number") skillsEl.textContent = String(inv.skills.count);
-    if (Array.isArray(inv.skills?.names)) {
-      liveSkillNames = inv.skills.names;
+    const [overviewRes, surfacesRes] = await Promise.allSettled([
+      fetchBundle("overview.json"),
+      fetchBundle("surfaces.json"),
+    ]);
+    if (surfacesRes.status === "fulfilled" && surfacesRes.value) {
+      hydrateFromSurfaces(surfacesRes.value);
+    }
+    if (overviewRes.status === "fulfilled" && overviewRes.value) {
+      const inv = overviewRes.value?.workspace_inventory || {};
+      const agentsEl = document.getElementById("cog-kpi-agents");
+      const skillsEl = document.getElementById("cog-kpi-skills");
+      if (agentsEl && typeof inv.agents?.count === "number") agentsEl.textContent = String(inv.agents.count);
+      if (skillsEl && typeof inv.skills?.count === "number") skillsEl.textContent = String(inv.skills.count);
+      if (Array.isArray(inv.skills?.names)) {
+        liveSkillNames = inv.skills.names;
+      }
     }
   } catch {
     // Static verified fallback already rendered cleanly
   }
 
+  initCodex();
+  initToolTaxonomy();
+  initPersonaInspector();
+  initWorkflowRouter();
   initSkillsAndPresets(liveSkillNames);
 }
 

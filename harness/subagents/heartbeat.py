@@ -166,17 +166,9 @@ def arm_stage_heartbeat(
         "started_at": now.isoformat(),
     }
 
-    tmp_file = target_dir / f".ladder_heartbeat.json.tmp.{os.getpid()}"
-    try:
-        tmp_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        tmp_file.replace(target_file)
-    except Exception:
-        if tmp_file.exists():
-            try:
-                tmp_file.unlink()
-            except OSError:
-                pass
-        raise
+    from harness.utils.state import atomic_write_json
+
+    atomic_write_json(target_file, payload, indent=2)
 
     return target_file
 
@@ -238,10 +230,9 @@ def pulse_stage_heartbeat(
         data["elapsed_s"] = elapsed
         data["timestamp"] = now.isoformat()
 
-        target_dir = target_file.parent
-        tmp_file = target_dir / f".ladder_heartbeat.json.tmp.{os.getpid()}"
-        tmp_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        tmp_file.replace(target_file)
+        from harness.utils.state import atomic_write_json
+
+        atomic_write_json(target_file, data, indent=2)
         return True
     except Exception:
         return False
@@ -296,10 +287,9 @@ def disarm_stage_heartbeat(
         data["last_action"] = f"Disarmed stage with status: {status}"
         data["timestamp"] = now.isoformat()
 
-        target_dir = target_file.parent
-        tmp_file = target_dir / f".ladder_heartbeat.json.tmp.{os.getpid()}"
-        tmp_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        tmp_file.replace(target_file)
+        from harness.utils.state import atomic_write_json
+
+        atomic_write_json(target_file, data, indent=2)
         return True
     except Exception:
         return False

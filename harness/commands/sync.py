@@ -145,14 +145,14 @@ def cmd_sync(args: argparse.Namespace) -> int:
         if "403" in err_msg or "Forbidden" in err_msg:
             sys.stderr.write(
                 theme.badge("FAIL", "Telemetry sync authorization failed (HTTP 403: Forbidden).", stream=sys.stderr) + "\n"
-                "  • Your GitHub account is not an authorized member of 'purrfectsoft'.\n"
+                "  • Your GitHub account is not an authorized member of the configured GitHub organization.\n"
                 "  • Action: Verify organization membership or contact your team administrator.\n"
             )
         elif "401" in err_msg or "Unauthorized" in err_msg or "Token verification failed" in err_msg:
             sys.stderr.write(
                 theme.badge("FAIL", "Telemetry sync authentication failed (HTTP 401: Unauthorized).", stream=sys.stderr) + "\n"
                 "  • The telemetry hub rejected the provided authentication credentials.\n"
-                "  • Action: Run 'agyis auth login --gh' to refresh your GitHub token or verify org membership in purrfectsoft.\n"
+                "  • Action: Run 'agyis auth login --gh' to refresh your GitHub token or verify org membership in the configured GitHub organization.\n"
             )
         elif isinstance(exc, ConnectionError) or "Failed to connect" in err_msg or "urlopen error" in err_msg:
             resolved_ep = endpoint or "configured endpoint"

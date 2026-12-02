@@ -9,9 +9,7 @@ Comprehensive 4-Tier Opaque-Box E2E Test Suite for Epic #51 Phase 3.1:
 Programmatic Safety Net (AST Smell Linter, Diff-Aware Micro-Mutator, Completion Fence).
 
 Governing Specifications:
-- ORIGINAL_REQUEST.md (Phase 3.1 Requirements R1, R2, R3)
-- PROJECT.md (Features F1 through F18)
-- TEST_INFRA.md (Testing Architecture & Scenario Catalog)
+- docs/official-specs/testing-contracts.md (Programmatic Safety Net & Verification Contracts)
 
 Architectural Invariants Enforced:
 1. Opaque-Box Boundary: Tests exercise the system via public module functions,

@@ -5,14 +5,14 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 # ==============================================================================
-# PSL Telemetry Hub Staging & Deployment Script (ADR-030)
-# Target Host: bd.purrfectsoft.co.uk (CloudPanel Managed VPS)
+# Agyis Telemetry Hub Staging & Deployment Script (ADR-030)
 # ==============================================================================
 set -euo pipefail
 
-TARGET_HOST="${1:-bd.purrfectsoft.co.uk}"
-REMOTE_USER="${REMOTE_USER:-ops_runner}"
-DEPLOY_DIR="${DEPLOY_DIR:-/opt/psl/telemetry-hub}"
+TARGET_HOST="${1:-${DEPLOY_HOST:?Usage: deploy.sh <target-host>}}"
+REMOTE_USER="${REMOTE_USER:-deploy}"
+DEPLOY_DIR="${DEPLOY_DIR:-/opt/agyis/telemetry-hub}"
+PUBLIC_URL="${PUBLIC_URL:-https://${TARGET_HOST}}"
 COMPOSE_FILE="server/docker-compose.yml"
 HUB_PORT="8000"
 
@@ -58,7 +58,7 @@ if [ ! -f .env ]; then
 POSTGRES_DB=psl_telemetry
 POSTGRES_USER=psl_admin
 POSTGRES_PASSWORD=\${PG_PASSWORD}
-PSL_GITHUB_ORG=\${PSL_GITHUB_ORG:-purrfectsoft}
+PSL_GITHUB_ORG=${PSL_GITHUB_ORG:-}
 PORT=${HUB_PORT}
 ENV_EOF
   chmod 600 .env
@@ -97,8 +97,8 @@ echo "======================================================================"
 echo " ✔ PSL Telemetry Hub deployed successfully to ${TARGET_HOST}"
 echo "======================================================================"
 echo " CloudPanel NGINX Configuration Checklist:"
-echo " 1. Site: bd.purrfectsoft.co.uk (Type: Reverse Proxy)"
+echo " 1. Site: ${TARGET_HOST} (Type: Reverse Proxy)"
 echo " 2. Reverse Proxy Target: http://127.0.0.1:${HUB_PORT}"
-echo " 3. SSL: Let's Encrypt enabled via CloudPanel UI"
-echo " 4. Test Public Health: curl -fsS https://${TARGET_HOST}/api/v1/health"
+echo " 3. SSL: Let's Encrypt enabled via reverse proxy"
+echo " 4. Test Public Health: curl -fsS ${PUBLIC_URL}/api/v1/health"
 echo "======================================================================"

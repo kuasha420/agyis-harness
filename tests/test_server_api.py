@@ -47,7 +47,7 @@ class TestServerApi(unittest.TestCase):
         # Enable hermetic test auth bypass by default
         self.patcher_env = patch.dict(os.environ, {
             "PSL_HUB_TEST_AUTH": "1",
-            "PSL_GITHUB_ORG": "purrfectsoft",
+            "PSL_GITHUB_ORG": "example-org",
         })
         self.patcher_env.start()
         auth.clear_auth_cache()
@@ -68,7 +68,9 @@ class TestServerApi(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["version"], "1.0.0")
+        import server
+
+        self.assertEqual(data["version"], server.__version__)
         self.assertEqual(data["database"], "connected")
 
     def test_auth_verify_success_and_failures(self):
@@ -82,7 +84,7 @@ class TestServerApi(unittest.TestCase):
         data = resp.json()
         self.assertTrue(data["authenticated"])
         self.assertEqual(data["username"], "alice")
-        self.assertEqual(data["org"], "purrfectsoft")
+        self.assertEqual(data["org"], "example-org")
 
         # 2. Valid token in JSON body
         resp = self.client.post(
@@ -111,7 +113,7 @@ class TestServerApi(unittest.TestCase):
     def test_auth_verify_real_api_mock(self):
         """Verifies GitHub API queries and caching when not in test bypass mode."""
         with patch.dict(os.environ, {"PSL_HUB_TEST_AUTH": "0"}):
-            # Mock GitHub /user response and /orgs/purrfectsoft/members/charlie response
+            # Mock GitHub /user response and /orgs/example-org/members/charlie response
             mock_user_resp = MagicMock()
             mock_user_resp.read.return_value = json.dumps({"login": "charlie"}).encode("utf-8")
             mock_user_resp.__enter__.return_value = mock_user_resp
@@ -478,6 +480,191 @@ class TestServerApi(unittest.TestCase):
             headers={"Authorization": "Bearer test-token-charlie"},
         ).json()
         self.assertEqual([s["session_id"] for s in filt["sessions"]], ["sess-inv-2"])
+
+    def test_cors_fail_closed_and_allowlist(self):
+        """CORS middleware is omitted by default and restricted to explicit allowlist when set."""
+        with patch.dict(os.environ, {"AGYIS_CORS_ORIGINS": "", "PSL_CORS_ORIGINS": ""}, clear=False):
+            app_closed = create_app("sqlite:///:memory:")
+            try:
+                client_closed = TestClient(app_closed)
+                resp = client_closed.get("/api/v1/health", headers={"Origin": "https://evil.example"})
+                self.assertNotIn("access-control-allow-origin", resp.headers)
+            finally:
+                app_closed.state.storage.close()
+
+        with patch.dict(os.environ, {"AGYIS_CORS_ORIGINS": "https://app.example.com"}, clear=False):
+            app_open = create_app("sqlite:///:memory:")
+            try:
+                client_open = TestClient(app_open)
+                resp_ok = client_open.get("/api/v1/health", headers={"Origin": "https://app.example.com"})
+                self.assertEqual(resp_ok.headers.get("access-control-allow-origin"), "https://app.example.com")
+                resp_no = client_open.get("/api/v1/health", headers={"Origin": "https://evil.example"})
+                self.assertNotIn("access-control-allow-origin", resp_no.headers)
+            finally:
+                app_open.state.storage.close()
+
+
+class TestServerHardeningUnit(unittest.TestCase):
+    """Dependency-free server hardening and schema parity tests."""
+
+    def test_token_cache_lru_eviction_and_expiry(self):
+        """_TOKEN_CACHE enforces MAX_TOKEN_CACHE_ENTRIES LRU eviction and TTL expiry."""
+        from server import auth as auth_mod
+
+        auth_mod.clear_auth_cache()
+        with patch.object(auth_mod, "MAX_TOKEN_CACHE_ENTRIES", 2):
+            r1 = auth_mod.AuthResult(authenticated=True, username="u1", org="example-org")
+            r2 = auth_mod.AuthResult(authenticated=True, username="u2", org="example-org")
+            r3 = auth_mod.AuthResult(authenticated=True, username="u3", org="example-org")
+            auth_mod._cache_put("k1", 1000.0, r1, now=100.0)
+            auth_mod._cache_put("k2", 1000.0, r2, now=100.0)
+            self.assertIs(auth_mod._cache_get("k1", 101.0), r1)
+            auth_mod._cache_put("k3", 1000.0, r3, now=102.0)
+            self.assertIsNone(auth_mod._cache_get("k2", 103.0))
+            self.assertIs(auth_mod._cache_get("k1", 103.0), r1)
+            self.assertIs(auth_mod._cache_get("k3", 103.0), r3)
+            self.assertIsNone(auth_mod._cache_get("k1", 1001.0))
+        auth_mod.clear_auth_cache()
+
+    def test_server_app_import_zero_files_and_cors_config_stubbed(self):
+        """Verifies server.app import creates zero DB files and configures fail-closed/allowlist CORS."""
+        import importlib
+        from pathlib import Path
+        import sys
+        import tempfile
+        import types
+
+        class _StubApp:
+            def __init__(self, routes=None, middleware=None, lifespan=None):
+                self.routes = routes or []
+                self.middleware = middleware or []
+                self.lifespan = lifespan
+                self.state = types.SimpleNamespace()
+
+        st_mod = types.ModuleType("starlette")
+        st_apps = types.ModuleType("starlette.applications")
+        st_apps.Starlette = _StubApp
+        st_mw = types.ModuleType("starlette.middleware")
+        st_mw.Middleware = lambda cls, **kw: (cls, kw)
+        st_cors = types.ModuleType("starlette.middleware.cors")
+        st_cors.CORSMiddleware = object()
+        st_req = types.ModuleType("starlette.requests")
+        st_req.Request = object
+        st_resp = types.ModuleType("starlette.responses")
+        st_resp.JSONResponse = lambda content, status_code=200: (content, status_code)
+        st_rt = types.ModuleType("starlette.routing")
+        st_rt.Route = lambda path, endpoint, methods=None: (path, endpoint, methods)
+        fake_mods = {
+            "starlette": st_mod,
+            "starlette.applications": st_apps,
+            "starlette.middleware": st_mw,
+            "starlette.middleware.cors": st_cors,
+            "starlette.requests": st_req,
+            "starlette.responses": st_resp,
+            "starlette.routing": st_rt,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            db_file = Path(tmp) / "hub.db"
+            with patch.dict(
+                os.environ,
+                {"DATABASE_URL": "", "PSL_HUB_DB_PATH": str(db_file), "AGYIS_CORS_ORIGINS": "", "PSL_CORS_ORIGINS": ""},
+                clear=False,
+            ), patch.dict(sys.modules, fake_mods):
+                sys.modules.pop("server.app", None)
+                mod = importlib.import_module("server.app")
+                self.assertIsNone(mod.app.state.storage)
+                self.assertFalse(db_file.exists())
+                self.assertEqual(mod.app.middleware, [])
+                with patch.dict(os.environ, {"AGYIS_CORS_ORIGINS": "https://app.example.com"}, clear=False):
+                    app_open = mod.create_app("sqlite:///:memory:")
+                    try:
+                        self.assertEqual(len(app_open.middleware), 1)
+                        self.assertEqual(app_open.middleware[0][1]["allow_origins"], ["https://app.example.com"])
+                        self.assertFalse(app_open.middleware[0][1]["allow_credentials"])
+                    finally:
+                        app_open.state.storage.close()
+                sys.modules.pop("server.app", None)
+
+    def test_schema_and_utc_normalization_parity(self):
+        """Verifies column-list parity across harness/server schemas and normalize_utc_iso."""
+        from pathlib import Path
+        import re
+        import sqlite3
+        from harness.telemetry.models import normalize_utc_iso as harness_norm
+        from server.storage_queries import (
+            _INTERV_COLS,
+            _SESSION_COLS,
+            _STEP_COLS,
+            _TOOL_COLS,
+            normalize_utc_iso as server_norm,
+        )
+
+        repo_root = Path(__file__).resolve().parent.parent
+        harness_sql = (repo_root / "harness" / "telemetry" / "assets" / "schema.sql").read_text(encoding="utf-8")
+        sqlite_sql = (repo_root / "server" / "assets" / "sqlite_schema.sql").read_text(encoding="utf-8")
+        pg_sql = (repo_root / "server" / "assets" / "postgres_schema.sql").read_text(encoding="utf-8")
+
+        def _sqlite_cols(sql_text: str, table: str) -> tuple[str, ...]:
+            conn = sqlite3.connect(":memory:")
+            try:
+                conn.executescript(sql_text)
+                return tuple(r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall())
+            finally:
+                conn.close()
+
+        def _pg_cols(sql_text: str, table: str) -> tuple[str, ...]:
+            m = re.search(rf"CREATE TABLE IF NOT EXISTS {table}\s*\((.*?)\);", sql_text, re.DOTALL)
+            self.assertIsNotNone(m, f"Missing table {table} in postgres_schema.sql")
+            cols = []
+            for raw_line in m.group(1).splitlines():
+                line = raw_line.strip().rstrip(",")
+                if not line or line.startswith("--"):
+                    continue
+                first = line.split()[0].upper()
+                if first in ("PRIMARY", "FOREIGN", "UNIQUE", "CHECK", "CONSTRAINT"):
+                    continue
+                cols.append(line.split()[0])
+            return tuple(cols)
+
+        table_map = {
+            "sessions": _SESSION_COLS,
+            "steps": _STEP_COLS,
+            "tool_calls": _TOOL_COLS,
+            "user_interventions": _INTERV_COLS,
+        }
+        def _strip_surrogate_id(cols: tuple[str, ...], table: str) -> tuple[str, ...]:
+            if table in ("steps", "tool_calls", "user_interventions") and cols and cols[0] == "id":
+                return cols[1:]
+            return cols
+
+        for table, expected in table_map.items():
+            self.assertEqual(
+                _strip_surrogate_id(_sqlite_cols(sqlite_sql, table), table),
+                expected,
+                f"sqlite_schema.sql mismatch for {table}",
+            )
+            self.assertEqual(
+                _strip_surrogate_id(_pg_cols(pg_sql, table), table),
+                expected,
+                f"postgres_schema.sql mismatch for {table}",
+            )
+            h_cols = _strip_surrogate_id(_sqlite_cols(harness_sql, table), table)
+            if table == "sessions" and "server_seq" not in h_cols:
+                self.assertEqual(h_cols + ("server_seq",), expected, f"harness schema.sql mismatch for {table}")
+            else:
+                self.assertEqual(h_cols, expected, f"harness schema.sql mismatch for {table}")
+
+        samples = [
+            None,
+            "",
+            "2026-04-02T10:00:00Z",
+            "2026-04-02T12:00:00+02:00",
+            "2026-04-02T10:00:00.123456Z",
+            "2026-04-02T10:00:00",
+            "not-a-timestamp",
+        ]
+        for s in samples:
+            self.assertEqual(harness_norm(s), server_norm(s), f"normalize_utc_iso mismatch for {s!r}")
 
 
 if __name__ == "__main__":

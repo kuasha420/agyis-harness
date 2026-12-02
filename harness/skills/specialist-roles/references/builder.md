@@ -30,7 +30,7 @@
    - Prohibit hardcoded test sessions, static snapshots, and cosmetic mock data in production tooling. Dynamic entities must have live query bindings, SPA route synchronization (`/c/:id`), and stale DOM purging on re-injection.
 
 6. **Hermetic Verification**:
-   - Run targeted sub-second unit/contract tests (and full `python3 -m harness.cli test` where scoped) after final edits and confirm exit code `0` before reporting completion.
+   - Run targeted sub-second unit/contract tests (and the repository's native test suite or `agyis test` where scoped) after final edits and confirm exit code `0` before reporting completion.
 
 ## Turn-0 Prompt Block (`agyis agents prompt builder`)
 

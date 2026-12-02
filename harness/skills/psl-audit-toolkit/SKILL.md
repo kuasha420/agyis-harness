@@ -13,7 +13,7 @@ description: >-
 # PSL Audit Toolkit for Google Antigravity™
 
 The PSL Audit Toolkit provides empirical telemetry extraction, classification, and reporting
-for Antigravity developer sessions across workstations and the Knot mesh.
+for Antigravity developer sessions across workstations and multi-node fleets.
 
 ## Table of Contents
 1. [Quick Capabilities](#1-quick-capabilities)

@@ -8,15 +8,16 @@ Centralized Telemetry Hub Application (ADR-030).
 
 Starlette ASGI web service providing:
 - Health checking probe
-- GitHub Personal Access Token verification against purrfectsoft org
+- GitHub Personal Access Token verification against configured GitHub org (PSL_GITHUB_ORG)
 - Batch telemetry push ingestion with upsert
 - Delta replication pull with anti-echo filtering
 """
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import os
-from typing import Optional
+from typing import AsyncIterator, List, Optional
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -40,7 +41,7 @@ def extract_token(request: Request) -> Optional[str]:
 
 async def health_endpoint(request: Request) -> JSONResponse:
     """Zero-auth health check probe."""
-    storage: Storage = getattr(request.app.state, "storage", None) or get_storage()
+    storage: Storage = _resolve_storage(request.app)
     is_connected = storage.ping()
     db_status = "connected" if is_connected else "disconnected"
     status_code = 200 if is_connected else 503
@@ -110,7 +111,7 @@ async def sync_push_endpoint(request: Request) -> JSONResponse:
     tool_calls = payload.get("tool_calls", [])
     user_interventions = payload.get("user_interventions", [])
 
-    storage: Storage = getattr(request.app.state, "storage", None) or get_storage()
+    storage: Storage = _resolve_storage(request.app)
     res = storage.upsert_batch(
         sessions=sessions,
         steps=steps,
@@ -172,7 +173,7 @@ async def sync_pull_endpoint(request: Request) -> JSONResponse:
         except ValueError:
             after_seq = None
 
-    storage: Storage = getattr(request.app.state, "storage", None) or get_storage()
+    storage: Storage = _resolve_storage(request.app)
     data = storage.fetch_delta(
         since=since,
         requesting_user=auth_res.username,
@@ -217,13 +218,41 @@ async def sync_inventory_endpoint(request: Request) -> JSONResponse:
 
     developer = request.query_params.get("developer")
     machine = request.query_params.get("machine")
-    storage: Storage = getattr(request.app.state, "storage", None) or get_storage()
+    storage: Storage = _resolve_storage(request.app)
     inv = storage.get_inventory(developer=developer, machine=machine)
     return JSONResponse({
         "status": "ok",
         "requested_by": auth_res.username,
         **inv,
     })
+
+
+def _resolve_storage(application: Starlette) -> Storage:
+    """Lazily initializes and caches Storage on application.state."""
+    storage: Optional[Storage] = getattr(application.state, "storage", None)
+    if storage is None:
+        db_url: Optional[str] = getattr(application.state, "database_url", None)
+        storage = get_storage(db_url)
+        application.state.storage = storage
+    return storage
+
+
+def _resolve_cors_origins() -> List[str]:
+    """Parses explicit CORS allowlist from AGYIS_CORS_ORIGINS or PSL_CORS_ORIGINS (default: [])."""
+    raw = os.environ.get("AGYIS_CORS_ORIGINS") or os.environ.get("PSL_CORS_ORIGINS") or ""
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
+@asynccontextmanager
+async def _lifespan(application: Starlette) -> AsyncIterator[None]:
+    """Initializes storage on ASGI startup and closes it cleanly on shutdown."""
+    _resolve_storage(application)
+    try:
+        yield
+    finally:
+        storage: Optional[Storage] = getattr(application.state, "storage", None)
+        if storage is not None:
+            storage.close()
 
 
 def create_app(database_url: Optional[str] = None) -> Starlette:
@@ -240,17 +269,24 @@ def create_app(database_url: Optional[str] = None) -> Starlette:
         Route("/api/v1/telemetry/delta", sync_pull_endpoint, methods=["GET"]),
     ]
 
-    middleware = [
-        Middleware(
-            CORSMiddleware,
-            allow_origins=["*"],
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
-    ]
+    cors_origins = _resolve_cors_origins()
+    middleware = (
+        [
+            Middleware(
+                CORSMiddleware,
+                allow_origins=cors_origins,
+                allow_methods=["GET", "POST", "OPTIONS"],
+                allow_headers=["Authorization", "Content-Type"],
+                allow_credentials=False,
+            )
+        ]
+        if cors_origins
+        else []
+    )
 
-    application = Starlette(routes=routes, middleware=middleware)
-    application.state.storage = get_storage(database_url)
+    application = Starlette(routes=routes, middleware=middleware, lifespan=_lifespan)
+    application.state.database_url = database_url
+    application.state.storage = get_storage(database_url) if database_url is not None else None
     return application
 
 

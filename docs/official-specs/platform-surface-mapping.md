@@ -21,7 +21,7 @@ Google Antigravity provides an extensible multi-tier agent execution runtime acr
 1. **The Antigravity CLI (`agy v1.5.15`)**: Interactive TUI, non-interactive batch/print execution, structured streaming via NDJSON (`stream-json`), and terminal daemon management.
 2. **The Antigravity Desktop Platform (`v2.34.0+`)**: Electron-based orchestrator, Language Server Connect RPC introspection, HTML auxiliary generative UI, background task supervision (`manage_task`), terminal multiplexer, reactive scheduling (`schedule`), 9 system slash commands, and 4 hidden invokable subagent `TypeName`s.
 3. **The Official Python SDK (`google-antigravity`)**: The three-pillar architecture (`Agent`, `Conversation`, `Connection` / `AgentClient`), capability configurations, 9-level declarative safety policies, and session leasing.
-4. **The Lifecycle Hooks Engine (`hooks.json` & SDK Hooks)**: Deterministic `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, and `Stop` interception outside the token context window (detailed contracts in [`lifecycle-hooks.md`](lifecycle-hooks.md)).
+4. **The Lifecycle Hooks Engine (`hooks.json` & SDK Hooks)**: Deterministic `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, `SessionStart`, and `Stop` interception outside the token context window (detailed contracts in [`lifecycle-hooks.md`](lifecycle-hooks.md)).
 5. **Model Context Protocol (MCP) Boundaries & Extension Packaging**: Stdio vs. Streamable HTTP/SSE transports, tool filtering allowlists/denylists, official plugin manifests (`plugin.json`), 5-tier discovery precedence, and context budget caps.
 
 The empirical gap analysis in §7 matches these platform capabilities against audited failure distributions in [`../taxonomy/empirical-baselines.md`](../taxonomy/empirical-baselines.md) (with historical cohort context frozen at `0069329:docs/archive/taxonomy/workstation-audit-report.md` — indexed in [`../archive/README.md#taxonomy`](../archive/README.md#taxonomy)).
@@ -92,7 +92,7 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
 {
   "name": "agyis-harness",
   "displayName": "Agyis Harness for Google Antigravity™",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
   "logo": "assets/logo.svg",
   "author": {
@@ -453,6 +453,7 @@ The Lifecycle Hooks engine executes **deterministic code outside the model conte
 | **`PreToolUse`** | Matcher-grouped regex (`write_file\|edit_file`, `run_command`, `swarm`, `mcp_.*`) | Before tool dispatch | `{"decision": "allow"\|"deny"\|"ask"\|"force_ask", "overwrite": {...}, "reason": "..."}` |
 | **`PostToolUse`** | Matcher-grouped regex on tool name (`run_command\|read_file\|view_file`) | Immediately after tool completion | **`{}`** or **`{"overwriteResult": "<compacted>"}`** (`>2KB` cmd / `>32KB` `read_file`; errors preserved `{}` verbatim, Exit `0`) |
 | **`PreInvocation`** | Flat list (no matcher) | Before inference dispatch | `{"injectSteps": [...]}` (nested `systemMessage` envelope required by harness hooks; `userMessage` string supported) |
+| **`SessionStart`** | Flat list (no matcher) | On session initialization | `{"injectSteps": [...]}` (`psl-compaction-advisory` role pinning & runway check) |
 | **`PostInvocation`** | Flat list (no matcher) | After inference generates tool calls | `{"injectSteps": [...], "terminationBehavior": "force_continue"\|"terminate"\|""}` |
 | **`Stop`** | Flat list (no matcher) | Trajectory termination boundary | `{"decision": "continue", "reason": "..."}` or allow exit (9 `terminationReason` values; 2-block valve) |
 
@@ -528,9 +529,9 @@ Audited telemetry baselines in [`../taxonomy/empirical-baselines.md`](../taxonom
    - `anti_loop_hook.py`: Repeat call circuit breaker across canonical `v2.34+` tools, Issue #41 non-blocking `manage_task(Action='status')` advisory allow, and Exit 2 log-polling deny.
    - `output_compactor_hook.py`: Deterministic **`2 KB` / `32 KB` `overwriteResult`** output compactor (`<0.25 ms`; errors 100% verbatim `{}`).
    - `anti_drift_hook.py` & `completion_fence_hook.py`: Plan adherence, read-only auditor write fence, Q5 read-only shell mutation guard, and decoupled `code_dirty` / `spec_dirty` stop gating.
-   - `token_proximity_guard.py` & `pre_invocation_hook.py`: Scaled **`256k` / Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`) / `1M`** runway gauges (`70%`/`90%`, `80`-step checkpoint), role pinning, nested `systemMessage` advisories, and `.agents/artifacts/compaction_checkpoint_latest.md` / `cockpit_checkpoint.md` succession.
+   - `token_proximity_guard.py` & `pre_invocation_hook.py`: Scaled **`256k` / Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`) / `1M`** runway gauges (`70%`/`90%`, window-scaled `80`/`160`/`320` step checkpoint horizon), role pinning, nested `systemMessage` advisories, and `.agents/artifacts/compaction_checkpoint_latest.md` / `cockpit_checkpoint.md` succession.
 3. **Tier 3 — Modular Skills, Role Playbooks (`1x`) & Remote CLI**:
-   - Package **35** progressive-disclosure skills (`<24,576 B` cap, `>100 L` ToC; including `onboard` and `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research` at `1x` quota) and **0** shipped custom `.md` agents ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
+   - Package **36** progressive-disclosure skills (`<24,576 B` cap, `>100 L` ToC; including `summarize`, `onboard`, and `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research` at `1x` quota) and **0** shipped custom `.md` agents ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
    - Standardize remote execution through OpenSSH ControlMaster multiplexing via **`agyis remote`** (`ADR-027`) and the `remote-ops` skill, isolating network timeouts from context windows.
 
 ---

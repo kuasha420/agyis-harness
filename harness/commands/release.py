@@ -26,10 +26,7 @@ from harness.utils import theme
 
 def _emit_error(message: str, *, is_json: bool) -> int:
     """Emit structured JSON or themed stderr error and return exit code 1."""
-    if is_json:
-        print(json.dumps({"success": False, "error": message}, indent=2))
-    else:
-        print(theme.badge("FAIL", message, stream=sys.stderr), file=sys.stderr)
+    theme.emit_cli_error(message, is_json=is_json, status=None, prefix_error=False)
     return 1
 
 
