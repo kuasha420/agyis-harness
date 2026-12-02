@@ -72,4 +72,3 @@ packages = ["harness"]
 [tool.hatch.build.targets.wheel.force-include]
 "plugin.json" = "harness/plugin.json"
 "assets/logo.svg" = "harness/assets/logo.svg"
-"harness/rules/GLOBAL_AGENTS.md" = "harness/GLOBAL_AGENTS.md"

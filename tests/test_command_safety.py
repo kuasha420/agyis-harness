@@ -398,8 +398,23 @@ class TestCommandSafety(unittest.TestCase):
                 self.assertIn("PSL-INV-003 VIOLATION", denied_reason or "")
 
                 # When bypassed via PSL_ALLOW_INLINE_SCRIPTS=1, verify hermetic Python injection occurs
+                fake_py = (
+                    tmp_path
+                    / ".local"
+                    / "share"
+                    / "uv"
+                    / "python"
+                    / "cpython-3.14.0-linux-x86_64-gnu"
+                    / "bin"
+                    / "python3"
+                )
+                fake_py.parent.mkdir(parents=True, exist_ok=True)
+                fake_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                fake_py.chmod(0o755)
                 old_bypass = os.environ.get("PSL_ALLOW_INLINE_SCRIPTS")
+                old_home = os.environ.get("HOME")
                 try:
+                    os.environ["HOME"] = str(tmp_path)
                     os.environ["PSL_ALLOW_INLINE_SCRIPTS"] = "1"
                     decision, mod_cmd, reason = sanitize_command(cmd)
                     self.assertEqual(decision, "allow")
@@ -408,6 +423,10 @@ class TestCommandSafety(unittest.TestCase):
                     self.assertIn("PATH=", mod_cmd)
                     self.assertIn("python3 -c", mod_cmd)
                 finally:
+                    if old_home is not None:
+                        os.environ["HOME"] = old_home
+                    else:
+                        os.environ.pop("HOME", None)
                     if old_bypass is not None:
                         os.environ["PSL_ALLOW_INLINE_SCRIPTS"] = old_bypass
                     else:

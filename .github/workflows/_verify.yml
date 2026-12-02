@@ -104,7 +104,6 @@ jobs:
           assert (ir.files("harness") / "assets" / "logo.svg").is_file()
           assert (ir.files("harness.assets") / "logo.svg").is_file()
           assert (ir.files("harness.rules") / "GLOBAL_AGENTS.md").is_file()
-          assert (ir.files("harness") / "GLOBAL_AGENTS.md").is_file()
           print("Isolated wheel importlib.resources verification passed.")
           PY
           uv run --no-project --isolated --with "$ABS_WHL" agyis --version

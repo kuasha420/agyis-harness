@@ -559,7 +559,6 @@ class TestWheelInstallModesAndManifest(unittest.TestCase):
             {
                 "plugin.json": "harness/plugin.json",
                 "assets/logo.svg": "harness/assets/logo.svg",
-                "harness/rules/GLOBAL_AGENTS.md": "harness/GLOBAL_AGENTS.md",
             },
         )
 

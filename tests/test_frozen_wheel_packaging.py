@@ -106,8 +106,7 @@ with tempfile.TemporaryDirectory() as tmp:
         zf.extractall(whl_extract)
 
     missing_sdist = sorted(tracked - sdist_names)
-    # harness/rules/GLOBAL_AGENTS.md is force-included in the wheel as harness/GLOBAL_AGENTS.md
-    missing_whl = sorted(tracked - whl_names - {"harness/rules/GLOBAL_AGENTS.md"})
+    missing_whl = sorted(tracked - whl_names)
     assert not missing_sdist, f"Sdist missing tracked harness/ files: {missing_sdist}"
     assert not missing_whl, f"Wheel missing tracked harness/ files: {missing_whl}"
     assert "harness/plugin.json" in whl_names
@@ -116,7 +115,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "harness/telemetry/assets/schema.sql" in whl_names
     assert "harness/ux/assets/crosstalk_preflight.html" in whl_names
     assert "harness/ux/assets/crosstalk_constellation.html" in whl_names
-    assert "harness/GLOBAL_AGENTS.md" in whl_names
+    assert "harness/rules/GLOBAL_AGENTS.md" in whl_names
     assert "plugin.json" in sdist_names
     assert "assets/logo.svg" in sdist_names
     for label, names in (("wheel", whl_names), ("sdist", sdist_names)):
@@ -152,7 +151,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "assert (ir.files('harness') / 'plugin.json').is_file(); "
         "assert (ir.files('harness') / 'assets' / 'logo.svg').is_file(); "
         "assert (ir.files('harness.assets') / 'logo.svg').is_file(); "
-        "assert (ir.files('harness') / 'GLOBAL_AGENTS.md').is_file(); "
+        "assert (ir.files('harness.rules') / 'GLOBAL_AGENTS.md').is_file(); "
         "print('HATCHLING_WHEEL_OK')"
     )
     subprocess.run(

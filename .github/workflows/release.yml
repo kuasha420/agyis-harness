@@ -197,7 +197,7 @@ jobs:
               if leaked_agents_dir:
                   raise SystemExit(f"{archive_label} leaked .agents/ entries: {leaked_agents_dir}")
 
-          for req_whl in ("harness/plugin.json", "harness/assets/logo.svg", "harness/GLOBAL_AGENTS.md"):
+          for req_whl in ("harness/plugin.json", "harness/assets/logo.svg"):
               if req_whl not in whl_names:
                   raise SystemExit(f"Wheel missing required asset: {req_whl}")
           for req_sdist in ("plugin.json", "assets/logo.svg"):
