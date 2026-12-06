@@ -20,11 +20,14 @@ from harness.hooks.mcp_normalizer import _split_direct_mcp_name, normalize_mcp_t
 from harness.runtime.doctor import execute_doctor_cli, run_doctor
 from harness.runtime.tool_checks_cua import (
     CUA_READONLY_TOOLS,
+    CUA_WAYLAND_ENV_KEY,
     check_cua_display_prerequisites,
     check_cua_tooling,
     configure_cua_mcp_server,
+    get_cua_mcp_wayland_setting,
     heal_cua_tooling,
     is_cua_mcp_configured,
+    is_wayland_environment,
     parse_cua_version,
 )
 
@@ -116,11 +119,87 @@ class TestCuaToolChecks(unittest.TestCase):
                 json.dumps({"mcpServers": {"cua-driver": {"command": "/old/cua", "env": {"DISPLAY": ":1"}}}}),
                 encoding="utf-8",
             )
-            res = configure_cua_mcp_server(cua_bin="/home/u/.local/bin/cua-driver", mcp_config_path=cfg)
+            with patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": ""}, clear=False):
+                res = configure_cua_mcp_server(cua_bin="/home/u/.local/bin/cua-driver", mcp_config_path=cfg)
             self.assertTrue(res["configured"])
+            self.assertFalse(res["wayland_enabled"])
             data = json.loads(cfg.read_text(encoding="utf-8"))
             self.assertEqual(data["mcpServers"]["cua-driver"]["env"], {"DISPLAY": ":1"})
             self.assertEqual(data["mcpServers"]["cua-driver"]["command"], "/home/u/.local/bin/cua-driver")
+
+    def test_is_wayland_environment_platforms(self) -> None:
+        with patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": ""}, clear=False):
+            self.assertTrue(is_wayland_environment("linux"))
+            self.assertFalse(is_wayland_environment("darwin"))
+            self.assertFalse(is_wayland_environment("windows"))
+        with patch.dict(os.environ, {"XDG_SESSION_TYPE": "", "WAYLAND_DISPLAY": "wayland-0"}, clear=False):
+            self.assertTrue(is_wayland_environment("linux"))
+        with patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": ""}, clear=False):
+            self.assertFalse(is_wayland_environment("linux"))
+
+    def test_configure_cua_wayland_auto_inject_and_opt_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "mcp_config.json"
+            cfg.write_text(
+                json.dumps({"mcpServers": {"cua-driver": {"command": "/old/cua", "env": {"FOO": "bar"}}}}),
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0"}, clear=False):
+                res = configure_cua_mcp_server(cua_bin="/home/u/.local/bin/cua-driver", mcp_config_path=cfg)
+            self.assertTrue(res["configured"])
+            self.assertTrue(res["wayland_enabled"])
+            data = json.loads(cfg.read_text(encoding="utf-8"))
+            self.assertEqual(data["mcpServers"]["cua-driver"]["env"], {"FOO": "bar", CUA_WAYLAND_ENV_KEY: "1"})
+            self.assertEqual(get_cua_mcp_wayland_setting(mcp_config_path=cfg), "1")
+
+            # Explicit opt-out ("0") must be preserved
+            cfg_optout = Path(tmp) / "mcp_optout.json"
+            cfg_optout.write_text(
+                json.dumps({"mcpServers": {"cua-driver": {"command": "/old/cua", "env": {CUA_WAYLAND_ENV_KEY: "0"}}}}),
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0"}, clear=False):
+                res_optout = configure_cua_mcp_server(cua_bin="/home/u/.local/bin/cua-driver", mcp_config_path=cfg_optout)
+            self.assertFalse(res_optout["wayland_enabled"])
+            self.assertEqual(get_cua_mcp_wayland_setting(mcp_config_path=cfg_optout), "0")
+
+    def test_check_cua_tooling_wayland_warn_heal_and_opt_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "mcp_config.json"
+            cfg.write_text(
+                json.dumps({"mcpServers": {"cua-driver": {"command": "/home/u/.local/bin/cua-driver", "args": ["mcp"]}}}),
+                encoding="utf-8",
+            )
+            proc_ok = MagicMock(stdout="cua-driver 0.73.1\n", stderr="")
+            with (
+                patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}, clear=False),
+                patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value="/home/u/.local/bin/cua-driver"),
+                patch("harness.runtime.tool_checks_cua.subprocess.run", return_value=proc_ok),
+            ):
+                warn_res = check_cua_tooling(cua=True, mcp_config_path=cfg)
+                self.assertEqual(warn_res["status"], "warning")
+                self.assertTrue(warn_res["wayland_session"])
+                self.assertIsNone(warn_res["wayland_env"])
+                self.assertIn("CUA_DRIVER_RS_ENABLE_WAYLAND=1", warn_res["details"])
+
+                heal_res = heal_cua_tooling(dry_run=False, mcp_config_path=cfg)
+                self.assertTrue(heal_res["healed"])
+                self.assertIn("CUA_DRIVER_RS_ENABLE_WAYLAND=1", heal_res["actions"][0])
+
+                ok_res = check_cua_tooling(cua=True, mcp_config_path=cfg)
+                self.assertEqual(ok_res["status"], "ok")
+                self.assertEqual(ok_res["wayland_env"], "1")
+                self.assertIn("Wayland: Enabled", ok_res["details"])
+
+                # Opt-out "0" -> ok without warning
+                cfg.write_text(
+                    json.dumps({"mcpServers": {"cua-driver": {"command": "/home/u/.local/bin/cua-driver", "args": ["mcp"], "env": {CUA_WAYLAND_ENV_KEY: "0"}}}}),
+                    encoding="utf-8",
+                )
+                opt_res = check_cua_tooling(cua=True, mcp_config_path=cfg)
+                self.assertEqual(opt_res["status"], "ok")
+                self.assertEqual(opt_res["wayland_env"], "0")
+                self.assertIn("Wayland: Opted-out", opt_res["details"])
 
     def test_doctor_exits_zero_when_cua_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -257,6 +336,7 @@ class TestComputerUseOpsSkillContract(unittest.TestCase):
 
         text = skill_md.read_text(encoding="utf-8")
         self.assertIn("## Table of Contents", text)
+        self.assertIn("CUA_DRIVER_RS_ENABLE_WAYLAND=1", text)
         for token in ("<agent-embed", "conversation://", "file://", "agyis status --widget", "--surface cli"):
             self.assertIn(token, text)
         for forbidden in ("./agyis test", "python3 -m harness.cli", "harness.cli "):

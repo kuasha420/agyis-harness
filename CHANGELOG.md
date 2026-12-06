@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.9] - 2026-12-06
+
+### Added — Wayland-First Cua Driver MCP Defaults (`CUA_DRIVER_RS_ENABLE_WAYLAND=1`)
+- feat(cua,doctor): auto-inject `CUA_DRIVER_RS_ENABLE_WAYLAND=1` in `configure_cua_mcp_server()` and `agyis doctor --cua --heal` on Linux Wayland sessions (`is_wayland_environment()`, `get_cua_mcp_wayland_setting()`), while preserving existing `env` keys and respecting explicit `"0"` user opt-out
+- feat(doctor): detect Linux Wayland sessions in `check_cua_display_prerequisites()` (`is_wayland`) and warn in `check_cua_tooling(cua=True)` when `CUA_DRIVER_RS_ENABLE_WAYLAND` is unset in `mcp_config.json` (reporting `Wayland: Enabled` / `Wayland: Opted-out` when configured)
+- docs(skills,specs): document `CUA_DRIVER_RS_ENABLE_WAYLAND=1`, AT-SPI semantic action preference on KWin/Wayland, and `"0"` opt-out in `computer-use-ops/SKILL.md` and `docs/specs/antigravity_v2_34_compatibility_inventory.md`
+
+---
+
 ## [1.2.8] - 2026-12-06
 
 ### Added — Optional Cua Driver Desktop QA Integration (`cua-driver >= 0.35.2`)
@@ -753,7 +762,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.8...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.9...HEAD
+[1.2.9]: https://github.com/kuasha420/agyis-harness/compare/v1.2.8...v1.2.9
 [1.2.8]: https://github.com/kuasha420/agyis-harness/compare/v1.2.7...v1.2.8
 [1.2.7]: https://github.com/kuasha420/agyis-harness/compare/v1.2.6...v1.2.7
 [1.2.6]: https://github.com/kuasha420/agyis-harness/compare/v1.2.5...v1.2.6

@@ -34,7 +34,10 @@ agyis doctor --cua
 ```
 
 ### Platform Prerequisites (`cua-driver >= 0.35.2`)
-- **Linux (X11 / XWayland)**: Ensure `DISPLAY` or `WAYLAND_DISPLAY` is active, AT-SPI2 (`at-spi`) is running, and `xdg-desktop-portal` is healthy.
+- **Linux (X11 / XWayland / Wayland)**: Ensure `DISPLAY` or `WAYLAND_DISPLAY` is active, AT-SPI2 (`at-spi`) is running, and `xdg-desktop-portal` is healthy.
+  - On Linux Wayland sessions, `agyis doctor --cua --heal` automatically sets `CUA_DRIVER_RS_ENABLE_WAYLAND=1` (`"env": {"CUA_DRIVER_RS_ENABLE_WAYLAND": "1"}`) in `mcp_config.json` (enabling native Wayland window enumeration via AT-SPI 2 and `xdg-desktop-portal` screenshots).
+  - Note: KWin and compositors without `foreign-toplevel` refuse unsafe global foreground pointer dispatch on native Wayland; prefer AT-SPI semantic actions (`invoke_menu`, `set_value`, element-token `click`) or XWayland for foreground input.
+  - Users can explicitly opt out of Wayland mode by setting `"CUA_DRIVER_RS_ENABLE_WAYLAND": "0"` in `mcp_config.json` (preserved by `agyis doctor --cua --heal`).
 - **macOS (14+)**: Grant Accessibility and Screen Recording TCC permissions (`cua-driver permissions grant` if prompts were dismissed).
 - **Windows**: Ensure background driver autostart is active (`cua-driver autostart kick`).
 
