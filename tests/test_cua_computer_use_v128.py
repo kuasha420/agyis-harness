@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, patch
 
 from harness.hooks.anti_loop_hook import check_anti_loop
 from harness.hooks.mcp_normalizer import _split_direct_mcp_name, normalize_mcp_tool_call
-from harness.runtime.doctor import DEFAULT_MATRIX, execute_doctor_cli
+from harness.runtime.doctor import execute_doctor_cli, run_doctor
 from harness.runtime.tool_checks_cua import (
     CUA_READONLY_TOOLS,
     check_cua_display_prerequisites,
@@ -123,12 +123,36 @@ class TestCuaToolChecks(unittest.TestCase):
             self.assertEqual(data["mcpServers"]["cua-driver"]["command"], "/home/u/.local/bin/cua-driver")
 
     def test_doctor_exits_zero_when_cua_missing(self) -> None:
-        with (
-            patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value=None),
-            patch("harness.runtime.doctor.print_cli_report"),
-        ):
-            rc = execute_doctor_cli(DEFAULT_MATRIX, cua=True, as_json=False)
-        self.assertEqual(rc, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            temp_matrix = Path(tmp) / "matrix.json"
+            temp_matrix.write_text(json.dumps({"tiers": {}}), encoding="utf-8")
+
+            with (
+                patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value=None),
+                patch("harness.runtime.tool_checks_cua.is_cua_mcp_configured", return_value=False),
+                patch("harness.runtime.doctor.print_cli_report"),
+                patch("harness.runtime.doctor.find_hermetic_uv_python", return_value=None),
+                patch(
+                    "harness.runtime.doctor.check_cli_binary",
+                    return_value={"status": "OK", "agyis_status": "OK", "collision": False},
+                ),
+                patch("harness.runtime.doctor.check_architectural_fitness", return_value={"status": "OK", "score": 100.0}),
+                patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}),
+                patch("harness.runtime.doctor.check_duplicate_agents", return_value={"status": "OK"}),
+                patch("harness.runtime.doctor.check_duplicate_skills", return_value={"status": "OK"}),
+                patch("harness.runtime.doctor.check_hooks_health", return_value={"status": "OK"}),
+                patch("harness.runtime.doctor.check_node_script_hygiene", return_value={"status": "OK"}),
+                patch(
+                    "harness.runtime.doctor.check_package_engines",
+                    return_value={"status": "SKIPPED", "checks": [], "issues": [], "fix_hints": []},
+                ),
+                patch("harness.runtime.doctor.check_rea_tooling", return_value={"status": "optional_missing", "fast_path": True}),
+                patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK", "message": "ok"}),
+            ):
+                self.assertEqual(execute_doctor_cli(temp_matrix, cua=False, as_json=False), 0)
+                self.assertEqual(execute_doctor_cli(temp_matrix, cua=True, as_json=False), 0)
+                self.assertEqual(run_doctor(temp_matrix, cua=False)["cua_tooling"]["status"], "optional_missing")
+                self.assertEqual(run_doctor(temp_matrix, cua=True)["cua_tooling"]["status"], "warning")
 
 
 class TestCuaMcpNormalizerGuards(unittest.TestCase):
