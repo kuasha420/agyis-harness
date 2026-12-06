@@ -21,6 +21,7 @@ import sys
 from typing import Any
 
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
+from harness.runtime.tool_checks_cua import CUA_OBSERVATION_LOOP_TOOLS, CUA_SERVER_NAMES
 from harness.hooks.wire_compat import (
     PRE_TOOL_WIRE_KEYS,
     emit_stderr_diagnostic,
@@ -61,6 +62,7 @@ HISTORY_WINDOW = 30
 FREQUENCY_WINDOW = 15
 MAX_FREQUENCY_REPEATS = 4
 MAX_IDEMPOTENT_FREQUENCY_REPEATS = 8
+MAX_CUA_OBSERVATION_FREQUENCY_REPEATS = 12
 SPEC_WINDOW_MAX_CALLS = 8
 SPEC_DIR_PREFIXES = ("/docs/specs/", "docs/specs/", "/.agents/ledger/", ".agents/ledger/")
 CYCLE_PERIODS = (2, 3, 4, 5)
@@ -218,6 +220,21 @@ def _is_peer_heartbeat(tool_name: str, tool_args: dict) -> bool:
             return False
         return True
 
+    return False
+
+
+def _is_cua_readonly_observation(tool_name: str, tool_args: dict) -> bool:
+    """Return True if tool_name/tool_args targets a read-only CUA observation loop tool."""
+    if tool_name == "call_mcp_tool" and isinstance(tool_args, dict):
+        srv = str(tool_args.get("ServerName") or tool_args.get("server_name") or "").strip().lower()
+        sub = str(tool_args.get("ToolName") or tool_args.get("tool_name") or "").strip()
+        return srv in CUA_SERVER_NAMES and sub in CUA_OBSERVATION_LOOP_TOOLS
+    if tool_name.startswith("mcp_"):
+        rest = tool_name[4:]
+        rest_norm = rest.replace("-", "_").lower()
+        for prefix in ("cua_driver_",):
+            if rest_norm.startswith(prefix) and len(rest) > len(prefix):
+                return rest[len(prefix):] in CUA_OBSERVATION_LOOP_TOOLS
     return False
 
 
@@ -556,8 +573,12 @@ def check_anti_loop(
     #   denying strictly when freq_count exceeds threshold on the 9th call (> 8).
     # - Generic commands: deny when freq_count reaches MAX_FREQUENCY_REPEATS on the 4th call (>= 4).
     is_spec = _is_spec_file(tool_name, tool_args)
+    is_cua_obs = _is_cua_readonly_observation(tool_name, tool_args)
     if is_idempotent:
         max_freq = MAX_IDEMPOTENT_FREQUENCY_REPEATS
+        frequency_exceeded = freq_count > max_freq
+    elif is_cua_obs:
+        max_freq = MAX_CUA_OBSERVATION_FREQUENCY_REPEATS
         frequency_exceeded = freq_count > max_freq
     elif is_spec:
         max_freq = SPEC_WINDOW_MAX_CALLS

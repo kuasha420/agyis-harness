@@ -92,7 +92,7 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
 {
   "name": "agyis-harness",
   "displayName": "Agyis Harness for Google Antigravity™",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
   "logo": "assets/logo.svg",
   "author": {
@@ -531,7 +531,7 @@ Audited telemetry baselines in [`../taxonomy/empirical-baselines.md`](../taxonom
    - `anti_drift_hook.py` & `completion_fence_hook.py`: Plan adherence, read-only auditor write fence, Q5 read-only shell mutation guard, and decoupled `code_dirty` / `spec_dirty` stop gating.
    - `token_proximity_guard.py` & `pre_invocation_hook.py`: Scaled **`256k` / Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`) / `1M`** runway gauges (`70%`/`90%`, window-scaled `80`/`160`/`320` step checkpoint horizon), role pinning, nested `systemMessage` advisories, and `.agents/artifacts/compaction_checkpoint_latest.md` / `cockpit_checkpoint.md` succession.
 3. **Tier 3 — Modular Skills, Role Playbooks (`1x`) & Remote CLI**:
-   - Package **36** progressive-disclosure skills (`<24,576 B` cap, `>100 L` ToC; including `summarize`, `onboard`, and `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research` at `1x` quota) and **0** shipped custom `.md` agents ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
+   - Package **37** progressive-disclosure skills (`<24,576 B` cap, `>100 L` ToC; including `summarize`, `onboard`, `computer-use-ops`, and `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research` at `1x` quota) and **0** shipped custom `.md` agents ([`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
    - Standardize remote execution through OpenSSH ControlMaster multiplexing via **`agyis remote`** (`ADR-027`) and the `remote-ops` skill, isolating network timeouts from context windows.
 
 ---

@@ -97,6 +97,17 @@ def register_rea_flags(
     )
 
 
+def register_cua_flags(parser: argparse.ArgumentParser) -> None:
+    """Register --cua / --computer-use flags for optional Cua Driver audit."""
+    parser.add_argument(
+        "--cua",
+        "--computer-use",
+        dest="cua",
+        action="store_true",
+        help="Audit optional Cua Driver (cua-driver) desktop computer-use toolchain and MCP registration",
+    )
+
+
 def parse_version(v_str: str) -> Tuple[int, ...]:
     """Parse version string into integer tuple for comparison."""
     parts = re.findall(r"\d+", v_str)

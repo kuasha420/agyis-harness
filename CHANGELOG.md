@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.8] - 2026-12-06
+
+### Added — Optional Cua Driver Desktop QA Integration (`cua-driver >= 0.35.2`)
+- feat(doctor,runtime): add `harness/runtime/tool_checks_cua.py` and `agyis doctor --cua` / `--computer-use` (+ `--heal`) to audit optional `cua-driver >= 0.35.2`, OS display/accessibility prerequisites (Wayland/X11/macOS/Windows), and 4-surface `mcp_config.json` registration
+- feat(skills): add `computer-use-ops` skill (`37` total modular skills), update `specialist-roles` (`auditor.md`, `builder.md`) with visual desktop QA workflows, and cross-link `display-ops`
+
+### Fixed — Surgical Hook Guards & Compatibility
+- fix(hooks): split hyphenated MCP server names in `mcp_normalizer.py`, enforce read-only vs mutating CUA safety guards for `pause_gate.json`, `/plan`, and read-only roles (allowing `builder` and `auditor`), and relax `anti_loop_hook.py` frequency thresholds for read-only CUA observations
+- docs(specs): record verified Antigravity `2.38.0-1` (`Electron 44.9.1`) and `agy 1.5.25` compatibility checkpoint in `docs/specs/antigravity_v2_34_compatibility_inventory.md`
+
+---
+
 ## [1.2.7] - 2026-12-06
 
 ### Fixed — Issue #153 (Cleanroom RE Ergonomics, Warm Daemon & Hook Safety)
@@ -741,7 +753,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.7...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.8...HEAD
+[1.2.8]: https://github.com/kuasha420/agyis-harness/compare/v1.2.7...v1.2.8
 [1.2.7]: https://github.com/kuasha420/agyis-harness/compare/v1.2.6...v1.2.7
 [1.2.6]: https://github.com/kuasha420/agyis-harness/compare/v1.2.5...v1.2.6
 [1.2.5]: https://github.com/kuasha420/agyis-harness/compare/v1.2.4...v1.2.5

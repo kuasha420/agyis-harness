@@ -47,6 +47,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         workspace_root=ws_root,
         rea=rea_flag,
         re_toolchain=re_tool,
+        cua=bool(getattr(args, "cua", False)),
         heal=bool(getattr(args, "heal", False)),
         as_json=bool(getattr(args, "json", False)),
     )

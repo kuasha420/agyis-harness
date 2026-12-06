@@ -10,7 +10,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Binary Entrypoint**: `agyis` (Primary) / `psl` (Deprecated Alias) / `python3 -m harness.cli`  
-**Last Updated**: 2026-12-06 (`v1.2.7`)  
+**Last Updated**: 2026-12-06 (`v1.2.8`)  
 
 ---
 
@@ -28,7 +28,7 @@ agyis [-h] [-v]
   ├── test          Run hermetic test suites with diff-aware filtering & benchmark timing
   ├── audit         Run empirical telemetry laboratory extraction, certification & AFF audit
   ├── rules         Audit, deduplicate, and harmonize global & workspace agent rule files
-  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (36)
+  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (37)
   ├── agents        Catalog 0 custom .md agents, render 9 1x-quota role prompts, validate legacy specs
   ├── subagents     List active subagents, liveness status, and live context health gauges
   ├── status        Print harness health, active hooks (7 blocks / 8 checks), horizon & telemetry
@@ -62,7 +62,7 @@ agyis [-h] [-v]
 ## 2. Detailed Subcommand Reference
 
 ### 1. `doctor`
-* **Syntax**: `agyis doctor [--matrix <path>] [-w|--workspace <path>] [--heal] [--json] [--rea] [--re] [--anti-synthetic] [--test-path <path>]`
+* **Syntax**: `agyis doctor [--matrix <path>] [-w|--workspace <path>] [--heal] [--json] [--rea] [--re] [--cua] [--computer-use] [--anti-synthetic] [--test-path <path>]`
 * **Purpose**: Audits the host environment against the 3-tier runtime compatibility matrix ([matrix.json](../../harness/runtime/matrix.json)), `package.json` `engines`/`packageManager` constraints, and active `hooks.json` registration (`7` hook blocks / `8` verified hook runner checks):
   - **Tier 1 (Languages/Packaging)**: Python >= 3.12 (`3.14` recommended via `uv`, PEP 701 f-strings; shim warnings downgrade to `[INFO]` when hermetic `uv` Python satisfies `min_version`), Node >= 20, `uv`, `pnpm`.
   - **Tier 2 (Core SWE CLI)**: `git >= 2.38`, `gh >= 2.30`, `ripgrep >= 13.0`, `fd >= 8.7`.
@@ -74,6 +74,7 @@ agyis [-h] [-v]
   - `--heal`: Executes safe zero-sudo user-space auto-healing via `uv` (provisions certified CPython `3.14`, minimum `>= 3.12`).
   - `--rea` (deprecated alias: `--experimental-rea`): Audits Reverse Engineer Anything (`REA 6.9.0`, `255` MCP tools), MCP server registration, dynamic JDK 21+ discovery ladder, Ghidra 11.0+/12.2+ headless analyzer, and Hopper display socket contracts.
   - `--re`: Audits reverse engineering & dirtyroom forensic toolchain (`ghidra`, `objdump`, `tshark`, `ydotool`) and activates unified REA diagnostics.
+  - `--cua` (alias: `--computer-use`): Audits optional Cua Driver (`cua-driver >= 0.35.2`) desktop QA integration, OS display/accessibility prerequisites (Wayland/X11/macOS/Windows), and 4-surface `mcp_config.json` registration (`--heal` registers missing surfaces).
   - `--anti-synthetic`: Audits test files for synthetic, tautological, and fake test smells.
   - `--test-path <path>`: Target directory or specific test file to audit (defaults to workspace test suites).
   - `--json`: Emits complete diagnostic audit report in structured JSON format.
@@ -94,7 +95,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **148** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `152` total, **2,844** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **149** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `153` total, **2,855** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -178,7 +179,7 @@ agyis [-h] [-v]
   - Repository & working tree status.
   - Active lifecycle hooks in `hooks.json` (including `SessionStart` descriptions).
   - Cognitive Attention Horizon Gauge & active plan boundaries.
-  - Modular skills catalog count (`36`) & mirror synchronization status.
+  - Modular skills catalog count (`37`) & mirror synchronization status.
   - Specialist role playbooks (`specialist-roles`, `0` custom `.md` agents) & live active subagents health table.
 
 ### 9. `remote`

@@ -8,9 +8,9 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.34-4285F4.svg)](https://antigravity.google)
 [![Models](https://img.shields.io/badge/Models-Gemini_4_Ready_(512k%2F1M)-8E75B2.svg)](docs/specs/antigravity_v2_34_compatibility_inventory.md)
-[![Version](https://img.shields.io/badge/Version-v1.2.7-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.7)
+[![Version](https://img.shields.io/badge/Version-v1.2.8-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.8)
 [![CI](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Tests-2844_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-2855_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-1B4DFF.svg)](https://kuasha420.github.io/agyis-harness/)
 
@@ -183,8 +183,8 @@ agyis status [--widget]          # Dashboard: health, active hooks, attention ga
 agyis test [-v]                  # Run hermetic test suite (sub-second component benchmarks)
 agyis verify [--spec] [--anti-synthetic] # Verify 4 cleanroom RE specs, rea@6.9.0 ledgers & anti-synthetic smells
 
-# 🧩 36 Modular Skills, 9 Role Playbooks (0 Custom Agents) & Rules
-agyis skills [--sync]            # Inspect/sync 36 skills (incl. summarize, onboard, specialist-roles, crosstalk, pause, resume; >100 L ToC, <24,576 B cap)
+# 🧩 37 Modular Skills, 9 Role Playbooks (0 Custom Agents) & Rules
+agyis skills [--sync]            # Inspect/sync 37 skills (incl. summarize, onboard, specialist-roles, crosstalk, pause, resume, computer-use-ops; >100 L ToC, <24,576 B cap)
 agyis skills --prune-duplicates  # Prune duplicate workspace skills shadowing global plugin
 agyis rules [--lint] [--dedup]   # Audit and deduplicate global/workspace agent rules
 agyis agents [list|prompt <role>|validate] # List 9 1x-quota role playbooks, emit [AGYIS-ROLE: <role>] prompts & audit legacy specs
@@ -258,11 +258,11 @@ Agyis declares **7** registration blocks in [`hooks.json`](hooks.json) (symlink 
          │ (User preferences & developer credentials)
          ▼
 [Layer 1: Global Plugin] (~/.gemini/config/plugins/agyis-harness/) ── DEFAULT FALLBACK
-           (7 hooks.json blocks, 36 modular skills incl. summarize, onboard & 9 role playbooks, 0 custom .md agents, certified runtimes)
+           (7 hooks.json blocks, 37 modular skills incl. summarize, onboard, computer-use-ops & 9 role playbooks, 0 custom .md agents, certified runtimes)
 ```
 
 - **Codex v2 Governance (`8` + `1`)**: **8** core universal invariants (`PSL-INV-001`–`008` in `GLOBAL_AGENTS.md` / `harness/rules/`) plus the on-demand `PSL-RE-001` cleanroom RE pack housed in `harness/skills/re-ops/SKILL.md`.
-- **Modular Skills (`36`)**: Every `harness/skills/*/SKILL.md` over `100` lines carries a `## Table of Contents` and stays below `24,576` bytes (including `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `graceful-parking`, and `powerloss-resume`); workspace skills mirroring plugin skills must be symlinks or pruned.
+- **Modular Skills (`37`)**: Every `harness/skills/*/SKILL.md` over `100` lines carries a `## Table of Contents` and stays below `24,576` bytes (including `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `graceful-parking`, `powerloss-resume`, and `computer-use-ops`); workspace skills mirroring plugin skills must be symlinks or pruned.
 - **Role Playbooks (`9`) & Zero Custom `.md` Agents (`0`)**: All specialist engineering roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) execute at **`1x` standard quota** via built-in `self` / `research` / `run_workflow` / `/crosstalk` + `[AGYIS-ROLE: <role>]` Turn-0 pinning (`specialist-roles` + `agyis agents prompt <role>`), enforced by `role_pinning.py` and `drift_guards.py` ([`docs/runbooks/repo-onboarding.md`](docs/runbooks/repo-onboarding.md#4-human-workspace--agent-boundary-controls)).
 - **On-Demand REA Skill Healing**: `harness/runtime/healing.py` checks `rea-agents` packages and `~/.gemini/config/plugins/agyis-harness/skills/reverse-engineer-anything` rather than vendoring upstream skills in-tree.
 
@@ -296,7 +296,7 @@ Full reconciled tables and Issue #83 Route A/B/C scorecards:
 
 ## 🧪 Verification & Testing Contract
 
-All **2,844** unit, integration, and contract tests across **152 modules** (`148` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
+All **2,855** unit, integration, and contract tests across **153 modules** (`149` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
 
 ```bash
 ./agyis test                         # Full hermetic suite (~24s; sub-second component modules)
@@ -315,8 +315,8 @@ python3 -m harness.cli rules --lint  # Verify agent rules & zero echo duplicatio
 
 ## 🗺️ Master Roadmap & Architectural Horizons
 
-- **Horizon 0 & 1 (Completed — `v1.0.0` GA -> `v1.2.7` Uplift)**: Empirical taxonomy (`3,856`-session Gate 0 corpus), **PSL Invariant Codex v2** (`PSL-INV-001`–`008` + `PSL-RE-001`), **7** lifecycle hook blocks (**8** runner checks), **32**-command CLI suite (`33` parser entries incl. `summarize`, `crosstalk`, `project`, `release` & `changelogs`), **36** modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause` & `resume`), **0** shipped custom `.md` agents / **9** skill & prompt-template role playbooks (`1x` standard quota via built-in `self`/`research`, superseding the `8` custom `.md` personas per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)), strict `exa.hooks_pb` wire compatibility, Option-B checkpoint ConnectRPC Trajectory HUD (`v2.36.0` `conversation-view` parity, `max_inline=8`/`8 MB` bounds, `systemd 262` `--service restart`) & `:40624` playback parity, Orbital Aegis 5-route Light/Dark `2.5D` showcase, ELF/PE cleanroom RE tooling, **29/29** Antigravity `v2.34.0` / Gemini 4 compatibility drifts resolved, hardened sync-daemon/COPY/launcher stability (`#119`–`#121`), CPython `3.14` recommended runtime, slim Prettier-clean `AGENTS.md` injection (`v1.0.x` post-fence strip), non-mutating `.agyis/test_manifest.json` + privacy-shielded `/onboard` issue reporting (`onboard_report.py`, `onboard_preflight.html`), Wave 2 `agyis status --widget`, `agyis project {list,ensure --update}`, post-compaction root coordinator continuity, ranged streaming `/summarize`, Wave 3 UX polish (`16/16` skills), Issue `#88` (`verify --anti-synthetic`, `audit aff --tests`, `SM006`), and CI/release wheel publishing.
-- **Horizon 2 (Post-`v1.2.7`)**: Deferred `ADR-029` Spatial Terminal Multiplexing, Cross-Node Swarm & Publication, and RE & Audit Hardening.
+- **Horizon 0 & 1 (Completed — `v1.0.0` GA -> `v1.2.8` Uplift)**: Empirical taxonomy (`3,856`-session Gate 0 corpus), **PSL Invariant Codex v2** (`PSL-INV-001`–`008` + `PSL-RE-001`), **7** lifecycle hook blocks (**8** runner checks), **32**-command CLI suite (`33` parser entries incl. `summarize`, `crosstalk`, `project`, `release` & `changelogs`), **37** modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume` & `computer-use-ops`), **0** shipped custom `.md` agents / **9** skill & prompt-template role playbooks (`1x` standard quota via built-in `self`/`research`, superseding the `8` custom `.md` personas per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)), strict `exa.hooks_pb` wire compatibility, Option-B checkpoint ConnectRPC Trajectory HUD (`v2.36.0` `conversation-view` parity, `max_inline=8`/`8 MB` bounds, `systemd 262` `--service restart`) & `:40624` playback parity, Orbital Aegis 5-route Light/Dark `2.5D` showcase, ELF/PE cleanroom RE tooling, **29/29** Antigravity `v2.34.0` / Gemini 4 compatibility drifts resolved, hardened sync-daemon/COPY/launcher stability (`#119`–`#121`), CPython `3.14` recommended runtime, slim Prettier-clean `AGENTS.md` injection (`v1.0.x` post-fence strip), non-mutating `.agyis/test_manifest.json` + privacy-shielded `/onboard` issue reporting (`onboard_report.py`, `onboard_preflight.html`), Wave 2 `agyis status --widget`, `agyis project {list,ensure --update}`, post-compaction root coordinator continuity, ranged streaming `/summarize`, Wave 3 UX polish (`16/16` skills), Issue `#88` (`verify --anti-synthetic`, `audit aff --tests`, `SM006`), optional Cua Driver (`cua-driver >= 0.35.2`) desktop QA integration, and CI/release wheel publishing.
+- **Horizon 2 (Post-`v1.2.8`)**: Deferred `ADR-029` Spatial Terminal Multiplexing, Cross-Node Swarm & Publication, and RE & Audit Hardening.
 
 👉 **[roadmap.md](roadmap.md)** | **[CHANGELOG.md](CHANGELOG.md)** | **[docs/taxonomy/project-ledger.md](docs/taxonomy/project-ledger.md)** | **[docs/adr/README.md](docs/adr/README.md)**
 

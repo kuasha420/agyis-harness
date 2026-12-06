@@ -14,7 +14,7 @@ description: >-
 
 # PSL Display Operations: Wayland, kscreen-doctor, Portals & Capture Runbook
 
-This skill establishes empirical, tool-native runbooks for Wayland display configurations, KDE `kscreen-doctor` output management, XDG desktop portal recovery, Electron PipeWire capture flags, and Sunshine KMS capture capabilities.
+This skill establishes empirical, tool-native runbooks for Wayland display configurations, KDE `kscreen-doctor` output management, XDG desktop portal recovery, Electron PipeWire capture flags, and Sunshine KMS capture capabilities. For native desktop GUI automation and QA via `cua-driver` MCP, see [computer-use-ops](../computer-use-ops/SKILL.md).
 
 ## Table of Contents
 1. [Wayland Session and Output Probing](#1-wayland-session-and-output-probing)

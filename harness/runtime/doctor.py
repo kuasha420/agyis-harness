@@ -51,7 +51,8 @@ from harness.runtime.tool_checks import (
     find_rea_binary,
     parse_version,
 )
-from harness.runtime.tool_checks_common import register_rea_flags
+from harness.runtime.tool_checks_common import register_cua_flags, register_rea_flags
+from harness.runtime.tool_checks_cua import check_cua_tooling, format_cua_doctor_lines
 from harness.utils import theme
 
 DEFAULT_MATRIX = Path(__file__).resolve().parent / "matrix.json"
@@ -259,6 +260,7 @@ def run_doctor(
     experimental_rea: bool = False,
     re_toolchain: bool = False,
     rea: bool = False,
+    cua: bool = False,
 ) -> Dict[str, Any]:
     """Perform complete workstation runtime audit."""
     eff_matrix = matrix_path if matrix_path is not None else DEFAULT_MATRIX
@@ -296,6 +298,7 @@ def run_doctor(
             rea=rea_active,
         )
         fut_ft = pool.submit(audit_forensic_toolchain, workspace_dir=effective_workspace) if re_active else None
+        fut_cua = pool.submit(check_cua_tooling, cua=cua, mcp_config_path=mcp_config_path)
         tool_futures: Dict[Tuple[str, str], Any] = {}
         for tier_key, tier_data in matrix.get("tiers", {}).items():
             for tool_name, tool_spec in tier_data.get("tools", {}).items():
@@ -307,6 +310,7 @@ def run_doctor(
         package_engines = fut_pkg_eng.result()
         telemetry_daemon = fut_daemon.result()
         rea_tooling = fut_rea.result()
+        cua_tooling = fut_cua.result()
         forensic_toolchain = fut_ft.result() if fut_ft else None
         checked_tools = {k: fut.result() for k, fut in tool_futures.items()}
 
@@ -335,9 +339,11 @@ def run_doctor(
         "database_port_conflicts": database_port_conflicts,
         "telemetry_daemon": telemetry_daemon,
         "rea_tooling": rea_tooling,
+        "cua_tooling": cua_tooling,
         "architectural_fitness": architectural_fitness,
         "antigravity_surfaces": antigravity_surfaces,
         "rea": rea_active,
+        "cua": cua,
         "experimental_rea": rea_active,
         "re_toolchain": re_active,
         "forensic_toolchain": forensic_toolchain,
@@ -382,6 +388,11 @@ def run_doctor(
         # Fast path (rea_active=False): strictly 0 warnings added
         if rea_tooling.get("status") == "optional_missing":
             results["summary"]["optional_missing"] += 1
+
+    if cua_tooling.get("status") == "warning":
+        results["summary"]["warning"] += 1
+    elif cua_tooling.get("status") == "optional_missing":
+        results["summary"]["optional_missing"] += 1
 
     if forensic_toolchain:
         ft_summ = forensic_toolchain.get("summary", {})
@@ -573,6 +584,8 @@ def print_cli_report(audit: Dict[str, Any]) -> None:
                     sym = theme.badge("INFO", "INFO", bracketed=True)
                     reason_str = f" ({p.get('reason')})" if p.get("reason") else ""
                     print(f"   • {theme.pad_display(name, 20)}: {sym} -> Unavailable{reason_str}")
+    for line in format_cua_doctor_lines(audit.get("cua_tooling") or {}):
+        print(line)
     print(theme.rule())
 
     symbols = {
@@ -638,6 +651,7 @@ def execute_doctor_cli(
     workspace_root: Optional[Path] = None,
     rea: bool = False,
     re_toolchain: bool = False,
+    cua: bool = False,
     heal: bool = False,
     as_json: bool = False,
 ) -> int:
@@ -648,6 +662,7 @@ def execute_doctor_cli(
         rea=rea,
         experimental_rea=rea,
         re_toolchain=re_toolchain,
+        cua=cua,
     )
 
     if heal:
@@ -660,6 +675,7 @@ def execute_doctor_cli(
             rea=rea,
             experimental_rea=rea,
             re_toolchain=re_toolchain,
+            cua=cua,
             workspace_dir=workspace_root or Path.cwd().resolve(),
         )
         if not as_json:
@@ -672,6 +688,7 @@ def execute_doctor_cli(
             rea=rea,
             experimental_rea=rea,
             re_toolchain=re_toolchain,
+            cua=cua,
         )
         if as_json:
             audit = dict(audit)
@@ -710,6 +727,7 @@ def main() -> int:
         parser,
         help_text="Enable Reverse Engineer Anything (REA) diagnostics and provider audit",
     )
+    register_cua_flags(parser)
     parser.add_argument(
         "--re",
         dest="re_toolchain",
@@ -745,6 +763,7 @@ def main() -> int:
         workspace_root=ws_root,
         rea=rea_flag,
         re_toolchain=re_tool,
+        cua=bool(getattr(args, "cua", False)),
         heal=bool(getattr(args, "heal", False)),
         as_json=bool(getattr(args, "json", False)),
     )

@@ -26,7 +26,7 @@ This human operator runbook establishes **`agyis onboard`** as the universal pat
 | **Python** | CPython >= 3.12 (`3.14` recommended) | `python3 --version` | Standard library only; zero external runtime dependencies. |
 | **Git** | 2.38+ | `git --version` | Safe worktree and exclude support. |
 | **GitHub CLI (`gh`)** | 2.30+ | `gh auth status` | Required for remote permission checks and PR creation. |
-| **Agyis Harness** | `1.2.7` | `agyis doctor` | Installed globally (`~/.local/bin/agyis`) or via `./agyis`. |
+| **Agyis Harness** | `1.2.8` | `agyis doctor` | Installed globally (`~/.local/bin/agyis`) or via `./agyis`. |
 
 For cross-organization PRs or fork provisioning, ensure `repo` and `read:org` scopes are active:
 
@@ -101,7 +101,7 @@ Copying standard harness skills into a client repository's `.agents/skills/` was
 
 | Tier | Location | Purpose |
 | :--- | :--- | :--- |
-| **Tier 1: Global Plugin** | `~/.gemini/config/plugins/agyis-harness/skills/` | Standard 36 harness capabilities (`summarize`, `onboard`, `specialist-roles`, `db-ops`, `remote-ops`, `code-review`, stack/test skills). |
+| **Tier 1: Global Plugin** | `~/.gemini/config/plugins/agyis-harness/skills/` | Standard 37 harness capabilities (`summarize`, `onboard`, `specialist-roles`, `computer-use-ops`, `db-ops`, `remote-ops`, `code-review`, stack/test skills). |
 | **Tier 2: Project Specialist** | `<workspace>/.agents/skills/` | Bespoke repository-only workflows or domain codegen. |
 | **Tier 3: User Standalone** | `~/.gemini/config/skills/` | Personal cross-workspace user skills. |
 

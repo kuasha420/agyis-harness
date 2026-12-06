@@ -15,7 +15,7 @@ These operational rules govern cognitive behavior and human-in-the-loop alignmen
 *Explicit CLI palettes yield 10x lower human intervention rates:*
 
 ```bash
-# 🧪 Verification & Testing (Hermetic, 2,844 tests, sub-second modules)
+# 🧪 Verification & Testing (Hermetic, 2,855 tests, sub-second modules)
 ./agyis test                                   # Run complete project test suite (~24s full suite, <1.0s modules)
 python3 -m harness.cli test                    # Run complete project test suite
 agyis verify --spec                            # Verify cleanroom specifications in docs/specs/**
@@ -26,6 +26,7 @@ python3 -m unittest discover -s tests -v        # Standard unittest runner
 # 🩺 Environment Diagnostics, Auto-Healing & Port Collision
 agyis doctor                                   # Audit 3-tier runtime matrix, AFF & port 5432 collisions
 agyis doctor --heal                            # Safe zero-sudo user-space repair
+agyis doctor --cua                             # Audit optional Cua Driver desktop QA & 4-surface MCP config (--heal registers)
 agyis status [--widget]                        # Print harness health, hooks, horizon, telemetry & <agent-embed> board
 python3 harness/skills/db-ops/scripts/detect_port_collision.py --find-free --rebind --env .env # Auto-rebind DB port collision
 
@@ -68,7 +69,7 @@ agyis audit aff                                # Audit architectural fitness, bo
 agyis audit sync-check                         # Audit manifest versions, live test counts, tools & empirical baselines
 
 # 🧩 Skills, Rules & 1x-Quota Role Playbooks
-agyis skills                                   # List installed modular skills & triggers (36 skills incl. summarize, onboard, specialist-roles)
+agyis skills                                   # List installed modular skills & triggers (37 skills incl. summarize, onboard, specialist-roles, computer-use-ops)
 agyis skills --prune-duplicates                # Prune redundant workspace skills shadowing global plugin
 agyis skills --prune-duplicates --dry-run      # Preview duplicate skill pruning without mutating disk
 agyis rules --lint                             # Lint agent rule files for duplicates & rule echoes
@@ -103,7 +104,7 @@ agyis clean [--all] [--checkpoints] [--worktrees] [--dist] # Purge stale checkpo
 rm -rf .next/ .turbo/ node_modules/.cache      # Invalidate stale build caches prior to verification gates
 python3 -c "from harness.delivery import purge_build_caches; purge_build_caches('.')" # Standalone cache purge
 
-# 🛠️ Workstation & Remote Modular Skills (36 Skills)
+# 🛠️ Workstation & Remote Modular Skills (37 Skills)
 # summarize:        Ranged streaming checkpoint & step summarizer (--checkpoint, --range, redaction, adaptive Desktop/CLI UX)
 # onboard:          Guided 5-stage repo onboarding, visual preflight card & fail-closed permissioned-github issue reporter
 # specialist-roles: 9 1x-quota specialist role playbooks + [AGYIS-ROLE: <role>] prompts on built-in self/research/run_workflow
@@ -111,6 +112,7 @@ python3 -c "from harness.delivery import purge_build_caches; purge_build_caches(
 # cockpit-director: Air Traffic Control Tower runbook, root flight deck pairing, 12 routing workflows, compaction thresholds
 # subagent-router:  Dynamic subagent routing, 12 workflows, 4 execution modes (Ladder, Fan-Out, Teamwork, Boost), swarm PRs
 # pause / resume:   Zero-kill /pause quiescence handshake (pause_gate.json, PARKED_STATE.md) & live-first /resume 3-branch triage
+# computer-use-ops: Desktop computer-use QA & GUI automation runbook for cua-driver (>= 0.35.2) via Antigravity MCP
 # storage-ops:      Bounded disk triage (`du -h -d 1`), pacman cache (`paccache -r`), journalctl vacuum, Docker prune, Btrfs, ntfs3
 # audio-ops:        PipeWire/WirePlumber user diagnostics (`wpctl status`), sink recovery, bluetoothctl, loudnorm, VLC split-package
 # display-ops:      Wayland probe (`kscreen-doctor -o`), portal restart (no -9), Electron Ozone/PipeWire flags, Sunshine KMS capture

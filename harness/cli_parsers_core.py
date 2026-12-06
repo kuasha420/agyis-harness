@@ -11,7 +11,7 @@ import argparse
 from pathlib import Path
 
 from harness.hooks.runner import ALIASES, HOOK_MODULES
-from harness.runtime.tool_checks_common import register_rea_flags
+from harness.runtime.tool_checks_common import register_cua_flags, register_rea_flags
 
 
 def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
@@ -36,6 +36,7 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
         p_doc,
         help_text="Enable Reverse Engineer Anything (REA) diagnostics and provider audit",
     )
+    register_cua_flags(p_doc)
     p_doc.add_argument(
         "--re",
         dest="re_toolchain",

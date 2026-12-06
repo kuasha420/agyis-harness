@@ -38,6 +38,7 @@
 
 8. **Live-Reality & Multi-Session Traversal QA Standard (`PSL-INV-007`)**:
    - Reject single-fixture-only test passes for features representing dynamic state. Assert that tests exercise multiple distinct session inputs, dynamic route transitions, server failure/fallback paths, and stale DOM cleanup.
+   - For desktop GUI visual QA via `cua-driver` (`computer-use-ops`), inspect live window/accessibility state (`get_window_state`, `verify_state`) across real state transitions rather than trusting static screenshots or mocks.
 
 ## Turn-0 Prompt Block (`agyis agents prompt auditor`)
 

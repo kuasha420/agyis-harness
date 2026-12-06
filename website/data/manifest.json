@@ -1,6 +1,6 @@
 {
   "schema_version": "1.1.0",
-  "generated_at": "2026-12-06T12:45:58Z",
+  "generated_at": "2026-12-06T19:31:21Z",
   "source_db": "telemetry.db",
   "bundles": {
     "deep_metrics.json": {
@@ -20,12 +20,12 @@
       "sha256": "07960e3b0fa43c668464a444b6f2efa3835cef0da9613a85f2969e5eeac70a26"
     },
     "overview.json": {
-      "bytes": 2707,
-      "sha256": "7409ede2f88fa09813bafe4cd857e2b23850e2b8bb7f990d6c16fc5614e9c358"
+      "bytes": 2735,
+      "sha256": "50ac09a8538a5516f6c911a46124125c8b9e8d99afaf00fb6625eeeb8cd355bc"
     },
     "surfaces.json": {
-      "bytes": 44848,
-      "sha256": "739eb7ace357b4a5d47d994f1d895efc25138b56995e10a6a189beff2e093264"
+      "bytes": 45328,
+      "sha256": "f874fab7352839da4ec2b9ae7462853468a7ac14bd1e99ee0f06a32be202f6d1"
     }
   },
   "privacy_audit": {

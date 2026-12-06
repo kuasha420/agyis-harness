@@ -404,6 +404,7 @@ def heal_environment(
     re_toolchain: bool = False,
     workspace_dir: Optional[Path] = None,
     rea: bool = False,
+    cua: bool = False,
 ) -> List[str]:
     """Execute non-destructive user-space repairs and return manual instructions."""
     actions_taken: List[str] = []
@@ -570,5 +571,13 @@ def heal_environment(
     if re_toolchain or audit.get("re_toolchain") or audit.get("forensic_toolchain"):
         re_actions = heal_forensic_toolchain(audit, workspace_dir=workspace_dir)
         actions_taken.extend(re_actions)
+
+    if cua or audit.get("cua"):
+        from harness.runtime.tool_checks_cua import heal_cua_tooling
+
+        cua_res = heal_cua_tooling()
+        actions_taken.extend(cua_res.get("actions") or [])
+        if not cua_res.get("healed") and cua_res.get("remediation"):
+            actions_taken.append(cua_res["remediation"])
 
     return actions_taken
