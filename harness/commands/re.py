@@ -424,6 +424,13 @@ def cmd_xrefs(args: argparse.Namespace) -> int:
                 pass
 
 
+def cmd_scan(args: argparse.Namespace) -> int:
+    """Bounded binary scan for byte patterns, ModRM displacements, or vtables."""
+    from harness.re.scanner import execute_cmd_scan
+
+    return execute_cmd_scan(args)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """CLI dispatcher for 'agyis re'."""
     parser = argparse.ArgumentParser(
@@ -534,6 +541,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_clean.add_argument("--dry-run", action="store_true", help="Preview cleanup actions without deleting files")
     p_clean.add_argument("--json", action="store_true", help="Output JSON")
 
+    # scan (PSL-RE-001, Issue #153)
+    p_scan = sub.add_parser("scan", help="Bounded binary scan for byte patterns, ModRM displacements, or vtables")
+    scan_grp = p_scan.add_mutually_exclusive_group(required=True)
+    scan_grp.add_argument("--bytes", "--pattern", dest="bytes", help="Hex byte pattern with ?? wildcards (e.g. '48 8B ?? 00')")
+    scan_grp.add_argument("--disp", help="ModRM disp32/disp8 offset in hex or decimal (e.g. 0x188)")
+    scan_grp.add_argument("--vtable", help="Vtable hex VA or RTTI class name substring")
+    p_scan.add_argument("--binary", help="Target binary filename or path")
+    p_scan.add_argument("--section", help="Restrict scan to a specific section name (e.g. .text)")
+    p_scan.add_argument("--func", help="Restrict --disp scan to a function name or VA")
+    p_scan.add_argument("--limit", type=int, default=50, help="Maximum results to return (default: 50, max: 500)")
+    p_scan.add_argument("--json", action="store_true", help="Output JSON")
+
     args = parser.parse_args(argv)
     if not args.re_cmd or args.re_cmd == "status":
         return cmd_status(args)
@@ -570,6 +589,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.re_cmd == "clean":
         from harness.re.hygiene import cmd_clean
         return cmd_clean(args)
+    if args.re_cmd == "scan":
+        return cmd_scan(args)
 
     parser.print_help()
     return 1

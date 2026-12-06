@@ -110,6 +110,8 @@ class SubagentContextStatus:
     is_provisional: bool = False
     transcript_path: str = ""
     last_updated: Optional[str] = None
+    safety_retry_streak: int = 0
+    safety_warning: bool = False
 
 
 @dataclass(frozen=True)

@@ -701,7 +701,8 @@
       "invariants": [
         "Deterministic Reproduction First: confirm red failure in `scratch/reproduce_*.py` before proposing fixes.",
         "Cleanroom Boundary (PSL-RE-001): quarantine dirty-room binary evidence inside `.dirtyroom/`.",
-        "Tool-Native RE Invariant: prefer `rea` CLI/MCP over raw hex scraping; observe `-noanalysis -readOnly` caches.",
+        "RE Tool Priority (#153): (1) <5ms SQLite/native `agyis re find/addr/xrefs/disasm/scan` -> (2) `agyis re decompile` (cache/warm daemon) -> (3) REA MCP tools -> (4) serialized `rea` CLI last resort; forbid ad-hoc Python PE/ELF/vtable/byte-offset scrapers.",
+        "Cleanroom Terminology & Output Hygiene (#152): pin neutral terms (`Actor`, `Replication`, `Property`, `Gate`, `Patch`, `Device`, `Buffer`) instead of dual-use/combat terms (`bypass`, `overwrite`, `payload`, `hook`, `injection`, `crack`, `weapon`), summarize disassembly via structured REA views rather than large raw hex/opcode dumps, and materialize verified findings early into `scratch/`.",
         "Zero Product Code Mutation: never patch `harness/` or product tests directly."
       ],
       "skill_ref": "harness/skills/specialist-roles/references/investigator.md",

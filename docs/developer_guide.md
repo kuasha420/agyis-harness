@@ -6,7 +6,7 @@
 # Agyis Harness — Developer & Architecture Guide
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
-**Version**: `1.2.6` (`2026-12-02`)  
+**Version**: `1.2.7` (`2026-12-06`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---
@@ -47,7 +47,7 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–035`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 146 test_*.py + 4 e2e/test_*.py hermetic suites (150 total)
+└── tests/                    # [THE PROJECT] 148 test_*.py + 4 e2e/test_*.py hermetic suites (152 total)
 ```
 
 ### Key Non-Negotiable Architecture Rules

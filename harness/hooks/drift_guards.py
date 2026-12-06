@@ -22,7 +22,7 @@ import os
 from pathlib import Path
 import re
 import sys
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.role_pinning import (
@@ -79,7 +79,16 @@ _NESTED_SHELL_C_RE = re.compile(
     re.I | re.DOTALL,
 )
 _FILE_REDIR_RE = re.compile(r"(?:(?<![A-Za-z0-9_])[12]|&)?>{1,2}\s*([^\s;&|&]+)")
-_QUOTED_PLACEHOLDER_RE = re.compile(r"^__Q(\d+)__$")
+_QUOTED_PLACEHOLDER_RE = re.compile(r"__Q(\d+)__")
+_SHELL_ASSIGN_RE = re.compile(
+    r"(?:^|[;&|\n(\s])(?:(?:export|local|declare(?:\s+-[a-zA-Z]+)*|readonly)\s+)?"
+    r"([A-Za-z_][A-Za-z0-9_]*)(\+?=)([^\s;|&)]*)"
+)
+_SHELL_UNSET_RE = re.compile(r"(?:^|[;&|\n(\s])unset\s+([A-Za-z_][A-Za-z0-9_]*(?:\s+[A-Za-z_][A-Za-z0-9_]*)*)")
+_SHELL_READ_RE = re.compile(r"(?:^|[;&|\n(\s])read(?:\s+-[^\s]+)*\s+([A-Za-z_][A-Za-z0-9_]*(?:\s+[A-Za-z_][A-Za-z0-9_]*)*)")
+_STRICT_VAR_RE = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")
+_BRANCHING_CF_RE = re.compile(r"\|\||\b(?:if|elif|else|case)\b")
+_BAD_REDIR_CHARS_RE = re.compile(r"[$`*?\x00-\x1f\x7f\[]")
 
 _ROLE_EXTRACT_KEYS = (
     "subagent_role",
@@ -160,6 +169,98 @@ def is_exempt_file(path_str: str) -> bool:
     return False
 
 
+def _expand_shell_expr(
+    raw_expr: str,
+    quoted_entries: List[Tuple[str, str]],
+    env_map: Dict[str, Optional[str]],
+    max_depth: int = 2,
+) -> Optional[str]:
+    """Unmask __Q(n)__ tokens (single quotes literal) and expand strict $VAR/${VAR}."""
+    def _exp_seg(seg: str) -> Optional[str]:
+        if "`" in seg or "$(" in seg or "<(" in seg or ">(" in seg:
+            return None
+        cur = seg
+        for _ in range(max_depth):
+            if "$" not in cur:
+                break
+            failed = False
+
+            def _sub_var(vm: re.Match[str]) -> str:
+                nonlocal failed
+                val = env_map.get(vm.group(1) or vm.group(2))
+                if val is None:
+                    failed = True
+                    return ""
+                return val
+
+            nxt = _STRICT_VAR_RE.sub(_sub_var, cur)
+            if failed:
+                return None
+            if nxt == cur:
+                break
+            cur = nxt
+        return None if "$" in cur else cur
+
+    parts: List[str] = []
+    for tok in re.split(r"(__Q\d+__)", raw_expr):
+        if not tok:
+            continue
+        qm = _QUOTED_PLACEHOLDER_RE.fullmatch(tok)
+        if qm:
+            qchar, inner = quoted_entries[int(qm.group(1))]
+            exp = inner if qchar == "'" else _exp_seg(inner)
+        else:
+            exp = _exp_seg(tok)
+        if exp is None:
+            return None
+        parts.append(exp)
+    return "".join(parts)
+
+
+def _is_exempt_redir_norm(target_norm: str, allow_scratch: bool) -> bool:
+    if not target_norm or ".." in Path(target_norm).parts:
+        return False
+    if target_norm == "/dev/null" or target_norm.startswith(("/dev/null", "/tmp/", ".agents/artifacts/")):
+        return True
+    return bool(allow_scratch and (target_norm.startswith("scratch/") or "/scratch/" in target_norm))
+
+
+def _resolve_shell_redir_target(
+    raw_target: str,
+    match_start: int,
+    unquoted: str,
+    quoted_entries: List[Tuple[str, str]],
+) -> Optional[str]:
+    """Resolve variable-path redirect target using sequential pre-redirect assignments."""
+    prefix = unquoted[:match_start]
+    events: List[Tuple[int, str, str, str, str]] = (
+        [(m.start(), "assign", m.group(1), m.group(2), m.group(3)) for m in _SHELL_ASSIGN_RE.finditer(prefix)]
+        + [(m.start(), "taint", v, "", "") for m in _SHELL_UNSET_RE.finditer(prefix) for v in m.group(1).split()]
+        + [(m.start(), "taint", v, "", "") for m in _SHELL_READ_RE.finditer(prefix) for v in m.group(1).split()]
+    )
+    events.sort(key=lambda e: e[0])
+    env_map: Dict[str, Optional[str]] = {}
+    history: Dict[str, List[Optional[str]]] = {}
+    for _, kind, vname, op, rhs in events:
+        val = None if (kind == "taint" or op == "+=") else _expand_shell_expr(rhs, quoted_entries, env_map)
+        env_map[vname] = val
+        history.setdefault(vname, []).append(val)
+    if _BRANCHING_CF_RE.search(prefix):
+        for vname, vals in history.items():
+            if len(set(vals)) > 1 and not all(
+                v is not None and _is_exempt_redir_norm(v.replace("\\", "/").strip(), allow_scratch=True)
+                for v in vals
+            ):
+                env_map[vname] = None
+    resolved = _expand_shell_expr(raw_target, quoted_entries, env_map)
+    if resolved is None:
+        return None
+    target_norm = resolved.replace("\\", "/").strip()
+    if not target_norm or _BAD_REDIR_CHARS_RE.search(target_norm) or ".." in Path(target_norm).parts:
+        return None
+    return target_norm
+
+
 def _is_mutating_shell_command(cmd: str, allow_scratch: bool = False, _depth: int = 0) -> bool:
     """Returns True when a shell command performs filesystem or git mutations."""
     if not cmd or not cmd.strip():
@@ -173,29 +274,23 @@ def _is_mutating_shell_command(cmd: str, allow_scratch: bool = False, _depth: in
             if inner_cmd and _is_mutating_shell_command(inner_cmd, allow_scratch=allow_scratch, _depth=_depth + 1):
                 return True
     stripped = _HARMLESS_REDIR_RE.sub(" ", cmd)
-    quoted_vals: List[str] = []
+    quoted_entries: List[Tuple[str, str]] = []
 
     def _mask_quote(match: re.Match[str]) -> str:
-        idx = len(quoted_vals)
-        quoted_vals.append(match.group(0)[1:-1])
+        idx = len(quoted_entries)
+        raw_q = match.group(0)
+        quoted_entries.append((raw_q[0], raw_q[1:-1]))
         return f"__Q{idx}__"
 
     unquoted = _QUOTED_LITERAL_RE.sub(_mask_quote, stripped)
     if _CMD_START_MUTATION_RE.search(unquoted) or _INPLACE_OR_GIT_MUTATION_RE.search(unquoted):
         return True
     for m in _FILE_REDIR_RE.finditer(unquoted):
-        target = m.group(1)
-        qm = _QUOTED_PLACEHOLDER_RE.match(target)
-        if qm:
-            target = quoted_vals[int(qm.group(1))]
-        target_norm = target.replace("\\", "/").strip()
-        if ".." in Path(target_norm).parts:
+        target_norm = _resolve_shell_redir_target(m.group(1), m.start(), unquoted, quoted_entries)
+        if target_norm is None:
             return True
-        if target_norm == "/dev/null" or target_norm.startswith(("/dev/null", "/tmp/", ".agents/artifacts/")):
-            continue
-        if allow_scratch and (target_norm.startswith("scratch/") or "/scratch/" in target_norm):
-            continue
-        return True
+        if not _is_exempt_redir_norm(target_norm, allow_scratch=allow_scratch):
+            return True
     return False
 
 

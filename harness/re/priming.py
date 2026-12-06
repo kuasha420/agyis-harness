@@ -216,13 +216,27 @@ def prime_cache(
             results.append({"procedure": proc, "status": "would_prime", "key": cache_key})
             continue
 
+        target_arg = str(bin_path) if bin_path else resolved_bin_name
+        from harness.re.daemon import get_socket_file
+        from harness.re.decompile import decompile_via_daemon
+
+        sock_p = get_socket_file(root)
+        if not sock_p.is_symlink() and sock_p.exists():
+            daemon_out = decompile_via_daemon(target_arg, str(proc), root=root, timeout=per_call_timeout)
+            if daemon_out and daemon_out.strip():
+                from harness.utils.state import atomic_write_text
+
+                atomic_write_text(cache_file, daemon_out if daemon_out.endswith("\n") else daemon_out + "\n")
+                primed_count += 1
+                results.append({"procedure": proc, "status": "primed", "key": cache_key})
+                continue
+
         if not rea_bin:
             failed_count += 1
             results.append({"procedure": proc, "status": "failed", "error": "rea CLI not found in PATH"})
             continue
 
         # Invoke REA decompile under fail-fast SLA
-        target_arg = str(bin_path) if bin_path else resolved_bin_name
         cmd = [rea_bin, "decompile", target_arg, "--procedure", str(proc)]
         try:
             proc_res = subprocess.run(

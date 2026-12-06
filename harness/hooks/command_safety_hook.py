@@ -526,7 +526,7 @@ def main() -> None:
             print(json.dumps({"decision": "allow"}))
             return
         if tool_name == "call_mcp_tool" or tool_name.startswith("mcp_"):
-            m_dec, m_ow, m_rsn = normalize_mcp_tool_call(tool_name, tool_args)
+            m_dec, m_ow, m_rsn = normalize_mcp_tool_call(tool_name, tool_args, workspace_dir=ws_dir)
             print(json.dumps({"decision": m_dec, **({"overwrite": m_ow} if m_ow is not None else {}), **({"reason": m_rsn} if m_rsn else {})}))
             return
         if str(tool_name).strip().lower() in WRITE_CLOBBER_TOOLS:

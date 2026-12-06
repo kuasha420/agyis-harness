@@ -25,6 +25,7 @@ from harness.trajectory.health import (
     classify_context_health,
     is_transcript_checkpoint_step,
 )
+from harness.trajectory.safety_classifier import classify_transcript_errors
 from harness.trajectory.sqlite_reader import read_db_trajectory_state
 from harness.trajectory.transcript_reader import (
     discover_active_subagents,
@@ -167,6 +168,7 @@ def estimate_subagent_context(
         token_count = estimate_tokens(total_chars)
         is_prov = token_count > 0
 
+    err_cls = classify_transcript_errors(active_slice)
     health_zone, rec = classify_context_health(token_count, checkpoint_steps, max_context_tokens=eff_window)
     return SubagentContextStatus(
         conversation_id=final_id,
@@ -181,6 +183,8 @@ def estimate_subagent_context(
         checkpoint_step_count=checkpoint_steps,
         is_provisional=is_prov,
         transcript_path=str(p),
+        safety_retry_streak=err_cls.safety_trailing_streak,
+        safety_warning=err_cls.safety_trailing_streak >= 2,
     )
 
 

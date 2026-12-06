@@ -467,23 +467,61 @@ def _run_worker(root: Optional[Path] = None) -> int:
                         except OSError:
                             break
                         try:
-                            conn.settimeout(_DAEMON_READ_TIMEOUT_S)
+                            raw_t = os.environ.get("AGYIS_REA_DAEMON_TIMEOUT")
+                            try:
+                                eff_timeout = min(max(float(raw_t), 1.0), 60.0) if raw_t else _DAEMON_READ_TIMEOUT_S
+                            except (TypeError, ValueError):
+                                eff_timeout = _DAEMON_READ_TIMEOUT_S
+                            conn.settimeout(eff_timeout)
                             with conn, conn.makefile("r", encoding="utf-8", errors="replace") as conn_reader:
                                 raw = conn_reader.readline()
                                 if not raw or not child.stdin or not child.stdout:
                                     continue
+                                req_id: Any = None
+                                try:
+                                    req_obj = json.loads(raw)
+                                    if isinstance(req_obj, dict) and "id" in req_obj:
+                                        req_id = req_obj.get("id")
+                                except json.JSONDecodeError:
+                                    pass
+                                resp_line: Optional[str] = None
                                 with child_lock:
                                     child.stdin.write(raw.rstrip("\r\n") + "\n")
                                     child.stdin.flush()
-                                    resp_line = _read_line_with_timeout(child.stdout, _DAEMON_READ_TIMEOUT_S)
+                                    deadline = time.monotonic() + eff_timeout
+                                    while True:
+                                        remaining = deadline - time.monotonic()
+                                        if remaining <= 0:
+                                            break
+                                        cand_line = _read_line_with_timeout(child.stdout, remaining)
+                                        if cand_line is None:
+                                            break
+                                        stripped = cand_line.strip()
+                                        if not stripped:
+                                            continue
+                                        if req_id is None:
+                                            resp_line = cand_line
+                                            break
+                                        try:
+                                            parsed = json.loads(stripped)
+                                        except json.JSONDecodeError:
+                                            continue
+                                        if not isinstance(parsed, dict) or "id" not in parsed:
+                                            continue
+                                        if parsed.get("id") != req_id:
+                                            continue
+                                        resp_line = cand_line
+                                        break
                                 if resp_line:
                                     conn.sendall(resp_line.encode("utf-8"))
                                 else:
-                                    err_resp = json.dumps({
+                                    err_obj: Dict[str, Any] = {
                                         "jsonrpc": "2.0",
-                                        "error": {"code": -32000, "message": "REA bridge timed out after 10s"},
-                                    }) + "\n"
-                                    conn.sendall(err_resp.encode("utf-8"))
+                                        "error": {"code": -32000, "message": f"REA bridge timed out after {eff_timeout:.0f}s"},
+                                    }
+                                    if req_id is not None:
+                                        err_obj["id"] = req_id
+                                    conn.sendall((json.dumps(err_obj) + "\n").encode("utf-8"))
                         except OSError:
                             pass
 
@@ -609,12 +647,20 @@ def query_daemon_tool(
     tool_name: str,
     arguments: Dict[str, Any],
     root: Optional[Path] = None,
-    timeout: float = 10.0,
+    timeout: Optional[float] = None,
 ) -> Optional[Dict[str, Any]]:
     """Send one JSON-RPC tools/call request over rea_mcp.sock, returning result dict or None."""
     sock_path = get_socket_file(root)
     if sock_path.is_symlink() or not sock_path.exists():
         return None
+    if timeout is None:
+        raw_t = os.environ.get("AGYIS_REA_DAEMON_TIMEOUT")
+        try:
+            eff_timeout = min(max(float(raw_t), 1.0), 60.0) if raw_t else (30.0 if tool_name == "open_binary" else _DAEMON_READ_TIMEOUT_S)
+        except (TypeError, ValueError):
+            eff_timeout = 30.0 if tool_name == "open_binary" else _DAEMON_READ_TIMEOUT_S
+    else:
+        eff_timeout = float(timeout)
     payload = json.dumps({
         "jsonrpc": "2.0",
         "id": int(time.time() * 1000) & 0x7FFFFFFF or 1,
@@ -623,7 +669,7 @@ def query_daemon_tool(
     }) + "\n"
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as cli:
-            cli.settimeout(timeout)
+            cli.settimeout(eff_timeout)
             cli.connect(str(sock_path))
             cli.sendall(payload.encode("utf-8"))
             with cli.makefile("r", encoding="utf-8", errors="replace") as reader:

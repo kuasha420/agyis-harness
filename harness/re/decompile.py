@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, Optional
 
 from harness.re.cache import compute_cache_key, record_cache_hit, record_cache_miss
 from harness.re.daemon import get_socket_file, query_daemon_tool
-from harness.re.registry import try_register_dirtyroom
+from harness.re.registry import resolve_nondot_ghidra_dir, try_register_dirtyroom
 from harness.re.scaffold import get_dirtyroom_root, resolve_binary_path
 from harness.utils import theme
 
@@ -58,11 +58,16 @@ def decompile_via_daemon(
     if sock_path.is_symlink() or not sock_path.exists():
         return None
     req_timeout = min(max(float(timeout), 1.0), 10.0)
+    raw_t = os.environ.get("AGYIS_REA_DAEMON_TIMEOUT")
+    try:
+        open_timeout = min(max(float(raw_t), 1.0), 60.0) if raw_t else 30.0
+    except (TypeError, ValueError):
+        open_timeout = 30.0
     open_res = query_daemon_tool(
         "open_binary",
         {"path": str(Path(target_path).resolve())},
         root=root,
-        timeout=req_timeout,
+        timeout=open_timeout,
     )
     if open_res is None:
         return None
@@ -199,6 +204,8 @@ def execute_cmd_decompile(
     bin_path = resolve_binary_fn(binary)
     if not bin_path and Path(binary).is_file():
         bin_path = Path(binary)
+    if root is None and bin_path is not None:
+        root = get_root_fn(bin_path.parent)
 
     if bin_path and bin_path.is_file():
         file_size = bin_path.stat().st_size
@@ -218,7 +225,7 @@ def execute_cmd_decompile(
     if root:
         if root.is_dir():
             register_fn(root)
-        ghidra_dir = root / "ghidra"
+        ghidra_dir = resolve_nondot_ghidra_dir(root) or (root / "ghidra")
         if ghidra_dir.is_dir():
             env["REA_GHIDRA_PROJECT_DIR"] = str(ghidra_dir)
             gprs = list(ghidra_dir.glob("*.gpr"))

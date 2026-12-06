@@ -153,7 +153,40 @@ def get_schema_properties(schema: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return params["properties"] if isinstance(params, dict) and isinstance(params.get("properties"), dict) else {}
 
 
-def _check_rea_ghidra_cache(modified_args: Dict[str, Any]) -> Optional[str]:
+_ENV_GHIDRA_DIR_RE = re.compile(r"^\s*(?:export\s+)?REA_GHIDRA_PROJECT_DIR\s*=\s*(.+?)\s*$")
+
+
+def _parse_ghidra_dir_from_env_file(env_path: Path) -> Optional[Path]:
+    """Parse REA_GHIDRA_PROJECT_DIR from an env file without shell execution."""
+    if not env_path.is_file():
+        return None
+    try:
+        for line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            m = _ENV_GHIDRA_DIR_RE.match(stripped)
+            if not m:
+                continue
+            val = m.group(1).strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                val = val[1:-1].strip()
+            if val:
+                return Path(val)
+    except OSError:
+        return None
+    return None
+
+
+def _dir_has_gpr(path: Optional[Path]) -> bool:
+    """Return True if path is an existing directory containing at least one *.gpr file."""
+    return bool(path and path.is_dir() and any(path.glob("*.gpr")))
+
+
+def _check_rea_ghidra_cache(
+    modified_args: Dict[str, Any],
+    workspace_dir: Optional[Path] = None,
+) -> Optional[str]:
     """Enforce PSL-RE-001 >10MB pre-analyzed Ghidra project cache check for REA tools."""
     target_path_str = modified_args.get("path") or modified_args.get("binary_path") or modified_args.get("binary")
     if not target_path_str:
@@ -164,9 +197,35 @@ def _check_rea_ghidra_cache(modified_args: Dict[str, Any]) -> Optional[str]:
             return None
         from harness.re.scaffold import get_dirtyroom_db, get_dirtyroom_root
 
-        dr = get_dirtyroom_root(target_p.parent) or get_dirtyroom_root(Path(os.getcwd()))
-        has_gpr = bool(dr and (dr / "ghidra").is_dir() and list((dr / "ghidra").glob("*.gpr")))
-        if not has_gpr and dr:
+        dr_candidates: List[Path] = []
+        seen_dr: set[str] = set()
+        for cand in (target_p.parent, target_p.resolve().parent, workspace_dir, Path(os.getcwd())):
+            if cand is None:
+                continue
+            dr = get_dirtyroom_root(cand)
+            if dr is not None and str(dr) not in seen_dr:
+                seen_dr.add(str(dr))
+                dr_candidates.append(dr)
+        if workspace_dir is not None and _dir_has_gpr(workspace_dir / "ghidra"):
+            ws_res = workspace_dir.resolve()
+            if str(ws_res) not in seen_dr:
+                seen_dr.add(str(ws_res))
+                dr_candidates.append(ws_res)
+
+        has_gpr = False
+        for dr in dr_candidates:
+            if _dir_has_gpr(dr / "ghidra"):
+                has_gpr = True
+                break
+            for env_name in ("dirtyroom.env", ".env"):
+                env_gpr_dir = _parse_ghidra_dir_from_env_file(dr / env_name)
+                if env_gpr_dir and not env_gpr_dir.is_absolute():
+                    env_gpr_dir = dr / env_gpr_dir
+                if _dir_has_gpr(env_gpr_dir):
+                    has_gpr = True
+                    break
+            if has_gpr:
+                break
             conn = None
             try:
                 conn = get_dirtyroom_db(dr)
@@ -183,9 +242,12 @@ def _check_rea_ghidra_cache(modified_args: Dict[str, Any]) -> Optional[str]:
                         conn.close()
                     except Exception:
                         pass
+            if has_gpr:
+                break
+
         env_gpr = os.environ.get("REA_GHIDRA_PROJECT_DIR")
-        if not has_gpr and env_gpr and Path(env_gpr).is_dir():
-            has_gpr = any(Path(env_gpr).glob("*.gpr"))
+        if not has_gpr and env_gpr and _dir_has_gpr(Path(env_gpr)):
+            has_gpr = True
         if not has_gpr:
             size_mb = target_p.stat().st_size / (1024 * 1024)
             return (
@@ -198,7 +260,11 @@ def _check_rea_ghidra_cache(modified_args: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def normalize_mcp_tool_call(tool_name: str, tool_args: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]], Optional[str]]:
+def normalize_mcp_tool_call(
+    tool_name: str,
+    tool_args: Dict[str, Any],
+    workspace_dir: Optional[Path] = None,
+) -> Tuple[str, Optional[Dict[str, Any]], Optional[str]]:
     """Normalize MCP tool arguments and enforce PSL-RE-001 >10MB Ghidra cache checks."""
     is_direct_mcp = tool_name.startswith("mcp_") and "_" in tool_name[4:]
     if tool_name != "call_mcp_tool" and not is_direct_mcp:
@@ -265,7 +331,7 @@ def normalize_mcp_tool_call(tool_name: str, tool_args: Dict[str, Any]) -> Tuple[
                 reasons.append(f"normalized argument '{old_k}' -> '{target_k}'")
 
     if srv_lower == "rea":
-        deny_reason = _check_rea_ghidra_cache(modified_args)
+        deny_reason = _check_rea_ghidra_cache(modified_args, workspace_dir=workspace_dir)
         if deny_reason:
             return ("deny", None, deny_reason)
 

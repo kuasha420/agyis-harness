@@ -17,6 +17,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.7] - 2026-12-06
+
+### Fixed — Issue #153 (Cleanroom RE Ergonomics, Warm Daemon & Hook Safety)
+- fix(re): resolve external and symlinked dirtyroom roots in `get_dirtyroom_root()` and `mcp_normalizer`, and forward `workspace_dir` through `command_safety_hook`
+- fix(re,daemon): match JSON-RPC request IDs and enforce bounded timeouts in the warm REA daemon, and route `priming` and `agyis re decompile` through the warm daemon when running
+- feat(re): add bounded `agyis re scan [--bytes|--pattern <hex>|--disp <off>|--vtable <va|class>]` for section/function binary scanning
+- fix(hooks): fail-closed shell variable redirect expansion in `drift_guards.py` and add post-compaction `PSL-RE-001` workspace reminder
+
+### Fixed — Issue #152 (Safety Classifier, Retry Streak Advisories & Neutral Prompts)
+- feat(trajectory): add `harness/trajectory/safety_classifier.py` to separate safety, quota, and hook-denial classifications, integrated into `analyze_live_session` and `classify_failures`
+- feat(hooks,liveness): emit `>=2` retry streak warnings across `liveness`, `health`, and `pre_invocation_hook`
+- chore(skills,prompts): align `re-ops`, `specialist-roles`, `resume`, `psl-audit-toolkit`, and `ROLE_PLAYBOOKS["investigator"]` Turn-0 prompts on neutral terminology and structured output hygiene
+
+### Maintenance & Release
+- chore(deps,ci): roll up safe dependabot actions and dev dependency updates (#151)
+
+---
+
 ## [1.2.6] - 2026-12-02
 
 ### Stage 1 — Truthfulness, Public IP Scrub & Dead-Weight Purge
@@ -723,7 +741,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.6...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.7...HEAD
+[1.2.7]: https://github.com/kuasha420/agyis-harness/compare/v1.2.6...v1.2.7
 [1.2.6]: https://github.com/kuasha420/agyis-harness/compare/v1.2.5...v1.2.6
 [1.2.5]: https://github.com/kuasha420/agyis-harness/compare/v1.2.4...v1.2.5
 [1.2.4]: https://github.com/kuasha420/agyis-harness/compare/v1.2.3...v1.2.4

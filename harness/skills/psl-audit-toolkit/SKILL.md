@@ -58,7 +58,19 @@ agyis audit dynamics
 
 # Summarize operator interventions and drift halts
 agyis audit interventions
+
+# Inspect live session error & safety classifier breakdown
+agyis audit session
+
+# Check active subagents for safety retry streaks vs liveness
+agyis subagents --liveness
 ```
+
+### Error & Output Safety Classifier Taxonomy
+`agyis audit classify` and `agyis audit session` separate model/hook failures into distinct buckets rather than conflating them:
+- **Output Safety Classifier**: `safety_filter_blocks`, `safety_filter_episodes`, `safety_max_consecutive_streak`, `safety_retries_exhausted_episodes`, `safety_discarded_output_tokens` (and `safety_discarded_thinking_tokens`).
+- **Quota / Rate Limits**: `quota_429_errors` (`RESOURCE_EXHAUSTED`, HTTP `429`, rate limits).
+- **Pre-Tool Hook Denials**: `pre_tool_hook_denials` (excluding benign argument rewrites).
 
 ### Inspect Specific Session Telemetry
 To examine a specific session ID from `data/telemetry.db`:
