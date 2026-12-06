@@ -494,12 +494,13 @@ const ARCHITECTURAL_ROLE_PRESETS = {
   cleanroom: ["re-ops"],
 };
 
-// Ground-truth 36 workspace skills verified against overview.json.workspace_inventory.skills.names
+// Ground-truth 37 workspace skills verified against overview.json.workspace_inventory.skills.names
 const SKILL_CATALOG = {
   "agent-builder": { category: "workflow", desc: "Role prompt guidance and legacy custom-agent validator warning against 2.6-4x .md quota multipliers (#1890)." },
   "audio-ops": { category: "ops", desc: "PipeWire, WirePlumber, Bluetooth audio codecs, wpctl sink diagnostics, and EBU R128 loudnorm normalization." },
   "cockpit-director": { category: "workflow", desc: "Root flight deck pairing protocol, milestone decomposition, 12-route dispatch, and compaction runway governance." },
   "code-review": { category: "workflow", desc: "Delta-focused code review and PR comment resolution protocol preventing full-repository re-reading loops." },
+  "computer-use-ops": { category: "ops", desc: "Desktop computer-use QA & GUI automation runbook for cua-driver (>= 0.35.2) via Antigravity MCP with non-focus-stealing rules." },
   "crosstalk": { category: "workflow", desc: "Cross-conversation and cross-project sanitized baton handoff (/crosstalk), Desktop+CLI discovery, Generative UI widgets, and soft archiving." },
   "db-ops": { category: "ops", desc: "PostgreSQL, SQLite, and Docker DB diagnostics, lock inspection, WAL maintenance, and port 5432 collision auto-rebind." },
   "display-ops": { category: "ops", desc: "Wayland connector probing (kscreen-doctor), graceful XDG portal recovery, Electron Ozone flags, and Sunshine KMS." },

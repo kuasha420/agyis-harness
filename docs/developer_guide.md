@@ -6,7 +6,7 @@
 # Agyis Harness — Developer & Architecture Guide
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
-**Version**: `1.2.7` (`2026-12-06`)  
+**Version**: `1.2.8` (`2026-12-06`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---
@@ -38,7 +38,7 @@ agyis-harness/
 │   ├── remote/               # ControlMaster SSH multiplexing & compact triage (<2KB)
 │   ├── rules/                # Curated agent governance (Codex v2: PSL-INV-001..008 + PSL-RE-001; slim Prettier-clean `universal_agents.md`)
 │   ├── runtime/              # Diagnostics, `engine_checks.py` (`engines`/`packageManager`), `healing.py`, hygiene checks, AFF
-│   ├── skills/               # 36 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`; `>100` L carry ToC, `<24,576` B cap; `.agents/skills/` symlinks)
+│   ├── skills/               # 37 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`; `>100` L carry ToC, `<24,576` B cap; `.agents/skills/` symlinks)
 │   ├── subagents/            # Routing (`routing.py`), liveness, truth, succession, spec & scaffolding
 │   ├── telemetry/            # Session harvester, hub sync client & systemd user daemon
 │   ├── ux/                   # Generative UI widget renderer & validated deep-link pills (`assets/` via importlib.resources)
@@ -47,7 +47,7 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–035`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 148 test_*.py + 4 e2e/test_*.py hermetic suites (152 total)
+└── tests/                    # [THE PROJECT] 149 test_*.py + 4 e2e/test_*.py hermetic suites (153 total)
 ```
 
 ### Key Non-Negotiable Architecture Rules

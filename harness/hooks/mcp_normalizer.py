@@ -22,6 +22,7 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
+from harness.runtime.tool_checks_cua import CUA_READONLY_TOOLS, CUA_SERVER_NAMES
 from harness.utils.context import get_app_data_dir_candidates
 
 REA_PROCEDURE_TOOLS: frozenset[str] = frozenset({
@@ -108,6 +109,9 @@ def _discover_known_mcp_servers() -> List[str]:
 def _split_direct_mcp_name(rest: str) -> Tuple[str, str]:
     """Split `<server>_<tool>` after `mcp_` using longest-first known server prefixes."""
     rest_norm = rest.replace("-", "_").lower()
+    for cua_prefix in ("cua_driver_",):
+        if rest_norm.startswith(cua_prefix) and len(rest) > len(cua_prefix):
+            return "cua-driver", rest[len(cua_prefix):]
     for srv in _discover_known_mcp_servers():
         norm_prefix = srv.replace("-", "_").lower() + "_"
         if rest_norm.startswith(norm_prefix) and len(rest) > len(norm_prefix):
@@ -260,10 +264,92 @@ def _check_rea_ghidra_cache(
     return None
 
 
+_CUA_READONLY_ROLES: frozenset[str] = frozenset({
+    "reviewer",
+    "planner",
+    "coordinator",
+    "investigator",
+})
+
+
+def _check_cua_safety_guard(
+    server_name: str,
+    tool_name: str,
+    workspace_dir: Optional[Path] = None,
+    session_id: Optional[str] = None,
+) -> Optional[str]:
+    """Enforce pause gate, plan mode, and read-only role guards for mutating cua-driver tools."""
+    if server_name.lower() not in CUA_SERVER_NAMES:
+        return None
+    if tool_name in CUA_READONLY_TOOLS:
+        return None
+
+    ws_root = workspace_dir or Path(os.getcwd())
+    pause_gate = ws_root / ".agents" / "artifacts" / "pause_gate.json"
+    if pause_gate.is_file():
+        try:
+            gate_data = json.loads(pause_gate.read_text(encoding="utf-8"))
+            if isinstance(gate_data, dict) and str(gate_data.get("status", "")).lower() in ("pausing", "paused"):
+                return (
+                    f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
+                    "is blocked while workspace is paused."
+                )
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            pass
+    if (ws_root / ".pause_gate").exists():
+        return (
+            f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
+            "is blocked while workspace is paused."
+        )
+
+    is_plan_mode = (
+        os.environ.get("ANTIGRAVITY_MODE") == "plan"
+        or os.environ.get("AGY_MODE") == "plan"
+        or os.environ.get("PSL_MODE") == "plan"
+    )
+    if not is_plan_mode:
+        plan_file = ws_root / ".agents" / "artifacts" / "plan_mode.json"
+        if plan_file.is_file():
+            try:
+                pf_data = json.loads(plan_file.read_text(encoding="utf-8"))
+                if isinstance(pf_data, dict) and (pf_data.get("active") is True or pf_data.get("mode") == "plan"):
+                    is_plan_mode = True
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                pass
+
+    active_role: Optional[str] = None
+    try:
+        from harness.hooks.role_lineage import resolve_hook_role_and_agent
+
+        norm_role, exact_agent = resolve_hook_role_and_agent(
+            {"workspace_dir": str(ws_root)},
+            conv_id=session_id or "",
+        )
+        active_role = (exact_agent or norm_role or "").strip().lower() or None
+    except Exception:
+        active_role = None
+
+    if active_role is None:
+        for env_key in ("AGYIS_ROLE", "PSL_ROLE", "AGYIS_AGENT_ROLE"):
+            val = os.environ.get(env_key, "").strip().lower()
+            if val:
+                active_role = val
+                break
+
+    if is_plan_mode or (active_role in _CUA_READONLY_ROLES):
+        return (
+            f"[AGYIS CUA GUARD] Mutating desktop action '{tool_name}' is blocked in read-only "
+            "role/plan mode; use read-only observation tools (get_window_state, get_desktop_state, "
+            "verify_state, list_windows) instead."
+        )
+    return None
+
+
 def normalize_mcp_tool_call(
     tool_name: str,
     tool_args: Dict[str, Any],
     workspace_dir: Optional[Path] = None,
+    session_id: Optional[str] = None,
 ) -> Tuple[str, Optional[Dict[str, Any]], Optional[str]]:
     """Normalize MCP tool arguments and enforce PSL-RE-001 >10MB Ghidra cache checks."""
     is_direct_mcp = tool_name.startswith("mcp_") and "_" in tool_name[4:]
@@ -334,6 +420,16 @@ def normalize_mcp_tool_call(
         deny_reason = _check_rea_ghidra_cache(modified_args, workspace_dir=workspace_dir)
         if deny_reason:
             return ("deny", None, deny_reason)
+
+    if srv_lower in CUA_SERVER_NAMES:
+        cua_deny = _check_cua_safety_guard(
+            server_name,
+            subtool,
+            workspace_dir=workspace_dir,
+            session_id=session_id,
+        )
+        if cua_deny:
+            return ("deny", None, cua_deny)
 
     if reasons:
         if is_direct_mcp:

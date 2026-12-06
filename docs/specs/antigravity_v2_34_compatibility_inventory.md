@@ -7,19 +7,20 @@
 
 - **Document Identifier:** `REA-INV-ANTIGRAVITY-V2_34-2026-11-21`
 - **Governing Standards:** ADR-014, ADR-028, Codex v2 (`PSL-INV-002`, `PSL-INV-007`, `PSL-RE-001`)
-- **Purpose:** Canonical living inventory tracking breaking deltas and compatibility drift between `agyis-harness` (`v1.2.7`, evolved from the `v1.0.0-rc13` / `agy 1.5.14` baseline) and the upgraded Google Antigravity platform stack (`v2.34.0+` / `agy v1.5.15`).
+- **Purpose:** Canonical living inventory tracking breaking deltas and compatibility drift between `agyis-harness` (`v1.2.8`, evolved from the `v1.0.0-rc13` / `agy 1.5.14` baseline) and the upgraded Google Antigravity platform stack (`v2.34.0` .. `v2.38.0-1` / `agy v1.5.25`).
 
 ---
 
-## 1. Audited Platform Surface Baseline (`2026-11-21`)
+## 1. Audited Platform Surface Baseline (`2026-11-21` -> `2026-12-06`)
 
 | Surface | Package / Binary | Installed Version | SHA-256 Digest |
 | :--- | :--- | :--- | :--- |
-| **Antigravity Desktop Shell** | `antigravity` (`/opt/Antigravity/antigravity`) | `2.34.0-1` (Electron `44.9.1`) | `3ba9114b7fbaafaf548f72c5d1bc86b7dc81098a85361784359c2c1199625bfc` |
-| **Antigravity Desktop ASAR** | `/opt/Antigravity/resources/app.asar` | `2.34.0` | `8934adef0622c9271c92eea950a71848764a66f7b10023ccbd82e54b959adb0e` |
-| **Jetski Language Server** | `/opt/Antigravity/resources/bin/language_server` | `2.34.0` bundle | `0a044fa38f30dc14363a4450fb0f39f00000834e99b52f12b92ba98b24ad10b9` |
-| **Antigravity CLI** | `antigravity-cli` (`/usr/bin/agy`) | `1.5.14` (baseline; `1.5.15` current host) | `37873b8062391b6202a3d3199ec012abc9e53aab720d26cd65699441497d8c94` *(1.5.14)* |
+| **Antigravity Desktop Shell** | `antigravity` (`/opt/Antigravity/antigravity`) | `2.38.0-1` (Electron `44.9.1`; baseline `2.34.0-1`) | `3ba9114b7fbaafaf548f72c5d1bc86b7dc81098a85361784359c2c1199625bfc` |
+| **Antigravity Desktop ASAR** | `/opt/Antigravity/resources/app.asar` | `2.38.0` | `2c503f76478789fdb3eb6d50fbcaa679ce3ad953fe7ac2c08a93d368981ef192` |
+| **Jetski Language Server** | `/opt/Antigravity/resources/bin/language_server` | `2.38.0` bundle | `d1bd1a7b41e6e55a0680a2a4fd967307510a014046456b8ed0d6fe30ffed1607` |
+| **Antigravity CLI** | `antigravity-cli` (`/usr/bin/agy`) | `1.5.25` (baseline `1.5.14`) | `f3eb9b40b736feb411c086e41f2bb314af91470c60d4fe1973125482f983e449` |
 | **Antigravity IDE** | `antigravity-ide` (`/opt/antigravity-ide/bin/antigravity-ide`) | `2.8.0-1` | `5916fa84c6f436635ce1314573bfe860605258867590664c22efd476d353f9207` |
+| **Cua Driver MCP** | `cua-driver` | `0.73.1` (`66`-tool MCP catalog; `21` read-only) | `16` built-in skills; zero hook/tool regressions on `2.38.0-1` |
 
 ---
 

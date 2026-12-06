@@ -384,3 +384,17 @@ from .tool_checks_rea import (  # noqa: E402, F401
     is_ghidra_12_2_installed,
     is_rea_mcp_configured,
 )
+from .tool_checks_cua import (  # noqa: E402, F401
+    CUA_OBSERVATION_LOOP_TOOLS,
+    CUA_READONLY_TOOLS,
+    CUA_SERVER_NAMES,
+    MIN_CUA_VERSION,
+    check_cua_display_prerequisites,
+    check_cua_tooling,
+    configure_cua_mcp_server,
+    find_cua_binary,
+    format_cua_doctor_lines,
+    heal_cua_tooling,
+    is_cua_mcp_configured,
+    parse_cua_version,
+)

@@ -539,7 +539,8 @@
         "git-worktree-ops",
         "remote-ops",
         "re-ops",
-        "telemetry-sync"
+        "telemetry-sync",
+        "computer-use-ops"
       ],
       "workstation": [
         "storage-ops",
@@ -548,7 +549,8 @@
         "sec-forensics",
         "media-ops",
         "db-ops",
-        "git-worktree-ops"
+        "git-worktree-ops",
+        "computer-use-ops"
       ],
       "workflow": [
         "specialist-roles",
@@ -784,6 +786,11 @@
       "name": "code-review",
       "category": "workflow",
       "description": "Delta-focused code review and comment resolution protocol. Use when reviewing code changes, addressing pull request review comments, or inspecting git diffs to prevent full-repository re-reading loops."
+    },
+    {
+      "name": "computer-use-ops",
+      "category": "ops",
+      "description": "Standardized desktop computer-use QA and GUI automation runbook for cua-driver (>= 0.35.2) via Antigravity MCP. Covers platform setup (Linux X11/XWayland + AT-SPI 2, macOS TCC, Windows), MCP registration, focused 11+2 desktop QA toolset, background non-focus-stealing rules, fresh-snapshot discipline, and Agyis hook guardrails."
     },
     {
       "name": "crosstalk",

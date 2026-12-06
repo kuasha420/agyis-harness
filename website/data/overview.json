@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-06T12:45:58Z",
+  "generated_at": "2026-12-06T19:31:21Z",
   "totals": {
     "total_sessions": 3856,
     "total_steps": 742273,
@@ -23,12 +23,13 @@
   },
   "workspace_inventory": {
     "skills": {
-      "count": 36,
+      "count": 37,
       "names": [
         "agent-builder",
         "audio-ops",
         "cockpit-director",
         "code-review",
+        "computer-use-ops",
         "crosstalk",
         "db-ops",
         "display-ops",
@@ -111,7 +112,7 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 216,
+      "scanned_files": 217,
       "scanned_assets": 20,
       "defects_count": 0
     }

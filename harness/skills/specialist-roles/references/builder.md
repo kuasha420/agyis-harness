@@ -28,6 +28,7 @@
 
 5. **Live-Reality Construction Invariant (`PSL-INV-007`)**:
    - Prohibit hardcoded test sessions, static snapshots, and cosmetic mock data in production tooling. Dynamic entities must have live query bindings, SPA route synchronization (`/c/:id`), and stale DOM purging on re-injection.
+   - When smoke-testing native desktop GUI changes via `cua-driver` (`computer-use-ops`), re-query fresh window state (`get_window_state`, `verify_state`) after each action and never restart or kill the host Antigravity Desktop GUI.
 
 6. **Hermetic Verification**:
    - Run targeted sub-second unit/contract tests (and the repository's native test suite or `agyis test` where scoped) after final edits and confirm exit code `0` before reporting completion.
