@@ -10,7 +10,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Binary Entrypoint**: `agyis` (Primary) / `psl` (Deprecated Alias) / `python3 -m harness.cli`  
-**Last Updated**: 2026-12-02 (`v1.2.6`)  
+**Last Updated**: 2026-12-06 (`v1.2.7`)  
 
 ---
 
@@ -94,7 +94,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **146** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `150` total, **2,831** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **148** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `152` total, **2,844** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -400,7 +400,7 @@ agyis [-h] [-v]
   - `archive <conversation_id> [--unarchive] [--dry-run] [--json]`
 
 ### 30. `re`
-* **Syntax**: `agyis re {status,init,patch-rea,pre-analyze,find,decompile,pcap,disasm,xrefs,addr,cache,daemon,seed,prime,clean} [args]`
+* **Syntax**: `agyis re {status,init,patch-rea,pre-analyze,find,decompile,scan,pcap,disasm,xrefs,addr,cache,daemon,seed,prime,clean} [args]`
 * **Purpose**: Cleanroom reverse engineering toolsuite, Ghidra direct-mount acceleration, persistent MCP daemon bridge & query caching engine (ADR-028, ADR-034, `PSL-RE-001`, Issue #113).
 * **Subcommands**:
   - `status [--json]`: Reports status of dirtyroom scaffolding, symbol database, and REA patches.
@@ -408,7 +408,8 @@ agyis [-h] [-v]
   - `patch-rea [--apply|--revert|--check] [--json]`: Idempotently manages `rea-agents` acceleration patch and zero-copy direct mount for sub-2s decompilation on $>10\text{MB}$ binaries (`-noanalysis -readOnly`).
   - `pre-analyze <bin> [--project <name>] [--overwrite] [--json]`: Executes headless Ghidra pre-analysis and indexes symbols into SQLite.
   - `find <pattern> [--type all|func|str|rtti] [--limit <N>] [--json]`: Sub-millisecond symbol and string query from pre-analyzed SQLite database.
-  - `decompile <procedure|address> [--binary <name>] [--no-cache] [--timeout <N>]`: Targeted procedure decompilation using pre-analyzed Ghidra project and deterministic query cache (<5ms cached, <0.8s via MCP); automatically resolves interior virtual addresses to entry procedures.
+  - `decompile <procedure|address> [--binary <name>] [--no-cache] [--timeout <N>]`: Targeted procedure decompilation using pre-analyzed Ghidra project, warm daemon routing (when running), and deterministic query cache (<5ms cached, <0.8s via MCP); automatically resolves interior virtual addresses to entry procedures.
+  - `scan [--bytes|--pattern <hex>|--disp <off>|--vtable <va|class>] [--binary <name>] [--section <sec>] [--func <name|va>] [--limit <N>] [--json]`: Bounded byte/pattern/displacement/vtable scan across binary sections or functions.
   - `pcap <file> [--limit <N>] [--filter <expr>]`: Inspects network packet captures.
   - `disasm <target> [--binary <name>] [--bytes <N>] [--limit <N>]`: Disassembles instructions at a virtual address or function name via native `objdump`.
   - `xrefs <target> [--type {all,code,data}] [--binary <name>] [--json]`: Dual-mode cross-reference scan (pre-analyzed SQLite cache + direct binary scanning across code CALL/JMP opcodes and data pointers).

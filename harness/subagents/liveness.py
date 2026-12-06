@@ -27,6 +27,7 @@ import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from harness.trajectory.lineage import read_conversation_lineage
+from harness.trajectory.safety_classifier import inspect_safety_retry_tail_text
 from harness.trajectory.transcript_reader import (
     extract_role_from_text,
     extract_spawned_subagents,
@@ -144,6 +145,9 @@ class SubagentLivenessStatus:
     liveness_state: str  # "ACTIVE" | "STALE" | "PARKED" | "COMPLETED" | "DEAD"
     progress_file: Optional[str]
     is_parked: bool
+    safety_retry_streak: int = 0
+    safety_retries_remaining: Optional[int] = None
+    safety_warning: bool = False
 
 
 def _parse_iso_to_epoch(iso_str: str) -> Optional[float]:
@@ -273,30 +277,32 @@ def _discover_active_session_subagents(
     return tokens
 
 
-def _is_swarm_or_workflow_tail_state(t_path: Path) -> Tuple[bool, bool]:
-    """
-    Returns (is_parked, is_completed) for v2.34.0 /swarm and run_workflow tails:
-    - finish tool call -> (False, True) [COMPLETED]
-    - post_message([done]) + swarm_wait -> (False, True) [COMPLETED]
-    - swarm_wait (without [done]) -> (True, False) [PARKED]
-    """
+def _inspect_tail_chunk_and_safety(t_path: Path) -> Tuple[bool, bool, Dict[str, Any]]:
+    """Reads the 64KB tail once for swarm/workflow state and safety classifier retry streak."""
+    empty_safety: Dict[str, Any] = {
+        "safety_retry_streak": 0,
+        "safety_retries_remaining": None,
+        "safety_warning": False,
+        "last_error_step_index": None,
+    }
     if not t_path.is_file():
-        return False, False
+        return False, False, empty_safety
     try:
         with open(t_path, "rb") as f:
             f.seek(0, os.SEEK_END)
             file_size = f.tell()
             if file_size == 0:
-                return False, False
+                return False, False, empty_safety
             offset = max(0, file_size - 65536)
             f.seek(offset, os.SEEK_SET)
             chunk = f.read().decode("utf-8", errors="replace")
     except OSError:
-        return False, False
+        return False, False, empty_safety
 
     lines = chunk.splitlines()
     if offset > 0 and len(lines) > 1:
         lines = lines[1:]
+    safety_info = inspect_safety_retry_tail_text("\n".join(lines))
 
     tail_rev: List[Dict[str, Any]] = []
     for raw in reversed(lines):
@@ -312,14 +318,12 @@ def _is_swarm_or_workflow_tail_state(t_path: Path) -> Tuple[bool, bool]:
             if len(tail_rev) >= 10:
                 break
     if not tail_rev:
-        return False, False
+        return False, False, safety_info
 
     tail = list(reversed(tail_rev))
     has_done_post = False
     last_tool_name = ""
     for st in tail:
-        if not isinstance(st, dict):
-            continue
         tcs = st.get("tool_calls") or st.get("toolCalls") or []
         if not isinstance(tcs, list):
             continue
@@ -331,7 +335,7 @@ def _is_swarm_or_workflow_tail_state(t_path: Path) -> Tuple[bool, bool]:
                 continue
             last_tool_name = t_name
             if t_name == "finish":
-                return False, True
+                return False, True, safety_info
             if t_name in ("post_message", "swarm_post_message"):
                 args = tc.get("args") or {}
                 txt = str(args.get("text", "") if isinstance(args, dict) else "").lower()
@@ -339,10 +343,19 @@ def _is_swarm_or_workflow_tail_state(t_path: Path) -> Tuple[bool, bool]:
                     has_done_post = True
 
     if last_tool_name == "swarm_wait":
-        if has_done_post:
-            return False, True
-        return True, False
-    return False, False
+        return (False, True, safety_info) if has_done_post else (True, False, safety_info)
+    return False, False, safety_info
+
+
+def _is_swarm_or_workflow_tail_state(t_path: Path) -> Tuple[bool, bool]:
+    """
+    Returns (is_parked, is_completed) for v2.34.0 /swarm and run_workflow tails:
+    - finish tool call -> (False, True) [COMPLETED]
+    - post_message([done]) + swarm_wait -> (False, True) [COMPLETED]
+    - swarm_wait (without [done]) -> (True, False) [PARKED]
+    """
+    parked, completed, _ = _inspect_tail_chunk_and_safety(t_path)
+    return parked, completed
 
 
 def _parse_transcript_header(t_path: Path, default_cid: str) -> Tuple[str, str, str]:
@@ -535,12 +548,23 @@ def probe_subagent_liveness(
                     break
 
             age = max(0.0, round(now - last_ts, 1))
-            tail_parked, tail_completed = _is_swarm_or_workflow_tail_state(t_path)
+            tail_parked, tail_completed, safety_info = _inspect_tail_chunk_and_safety(t_path)
             is_exp_parked = is_exp_parked or tail_parked
             is_comp = _is_transcript_completed(t_path) or is_tw_done or tail_completed
             state = _classify_liveness_state(is_exp_parked, is_comp, is_paused_global, age, stale_threshold, dead_threshold)
             seen_ids.update((conv_id_str, item.name))
-            statuses.append(SubagentLivenessStatus(conv_id_str, role, iso_ts or _format_epoch_to_iso(last_ts), age, state, prog_path, state == "PARKED"))
+            statuses.append(SubagentLivenessStatus(
+                conv_id_str,
+                role,
+                iso_ts or _format_epoch_to_iso(last_ts),
+                age,
+                state,
+                prog_path,
+                state == "PARKED",
+                safety_retry_streak=int(safety_info.get("safety_retry_streak", 0)),
+                safety_retries_remaining=safety_info.get("safety_retries_remaining"),
+                safety_warning=bool(safety_info.get("safety_warning", False)),
+            ))
 
     for tw_name, (tw_ep, tw_iso, tw_p, tw_pk, tw_dn) in teamwork_map.items():
         if tw_name in seen_ids:

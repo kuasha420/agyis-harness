@@ -160,6 +160,9 @@ def cmd_subagents(args: argparse.Namespace) -> int:
                     "liveness_state": s.liveness_state,
                     "progress_file": s.progress_file,
                     "is_parked": s.is_parked,
+                    "safety_retry_streak": getattr(s, "safety_retry_streak", 0),
+                    "safety_retries_remaining": getattr(s, "safety_retries_remaining", None),
+                    "safety_warning": getattr(s, "safety_warning", False),
                 }
                 for s in liveness_statuses
             ]
@@ -181,6 +184,14 @@ def cmd_subagents(args: argparse.Namespace) -> int:
                 print(f"Agyis Subagent Liveness ({len(liveness_statuses)} active subagents):")
 
         print(format_liveness_table(liveness_statuses))
+        warn_rows = [s for s in liveness_statuses if getattr(s, "safety_warning", False)]
+        for ws_row in warn_rows:
+            rem = getattr(ws_row, "safety_retries_remaining", None)
+            rem_txt = f", Retries remaining: {rem}" if rem is not None else ""
+            print(
+                f"⚠ SAFETY RETRY WARNING: {ws_row.conversation_id[:12]} ({ws_row.role}) "
+                f"has {ws_row.safety_retry_streak} consecutive output safety classifier retries{rem_txt}"
+            )
         print()
         return 0
 

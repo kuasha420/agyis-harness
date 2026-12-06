@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 from harness.hooks.compaction_advisory import (
     evaluate_red_zone_advisory,
+    evaluate_safety_retry_advisory,
     load_compaction_alert_state as _load_compaction_alert_state,
     load_role_prompt_state as _load_role_prompt_state,
     save_compaction_alert_state as _save_compaction_alert_state,
@@ -373,6 +374,38 @@ def _classify_and_persist_role(
     return role, parent_cid, is_fallback, defer_fallback_step0
 
 
+def _has_indexed_re_workspace(workspace_dir: Optional[Path]) -> bool:
+    """Fast (<0.5ms) check for an indexed RE dirtyroom/ghidra workspace without SQLite or rglob."""
+    roots: List[Path] = []
+    for env_k in ("AGYIS_DIRTYROOM", "REA_DIRTYROOM"):
+        val = os.environ.get(env_k, "").strip()
+        if val:
+            roots.append(Path(val))
+    if workspace_dir is not None:
+        roots.extend([workspace_dir / ".dirtyroom", workspace_dir / "dirtyroom", workspace_dir])
+    for root_p in roots:
+        try:
+            if not os.path.isdir(root_p):
+                continue
+            ghidra_p = root_p / "ghidra"
+            if os.path.isdir(ghidra_p):
+                with os.scandir(ghidra_p) as it:
+                    if any(e.name.endswith(".gpr") and e.is_file() for e in it):
+                        return True
+            sym_p = root_p / "symbols"
+            if os.path.isdir(sym_p):
+                with os.scandir(sym_p) as it:
+                    if any(e.name.endswith((".db", ".sqlite")) and e.is_file() and e.stat().st_size > 0 for e in it):
+                        return True
+            for fname in ("symbols.db", "symbols.sqlite"):
+                fpath = root_p / fname
+                if os.path.isfile(fpath) and os.stat(fpath).st_size > 0:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
 def _build_pinning_and_reanchor_steps(
     *,
     role: str,
@@ -388,6 +421,7 @@ def _build_pinning_and_reanchor_steps(
     state_dir: Optional[Path],
     alert_file: Optional[Path],
     existing_alert: Dict[str, Any],
+    workspace_dir: Optional[Path] = None,
 ) -> Tuple[List[Dict[str, Any]], bool, bool]:
     """Builds role persona pinning, post-compaction anchor, and horizon/cadence re-anchor steps."""
     cadence = get_role_pinning_cadence()
@@ -397,7 +431,15 @@ def _build_pinning_and_reanchor_steps(
     reanchor_emitted = False
 
     if is_post_compaction:
-        inject_steps.append(build_system_message_step(build_post_compaction_persona_prompt(role, checkpoint_path=cp_rel)))
+        inject_steps.append(
+            build_system_message_step(
+                build_post_compaction_persona_prompt(
+                    role,
+                    checkpoint_path=cp_rel,
+                    re_workspace_active=_has_indexed_re_workspace(workspace_dir),
+                )
+            )
+        )
         pinning_or_post_compaction_emitted = True
         if state_dir and conv_id != "default":
             prompt_state.update({
@@ -571,6 +613,7 @@ def evaluate_pre_invocation(
             state_dir=state_dir,
             alert_file=alert_file,
             existing_alert=existing_alert,
+            workspace_dir=eff_ws,
         )
 
         is_specialist_stage = bool(stage_role_data and stage_num > 0 and conv_id != "default" and stage_cid == conv_id)
@@ -593,6 +636,13 @@ def evaluate_pre_invocation(
                 existing_alert=existing_alert,
                 eff_ws=eff_ws,
                 brain_path=brain_path,
+            )
+        )
+        inject_steps.extend(
+            evaluate_safety_retry_advisory(
+                conv_id=conv_id,
+                brain_path=brain_path,
+                state_dir=state_dir,
             )
         )
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))

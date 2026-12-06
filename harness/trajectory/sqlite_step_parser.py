@@ -47,6 +47,7 @@ _SDK_BANNER_PREFIXES: Tuple[str, ...] = (
     "[agyis epoch horizon",
     "[agyis subagent context",
     "[agyis token gauge:",
+    "[agyis safety retry",
     "[agyis crosstalk session boot]",
 )
 

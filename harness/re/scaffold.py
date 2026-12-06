@@ -42,7 +42,7 @@ cache/
 
 
 def get_dirtyroom_root(start_path: Optional[Path] = None) -> Optional[Path]:
-    """Resolves the active .dirtyroom directory for the current workspace."""
+    """Resolves the active .dirtyroom or external/symlinked analysis root."""
     # 1. Environment variable override
     for env_k in ("AGYIS_DIRTYROOM", "REA_DIRTYROOM"):
         val = os.environ.get(env_k)
@@ -51,12 +51,40 @@ def get_dirtyroom_root(start_path: Optional[Path] = None) -> Optional[Path]:
             if p.is_dir():
                 return p
 
-    # 2. Search upwards from start_path or cwd
-    curr = (start_path or Path.cwd()).resolve()
-    for parent in [curr] + list(curr.parents):
+    # 2. Build deduplicated ancestor walks: logical (pre-resolve) first, then resolved
+    base_target = start_path or Path.cwd()
+    ancestors: List[Path] = []
+    seen: set[str] = set()
+    for base in (Path(os.path.abspath(base_target)), base_target.resolve()):
+        for parent in [base] + list(base.parents):
+            key = str(parent)
+            if key not in seen:
+                seen.add(key)
+                ancestors.append(parent)
+
+    # Pass 1: preserve .dirtyroom precedence
+    for parent in ancestors:
         cand = parent / ".dirtyroom"
         if cand.is_dir():
             return cand.resolve()
+        if parent.name == ".dirtyroom" and parent.is_dir():
+            return parent.resolve()
+
+    # Pass 2: symlinked or external analysis root
+    for parent in ancestors:
+        ghidra_dir = parent / "ghidra"
+        if ghidra_dir.is_dir() and any(ghidra_dir.glob("*.gpr")):
+            return parent.resolve()
+        if (parent / "dirtyroom.env").is_file():
+            return parent.resolve()
+        if (parent / ".env").is_file() and ghidra_dir.is_dir():
+            return parent.resolve()
+        sym_dr = parent / "dirtyroom"
+        if sym_dr.is_symlink() and sym_dr.is_dir() and (
+            ((sym_dr / "ghidra").is_dir() and any((sym_dr / "ghidra").glob("*.gpr")))
+            or (sym_dr / "dirtyroom.env").is_file()
+        ):
+            return sym_dr.resolve()
 
     return None
 

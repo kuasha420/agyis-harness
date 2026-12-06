@@ -15,7 +15,7 @@ These operational rules govern cognitive behavior and human-in-the-loop alignmen
 *Explicit CLI palettes yield 10x lower human intervention rates:*
 
 ```bash
-# 🧪 Verification & Testing (Hermetic, 2,831 tests, sub-second modules)
+# 🧪 Verification & Testing (Hermetic, 2,844 tests, sub-second modules)
 ./agyis test                                   # Run complete project test suite (~24s full suite, <1.0s modules)
 python3 -m harness.cli test                    # Run complete project test suite
 agyis verify --spec                            # Verify cleanroom specifications in docs/specs/**
@@ -142,7 +142,8 @@ agyis re daemon [status|start|stop]            # Manage persistent REA bridge su
 agyis re patch-rea [--apply|--revert|--check]  # Manage direct-mount acceleration patch & zero-copy bypass
 agyis re addr <address> [--binary <bin>] [--json] # Inspect & translate VA <-> RVA <-> File Offset with symbol resolution
 agyis re xrefs <target> [--type all|code|data] [--json] # Dual-mode cross-reference scan (SQLite cache + binary scan)
-agyis re decompile <proc|addr> [--binary <bin>]   # Decompile procedure or interior address with auto-resolution
+agyis re scan [--bytes|--pattern <hex>|--disp <off>|--vtable <va|class>] [--limit <N>] [--json] # Bounded binary pattern/disp/vtable scan
+agyis re decompile <proc|addr> [--binary <bin>]   # Decompile procedure or interior address with auto-resolution (warm daemon routed)
 ```
 
 ---

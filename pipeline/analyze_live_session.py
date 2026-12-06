@@ -38,6 +38,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 
+from harness.trajectory.safety_classifier import classify_transcript_errors
 from harness.utils.tokens import estimate_tokens
 
 
@@ -223,6 +224,7 @@ def analyze_transcript(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
             _logger.debug("Invalid transcript timestamp range (%s -> %s): %s", start_time, end_time, exc)
 
     total_chars = content_chars + thinking_chars
+    error_cls = classify_transcript_errors(steps).to_dict()
 
     return {
         "total_steps": len(steps),
@@ -234,6 +236,7 @@ def analyze_transcript(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
         "tool_call_count": sum(tools.values()),
         "tool_distribution": dict(tools.most_common()),
         "tool_errors": tool_errors,
+        "error_classification": error_cls,
         "content_chars": content_chars,
         "thinking_chars": thinking_chars,
         "total_chars": total_chars,
@@ -347,6 +350,20 @@ def print_report(data: Dict[str, Any]) -> None:
     if len(coord["tool_distribution"]) > 8:
         rem = sum(list(coord["tool_distribution"].values())[8:])
         print(f"     - Other Tools ({len(coord['tool_distribution']) - 8}):         {rem:>3}")
+    err_cls = coord.get("error_classification") or {}
+    if err_cls:
+        print("-" * 78)
+        print(" ⚠️  ERROR & OUTPUT SAFETY CLASSIFIER BREAKDOWN")
+        print(
+            f"   • Output Safety Classifier:   {err_cls.get('safety_filter_blocks', 0)} blocks"
+            f" ({err_cls.get('safety_filter_episodes', 0)} episodes,"
+            f" max streak {err_cls.get('safety_max_consecutive_streak', 0)},"
+            f" exhausted {err_cls.get('safety_retries_exhausted_episodes', 0)},"
+            f" discarded ~{err_cls.get('safety_discarded_output_tokens', 0):,} tok)"
+        )
+        print(f"   • Quota / HTTP 429 Errors:    {err_cls.get('quota_429_errors', 0)}")
+        print(f"   • Pre-Tool Hook Denials:      {err_cls.get('pre_tool_hook_denials', 0)}")
+        print(f"   • Other Model Errors:         {err_cls.get('other_model_errors', 0)}")
     print("-" * 78)
     print(f" 🪜 SUBAGENT LADDER DELEGATION & OFFLOADING ({len(subagents)} Subagents)")
     if subagents:

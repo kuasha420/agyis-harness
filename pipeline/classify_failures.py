@@ -27,6 +27,97 @@ import sqlite3
 from typing import Any, Dict, List, Tuple
 
 
+def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
+    """Computes separated safety filter, 429 quota, and pre-tool hook denial metrics from telemetry.db."""
+    c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='steps'")
+    has_steps = c.fetchone() is not None
+
+    safety_blocks = 0
+    safety_episodes = 0
+    safety_max_streak = 0
+    safety_exhausted_episodes = 0
+    quota_429_errors = 0
+
+    if has_steps:
+        c.execute("""
+            SELECT session_id, step_index, step_type, status, COALESCE(content_snippet, '')
+            FROM steps
+            WHERE step_type = 'ERROR_MESSAGE'
+               OR status = 'ERROR'
+               OR step_type IN ('PLANNER_RESPONSE', 'USER_INPUT')
+               OR COALESCE(tool_count, 0) > 0
+            ORDER BY session_id, step_index
+        """)
+        cur_sid = None
+        cur_streak = 0
+        cur_saw_zero = False
+        cur_exhausted = False
+        pending_safety_planner = False
+
+        def _flush_ep(recovered: bool) -> None:
+            nonlocal cur_streak, cur_saw_zero, cur_exhausted, safety_exhausted_episodes, pending_safety_planner
+            if cur_streak > 0 and not recovered and (cur_exhausted or cur_saw_zero):
+                safety_exhausted_episodes += 1
+            cur_streak = 0
+            cur_saw_zero = False
+            cur_exhausted = False
+            pending_safety_planner = False
+
+        for sid, _sidx, stype, status, snippet in c.fetchall():
+            if sid != cur_sid:
+                _flush_ep(recovered=False)
+                cur_sid = sid
+            low = snippet.lower()
+            stype_u = str(stype or "").upper()
+            status_u = str(status or "").upper()
+            if stype_u == "USER_INPUT":
+                _flush_ep(recovered=False)
+                continue
+            if stype_u == "PLANNER_RESPONSE" and status_u != "ERROR":
+                _flush_ep(recovered=True)
+                continue
+            if stype_u == "ERROR_MESSAGE" or status_u == "ERROR":
+                if "content safety filter" in low:
+                    if stype_u == "ERROR_MESSAGE" and pending_safety_planner:
+                        pending_safety_planner = False
+                    else:
+                        if cur_streak == 0:
+                            safety_episodes += 1
+                        cur_streak += 1
+                        safety_max_streak = max(safety_max_streak, cur_streak)
+                        if cur_saw_zero:
+                            cur_exhausted = True
+                        safety_blocks += 1
+                        pending_safety_planner = stype_u == "PLANNER_RESPONSE"
+                    if "retries remaining: 0" in low:
+                        cur_saw_zero = True
+                    continue
+                pending_safety_planner = False
+                if any(tok in low for tok in ("resource_exhausted", "http 429", "code 429", "status 429", "quota exceeded", "individual quota", "exhausted your capacity", "rate limit")):
+                    quota_429_errors += 1
+                    continue
+                if cur_streak > 0 and cur_saw_zero:
+                    cur_exhausted = True
+            else:
+                _flush_ep(recovered=True)
+        _flush_ep(recovered=False)
+
+    c.execute("""
+        SELECT COUNT(*) FROM tool_calls
+        WHERE LOWER(COALESCE(error_snippet, '')) LIKE '%tool call denied by pre-tool hook%'
+    """)
+    pre_tool_denials = c.fetchone()[0] or 0
+
+    return {
+        "safety_filter_blocks": safety_blocks,
+        "safety_filter_episodes": safety_episodes,
+        "safety_max_consecutive_streak": safety_max_streak,
+        "safety_retries_exhausted_episodes": safety_exhausted_episodes,
+        "quota_429_errors": quota_429_errors,
+        "pre_tool_hook_denials": pre_tool_denials,
+    }
+
+
 def run_classification_audit(db_path: Path) -> Dict[str, Any]:
     conn = sqlite3.connect(db_path)
     try:
@@ -197,6 +288,7 @@ def run_classification_audit(db_path: Path) -> Dict[str, Any]:
             LIMIT 10
         """)
         failing_cmds = [{"command": r[0], "exit_code": r[1], "occurrences": r[2]} for r in c.fetchall()]
+        error_classification = _compute_db_error_classification(c)
     finally:
         conn.close()
 
@@ -218,6 +310,7 @@ def run_classification_audit(db_path: Path) -> Dict[str, Any]:
         "interventions": interventions_breakdown,
         "failing_commands": failing_cmds,
         "exit_code_1_breakdown": exit_code_1_breakdown,
+        "error_classification": error_classification,
     }
 
 
@@ -320,6 +413,15 @@ The terminal tool (`run_command`) accounts for **{run_cmd_share}%** of all recon
 | **Python Syntax Errors** | {ec1.get('python_syntax_total', 0):,} | {ec1.get('python_syntax_pct', 0)}% | Parsing failures in `python3 -c` (includes {ec1.get('fstring_backslash', 0)} f-string backslash errors); mitigated by CPython >= 3.12 |
 | **Python Runtime Tracebacks** | {ec1.get('python_traceback', 0):,} | {ec1.get('python_traceback_pct', 0)}% | Unhandled exceptions and missing library imports in inline scripts |
 | **Other CLI / Build Failures** | {ec1.get('other_cli', 0):,} | {ec1.get('other_cli_pct', 0)}% | Test suite failures, compile errors, linter violations |
+"""
+
+    err_cls = audit.get("error_classification") or {}
+    if err_cls:
+        md += f"""
+#### Model Error & Output Safety Classifier Breakdown
+- **Output Safety Classifier Blocks**: **{err_cls.get('safety_filter_blocks', 0):,}** ({err_cls.get('safety_filter_episodes', 0):,} episodes, max streak **{err_cls.get('safety_max_consecutive_streak', 0)}**, exhausted **{err_cls.get('safety_retries_exhausted_episodes', 0)}**)
+- **Quota / HTTP 429 Errors**: **{err_cls.get('quota_429_errors', 0):,}**
+- **Pre-Tool Hook Denials**: **{err_cls.get('pre_tool_hook_denials', 0):,}**
 """
 
     md += f"""

@@ -97,9 +97,23 @@ def build_role_persona_prompt(role: str) -> str:
     )
 
 
-def build_post_compaction_persona_prompt(role: str, checkpoint_path: Optional[str] = None) -> str:
+_RE_WORKSPACE_REMINDER = (
+    "\n\n[PSL-RE-001 RE WORKSPACE REMINDER]\n"
+    "Indexed dirtyroom / Ghidra cache detected. Follow strict tool priority:\n"
+    "1. Use `agyis re find`, `addr`, `xrefs`, `disasm`, `scan` (<5ms SQLite/binary).\n"
+    "2. Use `agyis re decompile` (cache / warm daemon), then REA MCP tools, then serialized `rea` CLI last.\n"
+    "3. NEVER fall back to ad-hoc Python PE/ELF/disasm scrapers."
+)
+
+
+def build_post_compaction_persona_prompt(
+    role: str,
+    checkpoint_path: Optional[str] = None,
+    re_workspace_active: bool = False,
+) -> str:
     """Returns post-compaction re-anchor prompt referencing per-conversation checkpoint artifact."""
     cp_hint = checkpoint_path or ".agents/artifacts/checkpoints/<session_id>.md"
+    re_suffix = _RE_WORKSPACE_REMINDER if re_workspace_active else ""
     if role == ROLE_FLIGHT_DIRECTOR:
         return (
             f"{build_role_persona_prompt(role)}\n\n"
@@ -114,6 +128,7 @@ def build_post_compaction_persona_prompt(role: str, checkpoint_path: Optional[st
             "   - Zero direct product code edits or defect remediation: delegate all code changes, reviews, and audits to 1x subagents (`self` / `research` with `[AGYIS-ROLE: ...]` via `specialist-roles`).\n\n"
             "4. AUTONOMOUS CONTINUATION:\n"
             "   - Resume orchestration directly from the checkpoint roster without asking the operator re-orientation questions."
+            f"{re_suffix}"
         )
     return (
         f"{build_role_persona_prompt(role)}\n\n"
@@ -126,6 +141,7 @@ def build_post_compaction_persona_prompt(role: str, checkpoint_path: Optional[st
         "   - Strictly prohibit destructive git resets: NEVER execute 'git reset --hard', 'git checkout -- .', or 'git clean -fd'.\n\n"
         "3. AUTONOMOUS CONTINUATION:\n"
         "   - Proceed directly with the next actionable task without asking the operator re-orientation questions."
+        f"{re_suffix}"
     )
 
 
