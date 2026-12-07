@@ -20,6 +20,7 @@ Architectural Invariants Enforced:
 from __future__ import annotations
 
 import ast
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -65,6 +66,7 @@ from harness.mutation.probe_operators import (
     _sig_handler,
     apply_operator,
     check_baseline_cached,
+    check_baseline_timed,
     clear_backup,
     extract_diff_mutation_candidates,
     generate_function_mutants,
@@ -75,6 +77,8 @@ from harness.mutation.probe_operators import (
     mutate_token_source,
     parse_diff_lines,
     register_backup,
+    resolve_exec_cwd,
+    resolve_mutation_timeouts,
     resolve_repo_target,
     run_targeted_test_cmd,
 )
@@ -232,6 +236,24 @@ def run_micro_mutation(
     """
     _install_safety_handlers()
     cfg = config or MutationConfig()
+    if cfg.timeout_sec is not None and (not math.isfinite(cfg.timeout_sec) or cfg.timeout_sec <= 0):
+        return MutationResult(
+            total_mutants=0,
+            killed_mutants=0,
+            exit_code=2,
+            scope="working_tree",
+            error_message="--timeout must be greater than 0",
+        )
+    if cfg.baseline_timeout_sec is not None and (
+        not math.isfinite(cfg.baseline_timeout_sec) or cfg.baseline_timeout_sec <= 0
+    ):
+        return MutationResult(
+            total_mutants=0,
+            killed_mutants=0,
+            exit_code=2,
+            scope="working_tree",
+            error_message="--timeout must be greater than 0",
+        )
     repo_root = (cfg.repo_root or Path.cwd()).resolve()
     allowed_ops = tuple(cfg.operators) if cfg.operators else CANONICAL_OPERATORS
     normalized_files = _normalize_scoped_files(repo_root, files)
@@ -500,7 +522,7 @@ def run_micro_mutation(
         )
 
     # 7. Run planned mutants with baseline verification and locked backups
-    baseline_cache: Dict[str, Tuple[bool, str]] = {}
+    baseline_cache: Dict[str, Tuple[bool, str, float]] = {}
     errors: List[str] = []
 
     for rel_path, file_path, original_content, pm in selected_planned:
@@ -523,13 +545,15 @@ def run_micro_mutation(
                 break
             continue
 
-        clean_cmd, guarded_env = inject_non_interactive_guards(resolved.runner_cmd)
+        exec_cwd = resolve_exec_cwd(repo_root, getattr(resolved, "cwd", None))
+        clean_cmd, guarded_env = inject_non_interactive_guards(resolved.runner_cmd, cwd=exec_cwd)
         if "PYTHONPATH" not in guarded_env or str(repo_root) not in guarded_env.get("PYTHONPATH", ""):
             guarded_env["PYTHONPATH"] = f"{repo_root}:{guarded_env.get('PYTHONPATH', '')}".rstrip(":")
 
+        base_timeout, _ = resolve_mutation_timeouts(cfg.timeout_sec, cfg.baseline_timeout_sec)
         # Baseline test check on unmutated code once per unique command
-        base_ok, base_err = check_baseline_cached(
-            baseline_cache, clean_cmd, guarded_env, repo_root, cfg.timeout_sec
+        base_ok, base_err, base_elapsed = check_baseline_timed(
+            baseline_cache, clean_cmd, guarded_env, exec_cwd, base_timeout
         )
         if not base_ok:
             errors.append(base_err)
@@ -539,13 +563,16 @@ def run_micro_mutation(
                 break
             continue
 
+        _, mutant_timeout = resolve_mutation_timeouts(
+            cfg.timeout_sec, cfg.baseline_timeout_sec, baseline_elapsed=base_elapsed
+        )
         register_backup(file_path, original_content)
         try:
             file_path.write_text(pm.mutated_code, encoding="utf-8")
             if cfg.verbose:
                 sys.stderr.write(f"[*] Mutating {rel_path}:{pm.line_number} ({pm.operator})\n")
             try:
-                proc = run_targeted_test_cmd(clean_cmd, guarded_env, repo_root, timeout=cfg.timeout_sec)
+                proc = run_targeted_test_cmd(clean_cmd, guarded_env, exec_cwd, timeout=mutant_timeout)
                 if proc.returncode in _RUNNER_ERROR_EXIT_CODES:
                     errors.append(f"Test runner error (exit {proc.returncode}) for {rel_path}:{pm.line_number}")
                 elif proc.returncode != 0:

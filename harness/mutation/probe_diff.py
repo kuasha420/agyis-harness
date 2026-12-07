@@ -23,6 +23,7 @@ from harness.mutation.probe_operators import (
     ACTIVE_BACKUPS,
     _install_safety_handlers,
     check_baseline_cached,
+    check_baseline_timed,
     clear_backup,
     flip_bool_op,
     has_no_mutant_pragma,
@@ -32,6 +33,8 @@ from harness.mutation.probe_operators import (
     parse_diff_lines,
     register_backup,
     replace_source_segment_utf8,
+    resolve_exec_cwd,
+    resolve_mutation_timeouts,
     resolve_repo_target,
     run_targeted_test_cmd,
     swap_arith_op,
@@ -442,14 +445,14 @@ def generate_mutants_for_diff(
     return mutants
 
 
-def _resolve_probe_test_cmd(
+def _resolve_probe_target(
     repo_root: Path,
     file_path: Path,
     explicit_test_cmd: Optional[str],
-) -> Optional[str]:
-    """Resolves a targeted test command for file_path without falling back to full unittest discover."""
+) -> Tuple[Optional[str], Path]:
+    """Resolves targeted `(test_cmd, exec_cwd)` for file_path without falling back to full unittest discover."""
     if explicit_test_cmd:
-        return explicit_test_cmd
+        return explicit_test_cmd, repo_root
     try:
         rel_file = str(file_path.relative_to(repo_root))
     except ValueError:
@@ -457,18 +460,28 @@ def _resolve_probe_test_cmd(
     resolve_fn = _mp_attr("resolve_affected_tests", resolve_affected_tests)
     resolved = resolve_fn(repo_root=repo_root, modified_files=[rel_file], mode="diff")
     if not resolved.is_empty and resolved.runner_cmd:
-        return resolved.runner_cmd
+        return resolved.runner_cmd, resolve_exec_cwd(repo_root, getattr(resolved, "cwd", None))
     stem_test = repo_root / "tests" / f"test_{file_path.stem}.py"
     if stem_test.is_file():
-        return f"python3 -m unittest {stem_test.relative_to(repo_root)}"
-    return None
+        return f"python3 -m unittest {stem_test.relative_to(repo_root)}", repo_root
+    return None, repo_root
+
+
+def _resolve_probe_test_cmd(
+    repo_root: Path,
+    file_path: Path,
+    explicit_test_cmd: Optional[str],
+) -> Optional[str]:
+    """Resolves a targeted test command for file_path without falling back to full unittest discover."""
+    cmd, _ = _resolve_probe_target(repo_root, file_path, explicit_test_cmd)
+    return cmd
 
 
 def run_micro_mutation_probe(
     repo_root: Path,
     diff_text: Optional[str] = None,
     test_cmd: Optional[str] = None,
-    timeout_sec: float = 10.0,
+    timeout_sec: Optional[float] = None,
     strict_cap: bool = False,
     max_mutants: int = 20,
 ) -> MutationReport:
@@ -513,7 +526,7 @@ def run_micro_mutation_probe(
     survived = 0
     errors = 0
     surviving_mutants: List[Mutant] = []
-    baseline_cache: Dict[str, Tuple[bool, str]] = {}
+    baseline_cache: Dict[str, Tuple[bool, str, float]] = {}
 
     for mutant in mutants:
         safe_path = resolve_repo_target(repo_root, mutant.file_path)
@@ -523,7 +536,7 @@ def run_micro_mutation_probe(
             errors += 1
             continue
 
-        cmd_to_run = _resolve_probe_test_cmd(repo_root, safe_path, test_cmd)
+        cmd_to_run, exec_cwd = _resolve_probe_target(repo_root, safe_path, test_cmd)
         if not cmd_to_run:
             mutant.status = "survived"
             mutant.error_message = "No targeted test suite found for modified file"
@@ -531,13 +544,14 @@ def run_micro_mutation_probe(
             surviving_mutants.append(mutant)
             continue
 
-        clean_cmd, guarded_env = inject_non_interactive_guards(cmd_to_run)
+        clean_cmd, guarded_env = inject_non_interactive_guards(cmd_to_run, cwd=exec_cwd)
         if "PYTHONPATH" not in guarded_env or str(repo_root) not in guarded_env.get("PYTHONPATH", ""):
             guarded_env["PYTHONPATH"] = f"{repo_root}:{guarded_env.get('PYTHONPATH', '')}".rstrip(":")
 
+        base_timeout, _ = resolve_mutation_timeouts(timeout_sec)
         # Baseline check once per unique command before mutating source
-        base_ok, base_err = check_baseline_cached(
-            baseline_cache, clean_cmd, guarded_env, repo_root, timeout_sec
+        base_ok, base_err, base_elapsed = check_baseline_timed(
+            baseline_cache, clean_cmd, guarded_env, exec_cwd, base_timeout
         )
         if not base_ok:
             mutant.status = "error"
@@ -545,11 +559,12 @@ def run_micro_mutation_probe(
             errors += 1
             continue
 
+        _, mutant_timeout = resolve_mutation_timeouts(timeout_sec, baseline_elapsed=base_elapsed)
         original_content = safe_path.read_text(encoding="utf-8")
         register_backup(safe_path, original_content)
         try:
             safe_path.write_text(mutant.mutated_source, encoding="utf-8")
-            res = run_targeted_test_cmd(clean_cmd, guarded_env, repo_root, timeout=timeout_sec)
+            res = run_targeted_test_cmd(clean_cmd, guarded_env, exec_cwd, timeout=mutant_timeout)
             if res.returncode in _RUNNER_ERROR_EXIT_CODES:
                 mutant.status = "error"
                 mutant.error_message = f"Test runner exited with command error code {res.returncode}"

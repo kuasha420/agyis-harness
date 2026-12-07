@@ -9,7 +9,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Scope**: Project-Internal Test Standards & Product-Delivered Testing Invariants  
-**Last Updated**: 2026-12-07 (`v1.2.10`)  
+**Last Updated**: 2026-12-07 (`v1.2.11`)  
 
 ---
 
@@ -37,7 +37,7 @@ All unit, integration, and replay tests inside `tests/` must adhere to five inva
 - Fixtures must allocate isolated temporary directories (`tempfile.TemporaryDirectory()`) and clean up on teardown.
 
 ### B. The Sub-Second Benchmark Invariant (`PSL-INV-001`)
-- Individual component test modules must execute cleanly in **under 1.0 second**, while the macro repository suite across **150** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules (`154` total, **2,866** tests) executes hermetically (`./agyis test` or `python3 -m harness.cli test`) with zero external service dependencies.
+- Individual component test modules must execute cleanly in **under 1.0 second**, while the macro repository suite across **151** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules (`155` total, **2,881** tests) executes hermetically (`./agyis test` or `python3 -m harness.cli test`) with zero external service dependencies.
 - Unbounded sleeps, slow model invocations, and whole-filesystem sweeps are strictly prohibited in unit and integration tests.
 - Hook dispatch overhead remains sub-millisecond in steady state (verified at `<0.25 ms` / `241.3 us` on `50 KB` payloads for the 2 KB output compactor).
 
@@ -51,7 +51,7 @@ Every lifecycle hook must be validated against Antigravity's camelCase protojson
 - Defensive hooks include regression replay cases derived from historical failure trajectories recorded in `data/telemetry.db` (e.g., [test_command_safety.py](../../tests/test_command_safety.py) replays the PEP 701 f-string syntax trap to guarantee CPython >= 3.12 sanitization).
 
 ### E. Suite Layout & Execution Commands
-The `tests/` tree comprises **150** `tests/test_*.py` + **4** `tests/e2e/test_*.py` hermetic modules (`154` total, **2,866** tests) covering hooks, CLI commands, subagent contracts, delivery, cleanroom verification, and empirical pipeline stages (representative suites):
+The `tests/` tree comprises **151** `tests/test_*.py` + **4** `tests/e2e/test_*.py` hermetic modules (`155` total, **2,881** tests) covering hooks, CLI commands, subagent contracts, delivery, cleanroom verification, and empirical pipeline stages (representative suites):
 ```text
 tests/
 ├── test_agent_scaffold.py           # Agent scaffolding, workspace discovery, YAML frontmatter
@@ -129,3 +129,10 @@ Onboarding and `agyis test` enforce deterministic runner discovery across polygl
 - **Diff Scoping**: Auto-selects staged index changes (`git diff --cached`) when present, or falls back to the uncommitted working-tree diff (`git diff HEAD`). Override explicitly with `--staged` (`--cached`), `--working-tree`, `--branch <ref>`, or `--files <path>` (repeatable or comma-separated).
 - **Stratified Sampling & Strict Cap**: When candidate mutants exceed `--max-mutants <N>` (default `20`, clamped `>= 1`), `--sample stratified` (default) selects deterministically round-robin across modified files and `(function_name, operator)` buckets; `--strict-cap` (or `--sample none`) fails fast with exit `1`.
 - **Dry-Run Preview**: `--dry-run` plans and reports scoped candidate mutants without executing mutations or modifying files.
+
+### F. Sub-Package Discovery & Auto-Scaling Mutation Timeouts (`v1.2.11`)
+- **Nested Node & Python `src/` Sub-Package Resolution (`#159`)**:
+  - `resolve_affected_tests` resolves nested Node sub-packages (`web/`, `apps/*`, `packages/*`) with subdir-relative test paths and `ResolvedTests.cwd`, chains multi-package runs via `--dir`/`--prefix`/`--cwd`, walks ancestor lockfiles/workspaces for package-manager detection, and guards `vitest` watch scripts with `-- --run`.
+  - Python `src/<pkg>/<subpkg>/<mod>.py` layouts map exact stem tests under `tests/<subpkg>/` before falling back to sub-package suite files.
+- **Configurable & Auto-Scaling Mutation Timeouts (`#160`)**:
+  - `agyis test --mutation` accepts `--timeout <SECONDS>` (or `AGYIS_MUTATION_TIMEOUT`) and otherwise auto-scales mutant timeouts to `max(10.0, baseline_elapsed * 3.0)` with a `60.0s` default baseline cap, executing targeted commands inside `ResolvedTests.cwd`.

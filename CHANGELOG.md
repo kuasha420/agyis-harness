@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.11] - 2026-12-07
+
+### Added (#160)
+- feat(mutation,cli): add `--timeout SECONDS` CLI flag on `agyis test --mutation` (with `AGYIS_MUTATION_TIMEOUT` env fallback), `60.0s` default baseline timeout, and `max(10.0s, baseline_elapsed * 3.0)` auto-scaled per-mutant timeout (`harness/mutation/cli_flags.py`, `probe_safety.py`, `probe_operators.py`, `micro_probe.py`, `probe_diff.py`, `harness/commands/test.py`)
+
+### Fixed (#159, #160)
+- fix(discovery,hooks): add nested JS/TS sub-package resolution (`harness/discovery_subpkg.py`) walking up to the nearest owning `package.json`, respecting its package manager (`pnpm`/`yarn`/`npm`/`bun`) and lockfiles, executing with `cwd=<subdir>` and subdir-relative test paths, guarding watch-mode `vitest` scripts with `--run`, and recognizing `--dir`/`--cwd` in completion fence classifiers (`harness/hooks/fence_classifiers.py`)
+- fix(discovery,mutation): add Python `src/<pkg>/<subpkg>/*.py` exact-stem-first and `tests/test_<subpkg>.py` targeted test resolution, plus `(exec_cwd, clean_cmd)` baseline cache keys (`tests/test_mutation_subpkg_timeout_v1211.py`, `2,881` tests / `155` modules)
+
+---
+
 ## [1.2.10] - 2026-12-07
 
 ### Added — Issue #156 (Diff-Aware Micro-Mutation Scoping & Stratified Sampling)
@@ -771,7 +782,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.10...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.11...HEAD
+[1.2.11]: https://github.com/kuasha420/agyis-harness/compare/v1.2.10...v1.2.11
 [1.2.10]: https://github.com/kuasha420/agyis-harness/compare/v1.2.9...v1.2.10
 [1.2.9]: https://github.com/kuasha420/agyis-harness/compare/v1.2.8...v1.2.9
 [1.2.8]: https://github.com/kuasha420/agyis-harness/compare/v1.2.7...v1.2.8

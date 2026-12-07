@@ -129,6 +129,9 @@ def _build_delegated_test_cmd(runner_py: str, args: argparse.Namespace) -> List[
         cmd.extend(["--sample", str(sample)])
     if getattr(args, "strict_cap", False):
         cmd.append("--strict-cap")
+    timeout_val = getattr(args, "timeout", None)
+    if timeout_val is not None:
+        cmd.extend(["--timeout", str(timeout_val)])
     if getattr(args, "json", False):
         cmd.append("--json")
     if getattr(args, "no_buffer", False):
@@ -306,6 +309,7 @@ def cmd_test(args: argparse.Namespace) -> int:
         is_dry_run = bool(getattr(args, "dry_run", False))
         config = MutationConfig(
             max_mutants_total=max(1, int(getattr(args, "max_mutants", 20) or 20)),
+            timeout_sec=getattr(args, "timeout", None),
             verbose=getattr(args, "verbose", False),
             repo_root=cwd,
             strict_cap=bool(getattr(args, "strict_cap", False)),
@@ -485,9 +489,15 @@ def cmd_test(args: argparse.Namespace) -> int:
                 message=f"No Python tests found under {cwd / 'tests'} for {out_mode} scope; skipping cleanly (--allow-no-tests).",
             )
 
+        exec_cwd = cwd
+        if getattr(resolved, "cwd", None):
+            cand_cwd = (cwd / resolved.cwd).resolve()
+            if cand_cwd.is_relative_to(cwd.resolve()) and cand_cwd.is_dir():
+                exec_cwd = cand_cwd
+
         return _run_guarded_shell_runner(
             runner_cmd=resolved.runner_cmd,
-            cwd=cwd,
+            cwd=exec_cwd,
             as_json=as_json,
             mode=out_mode,
             tier=tier_to_record,

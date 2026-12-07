@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import atexit
 from dataclasses import dataclass
+import math
+import os
 from pathlib import Path
 import re
 import shlex
@@ -30,6 +32,9 @@ _PREV_SIGNAL_HANDLERS: Dict[int, Any] = {}
 MUTATABLE_EXTENSIONS: Set[str] = {".py", ".ts", ".tsx", ".js", ".jsx", ".rs", ".go"}
 _SHELL_FORBIDDEN_TOKENS = frozenset({";", "|", "||", "&", ">", ">>", "<", "<<", "`"})
 _MAX_BASELINE_CACHE = 64
+DEFAULT_BASELINE_TIMEOUT_SEC: float = 60.0
+MIN_AUTO_MUTANT_TIMEOUT_SEC: float = 10.0
+AUTO_MUTANT_TIMEOUT_MULTIPLIER: float = 3.0
 
 PRAGMA_PATTERN = re.compile(r"(?:#|//)\s*(?:agyis:\s*no-mutant|no-mutant:)", re.IGNORECASE)
 TYPE_ANNOTATION_ONLY = re.compile(
@@ -216,6 +221,82 @@ def run_targeted_test_cmd(
     return last_proc
 
 
+def resolve_mutation_timeouts(
+    timeout_sec: Optional[float],
+    baseline_timeout_sec: Optional[float] = None,
+    baseline_elapsed: Optional[float] = None,
+) -> Tuple[float, float]:
+    """Resolve `(baseline_timeout_sec, mutant_timeout_sec)` with env override and auto-scaling."""
+    resolved_timeout = timeout_sec
+    if resolved_timeout is None:
+        raw_env = os.environ.get("AGYIS_MUTATION_TIMEOUT", "").strip()
+        if raw_env:
+            try:
+                parsed = float(raw_env)
+                if math.isfinite(parsed) and parsed > 0:
+                    resolved_timeout = parsed
+            except ValueError:
+                pass
+
+    if resolved_timeout is not None:
+        base_t = baseline_timeout_sec if baseline_timeout_sec is not None else resolved_timeout
+        return (base_t, resolved_timeout)
+
+    base_t = baseline_timeout_sec if baseline_timeout_sec is not None else DEFAULT_BASELINE_TIMEOUT_SEC
+    mut_t = max(MIN_AUTO_MUTANT_TIMEOUT_SEC, (baseline_elapsed or 0.0) * AUTO_MUTANT_TIMEOUT_MULTIPLIER)
+    return (base_t, mut_t)
+
+
+def resolve_exec_cwd(repo_root: Path, rel_cwd: Optional[str]) -> Path:
+    """Resolve optional sub-package `rel_cwd` strictly inside `repo_root`."""
+    root_res = Path(repo_root).resolve()
+    if not rel_cwd:
+        return root_res
+    try:
+        cand = (root_res / rel_cwd).resolve()
+    except OSError:
+        return root_res
+    if cand.is_relative_to(root_res) and cand.is_dir():
+        return cand
+    return root_res
+
+
+def check_baseline_timed(
+    cache: Dict[str, Tuple[bool, str, float]],
+    clean_cmd: str,
+    guarded_env: Dict[str, str],
+    exec_cwd: Path,
+    timeout_sec: float,
+) -> Tuple[bool, str, float]:
+    """Run and cache (bounded to 64 entries) a timed pre-mutation baseline verification."""
+    key = f"{exec_cwd.resolve()}\0{clean_cmd}"
+    if key in cache:
+        return cache[key]
+    t0 = time.monotonic()
+    try:
+        base_proc = run_targeted_test_cmd(clean_cmd, guarded_env, exec_cwd, timeout=timeout_sec)
+        elapsed = time.monotonic() - t0
+        outcome = (
+            (True, "", elapsed)
+            if base_proc.returncode == 0
+            else (False, f"Baseline test failed (exit {base_proc.returncode}) before mutation: {clean_cmd}", elapsed)
+        )
+    except subprocess.TimeoutExpired as exc:
+        elapsed = time.monotonic() - t0
+        outcome = (
+            False,
+            f"Baseline test timed out after {timeout_sec:g}s before mutation: {exc} (Tip: pass --timeout SECONDS or set AGYIS_MUTATION_TIMEOUT)",
+            elapsed,
+        )
+    except (OSError, ValueError) as exc:
+        elapsed = time.monotonic() - t0
+        outcome = (False, f"Baseline test error before mutation: {exc}", elapsed)
+    if len(cache) >= _MAX_BASELINE_CACHE:
+        cache.pop(next(iter(cache)))
+    cache[key] = outcome
+    return outcome
+
+
 def check_baseline_cached(
     cache: Dict[str, Tuple[bool, str]],
     clean_cmd: str,
@@ -227,7 +308,7 @@ def check_baseline_cached(
     if clean_cmd in cache:
         return cache[clean_cmd]
     try:
-        base_proc = run_targeted_test_cmd(clean_cmd, guarded_env, repo_root, timeout=max(timeout_sec, 10.0))
+        base_proc = run_targeted_test_cmd(clean_cmd, guarded_env, repo_root, timeout=timeout_sec)
         outcome = (
             (True, "")
             if base_proc.returncode == 0

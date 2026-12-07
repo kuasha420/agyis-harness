@@ -19,6 +19,9 @@ from harness.utils import theme
 
 from harness.mutation.probe_safety import (
     ACTIVE_BACKUPS,
+    AUTO_MUTANT_TIMEOUT_MULTIPLIER,
+    DEFAULT_BASELINE_TIMEOUT_SEC,
+    MIN_AUTO_MUTANT_TIMEOUT_SEC,
     MUTATABLE_EXTENSIONS,
     PRAGMA_PATTERN,
     TYPE_ANNOTATION_ONLY,
@@ -29,6 +32,7 @@ from harness.mutation.probe_safety import (
     _restore_all_backups,
     _sig_handler,
     check_baseline_cached,
+    check_baseline_timed,
     clear_backup,
     extract_diff_mutation_candidates,
     has_no_mutant_pragma,
@@ -36,6 +40,8 @@ from harness.mutation.probe_safety import (
     is_test_file,
     parse_diff_lines,
     register_backup,
+    resolve_exec_cwd,
+    resolve_mutation_timeouts,
     resolve_repo_target,
     run_targeted_test_cmd,
 )
@@ -51,8 +57,11 @@ CANONICAL_OPERATORS: Tuple[str, ...] = (
 
 __all__ = [
     "ACTIVE_BACKUPS",
+    "AUTO_MUTANT_TIMEOUT_MULTIPLIER",
     "CANONICAL_OPERATORS",
+    "DEFAULT_BASELINE_TIMEOUT_SEC",
     "FunctionMutant",
+    "MIN_AUTO_MUTANT_TIMEOUT_SEC",
     "MUTATABLE_EXTENSIONS",
     "MutationCandidate",
     "MutationConfig",
@@ -68,6 +77,7 @@ __all__ = [
     "_sig_handler",
     "apply_operator",
     "check_baseline_cached",
+    "check_baseline_timed",
     "clear_backup",
     "extract_diff_mutation_candidates",
     "flip_bool_op",
@@ -81,6 +91,8 @@ __all__ = [
     "parse_diff_lines",
     "register_backup",
     "replace_source_segment_utf8",
+    "resolve_exec_cwd",
+    "resolve_mutation_timeouts",
     "resolve_repo_target",
     "run_targeted_test_cmd",
     "swap_arith_op",
@@ -160,7 +172,8 @@ class MutationConfig:
     max_mutants_per_function: int = 6
     max_mutants_total: int = 20
     operators: Optional[List[str]] = None
-    timeout_sec: float = 3.0
+    timeout_sec: Optional[float] = None
+    baseline_timeout_sec: Optional[float] = None
     fail_fast: bool = False
     repo_root: Optional[Path] = None
     verbose: bool = False

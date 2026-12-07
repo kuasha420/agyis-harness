@@ -375,6 +375,10 @@ def guard_package_manager_cmd(clean_cmd: str, cwd: Union[Path, str, None] = None
             if re.search(r"(?:--watchAll=false|--no-watch|--watch=false|--watchAll=0)", script_body):
                 return clean_cmd
             return clean_cmd + (" -- --watchAll=false" if " -- " not in clean_cmd else " --watchAll=false")
+        if re.search(r"\bvitest\b", script_body) and not re.search(
+            r"(?:^|\s)(?:run|--run|--no-watch)(?:\s|$)", script_body
+        ):
+            return clean_cmd + (" -- --run" if " -- " not in clean_cmd else " --run")
         if _NON_WATCH_BODY_RE.search(script_body):
             return clean_cmd
 
