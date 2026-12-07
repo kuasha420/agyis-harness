@@ -493,6 +493,7 @@ def audit_workspace_assertion_evasion(
     workspace_root: Optional[Union[Path, str]] = None,
     target_path: Optional[Union[Path, str]] = None,
     base_ref: Optional[str] = None,
+    staged: bool = False,
 ) -> List[TestSmell]:
     """Run git diff against workspace_root and scan modified test files for SM006 assertion evasion."""
     root = Path(workspace_root).resolve() if workspace_root else Path.cwd().resolve()
@@ -500,7 +501,11 @@ def audit_workspace_assertion_evasion(
     if git_root is None:
         return []
 
-    diff_cmd = ["git", "-C", str(git_root), "diff", "-U3", base_ref or "HEAD"]
+    diff_cmd = (
+        ["git", "-C", str(git_root), "diff", "-U3", "--cached"]
+        if staged
+        else ["git", "-C", str(git_root), "diff", "-U3", base_ref or "HEAD"]
+    )
     try:
         proc = subprocess.run(diff_cmd, capture_output=True, text=True, errors="replace", timeout=5.0, check=False)
         if proc.returncode != 0 and base_ref is None:

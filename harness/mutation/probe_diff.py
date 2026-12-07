@@ -17,6 +17,7 @@ import sys
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from harness.discovery import inject_non_interactive_guards, resolve_affected_tests
+from harness.mutation.sampling import stratified_sample_mutants
 from harness.utils import theme
 from harness.mutation.probe_operators import (
     ACTIVE_BACKUPS,
@@ -404,15 +405,17 @@ def generate_mutants_for_file(
 def generate_mutants_for_diff(
     repo_root: Path,
     diff_text: Optional[str] = None,
+    staged: bool = False,
 ) -> List[Mutant]:
     """Diff-aware mutant generator with repo containment and timeout guards."""
     repo_root = Path(repo_root).resolve()
     if diff_text is not None:
         diff_lines_map = parse_diff_lines(diff_text)
     else:
+        diff_cmd = ["git", "diff", "--cached"] if staged else ["git", "diff", "HEAD"]
         try:
             res = subprocess.run(
-                ["git", "diff", "HEAD"],
+                diff_cmd,
                 cwd=str(repo_root),
                 capture_output=True,
                 text=True,
@@ -466,6 +469,8 @@ def run_micro_mutation_probe(
     diff_text: Optional[str] = None,
     test_cmd: Optional[str] = None,
     timeout_sec: float = 10.0,
+    strict_cap: bool = False,
+    max_mutants: int = 20,
 ) -> MutationReport:
     """Runs diff-aware micro-mutation probe with baseline check, shell=False, and strict pass gate."""
     _mp_attr("_install_safety_handlers", _install_safety_handlers)()
@@ -474,20 +479,23 @@ def run_micro_mutation_probe(
 
     gen_fn = _mp_attr("generate_mutants_for_diff", generate_mutants_for_diff)
     mutants = gen_fn(repo_root, diff_text=diff_text)
-    if len(mutants) > 20:
-        return MutationReport(
-            total_mutants=len(mutants),
-            killed=0,
-            survived=0,
-            errors=1,
-            score=0.0,
-            passed=False,
-            ecosystem_tool=ecosystem_tool,
-            report_text=(
-                f"{theme.badge('FAIL')} Exceeded hard mutant cap of 20 mutants per inner-loop run (generated {len(mutants)}). "
-                f"Scope your diff or apply '# agyis: no-mutant' pragmas to non-critical logic to prevent runaway loops."
-            ),
-        )
+    cap = max(1, max_mutants)
+    if len(mutants) > cap:
+        if strict_cap:
+            return MutationReport(
+                total_mutants=len(mutants),
+                killed=0,
+                survived=0,
+                errors=1,
+                score=0.0,
+                passed=False,
+                ecosystem_tool=ecosystem_tool,
+                report_text=(
+                    f"{theme.badge('FAIL')} Exceeded hard mutant cap of {cap} mutants per inner-loop run (generated {len(mutants)}). "
+                    f"Scope your diff or apply '# agyis: no-mutant' pragmas to non-critical logic to prevent runaway loops."
+                ),
+            )
+        mutants = stratified_sample_mutants(mutants, cap)
 
     if not mutants:
         return MutationReport(

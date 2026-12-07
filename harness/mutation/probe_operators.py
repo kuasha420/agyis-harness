@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 import difflib
 from pathlib import Path
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from harness.utils import theme
 
@@ -97,6 +97,17 @@ class SurvivingMutant:
     diff_snippet: str
     test_target: str
 
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize surviving mutant details for structured JSON output."""
+        return {
+            "file_path": self.file_path,
+            "function_name": self.function_name,
+            "line_number": self.line_number,
+            "operator": self.operator,
+            "diff_snippet": self.diff_snippet,
+            "test_target": self.test_target,
+        }
+
     def to_actionable_report(self) -> str:
         """Formats an actionable diagnostic diff and cognitive guidance report."""
         loc = f"{self.file_path}:{self.line_number}"
@@ -131,6 +142,16 @@ class MutationResult:
     exit_code: int = 0
     suppressed_by_pragma: int = 0
     error_message: Optional[str] = None
+    candidates_generated: int = 0
+    sampled: bool = False
+    scope: str = "working_tree"
+    diff_hash: str = ""
+    file_hashes: Dict[str, str] = field(default_factory=dict)
+    mutants_by_file: Dict[str, int] = field(default_factory=dict)
+    selected_by_file: Dict[str, int] = field(default_factory=dict)
+    planned_mutants: List[Dict[str, Any]] = field(default_factory=list)
+    scoped_files: List[str] = field(default_factory=list)
+    dry_run: bool = False
 
 
 @dataclass
@@ -143,6 +164,12 @@ class MutationConfig:
     fail_fast: bool = False
     repo_root: Optional[Path] = None
     verbose: bool = False
+    strict_cap: bool = False
+    sample_strategy: str = "stratified"
+    staged: bool = False
+    working_tree: bool = False
+    branch: Optional[str] = None
+    dry_run: bool = False
 
 
 @dataclass
@@ -514,7 +541,16 @@ def mutate_token_source(code: str, lang: str = "ts") -> Tuple[str, str]:
         if mutated is not None:
             return mutated, "literal_mutation"
 
-    control_keywords = {"if", "while", "for", "switch", "catch", "function", "return"}
+    control_keywords = {
+        "if", "while", "for", "switch", "catch", "function", "return",
+        "fn", "pub", "let", "const", "static", "struct", "enum", "impl",
+        "trait", "type", "mod", "use", "match", "loop", "async", "unsafe",
+        "extern", "where", "func", "var", "defer", "go", "package",
+        "select", "case", "interface",
+    }
+    stripped = code.lstrip()
+    if stripped.startswith("#[") or stripped.startswith("#!["):
+        return code, ""
     if "=" not in masked and "return" not in masked:
         tokens_in_line = set(re.findall(r"\b[a-zA-Z_]\w*\b", masked))
         if not (tokens_in_line & control_keywords):

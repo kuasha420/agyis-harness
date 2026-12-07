@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
+import subprocess
 import sys
 from typing import Optional
 
@@ -117,14 +119,19 @@ def evaluate_commit_gate(
     """Canonical commit/PR verification gate shared by PreToolUse and Stop evaluators."""
     if not (is_commit_or_pr_command(cmd) or (payload and payload.get("gate_type") == "commit")):
         return None
+    cmd_lower = (cmd or "").strip().lower()
+    is_git_commit = bool(re.search(r"\bgit\s+commit\b", cmd_lower))
+    has_commit_all = bool(re.search(r"(?:^|\s)(?:-[a-z]*a[a-z]*|--all)\b", cmd_lower))
+    is_push_or_pr = bool(re.search(r"\bgit\s+push\b|\bgh\s+pr\s+create\b", cmd_lower))
+
     if session_has_code is None:
         session_has_code = any(
             is_code_file(f) or f == "<shell-mutation>" for f in state.get("session_modified_files", [])
         ) or bool(state.get("code_dirty"))
-    if not session_has_code:
+    if not session_has_code and not (is_git_commit and not has_commit_all):
         return None
     eff_tier = verified_tier if verified_tier is not None else state.get("verified_tier")
-    if TIER_RANKS.get(eff_tier or "", 0) < TIER_RANKS["pkg"]:
+    if session_has_code and TIER_RANKS.get(eff_tier or "", 0) < TIER_RANKS["pkg"]:
         return {
             "decision": "deny",
             "reason": (
@@ -133,15 +140,93 @@ def evaluate_commit_gate(
             ),
         }
     mutation_bypass = bool(os.environ.get("AGYIS_NO_MUTATION") == "1" or os.environ.get("PSL_FENCE_BYPASS") == "1")  # agyis: no-mutant bypass check
+    if mutation_bypass:
+        return None
+
+    repo_root = Path(effective_cwd or Path.cwd())
+
+    if is_git_commit and not has_commit_all:
+        try:
+            staged_names_proc = subprocess.run(
+                ["git", "diff", "--cached", "--name-only"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            has_staged_changes = staged_names_proc.returncode == 0 and bool(staged_names_proc.stdout.strip())
+        except (subprocess.SubprocessError, OSError):
+            has_staged_changes = False
+
+        if has_staged_changes:
+            try:
+                from harness.mutation.probe_safety import extract_diff_mutation_candidates
+                from harness.mutation.sampling import compute_mutable_diff_hashes
+
+                staged_diff_proc = subprocess.run(
+                    ["git", "diff", "--cached", "-U0"],
+                    cwd=str(repo_root),
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                staged_diff = staged_diff_proc.stdout if staged_diff_proc.returncode == 0 else ""
+                staged_cands = extract_diff_mutation_candidates(staged_diff)
+            except Exception as exc:
+                sys.stderr.write(f"[AGYIS FENCE] Warning: Staged diff mutant scan failed: {exc}\n")
+                staged_cands = []
+
+            if not staged_cands:
+                return None
+
+            staged_diff_hash, staged_file_hashes = compute_mutable_diff_hashes(staged_cands)
+            receipt = state.get("mutation_receipt")
+            mutation_verified = bool(state.get("mutation_verified", False))
+            if isinstance(receipt, dict):
+                receipt_file_hashes = receipt.get("file_hashes")
+                receipt_ok = (receipt.get("diff_hash") == staged_diff_hash) or (
+                    bool(staged_file_hashes)
+                    and isinstance(receipt_file_hashes, dict)
+                    and all(receipt_file_hashes.get(k) == v for k, v in staged_file_hashes.items())
+                )
+                mutation_ok = mutation_verified and receipt_ok
+            else:
+                mutation_ok = mutation_verified
+
+            if not mutation_ok:
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        "Commit Verification Required: Staged changes contain unverified mutable code. "
+                        "Run 'agyis test --mutation --staged' before committing."
+                    ),
+                }
+            return None
+
+        if not session_has_code:
+            return None
+
+    if is_push_or_pr:
+        has_mutables = check_has_mutable_code(state.get("session_modified_files", []), cwd=effective_cwd)
+        if has_mutables and not state.get("mutation_verified", False):  # agyis: no-mutant default false check
+            return {
+                "decision": "deny",
+                "reason": (
+                    "Commit Verification Required: Git push and PR creation require verified diff-aware micro-mutation testing "
+                    "('agyis test --mutation --branch main' or 'agyis test --mutation --staged') before pushing."
+                ),
+            }
+        return None
+
     has_mutables = check_has_mutable_code(state.get("session_modified_files", []), cwd=effective_cwd)
     if not has_mutables:
         try:
             from harness.mutation.micro_probe import generate_mutants_for_diff
-            if generate_mutants_for_diff(repo_root=Path(effective_cwd or Path.cwd())):
+            if generate_mutants_for_diff(repo_root=repo_root):
                 has_mutables = True
         except Exception as exc:
             sys.stderr.write(f"[AGYIS FENCE] Warning: Diff mutant scan failed: {exc}\n")
-    if not mutation_bypass and has_mutables and not state.get("mutation_verified", False):  # agyis: no-mutant default false check
+    if has_mutables and not state.get("mutation_verified", False):  # agyis: no-mutant default false check
         return {
             "decision": "deny",
             "reason": (

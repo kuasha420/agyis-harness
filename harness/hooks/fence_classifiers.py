@@ -207,6 +207,8 @@ def is_mutation_test_command(command: str) -> bool:
     if not command or not command.strip():  # agyis: no-mutant empty command check
         return False  # agyis: no-mutant empty command check
     clean = command.strip()
+    if re.search(r"(?:^|\s)--dry-run\b", clean):
+        return False
     return bool(re.search(r"(?:^|[\s=])--mutation\b", clean) and re.search(r"\b(?:test|harness|agyis|psl|micro_probe)\b", clean))  # agyis: no-mutant regex matching
 
 
@@ -385,7 +387,7 @@ def is_test_command(command: str, cwd: Path | str | None = None) -> bool:
         return False
     cmd_clean = command.strip()
 
-    if re.search(r"(?:^|\s)(?:--help|-h|--version)\b", cmd_clean):
+    if re.search(r"(?:^|\s)(?:--help|-h|--version|--dry-run)\b", cmd_clean):
         return False
     if re.search(r"(?:^|\s)-V\b", cmd_clean) and not re.search(r"\bctest\b", cmd_clean):
         return False

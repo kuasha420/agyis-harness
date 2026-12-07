@@ -9,7 +9,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Scope**: Project-Internal Test Standards & Product-Delivered Testing Invariants  
-**Last Updated**: 2026-12-06 (`v1.2.9`)  
+**Last Updated**: 2026-12-07 (`v1.2.10`)  
 
 ---
 
@@ -37,7 +37,7 @@ All unit, integration, and replay tests inside `tests/` must adhere to five inva
 - Fixtures must allocate isolated temporary directories (`tempfile.TemporaryDirectory()`) and clean up on teardown.
 
 ### B. The Sub-Second Benchmark Invariant (`PSL-INV-001`)
-- Individual component test modules must execute cleanly in **under 1.0 second**, while the macro repository suite across **149** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules (`153` total, **2,858** tests) executes hermetically (`./agyis test` or `python3 -m harness.cli test`) with zero external service dependencies.
+- Individual component test modules must execute cleanly in **under 1.0 second**, while the macro repository suite across **150** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules (`154` total, **2,866** tests) executes hermetically (`./agyis test` or `python3 -m harness.cli test`) with zero external service dependencies.
 - Unbounded sleeps, slow model invocations, and whole-filesystem sweeps are strictly prohibited in unit and integration tests.
 - Hook dispatch overhead remains sub-millisecond in steady state (verified at `<0.25 ms` / `241.3 us` on `50 KB` payloads for the 2 KB output compactor).
 
@@ -51,7 +51,7 @@ Every lifecycle hook must be validated against Antigravity's camelCase protojson
 - Defensive hooks include regression replay cases derived from historical failure trajectories recorded in `data/telemetry.db` (e.g., [test_command_safety.py](../../tests/test_command_safety.py) replays the PEP 701 f-string syntax trap to guarantee CPython >= 3.12 sanitization).
 
 ### E. Suite Layout & Execution Commands
-The `tests/` tree comprises **149** `tests/test_*.py` + **4** `tests/e2e/test_*.py` hermetic modules (`153` total, **2,858** tests) covering hooks, CLI commands, subagent contracts, delivery, cleanroom verification, and empirical pipeline stages (representative suites):
+The `tests/` tree comprises **150** `tests/test_*.py` + **4** `tests/e2e/test_*.py` hermetic modules (`154` total, **2,866** tests) covering hooks, CLI commands, subagent contracts, delivery, cleanroom verification, and empirical pipeline stages (representative suites):
 ```text
 tests/
 ├── test_agent_scaffold.py           # Agent scaffolding, workspace discovery, YAML frontmatter
@@ -123,3 +123,9 @@ Onboarding and `agyis test` enforce deterministic runner discovery across polygl
 - **Non-Mutating `.agyis/test_manifest.json`**: `agyis onboard` generates `.agyis/test_manifest.json` (`mutate_package_json=False`, written unless `--dry-run`) preserving existing `package.json` indentation and Unicode characters (`ensure_ascii=False`), scoping `test:pkg` strictly to monorepos (including Cargo `[workspace]` and `[tool.uv.workspace]`), and emitting `ui_mounting.anti_synthetic_score: "not_applicable"` for non-frontend repositories.
 - **Script-Aware `--no-watch` Guard Suppression**: `inject_non_interactive_guards()` / `guard_package_manager_cmd()` suppresses `-- --no-watch` on `turbo`, `node --test`, `tsx`, `@playwright/test`, `jest`, compound shell chains (`&&`, `;`, `||`), and scripts whose body runs non-watch tools (normalizing `jest`/`react-scripts` to `--watchAll=false`), while honoring `packageManager` precedence (`yarn test` vs `pnpm` / `bun` / `npm`) and `.agyis/test_manifest.json` overrides.
 - **Strict `no_executable_runner` Gate**: When non-Python manifests (`package.json`, `Cargo.toml`, `go.mod`, etc.) or JS/TS/Playwright test files (`*.spec.*`, `*.test.*`, `e2e/*`) exist without an executable runner script, `agyis test` and onboarding verification fail explicitly (`status: "no_executable_runner"`, exit `1`) instead of falling back to a `0 tests` Python `unittest` false pass (unless `--allow-no-tests` is passed explicitly).
+
+### E. Diff-Aware Micro-Mutation Scoping & Stratified Sampling (`v1.2.10`)
+`agyis test --mutation` scopes mutant generation to the active diff and bounds execution deterministically:
+- **Diff Scoping**: Auto-selects staged index changes (`git diff --cached`) when present, or falls back to the uncommitted working-tree diff (`git diff HEAD`). Override explicitly with `--staged` (`--cached`), `--working-tree`, `--branch <ref>`, or `--files <path>` (repeatable or comma-separated).
+- **Stratified Sampling & Strict Cap**: When candidate mutants exceed `--max-mutants <N>` (default `20`, clamped `>= 1`), `--sample stratified` (default) selects deterministically round-robin across modified files and `(function_name, operator)` buckets; `--strict-cap` (or `--sample none`) fails fast with exit `1`.
+- **Dry-Run Preview**: `--dry-run` plans and reports scoped candidate mutants without executing mutations or modifying files.

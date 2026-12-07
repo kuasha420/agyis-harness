@@ -558,7 +558,7 @@ class TestMicroProbeUnit(unittest.TestCase):
                 "--- a/core.py\n+++ b/core.py\n@@ -1,4 +1,4 @@\n"
                 " def fn():\n+    a = 1 + 2\n+    b = 3 + 4\n+    return a + b\n"
             )
-            cfg = MutationConfig(max_mutants_total=1, repo_root=repo)
+            cfg = MutationConfig(max_mutants_total=1, strict_cap=True, repo_root=repo)
             res = run_micro_mutation(target_diff=diff, config=cfg)
             self.assertEqual(res.exit_code, 1)
             self.assertIsNotNone(res.error_message)
@@ -594,7 +594,7 @@ class TestMicroProbeUnit(unittest.TestCase):
             repo = Path(td)
             with patch("harness.mutation.micro_probe.generate_mutants_for_diff") as mock_gen:
                 mock_gen.return_value = [MagicMock() for _ in range(25)]
-                rep = run_micro_mutation_probe(repo_root=repo)
+                rep = run_micro_mutation_probe(repo_root=repo, strict_cap=True)
                 self.assertFalse(rep.passed)
                 self.assertEqual(rep.errors, 1)
                 self.assertIn("Exceeded hard mutant cap", rep.report_text)

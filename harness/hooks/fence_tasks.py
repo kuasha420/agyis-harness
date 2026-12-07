@@ -277,6 +277,7 @@ def _apply_transcript_command_outcome(
             cur["last_mutation_timestamp"] = datetime.now(timezone.utc).isoformat()
         else:
             cur["mutation_verified"] = False
+            cur["mutation_receipt"] = None
         save_state(cur, conv_id=conv_id, state_dir=state_dir)
     if exit_code == 0 and any(p in cmd.lower() for p in ("verify --spec", "verify-reconstruction", "agyis verify", "harness.cli verify")):
         clear_spec_dirty(conv_id=conv_id, state_dir=state_dir)

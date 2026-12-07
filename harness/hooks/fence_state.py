@@ -60,6 +60,7 @@ def load_state(conv_id: str = "default", state_dir: Path | None = None) -> dict:
         "handoff_modified": False,
         "verified_tier": None,
         "mutation_verified": False,  # agyis: no-mutant default false load
+        "mutation_receipt": None,
         "surviving_mutants": [],
         "last_mutation_timestamp": None,
         "session_modified_files": [],
@@ -87,6 +88,7 @@ def load_state(conv_id: str = "default", state_dir: Path | None = None) -> dict:
                     "handoff_modified": bool(data.get("handoff_modified", False)),
                     "verified_tier": data.get("verified_tier"),
                     "mutation_verified": bool(data.get("mutation_verified", False)),  # agyis: no-mutant load default false
+                    "mutation_receipt": data.get("mutation_receipt") if isinstance(data.get("mutation_receipt"), dict) else None,
                     "surviving_mutants": list(data.get("surviving_mutants", [])),
                     "last_mutation_timestamp": data.get("last_mutation_timestamp"),
                     "session_modified_files": list(data.get("session_modified_files", [])),
@@ -184,6 +186,7 @@ def record_edit(
         is_code = bool(is_code_file(file_path) or file_path == "<shell-mutation>" or (is_cleanroom_contract_file(file_path) and suffix not in DECLARATIVE_SPEC_EXTENSIONS))  # agyis: no-mutant code file check
         if is_code:
             state["mutation_verified"] = False  # agyis: no-mutant invalidate mutation
+            state["mutation_receipt"] = None
             state["surviving_mutants"] = []
         modified = state.get("last_modified_files", [])
         if file_path not in modified:
@@ -216,6 +219,7 @@ def record_verification(
     tier: str = "full",
     conv_id: str = "default",
     state_dir: Path | None = None,
+    mutation_receipt: Optional[dict] = None,
 ) -> dict:
     """
     Records test verification results with verification tier tracking (RFC-051 Phase 2 R4).
@@ -267,6 +271,8 @@ def record_verification(
         state["last_verified_at"] = datetime.now(timezone.utc).isoformat()
         if tier == "mutation":  # agyis: no-mutant tier string check
             state["mutation_verified"] = True
+            if mutation_receipt is not None:
+                state["mutation_receipt"] = mutation_receipt
             state["surviving_mutants"] = []
             state["last_mutation_timestamp"] = datetime.now(timezone.utc).isoformat()
             existing_tier = state.get("verified_tier")
@@ -287,6 +293,7 @@ def record_verification(
         state["verified_tier"] = None
         if tier == "mutation":  # agyis: no-mutant failure mutation tier check
             state["mutation_verified"] = False  # agyis: no-mutant failure mutation invalidation
+            state["mutation_receipt"] = None
         save_state(state, conv_id=conv_id, state_dir=state_dir)
     return state
 
@@ -369,6 +376,7 @@ def reset_state(
         "handoff_modified": False,
         "verified_tier": None,
         "mutation_verified": False,  # agyis: no-mutant clean state default
+        "mutation_receipt": None,
         "surviving_mutants": [],
         "last_mutation_timestamp": None,
         "session_modified_files": [],
