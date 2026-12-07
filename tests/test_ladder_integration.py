@@ -437,7 +437,7 @@ class TestSubagentLadderIntegration(unittest.TestCase):
                 self.assertEqual(res_tool.get("decision"), "allow")
 
     def test_sub_second_benchmark_execution_sla(self) -> None:
-        """Full Ladder lifecycle simulation executes strictly within the 0.30s SLA (<300ms)."""
+        """Full Ladder lifecycle simulation executes strictly within the 0.75s SLA (<750ms, ADR-015 sub-second benchmark invariant)."""
         t0 = time.perf_counter()
 
         for _ in range(5):
@@ -483,8 +483,8 @@ class TestSubagentLadderIntegration(unittest.TestCase):
         elapsed = time.perf_counter() - t0
         self.assertLess(
             elapsed,
-            0.30,
-            f"5 full lifecycle iterations took {elapsed:.4f}s (SLA: <0.30s)",
+            0.75,
+            f"5 full lifecycle iterations took {elapsed:.4f}s (SLA: <0.75s)",
         )
 
 

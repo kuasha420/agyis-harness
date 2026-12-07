@@ -41,6 +41,13 @@ from harness.discovery_manifest import (
     resolve_manifest_full_command,
     resolve_node_package_manager,
 )
+from harness.discovery_subpkg import (
+    build_js_file_runner_cmd,
+    find_python_src_subpkg_tests,
+    resolve_nested_js_test_command,
+    resolve_nested_node_fallback,
+    resolve_python_test_cmd,
+)
 
 
 def detect_project_test_runner(cwd: Union[Path, str, None] = None) -> Optional[str]:
@@ -252,6 +259,7 @@ class ResolvedTests:
     scope: str  # "diff", "affected", "pkg", "full"
     package: Optional[str] = None
     is_empty: bool = False
+    cwd: Optional[str] = None
 
 
 def is_test_file_path(p_str: str) -> bool:
@@ -312,27 +320,7 @@ def _resolve_native_js_rust_tests(
 
 def _resolve_js_file_runner_cmd(root: Path, quoted_tests: str, pkg_data: Optional[Dict[str, Any]]) -> str:
     """Resolve targeted JS/TS test file execution without injecting broken npm --no-watch flags."""
-    has_node_markers = (root / "package.json").is_file() or any(
-        (root / lf).is_file()
-        for lf in ("pnpm-lock.yaml", ".pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock", "bunfig.toml")
-    )
-    pm = resolve_node_package_manager(root, pkg_data)
-    pm_exec = pm_exec_prefix(pm) if has_node_markers else ""
-    scripts = pkg_data.get("scripts", {}) if isinstance(pkg_data, dict) and isinstance(pkg_data.get("scripts"), dict) else {}
-    deps = (
-        {**(pkg_data.get("dependencies") or {}), **(pkg_data.get("devDependencies") or {})}
-        if isinstance(pkg_data, dict) else {}
-    )
-    test_script = str(scripts.get("test", ""))
-    if "@playwright/test" in deps or "playwright" in deps or any(root.glob("playwright.config.*")):
-        return f"{pm_exec}playwright test {quoted_tests}"
-    if "node --test" in test_script or "node --test" in str(scripts):
-        return f"node --test {quoted_tests}"
-    if "tsx" in test_script:
-        return f"{pm_exec}tsx --test {quoted_tests}"
-    if pm == "yarn":
-        return f"yarn test {quoted_tests}"
-    return f"{pm} test -- {quoted_tests}"
+    return build_js_file_runner_cmd(root, quoted_tests, pkg_data)
 
 
 def _discover_cargo_workspace(root: Path) -> Tuple[Optional[str], bool, Dict[str, str]]:
@@ -509,20 +497,30 @@ def resolve_affected_tests(
                 Path("tests") / f"{stem}.test{suffix}",
             ])
 
+        extra_exact, subpkg_cands = find_python_src_subpkg_tests(root, f)
+        candidates.extend(extra_exact)
+
+        file_matched = False
         for cand in candidates:
             if (root / cand).is_file():
                 matched_test_files.add(cand.as_posix())
+                file_matched = True
+
+        if not file_matched:
+            for cand in subpkg_cands:
+                if (root / cand).is_file():
+                    matched_test_files.add(cand.as_posix())
 
     if matched_test_files:
         sorted_tests = sorted(matched_test_files)
         quoted_tests = " ".join(shlex.quote(t) for t in sorted_tests)
+        resolved_cwd: Optional[str] = None
+        resolved_pkg: Optional[str] = pkg
         if any(t.endswith(".py") for t in sorted_tests):
-            if (root / "pyproject.toml").exists() or (root / "pytest.ini").exists() or (root / "setup.cfg").exists():
-                cmd = f"pytest {quoted_tests}"
-            else:
-                cmd = f"python3 -m unittest {quoted_tests}"
-        elif any(t.endswith((".ts", ".tsx", ".js", ".jsx")) for t in sorted_tests):
-            cmd = _resolve_js_file_runner_cmd(root, quoted_tests, pkg_data)
+            cmd = resolve_python_test_cmd(root, quoted_tests)
+        elif any(t.endswith((".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs")) for t in sorted_tests):
+            cmd, resolved_cwd, nested_pkg = resolve_nested_js_test_command(root, sorted_tests, pkg_data)
+            resolved_pkg = pkg or nested_pkg
         elif any(t.endswith(".rs") for t in sorted_tests):
             cmd = f"{cargo_cmd} {quoted_tests}"
         elif any(t.endswith(".go") for t in sorted_tests):
@@ -532,25 +530,18 @@ def resolve_affected_tests(
 
         return ResolvedTests(
             runner_cmd=cmd, test_files=sorted_tests, source_files=files,
-            tier=2, tier_name="structural", scope=mode, package=pkg,
+            tier=2, tier_name="structural", scope=mode, package=resolved_pkg,
+            cwd=resolved_cwd,
         )
 
     # Level 3: Enclosing directory / package scope fallback
-    for f in files:
-        p = Path(f)
-        for parent in [p] + list(p.parents):
-            pkg_manifest = root / parent / "package.json"
-            if pkg_manifest.is_file() and parent != Path("."):
-                try:
-                    data = json.loads(pkg_manifest.read_text(encoding="utf-8"))
-                    detected_pkg = data.get("name") or parent.name
-                    return ResolvedTests(
-                        runner_cmd=f"pnpm --filter {detected_pkg} test",
-                        test_files=[], source_files=files,
-                        tier=3, tier_name="fallback", scope=mode, package=detected_pkg,
-                    )
-                except Exception:
-                    pass
+    nested_fb = resolve_nested_node_fallback(root, files)
+    if nested_fb is not None:
+        fb_cmd, fb_cwd, fb_pkg = nested_fb
+        return ResolvedTests(
+            runner_cmd=fb_cmd, test_files=[], source_files=files,
+            tier=3, tier_name="fallback", scope=mode, package=fb_pkg, cwd=fb_cwd,
+        )
 
     fallback_tests: Set[str] = set()
     for f in files:
@@ -559,6 +550,8 @@ def resolve_affected_tests(
         if p.parts and p.parts[0] == "src":
             rel_dir = Path(*p.parts[1:-1]) if len(p.parts) > 2 else Path(".")
             dirs_to_check.append(root / "tests" / rel_dir)
+            if len(p.parts) >= 4:
+                dirs_to_check.append(root / "tests" / Path(*p.parts[2:-1]))
         dirs_to_check.extend([root / p.parent, root / p.parent / "__tests__"])
         for d in dirs_to_check:
             if d.is_dir():
@@ -572,13 +565,17 @@ def resolve_affected_tests(
     if fallback_tests:
         sorted_fallback = sorted(fallback_tests)
         quoted_fallback = " ".join(shlex.quote(t) for t in sorted_fallback)
+        resolved_cwd = None
+        resolved_pkg = pkg
         if any(t.endswith(".py") for t in sorted_fallback):
-            cmd = f"python3 -m unittest {quoted_fallback}"
+            cmd = resolve_python_test_cmd(root, quoted_fallback)
         else:
-            cmd = _resolve_js_file_runner_cmd(root, quoted_fallback, pkg_data)
+            cmd, resolved_cwd, nested_pkg = resolve_nested_js_test_command(root, sorted_fallback, pkg_data)
+            resolved_pkg = pkg or nested_pkg
         return ResolvedTests(
             runner_cmd=cmd, test_files=sorted_fallback, source_files=files,
-            tier=3, tier_name="fallback", scope=mode, package=pkg,
+            tier=3, tier_name="fallback", scope=mode, package=resolved_pkg,
+            cwd=resolved_cwd,
         )
 
     runner = detect_project_test_runner(root)

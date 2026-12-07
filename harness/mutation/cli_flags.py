@@ -50,3 +50,10 @@ def register_mutation_test_flags(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Fail fast with exit 1 when candidates exceed --max-mutants (equivalent to --sample none)",
     )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="Explicit per-run timeout in seconds for baseline and mutant test execution (default: auto-scale 3x baseline, min 10s)",
+    )

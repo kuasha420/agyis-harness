@@ -70,7 +70,7 @@ UNIVERSAL_TEST_RUNNER_PATTERNS: tuple[re.Pattern, ...] = (
     # 2. JS/TS/Node/Bun package manager invocations: pnpm, npm, yarn, bun test/t
     re.compile(
         COMMAND_PREFIX
-        + r"(?:pnpm|npm|yarn|bun)\s+(?:(?:--filter|-C|--prefix)\s+[^\s]+\s+|(?:-w|-r|--workspace-root|--recursive)\s+)*(?:run\s+)?(?:test(?::\w+)?|t)\b"
+        + r"(?:pnpm|npm|yarn|bun)\s+(?:(?:--filter|--dir|--cwd|-C|--prefix)\s+[^\s]+\s+|(?:-w|-r|--workspace-root|--recursive)\s+)*(?:run\s+)?(?:test(?::\w+)?|t)\b"
     ),
     # 3. Direct test frameworks & npx/pnpx/bunx/yarn dlx runners: vitest, playwright, jest
     re.compile(

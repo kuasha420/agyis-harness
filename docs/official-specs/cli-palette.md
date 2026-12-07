@@ -10,7 +10,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Binary Entrypoint**: `agyis` (Primary) / `psl` (Deprecated Alias) / `python3 -m harness.cli`  
-**Last Updated**: 2026-12-07 (`v1.2.10`)  
+**Last Updated**: 2026-12-07 (`v1.2.11`)  
 
 ---
 
@@ -94,8 +94,8 @@ agyis [-h] [-v]
 * **Behavior**: Delegates to `harness.hooks.runner.run_hook()`, providing fail-open deadlock protection (`{"decision": "allow"}`, `{}`, or `{"injectSteps": []}`).
 
 ### 3. `test`
-* **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **150** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `154` total, **2,866** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **151** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `155` total, **2,881** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -113,6 +113,7 @@ agyis [-h] [-v]
   - `--max-mutants <N>`: Maximum mutants executed per `--mutation` run (default `20`, clamped `>= 1`).
   - `--sample {stratified,none}`: Sampling strategy when `--mutation` candidate count exceeds `--max-mutants` (default `stratified`).
   - `--strict-cap`: Fails fast with exit `1` when `--mutation` candidates exceed `--max-mutants` (equivalent to `--sample none`).
+  - `--timeout <sec>`: Explicit per-run timeout in seconds for `--mutation` baseline and mutant execution (default: auto-scale `3x` baseline duration, minimum `10s`, baseline `60s`; also configurable via `AGYIS_MUTATION_TIMEOUT`).
   - `--no-buffer`: Disables stdout/stderr buffering during test execution.
   - `--allow-no-tests`: Exits cleanly with status `0` when no executable test runner or zero discovered tests exist.
   - `--json`: Outputs test or mutation results in structured JSON format.
