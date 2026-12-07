@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.10] - 2026-12-07
+
+### Added — Issue #156 (Diff-Aware Micro-Mutation Scoping & Stratified Sampling)
+- feat(mutation,cli): add `harness/mutation/cli_flags.py` and `harness/mutation/sampling.py` (`stratified_sample_mutants`) with `--staged` (`--cached`), `--working-tree`, `--files`, `--max-mutants`, `--sample {stratified,none}`, `--strict-cap`, and `--dry-run` preview support on `agyis test --mutation`
+- fix(mutation,hooks,doctor): tighten diff scoping, operator/safety bounds, completion-fence state/gate handling, and assertion-evasion diagnostics (`tests/test_mutation_scoping_v1210.py`, `2,866` tests / `154` modules)
+- docs(specs): update `docs/official-specs/cli-palette.md` and `docs/official-specs/testing-contracts.md` with `agyis test --mutation` scoping and stratified sampling contracts
+
+---
+
 ## [1.2.9] - 2026-12-06
 
 ### Added — Wayland-First Cua Driver MCP Defaults (`CUA_DRIVER_RS_ENABLE_WAYLAND=1`)
@@ -762,7 +771,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.9...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.10...HEAD
+[1.2.10]: https://github.com/kuasha420/agyis-harness/compare/v1.2.9...v1.2.10
 [1.2.9]: https://github.com/kuasha420/agyis-harness/compare/v1.2.8...v1.2.9
 [1.2.8]: https://github.com/kuasha420/agyis-harness/compare/v1.2.7...v1.2.8
 [1.2.7]: https://github.com/kuasha420/agyis-harness/compare/v1.2.6...v1.2.7

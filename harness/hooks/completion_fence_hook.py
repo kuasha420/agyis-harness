@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 from harness.discovery import detect_project_test_runner, get_git_modified_files
@@ -110,12 +111,14 @@ def _handle_action(
     return _evaluate_stop_with_evasion(conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, brain_dir=brain_dir, payload=payload)
 
 
-def _check_assertion_evasion_smells(effective_cwd: Path | str | None) -> list:
+def _check_assertion_evasion_smells(effective_cwd: Path | str | None, staged: bool = False) -> list:
     """Run SM006 diff-based assertion evasion check when not explicitly bypassed."""
     if os.environ.get("AGYIS_ANTI_SYNTHETIC_BYPASS") == "1" or os.environ.get("PSL_FENCE_BYPASS") == "1":
         return []
     try:
         from harness.doctor.assertion_evasion import audit_workspace_assertion_evasion
+        if staged:
+            return audit_workspace_assertion_evasion(workspace_root=effective_cwd, staged=True)
         return audit_workspace_assertion_evasion(workspace_root=effective_cwd)
     except Exception as exc:
         sys.stderr.write(f"[AGYIS FENCE] Warning: Assertion evasion check failed: {exc}\n")
@@ -191,7 +194,21 @@ def _handle_pre_tool_commit_gate(cmd: str, payload: dict, conv_id: str, state_di
     if gate_res is not None:
         return gate_res
     if is_commit_or_pr_command(cmd):
-        smells = _check_assertion_evasion_smells(effective_cwd)
+        cmd_lower = (cmd or "").strip().lower()
+        is_staged_commit = False
+        if re.search(r"\bgit\s+commit\b", cmd_lower) and not re.search(r"(?:^|\s)(?:-[a-z]*a[a-z]*|--all)\b", cmd_lower):
+            try:
+                st_proc = subprocess.run(
+                    ["git", "diff", "--cached", "--name-only"],
+                    cwd=str(Path(effective_cwd or Path.cwd())),
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                is_staged_commit = st_proc.returncode == 0 and bool(st_proc.stdout.strip())
+            except (subprocess.SubprocessError, OSError):
+                is_staged_commit = False
+        smells = _check_assertion_evasion_smells(effective_cwd, staged=is_staged_commit)
         hard = [s for s in smells if getattr(s, "severity", "").lower() in ("hard_rejection", "error", "reject", "hard_reject")]
         if hard:
             first = hard[0]
@@ -320,6 +337,7 @@ def _handle_post_tool_run_command(
                 state["last_mutation_timestamp"] = datetime.now(timezone.utc).isoformat()
             else:
                 state["mutation_verified"] = False  # agyis: no-mutant record fail
+                state["mutation_receipt"] = None
             save_state(state, conv_id=conv_id, state_dir=state_dir)  # agyis: no-mutant state persistence
         if exit_code == 0 and any(p in cmd.lower() for p in ("verify --spec", "verify-reconstruction", "agyis verify", "harness.cli verify")):
             clear_spec_dirty(conv_id=conv_id, state_dir=state_dir)

@@ -10,6 +10,7 @@ Test suite runner CLI command (ADR-014, ADR-015, RFC-051 Phase 2).
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import io
 import json
 import os
@@ -35,19 +36,32 @@ from harness.utils import theme
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def _record_verification_all(success: bool, tier: str = "full") -> None:
+def _record_verification_all(
+    success: bool,
+    tier: str = "full",
+    mutation_receipt: Optional[Dict[str, Any]] = None,
+) -> None:
+    kwargs: Dict[str, Any] = {"success": success, "tier": tier}
+    if mutation_receipt is not None:
+        kwargs["mutation_receipt"] = mutation_receipt
     try:
-        completion_fence_hook.record_verification(success=success, tier=tier)
+        completion_fence_hook.record_verification(**kwargs)
     except TypeError:
-        completion_fence_hook.record_verification(success=success)
+        try:
+            completion_fence_hook.record_verification(success=success, tier=tier)
+        except TypeError:
+            completion_fence_hook.record_verification(success=success)
     state_dir = completion_fence_hook.get_state_dir()
     if state_dir.exists():
         for sf in state_dir.glob("verification_state_*.json"):
             cid = sf.stem.replace("verification_state_", "")
             try:
-                completion_fence_hook.record_verification(success=success, tier=tier, conv_id=cid)
+                completion_fence_hook.record_verification(**kwargs, conv_id=cid)
             except TypeError:
-                completion_fence_hook.record_verification(success=success, conv_id=cid)
+                try:
+                    completion_fence_hook.record_verification(success=success, tier=tier, conv_id=cid)
+                except TypeError:
+                    completion_fence_hook.record_verification(success=success, conv_id=cid)
 
 
 def _is_agyis_source_repo(cwd: Path) -> bool:
@@ -101,6 +115,20 @@ def _build_delegated_test_cmd(runner_py: str, args: argparse.Namespace) -> List[
         cmd.append("--dry-run")
     if getattr(args, "mutation", False):
         cmd.append("--mutation")
+    if getattr(args, "staged", False):
+        cmd.append("--staged")
+    if getattr(args, "working_tree", False):
+        cmd.append("--working-tree")
+    for fpath in getattr(args, "files", None) or []:
+        cmd.extend(["--files", str(fpath)])
+    max_mutants = getattr(args, "max_mutants", None)
+    if max_mutants is not None and max_mutants != 20:
+        cmd.extend(["--max-mutants", str(max_mutants)])
+    sample = getattr(args, "sample", None)
+    if sample and sample != "stratified":
+        cmd.extend(["--sample", str(sample)])
+    if getattr(args, "strict_cap", False):
+        cmd.append("--strict-cap")
     if getattr(args, "json", False):
         cmd.append("--json")
     if getattr(args, "no_buffer", False):
@@ -264,11 +292,45 @@ def cmd_test(args: argparse.Namespace) -> int:
     # 1.5. Micro-mutation testing if requested
     if getattr(args, "mutation", False):
         from harness.mutation.micro_probe import run_micro_mutation, MutationConfig
+
+        raw_files = getattr(args, "files", None)
+        scoped_files: Optional[List[str]] = None
+        if raw_files:
+            scoped_files = [
+                item.strip()
+                for entry in raw_files
+                for item in str(entry).split(",")
+                if item.strip()
+            ] or None
+
+        is_dry_run = bool(getattr(args, "dry_run", False))
         config = MutationConfig(
+            max_mutants_total=max(1, int(getattr(args, "max_mutants", 20) or 20)),
             verbose=getattr(args, "verbose", False),
             repo_root=cwd,
+            strict_cap=bool(getattr(args, "strict_cap", False)),
+            sample_strategy=str(getattr(args, "sample", "stratified") or "stratified"),
+            staged=bool(getattr(args, "staged", False)),
+            working_tree=bool(getattr(args, "working_tree", False)),
+            branch=getattr(args, "branch", None),
+            dry_run=is_dry_run,
         )
-        result = run_micro_mutation(config=config)
+        result = run_micro_mutation(files=scoped_files, config=config)
+
+        def _mutation_meta(res: Any) -> Dict[str, Any]:
+            return {
+                "candidates_generated": res.candidates_generated,
+                "sampled": res.sampled,
+                "scope": res.scope,
+                "diff_hash": res.diff_hash,
+                "file_hashes": res.file_hashes,
+                "mutants_by_file": res.mutants_by_file,
+                "selected_by_file": res.selected_by_file,
+                "scoped_files": res.scoped_files,
+                "dry_run": res.dry_run,
+                "planned_mutants": res.planned_mutants,
+            }
+
         if result.error_message:
             if as_json:
                 _emit_test_json({
@@ -278,31 +340,68 @@ def cmd_test(args: argparse.Namespace) -> int:
                     "killed": result.killed_mutants,
                     "survived": len(result.survived_mutants),
                     "exit_code": result.exit_code,
+                    **_mutation_meta(result),
                 })
             else:
                 sys.stderr.write(theme.badge("FAIL", result.error_message, stream=sys.stderr) + "\n")
-            _record_verification_all(success=False, tier="mutation")
+            if not is_dry_run:
+                _record_verification_all(success=False, tier="mutation")
             return result.exit_code or 1
+
+        if is_dry_run:
+            if as_json:
+                _emit_test_json({
+                    "total_mutants": result.total_mutants,
+                    "killed": 0,
+                    "killed_mutants": 0,
+                    "survived": 0,
+                    "surviving_mutants": [],
+                    "score": 100.0,
+                    "passed": True,
+                    **_mutation_meta(result),
+                })
+            else:
+                print(
+                    theme.badge(
+                        "PASS",
+                        f"[DRY-RUN] Scope={result.scope}, planned {result.total_mutants}/{result.candidates_generated} mutants (sampled={result.sampled}).",
+                    )
+                )
+            return 0
+
+        passed = len(result.survived_mutants) == 0
+        receipt: Optional[Dict[str, Any]] = None
+        if passed:
+            receipt = {
+                "scope": result.scope,
+                "diff_hash": result.diff_hash,
+                "file_hashes": result.file_hashes,
+                "files": result.scoped_files,
+                "total_mutants": result.total_mutants,
+                "candidates_generated": result.candidates_generated,
+                "sampled": result.sampled,
+                "verified_at": datetime.now(timezone.utc).isoformat(),
+            }
 
         if as_json:
             score = 100.0 if result.total_mutants == 0 else (result.killed_mutants / result.total_mutants) * 100.0
-            passed = len(result.survived_mutants) == 0
             payload = {
                 "total_mutants": result.total_mutants,
                 "killed": result.killed_mutants,
                 "killed_mutants": result.killed_mutants,
                 "survived": len(result.survived_mutants),
-                "survived_mutants": [sm.to_dict() if hasattr(sm, "to_dict") else str(sm) for sm in result.survived_mutants],
+                "surviving_mutants": [sm.to_dict() if hasattr(sm, "to_dict") else str(sm) for sm in result.survived_mutants],
                 "score": score,
                 "passed": passed,
+                **_mutation_meta(result),
             }
             _emit_test_json(payload)
-            _record_verification_all(success=passed, tier="mutation")
+            _record_verification_all(success=passed, tier="mutation", mutation_receipt=receipt)
             return 0 if passed else 1
 
         if result.total_mutants == 0:
             print(theme.badge("PASS", "0 mutants generated (clean working tree or only arid lines modified)."))
-            _record_verification_all(success=True, tier="mutation")
+            _record_verification_all(success=True, tier="mutation", mutation_receipt=receipt)
             return 0
 
         print(f"\nMicro-mutation testing complete: {result.killed_mutants}/{result.total_mutants} killed.")
@@ -312,7 +411,7 @@ def cmd_test(args: argparse.Namespace) -> int:
             _record_verification_all(success=False, tier="mutation")
             return 1
         print(theme.badge("PASS", "All mutants killed! Test suite verified."))
-        _record_verification_all(success=True, tier="mutation")
+        _record_verification_all(success=True, tier="mutation", mutation_receipt=receipt)
         return 0
 
     is_diff = getattr(args, "diff", False)

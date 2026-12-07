@@ -112,6 +112,8 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
         action="store_true",
         help="Run diff-aware in-harness micro-mutation testing against modified code",
     )
+    from harness.mutation.cli_flags import register_mutation_test_flags
+    register_mutation_test_flags(p_test)
     p_test.add_argument(
         "--json",
         action="store_true",

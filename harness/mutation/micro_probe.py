@@ -29,6 +29,11 @@ from harness.discovery import (
     inject_non_interactive_guards,
     resolve_affected_tests,
 )
+from harness.mutation.sampling import (
+    compute_mutable_diff_hashes,
+    stratified_sample_mutants,
+    summarize_mutants_by_file,
+)
 from harness.mutation.probe_diff import (
     FunctionMutationCollector,
     Mutant,
@@ -117,6 +122,104 @@ __all__ = [
 ]
 
 
+def _normalize_scoped_files(repo_root: Path, files: Optional[List[str]]) -> List[str]:
+    """Normalize --files entries to repo-relative POSIX paths when inside repo_root."""
+    if not files:
+        return []
+    normalized: List[str] = []
+    for raw in files:
+        p = Path(raw)
+        if p.is_absolute():
+            try:
+                normalized.append(p.resolve().relative_to(repo_root).as_posix())
+                continue
+            except ValueError:
+                pass
+        normalized.append(str(raw).replace("\\", "/"))
+    return normalized
+
+
+def _run_git_diff(repo_root: Path, args: List[str], verbose: bool) -> Tuple[int, str]:
+    try:
+        res = subprocess.run(
+            ["git", *args],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return res.returncode, (res.stdout if res.returncode == 0 else "")
+    except (subprocess.SubprocessError, OSError) as exc:
+        if verbose:
+            sys.stderr.write(f"[!] git {' '.join(args)} failed in {repo_root}: {exc}\n")
+        return 1, ""
+
+
+def _resolve_scope_and_diff(
+    repo_root: Path,
+    cfg: MutationConfig,
+    normalized_files: List[str],
+) -> Tuple[str, str, Optional[str]]:
+    """Resolve mutation diff scope and extract unified diff text."""
+    if cfg.staged and cfg.branch:
+        return "staged", "", "--staged and --branch cannot be combined"
+
+    path_args = ["--", *normalized_files] if normalized_files else []
+    if cfg.staged:
+        scope = "staged"
+    elif cfg.branch:
+        scope = "branch"
+    elif cfg.working_tree:
+        scope = "working_tree"
+    else:
+        rc, staged_names = _run_git_diff(repo_root, ["diff", "--cached", "--name-only"], cfg.verbose)
+        scope = "staged" if (rc == 0 and staged_names.strip()) else "working_tree"
+
+    if scope == "staged":
+        _, diff_text = _run_git_diff(repo_root, ["diff", "--cached", "-U0", *path_args], cfg.verbose)
+        return scope, diff_text, None
+
+    if scope == "branch":
+        rc, mb_out = _run_git_diff(repo_root, ["merge-base", "HEAD", str(cfg.branch)], cfg.verbose)
+        base = mb_out.strip() if (rc == 0 and mb_out.strip()) else str(cfg.branch)
+        _, diff_text = _run_git_diff(repo_root, ["diff", "-U0", base, *path_args], cfg.verbose)
+        return scope, diff_text, None
+
+    rc, diff_text = _run_git_diff(repo_root, ["diff", "-U0", "HEAD", *path_args], cfg.verbose)
+    if rc != 0:
+        _, diff_text = _run_git_diff(repo_root, ["diff", "--cached", "-U0", *path_args], cfg.verbose)
+    return scope, diff_text, None
+
+
+def _reconcile_staged_candidate(
+    cand: MutationCandidate,
+    lines: List[str],
+    staged_mode: bool,
+) -> Optional[MutationCandidate]:
+    """Verify candidate line matches disk; search +/-5 lines for unique match when staged."""
+    idx = cand.line_number - 1
+    target_stripped = cand.content.strip()
+    if 0 <= idx < len(lines) and lines[idx].strip() == target_stripped:
+        return cand
+    if not staged_mode:
+        return cand if (0 <= idx < len(lines)) else None
+
+    matches: List[int] = []
+    for delta in range(-5, 6):
+        if delta == 0:
+            continue
+        j = idx + delta
+        if 0 <= j < len(lines) and lines[j].strip() == target_stripped:
+            matches.append(j)
+    if len(matches) == 1:
+        return MutationCandidate(
+            file_path=cand.file_path,
+            line_number=matches[0] + 1,
+            content=cand.content,
+        )
+    return None
+
+
 def run_micro_mutation(
     target_diff: Optional[str] = None,
     files: Optional[List[str]] = None,
@@ -131,40 +234,71 @@ def run_micro_mutation(
     cfg = config or MutationConfig()
     repo_root = (cfg.repo_root or Path.cwd()).resolve()
     allowed_ops = tuple(cfg.operators) if cfg.operators else CANONICAL_OPERATORS
+    normalized_files = _normalize_scoped_files(repo_root, files)
 
     # 1. Diff Extraction
     if target_diff is not None:
+        if cfg.staged and cfg.branch:
+            return MutationResult(
+                total_mutants=0,
+                killed_mutants=0,
+                exit_code=2,
+                scope="staged",
+                error_message="--staged and --branch cannot be combined",
+            )
+        scope = "staged" if cfg.staged else ("branch" if cfg.branch else "working_tree")
         diff_text = target_diff
     else:
-        try:
-            res = subprocess.run(
-                ["git", "diff", "-U0", "HEAD"],
-                cwd=str(repo_root),
-                capture_output=True,
-                text=True,
-                timeout=10,
+        scope, diff_text, scope_err = _resolve_scope_and_diff(repo_root, cfg, normalized_files)
+        if scope_err is not None:
+            return MutationResult(
+                total_mutants=0,
+                killed_mutants=0,
+                exit_code=2,
+                scope=scope,
+                error_message=scope_err,
             )
-            diff_text = res.stdout if res.returncode == 0 else ""
-        except (subprocess.SubprocessError, OSError) as exc:
-            if cfg.verbose:
-                sys.stderr.write(f"[!] git diff failed in {repo_root}: {exc}\n")
-            diff_text = ""
 
     # 2. Fast Path: Clean working tree
     if not diff_text.strip() and not files:
-        return MutationResult(total_mutants=0, killed_mutants=0, survived_mutants=[], exit_code=0)
+        return MutationResult(
+            total_mutants=0,
+            killed_mutants=0,
+            survived_mutants=[],
+            exit_code=0,
+            scope=scope,
+            scoped_files=sorted(normalized_files),
+            dry_run=cfg.dry_run,
+        )
 
     # 3. Candidate Discovery
     candidates = extract_diff_mutation_candidates(diff_text)
     if files:
-        file_set = {str(Path(f).resolve()) for f in files} | {str(f) for f in files}
+        file_set = (
+            {str(Path(f).resolve()) for f in files}
+            | {str(f) for f in files}
+            | set(normalized_files)
+        )
         candidates = [
             c for c in candidates
-            if str((repo_root / c.file_path).resolve()) in file_set or c.file_path in file_set
+            if str((repo_root / c.file_path).resolve()) in file_set
+            or c.file_path in file_set
+            or c.file_path.replace("\\", "/") in file_set
         ]
 
+    scoped_files = sorted(normalized_files) if files else sorted({c.file_path.replace("\\", "/") for c in candidates})
     if not candidates:
-        return MutationResult(total_mutants=0, killed_mutants=0, survived_mutants=[], exit_code=0)
+        return MutationResult(
+            total_mutants=0,
+            killed_mutants=0,
+            survived_mutants=[],
+            exit_code=0,
+            scope=scope,
+            scoped_files=scoped_files,
+            dry_run=cfg.dry_run,
+        )
+
+    diff_hash, file_hashes = compute_mutable_diff_hashes(candidates)
 
     # 4. Group by file
     by_file: Dict[str, List[MutationCandidate]] = {}
@@ -195,12 +329,13 @@ def run_micro_mutation(
 
         lines = original_content.splitlines()
 
-        # Check line-level escape pragmas (same line or preceding line)
+        # Check line-level escape pragmas (same line or preceding line) & partial-staging drift
         active_candidates: List[MutationCandidate] = []
-        for cand in file_candidates:
-            line_idx = cand.line_number - 1
-            if line_idx < 0 or line_idx >= len(lines):
+        for raw_cand in file_candidates:
+            cand = _reconcile_staged_candidate(raw_cand, lines, staged_mode=(scope == "staged"))
+            if cand is None:
                 continue
+            line_idx = cand.line_number - 1
             line_text = lines[line_idx]
 
             if has_no_mutant_pragma(line_text):
@@ -267,46 +402,108 @@ def run_micro_mutation(
                 if cfg.verbose:
                     sys.stderr.write(f"[!] AST mutation planning failed for {rel_path}: {exc}\n")
         else:
+            lang = Path(rel_path).suffix.lstrip(".")
+            polyglot_diverse: List[Tuple[MutationCandidate, str, str]] = []
+            polyglot_repeats: List[Tuple[MutationCandidate, str, str]] = []
+            seen_poly_ops: Set[str] = set()
             for cand in active_candidates:
-                mut_line, op = mutate_token_source(cand.content, lang=Path(rel_path).suffix.lstrip("."))
-                if mut_line != cand.content and (not cfg.operators or op in allowed_ops):
-                    file_lines = list(lines)
-                    file_lines[cand.line_number - 1] = mut_line
-                    file_mut_src = "\n".join(file_lines) + ("\n" if original_content.endswith("\n") else "")
-                    diff_snip = f"- {cand.content}\n+ {mut_line}"
-                    all_planned.append((
-                        rel_path,
-                        file_path,
-                        original_content,
-                        FunctionMutant(
-                            mutated_code=file_mut_src,
-                            operator=op,
-                            line_number=cand.line_number,
-                            diff_snippet=diff_snip,
-                            function_name="<external>",
-                        ),
-                    ))
+                line_src = lines[cand.line_number - 1]
+                mut_line, op = mutate_token_source(line_src, lang=lang)
+                if mut_line != line_src and (not cfg.operators or op in allowed_ops):
+                    entry = (cand, mut_line, op)
+                    if op not in seen_poly_ops:
+                        seen_poly_ops.add(op)
+                        polyglot_diverse.append(entry)
+                    else:
+                        polyglot_repeats.append(entry)
+            for cand, mut_line, op in (polyglot_diverse + polyglot_repeats)[: cfg.max_mutants_per_function]:
+                line_src = lines[cand.line_number - 1]
+                file_lines = list(lines)
+                file_lines[cand.line_number - 1] = mut_line
+                file_mut_src = "\n".join(file_lines) + ("\n" if original_content.endswith("\n") else "")
+                diff_snip = f"- {line_src}\n+ {mut_line}"
+                all_planned.append((
+                    rel_path,
+                    file_path,
+                    original_content,
+                    FunctionMutant(
+                        mutated_code=file_mut_src,
+                        operator=op,
+                        line_number=cand.line_number,
+                        diff_snippet=diff_snip,
+                        function_name="<external>",
+                    ),
+                ))
 
-    # 6. Hard mutant cap enforcement: fail-fast if exceeded
-    if len(all_planned) > cfg.max_mutants_total:
+    # 6. Sampling vs Hard Cap enforcement
+    candidates_generated = len(all_planned)
+    max_mutants = max(1, cfg.max_mutants_total)
+    if candidates_generated > max_mutants:
+        if cfg.strict_cap or cfg.sample_strategy == "none":
+            mutants_by_file, _ = summarize_mutants_by_file(all_planned, [])
+            return MutationResult(
+                total_mutants=candidates_generated,
+                killed_mutants=0,
+                survived_mutants=[],
+                exit_code=1,
+                suppressed_by_pragma=suppressed_by_pragma,
+                error_message=(
+                    f"Exceeded hard mutant cap of {max_mutants} mutants per inner-loop run "
+                    f"(generated {candidates_generated} mutants). Scope your diff or apply inline "
+                    f"'# agyis: no-mutant' pragmas to prevent runaway mutation loops."
+                ),
+                candidates_generated=candidates_generated,
+                sampled=False,
+                scope=scope,
+                diff_hash=diff_hash,
+                file_hashes=file_hashes,
+                mutants_by_file=mutants_by_file,
+                selected_by_file={},
+                scoped_files=scoped_files,
+                dry_run=cfg.dry_run,
+            )
+        selected_planned = stratified_sample_mutants(all_planned, max_mutants)
+        sampled = True
+    else:
+        selected_planned = all_planned
+        sampled = False
+
+    mutants_by_file, selected_by_file = summarize_mutants_by_file(all_planned, selected_planned)
+
+    if cfg.dry_run:
+        planned_mutants = [
+            {
+                "file_path": rel_path,
+                "function_name": pm.function_name,
+                "line_number": pm.line_number,
+                "operator": pm.operator,
+                "diff_snippet": pm.diff_snippet,
+            }
+            for rel_path, _, _, pm in selected_planned
+        ]
         return MutationResult(
-            total_mutants=len(all_planned),
+            total_mutants=len(selected_planned),
             killed_mutants=0,
             survived_mutants=[],
-            exit_code=1,
+            exit_code=0,
             suppressed_by_pragma=suppressed_by_pragma,
-            error_message=(
-                f"Exceeded hard mutant cap of {cfg.max_mutants_total} mutants per inner-loop run "
-                f"(generated {len(all_planned)} mutants). Scope your diff or apply inline "
-                f"'# agyis: no-mutant' pragmas to prevent runaway mutation loops."
-            ),
+            candidates_generated=candidates_generated,
+            sampled=sampled,
+            scope=scope,
+            diff_hash=diff_hash,
+            file_hashes=file_hashes,
+            mutants_by_file=mutants_by_file,
+            selected_by_file=selected_by_file,
+            planned_mutants=planned_mutants,
+            scoped_files=scoped_files,
+            dry_run=True,
         )
 
     # 7. Run planned mutants with baseline verification and locked backups
     baseline_cache: Dict[str, Tuple[bool, str]] = {}
     errors: List[str] = []
 
-    for rel_path, file_path, original_content, pm in all_planned:
+    for rel_path, file_path, original_content, pm in selected_planned:
         total_mutants += 1
         resolved = resolve_affected_tests(
             repo_root=repo_root,
@@ -383,4 +580,13 @@ def run_micro_mutation(
         exit_code=exit_code,
         suppressed_by_pragma=suppressed_by_pragma,
         error_message=error_message,
+        candidates_generated=candidates_generated,
+        sampled=sampled,
+        scope=scope,
+        diff_hash=diff_hash,
+        file_hashes=file_hashes,
+        mutants_by_file=mutants_by_file,
+        selected_by_file=selected_by_file,
+        scoped_files=scoped_files,
+        dry_run=False,
     )

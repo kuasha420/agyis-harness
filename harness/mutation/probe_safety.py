@@ -55,7 +55,7 @@ def is_test_file(path_str: str) -> bool:
         return True
     name = p.name
     return name.startswith("test_") or name.endswith(
-        ("_test.py", ".test.ts", ".spec.ts", ".test.tsx", ".spec.tsx", ".test.js", ".spec.js")
+        ("_test.py", "_test.rs", "_test.go", ".test.ts", ".spec.ts", ".test.tsx", ".spec.tsx", ".test.js", ".spec.js")
     )
 
 
