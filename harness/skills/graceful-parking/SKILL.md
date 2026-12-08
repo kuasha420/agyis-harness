@@ -132,7 +132,7 @@ To resume a quiescent swarm:
 
 ## 5. Tiered Native UX and Surface Adaptation
 
-Emit quiescence and resumption briefings using surface-aware `harness.ux` primitives while keeping intra-session roles on `1x` built-in dispatch (`TypeName="self"` / `"research"` + `[AGYIS-ROLE: <role>]`):
+Emit quiescence and resumption briefings using surface-aware `harness.ux` primitives while keeping intra-session roles on built-in role-pinned dispatch (`TypeName="self"` / `"research"` + `[AGYIS-ROLE: <role>]`):
 
 | Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
 | :--- | :--- | :--- | :--- |

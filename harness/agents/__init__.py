@@ -4,13 +4,14 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Specialist role normalization and legacy agent moniker bridge (Zero-Custom-Agent v2).
+Specialist role normalization and legacy agent moniker bridge.
 
-Custom `.md` agent definitions in `TypeName` (`agyis_*`) consume 2.6-4x quota
-(upstream `google-antigravity/antigravity-cli#1890`) and are no longer shipped.
-Instead, specialist roles execute at `1x` standard quota via built-in `self` /
-`research` subagents tagged with `[AGYIS-ROLE: <role>]` and paired with
-`harness/skills/specialist-roles/`.
+Agyis Harness ships zero custom `.md` agent definitions (`TypeName="agyis_*"`)
+to eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.38+` tool
+compatibility, and enable progressive-disclosure skill loading. Instead,
+specialist roles run via built-in `self` / `research` subagents tagged with
+Turn-0 `[AGYIS-ROLE: <role>]` markers (enforced deterministically by
+`role_pinning.py` and `drift_guards.py`) paired with `harness/skills/specialist-roles/`.
 
 This module retains a clean Python normalization bridge mapping legacy monikers
 (`agyis_builder`, `harness_builder`, `psl_main`, etc.) to internal role slugs.

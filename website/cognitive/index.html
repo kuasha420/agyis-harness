@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>Cognitive Architecture &amp; Subagent Ladder | Agyis Harness 1.2.11</title>
-  <meta name="description" content="PSL Invariant Codex v2, 19+4 / max 20 tool ceiling, 0 shipped custom agents / 9 1x-quota role playbooks, Cockpit Flight Director A-L 12-workflow router, 512k/840k/1M checkpoint runway, and 37 provisionable skills.">
-  <meta property="og:title" content="Cognitive Architecture &amp; Subagent Ladder | Agyis Harness 1.2.11">
-  <meta property="og:description" content="Multi-agent governance, PSL Codex v2, 1x-quota role playbooks (0 custom agents), tool ceiling validation, 12 canonical routing workflows, and 37 modular workspace skills.">
+  <title>Cognitive Architecture &amp; Subagent Ladder | Agyis Harness 1.2.12</title>
+  <meta name="description" content="PSL Invariant Codex v2, 19+4 / max 20 tool ceiling, 0 shipped custom agents / 9 role-pinned playbooks, Cockpit Flight Director A-L 12-workflow router, 512k/840k/1M checkpoint runway, and 37 provisionable skills.">
+  <meta property="og:title" content="Cognitive Architecture &amp; Subagent Ladder | Agyis Harness 1.2.12">
+  <meta property="og:description" content="Multi-agent governance, PSL Codex v2, role-pinned built-in playbooks (0 custom agents), tool ceiling validation, 12 canonical routing workflows, and 37 modular workspace skills.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/cognitive/">
   <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Cognitive Architecture | Agyis Harness 1.2.11">
-  <meta name="twitter:description" content="PSL Codex v2, 9 1x-quota role playbooks (0 custom .md agents), A-L 12-workflow router, and 37 modular skills.">
+  <meta name="twitter:title" content="Cognitive Architecture | Agyis Harness 1.2.12">
+  <meta name="twitter:description" content="PSL Codex v2, 9 role-pinned built-in playbooks (0 custom .md agents), A-L 12-workflow router, and 37 modular skills.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#080e1a" media="(prefers-color-scheme: dark)">
@@ -479,7 +479,7 @@
         <div class="split-grid" style="align-items: center;">
           <div>
             <h1 id="main-content" tabindex="-1">Cognitive architecture and subagent ladder</h1>
-            <p>Agyis pairs deterministic lifecycle hooks with explicit behavioral invariants, <code>1x</code>-quota role playbooks (<code>0</code> shipped custom <code>.md</code> agents per <a href="https://github.com/google-antigravity/antigravity-cli/issues/1890">antigravity-cli#1890</a>), legacy tool-ceiling enforcement, and 12 canonical routing workflows verified against shipped source modules.</p>
+            <p>Agyis pairs deterministic lifecycle hooks with explicit behavioral invariants, progressive-disclosure role-pinned playbooks (<code>0</code> shipped custom <code>.md</code> agents on built-in <code>self</code>/<code>research</code>), legacy tool-ceiling enforcement, and 12 canonical routing workflows verified against shipped source modules.</p>
             <div class="kpi-strip" style="margin-block-start: 1.5rem;" aria-label="Cognitive inventory metrics">
               <div class="kpi-card" data-tilt>
                 <span class="kpi-value" id="cog-kpi-agents">0</span>
@@ -505,7 +505,7 @@
               <source srcset="../assets/art/art-cognitive-lattice.webp" type="image/webp">
               <img src="../assets/art/art-cognitive-lattice.png" alt="Isometric 3D architectural lattice of 8 obsidian and sapphire nodes connected by cobalt and cyan optical filaments converging into a central verification prism" width="1200" height="900" decoding="async" fetchpriority="high">
             </picture>
-            <figcaption>Directed-acyclic subagent verification lattice: 9 role playbooks running on 1x built-in agents (<code>self</code>/<code>research</code>) converging through independent review and Gate 2 certification.</figcaption>
+            <figcaption>Directed-acyclic subagent verification lattice: 9 role playbooks running on built-in agents (<code>self</code>/<code>research</code>) converging through independent review and Gate 2 certification.</figcaption>
           </figure>
         </div>
       </div>
@@ -544,8 +544,8 @@
 
     <section id="personas" class="page-section page-section--tint cog-band cog-band--tint" aria-labelledby="personas-heading">
       <div class="container">
-        <h2 id="personas-heading">Tool ceiling and 1x-quota role playbook matrix</h2>
-        <p>Legacy validator ceilings live in <code>harness/subagents/spec.py</code> (<code>MAX_AGENT_TOOLS = 20</code>, checked via <code>agyis agents validate --json</code>). Because custom <code>.agents/agents/*.md</code> and plugin agents burn <strong>2.6–4x Gemini quota per token</strong> (<a href="https://github.com/google-antigravity/antigravity-cli/issues/1890">antigravity-cli#1890</a>), Agyis ships <strong>0 custom <code>.md</code> agents</strong> and dispatches <strong>9 progressive-disclosure role playbooks</strong> (<code>harness/skills/specialist-roles/references/*.md</code> via <code>agyis agents prompt &lt;role&gt;</code>) on built-in <code>self</code> and <code>research</code> at <strong>1x standard rate</strong>.</p>
+        <h2 id="personas-heading">Tool ceiling and built-in role-pinned playbook matrix</h2>
+        <p>Legacy validator ceilings live in <code>harness/subagents/spec.py</code> (<code>MAX_AGENT_TOOLS = 20</code>, checked via <code>agyis agents validate --json</code>). To eliminate <code>.agents/agents/*.md</code> sync drift across surfaces, preserve <code>v2.34+</code>&ndash;<code>v2.38+</code> canonical tool compatibility, and load instructions via progressive disclosure, Agyis ships <strong>0 custom <code>.md</code> agents</strong> and dispatches <strong>9 role-pinned playbooks</strong> (<code>harness/skills/specialist-roles/references/*.md</code> via <code>agyis agents prompt &lt;role&gt;</code>) cleanly on built-in <code>self</code> and <code>research</code>.</p>
 
         <div class="control-bar" style="margin-block-start: 1.25rem;">
           <div id="tool-group-controls" class="segmented-group" role="radiogroup" aria-label="Platform tool taxonomy group">
@@ -560,10 +560,10 @@
         <div id="tool-group-grid" class="tool-list-grid" aria-live="polite"></div>
 
         <h3 style="margin-block-start: 2.25rem;">Canonical role playbooks (9 refs in <code>harness/skills/specialist-roles/references/*.md</code>, 0 custom <code>.md</code> agents)</h3>
-        <p>Select a role playbook to inspect its Turn-0 <code>[AGYIS-ROLE: &lt;role&gt;]</code> tag, built-in <code>1x</code> dispatch tier (<code>research</code> or <code>self</code>), enforced write-permission boundary, subagent spawning authority, and workspace/hook isolation.</p>
+        <p>Select a role playbook to inspect its Turn-0 <code>[AGYIS-ROLE: &lt;role&gt;]</code> tag, built-in dispatch tier (<code>research</code> or <code>self</code>), enforced write-permission boundary, subagent spawning authority, and workspace/hook isolation.</p>
 
         <div class="inspector-layout">
-          <div id="persona-selector-list" class="selector-list" role="listbox" aria-label="1x role playbooks"></div>
+          <div id="persona-selector-list" class="selector-list" role="listbox" aria-label="Role-pinned playbooks"></div>
           <article id="persona-detail-panel" class="inspector-panel" aria-live="polite"></article>
         </div>
 
@@ -576,7 +576,7 @@
                 <th scope="col">Reference / capabilities</th>
                 <th scope="col">Write posture</th>
                 <th scope="col">Subagents</th>
-                <th scope="col">Quota rate</th>
+                <th scope="col">Dispatch mode</th>
               </tr>
             </thead>
             <tbody id="persona-summary-tbody"></tbody>
@@ -633,7 +633,7 @@ agyis cockpit verify --allow-dirty</code></pre>
               <tr>
                 <th scope="col">Route</th>
                 <th scope="col">Alias</th>
-                <th scope="col">Entry role (1x)</th>
+                <th scope="col">Entry role</th>
                 <th scope="col">Mode</th>
                 <th scope="col">Pipeline sequence</th>
                 <th scope="col">Primary deliverable</th>
@@ -690,7 +690,7 @@ agyis checkpoint prune</code></pre>
 
           <article class="inspector-panel">
             <h2>Gate 2 dual-auditor certification</h2>
-            <p>Code authors never self-certify production diffs (PSL-INV-006). Before branch promotion, independent Reviewer and Auditor roles run on built-in <code>self</code> at 1x quota to evaluate the clean committed revision on HEAD.</p>
+            <p>Code authors never self-certify production diffs (PSL-INV-006). Before branch promotion, independent Reviewer and Auditor roles run as role-pinned built-in <code>self</code> subagents to evaluate the clean committed revision on HEAD.</p>
             <ul class="inspector-list">
               <li><strong><code>[AGYIS-ROLE: reviewer]</code> (Hammer):</strong> Delta-focused diff review (<code>git diff -U3</code>) checking DRY duplication and architectural smells (`write: false` enforced by <code>drift_guards.py</code>).</li>
               <li><strong><code>[AGYIS-ROLE: custodian]</code> (Commit Gate):</strong> Enforces 4-pillar AFF hygiene and atomic commits without repo document pollution.</li>
@@ -706,7 +706,7 @@ agyis audit verdict</code></pre>
     <section id="skills" class="page-section cog-band" aria-labelledby="skills-heading">
       <div class="container">
         <h2 id="skills-heading">Provisionable skills catalog (37 skills, 9 languages, 12 roles)</h2>
-        <p>Verified against <code>overview.json.workspace_inventory.skills.names</code> and exact preset mappings in <code>harness/skills/presets.py</code>. Includes <code>specialist-roles</code> for 1x-quota role playbooks; single-source symlink provisioning keeps repository <code>.agents/skills/</code> clean without duplicating global plugin skills.</p>
+        <p>Verified against <code>overview.json.workspace_inventory.skills.names</code> and exact preset mappings in <code>harness/skills/presets.py</code>. Includes <code>specialist-roles</code> for built-in role-pinned playbooks; single-source symlink provisioning keeps repository <code>.agents/skills/</code> clean without duplicating global plugin skills.</p>
 
         <div class="preset-box">
           <h3>Language and role preset resolver (<code>harness/skills/presets.py</code>)</h3>
@@ -786,7 +786,7 @@ agyis audit verdict</code></pre>
           <li><a href="../hud-re/">HUD &amp; RE</a></li>
           <li><a href="../brand/">Brand</a></li>
           <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">Repository</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.11" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.12" target="_blank" rel="noopener noreferrer">Releases</a></li>
         </ul>
       </nav>
     </div>

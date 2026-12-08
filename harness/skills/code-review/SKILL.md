@@ -12,7 +12,7 @@ description: >-
 
 # Delta-Focused Code Review & Feedback Protocol
 
-This skill codifies the delta-focused review workflow derived from high-performing repositories in our empirical dataset (such as CLI-first TypeScript and web application repositories), where focused line-level reviews reduced human interventions by 10x compared to whole-repo re-reading. Run subagent reviews at `1x` standard quota using built-in `self` with `[AGYIS-ROLE: reviewer]` (`agyis agents prompt reviewer`, `specialist-roles/references/reviewer.md`).
+This skill codifies the delta-focused review workflow derived from high-performing repositories in our empirical dataset (such as CLI-first TypeScript and web application repositories), where focused line-level reviews reduced human interventions by 10x compared to whole-repo re-reading. Run subagent reviews via built-in `self` pinned with `[AGYIS-ROLE: reviewer]` (`agyis agents prompt reviewer`, `specialist-roles/references/reviewer.md`).
 
 ## Table of Contents
 1. [Core Principles](#1-core-principles)

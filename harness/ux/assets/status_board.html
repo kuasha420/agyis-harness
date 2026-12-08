@@ -19,7 +19,7 @@
         <div class="min-w-0">
           <div class="flex items-center gap-2 min-w-0">
             <span id="sb-title" class="text-sm font-medium text-[var(--foreground)] truncate">Agyis Harness Status</span>
-            <span id="sb-quota-badge" class="shrink-0 px-1.5 py-0.5 rounded border border-[var(--card-border)] font-mono text-[var(--muted-foreground)]">1x-builtin</span>
+            <span id="sb-dispatch-badge" class="shrink-0 px-1.5 py-0.5 rounded border border-[var(--card-border)] font-mono text-[var(--muted-foreground)]">builtin-role-pinned</span>
           </div>
           <p id="sb-subtitle" class="text-xs text-[var(--muted-foreground)] truncate mt-0.5"></p>
         </div>
@@ -215,7 +215,7 @@
         var arts = Array.isArray(data.artifacts) ? data.artifacts : [];
 
         document.getElementById("sb-title").textContent = "Agyis Harness v" + (data.version || "1.2.1");
-        document.getElementById("sb-quota-badge").textContent = data.roles_quota_mode || "1x-builtin-roles";
+        document.getElementById("sb-dispatch-badge").textContent = data.roles_dispatch_mode || "builtin-role-pinned";
         document.getElementById("sb-subtitle").textContent =
           (data.platform || "linux") + " · " + (data.skills_count || 0) + " skills · " + (data.subagents_count || 0) + " playbooks";
 

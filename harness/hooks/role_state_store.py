@@ -418,7 +418,8 @@ def score_pillar_2_tools(
     is_post_compaction: bool,
     is_child: bool,
 ) -> Optional[str]:
-    """Classifies non-delegating tool pairs into forensic_auditor or deep_execution."""
+    """Classifies non-delegating tool pairs; never flips root (`not is_child`) into `forensic_auditor`."""
+    _ = is_post_compaction
     edit_test = explicit_audit = read_grep = 0
     edit_tools = ("edit_file", "write_file", "create_file", "insert_edit_into_file", "replace_file_content", "multi_replace_file_content", "write_to_file", "apply_diff")
     for tool_name, args in pairs:
@@ -437,7 +438,9 @@ def score_pillar_2_tools(
         elif tn in ("read_file", "view_file", "read_url_content", "read_browser_page", "grep_search", "find_by_name", "file_search"):
             read_grep += 1
 
-    forbid_root_auditor = is_post_compaction and not is_child
+    # Root conversations (not is_child) must NEVER auto-flip into forensic_auditor via Pillar 2
+    # (either pre- or post-compaction); child subagents with explicit audit dominance still resolve cleanly.
+    forbid_root_auditor = not is_child
     if not forbid_root_auditor and explicit_audit >= 3 and explicit_audit > edit_test:
         return ROLE_FORENSIC_AUDITOR
     if edit_test > 0:

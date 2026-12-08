@@ -430,7 +430,7 @@ def format_route_briefing(route: WorkflowRoute, task_id: str = "TASK-001") -> st
         f"{rule}\n"
         f"- **Mode**: {route.mode.value}\n"
         f"- **Entry Specialist**: {playbook.role}\n"
-        f"- **Built-in Dispatch (`1x` quota)**: `TypeName=\"{builtin_typename}\"` with Turn-0 `[AGYIS-ROLE: {playbook.role}]` (or `run_workflow` `type_name=\"self\"`)\n"
+        f"- **Built-in Role-Pinned Dispatch**: `TypeName=\"{builtin_typename}\"` with Turn-0 `[AGYIS-ROLE: {playbook.role}]` (or `run_workflow` `type_name=\"self\"`)\n"
         f"- **Skill Playbook**: `{playbook.skill_ref}` (`agyis agents prompt {playbook.role}`)\n"
         f"- **Ladder Sequence**: {route.pipeline_route}\n"
         f"- **Mnemonic Aliases**: {aliases_str}\n"

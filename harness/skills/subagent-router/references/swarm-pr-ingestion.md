@@ -20,7 +20,7 @@ gh pr diff <pr_number>
 ## 2. Swarm Ingestion Lifecycle
 1. **Branch Fetch & Isolation**: Coordinator fetches feature / subagent worktrees into dedicated tracking branches (`git fetch origin pull/<id>/head:pr-<id>`).
 2. **Phase Partitioning**: Coordinator maps ingested PR branches to Router milestones in `implementation_plan.md`.
-3. **Router Verification Sweep (`1x` Built-In Dispatch via `specialist-roles`)**:
+3. **Router Verification Sweep (Built-In Role-Pinned Dispatch via `specialist-roles`)**:
    - `[AGYIS-ROLE: builder]`: Integrates or rebases branch changes cleanly against upstream HEAD.
    - `[AGYIS-ROLE: reviewer]`: Audits multi-agent diffs against PSL invariants (The Hammer).
    - `[AGYIS-ROLE: custodian]`: Re-verifies clean staging, enforces AC5, and executes DRY deduplication check across merged modules.

@@ -452,7 +452,7 @@ def scaffold_agent_markdown(
             "   - **ADR-013 (Terminal Invariants & Pattern Probing)**: Always use `set -euo pipefail`. Pattern probes (`grep`, `diff`) without conditionals must append `|| [ $? -eq 1 ]`. Pre-flight test tools with `command -v`.",
             "   - **ADR-014 (Product vs. Project Bifurcation)**: Distributable plugin and CLI toolchain live in `harness/`; pipeline scripts, test suites, and telemetry data live in `pipeline/`, `tests/`, and `data/`.",
             "   - **ADR-015 (Clean-Room Testing)**: All verification must be hermetic and execute strictly in <1.0s benchmark runtime.",
-            "5. **Subagent Delegation Protocol (Zero-Custom-Agent `1x` Quota)**:",
+            "5. **Subagent Delegation Protocol (Built-In Role-Pinned Dispatch)**:",
             "   - Delegate using built-in `TypeName='self'` / `'research'` with Turn-0 `[AGYIS-ROLE: <role>]` markers and `harness/skills/specialist-roles/` playbooks (`architect`, `builder`, `reviewer`, `auditor`, `planner`, `coordinator`, `custodian`, `investigator`).",
             "   - Follow the Ladder lifecycle: Plan -> Implement (Builder) -> Review (Reviewer) -> Audit (Auditor).",
             "6. **Toolgroup Capabilities**:",

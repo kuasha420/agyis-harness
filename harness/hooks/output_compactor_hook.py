@@ -36,6 +36,8 @@ MAX_OUTPUT_CHARS = 2048
 READ_FILE_MAX_OUTPUT_CHARS = 32768
 HEAD_CHARS = 500
 TAIL_CHARS = 1000
+READ_FILE_HEAD_CHARS = 16000
+READ_FILE_TAIL_CHARS = 16000
 PRESLICE_THRESHOLD = 200_000
 PRESLICE_CHUNK_SIZE = 100_000
 MAX_PRESERVED_DIAGNOSTIC_LINES = 50
@@ -343,8 +345,22 @@ def process_payload(payload: Dict[str, Any], state_dir: Optional[Path] = None) -
     tool_name = tool_call.get("name", "unknown") if isinstance(tool_call, dict) else "unknown"
 
     raw_output, exit_code, is_error = extract_output_and_status(payload, tool_name=tool_name)
-    threshold = READ_FILE_MAX_OUTPUT_CHARS if tool_name in ("read_file", "view_file") else MAX_OUTPUT_CHARS
-    compacted = compact_output(raw_output, exit_code=exit_code, is_error=is_error, max_chars=threshold)
+    if tool_name in ("read_file", "view_file"):
+        compacted = compact_output(
+            raw_output,
+            exit_code=exit_code,
+            is_error=is_error,
+            max_chars=READ_FILE_MAX_OUTPUT_CHARS,
+            head_chars=READ_FILE_HEAD_CHARS,
+            tail_chars=READ_FILE_TAIL_CHARS,
+        )
+    else:
+        compacted = compact_output(
+            raw_output,
+            exit_code=exit_code,
+            is_error=is_error,
+            max_chars=MAX_OUTPUT_CHARS,
+        )
 
     was_compacted = len(compacted) < len(raw_output)
     saved_chars = max(0, len(raw_output) - len(compacted))

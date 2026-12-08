@@ -12,7 +12,7 @@ Detailed flow diagram and stage gate contracts for [SKILL.md](../SKILL.md).
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ STAGE 1: PLANNING & OPERATOR LOCK-IN (`[AGYIS-ROLE: coordinator/planner]`) │
-│ - `[AGYIS-ROLE: planner]` synthesizes architecture (`1x` self/research). │
+│ - `[AGYIS-ROLE: planner]` synthesizes architecture (`self`/`research`).  │
 │ - Operator reviews, grills, refines, and formally locks in the plan.    │
 └────────────────────────────────────┬────────────────────────────────────┘
                                      │ (Approved)

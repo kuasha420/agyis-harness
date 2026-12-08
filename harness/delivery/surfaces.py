@@ -106,7 +106,7 @@ def enforce_single_source_agents_impl(
     surfaces: Optional[List[Path]] = None,
 ) -> List[str]:
     """
-    Prunes legacy quota-burning custom `.md` agent definitions and obsolete `agents`
+    Prunes legacy custom `.md` agent definitions and obsolete `agents`
     surface symlinks across global config, plugin targets, workspaces, and surfaces.
     """
     legacy_names: Set[str] = set(_LEGACY_QUOTA_AGENT_FILES)

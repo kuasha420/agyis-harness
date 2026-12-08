@@ -6,7 +6,7 @@
 # Agyis Harness — Developer & Architecture Guide
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
-**Version**: `1.2.11` (`2026-12-07`)  
+**Version**: `1.2.12` (`2026-12-08`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---
@@ -25,7 +25,7 @@ agyis-harness/
 ├── harness/                  # [THE PRODUCT] Distributable core package
 │   ├── cli.py                # Unified 32-command `agyis` CLI dispatcher (`33` parser entries incl. `summarize` & `changelogs`; `psl` legacy alias)
 │   ├── discovery.py          # Global/workspace resource discovery, `.agyis/test_manifest.json` (`discovery_manifest.py`) & root path resolution
-│   ├── agents/               # Empty metadata package (`0` shipped custom `.md` agents per `#1890`)
+│   ├── agents/               # Empty metadata package (0 shipped custom .md agents; architectural role-pinning)
 │   ├── cleanroom/            # Specification, obligation ledger (rea@6.9.0), and reconstruction verifiers
 │   ├── commands/             # 32 handler/helper modules + __init__.py backing 32 logical top-level subcommands
 │   ├── delivery/             # Installer, harmonizer, `rules_inject.py`, `projects.py`, onboarder, release bumper, git topology, checkpoints
@@ -95,11 +95,11 @@ All hooks fail open on malformed stdin. Full protojson payload contracts, scaled
 
 ---
 
-## 4. `1x`-Quota Role Playbooks, Cockpit Director & Subagent Router
+## 4. Built-In Role-Pinned Playbooks, Cockpit Director & Subagent Router
 
-- **0 Custom `.md` Agents / 9 Role Playbooks (`1x` Quota)**: Due to upstream [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890) (`2.6–4x` custom-agent multiplier), `harness/agents/` ships `0` custom `.md` personas ([`harness/agents/__init__.py`](../harness/agents/__init__.py)). All `9` roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) live in [`harness/skills/specialist-roles/`](../harness/skills/specialist-roles/SKILL.md), rendered via `agyis agents prompt <role>` and pinned at `1x` quota onto built-in `self` / `research` by `role_pinning.py` + `drift_guards.py`.
+- **0 Custom `.md` Agents / 9 Role Playbooks (Built-In Dispatch)**: To eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.38+` tool compatibility, and enable progressive-disclosure skill loading, `harness/agents/` ships `0` custom `.md` personas ([`harness/agents/__init__.py`](../harness/agents/__init__.py)). All `9` roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) live in [`harness/skills/specialist-roles/`](../harness/skills/specialist-roles/SKILL.md), rendered via `agyis agents prompt <role>` and pinned onto built-in `self` / `research` by `role_pinning.py` + `drift_guards.py`.
 - **Cockpit & Routing**: Root sessions follow [`cockpit-director.md`](official-specs/cockpit-director.md) via `agyis cockpit` and `agyis router` (`agyis ladder`), with checkpoints serialized via `agyis checkpoint`.
-- **Legacy Validator & Boundary Enforcement**: Frontmatter tool allowlists (`CANONICAL_PLATFORM_TOOLS` / `ANTIGRAVITY_PLATFORM_TOOLS`) for legacy workspace custom `.md` auditing and quota warnings are governed by [`custom-agents.md`](official-specs/custom-agents.md) and [`repo-onboarding.md`](runbooks/repo-onboarding.md).
+- **Legacy Validator & Boundary Enforcement**: Frontmatter tool allowlists (`CANONICAL_PLATFORM_TOOLS` / `ANTIGRAVITY_PLATFORM_TOOLS`) for legacy workspace custom `.md` auditing and deprecation notices are governed by [`custom-agents.md`](official-specs/custom-agents.md) and [`repo-onboarding.md`](runbooks/repo-onboarding.md).
 
 ---
 
@@ -120,7 +120,7 @@ agyis audit aff --tests              # Layer boundaries, DAG acyclicity, externa
 agyis doctor                         # 3-tier runtime matrix, 8 hook runner checks, port 5432, symlinks
 agyis verify --anti-synthetic        # Detect tautological / synthetic tests (SM001-SM006)
 agyis verify --spec                  # Cleanroom specs (4 specifications in docs/specs/)
-agyis agents validate --json         # Validate legacy workspace .md schemas & audit #1890 quota tax
+agyis agents validate --json         # Validate legacy workspace .md schemas & audit custom files
 agyis rules --lint                   # Agent rule echo & formatting audit
 uv lock --check                      # Ensure uv.lock stays synced with pyproject.toml for CI
 agyis audit certify                  # Out-of-band Gate 2 certification (audit_verdict.json)

@@ -289,7 +289,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         fake_agents = fake_cfg / "agents"
         fake_agents.mkdir(parents=True)
 
-        # Standalone legacy quota agent duplicate
+        # Standalone legacy custom agent duplicate
         dup_agent = fake_agents / "agyis_builder.md"
         dup_agent.write_text("# Duplicate Standalone Agent\n", encoding="utf-8")
         stale_swarm = fake_agents / "swarm_orchestrator.md"

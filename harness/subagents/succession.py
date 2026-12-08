@@ -8,9 +8,9 @@ Agyis Harness: Horizontal Succession Protocol & Alias Mapper (ADR-031 / Issue #7
 
 Implements:
 1. Backward-compatible alias resolution (`resolve_self_alias`) mapping legacy aliases
-   to canonical `1x`-quota role playbooks (horizontal context succession executes at
-   `1x` standard quota via `/crosstalk` (`agyis crosstalk handoff --new`) or built-in
-   `TypeName='self'` tagged with `[AGYIS-ROLE: coordinator]` / native `swarm` `fork`).
+   to canonical role playbooks (horizontal context succession executes via
+   `/crosstalk` (`agyis crosstalk handoff --new`) or built-in `TypeName='self'`
+   tagged with `[AGYIS-ROLE: coordinator]` / native `swarm` `fork`).
 2. Standardized 6-section Succession Prompt Blueprint for generation handoff.
 3. Structured Subagent Custody Transfer protocol.
 4. Successor generation directory scaffolding.
@@ -66,9 +66,9 @@ def resolve_self_alias(role_str: Optional[str] = None) -> str:
     Maps role strings and legacy `agyis_*` monikers to a canonical Skill/Prompt-Template
     role slug (`coordinator`, `architect`, `builder`, etc.).
 
-    Horizontal succession executes at `1x` standard quota via `/crosstalk`
-    (`agyis crosstalk handoff --new`) or built-in `TypeName="self"` tagged with
-    `[AGYIS-ROLE: <role>]` (never quota-burning custom `agyis_*` agents).
+    Horizontal succession executes via `/crosstalk` (`agyis crosstalk handoff --new`)
+    or built-in `TypeName="self"` tagged with `[AGYIS-ROLE: <role>]` (never custom
+    `agyis_*` agent definitions).
     """
     target = role_str
     if not target or not isinstance(target, str) or target.strip().lower() == "self":
@@ -149,7 +149,7 @@ You MUST execute the following sequence immediately upon awakening without pause
    Proceed directly with implementation!
 
 > [!NOTE]
-> **Horizontal Succession & Custody Transport (`1x` Quota)**: Use `/crosstalk` (`agyis crosstalk handoff --new`) as the primary horizontal context-succession carrier across top-level threads or projects, or dispatch built-in `TypeName="self"` (`Workspace="inherit"`) tagged with `[AGYIS-ROLE: coordinator]` and `harness/skills/specialist-roles/SKILL.md` (or native `swarm` `fork`). Never use quota-burning custom `.md` agents.
+> **Horizontal Succession & Custody Transport**: Use `/crosstalk` (`agyis crosstalk handoff --new`) as the primary horizontal context-succession carrier across top-level threads or projects, or dispatch built-in `TypeName="self"` (`Workspace="inherit"`) tagged with `[AGYIS-ROLE: coordinator]` and `harness/skills/specialist-roles/SKILL.md` (or native `swarm` `fork`). Never use custom `.md` agent definitions.
 """
 
 

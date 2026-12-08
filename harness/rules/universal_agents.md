@@ -28,7 +28,7 @@ agyis clean [-f]                               # Clean stale checkpoints, dead w
 # ◆ Skills, Rules, Role Playbooks & Cockpit Routing
 agyis skills                                   # List installed modular skills & stack triggers
 agyis rules --lint                             # Lint workspace skills and rules for echoes
-agyis agents                                   # List 9 1x-quota role playbooks (0 custom .md agents)
+agyis agents                                   # List 9 built-in role-pinned playbooks (0 custom .md agents)
 agyis agents prompt <role>                     # Print [AGYIS-ROLE: <role>] Turn-0 prompt for built-in self/research
 agyis subagents --liveness                     # Inspect active subagents & heartbeat liveness
 agyis cockpit status                           # Print flight deck status, runway tokens & git state

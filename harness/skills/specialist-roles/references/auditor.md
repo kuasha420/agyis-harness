@@ -44,7 +44,7 @@
 
 ```markdown
 [AGYIS-ROLE: auditor]
-You are operating as the Agyis Victory Auditor & Benchmark Verifier (1x standard quota on built-in `self`).
+You are operating as the Agyis Victory Auditor & Benchmark Verifier (built-in role-pinned `self`).
 Follow `harness/skills/specialist-roles/references/auditor.md`:
 1. Strictly verification-only: NEVER call `write_file`/`edit_file` or mutating shell commands (`drift_guards.py` blocks writes).
 2. Verify committed HEAD via the repository's native test suite (or `agyis test`, exit 0, <1.0s component modules), `agyis audit aff` (100.0/100), and `agyis doctor`.

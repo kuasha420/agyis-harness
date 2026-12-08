@@ -172,12 +172,12 @@ Zero-Exploration Invariant requires list_dir and find_by_name.
             self.assertEqual(errors, [])
 
     def test_investigator_playbook_supports_rea_re_workflows(self):
-        """Investigator skill/prompt-template role replaces custom .md file with 1x rea guidance."""
+        """Investigator skill/prompt-template role replaces custom .md file with built-in rea guidance."""
         from harness.subagents import build_role_subagent_prompt, get_role_playbook
 
         repo_root = Path(__file__).resolve().parent.parent
         legacy_md = repo_root / "harness" / "agents" / "agyis_investigator.md"
-        self.assertFalse(legacy_md.exists(), f"Legacy quota agent should be deleted: {legacy_md}")
+        self.assertFalse(legacy_md.exists(), f"Legacy custom agent should be deleted: {legacy_md}")
 
         pb = get_role_playbook("investigator")
         self.assertEqual(pb.default_typename, "self")

@@ -281,7 +281,7 @@ def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], Li
         "skills_count": len(skills),
         "subagents_count": len(playbooks),
         "custom_agent_files_count": len(agents),
-        "roles_quota_mode": "1x-builtin-roles",
+        "roles_dispatch_mode": "builtin-role-pinned",
         "telemetry_sync": sync_payload,
         "active_hooks": live_hook_checks,
         "hook_blocks": live_hook_blocks,
@@ -399,7 +399,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     active_subagents = list_active_subagent_statuses()
     print(f" {theme.pad_display('Modular Skills:', 17)} {len(skills)} installed")
     print(
-        f" {theme.pad_display('Subagents:', 17)} {len(playbooks)} role playbooks (1x built-in dispatch; {len(agents)} custom .md files)"
+        f" {theme.pad_display('Subagents:', 17)} {len(playbooks)} role playbooks (built-in role-pinned dispatch; {len(agents)} custom .md files)"
     )
 
     # Quick count of telemetry + daemon sync health/lag
@@ -574,7 +574,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     stage_w = max((theme.display_width(f"({pb.stage})") for pb in playbooks), default=26)
     for pb in playbooks:
         print(
-            f"   {theme.badge('PASS')} {theme.pad_display(pb.role, 18)} {theme.pad_display(f'({pb.stage})', stage_w)} [TypeName={pb.default_typename} | 1x]"
+            f"   {theme.badge('PASS')} {theme.pad_display(pb.role, 18)} {theme.pad_display(f'({pb.stage})', stage_w)} [TypeName={pb.default_typename}]"
         )
     print(theme.rule())
     print(" Modular Skills:")

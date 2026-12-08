@@ -58,7 +58,7 @@ class TestSpecialistSubagents(unittest.TestCase):
         self.assertEqual(tuple(pb.role for pb in playbooks), CANONICAL_ROLES)
 
     def test_agent_schema_contracts(self) -> None:
-        """All 9 role playbooks and Turn-0 templates satisfy required 1x dispatch contracts."""
+        """All 9 role playbooks and Turn-0 templates satisfy required built-in dispatch contracts."""
         from harness.subagents import build_role_subagent_prompt, list_role_playbooks, recommend_builtin_typename
 
         playbooks = list_role_playbooks()
@@ -136,7 +136,7 @@ class TestSpecialistSubagents(unittest.TestCase):
         self.assertIn("agyis audit aff", pb.execute_contract)
 
     def test_coordinator_toolgroup_permissions(self) -> None:
-        """Coordinator role playbook is artifact-only and orchestrates built-in 1x subagents."""
+        """Coordinator role playbook is artifact-only and orchestrates built-in subagents."""
         from harness.subagents import get_role_playbook
 
         pb = get_role_playbook("coordinator")
@@ -546,7 +546,8 @@ class TestSpecialistSubagents(unittest.TestCase):
         self.assertEqual(payload["total"], 0)
         self.assertEqual(payload["custom_agent_files"], 0)
         self.assertEqual(payload["playbooks"], 9)
-        self.assertEqual(payload["quota_mode"], "1x-builtin-roles")
+        self.assertEqual(payload["dispatch_mode"], "builtin-role-pinned")
+        self.assertNotIn("quota_mode", payload)
 
         agent_md = self.isolated_path / "mcp_agent.md"
         agent_md.write_text(

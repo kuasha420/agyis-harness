@@ -3,56 +3,56 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Official Specification: Zero-Custom-Agent `1x` Role Playbooks & Legacy Spec Validator
+# Official Specification: Built-In Role-Pinned Playbooks & Legacy Spec Validator
 
 ## Executive Summary
 
-> [!WARNING]
-> **Quota Architecture Advisory (`1x` Standard Rate vs `2.6–4x` Custom-Agent Tax — [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)):**  
-> Upstream Antigravity maintainer `@yaoshengzhe` (`2026-11-27T21:40:52Z`) confirmed that custom agents (`.agents/agents/*`, plugin `agents/*`, and child subagents spawned from them) are billed at a **`2.6–4x` Gemini quota multiplier per token**, whereas the default root agent and built-in agents (`self`, `research`, `browser`, `image-generator`) stay at **`1x` standard quota**, advising: *"For the standard rate, run without `--agent` and put your instructions in rules (`AGENTS.md`/`GEMINI.md`) or skills."* Related upstream quota defects compound bloated custom-agent/rule setups: safety pre-check `429` burn ([`#1886`](https://github.com/google-antigravity/antigravity-cli/issues/1886), `~2.6x`), giant `GEMINI.md` rule retry loops ([`#1876`](https://github.com/google-antigravity/antigravity-cli/issues/1876)), and safety monitor `429` exhaustion ([`#1660`](https://github.com/google-antigravity/antigravity-cli/issues/1660)). Local telemetry (`9bbbcf1e`: `129/152` child agents = `88.1%` custom steps; `conversation_summaries.db`: `1,226` custom runs / `130,064` steps burning `~338k–520k` standard equivalents > `260,459` default steps combined) motivated migrating `agyis-harness` to **`0` shipped custom `.md` agents** and **`9` skill & prompt-template role playbooks** at `1x` quota.
+> [!NOTE]
+> **Built-In Role-Pinned Dispatch (`0` Shipped Custom `.md` Agents):**  
+> Agyis Harness ships **`0` custom `.md` agent definitions** and instead runs **`9` progressive-disclosure role playbooks** in [`harness/skills/specialist-roles/`](../../harness/skills/specialist-roles/SKILL.md) paired with `agyis agents prompt <role>`. Eliminating `.agents/agents/*.md` removes multi-tier sync drift, preserves `v2.34+`–`v2.38+` tool compatibility without frontmatter allowlist lock-in, and loads role instructions on demand rather than inflating always-on rules (`#1876`). *(Historical note: upstream [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890) was reverted upstream on `2026-11-30`; Agyis retains built-in role-pinned dispatch solely as an intentional architectural standard.)*
 
-Rather than shipping custom `.md` agent definitions in `.agents/agents/` or plugin `agents/`, `agyis-harness` delivers **9 progressive-disclosure role playbooks** (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, and `swarm_orchestrator`) in [`harness/skills/specialist-roles/`](../../harness/skills/specialist-roles/SKILL.md) paired with `agyis agents prompt <role>`. Parent sessions dispatch `invoke_subagent(TypeName="research" | "self", Role=..., Workspace=..., Prompt="[AGYIS-ROLE: <role>] ...")`, `run_workflow(type_name="self")`, or `/crosstalk` at **`1x` standard quota**, while `PreInvocation` (`role_pinning.py`) and `PreToolUse` (`drift_guards.py`) enforce deterministic role and read-only safety fences (`PSL-INV-006`).
+Rather than shipping custom `.md` agent definitions in `.agents/agents/` or plugin `agents/`, `agyis-harness` delivers **9 progressive-disclosure role playbooks** (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, and `swarm_orchestrator`) in [`harness/skills/specialist-roles/`](../../harness/skills/specialist-roles/SKILL.md) paired with `agyis agents prompt <role>`. Parent sessions dispatch `invoke_subagent(TypeName="research" | "self", Role=..., Workspace=..., Prompt="[AGYIS-ROLE: <role>] ...")`, `run_workflow(type_name="self")`, or `/crosstalk`, while `PreInvocation` (`role_pinning.py`) and `PreToolUse` (`drift_guards.py`) enforce deterministic role and read-only safety fences (`PSL-INV-006`).
 
 ---
 
-## 1. Zero-Custom-Agent Dispatch & Discovery Architecture
+## 1. Built-In Role-Pinned Dispatch & Discovery Architecture
 
-Antigravity supports built-in `1x` subagent dispatch (`research` for read-only analysis, `self` for mutable/coordinator/verification tasks, `browser`, `image-generator`) alongside legacy discovery of user-authored `.agents/agents/*.md` files (kept disabled by default in `agyis-harness` due to `#1890`).
+Antigravity supports built-in subagent dispatch (`research` for read-only analysis, `self` for mutable/coordinator/verification tasks, `browser`, `image-generator`) alongside legacy discovery of user-authored `.agents/agents/*.md` files (kept disabled by default in `agyis-harness` to avoid sync drift and tool-allowlist drift).
 
 ```mermaid
 graph TD
-    A["harness/skills/specialist-roles/SKILL.md (<12 KB)"] --> D["1x Built-In Subagent Dispatch"]
+    A["harness/skills/specialist-roles/SKILL.md (<12 KB)"] --> D["Built-In Subagent Dispatch"]
     B["harness/skills/specialist-roles/references/*.md (9 Playbooks)"] --> D
     C["agyis agents prompt <role> (Role Prompt Renderer)"] --> D
 
     D --> E["invoke_subagent(TypeName='research' | 'self', Prompt='[AGYIS-ROLE: <role>] ...')"]
     D --> F["run_workflow(type_name='self') / /crosstalk Baton"]
 
-    E --> G["Isolated 1x-Quota Child Session (share/branch/inherit)"]
+    E --> G["Isolated Role-Pinned Child Session (share/branch/inherit)"]
     G --> H["PreInvocation: role_pinning.py Pins Active Role Card"]
     G --> I["PreToolUse: drift_guards.py Enforces Write & Q5 Fences"]
 ```
 
-### `1x`-Quota Execution Channels vs Legacy Custom `.md` Files
+### Built-In Role-Pinned Channels vs Legacy Custom `.md` Files
 1. **Product Role Playbooks (`harness/skills/specialist-roles/`)**:
    - **0** shipped `.md` custom agents; **9** domain role manuals loaded progressively from `references/*.md` when needed (avoiding `#1876` always-on bloat).
 2. **Legacy Workspace Custom Agents (`.agents/agents/*.md` — Opt-In Audit Only)**:
-   - Discovered and schema-checked by `agyis agents validate` for consumer repositories with pre-existing bespoke files, while warning against the `2.6–4x` `#1890` quota multiplier.
+   - Discovered and schema-checked by `agyis agents validate` for consumer repositories with pre-existing bespoke files, while emitting a deprecation notice favoring `specialist-roles`.
 
-### Built-In Role Dispatch Matrix (`1x` Standard Quota)
+### Built-In Role Dispatch Matrix
 
 | Surface / Channel | Invocation Method | Context State | Tool / Write Fence | Typical Use Case |
 | :--- | :--- | :--- | :--- | :--- |
 | **Read-Only Subagent** | `invoke_subagent(TypeName="research", Prompt="[AGYIS-ROLE: investigator\|planner] ...")` | Clean-slate isolated child session (`Workspace: "inherit"`) | Read-only sandbox + `drift_guards.py` code-write block | Forensic RCA, dependency topology, `implementation_plan.md` |
 | **Execution / Verification Subagent** | `invoke_subagent(TypeName="self", Prompt="[AGYIS-ROLE: architect\|builder\|coordinator\|custodian\|reviewer\|auditor] ...")` | Isolated child (`Workspace: "share"` / `"branch"` / `"inherit"`) | `role_pinning.py` + `check_auditor_write_block()` (`reviewer`/`auditor` read-only) | Surgical diffs, AFF/test certification, git custody |
 | **Multi-Node Swarm / Workflow** | `run_workflow(type_name="self")` or `TypeName="self"` + `[AGYIS-ROLE: swarm_orchestrator]` | Cross-node worktrees / fan-out | Conductor Invariant + D2D/A2A decoupling | Homogeneous cluster / fleet orchestration |
-| **Horizontal Succession** | `agyis crosstalk handoff --new` | Fresh top-level conversation (`1x`) | Secret/path redaction + hop cap | Context reset past `~70%`/`~90%` runway |
+| **Horizontal Succession** | `agyis crosstalk handoff --new` | Fresh top-level conversation | Secret/path redaction + hop cap | Context reset past `~70%`/`~90%` runway |
 
 ---
 
 ## 2. Legacy Declarative Agent Specification & SDK Capabilities (Audit Baseline)
 
-For consumer workspaces migrating off legacy custom agents—or headless SDK orchestration—Antigravity defines declarative YAML frontmatter as follows (custom `.md` invocation remains deprecated for Gemini quota workloads per `#1890`):
+For consumer workspaces migrating off legacy custom agents—or headless SDK orchestration—Antigravity defines declarative YAML frontmatter as follows (custom `.md` scaffolding remains deprecated in favor of built-in role-pinned `specialist-roles`):
 
 ```yaml
 ---
@@ -200,13 +200,13 @@ Our empirical telemetry corpus (`docs/taxonomy/empirical-baselines.md`, spanning
 
 When a single "Main Agent" attempts to handle the entire lifecycle—brainstorming, architecture planning, bulk code modification, test debugging, and performance optimization—context bloat is inevitable.
 
-### Solution: Role Specialization via `specialist-roles` & Built-In `1x` Subagents
+### Solution: Role Specialization via `specialist-roles` & Built-In Subagents
 
-Rather than spawning quota-multiplied custom `.md` agents (`2.6–4x` per `#1890`), the coordinator partitions work into isolated `1x` built-in subagents (`TypeName="research"` or `"self"`) or fresh `/crosstalk` threads using `[AGYIS-ROLE: <role>]` playbooks:
+Rather than proliferating custom `.md` agent personas across tiers, the coordinator partitions work into isolated built-in subagents (`TypeName="research"` or `"self"`) or fresh `/crosstalk` threads using `[AGYIS-ROLE: <role>]` playbooks:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│              1x-Quota Role Segregation (specialist-roles)              │
+│           Built-In Role-Pinned Segregation (specialist-roles)          │
 ├──────────────────────────┬───────────────────────┬─────────────────────┤
 │ Turn/Child 1: Planner    │ Turn/Child 2: Builder │ Turn/Child 3: Audit │
 │ [AGYIS-ROLE: planner]    │ [AGYIS-ROLE: builder] │ [AGYIS-ROLE:        │
@@ -218,7 +218,7 @@ Rather than spawning quota-multiplied custom `.md` agents (`2.6–4x` per `#1890
 └──────────────────────────┴───────────────────────┴─────────────────────┘
 ```
 
-Each delegated stage runs in a fresh, bounded subagent context (`<65%` window fill and `<80` active-checkpoint steps, well below the `70%` amber / `90%` red compaction runway across `512k`/`1M`/`256k` windows), eliminating the 200+ step cliff without incurring custom-agent quota multipliers!
+Each delegated stage runs in a fresh, bounded subagent context (`<65%` window fill and `<80` active-checkpoint steps, well below the `70%` amber / `90%` red compaction runway across `512k`/`1M`/`256k` windows), eliminating the 200+ step cliff without `.agents/agents/*.md` sync drift!
 
 ---
 
@@ -228,7 +228,7 @@ Agyis Harness ships **`0` custom `.md` agents** and **`9` progressive-disclosure
 
 ```text
 harness/skills/specialist-roles/
-├── SKILL.md                       # Compact <12 KB index & 1x dispatch contract
+├── SKILL.md                       # Compact <12 KB index & role-pinned dispatch contract
 └── references/
     ├── architect.md               # Lead systems architect & cross-module hybrid ([AGYIS-ROLE: architect])
     ├── auditor.md                 # Read-only verification & benchmark gate ([AGYIS-ROLE: auditor])
@@ -282,18 +282,18 @@ harness/skills/specialist-roles/
 ```bash
 # 🧩 Role Playbooks & Legacy Discovery (0 custom .md agents shipped; 9 playbooks)
 python3 -m harness.cli agents                  # Report 0 shipped custom .md agents & list workspace agents
-python3 -m harness.cli agents --json           # JSON inventory report (9 1x role playbooks; 0 custom .md agents)
-python3 -m harness.cli agents prompt <role>    # Render 1x-quota [AGYIS-ROLE: <role>] prompt & playbook card
-python3 -m harness.cli agents --wipe           # Remove stale 2.6-4x custom .md artifacts across tiers
+python3 -m harness.cli agents --json           # JSON inventory report (9 built-in role playbooks; 0 custom .md agents)
+python3 -m harness.cli agents prompt <role>    # Render role-pinned [AGYIS-ROLE: <role>] prompt & playbook card
+python3 -m harness.cli agents --wipe           # Remove stale custom .md artifacts across tiers
 
 # 🩺 Legacy Workspace Agent Validation & Rehydration (for pre-existing workspace .md files)
-python3 -m harness.cli agents validate [target_name]  # Audits schema + warns on #1890 2.6-4x quota tax
+python3 -m harness.cli agents validate [target_name]  # Audits frontmatter schema & tool ceiling
 python3 -m harness.cli agents rehydrate [target_name] --id <conv_id>
 ```
 
 ### Legacy Frontmatter Validation & Migration Contracts
 
-When auditing legacy workspace agents with `agyis agents validate` (or scaffolding deprecated local files), the validator enforces the historical safety contracts while advising migration to `specialist-roles` (`1x` quota):
+When auditing legacy workspace agents with `agyis agents validate` (or scaffolding deprecated local files), the validator enforces the historical safety contracts while advising migration to `specialist-roles`:
 
 1. **Active Runtimes & Matrix**: Injects detected stack tooling, test runners (`pytest`, `unittest`), and workspace verification commands from `matrix.json`.
 2. **Universal Invariants & ADRs**: Binds the agent to workspace invariants (`AGENTS.md`, **Codex v2** `PSL-INV-001`–`PSL-INV-008` + on-demand `PSL-RE-001`, `ADR-012`, `ADR-013`, `ADR-015`).
@@ -344,7 +344,7 @@ sequenceDiagram
 | `4` | `QA_AUDIT` | `forensic_auditor` | `ROLE_FORENSIC_AUDITOR` |
 
 ### 9 Role-Pinning Playbooks Summary Matrix
-Every `1x` role playbook (`[AGYIS-ROLE: <role>]` / `specialist-roles/references/*.md`) pins explicit capability and boundary mandates (`flight_director` root plus the 9 role playbooks):
+Every role playbook (`[AGYIS-ROLE: <role>]` / `specialist-roles/references/*.md`) pins explicit capability and boundary mandates (`flight_director` root plus the 9 role playbooks):
 
 | Turn-0 Tag / Playbook | Archetype / Built-In Tier | Capability Scope | Hard Cognitive Pinning Invariant |
 | :--- | :--- | :--- | :--- |
@@ -363,10 +363,10 @@ Every `1x` role playbook (`[AGYIS-ROLE: <role>]` / `specialist-roles/references/
 ## 7. Production Architecture & Operational Lifecycle
 
 1. **Zero Custom `.md` Agents & `specialist-roles` Skill (`harness/skills/specialist-roles/`)**:
-   - **`0` shipped `.md` custom agent files** and **`9` `1x`-quota role playbooks** rendered via `agyis agents prompt <role>` and bound into `PreInvocation` + `PreToolUse` via `[AGYIS-ROLE: <role>]` markers.
-   - `agyis agents --sync` is deprecated (`#1890`) and prunes stale legacy workspace custom `.md` files instead of syncing them; `agyis agents --wipe` cleans stale custom `.md` files across workspace, global config, and plugin caches.
+   - **`0` shipped `.md` custom agent files** and **`9` built-in role-pinned playbooks** rendered via `agyis agents prompt <role>` and bound into `PreInvocation` + `PreToolUse` via `[AGYIS-ROLE: <role>]` markers.
+   - `agyis agents --sync` is deprecated and prunes stale legacy workspace custom `.md` files instead of syncing them; `agyis agents --wipe` cleans stale custom `.md` files across workspace, global config, and plugin caches.
 2. **Role Prompts & Legacy Validator (`harness/commands/agents.py` & `harness/subagents/spec.py`)**:
    - `agyis agents prompt <role>` outputs exact Turn-0 `[AGYIS-ROLE: <role>]` instructions and references; `agyis agents --json` lists the `9` skill-backed role playbooks (`0` shipped custom `.md` agents).
-   - `agyis agents validate` continues enforcing frontmatter validity, `<=20` canonical `v2.34+` tool compliance (`CANONICAL_PLATFORM_TOOLS`, rejecting obsolete v1 and static MCP tool names), and anti-hang protections (`PSL-INV-006`) on legacy user files, while warning on `#1890` quota tax.
+   - `agyis agents validate` continues enforcing frontmatter validity, `<=20` canonical `v2.34+` tool compliance (`CANONICAL_PLATFORM_TOOLS`, rejecting obsolete v1 and static MCP tool names), and anti-hang protections (`PSL-INV-006`) on legacy user files.
 3. **Telemetry Attribution & Context Runway**:
    - Session metadata tracks `[AGYIS-ROLE: <role>]` pinning (`role_state_<cid>.json`), `.agents/session_role.json`, and parent/child lineage (`role_lineage.py`) for `agyis audit` and sub-millisecond health checks (`agyis subagents`).

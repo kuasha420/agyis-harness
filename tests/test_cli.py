@@ -208,7 +208,7 @@ class TestPslCli(unittest.TestCase):
             self.assertGreaterEqual(len(data), 8)
 
     def test_cli_agents_subcommand(self):
-        """Verifies `agyis agents` lists 9 1x role playbooks, inspects, and renders Turn-0 prompts."""
+        """Verifies `agyis agents` lists 9 built-in role-pinned playbooks, inspects, and renders Turn-0 prompts."""
         fake_cfg = Path(self.temp_dir.name) / "cfg_list"
         (fake_cfg / "agents").mkdir(parents=True, exist_ok=True)
         (fake_cfg / "agents" / "agyis_builder.md").write_text("# stale", encoding="utf-8")
@@ -221,7 +221,9 @@ class TestPslCli(unittest.TestCase):
                 self.assertIn("Agyis Specialist Subagents", out)
                 self.assertIn("builder", out)
                 self.assertIn("swarm_orchestrator", out)
-                self.assertIn("antigravity-cli#1890", out)
+                self.assertIn("stale custom .md agent artifact", out)
+                self.assertNotIn("antigravity-cli#1890", out)
+                self.assertNotIn("quota", out.lower())
 
             with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 code = main(["agents", "harness_reviewer"])
@@ -244,7 +246,8 @@ class TestPslCli(unittest.TestCase):
                 pdata = json.loads(mock_out.getvalue().strip())
                 self.assertEqual(pdata["role"], "reviewer")
                 self.assertEqual(pdata["recommended_typename"], "self")
-                self.assertEqual(pdata["quota_rate"], "1x")
+                self.assertEqual(pdata["dispatch_mode"], "builtin-role-pinned")
+                self.assertNotIn("quota_rate", pdata)
                 self.assertIn("[AGYIS-ROLE: reviewer]", pdata["prompt"])
                 self.assertIn("Review PR #42", pdata["prompt"])
 
@@ -279,7 +282,7 @@ class TestPslCli(unittest.TestCase):
         self.assertIsNone(harness.cli._TEST_WORKSPACE_ROOT)
 
     def test_cli_agents_archetype_help_and_create(self):
-        """Verifies `agyis agents --help`, deprecated default `create`, and `--allow-custom-agent-4x-quota`."""
+        """Verifies `agyis agents --help`, deprecated default `create`, and `--allow-custom-agent`."""
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             with self.assertRaises(SystemExit) as cm:
                 main(["agents", "--help"], prog="agyis")
@@ -287,7 +290,8 @@ class TestPslCli(unittest.TestCase):
             out = mock_out.getvalue()
             self.assertIn("custodian", out)
             self.assertIn("investigator", out)
-            self.assertIn("--allow-custom-agent-4x-quota", out)
+            self.assertIn("--allow-custom-agent", out)
+            self.assertNotIn("--allow-custom-agent-4x-quota", out)
 
         import harness.cli
         custom_root = Path(self.temp_dir.name) / "create_ws"
@@ -297,19 +301,31 @@ class TestPslCli(unittest.TestCase):
             with patch("sys.stdout", new_callable=io.StringIO) as mock_out, patch("sys.stderr", new_callable=io.StringIO) as mock_err:
                 code = main(["agents", "create", "test_custodian", "--archetype", "custodian"])
                 self.assertEqual(code, 0)
-                self.assertIn("antigravity-cli#1890", mock_err.getvalue())
+                self.assertIn("deprecated", mock_err.getvalue().lower())
+                self.assertIn("specialist-roles", mock_err.getvalue())
+                self.assertNotIn("antigravity-cli#1890", mock_err.getvalue())
                 self.assertIn("[AGYIS-ROLE: custodian]", mock_out.getvalue())
                 self.assertFalse((custom_root / ".agents" / "agents" / "test_custodian.md").exists())
 
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                code = main(["agents", "create", "test_custodian", "--archetype", "custodian", "--json"])
+                self.assertEqual(code, 0)
+                cdata = json.loads(mock_out.getvalue().strip())
+                self.assertTrue(cdata["deprecated"])
+                self.assertFalse(cdata["created_md_file"])
+                self.assertIn("deprecation_notice", cdata)
+                self.assertNotIn("quota_warning", cdata)
+
             with patch("sys.stdout", new_callable=io.StringIO) as mock_out, patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                code = main(["agents", "create", "test_investigator", "--archetype", "investigator", "--bundle", "verifier", "--allow-custom-agent-4x-quota"])
+                code = main(["agents", "create", "test_investigator", "--archetype", "investigator", "--bundle", "verifier", "--allow-custom-agent"])
                 self.assertEqual(code, 0)
                 self.assertIn("Created agent 'test_investigator'", mock_out.getvalue())
-                self.assertIn("antigravity-cli#1890", mock_err.getvalue())
+                self.assertIn("deprecated", mock_err.getvalue().lower())
+                self.assertNotIn("antigravity-cli#1890", mock_err.getvalue())
                 self.assertTrue((custom_root / ".agents" / "agents" / "test_investigator.md").exists())
 
             with patch("sys.stdout", new_callable=io.StringIO) as mock_out, patch("sys.stderr", new_callable=io.StringIO):
-                code = main(["agents", "create", "test_global_builder", "--scope", "global", "--allow-custom-agent-4x-quota"])
+                code = main(["agents", "create", "test_global_builder", "--scope", "global", "--allow-custom-agent"])
                 self.assertEqual(code, 0)
                 self.assertIn("Created agent 'test_global_builder'", mock_out.getvalue())
                 self.assertTrue((fake_cfg / "agents" / "test_global_builder.md").is_file())

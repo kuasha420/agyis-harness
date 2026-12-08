@@ -15,10 +15,10 @@ description: >-
 
 The **Subagent Router** (formerly known as `subagent-ladder`) formalizes the dynamic multi-agent execution engine for complex software engineering milestones, architectural refactorings, and multi-node delivery campaigns in Agyis Harness.
 
-Rather than enforcing a rigid 1-dimensional waterfall or paying the `2.6–4x` custom-agent quota tax (`antigravity-cli#1890`), the Subagent Router dynamically routes engineering tasks through **`9` role playbooks** in [`specialist-roles`](../specialist-roles/SKILL.md) executed on **`1x` built-in agents** (`research`, `self`, `run_workflow`, `/crosstalk`) with Turn-0 `[AGYIS-ROLE: <role>]` pinning (`role_pinning.py` + `drift_guards.py`) across **12 canonical workflows** and **4 distinct execution modes** (Sequential Quality Gates, Parallel Fan-Out, Native Teamwork Task DAGs, and Tournament Boosts).
+Rather than enforcing a rigid 1-dimensional waterfall or duplicating `.agents/agents/*.md` specs, the Subagent Router dynamically routes engineering tasks through **`9` role playbooks** in [`specialist-roles`](../specialist-roles/SKILL.md) executed on built-in agents (`research`, `self`, `run_workflow`, `/crosstalk`) with Turn-0 `[AGYIS-ROLE: <role>]` pinning (`role_pinning.py` + `drift_guards.py`) across **12 canonical workflows** and **4 distinct execution modes** (Sequential Quality Gates, Parallel Fan-Out, Native Teamwork Task DAGs, and Tournament Boosts).
 
 > [!NOTE]
-> **Invocation Contracts (`1x` Standard Quota)**:
+> **Invocation Contracts (Built-In Role-Pinned Dispatch)**:
 > - **Upstream Cockpit Dispatch**: Naturally dispatched downstream by the **Cockpit Flight Director** (`cockpit-director`) via typed stage transition payloads (`psl_stage_transition_payload.json`).
 > - **Operator / Manual Engagement**: Can also be engaged directly by human operators using `/subagent-router`, `agyis cockpit route <letter>`, or `agyis agents prompt <role>`.
 > - **Specialist Orchestration**: Coordinated via `[AGYIS-ROLE: coordinator]` (for assembly lines and research fan-outs) or `[AGYIS-ROLE: architect]` (for cross-module overhauls) on built-in `self` / `research`.
@@ -53,7 +53,7 @@ Key cognitive benefits include:
 
 ## 2. Autonomous Routing Architecture & 12-Workflow Decision Table
 
-The Subagent Router provides dynamic, autonomous routing across the **9** role playbooks (`specialist-roles`, dispatched via `TypeName="research"` or `TypeName="self"` + `[AGYIS-ROLE: <role>]` at `1x` quota) based on the operational profile of the incoming task.
+The Subagent Router provides dynamic, autonomous routing across the **9** role playbooks (`specialist-roles`, dispatched via `TypeName="research"` or `TypeName="self"` + `[AGYIS-ROLE: <role>]`) based on the operational profile of the incoming task.
 
 For the complete visual flowchart and exhaustive 12-workflow decision matrix, see:
 - 🗺️ **[Workflow Routing Table & Decision Matrix](references/workflow-routing-table.md)**: Full visual topology and formal decision table for Workflows A through L.
@@ -141,7 +141,7 @@ The Subagent Router supports 4 distinct execution topologies:
    - Used for production code modifications where independent quality gates prevent regression.
 2. **`PARALLEL_FANOUT` (Coordinator Diagnostic Exploration)**:
    - Used for Workflow G (Multi-Track Parallel Research).
-   - Coordinator dispatches parallel read-only `TypeName="research"` or `TypeName="self"` (`[AGYIS-ROLE: planner]` / `[AGYIS-ROLE: investigator]`) workers in isolated `1x` contexts.
+   - Coordinator dispatches parallel read-only `TypeName="research"` or `TypeName="self"` (`[AGYIS-ROLE: planner]` / `[AGYIS-ROLE: investigator]`) workers in isolated contexts.
    - Findings are chiseled into persistent reports and synthesized by the Coordinator.
 3. **`TEAMWORK_DAG` (Native `/teamwork` Task Graphs)**:
    - Native Antigravity multi-agent directed acyclic graph (DAG).
@@ -152,7 +152,7 @@ The Subagent Router supports 4 distinct execution topologies:
    - Evaluates alternative architectural solutions through competitive reasoning before synthesis.
 
 ### 4-Way Native Routing Boundary (`invoke_subagent` vs `/swarm` vs `conversations` vs `/crosstalk`)
-- **`invoke_subagent`**: Vertical child specialist inside the current session/workspace (`TypeName="research"` or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `Workspace="share"` or `"inherit"`, `1x` quota).
+- **`invoke_subagent`**: Vertical child specialist inside the current session/workspace (`TypeName="research"` or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `Workspace="share"` or `"inherit"`).
 - **`/swarm` (`swarm` / `run_workflow`)**: Coordinated multi-worker DAG + blackboard inside an active campaign (`type_name="self"`).
 - **`conversations`**: Native platform read-only thread lookup when available inside Desktop.
 - **`/crosstalk` (`agyis crosstalk`)**: Top-level peer conversation discovery across Desktop + CLI, horizontal context succession (`handoff --new`), cross-project sanitized batons (`handoff --to <repo>`), and mid-flight steering (`send`).
