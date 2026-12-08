@@ -106,14 +106,24 @@ _RE_WORKSPACE_REMINDER = (
 )
 
 
+_STALE_CHECKPOINT_WARNING = (
+    "\n\n[STALE OR MISSING CHECKPOINT WARNING]\n"
+    "The session-scoped checkpoint artifact is missing or older than the freshness threshold.\n"
+    "Treat `<CONTEXT_SUMMARY>` and live `git status` / `git diff` as authoritative ground truth "
+    "rather than relying blindly on stale checkpoint phase state or task counts."
+)
+
+
 def build_post_compaction_persona_prompt(
     role: str,
     checkpoint_path: Optional[str] = None,
     re_workspace_active: bool = False,
+    checkpoint_stale: bool = False,
 ) -> str:
     """Returns post-compaction re-anchor prompt referencing per-conversation checkpoint artifact."""
     cp_hint = checkpoint_path or ".agents/artifacts/checkpoints/<session_id>.md"
     re_suffix = _RE_WORKSPACE_REMINDER if re_workspace_active else ""
+    stale_suffix = _STALE_CHECKPOINT_WARNING if checkpoint_stale else ""
     if role == ROLE_FLIGHT_DIRECTOR:
         return (
             f"{build_role_persona_prompt(role)}\n\n"
@@ -124,11 +134,11 @@ def build_post_compaction_persona_prompt(
             "   - Restore situational awareness: active milestone phase, task roster, active subagents, and git status.\n\n"
             "2. WORK PRESERVATION CONTRACT:\n"
             "   - Strictly prohibit destructive git resets: NEVER execute 'git reset --hard', 'git checkout -- .', or 'git clean -fd'.\n\n"
-            "3. ZERO COORDINATOR EDITS & MANDATORY 1x SUBAGENT DELEGATION:\n"
-            "   - Zero direct product code edits or defect remediation: delegate all code changes, reviews, and audits to 1x subagents (`self` / `research` with `[AGYIS-ROLE: ...]` via `specialist-roles`).\n\n"
+            "3. ZERO COORDINATOR EDITS & MANDATORY ROLE-PINNED SUBAGENT DELEGATION:\n"
+            "   - Zero direct product code edits or defect remediation: delegate all code changes, reviews, and audits to role-pinned subagents (`self` / `research` with `[AGYIS-ROLE: ...]` via `specialist-roles`).\n\n"
             "4. AUTONOMOUS CONTINUATION:\n"
             "   - Resume orchestration directly from the checkpoint roster without asking the operator re-orientation questions."
-            f"{re_suffix}"
+            f"{re_suffix}{stale_suffix}"
         )
     return (
         f"{build_role_persona_prompt(role)}\n\n"
@@ -141,7 +151,7 @@ def build_post_compaction_persona_prompt(
         "   - Strictly prohibit destructive git resets: NEVER execute 'git reset --hard', 'git checkout -- .', or 'git clean -fd'.\n\n"
         "3. AUTONOMOUS CONTINUATION:\n"
         "   - Proceed directly with the next actionable task without asking the operator re-orientation questions."
-        f"{re_suffix}"
+        f"{re_suffix}{stale_suffix}"
     )
 
 
@@ -152,7 +162,7 @@ def build_role_reanchor_advisory(role: str, step_count: int, cadence: int) -> st
             f"[AGYIS ROLE RE-ANCHOR: {role.upper()} (STEP {step_count} | CADENCE {cadence})]\n"
             f"PERIODIC COGNITIVE ATTENTION AUDIT — Reinforcing active invariants for '{role}':\n"
             "1. Work Preservation: Preserve in-flight edits; destructive git commands are banned.\n"
-            "2. Zero Direct Product Edits & Remediation: Route all code edits, reviews, and fixes to 1x subagents (built-in 'self' / 'research' with [AGYIS-ROLE: ...]).\n"
+            "2. Zero Direct Product Edits & Remediation: Route all code edits, reviews, and fixes to role-pinned subagents (built-in 'self' / 'research' with [AGYIS-ROLE: ...]).\n"
             "3. Delegation Governance: Verify progress via subagent reports, checkpoint artifacts, and audit verdicts."
         )
     return (

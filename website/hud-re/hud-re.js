@@ -86,7 +86,7 @@ const HUD_SCHEMATIC_PROFILES = {
   },
   child: {
     pill: "Wtc: [AGYIS-ROLE: builder] (512k | <- Parent)",
-    status: "Active route: /c/ffa96935 (Split pane built-in self child, [AGYIS-ROLE: builder], 1x quota, parent jump enabled)",
+    status: "Active route: /c/ffa96935 (Split pane built-in self child, [AGYIS-ROLE: builder], builtin-role-pinned, parent jump enabled)",
     capacity: 512000,
     checkpoints: {
       cp1: {

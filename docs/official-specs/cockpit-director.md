@@ -8,7 +8,7 @@
 **Document Identifier**: `PSL-SPEC-2026-COCKPIT-DIRECTOR-001`  
 **Classification**: Authoritative System Living Contract & Track C Standard  
 **Governing ADRs**: ADR-012 (Artifact-First Planning), ADR-013 (Terminal Invariants), ADR-014 (Product vs. Project Bifurcation), ADR-015 (Clean-Room Testing & Verification), ADR-028 (Cleanroom Reconstruction), ADR-031A (Native Orchestration Alignment), ADR-032 (Tool-Native Primacy & Anti-Polling)  
-**System Target**: Google Antigravity (`Desktop v2.34.0+`, `agy v1.5.15`, `IDE v2.8.0`, Gemini 4 `512k`/`1M`) & Agyis Harness (`agyis-harness v1.2.11`)  
+**System Target**: Google Antigravity (`Desktop v2.34.0+`, `agy v1.5.15`, `IDE v2.8.0`, Gemini 4 `512k`/`1M`) & Agyis Harness (`agyis-harness v1.2.12`)  
 **Status**: APPROVED & LOCKED  
 **Date**: December 1, 2026  
 
@@ -34,7 +34,7 @@ flowchart TD
         FD --- CONFIRM
     end
 
-    subgraph SpecialistLadder["Agyis 1x Subagent Ladder (Built-In self/research + [AGYIS-ROLE: *])"]
+    subgraph SpecialistLadder["Agyis Built-In Subagent Ladder (self/research + [AGYIS-ROLE: *])"]
         COORD["[AGYIS-ROLE: coordinator]<br/>(Assembly Line Lead, self)"]
         INV["[AGYIS-ROLE: investigator]<br/>(Forensic RCA & Scratch Tests, research)"]
         PLANNER["[AGYIS-ROLE: planner]<br/>(Dependency & Architecture Plan, research)"]
@@ -86,7 +86,7 @@ The Cockpit Flight Director is bound by an absolute prohibition against continuo
 Root pairing context is preserved strictly for:
 1. **High-Level Strategic Direction**: Milestone decomposition, requirements clarification, domain modeling, and user journey synthesis.
 2. **Human-in-the-Loop Steering**: Reviewing architectural options with the human operator, evaluating trade-offs, and seeking explicit confirmation on irreversible operations.
-3. **Subagent Ladder Dispatch & Governance (`1x` Standard Quota per `#1890`)**: Invoking specialized role pipelines via built-in `research` / `self` carrying Turn-0 `[AGYIS-ROLE: <role>]` headers (`planner`, `investigator`, `builder`, `reviewer`, `custodian`, `auditor`, `architect`, `coordinator` from `specialist-roles` / `agyis agents prompt`), monitoring milestone progress via reactive wakeups, and enforcing the Dual-Auditor Gate without incurring custom-agent `2.6–4x` quota multipliers.
+3. **Subagent Ladder Dispatch & Governance (Built-In Role-Pinned Standard)**: Invoking specialized role pipelines via built-in `research` / `self` carrying Turn-0 `[AGYIS-ROLE: <role>]` headers (`planner`, `investigator`, `builder`, `reviewer`, `custodian`, `auditor`, `architect`, `coordinator` from `specialist-roles` / `agyis agents prompt`), monitoring milestone progress via reactive wakeups, and enforcing the Dual-Auditor Gate while eliminating `.agents/agents/*.md` sync drift and preserving `v2.34+`–`v2.38+` tool compatibility.
 4. **Living Artifact Maintenance**: Updating `implementation_plan.md`, `project_ledger.md`, and `roadmap.md` (<50 lines retroactive compaction).
 
 ---
@@ -128,7 +128,7 @@ flowchart TD
 
 ### 2.1 The Master Routing Decision Matrix
 
-| Workflow Profile & Signature | Starting Role (`1x` Built-In) | Pipeline Route | Critical Invariants & Tool Boundaries | Primary Deliverable Artifact | Escalation / Verification Criterion |
+| Workflow Profile & Signature | Starting Role (Built-In) | Pipeline Route | Critical Invariants & Tool Boundaries | Primary Deliverable Artifact | Escalation / Verification Criterion |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **A. Bug Report / Test Regression / Silent Failure** | `[AGYIS-ROLE: investigator]` (`research`) | `Investigator` $\rightarrow$ `Planner` $\rightarrow$ `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Strict Read-Only on Code**: Must author a deterministic reproduction script in scratch (`scratch/reproduce_*.py`) before writing any fix. | `rca_report.md` + `reproduce_bug.py` | Reproduction script must fail pre-fix and pass post-fix. |
 | **B. New Feature / Multi-File Milestone** | `[AGYIS-ROLE: planner]` (`research`) | `Planner` $\rightarrow$ `Coordinator Lock-In` $\rightarrow$ `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Zero Speculative Code**: Evaluates imports, architecture, and contracts without touching source code. Drafts interactive implementation plan. | `implementation_plan.md` | Explicit operator approval via `RequestFeedback: true`. |
@@ -157,7 +157,7 @@ flowchart LR
 
     subgraph Plane2["Plane 2: Machine/Agent Private Channel"]
         FD <-->|"send_message(Recipient, psl_stage_transition_payload.json)"| COORD["[AGYIS-ROLE: coordinator]"]
-        COORD <-->|"Typed Stage Payloads & Defect Ledgers"| WORKERS["Built-In 1x Workers<br/>(Investigator, Planner, Builder, Hammer, Custodian, Auditor)"]
+        COORD <-->|"Typed Stage Payloads & Defect Ledgers"| WORKERS["Built-In Role-Pinned Workers<br/>(Investigator, Planner, Builder, Hammer, Custodian, Auditor)"]
     end
 ```
 
@@ -314,7 +314,7 @@ Scaled proportionally across `256k`, **Gemini 4 (`gemini-4-neon`, `gemini-4-hydr
 3. **🔴 Compaction Imminent (>=90% scaled window or Spawns >= 16; `>=460k` on `512k`, `>=230k` on `256k`)**:
    - `pre_invocation_hook.py` detects token proximity via read-only SQLite protobuf accounting (`input + cacheRead`) and injects a nested **`systemMessage`** (`{"systemMessage": {"systemMessage": "...", "metadata": {}}}`) **Compaction Imminent Advisory**.
    - Mandatory materialization of working memory: the Flight Director or Coordinator executes `agyis checkpoint generate` (`harness/delivery/compaction_checkpoint.py`) to assemble `.agents/artifacts/compaction_checkpoint_latest.md` (and CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`).
-   - The Flight Director prompts the operator for `/compact` or initiates clean horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new` — primary cross-thread / cross-project succession carrier), or dispatches a built-in child (`invoke_subagent` with `TypeName="self"`, `Workspace="inherit"`, and Turn-0 `[AGYIS-ROLE: coordinator]`, or `run_workflow(type_name="self")`, or `swarm` `fork`; never dispatch custom `.md` agents which incur `2.6–4x` quota multipliers per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)).
+   - The Flight Director prompts the operator for `/compact` or initiates clean horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new` — primary cross-thread / cross-project succession carrier), or dispatches a built-in child (`invoke_subagent` with `TypeName="self"`, `Workspace="inherit"`, and Turn-0 `[AGYIS-ROLE: coordinator]`, or `run_workflow(type_name="self")`, or `swarm` `fork`; never dispatch custom `.md` agents).
 
 ### 4.2 Compaction Mechanics in the Antigravity Engine
 Reverse engineering of the compiled binary (`/usr/bin/agy` `1.5.15` and `/opt/Antigravity/resources/bin/language_server`, `v2.34.0+`) confirmed that compaction operates as a two-phase pipeline:
@@ -441,7 +441,7 @@ flowchart TD
    - Confirm target file declarations (`[MODIFY]`, `[NEW]`, `[DELETE]`).
    - Await explicit operator confirmation ("Proceed" / "Approved").
 
-4. [ ] **Subagent Ladder Dispatch & Reactive Wait (`1x` Standard Quota)**:
+4. [ ] **Subagent Ladder Dispatch & Reactive Wait (Built-In Role-Pinned Dispatch)**:
    - Dispatch built-in `research` / `self` carrying Turn-0 `[AGYIS-ROLE: <role>]` (`invoke_subagent`).
    - Emit a concise progress notification to the operator.
    - STOP CALLING TOOLS. Await reactive wakeup. Zero polling loops!

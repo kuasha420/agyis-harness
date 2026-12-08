@@ -593,7 +593,7 @@ You are `careless_agent`. Explore the whole repository freely!
         with patch("harness.cli._TEST_WORKSPACE_ROOT", self.workspace), \
              patch("harness.subagents.REPO_ROOT", self.workspace):
             try:
-                # 0. Default create is deprecated for .md and renders 1x built-in dispatch template
+                # 0. Default create is deprecated for .md and renders built-in role-pinned dispatch template
                 dep_out = io.StringIO()
                 dep_err = io.StringIO()
                 with patch("sys.stdout", dep_out), patch("sys.stderr", dep_err):
@@ -606,13 +606,15 @@ You are `careless_agent`. Explore the whole repository freely!
                     ])
                 self.assertEqual(dep_code, 0)
                 self.assertFalse(created_file.exists())
-                self.assertIn("antigravity-cli#1890", dep_err.getvalue())
+                self.assertIn("deprecated", dep_err.getvalue().lower())
+                self.assertIn("specialist-roles", dep_err.getvalue())
+                self.assertNotIn("antigravity-cli#1890", dep_err.getvalue())
                 self.assertIn("[AGYIS-ROLE: planner]", dep_out.getvalue())
 
-                # 1. Opt-in create with --allow-custom-agent-4x-quota scaffolds .md file
+                # 1. Opt-in create with --allow-custom-agent scaffolds .md file
                 buf_out = io.StringIO()
-                buf_err_4x = io.StringIO()
-                with patch("sys.stdout", buf_out), patch("sys.stderr", buf_err_4x):
+                buf_err_opt = io.StringIO()
+                with patch("sys.stdout", buf_out), patch("sys.stderr", buf_err_opt):
                     exit_code = main([
                         "agents",
                         "create",
@@ -623,12 +625,13 @@ You are `careless_agent`. Explore the whole repository freely!
                         "read_only",
                         "--scope",
                         "project",
-                        "--allow-custom-agent-4x-quota",
+                        "--allow-custom-agent",
                     ])
                 self.assertEqual(exit_code, 0)
                 self.assertTrue(created_file.is_file())
                 self.assertIn(f"Created agent '{agent_name}'", buf_out.getvalue())
-                self.assertIn("antigravity-cli#1890", buf_err_4x.getvalue())
+                self.assertIn("deprecated", buf_err_opt.getvalue().lower())
+                self.assertNotIn("antigravity-cli#1890", buf_err_opt.getvalue())
 
                 # 2. Validate created agent via CLI by name
                 buf_out2 = io.StringIO()

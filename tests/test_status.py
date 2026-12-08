@@ -93,6 +93,10 @@ class TestStatusWidgetAndHtml(unittest.TestCase):
         self.assertIn('window.addEventListener("themechange"', html)
         self.assertIn('classList.contains("light")', html)
         self.assertIn('id="status-data"', html)
+        self.assertIn('id="sb-dispatch-badge"', html)
+        self.assertNotIn('id="sb-quota-badge"', html)
+        self.assertIn("data.roles_dispatch_mode", html)
+        self.assertNotIn("roles_quota_mode", html)
         self.assertIn("__STATUS_VIEW_DATA__", html)
         self.assertIn("max-height: 430px", html)
 
@@ -208,6 +212,8 @@ class TestStatusWidgetAndHtml(unittest.TestCase):
         }
         norm = normalize_status_view_data(view, surface="desktop")
         self.assertEqual(norm["token_metrics"]["zone"], "HEALTHY")
+        self.assertEqual(norm["roles_dispatch_mode"], "builtin-role-pinned")
+        self.assertNotIn("roles_quota_mode", norm)
         self.assertEqual(norm["active_subagents"][0]["id"], "conv-sub-1234")
 
         with tempfile.TemporaryDirectory() as td:
@@ -228,6 +234,7 @@ class TestStatusWidgetAndHtml(unittest.TestCase):
 
         cli_md = render_status_cli_fallback(view, surface="cli")
         self.assertIn("Agyis Harness Status (v1.2.2)", cli_md)
+        self.assertIn("builtin-role-pinned", cli_md)
 
 
 class TestStatusCliAndNoColorAlignment(unittest.TestCase):
@@ -322,7 +329,7 @@ class TestStatusCliAndNoColorAlignment(unittest.TestCase):
             zone_val_cols.append(val_offset)
         self.assertEqual(len(set(zone_val_cols)), 1, f"Zone columns misaligned: {zone_val_cols}")
 
-        # 4. Specialist Subagents [TypeName=self | 1x] alignment
+        # 4. Specialist Subagents [TypeName=self] alignment
         bracket_cols = [
             ln.index("[TypeName=")
             for ln in lines

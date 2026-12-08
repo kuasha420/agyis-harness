@@ -15,6 +15,7 @@ Fail-Open Invariants:
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -80,6 +81,7 @@ from harness.utils.state import sanitize_conv_id
 
 DEFAULT_COMPACTION_ADVISORY_THRESHOLD: int = 230_000
 DEFAULT_SQLITE_TIMEOUT: float = 0.5
+DEFAULT_CHECKPOINT_MAX_AGE_MINS: int = 30
 EXECUTIONER_HORIZON_STEPS: int = SOFT_CHECKPOINT_STEP_ADVISORY
 
 CALIBRATION_METADATA: Dict[str, Any] = {
@@ -431,12 +433,14 @@ def _build_pinning_and_reanchor_steps(
     reanchor_emitted = False
 
     if is_post_compaction:
+        checkpoint_stale = _is_checkpoint_stale(workspace_dir, cp_rel, state_dir, conv_id)
         inject_steps.append(
             build_system_message_step(
                 build_post_compaction_persona_prompt(
                     role,
                     checkpoint_path=cp_rel,
                     re_workspace_active=_has_indexed_re_workspace(workspace_dir),
+                    checkpoint_stale=checkpoint_stale,
                 )
             )
         )
@@ -546,6 +550,78 @@ def _maybe_emit_reanchor(
     return reanchor_emitted
 
 
+def _is_compact_slash_command(prompt_text: str) -> bool:
+    """Returns True when `prompt_text` invokes the native `/compact` slash command."""
+    if not prompt_text or not isinstance(prompt_text, str):
+        return False
+    cleaned = re.sub(r"</?USER_REQUEST>", "", prompt_text, flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", "", cleaned, flags=re.DOTALL | re.IGNORECASE).strip()
+    return bool(re.match(r"^/compact(?=$|\s)", cleaned, re.IGNORECASE))
+
+
+def _refresh_checkpoint_on_compact(
+    *,
+    payload: Dict[str, Any],
+    conv_id: str,
+    eff_ws: Optional[Path],
+    brain_path: Optional[Path],
+) -> None:
+    """Best-effort fail-open checkpoint refresh triggered when `/compact` is invoked."""
+    if eff_ws is None or not conv_id or conv_id == "default":
+        return
+    try:
+        cp_target = eff_ws / ".agents" / "artifacts" / "checkpoints" / f"{conv_id}.md"
+        if cp_target.is_file() and (time.time() - cp_target.stat().st_mtime) < 2.0:
+            return
+        state_dir = resolve_cid_state_dir(conv_id, eff_ws, payload) or (brain_path / ".agyis" if brain_path else None)
+        sticky = load_sticky_role_state(state_dir, conv_id)
+        raw_role = (
+            (sticky.get("pinned_role") or sticky.get("role"))
+            if isinstance(sticky, dict)
+            else None
+        ) or payload.get("role") or "coordinator"
+        eff_role = str(raw_role).strip() or "coordinator"
+        from harness.delivery.compaction_checkpoint import generate_compaction_checkpoint
+
+        generate_compaction_checkpoint(
+            workspace_dir=eff_ws,
+            session_id=conv_id,
+            orchestrator_role=eff_role,
+            trigger_tokens=_parse_int_field(payload, ("tokens", "token_count", "tokenCount", "num_tokens", "numTokens")),
+            brain_dir=brain_path,
+        )
+    except Exception as exc:
+        sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed refreshing checkpoint on /compact: {exc}\n")
+
+
+def _is_checkpoint_stale(
+    eff_ws: Optional[Path],
+    cp_rel: str,
+    state_dir: Optional[Path],
+    conv_id: str,
+) -> bool:
+    """Returns True when a post-compaction checkpoint file is missing or older than max age."""
+    _ = (state_dir, conv_id)
+    if eff_ws is None:
+        return False
+    max_age_mins: float = float(DEFAULT_CHECKPOINT_MAX_AGE_MINS)
+    raw_env = os.environ.get("AGYIS_CHECKPOINT_MAX_AGE_MINS")
+    if raw_env:
+        try:
+            parsed = float(raw_env.strip())
+            if math.isfinite(parsed) and parsed >= 0:
+                max_age_mins = parsed
+        except (ValueError, TypeError):
+            pass
+    try:
+        cp_path = eff_ws / cp_rel
+        if not cp_path.is_file():
+            return True
+        return (time.time() - cp_path.stat().st_mtime) > (max_age_mins * 60.0)
+    except OSError:
+        return True
+
+
 def evaluate_pre_invocation(
     payload_str: Union[str, bytes, bytearray, Dict[str, Any]] = "",
     threshold: Optional[int] = None,
@@ -572,6 +648,13 @@ def evaluate_pre_invocation(
             payload, conversation_id=conv_id, db_dir=db_dir, timeout=to, db_metrics=db_metrics
         )
         if is_native_slash_command(prompt_text):
+            if _is_compact_slash_command(prompt_text):
+                _refresh_checkpoint_on_compact(
+                    payload=payload,
+                    conv_id=conv_id,
+                    eff_ws=eff_ws,
+                    brain_path=brain_path,
+                )
             return {"injectSteps": []}
 
         max_ctx, eff_thresh, tokens = _resolve_context_budget(payload, db_metrics, threshold)

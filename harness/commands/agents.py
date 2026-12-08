@@ -37,8 +37,6 @@ from harness.subagents import (
 )
 from harness.utils import theme
 
-UPSTREAM_QUOTA_ISSUE_REF = "google-antigravity/antigravity-cli#1890"
-
 
 def _get_repo_root() -> Path:
     from harness.delivery.surfaces import find_workspace_root
@@ -96,12 +94,12 @@ def _is_obsolete_repo_agents_symlink(root_link: Path, ws_root: Path) -> bool:
 
 
 def _audit_stale_agent_files(ws_root: Path, config_dir: Path) -> List[Dict[str, str]]:
-    """Scan workspace, global config, and agyis plugin caches for quota-burning custom .md agent files."""
+    """Scan workspace, global config, and agyis plugin caches for stale custom .md agent files."""
     findings: List[Dict[str, str]] = []
     seen: set[Path] = set()
 
     # In global config (~/.gemini/config/agents) and workspace (.agents/agents),
-    # only flag known Agyis/legacy quota agents so user-authored custom agents are preserved.
+    # only flag known Agyis/legacy custom agents so user-authored custom agents are preserved.
     for scope_label, legacy_dir in (
         ("global_config", config_dir / "agents"),
         ("workspace", ws_root / ".agents" / "agents"),
@@ -257,7 +255,7 @@ def _handle_prompt(args: argparse.Namespace, target_name: Optional[str]) -> int:
         print(json.dumps({
             "role": playbook.role,
             "recommended_typename": typename,
-            "quota_rate": "1x",
+            "dispatch_mode": "builtin-role-pinned",
             "skill_ref": playbook.skill_ref,
             "prompt": prompt_text,
             "playbook": playbook.to_dict(),
@@ -265,7 +263,7 @@ def _handle_prompt(args: argparse.Namespace, target_name: Optional[str]) -> int:
         return 0
 
     print(theme.style(f"Turn-0 Dispatch Template: {playbook.role} ({playbook.title})", "ink", bold=True))
-    print(f"Recommended TypeName: {typename} (1x standard quota; run_workflow type_name=\"self\")")
+    print(f"Recommended TypeName: {typename} (built-in role-pinned dispatch; run_workflow type_name=\"self\")")
     print(f"Skill Reference:      {playbook.skill_ref}")
     print(theme.rule())
     print(prompt_text)
@@ -273,8 +271,8 @@ def _handle_prompt(args: argparse.Namespace, target_name: Optional[str]) -> int:
 
 
 def _handle_create(args: argparse.Namespace, target_name: Optional[str], ws_root: Path, cfg_dir: Path) -> int:
-    allow_4x = bool(getattr(args, "allow_custom_agent_4x_quota", False))
-    if not allow_4x:
+    allow_custom = bool(getattr(args, "allow_custom_agent", False))
+    if not allow_custom:
         role_hint = getattr(args, "archetype", None) or target_name or "builder"
         try:
             pb = get_role_playbook(role_hint)
@@ -288,9 +286,9 @@ def _handle_create(args: argparse.Namespace, target_name: Optional[str], ws_root
             print(json.dumps({
                 "deprecated": True,
                 "created_md_file": False,
-                "quota_warning": (
-                    f"Custom .md agents consume 2.6x-4x quota ({UPSTREAM_QUOTA_ISSUE_REF}); "
-                    "pass --allow-custom-agent-4x-quota to force .md generation."
+                "deprecation_notice": (
+                    "Custom .md agents are deprecated in favor of built-in role-pinned dispatch "
+                    "(specialist-roles + [AGYIS-ROLE: <role>]); pass --allow-custom-agent to force .md generation."
                 ),
                 "recommended_typename": typename,
                 "role": pb.role,
@@ -301,12 +299,12 @@ def _handle_create(args: argparse.Namespace, target_name: Optional[str], ws_root
         sys.stderr.write(
             theme.badge(
                 "WARN",
-                f"Deprecated: custom .md agent creation triggers 2.6x-4x quota overhead ({UPSTREAM_QUOTA_ISSUE_REF}).",
+                "Deprecated: custom .md agent scaffolding is superseded by built-in role-pinned specialist-roles.",
                 stream=sys.stderr,
             ) + "\n"
         )
-        print("Use built-in 1x dispatch instead (pass --allow-custom-agent-4x-quota only if you intentionally need a .md file):\n")
-        print(f"Recommended TypeName: {typename} (1x)  |  Skill: {pb.skill_ref}")
+        print("Use built-in role-pinned dispatch instead (pass --allow-custom-agent only if you intentionally need a .md file):\n")
+        print(f"Recommended TypeName: {typename}  |  Skill: {pb.skill_ref}")
         print(theme.rule())
         print(prompt_text)
         return 0
@@ -351,7 +349,11 @@ def _handle_create(args: argparse.Namespace, target_name: Optional[str], ws_root
         for e in val_errors:
             sys.stderr.write(f"Warning: {e}\n")
     sys.stderr.write(
-        theme.badge("WARN", f"Created custom .md agent at 2.6x-4x quota risk ({UPSTREAM_QUOTA_ISSUE_REF}).", stream=sys.stderr) + "\n"
+        theme.badge(
+            "WARN",
+            "Created deprecated custom .md agent; prefer built-in role-pinned specialist-roles for progressive disclosure and zero sync drift.",
+            stream=sys.stderr,
+        ) + "\n"
     )
     print(theme.badge("PASS", f"Created agent '{name}' ({archetype.value}) at {out_path}"))
     return 0
@@ -384,7 +386,7 @@ def _handle_validate(
                 "total": len(specs),
                 "custom_agent_files": len(specs),
                 "playbooks": len(playbooks),
-                "quota_mode": "1x-builtin-roles",
+                "dispatch_mode": "builtin-role-pinned",
                 "stale_custom_agents": stale,
                 "failed": len(all_errors),
                 "errors": all_errors,
@@ -401,12 +403,12 @@ def _handle_validate(
         if specs:
             print(theme.badge("PASS", f"All {len(specs)} registered agents are valid."))
         else:
-            print(theme.badge("PASS", f"0 custom .md agents shipped ({len(playbooks)} 1x Skill/Prompt-Template roles verified)."))
+            print(theme.badge("PASS", f"0 custom .md agents shipped ({len(playbooks)} built-in role-pinned playbooks verified)."))
         if stale:
             sys.stderr.write(
                 theme.badge(
                     "WARN",
-                    f"Found {len(stale)} stale custom .md agent artifact(s) ({UPSTREAM_QUOTA_ISSUE_REF}); run `agyis agents --wipe`.",
+                    f"Found {len(stale)} stale custom .md agent artifact(s); run `agyis agents --wipe`.",
                     stream=sys.stderr,
                 ) + "\n"
             )
@@ -462,7 +464,7 @@ def _handle_inspect(args: argparse.Namespace, action_or_name: str) -> int:
         print(f"Role:              {pb.role}")
         print(f"Title:             {pb.title}")
         print(f"Stage:             {pb.stage}")
-        print(f"Built-in TypeName: {pb.default_typename} (1x standard quota)")
+        print(f"Built-in TypeName: {pb.default_typename} (built-in role-pinned dispatch)")
         print(f"Skill Ref:         {pb.skill_ref}")
         print(f"Write Contract:    {pb.write_contract}")
         print(f"Execute Contract:  {pb.execute_contract}")
@@ -502,26 +504,26 @@ def _handle_list(args: argparse.Namespace, ws_root: Path, cfg_dir: Path) -> int:
     if getattr(args, "json", False):
         if stale:
             sys.stderr.write(
-                f"Warning: {len(stale)} stale custom .md agent artifact(s) detected ({UPSTREAM_QUOTA_ISSUE_REF}); run `agyis agents --wipe`.\n"
+                f"Warning: {len(stale)} stale custom .md agent artifact(s) detected; run `agyis agents --wipe`.\n"
             )
         print(json.dumps([pb.to_dict() for pb in playbooks], indent=2))
         return 0
 
     print(theme.style(
-        f"Agyis Specialist Subagents / Role Playbooks ({len(playbooks)} registered, 1x standard quota):",
+        f"Agyis Specialist Subagents / Role Playbooks ({len(playbooks)} registered, built-in role-pinned dispatch):",
         "ink",
         bold=True,
     ))
     print(theme.rule())
     for pb in playbooks:
-        print(f"  • {theme.pad_display(pb.role, 20)} ({pb.stage}) [TypeName={pb.default_typename} | 1x]")
+        print(f"  • {theme.pad_display(pb.role, 20)} ({pb.stage}) [TypeName={pb.default_typename}]")
         print(f"    {pb.summary}")
         print(f"    Skill: {pb.skill_ref}  |  Prompt: `agyis agents prompt {pb.role}`")
     if stale:
         print(theme.rule())
         print(theme.badge(
             "WARN",
-            f"Detected {len(stale)} stale quota-burning (2.6x-4x) custom .md agent artifact(s) ({UPSTREAM_QUOTA_ISSUE_REF}):",
+            f"Detected {len(stale)} stale custom .md agent artifact(s):",
         ))
         for item in stale[:12]:
             print(f"    - [{item['scope']}] {item['path']}")
@@ -570,7 +572,7 @@ def cmd_agents(args: argparse.Namespace) -> int:
                     ws_pruned += 1
         print(theme.badge(
             "WARN",
-            f"Custom .md agent sync is deprecated ({UPSTREAM_QUOTA_ISSUE_REF}); 0 custom .md agents shipped (pruned {ws_pruned} stale workspace file(s) under {target_dir}). Use `agyis agents prompt <role>`.",
+            f"Custom .md agent sync is deprecated; 0 custom .md agents shipped (pruned {ws_pruned} stale workspace file(s) under {target_dir}). Use `agyis agents prompt <role>`.",
         ))
         return 0
     if action_or_name:

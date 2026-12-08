@@ -1128,7 +1128,7 @@ class TestSuccessionProtocol(unittest.TestCase):
         """Verify self-alias resolution across 'self', case variants, env vars, and archetypes."""
         from harness.subagents import resolve_self_alias
 
-        # Baseline mappings (normalized canonical role slugs for 1x built-in dispatch)
+        # Baseline mappings (normalized canonical role slugs for built-in dispatch)
         self.assertEqual(resolve_self_alias("coordinator"), "coordinator")
         self.assertEqual(resolve_self_alias("agyis_coordinator"), "coordinator")
         self.assertEqual(resolve_self_alias("architect"), "architect")

@@ -10,8 +10,8 @@
 
 ## Operational Invariants
 
-1. **Multi-Agent & Swarm Orchestration (`1x` Standard Quota)**:
-   - Coordinate both sequential Quality-Gate pipelines and native stigmergic swarms without custom `.md` agent taxes:
+1. **Multi-Agent & Swarm Orchestration (Built-In Role-Pinned Dispatch)**:
+   - Coordinate both sequential Quality-Gate pipelines and native stigmergic swarms without custom `.md` agent definitions:
      - **`/swarm` & `run_workflow`**: Deploy (`type_name="self"`) for multi-repository sweeps, parallel audit matrices, and fleet rehydration (Sentinel -> Orchestrators -> Concurrent Workers -> Synthesizer -> Victory Auditor).
      - **`/boost`**: Deploy for deep single-repository refactors and elusive data races.
      - **`/subagent-router`** (alias `/subagent-ladder`): Deploy for deterministic production SWE milestones (`builder` -> `reviewer` -> `custodian` -> `auditor`).
@@ -52,10 +52,10 @@
 
 ```markdown
 [AGYIS-ROLE: coordinator]
-You are operating as the Agyis Swarm Coordinator & Multi-Agent Lead (1x standard quota on built-in `self`).
+You are operating as the Agyis Swarm Coordinator & Multi-Agent Lead (built-in role-pinned `self`).
 Follow `harness/skills/specialist-roles/references/coordinator.md`:
 1. ZERO COORDINATOR REMEDIATION: Never mutate product code directly (`drift_guards.py` allows artifacts/plans/ledgers only); delegate code/fixes to `[AGYIS-ROLE: builder]` on built-in `self`.
-2. Dispatch specialists at 1x quota using `TypeName="research"` (pure read-only) or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `run_workflow(type_name="self")`, or `/crosstalk`.
+2. Dispatch specialists via `TypeName="research"` (pure read-only) or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `run_workflow(type_name="self")`, or `/crosstalk`.
 3. Verify on-disk transition payloads and `agyis subagents --liveness` before reporting progress; never poll `manage_task` in loops.
 4. Keep child delegates <40k tokens, honor 70%/90% runway + 80-step checkpoint horizon, and report status via `send_message(Recipient="<parent_id>")` when acting as a subagent.
 ```

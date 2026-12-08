@@ -859,22 +859,28 @@ class TestPillar2MidTrajectoryBehavioralVerification(unittest.TestCase):
         self.assertEqual(classify_agent_role(payload, tokens=210_000), ROLE_DEEP_EXECUTION)
 
     def test_dominant_read_grep_confirms_forensic_auditor(self):
-        """Pillar 2: Dominant read_file, grep, audit tools confirm forensic_auditor."""
-        payload = {
+        """Pillar 2: Dominant read_file, grep, audit tools confirm forensic_auditor ONLY for child subagents, never root."""
+        tool_calls = [
+            "read_file",
+            "view_file",
+            "grep_search",
+            "find_by_name",
+            {"tool_name": "run_command", "arguments": "python3 -m harness.cli audit all"},
+        ]
+        root_payload = {"tokens": 210_000, "tool_calls": tool_calls}
+        self.assertIsNone(check_pillar_2_behavior(root_payload, tokens=210_000))
+        self.assertNotEqual(classify_agent_role(root_payload, tokens=210_000), ROLE_FORENSIC_AUDITOR)
+
+        child_payload = {
+            "parentConversationId": "parent-conv-1",
             "tokens": 210_000,
-            "tool_calls": [
-                "read_file",
-                "view_file",
-                "grep_search",
-                "find_by_name",
-                {"tool_name": "run_command", "arguments": "python3 -m harness.cli audit all"},
-            ],
+            "tool_calls": tool_calls,
         }
         self.assertEqual(
-            check_pillar_2_behavior(payload, tokens=210_000),
+            check_pillar_2_behavior(child_payload, tokens=210_000),
             ROLE_FORENSIC_AUDITOR,
         )
-        self.assertEqual(classify_agent_role(payload, tokens=210_000), ROLE_FORENSIC_AUDITOR)
+        self.assertEqual(classify_agent_role(child_payload, tokens=210_000), ROLE_FORENSIC_AUDITOR)
 
     def test_step_100_in_sqlite_triggers_pillar_2(self):
         """Pillar 2: Step count >= 100 in SQLite triggers behavioral verification even under 200k tokens."""
@@ -1014,19 +1020,24 @@ class TestClassifierEdgeCases(unittest.TestCase):
         self.assertEqual(check_pillar_2_behavior(payload, tokens=205_000), ROLE_DEEP_EXECUTION)
 
     def test_pillar_2_dominant_audit_over_minimal_edit(self):
-        """When explicit audit commands dominate over minimal edit, forensic auditor is confirmed."""
-        payload = {
+        """When explicit audit commands dominate over minimal edit, child confirms forensic auditor while root stays protected."""
+        tool_calls = [
+            "edit_file",
+            {"tool_name": "run_command", "arguments": "python3 -m harness.cli audit all"},
+            {"tool_name": "run_command", "arguments": "agyis audit deep"},
+            {"tool_name": "run_command", "arguments": "agyis audit volume"},
+            "read_file",
+            "grep_search",
+        ]
+        root_payload = {"tokens": 205_000, "tool_calls": tool_calls}
+        self.assertNotEqual(check_pillar_2_behavior(root_payload, tokens=205_000), ROLE_FORENSIC_AUDITOR)
+
+        child_payload = {
+            "parentConversationId": "parent-conv-1",
             "tokens": 205_000,
-            "tool_calls": [
-                "edit_file",
-                {"tool_name": "run_command", "arguments": "python3 -m harness.cli audit all"},
-                {"tool_name": "run_command", "arguments": "agyis audit deep"},
-                {"tool_name": "run_command", "arguments": "agyis audit volume"},
-                "read_file",
-                "grep_search",
-            ],
+            "tool_calls": tool_calls,
         }
-        self.assertEqual(check_pillar_2_behavior(payload, tokens=205_000), ROLE_FORENSIC_AUDITOR)
+        self.assertEqual(check_pillar_2_behavior(child_payload, tokens=205_000), ROLE_FORENSIC_AUDITOR)
 
     def test_pillar_2_monolithic_swe_pairing_reads_outnumber_edits(self):
         """Monolithic SWE pairing where reads outnumber edits still confirms deep_execution."""
@@ -1537,13 +1548,15 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
                     ROLE_FORENSIC_AUDITOR,
                 )
 
-                # 3. Pillar 2 forbids returning forensic_auditor during post-compaction for root (is_child=False)
+                # 3. Pillar 2 forbids returning forensic_auditor for root (is_child=False) both pre- and post-compaction
                 p2_payload = {
                     "tokens": 240_000,
                     "tool_calls": ["read_file", "grep_search", {"tool_name": "run_command", "arguments": "agyis audit all"}],
                 }
                 self.assertIsNone(check_pillar_2_behavior(p2_payload, tokens=240_000, is_post_compaction=True))
-                self.assertEqual(check_pillar_2_behavior(p2_payload, tokens=240_000, is_post_compaction=False), ROLE_FORENSIC_AUDITOR)
+                self.assertIsNone(check_pillar_2_behavior(p2_payload, tokens=240_000, is_post_compaction=False))
+                child_p2_payload = {"parentConversationId": "parent-conv-1", **p2_payload}
+                self.assertEqual(check_pillar_2_behavior(child_p2_payload, tokens=240_000, is_post_compaction=False), ROLE_FORENSIC_AUDITOR)
 
                 # 4. PLUGIN_DATA fallthrough in _load_cid_sticky_state + drift_guards passing state_dir=get_state_dir()
                 from harness.hooks.drift_guards import check_auditor_write_block, check_flight_director_write_guard
@@ -1695,10 +1708,10 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
                 with self.subTest("interval_reanchor_catches_multi_tool_jumps_and_tailors_fd_prompts"):
                     fd_post = build_post_compaction_persona_prompt(ROLE_FLIGHT_DIRECTOR)
                     self.assertIn("ZERO COORDINATOR EDITS", fd_post)
-                    self.assertIn("1x subagents", fd_post)
+                    self.assertIn("role-pinned subagents", fd_post)
                     fd_re = build_role_reanchor_advisory(ROLE_FLIGHT_DIRECTOR, 10, 10)
                     self.assertIn("Zero Direct Product Edits", fd_re)
-                    self.assertIn("1x subagents", fd_re)
+                    self.assertIn("role-pinned subagents", fd_re)
                     self.assertNotIn("Validate modifications with native test commands", fd_re)
 
                     cid_iv = "dddddddd-4444-4444-8444-000000000001"

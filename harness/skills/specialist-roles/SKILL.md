@@ -1,7 +1,7 @@
 ---
 name: specialist-roles
 description: >-
-  Role playbooks and 1x-quota delegation templates for running specialist software engineering,
+  Role playbooks and built-in role-pinned delegation templates for running specialist software engineering,
   review, audit, investigation, planning, custody, and multi-node swarm workflows using built-in
   agents (self, research, run_workflow, /crosstalk) with [AGYIS-ROLE: <role>] Turn-0 pinning
   instead of custom agent definitions.
@@ -11,16 +11,16 @@ description: >-
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Specialist Roles: `1x`-Quota Delegation Playbooks
+# Specialist Roles: Built-In Role-Pinned Delegation Playbooks
 
-Agyis Harness ships **0 custom `.md` agent definitions** and instead runs all **9** specialist engineering roles at the **`1x` standard quota rate** over Google Antigravity's built-in agents (`self`, `research`, `browser`, `image-generator`), `run_workflow`, and `/crosstalk`.
+Agyis Harness ships **0 custom `.md` agent definitions** and instead runs all **9** specialist engineering roles via built-in agents (`self`, `research`, `browser`, `image-generator`), `run_workflow`, and `/crosstalk` with Turn-0 `[AGYIS-ROLE: <role>]` pinning.
 
-> [!WARNING]
-> **Why Custom `.md` Agents Were Retired (`2.6–4x` Quota Tax)**:
-> Upstream confirmed in [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890) (`@yaoshengzhe`, `2026-11-27`) that custom agents (`.agents/agents/*`, plugin `agents/*`, and their child subagents) consume **`2.6–4x`** Gemini quota per token, compounding `429` burn loops ([`#1886`](https://github.com/google-antigravity/antigravity-cli/issues/1886), [`#1876`](https://github.com/google-antigravity/antigravity-cli/issues/1876), [`#1660`](https://github.com/google-antigravity/antigravity-cli/issues/1660)), whereas default and built-in agents (`self`, `research`, `browser`, `image-generator`) bill at **`1x`**. Put role instructions in progressive-disclosure skills and Turn-0 `[AGYIS-ROLE: <role>]` prompts instead.
+> [!NOTE]
+> **Why Built-In Role-Pinned Dispatch Is Standard**:
+> Replacing `.agents/agents/*.md` and plugin `agents/*.md` definitions with progressive-disclosure skill playbooks + Turn-0 `[AGYIS-ROLE: <role>]` markers (enforced deterministically by `role_pinning.py` and `drift_guards.py`) eliminates `.agents/agents/*.md` sync drift, preserves `v2.34+`–`v2.38+` tool compatibility, and avoids loading full-persona bloat into every context.
 
 ## Table of Contents
-1. [1x-Quota Dispatch Matrix](#1-1x-quota-dispatch-matrix)
+1. [Built-In Role-Pinned Dispatch Matrix](#1-built-in-role-pinned-dispatch-matrix)
 2. [Deterministic Runtime Role Pinning and Guards](#2-deterministic-runtime-role-pinning-and-guards)
 3. [The 9 Progressive-Disclosure Role Playbooks](#3-the-9-progressive-disclosure-role-playbooks)
 4. [Turn-0 Prompt Template Contract](#4-turn-0-prompt-template-contract)
@@ -28,9 +28,9 @@ Agyis Harness ships **0 custom `.md` agent definitions** and instead runs all **
 
 ---
 
-## 1. 1x-Quota Dispatch Matrix
+## 1. Built-In Role-Pinned Dispatch Matrix
 
-Select the lightest built-in primitive that satisfies the task's tool needs at **`1x`** billing:
+Select the lightest built-in primitive that satisfies the task's tool needs:
 
 | Primitive | Built-In `TypeName` / Transport | Role Pinning Marker | Best Used For |
 | :--- | :--- | :--- | :--- |

@@ -770,7 +770,7 @@
     {
       "name": "agent-builder",
       "category": "workflow",
-      "description": "Guidance and deprecation guardrails for custom Antigravity agents, pivoting workflows to 1x-quota specialist-roles skill playbooks and [AGYIS-ROLE: <role>] prompts on built-in self/research/run_workflow, plus legacy capability bundle and tool-ceiling validation."
+      "description": "Guidance and deprecation guardrails for custom Antigravity agents, pivoting workflows to built-in role-pinned specialist-roles skill playbooks and [AGYIS-ROLE: <role>] prompts on self/research/run_workflow, plus legacy capability bundle and tool-ceiling validation."
     },
     {
       "name": "audio-ops",
@@ -925,7 +925,7 @@
     {
       "name": "specialist-roles",
       "category": "workflow",
-      "description": "Role playbooks and 1x-quota delegation templates for running specialist software engineering, review, audit, investigation, planning, custody, and multi-node swarm workflows using built-in agents (self, research, run_workflow, /crosstalk) with [AGYIS-ROLE: <role>] Turn-0 pinning instead of custom agent definitions."
+      "description": "Role playbooks and built-in role-pinned delegation templates for running specialist software engineering, review, audit, investigation, planning, custody, and multi-node swarm workflows using built-in agents (self, research, run_workflow, /crosstalk) with [AGYIS-ROLE: <role>] Turn-0 pinning instead of custom agent definitions."
     },
     {
       "name": "storage-ops",

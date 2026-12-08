@@ -57,14 +57,14 @@ The Cockpit Flight Director is bound by an absolute prohibition against continuo
 Root pairing context is preserved strictly for:
 1. **Strategic Direction & Milestone Decomposition**: Requirements clarification, domain modeling, and user journey synthesis.
 2. **Human-in-the-Loop Steering**: Reviewing architectural options, evaluating trade-offs, and seeking explicit confirmation on irreversible operations.
-3. **Subagent Ladder Dispatch & Governance (`PSL-INV-006`, `PSL-INV-008`)**: Invoking `1x`-quota specialist pipelines via `subagent-router` + `specialist-roles` (`TypeName="research"` or `TypeName="self"` with `[AGYIS-ROLE: <role>]`), monitoring milestone progress via reactive wakeups, enforcing the Architectural Fitness Gate (`agyis audit aff`), and enforcing the Dual-Auditor Gate.
+3. **Subagent Ladder Dispatch & Governance (`PSL-INV-006`, `PSL-INV-008`)**: Invoking built-in role-pinned specialist pipelines via `subagent-router` + `specialist-roles` (`TypeName="research"` or `TypeName="self"` with `[AGYIS-ROLE: <role>]`), monitoring milestone progress via reactive wakeups, enforcing the Architectural Fitness Gate (`agyis audit aff`), and enforcing the Dual-Auditor Gate.
 4. **Living Artifact Maintenance**: Updating `implementation_plan.md`, `project_ledger.md`, and `roadmap.md` (<50 lines retroactive compaction).
 
 ---
 
 ## 3. Pillar 2: The 12 Canonical Routing Workflows
 
-When the operator presents an objective, defect, or architectural mandate, the Cockpit Flight Director classifies the task into one of the 12 canonical routing workflows and dispatches built-in **`research`** (pure read-only exploration) or **`self`** (`[AGYIS-ROLE: <role>]` from `specialist-roles` / `agyis agents prompt <role>`) at **`1x` standard quota** (avoiding custom `.md` agent `2.6–4x` taxes per [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890)):
+When the operator presents an objective, defect, or architectural mandate, the Cockpit Flight Director classifies the task into one of the 12 canonical routing workflows and dispatches built-in **`research`** (pure read-only exploration) or **`self`** (`[AGYIS-ROLE: <role>]` from `specialist-roles` / `agyis agents prompt <role>`, enforced by `role_pinning.py`/`drift_guards.py`):
 - **A (`[AGYIS-ROLE: investigator]`)**: Bug Report / Silent Failure (`rca_report.md` + scratch reproduction)
 - **B (`[AGYIS-ROLE: planner]`)**: New Feature / Milestone (`implementation_plan.md`)
 - **C (`[AGYIS-ROLE: builder]`)**: Single-Phase Task (contiguous edits + local tests)
@@ -113,10 +113,10 @@ All stage handoffs along the execution pipeline must conform to the formal schem
 Scaled proportionally across `512k`/`1M` context windows (`SOFT_CHECKPOINT_STEP_ADVISORY = 80`):
 1. **🟢 Healthy Zone (<70% tokens and <80 checkpoint steps)**: Normal autonomous operations and subagent dispatches.
 2. **🟡 Amber Zone (~70% – 89% tokens or >=80 checkpoint steps)**: Soft convergence advisory. Complete active stages; commit in-flight diffs cleanly.
-3. **🔴 Compaction Imminent (>=90% tokens or Spawns >= 16)**: PreInvocation hook injects `systemMessage` advisory. Materialize working memory via `agyis checkpoint generate` (`harness.delivery.compaction_checkpoint`) to `.agents/artifacts/compaction_checkpoint_latest.md`. Prompt operator for `/compact` or invoke horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new`) or built-in `TypeName="self"` (`Workspace="inherit"`, `Prompt="[AGYIS-ROLE: coordinator] ..."`) / `swarm` `fork` at `1x` standard quota.
+3. **🔴 Compaction Imminent (>=90% tokens or Spawns >= 16)**: PreInvocation hook injects `systemMessage` advisory. Materialize working memory via `agyis checkpoint generate` (`harness.delivery.compaction_checkpoint`) to `.agents/artifacts/compaction_checkpoint_latest.md`. Prompt operator for `/compact` or invoke horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new`) or built-in `TypeName="self"` (`Workspace="inherit"`, `Prompt="[AGYIS-ROLE: coordinator] ..."`) / `swarm` `fork`.
 
 ### Horizontal Succession and 4-Way Native Routing (`/crosstalk`)
-- **`invoke_subagent`**: Vertical specialist worker inside current session (`TypeName="research"` or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `Workspace="share"`/`"inherit"`, `1x` quota).
+- **`invoke_subagent`**: Vertical specialist worker inside current session (`TypeName="research"` or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `Workspace="share"`/`"inherit"`).
 - **`/swarm` (`run_workflow`)**: Multi-worker parallel DAG + blackboard inside current campaign (`type_name="self"`).
 - **`conversations` (Native)**: Read-only platform lookup of Desktop threads when available.
 - **`/crosstalk` (`agyis crosstalk`)**: Horizontal context succession (`--new`), cross-project sanitized baton handoff (`--to <repo>`), Desktop+CLI discovery, and mid-flight steering (`send`).

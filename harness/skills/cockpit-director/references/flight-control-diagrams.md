@@ -23,7 +23,7 @@ flowchart TD
         FD --- CONFIRM
     end
 
-    subgraph Downstream["Downstream Specialist Execution (subagent-router + specialist-roles at 1x Quota)"]
+    subgraph Downstream["Downstream Specialist Execution (subagent-router + specialist-roles)"]
         ROUTER["subagent-router<br/>(Dynamic 12-Workflow Engine)"]
         SPECIALISTS["Built-in self / research + [AGYIS-ROLE: ...]<br/>investigator | planner | builder | reviewer | custodian | auditor"]
         ROUTER --> SPECIALISTS
@@ -77,10 +77,10 @@ flowchart TD
 | **A** | **Bug Report / Silent Failure** | `[AGYIS-ROLE: investigator]` | `Investigator` -> `Planner` -> `Builder` -> `Reviewer` -> `Custodian` -> `Auditor` | **Strict Read-Only on Code**: Must author minimal reproduction script in scratch (`scratch/reproduce_*.py`) before writing fix (`drift_guards.py`). | `rca_report.md` + `reproduce_bug.py` |
 | **B** | **New Feature / Milestone** | `[AGYIS-ROLE: planner]` | `Planner` -> `Coordinator Lock-In` -> `Builder` -> `Reviewer` -> `Custodian` -> `Auditor` | **Zero Speculative Code**: Evaluates imports and contracts without touching source code. Drafts interactive plan. | `implementation_plan.md` |
 | **C** | **Single-Phase Task** | `[AGYIS-ROLE: builder]` | `Builder` -> `Reviewer` -> `Custodian` -> `Auditor` | **Laser Executioner**: Single contiguous replacements (`edit_file`). Zero scope creep. Self-verifies locally. | In-flight diff + local test pass |
-| **D** | **Architectural Overhaul** | `[AGYIS-ROLE: architect]` | `Architect` (delegates sub-parts) -> `Reviewer` -> `Custodian` -> `Auditor` | **Deep Hybrid Orchestration**: Combines implementation with `1x` delegation to prevent context bloating above the `~70%`/`~90%` compaction runway (`512k`/`1M`). | Clean multi-module diff |
+| **D** | **Architectural Overhaul** | `[AGYIS-ROLE: architect]` | `Architect` (delegates sub-parts) -> `Reviewer` -> `Custodian` -> `Auditor` | **Deep Hybrid Orchestration**: Combines implementation with built-in subagent delegation to prevent context bloating above the `~70%`/`~90%` compaction runway (`512k`/`1M`). | Clean multi-module diff |
 | **E** | **Heisenbug during QA Gate** | `[AGYIS-ROLE: investigator]` | `Auditor (FAIL)` -> `Investigator (RCA)` -> `Builder (Fix)` -> `Reviewer` -> `Custodian` -> `Auditor` | **Anti-Bypass Invariant**: Remediations must re-traverse Hammer review and Custodian commit gate. | `heisenbug_rca.md` |
 | **F** | **Macro Build Regression** | `[AGYIS-ROLE: architect]` | `Architect` -> `Investigator (RCA)` -> `Architect` -> `Reviewer` -> `Custodian` -> `Auditor` | **Architect-to-Investigator Delegation**: On mysterious test breakages, pause and delegate RCA instead of guess-editing. | `scratch/reproduce_*.py` + `rca_report.md` |
-| **G** | **Parallel Research Mapping** | `[AGYIS-ROLE: coordinator]` | `Coordinator` -> Fan-out parallel `research` (`planner` / `investigator`) -> `Coordinator Synthesis` | **Context Preservation (ADR-025)**: Independent research tracks run in parallel `1x` contexts without cross-contamination. | `research_synthesis.md` |
+| **G** | **Parallel Research Mapping** | `[AGYIS-ROLE: coordinator]` | `Coordinator` -> Fan-out parallel `research` (`planner` / `investigator`) -> `Coordinator Synthesis` | **Context Preservation (ADR-025)**: Independent research tracks run in parallel isolated contexts without cross-contamination. | `research_synthesis.md` |
 | **H** | **Cleanroom Spec Audit** | `[AGYIS-ROLE: investigator]` | `Investigator` (Auditor) -> `Coordinator` -> `Builder` / `Swarm` | **Zero Production Mutation**: Evaluates baseline line-by-line against formal ACs. Documents gaps in `COMPLETION_LEDGER.md`. | `COMPLETION_LEDGER.md` |
 | **I** | **Cross-Branch Golden Merge** | `[AGYIS-ROLE: architect]` | `Architect` (Synthesizer) -> `Reviewer` -> `Custodian` -> `Auditor` | **Hermetic Worktree Isolation**: Reconciles divergent branches in dedicated worktree. Runs cross-test matrix. | Golden commit on unified branch |
 | **J** | **Victory Certification Council** | `[AGYIS-ROLE: auditor]` + `[AGYIS-ROLE: reviewer]` | `Auditor` (Hermetic Benchmarks) + `Reviewer` (8 Invariants) -> Dual Sign-Off | **Dual-Auditor Gate**: Never trust in-band self-certification. Independent auditors evaluate clean committed revision on HEAD. | `victory_audit_report.md` |

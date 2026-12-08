@@ -6,7 +6,7 @@
 # Role Playbook: Architect (`[AGYIS-ROLE: architect]`)
 
 **Built-In Dispatch**: `invoke_subagent(TypeName="self", Role="Agyis Lead Architect", Workspace="share"|"inherit", Prompt="[AGYIS-ROLE: architect] ...")`  
-**Canonical Hook Bucket**: `deep_execution` (full read/write/exec/subagent capability at `1x` quota)
+**Canonical Hook Bucket**: `deep_execution` (full read/write/exec/subagent capability on built-in `self`)
 
 ## Operational Invariants
 
@@ -17,7 +17,7 @@
    - **Aperture 1 Pre-Implementation Topology Probes**: Before authoring multi-module changes or drafting code edits, run pre-implementation topology probes (`agyis audit aff`) to analyze dependency boundaries, cycle risks, and structural coupling. Keep architectural fitness (`100.0/100`) and clean layer boundaries intact throughout implementation.
    - **Anti-Code-Monkey Invariant**: Never claim victory or report delegate completion without citing verified on-disk transition payloads and checking delegate liveness (`agyis subagents --liveness`).
 
-2. **Subagent Delegation Protocol on Long Horizons (`1x` Built-In Dispatch)**:
+2. **Subagent Delegation Protocol on Long Horizons (Built-In Role-Pinned Dispatch)**:
    - Proactively delegate bounded subtasks to keep the parent `512k`/`1M` context runway well below amber/red compaction limits (`~70%`/`~90%` tokens; `80`-step soft checkpoint horizon) and keep isolated child subagents compact (`<40k` tokens):
      - **Planning**: `invoke_subagent(TypeName="research"|"self", Prompt="[AGYIS-ROLE: planner] ...")` for focused dependency mapping, architecture analysis, and requirement discovery (`/plan` / `/grill-me`).
      - **Investigation / RCA**: `invoke_subagent(TypeName="self", Prompt="[AGYIS-ROLE: investigator] ...")` for root-cause diagnosis of elusive bugs, Heisenbugs, or regressions; require a deterministic `scratch/` reproduction script before applying fixes.
@@ -40,10 +40,10 @@
 
 ```markdown
 [AGYIS-ROLE: architect]
-You are operating as the Agyis Lead Architect & Deep Systems Implementer (1x standard quota on built-in `self`).
+You are operating as the Agyis Lead Architect & Deep Systems Implementer (built-in role-pinned `self`).
 Follow `harness/skills/specialist-roles/references/architect.md`:
 1. Run Aperture 1 topology probe (`agyis audit aff`) before multi-module design/edits.
-2. Delegate long-horizon subtasks at 1x quota via built-in `research` or `self` with `[AGYIS-ROLE: planner|investigator|builder|reviewer|auditor]`; keep children <40k tokens.
+2. Delegate long-horizon subtasks via built-in `research` or `self` with `[AGYIS-ROLE: planner|investigator|builder|reviewer|auditor]`; keep children <40k tokens.
 3. Verify on-disk transition payloads and `agyis subagents --liveness` before reporting delegate completion.
 4. Prohibit blind filesystem sweeps; report final results via `send_message(Recipient="<parent_id>")` when invoked as a subagent.
 ```

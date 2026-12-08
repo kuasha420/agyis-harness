@@ -44,9 +44,12 @@ from harness.discovery_manifest import (
 from harness.discovery_subpkg import (
     build_js_file_runner_cmd,
     find_python_src_subpkg_tests,
+    read_pyproject_pytest_testpaths,
     resolve_nested_js_test_command,
     resolve_nested_node_fallback,
+    resolve_python_fallback_cmd,
     resolve_python_test_cmd,
+    resolve_python_testpaths_candidates,
 )
 
 
@@ -363,6 +366,195 @@ def _discover_cargo_workspace(root: Path) -> Tuple[Optional[str], bool, Dict[str
     return None, False, {}
 
 
+def _resolve_level2_structural(
+    root: Path,
+    files: List[str],
+    py_testpaths: List[str],
+    pkg_data: Optional[Dict[str, Any]],
+    cargo_cmd: str,
+    mode: str,
+    pkg: Optional[str],
+) -> Optional[ResolvedTests]:
+    """Resolve Level 2 structural heuristic test mappings for modified files."""
+    matched_test_files: Set[str] = set()
+    for f in files:
+        p = Path(f)
+        if is_test_file_path(f):
+            if (root / f).is_file():
+                matched_test_files.add(f)
+            continue
+
+        stem, suffix = p.stem, p.suffix
+        candidates: List[Path] = [
+            p.parent / f"{stem}.test{suffix}",
+            p.parent / f"{stem}.spec{suffix}",
+            p.parent / f"test_{stem}{suffix}",
+            p.parent / "__tests__" / f"{stem}.test{suffix}",
+        ]
+        if p.parts and p.parts[0] == "src":
+            rel_dir = Path(*p.parts[1:-1]) if len(p.parts) > 2 else Path(".")
+            candidates.extend([
+                Path("tests") / rel_dir / f"test_{stem}{suffix}",
+                Path("tests") / rel_dir / f"{stem}.test{suffix}",
+                Path("tests") / rel_dir / f"{stem}.spec{suffix}",
+                Path("tests") / f"test_{stem}{suffix}",
+            ])
+        elif p.parts and p.parts[0] == "harness":
+            candidates.append(Path("tests") / f"test_{stem}.py")
+        else:
+            candidates.extend([
+                Path("tests") / p.parent / f"test_{stem}{suffix}",
+                Path("tests") / f"test_{stem}{suffix}",
+                Path("tests") / f"{stem}.test{suffix}",
+            ])
+
+        extra_exact, subpkg_cands = find_python_src_subpkg_tests(root, f)
+        candidates.extend(extra_exact)
+        candidates.extend(resolve_python_testpaths_candidates(root, f, py_testpaths))
+
+        file_matched = False
+        for cand in candidates:
+            if (root / cand).is_file():
+                matched_test_files.add(cand.as_posix())
+                file_matched = True
+
+        if not file_matched:
+            for cand in subpkg_cands:
+                if (root / cand).is_file():
+                    matched_test_files.add(cand.as_posix())
+
+    if not matched_test_files:
+        return None
+
+    sorted_tests = sorted(matched_test_files)
+    quoted_tests = " ".join(shlex.quote(t) for t in sorted_tests)
+    resolved_cwd: Optional[str] = None
+    resolved_pkg: Optional[str] = pkg
+    if any(t.endswith(".py") for t in sorted_tests):
+        cmd = resolve_python_test_cmd(root, quoted_tests)
+    elif any(t.endswith((".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs")) for t in sorted_tests):
+        cmd, resolved_cwd, nested_pkg = resolve_nested_js_test_command(root, sorted_tests, pkg_data)
+        resolved_pkg = pkg or nested_pkg
+    elif any(t.endswith(".rs") for t in sorted_tests):
+        cmd = f"{cargo_cmd} {quoted_tests}"
+    elif any(t.endswith(".go") for t in sorted_tests):
+        cmd = f"go test {quoted_tests}"
+    else:
+        cmd = f"python3 -m unittest {quoted_tests}"
+
+    return ResolvedTests(
+        runner_cmd=cmd, test_files=sorted_tests, source_files=files,
+        tier=2, tier_name="structural", scope=mode, package=resolved_pkg,
+        cwd=resolved_cwd,
+    )
+
+
+def _resolve_level3_fallback(
+    root: Path,
+    files: List[str],
+    rust_files: List[str],
+    py_testpaths: List[str],
+    pkg_data: Optional[Dict[str, Any]],
+    mode: str,
+    pkg: Optional[str],
+) -> ResolvedTests:
+    """Resolve Level 3 enclosing directory, language-aware Python, or project-level fallback."""
+    nested_fb = resolve_nested_node_fallback(root, files)
+    if nested_fb is not None:
+        fb_cmd, fb_cwd, fb_pkg = nested_fb
+        return ResolvedTests(
+            runner_cmd=fb_cmd, test_files=[], source_files=files,
+            tier=3, tier_name="fallback", scope=mode, package=fb_pkg, cwd=fb_cwd,
+        )
+
+    fallback_tests: Set[str] = set()
+    seen_dirs: Set[Path] = set()
+    for f in files:
+        p = Path(f)
+        dirs_to_check: List[Path] = []
+        if p.parts and p.parts[0] == "src":
+            rel_dir = Path(*p.parts[1:-1]) if len(p.parts) > 2 else Path(".")
+            dirs_to_check.append(root / "tests" / rel_dir)
+            if len(p.parts) >= 4:
+                dirs_to_check.append(root / "tests" / Path(*p.parts[2:-1]))
+        dirs_to_check.extend([root / p.parent, root / p.parent / "__tests__"])
+        if p.suffix.lower() in (".py", ".pyi"):
+            dirs_to_check.append(root / p.parent / "tests")
+            dirs_to_check.extend(root / tp for tp in py_testpaths)
+        for d in dirs_to_check:
+            if d in seen_dirs or not d.is_dir():
+                continue
+            seen_dirs.add(d)
+            try:
+                for item in d.iterdir():
+                    if item.is_file() and is_test_file_path(item.as_posix()):
+                        fallback_tests.add(item.relative_to(root).as_posix())
+            except OSError:
+                pass
+
+    if fallback_tests:
+        sorted_fallback = sorted(fallback_tests)
+        quoted_fallback = " ".join(shlex.quote(t) for t in sorted_fallback)
+        resolved_cwd = None
+        resolved_pkg = pkg
+        if any(t.endswith(".py") for t in sorted_fallback):
+            cmd = resolve_python_test_cmd(root, quoted_fallback)
+        else:
+            cmd, resolved_cwd, nested_pkg = resolve_nested_js_test_command(root, sorted_fallback, pkg_data)
+            resolved_pkg = pkg or nested_pkg
+        return ResolvedTests(
+            runner_cmd=cmd, test_files=sorted_fallback, source_files=files,
+            tier=3, tier_name="fallback", scope=mode, package=resolved_pkg,
+            cwd=resolved_cwd,
+        )
+
+    if not rust_files and all(Path(f).suffix.lower() in (".py", ".pyi") for f in files):
+        py_cmd = resolve_python_fallback_cmd(root, py_testpaths)
+        if py_cmd:
+            return ResolvedTests(
+                runner_cmd=py_cmd, test_files=[], source_files=files,
+                tier=3, tier_name="fallback", scope=mode, package=pkg,
+            )
+
+    runner = detect_project_test_runner(root)
+    if not runner:
+        runner = "" if has_non_python_test_surface(root) else "python3 -m unittest discover -s tests"
+    return ResolvedTests(
+        runner_cmd=runner, test_files=[], source_files=files,
+        tier=3, tier_name="fallback", scope=mode, package=pkg,
+    )
+
+
+def _build_cargo_test_cmd(
+    cargo_rel: Optional[str],
+    is_cargo_ws: bool,
+    matched_cargo_pkg: Optional[str],
+    rust_files: List[str],
+    cargo_members: Dict[str, str],
+) -> str:
+    """Construct targeted or workspace-wide `cargo test` command for Cargo manifests."""
+    cargo_manifest_arg = f" --manifest-path {cargo_rel}" if (cargo_rel and cargo_rel != "Cargo.toml") else ""
+    if cargo_rel is None or not is_cargo_ws:
+        return f"cargo test{cargo_manifest_arg}"
+    if matched_cargo_pkg:
+        return f"cargo test{cargo_manifest_arg} -p {shlex.quote(matched_cargo_pkg)}"
+    touched_crates: Set[str] = set()
+    has_workspace_wide_rust = False
+    for rf in rust_files:
+        matched_member = next(
+            (cname for mrel, cname in cargo_members.items() if rf.startswith(f"{mrel}/")),
+            None,
+        )
+        if matched_member:
+            touched_crates.add(matched_member)
+        else:
+            has_workspace_wide_rust = True
+    if touched_crates and not has_workspace_wide_rust:
+        pkg_flags = " ".join(f"-p {shlex.quote(c)}" for c in sorted(touched_crates))
+        return f"cargo test{cargo_manifest_arg} {pkg_flags}"
+    return f"cargo test{cargo_manifest_arg} --workspace"
+
+
 def resolve_affected_tests(
     repo_root: Union[Path, str, None] = None,
     modified_files: Optional[List[str]] = None,
@@ -433,29 +625,7 @@ def resolve_affected_tests(
     pm_exec = pm_exec_prefix(resolve_node_package_manager(root, pkg_data)) if (package_json.is_file() or has_node_lock) else ""
 
     has_cargo = cargo_rel is not None
-    cargo_manifest_arg = f" --manifest-path {cargo_rel}" if (cargo_rel and cargo_rel != "Cargo.toml") else ""
-    if has_cargo and is_cargo_ws:
-        if matched_cargo_pkg:
-            cargo_cmd = f"cargo test{cargo_manifest_arg} -p {shlex.quote(matched_cargo_pkg)}"
-        else:
-            touched_crates: Set[str] = set()
-            has_workspace_wide_rust = False
-            for rf in rust_files:
-                matched_member = next(
-                    (cname for mrel, cname in cargo_members.items() if rf.startswith(f"{mrel}/")),
-                    None,
-                )
-                if matched_member:
-                    touched_crates.add(matched_member)
-                else:
-                    has_workspace_wide_rust = True
-            if touched_crates and not has_workspace_wide_rust:
-                pkg_flags = " ".join(f"-p {shlex.quote(c)}" for c in sorted(touched_crates))
-                cargo_cmd = f"cargo test{cargo_manifest_arg} {pkg_flags}"
-            else:
-                cargo_cmd = f"cargo test{cargo_manifest_arg} --workspace"
-    else:
-        cargo_cmd = f"cargo test{cargo_manifest_arg}"
+    cargo_cmd = _build_cargo_test_cmd(cargo_rel, is_cargo_ws, matched_cargo_pkg, rust_files, cargo_members)
 
     level1 = _resolve_native_js_rust_tests(
         root, files, js_ts_files, rust_files, pm_exec, cargo_cmd,
@@ -464,127 +634,12 @@ def resolve_affected_tests(
     if level1 is not None:
         return level1
 
-    # Level 2: Structural heuristic mapping
-    matched_test_files: Set[str] = set()
-    for f in files:
-        p = Path(f)
-        if is_test_file_path(f):
-            if (root / f).is_file():
-                matched_test_files.add(f)
-            continue
+    py_testpaths = read_pyproject_pytest_testpaths(root)
+    level2 = _resolve_level2_structural(root, files, py_testpaths, pkg_data, cargo_cmd, mode, pkg)
+    if level2 is not None:
+        return level2
 
-        stem, suffix = p.stem, p.suffix
-        candidates: List[Path] = [
-            p.parent / f"{stem}.test{suffix}",
-            p.parent / f"{stem}.spec{suffix}",
-            p.parent / f"test_{stem}{suffix}",
-            p.parent / "__tests__" / f"{stem}.test{suffix}",
-        ]
-        if p.parts and p.parts[0] == "src":
-            rel_dir = Path(*p.parts[1:-1]) if len(p.parts) > 2 else Path(".")
-            candidates.extend([
-                Path("tests") / rel_dir / f"test_{stem}{suffix}",
-                Path("tests") / rel_dir / f"{stem}.test{suffix}",
-                Path("tests") / rel_dir / f"{stem}.spec{suffix}",
-                Path("tests") / f"test_{stem}{suffix}",
-            ])
-        elif p.parts and p.parts[0] == "harness":
-            candidates.append(Path("tests") / f"test_{stem}.py")
-        else:
-            candidates.extend([
-                Path("tests") / p.parent / f"test_{stem}{suffix}",
-                Path("tests") / f"test_{stem}{suffix}",
-                Path("tests") / f"{stem}.test{suffix}",
-            ])
-
-        extra_exact, subpkg_cands = find_python_src_subpkg_tests(root, f)
-        candidates.extend(extra_exact)
-
-        file_matched = False
-        for cand in candidates:
-            if (root / cand).is_file():
-                matched_test_files.add(cand.as_posix())
-                file_matched = True
-
-        if not file_matched:
-            for cand in subpkg_cands:
-                if (root / cand).is_file():
-                    matched_test_files.add(cand.as_posix())
-
-    if matched_test_files:
-        sorted_tests = sorted(matched_test_files)
-        quoted_tests = " ".join(shlex.quote(t) for t in sorted_tests)
-        resolved_cwd: Optional[str] = None
-        resolved_pkg: Optional[str] = pkg
-        if any(t.endswith(".py") for t in sorted_tests):
-            cmd = resolve_python_test_cmd(root, quoted_tests)
-        elif any(t.endswith((".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs")) for t in sorted_tests):
-            cmd, resolved_cwd, nested_pkg = resolve_nested_js_test_command(root, sorted_tests, pkg_data)
-            resolved_pkg = pkg or nested_pkg
-        elif any(t.endswith(".rs") for t in sorted_tests):
-            cmd = f"{cargo_cmd} {quoted_tests}"
-        elif any(t.endswith(".go") for t in sorted_tests):
-            cmd = f"go test {quoted_tests}"
-        else:
-            cmd = f"python3 -m unittest {quoted_tests}"
-
-        return ResolvedTests(
-            runner_cmd=cmd, test_files=sorted_tests, source_files=files,
-            tier=2, tier_name="structural", scope=mode, package=resolved_pkg,
-            cwd=resolved_cwd,
-        )
-
-    # Level 3: Enclosing directory / package scope fallback
-    nested_fb = resolve_nested_node_fallback(root, files)
-    if nested_fb is not None:
-        fb_cmd, fb_cwd, fb_pkg = nested_fb
-        return ResolvedTests(
-            runner_cmd=fb_cmd, test_files=[], source_files=files,
-            tier=3, tier_name="fallback", scope=mode, package=fb_pkg, cwd=fb_cwd,
-        )
-
-    fallback_tests: Set[str] = set()
-    for f in files:
-        p = Path(f)
-        dirs_to_check: List[Path] = []
-        if p.parts and p.parts[0] == "src":
-            rel_dir = Path(*p.parts[1:-1]) if len(p.parts) > 2 else Path(".")
-            dirs_to_check.append(root / "tests" / rel_dir)
-            if len(p.parts) >= 4:
-                dirs_to_check.append(root / "tests" / Path(*p.parts[2:-1]))
-        dirs_to_check.extend([root / p.parent, root / p.parent / "__tests__"])
-        for d in dirs_to_check:
-            if d.is_dir():
-                try:
-                    for item in d.iterdir():
-                        if item.is_file() and is_test_file_path(item.as_posix()):
-                            fallback_tests.add(item.relative_to(root).as_posix())
-                except OSError:
-                    pass
-
-    if fallback_tests:
-        sorted_fallback = sorted(fallback_tests)
-        quoted_fallback = " ".join(shlex.quote(t) for t in sorted_fallback)
-        resolved_cwd = None
-        resolved_pkg = pkg
-        if any(t.endswith(".py") for t in sorted_fallback):
-            cmd = resolve_python_test_cmd(root, quoted_fallback)
-        else:
-            cmd, resolved_cwd, nested_pkg = resolve_nested_js_test_command(root, sorted_fallback, pkg_data)
-            resolved_pkg = pkg or nested_pkg
-        return ResolvedTests(
-            runner_cmd=cmd, test_files=sorted_fallback, source_files=files,
-            tier=3, tier_name="fallback", scope=mode, package=resolved_pkg,
-            cwd=resolved_cwd,
-        )
-
-    runner = detect_project_test_runner(root)
-    if not runner:
-        runner = "" if has_non_python_test_surface(root) else "python3 -m unittest discover -s tests"
-    return ResolvedTests(
-        runner_cmd=runner, test_files=[], source_files=files,
-        tier=3, tier_name="fallback", scope=mode, package=pkg,
-    )
+    return _resolve_level3_fallback(root, files, rust_files, py_testpaths, pkg_data, mode, pkg)
 
 
 def is_non_interactive_context() -> bool:

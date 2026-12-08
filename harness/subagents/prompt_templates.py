@@ -4,12 +4,13 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Zero-Custom-Agent Specialist Role Playbooks & Turn-0 Prompt Templates.
+Built-In Role-Pinned Specialist Playbooks & Turn-0 Prompt Templates.
 
-Replaces quota-heavy (`2.6x-4x`, `antigravity-cli#1890`) custom `.md` agent
-definitions with deterministic `1x` standard-quota dispatch templates targeting
-Antigravity built-in `TypeName="self"` or `TypeName="research"` alongside
-`[AGYIS-ROLE: <role>]` markers and `harness/skills/specialist-roles/`.
+Replaces custom `.md` agent definitions with deterministic role-pinned dispatch
+templates targeting Antigravity built-in `TypeName="self"` or `TypeName="research"`
+alongside `[AGYIS-ROLE: <role>]` markers and `harness/skills/specialist-roles/`,
+eliminating `.agents/agents/*.md` sync drift while preserving `v2.34+`–`v2.38+`
+tool compatibility and progressive disclosure.
 """
 
 from __future__ import annotations
@@ -245,7 +246,7 @@ def recommend_builtin_typename(role: str, *, pure_readonly: bool = False) -> str
     """
     Recommend the built-in Antigravity `TypeName` (`"research"` or `"self"`).
 
-    NEVER returns legacy quota-burning custom `agyis_*` agent names (`antigravity-cli#1890`).
+    NEVER returns legacy custom `agyis_*` agent names.
     Returns `"research"` strictly for pure read-only exploration; `"self"` for all execution,
     command-running, artifact-writing, or delegating specialist roles.
     """
@@ -288,7 +289,7 @@ def build_role_subagent_prompt(
     builtin_typename: Optional[str] = None,
 ) -> str:
     """
-    Build a Turn-0 `[AGYIS-ROLE: <role>]` subagent dispatch prompt running at `1x` standard quota.
+    Build a Turn-0 `[AGYIS-ROLE: <role>]` subagent dispatch prompt for built-in `self` / `research`.
 
     Injects:
     - Turn-0 `[AGYIS-ROLE: <role>]` header for `role_pinning` & `role_lineage` enforcement
@@ -301,7 +302,7 @@ def build_role_subagent_prompt(
     typename = (builtin_typename or recommend_builtin_typename(playbook.role, pure_readonly=pure_readonly)).strip()
     if typename not in ("self", "research"):
         raise ValueError(
-            f"Unsupported built-in TypeName '{typename}': only built-in 'self' or 'research' are permitted (1x quota)."
+            f"Unsupported built-in TypeName '{typename}': only built-in 'self' or 'research' are permitted."
         )
 
     eff_skill = (skill_ref or playbook.skill_ref).strip()
@@ -319,7 +320,7 @@ def build_role_subagent_prompt(
     return (
         f"[AGYIS-ROLE: {playbook.role}]\n"
         f"You are operating as `{playbook.role}` ({playbook.title} — {playbook.stage}) "
-        f"on built-in `TypeName=\"{typename}\"` (1x standard quota; `run_workflow` fan-outs use `type_name=\"self\"`).\n\n"
+        f"on built-in `TypeName=\"{typename}\"` (`run_workflow` fan-outs use `type_name=\"self\"`).\n\n"
         f"## Skill Playbook\n"
         f"- Primary Skill: `{SKILL_ROOT_REF}`\n"
         f"- Role Reference: `{eff_skill}` (read if specialized playbook nuance is required)\n\n"

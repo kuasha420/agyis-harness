@@ -661,17 +661,32 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
                 f"website/index.html claims {claimed:,} tests != live {live_tests:,}",
             )
 
-    def test_hero_quota_notice_and_discussion_links(self) -> None:
+    def test_hero_architecture_notice_and_cta_links(self) -> None:
         index_text = (WEBSITE_DIR / "index.html").read_text(encoding="utf-8")
         styles_text = (WEBSITE_DIR / "styles.css").read_text(encoding="utf-8")
 
         self.assertIn('class="hero-notice"', index_text)
-        self.assertIn("1x Quota Notice", index_text)
         self.assertIn('class="btn-secondary"', index_text)
-        self.assertIn("https://github.com/kuasha420/agyis-harness/discussions/126", index_text)
-        self.assertIn("https://github.com/google-antigravity/antigravity-cli/issues/1890", index_text)
+        self.assertIn("Role-Pinned Architecture", index_text)
+        self.assertIn("./cognitive/", index_text)
         self.assertIn(".hero-notice {", styles_text)
         self.assertIn(".btn-secondary {", styles_text)
+
+        target_files = (
+            WEBSITE_DIR / "index.html",
+            WEBSITE_DIR / "cognitive" / "index.html",
+            WEBSITE_DIR / "cognitive" / "cognitive.js",
+            WEBSITE_DIR / "hud-re" / "hud-re.js",
+        )
+        stale_markers = ("1x Quota", "1x Standard", "2.6–4x", "2.6-4x")
+        for fpath in target_files:
+            content = fpath.read_text(encoding="utf-8")
+            for marker in stale_markers:
+                self.assertNotIn(
+                    marker.lower(),
+                    content.lower(),
+                    f"Stale custom-agent quota marker {marker!r} found in {fpath.relative_to(REPO_ROOT)}",
+                )
 
 
 if __name__ == "__main__":

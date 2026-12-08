@@ -13,7 +13,7 @@ description: >-
 
 # Native Cross-Conversation & Horizontal Succession Protocol (`/crosstalk`)
 
-`/crosstalk` (`agyis crosstalk`) bridges top-level Antigravity conversations across **Desktop (`antigravity`)**, **CLI (`antigravity-cli`)**, and **registered workspace projects** (`<config_dir>/projects/*.json`). It replaces ad-hoc context restarts and fragile cross-thread recursion with sanitized baton handoffs, read-only SQLite + live RPC discovery, and surface-adaptive UX (while intra-session child roles run at `1x` standard quota via built-in `research`/`self` + `[AGYIS-ROLE: <role>]`).
+`/crosstalk` (`agyis crosstalk`) bridges top-level Antigravity conversations across **Desktop (`antigravity`)**, **CLI (`antigravity-cli`)**, and **registered workspace projects** (`<config_dir>/projects/*.json`). It replaces ad-hoc context restarts and fragile cross-thread recursion with sanitized baton handoffs, read-only SQLite + live RPC discovery, and surface-adaptive UX (while intra-session child roles run via built-in `research`/`self` + `[AGYIS-ROLE: <role>]`).
 
 ## Table of Contents
 1. [Intent Inference and Trigger Modes](#1-intent-inference-and-trigger-modes)
@@ -113,7 +113,7 @@ When crossing projects, crossing visibility boundaries (`Private -> OSS`), start
 
 | Primitive | Scope & Workspace | Topology & State Transfer | Best Used For |
 | :--- | :--- | :--- | :--- |
-| **`invoke_subagent`** | Vertical child inside current session | Built-in `self` or `research` with `[AGYIS-ROLE: <role>]` Turn-0 tag (`1x` standard quota; `Workspace="share"` or `"inherit"`); returns via `send_message` | Single bounded specialist task (RCA, plan, laser edit, diff review, QA) |
+| **`invoke_subagent`** | Vertical child inside current session | Built-in `self` or `research` with `[AGYIS-ROLE: <role>]` Turn-0 tag (`Workspace="share"` or `"inherit"`); returns via `send_message` | Single bounded specialist task (RCA, plan, laser edit, diff review, QA) |
 | **`/swarm` (`swarm` / `run_workflow`)** | Multi-worker DAG inside current campaign | Blackboard files + `post_message` / `swarm_wait` + `share`/`branch` worktrees | Parallel workstreams, tournament boosts (`/boost`), coordinated multi-file builds |
 | **`conversations` (Native)** | Platform read-only thread tool | Direct native Antigravity lookup when available inside Desktop host | Quick native read of a known thread inside Desktop UI without CLI hop |
 | **`/crosstalk` (`agyis crosstalk`)** | Top-level peer threads across Desktop, CLI, and **multiple repos** | `[CROSSTALK-V1]` envelope + sanitized `.agents/artifacts/crosstalk/` baton + `SessionStart` boot | Cross-project bridges, horizontal context succession (`--new`), Desktop/CLI cross-surface discovery & steering |

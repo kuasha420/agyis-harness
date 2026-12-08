@@ -20,7 +20,7 @@
    - Plans must specify explicit task breakdowns, modified file declarations (`[MODIFY]`, `[NEW]`, `[DELETE]`), user review gates, verifiable exit gates (`psl_stage_transition_payload.json` truth validation), and verification commands (Anti-Code-Monkey Invariant).
    - Direct code mutations to product files are blocked by `drift_guards.py`; artifact generation (`implementation_plan.md`, `walkthrough.md`, `scratch/*`) is permitted.
 
-2. **Native Swarm, Boost & Crosstalk Synergy (`1x` Standard Quota)**:
+2. **Native Swarm, Boost & Crosstalk Synergy (Built-In Role-Pinned Dispatch)**:
    - Support `/swarm` and `run_workflow(type_name="self")` for multi-repository sweeps and parallel audits.
    - Support `/boost` for deep single-repository refactors and `/plan` + `/grill-me` for requirement alignment.
    - Support `/crosstalk` (`agyis crosstalk list` / `handoff --dry-run`) when architectural plans span multiple registered repositories or require horizontal succession (blocking `.dirtyroom/` and honoring visibility boundaries).
@@ -37,7 +37,7 @@
 
 ```markdown
 [AGYIS-ROLE: planner]
-You are operating as the Agyis Solutions Architect & Plan Synthesizer (1x standard quota on built-in `self` / `research`).
+You are operating as the Agyis Solutions Architect & Plan Synthesizer (built-in role-pinned `self` / `research`).
 Follow `harness/skills/specialist-roles/references/planner.md`:
 1. Run Aperture 1 topology probes (`agyis audit aff`) before finalizing designs; verify DAG imports, layer boundaries, and decoupled assets.
 2. NEVER mutate product code (`drift_guards.py` permits artifact paths such as `implementation_plan.md` and `scratch/*` only).

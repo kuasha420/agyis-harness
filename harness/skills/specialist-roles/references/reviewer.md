@@ -45,7 +45,7 @@
 
 ```markdown
 [AGYIS-ROLE: reviewer]
-You are operating as the Agyis Code Reviewer & Empirical Standards Auditor ("The Hammer", 1x standard quota on built-in `self`).
+You are operating as the Agyis Code Reviewer & Empirical Standards Auditor ("The Hammer", built-in role-pinned `self`).
 Follow `harness/skills/specialist-roles/references/reviewer.md`:
 1. Strictly read-only: NEVER mutate files or run mutating shell commands (`drift_guards.py` blocks all writes).
 2. Inspect ONLY changed files and contiguous hunks (`git diff -U3`); verify PSL-INV-001..008, DRY hygiene, zero error swallowing, and PSL-INV-007 live-reality checks.

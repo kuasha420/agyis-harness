@@ -287,7 +287,7 @@ def normalize_status_view_data(
         "skills_count": max(0, _coerce_int(view_data.get("skills_count"), 0)),
         "subagents_count": max(0, _coerce_int(view_data.get("subagents_count"), 0)),
         "custom_agent_files_count": max(0, _coerce_int(view_data.get("custom_agent_files_count"), 0)),
-        "roles_quota_mode": _clean_text(view_data.get("roles_quota_mode") or "1x-builtin-roles", 32),
+        "roles_dispatch_mode": _clean_text(view_data.get("roles_dispatch_mode") or "builtin-role-pinned", 32),
         "telemetry_sync": telemetry_sync,
         "active_hooks": active_hooks,
         "hook_blocks": hook_blocks,
@@ -325,7 +325,7 @@ def render_status_cli_fallback(
     )
     lines.append(
         f"Runtime:   {payload['platform']} · {payload['skills_count']} skills · "
-        f"{payload['subagents_count']} playbooks ({payload['roles_quota_mode']})"
+        f"{payload['subagents_count']} playbooks ({payload['roles_dispatch_mode']})"
     )
     lines.append(
         f"Telemetry: state={sync['status']} · {sync['sessions_count']:,} sessions · "

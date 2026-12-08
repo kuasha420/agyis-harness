@@ -17,13 +17,16 @@ from __future__ import annotations
 
 from pathlib import Path
 import shlex
+import tomllib
 from typing import Any, Dict, List, Optional, Tuple
 
 from harness.discovery_manifest import (
     NODE_LOCKFILES,
     _load_package_json,
     detect_node_runner_command,
+    has_python_unittest_files,
     pm_exec_prefix,
+    read_test_manifest,
     resolve_node_package_manager,
 )
 
@@ -234,10 +237,87 @@ def resolve_nested_node_fallback(
     return None
 
 
-def find_python_src_subpkg_tests(root: Path, rel_file: str) -> Tuple[List[Path], List[Path]]:
-    """Return `(exact_stem_candidates, subpkg_fallback_candidates)` for Python `src/` layouts."""
+def read_pyproject_pytest_testpaths(root: Path) -> List[str]:
+    """Read normalized relative `[tool.pytest(.ini_options)].testpaths` entries from `pyproject.toml`."""
+    pyproject_path = root / "pyproject.toml"
+    if not pyproject_path.is_file():
+        return []
+    try:
+        data = tomllib.loads(pyproject_path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError, TypeError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    tool_tbl = data.get("tool")
+    if not isinstance(tool_tbl, dict):
+        return []
+    pytest_tbl = tool_tbl.get("pytest")
+    if not isinstance(pytest_tbl, dict):
+        return []
+    ini_opts = pytest_tbl.get("ini_options")
+    raw_tp = ini_opts.get("testpaths") if isinstance(ini_opts, dict) and "testpaths" in ini_opts else pytest_tbl.get("testpaths")
+    if isinstance(raw_tp, str):
+        raw_items = [raw_tp]
+    elif isinstance(raw_tp, list):
+        raw_items = [item for item in raw_tp if isinstance(item, str)]
+    else:
+        return []
+
+    out: List[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        norm = item.replace("\\", "/").strip()
+        while norm.startswith("./"):
+            norm = norm[2:]
+        norm = norm.rstrip("/")
+        if not norm or norm == ".":
+            continue
+        p = Path(norm)
+        if p.is_absolute() or ".." in p.parts:
+            continue
+        posix = p.as_posix()
+        if posix not in seen:
+            seen.add(posix)
+            out.append(posix)
+    return out
+
+
+def resolve_python_testpaths_candidates(root: Path, rel_file: str, testpaths: List[str]) -> List[Path]:
+    """Return candidate test paths under configured pytest `testpaths` for a Python source file."""
+    _ = root
     p = Path(rel_file)
-    if p.suffix != ".py":
+    if p.suffix.lower() not in (".py", ".pyi"):
+        return []
+    stem = p.stem
+    cands: List[Path] = []
+    seen: set[str] = set()
+
+    def _add(cand: Path) -> None:
+        key = cand.as_posix()
+        if key not in seen:
+            seen.add(key)
+            cands.append(cand)
+
+    for raw_tp in testpaths:
+        norm = str(raw_tp or "").replace("\\", "/").strip().rstrip("/")
+        while norm.startswith("./"):
+            norm = norm[2:]
+        if not norm:
+            continue
+        tp_path = Path(norm)
+        if tp_path.is_absolute() or ".." in tp_path.parts:
+            continue
+        _add(tp_path / f"test_{stem}.py")
+        _add(tp_path / f"{stem}_test.py")
+        if p.parent != Path("."):
+            _add(tp_path / p.parent.name / f"test_{stem}.py")
+    return cands
+
+
+def find_python_src_subpkg_tests(root: Path, rel_file: str) -> Tuple[List[Path], List[Path]]:
+    """Return `(exact_stem_candidates, subpkg_fallback_candidates)` for Python `src/` and sibling layouts."""
+    p = Path(rel_file)
+    if p.suffix.lower() not in (".py", ".pyi"):
         return ([], [])
 
     stem = p.stem
@@ -277,6 +357,18 @@ def find_python_src_subpkg_tests(root: Path, rel_file: str) -> Tuple[List[Path],
             Path("tests") / f"{p.parent.name}_test.py",
         ])
 
+    if p.parent != Path("."):
+        exact_cands.extend([
+            p.parent / "tests" / f"test_{stem}.py",
+            p.parent / "tests" / f"{stem}_test.py",
+        ])
+        for anc in p.parents:
+            if anc != Path(".") and anc != p.parent:
+                exact_cands.extend([
+                    anc / "tests" / f"test_{stem}.py",
+                    anc / "tests" / f"{stem}_test.py",
+                ])
+
     return (exact_cands, subpkg_cands)
 
 
@@ -285,3 +377,48 @@ def resolve_python_test_cmd(root: Path, quoted_tests: str) -> str:
     if (root / "pyproject.toml").exists() or (root / "pytest.ini").exists() or (root / "setup.cfg").exists():
         return f"pytest {quoted_tests}"
     return f"python3 -m unittest {quoted_tests}"
+
+
+def resolve_python_fallback_cmd(
+    root: Path,
+    py_testpaths: Optional[List[str]] = None,
+) -> Optional[str]:
+    """Resolve Python-specific Level 3 fallback runner for Python-only diffs in polyglot repos (#163)."""
+    manifest = read_test_manifest(root)
+    if isinstance(manifest, dict):
+        runners = manifest.get("runners")
+        if isinstance(runners, dict):
+            for key in ("pytest", "unittest"):
+                entry = runners.get(key)
+                if isinstance(entry, dict):
+                    cmd = str(entry.get("diff") or "").strip() or str(entry.get("full") or "").strip()
+                    if cmd:
+                        return cmd
+
+        secondary_runners = manifest.get("secondary_runners")
+        if isinstance(secondary_runners, list):
+            for sec in secondary_runners:
+                if not isinstance(sec, dict):
+                    continue
+                tf = str(sec.get("test_framework") or "").strip().lower()
+                mt = str(sec.get("manifest_type") or "").strip()
+                if tf in ("pytest", "unittest") or mt in ("pyproject.toml", "pytest.ini", "setup.cfg", "setup.py"):
+                    cmd = (
+                        str(sec.get("diff") or "").strip()
+                        or str(sec.get("full") or "").strip()
+                        or str(sec.get("command") or "").strip()
+                    )
+                    if cmd:
+                        return cmd
+
+    if (root / "pyproject.toml").is_file() or (root / "pytest.ini").is_file() or (root / "setup.cfg").is_file():
+        tps = py_testpaths if py_testpaths is not None else read_pyproject_pytest_testpaths(root)
+        existing_tps = [tp for tp in tps if (root / tp).is_dir()]
+        if existing_tps:
+            return f"pytest {' '.join(shlex.quote(tp) for tp in existing_tps)}"
+        return "pytest"
+
+    if has_python_unittest_files(root / "tests"):
+        return "python3 -m unittest discover -s tests"
+
+    return None

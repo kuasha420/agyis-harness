@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.12] - 2026-12-08
+
+### Fixed (#162, #163, #164)
+- fix(discovery): support polyglot Rust+Python `.py` test discovery and routing (`read_pyproject_pytest_testpaths`, `resolve_python_testpaths_candidates`, sibling `tests/` discovery, and `resolve_python_fallback_cmd` consulting `.agyis/test_manifest.json` / `pytest` before falling back to `cargo test`; `#163`)
+- fix(hooks): prevent Pillar-2 root-session `FORENSIC_AUDITOR` hijacking (`forbid_root_auditor = not is_child` in `role_state_store.py`), honor `is_exempt_file()` inside `check_auditor_write_block()`, and preserve proportionate `16,000` head + `16,000` tail chars (`READ_FILE_HEAD_CHARS`/`READ_FILE_TAIL_CHARS`) when compacting `read_file`/`view_file` > 32 KB (`#164`)
+- fix(hooks): add fail-open pre-`/compact` checkpoint refresh (`_refresh_checkpoint_on_compact`) and post-compaction stale/missing checkpoint warnings (`_is_checkpoint_stale`, `AGYIS_CHECKPOINT_MAX_AGE_MINS`) in `pre_invocation_hook.py` and `role_prompts.py` (`#162`)
+
+### Changed (#165)
+- refactor(roles,cli,ux,docs,website): normalize built-in role-pinned dispatch (`self`/`research` + `[AGYIS-ROLE: <role>]`) as the canonical architectural standard after upstream reverted the `#1890` custom-agent quota surcharge, removing custom-agent quota-math wording and updating `--allow-custom-agent`, `dispatch_mode`, `roles_dispatch_mode`, `#sb-dispatch-badge`, skills, rules, docs, and refreshing `website/` (`index.html`, `cognitive/`, `hud-re.js`, and `website/data/`) (`tests/test_v1212_polyglot_p2_and_compact.py`, `2,890` tests / `156` modules)
+
+---
+
 ## [1.2.11] - 2026-12-07
 
 ### Added (#160)
@@ -782,7 +794,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.11...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.12...HEAD
+[1.2.12]: https://github.com/kuasha420/agyis-harness/compare/v1.2.11...v1.2.12
 [1.2.11]: https://github.com/kuasha420/agyis-harness/compare/v1.2.10...v1.2.11
 [1.2.10]: https://github.com/kuasha420/agyis-harness/compare/v1.2.9...v1.2.10
 [1.2.9]: https://github.com/kuasha420/agyis-harness/compare/v1.2.8...v1.2.9

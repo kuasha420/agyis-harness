@@ -147,7 +147,7 @@ const TOOL_TAXONOMY = {
   },
 };
 
-// Ground-truth 9 role playbooks (1x standard quota) verified from harness/skills/specialist-roles/references/*.md (0 custom .md agents shipped)
+// Ground-truth 9 role playbooks (built-in role-pinned dispatch) verified from harness/skills/specialist-roles/references/*.md (0 custom .md agents shipped)
 const SPECIALIST_PERSONAS = [
   {
     name: "architect",
@@ -156,11 +156,11 @@ const SPECIALIST_PERSONAS = [
     ref: "harness/skills/specialist-roles/references/architect.md",
     archetype: "main",
     role: "Agyis Lead Architect & Deep Systems Implementer",
-    description: "Lead architect, systems engineer, master implementer, and cross-repo harmonizer running on built-in self at 1x standard quota.",
+    description: "Lead architect, systems engineer, master implementer, and cross-repo harmonizer running on built-in self with role-pinned guardrails.",
     writePosture: "Read/Write (Full)",
     execute: true,
     subagents: true,
-    quotaRate: "1x Standard",
+    dispatchMode: "Built-in Role-Pinned",
     tools: [
       "read_file", "write_file", "edit_file", "run_command", "manage_task",
       "invoke_subagent", "send_message", "define_subagent", "schedule",
@@ -179,7 +179,7 @@ const SPECIALIST_PERSONAS = [
     writePosture: "Read-only (Hook-fenced)",
     execute: true,
     subagents: false,
-    quotaRate: "1x Standard",
+    dispatchMode: "Built-in Role-Pinned",
     tools: ["read_file", "run_command", "manage_task", "schedule", "send_message", "search_web"],
   },
   {
@@ -193,7 +193,7 @@ const SPECIALIST_PERSONAS = [
     writePosture: "Read/Write (Plan-scoped)",
     execute: true,
     subagents: false,
-    quotaRate: "1x Standard",
+    dispatchMode: "Built-in Role-Pinned",
     tools: ["read_file", "write_file", "edit_file", "run_command", "manage_task", "send_message", "search_web", "finish"],
   },
   {
@@ -207,7 +207,7 @@ const SPECIALIST_PERSONAS = [
     writePosture: "Read/Write (Ledgers & Plans)",
     execute: true,
     subagents: true,
-    quotaRate: "1x Standard",
+    dispatchMode: "Built-in Role-Pinned",
     tools: [
       "read_file", "write_file", "edit_file", "run_command", "invoke_subagent",
       "define_subagent", "send_message", "manage_task", "ask_question",
@@ -225,7 +225,7 @@ const SPECIALIST_PERSONAS = [
     writePosture: "Read-only (Git custody)",
     execute: true,
     subagents: false,
-    quotaRate: "1x Standard",
+    dispatchMode: "Built-in Role-Pinned",
     tools: ["read_file", "run_command", "manage_task", "send_message"],
   },
   {
@@ -239,7 +239,7 @@ const SPECIALIST_PERSONAS = [
     writePosture: "Scratch & RCA only",
     execute: true,
     subagents: false,
-    quotaRate: "1x Standard",
+    dispatchMode: "Built-in Role-Pinned",
     tools: ["read_file", "write_file", "edit_file", "run_command", "manage_task", "send_message", "search_web"],
   },
   {
@@ -253,7 +253,7 @@ const SPECIALIST_PERSONAS = [
     writePosture: "Artifact-only (Anti-drift)",
     execute: true,
     subagents: true,
-    quotaRate: "1x Standard",
+    dispatchMode: "Built-in Role-Pinned",
     tools: [
       "read_file", "write_file", "edit_file", "run_command", "search_web",
       "manage_task", "ask_question", "invoke_subagent", "define_subagent",
@@ -271,7 +271,7 @@ const SPECIALIST_PERSONAS = [
     writePosture: "Read-only (Delta diff)",
     execute: true,
     subagents: false,
-    quotaRate: "1x Standard",
+    dispatchMode: "Built-in Role-Pinned",
     tools: ["read_file", "run_command", "manage_task", "send_message", "search_web"],
   },
   {
@@ -285,7 +285,7 @@ const SPECIALIST_PERSONAS = [
     writePosture: "Orchestrator (Worktrees/LEDGER)",
     execute: true,
     subagents: true,
-    quotaRate: "1x Standard",
+    dispatchMode: "Built-in Role-Pinned",
     tools: [
       "read_file", "write_file", "edit_file", "run_command", "invoke_subagent",
       "define_subagent", "send_message", "manage_task", "ask_question",
@@ -294,7 +294,7 @@ const SPECIALIST_PERSONAS = [
   },
 ];
 
-// Ground-truth 12 Canonical Routing Workflows verified against harness/subagents/routing.py (1x built-in dispatch)
+// Ground-truth 12 Canonical Routing Workflows verified against harness/subagents/routing.py (role-pinned built-in dispatch)
 const CANONICAL_ROUTES = [
   {
     letter: "A",
@@ -496,7 +496,7 @@ const ARCHITECTURAL_ROLE_PRESETS = {
 
 // Ground-truth 37 workspace skills verified against overview.json.workspace_inventory.skills.names
 const SKILL_CATALOG = {
-  "agent-builder": { category: "workflow", desc: "Role prompt guidance and legacy custom-agent validator warning against 2.6-4x .md quota multipliers (#1890)." },
+  "agent-builder": { category: "workflow", desc: "Guidance and deprecation guardrails for custom agents, pivoting workflows to built-in role-pinned specialist-roles playbooks plus legacy tool-ceiling validation." },
   "audio-ops": { category: "ops", desc: "PipeWire, WirePlumber, Bluetooth audio codecs, wpctl sink diagnostics, and EBU R128 loudnorm normalization." },
   "cockpit-director": { category: "workflow", desc: "Root flight deck pairing protocol, milestone decomposition, 12-route dispatch, and compaction runway governance." },
   "code-review": { category: "workflow", desc: "Delta-focused code review and PR comment resolution protocol preventing full-repository re-reading loops." },
@@ -527,7 +527,7 @@ const SKILL_CATALOG = {
   "remote-ops": { category: "ops", desc: "OpenSSH ControlMaster multiplexing, zero-footprint stdin script streaming, and <2KB compact remote server triage." },
   "resume": { category: "workflow", desc: "Live-first /resume runbook auditing live subagents and checkpoints before 3-branch triage (reattach, in-place revival, recovery) and gate removal." },
   "sec-forensics": { category: "ops", desc: "Ephemeral read-only Docker container triage, cloud credential revocation, remote diagnostics, and forensics reports." },
-  "specialist-roles": { category: "workflow", desc: "9 1x-quota specialist role playbooks dispatched on built-in self/research with [AGYIS-ROLE: <role>] Turn-0 markers (0 custom .md agents)." },
+  "specialist-roles": { category: "workflow", desc: "9 built-in role-pinned playbooks dispatched on self, research, run_workflow, and /crosstalk with [AGYIS-ROLE: <role>] Turn-0 markers (0 custom .md agents)." },
   "storage-ops": { category: "ops", desc: "Bounded disk triage (du -h -d 1), pacman cache hygiene, journal vacuuming, Docker pruning, Btrfs, and ntfs3 mounts." },
   "subagent-ladder": { category: "workflow", desc: "Backwards-compatible alias for subagent-router routing specialist pipelines across 12 canonical workflows." },
   "subagent-router": { category: "workflow", desc: "Dynamic multi-agent SWE execution router across Ladder, Parallel Fan-Out, Teamwork DAG, and Tournament Boost." },
@@ -636,8 +636,8 @@ function initPersonaInspector() {
           <span class="detail-kv-val"><code>${escapeHtml(spec.builtin)}</code> &mdash; <code>agyis agents prompt ${escapeHtml(spec.name)}</code></span>
         </div>
         <div class="detail-kv">
-          <span class="detail-kv-label">Quota &amp; legacy capability scope</span>
-          <span class="detail-kv-val">${escapeHtml(spec.quotaRate)} (${spec.tools.length} / 20 scoped tools)</span>
+          <span class="detail-kv-label">Dispatch mode &amp; legacy scope</span>
+          <span class="detail-kv-val">${escapeHtml(spec.dispatchMode)} (${spec.tools.length} / 20 scoped tools)</span>
         </div>
         <div class="detail-kv">
           <span class="detail-kv-label">Write posture</span>
@@ -660,7 +660,7 @@ function initPersonaInspector() {
   listEl.innerHTML = SPECIALIST_PERSONAS.map((p) => `
     <button type="button" class="selector-item" role="option" data-persona="${escapeHtml(p.name)}">
       <code>${escapeHtml(p.name)}</code>
-      <span style="font-family: var(--font-mono); font-size: 0.8125rem;">${escapeHtml(p.builtin)} (1x)</span>
+      <span style="font-family: var(--font-mono); font-size: 0.8125rem;">${escapeHtml(p.builtin)}</span>
     </button>
   `).join("");
 
@@ -679,7 +679,7 @@ function initPersonaInspector() {
         <td data-label="Reference / capabilities">${p.tools.length} / 20</td>
         <td data-label="Write posture">${escapeHtml(p.writePosture)}</td>
         <td data-label="Subagents">${p.subagents ? '<span class="status-pill status-pill--info">allowed</span>' : '<span class="status-pill status-pill--warn">disabled</span>'}</td>
-        <td data-label="Quota rate"><span class="status-pill status-pill--pass">${escapeHtml(p.quotaRate)}</span></td>
+        <td data-label="Dispatch mode"><span class="status-pill status-pill--pass">${escapeHtml(p.dispatchMode)}</span></td>
       </tr>
     `).join("");
   }
@@ -754,7 +754,7 @@ function initWorkflowRouter() {
           <span class="detail-kv-val">${escapeHtml(route.mode)}</span>
         </div>
         <div class="detail-kv">
-          <span class="detail-kv-label">Starting role (1x)</span>
+          <span class="detail-kv-label">Starting role</span>
           <span class="detail-kv-val">${escapeHtml(route.starting_specialist)}</span>
         </div>
         <div class="detail-kv">
@@ -823,7 +823,7 @@ function initWorkflowRouter() {
         <tr>
           <td data-label="Route"><code>${escapeHtml(r.letter)}</code></td>
           <td data-label="Alias"><code>${escapeHtml(r.alias)}</code></td>
-          <td data-label="Entry role (1x)"><code>${escapeHtml(r.starting_specialist)}</code></td>
+          <td data-label="Entry role"><code>${escapeHtml(r.starting_specialist)}</code></td>
           <td data-label="Mode"><span class="status-pill status-pill--info">${escapeHtml(r.mode)}</span></td>
           <td data-label="Pipeline sequence">${escapeHtml(r.pipeline_route)}</td>
           <td data-label="Primary deliverable">${escapeHtml(r.primary_deliverable)}</td>

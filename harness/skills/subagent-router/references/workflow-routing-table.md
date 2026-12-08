@@ -63,7 +63,7 @@ flowchart TD
 
 Calibrated across empirical telemetry, the 12 canonical workflows define the optimal agent sequence, invariants, and primary deliverables for any engineering objective:
 
-| Workflow Profile & Signature | Starting Role (`1x` Built-In) | Pipeline Route | Critical Invariants & Tool Boundaries | Primary Deliverable Artifact | Empirical Precedent |
+| Workflow Profile & Signature | Starting Role (Built-In) | Pipeline Route | Critical Invariants & Tool Boundaries | Primary Deliverable Artifact | Empirical Precedent |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **A. Bug Report / Test Regression / Silent Failure** | `[AGYIS-ROLE: investigator]` (`research`) | `Investigator` $\rightarrow$ `Planner` $\rightarrow$ `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Strict Read-Only on Code**: Must author a deterministic reproduction script in scratch (`scratch/reproduce_*.py`) before writing any fix. | `rca_report.md` + `reproduce_bug.py` | Live debugging of `/compact` interceptor bug (Steps 3580–3634) |
 | **B. New Feature / Multi-File Milestone** | `[AGYIS-ROLE: planner]` (`research`) | `Planner` $\rightarrow$ `Coordinator Lock-In` $\rightarrow$ `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Zero Speculative Code & Stage 4 AFF Gate**: Evaluates imports, architecture, and contracts without touching source code. Drafts interactive implementation plan. Mandates Stage 4 AFF Gate (`agyis audit aff`) before Stage 5 Auditor certification. | `implementation_plan.md` | Epic #51 Phase 3.1 & Phase 3.3 planning |

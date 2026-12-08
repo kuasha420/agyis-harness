@@ -609,6 +609,8 @@ def check_auditor_write_block(payload: dict) -> Optional[dict]:
                 "reason": f"[AGYIS WRITE GUARD] {role or agent_type} is artifact-only and cannot mutate code files directly.",
             }
         elif is_auditor:
+            if target_path and is_exempt_file(target_path):
+                return None
             reason = "[AGYIS WRITE GUARD] Auditor Invariant: auditor is strictly verification-only and cannot mutate files."
         elif is_custodian:
             reason = "[AGYIS WRITE GUARD] Custodian Invariant: custodian is strictly git commit gate / workspace hygiene and cannot mutate code files directly."
