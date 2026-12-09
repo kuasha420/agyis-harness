@@ -32,7 +32,7 @@ from harness.runtime.healing import heal_rea_tooling
 
 
 class TestReaPromotionAndUnifiedDoctor(unittest.TestCase):
-    """Tests --rea promotion, deprecated --experimental-rea stderr warning, and doctor --re unification."""
+    """Tests --rea promotion and doctor --re unification."""
 
     def setUp(self) -> None:
         self.td = tempfile.TemporaryDirectory()

@@ -17,10 +17,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [1.2.13] - 2026-12-09
+## [2.0.0-rc0] - 2026-12-09
 
-### Fixed (#168)
-- fix(cua-ops): preserve existing user `args` in `mcp_config.json` with zero-clobber merging (`configure_cua_mcp_server`), add Posture B `--grant existing-profile` auto-heal with `AGYIS_CUA_EXISTING_PROFILE_GRANT=0` opt-out in `harness/runtime/tool_checks_cua.py`, and document Arch/Linux browser shell-wrapper `isolated_new` `browser_endpoint_owner_mismatch` diagnostics & recovery ladder in `harness/skills/computer-use-ops/SKILL.md` (`tests/test_cua_computer_use_v128.py`)
+### Highlights (v2.0.0 Release Candidate 0 — Stage 3A–3D)
+- **Stage 3A — Brand Cut, ADR-014 & Legacy Purge (`#137`, `#138`)**: Enforced strict ADR-014 `agyis audit` separation (`harness/telemetry/` portable JSONL `extract_runner` graduated from `pipeline/`), completed the `AGYIS_*` brand cut (renaming `hooks.json` `psl-*` blocks to `agyis-*`, dropping `PSL_*` env/dir fallbacks and legacy `psl`/`psl-doctor`/`experimental-rea`/`scaffold.py` shims with stale `psl*` shim cleanup), and added `local_dirty` sync tracking (`#138`).
+- **Stage 3B — Clean v2 Package Topology**: Extracted `harness/release/`, `harness/crosstalk/`, `harness/test_smells/`, `harness/trajectory/`, `harness/harmonize/`, and `harness/subagents/` with zero backward-compatibility shims.
+- **Stage 3C — God-Function & Ceiling Module Decompositions**: Decomposed remaining god-functions and module-line ceiling modules across `hooks`, `runtime`, `re`, `test_smells`, `delivery`, `gui`, `commands`, `telemetry`, `mutation`, `harmonize`, `skills`, `cli`, and `trajectory`.
+- **Stage 3D — AFF v2 One-Way Complexity Ratchet**: Activated AFF v2 strict complexity/maintainability ratchet with `.agyis/aff_baseline.json` (`100.0/100` architectural fitness score) alongside PEP 440 pre-release normalization in `harness/release/sync_check.py`.
+
+### Bug Fixes & Hardening
+- fix(server,hooks,delivery): bound auth denial cache, fail-closed CUA gate parsing & expose `LEGACY_CUSTOM_AGENT_FILES`
+- fix(telemetry): add `local_dirty` sync flag, shared `PENDING_PUSH_WHERE_SQL` & extractor dirty tracking (Closes `#138`)
+- perf(mutation,discovery,hooks): Python import-graph test resolution, fail-fast probes & cross-agent repo mutation receipt
+- fix(aff,gui,cua-ops): worktree-scoped AFF cache, co-located JS/TS discovery, playback payload parity & KDE `kwin-capture` hint (Closes `#136`)
+
+### Maintenance & Release
+- refactor(hooks,runtime,re,test_smells,delivery): decompose Wave 3C-3 ceiling modules and top remaining god-functions
+- refactor(gui,delivery,commands,telemetry,mutation): decompose Wave 3C-2 god-functions and ceiling modules
+- refactor(harmonize,delivery,skills,cli,trajectory): decompose Wave 3C-1 god-functions and ceiling modules
+- refactor(trajectory,harmonize,subagents,test_smells): complete Stage 3B clean v2 package topology with zero shims
+- refactor(release,crosstalk): extract `harness/release` and `harness/crosstalk` packages with zero shims
+- refactor(hooks,env,server): rename `hooks.json` `psl-*` to `agyis-*`, drop `PSL_*` env & legacy dir fallbacks, rename hub service
+- refactor(cli,doctor,subagents): close `#137`, drop legacy `psl`/`psl-doctor`/`experimental-rea`/`scaffold.py` & add stale `psl*` shim cleanup
+- refactor(audit,telemetry): graduate portable JSONL `extract_runner` and enforce strict ADR-014 `agyis audit` separation
 
 ---
 
@@ -807,7 +826,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.13...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc0...HEAD
+[2.0.0-rc0]: https://github.com/kuasha420/agyis-harness/compare/v1.2.13...v2.0.0-rc0
 [1.2.13]: https://github.com/kuasha420/agyis-harness/compare/v1.2.12...v1.2.13
 [1.2.12]: https://github.com/kuasha420/agyis-harness/compare/v1.2.11...v1.2.12
 [1.2.11]: https://github.com/kuasha420/agyis-harness/compare/v1.2.10...v1.2.11

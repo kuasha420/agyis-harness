@@ -156,7 +156,7 @@ class TestReaDoctorFastPath(unittest.TestCase):
 
 
 class TestReaDoctorDeepAudit(unittest.TestCase):
-    """Verifies comprehensive deep diagnostics when --experimental-rea is active."""
+    """Verifies comprehensive deep diagnostics when --rea is active."""
 
     def test_doctor_deep_audit_clean_pass(self):
         """Verifies deep audit parses CLI version, MCP registration, and provider json."""
@@ -315,7 +315,7 @@ class TestReaNativeProvidersParsing(unittest.TestCase):
 
 
 class TestReaAutoHealing(unittest.TestCase):
-    """Verifies safe zero-sudo user-space auto-healing with --heal and --experimental-rea."""
+    """Verifies safe zero-sudo user-space auto-healing with --heal and --rea."""
 
     def test_heal_rea_tooling_wires_mcp_config(self):
         """Verifies heal_rea_tooling installs package and writes definitive mcp_config.json."""
@@ -344,7 +344,7 @@ class TestReaAutoHealing(unittest.TestCase):
                     "os_family": "linux",
                     "tiers": {},
                     "rea_tooling": {"status": "warning", "binary": None},
-                    "experimental_rea": True,
+                    "rea": True,
                 }
                 actions = heal_environment(audit, DEFAULT_MATRIX, rea=True)
                 self.assertTrue(any("rea-agents" in act for act in actions))
@@ -484,7 +484,7 @@ class TestReaCliFlagsAndProvisioning(unittest.TestCase):
             mock_prov.assert_not_called()
 
     def test_cmd_install_configures_global_rea_mcp(self):
-        """Verifies `agyis install --experimental-rea` configures global MCP server in config."""
+        """Verifies `agyis install --rea` configures global MCP server in config."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_home = Path(tmp_dir)
             cfg_p = tmp_home / ".gemini" / "config" / "mcp_config.json"

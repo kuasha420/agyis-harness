@@ -430,6 +430,104 @@ def _collect_unbounded_cache_smells(
     return smells
 
 
+def _compute_cyclomatic_complexity(node: ast.AST) -> int:
+    """Compute McCabe-style cyclomatic complexity for an AST function node."""
+    branch_types = (
+        ast.If,
+        ast.While,
+        ast.For,
+        ast.AsyncFor,
+        ast.ExceptHandler,
+        ast.With,
+        ast.AsyncWith,
+        ast.IfExp,
+    )
+    cc = 1
+    for n in ast.walk(node):
+        if isinstance(n, branch_types):
+            cc += 1
+        elif isinstance(n, ast.BoolOp):
+            cc += len(n.values) - 1
+        elif isinstance(n, ast.comprehension):
+            cc += 1 + len(n.ifs)
+        elif hasattr(ast, "Match") and isinstance(n, ast.Match):
+            cc += max(0, len(n.cases) - 1)
+    return cc
+
+
+def _collect_function_metrics(tree: ast.Module, lines: List[str], total_lines: int) -> List[List[Any]]:
+    """Collect [qualname, lineno, loc, cc] for non-exempt top-level functions and direct class methods."""
+    metrics: List[List[Any]] = []
+    for top in tree.body:
+        if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            items = [(top.name, top)]
+        elif isinstance(top, ast.ClassDef) and not _is_exempt_node(top):
+            items = [
+                (f"{top.name}.{m.name}", m)
+                for m in top.body
+                if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+            ]
+        else:
+            continue
+        for qualname, fn in items:
+            if _is_exempt_node(fn):
+                continue
+            lineno = getattr(fn, "lineno", 1)
+            raw_line = lines[lineno - 1] if 0 < lineno <= total_lines else ""
+            if _is_exempt_line(raw_line):
+                continue
+            end_lineno = getattr(fn, "end_lineno", lineno) or lineno
+            loc = max(1, end_lineno - lineno + 1)
+            metrics.append([qualname, lineno, loc, _compute_cyclomatic_complexity(fn)])
+    return metrics
+
+
+def _extract_dynamic_import_target(call: ast.Call) -> Optional[str]:
+    """Return literal or f-string prefix target if call is a supported dynamic import call."""
+    func = call.func
+    is_dyn = False
+    if isinstance(func, ast.Name) and func.id in ("import_module", "__import__"):
+        is_dyn = True
+    elif isinstance(func, ast.Attribute):
+        if func.attr == "import_module" and isinstance(func.value, ast.Name) and func.value.id == "importlib":
+            is_dyn = True
+        elif (
+            func.attr == "find_spec"
+            and isinstance(func.value, ast.Attribute)
+            and func.value.attr == "util"
+            and isinstance(func.value.value, ast.Name)
+            and func.value.value.id == "importlib"
+        ):
+            is_dyn = True
+    if not is_dyn:
+        return None
+    arg_node = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "name"), None)
+    if isinstance(arg_node, ast.Constant) and isinstance(arg_node.value, str):
+        return arg_node.value or None
+    if isinstance(arg_node, ast.JoinedStr) and arg_node.values:
+        first = arg_node.values[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value:
+            return first.value
+    return None
+
+
+def _collect_dynamic_imports(tree: ast.Module, lines: List[str], total_lines: int) -> List[List[Any]]:
+    """Collect [line_no, target_str] for dynamic import calls in Python AST."""
+    dyn_imports: List[List[Any]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        target_str = _extract_dynamic_import_target(node)
+        if not target_str:
+            continue
+        line_no = getattr(node, "lineno", 1)
+        raw_line = lines[line_no - 1] if 0 < line_no <= total_lines else ""
+        if _is_exempt_line(raw_line):
+            continue
+        dyn_imports.append([line_no, target_str])
+    return dyn_imports
+
+
 def _extract_facts_from_file(py_file: Path) -> Tuple[str, Dict[str, Any]]:
     """Reads, hashes, parses, and extracts all boundary/cycle/smell facts in a single pass."""
     digest, content, tree, err_payload = _read_and_parse_python_file(py_file)
@@ -444,10 +542,13 @@ def _extract_facts_from_file(py_file: Path) -> Tuple[str, Dict[str, Any]]:
     imports, class_methods, func_nodes = _walk_module_facts(tree, lines, total_lines)
     extra_smells = _collect_monolith_smells(tree, content, lines, total_lines)
     extra_smells.extend(_collect_unbounded_cache_smells(func_nodes, module_mutables, lines, total_lines))
+    functions = _collect_function_metrics(tree, lines, total_lines)
+    dynamic_imports = _collect_dynamic_imports(tree, lines, total_lines)
 
     return digest, {
         "total_lines": total_lines, "top_level_defs": top_level_defs,
         "class_methods": class_methods, "imports": imports, "smells": extra_smells,
+        "functions": functions, "dynamic_imports": dynamic_imports,
     }
 
 

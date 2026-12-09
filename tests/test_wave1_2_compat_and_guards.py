@@ -38,7 +38,7 @@ from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.runner import ALIASES, HOOK_MODULES
 from harness.hooks.wire_compat import PRE_TOOL_WIRE_KEYS, STOP_WIRE_KEYS, drain_pending_advisories
 from harness.remote.safety import SSH_TIMEOUT_OPTIONS, get_ssh_timeout_options
-from harness.runtime.aff import MAX_AFF_DISK_CACHE, _collect_pkg_facts, audit_architectural_fitness
+from harness.runtime.aff import MAX_AFF_DISK_CACHE, _AFF_CACHE_VERSION, _collect_pkg_facts, audit_architectural_fitness
 from harness.runtime.hygiene_checks import check_hooks_health
 from harness.runtime.tool_checks_common import find_hermetic_uv_python
 from harness.subagents.tool_registry import (
@@ -322,6 +322,9 @@ class TestWave12CompatAndGuards(unittest.TestCase):
         self.assertEqual(set(hook_choices), set(HOOK_MODULES) | set(ALIASES))
         audit_choices = sub._name_parser_map["audit"]._actions[1].choices
         self.assertIn("sync-check", audit_choices)
+        aff_args = parser.parse_args(["audit", "aff", "--strict-no-baseline", "--update-baseline"])
+        self.assertIs(aff_args.strict_no_baseline, True)
+        self.assertIs(aff_args.update_baseline, True)
 
         self.assertEqual(len(CANONICAL_PLATFORM_TOOLS), 19)
         self.assertLessEqual(len(CANONICAL_PLATFORM_TOOLS), MAX_AGENT_TOOLS)
@@ -359,7 +362,7 @@ class TestWave12CompatAndGuards(unittest.TestCase):
 
         oversized_cache = {f"k{i}": {"total_lines": 1, "top_level_defs": 0, "class_methods": [], "imports": [], "smells": []} for i in range(MAX_AFF_DISK_CACHE + 25)}
         with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.root / "aff_state")}, clear=False):
-            cfile = self.root / "aff_state" / "aff_facts_v1.json"
+            cfile = self.root / "aff_state" / f"aff_facts_v{_AFF_CACHE_VERSION}.json"
             cfile.parent.mkdir(parents=True, exist_ok=True)
             cfile.write_text(json.dumps(oversized_cache), encoding="utf-8")
             py_files = [self.root / "pkg" / f"m{i}.py" for i in range(16)]

@@ -162,7 +162,7 @@ class TestChangelogFormattingAndUpsert(unittest.TestCase):
 
 
 class TestChangelogBackfillAndCli(unittest.TestCase):
-    """Sub-second hermetic integration tests for `agyis changelog` and `changelogs` alias."""
+    """Sub-second hermetic integration tests for `agyis changelog`."""
 
     def test_backfill_rc0_through_rc9_and_unreleased_idempotent_subsecond(self):
         t0 = time.perf_counter()

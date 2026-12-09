@@ -79,6 +79,19 @@ class TestSyncCheckUplift(unittest.TestCase):
         report_ok = run_sync_check(workspace_root=self.root, include_site=False)
         self.assertEqual(report_ok["status"], "PASS", f"Unexpected mismatches: {report_ok['mismatches']}")
 
+    def test_uv_lock_pep440_prerelease_normalization(self) -> None:
+        _write(self.root, "pyproject.toml", '[project]\nname = "agyis-harness"\nversion = "2.0.0-rc0"\n')
+        _write(self.root, "plugin.json", '{"name": "agyis-harness", "version": "2.0.0-rc0"}\n')
+        _write(self.root, "uv.lock", 'version = 1\n\n[[package]]\nname = "agyis-harness"\nversion = "2.0.0rc0"\n')
+
+        report_ok = run_sync_check(workspace_root=self.root, include_site=False)
+        self.assertEqual(report_ok["status"], "PASS", f"Unexpected mismatches: {report_ok['mismatches']}")
+
+        _write(self.root, "uv.lock", 'version = 1\n\n[[package]]\nname = "agyis-harness"\nversion = "2.0.0rc1"\n')
+        report_drift = run_sync_check(workspace_root=self.root, include_site=False)
+        self.assertEqual(report_drift["status"], "FAIL")
+        self.assertIn("pyproject.toml=2.0.0-rc0 != uv.lock=2.0.0rc1", "\n".join(report_drift["mismatches"]))
+
     def test_include_site_scans_nested_routes_and_ignores_schema_and_historical_era_text(self) -> None:
         _write(self.root, "pyproject.toml", '[project]\nname = "agyis-harness"\nversion = "1.1.1"\n')
         _write(self.root, "plugin.json", '{"name": "agyis-harness", "version": "1.1.1"}\n')

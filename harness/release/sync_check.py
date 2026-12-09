@@ -176,6 +176,16 @@ def count_surface_inventory(workspace_root: Path) -> Dict[str, int]:
     }
 
 
+def _normalize_pep440_version(ver: str) -> str:
+    """Canonicalize SemVer pre-release identifiers to PEP 440 form for uv.lock comparison."""
+    s = ver.strip().lower()
+    s = re.sub(r"[-.]?(?:alpha|a)\.?(\d+)", r"a\1", s)
+    s = re.sub(r"[-.]?(?:beta|b)\.?(\d+)", r"b\1", s)
+    s = re.sub(r"[-.]?(?:rc|c)\.?(\d+)", r"rc\1", s)
+    s = re.sub(r"[-.]?dev\.?(\d+)", r".dev\1", s)
+    return s
+
+
 def _check_manifests(root: Path, mismatches: List[str]) -> Dict[str, Optional[str]]:
     """Verify pyproject.toml agrees with plugin.json, harness/__init__.py, package.json, uv.lock, and og-overlay.svg."""
     py_ver: Optional[str] = None
@@ -256,7 +266,7 @@ def _check_manifests(root: Path, mismatches: List[str]) -> Dict[str, Optional[st
                         if ver:
                             uv_lock_ver = ver
                             break
-            if py_ver and uv_lock_ver and uv_lock_ver != py_ver:
+            if py_ver and uv_lock_ver and _normalize_pep440_version(uv_lock_ver) != _normalize_pep440_version(py_ver):
                 mismatches.append(f"Manifest version mismatch: pyproject.toml={py_ver} != uv.lock={uv_lock_ver}")
             elif py_ver and not uv_lock_ver:
                 mismatches.append(f"Missing package version entry for '{py_name}' in uv.lock")

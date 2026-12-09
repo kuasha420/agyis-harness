@@ -42,6 +42,7 @@ from harness.runtime.aff import (
     audit_import_boundaries,
     audit_structural_smells,
     audit_test_fitness,
+    _AFF_CACHE_VERSION,
     _collect_pkg_facts,
     _discover_aff_test_files,
 )
@@ -394,6 +395,37 @@ class TestCliAndDoctorAffIntegration(unittest.TestCase):
             self.assertIn("Status:          PASS", out)
             self.assertIn("Fitness Score:   100.0/100", out)
 
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_ws = Path(tmp)
+            pkg = tmp_ws / "harness"
+            pkg.mkdir(parents=True)
+            (pkg / "__init__.py").write_text("", encoding="utf-8")
+            body = "\n".join(f"    x += {i}" for i in range(205))
+            (pkg / "long_mod.py").write_text(f"def long_fn(x: int) -> int:\n{body}\n    return x\n", encoding="utf-8")
+
+            update_args = argparse.Namespace(
+                stage="aff",
+                workspace=tmp_ws,
+                json=False,
+                tests=False,
+                strict_no_baseline=False,
+                update_baseline=True,
+            )
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_upd:
+                upd_code = cmd_audit(update_args)
+                self.assertEqual(upd_code, 0)
+                self.assertIn("AFF baseline initialized", mock_upd.getvalue())
+
+            check_args = argparse.Namespace(
+                stage="aff",
+                workspace=tmp_ws,
+                json=False,
+                tests=False,
+                update_baseline=False,
+            )
+            with patch("sys.stdout", new_callable=io.StringIO):
+                self.assertEqual(cmd_audit(check_args), 0)
+
     def test_check_architectural_fitness_helper(self) -> None:
         """check_architectural_fitness helper correctly identifies clean harness structure."""
         res = check_architectural_fitness(self.workspace)
@@ -474,7 +506,7 @@ class TestCliAndDoctorAffIntegration(unittest.TestCase):
                 pf.write_text(f"VAL = {i}\n", encoding="utf-8")
                 pkg_files.append(pf)
             _collect_pkg_facts(pkg_files, workspace_root=wt_a)
-            pkg_cache = json.loads((state_dir / "aff_facts_v1.json").read_text(encoding="utf-8"))
+            pkg_cache = json.loads((state_dir / f"aff_facts_v{_AFF_CACHE_VERSION}.json").read_text(encoding="utf-8"))
             self.assertTrue(any(k.startswith("pkg/m0.py:") for k in pkg_cache.keys()))
 
         # None workspace returns None

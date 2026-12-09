@@ -266,13 +266,47 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
         return 0 if valid else 1
     elif sub in ("aff", "macro", "fitness"):
-        from harness.runtime.aff import audit_architectural_fitness, audit_test_fitness
+        from harness.runtime.aff import (
+            DEFAULT_AFF_BASELINE_REL_PATH,
+            _collect_pkg_facts,
+            _discover_workspace_files,
+            audit_architectural_fitness,
+            audit_test_fitness,
+        )
+        from harness.runtime.aff_baseline import update_aff_baseline
 
         cwd = Path(getattr(args, "workspace", None) or Path.cwd()).resolve()
         as_json = getattr(args, "json", False)
         include_tests = bool(getattr(args, "tests", False))
+        strict_no_baseline = bool(getattr(args, "strict_no_baseline", False))
+        do_update_baseline = bool(getattr(args, "update_baseline", False))
 
-        report = audit_architectural_fitness(workspace_root=cwd)
+        if do_update_baseline:
+            pkg_dir = cwd / "harness" if (cwd / "harness").is_dir() else cwd
+            py_files, _ = _discover_workspace_files(pkg_dir)
+            facts_by_file = _collect_pkg_facts(py_files, workspace_root=cwd)
+            res = update_aff_baseline(cwd, py_files, facts_by_file, cwd / DEFAULT_AFF_BASELINE_REL_PATH)
+            if as_json:
+                print(json.dumps(res, indent=2))
+            elif res.get("ok"):
+                print(
+                    theme.badge(
+                        "PASS",
+                        f"AFF baseline {res['mode']}: {res['after']} entries (removed={res['removed']}, tightened={res['tightened']}) -> {res['path']}",
+                    )
+                )
+            else:
+                print(
+                    theme.badge(
+                        "FAIL",
+                        f"AFF baseline update rejected: {len(res.get('regressions', []))} regression(s)/new violation(s).",
+                    )
+                )
+                for reg in res.get("regressions", [])[:15]:
+                    print(f"  - {reg['key']} ({reg['reason']}): LOC={reg['loc']}, CC={reg['cc']}")
+            return 0 if res.get("ok") else 1
+
+        report = audit_architectural_fitness(workspace_root=cwd, strict_no_baseline=strict_no_baseline)
         test_fitness = audit_test_fitness(workspace_root=cwd) if include_tests else None
 
         if as_json:
@@ -324,6 +358,10 @@ def print_aff_report(report: Any, cwd: Path, test_fitness: Optional[dict[str, An
     print(f" Status:          {report.status}")
     print(f" Fitness Score:   {report.score:.1f}/100")
     print(f" Scanned Files:   {report.scanned_files_count} Python files, {report.scanned_assets_count} JS assets")
+    grandfathered = getattr(report, "grandfathered_count", 0)
+    stale_baseline = getattr(report, "stale_baseline_count", 0)
+    if grandfathered or stale_baseline:
+        print(f" Baseline:        {grandfathered} Grandfathered, {stale_baseline} Shrinkable")
     print(f" Latency:         {report.benchmark_latency_s:.4f}s (<0.25s benchmark)")
     print(f" Workspace Root:  {cwd}")
     print(theme.rule())

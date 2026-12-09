@@ -60,7 +60,8 @@ data/reports/
 # Local agent artifacts, scratchpads, and sidecars
 scratch/
 .dirtyroom/
-.agyis/
+.agyis/*
+!.agyis/aff_baseline.json
 .psl/
 .agents/checkpoints/
 *.gpr

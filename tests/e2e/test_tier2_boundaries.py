@@ -350,7 +350,6 @@ class TestTier2Boundaries(OpaqueBoxTestCase):
         self.assertLess(elapsed, max_elapsed, f"Doctor fast-path exceeded {max_elapsed}s benchmark: {elapsed:.3f}s")
         data = self.parse_json_stdout(out)
         self.assertFalse(data.get("rea", False))
-        self.assertFalse(data.get("experimental_rea", False))
         rea_info = data.get("rea_tooling", {})
         self.assertTrue(rea_info.get("fast_path", False))
         self.assertNotEqual(rea_info.get("status"), "warning")
@@ -381,7 +380,6 @@ class TestTier2Boundaries(OpaqueBoxTestCase):
             self.assertEqual(code_no_rea, code)
             data_no_rea = self.parse_json_stdout(out_no_rea)
             self.assertFalse(data_no_rea.get("rea", False))
-            self.assertFalse(data_no_rea.get("experimental_rea", False))
             rea_no_rea = data_no_rea.get("rea_tooling", {})
             self.assertTrue(rea_no_rea.get("fast_path", False))
             # Missing REA on fast path must never trigger a warning status

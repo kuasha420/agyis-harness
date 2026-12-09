@@ -15,29 +15,26 @@ Enforces structural fitness invariants, cleanroom boundaries, and anti-rot metri
 
 from __future__ import annotations
 
-import ast
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
 import fnmatch
 import hashlib
 import json
 import os
 from pathlib import Path
-import re
-import subprocess
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from harness.utils.state import atomic_write_json, get_state_dir
 
+from .aff_baseline import (
+    DEFAULT_AFF_BASELINE_REL_PATH,
+    evaluate_function_complexity,
+    load_aff_baseline,
+)
 from .aff_extract import (
-    _JS_TEST_EXTS,
-    _JS_TEST_SUFFIXES,
-    _TEST_IGNORED_DIRS,
     _extract_js_cache_smells,
     _extract_uncached_parallel,
     _is_exempt_file,
-    _rehydrate_test_facts,
     _rel_posix_for_cache,
 )
 from .aff_models import (
@@ -47,82 +44,30 @@ from .aff_models import (
     CycleDefect,
     DEFAULT_BOUNDARY_RULES,
     IGNORED_DIRS,
+    MAX_AFF_DISK_CACHE,
+    MAX_FUNCTION_CC,
+    MAX_FUNCTION_LINES,
+    MAX_JS_ASSETS,
     MAX_MODULE_LINES,
+    MAX_SCANNED_FILES,
     MAX_TOP_LEVEL_DEFS,
     SmellDefect,
+    _AFF_CACHE_VERSION,
+    _EXTRA_IGNORED_DIRS,
+    _find_git_root,
     aff_exempt,
+    filter_gitignored_paths,
 )
+from .aff_test_fitness import _discover_aff_test_files, audit_test_fitness
 
 __all__ = [
     "ArchitecturalFitnessReport", "BoundaryDefect", "BoundaryRule", "CycleDefect",
-    "DEFAULT_BOUNDARY_RULES", "IGNORED_DIRS", "MAX_AFF_DISK_CACHE", "MAX_JS_ASSETS",
+    "DEFAULT_AFF_BASELINE_REL_PATH", "DEFAULT_BOUNDARY_RULES", "IGNORED_DIRS",
+    "MAX_AFF_DISK_CACHE", "MAX_FUNCTION_CC", "MAX_FUNCTION_LINES", "MAX_JS_ASSETS",
     "MAX_MODULE_LINES", "MAX_SCANNED_FILES", "MAX_TOP_LEVEL_DEFS",
     "SmellDefect", "aff_exempt", "audit_architectural_fitness", "audit_dependency_cycles",
     "audit_import_boundaries", "audit_structural_smells", "audit_test_fitness", "filter_gitignored_paths",
 ]
-
-MAX_AFF_DISK_CACHE = 1024
-MAX_SCANNED_FILES = 10_000
-MAX_JS_ASSETS = 2_000
-_AFF_CACHE_VERSION = 1
-_EXTRA_IGNORED_DIRS = {"public", "dist-scripts", "out", ".out", "coverage"}
-
-
-def _find_git_root(resolved_base: Path) -> Optional[Path]:
-    """Return nearest ancestor directory containing .git, else None."""
-    from harness.utils.git import find_git_root
-
-    return find_git_root(resolved_base)
-
-
-def filter_gitignored_paths(base_dir: Path, paths: List[Path]) -> List[Path]:
-    """Filter out gitignored paths using one batched `git check-ignore --stdin -z` call."""
-    if not paths:
-        return paths
-    resolved_base = base_dir.resolve()
-    git_root = _find_git_root(resolved_base)
-    if git_root is None:
-        return paths
-
-    rel_by_path: Dict[Path, str] = {}
-    rel_inputs: List[str] = []
-    seen_rels: Set[str] = set()
-    for p in paths:
-        try:
-            rel = (resolved_base / p.relative_to(base_dir)).relative_to(git_root).as_posix()
-        except (ValueError, OSError):
-            try:
-                rel = p.resolve().relative_to(git_root).as_posix()
-            except (ValueError, OSError):
-                continue
-        rel_by_path[p] = rel
-        if rel not in seen_rels:
-            seen_rels.add(rel)
-            rel_inputs.append(rel)
-
-    if not rel_inputs:
-        return paths
-
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(git_root), "check-ignore", "--stdin", "-z"],
-            input="\0".join(rel_inputs) + "\0",
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=2.0,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return paths
-
-    if proc.returncode not in (0, 1):
-        return paths
-
-    ignored = {item for item in proc.stdout.split("\0") if item}
-    if not ignored:
-        return paths
-    return [p for p in paths if rel_by_path.get(p) not in ignored]
 
 
 def _discover_workspace_files(base_dir: Path) -> Tuple[List[Path], List[Path]]:
@@ -251,6 +196,23 @@ def _collect_pkg_facts(
     return facts_by_file
 
 
+def _evaluate_dynamic_boundaries(
+    rel_posix: str,
+    dynamic_imports: Any,
+    applicable: List[Tuple[BoundaryRule, List[str]]],
+) -> List[BoundaryDefect]:
+    """Evaluate dynamic import calls against applicable boundary rules."""
+    defects: List[BoundaryDefect] = []
+    for line_no, target_str in dynamic_imports:
+        for rule, f_norms in applicable:
+            if any(target_str == norm or target_str.startswith(f"{norm}.") for norm in f_norms):
+                defects.append(BoundaryDefect(
+                    source_file=rel_posix, line_number=line_no, imported_module=target_str,
+                    rule_name=rule.rule_name, severity=rule.severity, remediation=rule.remediation,
+                ))
+    return defects
+
+
 def _evaluate_boundaries(
     root_path: Path, py_files: List[Path], facts_by_file: Dict[Path, Dict[str, Any]], active_rules: List[BoundaryRule],
 ) -> List[BoundaryDefect]:
@@ -311,6 +273,8 @@ def _evaluate_boundaries(
                         source_file=rel_posix, line_number=line_no, imported_module=matched_imp,
                         rule_name=rule.rule_name, severity=rule.severity, remediation=rule.remediation,
                     ))
+
+        defects.extend(_evaluate_dynamic_boundaries(rel_posix, facts.get("dynamic_imports", ()), applicable))
     return defects
 
 
@@ -517,7 +481,11 @@ def audit_structural_smells(
 
 
 def audit_architectural_fitness(
-    workspace_root: Optional[Path] = None, rules: Optional[List[BoundaryRule]] = None, target_pkg: str = "harness",
+    workspace_root: Optional[Path] = None,
+    rules: Optional[List[BoundaryRule]] = None,
+    target_pkg: str = "harness",
+    strict_no_baseline: bool = False,
+    baseline_path: Optional[Path] = None,
 ) -> ArchitecturalFitnessReport:
     """Orchestrates the complete AFF audit suite in a single file-discovery walk and single AST extraction pass."""
     start_t = time.perf_counter()
@@ -534,6 +502,13 @@ def audit_architectural_fitness(
         boundary_defects = audit_import_boundaries(root_dir=root, rules=active_rules, parsed_cache=parsed_cache, target_pkg=target_pkg)
     cycle_defects = _evaluate_cycles(root, py_files, facts_by_file)
     smell_defects = _evaluate_smells(root, py_files, js_files, facts_by_file)
+
+    resolved_baseline = baseline_path if baseline_path is not None else (root / DEFAULT_AFF_BASELINE_REL_PATH)
+    baseline_entries = None if strict_no_baseline else load_aff_baseline(resolved_baseline)
+    cx_smells, grandfathered_count, stale_baseline_count = evaluate_function_complexity(
+        root, py_files, facts_by_file, baseline_entries, strict_no_baseline=strict_no_baseline,
+    )
+    smell_defects.extend(cx_smells)
     elapsed = time.perf_counter() - start_t
 
     score = 100.0
@@ -557,229 +532,5 @@ def audit_architectural_fitness(
         status=status, score=score, boundary_defects=boundary_defects, cycle_defects=cycle_defects,
         smell_defects=smell_defects, benchmark_latency_s=elapsed,
         scanned_files_count=len(py_files), scanned_assets_count=len(js_files),
+        grandfathered_count=grandfathered_count, stale_baseline_count=stale_baseline_count,
     )
-
-
-_JS_MOCK_RE = re.compile(
-    r"(?:\b(?:vi|jest)\.(?:fn|spyOn)\b|\.(?:mockReturnValue|mockResolvedValue|toHaveBeenCalled|toBeCalled))"
-)
-_JS_ASSERT_RE = re.compile(
-    r"(?:\bexpect\s*\(|\bassert\.(?:equal|strictEqual|deepEqual|deepStrictEqual|ok|isTrue|isFalse|throws|rejects|match)\s*\()"
-)
-_PY_MOCK_CALL_NAMES = frozenset({"Mock", "MagicMock", "AsyncMock", "create_autospec", "patch"})
-
-
-def _extract_test_file_facts(tf: Path) -> Tuple[Path, str, Dict[str, Any]]:
-    """Extract cached AST/JS Mock Density Index (MDI) and anti-synthetic smell facts for one test file."""
-    from harness.test_smells.smell_models import (
-        PYTHON_MOCK_ASSERT_ATTRS,
-        PYTHON_STATE_ASSERT_ATTRS,
-        SmellSeverity,
-        _extract_pragmas,
-    )
-    from harness.test_smells.test_smells import PythonTestSmellVisitor, TSJSTestSmellScanner
-
-    try:
-        raw = tf.read_bytes()
-    except OSError:
-        return tf, "", {"tests": 0, "mocks": 0, "assertions": 0, "hard": [], "warn": [], "exemptions": 0}
-    dg = hashlib.blake2b(raw, digest_size=16).hexdigest()
-    content = raw.decode("utf-8", errors="replace")
-    ext = tf.suffix.lower()
-
-    tests_count = 0
-    mock_count = 0
-    assertion_count = 0
-    smells: List[Any] = []
-    exemptions_count = 0
-
-    if ext == ".py":
-        try:
-            tree = ast.parse(content, filename=str(tf))
-        except SyntaxError:
-            return tf, dg, {"tests": 0, "mocks": 0, "assertions": 0, "hard": [], "warn": [], "exemptions": 0}
-        lines = content.splitlines()
-        visitor = PythonTestSmellVisitor(str(tf), lines, _extract_pragmas(lines))
-        visitor.visit(tree)
-        tests_count = visitor.scanned_tests
-        smells = visitor.smells
-        exemptions_count = len(visitor.exemptions)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Assert):
-                assertion_count += 1
-            elif isinstance(node, ast.Call):
-                fid = node.func.id if isinstance(node.func, ast.Name) else (node.func.attr if isinstance(node.func, ast.Attribute) else "")
-                if fid in _PY_MOCK_CALL_NAMES or fid in PYTHON_MOCK_ASSERT_ATTRS:
-                    mock_count += 1
-                if fid in PYTHON_STATE_ASSERT_ATTRS or fid == "raises":
-                    assertion_count += 1
-            elif isinstance(node, ast.Attribute) and node.attr == "return_value":
-                mock_count += 1
-    elif ext in _JS_TEST_EXTS:
-        scanner = TSJSTestSmellScanner(str(tf), content)
-        smells, exemptions, tests_count = scanner.scan()
-        exemptions_count = len(exemptions)
-        mock_count = len(_JS_MOCK_RE.findall(content))
-        assertion_count = len(_JS_ASSERT_RE.findall(content))
-
-    hard = [s.to_dict() for s in smells if s.severity == SmellSeverity.HARD_REJECTION.value]
-    warn = [s.to_dict() for s in smells if s.severity != SmellSeverity.HARD_REJECTION.value]
-    return tf, dg, {
-        "tests": tests_count,
-        "mocks": mock_count,
-        "assertions": assertion_count,
-        "hard": hard,
-        "warn": warn,
-        "exemptions": exemptions_count,
-    }
-
-
-def _discover_aff_test_files(root: Path) -> List[Path]:
-    """Discover bounded workspace Python and co-located JS/TS test files while pruning ignored dirs."""
-    effective_ignored = IGNORED_DIRS | _EXTRA_IGNORED_DIRS | _TEST_IGNORED_DIRS
-    found: List[Path] = []
-    for cur_root, dirs, files in os.walk(root):
-        rp = Path(cur_root)
-        try:
-            rel_dir_posix = rp.relative_to(root).as_posix()
-        except ValueError:
-            rel_dir_posix = ""
-        dirs[:] = sorted(
-            d for d in dirs
-            if d not in effective_ignored
-            and not d.startswith(".")
-            and not (rel_dir_posix == ".agents" and d == "artifacts")
-        )
-        in_tests_dir = rel_dir_posix == "tests" or rel_dir_posix.startswith("tests/")
-        for fname in sorted(files):
-            low = fname.lower()
-            if low.endswith(".py"):
-                if low.startswith("test_") or low.endswith("_test.py") or (in_tests_dir and low != "__init__.py"):
-                    found.append(rp / fname)
-            elif low.endswith(_JS_TEST_SUFFIXES):
-                found.append(rp / fname)
-    if found:
-        found = filter_gitignored_paths(root, found)
-    found.sort()
-    return found[:MAX_SCANNED_FILES]
-
-
-def audit_test_fitness(workspace_root: Optional[Path] = None) -> Dict[str, Any]:
-    """
-    Compute AST/JS Mock Density Index (MDI = mocks / assertions) and anti-synthetic
-    test smell metrics with blake2b disk caching (<50ms warm scan target).
-    """
-    start_t = time.perf_counter()
-    root = (Path(workspace_root) if workspace_root else Path.cwd()).resolve()
-    test_files = _discover_aff_test_files(root)
-
-    cache_file = get_state_dir() / f"aff_test_facts_v{_AFF_CACHE_VERSION}.json"
-    disk_cache: Dict[str, Dict[str, Any]] = {}
-    if len(test_files) >= 8:
-        try:
-            if cache_file.is_file():
-                loaded = json.loads(cache_file.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    keep = list(loaded.keys())[-MAX_AFF_DISK_CACHE:] if len(loaded) > MAX_AFF_DISK_CACHE else list(loaded.keys())
-                    disk_cache = {k: loaded[k] for k in keep}
-        except (OSError, json.JSONDecodeError, ValueError):
-            disk_cache = {}
-
-    facts_by_file: Dict[Path, Dict[str, Any]] = {}
-    misses: List[Path] = []
-    rel_by_tf: Dict[Path, str] = {}
-    for tf in test_files:
-        rel_posix = _rel_posix_for_cache(tf, root)
-        rel_by_tf[tf] = rel_posix
-        if disk_cache:
-            try:
-                dg = hashlib.blake2b(tf.read_bytes(), digest_size=16).hexdigest()
-                cache_key = f"{rel_posix}:{dg}"
-                entry = disk_cache.get(cache_key)
-                if isinstance(entry, dict):
-                    facts_by_file[tf] = _rehydrate_test_facts(entry, str(tf))
-                    continue
-            except OSError:
-                pass
-        misses.append(tf)
-
-    if misses:
-        if len(misses) >= 4:
-            with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as pool:
-                extracted = list(pool.map(_extract_test_file_facts, misses))
-        else:
-            extracted = [_extract_test_file_facts(tf) for tf in misses]
-        updated_cache = False
-        for tf, dg, facts in extracted:
-            facts_by_file[tf] = facts
-            if dg and len(test_files) >= 8:
-                rel_posix = rel_by_tf.get(tf) or _rel_posix_for_cache(tf, root)
-                cache_key = f"{rel_posix}:{dg}"
-                while cache_key not in disk_cache and len(disk_cache) >= MAX_AFF_DISK_CACHE:
-                    disk_cache.pop(next(iter(disk_cache)))
-                disk_cache[cache_key] = _rehydrate_test_facts(facts, rel_posix)
-                updated_cache = True
-        if updated_cache:
-            try:
-                atomic_write_json(cache_file, disk_cache)
-            except OSError:
-                pass
-
-    total_tests = 0
-    total_mocks = 0
-    total_assertions = 0
-    total_exemptions = 0
-    all_hard: List[Dict[str, Any]] = []
-    all_warn: List[Dict[str, Any]] = []
-    file_rows: List[Dict[str, Any]] = []
-
-    for tf in test_files:
-        facts = facts_by_file.get(tf) or {}
-        t_cnt = int(facts.get("tests") or 0)
-        m_cnt = int(facts.get("mocks") or 0)
-        a_cnt = int(facts.get("assertions") or 0)
-        hard = list(facts.get("hard") or ())
-        warn = list(facts.get("warn") or ())
-        ex_cnt = int(facts.get("exemptions") or 0)
-        total_tests += t_cnt
-        total_mocks += m_cnt
-        total_assertions += a_cnt
-        total_exemptions += ex_cnt
-        all_hard.extend(hard)
-        all_warn.extend(warn)
-        try:
-            rel = tf.relative_to(root).as_posix()
-        except ValueError:
-            rel = tf.as_posix()
-        mdi = round(m_cnt / max(1, a_cnt), 3) if m_cnt > 0 else 0.0
-        if m_cnt > 0 or hard or warn:
-            file_rows.append({
-                "file": rel,
-                "tests": t_cnt,
-                "mocks": m_cnt,
-                "assertions": a_cnt,
-                "mdi": mdi,
-                "hard_rejections": len(hard),
-                "warnings": len(warn),
-            })
-
-    file_rows.sort(key=lambda r: (r["hard_rejections"], r["mdi"], r["mocks"]), reverse=True)
-    overall_mdi = round(total_mocks / max(1, total_assertions), 3) if total_mocks > 0 else 0.0
-    elapsed = time.perf_counter() - start_t
-    status = "FAIL" if all_hard else ("WARNING" if all_warn else "PASS")
-    return {
-        "status": status,
-        "scanned_files": len(test_files),
-        "scanned_tests": total_tests,
-        "total_mocks": total_mocks,
-        "total_assertions": total_assertions,
-        "mdi": overall_mdi,
-        "hard_rejections_count": len(all_hard),
-        "warnings_count": len(all_warn),
-        "exemptions_count": total_exemptions,
-        "hard_rejections": all_hard,
-        "warnings": all_warn,
-        "top_files": file_rows[:10],
-        "benchmark_latency_s": round(elapsed, 4),
-        "benchmark_latency_ms": round(elapsed * 1000.0, 2),
-    }

@@ -9,7 +9,7 @@ Hermetic verification suite for v1.1.2 Track 3 deliverables:
 - cmd_onboard auto-writes .agyis/test_manifest.json without mutating package.json
 - cmd_onboard surfaces engine_check warnings and fix hints on Node/pnpm mismatch
 - cmd_onboard --ensure-project registers Antigravity projects in isolated config_dir
-- cmd_onboard inherits experimental_rea: true from .agyis/config.json
+- cmd_onboard inherits rea: true from .agyis/config.json
 - run_onboard_verification refuses npx network downloads via --no-install
 - cmd_verify and is_manifest_verified support .agents/ledger/obligations.json
 """

@@ -181,6 +181,16 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
         action="store_true",
         help="Include AST/JS Mock Density Index (MDI) and anti-synthetic test smell metrics in audit aff",
     )
+    p_audit.add_argument(
+        "--strict-no-baseline",
+        action="store_true",
+        help="Fail on all function complexity violations without grandfathering against .agyis/aff_baseline.json",
+    )
+    p_audit.add_argument(
+        "--update-baseline",
+        action="store_true",
+        help="Initialize or shrink-ratchet .agyis/aff_baseline.json (rejects new violations or regressions)",
+    )
     p_audit.add_argument("--db", type=str, default=None, help="Path to SQLite database")
     p_audit.add_argument("--backfill", action="store_true", help="Force volume backfill from JSONL transcripts")
     p_audit.add_argument("--limit", type=int, default=None, help="Limit number of transcripts processed during extract")
