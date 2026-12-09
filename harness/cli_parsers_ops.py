@@ -216,10 +216,9 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
         help="Output release notes and structured categories in JSON format",
     )
 
-    # changelog (alias: changelogs)
+    # changelog
     p_changelog = subparsers.add_parser(
         "changelog",
-        aliases=["changelogs"],
         help="Generate, update, or backfill Keep-a-Changelog entries in CHANGELOG.md",
         description="Native Keep-a-Changelog Generator & Idempotent CHANGELOG.md Manager",
     )
@@ -573,37 +572,36 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
         help="Output audit result in JSON format",
     )
 
-    # router / ladder aliases
-    for alias_name in ("router", "ladder"):
-        p_alias = subparsers.add_parser(
-            alias_name,
-            help="Dynamic subagent router (alias for 'cockpit route')",
-            description="Dynamic subagent router & execution pipeline",
-        )
-        p_alias.add_argument(
-            "workflow",
-            type=str,
-            nargs="?",
-            default="status",
-            help="Workflow route letter (A-L) or alias (e.g. rca, feature, builder, overhaul, victory)",
-        )
-        p_alias.add_argument(
-            "--task-id",
-            type=str,
-            default="TASK-001",
-            help="Task or phase identifier (default: TASK-001)",
-        )
-        p_alias.add_argument(
-            "--workspace", "-w",
-            type=Path,
-            default=None,
-            help="Path to workspace directory (default: current directory)",
-        )
-        p_alias.add_argument(
-            "--json",
-            action="store_true",
-            help="Output in JSON format",
-        )
+    # router alias
+    p_alias = subparsers.add_parser(
+        "router",
+        help="Dynamic subagent router (alias for 'cockpit route')",
+        description="Dynamic subagent router & execution pipeline",
+    )
+    p_alias.add_argument(
+        "workflow",
+        type=str,
+        nargs="?",
+        default="status",
+        help="Workflow route letter (A-L) or alias (e.g. rca, feature, builder, overhaul, victory)",
+    )
+    p_alias.add_argument(
+        "--task-id",
+        type=str,
+        default="TASK-001",
+        help="Task or phase identifier (default: TASK-001)",
+    )
+    p_alias.add_argument(
+        "--workspace", "-w",
+        type=Path,
+        default=None,
+        help="Path to workspace directory (default: current directory)",
+    )
+    p_alias.add_argument(
+        "--json",
+        action="store_true",
+        help="Output in JSON format",
+    )
 
     # clean
     p_clean = subparsers.add_parser(

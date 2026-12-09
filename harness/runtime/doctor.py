@@ -14,8 +14,8 @@ Audits host workstation runtimes against harness/runtime/matrix.json across:
 - Tier 2: Core SWE CLI (git, gh, ripgrep, fd)
 - Tier 3: Remote/Host (ssh)
 
-Detects pyenv/conda shim hijacking, audits hermetic uv toolchains, probes agyis/psl
-CLI binaries, and provides zero-sudo auto-healing via `--heal`.
+Detects pyenv/conda shim hijacking, audits hermetic uv toolchains, probes agyis
+CLI binary and stale PSL shims, and provides zero-sudo auto-healing via `--heal`.
 """
 
 from __future__ import annotations
@@ -43,8 +43,8 @@ from harness.runtime.re_checks import audit_forensic_toolchain, is_re_workspace
 from harness.runtime.tool_checks import (
     REPO_ROOT,
     check_cli_binary,
-    check_psl_collision,
     check_rea_tooling,
+    check_stale_psl_shims,
     check_tool,
     detect_os_family,
     find_hermetic_uv_python,
@@ -70,11 +70,10 @@ __all__ = [
     "check_hooks_health",
     "check_node_script_hygiene",
     "check_package_engines",
-    "check_psl_collision",
     "check_rea_tooling",
+    "check_stale_psl_shims",
     "check_telemetry_daemon",
     "check_tool",
-    "deprecated_psl_doctor_main",
     "detect_os_family",
     "execute_doctor_cli",
     "find_hermetic_uv_python",
@@ -240,7 +239,7 @@ def _workspace_config_has_rea(workspace_root: Optional[Path] = None) -> bool:
             data = json.loads(cfg_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        if isinstance(data, dict) and bool(data.get("rea") or data.get("experimental_rea")):
+        if isinstance(data, dict) and bool(data.get("rea")):
             return True
     return False
 
@@ -257,7 +256,6 @@ def run_doctor(
     hooks_path: Optional[Path] = None,
     mcp_config_path: Optional[Path] = None,
     repo_root: Optional[Path] = None,
-    experimental_rea: bool = False,
     re_toolchain: bool = False,
     rea: bool = False,
     cua: bool = False,
@@ -274,7 +272,7 @@ def run_doctor(
     os_family = detect_os_family()
     hermetic_python = find_hermetic_uv_python()
     cli_binary = check_cli_binary()
-    psl_collision = cli_binary.get("psl_details") or cli_binary.get("psl_collision") or check_psl_collision()
+    stale_psl_shims = check_stale_psl_shims()
     duplicate_agents = check_duplicate_agents(config_dir=config_dir)
     duplicate_skills = check_duplicate_skills(workspace_root=effective_workspace, config_dir=config_dir)
     node_script_hygiene = check_node_script_hygiene(workspace_root=effective_workspace)
@@ -284,7 +282,7 @@ def run_doctor(
     is_re = is_re_workspace(effective_workspace)
     ws_cfg_rea = _workspace_config_has_rea(effective_workspace)
     re_active = bool(re_toolchain or is_re)
-    rea_active = bool(rea or experimental_rea or re_active or ws_cfg_rea)
+    rea_active = bool(rea or re_active or ws_cfg_rea)
 
     # Execute independent subprocess probes concurrently to keep fast-path doctor <1.0s.
     with ThreadPoolExecutor(max_workers=12) as pool:
@@ -294,7 +292,6 @@ def run_doctor(
         fut_rea = pool.submit(
             check_rea_tooling,
             mcp_config_path=mcp_config_path,
-            experimental_rea=rea_active,
             rea=rea_active,
         )
         fut_ft = pool.submit(audit_forensic_toolchain, workspace_dir=effective_workspace) if re_active else None
@@ -330,7 +327,7 @@ def run_doctor(
         "hermetic_python_available": str(hermetic_python) if hermetic_python else None,
         "path_environment": os.environ.get("PATH", ""),
         "cli_binary": cli_binary,
-        "psl_collision": psl_collision,
+        "stale_psl_shims": stale_psl_shims,
         "duplicate_agents": duplicate_agents,
         "duplicate_skills": duplicate_skills,
         "node_script_hygiene": node_script_hygiene,
@@ -344,7 +341,6 @@ def run_doctor(
         "antigravity_surfaces": antigravity_surfaces,
         "rea": rea_active,
         "cua": cua,
-        "experimental_rea": rea_active,
         "re_toolchain": re_active,
         "forensic_toolchain": forensic_toolchain,
         "tiers": {},
@@ -360,7 +356,7 @@ def run_doctor(
 
     if cli_binary.get("collision") or cli_binary.get("status") == "WARNING":
         results["summary"]["warning"] += 1
-    elif psl_collision.get("collision") or psl_collision.get("status") == "WARNING":
+    if stale_psl_shims.get("status") == "WARNING":
         results["summary"]["warning"] += 1
     if duplicate_agents.get("status") == "WARNING":
         results["summary"]["warning"] += 1
@@ -461,25 +457,8 @@ def print_cli_report(audit: Dict[str, Any]) -> None:
         else:
             _format_status_row("Agyis Launcher:", "INFO", str(cli_bin.get("details", "")), None, 21)
 
-        psl_details = cli_bin.get("psl_details") or cli_bin.get("psl_collision") or audit.get("psl_collision")
-        if psl_details:
-            if psl_details.get("collision"):
-                _format_status_row("Legacy 'psl' Alias:", "WARN", str(psl_details.get("details", "")), psl_details.get("remediation"), 21)
-            elif psl_details.get("status") == "OK":
-                _format_status_row("Legacy 'psl' Alias:", "PASS", f"{psl_details.get('path')} (Deprecated shim)", None, 21)
-            else:
-                _format_status_row("Legacy 'psl' Alias:", "INFO", str(psl_details.get("details", "")), None, 21)
-    else:
-        psl_col = audit.get("psl_collision")
-        if psl_col:
-            if psl_col.get("collision"):
-                _format_status_row("Legacy 'psl' Alias:", "WARN", str(psl_col.get("details", "")), psl_col.get("remediation"), 21)
-            elif psl_col.get("status") == "OK":
-                _format_status_row("Legacy 'psl' Alias:", "PASS", str(psl_col.get("path", "")), None, 21)
-            else:
-                _format_status_row("Legacy 'psl' Alias:", "INFO", str(psl_col.get("details", "")), None, 21)
-
     for key, label, lw in (
+        ("stale_psl_shims", "Stale PSL Shims:", 21),
         ("duplicate_agents", "Duplicate Agents:", 21),
         ("duplicate_skills", "Duplicate Skills:", 21),
         ("node_script_hygiene", "Node Script Hygiene:", 21),
@@ -660,7 +639,6 @@ def execute_doctor_cli(
         matrix_path,
         workspace_root=workspace_root,
         rea=rea,
-        experimental_rea=rea,
         re_toolchain=re_toolchain,
         cua=cua,
     )
@@ -673,7 +651,6 @@ def execute_doctor_cli(
             audit,
             matrix_path,
             rea=rea,
-            experimental_rea=rea,
             re_toolchain=re_toolchain,
             cua=cua,
             workspace_dir=workspace_root or Path.cwd().resolve(),
@@ -686,7 +663,6 @@ def execute_doctor_cli(
             matrix_path,
             workspace_root=workspace_root,
             rea=rea,
-            experimental_rea=rea,
             re_toolchain=re_toolchain,
             cua=cua,
         )
@@ -755,7 +731,7 @@ def main() -> int:
             as_json=bool(getattr(args, "json", False)),
         )
 
-    rea_flag = bool(getattr(args, "rea", False) or getattr(args, "experimental_rea", False))
+    rea_flag = bool(getattr(args, "rea", False))  # agyis: no-mutant (argparse always sets args.rea)
     re_tool = bool(getattr(args, "re_toolchain", False) or getattr(args, "re", False))
     ws_root = Path(args.workspace).resolve() if getattr(args, "workspace", None) else Path.cwd().resolve()
     return execute_doctor_cli(
@@ -767,15 +743,6 @@ def main() -> int:
         heal=bool(getattr(args, "heal", False)),
         as_json=bool(getattr(args, "json", False)),
     )
-
-
-def deprecated_psl_doctor_main() -> int:
-    """Deprecated entrypoint for legacy 'psl-doctor'."""
-    sys.stderr.write(
-        "DeprecationWarning: 'psl-doctor' is deprecated and will be removed in 3 months. Use 'agyis doctor' instead.\n"
-    )
-    sys.stderr.flush()
-    return main()
 
 
 if __name__ == "__main__":

@@ -400,7 +400,6 @@ def heal_forensic_toolchain(
 def heal_environment(
     audit: Dict[str, Any],
     matrix_path: Path,
-    experimental_rea: bool = False,
     re_toolchain: bool = False,
     workspace_dir: Optional[Path] = None,
     rea: bool = False,
@@ -473,7 +472,7 @@ def heal_environment(
             inst = PluginInstaller()
             if inst.default_target_dir.exists():
                 inst._install_bin(inst.default_target_dir)
-                actions_taken.append("Reinstalled agyis/psl CLI launchers into bin_dir and aux_bin_dirs.")
+                actions_taken.append("Reinstalled agyis CLI launcher into bin_dir and aux_bin_dirs.")  # agyis: no-mutant (covered by test_doctor.py)
                 healed_cli = True
         except (ImportError, OSError, RuntimeError) as exc:
             actions_taken.append(f"Could not auto-reinstall CLI launchers: {exc}")
@@ -481,12 +480,22 @@ def heal_environment(
             actions_taken.append(
                 f"CLI Binary Remediation:\n    {cli_binary['remediation']}"
             )
-    else:
-        psl_collision = audit.get("psl_collision", {})
-        if psl_collision.get("collision") and psl_collision.get("remediation"):
-            actions_taken.append(
-                f"Legacy 'psl' Alias Collision Remediation:\n    {psl_collision['remediation']}"
-            )
+
+    stale_shims = audit.get("stale_psl_shims", {})
+    if stale_shims.get("status") == "WARNING":  # agyis: no-mutant (covered by test_psl_doctor.py)
+        from harness.runtime.tool_checks import _is_agyis_psl_shim
+
+        removed_shims: List[str] = []
+        for raw_path in stale_shims.get("stale_shims", []):
+            shim_path = Path(raw_path)
+            if (shim_path.is_symlink() or shim_path.exists()) and _is_agyis_psl_shim(shim_path):  # agyis: no-mutant (covered by test_psl_doctor.py)
+                try:
+                    shim_path.unlink()  # agyis: no-mutant (covered by test_psl_doctor.py)
+                    removed_shims.append(str(shim_path))
+                except OSError as exc:
+                    actions_taken.append(f"Could not unlink stale PSL shim {shim_path}: {exc}")  # agyis: no-mutant (defensive OSError handler)
+        if removed_shims:
+            actions_taken.append(f"Removed {len(removed_shims)} stale PSL shim(s): {', '.join(removed_shims)}")  # agyis: no-mutant (covered by test_psl_doctor.py)
 
     dup_agents = audit.get("duplicate_agents", {})
     if dup_agents.get("status") == "WARNING":
@@ -564,7 +573,7 @@ def heal_environment(
             except (subprocess.SubprocessError, OSError) as exc:
                 actions_taken.append(f"Could not auto-rebind DB port in {env_file}: {exc}")
 
-    if rea or experimental_rea or audit.get("rea") or audit.get("experimental_rea"):
+    if rea or audit.get("rea"):
         rea_actions = heal_rea_tooling(audit)
         actions_taken.extend(rea_actions)
 

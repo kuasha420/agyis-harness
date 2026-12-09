@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "agyis": "python3 -m harness.cli",
-    "psl": "python3 -m harness.cli",
     "sync": "python3 -m harness.cli sync",
     "status": "python3 -m harness.cli status",
     "doctor": "python3 -m harness.cli doctor",

@@ -172,9 +172,7 @@ def _workspace_has_rea_or_specs(workspace_dir: Path, rea_enabled: bool = False) 
         if cfg.is_file():
             try:
                 data = json.loads(cfg.read_text(encoding="utf-8", errors="replace"))
-                if isinstance(data, dict) and bool(
-                    data.get("rea") or data.get("experimental_rea")
-                ):
+                if isinstance(data, dict) and bool(data.get("rea")):
                     return True
             except (OSError, ValueError, TypeError):
                 pass

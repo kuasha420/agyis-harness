@@ -546,59 +546,6 @@ class TestCliSyncAuthRemote(unittest.TestCase):
             self.assertIn("Cleaned up 1 active ControlMaster socket(s)", mock_out.getvalue())
             self.assertFalse(sock.exists())
 
-    def test_cli_deprecated_psl_help(self):
-        """Verifies deprecated `psl --help` outputs deprecation warning to stderr and psl usage to stdout."""
-        from harness.cli import deprecated_psl_main, PSL_DEPRECATION_WARNING
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-            with self.assertRaises(SystemExit) as cm:
-                deprecated_psl_main(["--help"])
-            self.assertEqual(cm.exception.code, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), mock_err.getvalue())
-            self.assertIn("usage: psl", mock_out.getvalue())
-
-    def test_cli_deprecated_psl_subcommand(self):
-        """Verifies deprecated `psl status` emits deprecation warning to stderr while executing normally."""
-        from harness.cli import deprecated_psl_main, PSL_DEPRECATION_WARNING
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-            code = deprecated_psl_main(["status"])
-            self.assertEqual(code, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), mock_err.getvalue())
-            self.assertIn("Active Lifecycle Hooks", mock_out.getvalue())
-
-    def test_cli_deprecated_psl_json_clean_stdout(self):
-        """Verifies deprecated `psl skills --json` emits warning to stderr while keeping stdout 100% clean JSON."""
-        from harness.cli import deprecated_psl_main, PSL_DEPRECATION_WARNING
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-            code = deprecated_psl_main(["skills", "--json"])
-            self.assertEqual(code, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), mock_err.getvalue())
-            # Assert stdout is pure JSON without any warning prefix
-            data = json.loads(mock_out.getvalue().strip())
-            self.assertIsInstance(data, list)
-            self.assertGreaterEqual(len(data), 8)
-
-    def test_cli_prog_detection_from_argv0(self):
-        """Verifies main() detects invocation name from sys.argv[0]."""
-        from harness.cli import PSL_DEPRECATION_WARNING
-        # Invocation as psl binary
-        with patch("sys.argv", ["/usr/local/bin/psl", "status"]), \
-             patch("sys.stdout", new_callable=io.StringIO), \
-             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-            code = main()
-            self.assertEqual(code, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), mock_err.getvalue())
-
-        # Invocation as agyis binary
-        with patch("sys.argv", ["/usr/local/bin/agyis", "status"]), \
-             patch("sys.stdout", new_callable=io.StringIO), \
-             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-            code = main()
-            self.assertEqual(code, 0)
-            self.assertEqual(mock_err.getvalue(), "")
-
     def test_cli_install_auto_restart_live_target_only(self):
         """Issue #121: Live Linux install restarts agyis-sync.service unless --no-restart, --dry-run, or custom --target."""
         import subprocess

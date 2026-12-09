@@ -101,14 +101,13 @@ def resolve_workspace_rea_enabled(
     ws: Path,
     subproject_path: Path,
     rea: bool = False,
-    experimental_rea: bool = False,
 ) -> bool:
     """Resolve REA activation from CLI flags or existing .agyis/.psl config.json."""
-    if rea or experimental_rea:
+    if rea:
         return True
 
     data = load_workspace_config_overrides(ws, subproject_path)
-    return bool(data.get("rea") or data.get("experimental_rea"))
+    return bool(data.get("rea"))
 
 
 _HARNESS_MANAGED_PREFIXES = (
@@ -254,7 +253,6 @@ def parse_onboard_options(
     no_verify: bool,
     commit: bool,
     rea: bool,
-    experimental_rea: bool,
     ensure_project: bool,
     update_project: bool,
     diagnose: bool,
@@ -304,7 +302,6 @@ def parse_onboard_options(
         no_verify = bool(getattr(args, "no_verify", False))
         commit = bool(getattr(args, "commit", False))
         rea = bool(getattr(args, "rea", False))
-        experimental_rea = bool(getattr(args, "experimental_rea", False))
         update_project = bool(getattr(args, "update_project", False))
         ensure_project = bool(getattr(args, "ensure_project", False)) or update_project
         diagnose = bool(getattr(args, "diagnose", False))
@@ -340,7 +337,7 @@ def parse_onboard_options(
         "dry_run": dry_run, "json_output": json_output, "open_pr": open_pr,
         "upstream_remote": upstream_remote, "base_branch": base_branch, "config_dir": config_dir,
         "verify": verify, "no_verify": no_verify, "commit": commit, "rea": rea,
-        "experimental_rea": experimental_rea, "ensure_project": ensure_project,
+        "ensure_project": ensure_project,
         "update_project": update_project, "diagnose": diagnose, "report": report,
         "visibility": visibility, "mre": mre, "submit_issue": submit_issue,
         "issue_title": issue_title, "target_repo": target_repo,

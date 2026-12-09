@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Launcher script generation and binary installation for Agyis & PSL shims (ADR-030).
+Launcher script generation and binary installation for Agyis CLI (ADR-030).
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import sys
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 from harness.delivery.constants import is_packaged_wheel_install
 from harness.runtime.tool_checks_common import find_hermetic_uv_python
@@ -46,11 +46,7 @@ def _build_launcher_content(
     python_executable: Optional[str] = None,
 ) -> str:
     """Builds executable python launcher script content."""
-    import_line = (
-        "from harness.cli import main\n"
-        if entrypoint_func == "main"
-        else "from harness.cli import main, deprecated_psl_main\n"
-    )
+    import_line = "from harness.cli import main\n"
     call_line = f"    sys.exit({entrypoint_func}())\n"
 
     use_direct_shebang = bool(
@@ -103,7 +99,6 @@ def _build_launcher_content(
         "    sys.path.insert(0, str(target_dir))\n\n"
         "for plugin_dir in [\n"
         "    Path.home() / '.gemini' / 'config' / 'plugins' / 'agyis-harness',\n"
-        "    Path.home() / '.gemini' / 'config' / 'plugins' / 'psl-agy-harness',\n"
         "]:\n"
         "    if plugin_dir.exists() and str(plugin_dir) not in sys.path:\n"
         "        sys.path.insert(0, str(plugin_dir))\n\n"
@@ -128,11 +123,11 @@ def install_launchers(
     aux_bin_dirs: List[Path],
     source_dir: Path,
     target: Path,
-) -> Tuple[Path, Path]:
+) -> Path:
     """
-    Installs both primary 'agyis' and backward-compatible 'psl' deprecation shim
-    launchers into bin_dir and all writable auxiliary bin directories with mode 0o755.
-    Returns (agyis_bin_path, psl_bin_path).
+    Installs the primary 'agyis' launcher into bin_dir and all writable
+    auxiliary bin directories with mode 0o755.
+    Returns agyis_bin_path.
     """
     bin_dir.mkdir(parents=True, exist_ok=True)
     target_resolved = str(target.resolve()) if target.exists() else str(target)
@@ -143,12 +138,6 @@ def install_launchers(
         target_resolved,
         source_resolved,
         entrypoint_func="main",
-        python_executable=python_executable,
-    )
-    psl_content = _build_launcher_content(
-        target_resolved,
-        source_resolved,
-        entrypoint_func="deprecated_psl_main",
         python_executable=python_executable,
     )
 
@@ -163,9 +152,7 @@ def install_launchers(
 
     # 1. Primary directory deployment
     agyis_bin = bin_dir / "agyis"
-    psl_bin = bin_dir / "psl"
     _deploy_file(agyis_bin, agyis_content)
-    _deploy_file(psl_bin, psl_content)
 
     # 2. Deploy to auxiliary bin directories
     for aux_dir in aux_bin_dirs:
@@ -176,29 +163,16 @@ def install_launchers(
             try:
                 if not aux_dir.exists() or not os.access(aux_dir, os.W_OK):
                     continue
-                for fname in ("agyis", "psl"):
-                    cand = aux_dir / fname
-                    if cand.exists() and not os.access(cand, os.W_OK):
-                        continue
+                cand = aux_dir / "agyis"
+                if cand.exists() and not os.access(cand, os.W_OK):  # agyis: no-mutant (root-owned /usr/local/bin guard)
+                    continue
             except OSError:
                 continue
 
         try:
             aux_dir.mkdir(parents=True, exist_ok=True)
             _deploy_file(aux_dir / "agyis", agyis_content)
-            _deploy_file(aux_dir / "psl", psl_content)
         except (PermissionError, OSError):
             pass
 
-    return agyis_bin, psl_bin
-
-
-def install_psl_launcher(
-    bin_dir: Path,
-    aux_bin_dirs: List[Path],
-    source_dir: Path,
-    target: Path,
-) -> Path:
-    """Backward-compatible facade installing launchers and returning primary psl launcher."""
-    _, psl_bin = install_launchers(bin_dir, aux_bin_dirs, source_dir, target)
-    return psl_bin
+    return agyis_bin

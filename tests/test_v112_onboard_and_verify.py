@@ -337,13 +337,13 @@ class TestV112OnboardAndVerify(unittest.TestCase):
         self.assertIn("Project Registry: already registered", out_again.getvalue())
         self.assertEqual(len(list_registered_projects(config_dir=self.cfg_dir)), 1)
 
-    def test_onboard_inherits_experimental_rea_from_workspace_config(self) -> None:
-        """cmd_onboard inherits experimental_rea: true from .agyis/config.json in dry-run and live."""
+    def test_onboard_inherits_rea_from_workspace_config(self) -> None:
+        """cmd_onboard inherits rea: true from .agyis/config.json in dry-run and live."""
         repo = self.ws / "rea-inherit-repo"
         self._init_git_repo(repo, branch="main")
         (repo / ".agyis").mkdir()
         (repo / ".agyis" / "config.json").write_text(
-            json.dumps({"experimental_rea": True}, indent=2) + "\n",
+            json.dumps({"rea": True}, indent=2) + "\n",
             encoding="utf-8",
         )
         # Keep working tree clean by excluding .agyis/ (as an already-configured repo) or testing both
@@ -356,7 +356,6 @@ class TestV112OnboardAndVerify(unittest.TestCase):
         self.assertEqual(code_dry, 0)
         dry_data = json.loads(out_dry.getvalue())
         self.assertTrue(dry_data["rea"])
-        self.assertTrue(dry_data["experimental_rea"])
         mock_prov.assert_not_called()
         self.assertFalse((repo / "AGENTS.md").exists())
 

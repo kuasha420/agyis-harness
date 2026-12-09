@@ -75,16 +75,6 @@ class TestPslCli(unittest.TestCase):
             self.assertNotIn("PSL Harness", mock_out.getvalue())
             self.assertIn("usage: agyis", mock_out.getvalue())
 
-    def test_cli_psl_help_description(self):
-        """Verifies legacy 'psl --help' shows Agyis Harness alias description and deprecation warning."""
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-            with self.assertRaises(SystemExit) as cm:
-                main(["--help"], prog="psl")
-            self.assertEqual(cm.exception.code, 0)
-            self.assertIn("Agyis Harness (Legacy 'psl' CLI Alias", mock_out.getvalue())
-            self.assertIn("DeprecationWarning", mock_err.getvalue())
-
     def test_cli_version(self):
         """Verifies --version prints package version with clean stderr on agyis."""
         import tomllib
@@ -257,7 +247,7 @@ class TestPslCli(unittest.TestCase):
                 self.assertFalse((fake_cfg / "agents" / "agyis_builder.md").exists())
 
     def test_cli_agents_workspace_root_override(self):
-        """Verifies `_get_repo_root()` and `agyis agents --sync` deprecates and prunes workspace stale files."""
+        """Verifies `_get_repo_root()` and `agyis agents --wipe` prune workspace stale files."""
         import harness.cli
         from harness.commands.agents import _get_repo_root
 
@@ -271,18 +261,17 @@ class TestPslCli(unittest.TestCase):
             self.assertEqual(_get_repo_root(), custom_root)
 
             with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-                code = main(["agents", "--sync"])
+                code = main(["agents", "--wipe", "--json"])
                 self.assertEqual(code, 0)
-                out = mock_out.getvalue()
-                self.assertIn("deprecated", out.lower())
-                self.assertIn(str(stale_dir), out)
+                data = json.loads(mock_out.getvalue().strip())
+                self.assertTrue(any("agyis_builder.md" in p for p in data["removed"]))
                 self.assertFalse((stale_dir / "agyis_builder.md").exists())
 
         self.assertNotEqual(_get_repo_root(), custom_root)
         self.assertIsNone(harness.cli._TEST_WORKSPACE_ROOT)
 
-    def test_cli_agents_archetype_help_and_create(self):
-        """Verifies `agyis agents --help`, deprecated default `create`, and `--allow-custom-agent`."""
+    def test_cli_agents_help_and_prompt(self):
+        """Verifies `agyis agents --help` and `agyis agents prompt <role>` without removed create/--allow-custom-agent."""
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             with self.assertRaises(SystemExit) as cm:
                 main(["agents", "--help"], prog="agyis")
@@ -290,51 +279,20 @@ class TestPslCli(unittest.TestCase):
             out = mock_out.getvalue()
             self.assertIn("custodian", out)
             self.assertIn("investigator", out)
-            self.assertIn("--allow-custom-agent", out)
-            self.assertNotIn("--allow-custom-agent-4x-quota", out)
+            self.assertNotIn("--allow-custom-agent", out)
+            self.assertNotIn("--sync", out)
 
-        import harness.cli
-        custom_root = Path(self.temp_dir.name) / "create_ws"
-        custom_root.mkdir(parents=True)
-        fake_cfg = Path(self.temp_dir.name) / "cfg_create"
-        with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(fake_cfg)}), patch.object(harness.cli, "_TEST_WORKSPACE_ROOT", custom_root):
-            with patch("sys.stdout", new_callable=io.StringIO) as mock_out, patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                code = main(["agents", "create", "test_custodian", "--archetype", "custodian"])
-                self.assertEqual(code, 0)
-                self.assertIn("deprecated", mock_err.getvalue().lower())
-                self.assertIn("specialist-roles", mock_err.getvalue())
-                self.assertNotIn("antigravity-cli#1890", mock_err.getvalue())
-                self.assertIn("[AGYIS-ROLE: custodian]", mock_out.getvalue())
-                self.assertFalse((custom_root / ".agents" / "agents" / "test_custodian.md").exists())
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+            code = main(["agents", "prompt", "custodian", "--json"])
+            self.assertEqual(code, 0)
+            pdata = json.loads(mock_out.getvalue().strip())
+            self.assertEqual(pdata["role"], "custodian")
+            self.assertIn("[AGYIS-ROLE: custodian]", pdata["prompt"])
 
-            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-                code = main(["agents", "create", "test_custodian", "--archetype", "custodian", "--json"])
-                self.assertEqual(code, 0)
-                cdata = json.loads(mock_out.getvalue().strip())
-                self.assertTrue(cdata["deprecated"])
-                self.assertFalse(cdata["created_md_file"])
-                self.assertIn("deprecation_notice", cdata)
-                self.assertNotIn("quota_warning", cdata)
-
-            with patch("sys.stdout", new_callable=io.StringIO) as mock_out, patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                code = main(["agents", "create", "test_investigator", "--archetype", "investigator", "--bundle", "verifier", "--allow-custom-agent"])
-                self.assertEqual(code, 0)
-                self.assertIn("Created agent 'test_investigator'", mock_out.getvalue())
-                self.assertIn("deprecated", mock_err.getvalue().lower())
-                self.assertNotIn("antigravity-cli#1890", mock_err.getvalue())
-                self.assertTrue((custom_root / ".agents" / "agents" / "test_investigator.md").exists())
-
-            with patch("sys.stdout", new_callable=io.StringIO) as mock_out, patch("sys.stderr", new_callable=io.StringIO):
-                code = main(["agents", "create", "test_global_builder", "--scope", "global", "--allow-custom-agent"])
-                self.assertEqual(code, 0)
-                self.assertIn("Created agent 'test_global_builder'", mock_out.getvalue())
-                self.assertTrue((fake_cfg / "agents" / "test_global_builder.md").is_file())
-
-    def test_cli_agents_wipe_and_sync_preserve_third_party_and_personal_agents(self):
-        """Verifies `agents --wipe --config-dir`, `validate`, and `--sync` never flag or delete third-party or personal agents."""
+    def test_cli_agents_wipe_preserves_third_party_and_personal_agents(self):
+        """Verifies `agents --wipe --config-dir` never flags or deletes third-party or personal agents."""
         import harness.cli
         from harness.commands.agents import _audit_stale_agent_files
-        from harness.subagents import AgentArchetype, scaffold_agent_markdown
 
         base_gemini = Path(self.temp_dir.name) / "gemini_wipe_safety"
         fake_cfg = base_gemini / "config"
@@ -365,7 +323,23 @@ class TestPslCli(unittest.TestCase):
 
         ws_custom = custom_root / ".agents" / "agents" / "my_custom_agent.md"
         ws_custom.write_text(
-            scaffold_agent_markdown("my_custom_agent", AgentArchetype.EXECUTIONER),
+            "---\n"
+            "name: my_custom_agent\n"
+            "archetype: executioner\n"
+            "description: User personal custom agent\n"
+            "role: Executioner\n"
+            "subagent: true\n"
+            "mainAgent: true\n"
+            "tools:\n"
+            "  - read_file\n"
+            "  - edit_file\n"
+            "permissions:\n"
+            "  read: true\n"
+            "  write: true\n"
+            "  execute: false\n"
+            "  subagents: false\n"
+            "---\n\n"
+            "# My Custom Agent\n\n## Zero-Exploration Invariant\nRead only explicitly assigned targets.\n",
             encoding="utf-8",
         )
 
@@ -417,16 +391,6 @@ class TestPslCli(unittest.TestCase):
                 self.assertNotIn(str(third_party_surf_link), dry_surf_removed)
                 self.assertTrue(ws_legacy.is_file())
 
-            with patch("sys.stdout", new_callable=io.StringIO):
-                code = main(["agents", "--sync"])
-                self.assertEqual(code, 0)
-                self.assertFalse(ws_legacy.exists())
-                self.assertTrue(ws_custom.is_file())
-                self.assertTrue(third_party_agent.is_file())
-                self.assertTrue(personal_agent.is_file())
-
-            # Restore ws_legacy so --wipe verifies workspace + global + agyis plugin + surface cleanup together
-            ws_legacy.write_text("# Legacy workspace agent\n", encoding="utf-8")
             with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 code = main(["agents", "--wipe", "--config-dir", str(fake_cfg), "--json"])
                 self.assertEqual(code, 0)

@@ -113,7 +113,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
             agyis_bin = self.bin_dir / "agyis"
             psl_bin = self.bin_dir / "psl"
             self.assertTrue(agyis_bin.is_file())
-            self.assertTrue(psl_bin.is_file())
+            self.assertFalse(psl_bin.exists())
 
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = main([
@@ -127,7 +127,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
             self.assertFalse(psl_bin.exists())
 
     def test_install_and_uninstall_auxiliary_launchers(self) -> None:
-        """Verifies _install_bin deploys auxiliary launchers in test environment and uninstall cleans them up."""
+        """Verifies _install_bin deploys auxiliary agyis launchers (no psl shims) and uninstall cleans them up."""
         import stat
         installer = PluginInstaller(
             source_dir=REPO_ROOT,
@@ -142,26 +142,27 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         primary_agyis = self.bin_dir / "agyis"
         primary_psl = self.bin_dir / "psl"
         self.assertTrue(primary_agyis.is_file())
-        self.assertTrue(primary_psl.is_file())
+        self.assertFalse(primary_psl.exists())
 
         aux_agyis_1 = self.aux_bin_1 / "agyis"
         aux_psl_1 = self.aux_bin_1 / "psl"
         aux_agyis_2 = self.aux_bin_2 / "agyis"
         aux_psl_2 = self.aux_bin_2 / "psl"
         self.assertTrue(aux_agyis_1.is_file())
-        self.assertTrue(aux_psl_1.is_file())
+        self.assertFalse(aux_psl_1.exists())
         self.assertTrue(aux_agyis_2.is_file())
-        self.assertTrue(aux_psl_2.is_file())
+        self.assertFalse(aux_psl_2.exists())
 
         self.assertEqual(stat.S_IMODE(aux_agyis_1.stat().st_mode) & 0o755, 0o755)
-        self.assertEqual(stat.S_IMODE(aux_psl_1.stat().st_mode) & 0o755, 0o755)
         self.assertEqual(stat.S_IMODE(aux_agyis_2.stat().st_mode) & 0o755, 0o755)
-        self.assertEqual(stat.S_IMODE(aux_psl_2.stat().st_mode) & 0o755, 0o755)
 
-        content = aux_psl_1.read_text(encoding="utf-8")
+        content = aux_agyis_1.read_text(encoding="utf-8")
         self.assertIn("from harness.cli import main", content)
-        self.assertIn("sys.exit(deprecated_psl_main())", content)
+        self.assertIn("sys.exit(main())", content)
 
+        # Uninstall removes agyis launchers and any stale psl shims
+        primary_psl.write_text("#!/bin/sh\n", encoding="utf-8")
+        aux_psl_1.write_text("#!/bin/sh\n", encoding="utf-8")
         res_un = installer.uninstall()
         self.assertTrue(res_un.success)
         self.assertFalse(primary_agyis.exists())

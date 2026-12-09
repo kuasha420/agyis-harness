@@ -190,7 +190,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
         with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_subprocess_run):
-            res = check_rea_tooling(experimental_rea=True)
+            res = check_rea_tooling(rea=True)
             self.assertEqual(res["status"], "ok")
             self.assertEqual(res["binary"], "/usr/local/bin/rea")
             self.assertEqual(res["version"], "6.5.0")
@@ -215,7 +215,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
         with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_subprocess_run):
-            res = check_rea_tooling(experimental_rea=True)
+            res = check_rea_tooling(rea=True)
             self.assertEqual(res["status"], "warning")
             self.assertEqual(res["version"], "5.9.1")
             self.assertIn("outdated", res["details"])
@@ -234,7 +234,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
         with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_subprocess_run):
-            res = check_rea_tooling(experimental_rea=True)
+            res = check_rea_tooling(rea=True)
             self.assertEqual(res["status"], "warning")
             self.assertIsNone(res["version"])
             self.assertIn("could not be determined", res["details"])
@@ -251,7 +251,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
         with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_subprocess_run):
-            res = check_rea_tooling(experimental_rea=True)
+            res = check_rea_tooling(rea=True)
             self.assertEqual(res["status"], "warning")
             self.assertIsNone(res["version"])
             self.assertIn("could not be determined", res["details"])
@@ -273,7 +273,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
         with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=False), \
              patch("subprocess.run", side_effect=mock_subprocess_run):
-            res = check_rea_tooling(experimental_rea=True)
+            res = check_rea_tooling(rea=True)
             self.assertEqual(res["status"], "warning")
             self.assertFalse(res["mcp_configured"])
             self.assertIn("not registered", res["details"])
@@ -357,6 +357,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
         with patch("subprocess.run", side_effect=mock_run), \
              patch("harness.runtime.doctor.check_tool", return_value=mock_tool), \
              patch("harness.runtime.doctor.check_cli_binary", return_value=mock_cli), \
+             patch("harness.runtime.doctor.check_stale_psl_shims", return_value={"status": "OK", "stale_shims": [], "count": 0}), \
              patch("harness.runtime.doctor.check_rea_tooling", return_value=mock_rea), \
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}):
             audit = run_doctor(DEFAULT_MATRIX)
@@ -412,6 +413,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
              patch("subprocess.run", side_effect=mock_run), \
              patch("harness.runtime.doctor.check_tool", return_value=mock_tool), \
              patch("harness.runtime.doctor.check_cli_binary", return_value=mock_cli), \
+             patch("harness.runtime.doctor.check_stale_psl_shims", return_value={"status": "OK", "stale_shims": [], "count": 0}), \
              patch("harness.runtime.doctor.check_rea_tooling", return_value=mock_rea), \
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}):
@@ -419,8 +421,8 @@ class TestReaToolingDiagnostics(unittest.TestCase):
             self.assertEqual(audit["rea_tooling"]["status"], "warning")
             self.assertGreaterEqual(audit["summary"]["warning"], 1)
 
-            # Conversely, when rea=False and experimental_rea=False in clean workspace, fast-path adds 0 warnings
-            audit_fast = run_doctor(DEFAULT_MATRIX, workspace_root=Path(clean_ws), experimental_rea=False)
+            # Conversely, when rea=False in clean workspace, fast-path adds 0 warnings
+            audit_fast = run_doctor(DEFAULT_MATRIX, workspace_root=Path(clean_ws), rea=False)
             self.assertEqual(audit_fast["summary"]["warning"], 0)
 
     def test_print_cli_report_rea_formatting_variants(self):
@@ -528,7 +530,7 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
         with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_timeout_version):
-            res = check_rea_tooling(timeout=0.1, experimental_rea=True)
+            res = check_rea_tooling(timeout=0.1, rea=True)
             self.assertEqual(res["status"], "warning")
             self.assertIsNone(res["version"])
             self.assertIn("could not be determined", res["details"])
@@ -551,7 +553,7 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
         with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_timeout_providers):
-            res = check_rea_tooling(timeout=0.1, experimental_rea=True)
+            res = check_rea_tooling(timeout=0.1, rea=True)
             self.assertEqual(res["status"], "ok")
             self.assertEqual(res["version"], "6.1.0")
             self.assertEqual(res["providers"]["active"], [])
@@ -579,7 +581,7 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
         with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_crash_providers):
-            res = check_rea_tooling(experimental_rea=True)
+            res = check_rea_tooling(rea=True)
             self.assertEqual(res["status"], "ok")
             self.assertEqual(res["version"], "6.2.0")
             self.assertEqual(res["providers"]["active"], [])
@@ -604,7 +606,7 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
         with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_binary_garbage):
-            res = check_rea_tooling(experimental_rea=True)
+            res = check_rea_tooling(rea=True)
             self.assertEqual(res["status"], "ok")
             self.assertEqual(res["version"], "6.3.0")
             self.assertEqual(res["providers"]["active"], [])
@@ -615,7 +617,7 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
         with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_unicode_decode_err):
-            res = check_rea_tooling(experimental_rea=True)
+            res = check_rea_tooling(rea=True)
             self.assertEqual(res["status"], "warning")
             self.assertIsNone(res["version"])
 
@@ -647,7 +649,7 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
             with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/bin/rea")), \
                  patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
                  patch("subprocess.run", side_effect=mock_ver):
-                res = check_rea_tooling(experimental_rea=True)
+                res = check_rea_tooling(rea=True)
                 self.assertEqual(res["status"], expected_status, f"Failed for {stdout_val}")
                 self.assertEqual(res["version"], expected_ver, f"Wrong extracted version for {stdout_val}")
 

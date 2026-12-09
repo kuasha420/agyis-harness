@@ -324,7 +324,7 @@ def emit_onboard_result(
             "success": True, "workspace": str(ws), "target_workspace": str(subproject_path),
             "subproject": subproject, "dry_run": dry_run, "refresh": refresh,
             "unchanged": not refresh_changed, "stack": effective_stack,
-            "role": effective_role, "rea": rea_enabled, "experimental_rea": rea_enabled,
+            "role": effective_role, "rea": rea_enabled,
             "topology": topology.to_dict(), "harmonize": harm_res.to_dict(),
             "skills_provisioned": skills_list, "skills_deduplicated": pruned_skills,
             "global_skills_count": global_skill_count,

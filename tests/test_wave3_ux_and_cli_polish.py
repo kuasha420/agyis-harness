@@ -194,8 +194,8 @@ class TestDoctorAlignmentAndConsolidation(unittest.TestCase):
                 "status": "OK",
                 "agyis_status": "OK",
                 "agyis_path": "/usr/local/bin/agyis",
-                "psl_details": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
             },
+            "stale_psl_shims": {"status": "OK", "details": "No stale shims"},
             "duplicate_skills": {"status": "OK", "details": "0 duplicates"},
             "database_port_conflicts": {"status": "OK", "port": 5432, "details": "Available"},
             "tiers": {},
@@ -208,7 +208,7 @@ class TestDoctorAlignmentAndConsolidation(unittest.TestCase):
         badge_cols = [
             line.index("[PASS]")
             for line in lines
-            if any(k in line for k in ("Agyis Launcher:", "Legacy 'psl' Alias:", "Duplicate Skills:", "Database Port (5432):"))
+            if any(k in line for k in ("Agyis Launcher:", "Stale PSL Shims:", "Duplicate Skills:", "Database Port (5432):"))
         ]
         self.assertEqual(len(badge_cols), 4)
         self.assertEqual(len(set(badge_cols)), 1, f"Staggered badge columns: {badge_cols}")
@@ -218,10 +218,10 @@ class TestDoctorAlignmentAndConsolidation(unittest.TestCase):
         self.assertFalse(hasattr(cmd_status_mod, "psl_doctor"))
         self.assertTrue(hasattr(runtime_doctor, "execute_doctor_cli"))
 
-    def test_execute_doctor_cli_shared_heal_flow_preserves_psl_collision_key(self) -> None:
+    def test_execute_doctor_cli_shared_heal_flow_preserves_stale_psl_shims_key(self) -> None:
         fake_audit = {
             "os_family": "linux",
-            "psl_collision": {"status": "OK", "collision": False},
+            "stale_psl_shims": {"status": "OK", "stale_shims": []},
             "tiers": {},
             "summary": {"ok": 1, "warning": 0, "outdated": 0, "missing": 0},
         }
@@ -234,7 +234,7 @@ class TestDoctorAlignmentAndConsolidation(unittest.TestCase):
         self.assertEqual(m_run.call_count, 2)
         m_heal.assert_called_once()
         payload = json.loads(out.getvalue())
-        self.assertIn("psl_collision", payload)
+        self.assertIn("stale_psl_shims", payload)
         self.assertEqual(payload["heal_actions"], ["healed-x"])
 
 

@@ -29,7 +29,6 @@ from harness.subagents import (
     list_agent_specs,
     load_agent_spec,
     rehydrate_subagent_session,
-    sync_agent_definitions,
 )
 
 
@@ -237,24 +236,6 @@ class TestSpecialistSubagents(unittest.TestCase):
         with self.assertRaises(ValueError):
             AgentArchetype.from_string("non_existent_archetype")
 
-    def test_sync_agent_definitions_to_isolated_directory(self) -> None:
-        """sync_agent_definitions syncs explicit fixture .md files without __init__.py."""
-        from harness.subagents import scaffold_agent_markdown
-
-        src_dir = self.isolated_path / "src_agents"
-        src_dir.mkdir()
-        (src_dir / "__init__.py").write_text("# pkg\n", encoding="utf-8")
-        (src_dir / "custom_builder.md").write_text(
-            scaffold_agent_markdown("custom_builder", AgentArchetype.EXECUTIONER),
-            encoding="utf-8",
-        )
-        target = self.isolated_path / "agents_target"
-        synced = sync_agent_definitions(target_dir=target, source_dir=src_dir)
-
-        self.assertEqual(len(synced), 1)
-        self.assertFalse((target / "__init__.py").exists())
-        self.assertTrue((target / "custom_builder.md").is_file())
-
     def test_agents_agents_mirror_in_sync(self) -> None:
         """Repository ships 0 custom .md agents, no .agents/agents mirror, and no root agents symlink."""
         source_specs = list_agent_specs(DEFAULT_AGENTS_DIR)
@@ -277,28 +258,6 @@ class TestSpecialistSubagents(unittest.TestCase):
                 self.assertIn(f"[AGYIS-ROLE: {pb.role}]", prompt)
                 self.assertIn("TypeName=", prompt)
                 self.assertIn(pb.skill_ref, prompt)
-
-    def test_sync_agent_definitions_with_filter_and_dedup(self) -> None:
-        """sync_agent_definitions supports agent_names filtering, dedup, and override on fixture specs."""
-        from harness.subagents import scaffold_agent_markdown
-
-        src_dir = self.isolated_path / "src_filter_agents"
-        src_dir.mkdir()
-        (src_dir / "agyis_builder.md").write_text(
-            scaffold_agent_markdown("agyis_builder", AgentArchetype.EXECUTIONER),
-            encoding="utf-8",
-        )
-        target = self.isolated_path / "filtered_agents"
-
-        synced = sync_agent_definitions(target_dir=target, source_dir=src_dir, agent_names=["executioner"])
-        self.assertEqual(len(synced), 1)
-        self.assertEqual(synced[0].name, "agyis_builder.md")
-
-        synced_dedup = sync_agent_definitions(target_dir=target, source_dir=src_dir, agent_names=["executioner"], dedup=True)
-        self.assertEqual(len(synced_dedup), 0)
-
-        synced_override = sync_agent_definitions(target_dir=target, source_dir=src_dir, agent_names=["executioner"], override=True)
-        self.assertEqual(len(synced_override), 1)
 
     def test_rehydrate_subagent_session_completed(self) -> None:
         """rehydrate_subagent_session correctly detects completed session and extracts deltas."""

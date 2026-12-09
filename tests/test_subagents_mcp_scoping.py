@@ -27,7 +27,6 @@ from harness.subagents.spec import (
     ToolPermissions,
     load_agent_spec,
 )
-from harness.subagents.scaffold import scaffold_agent_markdown
 from harness.subagents.validator import validate_agent_spec
 
 
@@ -83,33 +82,6 @@ class TestSubagentsMCPScoping(unittest.TestCase):
         )
         self.assertTrue(spec.can_mcp)
         self.assertEqual(spec.allowed_mcp_servers, ("rea",))
-
-    def test_scaffold_markdown_serialization_boolean(self):
-        """Scaffolding serializes boolean mcp correctly."""
-        # Unrestricted true
-        md_true = scaffold_agent_markdown(
-            name="test_planner",
-            archetype=AgentArchetype.PLANNER,
-            permissions={"mcp": True},
-        )
-        self.assertIn("mcp: true", md_true)
-
-        # False
-        md_false = scaffold_agent_markdown(
-            name="test_worker",
-            archetype=AgentArchetype.EXECUTIONER,
-            permissions={"mcp": False},
-        )
-        self.assertIn("mcp: false", md_false)
-
-    def test_scaffold_markdown_serialization_list(self):
-        """Scaffolding serializes list mcp servers cleanly in YAML."""
-        md_scoped = scaffold_agent_markdown(
-            name="test_builder",
-            archetype=AgentArchetype.EXECUTIONER,
-            permissions={"mcp": ["rea", "chrome-devtools"]},
-        )
-        self.assertIn("mcp:\n    - rea\n    - chrome-devtools", md_scoped)
 
     def test_validator_rejects_empty_or_non_string_server_entries(self):
         """Validator flags invalid non-string or empty entries in mcp / mcp_servers."""

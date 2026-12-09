@@ -31,10 +31,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 __all__ = [
     "REPO_ROOT",
+    "STALE_PSL_SHIM_NAMES",
     "check_cli_binary",
     "check_node_toolchain",
-    "check_psl_collision",
     "check_rea_tooling",
+    "check_stale_psl_shims",
     "check_tool",
     "configure_rea_mcp_server",
     "detect_installed_ghidra_version",
@@ -68,66 +69,145 @@ def detect_os_family() -> str:
     return "linux"
 
 
-def check_psl_collision() -> Dict[str, Any]:
-    """Audit host 'psl' binary to detect collisions with system libpsl or non-harness binaries."""
-    psl_path = shutil.which("psl")
-    if not psl_path:
-        return {
-            "status": "NOT_FOUND",
-            "path": None,
-            "collision": False,
-            "details": "psl binary not found on PATH.",
-            "remediation": "Deploy the Agyis launcher via 'python3 -m harness.cli install' or ensure ~/.local/bin is on PATH.",
-        }
+STALE_PSL_SHIM_NAMES = (
+    "psl",
+    "psl-doctor",
+    "psl-audit",
+    "psl-classify",
+    "psl-inventory",
+)
 
-    is_harness = False
+_SYSTEM_BIN_DIRS = frozenset({
+    "/bin",
+    "/sbin",
+    "/usr/bin",
+    "/usr/sbin",
+    "/usr/local/bin",
+    "/usr/local/sbin",
+})
+
+_AGYIS_SHIM_MARKERS = (
+    "harness.cli",
+    "harness.runtime.doctor",
+    "deprecated_psl_main",
+    "deprecated_psl_doctor_main",
+    "agyis-harness",
+    "psl-agy-harness",
+    "psl_doctor",
+)
+
+
+def _is_agyis_psl_shim(path: Path) -> bool:
+    """Return True only if *path* is an Agyis/PSL-generated shim or symlink, never a system binary."""
     try:
-        with open(psl_path, "r", encoding="utf-8", errors="ignore") as f:
-            content = f.read(2048)
-            if "harness" in content or "agyis" in content:
-                is_harness = True
+        if path.is_symlink():
+            try:
+                target_str = os.readlink(path)
+                if any(marker in target_str for marker in _AGYIS_SHIM_MARKERS):
+                    return True
+            except OSError:
+                pass
+            if not path.exists():
+                return False
+
+        if not path.is_file():
+            return False
+
+        raw = path.read_bytes()[:4096]
+        # Reject ELF / Mach-O / binary executables immediately
+        if raw.startswith(b"\x7fELF") or raw[:4] in (
+            b"\xfe\xed\xfa\xce",
+            b"\xce\xfa\xed\xfe",
+            b"\xfe\xed\xfa\xcf",
+            b"\xcf\xfa\xed\xfe",
+            b"\xca\xfe\xba\xbe",
+        ) or b"\x00" in raw:
+            return False
+
+        text = raw.decode("utf-8", errors="ignore")
+        return any(marker in text for marker in _AGYIS_SHIM_MARKERS)
     except OSError:
-        pass
+        return False
 
-    if psl_path in ("/usr/bin/psl", "/bin/psl"):
+
+def _default_user_bin_dirs() -> List[Path]:
+    """Return user-owned bin directories to inspect for stale PSL shims."""
+    dirs: List[Path] = []
+    if "AGYIS_BIN_DIR" in os.environ:
+        dirs.append(Path(os.environ["AGYIS_BIN_DIR"]).expanduser())
+    else:
+        dirs.append(Path.home() / ".local" / "bin")
+
+    if "AGYIS_AUX_BIN_DIRS" in os.environ:
+        for raw_dir in os.environ["AGYIS_AUX_BIN_DIRS"].split(":"):
+            if raw_dir.strip():
+                dirs.append(Path(raw_dir).expanduser())
+    else:
+        dirs.extend([
+            Path.home() / ".gemini" / "antigravity" / "bin",
+            Path.home() / ".gemini" / "antigravity-cli" / "bin",
+            Path.home() / ".gemini" / "antigravity-ide" / "bin",
+        ])
+
+    deduped: List[Path] = []
+    seen: set[str] = set()
+    for d in dirs:
+        try:
+            resolved = str(d.resolve())
+        except OSError:
+            resolved = str(d)
+        if resolved in _SYSTEM_BIN_DIRS or resolved in seen:
+            continue
+        seen.add(resolved)
+        deduped.append(d)
+    return deduped
+
+
+def check_stale_psl_shims(bin_dirs: Optional[List[Path]] = None) -> Dict[str, Any]:
+    """Inspect user-owned bin directories for stale Agyis/PSL shims."""
+    candidate_dirs = _default_user_bin_dirs() if bin_dirs is None else list(bin_dirs)
+    stale_shims: List[str] = []
+    seen_paths: set[str] = set()
+
+    for bdir in candidate_dirs:
+        try:
+            resolved_dir = str(bdir.resolve())
+        except OSError:
+            resolved_dir = str(bdir)
+        if resolved_dir in _SYSTEM_BIN_DIRS or not bdir.is_dir():
+            continue
+        for name in STALE_PSL_SHIM_NAMES:
+            cand = bdir / name
+            if not (cand.is_symlink() or cand.exists()):
+                continue
+            cand_key = str(cand)
+            if cand_key in seen_paths:
+                continue
+            if _is_agyis_psl_shim(cand):
+                seen_paths.add(cand_key)
+                stale_shims.append(cand_key)
+
+    if stale_shims:
         return {
             "status": "WARNING",
-            "path": psl_path,
-            "collision": True,
-            "details": f"Collision detected: 'psl' resolves to system libpsl ({psl_path}).",
-            "remediation": (
-                "Prepend user bin directory (~/.local/bin) to PATH before /usr/bin:\n"
-                "    export PATH=\"$HOME/.local/bin:$PATH\"\n"
-                "And ensure the launcher is installed via: python3 -m harness.cli install"
-            ),
-        }
-
-    if not is_harness:
-        return {
-            "status": "WARNING",
-            "path": psl_path,
-            "collision": True,
-            "details": f"Collision detected: 'psl' resolves to non-harness binary ({psl_path}).",
-            "remediation": (
-                "Ensure Agyis Harness bin directory is prioritized in PATH:\n"
-                "    export PATH=\"$HOME/.local/bin:$PATH\"\n"
-                "And ensure the launcher is installed via: python3 -m harness.cli install"
-            ),
+            "stale_shims": stale_shims,
+            "count": len(stale_shims),
+            "details": f"Found {len(stale_shims)} stale PSL shim(s): {', '.join(stale_shims)}",
+            "remediation": "Run 'agyis doctor --heal' to safely unlink stale PSL shims from user bin directories.",
         }
 
     return {
         "status": "OK",
-        "path": psl_path,
-        "collision": False,
-        "details": f"psl binary correctly resolves to Agyis Harness launcher ({psl_path}).",
+        "stale_shims": [],
+        "count": 0,
+        "details": "No stale PSL shims found in user bin directories.",
         "remediation": None,
     }
 
 
 def check_cli_binary() -> Dict[str, Any]:
-    """Audit host CLI binaries: probes 'agyis' as primary binary and checks 'psl' availability/collision."""
+    """Audit host CLI binary: probes 'agyis' as primary binary."""
     agyis_path = shutil.which("agyis")
-    psl_info = check_psl_collision()
 
     is_agyis_harness = False
     if agyis_path:
@@ -139,24 +219,14 @@ def check_cli_binary() -> Dict[str, Any]:
         except OSError:
             pass
 
-    psl_collision_flag = psl_info.get("collision", False)
-
     if not agyis_path:
         agyis_status = "WARNING"
-        if psl_info.get("status") == "OK":
-            agyis_details = (
-                f"'agyis' primary binary not found on PATH (legacy 'psl' detected at {psl_info.get('path')})."
-            )
-            remediation = (
-                "Deploy the primary 'agyis' launcher via 'python3 -m harness.cli install' or ensure ~/.local/bin is on PATH."
-            )
-        else:
-            agyis_details = "'agyis' binary not found on PATH."
-            remediation = (
-                "Deploy the Agyis launcher via 'python3 -m harness.cli install' or ensure ~/.local/bin is on PATH."
-            )
+        agyis_details = "'agyis' binary not found on PATH."
+        remediation = (
+            "Deploy the Agyis launcher via 'python3 -m harness.cli install' or ensure ~/.local/bin is on PATH."
+        )
         status = "WARNING"
-        collision = psl_collision_flag
+        collision = False
         details = agyis_details
     elif not is_agyis_harness:
         agyis_status = "WARNING"
@@ -169,15 +239,6 @@ def check_cli_binary() -> Dict[str, Any]:
             "    export PATH=\"$HOME/.local/bin:$PATH\"\n"
             "And ensure the launcher is installed via: python3 -m harness.cli install"
         )
-    elif psl_collision_flag:
-        agyis_status = "OK"
-        collision = True
-        status = "WARNING"
-        agyis_details = f"'agyis' binary correctly resolves to Agyis Harness launcher ({agyis_path})."
-        details = (
-            f"'agyis' launcher verified ({agyis_path}), but legacy 'psl' collision detected: {psl_info.get('details')}"
-        )
-        remediation = psl_info.get("remediation")
     else:
         agyis_status = "OK"
         collision = False
@@ -193,12 +254,9 @@ def check_cli_binary() -> Dict[str, Any]:
         "agyis_path": agyis_path,
         "agyis_status": agyis_status,
         "agyis_details": agyis_details,
-        "psl_path": psl_info.get("path"),
         "collision": collision,
         "details": details,
         "remediation": remediation,
-        "psl_details": psl_info,
-        "psl_collision": psl_info,
     }
 
 

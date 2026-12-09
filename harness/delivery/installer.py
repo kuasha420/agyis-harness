@@ -18,7 +18,7 @@ import tempfile
 from typing import Any, Dict, List, Optional
 import zipfile
 
-from harness.delivery.bin_launcher import install_launchers, install_psl_launcher
+from harness.delivery.bin_launcher import install_launchers
 from harness.delivery.constants import (
     DEFAULT_PLUGIN_DIR,
     DEFAULT_SURFACE_NAMES,
@@ -126,9 +126,8 @@ class PluginInstaller:
         self._verify_path_safety(self.default_target_dir)
 
     def _install_bin(self, target: Path) -> Path:
-        """Installs standalone CLI executable launchers (agyis and psl) into self.bin_dir and auxiliary bin paths with mode 0o755."""
-        agyis_bin, _ = install_launchers(self.bin_dir, self.aux_bin_dirs, self.source_dir, target)
-        return agyis_bin
+        """Installs standalone CLI executable launcher (agyis) into self.bin_dir and auxiliary bin paths with mode 0o755."""
+        return install_launchers(self.bin_dir, self.aux_bin_dirs, self.source_dir, target)
 
     def _build_frozen_wheel(self, output_dir: Path) -> Path:
         """Builds a binary wheel distribution using uv build (with pip fallback)."""

@@ -50,9 +50,7 @@ dev = [
 
 [project.scripts]
 agyis = "harness.cli:main"
-psl = "harness.cli:deprecated_psl_main"
 agyis-doctor = "harness.runtime.doctor:main"
-psl-doctor = "harness.runtime.doctor:deprecated_psl_doctor_main"
 
 [tool.hatch.build.targets.sdist]
 only-include = [

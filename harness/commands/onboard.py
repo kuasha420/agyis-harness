@@ -250,7 +250,6 @@ def cmd_onboard(
     no_verify: bool = False,
     commit: bool = False,
     rea: bool = False,
-    experimental_rea: bool = False,
     ensure_project: bool = False,
     update_project: bool = False,
     diagnose: bool = False,
@@ -281,7 +280,7 @@ def cmd_onboard(
         dry_run=dry_run, json_output=json_output, open_pr=open_pr,
         upstream_remote=upstream_remote, base_branch=base_branch, config_dir=config_dir,
         verify=verify, no_verify=no_verify, commit=commit, rea=rea,
-        experimental_rea=experimental_rea, ensure_project=ensure_project,
+        ensure_project=ensure_project,
         update_project=update_project, diagnose=diagnose, report=report,
         visibility=visibility, mre=mre, submit_issue=submit_issue, issue_title=issue_title,
         target_repo=target_repo, last_failure_trace=last_failure_trace,
@@ -307,7 +306,6 @@ def cmd_onboard(
     no_verify = opts["no_verify"]
     commit = opts["commit"]
     rea = opts["rea"]
-    experimental_rea = opts["experimental_rea"]
     ensure_project = opts["ensure_project"]
     update_project = opts["update_project"]
     diagnose = opts["diagnose"]
@@ -455,7 +453,6 @@ def cmd_onboard(
         ws,
         subproject_path,
         rea=rea,
-        experimental_rea=experimental_rea,
     )
     engine_check = check_package_engines(subproject_path)
 

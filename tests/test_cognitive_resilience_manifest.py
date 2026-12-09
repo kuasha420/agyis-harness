@@ -58,7 +58,6 @@ def _build_synthetic_manifest_fallback() -> str:
         "harness/commands/audit.py",
         "harness/subagents/verdict.py",
         "harness/subagents/spec.py",
-        "harness/subagents/scaffold.py",
         "harness/gui/server.py",
         "harness/gui/trajectory_hud.py",
         "tests/test_command_safety_hook.py",
@@ -322,6 +321,7 @@ class TestCognitiveResilienceManifest(unittest.TestCase):
         migrated_targets = {
             "harness/agents/agyis_coordinator.md": "harness/skills/specialist-roles/references/coordinator.md",
             "harness/agents/agyis_planner.md": "harness/skills/specialist-roles/references/planner.md",
+            "harness/subagents/scaffold.py": "harness/subagents/spec.py",
             "tests/test_gui.py": "tests/test_gui_cdp.py",
         }
         missing_paths = []

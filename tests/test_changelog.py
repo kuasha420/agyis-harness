@@ -228,7 +228,7 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
 
             # Second backfill write must be completely idempotent
             with patch("sys.stdout", new_callable=io.StringIO):
-                rc2 = main(["changelogs", "-w", str(repo), "--backfill", "--write"])
+                rc2 = main(["changelog", "-w", str(repo), "--backfill", "--write"])
                 self.assertEqual(rc2, 0)
 
             second_pass = changelog_file.read_text(encoding="utf-8")
@@ -236,7 +236,7 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
 
         self.assertLess(time.perf_counter() - t0, 1.0)
 
-    def test_cli_changelogs_alias_json_file_date_version_repo_url(self):
+    def test_cli_changelog_json_file_date_version_repo_url(self):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
             _init_repo(repo)
@@ -247,7 +247,7 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
             custom_file = repo / "docs" / "HISTORY.md"
             with patch("sys.stdout", new_callable=io.StringIO) as out:
                 code = main([
-                    "changelogs",
+                    "changelog",
                     "-w", str(repo),
                     "--version", "v1.0.0-rc10",
                     "--base", "v1.0.0-rc9",

@@ -39,7 +39,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             sys.stderr.write(theme.badge("FAIL", f"matrix.json not found at {matrix_path}", stream=sys.stderr) + "\n")
             return 1
 
-    rea_flag = bool(getattr(args, "rea", False) or getattr(args, "experimental_rea", False))
+    rea_flag = bool(getattr(args, "rea", False))
     re_tool = bool(getattr(args, "re_toolchain", False) or getattr(args, "re", False))
     ws_root = Path(args.workspace).resolve() if getattr(args, "workspace", None) else None
     return doctor.execute_doctor_cli(

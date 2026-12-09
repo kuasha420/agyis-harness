@@ -5,7 +5,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Unit tests for pipeline/psl_doctor.py
+Unit tests for harness/runtime/doctor.py (formerly pipeline/psl_doctor.py)
 """
 
 import json
@@ -17,15 +17,16 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from harness.runtime.tool_checks import check_rea_tooling
-from pipeline.psl_doctor import (
+from harness.runtime.doctor import (
     check_cli_binary,
     check_duplicate_agents,
     check_hooks_health,
     check_node_script_hygiene,
-    check_psl_collision,
+    check_stale_psl_shims,
     check_tool,
     detect_os_family,
     find_hermetic_uv_python,
+    heal_environment,
     parse_version,
     run_doctor,
 )
@@ -154,47 +155,90 @@ class TestPslDoctor(unittest.TestCase):
                 self.assertEqual(res["path"], str(fake_uv))
                 self.assertEqual(res["version"], "0.5.2")
 
-    def test_check_psl_collision_system_libpsl(self):
-        """Detects collision when psl resolves to /usr/bin/psl."""
-        with patch("shutil.which", return_value="/usr/bin/psl"):
-            res = check_psl_collision()
+    def test_check_stale_psl_shims_detects_and_heals_only_agyis_shims(self):
+        """Detects and unlinks Agyis/PSL shims while leaving non-Agyis scripts and binaries untouched."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            user_bin = Path(tmp_dir) / "user_bin"
+            other_bin = Path(tmp_dir) / "other_bin"
+            user_bin.mkdir(parents=True)
+            other_bin.mkdir(parents=True)
+
+            agyis_psl = user_bin / "psl"
+            agyis_psl.write_text("#!/usr/bin/env python3\nfrom harness.cli import deprecated_psl_main\n", encoding="utf-8")
+            agyis_doc = user_bin / "psl-doctor"
+            agyis_doc.write_text("#!/usr/bin/env python3\nfrom harness.runtime.doctor import deprecated_psl_doctor_main\n", encoding="utf-8")
+
+            foreign_script = other_bin / "psl"
+            foreign_script.write_text("#!/bin/sh\necho 'custom non-agyis script'\n", encoding="utf-8")
+            foreign_elf = other_bin / "psl-audit"
+            foreign_elf.write_bytes(b"\x7fELF\x02\x01\x01\x01harness.cli")
+
+            res = check_stale_psl_shims(bin_dirs=[user_bin, other_bin])
             self.assertEqual(res["status"], "WARNING")
-            self.assertTrue(res["collision"])
-            self.assertIn("system libpsl", res["details"])
-            self.assertIsNotNone(res["remediation"])
+            self.assertEqual(sorted(res["stale_shims"]), sorted([str(agyis_psl), str(agyis_doc)]))
 
-    def test_check_psl_collision_foreign_binary(self):
-        """Detects collision when psl resolves to foreign non-harness script."""
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            foreign_bin = Path(tmp_dir) / "psl"
-            foreign_bin.write_text("#!/bin/sh\necho 'other tool'\n")
-            with patch("shutil.which", return_value=str(foreign_bin)):
-                res = check_psl_collision()
-                self.assertEqual(res["status"], "WARNING")
-                self.assertTrue(res["collision"])
-                self.assertIn("non-harness binary", res["details"])
+            matrix_path = Path(__file__).parent.parent / "harness/runtime/matrix.json"
+            audit = {
+                "os_family": "linux",
+                "cli_binary": {"status": "OK", "collision": False},
+                "stale_psl_shims": res,
+                "tiers": {},
+            }
+            with patch("shutil.which", return_value="/usr/bin/uv"):
+                actions = heal_environment(audit, matrix_path)
 
-    def test_check_psl_collision_harness_binary(self):
-        """Passes when psl resolves to PSL/Agyis harness launcher."""
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            harness_bin = Path(tmp_dir) / "psl"
-            harness_bin.write_text("#!/usr/bin/env python3\nfrom harness.cli import main\nmain()\n")
-            with patch("shutil.which", return_value=str(harness_bin)):
-                res = check_psl_collision()
-                self.assertEqual(res["status"], "OK")
-                self.assertFalse(res["collision"])
-                self.assertIsNone(res["remediation"])
+            self.assertFalse(agyis_psl.exists())
+            self.assertFalse(agyis_doc.exists())
+            self.assertTrue(foreign_script.exists())
+            self.assertTrue(foreign_elf.exists())
+            self.assertTrue(any("stale PSL shim" in a for a in actions))
 
+            res_after = check_stale_psl_shims(bin_dirs=[user_bin, other_bin])
+            self.assertEqual(res_after["status"], "OK")
+            self.assertEqual(res_after["stale_shims"], [])
+
+    def test_check_stale_psl_shims_handles_symlinks(self):
+        """Detects Agyis-targeted symlinks while ignoring unrelated symlinks."""
         with tempfile.TemporaryDirectory() as tmp_dir:
-            agyis_shim_bin = Path(tmp_dir) / "psl"
-            agyis_shim_bin.write_text("#!/usr/bin/env python3\n# agyis launcher compat\n")
-            with patch("shutil.which", return_value=str(agyis_shim_bin)):
-                res = check_psl_collision()
-                self.assertEqual(res["status"], "OK")
-                self.assertFalse(res["collision"])
+            user_bin = Path(tmp_dir) / "bin"
+            user_bin.mkdir(parents=True)
+            agyis_link = user_bin / "psl"
+            agyis_link.symlink_to("/opt/agyis-harness/bin/agyis")
+            other_link = user_bin / "psl-audit"
+            other_link.symlink_to("/usr/bin/unrelated-tool")
+
+            res = check_stale_psl_shims(bin_dirs=[user_bin])
+            self.assertEqual(res["status"], "WARNING")
+            self.assertEqual(res["stale_shims"], [str(agyis_link)])
+
+    def test_check_stale_psl_shims_uses_env_bin_dirs(self):
+        """Inspects AGYIS_BIN_DIR and AGYIS_AUX_BIN_DIRS when bin_dirs is omitted."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            env_bin = Path(tmp_dir) / "env_bin"
+            aux_bin = Path(tmp_dir) / "aux_bin"
+            env_bin.mkdir(parents=True)
+            aux_bin.mkdir(parents=True)
+            s1 = env_bin / "psl"
+            s1.write_text("#!/usr/bin/env python3\nfrom harness.cli import main\n", encoding="utf-8")
+            s2 = aux_bin / "psl-inventory"
+            s2.write_text("#!/usr/bin/env python3\n# agyis-harness\n", encoding="utf-8")
+
+            with patch.dict(os.environ, {"AGYIS_BIN_DIR": str(env_bin), "AGYIS_AUX_BIN_DIRS": f"{aux_bin}:{env_bin}:/usr/bin"}):
+                from harness.runtime.tool_checks import _default_user_bin_dirs
+                dirs = _default_user_bin_dirs()
+                self.assertEqual(dirs, [env_bin, aux_bin])
+                res = check_stale_psl_shims()
+            self.assertEqual(res["status"], "WARNING")
+            self.assertEqual(sorted(res["stale_shims"]), sorted([str(s1), str(s2)]))
+
+    def test_check_stale_psl_shims_ignores_system_dirs(self):
+        """Never flags shims inside system bin directories such as /usr/bin or /bin."""
+        res = check_stale_psl_shims(bin_dirs=[Path("/usr/bin"), Path("/bin")])
+        self.assertEqual(res["status"], "OK")
+        self.assertEqual(res["stale_shims"], [])
 
     def test_check_cli_binary_reexported(self):
-        """Verifies check_cli_binary is re-exported from pipeline.psl_doctor and returns required keys."""
+        """Verifies check_cli_binary is re-exported from harness.runtime.doctor and returns required keys."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             fake_agyis = Path(tmp_dir) / "agyis"
             fake_agyis.write_text("#!/bin/sh\n# harness agyis\n")
@@ -204,7 +248,6 @@ class TestPslDoctor(unittest.TestCase):
                 self.assertIn("status", res)
                 self.assertIn("primary_binary", res)
                 self.assertIn("agyis_path", res)
-                self.assertIn("psl_collision", res)
                 self.assertEqual(res["primary_binary"], "agyis")
 
     def test_check_duplicate_agents_none(self):

@@ -19,7 +19,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main, main
+from harness.cli import main
 from harness.commands.onboard import cmd_onboard
 from harness.delivery import REPO_ROOT, verify_zero_git_pollution
 
@@ -88,12 +88,11 @@ class TestOnboardCliAndTopology(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertTrue(mock_pr.called)
 
-    def test_cli_onboard_and_psl_alias(self):
-        """Verifies `agyis onboard` and deprecated `psl onboard` CLI execution."""
+    def test_cli_onboard(self):
+        """Verifies `agyis onboard` CLI execution."""
         target = self.ws / "cli-project"
         self._init_git_repo(target)
 
-        # 1. agyis onboard
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
              patch("sys.stderr", new_callable=io.StringIO) as mock_err:
             code1 = main(["onboard", str(target), "--dry-run", "--json"], prog="agyis")
@@ -101,15 +100,6 @@ class TestOnboardCliAndTopology(unittest.TestCase):
             self.assertEqual(mock_err.getvalue(), "")
             res1 = json.loads(mock_out.getvalue().strip())
             self.assertTrue(res1["dry_run"])
-
-        # 2. psl onboard (with deprecation warning)
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-            code2 = deprecated_psl_main(["onboard", str(target), "--dry-run", "--json"])
-            self.assertEqual(code2, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), mock_err.getvalue())
-            res2 = json.loads(mock_out.getvalue().strip())
-            self.assertTrue(res2["dry_run"])
 
     def test_onboard_database_port_conflict_warning_backend_role(self):
         """Verifies database port conflict detection is invoked and reported for backend/fullstack roles."""

@@ -254,14 +254,13 @@ class TestCockpitCliCommands(unittest.TestCase):
         self.assertIn("AGYIS COCKPIT FLIGHT DECK INVARIANTS AUDIT", output)
         self.assertIn("Overall Result: PASSED", output)
 
-    def test_router_and_ladder_aliases(self) -> None:
-        """Asserts 'agyis router <route>' and 'agyis ladder <route>' route seamlessly."""
-        for alias in ("router", "ladder"):
-            out = io.StringIO()
-            with patch("sys.stdout", out):
-                code = main([alias, "builder"])
-            self.assertEqual(code, 0)
-            self.assertIn("ROUTE C: WELL-DEFINED SINGLE-PHASE TASK", out.getvalue())
+    def test_router_alias(self) -> None:
+        """Asserts 'agyis router <route>' routes seamlessly."""
+        out = io.StringIO()
+        with patch("sys.stdout", out):
+            code = main(["router", "builder"])
+        self.assertEqual(code, 0)
+        self.assertIn("ROUTE C: WELL-DEFINED SINGLE-PHASE TASK", out.getvalue())
 
 
 class TestCockpitBenchmark(unittest.TestCase):

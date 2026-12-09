@@ -562,14 +562,14 @@ class TestHarmonizeCLI(unittest.TestCase):
         self.assertTrue(out["dry_run"])
         self.assertEqual(out["rules_action"], "created_rules_file")
 
-    def test_cli_psl_harmonize_deprecation_warning(self) -> None:
+    def test_cli_harmonize_apply_json(self) -> None:
         stdout_buf = io.StringIO()
         stderr_buf = io.StringIO()
         with patch("sys.stdout", stdout_buf), patch("sys.stderr", stderr_buf):
-            code = main(["harmonize", str(self.ws), "--apply", "--json"], prog="psl")
+            code = main(["harmonize", str(self.ws), "--apply", "--json"], prog="agyis")
 
         self.assertEqual(code, 0)
-        self.assertIn("DeprecationWarning: 'psl' is deprecated", stderr_buf.getvalue())
+        self.assertEqual(stderr_buf.getvalue(), "")
         out = json.loads(stdout_buf.getvalue())
         self.assertTrue(out["success"])
         self.assertFalse(out["dry_run"])
@@ -617,22 +617,6 @@ class TestHarmonizeCLI(unittest.TestCase):
         self.assertIsInstance(data["command_dictionary"], dict)
         self.assertIsInstance(data["pruned_legacy"], bool)
         self.assertIsInstance(data["untracked_debris_cleaned"], list)
-
-    def test_cli_psl_harmonize_json_stderr_isolation(self) -> None:
-        stdout_buf = io.StringIO()
-        stderr_buf = io.StringIO()
-        with patch("sys.stdout", stdout_buf), patch("sys.stderr", stderr_buf):
-            code = main(["harmonize", str(self.ws), "--dry-run", "--json"], prog="psl")
-
-        self.assertEqual(code, 0)
-        # Verify stderr has the deprecation notice
-        self.assertIn("DeprecationWarning: 'psl' is deprecated", stderr_buf.getvalue())
-        # Verify stdout is 100% pure parseable JSON without deprecation text
-        stdout_str = stdout_buf.getvalue().strip()
-        data = json.loads(stdout_str)
-        self.assertTrue(data["success"])
-        self.assertTrue(data["dry_run"])
-        self.assertNotIn("DeprecationWarning", stdout_str)
 
     def test_cli_harmonize_failure_nonexistent_workspace(self) -> None:
         stdout_buf = io.StringIO()

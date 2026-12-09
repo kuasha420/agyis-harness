@@ -24,15 +24,12 @@ from harness.delivery.surfaces import (
 )
 from harness.subagents import (
     DEFAULT_AGENTS_DIR,
-    AgentArchetype,
     build_role_subagent_prompt,
     get_agent_spec,
     get_role_playbook,
-    inspect_workspace_context,
     list_agent_specs,
     list_role_playbooks,
     recommend_builtin_typename,
-    scaffold_agent_markdown,
     validate_agent_spec,
 )
 from harness.utils import theme
@@ -270,95 +267,6 @@ def _handle_prompt(args: argparse.Namespace, target_name: Optional[str]) -> int:
     return 0
 
 
-def _handle_create(args: argparse.Namespace, target_name: Optional[str], ws_root: Path, cfg_dir: Path) -> int:
-    allow_custom = bool(getattr(args, "allow_custom_agent", False))
-    if not allow_custom:
-        role_hint = getattr(args, "archetype", None) or target_name or "builder"
-        try:
-            pb = get_role_playbook(role_hint)
-            typename = recommend_builtin_typename(role_hint, pure_readonly=bool(getattr(args, "pure_readonly", False)))
-            prompt_text = build_role_subagent_prompt(pb.role, task=str(getattr(args, "task", "") or ""), builtin_typename=typename)
-        except (KeyError, ValueError):
-            pb = get_role_playbook("builder")
-            typename = "self"
-            prompt_text = build_role_subagent_prompt(pb.role, builtin_typename=typename)
-        if getattr(args, "json", False):
-            print(json.dumps({
-                "deprecated": True,
-                "created_md_file": False,
-                "deprecation_notice": (
-                    "Custom .md agents are deprecated in favor of built-in role-pinned dispatch "
-                    "(specialist-roles + [AGYIS-ROLE: <role>]); pass --allow-custom-agent to force .md generation."
-                ),
-                "recommended_typename": typename,
-                "role": pb.role,
-                "skill_ref": pb.skill_ref,
-                "prompt": prompt_text,
-            }, indent=2))
-            return 0
-        sys.stderr.write(
-            theme.badge(
-                "WARN",
-                "Deprecated: custom .md agent scaffolding is superseded by built-in role-pinned specialist-roles.",
-                stream=sys.stderr,
-            ) + "\n"
-        )
-        print("Use built-in role-pinned dispatch instead (pass --allow-custom-agent only if you intentionally need a .md file):\n")
-        print(f"Recommended TypeName: {typename}  |  Skill: {pb.skill_ref}")
-        print(theme.rule())
-        print(prompt_text)
-        return 0
-
-    name = target_name
-    if not name and sys.stdin.isatty():
-        try:
-            name = input("Enter agent name: ").strip()
-        except (EOFError, KeyboardInterrupt):
-            sys.stderr.write("\nAborted.\n")
-            return 1
-    if not name:
-        sys.stderr.write("Error: Agent name is required for create.\n")
-        return 1
-
-    name = name.strip().lower().replace(" ", "_")
-    arch_str = getattr(args, "archetype", None) or "executioner"
-    try:
-        archetype = AgentArchetype.from_string(arch_str)
-    except ValueError as exc:
-        sys.stderr.write(f"Error: {exc}\n")
-        return 1
-
-    bundle_str = getattr(args, "bundle", None)
-    scope = getattr(args, "scope", "project") or "project"
-    target_dir = (cfg_dir / "agents") if scope == "global" else (ws_root / ".agents" / "agents")
-    model = getattr(args, "model", "inherit") or "inherit"
-    ws_ctx = inspect_workspace_context()
-    content = scaffold_agent_markdown(
-        name=name,
-        archetype=archetype,
-        bundle=bundle_str,
-        model=model,
-        workspace_context=ws_ctx,
-    )
-    target_dir.mkdir(parents=True, exist_ok=True)
-    out_path = target_dir / f"{name}.md"
-    out_path.write_text(content, encoding="utf-8")
-
-    val_errors = validate_agent_spec(out_path)
-    if val_errors:
-        for e in val_errors:
-            sys.stderr.write(f"Warning: {e}\n")
-    sys.stderr.write(
-        theme.badge(
-            "WARN",
-            "Created deprecated custom .md agent; prefer built-in role-pinned specialist-roles for progressive disclosure and zero sync drift.",
-            stream=sys.stderr,
-        ) + "\n"
-    )
-    print(theme.badge("PASS", f"Created agent '{name}' ({archetype.value}) at {out_path}"))
-    return 0
-
-
 def _handle_validate(
     args: argparse.Namespace,
     target_name: Optional[str],
@@ -558,23 +466,8 @@ def cmd_agents(args: argparse.Namespace) -> int:
         return _handle_rehydrate(args, target_name)
     if action_or_name == "prompt":
         return _handle_prompt(args, target_name)
-    if action_or_name == "create":
-        return _handle_create(args, target_name, ws_root, cfg_dir)
     if action_or_name == "validate":
         return _handle_validate(args, target_name, ws_root, cfg_dir)
-    if getattr(args, "sync", False):
-        target_dir = Path(getattr(args, "target_dir", None) or (ws_root / ".agents" / "agents"))
-        ws_pruned = 0
-        if not getattr(args, "dry_run", False) and target_dir.is_dir():
-            for stale_md in sorted(target_dir.glob("*.md")):
-                if stale_md.name in LEGACY_CUSTOM_AGENT_FILES and (stale_md.is_file() or stale_md.is_symlink()):
-                    stale_md.unlink()
-                    ws_pruned += 1
-        print(theme.badge(
-            "WARN",
-            f"Custom .md agent sync is deprecated; 0 custom .md agents shipped (pruned {ws_pruned} stale workspace file(s) under {target_dir}). Use `agyis agents prompt <role>`.",
-        ))
-        return 0
     if action_or_name:
         return _handle_inspect(args, action_or_name)
     return _handle_list(args, ws_root, cfg_dir)

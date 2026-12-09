@@ -145,7 +145,7 @@ class TestCliParityAndLaunchers(unittest.TestCase):
              patch.object(sys, "executable", fake_uv_py):
             resolved = _resolve_launcher_python(source_dir)
             self.assertEqual(resolved, fake_uv_py)
-            agyis_bin, _ = install_launchers(bin_dir, [], source_dir, target_dir)
+            agyis_bin = install_launchers(bin_dir, [], source_dir, target_dir)
             txt = agyis_bin.read_text(encoding="utf-8")
             self.assertTrue(txt.startswith(f"#!{fake_uv_py}\n"))
             self.assertIn("_AGYIS_LAUNCHER_REEXEC", txt)
@@ -157,7 +157,7 @@ class TestCliParityAndLaunchers(unittest.TestCase):
         with patch("harness.delivery.bin_launcher.is_packaged_wheel_install", return_value=False):
             checkout_dir = self.ws / "repo_src"
             checkout_dir.mkdir()
-            agyis_src_bin, _ = install_launchers(self.ws / "bin_src", [], checkout_dir, target_dir)
+            agyis_src_bin = install_launchers(self.ws / "bin_src", [], checkout_dir, target_dir)
             src_txt = agyis_src_bin.read_text(encoding="utf-8")
             self.assertIn("os.path.abspath(sys.executable) != target_py_abs", src_txt)
             self.assertIn("os.environ.pop('_AGYIS_LAUNCHER_REEXEC', None)", src_txt)
@@ -317,7 +317,6 @@ class TestOnboardWave1Contracts(unittest.TestCase):
         self.assertIn("untracked", err_buf.getvalue().lower())
         data = json.loads(out_buf.getvalue())
         self.assertTrue(data["rea"])
-        self.assertTrue(data["experimental_rea"])
         self.assertTrue(data["committed"])
         self.assertIsNotNone(data["untracked_warning"])
         mock_prov.assert_called_once()

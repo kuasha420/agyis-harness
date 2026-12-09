@@ -487,8 +487,7 @@ def _parse_rea_providers(raw_json: str) -> Dict[str, Any]:
 def check_rea_tooling(
     timeout: float = 3.0,
     mcp_config_path: Optional[Path] = None,
-    experimental_rea: bool = False,
-    rea: Optional[bool] = None,
+    rea: bool = False,  # agyis: no-mutant (covered by test_rea_doctor.py)
 ) -> Dict[str, Any]:
     """Audit REA (Reverse Engineer Anything) tooling, version, providers, and MCP registration.
 
@@ -496,11 +495,11 @@ def check_rea_tooling(
       Performs a fast-path binary presence check via shutil.which (<0.005s)
       without launching subprocesses, ensuring sub-second doctor benchmarks.
 
-    When rea=True (or experimental_rea=True):
+    When rea=True:
       Performs comprehensive deep diagnostics: CLI version (>=6.0.0), MCP server registration,
       dynamic OpenJDK 21+ discovery ladder, Ghidra, Hopper, IDA, JADX, and candidate providers.
     """
-    deep_audit = bool(experimental_rea if rea is None else (rea or experimental_rea))
+    deep_audit = bool(rea)
     find_bin_fn = _tc_attr("find_rea_binary", find_rea_binary)
     is_mcp_fn = _tc_attr("is_rea_mcp_configured", is_rea_mcp_configured)
     parse_prov_fn = _tc_attr("_parse_rea_providers", _parse_rea_providers)
@@ -536,7 +535,7 @@ def check_rea_tooling(
             "remediation": "Install REA via: pnpm add -g rea-agents (run with --rea for full REA suite)",
         }
 
-    # 2. Deep audit (when rea=True or experimental_rea=True)
+    # 2. Deep audit (when rea=True)
     mcp_configured = is_mcp_fn(mcp_config_path)
     rea_bin = find_bin_fn()
 

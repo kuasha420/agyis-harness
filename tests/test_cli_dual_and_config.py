@@ -151,11 +151,10 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
             os.environ.pop("GEMINI_BRAIN_DIR", None)
         self.temp_dir.cleanup()
 
-    def test_dual_version_invocations(self):
-        """Verifies agyis --version is clean, while psl --version emits deprecation warning."""
+    def test_agyis_version_clean(self):
+        """Verifies agyis --version matches pyproject.toml and plugin.json with clean stderr."""
         import tomllib
         from harness import __version__
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
 
         repo_root = Path(__file__).resolve().parent.parent
         pyproject_version = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
@@ -165,7 +164,6 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
         self.assertEqual(__version__, pyproject_version)
         self.assertEqual(__version__, plugin_version)
 
-        # agyis --version
         with patch("sys.stdout", new_callable=io.StringIO) as agyis_out, \
              patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
             with self.assertRaises(SystemExit) as cm1:
@@ -174,20 +172,8 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
             self.assertEqual(agyis_err.getvalue(), "")
             self.assertIn(f"agyis-harness {__version__}", agyis_out.getvalue())
 
-        # psl --version
-        with patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            with self.assertRaises(SystemExit) as cm2:
-                deprecated_psl_main(["--version"])
-            self.assertEqual(cm2.exception.code, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-            self.assertIn(f"agyis-harness {__version__}", psl_out.getvalue())
-
-    def test_dual_bare_cli_help(self):
-        """Verifies bare 'agyis' and 'psl' with no arguments print help with proper stderr isolation."""
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
-
-        # agyis (no args)
+    def test_agyis_bare_cli_help(self):
+        """Verifies bare 'agyis' with no arguments prints help with clean stderr."""
         with patch("sys.stdout", new_callable=io.StringIO) as agyis_out, \
              patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
             code1 = main([], prog="agyis")
@@ -195,18 +181,8 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
             self.assertEqual(agyis_err.getvalue(), "")
             self.assertIn("usage: agyis", agyis_out.getvalue())
 
-        # psl (no args)
-        with patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            code2 = deprecated_psl_main([])
-            self.assertEqual(code2, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-            self.assertIn("usage: psl", psl_out.getvalue())
-
-    def test_dual_status_invocations(self):
-        """Verifies status subcommand outputs cleanly on agyis and emits deprecation warning on psl."""
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
-
+    def test_agyis_status_invocation(self):
+        """Verifies status subcommand outputs cleanly on agyis."""
         with patch("sys.stdout", new_callable=io.StringIO) as agyis_out, \
              patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
             code1 = main(["status"], prog="agyis")
@@ -214,17 +190,8 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
             self.assertEqual(agyis_err.getvalue(), "")
             self.assertIn("Active Lifecycle Hooks", agyis_out.getvalue())
 
-        with patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            code2 = deprecated_psl_main(["status"])
-            self.assertEqual(code2, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-            self.assertIn("Active Lifecycle Hooks", psl_out.getvalue())
-
-    def test_dual_skills_json_purity(self):
-        """Verifies agyis skills --json and psl skills --json produce identical JSON stdout without contamination."""
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
-
+    def test_agyis_skills_json_purity(self):
+        """Verifies agyis skills --json produces clean JSON stdout without contamination."""
         with patch("sys.stdout", new_callable=io.StringIO) as agyis_out, \
              patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
             code1 = main(["skills", "--json"], prog="agyis")
@@ -232,20 +199,10 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
             self.assertEqual(agyis_err.getvalue(), "")
             data_agyis = json.loads(agyis_out.getvalue().strip())
 
-        with patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            code2 = deprecated_psl_main(["skills", "--json"])
-            self.assertEqual(code2, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-            data_psl = json.loads(psl_out.getvalue().strip())
-
-        self.assertEqual(data_agyis, data_psl)
         self.assertGreaterEqual(len(data_agyis), 8)
 
-    def test_dual_agents_json_purity(self):
-        """Verifies agyis agents --json and psl agents --json produce identical JSON stdout."""
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
-
+    def test_agyis_agents_json_purity(self):
+        """Verifies agyis agents --json produces clean JSON stdout."""
         with patch("sys.stdout", new_callable=io.StringIO) as agyis_out, \
              patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
             code1 = main(["agents", "--json"], prog="agyis")
@@ -253,40 +210,20 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
             self.assertEqual(agyis_err.getvalue(), "")
             data_agyis = json.loads(agyis_out.getvalue().strip())
 
-        with patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            code2 = deprecated_psl_main(["agents", "--json"])
-            self.assertEqual(code2, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-            data_psl = json.loads(psl_out.getvalue().strip())
-
-        self.assertEqual(data_agyis, data_psl)
         self.assertGreaterEqual(len(data_agyis), 6)
 
-    def test_dual_subagents_json_purity(self):
-        """Verifies agyis subagents --json and psl subagents --json produce identical JSON stdout."""
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
-
+    def test_agyis_subagents_json_purity(self):
+        """Verifies agyis subagents --json produces clean JSON stdout."""
         with patch("sys.stdout", new_callable=io.StringIO) as agyis_out, \
              patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
             code1 = main(["subagents", "--json"], prog="agyis")
             self.assertEqual(code1, 0)
             self.assertEqual(agyis_err.getvalue(), "")
             data_agyis = json.loads(agyis_out.getvalue().strip())
+        self.assertIsNotNone(data_agyis)
 
-        with patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            code2 = deprecated_psl_main(["subagents", "--json"])
-            self.assertEqual(code2, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-            data_psl = json.loads(psl_out.getvalue().strip())
-
-        self.assertEqual(data_agyis, data_psl)
-
-    def test_dual_test_runner_invocations(self):
-        """Verifies test runner executes with clean stderr on agyis, warning on psl."""
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
-
+    def test_agyis_test_runner_invocation(self):
+        """Verifies test runner executes cleanly on agyis."""
         sample_test = "import unittest\nclass S(unittest.TestCase):\n    def test_p(self): self.assertTrue(True)\n"
         sample_file = Path(self.temp_dir.name) / "test_dual_cli_sample.py"
         sample_file.write_text(sample_test, encoding="utf-8")
@@ -295,35 +232,21 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
              patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
             code1 = main(["test", "-s", self.temp_dir.name], prog="agyis")
             self.assertEqual(code1, 0)
-            self.assertNotIn(PSL_DEPRECATION_WARNING.strip(), agyis_err.getvalue())
+            self.assertIn("OK", agyis_err.getvalue())
 
-        with patch("sys.stdout", new_callable=io.StringIO), \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            code2 = deprecated_psl_main(["test", "-s", self.temp_dir.name])
-            self.assertEqual(code2, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-
-    def test_dual_init_dry_run(self):
-        """Verifies init --dry-run executes with clean stderr on agyis, warning on psl."""
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
+    def test_agyis_init_dry_run(self):
+        """Verifies init --dry-run executes with clean stderr on agyis."""
         ws = Path(self.temp_dir.name) / "ws_init"
         ws.mkdir(parents=True)
 
-        with patch("sys.stdout", new_callable=io.StringIO) as agyis_out, \
+        with patch("sys.stdout", new_callable=io.StringIO), \
              patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
             code1 = main(["init", str(ws), "--dry-run"], prog="agyis")
             self.assertEqual(code1, 0)
             self.assertEqual(agyis_err.getvalue(), "")
 
-        with patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            code2 = deprecated_psl_main(["init", str(ws), "--dry-run"])
-            self.assertEqual(code2, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-
-    def test_dual_harmonize_dry_run_json(self):
-        """Verifies harmonize --dry-run --json runs cleanly on agyis and emits warning on psl."""
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
+    def test_agyis_harmonize_dry_run_json(self):
+        """Verifies harmonize --dry-run --json runs cleanly on agyis."""
         ws = Path(self.temp_dir.name) / "ws_harm"
         ws.mkdir(parents=True)
 
@@ -335,56 +258,30 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
             res1 = json.loads(agyis_out.getvalue().strip())
             self.assertTrue(res1["dry_run"])
 
-        with patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            code2 = deprecated_psl_main(["harmonize", str(ws), "--dry-run", "--json"])
-            self.assertEqual(code2, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-            res2 = json.loads(psl_out.getvalue().strip())
-            self.assertTrue(res2["dry_run"])
-
-        self.assertEqual(res1["workspace_dir"], res2["workspace_dir"])
-
-    def test_dual_doctor_subcommand(self):
-        """Verifies doctor runs with clean stderr on agyis, warning on psl."""
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
-
+    def test_agyis_doctor_subcommand(self):
+        """Verifies doctor runs with clean stderr on agyis."""
         mock_audit = {
             "summary": {"total": 5, "available": 5, "missing": 0, "outdated": 0},
             "tiers": {},
         }
         with patch("harness.runtime.doctor.run_doctor", return_value=mock_audit), \
              patch("harness.runtime.doctor.print_cli_report"):
-            with patch("sys.stdout", new_callable=io.StringIO) as agyis_out, \
+            with patch("sys.stdout", new_callable=io.StringIO), \
                  patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
                 code1 = main(["doctor"], prog="agyis")
                 self.assertEqual(code1, 0)
                 self.assertEqual(agyis_err.getvalue(), "")
 
-            with patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-                 patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-                code2 = deprecated_psl_main(["doctor"])
-                self.assertEqual(code2, 0)
-                self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-
-    def test_dual_remote_socket_status(self):
-        """Verifies remote socket status runs with clean stderr on agyis, warning on psl."""
-        from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main
-
-        with patch("sys.stdout", new_callable=io.StringIO) as agyis_out, \
+    def test_agyis_remote_socket_status(self):
+        """Verifies remote socket status runs with clean stderr on agyis."""
+        with patch("sys.stdout", new_callable=io.StringIO), \
              patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
             code1 = main(["remote", "socket", "status"], prog="agyis")
             self.assertEqual(code1, 0)
             self.assertEqual(agyis_err.getvalue(), "")
 
-        with patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            code2 = deprecated_psl_main(["remote", "socket", "status"])
-            self.assertEqual(code2, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), psl_err.getvalue())
-
-    def test_experimental_rea_flags_parsed(self):
-        """Verifies --rea and deprecated --experimental-rea flags are accepted cleanly on doctor, init, onboard, and install."""
+    def test_rea_flags_parsed(self):
+        """Verifies canonical --rea flag is accepted cleanly on doctor, init, onboard, and install."""
         from harness.cli import build_parser
 
         parser = build_parser()
@@ -394,12 +291,6 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
                 args_rea = parser.parse_args([subcmd, "--rea"])
                 self.assertTrue(args_rea.rea)
                 self.assertEqual(err_rea.getvalue(), "")
-
-            with patch("sys.stderr", new_callable=io.StringIO) as err_exp:
-                args_exp = parser.parse_args([subcmd, "--experimental-rea"])
-                self.assertTrue(args_exp.experimental_rea)
-                self.assertTrue(args_exp.rea)
-                self.assertIn("DeprecationWarning", err_exp.getvalue())
 
 
 if __name__ == "__main__":

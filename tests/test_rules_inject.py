@@ -147,10 +147,13 @@ class TestFilterUniversalRulesForWorkspace(unittest.TestCase):
         self.assertIn("agyis verify --spec", res_ledger)
         self.assertIn("agyis verify ", res_ledger)
 
-        # Case 4: .agyis/config.json experimental_rea=True
+        # Case 4: .agyis/config.json rea=True vs rea=False
         ws_cfg = self.ws / "cfg_repo"
         (ws_cfg / ".agyis").mkdir(parents=True)
-        (ws_cfg / ".agyis" / "config.json").write_text(json.dumps({"experimental_rea": True}), encoding="utf-8")
+        (ws_cfg / ".agyis" / "config.json").write_text(json.dumps({"rea": False}), encoding="utf-8")
+        res_cfg_false = filter_universal_rules_for_workspace(self.template, ws_cfg)
+        self.assertNotIn("agyis verify --spec", res_cfg_false)
+        (ws_cfg / ".agyis" / "config.json").write_text(json.dumps({"rea": True}), encoding="utf-8")
         res_cfg = filter_universal_rules_for_workspace(self.template, ws_cfg)
         self.assertIn("agyis verify --spec", res_cfg)
 

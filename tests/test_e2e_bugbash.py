@@ -727,13 +727,6 @@ class TestTier1FeatureCoverage(BaseBugBashTestCase):
         self.assertIn("doctor", out)
         self.assertIn("test", out)
 
-    def test_t1_f14_03_psl_deprecation_warning_isolated_stderr(self) -> None:
-        """F14.3: Asserts psl deprecation warning is emitted strictly to stderr."""
-        code, out, err = self.run_cli(["--help"], prog="psl")
-        self.assertEqual(code, 0)
-        self.assertIn("DeprecationWarning", err)
-        self.assertNotIn("DeprecationWarning", out)
-
     def test_t1_f14_04_pure_json_stdout_guarantee(self) -> None:
         """F14.4: Asserts --json flag returns clean parseable JSON on stdout."""
         self.create_node_project()

@@ -559,7 +559,7 @@ class TestDoctorIntegration(unittest.TestCase):
         }
 
         with patch("harness.runtime.doctor.check_rea_tooling", return_value={"status": "ok"}):
-            audit = run_doctor(DEFAULT_MATRIX, experimental_rea=False)
+            audit = run_doctor(DEFAULT_MATRIX, rea=False)
 
         self.assertIn("database_port_conflicts", audit)
         self.assertEqual(audit["database_port_conflicts"]["status"], "WARNING")

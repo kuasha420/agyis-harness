@@ -90,11 +90,9 @@ _SUBCOMMAND_ATTRS: Dict[str, str] = {
     "release": "cmd_release",
     "release-notes": "cmd_release_notes",
     "changelog": "cmd_changelog",
-    "changelogs": "cmd_changelog",
     "checkpoint": "cmd_checkpoint",
     "cockpit": "cmd_cockpit",
     "router": "cmd_cockpit",
-    "ladder": "cmd_cockpit",
     "clean": "cmd_clean",
     "crosstalk": "cmd_crosstalk",
     "summarize": "cmd_summarize",
@@ -127,27 +125,12 @@ DEFAULT_MATRIX = Path(__file__).resolve().parent / "runtime" / "matrix.json"
 DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
 _TEST_WORKSPACE_ROOT: Optional[Path] = None
 
-PSL_DEPRECATION_WARNING = (
-    "DeprecationWarning: 'psl' is deprecated and will be removed in 3 months. Use 'agyis' instead.\n"
-)
-
-
-def emit_psl_deprecation_warning() -> None:
-    """Emits the active deprecation warning for legacy 'psl' invocations to sys.stderr."""
-    sys.stderr.write(PSL_DEPRECATION_WARNING)
-    sys.stderr.flush()
-
 
 def build_parser(prog: str = "agyis") -> argparse.ArgumentParser:
     """Build the top-level argument parser for the Agyis harness CLI."""
-    if prog == "psl":
-        desc = "Agyis Harness (Legacy 'psl' CLI Alias — Deprecated: Use 'agyis')"
-    else:
-        desc = "Agyis Harness for Google Antigravity™ — Unified Developer CLI (Antigravity Immune System)"
-
     parser = argparse.ArgumentParser(
         prog=prog,
-        description=desc,
+        description="Agyis Harness for Google Antigravity™ — Unified Developer CLI (Antigravity Immune System)",
     )
     parser.add_argument(
         "-v", "--version", action="version", version=f"agyis-harness {harness.__version__}"
@@ -157,12 +140,6 @@ def build_parser(prog: str = "agyis") -> argparse.ArgumentParser:
     register_core_parsers(subparsers)
     register_ops_parsers(subparsers)
     return parser
-
-
-def deprecated_psl_main(argv: Optional[List[str]] = None) -> int:
-    """Deprecated CLI entrypoint for legacy 'psl' invocations."""
-    emit_psl_deprecation_warning()
-    return main(argv=argv, prog="psl", _warned=True)
 
 
 def _silence_broken_pipe() -> None:
@@ -184,21 +161,10 @@ def _silence_broken_pipe() -> None:
 def main(
     argv: Optional[List[str]] = None,
     prog: Optional[str] = None,
-    _warned: bool = False,
 ) -> int:
     """Main CLI dispatch entrypoint for Agyis harness."""
     if prog is None:
-        if argv is None and sys.argv and sys.argv[0]:
-            try:
-                invoked_stem = Path(sys.argv[0]).stem.lower()
-                prog = "psl" if invoked_stem == "psl" else "agyis"
-            except Exception:
-                prog = "agyis"
-        else:
-            prog = "agyis"
-
-    if prog == "psl" and not _warned:
-        emit_psl_deprecation_warning()
+        prog = "agyis"
 
     reserved_subcommands = set(_SUBCOMMAND_ATTRS.keys()) | {"re", "ext"}
 
@@ -250,11 +216,8 @@ def main(
 __all__ = [
     "DEFAULT_DB",
     "DEFAULT_MATRIX",
-    "PSL_DEPRECATION_WARNING",
     "REPO_ROOT",
     "build_parser",
-    "deprecated_psl_main",
-    "emit_psl_deprecation_warning",
     "main",
 ]
 

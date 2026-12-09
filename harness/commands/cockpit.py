@@ -406,7 +406,7 @@ def cmd_cockpit(args: argparse.Namespace) -> int:
     subcommand = getattr(args, "subcommand", "")
     action = getattr(args, "cockpit_action", None)
     if not action:
-        if subcommand in ("router", "ladder"):
+        if subcommand == "router":
             wf = getattr(args, "workflow", "status")
             if wf and wf.lower() != "status":
                 action = "route"

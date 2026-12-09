@@ -73,22 +73,21 @@ class TestReaPromotionAndUnifiedDoctor(unittest.TestCase):
              patch("harness.runtime.doctor.check_hooks_health", return_value={"status": "OK", "checked_hooks": []}):
             return runtime_doctor.run_doctor(runtime_doctor.DEFAULT_MATRIX, workspace_root=self.ws, **kwargs)
 
-    def test_deprecated_experimental_rea_warns_stderr_without_polluting_json(self) -> None:
+    def test_doctor_rea_json_clean_stdout(self) -> None:
         mock_rea = {"status": "ok", "fast_path": False, "binary": "/usr/bin/rea", "version": "6.9.0", "mcp_configured": True, "providers": {"active": [], "unavailable": [], "details": []}}
         with patch("harness.runtime.doctor.check_rea_tooling", return_value=mock_rea), \
              patch("harness.runtime.doctor.check_tool", return_value={"name": "m", "binary": "m", "status": "OK", "path": "/bin/m", "version": "99.0.0", "min_version": "1.0.0", "is_shim": False, "is_collision": False, "spec": {}}), \
-             patch("harness.runtime.doctor.check_cli_binary", return_value={"status": "OK", "collision": False, "psl_details": {"status": "OK", "collision": False}}), \
+             patch("harness.runtime.doctor.check_cli_binary", return_value={"status": "OK", "collision": False}), \
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}), \
              patch("harness.runtime.doctor.check_hooks_health", return_value={"status": "OK", "checked_hooks": []}), \
              patch("sys.stdout", new_callable=io.StringIO) as out_buf, \
              patch("sys.stderr", new_callable=io.StringIO) as err_buf:
-            code = cli_main(["doctor", "-w", str(self.ws), "--experimental-rea", "--json"], prog="agyis")
+            code = cli_main(["doctor", "-w", str(self.ws), "--rea", "--json"], prog="agyis")
             self.assertEqual(code, 0)
-            self.assertIn("DeprecationWarning", err_buf.getvalue())
+            self.assertEqual(err_buf.getvalue(), "")
             data = json.loads(out_buf.getvalue())
             self.assertTrue(data["rea"])
-            self.assertTrue(data["experimental_rea"])
 
     def test_doctor_re_and_workspace_configs_activate_rea(self) -> None:
         mock_rea = {"status": "ok", "fast_path": False, "binary": "/usr/bin/rea", "version": "6.9.0", "mcp_configured": True, "providers": {"active": [], "unavailable": [], "details": []}}
@@ -98,13 +97,12 @@ class TestReaPromotionAndUnifiedDoctor(unittest.TestCase):
             res_re = self._run_doc(re_toolchain=True)
             self.assertTrue(res_re["re_toolchain"])
             self.assertTrue(res_re["rea"])
-            self.assertTrue(res_re["experimental_rea"])
             self.assertTrue(mock_chk.call_args.kwargs.get("rea"))
 
-            # Legacy .psl/config.json {"experimental_rea": true}
+            # Workspace .psl/config.json {"rea": true}
             psl_cfg = self.ws / ".psl" / "config.json"
             psl_cfg.parent.mkdir(parents=True, exist_ok=True)
-            psl_cfg.write_text(json.dumps({"experimental_rea": True}), encoding="utf-8")
+            psl_cfg.write_text(json.dumps({"rea": True}), encoding="utf-8")
             res_cfg = self._run_doc()
             self.assertTrue(res_cfg["rea"])
             self.assertFalse(res_cfg["re_toolchain"])

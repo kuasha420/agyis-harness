@@ -483,7 +483,7 @@ class TestPluginDelivery(unittest.TestCase):
             self.assertFalse(self.target_dir.exists())
 
     def test_install_creates_global_bin(self) -> None:
-        """Plugin installation creates executable agyis and psl launchers in bin_dir, removed on uninstall."""
+        """Plugin installation creates executable agyis launcher in bin_dir (no psl shim), removed on uninstall."""
         import stat
         installer = PluginInstaller(
             source_dir=REPO_ROOT,
@@ -495,22 +495,18 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertTrue(res.success)
         agyis_bin = self.bin_dir / "agyis"
         psl_bin = self.bin_dir / "psl"
+        self.assertEqual(installer._install_bin(self.target_dir), agyis_bin)
         self.assertTrue(agyis_bin.is_file())
-        self.assertTrue(psl_bin.is_file())
+        self.assertFalse(psl_bin.exists())
         file_mode_agyis = stat.S_IMODE(agyis_bin.stat().st_mode)
-        file_mode_psl = stat.S_IMODE(psl_bin.stat().st_mode)
         self.assertEqual(file_mode_agyis & 0o755, 0o755)
-        self.assertEqual(file_mode_psl & 0o755, 0o755)
 
         agyis_content = agyis_bin.read_text(encoding="utf-8")
         self.assertIn("from harness.cli import main", agyis_content)
         self.assertIn("sys.exit(main())", agyis_content)
 
-        psl_content = psl_bin.read_text(encoding="utf-8")
-        self.assertIn("from harness.cli import main, deprecated_psl_main", psl_content)
-        self.assertIn("sys.exit(deprecated_psl_main())", psl_content)
-
-        # Uninstall removes both launchers
+        # Uninstall removes agyis launcher and any stale psl shim
+        psl_bin.write_text("#!/bin/sh\n# stale psl shim\n", encoding="utf-8")
         res_un = installer.uninstall()
         self.assertTrue(res_un.success)
         self.assertFalse(agyis_bin.exists())

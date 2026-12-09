@@ -19,7 +19,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main, main
+from harness.cli import main
 from harness.commands.onboard import cmd_onboard
 from harness.delivery import REPO_ROOT, verify_zero_git_pollution
 

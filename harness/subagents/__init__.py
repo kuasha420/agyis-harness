@@ -26,11 +26,6 @@ from harness.subagents.spec import (
     get_agent_spec,
     list_agent_specs,
     load_agent_spec,
-    sync_agent_definitions,
-)
-from harness.subagents.scaffold import (
-    inspect_workspace_context,
-    scaffold_agent_markdown,
 )
 from harness.subagents.validator import validate_agent_spec
 from harness.subagents.context import (
@@ -117,9 +112,6 @@ __all__ = [
     "get_agent_spec",
     "list_agent_specs",
     "load_agent_spec",
-    "sync_agent_definitions",
-    "inspect_workspace_context",
-    "scaffold_agent_markdown",
     "validate_agent_spec",
     "SubagentContextStatus",
     "classify_context_health",

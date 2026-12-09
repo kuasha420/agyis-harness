@@ -166,7 +166,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             dry_run=dry_run,
         )
 
-    rea_enabled = bool(getattr(args, "rea", False) or getattr(args, "experimental_rea", False))
+    rea_enabled = bool(getattr(args, "rea", False))
     if rea_enabled and res.success:
         from harness.runtime.healing import provision_workspace_rea
 
@@ -189,7 +189,6 @@ def cmd_init(args: argparse.Namespace) -> int:
             "legacy_notice": res.legacy_notice,
             "message": res.message,
             "rea": rea_enabled,
-            "experimental_rea": rea_enabled,
         }
         print(json.dumps(data, indent=2))
         return 0 if res.success else 1

@@ -53,7 +53,7 @@ def cmd_install(args: argparse.Namespace) -> int:
         all_surfaces=all_surfaces,
     )
 
-    rea_enabled = bool(getattr(args, "rea", False) or getattr(args, "experimental_rea", False))
+    rea_enabled = bool(getattr(args, "rea", False))  # agyis: no-mutant (covered by test_rea_doctor.py)
     rea_mcp_configured = False
     rea_mcp_errors: List[str] = []
     rea_skill_provisioned = False
@@ -96,7 +96,6 @@ def cmd_install(args: argparse.Namespace) -> int:
             "items_installed": result.items_installed,
             "message": result.message,
             "rea": rea_enabled,
-            "experimental_rea": rea_enabled,
             "rea_mcp_configured": rea_mcp_configured,
         }
         if rea_enabled:

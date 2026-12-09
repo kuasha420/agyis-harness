@@ -22,7 +22,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from harness.cli import PSL_DEPRECATION_WARNING, deprecated_psl_main, main
+from harness.cli import main
 from harness.commands.doctor import DEFAULT_MATRIX, cmd_doctor
 from harness.runtime.doctor import (
     check_duplicate_skills,
@@ -34,8 +34,8 @@ from harness.runtime.doctor import (
 from harness.runtime.tool_checks import (
     _parse_rea_providers,
     check_cli_binary,
-    check_psl_collision,
     check_rea_tooling,
+    check_stale_psl_shims,
     find_rea_binary,
     is_rea_mcp_configured,
     version_less_than,
@@ -111,13 +111,32 @@ class TestDoctorDiagnostics(unittest.TestCase):
         self.assertIn("os_family", audit)
         self.assertIn("hermetic_python_available", audit)
         self.assertIn("cli_binary", audit)
-        self.assertIn("psl_collision", audit)
+        self.assertIn("stale_psl_shims", audit)
         self.assertIn("rea_tooling", audit)
         self.assertIn("tiers", audit)
         self.assertIn("summary", audit)
         self.assertIn("tier_1_languages", audit["tiers"])
         self.assertIn("tier_2_swe_cli", audit["tiers"])
         self.assertIn("tier_3_mesh_host", audit["tiers"])
+
+        with patch("subprocess.run", side_effect=mock_run), \
+             patch("harness.runtime.doctor.check_rea_tooling", return_value={"status": "ok"}) as m_rea:
+            rea_audit = run_doctor(DEFAULT_MATRIX, rea=True)
+            self.assertTrue(rea_audit["rea"])
+            self.assertTrue(m_rea.call_args.kwargs.get("rea"))
+
+        # Clean workspace with non-REA config.json keeps rea=False and summary warning=0
+        with tempfile.TemporaryDirectory() as clean_ws:
+            ws_p = Path(clean_ws)
+            (ws_p / ".agyis").mkdir()
+            (ws_p / ".agyis" / "config.json").write_text(json.dumps({"rea": False}), encoding="utf-8")
+            with _fast_doctor_probes(), \
+                 patch("harness.runtime.doctor.check_tool", return_value={"name": "m", "binary": "m", "status": "OK", "path": "/bin/m", "version": "99.0.0", "min_version": "1.0.0", "is_shim": False, "shim_details": None, "is_collision": False, "collision_details": None, "spec": {}}), \
+                 patch("harness.runtime.doctor.check_cli_binary", return_value={"status": "OK", "collision": False}), \
+                 patch("harness.runtime.doctor.check_stale_psl_shims", return_value={"status": "OK", "stale_shims": [], "count": 0}):
+                clean_audit = run_doctor(DEFAULT_MATRIX, workspace_root=ws_p, rea=False)
+                self.assertFalse(clean_audit["rea"])
+                self.assertEqual(clean_audit["summary"]["warning"], 0)
 
     def test_run_doctor_missing_matrix_raises_error(self):
         """Verifies run_doctor raises FileNotFoundError for non-existent matrix path."""
@@ -127,33 +146,10 @@ class TestDoctorDiagnostics(unittest.TestCase):
 
 
 class TestCliBinaryProbes(unittest.TestCase):
-    """Tests check_cli_binary() probing agyis primary binary and psl collision."""
-
-    def test_check_cli_binary_both_present_clean(self):
-        """Passes with status OK when both agyis and psl resolve to valid harness scripts."""
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            bin_dir = Path(tmp_dir)
-            agyis_bin = bin_dir / "agyis"
-            psl_bin = bin_dir / "psl"
-            agyis_bin.write_text("#!/usr/bin/env python3\nfrom harness.cli import main\nmain()\n")
-            psl_bin.write_text("#!/usr/bin/env python3\nfrom harness.cli import deprecated_psl_main\n")
-
-            def mock_which(cmd):
-                if cmd == "agyis":
-                    return str(agyis_bin)
-                elif cmd == "psl":
-                    return str(psl_bin)
-                return None
-
-            with patch("shutil.which", side_effect=mock_which):
-                res = check_cli_binary()
-                self.assertEqual(res["status"], "OK")
-                self.assertEqual(res["agyis_status"], "OK")
-                self.assertEqual(res["agyis_path"], str(agyis_bin))
-                self.assertFalse(res["psl_collision"]["collision"])
+    """Tests check_cli_binary() probing agyis primary binary."""
 
     def test_check_cli_binary_agyis_only_clean(self):
-        """Passes with status OK when agyis is present and psl is absent (deprecation lifecycle)."""
+        """Passes with status OK when agyis resolves to a valid harness script."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             agyis_bin = Path(tmp_dir) / "agyis"
             agyis_bin.write_text("#!/usr/bin/env python3\n# agyis launcher\n")
@@ -167,8 +163,7 @@ class TestCliBinaryProbes(unittest.TestCase):
                 res = check_cli_binary()
                 self.assertEqual(res["status"], "OK")
                 self.assertEqual(res["agyis_status"], "OK")
-                self.assertIsNone(res["psl_collision"]["path"])
-                self.assertFalse(res["psl_collision"]["collision"])
+                self.assertEqual(res["agyis_path"], str(agyis_bin))
 
     def test_check_cli_binary_agyis_missing(self):
         """Yields WARNING when agyis is missing from PATH."""
@@ -195,26 +190,6 @@ class TestCliBinaryProbes(unittest.TestCase):
                 self.assertEqual(res["agyis_status"], "WARNING")
                 self.assertIn("non-harness binary", res["agyis_details"])
 
-    def test_check_cli_binary_psl_system_libpsl_collision(self):
-        """Detects system libpsl collision on psl while agyis is clean."""
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            agyis_bin = Path(tmp_dir) / "agyis"
-            agyis_bin.write_text("#!/usr/bin/env python3\nfrom harness.cli import main\n")
-
-            def mock_which(cmd):
-                if cmd == "agyis":
-                    return str(agyis_bin)
-                elif cmd == "psl":
-                    return "/usr/bin/psl"
-                return None
-
-            with patch("shutil.which", side_effect=mock_which):
-                res = check_cli_binary()
-                self.assertEqual(res["status"], "WARNING")
-                self.assertEqual(res["agyis_status"], "OK")
-                self.assertTrue(res["psl_collision"]["collision"])
-                self.assertIn("system libpsl", res["psl_collision"]["details"])
-
 
 class TestDoctorCliCommand(unittest.TestCase):
     """Tests harness.commands.doctor.cmd_doctor execution and flags."""
@@ -228,24 +203,26 @@ class TestDoctorCliCommand(unittest.TestCase):
 
     def test_cmd_doctor_json_mode(self):
         """Verifies cmd_doctor with --json outputs parseable JSON and exits 0."""
-        args = argparse.Namespace(matrix=DEFAULT_MATRIX, json=True, heal=False)
+        with tempfile.TemporaryDirectory() as tmp_ws:
+            args = argparse.Namespace(matrix=DEFAULT_MATRIX, workspace=tmp_ws, json=True, heal=False)
 
-        def mock_run(cmd, *args, **kwargs):
-            proc = MagicMock()
-            proc.returncode = 0
-            proc.stderr = ""
-            proc.stdout = "99.0.0"
-            return proc
+            def mock_run(cmd, *args, **kwargs):
+                proc = MagicMock()
+                proc.returncode = 0
+                proc.stderr = ""
+                proc.stdout = "99.0.0"
+                return proc
 
-        with patch("shutil.which", side_effect=lambda x: f"/usr/bin/{x}"), \
-             patch("subprocess.run", side_effect=mock_run), \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_doctor(args)
-            self.assertEqual(code, 0)
-            data = json.loads(mock_out.getvalue().strip())
-            self.assertIn("os_family", data)
-            self.assertIn("cli_binary", data)
-            self.assertIn("summary", data)
+            with patch("shutil.which", side_effect=lambda x: f"/usr/bin/{x}"), \
+                 patch("subprocess.run", side_effect=mock_run), \
+                 patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                code = cmd_doctor(args)
+                self.assertEqual(code, 0)
+                data = json.loads(mock_out.getvalue().strip())
+                self.assertIn("os_family", data)
+                self.assertIn("cli_binary", data)
+                self.assertIn("summary", data)
+                self.assertFalse(data["rea"])
 
     def test_cmd_doctor_human_mode(self):
         """Verifies cmd_doctor without --json outputs human-readable report."""
@@ -296,7 +273,7 @@ class TestDoctorCliCommand(unittest.TestCase):
         mock_audit = {
             "os_family": "linux",
             "cli_binary": {"status": "OK"},
-            "psl_collision": {"status": "OK"},
+            "stale_psl_shims": {"status": "OK"},
             "duplicate_agents": {"status": "OK"},
             "node_script_hygiene": {"status": "OK"},
             "hooks_health": {"status": "OK"},
@@ -348,26 +325,8 @@ class TestAgyisVsPslDoctorComparison(unittest.TestCase):
             self.assertEqual(mock_err.getvalue(), "")
             self.assertIn("AGYIS WORKSTATION DOCTOR", mock_out.getvalue())
 
-    def test_psl_doctor_deprecation_warning_on_stderr(self):
-        """Verifies 'psl doctor' emits deprecation warning on stderr while executing normally."""
-        def mock_run(cmd, *args, **kwargs):
-            proc = MagicMock()
-            proc.returncode = 0
-            proc.stderr = ""
-            proc.stdout = "99.0.0"
-            return proc
-
-        with patch("shutil.which", side_effect=lambda x: f"/usr/bin/{x}"), \
-             patch("subprocess.run", side_effect=mock_run), \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-            code = deprecated_psl_main(["doctor"])
-            self.assertEqual(code, 0)
-            self.assertIn(PSL_DEPRECATION_WARNING.strip(), mock_err.getvalue())
-            self.assertIn("AGYIS WORKSTATION DOCTOR", mock_out.getvalue())
-
-    def test_agyis_vs_psl_doctor_identical_json_payload(self):
-        """Verifies 'agyis doctor --json' and 'psl doctor --json' emit identical JSON on stdout."""
+    def test_agyis_doctor_json_clean_stdout(self):
+        """Verifies 'agyis doctor --json' emits clean JSON on stdout."""
         def mock_run(cmd, *args, **kwargs):
             proc = MagicMock()
             proc.returncode = 0
@@ -378,25 +337,14 @@ class TestAgyisVsPslDoctorComparison(unittest.TestCase):
         with patch("shutil.which", side_effect=lambda x: f"/usr/bin/{x}"), \
              patch("subprocess.run", side_effect=mock_run), \
              patch("sys.stdout", new_callable=io.StringIO) as agyis_out, \
-             patch("sys.stderr", new_callable=io.StringIO):
+             patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
             code1 = main(["doctor", "--json"], prog="agyis")
             self.assertEqual(code1, 0)
+            self.assertEqual(agyis_err.getvalue(), "")
             data_agyis = json.loads(agyis_out.getvalue().strip())
-
-        with patch("shutil.which", side_effect=lambda x: f"/usr/bin/{x}"), \
-             patch("subprocess.run", side_effect=mock_run), \
-             patch("sys.stdout", new_callable=io.StringIO) as psl_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as psl_err:
-            code2 = deprecated_psl_main(["doctor", "--json"])
-            self.assertEqual(code2, 0)
-            # Ensure stderr had deprecation warning, but stdout was purely valid JSON
-            self.assertIn("DeprecationWarning", psl_err.getvalue())
-            data_psl = json.loads(psl_out.getvalue().strip())
-
-        self.assertEqual(data_agyis["os_family"], data_psl["os_family"])
-        self.assertEqual(data_agyis["summary"], data_psl["summary"])
-        self.assertEqual(data_agyis["tiers"].keys(), data_psl["tiers"].keys())
-        self.assertEqual(data_agyis["rea_tooling"], data_psl["rea_tooling"])
+        self.assertIn("os_family", data_agyis)
+        self.assertIn("summary", data_agyis)
+        self.assertIn("rea_tooling", data_agyis)
 
 
 
@@ -631,8 +579,6 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
             "collision": False,
             "agyis_status": "OK",
             "agyis_path": "/usr/local/bin/agyis",
-            "psl_details": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
-            "psl_collision": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
             "details": "Agyis launcher OK",
             "remediation": None,
         }
@@ -649,7 +595,7 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
              patch("harness.runtime.doctor.check_tool", return_value={"name": "mock", "binary": "mock", "status": "OK", "path": "/bin/mock", "version": "99.0.0", "min_version": "1.0.0", "is_shim": False, "shim_details": None, "is_collision": False, "collision_details": None, "spec": {}}), \
              patch("harness.runtime.doctor.check_cli_binary", return_value=mock_cli), \
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "WARNING", "message": "agyis-sync.service is inactive."}):
-            warn_audit = run_doctor(DEFAULT_MATRIX, experimental_rea=False)
+            warn_audit = run_doctor(DEFAULT_MATRIX, rea=False)
             self.assertGreaterEqual(warn_audit["summary"]["warning"], 1)
 
     def test_print_cli_report_renders_telemetry_daemon(self):
@@ -808,7 +754,10 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
                 "status": "OK",
                 "agyis_status": "OK",
                 "agyis_path": "/home/user/.local/bin/agyis",
-                "psl_details": {"status": "OK", "collision": False, "path": "/home/user/.local/bin/psl"},
+            },
+            "stale_psl_shims": {
+                "status": "OK",
+                "details": "No stale PSL shims found in user bin directories.",
             },
             "rea_tooling": {
                 "status": "ok",
@@ -839,7 +788,7 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
                 print_cli_report(sample_audit)
                 plain = out_plain.getvalue()
         self.assertNotIn("\033[", plain)
-        self.assertIn("Legacy 'psl' Alias:", plain)
+        self.assertIn("Stale PSL Shims:", plain)
         self.assertIn("[PASS]", plain)
         self.assertIn("[MISS]", plain)
 
