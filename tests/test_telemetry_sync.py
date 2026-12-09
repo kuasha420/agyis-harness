@@ -554,11 +554,11 @@ class TestSyncPush(unittest.TestCase):
         cur.execute("""
             INSERT INTO sessions (
                 session_id, start_time, duration_seconds, total_steps,
-                workspace_path, transcript_path, origin_developer, remote_synced_at
+                workspace_path, transcript_path, origin_developer, remote_synced_at, local_dirty
             ) VALUES (
                 'sess-2', '2026-03-01T11:00:00Z', 30.0, 1,
                 '/home/kuasha/Dev/project-beta', '/tmp/sess-2.jsonl',
-                'local', '2026-03-01T11:30:00Z'
+                'local', '2026-03-01T11:30:00Z', 0
             )
         """)
 

@@ -271,8 +271,74 @@ def normalize_model(
     )
 
 
+def parse_iso_ts(ts_str: Optional[str]) -> Optional[datetime]:
+    """Parses ISO timestamp string to datetime object."""
+    if not ts_str:
+        return None
+    cleaned = ts_str.strip().replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(cleaned)
+    except (ValueError, TypeError):
+        return None
+
+
+def calculate_duration(start_str: Optional[str], end_str: Optional[str]) -> Optional[float]:
+    """Calculates elapsed seconds between two ISO timestamp strings."""
+    t1 = parse_iso_ts(start_str)
+    t2 = parse_iso_ts(end_str)
+    if t1 and t2:
+        if (t1.tzinfo is None) != (t2.tzinfo is None):
+            if t1.tzinfo is None:
+                t1 = t1.replace(tzinfo=timezone.utc)
+            if t2.tzinfo is None:
+                t2 = t2.replace(tzinfo=timezone.utc)
+        return abs((t2 - t1).total_seconds())
+    return None
+
+
+def normalize_session_row_timestamps(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalizes session timestamp fields to UTC ISO strings."""
+    out = dict(row)
+    for k in ("start_time", "end_time", "remote_synced_at"):
+        if out.get(k) is not None:
+            out[k] = normalize_utc_iso(out[k])
+    return out
+
+
+def normalize_child_rows(
+    step_rows: list[Dict[str, Any]],
+    tool_rows: list[Dict[str, Any]],
+    interv_rows: list[Dict[str, Any]],
+) -> tuple[list[Dict[str, Any]], list[Dict[str, Any]], list[Dict[str, Any]]]:
+    """Normalizes timestamp fields on child step, tool_call, and intervention rows."""
+    norm_steps = []
+    for r in step_rows:
+        nr = dict(r)
+        if nr.get("created_at") is not None:
+            nr["created_at"] = normalize_utc_iso(nr["created_at"])
+        norm_steps.append(nr)
+    norm_tools = []
+    for r in tool_rows:
+        nr = dict(r)
+        for k in ("started_at", "completed_at"):
+            if nr.get(k) is not None:
+                nr[k] = normalize_utc_iso(nr[k])
+        norm_tools.append(nr)
+    norm_intervs = []
+    for r in interv_rows:
+        nr = dict(r)
+        if nr.get("created_at") is not None:
+            nr["created_at"] = normalize_utc_iso(nr["created_at"])
+        norm_intervs.append(nr)
+    return norm_steps, norm_tools, norm_intervs
+
+
 __all__ = [
     "CanonicalModelInfo",
+    "calculate_duration",
+    "normalize_child_rows",
     "normalize_model",
+    "normalize_session_row_timestamps",
     "normalize_utc_iso",
+    "parse_iso_ts",
 ]

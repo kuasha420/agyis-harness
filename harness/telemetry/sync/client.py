@@ -66,7 +66,7 @@ def verify_auth_token(
         headers={
             "Authorization": f"Bearer {resolved_token}",
             "Content-Type": "application/json",
-            "User-Agent": f"psl-harness/{__version__}",
+            "User-Agent": f"agyis-harness/{__version__}",
         },
         method="POST",
     )

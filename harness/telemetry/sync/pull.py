@@ -160,8 +160,8 @@ def _upsert_pulled_session(
                 origin_machine, client_surface, source_kind,
                 model_slug, model_display_name, max_context_tokens,
                 total_input_tokens, total_cache_read_tokens, total_output_tokens,
-                total_thought_tokens, peak_context_tokens, server_seq
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                total_thought_tokens, peak_context_tokens, server_seq, local_dirty
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             """,
             (
                 s_id, s_start, s_end,
@@ -512,7 +512,7 @@ def pull_remote_sessions(
     headers = {
         "Authorization": f"Bearer {resolved_token}",
         "Accept": "application/json",
-        "User-Agent": f"psl-harness/{__version__}",
+        "User-Agent": f"agyis-harness/{__version__}",
     }
 
     def _fetch_page(query_str: str) -> Dict[str, Any]:

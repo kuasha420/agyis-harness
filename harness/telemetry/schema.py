@@ -73,6 +73,16 @@ def ensure_sync_columns(conn: sqlite3.Connection) -> None:
             except sqlite3.OperationalError:
                 pass
 
+    if "local_dirty" not in existing_cols:
+        try:
+            cur.execute("ALTER TABLE sessions ADD COLUMN local_dirty INTEGER DEFAULT 0")
+            cur.execute(
+                "UPDATE sessions SET local_dirty = 1 "
+                "WHERE remote_synced_at IS NULL OR remote_synced_at = ''"
+            )
+        except sqlite3.OperationalError:
+            pass
+
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS sync_watermarks (
@@ -86,6 +96,7 @@ def ensure_sync_columns(conn: sqlite3.Connection) -> None:
 
     cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_origin ON sessions(origin_developer)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_synced ON sessions(remote_synced_at)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_local_dirty ON sessions(local_dirty)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_machine ON sessions(origin_machine)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_server_seq ON sessions(server_seq)")
 

@@ -649,6 +649,9 @@ class TestServerHardeningUnit(unittest.TestCase):
                 f"postgres_schema.sql mismatch for {table}",
             )
             h_cols = _strip_surrogate_id(_sqlite_cols(harness_sql, table), table)
+            if table == "sessions":
+                # local_dirty is a client-only sync tracking column stripped from wire payloads
+                h_cols = tuple(c for c in h_cols if c != "local_dirty")
             if table == "sessions" and "server_seq" not in h_cols:
                 self.assertEqual(h_cols + ("server_seq",), expected, f"harness schema.sql mismatch for {table}")
             else:

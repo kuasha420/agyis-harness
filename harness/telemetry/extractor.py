@@ -18,36 +18,18 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
 from harness.telemetry.config import infer_client_surface, resolve_machine_id
-from harness.telemetry.models import normalize_model, normalize_utc_iso
+from harness.telemetry.models import (
+    calculate_duration,
+    normalize_child_rows,
+    normalize_model,
+    normalize_session_row_timestamps,
+    normalize_utc_iso,
+    parse_iso_ts,
+)
 from harness.telemetry.schema import SCHEMA_SQL, ensure_sync_columns
 from harness.telemetry.sibling_db import find_sibling_conversation_db, read_sibling_gen_metadata
 from harness.trajectory.health import is_transcript_checkpoint_step
 from harness.trajectory.protobuf import extract_context_window_from_json
-
-
-def parse_iso_ts(ts_str: Optional[str]) -> Optional[datetime]:
-    """Parses ISO timestamp string to datetime object."""
-    if not ts_str:
-        return None
-    cleaned = ts_str.strip().replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(cleaned)
-    except (ValueError, TypeError):
-        return None
-
-
-def calculate_duration(start_str: Optional[str], end_str: Optional[str]) -> Optional[float]:
-    """Calculates elapsed seconds between two ISO timestamp strings."""
-    t1 = parse_iso_ts(start_str)
-    t2 = parse_iso_ts(end_str)
-    if t1 and t2:
-        if (t1.tzinfo is None) != (t2.tzinfo is None):
-            if t1.tzinfo is None:
-                t1 = t1.replace(tzinfo=timezone.utc)
-            if t2.tzinfo is None:
-                t2 = t2.replace(tzinfo=timezone.utc)
-        return abs((t2 - t1).total_seconds())
-    return None
 
 
 _INTERVENTION_RULES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
@@ -174,41 +156,6 @@ def _infer_source_kind_rank(source_kind: Optional[str], transcript_path: Optiona
     return 0
 
 
-def _normalize_session_row_timestamps(row: Dict[str, Any]) -> Dict[str, Any]:
-    out = dict(row)
-    for k in ("start_time", "end_time", "remote_synced_at"):
-        if out.get(k) is not None:
-            out[k] = normalize_utc_iso(out[k])
-    return out
-
-
-def _normalize_child_rows(
-    step_rows: List[Dict[str, Any]],
-    tool_rows: List[Dict[str, Any]],
-    interv_rows: List[Dict[str, Any]],
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
-    norm_steps = []
-    for r in step_rows:
-        nr = dict(r)
-        if nr.get("created_at") is not None:
-            nr["created_at"] = normalize_utc_iso(nr["created_at"])
-        norm_steps.append(nr)
-    norm_tools = []
-    for r in tool_rows:
-        nr = dict(r)
-        for k in ("started_at", "completed_at"):
-            if nr.get(k) is not None:
-                nr[k] = normalize_utc_iso(nr[k])
-        norm_tools.append(nr)
-    norm_intervs = []
-    for r in interv_rows:
-        nr = dict(r)
-        if nr.get("created_at") is not None:
-            nr["created_at"] = normalize_utc_iso(nr["created_at"])
-        norm_intervs.append(nr)
-    return norm_steps, norm_tools, norm_intervs
-
-
 def upsert_session_telemetry(
     conn: sqlite3.Connection,
     session_row: Dict[str, Any],
@@ -219,23 +166,28 @@ def upsert_session_telemetry(
 ) -> None:
     """Atomically upserts session, steps, tool_calls, and user_interventions via schema.py."""
     cur = conn.cursor()
-    s_row = _normalize_session_row_timestamps(session_row)
+    s_row = normalize_session_row_timestamps(session_row)
     s_id = s_row["session_id"]
 
     # Ensure additive columns exist before reading/writing expanded schema
     cur.execute("PRAGMA table_info(sessions)")
     existing_cols = {r[1] for r in cur.fetchall()}
-    if "source_kind" not in existing_cols:
+    if "local_dirty" not in existing_cols:
         ensure_sync_columns(conn)
 
     cur.execute(
-        "SELECT remote_synced_at, origin_developer, total_steps, source_kind, transcript_path "
+        "SELECT remote_synced_at, origin_developer, total_steps, source_kind, "
+        "transcript_path, file_size_bytes, end_time, tool_call_count, local_dirty "
         "FROM sessions WHERE session_id = ?",
         (s_id,),
     )
     existing = cur.fetchone()
     if existing:
-        existing_synced_at, existing_origin, existing_steps, existing_sk, existing_tp = existing
+        (
+            existing_synced_at, existing_origin, existing_steps, existing_sk,
+            existing_tp, existing_file_size, existing_end_time,
+            existing_tool_calls, existing_local_dirty,
+        ) = existing
         existing_rank = _infer_source_kind_rank(existing_sk, existing_tp)
         incoming_rank = _infer_source_kind_rank(s_row.get("source_kind"), s_row.get("transcript_path"))
         if incoming_rank < existing_rank:
@@ -243,6 +195,31 @@ def upsert_session_telemetry(
             inc_model = s_row.get("model")
             if inc_model in (None, "", "Unknown", "Gemini 3.5/Flash/Pro (Default)"):
                 inc_model = None
+            cur.execute(
+                "SELECT origin_machine, client_surface, model, model_slug, model_display_name, "
+                "max_context_tokens, total_input_tokens, total_cache_read_tokens, "
+                "total_output_tokens, total_thought_tokens, peak_context_tokens "
+                "FROM sessions WHERE session_id = ?",
+                (s_id,),
+            )
+            meta_row = cur.fetchone()
+            ex_m, ex_s, ex_mod, ex_sl, ex_dn, ex_mc, ex_in, ex_ca, ex_ou, ex_th, ex_pk = meta_row
+            meta_changed = (
+                (ex_m is None and s_row.get("origin_machine") is not None)
+                or (ex_s is None and s_row.get("client_surface") is not None)
+                or (ex_mod in (None, "", "Unknown", "Gemini 3.5/Flash/Pro (Default)") and inc_model is not None)
+                or (ex_sl is None and s_row.get("model_slug") is not None)
+                or (ex_dn is None and s_row.get("model_display_name") is not None)
+                or (ex_mc is None and s_row.get("max_context_tokens") is not None)
+                or any(
+                    inc_v is not None and (ex_v is None or inc_v > ex_v)
+                    for ex_v, inc_v in (
+                        (ex_in, s_row.get("total_input_tokens")), (ex_ca, s_row.get("total_cache_read_tokens")),
+                        (ex_ou, s_row.get("total_output_tokens")), (ex_th, s_row.get("total_thought_tokens")),
+                        (ex_pk, s_row.get("peak_context_tokens")),
+                    )
+                )
+            )
             cur.execute(
                 """
                 UPDATE sessions
@@ -269,7 +246,8 @@ def upsert_session_telemetry(
                         THEN ? ELSE total_thought_tokens END,
                     peak_context_tokens = CASE
                         WHEN ? IS NOT NULL AND (peak_context_tokens IS NULL OR ? > peak_context_tokens)
-                        THEN ? ELSE peak_context_tokens END
+                        THEN ? ELSE peak_context_tokens END,
+                    local_dirty = COALESCE(?, local_dirty)
                 WHERE session_id = ?
                 """,
                 (
@@ -284,6 +262,7 @@ def upsert_session_telemetry(
                     s_row.get("total_output_tokens"), s_row.get("total_output_tokens"), s_row.get("total_output_tokens"),
                     s_row.get("total_thought_tokens"), s_row.get("total_thought_tokens"), s_row.get("total_thought_tokens"),
                     s_row.get("peak_context_tokens"), s_row.get("peak_context_tokens"), s_row.get("peak_context_tokens"),
+                    1 if meta_changed else None,
                     s_id,
                 ),
             )
@@ -291,10 +270,28 @@ def upsert_session_telemetry(
                 conn.commit()
             return
 
-        if existing_steps is not None and (s_row.get("total_steps") or 0) > existing_steps:
+        inc_steps = s_row.get("total_steps")
+        inc_size = s_row.get("file_size_bytes")
+        inc_tool_calls = s_row.get("tool_call_count")
+        inc_end_time = s_row.get("end_time")
+        norm_existing_end = normalize_utc_iso(existing_end_time) if existing_end_time else None
+
+        grew_or_mutated = (
+            (inc_steps is not None and (existing_steps is None or inc_steps > existing_steps))
+            or (inc_size is not None and (existing_file_size is None or inc_size > existing_file_size))
+            or (inc_tool_calls is not None and (existing_tool_calls is None or inc_tool_calls > existing_tool_calls))
+            or (inc_end_time is not None and (norm_existing_end is None or inc_end_time > norm_existing_end))
+        )
+        if grew_or_mutated:
             s_row["remote_synced_at"] = None
+            s_row["local_dirty"] = 1
         elif existing_synced_at and not s_row.get("remote_synced_at"):
             s_row["remote_synced_at"] = existing_synced_at
+            if existing_local_dirty is not None:
+                s_row["local_dirty"] = existing_local_dirty
+        elif existing_local_dirty is not None:
+            s_row["local_dirty"] = existing_local_dirty
+
         if existing_origin and existing_origin != "local":
             s_row["origin_developer"] = existing_origin
 
@@ -309,11 +306,11 @@ def upsert_session_telemetry(
         "origin_machine", "client_surface", "source_kind",
         "model_slug", "model_display_name", "max_context_tokens",
         "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
-        "total_thought_tokens", "peak_context_tokens", "server_seq",
+        "total_thought_tokens", "peak_context_tokens", "server_seq", "local_dirty",
     )
     sess_defaults = {
         "has_errors": 0, "tool_call_count": 0, "tool_error_count": 0,
-        "intervention_count": 0, "origin_developer": "local",
+        "intervention_count": 0, "origin_developer": "local", "local_dirty": 1,
     }
     sess_vals = tuple(s_row.get(c, sess_defaults.get(c)) for c in sess_cols)
     coalesce_cols = {
@@ -340,7 +337,7 @@ def upsert_session_telemetry(
         sess_vals,
     )
 
-    norm_steps, norm_tools, norm_intervs = _normalize_child_rows(step_rows, tool_rows, interv_rows)
+    norm_steps, norm_tools, norm_intervs = normalize_child_rows(step_rows, tool_rows, interv_rows)
     child_specs = (
         (
             "steps",
@@ -773,6 +770,7 @@ def extract_session(
         "total_output_tokens": total_out,
         "total_thought_tokens": total_thought,
         "peak_context_tokens": peak_ctx,
+        "local_dirty": 1,
     }
     return session_row, step_rows, tool_calls_extracted, interventions_extracted
 

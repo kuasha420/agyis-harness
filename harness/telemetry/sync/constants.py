@@ -15,6 +15,12 @@ from typing import Optional
 DEFAULT_BATCH_SESSION_LIMIT = 10
 DEFAULT_BATCH_STEP_LIMIT = 2500
 
+PENDING_PUSH_WHERE_SQL = (
+    "(((origin_developer = 'local' OR origin_developer IS NULL) "
+    "AND (remote_synced_at IS NULL OR remote_synced_at = '')) "
+    "OR COALESCE(local_dirty, 0) = 1)"
+)
+
 
 def _get_retry_backoff(custom: Optional[float] = None) -> float:
     if custom is not None:

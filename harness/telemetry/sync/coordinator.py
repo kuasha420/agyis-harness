@@ -19,6 +19,7 @@ from harness.telemetry import config
 from harness.telemetry.config import resolve_db_path
 from harness.telemetry.db import get_db_connection
 from harness.telemetry.schema import ensure_sync_columns
+from harness.telemetry.sync.constants import PENDING_PUSH_WHERE_SQL
 from harness.telemetry.sync.pull import pull_remote_sessions as _pull_remote_sessions
 from harness.telemetry.sync.push import push_local_sessions as _push_local_sessions
 
@@ -83,9 +84,7 @@ def sync_telemetry(
                     ensure_sync_columns(conn)
                     cur = conn.cursor()
                     cur.execute(
-                        "SELECT COUNT(*) FROM sessions "
-                        "WHERE (origin_developer = 'local' OR origin_developer IS NULL) "
-                        "  AND (remote_synced_at IS NULL OR remote_synced_at = '')"
+                        f"SELECT COUNT(*) FROM sessions WHERE {PENDING_PUSH_WHERE_SQL}"
                     )
                     row = cur.fetchone()
                     pending_count = row[0] if row else 0

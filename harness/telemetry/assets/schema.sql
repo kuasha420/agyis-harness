@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     total_output_tokens INTEGER,
     total_thought_tokens INTEGER,
     peak_context_tokens INTEGER,
-    server_seq INTEGER
+    server_seq INTEGER,
+    local_dirty INTEGER DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS sync_watermarks (

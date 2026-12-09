@@ -35,6 +35,7 @@ from harness.telemetry.sync.client import validate_sync_endpoint, verify_auth_to
 from harness.telemetry.sync.constants import (
     DEFAULT_BATCH_SESSION_LIMIT,
     DEFAULT_BATCH_STEP_LIMIT,
+    PENDING_PUSH_WHERE_SQL,
     _get_retry_backoff,
 )
 from harness.telemetry.sync.ui import interactive_select_sessions
@@ -80,12 +81,11 @@ def push_local_sessions(
         ensure_sync_columns(conn)
         cur = conn.cursor()
 
-        # Query unsynced local sessions
+        # Query unsynced or locally-dirty sessions
         cur.execute(
-            "SELECT * FROM sessions "
-            "WHERE (origin_developer = 'local' OR origin_developer IS NULL) "
-            "  AND (remote_synced_at IS NULL OR remote_synced_at = '') "
-            "ORDER BY start_time ASC"
+            f"SELECT * FROM sessions "
+            f"WHERE {PENDING_PUSH_WHERE_SQL} "
+            f"ORDER BY start_time ASC"
         )
         raw_sessions = [dict(r) for r in cur.fetchall()]
 
@@ -203,7 +203,7 @@ def push_local_sessions(
     headers = {
         "Authorization": f"Bearer {resolved_token}",
         "Content-Type": "application/json",
-        "User-Agent": f"psl-harness/{__version__}",
+        "User-Agent": f"agyis-harness/{__version__}",
     }
 
     for batch_idx, batch_sessions in enumerate(batches):
@@ -262,6 +262,7 @@ def push_local_sessions(
         sanitized_sessions: List[Dict[str, Any]] = []
         for s in batch_sessions:
             s_clean = dict(s)
+            s_clean.pop("local_dirty", None)
             raw_transcript = s.get("transcript_path")
             raw_ws = s.get("workspace_path")
             if not s_clean.get("origin_machine"):
@@ -392,7 +393,7 @@ def push_local_sessions(
         try:
             update_cur = update_conn.cursor()
             update_cur.executemany(
-                "UPDATE sessions SET remote_synced_at = ? WHERE session_id = ?",
+                "UPDATE sessions SET remote_synced_at = ?, local_dirty = 0 WHERE session_id = ?",
                 [(now_iso, s_id) for s_id in batch_session_ids],
             )
             update_conn.commit()
