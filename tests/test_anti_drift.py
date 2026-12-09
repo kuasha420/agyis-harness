@@ -191,26 +191,26 @@ class TestAntiDriftHook(unittest.TestCase):
         self.assertIn(target, res_arg["reason"])
         self.assertIn("Please confirm intentional edit", res_arg["reason"])
 
-        # Via PSL_STRICT_ANTI_DRIFT environment variable
-        os.environ["PSL_STRICT_ANTI_DRIFT"] = "1"
+        # Via AGYIS_STRICT_ANTI_DRIFT environment variable
+        os.environ["AGYIS_STRICT_ANTI_DRIFT"] = "1"
         try:
             res_env = check_drift(target, plan_files, strict=False)
             self.assertEqual(res_env["decision"], "ask")
             self.assertIn("[AGYIS ANTI-DRIFT] Gate", res_env["reason"])
         finally:
-            del os.environ["PSL_STRICT_ANTI_DRIFT"]
+            del os.environ["AGYIS_STRICT_ANTI_DRIFT"]
 
     def test_find_active_plan(self):
         """Discovers implementation plans from env override, workspace root, or cwd."""
         # 1. Env override
         override_file = self.workspace / "custom_plan.md"
         override_file.write_text("# Custom Plan", encoding="utf-8")
-        os.environ["PSL_PLAN_PATH"] = str(override_file)
+        os.environ["AGYIS_PLAN_PATH"] = str(override_file)
         try:
             found = find_active_plan()
             self.assertEqual(found, override_file)
         finally:
-            del os.environ["PSL_PLAN_PATH"]
+            del os.environ["AGYIS_PLAN_PATH"]
 
         # 2. Workspace root (.agents/artifacts/implementation_plan.md)
         artifacts_dir = self.workspace / ".agents" / "artifacts"
@@ -320,7 +320,7 @@ class TestAntiDriftHook(unittest.TestCase):
         }
 
         buf = io.StringIO()
-        with patch.dict(os.environ, {"PSL_PLAN_PATH": str(plan_file)}), \
+        with patch.dict(os.environ, {"AGYIS_PLAN_PATH": str(plan_file)}), \
              patch("sys.stdin", io.StringIO(json.dumps(payload))), \
              patch("sys.stdout", buf):
             anti_drift_hook.main()
@@ -349,7 +349,7 @@ class TestAntiDriftHook(unittest.TestCase):
         }
 
         buf = io.StringIO()
-        with patch.dict(os.environ, {"PSL_PLAN_PATH": str(plan_file), "PSL_STRICT_ANTI_DRIFT": "1"}), \
+        with patch.dict(os.environ, {"AGYIS_PLAN_PATH": str(plan_file), "AGYIS_STRICT_ANTI_DRIFT": "1"}), \
              patch("sys.stdin", io.StringIO(json.dumps(payload))), \
              patch("sys.stdout", buf):
             anti_drift_hook.main()
@@ -499,8 +499,8 @@ class TestAntiDriftHook(unittest.TestCase):
         self.assertIsNone(res)
 
     def test_auditor_write_block_via_env_var(self):
-        """Auditor role via PSL_SUBAGENT_ROLE environment variable blocks file mutations."""
-        with patch.dict(os.environ, {"PSL_SUBAGENT_ROLE": "auditor"}):
+        """Auditor role via AGYIS_SUBAGENT_ROLE environment variable blocks file mutations."""
+        with patch.dict(os.environ, {"AGYIS_SUBAGENT_ROLE": "auditor"}):
             payload = {
                 "toolCall": {"name": "write_to_file", "args": {"TargetFile": "src/app.py"}},
             }
@@ -563,11 +563,11 @@ class TestAntiDriftHook(unittest.TestCase):
         reset_flight_director_edits(conv_id)
 
     def test_flight_director_write_guard_strict_mode(self):
-        """When PSL_STRICT_FLIGHT_DIRECTOR=1, guard blocks >3 product files with deny."""
+        """When AGYIS_STRICT_FLIGHT_DIRECTOR=1, guard blocks >3 product files with deny."""
         conv_id = "test_fd_conv_strict"
         reset_flight_director_edits(conv_id)
 
-        with patch.dict(os.environ, {"PSL_STRICT_FLIGHT_DIRECTOR": "1"}):
+        with patch.dict(os.environ, {"AGYIS_STRICT_FLIGHT_DIRECTOR": "1"}):
             for i in (1, 2, 3, 4):
                 payload = {
                     "role": "ROLE_FLIGHT_DIRECTOR",
@@ -636,11 +636,11 @@ class TestAntiDriftHook(unittest.TestCase):
                 self.assertEqual(res_main["decision"], "deny")
                 self.assertIn("[AGYIS WRITE GUARD] Auditor Invariant", res_main["reason"])
 
-            # 3. Environment variable fallback (PSL_SUBAGENT_ROLE)
+            # 3. Environment variable fallback (AGYIS_SUBAGENT_ROLE)
             payload_env = {
                 "toolCall": {"name": tool_name, "args": args},
             }
-            with patch.dict(os.environ, {"PSL_SUBAGENT_ROLE": "harness_auditor"}):
+            with patch.dict(os.environ, {"AGYIS_SUBAGENT_ROLE": "harness_auditor"}):
                 with patch("sys.stdin", io.StringIO(json.dumps(payload_env))), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                     main()
                     res_env = json.loads(mock_out.getvalue().strip())
@@ -968,7 +968,7 @@ class TestAntiDriftHook(unittest.TestCase):
             },
         }
 
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.workspace)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.workspace)}):
             # 1. Unverified attempt is denied
             buf1 = io.StringIO()
             with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", buf1):

@@ -39,14 +39,14 @@ class TestCompletionFenceHook(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.state_dir = Path(self.temp_dir.name)
-        self.orig_state_env = os.environ.get("PSL_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = str(self.state_dir)
+        self.orig_state_env = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
 
     def tearDown(self):
         if self.orig_state_env is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_state_env
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_env
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         self.temp_dir.cleanup()
 
     def test_is_code_file_exemptions(self):
@@ -601,16 +601,16 @@ class TestCompletionFenceDualRunners(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.state_dir = Path(self.temp_dir.name)
-        self.orig_env = os.environ.get("PSL_HARNESS_STATE_DIR")
+        self.orig_env = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         self.orig_agyis_env = os.environ.get("AGYIS_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = str(self.state_dir)
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
         os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
 
     def tearDown(self):
         if self.orig_env is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_env
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_env
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         if self.orig_agyis_env is not None:
             os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_agyis_env
         else:
@@ -670,16 +670,16 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.state_dir = Path(self.temp_dir.name)
-        self.orig_state_env = os.environ.get("PSL_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = str(self.state_dir)
+        self.orig_state_env = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
         self.workspace_dir = tempfile.TemporaryDirectory()
         self.cwd = Path(self.workspace_dir.name)
 
     def tearDown(self):
         if self.orig_state_env is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_state_env
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_env
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         self.temp_dir.cleanup()
         self.workspace_dir.cleanup()
 
@@ -1362,7 +1362,7 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
             "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m 'test'"}},
         }
         buf = io.StringIO()
-        with patch.dict(os.environ, {"AGYIS_NO_MUTATION": "1", "PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_NO_MUTATION": "1", "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(commit_payload))), patch("sys.stdout", buf):
                 completion_fence_hook.main()
         out = json.loads(buf.getvalue().strip())

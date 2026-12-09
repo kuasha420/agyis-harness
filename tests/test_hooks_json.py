@@ -25,11 +25,11 @@ class TestHooksJson(unittest.TestCase):
         with open(hooks_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
 
-        fence = cfg.get("psl-stop-verification-fence")
-        self.assertIsNotNone(fence, "psl-stop-verification-fence hook configuration missing")
+        fence = cfg.get("agyis-stop-verification-fence")
+        self.assertIsNotNone(fence, "agyis-stop-verification-fence hook configuration missing")
 
         post_tool_use = fence.get("PostToolUse", [])
-        self.assertTrue(len(post_tool_use) > 0, "psl-stop-verification-fence has empty PostToolUse")
+        self.assertTrue(len(post_tool_use) > 0, "agyis-stop-verification-fence has empty PostToolUse")
 
         matchers = [entry.get("matcher", "") for entry in post_tool_use]
         self.assertTrue(

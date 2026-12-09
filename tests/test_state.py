@@ -9,7 +9,7 @@ Hermetic Unit Tests for harness/utils/state.py (Phase 1 Remediation: PSL-SPEC-20
 
 Validates:
 1. State directory defaults to /tmp/agyis_harness_state_{uid} using os.getuid().
-2. Respects AGYIS_HARNESS_STATE_DIR and PSL_HARNESS_STATE_DIR overrides.
+2. Respects AGYIS_HARNESS_STATE_DIR and AGYIS_HARNESS_STATE_DIR overrides.
 3. Resilient to mkdir OSError without crashing.
 4. Atomic file writes and concurrent history persistence (NamedTemporaryFile + os.replace).
 """
@@ -39,30 +39,28 @@ class TestStateInfrastructure(unittest.TestCase):
     def test_default_state_dir_includes_uid(self):
         """Verifies state directory defaults to /tmp/agyis_harness_state_{uid}."""
         with patch.dict(os.environ, {}, clear=True):
-            # Ensure AGYIS_HARNESS_STATE_DIR and PSL_HARNESS_STATE_DIR are cleared
+            # Ensure AGYIS_HARNESS_STATE_DIR and AGYIS_HARNESS_STATE_DIR are cleared
             os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
             state_dir = get_state_dir()
             uid = os.getuid() if hasattr(os, "getuid") else 0
             expected = Path(f"/tmp/agyis_harness_state_{uid}")
             self.assertEqual(state_dir, expected)
 
     def test_env_var_overrides(self):
-        """Verifies AGYIS_HARNESS_STATE_DIR and PSL_HARNESS_STATE_DIR overrides."""
+        """Verifies AGYIS_HARNESS_STATE_DIR override and ignores legacy PSL_HARNESS_STATE_DIR."""
         with tempfile.TemporaryDirectory() as td_agyis, tempfile.TemporaryDirectory() as td_psl:
-            # AGYIS_HARNESS_STATE_DIR has priority
             with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": td_agyis, "PSL_HARNESS_STATE_DIR": td_psl}):
                 self.assertEqual(get_state_dir(), Path(td_agyis))
 
-            # PSL_HARNESS_STATE_DIR fallback
             with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": "", "PSL_HARNESS_STATE_DIR": td_psl}):
-                self.assertEqual(get_state_dir(), Path(td_psl))
+                self.assertNotEqual(get_state_dir(), Path(td_psl))
 
     def test_mkdir_oserror_handled_gracefully(self):
         """Verifies that OSError during mkdir does not crash get_state_dir()."""
         with patch("pathlib.Path.mkdir", side_effect=OSError("Read-only file system")):
             with tempfile.TemporaryDirectory() as td:
-                with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": td}):
+                with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": td}):
                     res = get_state_dir()
                     self.assertEqual(res, Path(td))
 

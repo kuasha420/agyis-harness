@@ -422,7 +422,7 @@ def sync_surfaces_impl(
 
 
 def resolve_canonical_config_dir(config_dir: Optional[Path] = None) -> Path:
-    """Resolves canonical config directory respecting AGYIS_CONFIG_DIR/PSL_CONFIG_DIR."""
+    """Resolves canonical config directory respecting AGYIS_CONFIG_DIR."""
     from harness.utils.context import get_config_dir
 
     return get_config_dir(config_dir, respect_plugins_env=True)

@@ -1,5 +1,5 @@
 [Unit]
-Description=PSL Centralized Telemetry Hub Service
+Description=Agyis Centralized Telemetry Hub Service
 Requires=docker.service
 After=docker.service network.target
 

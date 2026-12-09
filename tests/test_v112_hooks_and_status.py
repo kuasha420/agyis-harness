@@ -39,12 +39,12 @@ class TestHooksSummaryAndStatusRender(unittest.TestCase):
         self.assertIn("verification-fence", checks)
 
         by_name = {b["name"]: b for b in blocks}
-        self.assertIn("psl-compaction-advisory", by_name)
-        advisory = by_name["psl-compaction-advisory"]
+        self.assertIn("agyis-compaction-advisory", by_name)
+        advisory = by_name["agyis-compaction-advisory"]
         self.assertEqual(advisory["events"], ["PreInvocation", "SessionStart"])
         self.assertEqual(advisory["checks"], ["pre-invocation"])
 
-        fence = by_name["psl-stop-verification-fence"]
+        fence = by_name["agyis-stop-verification-fence"]
         self.assertIn("Stop", fence["events"])
         self.assertIn("verification-fence", fence["checks"])
 

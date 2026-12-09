@@ -36,14 +36,14 @@ class TestDiscoveryManifestAndGuards(unittest.TestCase):
         self.ws = Path(self.temp_dir.name).resolve()
         self.state_dir = self.ws / ".state"
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        self._orig_state = os.environ.get("PSL_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = str(self.state_dir)
+        self._orig_state = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
 
     def tearDown(self) -> None:
         if self._orig_state is None:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         else:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self._orig_state
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self._orig_state
         self.temp_dir.cleanup()
 
     def test_manifest_precedence_overrides_package_json(self) -> None:

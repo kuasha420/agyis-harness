@@ -136,8 +136,8 @@ class TestLineageAndHostIsolation(unittest.TestCase):
             for eph in ("", "default", "test", "conv_test", "test-123"):
                 self.assertEqual(read_conversation_lineage(eph), (None, None, 0))
 
-            # Temp AGYIS_HARNESS_STATE_DIR / PSL_HARNESS_STATE_DIR skips host candidates even for real UUIDs
-            for env_key in ("AGYIS_HARNESS_STATE_DIR", "PSL_HARNESS_STATE_DIR"):
+            # Temp AGYIS_HARNESS_STATE_DIR / AGYIS_HARNESS_STATE_DIR skips host candidates even for real UUIDs
+            for env_key in ("AGYIS_HARNESS_STATE_DIR", "AGYIS_HARNESS_STATE_DIR"):
                 with patch.dict(os.environ, {env_key: str(self.state_dir)}, clear=True):
                     self.assertEqual(read_conversation_lineage(real_uuid), (None, None, 0))
 

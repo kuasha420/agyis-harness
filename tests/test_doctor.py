@@ -484,7 +484,7 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
             os.environ,
             {
                 "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
-                "PSL_HARNESS_STATE_DIR": str(self.state_dir),
+                "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
                 "ANTIGRAVITY_APP_DATA_DIR": str(self.app_dir),
                 "ANTIGRAVITY_BRAIN_DIR": str(self.app_dir / "brain"),
                 "AGYIS_TELEMETRY_DB": str(root / "telemetry.db"),
@@ -648,7 +648,7 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
                 encoding="utf-8",
             )
             proc = MagicMock(stdout="active\n", stderr="", returncode=0)
-            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": td, "PSL_HARNESS_STATE_DIR": td}), \
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": td, "AGYIS_HARNESS_STATE_DIR": td}), \
                  patch("shutil.which", return_value="/usr/bin/systemctl"), \
                  patch("subprocess.run", return_value=proc), \
                  patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):

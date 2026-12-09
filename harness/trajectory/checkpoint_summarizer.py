@@ -131,7 +131,7 @@ def _resolve_app_roots(app_data_roots: Optional[Sequence[Union[str, Path]]] = No
         candidates = [Path(p).expanduser() for p in app_data_roots if str(p).strip()]
     elif config_dir is not None and str(config_dir).strip():
         candidates = [Path(config_dir).expanduser().parent / name for name in _SURFACE_DIRS]
-    elif os.environ.get("AGYIS_CONFIG_DIR") or os.environ.get("PSL_CONFIG_DIR"):
+    elif os.environ.get("AGYIS_CONFIG_DIR"):
         candidates = [get_config_dir().parent / name for name in _SURFACE_DIRS]
     else:
         candidates = list(get_app_data_dir_candidates())

@@ -663,7 +663,6 @@ def is_non_interactive_context() -> bool:
         "ANTIGRAVITY_AGENT",
         "GEMINI_CLI",
         "AGYIS_AGENT",
-        "PSL_AGENT",
     ):
         if os.environ.get(env_key, "").lower() in ("true", "1", "yes"):
             return True

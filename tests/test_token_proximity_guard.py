@@ -391,13 +391,13 @@ class TestHookRunnerIntegration(unittest.TestCase):
         self.assertEqual(runner.resolve_hook_module("token-proximity-guard"), "harness.hooks.token_proximity_guard")
 
     def test_hooks_json_registration(self):
-        """Asserts psl-token-proximity-guard is configured in hooks.json under PreToolUse."""
+        """Asserts agyis-token-proximity-guard is configured in hooks.json under PreToolUse."""
         hooks_path = Path(__file__).resolve().parent.parent / "harness" / "hooks" / "hooks.json"
         with open(hooks_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
 
-        guard = cfg.get("psl-token-proximity-guard")
-        self.assertIsNotNone(guard, "psl-token-proximity-guard missing from hooks.json")
+        guard = cfg.get("agyis-token-proximity-guard")
+        self.assertIsNotNone(guard, "agyis-token-proximity-guard missing from hooks.json")
         pre_tool = guard.get("PreToolUse", [])
         self.assertTrue(len(pre_tool) > 0)
         cmd = pre_tool[0]["hooks"][0]["command"]

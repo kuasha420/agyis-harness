@@ -70,7 +70,7 @@ def cmd_install(args: argparse.Namespace) -> int:
         prov = provision_rea_skill(global_skills, link=True, allow_download=False)
         rea_skill_provisioned = bool(prov)
 
-    env_plugin_override = (os.environ.get("AGYIS_PLUGINS_DIR") or os.environ.get("PSL_PLUGINS_DIR") or "").strip()
+    env_plugin_override = (os.environ.get("AGYIS_PLUGINS_DIR") or "").strip()
     is_live_plugin_target = (
         (target_dir is None and not env_plugin_override)
         or (target_dir is not None and target_dir.expanduser().resolve() == DEFAULT_PLUGIN_DIR.resolve())

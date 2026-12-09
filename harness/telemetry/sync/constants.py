@@ -25,7 +25,7 @@ PENDING_PUSH_WHERE_SQL = (
 def _get_retry_backoff(custom: Optional[float] = None) -> float:
     if custom is not None:
         return custom
-    env_val = os.environ.get("PSL_RETRY_BACKOFF")
+    env_val = os.environ.get("AGYIS_RETRY_BACKOFF")
     if env_val is not None:
         try:
             return float(env_val)

@@ -234,10 +234,10 @@ class TestClientSyncHardening(unittest.TestCase):
         self.cfg_dir.mkdir(parents=True)
         self.env_patch = patch.dict(os.environ, {
             "AGYIS_CONFIG_DIR": str(self.cfg_dir),
-            "PSL_CONFIG_DIR": str(self.cfg_dir),
+            "AGYIS_CONFIG_DIR": str(self.cfg_dir),
             "AGYIS_AUTH_TOKEN": "tok-test",
             "AGYIS_SYNC_ENDPOINT": "https://hub.example.test",
-            "PSL_RETRY_BACKOFF": "0.0",
+            "AGYIS_RETRY_BACKOFF": "0.0",
         })
         self.env_patch.start()
 
@@ -627,7 +627,7 @@ class TestServerStorageAndAppDirect(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"PSL_HUB_TEST_AUTH": "1", "PSL_GITHUB_ORG": "example-org", "DATABASE_URL": "sqlite:///:memory:"},
+            {"AGYIS_HUB_TEST_AUTH": "1", "AGYIS_GITHUB_ORG": "example-org", "DATABASE_URL": "sqlite:///:memory:"},
         ), patch.dict(sys.modules, fake_starlette_mods):
             sys.modules.pop("server.app", None)
             import server.storage as storage_mod

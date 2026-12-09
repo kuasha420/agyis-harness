@@ -520,6 +520,7 @@ class TestAutoHealingREANode(unittest.TestCase):
         }
         mock_pnpm_proc = MagicMock()
         mock_pnpm_proc.returncode = 0
+        mock_pnpm_proc.stdout = "{}"
 
         with patch("harness.runtime.tool_checks.check_node_toolchain", return_value=mock_node_check), \
              patch("shutil.which", return_value="/usr/bin/pnpm"), \

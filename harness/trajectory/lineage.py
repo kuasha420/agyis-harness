@@ -84,7 +84,7 @@ def _resolve_lineage_dirs(
             _add_brain(Path(os.path.expanduser(agyis_brain)))
         return app_dirs, brain_dirs
 
-    state_env = (os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR") or "").strip()
+    state_env = (os.environ.get("AGYIS_HARNESS_STATE_DIR") or "").strip()
     state_temp = is_in_temp_dir(Path(os.path.expanduser(state_env))) if state_env else False
     cwd_temp = is_in_temp_dir(Path.cwd())
     is_non_test_uuid = bool(

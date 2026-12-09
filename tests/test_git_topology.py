@@ -382,6 +382,21 @@ class TestGitTopologyProbe(unittest.TestCase):
         self.assertIn("--base", call_cmd)
         self.assertIn("develop", call_cmd)
 
+    def test_probe_skips_gh_auth_without_github_remote(self):
+        """Kills logical_swap mutant on has_github_remote and AGYIS_OFFLINE != '1'."""
+        import os
+
+        ws_local = self.ws / "local_only"
+        ws_local.mkdir(parents=True)
+        subprocess.run(["git", "init", "-b", "main"], cwd=ws_local, check=True, capture_output=True)
+        subprocess.run(["git", "remote", "add", "origin", "https://gitlab.com/org/repo.git"], cwd=ws_local, check=True, capture_output=True)
+        with patch.dict(os.environ, {}, clear=False), patch("subprocess.run", wraps=subprocess.run) as spy_run:
+            os.environ.pop("AGYIS_OFFLINE", None)
+            topo = GitTopologyProbe().probe(ws_local)
+        self.assertIsNone(topo.authenticated_user)
+        gh_calls = [c for c in spy_run.call_args_list if c[0] and c[0][0] and c[0][0][0] == "gh"]
+        self.assertEqual(gh_calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

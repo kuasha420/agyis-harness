@@ -46,8 +46,8 @@ class TestServerApi(unittest.TestCase):
     def setUp(self):
         # Enable hermetic test auth bypass by default
         self.patcher_env = patch.dict(os.environ, {
-            "PSL_HUB_TEST_AUTH": "1",
-            "PSL_GITHUB_ORG": "example-org",
+            "AGYIS_HUB_TEST_AUTH": "1",
+            "AGYIS_GITHUB_ORG": "example-org",
         })
         self.patcher_env.start()
         auth.clear_auth_cache()
@@ -112,7 +112,7 @@ class TestServerApi(unittest.TestCase):
 
     def test_auth_verify_real_api_mock(self):
         """Verifies GitHub API queries and caching when not in test bypass mode."""
-        with patch.dict(os.environ, {"PSL_HUB_TEST_AUTH": "0"}):
+        with patch.dict(os.environ, {"AGYIS_HUB_TEST_AUTH": "0"}):
             # Mock GitHub /user response and /orgs/example-org/members/charlie response
             mock_user_resp = MagicMock()
             mock_user_resp.read.return_value = json.dumps({"login": "charlie"}).encode("utf-8")
@@ -483,7 +483,7 @@ class TestServerApi(unittest.TestCase):
 
     def test_cors_fail_closed_and_allowlist(self):
         """CORS middleware is omitted by default and restricted to explicit allowlist when set."""
-        with patch.dict(os.environ, {"AGYIS_CORS_ORIGINS": "", "PSL_CORS_ORIGINS": ""}, clear=False):
+        with patch.dict(os.environ, {"AGYIS_CORS_ORIGINS": "", "AGYIS_CORS_ORIGINS": ""}, clear=False):
             app_closed = create_app("sqlite:///:memory:")
             try:
                 client_closed = TestClient(app_closed)
@@ -559,7 +559,7 @@ class TestServerHardeningUnit(unittest.TestCase):
                 patch.object(auth_mod.urllib.request, "urlopen", side_effect=_fake_urlopen),
                 patch.dict(
                     os.environ,
-                    {"PSL_GITHUB_ORG": "example-org", "PSL_GITHUB_TEAM": "core", "PSL_HUB_TEST_AUTH": "0"},
+                    {"AGYIS_GITHUB_ORG": "example-org", "AGYIS_GITHUB_TEAM": "core", "AGYIS_HUB_TEST_AUTH": "0"},
                     clear=False,
                 ),
             ):
@@ -612,7 +612,7 @@ class TestServerHardeningUnit(unittest.TestCase):
             db_file = Path(tmp) / "hub.db"
             with patch.dict(
                 os.environ,
-                {"DATABASE_URL": "", "PSL_HUB_DB_PATH": str(db_file), "AGYIS_CORS_ORIGINS": "", "PSL_CORS_ORIGINS": ""},
+                {"DATABASE_URL": "", "AGYIS_HUB_DB_PATH": str(db_file), "AGYIS_CORS_ORIGINS": "", "AGYIS_CORS_ORIGINS": ""},
                 clear=False,
             ), patch.dict(sys.modules, fake_mods):
                 sys.modules.pop("server.app", None)
@@ -713,6 +713,16 @@ class TestServerHardeningUnit(unittest.TestCase):
         ]
         for s in samples:
             self.assertEqual(harness_norm(s), server_norm(s), f"normalize_utc_iso mismatch for {s!r}")
+
+    def test_verify_github_token_missing_org_returns_503(self):
+        """Kills return_stub mutant when AGYIS_GITHUB_ORG is unset."""
+        from server.auth import verify_github_token
+
+        with patch.dict(os.environ, {"AGYIS_GITHUB_ORG": ""}, clear=False):
+            res = verify_github_token("ghp_dummy")
+            self.assertIsNotNone(res)
+            self.assertFalse(res.authenticated)
+            self.assertEqual(res.status_code, 503)
 
 
 if __name__ == "__main__":

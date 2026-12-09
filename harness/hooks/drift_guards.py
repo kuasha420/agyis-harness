@@ -103,8 +103,8 @@ _ROLE_EXTRACT_KEYS = (
     "agent",
 )
 _ROLE_EXTRACT_ENV_KEYS = (
-    "PSL_SUBAGENT_ROLE",
-    "PSL_AGENT_ROLE",
+    "AGYIS_SUBAGENT_ROLE",
+    "AGYIS_AGENT_ROLE",
     "AGYIS_ROLE",
     "AGYIS_AGENT_NAME",
     "ANTIGRAVITY_AGENT_ROLE",
@@ -350,7 +350,7 @@ def check_plan_mode_lock(payload: dict) -> Optional[dict]:
         or payload.get("agentMode") == "plan"
         or os.environ.get("ANTIGRAVITY_MODE") == "plan"
         or os.environ.get("AGY_MODE") == "plan"
-        or os.environ.get("PSL_MODE") == "plan"
+        or os.environ.get("AGYIS_MODE") == "plan"
     )
     if not is_plan_mode:
         return None
@@ -657,7 +657,7 @@ def check_flight_director_write_guard(payload: dict) -> Optional[dict]:
     When the active role resolves to Flight Director / Cockpit Director, tracks
     continuous direct product code file modifications. If >3 product files are
     modified without delegation, logs stderr diagnostics and enqueues a bounded
-    one-shot PreInvocation nudge (or denies when PSL_STRICT_FLIGHT_DIRECTOR=1).
+    one-shot PreInvocation nudge (or denies when AGYIS_STRICT_FLIGHT_DIRECTOR=1).
     """
     if not isinstance(payload, dict):
         return None
@@ -715,7 +715,7 @@ def check_flight_director_write_guard(payload: dict) -> Optional[dict]:
 
     count = len(files_modified)
     if count > 3:
-        strict = os.environ.get("PSL_STRICT_FLIGHT_DIRECTOR", "").strip().lower() in ("1", "true", "yes")
+        strict = os.environ.get("AGYIS_STRICT_FLIGHT_DIRECTOR", "").strip().lower() in ("1", "true", "yes")
         reason = (
             f"[AGYIS FLIGHT DIRECTOR] Advisory: Root cockpit has modified {count} product code files "
             f"directly without delegating to a builder or specialist subagent. "

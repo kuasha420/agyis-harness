@@ -79,7 +79,7 @@ class TestThresholdCalibrationAndTrigger(unittest.TestCase):
     def test_default_threshold_is_230k(self):
         """Asserts default threshold is strictly 230,000 tokens."""
         os.environ.pop("AGYIS_COMPACTION_THRESHOLD", None)
-        os.environ.pop("PSL_COMPACTION_THRESHOLD", None)
+        os.environ.pop("AGYIS_COMPACTION_THRESHOLD", None)
         self.assertEqual(DEFAULT_COMPACTION_ADVISORY_THRESHOLD, 230_000)
         self.assertEqual(get_compaction_advisory_threshold(), 230_000)
 
@@ -118,9 +118,9 @@ class TestThresholdCalibrationAndTrigger(unittest.TestCase):
         self.assertEqual(len(res_above["injectSteps"]), 1)
 
     def test_env_override_psl_threshold(self):
-        """PSL_COMPACTION_THRESHOLD acts as fallback override."""
+        """AGYIS_COMPACTION_THRESHOLD acts as fallback override."""
         os.environ.pop("AGYIS_COMPACTION_THRESHOLD", None)
-        os.environ["PSL_COMPACTION_THRESHOLD"] = "180000"
+        os.environ["AGYIS_COMPACTION_THRESHOLD"] = "180000"
         self.assertEqual(get_compaction_advisory_threshold(), 180_000)
 
         res_above = evaluate_pre_invocation(json.dumps({"tokens": 190_000}))
@@ -406,14 +406,14 @@ class TestRunnerIntegrationAndHooksJson(unittest.TestCase):
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.old_psl_dir = os.environ.get("PSL_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = self.temp_dir.name
+        self.old_psl_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
 
     def tearDown(self):
         if self.old_psl_dir is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.old_psl_dir
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.old_psl_dir
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         self.temp_dir.cleanup()
 
     def test_runner_resolves_pre_invocation(self):
@@ -451,13 +451,13 @@ class TestRunnerIntegrationAndHooksJson(unittest.TestCase):
             self.assertIn("COMPACTION IMMINENT", res["injectSteps"][0]["systemMessage"]["systemMessage"])
 
     def test_hooks_json_configuration(self):
-        """Asserts hooks.json registers psl-compaction-advisory under PreInvocation."""
+        """Asserts hooks.json registers agyis-compaction-advisory under PreInvocation."""
         hooks_path = Path(__file__).resolve().parent.parent / "hooks.json"
         self.assertTrue(hooks_path.is_file(), f"hooks.json missing at {hooks_path}")
 
         data = json.loads(hooks_path.read_text(encoding="utf-8"))
-        self.assertIn("psl-compaction-advisory", data)
-        advisory_config = data["psl-compaction-advisory"]
+        self.assertIn("agyis-compaction-advisory", data)
+        advisory_config = data["agyis-compaction-advisory"]
         self.assertIn("PreInvocation", advisory_config)
 
         pre_inv = advisory_config["PreInvocation"]
@@ -665,12 +665,12 @@ class TestPillar3ExplicitSelfIdentification(unittest.TestCase):
         self.assertEqual(role, ROLE_FLIGHT_DIRECTOR)
 
     def test_pillar_3_env_vars(self):
-        """Pillar 3: AGYIS_ROLE and PSL_AGENT_ROLE act as explicit self-identification."""
+        """Pillar 3: AGYIS_ROLE and AGYIS_ROLE act as explicit self-identification."""
         os.environ["AGYIS_ROLE"] = "deep_execution"
         self.assertEqual(check_pillar_3_explicit_role({}), ROLE_DEEP_EXECUTION)
 
         os.environ.pop("AGYIS_ROLE", None)
-        os.environ["PSL_AGENT_ROLE"] = "flight_director"
+        os.environ["AGYIS_ROLE"] = "flight_director"
         self.assertEqual(check_pillar_3_explicit_role({}), ROLE_FLIGHT_DIRECTOR)
 
     def test_corrupt_session_role_fails_open(self):
@@ -1765,6 +1765,18 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
                     self.assertTrue(
                         should_emit_horizon_advisory(bool_state_dir, cid_bool, cp_idx=0, step_count=1, horizon=1, horizon_cadence=10)
                     )
+
+    def test_plan_mode_lock_respects_agyis_mode_only_when_plan(self):
+        """Kills condition_inversion mutant on AGYIS_MODE == 'plan' in check_plan_mode_lock."""
+        from harness.hooks.drift_guards import check_plan_mode_lock
+
+        payload = {"toolCall": {"name": "write_file", "args": {"Path": "src/app.py"}}}
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(check_plan_mode_lock(payload))
+        with patch.dict(os.environ, {"AGYIS_MODE": "plan"}, clear=True):
+            res = check_plan_mode_lock(payload)
+            self.assertIsNotNone(res)
+            self.assertEqual(res.get("decision"), "deny")
 
 
 if __name__ == "__main__":

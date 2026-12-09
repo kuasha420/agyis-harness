@@ -64,7 +64,7 @@ class TestPluginDataStatePrecedence(unittest.TestCase):
                 "PSL_HARNESS_STATE_DIR": str(psl_dir),
                 "PLUGIN_DATA": str(plugin_dir),
             }, clear=True):
-                self.assertEqual(state_utils.get_state_dir(), psl_dir)
+                self.assertEqual(state_utils.get_state_dir(), plugin_dir / "state")
 
             with mock.patch.dict(os.environ, {"PLUGIN_DATA": str(plugin_dir)}, clear=True):
                 resolved = state_utils.get_state_dir()
@@ -83,9 +83,9 @@ class TestSessionStartAndUserMarkdown(unittest.TestCase):
         hooks_path = repo_root / "harness" / "hooks" / "hooks.json"
         hooks_map = json.loads(hooks_path.read_text(encoding="utf-8"))
         self.assertEqual(len(hooks_map), 7)
-        self.assertIn("SessionStart", hooks_map["psl-compaction-advisory"])
+        self.assertIn("SessionStart", hooks_map["agyis-compaction-advisory"])
         self.assertEqual(
-            hooks_map["psl-compaction-advisory"]["SessionStart"][0]["command"],
+            hooks_map["agyis-compaction-advisory"]["SessionStart"][0]["command"],
             "python3 -m harness.hooks.runner pre-invocation",
         )
         self.assertTrue(runner.is_pre_invocation_context("session-start"))

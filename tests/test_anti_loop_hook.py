@@ -329,7 +329,7 @@ class TestAntiLoopHookPhase2(unittest.TestCase):
             },
         }
 
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 anti_loop_main()
                 out = json.loads(mock_out.getvalue().strip())
@@ -345,7 +345,7 @@ class TestAntiLoopHookPhase2(unittest.TestCase):
             },
         }
 
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 anti_loop_main()
                 out = json.loads(mock_out.getvalue().strip())
@@ -572,7 +572,7 @@ class TestCoordinationExemptionIssue41(unittest.TestCase):
             "conversationId": "cli-none-call",
             "toolCall": None,
         }
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(payload_none_call))), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 anti_loop_main()
                 out = json.loads(mock_out.getvalue().strip())
@@ -586,7 +586,7 @@ class TestCoordinationExemptionIssue41(unittest.TestCase):
                 "args": None,
             },
         }
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(payload_none_args))), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 anti_loop_main()
                 out = json.loads(mock_out.getvalue().strip())
@@ -600,7 +600,7 @@ class TestCoordinationExemptionIssue41(unittest.TestCase):
                 "args": {"target_file": ".agents/ledger/obligations.json"},
             },
         }
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(payload_coord_alt_key))), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 anti_loop_main()
                 out = json.loads(mock_out.getvalue().strip())

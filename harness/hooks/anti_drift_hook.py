@@ -133,7 +133,7 @@ def check_drift(target_file: str, plan_files: set[str], strict: bool = False) ->
             return {"decision": "allow"}
 
     # Undeclared file detected
-    is_strict = strict or (os.environ.get("PSL_STRICT_ANTI_DRIFT", "").strip().lower() in ("1", "true", "yes"))
+    is_strict = strict or (os.environ.get("AGYIS_STRICT_ANTI_DRIFT", "").strip().lower() in ("1", "true", "yes"))
 
     if is_strict:
         return {
@@ -323,7 +323,7 @@ def main() -> None:
         print(json.dumps(strip_wire_keys(fd_guard or {"decision": "allow"}, allowed_keys=PRE_TOOL_WIRE_KEYS)))
         return
 
-    strict = os.environ.get("PSL_STRICT_ANTI_DRIFT", "").strip().lower() in ("1", "true", "yes")
+    strict = os.environ.get("AGYIS_STRICT_ANTI_DRIFT", "").strip().lower() in ("1", "true", "yes")
     result = check_drift(target_file, plan_files, strict=strict)
     print(json.dumps(strip_wire_keys(result, allowed_keys=PRE_TOOL_WIRE_KEYS)))
 

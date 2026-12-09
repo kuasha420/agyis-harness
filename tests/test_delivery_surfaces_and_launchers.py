@@ -71,23 +71,23 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
             self.isolated_base / "gemini" / "antigravity-cli",
             self.isolated_base / "gemini" / "antigravity-ide",
         ]
-        self.orig_bin_dir = os.environ.get("PSL_BIN_DIR")
-        os.environ["PSL_BIN_DIR"] = str(self.bin_dir)
-        self.orig_aux_bin_dirs = os.environ.get("PSL_AUX_BIN_DIRS")
-        os.environ["PSL_AUX_BIN_DIRS"] = f"{self.aux_bin_1}:{self.aux_bin_2}"
+        self.orig_bin_dir = os.environ.get("AGYIS_BIN_DIR")
+        os.environ["AGYIS_BIN_DIR"] = str(self.bin_dir)
+        self.orig_aux_bin_dirs = os.environ.get("AGYIS_AUX_BIN_DIRS")
+        os.environ["AGYIS_AUX_BIN_DIRS"] = f"{self.aux_bin_1}:{self.aux_bin_2}"
         self.orig_agyis_config_dir = os.environ.get("AGYIS_CONFIG_DIR")
         os.environ["AGYIS_CONFIG_DIR"] = str(self.config_dir)
-        self.orig_psl_config_dir = os.environ.get("PSL_CONFIG_DIR")
-        os.environ["PSL_CONFIG_DIR"] = str(self.config_dir)
+        self.orig_psl_config_dir = os.environ.get("AGYIS_CONFIG_DIR")
+        os.environ["AGYIS_CONFIG_DIR"] = str(self.config_dir)
         self.orig_agyis_surfaces = os.environ.get("AGYIS_SURFACES")
         os.environ["AGYIS_SURFACES"] = os.pathsep.join(str(s) for s in self.surfaces)
 
     def tearDown(self) -> None:
         for key, orig in (
-            ("PSL_BIN_DIR", self.orig_bin_dir),
-            ("PSL_AUX_BIN_DIRS", self.orig_aux_bin_dirs),
+            ("AGYIS_BIN_DIR", self.orig_bin_dir),
+            ("AGYIS_AUX_BIN_DIRS", self.orig_aux_bin_dirs),
             ("AGYIS_CONFIG_DIR", self.orig_agyis_config_dir),
-            ("PSL_CONFIG_DIR", self.orig_psl_config_dir),
+            ("AGYIS_CONFIG_DIR", self.orig_psl_config_dir),
             ("AGYIS_SURFACES", self.orig_agyis_surfaces),
         ):
             if orig is not None:
@@ -583,10 +583,10 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         custom_target_2 = self.isolated_base / "custom_2" / "agyis-harness"
         env_clear = {
             "AGYIS_CONFIG_DIR": "",
-            "PSL_CONFIG_DIR": "",
+            "AGYIS_CONFIG_DIR": "",
             "AGYIS_SURFACES": "",
             "AGYIS_PLUGINS_DIR": "",
-            "PSL_PLUGINS_DIR": "",
+            "AGYIS_PLUGINS_DIR": "",
         }
         with patch.dict(os.environ, env_clear, clear=False):
             for k in env_clear:

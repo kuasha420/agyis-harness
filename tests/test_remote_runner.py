@@ -33,18 +33,18 @@ from harness.remote import (
 class TestRemoteRunner(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.orig_state_dir = os.environ.get("PSL_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = self.temp_dir.name
+        self.orig_state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
 
     def tearDown(self):
         if self.orig_state_dir is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_state_dir
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_dir
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         self.temp_dir.cleanup()
 
     def test_socket_dir_resolution_and_permissions(self):
-        """Verifies socket directory uses PSL_HARNESS_STATE_DIR with 0700 permissions."""
+        """Verifies socket directory uses AGYIS_HARNESS_STATE_DIR with 0700 permissions."""
         sock_dir = get_socket_dir()
         self.assertTrue(sock_dir.exists())
         self.assertTrue(sock_dir.is_dir())
@@ -52,8 +52,8 @@ class TestRemoteRunner(unittest.TestCase):
         self.assertEqual(mode, 0o700)
         self.assertTrue(str(sock_dir).startswith(self.temp_dir.name))
 
-    def test_socket_dir_resolution_prefers_agyis_over_psl(self):
-        """Verifies get_socket_dir prefers AGYIS_HARNESS_STATE_DIR over PSL_HARNESS_STATE_DIR."""
+    def test_socket_dir_resolution_ignores_legacy_psl(self):
+        """Verifies get_socket_dir honors AGYIS_HARNESS_STATE_DIR and ignores legacy PSL_HARNESS_STATE_DIR."""
         with tempfile.TemporaryDirectory() as td_agyis, tempfile.TemporaryDirectory() as td_psl:
             with patch.dict(os.environ, {
                 "AGYIS_HARNESS_STATE_DIR": td_agyis,
@@ -67,7 +67,7 @@ class TestRemoteRunner(unittest.TestCase):
             }, clear=False):
                 os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
                 sock_dir = get_socket_dir()
-                self.assertTrue(str(sock_dir).startswith(td_psl))
+                self.assertFalse(str(sock_dir).startswith(td_psl))
 
     def test_multiplex_options_structure(self):
         """Verifies OpenSSH multiplexing options include ControlMaster and cm_%C."""
@@ -209,14 +209,14 @@ class TestRemoteRunner(unittest.TestCase):
 class TestScriptStreamer(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.orig_state_dir = os.environ.get("PSL_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = self.temp_dir.name
+        self.orig_state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
 
     def tearDown(self):
         if self.orig_state_dir is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_state_dir
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_dir
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         self.temp_dir.cleanup()
 
     def test_determine_runtime_by_shebang_and_extension(self):

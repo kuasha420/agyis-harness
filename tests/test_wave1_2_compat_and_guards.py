@@ -152,7 +152,7 @@ class TestWave12CompatAndGuards(unittest.TestCase):
     def test_ssh_timeout_options_honor_state_dir_env(self) -> None:
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
             self.assertEqual(get_ssh_timeout_options(), SSH_TIMEOUT_OPTIONS)
         with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.root)}, clear=False):
             opts = get_ssh_timeout_options()

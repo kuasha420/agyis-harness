@@ -48,7 +48,7 @@ def _has_explicit_state_override(state_dir: Path | None = None) -> bool:
     """Return True when state_dir is explicitly pinned via arg, env var, or test monkeypatch."""
     if state_dir is not None:
         return True
-    if (os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR") or "").strip():
+    if (os.environ.get("AGYIS_HARNESS_STATE_DIR") or "").strip():
         return True
     if get_state_dir is not _ORIG_GET_STATE_DIR:
         return True

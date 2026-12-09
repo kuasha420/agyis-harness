@@ -96,7 +96,7 @@ def _resolve_isolated_brain_root(
     payload: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Optional[Path], str]:
     """Resolves brain root while ignoring host ~/.gemini ambient env under temp isolation."""
-    state_root = (os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR") or "").strip()
+    state_root = (os.environ.get("AGYIS_HARNESS_STATE_DIR") or "").strip()
     state_is_temp = is_in_temp_dir(Path(os.path.expanduser(state_root))) if state_root else False
     cwd_is_temp = is_in_temp_dir(Path.cwd())
     ws_is_temp = is_in_temp_dir(workspace_dir) if workspace_dir is not None else False
@@ -254,7 +254,7 @@ def check_pillar_3_explicit_role(
     except Exception as exc:
         sys.stderr.write(f"[AGYIS ROLE PINNING] Failed inspecting active plan role: {exc}\n")
 
-    env_role = os.environ.get("AGYIS_ROLE") or os.environ.get("PSL_AGENT_ROLE") or os.environ.get("ANTIGRAVITY_AGENT_ROLE")
+    env_role = os.environ.get("AGYIS_ROLE") or os.environ.get("ANTIGRAVITY_AGENT_ROLE")
     return normalize_role_str(env_role) if env_role else None
 
 

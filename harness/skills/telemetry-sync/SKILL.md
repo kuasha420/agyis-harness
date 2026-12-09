@@ -108,7 +108,7 @@ systemctl --user status agyis-sync.service
 - Locally created and pushed sessions never advance or mask remote sync timestamps, ensuring transcripts from other devices are never skipped.
 
 ### 2.4 Transient Retry & Resilience Invariant
-- Both push and pull engines implement fixed retry delay backoff (default 1.0s, configurable via `PSL_RETRY_BACKOFF` or parameter) for transient HTTP errors (502, 503, 504) and network dropouts (`URLError`) up to 3 attempts.
+- Both push and pull engines implement fixed retry delay backoff (default 1.0s, configurable via `AGYIS_RETRY_BACKOFF` or parameter) for transient HTTP errors (502, 503, 504) and network dropouts (`URLError`) up to 3 attempts.
 - Client authentication and authorization errors (HTTP 401, 403, 400) fail fast without retrying.
 
 ### 2.5 Clean-Room Hermetic Testing (ADR-015)

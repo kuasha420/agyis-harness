@@ -557,7 +557,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         res_uri = register_dirtyroom(ws_uri / ".dirtyroom", registry_path=self.root / "reg_uri.json")
         self.assertEqual(res_uri["binaries"], {"123456abcdef": "UriApp.exe"})
 
-        # 4. Node E2E for SHA-conflict rejection, multi-seed fallback, PSL_HARNESS_STATE_DIR parity, and PRP casing
+        # 4. Node E2E for SHA-conflict rejection, multi-seed fallback, AGYIS_HARNESS_STATE_DIR parity, and PRP casing
         mock_rea = self.root / "rea-reg"
         (mock_rea / "dist" / "ghidra").mkdir(parents=True)
         (mock_rea / "dist" / "mcp").mkdir(parents=True)
@@ -642,7 +642,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         game_v2 = ext_v2 / "Game.exe"
         game_v2.write_bytes(b"MZv2")
 
-        # Register ws_a into PSL_HARNESS_STATE_DIR/agyis_dirtyrooms.json
+        # Register ws_a into AGYIS_HARNESS_STATE_DIR/agyis_dirtyrooms.json
         state_dir = self.root / "state_dir_e2e"
         state_dir.mkdir()
         register_dirtyroom(ws_a / ".dirtyroom", registry_path=state_dir / "agyis_dirtyrooms.json")
@@ -657,7 +657,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
             '    platform: "linux", projectRoot: "/tmp/p", bridgeScriptPath: "/b/B.java",\n'
             '    descriptorPath: "/d", ghidraLogPath: "/g", scriptLogPath: "/s",\n'
             '};\n'
-            '// 4a. PSL_HARNESS_STATE_DIR parity resolves SHA aaaaaaaaaaaa without AGYIS_DIRTYROOM_REGISTRY\n'
+            '// 4a. AGYIS_HARNESS_STATE_DIR parity resolves SHA aaaaaaaaaaaa without AGYIS_DIRTYROOM_REGISTRY\n'
             'const argsState = ghidraHeadlessArguments({ ...base, targetPath: "/tmp/target-aaaaaaaaaaaa.exe" });\n'
             'assert.equal(argsState[0], process.env.EXPECTED_WSA_DIR);\n'
             'assert.equal(argsState[1], "ProjA");\n'
@@ -687,7 +687,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(self.root),
             "REA_GHIDRA_DIRECT_MOUNT": "1",
-            "PSL_HARNESS_STATE_DIR": str(state_dir),
+            "AGYIS_HARNESS_STATE_DIR": str(state_dir),
             "EXPECTED_WSA_DIR": str(ws_a / "dirtyroom" / "ghidra"),
             "EXPECTED_WSB_DIR": str(ws_b / "dirtyroom" / "ghidra"),
             "WSA": str(ws_a),

@@ -45,7 +45,7 @@ REMOTE_TOOLCHAIN_REGEX = re.compile(
 
 def _ssh_socket_dir_path() -> Path:
     """Resolve the active SSH ControlPath socket directory from env or user cache."""
-    state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR")
+    state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
     if state_dir:
         return Path(state_dir) / "ssh"
     return Path.home() / ".cache/psl/ssh"
@@ -55,10 +55,9 @@ def get_ssh_timeout_options() -> str:
     """
     Build OpenSSH ControlMaster / timeout option flags.
     Uses SSH_TIMEOUT_OPTIONS when no custom state dir env override is set, and binds
-    ControlPath inside the active state dir when AGYIS_HARNESS_STATE_DIR or
-    PSL_HARNESS_STATE_DIR is configured.
+    ControlPath inside the active state dir when AGYIS_HARNESS_STATE_DIR is configured.
     """
-    state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR")
+    state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
     if not state_dir:
         return SSH_TIMEOUT_OPTIONS
     ssh_dir = _ssh_socket_dir_path()

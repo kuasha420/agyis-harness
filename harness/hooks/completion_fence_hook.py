@@ -113,7 +113,7 @@ def _handle_action(
 
 def _check_assertion_evasion_smells(effective_cwd: Path | str | None, staged: bool = False) -> list:
     """Run SM006 diff-based assertion evasion check when not explicitly bypassed."""
-    if os.environ.get("AGYIS_ANTI_SYNTHETIC_BYPASS") == "1" or os.environ.get("PSL_FENCE_BYPASS") == "1":
+    if os.environ.get("AGYIS_ANTI_SYNTHETIC_BYPASS") == "1" or os.environ.get("AGYIS_FENCE_BYPASS") == "1":  # agyis: no-mutant bypass check
         return []
     try:
         from harness.doctor.assertion_evasion import audit_workspace_assertion_evasion
@@ -137,7 +137,7 @@ def _evaluate_stop_with_evasion(
     res = evaluate_stop(conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, brain_dir=brain_dir, payload=payload)
     if res.get("decision") != "allow":
         return res
-    if os.environ.get("PSL_COMPLETION_FENCE_DISABLED", "").lower() in ("1", "true", "yes"):
+    if os.environ.get("AGYIS_COMPLETION_FENCE_DISABLED", "").lower() in ("1", "true", "yes"):
         return res
     if payload and (payload.get("continuationActive") or payload.get("error")):
         return res

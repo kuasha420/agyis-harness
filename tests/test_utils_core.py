@@ -49,13 +49,13 @@ class TestUtilsContext(unittest.TestCase):
                 {"AGYIS_CONFIG_DIR": "", "PSL_CONFIG_DIR": str(env_psl)},
                 clear=False,
             ):
-                self.assertEqual(context.get_config_dir(), env_psl.resolve())
+                self.assertNotEqual(context.get_config_dir(), env_psl.resolve())
 
             with patch.dict(
                 os.environ,
                 {
                     "AGYIS_CONFIG_DIR": "",
-                    "PSL_CONFIG_DIR": "",
+                    "AGYIS_CONFIG_DIR": "",
                     "AGYIS_PLUGINS_DIR": str(plugins_nested),
                 },
                 clear=False,
@@ -73,9 +73,9 @@ class TestUtilsContext(unittest.TestCase):
                 os.environ,
                 {
                     "AGYIS_CONFIG_DIR": "",
-                    "PSL_CONFIG_DIR": "",
+                    "AGYIS_CONFIG_DIR": "",
                     "AGYIS_PLUGINS_DIR": "",
-                    "PSL_PLUGINS_DIR": str(plugins_flat),
+                    "AGYIS_PLUGINS_DIR": str(plugins_flat),
                 },
                 clear=False,
             ):

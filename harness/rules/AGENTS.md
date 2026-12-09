@@ -15,7 +15,7 @@ These operational rules govern cognitive behavior and human-in-the-loop alignmen
 *Explicit CLI palettes yield 10x lower human intervention rates:*
 
 ```bash
-# 🧪 Verification & Testing (Hermetic, 2,883 tests, sub-second modules)
+# 🧪 Verification & Testing (Hermetic, 2,887 tests, sub-second modules)
 ./agyis test                                   # Run complete project test suite (~24s full suite, <1.0s modules)
 python3 -m harness.cli test                    # Run complete project test suite
 agyis verify --spec                            # Verify cleanroom specifications in docs/specs/**
@@ -167,7 +167,7 @@ agyis re decompile <proc|addr> [--binary <bin>]   # Decompile procedure or inter
    - Individual unit and contract test modules must execute in sub-second benchmark latency (<1.0 second benchmark, <0.02s–0.75s). Slow operations, unbounded sleeps, or unneeded whole-filesystem sweeps are strictly prohibited in verification loops.
 3. **Hermetic Isolation**:
    - Tests must never access the network or depend on external daemon services.
-   - All state-persisting components must support `PSL_HARNESS_STATE_DIR` and use `tempfile.TemporaryDirectory()`.
+   - All state-persisting components must support `AGYIS_HARNESS_STATE_DIR` and use `tempfile.TemporaryDirectory()`.
 4. **Mandatory Build Cache Invalidation**:
    - Prior to executing verification gates (`python3 -m harness.cli test`, `pnpm test`, `cargo test`) in multi-branch PR rebase, migration, or onboarding workflows, stale build caches (`.next/`, `.turbo/`, `node_modules/.cache`) MUST be purged to prevent phantom build artifact regressions.
 

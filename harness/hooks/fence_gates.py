@@ -140,7 +140,7 @@ def evaluate_commit_gate(
                 "('agyis test', 'agyis test --full', or 'pnpm test:full') before committing."
             ),
         }
-    mutation_bypass = bool(os.environ.get("AGYIS_NO_MUTATION") == "1" or os.environ.get("PSL_FENCE_BYPASS") == "1")  # agyis: no-mutant bypass check
+    mutation_bypass = bool(os.environ.get("AGYIS_NO_MUTATION") == "1" or os.environ.get("AGYIS_FENCE_BYPASS") == "1")  # agyis: no-mutant bypass check
     if mutation_bypass:
         return None
 
@@ -272,7 +272,7 @@ def _evaluate_smell_gate(
     state_dir: Path | None,
 ) -> Optional[dict]:
     """Evaluates Turn-Level Static AST Test Smell Linting Fence."""
-    if os.environ.get("AGYIS_ANTI_SYNTHETIC_BYPASS") == "1" or os.environ.get("PSL_FENCE_BYPASS") == "1":  # agyis: no-mutant bypass check
+    if os.environ.get("AGYIS_ANTI_SYNTHETIC_BYPASS") == "1" or os.environ.get("AGYIS_FENCE_BYPASS") == "1":  # agyis: no-mutant bypass check
         return None
     candidate_files = list(dict.fromkeys(state.get("turn_modified_files", []) + state.get("last_modified_files", [])))
     test_files = [f for f in candidate_files if is_test_file(f)]
@@ -332,7 +332,7 @@ def _evaluate_handoff_gate(
     is_handoff_gate = bool(state.get("handoff_modified", False))
     if payload and (payload.get("gate_type") in ("handoff", "milestone") or payload.get("action") == "evaluate_handoff"):
         is_handoff_gate = True
-    if os.environ.get("PSL_COMPLETION_FENCE_GATE", "").lower() in ("handoff", "milestone"):
+    if os.environ.get("AGYIS_COMPLETION_FENCE_GATE", "").lower() in ("handoff", "milestone"):
         is_handoff_gate = True
 
     all_mods = set(state.get("last_modified_files", []) + state.get("turn_modified_files", []) + state.get("session_modified_files", []))
@@ -375,7 +375,7 @@ def _evaluate_handoff_gate(
             }
         return _trip_handoff_deadlock()
 
-    mutation_bypass = bool(os.environ.get("AGYIS_NO_MUTATION") == "1" or os.environ.get("PSL_FENCE_BYPASS") == "1")  # agyis: no-mutant bypass check
+    mutation_bypass = bool(os.environ.get("AGYIS_NO_MUTATION") == "1" or os.environ.get("AGYIS_FENCE_BYPASS") == "1")  # agyis: no-mutant bypass check
     has_mutables = check_has_mutable_code(state.get("session_modified_files", []), cwd=effective_cwd)
     if not mutation_bypass and has_mutables and not state.get("mutation_verified", False):  # agyis: no-mutant default false check
         block_count = state.get("block_count", 0)
@@ -413,7 +413,7 @@ def evaluate_stop(
     5. Pure spec_dirty: requires verified manifest.json or trips anti-deadlock.
     6. code_dirty: requires recognized project test suite pass or trips anti-deadlock.
     """
-    if os.environ.get("PSL_COMPLETION_FENCE_DISABLED", "").lower() in ("1", "true", "yes"):
+    if os.environ.get("AGYIS_COMPLETION_FENCE_DISABLED", "").lower() in ("1", "true", "yes"):
         return {"decision": "allow"}
 
     if payload:
@@ -445,7 +445,6 @@ def evaluate_stop(
         or (payload.get("agentRole") if payload else "")
         or (payload.get("role") if payload else "")
         or os.environ.get("AGYIS_ROLE", "")
-        or os.environ.get("PSL_AGENT_ROLE", "")
     ).strip().lower()
     eff_role_token = (exact_agent or resolved_role or raw_role or "").strip().lower()
     is_planner = "planner" in eff_role_token or "planner" in raw_role

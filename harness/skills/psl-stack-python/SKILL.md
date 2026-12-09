@@ -51,7 +51,7 @@ This skill codifies empirical Python development standards, hermetic execution r
 
 ### 2.1 Clean-Room Temporary Directory Isolation
 - Tests and transient harness operations must never pollute the repository workspace with temporary files, state databases, or cache directories.
-- Always use `tempfile.TemporaryDirectory()` (or redirect via `AGYIS_HARNESS_STATE_DIR` / `PSL_HARNESS_STATE_DIR` environment override) in test fixtures and tear them down in `tearDown()`:
+- Always use `tempfile.TemporaryDirectory()` (or redirect via `AGYIS_HARNESS_STATE_DIR` environment override) in test fixtures and tear them down in `tearDown()`:
   ```python
   import tempfile
   from pathlib import Path

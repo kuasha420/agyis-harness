@@ -54,10 +54,10 @@ class TestG01AReviewRegressions(unittest.TestCase):
         self.cfg_dir.mkdir(parents=True)
         self.env_patch = patch.dict(os.environ, {
             "AGYIS_CONFIG_DIR": str(self.cfg_dir),
-            "PSL_CONFIG_DIR": str(self.cfg_dir),
+            "AGYIS_CONFIG_DIR": str(self.cfg_dir),
             "AGYIS_AUTH_TOKEN": "tok-test",
             "AGYIS_SYNC_ENDPOINT": "https://hub.example.test",
-            "PSL_RETRY_BACKOFF": "0.0",
+            "AGYIS_RETRY_BACKOFF": "0.0",
         })
         self.env_patch.start()
 

@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def _resolve_default_plugin_dir() -> Path:
-    env_dir = os.environ.get("AGYIS_PLUGINS_DIR") or os.environ.get("PSL_PLUGINS_DIR")
+    env_dir = os.environ.get("AGYIS_PLUGINS_DIR")
     if env_dir and env_dir.strip():
         return Path(env_dir.strip())
     return Path.home() / ".gemini" / "config" / "plugins" / "agyis-harness"

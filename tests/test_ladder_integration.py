@@ -86,10 +86,10 @@ class TestSubagentLadderIntegration(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.workspace_dir = Path(self.temp_dir.name)
         self.orig_role = os.environ.get("AGYIS_ROLE")
-        self.orig_agent_role = os.environ.get("PSL_AGENT_ROLE")
+        self.orig_agent_role = os.environ.get("AGYIS_ROLE")
         self.orig_cadence = os.environ.get("AGYIS_ROLE_PINNING_CADENCE")
         os.environ.pop("AGYIS_ROLE", None)
-        os.environ.pop("PSL_AGENT_ROLE", None)
+        os.environ.pop("AGYIS_ROLE", None)
         os.environ.pop("AGYIS_ROLE_PINNING_CADENCE", None)
 
     def tearDown(self) -> None:
@@ -99,9 +99,9 @@ class TestSubagentLadderIntegration(unittest.TestCase):
             os.environ.pop("AGYIS_ROLE", None)
 
         if self.orig_agent_role is not None:
-            os.environ["PSL_AGENT_ROLE"] = self.orig_agent_role
+            os.environ["AGYIS_ROLE"] = self.orig_agent_role
         else:
-            os.environ.pop("PSL_AGENT_ROLE", None)
+            os.environ.pop("AGYIS_ROLE", None)
 
         if self.orig_cadence is not None:
             os.environ["AGYIS_ROLE_PINNING_CADENCE"] = self.orig_cadence

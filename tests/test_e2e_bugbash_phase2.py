@@ -56,10 +56,10 @@ class BaseBugBashPhase2TestCase(unittest.TestCase):
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.socket_dir.mkdir(parents=True, exist_ok=True)
 
-        os.environ["PSL_HARNESS_STATE_DIR"] = str(self.state_dir)
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
         os.environ["AGYIS_CONFIG_DIR"] = str(self.config_dir)
         os.environ["AGYIS_DATA_DIR"] = str(self.data_dir)
-        os.environ["PSL_SSH_SOCKET_DIR"] = str(self.socket_dir)
+        os.environ["AGYIS_SSH_SOCKET_DIR"] = str(self.socket_dir)
 
     def tearDown(self) -> None:
         os.environ.clear()

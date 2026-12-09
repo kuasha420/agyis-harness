@@ -195,7 +195,7 @@ class TestHookBrandingUnifiedAgyis(unittest.TestCase):
         self.assertTrue(shl_deny["reason"].startswith("[AGYIS SHELL GUARD] "))
 
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": tmp, "PSL_STRICT_FLIGHT_DIRECTOR": "1"}):
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": tmp, "AGYIS_STRICT_FLIGHT_DIRECTOR": "1"}):
                 reset_flight_director_edits("fd-brand")
                 for idx in range(4):
                     fd_res = check_flight_director_write_guard({

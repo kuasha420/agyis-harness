@@ -41,18 +41,16 @@ class TestAgyisPathAndConfigHierarchy(unittest.TestCase):
         agyis_cfg = self.base / "agyis_cfg"
         psl_cfg = self.base / "psl_cfg"
 
-        # AGYIS_CONFIG_DIR takes precedence
+        # AGYIS_CONFIG_DIR takes precedence and legacy PSL_CONFIG_DIR is ignored
         with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(agyis_cfg), "PSL_CONFIG_DIR": str(psl_cfg)}, clear=False):
             self.assertEqual(get_config_dir(), agyis_cfg.resolve())
 
-        # PSL_CONFIG_DIR honored when AGYIS_CONFIG_DIR is unset
         with patch.dict(os.environ, {"PSL_CONFIG_DIR": str(psl_cfg)}, clear=False):
             os.environ.pop("AGYIS_CONFIG_DIR", None)
             os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
-            self.assertEqual(get_config_dir(), psl_cfg.resolve())
+            self.assertNotEqual(get_config_dir(), psl_cfg.resolve())
 
-        # Data dir precedence
+        # Data dir precedence (AGYIS_DATA_DIR honored, legacy PSL_DATA_DIR ignored)
         agyis_data = self.base / "agyis_data"
         psl_data = self.base / "psl_data"
         with patch.dict(os.environ, {"AGYIS_DATA_DIR": str(agyis_data), "PSL_DATA_DIR": str(psl_data)}, clear=False):
@@ -61,8 +59,7 @@ class TestAgyisPathAndConfigHierarchy(unittest.TestCase):
         with patch.dict(os.environ, {"PSL_DATA_DIR": str(psl_data)}, clear=False):
             os.environ.pop("AGYIS_DATA_DIR", None)
             os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
-            self.assertEqual(get_data_dir(), psl_data.resolve())
+            self.assertNotEqual(get_data_dir(), psl_data.resolve())
 
     def test_state_dir_hierarchy(self) -> None:
         from harness.utils.state import get_state_dir
@@ -74,7 +71,7 @@ class TestAgyisPathAndConfigHierarchy(unittest.TestCase):
 
         with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(psl_state)}, clear=False):
             os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
-            self.assertEqual(get_state_dir(), psl_state)
+            self.assertNotEqual(get_state_dir(), psl_state)
 
     def test_auth_token_and_sync_endpoint_hierarchy(self) -> None:
         from harness.telemetry.config import get_auth_token, get_sync_endpoint
@@ -84,14 +81,14 @@ class TestAgyisPathAndConfigHierarchy(unittest.TestCase):
 
         with patch.dict(os.environ, {"PSL_AUTH_TOKEN": "psl-tok"}, clear=False):
             os.environ.pop("AGYIS_AUTH_TOKEN", None)
-            self.assertEqual(get_auth_token(), "psl-tok")
+            self.assertNotEqual(get_auth_token(), "psl-tok")
 
         with patch.dict(os.environ, {"AGYIS_SYNC_ENDPOINT": "https://agyis.hub", "PSL_SYNC_ENDPOINT": "https://psl.hub"}, clear=False):
             self.assertEqual(get_sync_endpoint(), "https://agyis.hub")
 
         with patch.dict(os.environ, {"PSL_SYNC_ENDPOINT": "https://psl.hub"}, clear=False):
             os.environ.pop("AGYIS_SYNC_ENDPOINT", None)
-            self.assertEqual(get_sync_endpoint(), "https://psl.hub")
+            self.assertNotEqual(get_sync_endpoint(), "https://psl.hub")
 
     def test_db_path_and_git_exclude_hierarchy(self) -> None:
         from harness.telemetry.config import resolve_db_path
@@ -104,7 +101,7 @@ class TestAgyisPathAndConfigHierarchy(unittest.TestCase):
 
         with patch.dict(os.environ, {"PSL_TELEMETRY_DB": str(psl_db)}, clear=False):
             os.environ.pop("AGYIS_TELEMETRY_DB", None)
-            self.assertEqual(resolve_db_path(), psl_db.resolve())
+            self.assertNotEqual(resolve_db_path(), psl_db.resolve())
 
         self.assertIn(".agyis/", GIT_EXCLUDE_PATTERNS)
         self.assertIn(".psl/", GIT_EXCLUDE_PATTERNS)
@@ -119,11 +116,11 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.orig_state_dir = os.environ.get("PSL_HARNESS_STATE_DIR")
+        self.orig_state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         self.orig_agyis_state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         self.orig_brain_dir = os.environ.get("ANTIGRAVITY_BRAIN_DIR")
         self.orig_gemini_brain_dir = os.environ.get("GEMINI_BRAIN_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = self.temp_dir.name
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
         os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
         default_brain = Path(self.temp_dir.name) / "default_brain"
         default_brain.mkdir(parents=True, exist_ok=True)
@@ -134,9 +131,9 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
         for mod in DYNAMIC_TEST_MODULES:
             sys.modules.pop(mod, None)
         if self.orig_state_dir is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_state_dir
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_dir
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         if self.orig_agyis_state_dir is not None:
             os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_agyis_state_dir
         else:

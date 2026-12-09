@@ -132,16 +132,16 @@ class TestV112OnboardAndVerify(unittest.TestCase):
         self.ws = Path(self._td.name).resolve()
         self.cfg_dir = self.ws / "isolated_cfg"
         self.cfg_dir.mkdir(parents=True, exist_ok=True)
-        self._orig_state = os.environ.get("PSL_HARNESS_STATE_DIR")
+        self._orig_state = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         self.state_dir = self.ws / ".state"
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        os.environ["PSL_HARNESS_STATE_DIR"] = str(self.state_dir)
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
 
     def tearDown(self) -> None:
         if self._orig_state is None:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         else:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self._orig_state
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self._orig_state
         self._td.cleanup()
 
     def _init_git_repo(self, repo_path: Path, branch: str = "main") -> None:
@@ -293,7 +293,7 @@ class TestV112OnboardAndVerify(unittest.TestCase):
         self._init_git_repo(repo, branch="main")
 
         # 1. Dry-run preview via CLI parser (--ensure-project) must not create project file
-        with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(self.cfg_dir), "PSL_CONFIG_DIR": str(self.cfg_dir)}), \
+        with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(self.cfg_dir), "AGYIS_CONFIG_DIR": str(self.cfg_dir)}), \
              patch("sys.stdout", new_callable=io.StringIO) as out_dry:
             code_dry = cli_main(
                 ["onboard", str(repo), "--ensure-project", "--dry-run", "--json"],

@@ -871,7 +871,7 @@ class TestDynamicContextWindowPropagation(unittest.TestCase):
         env_clean = {
             k: v
             for k, v in os.environ.items()
-            if k not in ("AGYIS_COMPACTION_THRESHOLD", "PSL_COMPACTION_THRESHOLD")
+            if k not in ("AGYIS_COMPACTION_THRESHOLD", "AGYIS_COMPACTION_THRESHOLD")
         }
         with patch.dict(os.environ, env_clean, clear=True):
             self.assertEqual(get_compaction_advisory_threshold(), 230_000)
@@ -1052,7 +1052,6 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
                     "ANTIGRAVITY_CONVERSATION_ID",
                     "ANTIGRAVITY_SOURCE_METADATA",
                     "GEMINI_CONVERSATION_ID",
-                    "PSL_CONVERSATION_ID",
                 ):
                     os.environ.pop(k, None)
                 out_env = io.StringIO()
@@ -1068,7 +1067,7 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
                     "ANTIGRAVITY_CONVERSATION_ID",
                     "ANTIGRAVITY_SOURCE_METADATA",
                     "GEMINI_CONVERSATION_ID",
-                    "PSL_CONVERSATION_ID",
+                    "AGYIS_CONVERSATION_ID",
                 ):
                     os.environ.pop(k, None)
                 out_fb = io.StringIO()

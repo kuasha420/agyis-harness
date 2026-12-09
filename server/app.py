@@ -8,7 +8,7 @@ Centralized Telemetry Hub Application (ADR-030).
 
 Starlette ASGI web service providing:
 - Health checking probe
-- GitHub Personal Access Token verification against configured GitHub org (PSL_GITHUB_ORG)
+- GitHub Personal Access Token verification against configured GitHub org (AGYIS_GITHUB_ORG)
 - Batch telemetry push ingestion with upsert
 - Delta replication pull with anti-echo filtering
 """
@@ -238,8 +238,8 @@ def _resolve_storage(application: Starlette) -> Storage:
 
 
 def _resolve_cors_origins() -> List[str]:
-    """Parses explicit CORS allowlist from AGYIS_CORS_ORIGINS or PSL_CORS_ORIGINS (default: [])."""
-    raw = os.environ.get("AGYIS_CORS_ORIGINS") or os.environ.get("PSL_CORS_ORIGINS") or ""
+    """Parses explicit CORS allowlist from AGYIS_CORS_ORIGINS (default: [])."""
+    raw = os.environ.get("AGYIS_CORS_ORIGINS") or ""
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 

@@ -29,11 +29,11 @@ def get_config_dir(
     """Resolves canonical config directory (~/.gemini/config) with env overrides."""
     if config_dir is not None and str(config_dir).strip():
         return Path(str(config_dir).strip()).expanduser().resolve()
-    env_cfg = os.environ.get("AGYIS_CONFIG_DIR") or os.environ.get("PSL_CONFIG_DIR")
+    env_cfg = os.environ.get("AGYIS_CONFIG_DIR")
     if env_cfg and env_cfg.strip():
         return Path(env_cfg.strip()).expanduser().resolve()
     if respect_plugins_env:
-        env_plugins = os.environ.get("AGYIS_PLUGINS_DIR") or os.environ.get("PSL_PLUGINS_DIR")
+        env_plugins = os.environ.get("AGYIS_PLUGINS_DIR")
         if env_plugins and env_plugins.strip():
             pdir = Path(env_plugins.strip()).expanduser()
             if pdir.parent.name == "plugins":

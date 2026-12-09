@@ -83,13 +83,13 @@ Authoritative flags, sub-actions, and platform boundaries live in [`cli-palette.
 
 | Registration ID | Event(s) | Module | Runner Target(s) |
 | :--- | :--- | :--- | :--- |
-| `psl-anti-drift-guard` | `PreToolUse` | [`anti_drift_hook.py`](../harness/hooks/anti_drift_hook.py) | `anti-drift` |
-| `psl-anti-loop-guard` | `PreToolUse` | [`anti_loop_hook.py`](../harness/hooks/anti_loop_hook.py) | `anti-loop` |
-| `psl-command-safety-guard` | `PreToolUse` | [`command_safety_hook.py`](../harness/hooks/command_safety_hook.py) | `command-safety` |
-| `psl-output-compactor` | `PostToolUse` | [`output_compactor_hook.py`](../harness/hooks/output_compactor_hook.py) | `compactor` |
-| `psl-stop-verification-fence` | `PreToolUse`, `PostToolUse`, `Stop` | [`completion_fence_hook.py`](../harness/hooks/completion_fence_hook.py) | `verification-fence`, `post-verification-fence` |
-| `psl-token-proximity-guard` | `PreToolUse` | [`token_proximity_guard.py`](../harness/hooks/token_proximity_guard.py) | `token-proximity` |
-| `psl-compaction-advisory` | `PreInvocation`, `SessionStart` | [`pre_invocation_hook.py`](../harness/hooks/pre_invocation_hook.py) | `pre-invocation` |
+| `agyis-anti-drift-guard` | `PreToolUse` | [`anti_drift_hook.py`](../harness/hooks/anti_drift_hook.py) | `anti-drift` |
+| `agyis-anti-loop-guard` | `PreToolUse` | [`anti_loop_hook.py`](../harness/hooks/anti_loop_hook.py) | `anti-loop` |
+| `agyis-command-safety-guard` | `PreToolUse` | [`command_safety_hook.py`](../harness/hooks/command_safety_hook.py) | `command-safety` |
+| `agyis-output-compactor` | `PostToolUse` | [`output_compactor_hook.py`](../harness/hooks/output_compactor_hook.py) | `compactor` |
+| `agyis-stop-verification-fence` | `PreToolUse`, `PostToolUse`, `Stop` | [`completion_fence_hook.py`](../harness/hooks/completion_fence_hook.py) | `verification-fence`, `post-verification-fence` |
+| `agyis-token-proximity-guard` | `PreToolUse` | [`token_proximity_guard.py`](../harness/hooks/token_proximity_guard.py) | `token-proximity` |
+| `agyis-compaction-advisory` | `PreInvocation`, `SessionStart` | [`pre_invocation_hook.py`](../harness/hooks/pre_invocation_hook.py) | `pre-invocation` |
 
 All hooks fail open on malformed stdin. Full protojson payload contracts, scaled thresholds (`256k` / **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`) `512k`** / `1M` windows at `70%` amber / `90%` red, window-scaled `80`/`160`/`320` soft checkpoint step horizon, nested `systemMessage` payloads, and `PostToolUse` `overwriteResult`), and state machine rules live in [`lifecycle-hooks.md`](official-specs/lifecycle-hooks.md) and [`platform-surface-mapping.md`](official-specs/platform-surface-mapping.md).
 

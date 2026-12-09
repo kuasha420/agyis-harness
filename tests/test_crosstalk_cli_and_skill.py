@@ -200,10 +200,10 @@ class TestCrosstalkCliAndSkill(unittest.TestCase):
 
         self.env = {
             "AGYIS_CONFIG_DIR": str(self.cfg_dir),
-            "PSL_CONFIG_DIR": str(self.cfg_dir),
+            "AGYIS_CONFIG_DIR": str(self.cfg_dir),
             "ANTIGRAVITY_APP_DATA_DIR": str(self.app_dir),
             "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
-            "PSL_HARNESS_STATE_DIR": str(self.state_dir),
+            "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
             "ANTIGRAVITY_LS_ADDRESS": "",
             "ANTIGRAVITY_CSRF_TOKEN": "",
             "ANTIGRAVITY_CONVERSATION_ID": "",

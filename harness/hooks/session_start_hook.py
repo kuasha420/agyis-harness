@@ -358,7 +358,7 @@ def _build_crosstalk_session_boot_step(baton: Dict[str, Any], baton_file: Path, 
 
 
 def _drain_cid_pending_steps(conv_id: str, state_dir: Optional[Path]) -> List[Dict[str, Any]]:
-    has_state_env = any((os.environ.get(k) or "").strip() for k in ("AGYIS_HARNESS_STATE_DIR", "PSL_HARNESS_STATE_DIR", "PLUGIN_DATA"))
+    has_state_env = any((os.environ.get(k) or "").strip() for k in ("AGYIS_HARNESS_STATE_DIR", "PLUGIN_DATA"))
     if conv_id == "default" and not has_state_env:
         return []
     steps = drain_pending_advisory_steps(conv_id)

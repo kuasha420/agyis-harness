@@ -24,10 +24,10 @@ from typing import Any, Dict, List, Optional, Tuple
 def get_socket_dir() -> Path:
     """
     Returns the user-space socket directory for OpenSSH ControlMaster sockets.
-    Honors AGYIS_HARNESS_STATE_DIR and PSL_HARNESS_STATE_DIR if configured.
+    Honors AGYIS_HARNESS_STATE_DIR if configured.
     Ensures directory exists with strict 0700 permissions to satisfy SSH security requirements.
     """
-    state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR")
+    state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
     if state_dir:
         sock_dir = Path(state_dir) / "ssh"
     else:

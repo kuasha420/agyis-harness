@@ -61,9 +61,9 @@ class TestExecutionerStepHorizon(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.workspace_dir = Path(self.temp_dir.name)
         self.orig_role = os.environ.get("AGYIS_ROLE")
-        self.orig_agent_role = os.environ.get("PSL_AGENT_ROLE")
+        self.orig_agent_role = os.environ.get("AGYIS_ROLE")
         os.environ.pop("AGYIS_ROLE", None)
-        os.environ.pop("PSL_AGENT_ROLE", None)
+        os.environ.pop("AGYIS_ROLE", None)
 
     def tearDown(self) -> None:
         if self.orig_role is not None:
@@ -71,9 +71,9 @@ class TestExecutionerStepHorizon(unittest.TestCase):
         else:
             os.environ.pop("AGYIS_ROLE", None)
         if self.orig_agent_role is not None:
-            os.environ["PSL_AGENT_ROLE"] = self.orig_agent_role
+            os.environ["AGYIS_ROLE"] = self.orig_agent_role
         else:
-            os.environ.pop("PSL_AGENT_ROLE", None)
+            os.environ.pop("AGYIS_ROLE", None)
         self.temp_dir.cleanup()
 
     def test_horizon_constants_unified_at_80_checkpoint_steps(self) -> None:

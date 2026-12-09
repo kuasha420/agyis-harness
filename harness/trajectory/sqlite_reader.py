@@ -603,7 +603,7 @@ def read_active_workspace_cid(
             if agyis_brain and (bp := Path(os.path.expanduser(agyis_brain))) not in brain_dirs:
                 brain_dirs.append(bp)
         else:
-            state_env = (os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR") or "").strip()
+            state_env = os.environ.get("AGYIS_HARNESS_STATE_DIR", "").strip()
             isolated = (
                 (is_in_temp_dir(Path(os.path.expanduser(state_env))) if state_env else False)
                 or is_in_temp_dir(Path.cwd())

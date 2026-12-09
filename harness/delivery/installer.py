@@ -56,15 +56,15 @@ class PluginInstaller:
         self.source_dir = Path(source_dir).resolve() if source_dir else REPO_ROOT.resolve()
         if default_target_dir is not None:
             self.default_target_dir = Path(default_target_dir)
-        elif "AGYIS_PLUGINS_DIR" in os.environ or "PSL_PLUGINS_DIR" in os.environ:
-            env_val = os.environ.get("AGYIS_PLUGINS_DIR") or os.environ.get("PSL_PLUGINS_DIR")
+        elif "AGYIS_PLUGINS_DIR" in os.environ:
+            env_val = os.environ["AGYIS_PLUGINS_DIR"]
             self.default_target_dir = Path(env_val)
         else:
             self.default_target_dir = DEFAULT_PLUGIN_DIR
 
         from harness.utils.context import get_config_dir
 
-        env_config_dir = os.environ.get("AGYIS_CONFIG_DIR") or os.environ.get("PSL_CONFIG_DIR")
+        env_config_dir = os.environ.get("AGYIS_CONFIG_DIR")
         if config_dir is not None or (env_config_dir and env_config_dir.strip()):
             self.config_dir = get_config_dir(config_dir)
             self._config_dir_explicit = True
@@ -99,16 +99,16 @@ class PluginInstaller:
 
         if bin_dir is not None:
             self.bin_dir = Path(bin_dir).resolve()
-        elif "AGYIS_BIN_DIR" in os.environ or "PSL_BIN_DIR" in os.environ:
-            val = os.environ.get("AGYIS_BIN_DIR") or os.environ["PSL_BIN_DIR"]
+        elif "AGYIS_BIN_DIR" in os.environ:
+            val = os.environ["AGYIS_BIN_DIR"]
             self.bin_dir = Path(val).expanduser().resolve()
         else:
             self.bin_dir = (Path.home() / ".local" / "bin").resolve()
 
         if aux_bin_dirs is not None:
             self.aux_bin_dirs = [Path(d).resolve() for d in aux_bin_dirs]
-        elif "AGYIS_AUX_BIN_DIRS" in os.environ or "PSL_AUX_BIN_DIRS" in os.environ:
-            val = os.environ.get("AGYIS_AUX_BIN_DIRS") or os.environ["PSL_AUX_BIN_DIRS"]
+        elif "AGYIS_AUX_BIN_DIRS" in os.environ:
+            val = os.environ["AGYIS_AUX_BIN_DIRS"]
             self.aux_bin_dirs = [
                 Path(p).expanduser().resolve()
                 for p in val.split(":")

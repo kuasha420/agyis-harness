@@ -58,8 +58,8 @@ class TestCompletionFenceHookDRA(unittest.TestCase):
     def setUp(self):
         self.temp_state_dir = tempfile.TemporaryDirectory()
         self.state_dir = Path(self.temp_state_dir.name)
-        self.orig_state_env = os.environ.get("PSL_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = str(self.state_dir)
+        self.orig_state_env = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
 
         # Create mock directories for client projects
         self.temp_workspace_dir = tempfile.TemporaryDirectory()
@@ -70,9 +70,9 @@ class TestCompletionFenceHookDRA(unittest.TestCase):
 
     def tearDown(self):
         if self.orig_state_env is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_state_env
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_env
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         self.temp_state_dir.cleanup()
         self.temp_workspace_dir.cleanup()
 
@@ -387,8 +387,8 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
     def setUp(self):
         self.temp_state_dir = tempfile.TemporaryDirectory()
         self.state_dir = Path(self.temp_state_dir.name)
-        self.orig_state_env = os.environ.get("PSL_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = str(self.state_dir)
+        self.orig_state_env = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
 
         self.temp_workspace_dir = tempfile.TemporaryDirectory()
         self.client_dir = Path(self.temp_workspace_dir.name)
@@ -396,9 +396,9 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
 
     def tearDown(self):
         if self.orig_state_env is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_state_env
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_env
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         self.temp_state_dir.cleanup()
         self.temp_workspace_dir.cleanup()
 
@@ -1198,7 +1198,7 @@ class TestTierGatedCompletionFence(unittest.TestCase):
         }
 
         stdout_buf = io.StringIO()
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdout", stdout_buf):
                 with patch("sys.stdin", io.StringIO(json.dumps(payload))):
                     completion_fence_hook.main()
@@ -1227,7 +1227,7 @@ class TestTierGatedCompletionFence(unittest.TestCase):
         }
 
         stdout_buf = io.StringIO()
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir), "AGYIS_NO_MUTATION": "1"}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir), "AGYIS_NO_MUTATION": "1"}):
             with patch("sys.stdout", stdout_buf):
                 with patch("sys.stdin", io.StringIO(json.dumps(payload))):
                     completion_fence_hook.main()
@@ -1298,7 +1298,7 @@ class TestTierGatedCompletionFence(unittest.TestCase):
             "exit_code": 0,
         }
         buf = io.StringIO()
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdout", buf), patch("sys.stdin", io.StringIO(json.dumps(payload))):
                 completion_fence_hook.main()
 
@@ -1535,7 +1535,7 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
         self.assertEqual(res["decision"], "allow")
 
     def test_smell_allows_with_env_var_bypasses(self):
-        """Turn-level fence allows stop when AGYIS_ANTI_SYNTHETIC_BYPASS=1 or PSL_FENCE_BYPASS=1."""
+        """Turn-level fence allows stop when AGYIS_ANTI_SYNTHETIC_BYPASS=1 or AGYIS_FENCE_BYPASS=1."""
         conv_id = "test-smell-env-bypass"
         test_file = self.ws / "tests" / "test_bypass.py"
         test_file.write_text(
@@ -1556,8 +1556,8 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
             res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
             self.assertEqual(res["decision"], "allow")
 
-        # 2. With PSL_FENCE_BYPASS=1
-        with patch.dict(os.environ, {"PSL_FENCE_BYPASS": "1"}):
+        # 2. With AGYIS_FENCE_BYPASS=1
+        with patch.dict(os.environ, {"AGYIS_FENCE_BYPASS": "1"}):
             res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
             self.assertEqual(res["decision"], "allow")
 
@@ -1646,7 +1646,7 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
         self.assertEqual(res["decision"], "allow")
 
     def test_handoff_mutation_gate_bypasses(self):
-        """AGYIS_NO_MUTATION=1 or PSL_FENCE_BYPASS=1 bypasses handoff mutation requirement."""
+        """AGYIS_NO_MUTATION=1 or AGYIS_FENCE_BYPASS=1 bypasses handoff mutation requirement."""
         conv_id = "test-handoff-mutation-bypass"
         code_file = self.ws / "src" / "app.py"
         code_file.write_text("def sub(a, b): return a - b\n")
@@ -1661,7 +1661,7 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
             res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
             self.assertEqual(res["decision"], "allow")
 
-        with patch.dict(os.environ, {"PSL_FENCE_BYPASS": "1"}):
+        with patch.dict(os.environ, {"AGYIS_FENCE_BYPASS": "1"}):
             res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
             self.assertEqual(res["decision"], "allow")
 
@@ -1986,9 +1986,9 @@ class TestGate2AuditorFence(unittest.TestCase):
         self.assertEqual(res.get("decision"), "allow")
 
     def test_environment_bypass_flags(self):
-        """Gate 2 can be bypassed via PSL_AUDITOR_FENCE_DISABLED=1 or PSL_SOLO_MODE=1."""
+        """Gate 2 can be bypassed via AGYIS_AUDITOR_FENCE_DISABLED=1 or AGYIS_SOLO_MODE=1."""
         conv_id = "coord-bypass-01"
-        with patch.dict(os.environ, {"PSL_AUDITOR_FENCE_DISABLED": "1"}):
+        with patch.dict(os.environ, {"AGYIS_AUDITOR_FENCE_DISABLED": "1"}):
             res = evaluate_stop(
                 conv_id=conv_id,
                 state_dir=self.state_dir,
@@ -1997,7 +1997,7 @@ class TestGate2AuditorFence(unittest.TestCase):
             )
             self.assertEqual(res.get("decision"), "allow")
 
-        with patch.dict(os.environ, {"PSL_SOLO_MODE": "1"}):
+        with patch.dict(os.environ, {"AGYIS_SOLO_MODE": "1"}):
             res = evaluate_stop(
                 conv_id=conv_id,
                 state_dir=self.state_dir,
@@ -2161,7 +2161,7 @@ class TestStopHookTranscriptAndTurnDeterminism(unittest.TestCase):
 
     def _run_hook(self, payload: dict) -> dict:
         buf = io.StringIO()
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", buf):
                 completion_fence_hook.main()
         raw = buf.getvalue().strip()
@@ -2408,6 +2408,30 @@ class TestStopHookTranscriptAndTurnDeterminism(unittest.TestCase):
         st_done = load_state(conv_id=child_cid, state_dir=self.state_dir)
         self.assertFalse(st_done["code_dirty"])
         self.assertEqual(st_done["verified_tier"], "diff")
+
+        # 3. _evaluate_stop_with_evasion respects AGYIS_COMPLETION_FENCE_DISABLED
+        from types import SimpleNamespace
+        fake_smell = [SimpleNamespace(severity="hard_rejection", rule_id="SM006", message="evasion", file_path="tests/test_x.py", line_number=1)]
+        for cid_ev in ("rc3-evasion-enabled", "rc3-evasion-disabled"):
+            ev_state = load_state(conv_id=cid_ev, state_dir=self.state_dir)
+            ev_state["session_modified_files"] = ["tests/test_x.py"]
+            save_state(ev_state, conv_id=cid_ev, state_dir=self.state_dir)
+        with patch("harness.hooks.completion_fence_hook._check_assertion_evasion_smells", return_value=fake_smell), \
+             patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AGYIS_COMPLETION_FENCE_DISABLED", None)
+            evasion_res = completion_fence_hook._evaluate_stop_with_evasion(
+                conv_id="rc3-evasion-enabled",
+                state_dir=self.state_dir,
+                cwd=self.ws,
+            )
+            self.assertEqual(evasion_res.get("decision"), "continue")
+            with patch.dict(os.environ, {"AGYIS_COMPLETION_FENCE_DISABLED": "1"}, clear=False):
+                disabled_res = completion_fence_hook._evaluate_stop_with_evasion(
+                    conv_id="rc3-evasion-disabled",
+                    state_dir=self.state_dir,
+                    cwd=self.ws,
+                )
+                self.assertEqual(disabled_res.get("decision"), "allow")
 
 
 if __name__ == "__main__":

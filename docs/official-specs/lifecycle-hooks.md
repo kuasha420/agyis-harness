@@ -74,24 +74,24 @@ Returning `{"decision": "continue", "reason": "..."}` blocks termination and re-
 
 ## 3. Reference Implementation: `agyis-harness` Hooks
 
-`hooks.json` registers **7** named hook blocks dispatching **7** Python hook modules via `python3 -m harness.hooks.runner <name>` across **8** verified hook check slots (`psl-stop-verification-fence` registers both `verification-fence` on `PreToolUse`/`Stop` and `post-verification-fence` on `PostToolUse`, so `doctor.py` / `hygiene_checks.py` verifies 8 command entries across the 7 blocks). Ephemeral state caches default to `/tmp/agyis_harness_state_{uid}` (overridable via `AGYIS_HARNESS_STATE_DIR` / `PSL_HARNESS_STATE_DIR`):
+`hooks.json` registers **7** named hook blocks dispatching **7** Python hook modules via `python3 -m harness.hooks.runner <name>` across **8** verified hook check slots (`agyis-stop-verification-fence` registers both `verification-fence` on `PreToolUse`/`Stop` and `post-verification-fence` on `PostToolUse`, so `doctor.py` / `hygiene_checks.py` verifies 8 command entries across the 7 blocks). Ephemeral state caches default to `/tmp/agyis_harness_state_{uid}` (overridable via `AGYIS_HARNESS_STATE_DIR` / `PSL_HARNESS_STATE_DIR`):
 
-1. `command_safety_hook.py` (`psl-command-safety-guard`): PreToolUse shell sanitizer (`run_command`, `manage_task`, `manage_subagents`, `swarm`, `run_workflow`, `call_mcp_tool`, `mcp_.*`), Python >= 3.12 runtime injector, eager/lazy MCP normalization, `/swarm` pause guard, SSH timeouts, grep/diff exit normalizer (ADR-013), **#93 Anti-Clobber Guard** (`anti_clobber.py`), and **#67 Memory Guard & Cross-Worktree Concurrency Semaphore** (`resource_semaphore.py`, `matrix.json` `system_thresholds`).
-2. `anti_loop_hook.py` (`psl-anti-loop-guard`): PreToolUse repetitive call breaker across canonical `v2.34+` and alias tools (`read_file`, `write_file`, `edit_file`, `run_command`, `swarm`, `run_workflow`, `read_board`, `manage_task`), Issue #41 `manage_task(Action='status')` advisory allow, `.system_generated/{tasks,logs}/` log-polling Exit 2 deny, and non-blocking scaled checkpoint step horizon advisory (`256k -> 80`, `512k -> 160`, `1M -> 320` via `get_scaled_step_horizon()`).
-3. `output_compactor_hook.py` (`psl-output-compactor`): PostToolUse deterministic compactor emitting `{"overwriteResult": compacted}` for succeeding `>2KB` `run_command` and `>32KB` `read_file`/`view_file` outputs while returning `{}` on errors (`exitCode != 0` / `error`) or smaller outputs, with DEF-04 character pre-slicing (`>200KB`).
-4. `completion_fence_hook.py` (`psl-stop-verification-fence` -> `verification-fence` + `post-verification-fence`): PreToolUse/PostToolUse/Stop fence with decoupled dirty state (`code_dirty` vs `spec_dirty`), scaled checkpoint horizon advisories, and native `invoke_subagent` / `run_workflow` / swarm Stop-Gate truth verification.
-5. `token_proximity_guard.py` (`psl-token-proximity-guard`): PreToolUse SQLite URI monitor decoding protobuf token gauges scaled across `256k` / **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`) `512k`** / `1M` windows (`70%` amber / `90%` red).
-6. `anti_drift_hook.py` (`psl-anti-drift-guard`): PreToolUse plan adherence guard, **#93 Anti-Clobber & Append-Only Monotonic Guard** (`anti_clobber.py`), Plan-Mode code lock (ADR-031A), Auditor write-block, and Q5 read-only shell mutation guard.
-7. `pre_invocation_hook.py` (`psl-compaction-advisory`): PreInvocation & SessionStart dynamic attention runway evaluator (window-scaled `256k -> 80`, `512k -> 160`, `1M -> 320` step horizon) and role-anchored nested `systemMessage` compaction advisory (ADR-033, ADR-035).
+1. `command_safety_hook.py` (`agyis-command-safety-guard`): PreToolUse shell sanitizer (`run_command`, `manage_task`, `manage_subagents`, `swarm`, `run_workflow`, `call_mcp_tool`, `mcp_.*`), Python >= 3.12 runtime injector, eager/lazy MCP normalization, `/swarm` pause guard, SSH timeouts, grep/diff exit normalizer (ADR-013), **#93 Anti-Clobber Guard** (`anti_clobber.py`), and **#67 Memory Guard & Cross-Worktree Concurrency Semaphore** (`resource_semaphore.py`, `matrix.json` `system_thresholds`).
+2. `anti_loop_hook.py` (`agyis-anti-loop-guard`): PreToolUse repetitive call breaker across canonical `v2.34+` and alias tools (`read_file`, `write_file`, `edit_file`, `run_command`, `swarm`, `run_workflow`, `read_board`, `manage_task`), Issue #41 `manage_task(Action='status')` advisory allow, `.system_generated/{tasks,logs}/` log-polling Exit 2 deny, and non-blocking scaled checkpoint step horizon advisory (`256k -> 80`, `512k -> 160`, `1M -> 320` via `get_scaled_step_horizon()`).
+3. `output_compactor_hook.py` (`agyis-output-compactor`): PostToolUse deterministic compactor emitting `{"overwriteResult": compacted}` for succeeding `>2KB` `run_command` and `>32KB` `read_file`/`view_file` outputs while returning `{}` on errors (`exitCode != 0` / `error`) or smaller outputs, with DEF-04 character pre-slicing (`>200KB`).
+4. `completion_fence_hook.py` (`agyis-stop-verification-fence` -> `verification-fence` + `post-verification-fence`): PreToolUse/PostToolUse/Stop fence with decoupled dirty state (`code_dirty` vs `spec_dirty`), scaled checkpoint horizon advisories, and native `invoke_subagent` / `run_workflow` / swarm Stop-Gate truth verification.
+5. `token_proximity_guard.py` (`agyis-token-proximity-guard`): PreToolUse SQLite URI monitor decoding protobuf token gauges scaled across `256k` / **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`) `512k`** / `1M` windows (`70%` amber / `90%` red).
+6. `anti_drift_hook.py` (`agyis-anti-drift-guard`): PreToolUse plan adherence guard, **#93 Anti-Clobber & Append-Only Monotonic Guard** (`anti_clobber.py`), Plan-Mode code lock (ADR-031A), Auditor write-block, and Q5 read-only shell mutation guard.
+7. `pre_invocation_hook.py` (`agyis-compaction-advisory`): PreInvocation & SessionStart dynamic attention runway evaluator (window-scaled `256k -> 80`, `512k -> 160`, `1M -> 320` step horizon) and role-anchored nested `systemMessage` compaction advisory (ADR-033, ADR-035).
 
-### 3.1 The `psl-stop-verification-fence` Contract (ADR-022 / ADR-028)
+### 3.1 The `agyis-stop-verification-fence` Contract (ADR-022 / ADR-028)
 
-The `psl-stop-verification-fence` hook enforces verification discipline by preventing agents from declaring completion when code or cleanroom specifications have been modified without formal verification.
+The `agyis-stop-verification-fence` hook enforces verification discipline by preventing agents from declaring completion when code or cleanroom specifications have been modified without formal verification.
 
 #### A. Triple Event Registration in `hooks.json`
 ```json
 {
-  "psl-stop-verification-fence": {
+  "agyis-stop-verification-fence": {
     "PreToolUse": [
       {
         "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|execute_command|bash",
@@ -166,14 +166,14 @@ The completion fence decouples dirty state into two independent flags:
 8. **Native Subagent Stop-Gate Truth (`fence_gates.py`, `harness/subagents/truth.py`)**:
    - `_has_dispatched_subagents()` detects dispatched subagents not only via `.agents/teamwork/` directories and payload metadata, but also across native Antigravity surfaces: `.system_generated/swarm/plan.json`, native transcript tool calls (`invoke_subagent`, `run_workflow`, `swarm(action="add")`, `manage_subagents(action="spawn|create|start|add|launch")`), and read-only `conversation_summaries.db` parent lineage queries (`0.2`s timeout, isolated away from host `~/.gemini/antigravity` in temp test workspaces). When native subagents were dispatched, the Stop gate validates on-disk stage transition truth and delegate liveness before allowing root completion.
 
-### 3.2 The `psl-token-proximity-guard` Contract (ADR-014 / ADR-028 / ADR-033 / ADR-035)
+### 3.2 The `agyis-token-proximity-guard` Contract (ADR-014 / ADR-028 / ADR-033 / ADR-035)
 
 The token proximity guard monitors active session context accumulation proportionally across the active model window (`CONTEXT_WINDOW_TOKENS = 256_000` baseline, scaling automatically to **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`) `512k`** and **`1M`** windows at `~70%` amber / `~90%` red).
 
 #### A. Registration in `hooks.json`
 ```json
 {
-  "psl-token-proximity-guard": {
+  "agyis-token-proximity-guard": {
     "PreToolUse": [
       {
         "matcher": ".*",
@@ -196,7 +196,7 @@ The token proximity guard monitors active session context accumulation proportio
 3. **Dynamically Scaled Thresholds (`get_scaled_thresholds`)**: Scales the `256,000`-token baseline (`AMBER_THRESHOLD = 180_000`, `RED_THRESHOLD = 230_000`) proportionally against the active model's detected context window (`128k`–`1M`, e.g., `512k` Gemini 4 -> `360k` amber / `460k` red):
    - `< amber_threshold`: Silent (nominal operation within healthy runway).
    - `amber_threshold .. red_threshold - 1`: Emits an ANSI amber warning gauge + `tok/min` burn rate to `stderr`.
-   - `>= red_threshold`: Emits a bold ANSI red alert synchronized with §3.6 `psl-compaction-advisory`.
+   - `>= red_threshold`: Emits a bold ANSI red alert synchronized with §3.6 `agyis-compaction-advisory`.
 4. **Fail-Open Invariant**: Always outputs `{"decision": "allow"}` and exits 0. Tool calls are never interrupted.
 
 
@@ -230,7 +230,7 @@ The `command_safety_hook.py` hook intercepts `run_command` in `PreToolUse` to gu
 - Surgical tail sanitization (`|| [ $? -eq 1 ]`) for standalone pattern searches (`grep`, `diff`).
 
 #### D. Anti-Loop & Reactive Wait Enforcement (`anti_loop_hook.py`, Issue #41)
-`psl-anti-loop-guard` intercepts `read_file|view_file|grep_search|list_dir|find_by_name|run_command|manage_task|swarm|run_workflow|read_board|write_file|edit_file|...` in `PreToolUse` with per-session sliding-window tracking persisted in `/tmp/agyis_harness_state_{uid}`:
+`agyis-anti-loop-guard` intercepts `read_file|view_file|grep_search|list_dir|find_by_name|run_command|manage_task|swarm|run_workflow|read_board|write_file|edit_file|...` in `PreToolUse` with per-session sliding-window tracking persisted in `/tmp/agyis_harness_state_{uid}`:
 - **`manage_task(Action='status')` Non-Blocking Advisory (Issue #41)**: Returns `{"decision": "allow", "reason": "Advisory: Background tasks notify reactively upon exit. Avoid polling status to conserve steps."}` rather than hard-blocking interactive inspection.
 - **Background Log Polling Deny**: Repeated inspection of `.system_generated/tasks/` or `.system_generated/logs/` via `read_file`/`view_file`, `grep_search`, or shell readers (`tail`, `cat`) triggers `"decision": "deny"` (Exit 2), enforcing reactive wakeup.
 - **Cleanroom Spec & Verification Reset**: Code edits reset test verification counters, while `docs/specs/**` / `.agents/ledger/**` use an elevated sliding window quota (`SPEC_WINDOW_MAX_CALLS = 8`) while still denying `>= 3` consecutive identical calls.
@@ -248,12 +248,12 @@ Executed in `PreToolUse` (`command_safety_hook.py`, `anti_drift_hook.py`, `compl
 - **Cross-Worktree OS Semaphore**: Serializes heavy commands across all git worktrees of a repository onto a shared lock key under `get_state_dir()` via `flock -w` (with portable Python `fcntl.flock` fallback) bounded by `system_thresholds.semaphore_wait_seconds` (default `300`s; override `AGYIS_SEMAPHORE_WAIT_SECONDS`), leaving zero untracked files in target repositories.
 ### 3.4 Plan-to-Execution Anti-Drift Verification Gate (ADR-024)
 
-The `anti_drift_hook.py` hook (`psl-anti-drift-guard`) intercepts file modifications, shell mutations, and orchestrations in `PreToolUse` to ensure agents do not mutate files outside the approved implementation plan or violate role boundaries.
+The `anti_drift_hook.py` hook (`agyis-anti-drift-guard`) intercepts file modifications, shell mutations, and orchestrations in `PreToolUse` to ensure agents do not mutate files outside the approved implementation plan or violate role boundaries.
 
 #### A. Registration in `hooks.json`
 ```json
 {
-  "psl-anti-drift-guard": {
+  "agyis-anti-drift-guard": {
     "PreToolUse": [
       {
         "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|invoke_subagent|manage_subagents|swarm|run_workflow",
@@ -348,14 +348,14 @@ All execution and verification role playbooks (`[AGYIS-ROLE: builder]`, `[AGYIS-
 
 ---
 
-### 3.6 The `psl-compaction-advisory` Contract (PreInvocation & SessionStart, ADR-033)
+### 3.6 The `agyis-compaction-advisory` Contract (PreInvocation & SessionStart, ADR-033)
 
 The compaction advisory hook operates at the `PreInvocation` and `SessionStart` event boundaries, evaluating model token runway *before* prompts are submitted to the underlying LLM.
 
 #### A. Registration in `hooks.json`
 ```json
 {
-  "psl-compaction-advisory": {
+  "agyis-compaction-advisory": {
     "PreInvocation": [
       {
         "type": "command",

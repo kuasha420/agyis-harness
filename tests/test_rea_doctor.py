@@ -424,7 +424,7 @@ class TestReaCliFlagsAndProvisioning(unittest.TestCase):
                 config_dir=cfg_dir,
             )
 
-            with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(cfg_dir), "PSL_CONFIG_DIR": str(cfg_dir)}), \
+            with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(cfg_dir), "AGYIS_CONFIG_DIR": str(cfg_dir)}), \
                  patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
                  patch("harness.runtime.healing.provision_rea_skill") as mock_prov:
                 code = cmd_init(args)
@@ -458,7 +458,7 @@ class TestReaCliFlagsAndProvisioning(unittest.TestCase):
                 json=True,
                 config_dir=cfg_dir,
             )
-            with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(cfg_dir), "PSL_CONFIG_DIR": str(cfg_dir)}), \
+            with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(cfg_dir), "AGYIS_CONFIG_DIR": str(cfg_dir)}), \
                  patch("sys.stdout", new_callable=io.StringIO) as mock_def_out:
                 code_def = cmd_init(default_args)
             self.assertEqual(code_def, 0)

@@ -571,7 +571,7 @@ class TestCuaMcpNormalizerGuards(unittest.TestCase):
                 self.assertEqual(dec, "deny")
                 self.assertIn("CUA GUARD", rsn or "")
 
-            clean_env = {"PSL_MODE": "plan", "PSL_ROLE": "reviewer"}
+            clean_env = {"AGYIS_MODE": "plan", "AGYIS_ROLE": "reviewer"}
             with patch.dict(os.environ, clean_env, clear=False):
                 for key in ("ANTIGRAVITY_MODE", "AGY_MODE", "AGYIS_MODE", "AGYIS_ROLE", "AGYIS_AGENT_ROLE"):
                     os.environ.pop(key, None)

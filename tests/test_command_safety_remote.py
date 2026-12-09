@@ -28,14 +28,14 @@ from harness.hooks.command_safety_hook import (
 class TestCommandSafetyRemote(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.orig_state_dir = os.environ.get("PSL_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = self.temp_dir.name
+        self.orig_state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
 
     def tearDown(self):
         if self.orig_state_dir is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_state_dir
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_dir
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         self.temp_dir.cleanup()
 
     def test_ensure_ssh_socket_dir_permissions(self):

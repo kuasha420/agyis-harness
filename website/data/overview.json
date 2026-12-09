@@ -83,27 +83,27 @@
     "hooks": {
       "count": 7,
       "events_by_hook": {
-        "psl-anti-drift-guard": [
+        "agyis-anti-drift-guard": [
           "PreToolUse"
         ],
-        "psl-anti-loop-guard": [
+        "agyis-anti-loop-guard": [
           "PreToolUse"
         ],
-        "psl-command-safety-guard": [
+        "agyis-command-safety-guard": [
           "PreToolUse"
         ],
-        "psl-output-compactor": [
+        "agyis-output-compactor": [
           "PostToolUse"
         ],
-        "psl-stop-verification-fence": [
+        "agyis-stop-verification-fence": [
           "PreToolUse",
           "PostToolUse",
           "Stop"
         ],
-        "psl-token-proximity-guard": [
+        "agyis-token-proximity-guard": [
           "PreToolUse"
         ],
-        "psl-compaction-advisory": [
+        "agyis-compaction-advisory": [
           "PreInvocation",
           "SessionStart"
         ]

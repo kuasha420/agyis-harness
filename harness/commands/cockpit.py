@@ -420,7 +420,7 @@ def cmd_cockpit(args: argparse.Namespace) -> int:
     is_json = bool(getattr(args, "json", False))
 
     if action == "status":
-        raw_tokens_env = os.environ.get("AGYIS_TOKEN_COUNT") or os.environ.get("PSL_TOKEN_COUNT") or os.environ.get("AGYIS_CURRENT_TOKENS")
+        raw_tokens_env = os.environ.get("AGYIS_TOKEN_COUNT") or os.environ.get("AGYIS_CURRENT_TOKENS")
         tokens = 0
         if raw_tokens_env:
             try:

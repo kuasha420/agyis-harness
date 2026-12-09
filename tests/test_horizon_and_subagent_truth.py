@@ -85,7 +85,7 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
             clear=False,
         )
         self.env_patch.start()
-        for k in ("AGYIS_ROLE", "PSL_AGENT_ROLE"):
+        for k in ("AGYIS_ROLE", "AGYIS_ROLE"):
             os.environ.pop(k, None)
 
     def tearDown(self) -> None:

@@ -69,7 +69,7 @@ class TestSyncTelemetry(unittest.TestCase):
         self.db_path = Path(self.tmpdir.name) / "telemetry.db"
         self.config_dir = Path(self.tmpdir.name) / "config"
         self.config_dir.mkdir()
-        self.patcher_env = patch.dict(os.environ, {"PSL_CONFIG_DIR": str(self.config_dir)})
+        self.patcher_env = patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(self.config_dir)})
         self.patcher_env.start()
 
         conn = sqlite3.connect(self.db_path)
@@ -263,7 +263,7 @@ class TestWatchAndSync(unittest.TestCase):
         self.state_dir = Path(self.tmpdir.name) / "state"
         self.config_dir = Path(self.tmpdir.name) / "config"
         self.config_dir.mkdir(parents=True, exist_ok=True)
-        self.patcher_env = patch.dict(os.environ, {"PSL_CONFIG_DIR": str(self.config_dir)})
+        self.patcher_env = patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(self.config_dir)})
         self.patcher_env.start()
         conn = sqlite3.connect(self.db_path)
         cur = conn.cursor()

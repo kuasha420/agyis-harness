@@ -28,16 +28,16 @@ class TestHookRunner(unittest.TestCase):
     def setUp(self):
         self.maxDiff = None
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.old_psl_dir = os.environ.get("PSL_HARNESS_STATE_DIR")
+        self.old_psl_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         self.old_agyis_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = self.temp_dir.name
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
         os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
 
     def tearDown(self):
         if self.old_psl_dir is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.old_psl_dir
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.old_psl_dir
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
 
         if self.old_agyis_dir is not None:
             os.environ["AGYIS_HARNESS_STATE_DIR"] = self.old_agyis_dir
@@ -276,7 +276,6 @@ class TestHookRunner(unittest.TestCase):
         })
         sub_env = dict(
             os.environ,
-            PSL_HARNESS_STATE_DIR=self.temp_dir.name,
             AGYIS_HARNESS_STATE_DIR=self.temp_dir.name,
         )
         # 1. Valid hook execution
@@ -453,7 +452,7 @@ class TestHookRunner(unittest.TestCase):
         outputs {"injectSteps": []} with exit code 0.
         """
         sub_env = dict(os.environ)
-        sub_env["PSL_HARNESS_STATE_DIR"] = self.temp_dir.name
+        sub_env["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
         proc = subprocess.run(
             [sys.executable, "-m", "harness.hooks.runner", "pre-invocation"],
             input="{}",

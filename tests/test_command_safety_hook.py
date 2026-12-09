@@ -375,10 +375,10 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
         self.assertIsNone(reason2)
 
     def test_env_var_bypass(self):
-        """Setting PSL_ALLOW_INLINE_SCRIPTS=1 environment variable bypasses hygiene deny."""
+        """Setting AGYIS_ALLOW_INLINE_SCRIPTS=1 environment variable bypasses hygiene deny."""
         from harness.hooks.command_safety_hook import check_inline_script_hygiene
         cmd = "python3 -c \"import os\nprint(os.getcwd())\""
-        with patch.dict("os.environ", {"PSL_ALLOW_INLINE_SCRIPTS": "1"}):
+        with patch.dict("os.environ", {"AGYIS_ALLOW_INLINE_SCRIPTS": "1"}):
             decision, reason = check_inline_script_hygiene(cmd)
             self.assertEqual(decision, "allow")
             self.assertIsNone(reason)

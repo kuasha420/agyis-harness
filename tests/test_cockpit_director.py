@@ -484,6 +484,18 @@ class TestStalePlanExclusionIssue94(unittest.TestCase):
         self.assertEqual(Path(payload_brain["active_plan"]), brain_plan)
         self.assertEqual(payload_brain["source_type"], "session_brain")
 
+    def test_status_reads_agyis_token_count_env(self):
+        """Kills logical_swap mutant by verifying AGYIS_TOKEN_COUNT works without AGYIS_CURRENT_TOKENS."""
+        parser = build_parser()
+        args = parser.parse_args(["cockpit", "status", "--workspace", str(self.workspace), "--json"])
+        out = io.StringIO()
+        with patch.dict(os.environ, {"AGYIS_TOKEN_COUNT": "42000"}, clear=False), \
+             patch("sys.stdout", out):
+            os.environ.pop("AGYIS_CURRENT_TOKENS", None)
+            self.assertEqual(cmd_cockpit(args), 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["flight_director"]["tokens_estimated"], 42000)
+
 
 if __name__ == "__main__":
     unittest.main()

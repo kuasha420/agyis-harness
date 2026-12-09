@@ -112,7 +112,7 @@ Total appended to context: 16,320 characters
 Read-only files and verbose logs saturate context runway</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
-                  <h2 class="trace-label trace-label-pass">With Agyis: psl-output-compactor</h2>
+                  <h2 class="trace-label trace-label-pass">With Agyis: agyis-output-compactor</h2>
                   <p class="trace-meta"><code>PostToolUse</code> caps <code>run_command</code> at 2,048 chars (500 head, 1,000 tail; <code>read_file</code> 32,768) and saves 58.3% tokens with 0 failure violations</p>
                   <pre class="trace-code"><code>[... AGYIS Compactor: 14,820 characters truncated | 12 diagnostic lines preserved ...]
 Traceback (most recent call last):
@@ -136,7 +136,7 @@ AssertionError: expected free port != 5432
 Window guard: FREQUENCY_WINDOW=15, MAX_FREQUENCY_REPEATS=4, manage_task max=2</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
-                  <h2 class="trace-label trace-label-pass">With Agyis: psl-anti-loop-guard</h2>
+                  <h2 class="trace-label trace-label-pass">With Agyis: agyis-anti-loop-guard</h2>
                   <p class="trace-meta"><code>PreToolUse</code> denies the 4th identical call using strict <code>PRE_TOOL_WIRE_KEYS</code> (<code>decision</code>, <code>reason</code>)</p>
                   <pre class="trace-code"><code>{
   "decision": "deny",
@@ -157,7 +157,7 @@ Actual state: native verification suite skipped after final edit
 Dirty flags: code_dirty=true (clears via agyis test), spec_dirty=false</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
-                  <h2 class="trace-label trace-label-pass">With Agyis: psl-stop-verification-fence</h2>
+                  <h2 class="trace-label trace-label-pass">With Agyis: agyis-stop-verification-fence</h2>
                   <p class="trace-meta"><code>Stop</code> gate emits <code>"decision": "continue"</code> with 2-block anti-deadlock protection until tests or specs pass</p>
                   <pre class="trace-code"><code>{
   "decision": "continue",
@@ -177,7 +177,7 @@ No amber warning at 70% or red succession checkpoint at 90%
 Compaction triggers without .agents/artifacts/checkpoints/ handoff</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
-                  <h2 class="trace-label trace-label-pass">With Agyis: psl-token-proximity-guard</h2>
+                  <h2 class="trace-label trace-label-pass">With Agyis: agyis-token-proximity-guard</h2>
                   <p class="trace-meta">Proportional scaling (256k base, 512k Gemini 4, 840k Claude Sonnet 5.5, 1M explicit) with zero <code>\a</code> BEL alarm</p>
                   <pre class="trace-code"><code>[AGYIS TOKEN GAUGE] 71.4% of 512k window (amber >= 70%, red >= 90%)
 [AGYIS CHECKPOINT HORIZON ADVISORY] Window-scaled soft checkpoint reached (80/160/320).
@@ -211,37 +211,37 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
 
         <ol class="hooks-ledger">
           <li class="hook-entry">
-            <p class="hook-meta"><code>PreToolUse</code> / <code>psl-command-safety-guard</code></p>
+            <p class="hook-meta"><code>PreToolUse</code> / <code>agyis-command-safety-guard</code></p>
             <h3>Sanitize shell execution and MCP tool calls</h3>
             <p>Injects certified CPython 3.12+ (3.14 recommended) via <code>uv</code>, enforces <code>PAGER=cat</code> and <code>SYSTEMD_PAGER=cat</code>, normalizes eager and lazy MCP tool arguments, promotes inline scripts safely, guards <code>swarm</code> kill actions during pauses, and shields benign Exit 1 probes.</p>
           </li>
           <li class="hook-entry">
-            <p class="hook-meta"><code>PreToolUse</code> / <code>psl-anti-loop-guard</code></p>
+            <p class="hook-meta"><code>PreToolUse</code> / <code>agyis-anti-loop-guard</code></p>
             <h3>Break repeated reads and status polling loops</h3>
             <p>Tracks canonical v2.34 tools including <code>read_file</code>, <code>write_file</code>, <code>edit_file</code>, <code>swarm</code>, and <code>run_workflow</code>, allowing 3 identical calls and denying the 4th (<code>MAX_REPEATS = 3</code>) while blocking the 3rd consecutive <code>manage_task</code> status poll.</p>
           </li>
           <li class="hook-entry">
-            <p class="hook-meta"><code>PostToolUse</code> / <code>psl-output-compactor</code></p>
+            <p class="hook-meta"><code>PostToolUse</code> / <code>agyis-output-compactor</code></p>
             <h3>Compact verbose passes while keeping diagnostics intact</h3>
             <p>Compacts succeeding <code>run_command</code> outputs above 2 KB (500 + 1,000 chars) and proportionately preserves <code>read_file</code> outputs above 32 KB with <code>16k + 16k</code> head/tail windows (<code>[... AGYIS Compactor: ...]</code>), retaining up to 50 diagnostic lines and scoping exit-code heuristics strictly to <code>_COMMAND_TOOL_NAMES</code>.</p>
           </li>
           <li class="hook-entry">
-            <p class="hook-meta"><code>PreToolUse</code>, <code>PostToolUse</code>, <code>Stop</code> / <code>psl-stop-verification-fence</code></p>
+            <p class="hook-meta"><code>PreToolUse</code>, <code>PostToolUse</code>, <code>Stop</code> / <code>agyis-stop-verification-fence</code></p>
             <h3>Block done declarations until tests or specs pass</h3>
             <p>Tracks decoupled <code>code_dirty</code> (cleared by <code>agyis test</code>) and <code>spec_dirty</code> (cleared by <code>agyis verify --spec</code>) states, returns <code>"decision": "continue"</code> on unverified stops, and applies 2-block anti-deadlock protection.</p>
           </li>
           <li class="hook-entry">
-            <p class="hook-meta"><code>PreToolUse</code> / <code>psl-anti-drift-guard</code></p>
+            <p class="hook-meta"><code>PreToolUse</code> / <code>agyis-anti-drift-guard</code></p>
             <h3>Keep read-only roles and plan locks enforced</h3>
             <p>Guards plan boundaries, native plan-mode locks, root-session Pillar-2 stability, code-only auditor write fences (exempting <code>docs/</code>, <code>.agents/artifacts/</code>, and <code>scratch/</code> while keeping <code>custodian</code> strict), and the Q5 read-only shell mutation fence across Turn-0 pinned <code>[AGYIS-ROLE: reviewer|planner|coordinator|auditor|investigator]</code> sessions.</p>
           </li>
           <li class="hook-entry">
-            <p class="hook-meta"><code>PreToolUse</code> / <code>psl-token-proximity-guard</code></p>
+            <p class="hook-meta"><code>PreToolUse</code> / <code>agyis-token-proximity-guard</code></p>
             <h3>Monitor scaled 512k, 840k, and 1M context budgets</h3>
             <p>Reads active-checkpoint token accumulation in read-only SQLite URI mode (honoring <code>ANTIGRAVITY_APP_DATA_DIR</code>) and renders <code>[AGYIS TOKEN GAUGE]</code> on <code>stderr</code> with zero <code>\a</code> BEL alerts across Gemini 4 and Claude Sonnet 5.5 windows.</p>
           </li>
           <li class="hook-entry">
-            <p class="hook-meta"><code>PreInvocation</code>, <code>SessionStart</code> / <code>psl-compaction-advisory</code></p>
+            <p class="hook-meta"><code>PreInvocation</code>, <code>SessionStart</code> / <code>agyis-compaction-advisory</code></p>
             <h3>Pin roles and save checkpoints before compaction</h3>
             <p>Locks Turn-0 role pins without flipping root sessions under Pillar-2, auto-refreshes CID checkpoints on <code>/compact</code>, warns on stale or missing checkpoints post-compaction, separates HTTP 429 capacity retries from tool failures, tracks the scaled checkpoint horizon (<code>80</code>/<code>160</code>/<code>320</code> steps), and writes checkpoints to <code>.agents/artifacts/checkpoints/</code> at 70%/90% thresholds.</p>
           </li>
@@ -514,7 +514,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                     </tr>
                     <tr>
                       <td data-label="Command"><code>agyis test [-v|--mutation]</code></td>
-                      <td data-label="Purpose">Execute the full 2,883 hermetic tests suite (157 modules) or scoped <code>--mutation</code> (<code>--staged</code>, <code>--timeout</code>, polyglot Python/Rust/JS sub-packages) and clear <code>code_dirty</code>.</td>
+                      <td data-label="Purpose">Execute the full 2,887 hermetic tests suite (157 modules) or scoped <code>--mutation</code> (<code>--staged</code>, <code>--timeout</code>, polyglot Python/Rust/JS sub-packages) and clear <code>code_dirty</code>.</td>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis test" aria-label="Copy agyis test command">Copy</button></td>
                     </tr>
                     <tr>
@@ -775,7 +775,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                 </tr>
                 <tr>
                   <td data-label="Metric">Hermetic verification</td>
-                  <td data-label="Observed figure" class="num">2,883 hermetic tests</td>
+                  <td data-label="Observed figure" class="num">2,887 hermetic tests</td>
                   <td data-label="Scope">157 test modules, 100.0 / 100 AFF score, 19 canonical + 4 swarm tools (max 20), 37 skills, 0 custom .md agents (9 role-pinned playbooks)</td>
                 </tr>
               </tbody>

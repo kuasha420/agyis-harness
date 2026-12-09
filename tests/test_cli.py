@@ -31,11 +31,11 @@ class TestPslCli(unittest.TestCase):
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.orig_state_dir = os.environ.get("PSL_HARNESS_STATE_DIR")
+        self.orig_state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         self.orig_agyis_state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         self.orig_brain_dir = os.environ.get("ANTIGRAVITY_BRAIN_DIR")
         self.orig_gemini_brain_dir = os.environ.get("GEMINI_BRAIN_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = self.temp_dir.name
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
         os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
         default_brain = Path(self.temp_dir.name) / "default_brain"
         default_brain.mkdir(parents=True, exist_ok=True)
@@ -46,9 +46,9 @@ class TestPslCli(unittest.TestCase):
         for mod in DYNAMIC_TEST_MODULES:
             sys.modules.pop(mod, None)
         if self.orig_state_dir is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_state_dir
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_dir
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         if self.orig_agyis_state_dir is not None:
             os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_agyis_state_dir
         else:
@@ -629,7 +629,7 @@ class TestPslCli(unittest.TestCase):
             os.environ,
             {
                 "AGYIS_CONFIG_DIR": str(cfg_dir),
-                "PSL_CONFIG_DIR": str(cfg_dir),
+                "AGYIS_CONFIG_DIR": str(cfg_dir),
                 "ANTIGRAVITY_APP_DATA_DIR": str(app_dir),
                 "ANTIGRAVITY_LS_ADDRESS": "",
                 "ANTIGRAVITY_CSRF_TOKEN": "",

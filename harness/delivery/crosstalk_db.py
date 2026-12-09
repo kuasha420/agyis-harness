@@ -59,7 +59,7 @@ def resolve_app_data_roots(
     elif config_dir is not None and str(config_dir).strip():
         base = resolve_projects_config_dir(config_dir).parent
         candidates = [base / name for name in _SURFACE_DIR_NAMES]
-    elif os.environ.get("AGYIS_CONFIG_DIR") or os.environ.get("PSL_CONFIG_DIR"):
+    elif os.environ.get("AGYIS_CONFIG_DIR"):
         base = resolve_projects_config_dir(None).parent
         candidates = [base / name for name in _SURFACE_DIR_NAMES]
     elif os.environ.get("ANTIGRAVITY_APP_DATA_DIR"):

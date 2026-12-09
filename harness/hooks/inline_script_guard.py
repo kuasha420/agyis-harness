@@ -399,7 +399,7 @@ def _is_promotable_body(interp: str, body: str) -> bool:
 
 def _find_promotable_inline_matches(cmd: str) -> List[_InlineMatch]:
     """Returns genuine complex/multi-line inline script matches requiring scratch promotion."""
-    if not cmd or not cmd.strip() or os.environ.get("PSL_ALLOW_INLINE_SCRIPTS") == "1":
+    if not cmd or not cmd.strip() or os.environ.get("AGYIS_ALLOW_INLINE_SCRIPTS") == "1":
         return []
     cmd_lower = cmd.lower()
     if "# agyis: allow-inline-script" in cmd_lower or "# allow-inline" in cmd_lower:

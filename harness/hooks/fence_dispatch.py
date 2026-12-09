@@ -299,8 +299,8 @@ def _evaluate_orchestrator_stop(
 
     allow_synth = bool(os.environ.get("AGYIS_SYNTHETIC_TEST") == "1")
     auditor_fence_disabled = (
-        os.environ.get("PSL_AUDITOR_FENCE_DISABLED", "").lower() in ("1", "true", "yes")
-        or os.environ.get("PSL_SOLO_MODE", "").lower() in ("1", "true", "yes")
+        os.environ.get("AGYIS_AUDITOR_FENCE_DISABLED", "").lower() in ("1", "true", "yes")
+        or os.environ.get("AGYIS_SOLO_MODE", "").lower() in ("1", "true", "yes")
     )
     truth_brain_root, _ = _resolve_isolated_native_dirs(effective_cwd, payload, conv_id, brain_dir=brain_dir)
 

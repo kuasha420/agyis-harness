@@ -93,7 +93,7 @@ def _extract_explicit_role_tokens(
             if norm_role is not None and exact_agent is not None:
                 return norm_role, exact_agent
 
-    for env_key in ("AGYIS_AGENT_NAME", "AGYIS_ROLE", "PSL_AGENT_ROLE", "ANTIGRAVITY_AGENT_ROLE"):
+    for env_key in ("AGYIS_AGENT_NAME", "AGYIS_ROLE", "ANTIGRAVITY_AGENT_ROLE"):
         env_val = (os.environ.get(env_key) or "").strip()
         if not env_val or (not allow_wrappers and env_val.lower() in _WRAPPER_AGENT_NAMES):
             continue

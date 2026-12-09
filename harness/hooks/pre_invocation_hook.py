@@ -116,7 +116,7 @@ def get_compaction_sqlite_timeout(override: Optional[float] = None) -> float:
 
 def get_compaction_advisory_threshold(max_context_tokens: Optional[int] = None) -> int:
     """Returns effective compaction advisory threshold with env override and dynamic scaling."""
-    env_thresh = os.environ.get("AGYIS_COMPACTION_THRESHOLD") or os.environ.get("PSL_COMPACTION_THRESHOLD")
+    env_thresh = os.environ.get("AGYIS_COMPACTION_THRESHOLD")
     if env_thresh:
         try:
             val = int(env_thresh.strip())

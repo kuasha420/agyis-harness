@@ -28,7 +28,7 @@ _logger = logging.getLogger(__name__)
 
 
 def resolve_projects_config_dir(config_dir: Optional[Union[str, Path]] = None) -> Path:
-    """Resolve canonical config directory honoring explicit arg, AGYIS_CONFIG_DIR, and PSL_CONFIG_DIR."""
+    """Resolve canonical config directory honoring explicit arg and AGYIS_CONFIG_DIR."""
     return get_config_dir(config_dir, respect_plugins_env=True)
 
 

@@ -38,10 +38,9 @@ class TestAntigravityProjectRegistry(unittest.TestCase):
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self._orig_env = {
             key: os.environ.get(key)
-            for key in ("AGYIS_CONFIG_DIR", "PSL_CONFIG_DIR", "AGYIS_PLUGINS_DIR", "PSL_PLUGINS_DIR")
+            for key in ("AGYIS_CONFIG_DIR", "AGYIS_PLUGINS_DIR")
         }
         os.environ["AGYIS_CONFIG_DIR"] = str(self.config_dir)
-        os.environ.pop("PSL_CONFIG_DIR", None)
 
     def tearDown(self) -> None:
         for key, prev in self._orig_env.items():
@@ -57,9 +56,9 @@ class TestAntigravityProjectRegistry(unittest.TestCase):
         self.assertEqual(resolve_projects_config_dir(None), self.config_dir.resolve())
 
         os.environ.pop("AGYIS_CONFIG_DIR", None)
-        psl_cfg = self.root / "psl_cfg"
-        os.environ["PSL_CONFIG_DIR"] = str(psl_cfg)
-        self.assertEqual(resolve_projects_config_dir(None), psl_cfg.resolve())
+        alt_cfg = self.root / "alt_cfg"
+        os.environ["AGYIS_CONFIG_DIR"] = str(alt_cfg)
+        self.assertEqual(resolve_projects_config_dir(None), alt_cfg.resolve())
 
     def test_normalize_folder_uri_equivalence_and_percent_decoding(self) -> None:
         space_dir = self.root / "My Workspace"

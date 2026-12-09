@@ -53,8 +53,8 @@ class TestOutputCompactor(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
-    def test_state_dir_resolution_prefers_agyis_over_psl(self):
-        """Verifies get_state_dir prefers AGYIS_HARNESS_STATE_DIR over PSL_HARNESS_STATE_DIR."""
+    def test_state_dir_resolution_ignores_legacy_psl(self):
+        """Verifies get_state_dir honors AGYIS_HARNESS_STATE_DIR and ignores legacy PSL_HARNESS_STATE_DIR."""
         from harness.hooks.output_compactor_hook import get_state_dir
         with tempfile.TemporaryDirectory() as td_agyis, tempfile.TemporaryDirectory() as td_psl:
             with patch.dict(os.environ, {
@@ -67,7 +67,7 @@ class TestOutputCompactor(unittest.TestCase):
                 "PSL_HARNESS_STATE_DIR": td_psl,
             }, clear=False):
                 os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
-                self.assertEqual(get_state_dir(), Path(td_psl))
+                self.assertNotEqual(get_state_dir(), Path(td_psl))
 
     def test_state_dir_fallback_alignment_across_hooks(self):
         """Verifies that when env vars are unset, all hooks resolve to identical fallback directory."""
@@ -78,7 +78,7 @@ class TestOutputCompactor(unittest.TestCase):
 
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
             d1 = compactor_state_dir()
             d2 = anti_loop_state_dir()
             d3 = fence_state_dir()
@@ -356,7 +356,7 @@ class TestOutputCompactor(unittest.TestCase):
             "output": "A" * 15000,
             "exitCode": 0,
         })
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(payload)), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 compactor_main()
                 res = json.loads(mock_out.getvalue().strip())
@@ -372,7 +372,7 @@ class TestOutputCompactor(unittest.TestCase):
             "output": "Error: " + ("E" * 5000),
             "exitCode": 1,
         })
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(payload)), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 compactor_main()
                 self.assertEqual(mock_out.getvalue().strip(), "{}")
@@ -386,7 +386,7 @@ class TestOutputCompactor(unittest.TestCase):
             "output": "F" * 15000,
             "exitCode": 0,
         })
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(payload)), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 compactor_main()
                 self.assertEqual(mock_out.getvalue().strip(), "{}")
@@ -400,7 +400,7 @@ class TestOutputCompactor(unittest.TestCase):
             "output": "F" * 40000,
             "exitCode": 0,
         })
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(payload)), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 compactor_main()
                 res = json.loads(mock_out.getvalue().strip())
@@ -409,21 +409,21 @@ class TestOutputCompactor(unittest.TestCase):
 
     def test_cli_post_tool_use_contract_empty_stdin(self) -> None:
         """Empty stdin must gracefully output `{}` with exit code 0."""
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO("")), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 compactor_main()
                 self.assertEqual(mock_out.getvalue().strip(), "{}")
 
     def test_cli_post_tool_use_contract_invalid_json(self) -> None:
         """Malformed JSON on stdin must gracefully output `{}` with exit code 0."""
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO("<<<MALFORMED_JSON_PAYLOAD>>>{")), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 compactor_main()
                 self.assertEqual(mock_out.getvalue().strip(), "{}")
 
     def test_cli_post_tool_use_contract_non_dict_json(self) -> None:
         """Non-dict JSON (e.g. array or primitive) must output `{}` with exit code 0."""
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO("[1, 2, 3]")), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 compactor_main()
                 self.assertEqual(mock_out.getvalue().strip(), "{}")

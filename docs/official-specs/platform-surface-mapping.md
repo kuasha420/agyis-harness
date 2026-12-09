@@ -444,7 +444,7 @@ async with Agent(config) as agent:
 
 ## 5. Surface Deconstruction: Lifecycle Hooks Engine
 
-The Lifecycle Hooks engine executes **deterministic code outside the model context window** via `hooks.json` or Python SDK callbacks (see [`lifecycle-hooks.md`](lifecycle-hooks.md) for wire schemas, layout duality, and the complete reference specification). `agyis-harness` registers **7 hook blocks** in `hooks.json` covering **8 verified hook runner checks** (`psl-stop-verification-fence` dispatches both `verification-fence` and `post-verification-fence`).
+The Lifecycle Hooks engine executes **deterministic code outside the model context window** via `hooks.json` or Python SDK callbacks (see [`lifecycle-hooks.md`](lifecycle-hooks.md) for wire schemas, layout duality, and the complete reference specification). `agyis-harness` registers **7 hook blocks** in `hooks.json` covering **8 verified hook runner checks** (`agyis-stop-verification-fence` dispatches both `verification-fence` and `post-verification-fence`).
 
 ### 5.1 The Core Lifecycle Events (`hooks.json`)
 
@@ -453,7 +453,7 @@ The Lifecycle Hooks engine executes **deterministic code outside the model conte
 | **`PreToolUse`** | Matcher-grouped regex (`write_file\|edit_file`, `run_command`, `swarm`, `mcp_.*`) | Before tool dispatch | `{"decision": "allow"\|"deny"\|"ask"\|"force_ask", "overwrite": {...}, "reason": "..."}` |
 | **`PostToolUse`** | Matcher-grouped regex on tool name (`run_command\|read_file\|view_file`) | Immediately after tool completion | **`{}`** or **`{"overwriteResult": "<compacted>"}`** (`>2KB` cmd / `>32KB` `read_file`; errors preserved `{}` verbatim, Exit `0`) |
 | **`PreInvocation`** | Flat list (no matcher) | Before inference dispatch | `{"injectSteps": [...]}` (nested `systemMessage` envelope required by harness hooks; `userMessage` string supported) |
-| **`SessionStart`** | Flat list (no matcher) | On session initialization | `{"injectSteps": [...]}` (`psl-compaction-advisory` role pinning & runway check) |
+| **`SessionStart`** | Flat list (no matcher) | On session initialization | `{"injectSteps": [...]}` (`agyis-compaction-advisory` role pinning & runway check) |
 | **`PostInvocation`** | Flat list (no matcher) | After inference generates tool calls | `{"injectSteps": [...], "terminationBehavior": "force_continue"\|"terminate"\|""}` |
 | **`Stop`** | Flat list (no matcher) | Trajectory termination boundary | `{"decision": "continue", "reason": "..."}` or allow exit (9 `terminationReason` values; 2-block valve) |
 

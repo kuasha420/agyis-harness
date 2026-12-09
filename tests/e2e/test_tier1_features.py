@@ -285,15 +285,15 @@ class TestTier1Features(OpaqueBoxTestCase):
         self.assertIsNotNone(state.get("last_verified_at"))
 
     def test_f2_05_post_tool_use_hooks_json_registration(self) -> None:
-        """Assures hooks.json registers psl-stop-verification-fence under PostToolUse for run_command."""
+        """Assures hooks.json registers agyis-stop-verification-fence under PostToolUse for run_command."""
         hooks_path = REPO_ROOT / "hooks.json"
         self.assertTrue(hooks_path.exists(), "hooks.json does not exist in repository root")
 
         with open(hooks_path, "r", encoding="utf-8") as f:
             hooks_cfg = json.load(f)
 
-        fence = hooks_cfg.get("psl-stop-verification-fence", {})
-        self.assertIn("PostToolUse", fence, "psl-stop-verification-fence lacks PostToolUse registration")
+        fence = hooks_cfg.get("agyis-stop-verification-fence", {})
+        self.assertIn("PostToolUse", fence, "agyis-stop-verification-fence lacks PostToolUse registration")
 
         post_hooks = fence["PostToolUse"]
         matcher_found = any(

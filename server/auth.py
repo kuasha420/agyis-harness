@@ -4,10 +4,10 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Authentication and Authorization Module for PSL Telemetry Hub (ADR-030).
+Authentication and Authorization Module for Agyis Telemetry Hub (ADR-030).
 
 Verifies GitHub Personal Access Tokens (PAT) against GitHub API for organization
-membership (``PSL_GITHUB_ORG``), with bounded LRU token caching and hermetic test mode.
+membership (``AGYIS_GITHUB_ORG``), with bounded LRU token caching and hermetic test mode.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ class AuthResult:
 _TOKEN_CACHE: "OrderedDict[str, Tuple[float, AuthResult]]" = OrderedDict()
 _CACHE_LOCK = threading.Lock()
 CACHE_TTL_SECONDS = 300.0
-MAX_TOKEN_CACHE_ENTRIES = max(1, int(os.environ.get("PSL_AUTH_CACHE_MAX_ENTRIES", "1024")))
+MAX_TOKEN_CACHE_ENTRIES = max(1, int(os.environ.get("AGYIS_AUTH_CACHE_MAX_ENTRIES", "1024")))
 
 
 def _hash_token(token: str) -> str:
@@ -92,18 +92,18 @@ def verify_github_token(token: Optional[str]) -> AuthResult:
     if token_clean.lower().startswith("bearer "):
         token_clean = token_clean[7:].strip()
 
-    org = os.environ.get("PSL_GITHUB_ORG", "").strip()
+    org = os.environ.get("AGYIS_GITHUB_ORG", "").strip()
     if not org:
         return AuthResult(
             authenticated=False,
             status_code=503,
             org="",
-            error="Server misconfigured: PSL_GITHUB_ORG is not set",
+            error="Server misconfigured: AGYIS_GITHUB_ORG is not set",
         )
-    team = os.environ.get("PSL_GITHUB_TEAM")
+    team = os.environ.get("AGYIS_GITHUB_TEAM")
 
     # 1. Hermetic test bypass mode
-    if os.environ.get("PSL_HUB_TEST_AUTH") == "1":
+    if os.environ.get("AGYIS_HUB_TEST_AUTH") == "1":
         if token_clean in ("invalid-token", "expired-token", ""):
             return AuthResult(
                 authenticated=False,

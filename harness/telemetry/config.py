@@ -39,52 +39,35 @@ DEFAULT_CREDENTIALS: Dict[str, Any] = {
 def get_data_dir() -> Path:
     """Returns the data directory path.
 
-    Supports AGYIS_DATA_DIR, PSL_DATA_DIR, AGYIS_HARNESS_STATE_DIR, or PSL_HARNESS_STATE_DIR,
-    falling back to ~/.local/share/agyis (or legacy ~/.local/share/psl if present).
+    Supports AGYIS_DATA_DIR or AGYIS_HARNESS_STATE_DIR,
+    falling back to ~/.local/share/agyis.
     """
     custom = (
         os.environ.get("AGYIS_DATA_DIR")
-        or os.environ.get("PSL_DATA_DIR")
         or os.environ.get("AGYIS_HARNESS_STATE_DIR")
-        or os.environ.get("PSL_HARNESS_STATE_DIR")
     )
     if custom and custom.strip():
         return Path(custom.strip()).expanduser().resolve()
-    agyis_dir = Path.home() / ".local" / "share" / "agyis"
-    psl_dir = Path.home() / ".local" / "share" / "psl"
-    if not agyis_dir.exists() and psl_dir.exists():
-        return psl_dir.resolve()
-    return agyis_dir.resolve()
+    return (Path.home() / ".local" / "share" / "agyis").resolve()
 
 
 def get_config_dir(ws: Optional[Union[str, Path]] = None) -> Path:
     """Returns the configuration directory path.
 
-    If ws is provided, returns <ws>/.agyis (or legacy <ws>/.psl if present).
-    Otherwise, evaluates AGYIS_CONFIG_DIR, PSL_CONFIG_DIR, AGYIS_HARNESS_STATE_DIR,
-    or PSL_HARNESS_STATE_DIR, falling back to ~/.config/agyis (or legacy ~/.config/psl if present).
+    If ws is provided, returns <ws>/.agyis.
+    Otherwise, evaluates AGYIS_CONFIG_DIR or AGYIS_HARNESS_STATE_DIR,
+    falling back to ~/.config/agyis.
     """
     if ws is not None:
-        ws_path = Path(ws).resolve()
-        agyis_ws = ws_path / ".agyis"
-        psl_ws = ws_path / ".psl"
-        if not agyis_ws.exists() and psl_ws.exists():
-            return psl_ws
-        return agyis_ws
+        return Path(ws).resolve() / ".agyis"
 
     custom = (
         os.environ.get("AGYIS_CONFIG_DIR")
-        or os.environ.get("PSL_CONFIG_DIR")
         or os.environ.get("AGYIS_HARNESS_STATE_DIR")
-        or os.environ.get("PSL_HARNESS_STATE_DIR")
     )
     if custom and custom.strip():
         return Path(custom.strip()).expanduser().resolve()
-    agyis_dir = Path.home() / ".config" / "agyis"
-    psl_dir = Path.home() / ".config" / "psl"
-    if not agyis_dir.exists() and psl_dir.exists():
-        return psl_dir.resolve()
-    return agyis_dir.resolve()
+    return (Path.home() / ".config" / "agyis").resolve()
 
 
 def get_config_path() -> Path:
@@ -93,7 +76,7 @@ def get_config_path() -> Path:
 
 
 def find_workspace_root(start_dir: Optional[Union[str, Path]] = None) -> Optional[Path]:
-    """Searches upward from start_dir (default cwd) for .agyis, .psl, .agents, or .git."""
+    """Searches upward from start_dir (default cwd) for .agyis, .agents, or .git."""
     try:
         curr = Path(start_dir).resolve() if start_dir else Path.cwd().resolve()
     except (FileNotFoundError, OSError):
@@ -102,7 +85,6 @@ def find_workspace_root(start_dir: Optional[Union[str, Path]] = None) -> Optiona
         try:
             if (
                 (curr / ".agyis").exists()
-                or (curr / ".psl").exists()
                 or (curr / ".agents").exists()
                 or (curr / ".git").exists()
             ):
@@ -119,17 +101,11 @@ def find_workspace_root(start_dir: Optional[Union[str, Path]] = None) -> Optiona
 def get_workspace_config_path(
     workspace_root: Optional[Union[str, Path]] = None,
 ) -> Optional[Path]:
-    """Returns <workspace_root>/.agyis/config.json or .psl/config.json if workspace root exists, else None."""
+    """Returns <workspace_root>/.agyis/config.json if workspace root exists, else None."""
     ws = Path(workspace_root).resolve() if workspace_root else find_workspace_root()
     if ws is None:
         return None
-    agyis_cfg = ws / ".agyis" / "config.json"
-    psl_cfg = ws / ".psl" / "config.json"
-    if agyis_cfg.is_file():
-        return agyis_cfg
-    if psl_cfg.is_file():
-        return psl_cfg
-    return agyis_cfg
+    return ws / ".agyis" / "config.json"
 
 
 def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
@@ -190,10 +166,7 @@ def save_config(
         ws = Path(workspace_root).resolve() if workspace_root else find_workspace_root()
         if ws is None:
             raise ValueError("Cannot save workspace config: workspace root not found.")
-        if (ws / ".psl").is_dir() and not (ws / ".agyis").exists():
-            p = ws / ".psl" / "config.json"
-        else:
-            p = ws / ".agyis" / "config.json"
+        p = ws / ".agyis" / "config.json"
     elif scope == "global":
         p = get_config_path()
     else:
@@ -239,9 +212,9 @@ def clear_credentials() -> Path:
 def get_auth_token() -> Optional[str]:
     """Retrieves auth token from environment or stored credentials.
 
-    Prioritizes AGYIS_AUTH_TOKEN, falling back to PSL_AUTH_TOKEN, then stored credentials.
+    Prioritizes AGYIS_AUTH_TOKEN, then stored credentials.
     """
-    env_token = os.environ.get("AGYIS_AUTH_TOKEN") or os.environ.get("PSL_AUTH_TOKEN")
+    env_token = os.environ.get("AGYIS_AUTH_TOKEN")
     if env_token and env_token.strip():
         return env_token.strip()
     creds = load_credentials()
@@ -256,9 +229,9 @@ def get_sync_endpoint(
 
     Precedence:
     1. Explicit endpoint argument.
-    2. Environment variable AGYIS_SYNC_ENDPOINT or PSL_SYNC_ENDPOINT.
-    3. Workspace configuration (<workspace_root>/.agyis/config.json or .psl/config.json).
-    4. Global configuration (~/.config/agyis/config.json or ~/.config/psl/config.json).
+    2. Environment variable AGYIS_SYNC_ENDPOINT.
+    3. Workspace configuration (<workspace_root>/.agyis/config.json).
+    4. Global configuration (~/.config/agyis/config.json).
     5. Default: http://localhost:8000.
     """
     if isinstance(endpoint, Path):
@@ -273,7 +246,7 @@ def get_sync_endpoint(
     if endpoint and isinstance(endpoint, str) and endpoint.strip():
         return endpoint.strip()
 
-    env_endpoint = os.environ.get("AGYIS_SYNC_ENDPOINT") or os.environ.get("PSL_SYNC_ENDPOINT")
+    env_endpoint = os.environ.get("AGYIS_SYNC_ENDPOINT")
     if env_endpoint and env_endpoint.strip():
         return env_endpoint.strip()
 
@@ -313,21 +286,16 @@ def resolve_db_path(
     # 1. Explicit db_path
     if db_path is not None and str(db_path).strip():
         resolved = Path(db_path).expanduser().resolve()
-    # 2. Environment variable AGYIS_TELEMETRY_DB or PSL_TELEMETRY_DB
+    # 2. Environment variable AGYIS_TELEMETRY_DB
     elif os.environ.get("AGYIS_TELEMETRY_DB") and os.environ["AGYIS_TELEMETRY_DB"].strip():
         resolved = Path(os.environ["AGYIS_TELEMETRY_DB"].strip()).expanduser().resolve()
-    elif os.environ.get("PSL_TELEMETRY_DB") and os.environ["PSL_TELEMETRY_DB"].strip():
-        resolved = Path(os.environ["PSL_TELEMETRY_DB"].strip()).expanduser().resolve()
     # 3. Repository root REPO_ROOT / "data/telemetry.db" if it exists
     elif (REPO_ROOT / "data" / "telemetry.db").is_file():
         resolved = (REPO_ROOT / "data" / "telemetry.db").resolve()
     # 4. XDG data directory get_data_dir() / "telemetry.db" if it exists
     elif (get_data_dir() / "telemetry.db").is_file():
         resolved = (get_data_dir() / "telemetry.db").resolve()
-    # 5. Legacy XDG data directory fallback if it exists
-    elif (Path.home() / ".local" / "share" / "psl" / "telemetry.db").is_file():
-        resolved = (Path.home() / ".local" / "share" / "psl" / "telemetry.db").resolve()
-    # 6. Default fallback: REPO_ROOT / "data/telemetry.db" if inside repo checkout, else XDG path
+    # 5. Default fallback: REPO_ROOT / "data/telemetry.db" if inside repo checkout, else XDG path
     else:
         is_repo = (REPO_ROOT / ".git").exists() or (REPO_ROOT / "pipeline").is_dir()
         if is_repo:

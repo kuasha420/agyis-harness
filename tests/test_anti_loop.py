@@ -29,8 +29,8 @@ class TestAntiLoopHook(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    def test_state_dir_resolution_prefers_agyis_over_psl(self):
-        """Verifies get_state_dir prefers AGYIS_HARNESS_STATE_DIR over PSL_HARNESS_STATE_DIR."""
+    def test_state_dir_resolution_ignores_legacy_psl(self):
+        """Verifies get_state_dir honors AGYIS_HARNESS_STATE_DIR and ignores legacy PSL_HARNESS_STATE_DIR."""
         from harness.hooks.anti_loop_hook import get_state_dir
         with tempfile.TemporaryDirectory() as td_agyis, tempfile.TemporaryDirectory() as td_psl:
             with patch.dict(os.environ, {
@@ -43,7 +43,7 @@ class TestAntiLoopHook(unittest.TestCase):
                 "PSL_HARNESS_STATE_DIR": td_psl,
             }, clear=False):
                 os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
-                self.assertEqual(get_state_dir(), Path(td_psl))
+                self.assertNotEqual(get_state_dir(), Path(td_psl))
 
     def test_under_threshold_allowed(self):
         """Calls 1, 2, and 3 with identical arguments must be allowed when max_repeats=3."""
@@ -148,7 +148,7 @@ class TestAntiLoopHook(unittest.TestCase):
             },
         }
 
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 anti_loop_main()
                 out = json.loads(mock_out.getvalue().strip())

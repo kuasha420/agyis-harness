@@ -274,9 +274,9 @@ class TestConfigManagement(unittest.TestCase):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.config_dir = Path(self.tmpdir.name)
         self.patcher_env = patch.dict(os.environ, {
-            "PSL_CONFIG_DIR": str(self.config_dir),
-            "PSL_AUTH_TOKEN": "",
-            "PSL_SYNC_ENDPOINT": "",
+            "AGYIS_CONFIG_DIR": str(self.config_dir),
+            "AGYIS_AUTH_TOKEN": "",
+            "AGYIS_SYNC_ENDPOINT": "",
         })
         self.patcher_env.start()
 
@@ -338,7 +338,7 @@ class TestConfigManagement(unittest.TestCase):
         self.assertEqual(config.get_auth_token(), "cred-token-123")
 
         # 3. Environment override takes precedence
-        with patch.dict(os.environ, {"PSL_AUTH_TOKEN": "env-token-456"}):
+        with patch.dict(os.environ, {"AGYIS_AUTH_TOKEN": "env-token-456"}):
             self.assertEqual(config.get_auth_token(), "env-token-456")
 
     def test_get_sync_endpoint_precedence(self):
@@ -350,7 +350,7 @@ class TestConfigManagement(unittest.TestCase):
         self.assertEqual(config.get_sync_endpoint(), "https://custom.telemetry.org")
 
         # 3. Environment override takes precedence
-        with patch.dict(os.environ, {"PSL_SYNC_ENDPOINT": "https://env.telemetry.org"}):
+        with patch.dict(os.environ, {"AGYIS_SYNC_ENDPOINT": "https://env.telemetry.org"}):
             self.assertEqual(config.get_sync_endpoint(), "https://env.telemetry.org")
 
     def test_denylist_matching_and_mutation(self):
@@ -406,8 +406,8 @@ class TestConfigManagement(unittest.TestCase):
         # 1. Explicit db_path flag
         self.assertEqual(config.resolve_db_path(custom_db), custom_db.resolve())
 
-        # 2. PSL_TELEMETRY_DB env override
-        with patch.dict(os.environ, {"PSL_TELEMETRY_DB": str(custom_db)}):
+        # 2. AGYIS_TELEMETRY_DB env override
+        with patch.dict(os.environ, {"AGYIS_TELEMETRY_DB": str(custom_db)}):
             self.assertEqual(config.resolve_db_path(), custom_db.resolve())
 
         # 3. must_exist=True raises FileNotFoundError when target absent
@@ -450,8 +450,8 @@ class TestConfigManagement(unittest.TestCase):
         # 2. Workspace config overrides global
         self.assertEqual(config.get_sync_endpoint(workspace_root=ws_dir), "https://workspace.telemetry.org")
 
-        # 3. PSL_SYNC_ENDPOINT overrides workspace
-        with patch.dict(os.environ, {"PSL_SYNC_ENDPOINT": "https://env.telemetry.org"}):
+        # 3. AGYIS_SYNC_ENDPOINT overrides workspace
+        with patch.dict(os.environ, {"AGYIS_SYNC_ENDPOINT": "https://env.telemetry.org"}):
             self.assertEqual(config.get_sync_endpoint(workspace_root=ws_dir), "https://env.telemetry.org")
 
         # 4. Explicit CLI argument overrides all
@@ -492,10 +492,10 @@ class TestSyncPush(unittest.TestCase):
         self.config_dir.mkdir()
 
         self.patcher_env = patch.dict(os.environ, {
-            "PSL_CONFIG_DIR": str(self.config_dir),
-            "PSL_AUTH_TOKEN": "test-bearer-token",
-            "PSL_SYNC_ENDPOINT": "https://api.telemetry.test",
-            "PSL_RETRY_BACKOFF": "0.0",
+            "AGYIS_CONFIG_DIR": str(self.config_dir),
+            "AGYIS_AUTH_TOKEN": "test-bearer-token",
+            "AGYIS_SYNC_ENDPOINT": "https://api.telemetry.test",
+            "AGYIS_RETRY_BACKOFF": "0.0",
         })
         self.patcher_env.start()
 
@@ -712,7 +712,7 @@ class TestSyncPush(unittest.TestCase):
             conn.close()
 
     def test_push_missing_credentials_raises(self):
-        with patch.dict(os.environ, {"PSL_AUTH_TOKEN": ""}):
+        with patch.dict(os.environ, {"AGYIS_AUTH_TOKEN": ""}):
             with self.assertRaises(ValueError):
                 sync.push_local_sessions(db_path=self.db_path, token=None)
 
@@ -1066,10 +1066,10 @@ class TestSyncPull(unittest.TestCase):
         self.config_dir.mkdir()
 
         self.patcher_env = patch.dict(os.environ, {
-            "PSL_CONFIG_DIR": str(self.config_dir),
-            "PSL_AUTH_TOKEN": "pull-bearer-token",
-            "PSL_SYNC_ENDPOINT": "https://api.telemetry.test",
-            "PSL_RETRY_BACKOFF": "0.0",
+            "AGYIS_CONFIG_DIR": str(self.config_dir),
+            "AGYIS_AUTH_TOKEN": "pull-bearer-token",
+            "AGYIS_SYNC_ENDPOINT": "https://api.telemetry.test",
+            "AGYIS_RETRY_BACKOFF": "0.0",
         })
         self.patcher_env.start()
 

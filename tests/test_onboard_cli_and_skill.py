@@ -163,7 +163,7 @@ class TestOnboardWidgetCliAndSkill(unittest.TestCase):
         repo = self.root / "cli-diag-repo"
         _init_repo(repo, remote_url="https://github.com/private-org/closed-app.git")
         art_dir = self.root / "art_out"
-        env = {"AGYIS_CONFIG_DIR": str(self.cfg_dir), "PSL_CONFIG_DIR": str(self.cfg_dir)}
+        env = {"AGYIS_CONFIG_DIR": str(self.cfg_dir), "AGYIS_CONFIG_DIR": str(self.cfg_dir)}
         real_run = subprocess.run
 
         def _offline_gh(cmd, *args, **kwargs):

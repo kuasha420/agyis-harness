@@ -31,11 +31,11 @@ class TestCliSyncAuthRemote(unittest.TestCase):
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.orig_state_dir = os.environ.get("PSL_HARNESS_STATE_DIR")
+        self.orig_state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         self.orig_agyis_state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         self.orig_brain_dir = os.environ.get("ANTIGRAVITY_BRAIN_DIR")
         self.orig_gemini_brain_dir = os.environ.get("GEMINI_BRAIN_DIR")
-        os.environ["PSL_HARNESS_STATE_DIR"] = self.temp_dir.name
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
         os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
         default_brain = Path(self.temp_dir.name) / "default_brain"
         default_brain.mkdir(parents=True, exist_ok=True)
@@ -46,9 +46,9 @@ class TestCliSyncAuthRemote(unittest.TestCase):
         for mod in DYNAMIC_TEST_MODULES:
             sys.modules.pop(mod, None)
         if self.orig_state_dir is not None:
-            os.environ["PSL_HARNESS_STATE_DIR"] = self.orig_state_dir
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_dir
         else:
-            os.environ.pop("PSL_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
         if self.orig_agyis_state_dir is not None:
             os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_agyis_state_dir
         else:
@@ -109,7 +109,7 @@ class TestCliSyncAuthRemote(unittest.TestCase):
         ws_data = json.loads(ws_cfg_path.read_text())
         self.assertEqual(ws_data["endpoint"], "https://ws.example.com")
 
-        # Also test legacy workspace with pre-existing .psl directory
+        # Legacy .psl directory is no longer used; writes canonically to .agyis/config.json
         legacy_ws = Path(self.temp_dir.name) / "legacy_workspace"
         (legacy_ws / ".psl").mkdir(parents=True)
         (legacy_ws / ".git").mkdir(parents=True)
@@ -118,8 +118,9 @@ class TestCliSyncAuthRemote(unittest.TestCase):
              patch("sys.stdout", new_callable=io.StringIO):
             code = main(["auth", "login", "--token", "tok-123", "--endpoint", "https://legacy.example.com", "--workspace"])
             self.assertEqual(code, 0)
-        self.assertTrue((legacy_ws / ".psl" / "config.json").exists())
-        legacy_data = json.loads((legacy_ws / ".psl" / "config.json").read_text())
+        self.assertTrue((legacy_ws / ".agyis" / "config.json").exists())
+        self.assertFalse((legacy_ws / ".psl" / "config.json").exists())
+        legacy_data = json.loads((legacy_ws / ".agyis" / "config.json").read_text())
         self.assertEqual(legacy_data["endpoint"], "https://legacy.example.com")
 
     def test_cli_auth_status_and_logout(self):
@@ -559,7 +560,7 @@ class TestCliSyncAuthRemote(unittest.TestCase):
             items_installed=["harness"],
             message="Installed",
         )
-        clean_env = {k: v for k, v in os.environ.items() if k not in ("AGYIS_PLUGINS_DIR", "PSL_PLUGINS_DIR")}
+        clean_env = {k: v for k, v in os.environ.items() if k not in ("AGYIS_PLUGINS_DIR", "AGYIS_PLUGINS_DIR")}
         ok_proc = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
 
         with patch("harness.commands.install.sys.platform", "linux"), \

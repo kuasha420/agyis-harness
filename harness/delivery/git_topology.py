@@ -354,7 +354,7 @@ class GitTopologyProbe:
         # 9. GitHub authentication & permission checking
         has_github_remote = any(r.is_github for r in remotes.values())
         auth_user: Optional[str] = None
-        if has_github_remote and not (os.environ.get("AGYIS_OFFLINE") == "1" or os.environ.get("PSL_OFFLINE") == "1"):
+        if has_github_remote and os.environ.get("AGYIS_OFFLINE") != "1":
             try:
                 proc = subprocess.run(
                     ["gh", "api", "user", "--jq", ".login"],

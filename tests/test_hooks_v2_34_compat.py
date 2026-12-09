@@ -74,27 +74,27 @@ class TestHooksV234Compat(unittest.TestCase):
         hooks_target = REPO_ROOT / "harness" / "hooks" / "hooks.json"
         cfg = json.loads(hooks_target.read_text(encoding="utf-8"))
 
-        drift_matcher = cfg["psl-anti-drift-guard"]["PreToolUse"][0]["matcher"]
+        drift_matcher = cfg["agyis-anti-drift-guard"]["PreToolUse"][0]["matcher"]
         self.assertIn("write_file", drift_matcher)
         self.assertIn("edit_file", drift_matcher)
         self.assertIn("run_command", drift_matcher)
 
-        loop_matcher = cfg["psl-anti-loop-guard"]["PreToolUse"][0]["matcher"]
+        loop_matcher = cfg["agyis-anti-loop-guard"]["PreToolUse"][0]["matcher"]
         self.assertIn("read_file", loop_matcher)
         self.assertIn("swarm", loop_matcher)
         self.assertIn("run_workflow", loop_matcher)
 
-        cmd_matcher = cfg["psl-command-safety-guard"]["PreToolUse"][0]["matcher"]
+        cmd_matcher = cfg["agyis-command-safety-guard"]["PreToolUse"][0]["matcher"]
         self.assertIn("swarm", cmd_matcher)
         self.assertIn("run_workflow", cmd_matcher)
         self.assertIn("mcp_.*", cmd_matcher)
 
-        compactor_matcher = cfg["psl-output-compactor"]["PostToolUse"][0]["matcher"]
+        compactor_matcher = cfg["agyis-output-compactor"]["PostToolUse"][0]["matcher"]
         self.assertIn("read_file", compactor_matcher)
 
-        fence_pre = cfg["psl-stop-verification-fence"]["PreToolUse"][0]["matcher"]
+        fence_pre = cfg["agyis-stop-verification-fence"]["PreToolUse"][0]["matcher"]
         self.assertIn("write_file", fence_pre)
-        fence_post = cfg["psl-stop-verification-fence"]["PostToolUse"][0]["matcher"]
+        fence_post = cfg["agyis-stop-verification-fence"]["PostToolUse"][0]["matcher"]
         self.assertIn("mcp_.*", fence_post)
 
     # -------------------------------------------------------------------------
@@ -374,7 +374,7 @@ class TestHooksV234Compat(unittest.TestCase):
             "output": "A" * 5000,
             "exitCode": 0,
         }
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(run_payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
                 compactor_main()
                 res = json.loads(out.getvalue().strip())
@@ -388,7 +388,7 @@ class TestHooksV234Compat(unittest.TestCase):
             "output": "Error: " + ("E" * 5000),
             "exitCode": 1,
         }
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(err_payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
                 compactor_main()
                 self.assertEqual(out.getvalue().strip(), "{}")
@@ -400,7 +400,7 @@ class TestHooksV234Compat(unittest.TestCase):
             "output": "F" * 20000,
             "exitCode": 0,
         }
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(rf_small_payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
                 compactor_main()
                 self.assertEqual(out.getvalue().strip(), "{}")
@@ -412,7 +412,7 @@ class TestHooksV234Compat(unittest.TestCase):
             "output": "F" * 40000,
             "exitCode": 0,
         }
-        with patch.dict(os.environ, {"PSL_HARNESS_STATE_DIR": str(self.state_dir)}):
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(rf_big_payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
                 compactor_main()
                 res = json.loads(out.getvalue().strip())

@@ -216,7 +216,7 @@ class TestSyncCheckUplift(unittest.TestCase):
         )
         (self.root / "harness" / "hooks").mkdir(parents=True, exist_ok=True)
         (self.root / "harness" / "hooks" / "hooks.json").write_text(
-            json.dumps({"psl-compaction-advisory": {"PreInvocation": [], "SessionStart": []}}),
+            json.dumps({"agyis-compaction-advisory": {"PreInvocation": [], "SessionStart": []}}),
             encoding="utf-8",
         )
         (self.root / "harness" / "rules").mkdir(parents=True, exist_ok=True)
@@ -233,7 +233,7 @@ class TestSyncCheckUplift(unittest.TestCase):
             "workspace_inventory": {
                 "skills": {"count": 1, "names": ["demo-skill"]},
                 "agents": {"count": 0, "names": [], "roles_count": 9, "roles": [r["role"] for r in surfaces_payload["roles"]]},
-                "hooks": {"count": 1, "events_by_hook": {"psl-compaction-advisory": ["PreInvocation", "SessionStart"]}},
+                "hooks": {"count": 1, "events_by_hook": {"agyis-compaction-advisory": ["PreInvocation", "SessionStart"]}},
             }
         }
         overview_bytes = (json.dumps(overview_payload, indent=2) + "\n").encode("utf-8")

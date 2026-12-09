@@ -210,8 +210,8 @@ def resolve_active_plan(
     import os
     import tempfile
 
-    # Tier 1 (Override): Respect PSL_PLAN_PATH if file exists
-    env_plan = os.environ.get("PSL_PLAN_PATH")
+    # Tier 1 (Override): Respect AGYIS_PLAN_PATH if file exists
+    env_plan = os.environ.get("AGYIS_PLAN_PATH")
     if env_plan:
         p = Path(env_plan)
         if p.is_file():
@@ -404,7 +404,7 @@ def find_active_plan(
     """
     Locates the active implementation plan markdown file.
     Searches in priority order:
-    1. PSL_PLAN_PATH override
+    1. AGYIS_PLAN_PATH override
     2. Active Brain Directory (*plan*.md, *plan*.json, newest mtime first)
     3. Workspace Artifacts (.agents/artifacts/, .agents/, active docs/ or marked root plans)
     4. Fallback to newest completed plan overall if all eligible candidates completed.

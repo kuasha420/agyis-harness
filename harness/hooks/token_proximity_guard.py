@@ -361,7 +361,7 @@ def _resolve_guard_state_dir(
     """Resolves isolated state directory for .token_gauge_{cid}.json cooldown locks."""
     if state_dir is not None:
         return Path(state_dir)
-    if any((os.environ.get(k) or "").strip() for k in ("AGYIS_HARNESS_STATE_DIR", "PSL_HARNESS_STATE_DIR", "PLUGIN_DATA")):
+    if any((os.environ.get(k) or "").strip() for k in ("AGYIS_HARNESS_STATE_DIR", "PLUGIN_DATA")):
         return get_state_dir()
     conv_dir = get_conversations_dir()
     if is_in_temp_dir(conv_dir):
@@ -663,7 +663,6 @@ def run_token_proximity_guard(
         or exact_agent
         or explicit_role
         or os.environ.get("AGYIS_ROLE")
-        or os.environ.get("PSL_AGENT_ROLE")
     )
 
     _evaluate_and_emit_gauge(

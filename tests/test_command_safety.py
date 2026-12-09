@@ -397,7 +397,7 @@ class TestCommandSafety(unittest.TestCase):
                 self.assertIsNone(denied_mod)
                 self.assertIn("PSL-INV-003 VIOLATION", denied_reason or "")
 
-                # When bypassed via PSL_ALLOW_INLINE_SCRIPTS=1, verify hermetic Python injection occurs
+                # When bypassed via AGYIS_ALLOW_INLINE_SCRIPTS=1, verify hermetic Python injection occurs
                 fake_py = (
                     tmp_path
                     / ".local"
@@ -411,11 +411,11 @@ class TestCommandSafety(unittest.TestCase):
                 fake_py.parent.mkdir(parents=True, exist_ok=True)
                 fake_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
                 fake_py.chmod(0o755)
-                old_bypass = os.environ.get("PSL_ALLOW_INLINE_SCRIPTS")
+                old_bypass = os.environ.get("AGYIS_ALLOW_INLINE_SCRIPTS")
                 old_home = os.environ.get("HOME")
                 try:
                     os.environ["HOME"] = str(tmp_path)
-                    os.environ["PSL_ALLOW_INLINE_SCRIPTS"] = "1"
+                    os.environ["AGYIS_ALLOW_INLINE_SCRIPTS"] = "1"
                     decision, mod_cmd, reason = sanitize_command(cmd)
                     self.assertEqual(decision, "allow")
                     self.assertIsNotNone(mod_cmd)
@@ -428,9 +428,9 @@ class TestCommandSafety(unittest.TestCase):
                     else:
                         os.environ.pop("HOME", None)
                     if old_bypass is not None:
-                        os.environ["PSL_ALLOW_INLINE_SCRIPTS"] = old_bypass
+                        os.environ["AGYIS_ALLOW_INLINE_SCRIPTS"] = old_bypass
                     else:
-                        os.environ.pop("PSL_ALLOW_INLINE_SCRIPTS", None)
+                        os.environ.pop("AGYIS_ALLOW_INLINE_SCRIPTS", None)
 
     def test_agyis_remote_exec_and_psl_remote_exec_ssh_pattern_matching(self):
         """Verifies SSH_PATTERN regex matches agyis remote exec, psl remote exec, and standard ssh."""
