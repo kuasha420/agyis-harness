@@ -21,8 +21,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from harness.cli import main
-import harness.delivery as delivery_pkg
-from harness.delivery.release_notes import (
+import harness.release as release_pkg
+from harness.release.release_notes import (
     CATEGORY_BREAKING,
     CATEGORY_DOCS,
     CATEGORY_FEATURES,
@@ -465,10 +465,10 @@ class TestBreakingChangesAndPublicExports(unittest.TestCase):
             "parse_commits",
             "sync_github_release",
         }
-        import harness.delivery.release_notes as rn_mod
+        import harness.release.release_notes as rn_mod
 
         self.assertTrue(expected_20.issubset(set(rn_mod.__all__)))
-        self.assertTrue(expected_20.issubset(set(delivery_pkg.__all__)))
+        self.assertTrue(expected_20.issubset(set(release_pkg.__all__)))
 
 
 class TestTagOrderingAndRefValidation(unittest.TestCase):

@@ -20,7 +20,7 @@ import tempfile
 import tomllib
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from harness.delivery.changelog import (
+from harness.release.changelog import (
     build_compare_url,
     format_changelog_section,
     generate_changelog,
@@ -28,7 +28,7 @@ from harness.delivery.changelog import (
     parse_changelog_document,
     upsert_changelog_document,
 )
-from harness.delivery.release_notes import (
+from harness.release.release_notes import (
     DEFAULT_REPO_URL,
     find_previous_tag,
     get_repo_remote_url,
@@ -650,7 +650,7 @@ def check_release_parity(
     """Validate release version parity across manifests, uv.lock, OG SVG, CHANGELOG, docs, and site."""
     root = Path(workspace).resolve()
     expected_ver = normalize_release_version(version) if version is not None else None
-    sync_mod = importlib.import_module("harness.delivery.sync_check")
+    sync_mod = importlib.import_module("harness.release.sync_check")
     sync_report = sync_mod.run_sync_check(workspace_root=root, include_site=include_site)
 
     mismatches: List[str] = list(sync_report.get("mismatches") or [])

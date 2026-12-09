@@ -19,7 +19,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-from harness.delivery.crosstalk import (
+from harness.crosstalk.crosstalk import (
     CROSSTALK_LEDGER_SUBDIR,
     HARD_MAX_CROSSTALK_HOPS,
     MAX_CROSSTALK_HOPS,

@@ -290,7 +290,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         tests_failed = bool(test_fitness and test_fitness.get("hard_rejections_count", 0) > 0)
         return 1 if (report.status == "FAIL" or has_critical_or_major or tests_failed) else 0
     elif sub == "sync-check":
-        from harness.delivery.sync_check import format_sync_check_report, run_sync_check
+        from harness.release.sync_check import format_sync_check_report, run_sync_check
 
         cwd = Path(getattr(args, "workspace", None) or Path.cwd()).resolve()
         as_json = getattr(args, "json", False)

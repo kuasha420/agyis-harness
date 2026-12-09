@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict
 
-from harness.delivery.release_notes import (
+from harness.release.release_notes import (
     collect_release_notes,
     sync_github_release,
 )

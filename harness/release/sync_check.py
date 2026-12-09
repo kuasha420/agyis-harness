@@ -6,7 +6,7 @@
 """
 Workspace SSOT Documentation, Manifest, Tool-Registry & Telemetry Sync Validator (Task 1.2D).
 
-Pure `harness.delivery` validator with zero coupling to `pipeline/` or `harness.commands`.
+Pure `harness.release` validator with zero coupling to `pipeline/` or `harness.commands`.
 """
 
 from __future__ import annotations
@@ -517,7 +517,7 @@ def run_sync_check(
         py_ver=manifests.get("pyproject_version"),
     )
     if include_site:
-        from harness.delivery.sync_check_site import check_website_bundles
+        from harness.release.sync_check_site import check_website_bundles
 
         check_website_bundles(root, mismatches)
 

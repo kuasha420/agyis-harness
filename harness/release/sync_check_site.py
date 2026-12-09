@@ -6,7 +6,7 @@
 """
 Website Surfaces SSOT Payload Builder & `--include-site` Bundle Validators.
 
-Standalone module (NOT imported in `harness/delivery/__init__.py`) to preserve
+Standalone module (NOT imported in `harness/release/__init__.py`) to preserve
 strictly acyclic import graph (AFF 100.0/100).
 """
 

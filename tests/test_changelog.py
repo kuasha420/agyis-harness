@@ -21,7 +21,7 @@ import unittest
 from unittest.mock import patch
 
 from harness.cli import main
-from harness.delivery.changelog import (
+from harness.release.changelog import (
     backfill_changelog,
     format_changelog_section,
     generate_changelog,
@@ -29,7 +29,7 @@ from harness.delivery.changelog import (
     parse_changelog_document,
     upsert_changelog_document,
 )
-from harness.delivery.release_notes import (
+from harness.release.release_notes import (
     CATEGORY_DOCS,
     CATEGORY_FEATURES,
     CATEGORY_FIXES,

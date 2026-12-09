@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict
 
-from harness.delivery.changelog import backfill_changelog, generate_changelog
+from harness.release.changelog import backfill_changelog, generate_changelog
 from harness.utils import theme
 
 

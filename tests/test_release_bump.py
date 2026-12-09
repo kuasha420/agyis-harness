@@ -17,13 +17,13 @@ import unittest
 from unittest.mock import patch
 
 from harness.cli import build_parser, main as cli_main
-from harness.delivery.release_bump import (
+from harness.release.release_bump import (
     apply_release_bump,
     check_release_parity,
     normalize_release_version,
     plan_release_bump,
 )
-from harness.delivery.sync_check import count_surface_inventory
+from harness.release.sync_check import count_surface_inventory
 
 
 def _write_file(base: Path, rel_path: str, content: str) -> Path:
@@ -225,7 +225,7 @@ class TestReleaseBump(unittest.TestCase):
         before_pyproject = (self.root / "pyproject.toml").read_text(encoding="utf-8")
         before_changelog = (self.root / "CHANGELOG.md").read_text(encoding="utf-8")
 
-        with patch("harness.delivery.release_bump.shutil.which", return_value=None):
+        with patch("harness.release.release_bump.shutil.which", return_value=None):
             res = apply_release_bump(self.root, "v1.1.1", apply=False, release_date="2026-11-28")
 
         self.assertTrue(res.dry_run)
@@ -275,8 +275,8 @@ class TestReleaseBump(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
         with (
-            patch("harness.delivery.release_bump.shutil.which", side_effect=lambda b: f"/usr/bin/{b}"),
-            patch("harness.delivery.release_bump.subprocess.run", side_effect=_fake_run),
+            patch("harness.release.release_bump.shutil.which", side_effect=lambda b: f"/usr/bin/{b}"),
+            patch("harness.release.release_bump.subprocess.run", side_effect=_fake_run),
         ):
             res = apply_release_bump(self.root, "1.1.1", apply=True, release_date="2026-11-28")
 
@@ -310,7 +310,7 @@ class TestReleaseBump(unittest.TestCase):
         # OG SVG & all 5 website routes updated while preserving Export schema & historical v1.0.0 HEAD
         self.assertIn("Version 1.1.1  ·  kuasha420.github.io/agyis-harness", (self.root / "website/brand/svg/og-overlay.svg").read_text(encoding="utf-8"))
         # Legacy agyis-harness.io domain also remains supported by _OG_SVG_RULE
-        from harness.delivery.release_bump import _OG_SVG_RULE
+        from harness.release.release_bump import _OG_SVG_RULE
         self.assertEqual(
             _OG_SVG_RULE[0].sub(_OG_SVG_RULE[1].format(ver="1.1.1"), "Version 1.0.0  ·  agyis-harness.io"),
             "Version 1.1.1  ·  agyis-harness.io",
@@ -341,7 +341,7 @@ class TestReleaseBump(unittest.TestCase):
             self.assertEqual((self.root / rel).read_text(encoding="utf-8"), orig_body, f"Exclusion mutated: {rel}")
 
         # Idempotency: immediate repeat --dry-run reports 0 pending text edits
-        with patch("harness.delivery.release_bump.shutil.which", return_value=None):
+        with patch("harness.release.release_bump.shutil.which", return_value=None):
             second = apply_release_bump(self.root, "1.1.1", apply=False, release_date="2026-11-28")
         self.assertFalse(second.changed, f"Unexpected non-idempotent edits: {second.changed_files}")
         self.assertEqual(second.changed_files, [])
@@ -376,8 +376,8 @@ class TestReleaseBump(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
         with (
-            patch("harness.delivery.release_bump.shutil.which", side_effect=lambda b: f"/usr/bin/{b}"),
-            patch("harness.delivery.release_bump.subprocess.run", side_effect=_fake_prerelease_run),
+            patch("harness.release.release_bump.shutil.which", side_effect=lambda b: f"/usr/bin/{b}"),
+            patch("harness.release.release_bump.subprocess.run", side_effect=_fake_prerelease_run),
         ):
             apply_release_bump(prerelease_root, "1.2.0-rc1", apply=True, release_date="2026-11-29")
 
@@ -392,7 +392,7 @@ class TestReleaseBump(unittest.TestCase):
 
     def test_graceful_skip_when_binaries_absent_and_skip_flags(self) -> None:
         _populate_rich_release_fixture(self.root)
-        with patch("harness.delivery.release_bump.shutil.which", return_value=None):
+        with patch("harness.release.release_bump.shutil.which", return_value=None):
             res_missing = apply_release_bump(self.root, "1.1.1", apply=True, release_date="2026-11-28")
         actions_missing = {a.name: a for a in res_missing.actions}
         self.assertEqual(actions_missing["uv_lock"].status, "skipped")

@@ -25,23 +25,25 @@ import threading
 import unittest
 import uuid
 
-import harness.delivery as delivery_pkg
-from harness.delivery import (
-    GIT_EXCLUDE_PATTERNS,
+import harness.crosstalk as crosstalk_pkg
+from harness.crosstalk import (
     HARD_MAX_CROSSTALK_HOPS,
     MAX_CROSSTALK_HOPS,
     archive_conversation,
-    configure_git_exclude,
     discover_conversations,
     get_conversation,
     handoff_conversation,
     inspect_conversation_steps,
     parse_crosstalk_envelope,
     read_inbound_baton,
-    resolve_project_target,
     serialize_crosstalk_envelope,
     steer_conversation,
     validate_crosstalk_guards,
+)
+from harness.delivery import (
+    GIT_EXCLUDE_PATTERNS,
+    configure_git_exclude,
+    resolve_project_target,
 )
 
 
@@ -683,7 +685,7 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
         arch = archive_conversation(new_cid, ls_address=self.ls_addr, csrf_token="ls-csrf")
         self.assertTrue(arch["success"])
         self.assertEqual(arch["status"], "archived")
-        self.assertFalse(hasattr(delivery_pkg, "delete_conversation"))
+        self.assertFalse(hasattr(crosstalk_pkg, "delete_conversation"))
 
     def test_steer_conversation_agentapi_hook_and_ls_fallback(self) -> None:
         """Verifies steer_conversation dry-run, fake agentapi subprocess, pluggable hook, and LS fallback."""
@@ -870,7 +872,7 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
 
     def test_baton_direction_role_reconciliation_and_steer_role_preservation(self) -> None:
         """Verifies direction/kind ledger tags, role_hint resolution, SessionStart race reconciliation, and steer [AGYIS-ROLE:]."""
-        from harness.delivery.crosstalk import reconcile_inbound_baton, resolve_crosstalk_role_hint
+        from harness.crosstalk.crosstalk import reconcile_inbound_baton, resolve_crosstalk_role_hint
 
         self.assertEqual(resolve_crosstalk_role_hint("coordinator"), "coordinator")
         self.assertEqual(resolve_crosstalk_role_hint("agyis_coordinator"), "coordinator")

@@ -22,7 +22,7 @@ import shutil
 import subprocess
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
-from harness.delivery.crosstalk_baton import (
+from harness.crosstalk.crosstalk_baton import (
     CROSSTALK_LEDGER_SUBDIR,
     CROSSTALK_TAG_PREFIX,
     HARD_MAX_CROSSTALK_HOPS,
@@ -38,7 +38,7 @@ from harness.delivery.crosstalk_baton import (
     validate_crosstalk_guards,
     write_handoff_ledgers,
 )
-from harness.delivery.crosstalk_db import (
+from harness.crosstalk.crosstalk_db import (
     call_conversation_service,
     call_ls_service,
     infer_surface_name,

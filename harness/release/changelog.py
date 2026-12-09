@@ -14,7 +14,7 @@ import re
 import subprocess
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from harness.delivery.release_notes import (
+from harness.release.release_notes import (
     CATEGORY_BREAKING,
     CATEGORY_DOCS,
     CATEGORY_FEATURES,

@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict
 
-from harness.delivery.release_bump import (
+from harness.release.release_bump import (
     apply_release_bump,
     check_release_parity,
     format_release_bump_report,

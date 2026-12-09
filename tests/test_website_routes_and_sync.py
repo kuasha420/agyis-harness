@@ -16,7 +16,7 @@ import unittest
 from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import urlsplit
 
-from harness.delivery import sync_check
+from harness.release import sync_check
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WEBSITE_DIR = REPO_ROOT / "website"

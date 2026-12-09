@@ -19,7 +19,7 @@ import re
 import subprocess
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from harness.delivery.release_git import (  # noqa: F401
+from harness.release.release_git import (  # noqa: F401
     DEFAULT_REPO_URL,
     SEMVER_TAG_REGEX,
     _git_tags_query,

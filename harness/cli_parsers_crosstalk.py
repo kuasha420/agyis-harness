@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from harness.delivery.crosstalk import MAX_CROSSTALK_HOPS
+from harness.crosstalk.crosstalk import MAX_CROSSTALK_HOPS
 
 
 def _add_common_query_flags(subparser: argparse.ArgumentParser) -> None:

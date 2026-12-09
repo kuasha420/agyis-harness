@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 
-from harness.delivery.sync_check import (
+from harness.release.sync_check import (
     count_surface_inventory,
     format_sync_check_report,
     run_sync_check,
@@ -204,7 +204,7 @@ class TestSyncCheckUplift(unittest.TestCase):
         self.assertIn("repo-local 'harness.cli ' reference", joined)
 
     def test_include_site_validates_manifest_overview_surfaces_and_undeclared_siblings(self) -> None:
-        from harness.delivery.sync_check_site import build_website_surfaces_payload
+        from harness.release.sync_check_site import build_website_surfaces_payload
 
         data_dir = self.root / "website" / "data"
         data_dir.mkdir(parents=True, exist_ok=True)

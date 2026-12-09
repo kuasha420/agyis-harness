@@ -19,7 +19,7 @@ import unittest
 from unittest.mock import patch
 
 from harness.cli_parsers_core import register_core_parsers
-from harness.delivery.sync_check import run_sync_check
+from harness.release.sync_check import run_sync_check
 from harness.hooks.anti_drift_hook import (
     _is_mutating_shell_command,
     check_auditor_write_block,
