@@ -31,6 +31,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from harness.gui.trajectory_catalog import build_hud_runtime_payload
 from harness.gui.trajectory_hud import (
     get_recent_conversations,
     load_conversation_trajectory,
@@ -233,8 +234,14 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if path in ("/", "/index.html"):
             try:
-                body = _load_playback_asset_bytes("playback_shell.html")
-                self._write_bytes(200, _ASSET_MIME_TYPES[".html"], body)
+                html_text = _load_playback_asset_bytes("playback_shell.html").decode("utf-8")
+                safe_json = json.dumps(build_hud_runtime_payload()).replace("</", "<\\/")
+                rendered = html_text.replace(
+                    "<!-- __AGYIS_HUD_PAYLOAD__ -->",
+                    f"<script>window.__AGYIS_HUD_PAYLOAD__ = {safe_json};</script>",
+                    1,
+                )
+                self._write_bytes(200, _ASSET_MIME_TYPES[".html"], rendered.encode("utf-8"))
             except (FileNotFoundError, OSError) as exc:
                 self._write_json(500, {"error": str(exc)})
             return

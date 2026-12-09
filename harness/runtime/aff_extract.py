@@ -481,3 +481,37 @@ def _extract_uncached_parallel(py_files: List[Path]) -> Dict[Path, Tuple[str, Di
             except OSError:
                 pass
     return {p: _extract_facts_from_file(p) for p in py_files}
+
+
+_TEST_IGNORED_DIRS = {".pytest_cache", ".mypy_cache", ".ruff_cache"}
+_JS_TEST_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
+_JS_TEST_SUFFIXES = tuple(f".test{ext}" for ext in _JS_TEST_EXTS) + tuple(f".spec{ext}" for ext in _JS_TEST_EXTS)
+
+
+def _rel_posix_for_cache(path: Path, base_root: Optional[Path]) -> str:
+    """Return a stable repo-relative POSIX path for worktree-isolated AFF cache keys."""
+    if base_root is not None:
+        try:
+            return path.relative_to(base_root).as_posix()
+        except ValueError:
+            pass
+    return path.as_posix()
+
+
+def _rehydrate_test_facts(facts: Dict[str, Any], target_path: str) -> Dict[str, Any]:
+    """Return a copy of cached test facts with smell file/file_path bound to target_path."""
+    out = dict(facts)
+    for bucket in ("hard", "warn"):
+        items = facts.get(bucket)
+        if isinstance(items, list):
+            hydrated: List[Any] = []
+            for item in items:
+                if isinstance(item, dict):
+                    copy_item = dict(item)
+                    copy_item["file"] = target_path
+                    copy_item["file_path"] = target_path
+                    hydrated.append(copy_item)
+                else:
+                    hydrated.append(item)
+            out[bucket] = hydrated
+    return out

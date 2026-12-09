@@ -41,6 +41,9 @@ from harness.runtime.aff import (
     audit_dependency_cycles,
     audit_import_boundaries,
     audit_structural_smells,
+    audit_test_fitness,
+    _collect_pkg_facts,
+    _discover_aff_test_files,
 )
 from harness.runtime.doctor import check_architectural_fitness, run_doctor
 
@@ -397,6 +400,82 @@ class TestCliAndDoctorAffIntegration(unittest.TestCase):
         self.assertIsNotNone(res)
         self.assertEqual(res["status"], "PASS")
         self.assertEqual(res["score"], 100.0)
+
+    def test_aff_test_discovery_colocated_js_ts_and_worktree_cache_isolation(self) -> None:
+        """_discover_aff_test_files finds tests/** + co-located JS/TS and isolates worktree cache paths."""
+        state_dir = self.workspace / "shared_state"
+        wt_a = self.workspace / "wt_a"
+        wt_b = self.workspace / "wt_b"
+        for wt in (wt_a, wt_b):
+            (wt / "tests").mkdir(parents=True)
+            (wt / "src" / "components").mkdir(parents=True)
+            (wt / "node_modules" / "pkg").mkdir(parents=True)
+            (wt / ".pytest_cache").mkdir(parents=True)
+            (wt / ".agents" / "artifacts").mkdir(parents=True)
+
+            (wt / "tests" / "test_smelly.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_x(self):\n        assert True\n",
+                encoding="utf-8",
+            )
+            for idx in range(5):
+                (wt / "tests" / f"test_ok_{idx}.py").write_text(
+                    f"import unittest\nclass Ok{idx}(unittest.TestCase):\n    def test_val(self):\n        self.assertEqual({idx}, {idx})\n",
+                    encoding="utf-8",
+                )
+            (wt / "src" / "components" / "widget.test.tsx").write_text(
+                "it('renders', () => { expect(1).toBe(1); });\n",
+                encoding="utf-8",
+            )
+            (wt / "src" / "util.spec.mjs").write_text(
+                "it('adds', () => { expect(2).toBe(2); });\n",
+                encoding="utf-8",
+            )
+            (wt / "src" / "helper.test.cjs").write_text(
+                "it('helps', () => { expect(3).toBe(3); });\n",
+                encoding="utf-8",
+            )
+            (wt / "node_modules" / "pkg" / "ignored.test.js").write_text("it('x', () => {});\n", encoding="utf-8")
+            (wt / ".pytest_cache" / "test_ignored.py").write_text("def test_x(): assert True\n", encoding="utf-8")
+            (wt / ".agents" / "artifacts" / "test_ignored.py").write_text("def test_x(): assert True\n", encoding="utf-8")
+
+        discovered = _discover_aff_test_files(wt_a)
+        rels = {p.relative_to(wt_a).as_posix() for p in discovered}
+        self.assertIn("tests/test_smelly.py", rels)
+        self.assertIn("src/components/widget.test.tsx", rels)
+        self.assertIn("src/util.spec.mjs", rels)
+        self.assertIn("src/helper.test.cjs", rels)
+        self.assertNotIn("node_modules/pkg/ignored.test.js", rels)
+        self.assertNotIn(".pytest_cache/test_ignored.py", rels)
+        self.assertNotIn(".agents/artifacts/test_ignored.py", rels)
+
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_dir)}, clear=False):
+            rep_a = audit_test_fitness(wt_a)
+            self.assertEqual(rep_a["scanned_files"], 9)
+            self.assertEqual(rep_a["scanned_tests"], 9)
+            self.assertGreaterEqual(rep_a["total_assertions"], 8)
+            cache_file = state_dir / "aff_test_facts_v1.json"
+            self.assertTrue(cache_file.is_file())
+            cached = json.loads(cache_file.read_text(encoding="utf-8"))
+            self.assertTrue(all(":" in k and isinstance(v, dict) for k, v in cached.items()))
+            self.assertNotIn(str(wt_a), cache_file.read_text(encoding="utf-8"))
+
+            rep_b = audit_test_fitness(wt_b)
+            all_findings = rep_b["hard_rejections"] + rep_b["warnings"]
+            self.assertTrue(all_findings)
+            for item in all_findings:
+                self.assertTrue(item["file"].startswith(str(wt_b)))
+                self.assertTrue(item["file_path"].startswith(str(wt_b)))
+                self.assertNotIn(str(wt_a), item["file"])
+
+            pkg_files = []
+            (wt_a / "pkg").mkdir()
+            for i in range(16):
+                pf = wt_a / "pkg" / f"m{i}.py"
+                pf.write_text(f"VAL = {i}\n", encoding="utf-8")
+                pkg_files.append(pf)
+            _collect_pkg_facts(pkg_files, workspace_root=wt_a)
+            pkg_cache = json.loads((state_dir / "aff_facts_v1.json").read_text(encoding="utf-8"))
+            self.assertTrue(any(k.startswith("pkg/m0.py:") for k in pkg_cache.keys()))
 
         # None workspace returns None
         self.assertIsNone(check_architectural_fitness(None))

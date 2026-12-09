@@ -39,6 +39,7 @@ agyis doctor --cua
   - Opt out of Wayland mode via `"CUA_DRIVER_RS_ENABLE_WAYLAND": "0"`, or opt out of the browser grant via `"AGYIS_CUA_EXISTING_PROFILE_GRANT": "0"` in `mcp_config.json` `env` (both preserved by `--heal`).
   - **Security Boundary**: `--grant existing-profile` permits loopback CDP access to live browser cookies/sessions on a trusted workstation; restart the MCP client/server after healing.
   - Note: KWin and compositors without `foreign-toplevel` refuse unsafe global foreground pointer dispatch on native Wayland; prefer AT-SPI semantic actions (`invoke_menu`, `set_value`, element-token `click`) or XWayland for foreground input.
+  - On KDE/KWin Wayland, run `cua-driver kwin-capture on` (installs `~/.local/share/applications/ai.cua.driver.desktop`) for exact KWin window discovery and Chrome `window_id` binding.
 - **macOS (14+)**: Grant Accessibility and Screen Recording TCC permissions (`cua-driver permissions grant` if prompts were dismissed).
 - **Windows**: Ensure background driver autostart is active (`cua-driver autostart kick`).
 

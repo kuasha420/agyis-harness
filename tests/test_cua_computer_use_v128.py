@@ -24,6 +24,7 @@ from harness.runtime.tool_checks_cua import (
     CUA_WAYLAND_ENV_KEY,
     check_cua_display_prerequisites,
     check_cua_tooling,
+    check_kde_kwin_capture,
     check_linux_browser_wrapper,
     configure_cua_mcp_server,
     format_cua_doctor_lines,
@@ -422,6 +423,61 @@ class TestCuaToolChecks(unittest.TestCase):
             self.assertIn("[PASS] CUA Computer-Use", lines[0])
             self.assertIn("[INFO] CUA Browser Wrapper", lines[1])
             self.assertIn(str(wrapper), lines[1])
+
+    def test_check_kde_kwin_capture_and_doctor_lines(self) -> None:
+        non_linux = check_kde_kwin_capture(os_family="darwin")
+        self.assertFalse(non_linux["applicable"])
+        self.assertIsNone(non_linux["hint"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            desktop_file = Path(tmp) / "ai.cua.driver.desktop"
+            with patch.dict(
+                os.environ,
+                {"XDG_CURRENT_DESKTOP": "KDE", "WAYLAND_DISPLAY": "wayland-0", "XDG_SESSION_TYPE": "wayland"},
+                clear=False,
+            ):
+                missing = check_kde_kwin_capture(os_family="linux", is_wayland=True, desktop_entry_path=desktop_file)
+                self.assertTrue(missing["applicable"])
+                self.assertTrue(missing["is_kde"])
+                self.assertTrue(missing["is_wayland"])
+                self.assertFalse(missing["desktop_entry_present"])
+                self.assertIn("cua-driver kwin-capture on", missing["hint"] or "")
+
+                lines = format_cua_doctor_lines({
+                    "status": "ok",
+                    "details": "cua-driver 0.73.1 (/usr/bin/cua-driver) | MCP: Configured",
+                    "kde_kwin_capture": missing,
+                })
+                self.assertEqual(len(lines), 2)
+                self.assertIn("[PASS] CUA Computer-Use", lines[0])
+                self.assertIn("[INFO] CUA KWin Capture", lines[1])
+                self.assertIn("cua-driver kwin-capture on", lines[1])
+
+                desktop_file.write_text("[Desktop Entry]\nName=Cua Driver\n", encoding="utf-8")
+                present = check_kde_kwin_capture(os_family="linux", is_wayland=True, desktop_entry_path=desktop_file)
+                self.assertTrue(present["desktop_entry_present"])
+                self.assertIsNone(present["hint"])
+                lines_present = format_cua_doctor_lines({
+                    "status": "ok",
+                    "details": "cua-driver 0.73.1 (/usr/bin/cua-driver) | MCP: Configured",
+                    "kde_kwin_capture": present,
+                })
+                self.assertEqual(len(lines_present), 1)
+
+                cfg = Path(tmp) / "mcp_config.json"
+                cfg.write_text(
+                    json.dumps({"mcpServers": {"cua-driver": {"command": "/usr/bin/cua-driver", "args": ["mcp"]}}}),
+                    encoding="utf-8",
+                )
+                proc_ok = MagicMock(stdout="cua-driver 0.73.1\n", stderr="")
+                with (
+                    patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value="/usr/bin/cua-driver"),
+                    patch("harness.runtime.tool_checks_cua.subprocess.run", return_value=proc_ok),
+                    patch("harness.runtime.tool_checks_cua.Path.home", return_value=Path(tmp)),
+                ):
+                    cua_res = check_cua_tooling(cua=True, mcp_config_path=cfg)
+                    self.assertTrue(cua_res["kde_kwin_capture"]["applicable"])
+                    self.assertTrue(any("kwin-capture" in h for h in cua_res["prerequisites"]["hints"]))
 
 
 class TestCuaMcpNormalizerGuards(unittest.TestCase):

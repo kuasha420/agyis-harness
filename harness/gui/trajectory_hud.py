@@ -24,6 +24,7 @@ from harness.gui.trajectory_catalog import (  # noqa: F401
     _TC_TYPE_NEEDLES,
     _TOOL_CATEGORY_SPEC,
     atc_context_layout,
+    build_hud_runtime_payload,
     estimate_tokens,
     xtc_segment_width,
     ytc_layout_pass,
@@ -751,15 +752,6 @@ def build_trajectory_hud_script(
         "isToggle": toggle,
         "connectRpcPort": connect_rpc_port,
         "connectRpcUrl": connect_rpc_url,
-        "defaultContextWindowTokens": DEFAULT_CONTEXT_WINDOW_TOKENS,
-        "modelContextWindowRules": [
-            {"tokens": window_tokens, "tags": list(tags)}
-            for window_tokens, tags in MODEL_CONTEXT_WINDOW_RULES
-        ],
-        "v234ToolMap": {
-            needle: ctype
-            for needle, ctype in _TC_TYPE_NEEDLES
-            if needle != "subagent"
-        },
+        **build_hud_runtime_payload(),
     }
     return _load_hud_template().replace("const __PAYLOAD__ = null;", f"const __PAYLOAD__ = {json.dumps(payload)};", 1)

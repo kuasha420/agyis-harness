@@ -31,9 +31,14 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from harness.utils.state import atomic_write_json, get_state_dir
 
 from .aff_extract import (
+    _JS_TEST_EXTS,
+    _JS_TEST_SUFFIXES,
+    _TEST_IGNORED_DIRS,
     _extract_js_cache_smells,
     _extract_uncached_parallel,
     _is_exempt_file,
+    _rehydrate_test_facts,
+    _rel_posix_for_cache,
 )
 from .aff_models import (
     ArchitecturalFitnessReport,
@@ -168,11 +173,22 @@ def _matches_forbidden_target(imported: str, forbidden_target: str) -> bool:
     return bool(norm) and (imported == norm or imported.startswith(f"{norm}."))
 
 
-def _collect_pkg_facts(py_files: List[Path], parsed_cache: Optional[Dict[Path, Any]] = None) -> Dict[Path, Dict[str, Any]]:
+def _collect_pkg_facts(
+    py_files: List[Path],
+    parsed_cache: Optional[Dict[Path, Any]] = None,
+    workspace_root: Optional[Path] = None,
+) -> Dict[Path, Dict[str, Any]]:
     """Collects per-file structural facts using in-memory cache + bounded blake2b disk cache."""
     facts_by_file: Dict[Path, Dict[str, Any]] = {}
     if not py_files:
         return facts_by_file
+
+    base_root = workspace_root.resolve() if workspace_root is not None else _find_git_root(py_files[0].resolve().parent)
+    if base_root is None and len(py_files) > 1:  # agyis: no-mutant
+        try:
+            base_root = Path(os.path.commonpath([str(p.resolve().parent) for p in py_files]))
+        except ValueError:
+            base_root = None
 
     cache_file = get_state_dir() / f"aff_facts_v{_AFF_CACHE_VERSION}.json"
     disk_cache: Dict[str, Dict[str, Any]] = {}
@@ -190,14 +206,17 @@ def _collect_pkg_facts(py_files: List[Path], parsed_cache: Optional[Dict[Path, A
             disk_cache = {}
 
     misses: List[Path] = []
+    rel_by_path: Dict[Path, str] = {}
     for p in py_files:
+        rel_by_path[p] = _rel_posix_for_cache(p.resolve(), base_root)
         if parsed_cache is not None and isinstance(parsed_cache.get(p), dict):
             facts_by_file[p] = parsed_cache[p]
             continue
         if disk_cache:
             try:
                 dg = hashlib.blake2b(p.read_bytes(), digest_size=16).hexdigest()
-                entry = disk_cache.get(dg)
+                cache_key = f"{rel_by_path[p]}:{dg}"
+                entry = disk_cache.get(cache_key)
                 if isinstance(entry, dict):
                     facts_by_file[p] = entry
                     if parsed_cache is not None:
@@ -219,9 +238,10 @@ def _collect_pkg_facts(py_files: List[Path], parsed_cache: Optional[Dict[Path, A
                     parsed_cache.clear()
                 parsed_cache[p] = facts
             if dg and len(py_files) >= 16:
-                while dg not in disk_cache and len(disk_cache) >= MAX_AFF_DISK_CACHE:
+                cache_key = f"{rel_by_path.get(p, _rel_posix_for_cache(p.resolve(), base_root))}:{dg}"
+                while cache_key not in disk_cache and len(disk_cache) >= MAX_AFF_DISK_CACHE:
                     disk_cache.pop(next(iter(disk_cache)))
-                disk_cache[dg] = facts
+                disk_cache[cache_key] = facts
                 updated_disk = True
         if updated_disk:
             try:
@@ -472,7 +492,7 @@ def audit_import_boundaries(
     for sdir in scan_dirs:
         py_files_set.update(_discover_workspace_files(sdir)[0])
     py_files = sorted(py_files_set)
-    facts_by_file = _collect_pkg_facts(py_files, parsed_cache=parsed_cache)
+    facts_by_file = _collect_pkg_facts(py_files, parsed_cache=parsed_cache, workspace_root=root_path)
     return _evaluate_boundaries(root_path, py_files, facts_by_file, active_rules)
 
 
@@ -483,7 +503,7 @@ def audit_dependency_cycles(
     root_path = Path(root_dir).resolve()
     pkg_dir = root_path / target_pkg if (root_path / target_pkg).is_dir() else root_path
     py_files, _ = _discover_workspace_files(pkg_dir)
-    return _evaluate_cycles(root_path, py_files, _collect_pkg_facts(py_files, parsed_cache=parsed_cache))
+    return _evaluate_cycles(root_path, py_files, _collect_pkg_facts(py_files, parsed_cache=parsed_cache, workspace_root=root_path))
 
 
 def audit_structural_smells(
@@ -493,7 +513,7 @@ def audit_structural_smells(
     root_path = Path(root_dir).resolve()
     pkg_dir = root_path / target_pkg if (root_path / target_pkg).is_dir() else root_path
     py_files, js_files = _discover_workspace_files(pkg_dir)
-    return _evaluate_smells(root_path, py_files, js_files, _collect_pkg_facts(py_files, parsed_cache=parsed_cache))
+    return _evaluate_smells(root_path, py_files, js_files, _collect_pkg_facts(py_files, parsed_cache=parsed_cache, workspace_root=root_path))
 
 
 def audit_architectural_fitness(
@@ -507,7 +527,7 @@ def audit_architectural_fitness(
     active_rules = rules if rules is not None else DEFAULT_BOUNDARY_RULES
 
     parsed_cache: Dict[Path, Any] = {}
-    facts_by_file = _collect_pkg_facts(py_files, parsed_cache=parsed_cache)
+    facts_by_file = _collect_pkg_facts(py_files, parsed_cache=parsed_cache, workspace_root=root)
     if rules is None and target_pkg == "harness" and (root / "harness").is_dir():
         boundary_defects = _evaluate_boundaries(root, py_files, facts_by_file, active_rules)
     else:
@@ -595,7 +615,7 @@ def _extract_test_file_facts(tf: Path) -> Tuple[Path, str, Dict[str, Any]]:
                     assertion_count += 1
             elif isinstance(node, ast.Attribute) and node.attr == "return_value":
                 mock_count += 1
-    elif ext in {".ts", ".tsx", ".js", ".jsx"}:
+    elif ext in _JS_TEST_EXTS:
         scanner = TSJSTestSmellScanner(str(tf), content)
         smells, exemptions, tests_count = scanner.scan()
         exemptions_count = len(exemptions)
@@ -615,21 +635,29 @@ def _extract_test_file_facts(tf: Path) -> Tuple[Path, str, Dict[str, Any]]:
 
 
 def _discover_aff_test_files(root: Path) -> List[Path]:
-    """Discover bounded workspace test files while respecting AFF ignored dirs and .gitignore."""
-    scan_root = root / "tests" if (root / "tests").is_dir() else root
-    effective_ignored = IGNORED_DIRS | _EXTRA_IGNORED_DIRS
+    """Discover bounded workspace Python and co-located JS/TS test files while pruning ignored dirs."""
+    effective_ignored = IGNORED_DIRS | _EXTRA_IGNORED_DIRS | _TEST_IGNORED_DIRS
     found: List[Path] = []
-    for cur_root, dirs, files in os.walk(scan_root):
-        dirs[:] = [d for d in dirs if d not in effective_ignored and not d.startswith(".")]
+    for cur_root, dirs, files in os.walk(root):
         rp = Path(cur_root)
-        for fname in files:
+        try:
+            rel_dir_posix = rp.relative_to(root).as_posix()
+        except ValueError:
+            rel_dir_posix = ""
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in effective_ignored
+            and not d.startswith(".")
+            and not (rel_dir_posix == ".agents" and d == "artifacts")
+        )
+        in_tests_dir = rel_dir_posix == "tests" or rel_dir_posix.startswith("tests/")
+        for fname in sorted(files):
             low = fname.lower()
             if low.endswith(".py"):
-                if low.startswith("test_") or low.endswith("_test.py"):
+                if low.startswith("test_") or low.endswith("_test.py") or (in_tests_dir and low != "__init__.py"):
                     found.append(rp / fname)
-            elif low.endswith((".ts", ".tsx", ".js", ".jsx")):
-                if ".test." in low or ".spec." in low or low.startswith("test_"):
-                    found.append(rp / fname)
+            elif low.endswith(_JS_TEST_SUFFIXES):
+                found.append(rp / fname)
     if found:
         found = filter_gitignored_paths(root, found)
     found.sort()
@@ -659,13 +687,17 @@ def audit_test_fitness(workspace_root: Optional[Path] = None) -> Dict[str, Any]:
 
     facts_by_file: Dict[Path, Dict[str, Any]] = {}
     misses: List[Path] = []
+    rel_by_tf: Dict[Path, str] = {}
     for tf in test_files:
+        rel_posix = _rel_posix_for_cache(tf, root)
+        rel_by_tf[tf] = rel_posix
         if disk_cache:
             try:
                 dg = hashlib.blake2b(tf.read_bytes(), digest_size=16).hexdigest()
-                entry = disk_cache.get(dg)
+                cache_key = f"{rel_posix}:{dg}"
+                entry = disk_cache.get(cache_key)
                 if isinstance(entry, dict):
-                    facts_by_file[tf] = entry
+                    facts_by_file[tf] = _rehydrate_test_facts(entry, str(tf))
                     continue
             except OSError:
                 pass
@@ -681,9 +713,11 @@ def audit_test_fitness(workspace_root: Optional[Path] = None) -> Dict[str, Any]:
         for tf, dg, facts in extracted:
             facts_by_file[tf] = facts
             if dg and len(test_files) >= 8:
-                while dg not in disk_cache and len(disk_cache) >= MAX_AFF_DISK_CACHE:
+                rel_posix = rel_by_tf.get(tf) or _rel_posix_for_cache(tf, root)
+                cache_key = f"{rel_posix}:{dg}"
+                while cache_key not in disk_cache and len(disk_cache) >= MAX_AFF_DISK_CACHE:
                     disk_cache.pop(next(iter(disk_cache)))
-                disk_cache[dg] = facts
+                disk_cache[cache_key] = _rehydrate_test_facts(facts, rel_posix)
                 updated_cache = True
         if updated_cache:
             try:

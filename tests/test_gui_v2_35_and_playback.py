@@ -408,6 +408,32 @@ function runCtx(setupFn, scripts) {
         self.assertIn("1,200 tok", out["statusText"])
         self.assertEqual(out["convoId"], "pb-1")
 
+    def test_playback_shell_html_embeds_runtime_payload_parity(self) -> None:
+        expected = trajectory_catalog.build_hud_runtime_payload()
+        self.assertIn("defaultContextWindowTokens", expected)
+        self.assertIn("modelContextWindowRules", expected)
+        self.assertIn("v234ToolMap", expected)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = Path(tmp)
+            port = _free_port()
+            srv = start_trajectory_server(host="127.0.0.1", port=port, brain_dir=brain, poll_interval=0.05)
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    html = resp.read().decode("utf-8")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+        marker = "<script>window.__AGYIS_HUD_PAYLOAD__ = "
+        rpc_tag = '<script src="/assets/hud_rpc.js"></script>'
+        self.assertIn(marker, html)
+        self.assertIn(rpc_tag, html)
+        self.assertLess(html.index(marker), html.index(rpc_tag))
+        raw_json = html.split(marker, 1)[1].split(";</script>", 1)[0].replace("<\\/", "</")
+        self.assertEqual(json.loads(raw_json), expected)
+
     def test_checkpoint_overflow_clamping_hud_and_extractor(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             brain = Path(tmp)
