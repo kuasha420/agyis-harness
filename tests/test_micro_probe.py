@@ -615,6 +615,57 @@ class TestMicroProbeUnit(unittest.TestCase):
             self.assertIn('badge = "🚀🔥" if n != 1 else "plain"', cmp_mutants[0].mutated_source)
             ast.parse(cmp_mutants[0].mutated_source)
 
+    def test_comodified_test_file_fallback_in_run_micro_mutation(self) -> None:
+        """Asserts run_micro_mutation uses co-modified test files when discovery falls back."""
+        from harness.discovery import ResolvedTests
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "pkg").mkdir()
+            (root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+            (root / "pkg" / "calc.py").write_text(
+                "def is_positive(n: int) -> bool:\n    return n > 0\n",
+                encoding="utf-8",
+            )
+            (root / "tests").mkdir()
+            (root / "tests" / "test_custom_behavior.py").write_text(
+                "import unittest\nfrom pkg.calc import is_positive\n\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_pos(self):\n"
+                "        self.assertTrue(is_positive(1))\n"
+                "        self.assertFalse(is_positive(0))\n",
+                encoding="utf-8",
+            )
+            diff_text = (
+                "diff --git a/pkg/calc.py b/pkg/calc.py\n"
+                "--- a/pkg/calc.py\n"
+                "+++ b/pkg/calc.py\n"
+                "@@ -1,2 +1,2 @@\n"
+                " def is_positive(n: int) -> bool:\n"
+                "+    return n > 0\n"
+                "diff --git a/tests/test_custom_behavior.py b/tests/test_custom_behavior.py\n"
+                "--- a/tests/test_custom_behavior.py\n"
+                "+++ b/tests/test_custom_behavior.py\n"
+                "@@ -1,0 +1,1 @@\n"
+                "+import unittest\n"
+            )
+            empty_res = ResolvedTests(
+                runner_cmd="",
+                test_files=[],
+                source_files=["pkg/calc.py"],
+                tier=0,
+                tier_name="empty",
+                scope="diff",
+                is_empty=True,
+            )
+            with patch("harness.mutation.micro_probe.resolve_affected_tests", return_value=empty_res):
+                res = run_micro_mutation(
+                    target_diff=diff_text,
+                    config=MutationConfig(repo_root=root, max_mutants_total=4),
+                )
+            self.assertEqual(res.exit_code, 0)
+            self.assertGreater(res.killed_mutants, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

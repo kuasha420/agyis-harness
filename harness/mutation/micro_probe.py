@@ -22,14 +22,19 @@ from __future__ import annotations
 import ast
 import math
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 from typing import Dict, List, Optional, Set, Tuple
 
 from harness.discovery import (
+    ResolvedTests,
     inject_non_interactive_guards,
+    is_test_file_path,
     resolve_affected_tests,
 )
+from harness.discovery_py_imports import find_python_tests_importing_modules
+from harness.discovery_subpkg import resolve_python_test_cmd
 from harness.mutation.sampling import (
     compute_mutable_diff_hashes,
     stratified_sample_mutants,
@@ -71,6 +76,7 @@ from harness.mutation.probe_operators import (
     extract_diff_mutation_candidates,
     generate_function_mutants,
     has_no_mutant_pragma,
+    inject_mutation_failfast,
     is_arid_line,
     is_test_file,
     mutate_python_source,
@@ -322,6 +328,15 @@ def run_micro_mutation(
 
     diff_hash, file_hashes = compute_mutable_diff_hashes(candidates)
 
+    co_modified_py_tests: List[Path] = []
+    for raw_line in diff_text.splitlines():
+        if raw_line.startswith("+++ b/"):
+            cand_rel = raw_line[6:].strip()
+            if cand_rel.endswith(".py") and is_test_file_path(cand_rel):  # agyis: no-mutant equivalent filter; find_python_tests_importing_modules only scans test_*.py
+                cand_abs = repo_root / cand_rel
+                if cand_abs.is_file() and cand_abs not in co_modified_py_tests:  # agyis: no-mutant equivalent dedup guard; find_python_tests_importing_modules deduplicates paths
+                    co_modified_py_tests.append(cand_abs)
+
     # 4. Group by file
     by_file: Dict[str, List[MutationCandidate]] = {}
     for c in candidates:
@@ -532,6 +547,20 @@ def run_micro_mutation(
             modified_files=[rel_path],
             mode="diff",
         )
+        if (resolved.is_empty or getattr(resolved, "tier_name", None) == "fallback") and co_modified_py_tests and rel_path.endswith((".py", ".pyi")):  # agyis: no-mutant optimization guard; co_matched is empty when co_modified_py_tests is empty or non-py
+            co_matched = find_python_tests_importing_modules(
+                repo_root, [rel_path], test_paths=co_modified_py_tests
+            )
+            if co_matched:
+                quoted = " ".join(shlex.quote(t) for t in co_matched)
+                resolved = ResolvedTests(
+                    runner_cmd=resolve_python_test_cmd(repo_root, quoted),
+                    test_files=co_matched,
+                    source_files=[rel_path],
+                    tier=2,
+                    tier_name="structural",
+                    scope="diff",
+                )
         if resolved.is_empty:
             survived_mutants.append(SurvivingMutant(
                 file_path=rel_path,
@@ -572,7 +601,8 @@ def run_micro_mutation(
             if cfg.verbose:
                 sys.stderr.write(f"[*] Mutating {rel_path}:{pm.line_number} ({pm.operator})\n")
             try:
-                proc = run_targeted_test_cmd(clean_cmd, guarded_env, exec_cwd, timeout=mutant_timeout)
+                mutant_cmd = inject_mutation_failfast(clean_cmd)
+                proc = run_targeted_test_cmd(mutant_cmd, guarded_env, exec_cwd, timeout=mutant_timeout)
                 if proc.returncode in _RUNNER_ERROR_EXIT_CODES:
                     errors.append(f"Test runner error (exit {proc.returncode}) for {rel_path}:{pm.line_number}")
                 elif proc.returncode != 0:

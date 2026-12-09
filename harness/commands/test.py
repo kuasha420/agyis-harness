@@ -41,27 +41,40 @@ def _record_verification_all(
     tier: str = "full",
     mutation_receipt: Optional[Dict[str, Any]] = None,
 ) -> None:
+    from harness.hooks.fence_state import (
+        _has_explicit_state_override,
+        _iter_bridge_state_dirs,
+        save_repo_mutation_receipt,
+    )
+
+    if tier == "mutation":
+        save_repo_mutation_receipt(Path.cwd(), mutation_receipt if success else None)
+
     kwargs: Dict[str, Any] = {"success": success, "tier": tier}
     if mutation_receipt is not None:
         kwargs["mutation_receipt"] = mutation_receipt
-    try:
-        completion_fence_hook.record_verification(**kwargs)
-    except TypeError:
+
+    def _call_record(extra: Dict[str, Any]) -> None:
         try:
-            completion_fence_hook.record_verification(success=success, tier=tier)
+            completion_fence_hook.record_verification(**kwargs, **extra)
         except TypeError:
-            completion_fence_hook.record_verification(success=success)
-    state_dir = completion_fence_hook.get_state_dir()
-    if state_dir.exists():
-        for sf in state_dir.glob("verification_state_*.json"):
-            cid = sf.stem.replace("verification_state_", "")
             try:
-                completion_fence_hook.record_verification(**kwargs, conv_id=cid)
+                completion_fence_hook.record_verification(success=success, tier=tier, **extra)
             except TypeError:
                 try:
-                    completion_fence_hook.record_verification(success=success, tier=tier, conv_id=cid)
+                    completion_fence_hook.record_verification(success=success, **extra)
                 except TypeError:
-                    completion_fence_hook.record_verification(success=success, conv_id=cid)
+                    completion_fence_hook.record_verification(success=success)
+
+    primary_dir = completion_fence_hook.get_state_dir()
+    explicit_override = _has_explicit_state_override(None)
+    for idx, sd in enumerate(_iter_bridge_state_dirs(primary_dir, explicit_override)):
+        dir_extra: Dict[str, Any] = {} if idx == 0 else {"state_dir": sd}
+        _call_record(dir_extra)
+        if sd.exists():
+            for sf in sd.glob("verification_state_*.json"):
+                cid = sf.stem.replace("verification_state_", "")
+                _call_record({"conv_id": cid, **dir_extra})
 
 
 def _is_agyis_source_repo(cwd: Path) -> bool:
@@ -377,6 +390,7 @@ def cmd_test(args: argparse.Namespace) -> int:
         receipt: Optional[Dict[str, Any]] = None
         if passed:
             receipt = {
+                "passed": True,
                 "scope": result.scope,
                 "diff_hash": result.diff_hash,
                 "file_hashes": result.file_hashes,

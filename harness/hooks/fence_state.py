@@ -10,12 +10,13 @@ Verification State Lifecycle & Brain Directory Resolution for Completion Fence H
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
-from typing import Optional
+from typing import List, Optional
 
 from harness.hooks.fence_classifiers import (
     DECLARATIVE_SPEC_EXTENSIONS,
@@ -41,6 +42,103 @@ def _resolve_state_dir(state_dir: Path | None) -> Path:
         if callable(facade_fn) and facade_fn is not _ORIG_GET_STATE_DIR:
             return Path(facade_fn())
     return Path(get_state_dir())
+
+
+def _has_explicit_state_override(state_dir: Path | None = None) -> bool:
+    """Return True when state_dir is explicitly pinned via arg, env var, or test monkeypatch."""
+    if state_dir is not None:
+        return True
+    if (os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR") or "").strip():
+        return True
+    if get_state_dir is not _ORIG_GET_STATE_DIR:
+        return True
+    facade = sys.modules.get("harness.hooks.completion_fence_hook")
+    if facade is not None:
+        facade_fn = getattr(facade, "get_state_dir", None)
+        if callable(facade_fn) and facade_fn is not _ORIG_GET_STATE_DIR:
+            return True
+    return False
+
+
+def _repo_receipt_filename(repo_root: Path | str) -> str:
+    """Return the deterministic repo-scoped mutation receipt filename."""
+    digest = hashlib.sha256(str(Path(repo_root).resolve()).encode()).hexdigest()[:16]
+    return f"mutation_receipt_{digest}.json"
+
+
+def _iter_bridge_state_dirs(primary_dir: Path, explicit_override: bool) -> List[Path]:
+    """Return deduplicated state dirs to bridge repo-scoped receipts across PLUGIN_DATA / /tmp."""
+    if explicit_override:
+        return [primary_dir]
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    candidates = [
+        primary_dir,
+        Path.home() / ".gemini" / "antigravity" / "plugin_data" / "agyis-harness" / "state",
+        Path(f"/tmp/agyis_harness_state_{uid}"),
+    ]
+    result: List[Path] = []
+    seen: set[Path] = set()
+    for idx, cand in enumerate(candidates):
+        if idx > 0 and not cand.is_dir():
+            continue
+        try:
+            resolved = cand.resolve()
+        except OSError:
+            resolved = Path(os.path.abspath(str(cand)))
+        if resolved not in seen:
+            seen.add(resolved)
+            result.append(cand)
+    return result
+
+
+def save_repo_mutation_receipt(
+    repo_root: Path | str,
+    receipt: Optional[dict],
+    state_dir: Path | None = None,
+) -> None:
+    """Persist or clear a repo-scoped mutation receipt across bridged state directories."""
+    from harness.utils.state import atomic_write_json
+
+    primary_dir = _resolve_state_dir(state_dir)
+    explicit_override = _has_explicit_state_override(state_dir)
+    fname = _repo_receipt_filename(repo_root)
+    for target_dir in _iter_bridge_state_dirs(primary_dir, explicit_override):
+        receipt_path = target_dir / fname
+        if isinstance(receipt, dict):
+            try:
+                atomic_write_json(receipt_path, receipt, indent=2)
+            except OSError:
+                try:
+                    receipt_path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+                except OSError:
+                    pass
+        else:
+            try:
+                if receipt_path.exists():
+                    receipt_path.unlink()
+            except OSError:
+                pass
+
+
+def load_repo_mutation_receipt(
+    repo_root: Path | str,
+    state_dir: Path | None = None,
+) -> Optional[dict]:
+    """Load a repo-scoped mutation receipt from bridged state directories, if present."""
+    primary_dir = _resolve_state_dir(state_dir)
+    explicit_override = _has_explicit_state_override(state_dir)
+    fname = _repo_receipt_filename(repo_root)
+    for target_dir in _iter_bridge_state_dirs(primary_dir, explicit_override):
+        receipt_path = target_dir / fname
+        if not receipt_path.is_file():
+            continue
+        try:
+            data = json.loads(receipt_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except (OSError, json.JSONDecodeError, ValueError):
+            continue
+    return None
 
 
 def get_state_file(conv_id: str = "default", state_dir: Path | None = None) -> Path:

@@ -27,6 +27,7 @@ from harness.mutation.probe_operators import (
     clear_backup,
     flip_bool_op,
     has_no_mutant_pragma,
+    inject_mutation_failfast,
     invert_compare_op,
     is_arid_line,
     is_test_file,
@@ -564,7 +565,8 @@ def run_micro_mutation_probe(
         register_backup(safe_path, original_content)
         try:
             safe_path.write_text(mutant.mutated_source, encoding="utf-8")
-            res = run_targeted_test_cmd(clean_cmd, guarded_env, exec_cwd, timeout=mutant_timeout)
+            mutant_cmd = inject_mutation_failfast(clean_cmd)
+            res = run_targeted_test_cmd(mutant_cmd, guarded_env, exec_cwd, timeout=mutant_timeout)
             if res.returncode in _RUNNER_ERROR_EXIT_CODES:
                 mutant.status = "error"
                 mutant.error_message = f"Test runner exited with command error code {res.returncode}"

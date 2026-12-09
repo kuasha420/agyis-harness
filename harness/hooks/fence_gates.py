@@ -32,7 +32,7 @@ from harness.hooks.fence_dispatch import (
     _has_dispatched_subagents,
     _resolve_isolated_native_dirs,
 )
-from harness.hooks.fence_state import clear_spec_dirty, get_brain_dir, load_state, save_state
+from harness.hooks.fence_state import clear_spec_dirty, get_brain_dir, load_repo_mutation_receipt, load_state, save_state
 from harness.hooks.fence_tasks import _resolve_transcript_path, resolve_turn_id, sync_background_tasks
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.role_pinning import has_parent_conversation
@@ -115,6 +115,7 @@ def evaluate_commit_gate(
     session_has_code: Optional[bool] = None,
     payload: Optional[dict] = None,
     cmd: str = "",
+    state_dir: Path | None = None,
 ) -> Optional[dict]:
     """Canonical commit/PR verification gate shared by PreToolUse and Stop evaluators."""
     if not (is_commit_or_pr_command(cmd) or (payload and payload.get("gate_type") == "commit")):
@@ -180,16 +181,26 @@ def evaluate_commit_gate(
                 return None
 
             staged_diff_hash, staged_file_hashes = compute_mutable_diff_hashes(staged_cands)
-            receipt = state.get("mutation_receipt")
             mutation_verified = bool(state.get("mutation_verified", False))
-            if isinstance(receipt, dict):
-                receipt_file_hashes = receipt.get("file_hashes")
-                receipt_ok = (receipt.get("diff_hash") == staged_diff_hash) or (
+            state_receipt = state.get("mutation_receipt")
+            repo_receipt = load_repo_mutation_receipt(repo_root, state_dir=state_dir)
+
+            def _receipt_matches(rcpt: object) -> bool:
+                if not isinstance(rcpt, dict) or not bool(rcpt.get("passed", True)):
+                    return False
+                rcpt_file_hashes = rcpt.get("file_hashes")
+                return (rcpt.get("diff_hash") == staged_diff_hash) or (
                     bool(staged_file_hashes)
-                    and isinstance(receipt_file_hashes, dict)
-                    and all(receipt_file_hashes.get(k) == v for k, v in staged_file_hashes.items())
+                    and isinstance(rcpt_file_hashes, dict)
+                    and all(rcpt_file_hashes.get(k) == v for k, v in staged_file_hashes.items())
                 )
-                mutation_ok = mutation_verified and receipt_ok
+
+            if _receipt_matches(repo_receipt):
+                mutation_ok = True
+            elif isinstance(state_receipt, dict):
+                mutation_ok = mutation_verified and _receipt_matches(state_receipt)
+            elif isinstance(repo_receipt, dict):
+                mutation_ok = False
             else:
                 mutation_ok = mutation_verified
 

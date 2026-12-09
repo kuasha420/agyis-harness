@@ -190,7 +190,7 @@ def _handle_pre_tool_commit_gate(cmd: str, payload: dict, conv_id: str, state_di
         sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     effective_cwd = cwd if cwd is not None else state.get("cwd")
-    gate_res = evaluate_commit_gate(state=state, effective_cwd=effective_cwd, payload=payload, cmd=cmd)
+    gate_res = evaluate_commit_gate(state=state, effective_cwd=effective_cwd, payload=payload, cmd=cmd, state_dir=state_dir)
     if gate_res is not None:
         return gate_res
     if is_commit_or_pr_command(cmd):

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import difflib
 from pathlib import Path
 import re
+import shlex
 from typing import Any, Dict, List, Optional, Tuple
 
 from harness.utils import theme
@@ -83,6 +84,7 @@ __all__ = [
     "flip_bool_op",
     "generate_function_mutants",
     "has_no_mutant_pragma",
+    "inject_mutation_failfast",
     "invert_compare_op",
     "is_arid_line",
     "is_test_file",
@@ -575,6 +577,44 @@ def mutate_token_source(code: str, lang: str = "ts") -> Tuple[str, str]:
                     return mutated, "void_statement_delete"
 
     return code, ""
+
+
+def inject_mutation_failfast(cmd: str) -> str:
+    """Append runner-native fail-fast flags to a mutant test command."""
+    stripped = (cmd or "").strip()
+    if not stripped:
+        return cmd
+    try:
+        tokens = shlex.split(stripped)
+    except ValueError:
+        tokens = stripped.split()
+    if not tokens:
+        return cmd
+
+    basenames = [Path(t).name.lower() for t in tokens]
+
+    is_pytest = (
+        any(b in ("pytest", "pytest.exe") for b in basenames)
+        or ("-m" in tokens and "pytest" in tokens)
+    )
+    if is_pytest:
+        if any(t in ("-x", "--exitfirst") or t == "--maxfail" or t.startswith("--maxfail=") for t in tokens):
+            return stripped
+        return f"{stripped} -x"
+
+    is_unittest = "-m" in tokens and "unittest" in tokens
+    if is_unittest:
+        if any(t in ("-f", "--failfast") for t in tokens):
+            return stripped
+        return f"{stripped} -f"
+
+    is_js_runner = any(b in ("vitest", "jest") for b in basenames)
+    if is_js_runner:
+        if any(t == "--bail" or t.startswith("--bail=") for t in tokens):
+            return stripped
+        return f"{stripped} --bail=1"
+
+    return stripped
 
 
 def generate_function_mutants(func_code: str, max_mutants: int = 6) -> List[FunctionMutant]:

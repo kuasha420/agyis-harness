@@ -41,6 +41,7 @@ from harness.discovery_manifest import (
     resolve_manifest_full_command,
     resolve_node_package_manager,
 )
+from harness.discovery_py_imports import find_python_tests_importing_modules
 from harness.discovery_subpkg import (
     build_js_file_runner_cmd,
     find_python_src_subpkg_tests,
@@ -422,6 +423,17 @@ def _resolve_level2_structural(
             for cand in subpkg_cands:
                 if (root / cand).is_file():
                     matched_test_files.add(cand.as_posix())
+
+    if not any(t.endswith(".py") for t in matched_test_files):
+        py_source_files = [
+            f for f in files
+            if Path(f).suffix.lower() in (".py", ".pyi") and not is_test_file_path(f)  # agyis: no-mutant equivalent filter; find_python_tests_importing_modules skips non-py and test files
+        ]
+        if py_source_files:
+            tp_dirs = [root / tp for tp in py_testpaths if (root / tp).exists()] if py_testpaths else None
+            matched_test_files.update(
+                find_python_tests_importing_modules(root, py_source_files, test_paths=tp_dirs)
+            )
 
     if not matched_test_files:
         return None
