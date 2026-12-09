@@ -11,12 +11,17 @@ import argparse
 from pathlib import Path
 
 from harness.cli_parsers_crosstalk import register_crosstalk_parser
+from harness.cli_parsers_ops_ext import (
+    register_checkpoint_parser,
+    register_clean_parser,
+    register_cockpit_parser,
+    register_router_parser,
+)
 from harness.cli_parsers_project import register_project_parser
 
 
-def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
-    """Register GUI, release, checkpoint, cockpit, clean, project, crosstalk, RE, and extension subparsers."""
-    # gui
+def _register_gui_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'gui' subparser."""
     p_gui = subparsers.add_parser(
         "gui",
         help="Control and introspect Google Antigravity GUI via Chrome DevTools Protocol (CDP)",
@@ -105,7 +110,9 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
         help="Print verbose retry diagnostics to stderr",
     )
 
-    # release
+
+def _register_release_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'release' subparser and its subcommands."""
     p_release = subparsers.add_parser(
         "release",
         help="Unified single-command release version bump and parity verification",
@@ -140,7 +147,9 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
     p_rel_check.add_argument("--include-site", action="store_true", help="Include all website/**/*.html routes in parity verification")
     p_rel_check.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Output parity verification report in JSON format")
 
-    # release-notes
+
+def _register_release_notes_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'release-notes' subparser."""
     p_relnotes = subparsers.add_parser(
         "release-notes",
         help="Generate conventional release notes from git commits and PR references",
@@ -216,7 +225,9 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
         help="Output release notes and structured categories in JSON format",
     )
 
-    # changelog
+
+def _register_changelog_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'changelog' subparser."""
     p_changelog = subparsers.add_parser(
         "changelog",
         help="Generate, update, or backfill Keep-a-Changelog entries in CHANGELOG.md",
@@ -288,405 +299,9 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
         help="Output structured changelog result in JSON format",
     )
 
-    # checkpoint
-    p_checkpoint = subparsers.add_parser(
-        "checkpoint",
-        help="Pre-compaction state capture, verification, and checkpoint status (ADR-031)",
-        description="Compaction Checkpoint Engine & Pre-Compaction Handoff Automation",
-    )
-    p_checkpoint.add_argument(
-        "--plan",
-        type=Path,
-        default=None,
-        help="Path to implementation plan markdown file",
-    )
-    p_checkpoint.add_argument(
-        "--out",
-        type=Path,
-        default=None,
-        help="Custom output markdown file path",
-    )
-    p_checkpoint.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=None,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_checkpoint.add_argument(
-        "--role",
-        type=str,
-        default=None,
-        help="Orchestrator role identifier (default: from env or coordinator)",
-    )
-    p_checkpoint.add_argument(
-        "--trigger-tokens",
-        type=int,
-        default=None,
-        help="Context tokens trigger threshold (default: auto-scaled at 90%% of active model context window)",
-    )
-    p_checkpoint.add_argument(
-        "--max-age-mins",
-        type=float,
-        default=60.0,
-        help="Maximum allowable checkpoint age in minutes for verify (default: 60)",
-    )
-    p_checkpoint.add_argument(
-        "--json",
-        action="store_true",
-        help="Output result in JSON format",
-    )
-    p_checkpoint.add_argument(
-        "--brain-dir",
-        type=Path,
-        default=None,
-        help="Path to conversation brain directory (default: from env or ~/.gemini/antigravity/brain/<conv_id>)",
-    )
 
-    cp_subparsers = p_checkpoint.add_subparsers(
-        dest="checkpoint_action",
-        help="Checkpoint action (default: generate)",
-    )
-
-    # checkpoint generate
-    p_cp_gen = cp_subparsers.add_parser(
-        "generate",
-        aliases=["create"],
-        help="Generate compaction checkpoint artifact",
-        description="Capture runtime ground truth into compaction checkpoint artifact",
-    )
-    p_cp_gen.add_argument(
-        "--plan",
-        type=Path,
-        default=argparse.SUPPRESS,
-        help="Path to implementation plan markdown file",
-    )
-    p_cp_gen.add_argument(
-        "--out",
-        type=Path,
-        default=argparse.SUPPRESS,
-        help="Custom output markdown file path",
-    )
-    p_cp_gen.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=argparse.SUPPRESS,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_cp_gen.add_argument(
-        "--role",
-        type=str,
-        default=argparse.SUPPRESS,
-        help="Orchestrator role identifier",
-    )
-    p_cp_gen.add_argument(
-        "--trigger-tokens",
-        type=int,
-        default=argparse.SUPPRESS,
-        help="Context tokens trigger threshold (default: auto-scaled at 90%% of active model context window)",
-    )
-    p_cp_gen.add_argument(
-        "--brain-dir",
-        type=Path,
-        default=argparse.SUPPRESS,
-        help="Path to conversation brain directory (default: from env or ~/.gemini/antigravity/brain/<conv_id>)",
-    )
-    p_cp_gen.add_argument(
-        "--json",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help="Output result in JSON format",
-    )
-
-    # checkpoint verify
-    p_cp_ver = cp_subparsers.add_parser(
-        "verify",
-        help="Verify latest checkpoint presence and freshness",
-        description="Assert compaction_checkpoint_latest.md exists and is within max-age",
-    )
-    p_cp_ver.add_argument(
-        "--max-age-mins",
-        type=float,
-        default=argparse.SUPPRESS,
-        help="Maximum allowable checkpoint age in minutes (default: 60)",
-    )
-    p_cp_ver.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=argparse.SUPPRESS,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_cp_ver.add_argument(
-        "--json",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help="Output result in JSON format",
-    )
-
-    # checkpoint status
-    p_cp_stat = cp_subparsers.add_parser(
-        "status",
-        help="Display token, subagent, git, and checkpoint status",
-        description="Display runtime status overview of compaction checkpoint parameters",
-    )
-    p_cp_stat.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=argparse.SUPPRESS,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_cp_stat.add_argument(
-        "--trigger-tokens",
-        type=int,
-        default=argparse.SUPPRESS,
-        help="Context tokens trigger threshold (default: auto-scaled at 90%% of active model context window)",
-    )
-    p_cp_stat.add_argument(
-        "--json",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help="Output result in JSON format",
-    )
-
-    # checkpoint prune
-    p_cp_prune = cp_subparsers.add_parser(
-        "prune",
-        help="Prune stale historical compaction checkpoints",
-        description="Retain top N historical checkpoints while preserving compaction_checkpoint_latest.md",
-    )
-    p_cp_prune.add_argument(
-        "--retention",
-        "--keep",
-        dest="retention",
-        type=int,
-        default=None,
-        help="Number of historical checkpoints to retain (default: AGYIS_CHECKPOINT_RETENTION or 5)",
-    )
-    p_cp_prune.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Preview candidate stale checkpoints without deleting files",
-    )
-    p_cp_prune.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=argparse.SUPPRESS,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_cp_prune.add_argument(
-        "--json",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help="Output result in JSON format",
-    )
-
-    # cockpit
-    p_cockpit = subparsers.add_parser(
-        "cockpit",
-        help="Flight deck pairing, workflow routing, and invariant audit (Issue #92)",
-        description="Agyis Cockpit Flight Director Suite",
-    )
-    p_cockpit.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=None,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_cockpit.add_argument(
-        "--json",
-        action="store_true",
-        help="Output result in JSON format",
-    )
-    cockpit_subparsers = p_cockpit.add_subparsers(
-        dest="cockpit_action",
-        title="actions",
-        description="Flight director commands",
-    )
-
-    # cockpit status
-    p_cp_stat_cmd = cockpit_subparsers.add_parser(
-        "status",
-        help="Display flight deck status, attention horizon, git, and subagents",
-        description="Display runtime status overview of flight deck parameters",
-    )
-    p_cp_stat_cmd.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=None,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_cp_stat_cmd.add_argument(
-        "--json",
-        action="store_true",
-        help="Output result in JSON format",
-    )
-
-    # cockpit route
-    p_cp_route = cockpit_subparsers.add_parser(
-        "route",
-        help="Display dispatch briefing & payload template for a canonical workflow",
-        description="Display dispatch briefing and psl_stage_transition_payload.json template",
-    )
-    p_cp_route.add_argument(
-        "workflow",
-        type=str,
-        help="Workflow route letter (A-L) or alias (e.g. rca, feature, builder, overhaul, victory)",
-    )
-    p_cp_route.add_argument(
-        "--task-id",
-        type=str,
-        default="TASK-001",
-        help="Task or phase identifier (default: TASK-001)",
-    )
-    p_cp_route.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=None,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_cp_route.add_argument(
-        "--json",
-        action="store_true",
-        help="Output dispatch briefing in JSON format",
-    )
-
-    # cockpit verify
-    p_cp_verify = cockpit_subparsers.add_parser(
-        "verify",
-        help="Audit active session against the 5 flight director invariants",
-        description="Audit flight deck invariants (clean product code, clean scratchpads, no orphaned worktrees)",
-    )
-    p_cp_verify.add_argument(
-        "--allow-dirty",
-        action="store_true",
-        help="Permit in-flight uncommitted product code modifications",
-    )
-    p_cp_verify.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=None,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_cp_verify.add_argument(
-        "--json",
-        action="store_true",
-        help="Output audit result in JSON format",
-    )
-
-    # router alias
-    p_alias = subparsers.add_parser(
-        "router",
-        help="Dynamic subagent router (alias for 'cockpit route')",
-        description="Dynamic subagent router & execution pipeline",
-    )
-    p_alias.add_argument(
-        "workflow",
-        type=str,
-        nargs="?",
-        default="status",
-        help="Workflow route letter (A-L) or alias (e.g. rca, feature, builder, overhaul, victory)",
-    )
-    p_alias.add_argument(
-        "--task-id",
-        type=str,
-        default="TASK-001",
-        help="Task or phase identifier (default: TASK-001)",
-    )
-    p_alias.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=None,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_alias.add_argument(
-        "--json",
-        action="store_true",
-        help="Output in JSON format",
-    )
-
-    # clean
-    p_clean = subparsers.add_parser(
-        "clean",
-        help="Clean workspace debris, stale checkpoints, worktrees, and scratchpads",
-        description="Agyis Workspace & File Management Hygiene (Issue #90)",
-    )
-    p_clean.add_argument(
-        "--checkpoints",
-        action="store_true",
-        help="Prune historical compaction checkpoints in .agents/artifacts/",
-    )
-    p_clean.add_argument(
-        "--worktrees",
-        action="store_true",
-        help="Prune dead git worktrees and orphaned subagent directories",
-    )
-    p_clean.add_argument(
-        "--branches",
-        action="store_true",
-        help="Delete merged ephemeral subagent-* git branches",
-    )
-    p_clean.add_argument(
-        "--scratch",
-        action="store_true",
-        help="Clean expired ephemeral files in scratch/ directories",
-    )
-    p_clean.add_argument(
-        "--dist",
-        action="store_true",
-        help="Remove build/distribution artifacts in dist/ (opt-in; preserves .git*)",
-    )
-    p_clean.add_argument(
-        "--caches",
-        action="store_true",
-        help="Purge stale build caches (.next, .turbo, node_modules/.cache)",
-    )
-    p_clean.add_argument(
-        "--all",
-        action="store_true",
-        help="Execute all standard cleanup actions (checkpoints, worktrees, branches, scratch; excludes dist/ unless --dist is passed)",
-    )
-    p_clean.add_argument(
-        "--retention",
-        type=int,
-        default=5,
-        help="Number of historical checkpoints to retain (default: 5)",
-    )
-    p_clean.add_argument(
-        "--scratch-hours",
-        type=float,
-        default=24.0,
-        help="Age threshold in hours for scratchpad expiration (default: 24.0)",
-    )
-    p_clean.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Preview files and branches to be removed without modifying disk",
-    )
-    p_clean.add_argument(
-        "--force",
-        "-f",
-        action="store_true",
-        help="Force removal of worktrees with untracked or modified files",
-    )
-    p_clean.add_argument(
-        "--workspace",
-        "-w",
-        type=Path,
-        default=None,
-        help="Path to workspace root (default: current working directory)",
-    )
-    p_clean.add_argument(
-        "--json",
-        action="store_true",
-        help="Output structured cleanup report in JSON format",
-    )
-
-    # project
-    register_project_parser(subparsers)
-
-    # crosstalk
-    register_crosstalk_parser(subparsers)
-
-    # summarize
+def _register_summarize_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'summarize' subparser."""
     p_summarize = subparsers.add_parser(
         "summarize",
         help="Summarize conversation checkpoints and step ranges with selective hydration",
@@ -710,7 +325,9 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
     p_summarize.add_argument("--brain-dir", type=Path, default=None, help="Optional brain directory override")
     p_summarize.add_argument("--json", action="store_true", help="Output structured summary result in JSON format")
 
-    # re
+
+def _register_re_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 're' subparser."""
     p_re = subparsers.add_parser(
         "re",
         add_help=False,
@@ -719,7 +336,9 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
     )
     p_re.add_argument("re_args", nargs=argparse.REMAINDER, help="Arguments passed to 'agyis re'")
 
-    # ext
+
+def _register_ext_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'ext' subparser."""
     p_ext = subparsers.add_parser(
         "ext",
         add_help=False,
@@ -727,3 +346,20 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
         description="Run, list, or scaffold project-specific CLI extension commands",
     )
     p_ext.add_argument("ext_args", nargs=argparse.REMAINDER, help="Arguments passed to 'agyis ext'")
+
+
+def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
+    """Register GUI, release, checkpoint, cockpit, clean, project, crosstalk, RE, and extension subparsers."""
+    _register_gui_parser(subparsers)
+    _register_release_parser(subparsers)
+    _register_release_notes_parser(subparsers)
+    _register_changelog_parser(subparsers)
+    register_checkpoint_parser(subparsers)
+    register_cockpit_parser(subparsers)
+    register_router_parser(subparsers)
+    register_clean_parser(subparsers)
+    register_project_parser(subparsers)
+    register_crosstalk_parser(subparsers)
+    _register_summarize_parser(subparsers)
+    _register_re_parser(subparsers)
+    _register_ext_parser(subparsers)

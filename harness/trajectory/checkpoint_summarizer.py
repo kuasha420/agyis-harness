@@ -17,61 +17,36 @@ and `harness.ux`-ready view-model builders.
 
 from __future__ import annotations
 
-from collections import Counter, deque
-from datetime import datetime, timezone
-import json
+from collections import Counter
 import os
 from pathlib import Path
 import re
 import sqlite3
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
-from harness.trajectory.health import is_checkpoint_step, is_transcript_checkpoint_step
-from harness.utils.context import get_config_dir
+from harness.utils.context import get_active_conversation_id, get_app_data_dir_candidates, get_config_dir
 from harness.utils.sqlite import open_readonly_sqlite
 from harness.trajectory.protobuf import (
     extract_compaction_summary_from_protobuf,
     extract_usage_from_protobuf,
     iter_pb_strings,
 )
-from harness.trajectory.sqlite_step_parser import (
-    extract_prompt_from_step,
-    extract_step_fields,
-    extract_tool_from_step,
-    is_sdk_injection_text,
-    parse_step_timestamp,
-    read_gen_metadata,
-    strip_compaction_summary_text,
+from harness.trajectory.sqlite_step_parser import is_sdk_injection_text
+from harness.trajectory.summarizer_stream import (
+    _hydrate_selected_transcript_steps,
+    _ingest_normalized_step,
+    _new_segment,
+    _redact_text,
+    _stream_sqlite_steps,
+    _stream_transcript_steps,
 )
-from harness.utils.context import get_active_conversation_id, get_app_data_dir_candidates
 
 VALID_FORMATS: Tuple[str, ...] = ("summary", "timeline", "brief")
 DEFAULT_MAX_CHARS: int = 4000
 _MIN_MAX_CHARS: int = 80
-_MAX_EVENTS_PER_SEG: int = 32
-_MAX_PROMPTS_PER_SEG: int = 12
-_MAX_ERRORS_PER_SEG: int = 10
-_MAX_TIMELINE_ITEMS: int = 160
 _MAX_CARD_ENTITIES: int = 8
-_SQLITE_BATCH_SIZE: int = 200
 _CONV_ID_SAFE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SURFACE_DIRS: Tuple[str, ...] = ("antigravity", "antigravity-cli", "antigravity-ide")
-
-try:
-    from harness.telemetry.redaction import sanitize_crosstalk_payload as _sanitize_payload
-except ImportError:  # pragma: no cover - standalone fallback
-    _sanitize_payload = None
-
-_FALLBACK_SECRET_RES: Tuple[Tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"-----BEGIN [A-Z0-9_ -]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9_ -]*PRIVATE KEY-----"), "[REDACTED_PRIVATE_KEY]"),
-    (re.compile(r"Bearer\s+[A-Za-z0-9_\-.=~+/]+", re.IGNORECASE), "Bearer [REDACTED_SECRET]"),
-    (re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}"), "[REDACTED_SECRET]"),
-    (re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}"), "[REDACTED_SECRET]"),
-    (re.compile(r"sk-(?:proj-|admin-)?[A-Za-z0-9_\-]{20,}"), "[REDACTED_SECRET]"),
-    (re.compile(r"AIza[0-9A-Za-z_\-]{30,}"), "[REDACTED_SECRET]"),
-    (re.compile(r"\b((?:api[_-]?key|password|passwd|token|csrf[_-]?token|secret[_-]?key)\s*[:=]\s*)([^\s\"']+)"), r"\1[REDACTED_SECRET]"),
-)
-_FALLBACK_HOME_RE = re.compile(r"/(?:home|Users)/[A-Za-z0-9_.\-]+")
 
 
 def parse_step_range(raw_range: Optional[str]) -> Tuple[Optional[int], Optional[int]]:
@@ -188,6 +163,67 @@ def _query_summaries_meta(cid: Optional[str], app_roots: Sequence[Path], *, time
     return best
 
 
+def _scan_transcript_dir(
+    root: Path, transcript_path: Optional[Path], full_path: Optional[Path],
+) -> Tuple[Optional[Path], Optional[Path]]:
+    """Checks `<root>/.system_generated/logs` and `<root>` for transcript JSONL files."""
+    for sub in (root / ".system_generated" / "logs", root):
+        if transcript_path is None and (sub / "transcript.jsonl").is_file():
+            transcript_path = sub / "transcript.jsonl"
+        if full_path is None and (sub / "transcript_full.jsonl").is_file():
+            full_path = sub / "transcript_full.jsonl"
+    return transcript_path, full_path
+
+
+def _resolve_from_raw_arg(
+    raw: str,
+) -> Tuple[str, Optional[Path], Optional[Path], Optional[Path], Optional[Path], Optional[str]]:
+    """Parses an explicit conversation ID or file/directory path into source hints."""
+    db_path = transcript_path = full_path = pb_path = None
+    cid = ""
+    p = Path(raw).expanduser()
+    if p.is_file():
+        suf = p.suffix.lower()
+        if suf == ".db":
+            return p.stem, p, None, None, None, None
+        if suf == ".pb":
+            return p.stem, None, None, None, p, None
+        if suf == ".jsonl":
+            cid = p.parents[2].name if ".system_generated" in p.parts and len(p.parts) >= 4 else p.parent.name
+            sib_t = p.with_name("transcript.jsonl")
+            sib_f = p.with_name("transcript_full.jsonl")
+            if p.name == "transcript_full.jsonl":
+                full_path, transcript_path = p, (sib_t if sib_t.is_file() else None)
+            else:
+                transcript_path, full_path = p, (sib_f if sib_f.is_file() else None)
+            return cid, None, transcript_path, full_path, None, None
+    elif p.is_dir():
+        transcript_path, full_path = _scan_transcript_dir(p, None, None)
+        return p.name, None, transcript_path, full_path, None, None
+    elif "/" in raw or "\\" in raw or ".." in raw:
+        return "", None, None, None, None, f"Invalid conversation identifier or missing path: {raw}"
+    else:
+        cid = raw[:-3] if raw.endswith((".db", ".pb")) else (raw[:-6] if raw.endswith(".jsonl") else raw)
+    return cid, db_path, transcript_path, full_path, pb_path, None
+
+
+def _resolve_default_cid(
+    app_roots: Sequence[Path], *, has_overrides: bool, db_dir: Optional[Union[str, Path]],
+) -> str:
+    """Resolves the default active or most-recent conversation ID."""
+    cid = "" if has_overrides else (get_active_conversation_id(check_presence=True) or "")
+    if not cid:
+        cid = str((_query_summaries_meta(None, app_roots) or {}).get("conversation_id") or "")
+    if not cid and db_dir is not None and Path(db_dir).expanduser().is_dir():
+        cands = sorted(
+            (f for f in Path(db_dir).expanduser().iterdir() if f.is_file() and f.suffix in (".db", ".pb")),
+            key=lambda f: f.stat().st_mtime,
+            reverse=True,
+        )
+        cid = cands[0].stem if cands else ""
+    return cid
+
+
 def resolve_conversation_sources(
     cid_or_path: Optional[Union[str, Path]] = None, *, app_data_roots: Optional[Sequence[Union[str, Path]]] = None,
     config_dir: Optional[Union[str, Path]] = None, db_dir: Optional[Union[str, Path]] = None, brain_dir: Optional[Union[str, Path]] = None,
@@ -195,367 +231,36 @@ def resolve_conversation_sources(
     """Resolves SQLite DB, `.pb`, `transcript.jsonl`, `transcript_full.jsonl`, and summary metadata."""
     app_roots = _resolve_app_roots(app_data_roots=app_data_roots, config_dir=config_dir)
     raw = str(cid_or_path or "").strip()
-    db_path = transcript_path = full_path = pb_path = None
-    cid = ""
-
     if raw:
-        p = Path(raw).expanduser()
-        if p.is_file():
-            suf = p.suffix.lower()
-            if suf == ".db":
-                db_path, cid = p, p.stem
-            elif suf == ".pb":
-                pb_path, cid = p, p.stem
-            elif suf == ".jsonl":
-                cid = p.parents[2].name if ".system_generated" in p.parts and len(p.parts) >= 4 else p.parent.name
-                full_path, transcript_path = (p, p.with_name("transcript.jsonl") if p.with_name("transcript.jsonl").is_file() else None) if p.name == "transcript_full.jsonl" else (p.with_name("transcript_full.jsonl") if p.with_name("transcript_full.jsonl").is_file() else None, p)
-        elif p.is_dir():
-            cid = p.name
-            for sub in (p / ".system_generated" / "logs", p):
-                transcript_path = transcript_path or (sub / "transcript.jsonl" if (sub / "transcript.jsonl").is_file() else None)
-                full_path = full_path or (sub / "transcript_full.jsonl" if (sub / "transcript_full.jsonl").is_file() else None)
-        elif "/" in raw or "\\" in raw or ".." in raw:
-            return {"success": False, "error": f"Invalid conversation identifier or missing path: {raw}"}
-        else:
-            cid = raw[:-3] if raw.endswith((".db", ".pb")) else (raw[:-6] if raw.endswith(".jsonl") else raw)
+        cid, db_path, transcript_path, full_path, pb_path, err = _resolve_from_raw_arg(raw)
+        if err:
+            return {"success": False, "error": err}
     else:
-        if all(x is None for x in (app_data_roots, config_dir, db_dir, brain_dir)):
-            cid = get_active_conversation_id(check_presence=True) or ""
-        if not cid:
-            cid = str((_query_summaries_meta(None, app_roots) or {}).get("conversation_id") or "")
-        if not cid and db_dir is not None and Path(db_dir).expanduser().is_dir():
-            cands = sorted((f for f in Path(db_dir).expanduser().iterdir() if f.is_file() and f.suffix in (".db", ".pb")), key=lambda f: f.stat().st_mtime, reverse=True)
-            cid = cands[0].stem if cands else ""
+        db_path = transcript_path = full_path = pb_path = None
+        has_overrides = any(x is not None for x in (app_data_roots, config_dir, db_dir, brain_dir))
+        cid = _resolve_default_cid(app_roots, has_overrides=has_overrides, db_dir=db_dir)
 
     if not cid:
         return {"success": False, "error": "Unable to resolve a target conversation ID. Pass --cid <conversation_id>."}
 
     summary_meta = _query_summaries_meta(cid, app_roots)
-    for cdir in ([Path(db_dir).expanduser()] if db_dir is not None else []) + [r / "conversations" for r in app_roots]:
-        db_path = db_path or (cdir / f"{cid}.db" if (cdir / f"{cid}.db").is_file() else None)
-        pb_path = pb_path or (cdir / f"{cid}.pb" if (cdir / f"{cid}.pb").is_file() else None)
+    conv_dirs = ([Path(db_dir).expanduser()] if db_dir is not None else []) + [r / "conversations" for r in app_roots]
+    for cdir in conv_dirs:
+        if db_path is None and (cdir / f"{cid}.db").is_file():
+            db_path = cdir / f"{cid}.db"
+        if pb_path is None and (cdir / f"{cid}.pb").is_file():
+            pb_path = cdir / f"{cid}.pb"
 
-    b_list = ([Path(brain_dir).expanduser() / cid if (Path(brain_dir).expanduser() / cid).is_dir() else Path(brain_dir).expanduser()] if brain_dir is not None else []) + [r / "brain" / cid for r in app_roots]
+    b_list: List[Path] = []
+    if brain_dir is not None:
+        b_root = Path(brain_dir).expanduser()
+        b_list.append(b_root / cid if (b_root / cid).is_dir() else b_root)
+    b_list.extend(r / "brain" / cid for r in app_roots)
     for bdir in b_list:
         if bdir.is_dir():
-            for sub in (bdir / ".system_generated" / "logs", bdir):
-                transcript_path = transcript_path or (sub / "transcript.jsonl" if (sub / "transcript.jsonl").is_file() else None)
-                full_path = full_path or (sub / "transcript_full.jsonl" if (sub / "transcript_full.jsonl").is_file() else None)
+            transcript_path, full_path = _scan_transcript_dir(bdir, transcript_path, full_path)
 
     return {"success": True, "conversation_id": cid, "db_path": db_path, "transcript_path": transcript_path, "full_transcript_path": full_path, "pb_path": pb_path, "summary_meta": summary_meta}
-
-
-def _redact_text(text: str, *, redact: bool, strict: bool, workspace_root: Optional[Union[str, Path]], totals: Dict[str, int]) -> str:
-    """Applies secret and workspace/home path redaction using `harness.telemetry.redaction` with fallback."""
-    if not redact or not text:
-        return text
-    if _sanitize_payload is not None:
-        cleaned, report = _sanitize_payload(text, source_ws=workspace_root, strict=strict)
-        totals["secrets_redacted"] += int(report.get("secrets_redacted", 0))
-        totals["paths_anonymized"] += int(report.get("paths_anonymized", 0))
-        totals["blocked_refs"] += int(report.get("blocked_refs", 0))
-        return cleaned
-    cleaned = text
-    for pat, repl in _FALLBACK_SECRET_RES:
-        cleaned, n = pat.subn(repl, cleaned)
-        totals["secrets_redacted"] += n
-    if workspace_root:
-        ws_str = str(Path(workspace_root).expanduser().resolve()).rstrip("/")
-        if ws_str and ws_str != "/" and ws_str in cleaned:
-            totals["paths_anonymized"] += cleaned.count(ws_str)
-            cleaned = cleaned.replace(ws_str, "[WORKSPACE_ROOT]")
-    cleaned, n_home = _FALLBACK_HOME_RE.subn("[USER_HOME]", cleaned)
-    totals["paths_anonymized"] += n_home
-    return cleaned
-
-
-def _new_segment(ckpt_idx: int) -> Dict[str, Any]:
-    """Creates a bounded checkpoint segment accumulator."""
-    return {
-        "checkpoint_index": ckpt_idx, "start_step": None, "end_step": None, "step_count": 0, "matched_step_count": 0,
-        "is_closed": False, "compaction_summary": "", "prompts": [], "tools": Counter(), "errors": [], "events": [],
-        "peak_tokens": 0, "model": "", "start_ts": None, "end_ts": None,
-    }
-
-
-def _ingest_normalized_step(
-    seg: Dict[str, Any], *, step_idx: int, step_type: str, prompt_text: str, response_text: str,
-    tool_pair: Optional[Tuple[str, str]], error_text: str, tokens: int, model: str,
-    ts: Optional[float], timeline: List[Dict[str, Any]], in_range: bool,
-    update_totals: bool = True, record_events: bool = True,
-) -> None:
-    """Updates bounded segment statistics and optional timeline records for a single step."""
-    if update_totals:
-        seg["step_count"] += 1
-        seg["start_step"] = step_idx if seg["start_step"] is None or step_idx < seg["start_step"] else seg["start_step"]
-        seg["end_step"] = step_idx if seg["end_step"] is None or step_idx > seg["end_step"] else seg["end_step"]
-        if ts is not None:
-            seg["start_ts"] = ts if seg["start_ts"] is None or ts < seg["start_ts"] else seg["start_ts"]
-            seg["end_ts"] = ts if seg["end_ts"] is None or ts > seg["end_ts"] else seg["end_ts"]
-        seg["peak_tokens"] = max(seg["peak_tokens"], tokens)
-        seg["model"] = seg["model"] or model
-    if not in_range:
-        return
-    if update_totals:
-        seg["matched_step_count"] += 1
-        if tool_pair and tool_pair[0]:
-            seg["tools"][tool_pair[0]] += 1
-
-    clean_prompt = strip_compaction_summary_text(prompt_text) if prompt_text else ""
-    if clean_prompt and not is_sdk_injection_text(clean_prompt):
-        one_line = " ".join(clean_prompt.split())[:220]
-        if one_line and len(seg["prompts"]) < _MAX_PROMPTS_PER_SEG and one_line not in seg["prompts"]:
-            seg["prompts"].append(one_line)
-    if error_text and len(seg["errors"]) < _MAX_ERRORS_PER_SEG:
-        err_line = " ".join(error_text.split())[:200]
-        if err_line not in seg["errors"]:
-            seg["errors"].append(err_line)
-
-    if not record_events:
-        return
-
-    detail = ""
-    if tool_pair and tool_pair[0]:
-        args_short = " ".join(str(tool_pair[1] or "").split())[:100]
-        detail = f"{tool_pair[0]}({args_short})" if args_short else tool_pair[0]
-    elif error_text:
-        detail = f"ERROR: {' '.join(error_text.split())[:140]}"
-    elif clean_prompt and not is_sdk_injection_text(clean_prompt):
-        detail = " ".join(clean_prompt.split())[:160]
-    elif response_text:
-        detail = " ".join(response_text.split())[:160]
-
-    if detail:
-        if len(seg["events"]) < _MAX_EVENTS_PER_SEG:
-            seg["events"].append({"step": step_idx, "type": step_type, "detail": detail})
-        if len(timeline) < _MAX_TIMELINE_ITEMS:
-            timeline.append({"checkpoint": seg["checkpoint_index"], "step": step_idx, "type": step_type, "detail": detail, "ts": ts})
-
-
-def _stream_sqlite_steps(db_path: Path, *, start_step: Optional[int], end_step: Optional[int], ckpt_sel: Union[str, int]) -> Dict[str, Any]:
-    """Streams SQLite `steps` read-only using `sqlite_step_parser` helpers."""
-    conn: Optional[sqlite3.Connection] = None
-    try:
-        conn = open_readonly_sqlite(db_path, timeout=0.5)
-        cursor = conn.cursor()
-        tables = {r[0] for r in cursor.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-        gen_est, gen_mct, gen_usage, _, gen_model, _ = read_gen_metadata(cursor, tables)
-        if "steps" not in tables:
-            return {"success": False, "error": f"SQLite DB has no 'steps' table: {db_path}"}
-
-        cursor.execute("PRAGMA table_info(steps)")
-        step_cols = {r[1] for r in cursor.fetchall()}
-        order_col = "idx" if "idx" in step_cols else ("step_index" if "step_index" in step_cols else ("id" if "id" in step_cols else "rowid"))
-        select_cols = [order_col] + [c for c in ("step_type", "created_at", "timestamp", "time", "ts", "token_count", "tokens", "num_tokens", "numTokens", "step_data", "step_payload", "metadata") if c in step_cols and c != order_col]
-        col_map = {c: i for i, c in enumerate(select_cols)}
-        cursor.execute(f"SELECT {', '.join(select_cols)} FROM steps ORDER BY {order_col} ASC")
-
-        segments: List[Dict[str, Any]] = [_new_segment(0)]
-        timeline: List[Dict[str, Any]] = []
-        total_steps = ckpt_idx = 0
-        max_ctx, model_name = gen_mct, gen_model
-
-        while True:
-            batch = cursor.fetchmany(_SQLITE_BATCH_SIZE)
-            if not batch:
-                break
-            for row in batch:
-                parsed = extract_step_fields(row, col_map)
-                total_steps += 1
-                s_idx = int(parsed["idx"])
-                max_ctx = max_ctx or int(parsed.get("max_ctx") or 0)
-                model_name = model_name or str(parsed.get("model") or "")
-                in_range = (start_step is None or s_idx >= start_step) and (end_step is None or s_idx <= end_step)
-                cur_seg = segments[-1]
-
-                if parsed.get("is_checkpoint"):
-                    cp_raw = parsed.get("payload_raw")
-                    comp = extract_compaction_summary_from_protobuf(bytes(cp_raw)) if isinstance(cp_raw, (bytes, bytearray)) else (cp_raw.strip() if isinstance(cp_raw, str) else "")
-                    if not comp and isinstance(parsed.get("data"), dict):
-                        comp = str(parsed["data"].get("summary") or parsed["data"].get("content") or "").strip()
-                    cur_seg["is_closed"] = True
-                    cur_seg["compaction_summary"] = comp
-                    if cur_seg["end_step"] is None or s_idx > cur_seg["end_step"]:
-                        cur_seg["end_step"] = s_idx
-                    if parsed.get("ts") is not None:
-                        cur_seg["end_ts"] = parsed["ts"]
-                    if in_range and len(timeline) < _MAX_TIMELINE_ITEMS:
-                        timeline.append({"checkpoint": ckpt_idx, "step": s_idx, "type": "CHECKPOINT", "detail": (" ".join(comp.split())[:160] if comp else f"Compaction checkpoint #{ckpt_idx}"), "ts": parsed.get("ts")})
-                    if isinstance(ckpt_sel, int) and ckpt_idx == ckpt_sel:
-                        return {"success": True, "source_kind": "sqlite", "segments": segments, "timeline": timeline, "total_steps": total_steps, "checkpoint_count": ckpt_idx + 1, "model": model_name, "max_context_tokens": max_ctx, "gen_tokens": max(gen_usage, gen_est), "hydrated_step_indices": [], "used_full_fallback": False}
-                    ckpt_idx += 1
-                    segments.append(_new_segment(ckpt_idx))
-                    continue
-
-                data_d = parsed.get("data") if isinstance(parsed.get("data"), dict) else {}
-                _ingest_normalized_step(
-                    cur_seg, step_idx=s_idx, step_type=str(parsed.get("step_type") or "STEP"),
-                    prompt_text=extract_prompt_from_step(parsed), response_text=str(data_d.get("response") or data_d.get("content") or ""),
-                    tool_pair=extract_tool_from_step(parsed), error_text=str(data_d.get("error") or ""),
-                    tokens=int(parsed.get("auth_tokens") or 0), model=str(parsed.get("model") or ""), ts=parsed.get("ts"), timeline=timeline, in_range=in_range,
-                )
-
-        return {"success": True, "source_kind": "sqlite", "segments": segments, "timeline": timeline, "total_steps": total_steps, "checkpoint_count": ckpt_idx, "model": model_name, "max_context_tokens": max_ctx, "gen_tokens": max(gen_usage, gen_est), "hydrated_step_indices": [], "used_full_fallback": False}
-    except (sqlite3.Error, OSError, ValueError) as exc:
-        return {"success": False, "error": f"Failed reading SQLite DB '{db_path}': {exc}"}
-    finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except sqlite3.Error:
-                pass
-
-
-def _hydrate_selected_transcript_steps(
-    selected_steps: List[Tuple[int, Dict[str, Any]]],
-    full_path: Path,
-) -> List[int]:
-    """Hydrates ONLY selected transcript rows carrying non-empty `truncated_fields` from `transcript_full.jsonl`."""
-    need_by_idx: Dict[int, List[Dict[str, Any]]] = {}
-    for _, step in selected_steps:
-        trunc = step.get("truncated_fields")
-        s_idx = step.get("step_index")
-        if isinstance(trunc, list) and trunc and isinstance(s_idx, int):
-            need_by_idx.setdefault(s_idx, []).append(step)
-
-    if not need_by_idx or not full_path.is_file():
-        return []
-
-    hydrated: List[int] = []
-    remaining = set(need_by_idx.keys())
-    try:
-        with open(full_path, "r", encoding="utf-8", errors="replace") as f:
-            for raw_line in f:
-                stripped = raw_line.strip()
-                if not stripped:
-                    continue
-                try:
-                    full_obj = json.loads(stripped)
-                except (json.JSONDecodeError, ValueError):
-                    continue
-                if not isinstance(full_obj, dict):
-                    continue
-                s_idx = full_obj.get("step_index")
-                if not isinstance(s_idx, int) or s_idx not in remaining:
-                    continue
-                for target in need_by_idx[s_idx]:
-                    for field_name in target.get("truncated_fields") or []:
-                        if field_name in full_obj:
-                            target[field_name] = full_obj[field_name]
-                    if "content" in full_obj and not target.get("content"):
-                        target["content"] = full_obj["content"]
-                    target["hydrated_from_full"] = True
-                hydrated.append(s_idx)
-                remaining.discard(s_idx)
-                if not remaining:
-                    break
-    except OSError:
-        return sorted(hydrated)
-    return sorted(hydrated)
-
-
-def _stream_transcript_steps(compact_path: Path, full_path: Optional[Path], *, start_step: Optional[int], end_step: Optional[int], ckpt_sel: Union[str, int]) -> Dict[str, Any]:
-    """Streams `transcript.jsonl` and selectively hydrates ONLY `truncated_fields` rows in range."""
-    segments: List[Dict[str, Any]] = [_new_segment(0)]
-    selected_steps: deque[Tuple[int, Dict[str, Any]]] = deque(maxlen=400)
-    total_steps = ckpt_idx = 0
-
-    try:
-        with open(compact_path, "r", encoding="utf-8", errors="replace") as f:
-            for line_idx, raw_line in enumerate(f):
-                stripped = raw_line.strip()
-                if not stripped:
-                    continue
-                try:
-                    obj = json.loads(stripped)
-                except (json.JSONDecodeError, ValueError):
-                    continue
-                if not isinstance(obj, dict):
-                    continue
-                total_steps += 1
-                s_idx = obj.get("step_index") if isinstance(obj.get("step_index"), int) else line_idx
-                obj["step_index"] = s_idx
-                in_range = (start_step is None or s_idx >= start_step) and (end_step is None or s_idx <= end_step)
-                cur_seg = segments[-1]
-                ts_val = parse_step_timestamp(obj.get("created_at") or obj.get("timestamp"))
-
-                if is_transcript_checkpoint_step(obj):
-                    comp = str(obj.get("summary") or obj.get("content") or obj.get("sessionSummary") or "").strip()
-                    cur_seg["is_closed"] = True
-                    cur_seg["compaction_summary"] = comp
-                    if cur_seg["end_step"] is None or s_idx > cur_seg["end_step"]:
-                        cur_seg["end_step"] = s_idx
-                    if ts_val is not None:
-                        cur_seg["end_ts"] = ts_val
-                    if in_range:
-                        selected_steps.append((ckpt_idx, obj))
-                    if isinstance(ckpt_sel, int) and ckpt_idx == ckpt_sel:
-                        break
-                    ckpt_idx += 1
-                    segments.append(_new_segment(ckpt_idx))
-                    if ckpt_sel == "latest":
-                        selected_steps = deque(((c, st) for c, st in selected_steps if c >= ckpt_idx - 1), maxlen=400)
-                    continue
-
-                stype = str(obj.get("type") or "STEP")
-                has_trunc = bool(obj.get("truncated_fields"))
-                prompt_txt = "" if has_trunc else str(obj.get("prompt") or obj.get("user_input") or (obj.get("content") if stype.upper() in ("USER_INPUT", "USER") else "") or "")
-                _ingest_normalized_step(
-                    cur_seg, step_idx=s_idx, step_type=stype, prompt_text=prompt_txt, response_text="",
-                    tool_pair=None, error_text=("" if has_trunc else str(obj.get("error") or "")),
-                    tokens=int(obj.get("token_count") or obj.get("tokens") or 0), model=str(obj.get("model") or ""),
-                    ts=ts_val, timeline=[], in_range=in_range, update_totals=True, record_events=False,
-                )
-                if in_range:
-                    for tc in (obj.get("tool_calls") or obj.get("toolCalls") or []):
-                        if isinstance(tc, dict) and tc.get("name"):
-                            cur_seg["tools"][str(tc["name"])] += 1
-
-                keep_step = in_range and (ckpt_sel == "all" or ckpt_sel == "latest" or (isinstance(ckpt_sel, int) and ckpt_idx == ckpt_sel))
-                if keep_step:
-                    if ckpt_sel == "latest":
-                        selected_steps = deque(((c, st) for c, st in selected_steps if c == ckpt_idx), maxlen=400)
-                    selected_steps.append((ckpt_idx, obj))
-    except OSError as exc:
-        return {"success": False, "error": f"Failed reading transcript '{compact_path}': {exc}"}
-
-    selected_list = list(selected_steps)
-    truncated_needed = any(bool(st.get("truncated_fields")) for _, st in selected_list)
-    hydrated_indices = _hydrate_selected_transcript_steps(selected_list, full_path) if (truncated_needed and full_path is not None and full_path != compact_path and full_path.is_file()) else []
-    timeline: List[Dict[str, Any]] = []
-    seg_by_idx = {s["checkpoint_index"]: s for s in segments}
-    for c_idx, obj in selected_list:
-        seg = seg_by_idx.get(c_idx)
-        if seg is None:
-            continue
-        s_idx = int(obj["step_index"])
-        ts_val = parse_step_timestamp(obj.get("created_at") or obj.get("timestamp"))
-        if is_transcript_checkpoint_step(obj):
-            comp = str(obj.get("summary") or obj.get("content") or obj.get("sessionSummary") or "").strip()
-            seg["compaction_summary"] = seg["compaction_summary"] or comp
-            if len(timeline) < _MAX_TIMELINE_ITEMS:
-                timeline.append({"checkpoint": c_idx, "step": s_idx, "type": "CHECKPOINT", "detail": (" ".join(comp.split())[:160] if comp else f"Compaction checkpoint #{c_idx}"), "ts": ts_val})
-            continue
-        stype = str(obj.get("type") or "STEP")
-        prompt_txt = str(obj.get("prompt") or obj.get("user_input") or (obj.get("content") if stype.upper() in ("USER_INPUT", "USER") else "") or "")
-        resp_txt = str(obj.get("content") or "") if stype.upper() not in ("USER_INPUT", "USER") else ""
-        tcs = obj.get("tool_calls") or obj.get("toolCalls") or []
-        first_tool: Optional[Tuple[str, str]] = None
-        if isinstance(tcs, list):
-            for tc in tcs:
-                if isinstance(tc, dict) and tc.get("name"):
-                    args_val = tc.get("args") if tc.get("args") is not None else tc.get("arguments")
-                    args_s = json.dumps(args_val) if isinstance(args_val, (dict, list)) else str(args_val or "")
-                    first_tool = (str(tc["name"]), args_s)
-                    break
-        _ingest_normalized_step(
-            seg, step_idx=s_idx, step_type=stype, prompt_text=prompt_txt, response_text=resp_txt,
-            tool_pair=first_tool, error_text=str(obj.get("error") or ""),
-            tokens=int(obj.get("token_count") or obj.get("tokens") or 0), model=str(obj.get("model") or ""),
-            ts=ts_val, timeline=timeline, in_range=True, update_totals=False, record_events=True,
-        )
-
-    return {"success": True, "source_kind": "transcript", "segments": segments, "timeline": timeline, "total_steps": total_steps, "checkpoint_count": ckpt_idx, "model": "", "max_context_tokens": 0, "gen_tokens": 0, "hydrated_step_indices": hydrated_indices, "used_full_fallback": bool(hydrated_indices) or (full_path is not None and compact_path == full_path)}
 
 
 def _read_pb_summary(pb_path: Path) -> Dict[str, Any]:
@@ -643,6 +348,58 @@ def _format_summary_text(
     return text[: max(0, eff_max - len(suffix))].rstrip() + suffix, True
 
 
+def _load_raw_conversation_summary(
+    sources: Mapping[str, Any], summary_meta: Mapping[str, Any],
+    *, start_step: Optional[int], end_step: Optional[int], ckpt_sel: Union[str, int],
+) -> Optional[Dict[str, Any]]:
+    """Dispatches to transcript, SQLite, protobuf, or `conversation_summaries.db` fallback."""
+    db_path = sources.get("db_path")
+    transcript_path = sources.get("transcript_path")
+    full_path = sources.get("full_transcript_path")
+    pb_path = sources.get("pb_path")
+    if transcript_path is not None:
+        return _stream_transcript_steps(transcript_path, full_path, start_step=start_step, end_step=end_step, ckpt_sel=ckpt_sel)
+    if full_path is not None:
+        return _stream_transcript_steps(full_path, full_path, start_step=start_step, end_step=end_step, ckpt_sel=ckpt_sel)
+    if db_path is not None:
+        return _stream_sqlite_steps(db_path, start_step=start_step, end_step=end_step, ckpt_sel=ckpt_sel)
+    if pb_path is not None:
+        return _read_pb_summary(pb_path)
+    if summary_meta:
+        seg = _new_segment(0)
+        seg["prompts"] = [summary_meta.get("preview") or summary_meta.get("title") or ""]
+        return {
+            "success": True, "source_kind": "summaries_db", "segments": [seg], "timeline": [],
+            "total_steps": int(summary_meta.get("step_count") or 0), "checkpoint_count": 0,
+            "model": "", "max_context_tokens": 0, "gen_tokens": 0,
+            "hydrated_step_indices": [], "used_full_fallback": False,
+        }
+    return None
+
+
+def _redact_segments_and_timeline(
+    selected: List[Dict[str, Any]], timeline: List[Dict[str, Any]], *,
+    redact: bool, strict_redact: bool, workspace_root: Optional[Union[str, Path]], red_tot: Dict[str, int],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Applies optional redaction across selected segments and matching timeline events."""
+    selected_out: List[Dict[str, Any]] = []
+    for seg in selected:
+        selected_out.append({
+            **seg,
+            "prompts": [_redact_text(p, redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot) for p in seg["prompts"]],
+            "compaction_summary": _redact_text(seg["compaction_summary"], redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot),
+            "errors": [_redact_text(e, redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot) for e in seg["errors"]],
+            "events": [{"step": ev["step"], "type": ev["type"], "detail": _redact_text(ev["detail"], redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot)} for ev in seg["events"]],
+            "tools": Counter(seg["tools"]),
+        })
+    allowed = {s["checkpoint_index"] for s in selected_out}
+    timeline_clean = [
+        {**item, "detail": _redact_text(item["detail"], redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot)}
+        for item in timeline if item["checkpoint"] in allowed
+    ]
+    return selected_out, timeline_clean
+
+
 def summarize_conversation(
     cid_or_path: Optional[Union[str, Path]] = None, *, step_range: Optional[str] = None,
     checkpoint: Optional[Union[str, int]] = None, fmt: str = "summary",
@@ -667,22 +424,7 @@ def summarize_conversation(
 
     cid = str(sources["conversation_id"])
     summary_meta = sources.get("summary_meta") or {}
-    db_path, transcript_path, full_path, pb_path = sources.get("db_path"), sources.get("transcript_path"), sources.get("full_transcript_path"), sources.get("pb_path")
-
-    raw_res: Optional[Dict[str, Any]] = None
-    if transcript_path is not None:
-        raw_res = _stream_transcript_steps(transcript_path, full_path, start_step=start_step, end_step=end_step, ckpt_sel=ckpt_sel)
-    elif full_path is not None:
-        raw_res = _stream_transcript_steps(full_path, full_path, start_step=start_step, end_step=end_step, ckpt_sel=ckpt_sel)
-    elif db_path is not None:
-        raw_res = _stream_sqlite_steps(db_path, start_step=start_step, end_step=end_step, ckpt_sel=ckpt_sel)
-    elif pb_path is not None:
-        raw_res = _read_pb_summary(pb_path)
-    elif summary_meta:
-        seg = _new_segment(0)
-        seg["prompts"] = [summary_meta.get("preview") or summary_meta.get("title") or ""]
-        raw_res = {"success": True, "source_kind": "summaries_db", "segments": [seg], "timeline": [], "total_steps": int(summary_meta.get("step_count") or 0), "checkpoint_count": 0, "model": "", "max_context_tokens": 0, "gen_tokens": 0, "hydrated_step_indices": [], "used_full_fallback": False}
-
+    raw_res = _load_raw_conversation_summary(sources, summary_meta, start_step=start_step, end_step=end_step, ckpt_sel=ckpt_sel)
     if raw_res is None or not raw_res.get("success"):
         return {"success": False, "status": "not_found", "conversation_id": cid, "error": (raw_res or {}).get("error") or f"No SQLite DB, transcript, or .pb found for conversation '{cid}'."}
 
@@ -694,19 +436,9 @@ def summarize_conversation(
     raw_title = str(summary_meta.get("title") or (selected[0]["prompts"][0] if selected and selected[0]["prompts"] else cid))
     title = _redact_text(raw_title, redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot)[:120]
 
-    selected_out: List[Dict[str, Any]] = []
-    for seg in selected:
-        selected_out.append({
-            **seg,
-            "prompts": [_redact_text(p, redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot) for p in seg["prompts"]],
-            "compaction_summary": _redact_text(seg["compaction_summary"], redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot),
-            "errors": [_redact_text(e, redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot) for e in seg["errors"]],
-            "events": [{"step": ev["step"], "type": ev["type"], "detail": _redact_text(ev["detail"], redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot)} for ev in seg["events"]],
-            "tools": Counter(seg["tools"]),
-        })
-
-    allowed = {s["checkpoint_index"] for s in selected_out}
-    timeline_clean = [{**item, "detail": _redact_text(item["detail"], redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot)} for item in raw_res["timeline"] if item["checkpoint"] in allowed]
+    selected_out, timeline_clean = _redact_segments_and_timeline(
+        selected, raw_res["timeline"], redact=redact, strict_redact=strict_redact, workspace_root=workspace_root, red_tot=red_tot,
+    )
     summary_text, truncated = _format_summary_text(
         cid=cid, title=title, fmt=norm_fmt, ckpt_sel=ckpt_sel, start_step=start_step, end_step=end_step,
         selected=selected_out, timeline=timeline_clean, total_steps=int(raw_res.get("total_steps") or 0), max_chars=max_chars,
