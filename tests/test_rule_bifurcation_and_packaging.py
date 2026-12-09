@@ -383,13 +383,16 @@ Cleanroom rules.
             self.assertTrue(data["dry_run"])
 
     def test_onboard_step_12b_rule_dedup_integration(self) -> None:
-        """Onboard pipeline imports and executes enforce_single_source_rules in step 12b."""
-        from harness.commands.onboard import cmd_onboard
+        """Onboard pipeline delegates to install_and_harmonize_workspace which executes enforce_single_source_rules in step 12b."""
         import inspect
+        from harness.commands.onboard import cmd_onboard
+        from harness.commands.onboard_steps import install_and_harmonize_workspace
 
-        source = inspect.getsource(cmd_onboard)
-        self.assertIn("enforce_single_source_rules", source)
-        self.assertIn("12b. Enforce single-source rule deduplication", source)
+        onboard_source = inspect.getsource(cmd_onboard)
+        self.assertIn("install_and_harmonize_workspace", onboard_source)
+
+        steps_source = inspect.getsource(install_and_harmonize_workspace)
+        self.assertIn("enforce_single_source_rules", steps_source)
 
 
 class TestWheelInstallModesAndManifest(unittest.TestCase):
