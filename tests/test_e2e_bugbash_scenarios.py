@@ -16,7 +16,7 @@ import unittest
 
 from harness.commands.onboard import cmd_onboard
 from harness.delivery.cache import purge_workspace_build_caches
-from harness.delivery.harmonize import harmonize_workspace
+from harness.harmonize.workspace import harmonize_workspace
 from harness.delivery.workspace import LEGACY_TAG_END, LEGACY_TAG_START, TAG_START
 from harness.harmonize.test_runner import TestHarmonizer, harmonize_test_runners
 from tests.test_e2e_bugbash import BaseBugBashTestCase

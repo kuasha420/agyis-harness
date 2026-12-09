@@ -113,7 +113,7 @@ All stage handoffs along the execution pipeline must conform to the formal schem
 Scaled proportionally across `512k`/`1M` context windows (`SOFT_CHECKPOINT_STEP_ADVISORY = 80`):
 1. **🟢 Healthy Zone (<70% tokens and <80 checkpoint steps)**: Normal autonomous operations and subagent dispatches.
 2. **🟡 Amber Zone (~70% – 89% tokens or >=80 checkpoint steps)**: Soft convergence advisory. Complete active stages; commit in-flight diffs cleanly.
-3. **🔴 Compaction Imminent (>=90% tokens or Spawns >= 16)**: PreInvocation hook injects `systemMessage` advisory. Materialize working memory via `agyis checkpoint generate` (`harness.delivery.compaction_checkpoint`) to `.agents/artifacts/compaction_checkpoint_latest.md`. Prompt operator for `/compact` or invoke horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new`) or built-in `TypeName="self"` (`Workspace="inherit"`, `Prompt="[AGYIS-ROLE: coordinator] ..."`) / `swarm` `fork`.
+3. **🔴 Compaction Imminent (>=90% tokens or Spawns >= 16)**: PreInvocation hook injects `systemMessage` advisory. Materialize working memory via `agyis checkpoint generate` (`harness.trajectory.compaction_checkpoint`) to `.agents/artifacts/compaction_checkpoint_latest.md`. Prompt operator for `/compact` or invoke horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new`) or built-in `TypeName="self"` (`Workspace="inherit"`, `Prompt="[AGYIS-ROLE: coordinator] ..."`) / `swarm` `fork`.
 
 ### Horizontal Succession and 4-Way Native Routing (`/crosstalk`)
 - **`invoke_subagent`**: Vertical specialist worker inside current session (`TypeName="research"` or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `Workspace="share"`/`"inherit"`).

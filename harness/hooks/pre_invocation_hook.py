@@ -581,7 +581,7 @@ def _refresh_checkpoint_on_compact(
             else None
         ) or payload.get("role") or "coordinator"
         eff_role = str(raw_role).strip() or "coordinator"
-        from harness.delivery.compaction_checkpoint import generate_compaction_checkpoint
+        from harness.trajectory.compaction_checkpoint import generate_compaction_checkpoint
 
         generate_compaction_checkpoint(
             workspace_dir=eff_ws,

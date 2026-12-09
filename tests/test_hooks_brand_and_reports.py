@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from harness.delivery.compaction_checkpoint import (
+from harness.trajectory.compaction_checkpoint import (
     GitState,
     SubagentEntry,
     generate_compaction_checkpoint,
@@ -308,8 +308,8 @@ class TestMarkdownReportHarmonization(unittest.TestCase):
                 SubagentEntry("sub-2", "reviewer", 20, 195_000, "AMBER", "MONITOR"),
                 SubagentEntry("sub-3", "auditor", 40, 240_000, "RED_ALERT", "COMPACT"),
             ]
-            with patch("harness.delivery.compaction_checkpoint.inspect_git_state", return_value=fake_git), \
-                 patch("harness.delivery.compaction_checkpoint.collect_active_subagents", return_value=fake_subs):
+            with patch("harness.trajectory.compaction_checkpoint.inspect_git_state", return_value=fake_git), \
+                 patch("harness.trajectory.compaction_checkpoint.collect_active_subagents", return_value=fake_subs):
                 res = generate_compaction_checkpoint(ws, session_id="sess-brand-1")
 
             self.assertIn("# ◆ Agyis Compaction & Succession Checkpoint", res.content)

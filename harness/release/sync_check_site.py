@@ -26,7 +26,7 @@ from harness.skills.presets import (
 )
 from harness.subagents.prompt_templates import ROLE_PLAYBOOKS
 from harness.subagents.routing import CANONICAL_ROUTES
-from harness.subagents.spec import (
+from harness.subagents.tool_registry import (
     ANTIGRAVITY_PLATFORM_TOOLS,
     CANONICAL_PLATFORM_TOOLS,
     LEGACY_PLATFORM_TOOL_ALIASES,

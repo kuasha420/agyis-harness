@@ -22,7 +22,7 @@ DEFAULT_MATRIX = Path(__file__).resolve().parent.parent / "runtime" / "matrix.js
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Executes the workstation runtime audit, anti-synthetic test smell audit, and optional auto-healing."""
     if getattr(args, "anti_synthetic", False):
-        from harness.doctor.test_smells import run_anti_synthetic_doctor
+        from harness.test_smells.test_smells import run_anti_synthetic_doctor
         test_path = getattr(args, "test_path", None)
         as_json = getattr(args, "json", False)
         return run_anti_synthetic_doctor(

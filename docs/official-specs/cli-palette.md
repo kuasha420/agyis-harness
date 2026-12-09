@@ -16,7 +16,7 @@
 
 ## 1. Executive Overview
 
-The unified developer CLI (`agyis` or `python3 -m harness.cli`, with backward-compatible alias `psl`) registers **32 logical top-level subcommands** (`33` registered subparsers including `changelogs` alias; `router` and `ladder` registered as sibling subparsers) across `harness/commands/`, `harness/delivery/`, `harness/subagents/`, `harness/remote/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
+The unified developer CLI (`agyis` or `python3 -m harness.cli`, with backward-compatible alias `psl`) registers **32 logical top-level subcommands** (`33` registered subparsers including `changelogs` alias; `router` and `ladder` registered as sibling subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
 
 > [!NOTE]
 > **CLI Nomenclature & Deprecation Lifecycle**: `agyis` is the primary executable. The legacy command `psl` is preserved as a backward-compatible alias (`DeprecationWarning: 'psl' is deprecated and will be removed in 3 months. Use 'agyis' instead.` on `stderr`).
@@ -336,7 +336,7 @@ agyis [-h] [-v]
 
 ### 20. `release`
 * **Syntax**: `agyis release {bump,check} [args]`
-* **Purpose**: Unified single-command SemVer release bump orchestrator and cross-surface parity verifier (`harness/commands/release.py`, `harness/delivery/release_bump.py`).
+* **Purpose**: Unified single-command SemVer release bump orchestrator and cross-surface parity verifier (`harness/commands/release.py`, `harness/release/release_bump.py`).
 * **Subcommands**:
   - `bump <version> [--dry-run|--apply] [--skip-og] [--skip-lock] [--skip-changelog] [--date <YYYY-MM-DD>] [--repo-url <url>] [-w|--workspace <path>] [--json]`: Plans (`--dry-run`, default) or atomically applies (`--apply`) a SemVer release bump across `pyproject.toml`, `harness/__init__.py`, `plugin.json`, `package.json`, `uv.lock`, `CHANGELOG.md`, `og-overlay.svg` / OG raster recomposition, website routes, and docs.
   - `check [--version <ver>] [--include-site] [-w|--workspace <path>] [--json]`: Verifies SemVer release parity across manifests, `uv.lock`, OG SVG, `CHANGELOG.md`, docs, and (with `--include-site`) all `website/**/*.html` routes.
@@ -397,7 +397,7 @@ agyis [-h] [-v]
 
 ### 29. `crosstalk`
 * **Syntax**: `agyis crosstalk {list,search,status,inspect,widget,handoff,send,archive} [args]`
-* **Purpose**: Native cross-conversation, cross-project, and horizontal context succession engine (`harness/commands/crosstalk.py`, `harness/delivery/crosstalk.py`, `harness/ux/`). Never exposes `delete` / `DeleteConversation`.
+* **Purpose**: Native cross-conversation, cross-project, and horizontal context succession engine (`harness/commands/crosstalk.py`, `harness/crosstalk/crosstalk.py`, `harness/ux/`). Never exposes `delete` / `DeleteConversation`.
 * **Subcommands**:
   - `list [--project <p>] [--surface desktop|cli|ide|all] [--query <q>] [--include-archived] [--limit N] [--json]`
   - `search [query] [--query <q>] [--project <p>] [--surface ...] [--include-archived] [--limit N] [--json]`

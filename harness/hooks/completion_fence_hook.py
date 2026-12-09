@@ -116,7 +116,7 @@ def _check_assertion_evasion_smells(effective_cwd: Path | str | None, staged: bo
     if os.environ.get("AGYIS_ANTI_SYNTHETIC_BYPASS") == "1" or os.environ.get("AGYIS_FENCE_BYPASS") == "1":  # agyis: no-mutant bypass check
         return []
     try:
-        from harness.doctor.assertion_evasion import audit_workspace_assertion_evasion
+        from harness.test_smells.assertion_evasion import audit_workspace_assertion_evasion
         if staged:
             return audit_workspace_assertion_evasion(workspace_root=effective_cwd, staged=True)
         return audit_workspace_assertion_evasion(workspace_root=effective_cwd)

@@ -279,7 +279,7 @@ def _evaluate_smell_gate(
     if not test_files:
         return None
 
-    from harness.doctor.test_smells import audit_file_smells
+    from harness.test_smells.test_smells import audit_file_smells
     hard_rejections = []
     for tf in test_files:
         tf_path = Path(tf)

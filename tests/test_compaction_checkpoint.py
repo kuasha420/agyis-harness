@@ -18,7 +18,7 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-from harness.delivery import (
+from harness.trajectory.compaction_checkpoint import (
     ArtifactLink,
     CheckpointResult,
     GitState,
@@ -42,7 +42,7 @@ class TestCompactionCheckpoint(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.ws = Path(self.temp_dir.name)
         self._git_patcher = patch(
-            "harness.delivery.compaction_checkpoint.subprocess.run",
+            "harness.trajectory.compaction_checkpoint.subprocess.run",
             return_value=MagicMock(returncode=128, stdout="", stderr="not a git repository"),
         )
         self._mock_git_run = self._git_patcher.start()
@@ -52,7 +52,7 @@ class TestCompactionCheckpoint(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_delivery_exports(self) -> None:
-        """Assert all required classes, aliases, and functions are exported in harness.delivery."""
+        """Assert all required classes, aliases, and functions are exported in harness.trajectory.compaction_checkpoint."""
         self.assertIs(SubagentState, SubagentEntry)
         self.assertIs(PlanState, PlanStatus)
         self.assertTrue(callable(inspect_git_state))
@@ -1062,7 +1062,7 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
             "role": "deep_execution",
         }
         with patch(
-            "harness.delivery.compaction_checkpoint.generate_compaction_checkpoint",
+            "harness.trajectory.compaction_checkpoint.generate_compaction_checkpoint",
             side_effect=RuntimeError("Disk write error"),
         ):
             res = evaluate_pre_invocation(payload, workspace_dir=self.ws)
@@ -1199,7 +1199,7 @@ class TestSuccessionProtocol(unittest.TestCase):
 
     def test_build_custody_transfer_payload(self) -> None:
         """Verify structured custody transfer dictionary formatting."""
-        from harness.delivery import SubagentEntry
+        from harness.trajectory.compaction_checkpoint import SubagentEntry
         from harness.subagents import build_custody_transfer_payload
 
         subagents = [

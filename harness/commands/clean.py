@@ -34,7 +34,7 @@ import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from harness.delivery import purge_build_caches
-from harness.delivery.compaction_checkpoint import prune_stale_checkpoints
+from harness.trajectory.compaction_checkpoint import prune_stale_checkpoints
 
 
 def _is_cid_actively_locked(cid: str) -> bool:

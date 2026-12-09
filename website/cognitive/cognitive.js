@@ -103,7 +103,7 @@ const CODEX_INVARIANTS = [
   },
 ];
 
-// Ground-truth tool taxonomy from harness/subagents/spec.py
+// Ground-truth tool taxonomy from harness/subagents/tool_registry.py
 const TOOL_TAXONOMY = {
   canonical: {
     description: "CANONICAL_PLATFORM_TOOLS (19 tools): Standard Antigravity v2.34+ built-in platform tools permitted in specialist agent frontmatter subject to MAX_AGENT_TOOLS = 20.",

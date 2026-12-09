@@ -53,7 +53,7 @@ def _build_synthetic_manifest_fallback() -> str:
         "harness/runtime/doctor.py",
         "harness/delivery/surfaces.py",
         "harness/delivery/installer.py",
-        "harness/delivery/harmonize.py",
+        "harness/harmonize/workspace.py",
         "harness/commands/onboard.py",
         "harness/commands/audit.py",
         "harness/subagents/verdict.py",

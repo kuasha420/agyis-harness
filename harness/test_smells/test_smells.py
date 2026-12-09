@@ -24,9 +24,9 @@ import re
 import sys
 from typing import List, Optional, Set, Tuple, Union
 
-from harness.doctor.assertion_evasion import audit_workspace_assertion_evasion
-from harness.doctor.python_smell_visitor import PythonTestSmellVisitor
-from harness.doctor.smell_models import (
+from harness.test_smells.assertion_evasion import audit_workspace_assertion_evasion
+from harness.test_smells.python_smell_visitor import PythonTestSmellVisitor
+from harness.test_smells.smell_models import (
     ADAPTER_DECORATORS,
     ADAPTER_PATTERNS,
     BOUNDARY_MODULES,

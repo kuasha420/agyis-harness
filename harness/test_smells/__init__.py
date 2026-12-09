@@ -4,10 +4,10 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Agyis Doctor Package: System diagnostics, runtime integrity, and anti-synthetic test auditing.
+Agyis Test Smells Package: Anti-synthetic test smell auditing and assertion evasion detection.
 """
 
-from harness.doctor.test_smells import (
+from harness.test_smells.test_smells import (
     BoundaryExemptionRecord,
     SmellAuditReport,
     SmellSeverity,

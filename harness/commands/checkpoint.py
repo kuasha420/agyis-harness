@@ -16,7 +16,7 @@ from pathlib import Path
 import time
 from typing import Any, Dict, Optional
 
-from harness.delivery.compaction_checkpoint import (
+from harness.trajectory.compaction_checkpoint import (
     collect_active_subagents,
     generate_compaction_checkpoint,
     inspect_git_state,

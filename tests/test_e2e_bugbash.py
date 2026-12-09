@@ -34,7 +34,7 @@ from unittest.mock import patch
 
 from harness.cli import main as cli_main
 from harness.commands.onboard import cmd_onboard
-from harness.delivery.harmonize import (
+from harness.harmonize.workspace import (
     _compute_sha256,
     _find_git_root,
     harmonize_workspace,

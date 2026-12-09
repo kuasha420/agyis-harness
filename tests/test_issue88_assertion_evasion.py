@@ -25,11 +25,11 @@ import unittest
 from unittest.mock import patch
 
 from harness.cli import main as cli_main
-from harness.doctor.assertion_evasion import (
+from harness.test_smells.assertion_evasion import (
     audit_workspace_assertion_evasion,
     scan_diff_for_assertion_evasion,
 )
-from harness.doctor.smell_models import SmellSeverity, SmellType
+from harness.test_smells.smell_models import SmellSeverity, SmellType
 from harness.hooks import completion_fence_hook
 from harness.runtime.aff import audit_test_fitness
 

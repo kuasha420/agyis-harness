@@ -315,7 +315,7 @@ class TestCompactRefreshAndFreshnessV1212(unittest.TestCase):
                 # Fail-open when generate_compaction_checkpoint raises
                 old_ts = time.time() - 10.0
                 os.utime(cp_file, (old_ts, old_ts))
-                with patch("harness.delivery.compaction_checkpoint.generate_compaction_checkpoint", side_effect=RuntimeError("boom")):
+                with patch("harness.trajectory.compaction_checkpoint.generate_compaction_checkpoint", side_effect=RuntimeError("boom")):
                     res_fail = evaluate_pre_invocation(
                         {"conversationId": cid, "prompt": "/compact", "workspacePath": str(ws)},
                         workspace_dir=ws,

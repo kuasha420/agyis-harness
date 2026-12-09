@@ -54,8 +54,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     # -1. Anti-Synthetic Verification Mode (Issue #88: SM001-SM005 + SM006 Assertion Evasion)
     if is_anti_synthetic:
-        from harness.doctor.smell_models import print_ansi_smell_report
-        from harness.doctor.test_smells import audit_workspace_test_smells
+        from harness.test_smells.smell_models import print_ansi_smell_report
+        from harness.test_smells.test_smells import audit_workspace_test_smells
 
         test_path = getattr(args, "test_path", None)
         report = audit_workspace_test_smells(

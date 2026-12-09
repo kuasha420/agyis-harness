@@ -41,7 +41,7 @@ from harness.remote.safety import SSH_TIMEOUT_OPTIONS, get_ssh_timeout_options
 from harness.runtime.aff import MAX_AFF_DISK_CACHE, _collect_pkg_facts, audit_architectural_fitness
 from harness.runtime.hygiene_checks import check_hooks_health
 from harness.runtime.tool_checks_common import find_hermetic_uv_python
-from harness.subagents.spec import (
+from harness.subagents.tool_registry import (
     ANTIGRAVITY_PLATFORM_TOOLS,
     CANONICAL_PLATFORM_TOOLS,
     MAX_AGENT_TOOLS,

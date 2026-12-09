@@ -13,6 +13,14 @@ from harness.subagents.spec import (
     DEFAULT_AGENTS_DIR,
     DEFAULT_TARGET_DIR,
     REPO_ROOT,
+    AgentArchetype,
+    AgentSpec,
+    ToolPermissions,
+    get_agent_spec,
+    list_agent_specs,
+    load_agent_spec,
+)
+from harness.subagents.tool_registry import (
     ANTIGRAVITY_PLATFORM_TOOLS,
     CANONICAL_PLATFORM_TOOLS,
     CAPABILITY_BUNDLES,
@@ -20,12 +28,6 @@ from harness.subagents.spec import (
     MAX_AGENT_TOOLS,
     ROOT_PLAN_MODE_TOOLS,
     SWARM_RUNTIME_TOOLS,
-    AgentArchetype,
-    AgentSpec,
-    ToolPermissions,
-    get_agent_spec,
-    list_agent_specs,
-    load_agent_spec,
 )
 from harness.subagents.validator import validate_agent_spec
 from harness.subagents.context import (

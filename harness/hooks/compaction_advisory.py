@@ -178,7 +178,7 @@ def evaluate_red_zone_advisory(
         )
         if eff_ws is not None:
             try:
-                from harness.delivery.compaction_checkpoint import generate_compaction_checkpoint
+                from harness.trajectory.compaction_checkpoint import generate_compaction_checkpoint
                 cp_target = eff_ws / ".agents" / "artifacts" / "checkpoints" / (f"{conv_id}.md" if conv_id != "default" else "session.md")
                 if not cp_target.is_file() or (time.time() - cp_target.stat().st_mtime) >= 5.0:
                     generate_compaction_checkpoint(

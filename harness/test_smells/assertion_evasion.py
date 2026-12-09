@@ -19,7 +19,7 @@ import re
 import subprocess
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
-from harness.doctor.smell_models import (
+from harness.test_smells.smell_models import (
     SmellSeverity,
     SmellType,
     TestSmell,

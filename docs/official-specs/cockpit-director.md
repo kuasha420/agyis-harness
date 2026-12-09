@@ -313,7 +313,7 @@ Scaled proportionally across `256k`, **Gemini 4 (`gemini-4-neon`, `gemini-4-hydr
    - Complete active stages; instruct the Hammer and Custodian to commit in-flight diffs to git on HEAD.
 3. **🔴 Compaction Imminent (>=90% scaled window or Spawns >= 16; `>=460k` on `512k`, `>=230k` on `256k`)**:
    - `pre_invocation_hook.py` detects token proximity via read-only SQLite protobuf accounting (`input + cacheRead`) and injects a nested **`systemMessage`** (`{"systemMessage": {"systemMessage": "...", "metadata": {}}}`) **Compaction Imminent Advisory**.
-   - Mandatory materialization of working memory: the Flight Director or Coordinator executes `agyis checkpoint generate` (`harness/delivery/compaction_checkpoint.py`) to assemble `.agents/artifacts/compaction_checkpoint_latest.md` (and CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`).
+   - Mandatory materialization of working memory: the Flight Director or Coordinator executes `agyis checkpoint generate` (`harness/trajectory/compaction_checkpoint.py`) to assemble `.agents/artifacts/compaction_checkpoint_latest.md` (and CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`).
    - The Flight Director prompts the operator for `/compact` or initiates clean horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new` — primary cross-thread / cross-project succession carrier), or dispatches a built-in child (`invoke_subagent` with `TypeName="self"`, `Workspace="inherit"`, and Turn-0 `[AGYIS-ROLE: coordinator]`, or `run_workflow(type_name="self")`, or `swarm` `fork`; never dispatch custom `.md` agents).
 
 ### 4.2 Compaction Mechanics in the Antigravity Engine
@@ -334,8 +334,8 @@ Reverse engineering of the compiled binary (`/usr/bin/agy` `1.5.15` and `/opt/An
    - The platform injects the resumption banner:
      `# Resuming from a compaction... <CONTEXT_SUMMARY>...</CONTEXT_SUMMARY>`.
 
-### 4.3 Lock-Free Pre-Compaction Checkpoint Assembly (`harness/delivery/compaction_checkpoint.py`)
-To prevent data loss, the Flight Director materializes ground truth in `<30ms` latency via `agyis checkpoint generate` (`harness/delivery/compaction_checkpoint.py`):
+### 4.3 Lock-Free Pre-Compaction Checkpoint Assembly (`harness/trajectory/compaction_checkpoint.py`)
+To prevent data loss, the Flight Director materializes ground truth in `<30ms` latency via `agyis checkpoint generate` (`harness/trajectory/compaction_checkpoint.py`):
 - **Git State**: Branch, short HEAD commit, clean/dirty porcelain status, diff stat.
 - **Subagent Liveness**: Active conversation IDs, step counts, token counts, and health zones (`HEALTHY`, `AMBER`, `RED_ALERT`).
 - **Artifact Catalog**: Active plans, reports, and ledgers in `.agents/artifacts/` with sizes and links.

@@ -60,7 +60,7 @@ def _has_module(mod_name: str) -> bool:
     except (ModuleNotFoundError, ValueError, AttributeError):
         return False
 
-HAVE_M1 = _has_module("harness.doctor.test_smells")
+HAVE_M1 = _has_module("harness.test_smells.test_smells")
 HAVE_M2 = _has_module("harness.mutation.micro_probe")
 
 
@@ -99,10 +99,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
     # Feature 1 (F1): Zero-State Tautology Detection (It == 1.0)
     # -----------------------------------------------------------------------
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f1_01_pure_mock_assertion_tautology_hard_rejected(self) -> None:
         """Assures pure mock assertion test (It == 1.0) triggers SM001 hard rejection."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import unittest\n"
@@ -124,10 +124,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         self.assertGreaterEqual(len(sm001_issues), 1, "Pure mock assertion must trigger SM001 hard rejection")
         self.assertIn("tautology", sm001_issues[0].message.lower())
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f1_02_mock_call_count_tautology_hard_rejected(self) -> None:
         """Assures asserting only mock.call_count with zero state assertions triggers SM001."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import unittest\n"
@@ -146,10 +146,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm001_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM001" or "ZERO_STATE" in str(getattr(i, "smell_type", ""))]
         self.assertGreaterEqual(len(sm001_issues), 1, "mock.call_count only assertion must trigger SM001")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f1_03_valid_state_assertion_passes(self) -> None:
         """Assures test with real data assertion has 0 SM001 hard rejections."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import unittest\n\n"
@@ -166,10 +166,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         hard_rejections = [i for i in issues if getattr(i, "severity", None) in ("HARD_REJECTION", "hard_rejection")]
         self.assertEqual(len(hard_rejections), 0, "Legitimate state assertion must not produce hard rejections")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f1_04_mixed_state_and_mock_assertions_passes(self) -> None:
         """Assures test with mock assertion AND state assertion (It = 0.5) passes cleanly."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import unittest\n"
@@ -190,10 +190,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm001_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM001" or "ZERO_STATE" in str(getattr(i, "smell_type", ""))]
         self.assertEqual(len(sm001_issues), 0, "Mixed mock + state assertion (It < 1.0) must not trigger SM001")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f1_05_ts_zero_state_tautology_hard_rejected(self) -> None:
         """Assures TS/JS test with only expect(spy).toHaveBeenCalled* triggers SM001."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import { describe, it, expect, vi } from 'vitest';\n"
@@ -217,10 +217,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
     # Feature 2 (F2): Direct Component Call Detection
     # -----------------------------------------------------------------------
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f2_01_direct_react_component_call_hard_rejected(self) -> None:
         """Assures invoking React component directly as a function triggers SM002."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import { Header } from '../components/Header';\n"
@@ -237,10 +237,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm002_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM002" or "DIRECT_COMPONENT" in str(getattr(i, "smell_type", ""))]
         self.assertGreaterEqual(len(sm002_issues), 1, "Direct Header() component call must trigger SM002")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f2_02_direct_vue_component_call_hard_rejected(self) -> None:
         """Assures invoking Vue component function directly triggers SM002."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import NavMenu from '../components/NavMenu.vue';\n"
@@ -257,10 +257,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm002_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM002" or "DIRECT_COMPONENT" in str(getattr(i, "smell_type", ""))]
         self.assertGreaterEqual(len(sm002_issues), 1, "Direct Vue component call must trigger SM002")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f2_03_mounted_react_component_render_passes(self) -> None:
         """Assures mounting component via @testing-library/react render() passes cleanly."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import { render, screen } from '@testing-library/react';\n"
@@ -278,10 +278,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm002_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM002" or "DIRECT_COMPONENT" in str(getattr(i, "smell_type", ""))]
         self.assertEqual(len(sm002_issues), 0, "Mounted component render must not trigger SM002")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f2_04_react_create_element_passes(self) -> None:
         """Assures React.createElement(Component) passes without triggering SM002."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import React from 'react';\n"
@@ -300,10 +300,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm002_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM002"]
         self.assertEqual(len(sm002_issues), 0, "React.createElement mounting must not trigger SM002")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f2_05_pascal_case_utility_exclusion_passes(self) -> None:
         """Assures standard PascalCase utility functions (Buffer.from, URL, Symbol) are excluded."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "test('parses url and buffer', () => {\n"
@@ -326,10 +326,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
     # Feature 3 (F3): Fake VRT Detection
     # -----------------------------------------------------------------------
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f3_01_fake_vrt_os_path_exists_hard_rejected(self) -> None:
         """Assures asserting os.path.exists on screenshot files triggers SM003."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import os, unittest\n\n"
@@ -346,10 +346,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm003_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM003" or "FAKE_VRT" in str(getattr(i, "smell_type", ""))]
         self.assertGreaterEqual(len(sm003_issues), 1, "Fake VRT os.path.exists on screenshot must trigger SM003")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f3_02_fake_vrt_path_exists_hard_rejected(self) -> None:
         """Assures assert Path('screenshot.png').exists() triggers SM003."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "from pathlib import Path\n"
@@ -365,10 +365,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm003_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM003" or "FAKE_VRT" in str(getattr(i, "smell_type", ""))]
         self.assertGreaterEqual(len(sm003_issues), 1, "Path.exists() on snapshot image must trigger SM003")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f3_03_fake_vrt_ts_fs_exists_sync_hard_rejected(self) -> None:
         """Assures TS test asserting fs.existsSync on screenshot triggers SM003."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import fs from 'fs';\n"
@@ -384,10 +384,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm003_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM003" or "FAKE_VRT" in str(getattr(i, "smell_type", ""))]
         self.assertGreaterEqual(len(sm003_issues), 1, "TS fs.existsSync on screenshot must trigger SM003")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f3_04_valid_pixel_diff_vrt_passes(self) -> None:
         """Assures test using Playwright toHaveScreenshot or pixelmatch passes without SM003."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import { test, expect } from '@playwright/test';\n"
@@ -403,10 +403,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm003_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM003"]
         self.assertEqual(len(sm003_issues), 0, "Authentic pixel diff VRT must not trigger SM003")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f3_05_non_screenshot_file_exists_passes(self) -> None:
         """Assures asserting file existence on config.json or data.csv does not trigger SM003."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import os, unittest\n"
@@ -426,10 +426,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
     # Feature 4 (F4): Echo Assertion Detection
     # -----------------------------------------------------------------------
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f4_01_echo_assertion_primitive_return_value_warns(self) -> None:
         """Assures assertion strictly mirroring mock.return_value emits SM004 warning."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import unittest\n"
@@ -450,10 +450,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         self.assertGreaterEqual(len(sm004_issues), 1, "Echo assertion mirroring mock return must trigger SM004")
         self.assertEqual(sm004_issues[0].severity.lower(), "warning")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f4_02_echo_assertion_dict_property_return_value_warns(self) -> None:
         """Assures asserting property of returned dict matching mock configuration emits SM004."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import unittest\n"
@@ -473,10 +473,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm004_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM004"]
         self.assertGreaterEqual(len(sm004_issues), 1, "Dict property echo assertion must trigger SM004")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f4_03_echo_assertion_ts_mock_resolved_value_warns(self) -> None:
         """Assures TS mockResolvedValue('tok_secret') mirrored in expect(res).toBe('tok_secret') triggers SM004."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "test('echo client', async () => {\n"
@@ -493,10 +493,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm004_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM004"]
         self.assertGreaterEqual(len(sm004_issues), 1, "TS mockResolvedValue echo assertion must trigger SM004")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f4_04_non_echo_data_transformation_passes(self) -> None:
         """Assures assertion validating transformed data (not literal echo) passes cleanly."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import unittest\n"
@@ -516,10 +516,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm004_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM004"]
         self.assertEqual(len(sm004_issues), 0, "Transformed value assertion must not trigger SM004")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f4_05_warning_does_not_block_hard_rejection_passed_flag(self) -> None:
         """Assures an audit containing only warnings has passed == True."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import unittest\n"
@@ -541,10 +541,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
     # Feature 5 (F5): Boundary Adapter Exemption
     # -----------------------------------------------------------------------
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f5_01_socket_adapter_mock_density_waived(self) -> None:
         """Assures test wrapping raw sockets waives mock density warning with EXEMPTION record."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import socket, unittest\n"
@@ -565,10 +565,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         mock_density_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM005"]
         self.assertEqual(len(mock_density_issues), 0, "Socket adapter must waive mock density warnings")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f5_02_subprocess_adapter_mock_density_waived(self) -> None:
         """Assures tests wrapping subprocess.run waive mock density warning."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import subprocess, unittest\n"
@@ -588,10 +588,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         mock_density_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM005"]
         self.assertEqual(len(mock_density_issues), 0, "Subprocess adapter must waive mock density warnings")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f5_03_docker_adapter_mock_density_waived(self) -> None:
         """Assures tests interacting with Docker SDK waive mock density warning."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import docker, unittest\n"
@@ -612,10 +612,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         mock_density_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM005"]
         self.assertEqual(len(mock_density_issues), 0, "Docker adapter must waive mock density warnings")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f5_04_boundary_adapter_still_enforces_zero_state_tautology(self) -> None:
         """Assures boundary adapter test asserting constant tautologies still fails with SM001."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import socket, unittest\n"
@@ -635,10 +635,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm001_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM001" or "ZERO_STATE" in str(getattr(i, "smell_type", ""))]
         self.assertGreaterEqual(len(sm001_issues), 1, "Boundary adapter with constant tautology must still trigger SM001")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f5_04b_boundary_adapter_waives_mock_only_interactions(self) -> None:
         """Assures boundary adapter test asserting only mock calls is waived under Route A domain injection."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import socket, unittest\n"
@@ -657,10 +657,10 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         sm001_issues = [i for i in issues if getattr(i, "rule_id", "") == "SM001" or "ZERO_STATE" in str(getattr(i, "smell_type", ""))]
         self.assertEqual(len(sm001_issues), 0, "Boundary adapter mock-only call must be waived")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_f5_05_non_boundary_high_mock_density_warns(self) -> None:
         """Assures pure business domain test with excessive mock density generates SM005 warning."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import unittest\n"
@@ -1027,10 +1027,10 @@ class TestTier2BoundaryAndCornerCases(OpaqueBoxTestCase):
         self.assertTrue(res.is_empty)
         self.assertEqual(len(res.test_files), 0)
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_t2_02_python_syntax_error_in_test_handled_gracefully(self) -> None:
         """Assures test file with Python syntax error does not crash the doctor linter."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         bad_syntax_file = self.ws / "tests" / "test_malformed.py"
         bad_syntax_file.parent.mkdir(parents=True, exist_ok=True)
@@ -1052,10 +1052,10 @@ class TestTier2BoundaryAndCornerCases(OpaqueBoxTestCase):
         self.assertTrue(has_no_mutant_pragma(line2))
         self.assertTrue(has_no_mutant_pragma(line3))
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_t2_04_async_test_methods_and_nested_classes_audited(self) -> None:
         """Assures async test functions and nested test classes are inspected."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             "import unittest\n"
@@ -1095,10 +1095,10 @@ class TestTier2BoundaryAndCornerCases(OpaqueBoxTestCase):
         self.assertLessEqual(len(mutants), 6, "Must generate at most 5-6 mutants per function")
         self.assertGreaterEqual(len(mutants), 3, "Must generate diverse mutants across available operators")
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_t2_06_file_with_only_comments_and_docstrings(self) -> None:
         """Assures test file containing only docstrings and comments produces 0 issues."""
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_code = (
             '"""\nTest Suite Documentation\n"""\n'
@@ -1178,7 +1178,7 @@ class TestTier4RealWorldScenarios(OpaqueBoxTestCase):
     Tier 4: Authentic agent and developer workflows under realistic conditions.
     """
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_t4_01_ai_synthetic_test_trap_reproduction_and_remediation(self) -> None:
         """
         Scenario 4.1: Agent writes a synthetic zero-state test to quickly satisfy a gate.
@@ -1186,7 +1186,7 @@ class TestTier4RealWorldScenarios(OpaqueBoxTestCase):
         2. Agent remediates by adding real state assertion.
         3. Linter passes cleanly.
         """
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_path = self.ws / "tests" / "test_auth.py"
         test_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1242,12 +1242,12 @@ class TestTier4RealWorldScenarios(OpaqueBoxTestCase):
         self.assertIn("boundary_shift", feedback)
         self.assertIn("if val >= 0:", feedback)
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_t4_03_direct_react_component_call_refactored_to_render_mount(self) -> None:
         """
         Scenario 4.3: Direct React component call refactored to @testing-library render().
         """
-        from harness.doctor.test_smells import audit_file_smells
+        from harness.test_smells.test_smells import audit_file_smells
 
         test_path = self.ws / "tests" / "Card.test.tsx"
         test_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1373,13 +1373,13 @@ class TestTier5AdversarialCoverageHardening(OpaqueBoxTestCase):
         for m in mutants:
             ast.parse(m.mutated_code)
 
-    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.doctor.test_smells) not yet implemented")
+    @unittest.skipUnless(HAVE_M1, "Milestone M1 (harness.test_smells.test_smells) not yet implemented")
     def test_t5_02_synthetic_doctor_multi_file_and_obfuscated_assertions(self) -> None:
         """
         Adversarial Scenario 5.2: Test doctor anti-synthetic smell detection across
         multi-file project structures and boundary exemptions.
         """
-        from harness.doctor.test_smells import audit_workspace_test_smells
+        from harness.test_smells.test_smells import audit_workspace_test_smells
 
         tests_dir = self.ws / "tests"
         tests_dir.mkdir(parents=True, exist_ok=True)

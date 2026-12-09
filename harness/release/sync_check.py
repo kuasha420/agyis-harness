@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from harness.agents import CANONICAL_ROLES
 from harness.cli_parsers_core import register_core_parsers
 from harness.cli_parsers_ops import register_ops_parsers
-from harness.subagents.spec import (
+from harness.subagents.tool_registry import (
     ANTIGRAVITY_PLATFORM_TOOLS,
     CANONICAL_PLATFORM_TOOLS,
     LEGACY_PLATFORM_TOOL_ALIASES,

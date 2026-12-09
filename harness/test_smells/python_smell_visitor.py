@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
-from harness.doctor.smell_models import (
+from harness.test_smells.smell_models import (
     ADAPTER_DECORATORS,
     ADAPTER_PATTERNS,
     BOUNDARY_MODULES,

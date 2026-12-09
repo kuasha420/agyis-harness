@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 import sys
 
-from harness.delivery.harmonize import harmonize_workspace
+from harness.harmonize.workspace import harmonize_workspace
 from harness.utils import theme
 
 

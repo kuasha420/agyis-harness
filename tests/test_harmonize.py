@@ -40,7 +40,7 @@ from unittest.mock import patch
 
 from harness.cli import main
 from harness.delivery.constants import REPO_ROOT
-from harness.delivery.harmonize import (
+from harness.harmonize.workspace import (
     HarmonizeResult,
     harmonize_workspace,
     sanitize_workspace_links,

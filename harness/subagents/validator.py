@@ -14,13 +14,15 @@ from typing import List
 
 from harness.utils.frontmatter import parse_frontmatter
 from harness.subagents.spec import (
+    AgentArchetype,
+    ToolPermissions,
+)
+from harness.subagents.tool_registry import (
     CANONICAL_PLATFORM_TOOLS,
     LEGACY_PLATFORM_TOOL_ALIASES,
     MAX_AGENT_TOOLS,
     ROOT_PLAN_MODE_TOOLS,
     SWARM_RUNTIME_TOOLS,
-    AgentArchetype,
-    ToolPermissions,
 )
 
 

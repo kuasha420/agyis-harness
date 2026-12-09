@@ -16,8 +16,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from harness.doctor.smell_models import SmellType
-from harness.doctor.test_smells import audit_file_smells
+from harness.test_smells.smell_models import SmellType
+from harness.test_smells.test_smells import audit_file_smells
 from harness.runtime.aff import (
     _discover_workspace_files,
     audit_architectural_fitness,

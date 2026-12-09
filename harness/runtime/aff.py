@@ -571,13 +571,13 @@ _PY_MOCK_CALL_NAMES = frozenset({"Mock", "MagicMock", "AsyncMock", "create_autos
 
 def _extract_test_file_facts(tf: Path) -> Tuple[Path, str, Dict[str, Any]]:
     """Extract cached AST/JS Mock Density Index (MDI) and anti-synthetic smell facts for one test file."""
-    from harness.doctor.smell_models import (
+    from harness.test_smells.smell_models import (
         PYTHON_MOCK_ASSERT_ATTRS,
         PYTHON_STATE_ASSERT_ATTRS,
         SmellSeverity,
         _extract_pragmas,
     )
-    from harness.doctor.test_smells import PythonTestSmellVisitor, TSJSTestSmellScanner
+    from harness.test_smells.test_smells import PythonTestSmellVisitor, TSJSTestSmellScanner
 
     try:
         raw = tf.read_bytes()

@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 _logger = logging.getLogger(__name__)
 
-from harness.delivery import (
+from harness.trajectory.compaction_checkpoint import (
     collect_active_subagents,
     inspect_git_state,
 )

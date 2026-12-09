@@ -725,7 +725,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if getattr(args, "anti_synthetic", False):
-        from harness.doctor.test_smells import run_anti_synthetic_doctor
+        from harness.test_smells.test_smells import run_anti_synthetic_doctor
         return run_anti_synthetic_doctor(
             target_path=getattr(args, "test_path", None),
             as_json=bool(getattr(args, "json", False)),

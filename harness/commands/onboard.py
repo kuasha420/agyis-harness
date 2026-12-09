@@ -55,11 +55,11 @@ from harness.delivery import (
     enforce_single_source_rules,
     enforce_single_source_skills,
     ensure_project_registered,
-    harmonize_workspace,
     install_workspace,
     purge_build_caches,
     verify_zero_git_pollution,
 )
+from harness.harmonize.workspace import harmonize_workspace
 from harness.skills import (
     detect_workspace_role,
     detect_workspace_stacks,

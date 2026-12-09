@@ -30,7 +30,7 @@ from unittest.mock import patch
 
 from harness.cli import build_parser
 from harness.commands.doctor import cmd_doctor
-from harness.doctor.test_smells import (
+from harness.test_smells.test_smells import (
     BoundaryExemptionRecord,
     SmellAuditReport,
     SmellSeverity,

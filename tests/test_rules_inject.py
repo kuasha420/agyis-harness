@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 from harness.delivery.constants import REPO_ROOT
-from harness.delivery.harmonize import _rewrite_legacy_agent_references
+from harness.harmonize.workspace import _rewrite_legacy_agent_references
 from harness.delivery.rules_inject import (
     PLUGIN_INHERITANCE_POINTER,
     TAG_END,
