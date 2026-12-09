@@ -252,31 +252,31 @@ def _extract_js_cache_smells(rel_posix: str, js_content: str) -> List[List[Any]]
     return smells
 
 
-def _extract_facts_from_file(py_file: Path) -> Tuple[str, Dict[str, Any]]:
-    """Reads, hashes, parses, and extracts all boundary/cycle/smell facts in a single pass."""
+def _read_and_parse_python_file(
+    py_file: Path,
+) -> Tuple[str, Optional[str], Optional[ast.Module], Optional[Dict[str, Any]]]:
+    """Read, hash, and parse a Python file, returning an error payload on failure."""
     digest = ""
     try:
         raw_bytes = py_file.read_bytes()
         digest = hashlib.blake2b(raw_bytes, digest_size=16).hexdigest()
         content = raw_bytes.decode("utf-8")
         tree = compile(content, str(py_file), "exec", ast.PyCF_ONLY_AST, dont_inherit=True)
+        return digest, content, tree, None
     except SyntaxError as e:
-        return digest, {"parse_defect": [e.lineno or 1, f"SyntaxError in Python source: {e.msg}", "Fix syntax error so module can be parsed and analyzed."]}
+        return digest, None, None, {"parse_defect": [e.lineno or 1, f"SyntaxError in Python source: {e.msg}", "Fix syntax error so module can be parsed and analyzed."]}
     except UnicodeDecodeError as e:
-        return digest, {"parse_defect": [1, f"Encoding error: unable to decode UTF-8: {e}", "Ensure file is valid UTF-8 text."]}
+        return digest, None, None, {"parse_defect": [1, f"Encoding error: unable to decode UTF-8: {e}", "Ensure file is valid UTF-8 text."]}
     except OSError as e:
-        return digest, {"parse_defect": [1, f"I/O error reading file: {e}", "Ensure file permissions and disk state are readable."]}
+        return digest, None, None, {"parse_defect": [1, f"I/O error reading file: {e}", "Ensure file permissions and disk state are readable."]}
     except Exception as e:
-        return digest, {"parse_defect": [1, f"Failed to parse Python module: {e}", "Fix module so it can be parsed via ast.parse."]}
+        return digest, None, None, {"parse_defect": [1, f"Failed to parse Python module: {e}", "Fix module so it can be parsed via ast.parse."]}
 
-    if _is_exempt_file(content):
-        return digest, {"exempt": True}
 
-    lines = content.splitlines()
-    total_lines = len(lines)
+def _collect_module_top_level(tree: ast.Module) -> Tuple[int, Set[str]]:
+    """Count non-exempt top-level definitions and collect module-level mutable names."""
     top_level_defs = 0
     module_mutables: Set[str] = set()
-
     for top_node in tree.body:
         if isinstance(top_node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and not _is_exempt_node(top_node):
             top_level_defs += 1
@@ -293,7 +293,13 @@ def _extract_facts_from_file(py_file: Path) -> Tuple[str, Dict[str, Any]]:
                 for tgt in tgts:
                     if isinstance(tgt, ast.Name):
                         module_mutables.add(tgt.id)
+    return top_level_defs, module_mutables
 
+
+def _walk_module_facts(
+    tree: ast.Module, lines: List[str], total_lines: int
+) -> Tuple[List[List[Any]], List[List[Any]], List[ast.AST]]:
+    """Collect imports, class method counts, and non-exempt function nodes in one iterative pass."""
     imports: List[List[Any]] = []
     class_methods: List[List[Any]] = []
     func_nodes: List[ast.AST] = []
@@ -338,42 +344,58 @@ def _extract_facts_from_file(py_file: Path) -> Tuple[str, Dict[str, Any]]:
             for item in getattr(node, grp_attr, None) or ():
                 if getattr(item, "body", None):
                     stack.extend((sub, in_tc) for sub in item.body)
+    return imports, class_methods, func_nodes
 
-    extra_smells: List[List[Any]] = []
-    if _has_multiline_block(content):
-        for node in ast.walk(tree):
-            str_payload: Optional[str] = None
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                if len(node.value) >= 120 and node.value.count("\n") >= 39:
-                    str_payload = node.value
-            elif isinstance(node, ast.JoinedStr):
-                parts = [v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)]
-                cand = "".join(parts) if parts else ""
-                if len(cand) >= 120 and cand.count("\n") >= 39:
-                    str_payload = cand
-            if str_payload is not None:
-                val_lines = str_payload.splitlines()
-                is_fe = len(val_lines) > 100 and any(p.search(str_payload) for p in _FRONTEND_PATTERNS)
-                is_sql = len(val_lines) >= 40 and bool(_SQL_MONOLITH_PATTERN.search(str_payload))
-                if is_fe or is_sql:
-                    line_no = getattr(node, "lineno", 1)
-                    raw_line = lines[line_no - 1] if 0 < line_no <= total_lines else ""
-                    if not _is_exempt_line(raw_line):
-                        extra_smells.append([
-                            line_no, "FOREIGN_LANGUAGE_MONOLITH", "MAJOR",
-                            f"Multiline string constant ({len(val_lines)} lines) contains embedded HTML/JS/CSS/SQL.",
-                            "Decouple foreign language code into external static assets under assets/ and load via importlib.resources.",
-                        ])
 
+def _collect_monolith_smells(
+    tree: ast.Module, content: str, lines: List[str], total_lines: int
+) -> List[List[Any]]:
+    """Detect embedded multiline HTML/JS/CSS/SQL string monoliths in Python AST."""
+    smells: List[List[Any]] = []
+    if not _has_multiline_block(content):
+        return smells
+    for node in ast.walk(tree):
+        str_payload: Optional[str] = None
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if len(node.value) >= 120 and node.value.count("\n") >= 39:
+                str_payload = node.value
+        elif isinstance(node, ast.JoinedStr):
+            parts = [v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)]
+            cand = "".join(parts) if parts else ""
+            if len(cand) >= 120 and cand.count("\n") >= 39:
+                str_payload = cand
+        if str_payload is None:
+            continue
+        val_lines = str_payload.splitlines()
+        is_fe = len(val_lines) > 100 and any(p.search(str_payload) for p in _FRONTEND_PATTERNS)
+        is_sql = len(val_lines) >= 40 and bool(_SQL_MONOLITH_PATTERN.search(str_payload))
+        if is_fe or is_sql:
+            line_no = getattr(node, "lineno", 1)
+            raw_line = lines[line_no - 1] if 0 < line_no <= total_lines else ""
+            if not _is_exempt_line(raw_line):
+                smells.append([
+                    line_no, "FOREIGN_LANGUAGE_MONOLITH", "MAJOR",
+                    f"Multiline string constant ({len(val_lines)} lines) contains embedded HTML/JS/CSS/SQL.",
+                    "Decouple foreign language code into external static assets under assets/ and load via importlib.resources.",
+                ])
+    return smells
+
+
+def _extract_cache_target_name(expr: ast.AST, module_mutables: Set[str]) -> str:
+    """Return cache/memo target symbol name if expr looks like a cache collection."""
+    if isinstance(expr, ast.Attribute) and ("cache" in expr.attr.lower() or "memo" in expr.attr.lower()):
+        return expr.attr
+    if isinstance(expr, ast.Name) and ("cache" in expr.id.lower() or "memo" in expr.id.lower() or expr.id in module_mutables):
+        return expr.id
+    return ""
+
+
+def _collect_unbounded_cache_smells(
+    func_nodes: List[ast.AST], module_mutables: Set[str], lines: List[str], total_lines: int
+) -> List[List[Any]]:
+    """Detect unbounded cache/memo mutations inside Python functions."""
+    smells: List[List[Any]] = []
     mutables_lower = tuple(m.lower() for m in module_mutables)
-
-    def _extract_cache_target_name(expr: ast.AST) -> str:
-        if isinstance(expr, ast.Attribute) and ("cache" in expr.attr.lower() or "memo" in expr.attr.lower()):
-            return expr.attr
-        if isinstance(expr, ast.Name) and ("cache" in expr.id.lower() or "memo" in expr.id.lower() or expr.id in module_mutables):
-            return expr.id
-        return ""
-
     for fnode in func_nodes:
         f_end = getattr(fnode, "end_lineno", fnode.lineno)
         func_src = "\n".join(lines[fnode.lineno - 1 : f_end]).lower()
@@ -386,13 +408,13 @@ def _extract_facts_from_file(py_file: Path) -> Tuple[str, Dict[str, Any]]:
             if isinstance(inner, (ast.Assign, ast.AugAssign)):
                 for tgt in (inner.targets if isinstance(inner, ast.Assign) else [inner.target]):
                     if isinstance(tgt, ast.Subscript):
-                        cname = _extract_cache_target_name(tgt.value)
+                        cname = _extract_cache_target_name(tgt.value, module_mutables)
                         if cname:
                             mut_expr, mut_desc = tgt.value, f"Assignment to cache '{cname}[...]'"
                             break
             elif isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute):
                 if inner.func.attr in ("append", "add", "setdefault", "update"):
-                    cname = _extract_cache_target_name(inner.func.value)
+                    cname = _extract_cache_target_name(inner.func.value, module_mutables)
                     if cname:
                         mut_expr, mut_desc = inner.func.value, f"Unbounded mutation '{cname}.{inner.func.attr}(...)'"
             if mut_expr is not None and not _has_cache_bounds(fnode, mut_expr):
@@ -400,11 +422,28 @@ def _extract_facts_from_file(py_file: Path) -> Tuple[str, Dict[str, Any]]:
                 raw_line = lines[line_no - 1] if 0 < line_no <= total_lines else ""
                 if line_no not in flagged_lines and not _is_exempt_line(raw_line):
                     flagged_lines.add(line_no)
-                    extra_smells.append([
+                    smells.append([
                         line_no, "UNBOUNDED_CACHE", "MAJOR",
                         f"{mut_desc} inside '{fnode.name}' without capacity eviction or LRU bounds.",
                         "Implement capacity guard with eviction (pop/popitem/clear/slice), functools.lru_cache, or bounded OrderedDict.",
                     ])
+    return smells
+
+
+def _extract_facts_from_file(py_file: Path) -> Tuple[str, Dict[str, Any]]:
+    """Reads, hashes, parses, and extracts all boundary/cycle/smell facts in a single pass."""
+    digest, content, tree, err_payload = _read_and_parse_python_file(py_file)
+    if err_payload is not None or content is None or tree is None:
+        return digest, err_payload or {}
+    if _is_exempt_file(content):
+        return digest, {"exempt": True}
+
+    lines = content.splitlines()
+    total_lines = len(lines)
+    top_level_defs, module_mutables = _collect_module_top_level(tree)
+    imports, class_methods, func_nodes = _walk_module_facts(tree, lines, total_lines)
+    extra_smells = _collect_monolith_smells(tree, content, lines, total_lines)
+    extra_smells.extend(_collect_unbounded_cache_smells(func_nodes, module_mutables, lines, total_lines))
 
     return digest, {
         "total_lines": total_lines, "top_level_defs": top_level_defs,

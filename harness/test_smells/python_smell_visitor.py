@@ -13,58 +13,22 @@ import re
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from harness.test_smells.smell_models import (
-    ADAPTER_DECORATORS,
-    ADAPTER_PATTERNS,
-    BOUNDARY_MODULES,
-    BOUNDARY_PATH_KEYWORDS,
-    BoundaryExemptionRecord,
-    JS_BUILTIN_PASCAL_CASE,
-    PYTHON_MOCK_ASSERT_ATTRS,
-    PYTHON_STATE_ASSERT_ATTRS,
-    SmellSeverity,
-    SmellType,
-    TestSmell,
-    VRT_DIFF_INDICATORS,
-    _extract_nested_leaf_values,
-    _get_context_snippet,
-    _is_excluded_echo_scalar,
-    _is_literal_constant,
-    _is_mock_call_inspection,
-    _is_rule_suppressed,
-    _is_trivial_call_assertion,
-    _is_trivial_expression,
+    ADAPTER_DECORATORS, ADAPTER_PATTERNS, BOUNDARY_MODULES, BOUNDARY_PATH_KEYWORDS,
+    BoundaryExemptionRecord, JS_BUILTIN_PASCAL_CASE, PYTHON_MOCK_ASSERT_ATTRS,
+    PYTHON_STATE_ASSERT_ATTRS, SmellSeverity, SmellType, TestSmell, VRT_DIFF_INDICATORS,
+    _extract_nested_leaf_values, _get_context_snippet, _is_excluded_echo_scalar,
+    _is_literal_constant, _is_mock_call_inspection, _is_rule_suppressed,
+    _is_trivial_call_assertion, _is_trivial_expression,
 )
 
 
 QT_FRAMEWORK_CLASSES: Set[str] = {
-    "QApplication",
-    "QCoreApplication",
-    "QDialog",
-    "QFrame",
-    "QGraphicsScene",
-    "QGraphicsView",
-    "QGridLayout",
-    "QGuiApplication",
-    "QHBoxLayout",
-    "QLabel",
-    "QMainWindow",
-    "QObject",
-    "QPushButton",
-    "QQmlApplicationEngine",
-    "QQmlComponent",
-    "QQmlContext",
-    "QQmlEngine",
-    "QQuickItem",
-    "QQuickView",
-    "QQuickWidget",
-    "QSignalSpy",
-    "QStackedWidget",
-    "QTest",
-    "QThread",
-    "QTimer",
-    "QVBoxLayout",
-    "QWebEngineView",
-    "QWidget",
+    "QApplication", "QCoreApplication", "QDialog", "QFrame", "QGraphicsScene",
+    "QGraphicsView", "QGridLayout", "QGuiApplication", "QHBoxLayout", "QLabel",
+    "QMainWindow", "QObject", "QPushButton", "QQmlApplicationEngine", "QQmlComponent",
+    "QQmlContext", "QQmlEngine", "QQuickItem", "QQuickView", "QQuickWidget",
+    "QSignalSpy", "QStackedWidget", "QTest", "QThread", "QTimer",
+    "QVBoxLayout", "QWebEngineView", "QWidget",
 }
 _QT_SYMBOL_RE = re.compile(r"^Q[A-Z]")
 
@@ -72,6 +36,271 @@ _QT_SYMBOL_RE = re.compile(r"^Q[A-Z]")
 def _is_qt_module(module_name: str) -> bool:
     base = (module_name or "").split(".", 1)[0]
     return base == "qtpy" or base.startswith(("PySide", "PyQt"))
+
+
+def _emit_smell(
+    visitor: "PythonTestSmellVisitor", rule_id: str, severity: str, line_number: int,
+    test_name: str, message: str, remediation: str, metrics: Optional[Dict[str, Any]] = None,
+    *, func_start: int = -1, func_end: int = -1,
+) -> bool:
+    """Append a TestSmell to visitor if not suppressed by pragmas; returns True when emitted."""
+    f_start = func_start if func_start >= 0 else line_number
+    f_end = func_end if func_end >= 0 else line_number
+    if _is_rule_suppressed(rule_id, line_number, f_start, f_end, visitor.pragmas):
+        return False
+    visitor.smells.append(TestSmell(
+        file_path=visitor.file_path, line_number=line_number, rule_id=rule_id,
+        severity=severity, message=message, test_name=test_name,
+        context_snippet=_get_context_snippet(visitor.lines, line_number),
+        remediation=remediation, metrics=metrics or {},
+    ))
+    return True
+
+
+def _collect_local_qt_context(
+    visitor: "PythonTestSmellVisitor", node: Union[ast.FunctionDef, ast.AsyncFunctionDef]
+) -> Tuple[Set[str], bool]:
+    """Collect Qt framework symbols imported locally within a test function."""
+    local_qt_symbols: Set[str] = set(visitor.qt_framework_symbols)
+    local_qt_wildcard = visitor._has_qt_wildcard_import
+    for imp_node in ast.walk(node):
+        if isinstance(imp_node, ast.ImportFrom) and imp_node.module and _is_qt_module(imp_node.module):
+            for alias in imp_node.names:
+                if alias.name == "*":
+                    local_qt_wildcard = True
+                else:
+                    local_qt_symbols.add(alias.asname or alias.name)
+    return local_qt_symbols, local_qt_wildcard
+
+
+def _seed_local_constants(
+    visitor: "PythonTestSmellVisitor", node: Union[ast.FunctionDef, ast.AsyncFunctionDef]
+) -> None:
+    """Populate top-level constant assignments for constant propagation within a test."""
+    visitor._current_local_constants = {}
+    for stmt in getattr(node, "body", []):
+        if isinstance(stmt, ast.Assign):
+            c_val = visitor._extract_constant_value(stmt.value)
+            if c_val is not None:
+                for tgt in stmt.targets:
+                    if isinstance(tgt, ast.Name):
+                        visitor._current_local_constants[tgt.id] = c_val
+
+
+def _scan_assign_node(
+    visitor: "PythonTestSmellVisitor", subnode: ast.Assign, state: Dict[str, Any]
+) -> None:
+    """Update mock/constant/path tracking from an assignment node."""
+    local_vars = state["local_var_assignments"]
+    extracted_str = visitor._extract_path_target(subnode.value, local_vars)
+    if extracted_str:
+        for target in subnode.targets:
+            if isinstance(target, ast.Name):
+                local_vars[target.id] = extracted_str
+
+    extracted_val = visitor._extract_constant_value(subnode.value)
+    if extracted_val is not None:
+        for target in subnode.targets:
+            if isinstance(target, ast.Name):
+                visitor._current_local_constants[target.id] = extracted_val
+
+    if isinstance(subnode.value, ast.ListComp) and isinstance(subnode.value.elt, ast.Call):
+        elt_func = ""
+        if isinstance(subnode.value.elt.func, ast.Name):
+            elt_func = subnode.value.elt.func.id
+        elif isinstance(subnode.value.elt.func, ast.Attribute):
+            elt_func = subnode.value.elt.func.attr
+        if elt_func in {"Mock", "MagicMock", "AsyncMock"}:
+            num_mocks = 1
+            for target in subnode.targets:
+                if isinstance(target, (ast.Tuple, ast.List)):
+                    num_mocks = max(num_mocks, len(target.elts))
+            state["mock_operations"] += num_mocks
+            state["total_operations"] += num_mocks
+
+    for target in subnode.targets:
+        if isinstance(target, ast.Attribute) and target.attr == "return_value":
+            state["mock_operations"] += 1
+            val = visitor._extract_constant_value(subnode.value)
+            if val is not None:
+                state["mock_return_values"].append((val, subnode.lineno))
+
+
+def _check_direct_component_call(
+    visitor: "PythonTestSmellVisitor", subnode: ast.Call, func_name: str,
+    func_start: int, func_end: int, local_qt_symbols: Set[str], local_qt_wildcard: bool,
+) -> None:
+    """Flag SM002 when a PascalCase component is invoked directly without DOM mounting."""
+    if not isinstance(subnode.func, ast.Name):
+        return
+    callee = subnode.func.id
+    is_qt_symbol = (
+        callee in QT_FRAMEWORK_CLASSES or callee in local_qt_symbols
+        or (local_qt_wildcard and bool(_QT_SYMBOL_RE.match(callee)))
+    )
+    if (
+        callee and callee[0].isupper() and callee not in JS_BUILTIN_PASCAL_CASE
+        and not is_qt_symbol and not callee.endswith("Error")
+        and (
+            callee.endswith("Component")
+            or any(kw.arg in {"props", "children"} for kw in subnode.keywords)
+            or ("component" in func_name.lower())
+            or "Component(" in visitor.lines[subnode.lineno - 1]
+        )
+    ):
+        _emit_smell(
+            visitor, SmellType.DIRECT_COMPONENT_CALL.value, SmellSeverity.HARD_REJECTION.value,
+            subnode.lineno, func_name,
+            f"Direct Component call '{callee}(...)' in test without DOM mounting.",
+            "Use DOM mounting utilities (render, mount) rather than direct component invocation.",
+            func_start=func_start, func_end=func_end,
+        )
+
+
+def _scan_call_node(
+    visitor: "PythonTestSmellVisitor", subnode: ast.Call, state: Dict[str, Any],
+    func_name: str, func_start: int, func_end: int, local_qt_symbols: Set[str], local_qt_wildcard: bool,
+) -> None:
+    """Inspect a Call node for SM002, mock ops/assertions, VRT diffs, and state assertions."""
+    state["total_operations"] += 1
+    func_id = ""
+    full_call_name = ""
+    if isinstance(subnode.func, ast.Name):
+        func_id = subnode.func.id
+        full_call_name = func_id
+    elif isinstance(subnode.func, ast.Attribute):
+        func_id = subnode.func.attr
+        val_id = subnode.func.value.id if isinstance(subnode.func.value, ast.Name) else ""
+        full_call_name = f"{val_id}.{func_id}" if val_id else func_id
+
+    if func_id in {"Mock", "MagicMock", "AsyncMock", "create_autospec", "patch"}:
+        state["mock_operations"] += 1
+
+    _check_direct_component_call(visitor, subnode, func_name, func_start, func_end, local_qt_symbols, local_qt_wildcard)
+
+    for kw in subnode.keywords:
+        if kw.arg == "return_value":
+            state["mock_operations"] += 1
+            val = visitor._extract_constant_value(kw.value)
+            if val is not None:
+                state["mock_return_values"].append((val, subnode.lineno))
+
+    if func_id in VRT_DIFF_INDICATORS or full_call_name in VRT_DIFF_INDICATORS or any(
+        full_call_name.endswith(f".{ind}") for ind in VRT_DIFF_INDICATORS
+    ):
+        state["has_vrt_diff_call"] = True
+
+    if not isinstance(subnode.func, ast.Attribute):
+        return
+    attr_name = subnode.func.attr
+    if attr_name in PYTHON_MOCK_ASSERT_ATTRS:
+        state["mock_assertions"] += 1
+        state["mock_operations"] += 1
+        state["last_mock_line"] = subnode.lineno
+    elif attr_name in PYTHON_STATE_ASSERT_ATTRS:
+        if any(visitor._is_mock_call_inspection(arg) for arg in subnode.args):
+            state["mock_assertions"] += 1
+            state["mock_operations"] += 1
+            state["last_mock_line"] = subnode.lineno
+        elif visitor._is_trivial_call_assertion(attr_name, subnode.args):
+            try:
+                call_str = ast.unparse(subnode)
+            except Exception:
+                call_str = f"self.{attr_name}(...)"
+            state["constant_tautologies"].append((subnode.lineno, call_str))
+        else:
+            state["state_assertions"] += 1
+            for arg in subnode.args:
+                target_file = visitor._inspect_for_vrt_fake_check(arg, state["local_var_assignments"])
+                if target_file:
+                    state["screenshot_existence_checks"].append((subnode.lineno, target_file))
+        if attr_name in {"assertEqual", "assertDictEqual"}:
+            state["candidate_echo_calls"].append((subnode.args, subnode.lineno))
+
+
+def _scan_assert_node(
+    visitor: "PythonTestSmellVisitor", subnode: ast.Assert, state: Dict[str, Any]
+) -> None:
+    """Inspect an Assert node for mock inspections, tautologies, VRT checks, and echo compares."""
+    state["total_operations"] += 1
+    if visitor._is_mock_call_inspection(subnode.test):
+        state["mock_assertions"] += 1
+        state["mock_operations"] += 1
+        state["last_mock_line"] = subnode.lineno
+    elif visitor._is_trivial_expression(subnode.test):
+        try:
+            expr_str = ast.unparse(subnode.test)
+        except Exception:
+            expr_str = "trivial assertion"
+        state["constant_tautologies"].append((subnode.lineno, f"assert {expr_str}"))
+    else:
+        state["state_assertions"] += 1
+        target_file = visitor._inspect_for_vrt_fake_check(subnode.test, state["local_var_assignments"])
+        if target_file:
+            state["screenshot_existence_checks"].append((subnode.lineno, target_file))
+        if isinstance(subnode.test, ast.Compare):
+            state["candidate_echo_compares"].append((subnode.test, subnode.lineno))
+
+
+def _evaluate_post_walk_smells(
+    visitor: "PythonTestSmellVisitor", state: Dict[str, Any], func_name: str,
+    func_start: int, func_end: int, is_boundary_adapter: bool, func_boundary_modules: List[str],
+) -> None:
+    """Evaluate SM001, SM003, and SM005 from collected test-function audit state."""
+    mock_assertions = state["mock_assertions"]
+    state_assertions = state["state_assertions"]
+    sm001_flagged = False
+
+    if mock_assertions >= 1 and state_assertions == 0 and not is_boundary_adapter:
+        sm001_flagged = _emit_smell(
+            visitor, SmellType.ZERO_STATE_TAUTOLOGY.value, SmellSeverity.HARD_REJECTION.value,
+            state["last_mock_line"], func_name,
+            f"Zero-State Tautology (Mock-only tautology) detected (It == 1.0): Test '{func_name}' asserts {mock_assertions} mock call(s) with 0 state/data assertions.",
+            "Add assertions verifying returned values, mutated properties, or persistent data records.",
+            {"mock_assertions": mock_assertions, "state_assertions": state_assertions, "it": 1.0},
+            func_start=func_start, func_end=func_end,
+        )
+
+    if state["constant_tautologies"] and not sm001_flagged:
+        first_line, expr_str = state["constant_tautologies"][0]
+        _emit_smell(
+            visitor, SmellType.ZERO_STATE_TAUTOLOGY.value, SmellSeverity.HARD_REJECTION.value,
+            first_line, func_name,
+            f"Zero-State Tautology (zero-state-tautology): constant or identical assertion '{expr_str}' detected in test '{func_name}'.",
+            "Replace constant tautological assertion with genuine assertions verifying returned values or state transitions.",
+            {"mock_assertions": mock_assertions, "state_assertions": state_assertions, "tautology": expr_str},
+            func_start=func_start, func_end=func_end,
+        )
+
+    if state["screenshot_existence_checks"] and not state["has_vrt_diff_call"]:
+        for check_line, target_file in state["screenshot_existence_checks"]:
+            _emit_smell(
+                visitor, SmellType.FAKE_VRT.value, SmellSeverity.HARD_REJECTION.value,
+                check_line, func_name,
+                f"Fake Visual Regression Test detected: Test '{func_name}' asserts filesystem existence of screenshot '{target_file}' without pixel/image comparison.",
+                "Replace filesystem existence check with real pixel buffer comparison (e.g. toHaveScreenshot, pixelmatch, or image diffing).",
+                {"target_file": target_file}, func_start=func_start, func_end=func_end,
+            )
+
+    mock_operations = state["mock_operations"]
+    mock_density = mock_operations / max(1, state["total_operations"])
+    if mock_operations >= 3 and mock_density > 0.5:
+        if is_boundary_adapter:
+            adapter_desc = ", ".join(func_boundary_modules) if func_boundary_modules else "system boundary"
+            visitor.exemptions.append(BoundaryExemptionRecord(
+                file_path=visitor.file_path, test_name=func_name,
+                reason=f"Waived mock density (Dm={mock_density:.2f}): wraps system boundary adapters ({adapter_desc})",
+                adapter_modules=func_boundary_modules,
+            ))
+        else:
+            _emit_smell(
+                visitor, SmellType.MOCK_DENSITY_WARNING.value, SmellSeverity.WARNING.value,
+                func_start, func_name,
+                f"High Mock Density detected (Dm={mock_density:.2f}): Test '{func_name}' relies heavily on mocks ({mock_operations} mock operations).",
+                "Reduce mock coupling by testing through public interfaces or stateful integration tests.",
+                {"mock_operations": mock_operations, "mock_density": mock_density},
+                func_start=func_start, func_end=func_end,
+            )
 
 
 class PythonTestSmellVisitor(ast.NodeVisitor):
@@ -223,6 +452,7 @@ class PythonTestSmellVisitor(ast.NodeVisitor):
         return func_boundary_modules
 
     def _audit_test_function(self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> None:
+        """Audit a single Python test function for SM001-SM005 smells."""
         if not self._is_test_function(node):
             self.generic_visit(node)
             return
@@ -231,311 +461,49 @@ class PythonTestSmellVisitor(ast.NodeVisitor):
         func_name = node.name
         func_start = node.lineno
         func_end = getattr(node, "end_lineno", node.lineno)
-
         func_boundary_modules = self._collect_func_boundaries(node)
         is_boundary_adapter = len(func_boundary_modules) > 0
 
-        mock_assertions = 0
-        state_assertions = 0
-        mock_operations = 0
-        total_operations = 0
-        last_mock_line = func_start
-
-        mock_return_values: List[Tuple[Any, int]] = []
-        candidate_echo_calls: List[Tuple[List[ast.AST], int]] = []
-        candidate_echo_compares: List[Tuple[ast.Compare, int]] = []
-
-        screenshot_existence_checks: List[Tuple[int, str]] = []
-        has_vrt_diff_call = False
-        local_var_assignments: Dict[str, str] = {}
-
-        local_constants: Dict[str, Any] = {}
-        self._current_local_constants: Dict[str, Any] = {}
-        for stmt in getattr(node, "body", []):
-            if isinstance(stmt, ast.Assign):
-                c_val = self._extract_constant_value(stmt.value)
-                if c_val is not None:
-                    for tgt in stmt.targets:
-                        if isinstance(tgt, ast.Name):
-                            self._current_local_constants[tgt.id] = c_val
-                            local_constants[tgt.id] = c_val
-        constant_tautologies: List[Tuple[int, str]] = []
-
-        local_qt_symbols: Set[str] = set(self.qt_framework_symbols)
-        local_qt_wildcard = self._has_qt_wildcard_import
-        for imp_node in ast.walk(node):
-            if isinstance(imp_node, ast.ImportFrom) and imp_node.module and _is_qt_module(imp_node.module):
-                for alias in imp_node.names:
-                    if alias.name == "*":
-                        local_qt_wildcard = True
-                    else:
-                        local_qt_symbols.add(alias.asname or alias.name)
+        _seed_local_constants(self, node)
+        local_qt_symbols, local_qt_wildcard = _collect_local_qt_context(self, node)
+        state: Dict[str, Any] = {
+            "mock_assertions": 0,
+            "state_assertions": 0,
+            "mock_operations": 0,
+            "total_operations": 0,
+            "last_mock_line": func_start,
+            "mock_return_values": [],
+            "candidate_echo_calls": [],
+            "candidate_echo_compares": [],
+            "screenshot_existence_checks": [],
+            "has_vrt_diff_call": False,
+            "local_var_assignments": {},
+            "constant_tautologies": [],
+        }
 
         for subnode in ast.walk(node):
             if subnode is node:
                 continue
-
             if isinstance(subnode, ast.Assign):
-                extracted_str = self._extract_path_target(subnode.value, local_var_assignments)
-                if extracted_str:
-                    for target in subnode.targets:
-                        if isinstance(target, ast.Name):
-                            local_var_assignments[target.id] = extracted_str
-
-                extracted_val = self._extract_constant_value(subnode.value)
-                if extracted_val is not None:
-                    for target in subnode.targets:
-                        if isinstance(target, ast.Name):
-                            local_constants[target.id] = extracted_val
-                            self._current_local_constants[target.id] = extracted_val
-
-                if isinstance(subnode.value, ast.ListComp) and isinstance(subnode.value.elt, ast.Call):
-                    elt_func = ""
-                    if isinstance(subnode.value.elt.func, ast.Name):
-                        elt_func = subnode.value.elt.func.id
-                    elif isinstance(subnode.value.elt.func, ast.Attribute):
-                        elt_func = subnode.value.elt.func.attr
-                    if elt_func in {"Mock", "MagicMock", "AsyncMock"}:
-                        num_mocks = 1
-                        for target in subnode.targets:
-                            if isinstance(target, (ast.Tuple, ast.List)):
-                                num_mocks = max(num_mocks, len(target.elts))
-                        mock_operations += num_mocks
-                        total_operations += num_mocks
-
-                for target in subnode.targets:
-                    if isinstance(target, ast.Attribute) and target.attr == "return_value":
-                        mock_operations += 1
-                        val = self._extract_constant_value(subnode.value)
-                        if val is not None:
-                            mock_return_values.append((val, subnode.lineno))
-
+                _scan_assign_node(self, subnode, state)
             elif isinstance(subnode, ast.Call):
-                total_operations += 1
-                func_id = ""
-                if isinstance(subnode.func, ast.Name):
-                    func_id = subnode.func.id
-                elif isinstance(subnode.func, ast.Attribute):
-                    func_id = subnode.func.attr
-
-                if func_id in {"Mock", "MagicMock", "AsyncMock", "create_autospec", "patch"}:
-                    mock_operations += 1
-
-                if isinstance(subnode.func, ast.Name):
-                    callee = subnode.func.id
-                    is_qt_symbol = (
-                        callee in QT_FRAMEWORK_CLASSES
-                        or callee in local_qt_symbols
-                        or (local_qt_wildcard and bool(_QT_SYMBOL_RE.match(callee)))
-                    )
-                    if (
-                        callee
-                        and callee[0].isupper()
-                        and callee not in JS_BUILTIN_PASCAL_CASE
-                        and not is_qt_symbol
-                        and not callee.endswith("Error")
-                        and (
-                            callee.endswith("Component")
-                            or any(kw.arg in {"props", "children"} for kw in subnode.keywords)
-                            or ("component" in func_name.lower())
-                            or "Component(" in self.lines[subnode.lineno - 1]
-                        )
-                    ):
-                        if not _is_rule_suppressed("SM002", subnode.lineno, func_start, func_end, self.pragmas):
-                            self.smells.append(
-                                TestSmell(
-                                    file_path=self.file_path,
-                                    line_number=subnode.lineno,
-                                    rule_id=SmellType.DIRECT_COMPONENT_CALL.value,
-                                    severity=SmellSeverity.HARD_REJECTION.value,
-                                    message=f"Direct Component call '{callee}(...)' in test without DOM mounting.",
-                                    context_snippet=_get_context_snippet(self.lines, subnode.lineno),
-                                    test_name=func_name,
-                                    remediation="Use DOM mounting utilities (render, mount) rather than direct component invocation.",
-                                )
-                            )
-
-                for kw in subnode.keywords:
-                    if kw.arg == "return_value":
-                        mock_operations += 1
-                        val = self._extract_constant_value(kw.value)
-                        if val is not None:
-                            mock_return_values.append((val, subnode.lineno))
-
-                full_call_name = ""
-                if isinstance(subnode.func, ast.Name):
-                    full_call_name = subnode.func.id
-                elif isinstance(subnode.func, ast.Attribute):
-                    val_id = subnode.func.value.id if isinstance(subnode.func.value, ast.Name) else ""
-                    full_call_name = f"{val_id}.{subnode.func.attr}" if val_id else subnode.func.attr
-
-                if func_id in VRT_DIFF_INDICATORS or full_call_name in VRT_DIFF_INDICATORS or any(
-                    full_call_name.endswith(f".{ind}") for ind in VRT_DIFF_INDICATORS
-                ):
-                    has_vrt_diff_call = True
-
-                if isinstance(subnode.func, ast.Attribute):
-                    attr_name = subnode.func.attr
-                    if attr_name in PYTHON_MOCK_ASSERT_ATTRS:
-                        mock_assertions += 1
-                        mock_operations += 1
-                        last_mock_line = subnode.lineno
-
-                    elif attr_name in PYTHON_STATE_ASSERT_ATTRS:
-                        is_mock_prop_assert = any(self._is_mock_call_inspection(arg) for arg in subnode.args)
-
-                        if is_mock_prop_assert:
-                            mock_assertions += 1
-                            mock_operations += 1
-                            last_mock_line = subnode.lineno
-                        elif self._is_trivial_call_assertion(attr_name, subnode.args):
-                            try:
-                                call_str = ast.unparse(subnode)
-                            except Exception:
-                                call_str = f"self.{attr_name}(...)"
-                            constant_tautologies.append((subnode.lineno, call_str))
-                        else:
-                            state_assertions += 1
-                            for arg in subnode.args:
-                                target_file = self._inspect_for_vrt_fake_check(arg, local_var_assignments)
-                                if target_file:
-                                    screenshot_existence_checks.append((subnode.lineno, target_file))
-
-                        if attr_name in {"assertEqual", "assertDictEqual"}:
-                            candidate_echo_calls.append((subnode.args, subnode.lineno))
-
+                _scan_call_node(self, subnode, state, func_name, func_start, func_end, local_qt_symbols, local_qt_wildcard)
             elif isinstance(subnode, ast.Assert):
-                total_operations += 1
-                if self._is_mock_call_inspection(subnode.test):
-                    mock_assertions += 1
-                    mock_operations += 1
-                    last_mock_line = subnode.lineno
-                elif self._is_trivial_expression(subnode.test):
-                    try:
-                        expr_str = ast.unparse(subnode.test)
-                    except Exception:
-                        expr_str = "trivial assertion"
-                    constant_tautologies.append((subnode.lineno, f"assert {expr_str}"))
-                else:
-                    state_assertions += 1
-                    target_file = self._inspect_for_vrt_fake_check(subnode.test, local_var_assignments)
-                    if target_file:
-                        screenshot_existence_checks.append((subnode.lineno, target_file))
-                    if isinstance(subnode.test, ast.Compare):
-                        candidate_echo_compares.append((subnode.test, subnode.lineno))
-
+                _scan_assert_node(self, subnode, state)
             elif isinstance(subnode, ast.With):
                 for item in subnode.items:
                     if isinstance(item.context_expr, ast.Call):
-                        call_func = item.context_expr.func
-                        call_name = ""
-                        if isinstance(call_func, ast.Name):
-                            call_name = call_func.id
-                        elif isinstance(call_func, ast.Attribute):
-                            call_name = call_func.attr
-                        if call_name in {"assertRaises", "raises"}:
-                            state_assertions += 1
+                        cf = item.context_expr.func
+                        cn = cf.id if isinstance(cf, ast.Name) else (cf.attr if isinstance(cf, ast.Attribute) else "")
+                        if cn in {"assertRaises", "raises"}:
+                            state["state_assertions"] += 1
 
-        for echo_args, echo_line in candidate_echo_calls:
-            self._check_echo_in_args(echo_args, mock_return_values, echo_line, func_name, func_start, func_end)
-        for echo_comp, echo_line in candidate_echo_compares:
-            self._check_echo_in_compare(echo_comp, mock_return_values, echo_line, func_name, func_start, func_end)
+        for echo_args, echo_line in state["candidate_echo_calls"]:
+            self._check_echo_in_args(echo_args, state["mock_return_values"], echo_line, func_name, func_start, func_end)
+        for echo_comp, echo_line in state["candidate_echo_compares"]:
+            self._check_echo_in_compare(echo_comp, state["mock_return_values"], echo_line, func_name, func_start, func_end)
 
-        # Evaluate SM001: Zero-State Tautology (It == 1.0)
-        is_sm001_waived = is_boundary_adapter
-        sm001_flagged = False
-        if mock_assertions >= 1 and state_assertions == 0:
-            if not is_sm001_waived and not _is_rule_suppressed("SM001", last_mock_line, func_start, func_end, self.pragmas):
-                self.smells.append(
-                    TestSmell(
-                        file_path=self.file_path,
-                        line_number=last_mock_line,
-                        rule_id=SmellType.ZERO_STATE_TAUTOLOGY.value,
-                        severity=SmellSeverity.HARD_REJECTION.value,
-                        message=(
-                            f"Zero-State Tautology (Mock-only tautology) detected (It == 1.0): Test '{func_name}' asserts "
-                            f"{mock_assertions} mock call(s) with 0 state/data assertions."
-                        ),
-                        context_snippet=_get_context_snippet(self.lines, last_mock_line),
-                        test_name=func_name,
-                        remediation="Add assertions verifying returned values, mutated properties, or persistent data records.",
-                        metrics={"mock_assertions": mock_assertions, "state_assertions": state_assertions, "it": 1.0},
-                    )
-                )
-                sm001_flagged = True
-
-        if constant_tautologies and not sm001_flagged:
-            first_line, expr_str = constant_tautologies[0]
-            if not _is_rule_suppressed("SM001", first_line, func_start, func_end, self.pragmas):
-                self.smells.append(
-                    TestSmell(
-                        file_path=self.file_path,
-                        line_number=first_line,
-                        rule_id=SmellType.ZERO_STATE_TAUTOLOGY.value,
-                        severity=SmellSeverity.HARD_REJECTION.value,
-                        message=(
-                            f"Zero-State Tautology (zero-state-tautology): constant or identical assertion '{expr_str}' "
-                            f"detected in test '{func_name}'."
-                        ),
-                        context_snippet=_get_context_snippet(self.lines, first_line),
-                        test_name=func_name,
-                        remediation="Replace constant tautological assertion with genuine assertions verifying returned values or state transitions.",
-                        metrics={"mock_assertions": mock_assertions, "state_assertions": state_assertions, "tautology": expr_str},
-                    )
-                )
-
-        # Evaluate SM003: Fake Visual Regression Tests (Fake VRT)
-        if screenshot_existence_checks and not has_vrt_diff_call:
-            for check_line, target_file in screenshot_existence_checks:
-                if not _is_rule_suppressed("SM003", check_line, func_start, func_end, self.pragmas):
-                    self.smells.append(
-                        TestSmell(
-                            file_path=self.file_path,
-                            line_number=check_line,
-                            rule_id=SmellType.FAKE_VRT.value,
-                            severity=SmellSeverity.HARD_REJECTION.value,
-                            message=(
-                                f"Fake Visual Regression Test detected: Test '{func_name}' asserts filesystem existence "
-                                f"of screenshot '{target_file}' without pixel/image comparison."
-                            ),
-                            context_snippet=_get_context_snippet(self.lines, check_line),
-                            test_name=func_name,
-                            remediation="Replace filesystem existence check with real pixel buffer comparison (e.g. toHaveScreenshot, pixelmatch, or image diffing).",
-                            metrics={"target_file": target_file},
-                        )
-                    )
-
-        # Evaluate SM005: Mock Density & Boundary Exemptions
-        total_density_ops = max(1, total_operations)
-        mock_density = mock_operations / total_density_ops
-        if mock_operations >= 3 and mock_density > 0.5:
-            if is_boundary_adapter:
-                adapter_desc = ", ".join(func_boundary_modules) if func_boundary_modules else "system boundary"
-                self.exemptions.append(
-                    BoundaryExemptionRecord(
-                        file_path=self.file_path,
-                        test_name=func_name,
-                        reason=f"Waived mock density (Dm={mock_density:.2f}): wraps system boundary adapters ({adapter_desc})",
-                        adapter_modules=func_boundary_modules,
-                    )
-                )
-            elif not _is_rule_suppressed("SM005", func_start, func_start, func_end, self.pragmas):
-                self.smells.append(
-                    TestSmell(
-                        file_path=self.file_path,
-                        line_number=func_start,
-                        rule_id=SmellType.MOCK_DENSITY_WARNING.value,
-                        severity=SmellSeverity.WARNING.value,
-                        message=(
-                            f"High Mock Density detected (Dm={mock_density:.2f}): Test '{func_name}' relies heavily "
-                            f"on mocks ({mock_operations} mock operations)."
-                        ),
-                        context_snippet=_get_context_snippet(self.lines, func_start),
-                        test_name=func_name,
-                        remediation="Reduce mock coupling by testing through public interfaces or stateful integration tests.",
-                        metrics={"mock_operations": mock_operations, "mock_density": mock_density},
-                    )
-                )
+        _evaluate_post_walk_smells(self, state, func_name, func_start, func_end, is_boundary_adapter, func_boundary_modules)
 
     def _extract_path_target(
         self,
@@ -615,88 +583,58 @@ class PythonTestSmellVisitor(ast.NodeVisitor):
 
         return None
 
-    def _check_echo_in_args(
-        self,
-        args: List[ast.AST],
-        mock_returns: List[Tuple[Any, int]],
-        line_number: int,
-        func_name: str,
-        func_start: int = -1,
-        func_end: int = -1,
+    def _match_echo_values(
+        self, values: List[Any], mock_returns: List[Tuple[Any, int]], line_number: int,
+        func_name: str, func_start: int, func_end: int,
     ) -> None:
-        """Checks if arguments to assertEqual match a mock return value (SM004)."""
-        if len(args) < 2 or not mock_returns:
-            return
-        val1 = self._extract_constant_value(args[0])
-        val2 = self._extract_constant_value(args[1])
+        """Record SM004 if any extracted assertion value mirrors a mock return value."""
         for mock_val, _ in mock_returns:
-            if not _is_excluded_echo_scalar(mock_val) and (
-                (val1 is not None and val1 == mock_val) or (val2 is not None and val2 == mock_val)
-            ):
+            if not _is_excluded_echo_scalar(mock_val) and any(v is not None and v == mock_val for v in values):
                 self._record_echo(line_number, func_name, mock_val, func_start, func_end)
                 return
             if isinstance(mock_val, (dict, list, tuple)):
                 for leaf_val, leaf_path in _extract_nested_leaf_values(mock_val):
-                    if (val1 is not None and val1 == leaf_val) or (val2 is not None and val2 == leaf_val):
+                    if any(v is not None and v == leaf_val for v in values):
                         self._record_echo(line_number, func_name, {leaf_path: leaf_val}, func_start, func_end)
                         return
 
+    def _check_echo_in_args(
+        self, args: List[ast.AST], mock_returns: List[Tuple[Any, int]], line_number: int,
+        func_name: str, func_start: int = -1, func_end: int = -1,
+    ) -> None:
+        """Checks if arguments to assertEqual match a mock return value (SM004)."""
+        if len(args) < 2 or not mock_returns:
+            return
+        vals = [self._extract_constant_value(args[0]), self._extract_constant_value(args[1])]
+        self._match_echo_values(vals, mock_returns, line_number, func_name, func_start, func_end)
+
     def _check_echo_in_compare(
-        self,
-        compare: ast.Compare,
-        mock_returns: List[Tuple[Any, int]],
-        line_number: int,
-        func_name: str,
-        func_start: int = -1,
-        func_end: int = -1,
+        self, compare: ast.Compare, mock_returns: List[Tuple[Any, int]], line_number: int,
+        func_name: str, func_start: int = -1, func_end: int = -1,
     ) -> None:
         """Checks if a comparison assert matches a mock return value (SM004)."""
         if not mock_returns:
             return
-        left_val = self._extract_constant_value(compare.left)
-        right_vals = [self._extract_constant_value(c) for c in compare.comparators]
-        for mock_val, _ in mock_returns:
-            if not _is_excluded_echo_scalar(mock_val):
-                if (left_val is not None and left_val == mock_val) or any(
-                    rv is not None and rv == mock_val for rv in right_vals
-                ):
-                    self._record_echo(line_number, func_name, mock_val, func_start, func_end)
-                    return
-            if isinstance(mock_val, (dict, list, tuple)):
-                for leaf_val, leaf_path in _extract_nested_leaf_values(mock_val):
-                    if (left_val is not None and left_val == leaf_val) or any(
-                        rv is not None and rv == leaf_val for rv in right_vals
-                    ):
-                        self._record_echo(line_number, func_name, {leaf_path: leaf_val}, func_start, func_end)
-                        return
+        vals = [self._extract_constant_value(compare.left)] + [
+            self._extract_constant_value(c) for c in compare.comparators
+        ]
+        self._match_echo_values(vals, mock_returns, line_number, func_name, func_start, func_end)
 
     def _record_echo(
-        self,
-        line_number: int,
-        func_name: str,
-        echoed_val: Any,
-        func_start: int = -1,
-        func_end: int = -1,
+        self, line_number: int, func_name: str, echoed_val: Any, func_start: int = -1, func_end: int = -1,
     ) -> None:
-        f_start = func_start if func_start >= 0 else line_number
-        f_end = func_end if func_end >= 0 else line_number
-        if not _is_rule_suppressed("SM004", line_number, f_start, f_end, self.pragmas):
-            val_repr = str(echoed_val)
-            if len(val_repr) > 40:
-                val_repr = val_repr[:37] + "..."
-            self.smells.append(
-                TestSmell(
-                    file_path=self.file_path,
-                    line_number=line_number,
-                    rule_id=SmellType.ECHO_ASSERTION.value,
-                    severity=SmellSeverity.WARNING.value,
-                    message=(
-                        f"Echo Assertion detected: Assertion in '{func_name}' strictly mirrors "
-                        f"hardcoded mock return value '{val_repr}'."
-                    ),
-                    context_snippet=_get_context_snippet(self.lines, line_number),
-                    test_name=func_name,
-                    remediation="Verify downstream business transformation, state mutation, or edge cases rather than mirroring mock inputs.",
-                    metrics={"echoed_value": val_repr},
-                )
-            )
+        val_repr = str(echoed_val)
+        if len(val_repr) > 40:
+            val_repr = val_repr[:37] + "..."
+        _emit_smell(
+            self,
+            SmellType.ECHO_ASSERTION.value,
+            SmellSeverity.WARNING.value,
+            line_number,
+            func_name,
+            f"Echo Assertion detected: Assertion in '{func_name}' strictly mirrors hardcoded mock return value '{val_repr}'.",
+            "Verify downstream business transformation, state mutation, or edge cases rather than mirroring mock inputs.",
+            {"echoed_value": val_repr},
+            func_start=func_start,
+            func_end=func_end,
+        )
