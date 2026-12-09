@@ -35,11 +35,18 @@ agyis doctor --cua
 
 ### Platform Prerequisites (`cua-driver >= 0.35.2`)
 - **Linux (X11 / XWayland / Wayland)**: Ensure `DISPLAY` or `WAYLAND_DISPLAY` is active, AT-SPI2 (`at-spi`) is running, and `xdg-desktop-portal` is healthy.
-  - On Linux Wayland sessions, `agyis doctor --cua --heal` automatically sets `CUA_DRIVER_RS_ENABLE_WAYLAND=1` (`"env": {"CUA_DRIVER_RS_ENABLE_WAYLAND": "1"}`) in `mcp_config.json` (enabling native Wayland window enumeration via AT-SPI 2 and `xdg-desktop-portal` screenshots).
+  - On Linux Wayland sessions, `agyis doctor --cua --heal` automatically sets `CUA_DRIVER_RS_ENABLE_WAYLAND=1` (`"env": {"CUA_DRIVER_RS_ENABLE_WAYLAND": "1"}`) in `mcp_config.json`, and on `cua-driver >= 0.70` adds `--grant existing-profile` to `args` while preserving custom MCP flags (`--text-only`, `--cursor-theme`, `--socket`).
+  - Opt out of Wayland mode via `"CUA_DRIVER_RS_ENABLE_WAYLAND": "0"`, or opt out of the browser grant via `"AGYIS_CUA_EXISTING_PROFILE_GRANT": "0"` in `mcp_config.json` `env` (both preserved by `--heal`).
+  - **Security Boundary**: `--grant existing-profile` permits loopback CDP access to live browser cookies/sessions on a trusted workstation; restart the MCP client/server after healing.
   - Note: KWin and compositors without `foreign-toplevel` refuse unsafe global foreground pointer dispatch on native Wayland; prefer AT-SPI semantic actions (`invoke_menu`, `set_value`, element-token `click`) or XWayland for foreground input.
-  - Users can explicitly opt out of Wayland mode by setting `"CUA_DRIVER_RS_ENABLE_WAYLAND": "0"` in `mcp_config.json` (preserved by `agyis doctor --cua --heal`).
 - **macOS (14+)**: Grant Accessibility and Screen Recording TCC permissions (`cua-driver permissions grant` if prompts were dismissed).
 - **Windows**: Ensure background driver autostart is active (`cua-driver autostart kick`).
+
+### Arch Linux / Shell-Wrapper `isolated_new` Recovery
+On Arch Linux and wrapper-based distros, `/usr/bin/google-chrome-stable` -> `/opt/google/chrome/google-chrome` is a shell wrapper reading `~/.config/chrome-flags.conf` before `exec`-ing `/opt/google/chrome/chrome`, which can trigger `browser_endpoint_owner_mismatch` in `browser_prepare(allow_launch=true, profile={"mode":"isolated_new"})`:
+1. Inspect wrapper vs. ELF binary (`agyis doctor --cua` flags shell wrappers under `[INFO] CUA Browser Wrapper`).
+2. Pass the live ELF `pid` to `browser_prepare` (or launch `/opt/google/chrome/chrome` directly).
+3. Or use `strategy={"kind":"existing_profile"}` with `--grant existing-profile`.
 
 If `cua-driver` is installed but not yet wired into Antigravity MCP, run zero-sudo auto-healing:
 

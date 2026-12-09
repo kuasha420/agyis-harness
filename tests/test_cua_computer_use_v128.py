@@ -19,11 +19,16 @@ from harness.hooks.anti_loop_hook import check_anti_loop
 from harness.hooks.mcp_normalizer import _split_direct_mcp_name, normalize_mcp_tool_call
 from harness.runtime.doctor import execute_doctor_cli, run_doctor
 from harness.runtime.tool_checks_cua import (
+    CUA_EXISTING_PROFILE_GRANT_ENV_KEY,
     CUA_READONLY_TOOLS,
     CUA_WAYLAND_ENV_KEY,
     check_cua_display_prerequisites,
     check_cua_tooling,
+    check_linux_browser_wrapper,
     configure_cua_mcp_server,
+    format_cua_doctor_lines,
+    get_cua_existing_profile_grant_setting,
+    get_cua_mcp_args,
     get_cua_mcp_wayland_setting,
     heal_cua_tooling,
     is_cua_mcp_configured,
@@ -87,7 +92,7 @@ class TestCuaToolChecks(unittest.TestCase):
             self.assertTrue(real["healed"])
             updated = json.loads(cfg.read_text(encoding="utf-8"))
             self.assertIn("other", updated["mcpServers"])
-            self.assertEqual(updated["mcpServers"]["cua-driver"]["args"], ["mcp"])
+            self.assertEqual(updated["mcpServers"]["cua-driver"]["args"], ["mcp", "--grant", "existing-profile"])
             self.assertTrue(is_cua_mcp_configured(mcp_config_path=cfg))
 
             # Up-to-date (>= 0.35.2) and configured -> ok
@@ -193,7 +198,7 @@ class TestCuaToolChecks(unittest.TestCase):
 
                 # Opt-out "0" -> ok without warning
                 cfg.write_text(
-                    json.dumps({"mcpServers": {"cua-driver": {"command": "/home/u/.local/bin/cua-driver", "args": ["mcp"], "env": {CUA_WAYLAND_ENV_KEY: "0"}}}}),
+                    json.dumps({"mcpServers": {"cua-driver": {"command": "/home/u/.local/bin/cua-driver", "args": ["mcp", "--grant", "existing-profile"], "env": {CUA_WAYLAND_ENV_KEY: "0"}}}}),
                     encoding="utf-8",
                 )
                 opt_res = check_cua_tooling(cua=True, mcp_config_path=cfg)
@@ -232,6 +237,191 @@ class TestCuaToolChecks(unittest.TestCase):
                 self.assertEqual(execute_doctor_cli(temp_matrix, cua=True, as_json=False), 0)
                 self.assertEqual(run_doctor(temp_matrix, cua=False)["cua_tooling"]["status"], "optional_missing")
                 self.assertEqual(run_doctor(temp_matrix, cua=True)["cua_tooling"]["status"], "warning")
+
+    def test_configure_cua_preserves_custom_args_and_grant_opt_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "mcp_config.json"
+            cfg.write_text(
+                json.dumps({
+                    "mcpServers": {
+                        "cua-driver": {
+                            "command": "/old/cua",
+                            "args": ["mcp", "--text-only", "--cursor-theme", "minimal"],
+                        }
+                    }
+                }),
+                encoding="utf-8",
+            )
+            res = configure_cua_mcp_server(
+                cua_bin="/home/u/.local/bin/cua-driver",
+                mcp_config_path=cfg,
+                enable_wayland=False,
+            )
+            self.assertTrue(res["configured"])
+            self.assertTrue(res["existing_profile_granted"])
+            expected_args = ["mcp", "--text-only", "--cursor-theme", "minimal", "--grant", "existing-profile"]
+            self.assertEqual(res["args"], expected_args)
+            self.assertEqual(get_cua_mcp_args(mcp_config_path=cfg), expected_args)
+            self.assertEqual(get_cua_existing_profile_grant_setting(mcp_config_path=cfg), "granted")
+
+            # Idempotent re-run does not duplicate --grant existing-profile
+            res_again = configure_cua_mcp_server(
+                cua_bin="/home/u/.local/bin/cua-driver",
+                mcp_config_path=cfg,
+                enable_wayland=False,
+            )
+            self.assertEqual(res_again["args"], expected_args)
+
+            # --grant=existing-profile is recognized without duplicating --grant
+            cfg_eq = Path(tmp) / "mcp_eq.json"
+            cfg_eq.write_text(
+                json.dumps({
+                    "mcpServers": {
+                        "cua-driver": {
+                            "command": "/old/cua",
+                            "args": ["mcp", "--grant=existing-profile", "--socket", "/tmp/cua.sock"],
+                        }
+                    }
+                }),
+                encoding="utf-8",
+            )
+            res_eq = configure_cua_mcp_server(
+                cua_bin="/home/u/.local/bin/cua-driver",
+                mcp_config_path=cfg_eq,
+                enable_wayland=False,
+            )
+            self.assertTrue(res_eq["existing_profile_granted"])
+            self.assertEqual(res_eq["args"], ["mcp", "--grant=existing-profile", "--socket", "/tmp/cua.sock"])
+            self.assertEqual(get_cua_existing_profile_grant_setting(mcp_config_path=cfg_eq), "granted")
+
+            # Explicit opt-out ("0") preserves args without adding --grant
+            cfg_opt = Path(tmp) / "mcp_opt.json"
+            cfg_opt.write_text(
+                json.dumps({
+                    "mcpServers": {
+                        "cua-driver": {
+                            "command": "/old/cua",
+                            "args": ["mcp", "--text-only"],
+                            "env": {CUA_EXISTING_PROFILE_GRANT_ENV_KEY: "0"},
+                        }
+                    }
+                }),
+                encoding="utf-8",
+            )
+            res_opt = configure_cua_mcp_server(
+                cua_bin="/home/u/.local/bin/cua-driver",
+                mcp_config_path=cfg_opt,
+                enable_wayland=False,
+            )
+            self.assertFalse(res_opt["existing_profile_granted"])
+            self.assertEqual(res_opt["args"], ["mcp", "--text-only"])
+            self.assertEqual(get_cua_existing_profile_grant_setting(mcp_config_path=cfg_opt), "opted_out")
+
+    def test_check_cua_tooling_grant_warn_heal_opt_out_and_legacy_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "mcp_config.json"
+            cfg.write_text(
+                json.dumps({"mcpServers": {"cua-driver": {"command": "/home/u/.local/bin/cua-driver", "args": ["mcp"]}}}),
+                encoding="utf-8",
+            )
+            proc_ok = MagicMock(stdout="cua-driver 0.73.1\n", stderr="")
+            with (
+                patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": "", "DISPLAY": ":0"}, clear=False),
+                patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value="/home/u/.local/bin/cua-driver"),
+                patch("harness.runtime.tool_checks_cua.subprocess.run", return_value=proc_ok),
+            ):
+                warn_res = check_cua_tooling(cua=True, mcp_config_path=cfg)
+                self.assertEqual(warn_res["status"], "warning")
+                self.assertIsNone(warn_res["existing_profile_grant"])
+                self.assertIn("--grant existing-profile", warn_res["details"])
+
+                heal_res = heal_cua_tooling(dry_run=False, mcp_config_path=cfg)
+                self.assertTrue(heal_res["healed"])
+                self.assertIn("(--grant existing-profile)", heal_res["actions"][0])
+
+                ok_res = check_cua_tooling(cua=True, mcp_config_path=cfg)
+                self.assertEqual(ok_res["status"], "ok")
+                self.assertEqual(ok_res["existing_profile_grant"], "granted")
+                self.assertIn("Browser Grant: existing-profile", ok_res["details"])
+
+                # Opt-out "0" -> ok without warning
+                cfg.write_text(
+                    json.dumps({
+                        "mcpServers": {
+                            "cua-driver": {
+                                "command": "/home/u/.local/bin/cua-driver",
+                                "args": ["mcp"],
+                                "env": {CUA_EXISTING_PROFILE_GRANT_ENV_KEY: "0"},
+                            }
+                        }
+                    }),
+                    encoding="utf-8",
+                )
+                opt_res = check_cua_tooling(cua=True, mcp_config_path=cfg)
+                self.assertEqual(opt_res["status"], "ok")
+                self.assertEqual(opt_res["existing_profile_grant"], "opted_out")
+                self.assertIn("Browser Grant: Opted-out", opt_res["details"])
+
+            # Legacy < 0.70.0 (e.g. 0.35.2) does not warn or inject --grant existing-profile
+            legacy_bin = Path(tmp) / "cua-driver-legacy"
+            legacy_bin.write_text("#!/bin/sh\necho cua-driver 0.35.2\n", encoding="utf-8")
+            cfg_legacy = Path(tmp) / "mcp_legacy.json"
+            cfg_legacy.write_text(
+                json.dumps({"mcpServers": {"cua-driver": {"command": str(legacy_bin), "args": ["mcp"]}}}),
+                encoding="utf-8",
+            )
+            proc_legacy = MagicMock(stdout="cua-driver 0.35.2\n", stderr="")
+            with (
+                patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11", "WAYLAND_DISPLAY": "", "DISPLAY": ":0"}, clear=False),
+                patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value=str(legacy_bin)),
+                patch("harness.runtime.tool_checks_cua.subprocess.run", return_value=proc_legacy),
+            ):
+                legacy_check = check_cua_tooling(cua=True, mcp_config_path=cfg_legacy)
+                self.assertEqual(legacy_check["status"], "ok")
+                self.assertNotIn("Browser Grant", legacy_check["details"])
+
+                legacy_heal = heal_cua_tooling(dry_run=False, mcp_config_path=cfg_legacy)
+                self.assertTrue(legacy_heal["healed"])
+                self.assertNotIn("--grant", legacy_heal["actions"][0])
+                self.assertEqual(get_cua_mcp_args(mcp_config_path=cfg_legacy), ["mcp"])
+
+    def test_check_linux_browser_wrapper_and_doctor_lines(self) -> None:
+        non_linux = check_linux_browser_wrapper(os_family="darwin")
+        self.assertFalse(non_linux["checked"])
+        self.assertFalse(non_linux["wrapper_detected"])
+        self.assertEqual(non_linux["wrappers"], [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wrapper = root / "google-chrome-stable"
+            wrapper.write_bytes(b"#!/bin/bash\nexec /opt/google/chrome/chrome \"$@\"\n")
+            elf_bin = root / "chrome"
+            elf_bin.write_bytes(b"\x7fELF\x02\x01\x01\x00")
+            flags = root / "chrome-flags.conf"
+            flags.write_text("--ozone-platform=wayland\n", encoding="utf-8")
+
+            info = check_linux_browser_wrapper(
+                os_family="linux",
+                browser_candidates=[wrapper, root / "missing-browser"],
+                direct_elf_candidates=[elf_bin, root / "missing-elf"],
+                chrome_flags_path=flags,
+            )
+            self.assertTrue(info["checked"])
+            self.assertTrue(info["wrapper_detected"])
+            self.assertEqual(info["wrappers"], [str(wrapper)])
+            self.assertEqual(info["direct_elf_candidates"], [str(elf_bin)])
+            self.assertEqual(info["chrome_flags_conf"], str(flags))
+            self.assertIn("browser_endpoint_owner_mismatch", info["hint"] or "")
+
+            lines = format_cua_doctor_lines({
+                "status": "ok",
+                "details": "cua-driver 0.73.1 (/usr/bin/cua-driver) | MCP: Configured | Browser Grant: existing-profile",
+                "linux_browser_wrapper": info,
+            })
+            self.assertEqual(len(lines), 2)
+            self.assertIn("[PASS] CUA Computer-Use", lines[0])
+            self.assertIn("[INFO] CUA Browser Wrapper", lines[1])
+            self.assertIn(str(wrapper), lines[1])
 
 
 class TestCuaMcpNormalizerGuards(unittest.TestCase):

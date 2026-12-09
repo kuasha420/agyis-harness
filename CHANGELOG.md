@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.13] - 2026-12-09
+
+### Fixed (#168)
+- fix(cua-ops): preserve existing user `args` in `mcp_config.json` with zero-clobber merging (`configure_cua_mcp_server`), add Posture B `--grant existing-profile` auto-heal with `AGYIS_CUA_EXISTING_PROFILE_GRANT=0` opt-out in `harness/runtime/tool_checks_cua.py`, and document Arch/Linux browser shell-wrapper `isolated_new` `browser_endpoint_owner_mismatch` diagnostics & recovery ladder in `harness/skills/computer-use-ops/SKILL.md` (`tests/test_cua_computer_use_v128.py`)
+
+---
+
+## [1.2.13] - 2026-12-09
+
+*No changes.*
+
+---
+
 ## [1.2.12] - 2026-12-08
 
 ### Fixed (#162, #163, #164)
@@ -794,7 +807,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.12...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.13...HEAD
+[1.2.13]: https://github.com/kuasha420/agyis-harness/compare/v1.2.12...v1.2.13
 [1.2.12]: https://github.com/kuasha420/agyis-harness/compare/v1.2.11...v1.2.12
 [1.2.11]: https://github.com/kuasha420/agyis-harness/compare/v1.2.10...v1.2.11
 [1.2.10]: https://github.com/kuasha420/agyis-harness/compare/v1.2.9...v1.2.10
