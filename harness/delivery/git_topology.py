@@ -119,6 +119,308 @@ def _parse_remote_url(url: str) -> Tuple[Optional[str], Optional[str], bool]:
 class GitTopologyProbe:
     """Probes repository remotes, permissions, dirtiness, worktrees, and delivery targets."""
 
+    @staticmethod
+    def _run_cmd(cmd: List[str], cwd: Path, timeout: int = 5) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            cmd,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+
+    @classmethod
+    def _validate_git_repo(cls, ws: Path) -> None:
+        try:
+            proc = cls._run_cmd(["git", "rev-parse", "--is-inside-work-tree"], cwd=ws)
+            if proc.returncode != 0 or proc.stdout.strip() != "true":
+                raise ValueError(f"Directory is not inside a git repository work-tree: {ws}")
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ValueError(f"Failed to verify git repository at {ws}: {exc}") from exc
+
+    @staticmethod
+    def _detect_worktree(ws: Path) -> bool:
+        git_entry = ws / ".git"
+        if git_entry.is_file():
+            try:
+                content = git_entry.read_text(encoding="utf-8", errors="replace")
+                if "gitdir:" in content:
+                    return True
+            except OSError:
+                pass
+        return False
+
+    @classmethod
+    def _detect_current_branch(cls, ws: Path) -> str:
+        current_branch = ""
+        try:
+            proc = cls._run_cmd(["git", "branch", "--show-current"], cwd=ws)
+            if proc.returncode == 0:
+                current_branch = proc.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if current_branch:
+            return current_branch
+        try:
+            proc = cls._run_cmd(["git", "rev-parse", "--short", "HEAD"], cwd=ws)
+            if proc.returncode == 0:
+                return proc.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return "HEAD"
+
+    @classmethod
+    def _detect_active_base_branch(cls, ws: Path) -> str:
+        active_base_branch = "main"
+        try:
+            proc = cls._run_cmd(["git", "symbolic-ref", "refs/remotes/origin/HEAD"], cwd=ws)
+            if proc.returncode == 0:
+                parts = proc.stdout.strip().split("/")
+                if parts:
+                    active_base_branch = parts[-1]
+        except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
+            pass
+        if active_base_branch == "main":
+            try:
+                proc = cls._run_cmd(["git", "rev-parse", "--verify", "refs/heads/develop"], cwd=ws)
+                if proc.returncode == 0:
+                    return "develop"
+                proc = cls._run_cmd(["git", "rev-parse", "--verify", "refs/remotes/origin/develop"], cwd=ws)
+                if proc.returncode == 0:
+                    return "develop"
+            except (subprocess.SubprocessError, OSError):
+                pass
+        return active_base_branch
+
+    @classmethod
+    def _probe_remotes(cls, ws: Path) -> Dict[str, RemoteInfo]:
+        remotes: Dict[str, RemoteInfo] = {}
+        try:
+            proc = cls._run_cmd(["git", "remote", "-v"], cwd=ws)
+            if proc.returncode == 0:
+                for line in proc.stdout.splitlines():
+                    parts = line.strip().split()
+                    if len(parts) < 3:
+                        continue
+                    r_name, r_url, r_dir = parts[0], parts[1], parts[2].strip("()")
+                    owner, repo, is_github = _parse_remote_url(r_url)
+                    if r_name not in remotes:
+                        remotes[r_name] = RemoteInfo(
+                            name=r_name, fetch_url=r_url, push_url=r_url,
+                            owner=owner, repo=repo, is_github=is_github,
+                        )
+                    else:
+                        if r_dir == "fetch":
+                            remotes[r_name].fetch_url = r_url
+                        elif r_dir == "push":
+                            remotes[r_name].push_url = r_url
+                        if not remotes[r_name].owner and owner:
+                            remotes[r_name].owner = owner
+                            remotes[r_name].repo = repo
+                            remotes[r_name].is_github = is_github
+        except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
+            pass
+        return remotes
+
+    @classmethod
+    def _probe_working_tree(cls, ws: Path) -> Tuple[List[str], List[str], bool]:
+        untracked_files: List[str] = []
+        modified_files: List[str] = []
+        try:
+            proc = cls._run_cmd(["git", "status", "--porcelain"], cwd=ws)
+            if proc.returncode == 0:
+                for line in proc.stdout.splitlines():
+                    if not line:
+                        continue
+                    target = untracked_files if line.startswith("??") else modified_files
+                    target.append(line[2:].strip().strip('"'))
+        except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
+            pass
+        return untracked_files, modified_files, bool(untracked_files or modified_files)
+
+    @staticmethod
+    def _detect_auxiliary_clone(ws: Path) -> bool:
+        dir_name = ws.name
+        if dir_name.endswith("-2") or dir_name.endswith("-worktrees") or dir_name.endswith("-worktree") or "-worktrees" in dir_name:
+            return True
+        m = re.match(r"^(.+)-(\d+)$", dir_name)
+        if m:
+            sibling = ws.parent / m.group(1)
+            if sibling.is_dir() and ((sibling / ".git").exists() or (sibling / ".git").is_file()):
+                return True
+        return False
+
+    @staticmethod
+    def _detect_harness_host(ws: Path, remotes: Dict[str, RemoteInfo]) -> bool:
+        try:
+            if ws.resolve() == REPO_ROOT.resolve():
+                return True
+        except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
+            pass
+        for r in remotes.values():
+            for u in (r.fetch_url, r.push_url):
+                cu = u.rstrip("/")
+                if cu.endswith(".git"):
+                    cu = cu[:-4]
+                if cu.endswith("/psl-agy-harness") or cu.endswith("/agyis-harness"):
+                    return True
+        if (ws / "harness" / "__init__.py").exists() and ((ws / "matrix.json").exists() or (ws / "harness" / "runtime" / "matrix.json").exists()) and (ws / "plugin.json").exists():
+            try:
+                pj_data = json.loads((ws / "plugin.json").read_text(encoding="utf-8"))
+                if pj_data.get("name") in ("agyis-harness", "psl-agy-harness"):
+                    return True
+            except (OSError, json.JSONDecodeError, ValueError):
+                pass
+        return False
+
+    @classmethod
+    def _probe_auth_user(cls, ws: Path, remotes: Dict[str, RemoteInfo]) -> Optional[str]:
+        has_github_remote = any(r.is_github for r in remotes.values())
+        if not has_github_remote or os.environ.get("AGYIS_OFFLINE") == "1":
+            return None
+        try:
+            proc = cls._run_cmd(["gh", "api", "user", "--jq", ".login"], cwd=ws)
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return None
+
+    @classmethod
+    def _fetch_gh_repo_view(
+        cls,
+        ws: Path,
+        repo_slug: str,
+        default_perm: Optional[str],
+        active_base_branch: str,
+    ) -> Tuple[Optional[str], str]:
+        viewer_permission = default_perm
+        try:
+            view_proc = cls._run_cmd(
+                ["gh", "repo", "view", repo_slug, "--json", "viewerPermission,defaultBranchRef"],
+                cwd=ws,
+            )
+            if view_proc.returncode == 0:
+                view_data = json.loads(view_proc.stdout)
+                perm = view_data.get("viewerPermission")
+                if perm:
+                    viewer_permission = perm
+                d_ref = view_data.get("defaultBranchRef")
+                if isinstance(d_ref, dict) and d_ref.get("name"):
+                    active_base_branch = d_ref["name"]
+                elif isinstance(d_ref, str) and d_ref:
+                    active_base_branch = d_ref
+        except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
+            pass
+        return viewer_permission, active_base_branch
+
+    @classmethod
+    def _ensure_fork_remote(
+        cls,
+        ws: Path,
+        remotes: Dict[str, RemoteInfo],
+        auth_user: str,
+        target_rem: RemoteInfo,
+        target_repo_slug: str,
+        dry_run: bool,
+    ) -> None:
+        fork_exists = False
+        try:
+            chk_proc = cls._run_cmd(
+                ["gh", "repo", "view", f"{auth_user}/{target_rem.repo}", "--json", "nameWithOwner"],
+                cwd=ws,
+            )
+            fork_exists = chk_proc.returncode == 0
+        except (subprocess.SubprocessError, OSError):
+            fork_exists = False
+
+        if not fork_exists and not dry_run:
+            try:
+                cls._run_cmd(
+                    ["gh", "repo", "fork", target_repo_slug, "--clone=false", "--remote=true", "--remote-name=fork"],
+                    cwd=ws,
+                    timeout=10,
+                )
+            except (subprocess.SubprocessError, OSError):
+                pass
+
+        if "fork" not in remotes:
+            fork_url = f"https://github.com/{auth_user}/{target_rem.repo}.git"
+            if not dry_run:
+                try:
+                    cls._run_cmd(["git", "remote", "add", "fork", fork_url], cwd=ws)
+                except (subprocess.SubprocessError, OSError):
+                    pass
+            remotes["fork"] = RemoteInfo(
+                name="fork",
+                fetch_url=fork_url,
+                push_url=fork_url,
+                owner=auth_user,
+                repo=target_rem.repo,
+                is_github=True,
+            )
+
+    @staticmethod
+    def _find_inverted_fork_upstream(
+        remotes: Dict[str, RemoteInfo],
+        auth_user: str,
+        upstream_remote: Optional[str],
+    ) -> Optional[RemoteInfo]:
+        origin_info = remotes.get("origin")
+        if not (origin_info and origin_info.owner and origin_info.owner.lower() == auth_user.lower()):
+            return None
+        if upstream_remote and upstream_remote in remotes and upstream_remote != "origin":
+            return remotes[upstream_remote]
+        if "upstream" in remotes:
+            return remotes["upstream"]
+        for rname, rinfo in remotes.items():
+            if rname != "origin" and ((rinfo.owner and rinfo.owner.lower() != auth_user.lower()) or rname in ("canonical",)):
+                return rinfo
+        return None
+
+    @classmethod
+    def _resolve_delivery_targets(
+        cls,
+        ws: Path,
+        remotes: Dict[str, RemoteInfo],
+        auth_user: Optional[str],
+        upstream_remote: Optional[str],
+        current_branch: str,
+        active_base_branch: str,
+        dry_run: bool,
+    ) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str], Optional[str], bool, Optional[str], str]:
+        if not auth_user:
+            push_target = upstream_remote or ("origin" if "origin" in remotes else (next(iter(remotes.keys())) if remotes else "origin"))
+            canonical = upstream_remote or ("origin" if "origin" in remotes else None)
+            pr_target = None
+            if canonical and canonical in remotes and remotes[canonical].owner and remotes[canonical].repo:
+                pr_target = f"{remotes[canonical].owner}/{remotes[canonical].repo}"
+            return canonical, push_target, pr_target, active_base_branch, current_branch, False, None, active_base_branch
+
+        cand_upstream = cls._find_inverted_fork_upstream(remotes, auth_user, upstream_remote)
+        if cand_upstream:
+            pr_target = f"{cand_upstream.owner}/{cand_upstream.repo}" if cand_upstream.owner and cand_upstream.repo else cand_upstream.name
+            viewer_perm: Optional[str] = "WRITE"
+            if cand_upstream.is_github and cand_upstream.owner and cand_upstream.repo:
+                viewer_perm, active_base_branch = cls._fetch_gh_repo_view(ws, pr_target, "WRITE", active_base_branch)
+            return cand_upstream.name, "origin", pr_target, active_base_branch, f"{auth_user}:{current_branch}", False, viewer_perm, active_base_branch
+
+        target_name = upstream_remote or ("upstream" if "upstream" in remotes else ("origin" if "origin" in remotes else next(iter(remotes.keys()), "origin")))
+        target_rem = remotes.get(target_name)
+        if not target_rem or not target_rem.is_github or not target_rem.owner or not target_rem.repo:
+            pr_target = f"{target_rem.owner}/{target_rem.repo}" if (target_rem and target_rem.owner and target_rem.repo) else None
+            return target_name, target_name, pr_target, active_base_branch, current_branch, False, None, active_base_branch
+
+        target_repo_slug = f"{target_rem.owner}/{target_rem.repo}"
+        viewer_perm, active_base_branch = cls._fetch_gh_repo_view(ws, target_repo_slug, None, active_base_branch)
+        if viewer_perm in ["READ", "TRIAGE", "NONE"]:
+            cls._ensure_fork_remote(ws, remotes, auth_user, target_rem, target_repo_slug, dry_run)
+            return target_name, "fork", target_repo_slug, active_base_branch, f"{auth_user}:{current_branch}", True, viewer_perm, active_base_branch
+
+        return target_name, target_name, target_repo_slug, active_base_branch, current_branch, False, viewer_perm, active_base_branch
+
     @classmethod
     def probe(
         cls,
@@ -130,420 +432,28 @@ class GitTopologyProbe:
         if not ws.is_dir():
             raise FileNotFoundError(f"Path does not exist or is not a directory: {ws}")
 
-        # 1. Validate git repository
-        try:
-            proc = subprocess.run(
-                ["git", "rev-parse", "--is-inside-work-tree"],
-                cwd=ws,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-            if proc.returncode != 0 or proc.stdout.strip() != "true":
-                raise ValueError(f"Directory is not inside a git repository work-tree: {ws}")
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise ValueError(f"Failed to verify git repository at {ws}: {exc}") from exc
+        cls._validate_git_repo(ws)
+        is_worktree = cls._detect_worktree(ws)
+        current_branch = cls._detect_current_branch(ws)
+        active_base_branch = cls._detect_active_base_branch(ws)
+        remotes = cls._probe_remotes(ws)
+        untracked_files, modified_files, is_dirty = cls._probe_working_tree(ws)
+        is_auxiliary_clone = cls._detect_auxiliary_clone(ws)
+        is_harness_host = cls._detect_harness_host(ws, remotes)
+        auth_user = cls._probe_auth_user(ws, remotes)
 
-        # 2. Worktree detection
-        git_entry = ws / ".git"
-        is_worktree = False
-        if git_entry.is_file():
-            try:
-                content = git_entry.read_text(encoding="utf-8", errors="replace")
-                if "gitdir:" in content:
-                    is_worktree = True
-            except OSError:
-                pass
-
-        # 3. Current branch
-        current_branch = ""
-        try:
-            proc = subprocess.run(
-                ["git", "branch", "--show-current"],
-                cwd=ws,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-            if proc.returncode == 0:
-                current_branch = proc.stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            pass
-
-        if not current_branch:
-            try:
-                proc = subprocess.run(
-                    ["git", "rev-parse", "--short", "HEAD"],
-                    cwd=ws,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    timeout=5,
-                    check=False,
-                )
-                if proc.returncode == 0:
-                    current_branch = proc.stdout.strip()
-                else:
-                    current_branch = "HEAD"
-            except (OSError, subprocess.SubprocessError):
-                current_branch = "HEAD"
-
-        # 4. Active base branch default
-        active_base_branch = "main"
-        try:
-            proc = subprocess.run(
-                ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
-                cwd=ws,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-            if proc.returncode == 0:
-                ref = proc.stdout.strip()
-                parts = ref.split("/")
-                if parts:
-                    active_base_branch = parts[-1]
-        except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
-            pass
-
-        if active_base_branch == "main":
-            try:
-                proc = subprocess.run(
-                    ["git", "rev-parse", "--verify", "refs/heads/develop"],
-                    cwd=ws,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    timeout=5,
-                    check=False,
-                )
-                if proc.returncode == 0:
-                    active_base_branch = "develop"
-                else:
-                    proc = subprocess.run(
-                        ["git", "rev-parse", "--verify", "refs/remotes/origin/develop"],
-                        cwd=ws,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                        timeout=5,
-                        check=False,
-                    )
-                    if proc.returncode == 0:
-                        active_base_branch = "develop"
-            except (subprocess.SubprocessError, OSError):
-                pass
-
-        # 5. Parse remotes
-        remotes: Dict[str, RemoteInfo] = {}
-        try:
-            proc = subprocess.run(
-                ["git", "remote", "-v"],
-                cwd=ws,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-            if proc.returncode == 0:
-                for line in proc.stdout.splitlines():
-                    line = line.strip()
-                    if not line:
-                        continue
-                    parts = line.split()
-                    if len(parts) >= 3:
-                        r_name = parts[0]
-                        r_url = parts[1]
-                        r_dir = parts[2].strip("()")
-                        owner, repo, is_github = _parse_remote_url(r_url)
-                        if r_name not in remotes:
-                            remotes[r_name] = RemoteInfo(
-                                name=r_name,
-                                fetch_url=r_url,
-                                push_url=r_url,
-                                owner=owner,
-                                repo=repo,
-                                is_github=is_github,
-                            )
-                        else:
-                            if r_dir == "fetch":
-                                remotes[r_name].fetch_url = r_url
-                            elif r_dir == "push":
-                                remotes[r_name].push_url = r_url
-                            if not remotes[r_name].owner and owner:
-                                remotes[r_name].owner = owner
-                                remotes[r_name].repo = repo
-                                remotes[r_name].is_github = is_github
-        except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
-            pass
-
-        # 6. Working tree dirtiness
-        untracked_files: List[str] = []
-        modified_files: List[str] = []
-        try:
-            proc = subprocess.run(
-                ["git", "status", "--porcelain"],
-                cwd=ws,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=5,
-                check=False,
-            )
-            if proc.returncode == 0:
-                for line in proc.stdout.splitlines():
-                    if not line:
-                        continue
-                    if line.startswith("??"):
-                        untracked_files.append(line[2:].strip().strip('"'))
-                    else:
-                        modified_files.append(line[2:].strip().strip('"'))
-        except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
-            pass
-        is_dirty = bool(untracked_files or modified_files)
-
-        # 7. Auxiliary clone detection
-        is_auxiliary_clone = False
-        dir_name = ws.name
-        if dir_name.endswith("-2") or dir_name.endswith("-worktrees") or dir_name.endswith("-worktree") or "-worktrees" in dir_name:
-            is_auxiliary_clone = True
-        else:
-            m = re.match(r"^(.+)-(\d+)$", dir_name)
-            if m:
-                canonical_name = m.group(1)
-                sibling = ws.parent / canonical_name
-                if sibling.is_dir() and ((sibling / ".git").exists() or (sibling / ".git").is_file()):
-                    is_auxiliary_clone = True
-
-        # 8. Host repo self-detection (is_harness_host)
-        is_harness_host = False
-        try:
-            if ws.resolve() == REPO_ROOT.resolve():
-                is_harness_host = True
-        except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
-            pass
-
-        if not is_harness_host:
-            for r in remotes.values():
-                for u in (r.fetch_url, r.push_url):
-                    cu = u.rstrip("/")
-                    if cu.endswith(".git"):
-                        cu = cu[:-4]
-                    if cu.endswith("/psl-agy-harness") or cu.endswith("/agyis-harness"):
-                        is_harness_host = True
-                        break
-                if is_harness_host:
-                    break
-
-        if not is_harness_host:
-            if (ws / "harness" / "__init__.py").exists() and ((ws / "matrix.json").exists() or (ws / "harness" / "runtime" / "matrix.json").exists()) and (ws / "plugin.json").exists():
-                try:
-                    pj_data = json.loads((ws / "plugin.json").read_text(encoding="utf-8"))
-                    if pj_data.get("name") in ("agyis-harness", "psl-agy-harness"):
-                        is_harness_host = True
-                except (OSError, json.JSONDecodeError, ValueError):
-                    pass
-
-        # 9. GitHub authentication & permission checking
-        has_github_remote = any(r.is_github for r in remotes.values())
-        auth_user: Optional[str] = None
-        if has_github_remote and os.environ.get("AGYIS_OFFLINE") != "1":
-            try:
-                proc = subprocess.run(
-                    ["gh", "api", "user", "--jq", ".login"],
-                    cwd=ws,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    timeout=5,
-                    check=False,
-                )
-                if proc.returncode == 0 and proc.stdout.strip():
-                    auth_user = proc.stdout.strip()
-            except (OSError, subprocess.SubprocessError):
-                auth_user = None
-
-        canonical_upstream_remote: Optional[str] = None
-        push_target_remote: Optional[str] = None
-        pr_target_repo: Optional[str] = None
-        pr_base_branch: Optional[str] = None
-        pr_head_branch: Optional[str] = None
-        requires_fork: bool = False
-        viewer_permission: Optional[str] = None
-
-        if not auth_user:
-            # Offline / non-GitHub / unauthenticated fallback
-            push_target_remote = upstream_remote or ("origin" if "origin" in remotes else (next(iter(remotes.keys())) if remotes else "origin"))
-            canonical_upstream_remote = upstream_remote or ("origin" if "origin" in remotes else None)
-            requires_fork = False
-            if canonical_upstream_remote and canonical_upstream_remote in remotes:
-                rem = remotes[canonical_upstream_remote]
-                if rem.owner and rem.repo:
-                    pr_target_repo = f"{rem.owner}/{rem.repo}"
-            pr_base_branch = active_base_branch
-            pr_head_branch = current_branch
-        else:
-            # GitHub authenticated
-            is_inverted_fork = False
-            origin_info = remotes.get("origin")
-            cand_upstream: Optional[RemoteInfo] = None
-
-            if origin_info and origin_info.owner and origin_info.owner.lower() == auth_user.lower():
-                if upstream_remote and upstream_remote in remotes and upstream_remote != "origin":
-                    cand_upstream = remotes[upstream_remote]
-                elif "upstream" in remotes:
-                    cand_upstream = remotes["upstream"]
-                else:
-                    for rname, rinfo in remotes.items():
-                        if rname != "origin" and ((rinfo.owner and rinfo.owner.lower() != auth_user.lower()) or rname in ("canonical",)):
-                            cand_upstream = rinfo
-                            break
-                if cand_upstream:
-                    is_inverted_fork = True
-
-            if is_inverted_fork and cand_upstream:
-                push_target_remote = "origin"
-                canonical_upstream_remote = cand_upstream.name
-                pr_target_repo = f"{cand_upstream.owner}/{cand_upstream.repo}" if cand_upstream.owner and cand_upstream.repo else cand_upstream.name
-                pr_head_branch = f"{auth_user}:{current_branch}"
-                requires_fork = False
-                viewer_permission = "WRITE"
-                if cand_upstream.is_github and cand_upstream.owner and cand_upstream.repo:
-                    try:
-                        view_proc = subprocess.run(
-                            ["gh", "repo", "view", pr_target_repo, "--json", "viewerPermission,defaultBranchRef"],
-                            cwd=ws,
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE,
-                            text=True,
-                            timeout=5,
-                            check=False,
-                        )
-                        if view_proc.returncode == 0:
-                            view_data = json.loads(view_proc.stdout)
-                            perm = view_data.get("viewerPermission")
-                            if perm:
-                                viewer_permission = perm
-                            d_ref = view_data.get("defaultBranchRef")
-                            if isinstance(d_ref, dict) and d_ref.get("name"):
-                                active_base_branch = d_ref["name"]
-                            elif isinstance(d_ref, str) and d_ref:
-                                active_base_branch = d_ref
-                    except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
-                        pass
-                pr_base_branch = active_base_branch
-            else:
-                target_name = upstream_remote or ("upstream" if "upstream" in remotes else ("origin" if "origin" in remotes else next(iter(remotes.keys()), "origin")))
-                canonical_upstream_remote = target_name
-                target_rem = remotes.get(target_name)
-
-                if not target_rem or not target_rem.is_github or not target_rem.owner or not target_rem.repo:
-                    push_target_remote = target_name
-                    pr_head_branch = current_branch
-                    pr_base_branch = active_base_branch
-                    requires_fork = False
-                    viewer_permission = None
-                    if target_rem and target_rem.owner and target_rem.repo:
-                        pr_target_repo = f"{target_rem.owner}/{target_rem.repo}"
-                else:
-                    target_repo_slug = f"{target_rem.owner}/{target_rem.repo}"
-                    pr_target_repo = target_repo_slug
-                    viewer_permission = None
-                    try:
-                        view_proc = subprocess.run(
-                            ["gh", "repo", "view", target_repo_slug, "--json", "viewerPermission,defaultBranchRef"],
-                            cwd=ws,
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE,
-                            text=True,
-                            timeout=5,
-                            check=False,
-                        )
-                        if view_proc.returncode == 0:
-                            view_data = json.loads(view_proc.stdout)
-                            viewer_permission = view_data.get("viewerPermission")
-                            d_ref = view_data.get("defaultBranchRef")
-                            if isinstance(d_ref, dict) and d_ref.get("name"):
-                                active_base_branch = d_ref["name"]
-                            elif isinstance(d_ref, str) and d_ref:
-                                active_base_branch = d_ref
-                    except (subprocess.SubprocessError, OSError, json.JSONDecodeError, ValueError):
-                        pass
-
-                    pr_base_branch = active_base_branch
-
-                    if viewer_permission in ["ADMIN", "MAINTAIN", "WRITE"]:
-                        push_target_remote = target_name
-                        pr_head_branch = current_branch
-                        requires_fork = False
-                    elif viewer_permission in ["READ", "TRIAGE", "NONE"]:
-                        requires_fork = True
-                        fork_exists = False
-                        try:
-                            chk_proc = subprocess.run(
-                                ["gh", "repo", "view", f"{auth_user}/{target_rem.repo}", "--json", "nameWithOwner"],
-                                cwd=ws,
-                                stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE,
-                                text=True,
-                                timeout=5,
-                                check=False,
-                            )
-                            fork_exists = (chk_proc.returncode == 0)
-                        except (subprocess.SubprocessError, OSError):
-                            fork_exists = False
-
-                        if not fork_exists and not dry_run:
-                            try:
-                                subprocess.run(
-                                    ["gh", "repo", "fork", target_repo_slug, "--clone=false", "--remote=true", "--remote-name=fork"],
-                                    cwd=ws,
-                                    stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE,
-                                    text=True,
-                                    timeout=10,
-                                    check=False,
-                                )
-                            except (subprocess.SubprocessError, OSError):
-                                pass
-
-                        if "fork" not in remotes:
-                            fork_url = f"https://github.com/{auth_user}/{target_rem.repo}.git"
-                            if not dry_run:
-                                try:
-                                    subprocess.run(
-                                        ["git", "remote", "add", "fork", fork_url],
-                                        cwd=ws,
-                                        stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE,
-                                        text=True,
-                                        timeout=5,
-                                        check=False,
-                                    )
-                                except (subprocess.SubprocessError, OSError):
-                                    pass
-                            remotes["fork"] = RemoteInfo(
-                                name="fork",
-                                fetch_url=fork_url,
-                                push_url=fork_url,
-                                owner=auth_user,
-                                repo=target_rem.repo,
-                                is_github=True,
-                            )
-
-                        push_target_remote = "fork"
-                        pr_head_branch = f"{auth_user}:{current_branch}"
-                    else:
-                        push_target_remote = target_name
-                        pr_head_branch = current_branch
-                        requires_fork = False
+        (
+            canonical_upstream_remote,
+            push_target_remote,
+            pr_target_repo,
+            pr_base_branch,
+            pr_head_branch,
+            requires_fork,
+            viewer_permission,
+            active_base_branch,
+        ) = cls._resolve_delivery_targets(
+            ws, remotes, auth_user, upstream_remote, current_branch, active_base_branch, dry_run
+        )
 
         return GitTopology(
             workspace=ws,

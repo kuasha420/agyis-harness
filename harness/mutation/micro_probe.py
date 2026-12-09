@@ -19,26 +19,29 @@ Architectural Invariants Enforced:
 
 from __future__ import annotations
 
-import ast
-import math
 from pathlib import Path
 import shlex
 import subprocess
 import sys
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from harness.discovery import (
     ResolvedTests,
     inject_non_interactive_guards,
-    is_test_file_path,
     resolve_affected_tests,
 )
 from harness.discovery_py_imports import find_python_tests_importing_modules
 from harness.discovery_subpkg import resolve_python_test_cmd
+from harness.mutation.micro_probe_steps import (
+    apply_sampling_and_dry_run,
+    collect_co_modified_py_tests,
+    extract_diff_and_scope,
+    filter_candidates_by_files,
+    plan_all_mutants,
+    validate_mutation_config,
+)
 from harness.mutation.sampling import (
     compute_mutable_diff_hashes,
-    stratified_sample_mutants,
-    summarize_mutants_by_file,
 )
 from harness.mutation.probe_diff import (
     FunctionMutationCollector,
@@ -230,6 +233,103 @@ def _reconcile_staged_candidate(
     return None
 
 
+def _resolve_mutant_tests(
+    repo_root: Path,
+    rel_path: str,
+    co_modified_py_tests: List[Path],
+) -> ResolvedTests:
+    """Resolves affected tests for a mutated file, falling back to co-modified Python tests."""
+    resolved = resolve_affected_tests(
+        repo_root=repo_root,
+        modified_files=[rel_path],
+        mode="diff",
+    )
+    if (resolved.is_empty or getattr(resolved, "tier_name", None) == "fallback") and co_modified_py_tests and rel_path.endswith((".py", ".pyi")):  # agyis: no-mutant optimization guard; co_matched is empty when co_modified_py_tests is empty or non-py
+        co_matched = find_python_tests_importing_modules(
+            repo_root, [rel_path], test_paths=co_modified_py_tests
+        )
+        if co_matched:
+            quoted = " ".join(shlex.quote(t) for t in co_matched)
+            resolved = ResolvedTests(
+                runner_cmd=resolve_python_test_cmd(repo_root, quoted),
+                test_files=co_matched,
+                source_files=[rel_path],
+                tier=2,
+                tier_name="structural",
+                scope="diff",
+            )
+    return resolved
+
+
+def _execute_single_mutant(
+    rel_path: str,
+    file_path: Path,
+    original_content: str,
+    pm: FunctionMutant,
+    resolved: ResolvedTests,
+    repo_root: Path,
+    cfg: MutationConfig,
+    baseline_cache: Dict[str, Tuple[bool, str, float]],
+    errors: List[str],
+) -> Tuple[int, Optional[SurvivingMutant], bool]:
+    """Verifies baseline and executes a single mutant with locked backup restoration."""
+    exec_cwd = resolve_exec_cwd(repo_root, getattr(resolved, "cwd", None))
+    clean_cmd, guarded_env = inject_non_interactive_guards(resolved.runner_cmd, cwd=exec_cwd)
+    if "PYTHONPATH" not in guarded_env or str(repo_root) not in guarded_env.get("PYTHONPATH", ""):
+        guarded_env["PYTHONPATH"] = f"{repo_root}:{guarded_env.get('PYTHONPATH', '')}".rstrip(":")
+
+    base_timeout, _ = resolve_mutation_timeouts(cfg.timeout_sec, cfg.baseline_timeout_sec)
+    base_ok, base_err, base_elapsed = check_baseline_timed(
+        baseline_cache, clean_cmd, guarded_env, exec_cwd, base_timeout
+    )
+    if not base_ok:
+        errors.append(base_err)
+        if cfg.verbose:
+            sys.stderr.write(f"[!] {base_err}\n")
+        return 0, None, bool(cfg.fail_fast)
+
+    _, mutant_timeout = resolve_mutation_timeouts(
+        cfg.timeout_sec, cfg.baseline_timeout_sec, baseline_elapsed=base_elapsed
+    )
+    killed_inc = 0
+    survived: Optional[SurvivingMutant] = None
+    should_break = False
+
+    register_backup(file_path, original_content)
+    try:
+        file_path.write_text(pm.mutated_code, encoding="utf-8")
+        if cfg.verbose:
+            sys.stderr.write(f"[*] Mutating {rel_path}:{pm.line_number} ({pm.operator})\n")
+        try:
+            mutant_cmd = inject_mutation_failfast(clean_cmd)
+            proc = run_targeted_test_cmd(mutant_cmd, guarded_env, exec_cwd, timeout=mutant_timeout)
+            if proc.returncode in _RUNNER_ERROR_EXIT_CODES:
+                errors.append(f"Test runner error (exit {proc.returncode}) for {rel_path}:{pm.line_number}")
+            elif proc.returncode != 0:
+                killed_inc = 1
+            else:
+                survived = SurvivingMutant(
+                    file_path=rel_path,
+                    function_name=pm.function_name,
+                    line_number=pm.line_number,
+                    operator=pm.operator,
+                    diff_snippet=pm.diff_snippet,
+                    test_target=resolved.runner_cmd,
+                )
+                should_break = bool(cfg.fail_fast)
+        except subprocess.TimeoutExpired:
+            killed_inc = 1
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            errors.append(f"Mutation test execution error for {rel_path}:{pm.line_number}: {exc}")
+    finally:
+        try:
+            file_path.write_text(original_content, encoding="utf-8")
+        finally:
+            clear_backup(file_path)
+
+    return killed_inc, survived, should_break
+
+
 def run_micro_mutation(
     target_diff: Optional[str] = None,
     files: Optional[List[str]] = None,
@@ -242,52 +342,20 @@ def run_micro_mutation(
     """
     _install_safety_handlers()
     cfg = config or MutationConfig()
-    if cfg.timeout_sec is not None and (not math.isfinite(cfg.timeout_sec) or cfg.timeout_sec <= 0):
-        return MutationResult(
-            total_mutants=0,
-            killed_mutants=0,
-            exit_code=2,
-            scope="working_tree",
-            error_message="--timeout must be greater than 0",
-        )
-    if cfg.baseline_timeout_sec is not None and (
-        not math.isfinite(cfg.baseline_timeout_sec) or cfg.baseline_timeout_sec <= 0
-    ):
-        return MutationResult(
-            total_mutants=0,
-            killed_mutants=0,
-            exit_code=2,
-            scope="working_tree",
-            error_message="--timeout must be greater than 0",
-        )
+    cfg_err = validate_mutation_config(cfg)
+    if cfg_err is not None:
+        return cfg_err
+
     repo_root = (cfg.repo_root or Path.cwd()).resolve()
     allowed_ops = tuple(cfg.operators) if cfg.operators else CANONICAL_OPERATORS
     normalized_files = _normalize_scoped_files(repo_root, files)
 
-    # 1. Diff Extraction
-    if target_diff is not None:
-        if cfg.staged and cfg.branch:
-            return MutationResult(
-                total_mutants=0,
-                killed_mutants=0,
-                exit_code=2,
-                scope="staged",
-                error_message="--staged and --branch cannot be combined",
-            )
-        scope = "staged" if cfg.staged else ("branch" if cfg.branch else "working_tree")
-        diff_text = target_diff
-    else:
-        scope, diff_text, scope_err = _resolve_scope_and_diff(repo_root, cfg, normalized_files)
-        if scope_err is not None:
-            return MutationResult(
-                total_mutants=0,
-                killed_mutants=0,
-                exit_code=2,
-                scope=scope,
-                error_message=scope_err,
-            )
+    scope, diff_text, diff_err = extract_diff_and_scope(
+        target_diff, repo_root, cfg, normalized_files, _resolve_scope_and_diff
+    )
+    if diff_err is not None:
+        return diff_err
 
-    # 2. Fast Path: Clean working tree
     if not diff_text.strip() and not files:
         return MutationResult(
             total_mutants=0,
@@ -299,21 +367,9 @@ def run_micro_mutation(
             dry_run=cfg.dry_run,
         )
 
-    # 3. Candidate Discovery
-    candidates = extract_diff_mutation_candidates(diff_text)
-    if files:
-        file_set = (
-            {str(Path(f).resolve()) for f in files}
-            | {str(f) for f in files}
-            | set(normalized_files)
-        )
-        candidates = [
-            c for c in candidates
-            if str((repo_root / c.file_path).resolve()) in file_set
-            or c.file_path in file_set
-            or c.file_path.replace("\\", "/") in file_set
-        ]
-
+    candidates = filter_candidates_by_files(
+        extract_diff_mutation_candidates(diff_text), repo_root, files, normalized_files
+    )
     scoped_files = sorted(normalized_files) if files else sorted({c.file_path.replace("\\", "/") for c in candidates})
     if not candidates:
         return MutationResult(
@@ -327,240 +383,31 @@ def run_micro_mutation(
         )
 
     diff_hash, file_hashes = compute_mutable_diff_hashes(candidates)
+    co_modified_py_tests = collect_co_modified_py_tests(diff_text, repo_root)
 
-    co_modified_py_tests: List[Path] = []
-    for raw_line in diff_text.splitlines():
-        if raw_line.startswith("+++ b/"):
-            cand_rel = raw_line[6:].strip()
-            if cand_rel.endswith(".py") and is_test_file_path(cand_rel):  # agyis: no-mutant equivalent filter; find_python_tests_importing_modules only scans test_*.py
-                cand_abs = repo_root / cand_rel
-                if cand_abs.is_file() and cand_abs not in co_modified_py_tests:  # agyis: no-mutant equivalent dedup guard; find_python_tests_importing_modules deduplicates paths
-                    co_modified_py_tests.append(cand_abs)
-
-    # 4. Group by file
     by_file: Dict[str, List[MutationCandidate]] = {}
     for c in candidates:
         by_file.setdefault(c.file_path, []).append(c)
 
-    total_mutants = 0
-    killed_mutants = 0
-    survived_mutants: List[SurvivingMutant] = []
-    suppressed_by_pragma = 0
-
-    # 5. Plan mutants across repo-contained candidate files
-    all_planned: List[Tuple[str, Path, str, FunctionMutant]] = []
-
-    for rel_path, file_candidates in by_file.items():
-        file_path = resolve_repo_target(repo_root, rel_path)
-        if file_path is None:
-            if cfg.verbose:
-                sys.stderr.write(f"[!] Skipping out-of-repo or symlinked target: {rel_path}\n")
-            continue
-
-        try:
-            original_content = file_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            if cfg.verbose:
-                sys.stderr.write(f"[!] Could not read {file_path}: {exc}\n")
-            continue
-
-        lines = original_content.splitlines()
-
-        # Check line-level escape pragmas (same line or preceding line) & partial-staging drift
-        active_candidates: List[MutationCandidate] = []
-        for raw_cand in file_candidates:
-            cand = _reconcile_staged_candidate(raw_cand, lines, staged_mode=(scope == "staged"))
-            if cand is None:
-                continue
-            line_idx = cand.line_number - 1
-            line_text = lines[line_idx]
-
-            if has_no_mutant_pragma(line_text):
-                suppressed_by_pragma += 1
-                continue
-            if line_idx > 0 and has_no_mutant_pragma(lines[line_idx - 1]):
-                suppressed_by_pragma += 1
-                continue
-            active_candidates.append(cand)
-
-        if not active_candidates:
-            continue
-
-        is_python = rel_path.endswith(".py")
-        if is_python:
-            target_lines = {c.line_number for c in active_candidates}
-            try:
-                tree = ast.parse(original_content)
-                func_map: Dict[int, str] = {}
-                for node in ast.walk(tree):
-                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        start_l = node.lineno
-                        end_l = getattr(node, "end_lineno", start_l + len(node.body))
-                        for ln in range(start_l, end_l + 1):
-                            if ln in target_lines:
-                                func_map[ln] = node.name
-
-                cands_by_func: Dict[str, List[Tuple[int, str]]] = {}
-                for cand in active_candidates:
-                    ln = cand.line_number
-                    fname = func_map.get(ln, "<module>")
-                    for op in allowed_ops:
-                        cands_by_func.setdefault(fname, []).append((ln, op))
-
-                for fname, op_cands in cands_by_func.items():
-                    count = 0
-                    seen_ops: Set[str] = set()
-                    for ln, op in op_cands:
-                        if count >= cfg.max_mutants_per_function:
-                            break
-                        if op in seen_ops:
-                            continue
-                        file_mut_src, diff_snip = mutate_python_source(
-                            original_content,
-                            target_line=ln,
-                            operator=op,
-                        )
-                        if file_mut_src and file_mut_src != original_content:
-                            all_planned.append((
-                                rel_path,
-                                file_path,
-                                original_content,
-                                FunctionMutant(
-                                    mutated_code=file_mut_src,
-                                    operator=op,
-                                    line_number=ln,
-                                    diff_snippet=diff_snip,
-                                    function_name=fname,
-                                ),
-                            ))
-                            seen_ops.add(op)
-                            count += 1
-            except (SyntaxError, ValueError, TypeError) as exc:
-                if cfg.verbose:
-                    sys.stderr.write(f"[!] AST mutation planning failed for {rel_path}: {exc}\n")
-        else:
-            lang = Path(rel_path).suffix.lstrip(".")
-            polyglot_diverse: List[Tuple[MutationCandidate, str, str]] = []
-            polyglot_repeats: List[Tuple[MutationCandidate, str, str]] = []
-            seen_poly_ops: Set[str] = set()
-            for cand in active_candidates:
-                line_src = lines[cand.line_number - 1]
-                mut_line, op = mutate_token_source(line_src, lang=lang)
-                if mut_line != line_src and (not cfg.operators or op in allowed_ops):
-                    entry = (cand, mut_line, op)
-                    if op not in seen_poly_ops:
-                        seen_poly_ops.add(op)
-                        polyglot_diverse.append(entry)
-                    else:
-                        polyglot_repeats.append(entry)
-            for cand, mut_line, op in (polyglot_diverse + polyglot_repeats)[: cfg.max_mutants_per_function]:
-                line_src = lines[cand.line_number - 1]
-                file_lines = list(lines)
-                file_lines[cand.line_number - 1] = mut_line
-                file_mut_src = "\n".join(file_lines) + ("\n" if original_content.endswith("\n") else "")
-                diff_snip = f"- {line_src}\n+ {mut_line}"
-                all_planned.append((
-                    rel_path,
-                    file_path,
-                    original_content,
-                    FunctionMutant(
-                        mutated_code=file_mut_src,
-                        operator=op,
-                        line_number=cand.line_number,
-                        diff_snippet=diff_snip,
-                        function_name="<external>",
-                    ),
-                ))
-
-    # 6. Sampling vs Hard Cap enforcement
-    candidates_generated = len(all_planned)
-    max_mutants = max(1, cfg.max_mutants_total)
-    if candidates_generated > max_mutants:
-        if cfg.strict_cap or cfg.sample_strategy == "none":
-            mutants_by_file, _ = summarize_mutants_by_file(all_planned, [])
-            return MutationResult(
-                total_mutants=candidates_generated,
-                killed_mutants=0,
-                survived_mutants=[],
-                exit_code=1,
-                suppressed_by_pragma=suppressed_by_pragma,
-                error_message=(
-                    f"Exceeded hard mutant cap of {max_mutants} mutants per inner-loop run "
-                    f"(generated {candidates_generated} mutants). Scope your diff or apply inline "
-                    f"'# agyis: no-mutant' pragmas to prevent runaway mutation loops."
-                ),
-                candidates_generated=candidates_generated,
-                sampled=False,
-                scope=scope,
-                diff_hash=diff_hash,
-                file_hashes=file_hashes,
-                mutants_by_file=mutants_by_file,
-                selected_by_file={},
-                scoped_files=scoped_files,
-                dry_run=cfg.dry_run,
-            )
-        selected_planned = stratified_sample_mutants(all_planned, max_mutants)
-        sampled = True
-    else:
-        selected_planned = all_planned
-        sampled = False
-
-    mutants_by_file, selected_by_file = summarize_mutants_by_file(all_planned, selected_planned)
-
-    if cfg.dry_run:
-        planned_mutants = [
-            {
-                "file_path": rel_path,
-                "function_name": pm.function_name,
-                "line_number": pm.line_number,
-                "operator": pm.operator,
-                "diff_snippet": pm.diff_snippet,
-            }
-            for rel_path, _, _, pm in selected_planned
-        ]
-        return MutationResult(
-            total_mutants=len(selected_planned),
-            killed_mutants=0,
-            survived_mutants=[],
-            exit_code=0,
-            suppressed_by_pragma=suppressed_by_pragma,
-            candidates_generated=candidates_generated,
-            sampled=sampled,
-            scope=scope,
-            diff_hash=diff_hash,
-            file_hashes=file_hashes,
-            mutants_by_file=mutants_by_file,
-            selected_by_file=selected_by_file,
-            planned_mutants=planned_mutants,
-            scoped_files=scoped_files,
-            dry_run=True,
+    all_planned, suppressed_by_pragma = plan_all_mutants(
+        by_file, repo_root, scope, allowed_ops, cfg, _reconcile_staged_candidate
+    )
+    selected_planned, mutants_by_file, selected_by_file, candidates_generated, sampled, early_result = (
+        apply_sampling_and_dry_run(
+            all_planned, cfg, scope, diff_hash, file_hashes, scoped_files, suppressed_by_pragma
         )
+    )
+    if early_result is not None:
+        return early_result
 
-    # 7. Run planned mutants with baseline verification and locked backups
+    total_mutants = killed_mutants = 0
+    survived_mutants: List[SurvivingMutant] = []
     baseline_cache: Dict[str, Tuple[bool, str, float]] = {}
     errors: List[str] = []
 
     for rel_path, file_path, original_content, pm in selected_planned:
         total_mutants += 1
-        resolved = resolve_affected_tests(
-            repo_root=repo_root,
-            modified_files=[rel_path],
-            mode="diff",
-        )
-        if (resolved.is_empty or getattr(resolved, "tier_name", None) == "fallback") and co_modified_py_tests and rel_path.endswith((".py", ".pyi")):  # agyis: no-mutant optimization guard; co_matched is empty when co_modified_py_tests is empty or non-py
-            co_matched = find_python_tests_importing_modules(
-                repo_root, [rel_path], test_paths=co_modified_py_tests
-            )
-            if co_matched:
-                quoted = " ".join(shlex.quote(t) for t in co_matched)
-                resolved = ResolvedTests(
-                    runner_cmd=resolve_python_test_cmd(repo_root, quoted),
-                    test_files=co_matched,
-                    source_files=[rel_path],
-                    tier=2,
-                    tier_name="structural",
-                    scope="diff",
-                )
+        resolved = _resolve_mutant_tests(repo_root, rel_path, co_modified_py_tests)
         if resolved.is_empty:
             survived_mutants.append(SurvivingMutant(
                 file_path=rel_path,
@@ -574,59 +421,15 @@ def run_micro_mutation(
                 break
             continue
 
-        exec_cwd = resolve_exec_cwd(repo_root, getattr(resolved, "cwd", None))
-        clean_cmd, guarded_env = inject_non_interactive_guards(resolved.runner_cmd, cwd=exec_cwd)
-        if "PYTHONPATH" not in guarded_env or str(repo_root) not in guarded_env.get("PYTHONPATH", ""):
-            guarded_env["PYTHONPATH"] = f"{repo_root}:{guarded_env.get('PYTHONPATH', '')}".rstrip(":")
-
-        base_timeout, _ = resolve_mutation_timeouts(cfg.timeout_sec, cfg.baseline_timeout_sec)
-        # Baseline test check on unmutated code once per unique command
-        base_ok, base_err, base_elapsed = check_baseline_timed(
-            baseline_cache, clean_cmd, guarded_env, exec_cwd, base_timeout
+        killed_inc, survived, should_break = _execute_single_mutant(
+            rel_path, file_path, original_content, pm, resolved,
+            repo_root, cfg, baseline_cache, errors,
         )
-        if not base_ok:
-            errors.append(base_err)
-            if cfg.verbose:
-                sys.stderr.write(f"[!] {base_err}\n")
-            if cfg.fail_fast:
-                break
-            continue
-
-        _, mutant_timeout = resolve_mutation_timeouts(
-            cfg.timeout_sec, cfg.baseline_timeout_sec, baseline_elapsed=base_elapsed
-        )
-        register_backup(file_path, original_content)
-        try:
-            file_path.write_text(pm.mutated_code, encoding="utf-8")
-            if cfg.verbose:
-                sys.stderr.write(f"[*] Mutating {rel_path}:{pm.line_number} ({pm.operator})\n")
-            try:
-                mutant_cmd = inject_mutation_failfast(clean_cmd)
-                proc = run_targeted_test_cmd(mutant_cmd, guarded_env, exec_cwd, timeout=mutant_timeout)
-                if proc.returncode in _RUNNER_ERROR_EXIT_CODES:
-                    errors.append(f"Test runner error (exit {proc.returncode}) for {rel_path}:{pm.line_number}")
-                elif proc.returncode != 0:
-                    killed_mutants += 1
-                else:
-                    survived_mutants.append(SurvivingMutant(
-                        file_path=rel_path,
-                        function_name=pm.function_name,
-                        line_number=pm.line_number,
-                        operator=pm.operator,
-                        diff_snippet=pm.diff_snippet,
-                        test_target=resolved.runner_cmd,
-                    ))
-                    if cfg.fail_fast:
-                        break
-            except subprocess.TimeoutExpired:
-                killed_mutants += 1
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                errors.append(f"Mutation test execution error for {rel_path}:{pm.line_number}: {exc}")
-        finally:
-            try:
-                file_path.write_text(original_content, encoding="utf-8")
-            finally:
-                clear_backup(file_path)
+        killed_mutants += killed_inc
+        if survived is not None:
+            survived_mutants.append(survived)
+        if should_break:
+            break
 
     error_message = "; ".join(errors) if errors else None
     exit_code = 1 if (len(survived_mutants) > 0 or len(errors) > 0) else 0
