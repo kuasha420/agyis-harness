@@ -310,9 +310,9 @@ def install_workspace(
     agents_skipped: List[str] = []
     target_agents_dir = ws / ".agents" / "agents"
     if not dry_run and not include_agents and agents is None and target_agents_dir.is_dir():
-        from harness.delivery.surfaces import _LEGACY_QUOTA_AGENT_FILES
+        from harness.delivery.surfaces import LEGACY_CUSTOM_AGENT_FILES
 
-        for fname in _LEGACY_QUOTA_AGENT_FILES:
+        for fname in LEGACY_CUSTOM_AGENT_FILES:
             stale_ws_agent = target_agents_dir / fname
             if stale_ws_agent.is_file() or stale_ws_agent.is_symlink():
                 try:

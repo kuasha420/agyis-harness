@@ -36,7 +36,7 @@ def find_workspace_root(start_dir: Optional[Path] = None) -> Path:
     return curr
 
 
-_LEGACY_QUOTA_AGENT_FILES: frozenset[str] = frozenset({
+LEGACY_CUSTOM_AGENT_FILES: frozenset[str] = frozenset({
     "agyis_architect.md",
     "agyis_auditor.md",
     "agyis_builder.md",
@@ -109,7 +109,7 @@ def enforce_single_source_agents_impl(
     Prunes legacy custom `.md` agent definitions and obsolete `agents`
     surface symlinks across global config, plugin targets, workspaces, and surfaces.
     """
-    legacy_names: Set[str] = set(_LEGACY_QUOTA_AGENT_FILES)
+    legacy_names: Set[str] = set(LEGACY_CUSTOM_AGENT_FILES)
     if plugin_agents_dir and plugin_agents_dir.is_dir():
         legacy_names.update(f.name for f in plugin_agents_dir.glob("*.md"))
 

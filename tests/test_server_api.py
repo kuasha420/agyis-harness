@@ -526,6 +526,51 @@ class TestServerHardeningUnit(unittest.TestCase):
             self.assertIsNone(auth_mod._cache_get("k1", 1001.0))
         auth_mod.clear_auth_cache()
 
+    def test_team_denial_token_cache_bounded(self):
+        """Team-denial responses use _cache_put so _TOKEN_CACHE stays bounded by MAX_TOKEN_CACHE_ENTRIES."""
+        import json as _json
+        from server import auth as auth_mod
+
+        class _FakeResp:
+            def __init__(self, payload: dict):
+                self._raw = _json.dumps(payload).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def _fake_urlopen(req, timeout=10.0):
+            url = req.full_url
+            if url.endswith("/user"):
+                return _FakeResp({"login": "alice"})
+            if "/teams/" in url:
+                return _FakeResp({"state": "pending"})
+            return _FakeResp({"state": "active"})
+
+        auth_mod.clear_auth_cache()
+        try:
+            with (
+                patch.object(auth_mod, "MAX_TOKEN_CACHE_ENTRIES", 2),
+                patch.object(auth_mod.urllib.request, "urlopen", side_effect=_fake_urlopen),
+                patch.dict(
+                    os.environ,
+                    {"PSL_GITHUB_ORG": "example-org", "PSL_GITHUB_TEAM": "core", "PSL_HUB_TEST_AUTH": "0"},
+                    clear=False,
+                ),
+            ):
+                for tok in ("tok-team-1", "tok-team-2", "tok-team-3"):
+                    res = auth_mod.verify_github_token(tok)
+                    self.assertFalse(res.authenticated)
+                    self.assertEqual(res.status_code, 403)
+                self.assertEqual(len(auth_mod._TOKEN_CACHE), 2)
+        finally:
+            auth_mod.clear_auth_cache()
+
     def test_server_app_import_zero_files_and_cors_config_stubbed(self):
         """Verifies server.app import creates zero DB files and configures fail-closed/allowlist CORS."""
         import importlib

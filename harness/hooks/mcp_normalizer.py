@@ -289,13 +289,21 @@ def _check_cua_safety_guard(
     if pause_gate.is_file():
         try:
             gate_data = json.loads(pause_gate.read_text(encoding="utf-8"))
-            if isinstance(gate_data, dict) and str(gate_data.get("status", "")).lower() in ("pausing", "paused"):
-                return (
-                    f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
-                    "is blocked while workspace is paused."
-                )
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-            pass
+            return (
+                f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
+                "is blocked because pause_gate.json is unreadable or corrupt (fail-closed)."
+            )
+        if not isinstance(gate_data, dict):
+            return (
+                f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
+                "is blocked because pause_gate.json is not a JSON object (fail-closed)."
+            )
+        if str(gate_data.get("status", "")).lower() in ("pausing", "paused"):
+            return (
+                f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
+                "is blocked while workspace is paused."
+            )
     if (ws_root / ".pause_gate").exists():
         return (
             f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
@@ -305,17 +313,18 @@ def _check_cua_safety_guard(
     is_plan_mode = (
         os.environ.get("ANTIGRAVITY_MODE") == "plan"
         or os.environ.get("AGY_MODE") == "plan"
-        or os.environ.get("PSL_MODE") == "plan"
+        or os.environ.get("AGYIS_MODE") == "plan"
     )
     if not is_plan_mode:
         plan_file = ws_root / ".agents" / "artifacts" / "plan_mode.json"
         if plan_file.is_file():
             try:
                 pf_data = json.loads(plan_file.read_text(encoding="utf-8"))
-                if isinstance(pf_data, dict) and (pf_data.get("active") is True or pf_data.get("mode") == "plan"):
-                    is_plan_mode = True
             except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-                pass
+                is_plan_mode = True
+            else:
+                if not isinstance(pf_data, dict) or pf_data.get("active") is True or pf_data.get("mode") == "plan":
+                    is_plan_mode = True
 
     active_role: Optional[str] = None
     try:
@@ -330,7 +339,7 @@ def _check_cua_safety_guard(
         active_role = None
 
     if active_role is None:
-        for env_key in ("AGYIS_ROLE", "PSL_ROLE", "AGYIS_AGENT_ROLE"):
+        for env_key in ("AGYIS_ROLE", "AGYIS_AGENT_ROLE"):
             val = os.environ.get(env_key, "").strip().lower()
             if val:
                 active_role = val

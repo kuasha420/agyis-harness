@@ -231,8 +231,7 @@ def verify_github_token(token: Optional[str]) -> AuthResult:
                         org=org,
                         error=f"User '{username}' is not active in team '{team}'",
                     )
-                    with _CACHE_LOCK:
-                        _TOKEN_CACHE[token_key] = (now + CACHE_TTL_SECONDS, res)
+                    _cache_put(token_key, now + CACHE_TTL_SECONDS, res, now=now)
                     return res
         except urllib.error.HTTPError as err:
             res = AuthResult(

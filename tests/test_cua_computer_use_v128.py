@@ -539,6 +539,45 @@ class TestCuaMcpNormalizerGuards(unittest.TestCase):
                     dec, _, _ = normalize_mcp_tool_call("mcp_cua_driver_click", {"x": 10, "y": 20}, workspace_dir=ws)
                     self.assertEqual(dec, "allow", msg=f"role={role!r} should be allowed")
 
+    def test_fail_closed_on_corrupt_or_nondict_pause_gate_and_plan_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            artifacts = ws / ".agents" / "artifacts"
+            artifacts.mkdir(parents=True, exist_ok=True)
+            gate = artifacts / "pause_gate.json"
+            plan_file = artifacts / "plan_mode.json"
+
+            # Corrupt, non-dict, and unreadable pause_gate.json fail closed
+            for raw in (b"{bad json", b"[]", b"\xff\xfe"):
+                gate.write_bytes(raw)
+                dec, _, rsn = normalize_mcp_tool_call("mcp_cua_driver_click", {"x": 1, "y": 2}, workspace_dir=ws)
+                self.assertEqual(dec, "deny", msg=f"pause_gate raw={raw!r} must fail closed")
+                self.assertIn("PAUSE GATE", rsn or "")
+            gate.unlink()
+
+            # Corrupt, non-dict, and unreadable plan_mode.json fail closed
+            for raw in (b"{bad json", b"[1, 2]", b"\xff\xfe"):
+                plan_file.write_bytes(raw)
+                dec, _, rsn = normalize_mcp_tool_call("mcp_cua_driver_click", {"x": 1, "y": 2}, workspace_dir=ws)
+                self.assertEqual(dec, "deny", msg=f"plan_mode raw={raw!r} must fail closed")
+                self.assertIn("CUA GUARD", rsn or "")
+            plan_file.unlink()
+
+    def test_agiyis_mode_plan_blocks_and_psl_env_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            with patch.dict(os.environ, {"AGYIS_MODE": "plan"}, clear=False):
+                dec, _, rsn = normalize_mcp_tool_call("mcp_cua_driver_click", {"x": 1, "y": 2}, workspace_dir=ws)
+                self.assertEqual(dec, "deny")
+                self.assertIn("CUA GUARD", rsn or "")
+
+            clean_env = {"PSL_MODE": "plan", "PSL_ROLE": "reviewer"}
+            with patch.dict(os.environ, clean_env, clear=False):
+                for key in ("ANTIGRAVITY_MODE", "AGY_MODE", "AGYIS_MODE", "AGYIS_ROLE", "AGYIS_AGENT_ROLE"):
+                    os.environ.pop(key, None)
+                dec, _, _ = normalize_mcp_tool_call("mcp_cua_driver_click", {"x": 1, "y": 2}, workspace_dir=ws)
+                self.assertEqual(dec, "allow")
+
 
 class TestCuaAntiLoopBudget(unittest.TestCase):
     """Tests for anti_loop_hook CUA observation loop budget."""

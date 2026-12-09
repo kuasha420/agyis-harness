@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from harness.delivery.constants import DEFAULT_SURFACE_NAMES
 from harness.delivery.surfaces import (
-    _LEGACY_QUOTA_AGENT_FILES,
+    LEGACY_CUSTOM_AGENT_FILES,
     is_obsolete_config_agents_symlink,
 )
 from harness.subagents import (
@@ -106,7 +106,7 @@ def _audit_stale_agent_files(ws_root: Path, config_dir: Path) -> List[Dict[str, 
     ):
         if not legacy_dir.is_dir():
             continue
-        for fname in sorted(_LEGACY_QUOTA_AGENT_FILES):
+        for fname in sorted(LEGACY_CUSTOM_AGENT_FILES):
             md_file = legacy_dir / fname
             if not (md_file.is_file() or md_file.is_symlink()):
                 continue
@@ -567,7 +567,7 @@ def cmd_agents(args: argparse.Namespace) -> int:
         ws_pruned = 0
         if not getattr(args, "dry_run", False) and target_dir.is_dir():
             for stale_md in sorted(target_dir.glob("*.md")):
-                if stale_md.name in _LEGACY_QUOTA_AGENT_FILES and (stale_md.is_file() or stale_md.is_symlink()):
+                if stale_md.name in LEGACY_CUSTOM_AGENT_FILES and (stale_md.is_file() or stale_md.is_symlink()):
                     stale_md.unlink()
                     ws_pruned += 1
         print(theme.badge(
