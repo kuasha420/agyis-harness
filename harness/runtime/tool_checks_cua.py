@@ -14,14 +14,17 @@ import platform
 import re
 import shutil
 import subprocess
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from harness.runtime.tool_checks_common import version_less_than
 from harness.utils.state import atomic_write_json
 
 MIN_CUA_VERSION: Tuple[int, int, int] = (0, 35, 2)
+MIN_CUA_GRANT_VERSION: Tuple[int, int, int] = (0, 70, 0)
 CUA_SERVER_NAMES: frozenset[str] = frozenset({"cua-driver", "cua_driver"})
 CUA_WAYLAND_ENV_KEY = "CUA_DRIVER_RS_ENABLE_WAYLAND"
+CUA_EXISTING_PROFILE_GRANT = "existing-profile"
+CUA_EXISTING_PROFILE_GRANT_ENV_KEY = "AGYIS_CUA_EXISTING_PROFILE_GRANT"
 CUA_READONLY_TOOLS: frozenset[str] = frozenset({
     "list_apps", "list_windows", "get_window_state", "verify_state", "clipboard_read",
     "get_screen_size", "get_desktop_state", "get_cursor_position", "get_agent_cursor_state",
@@ -79,8 +82,13 @@ def parse_cua_version(raw: str) -> Optional[Tuple[int, int, int]]:
     return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
 
 
-def is_cua_mcp_configured(mcp_config_path: Optional[Path] = None) -> bool:
-    """Check if cua-driver MCP server is registered and enabled in Antigravity config."""
+def _is_env_opted_out(env: Dict[str, Any], key: str) -> bool:
+    """Return True if an env key is explicitly set to a falsy opt-out value."""
+    return str(env.get(key, "")).strip().lower() in ("0", "false", "no", "off")
+
+
+def _get_enabled_cua_mcp_entry(mcp_config_path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    """Return the first enabled cua-driver MCP server entry dict, or None."""
     for target in _cua_mcp_config_candidates(mcp_config_path):
         try:
             if not target.is_file():
@@ -102,10 +110,26 @@ def is_cua_mcp_configured(mcp_config_path: Optional[Path] = None) -> bool:
                     else bool(disabled_val)
                 )
                 if not is_disabled:
-                    return True
+                    return srv_def
         except (OSError, json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError):
             continue
+    return None
+
+
+def _args_have_existing_profile_grant(args: Sequence[Any]) -> bool:
+    """Return True if args include --grant existing-profile or --grant=existing-profile."""
+    str_args = [str(a) for a in args]
+    for idx, item in enumerate(str_args):
+        if item == f"--grant={CUA_EXISTING_PROFILE_GRANT}":
+            return True
+        if item == "--grant" and idx + 1 < len(str_args) and str_args[idx + 1] == CUA_EXISTING_PROFILE_GRANT:
+            return True
     return False
+
+
+def is_cua_mcp_configured(mcp_config_path: Optional[Path] = None) -> bool:
+    """Check if cua-driver MCP server is registered and enabled in Antigravity config."""
+    return _get_enabled_cua_mcp_entry(mcp_config_path) is not None
 
 
 def is_wayland_environment(os_family: Optional[str] = None) -> bool:
@@ -120,28 +144,62 @@ def is_wayland_environment(os_family: Optional[str] = None) -> bool:
 
 def get_cua_mcp_wayland_setting(mcp_config_path: Optional[Path] = None) -> Optional[str]:
     """Return configured CUA_DRIVER_RS_ENABLE_WAYLAND value from enabled cua-driver MCP entry."""
-    for target in _cua_mcp_config_candidates(mcp_config_path):
-        try:
-            if not target.is_file():
-                continue
-            data = json.loads(target.read_text(encoding="utf-8"))
-            servers = data.get("mcpServers") if isinstance(data, dict) else None
-            if not isinstance(servers, dict):
-                continue
-            for srv_name in CUA_SERVER_NAMES:
-                srv_def = servers.get(srv_name)
-                if not isinstance(srv_def, dict):
-                    continue
-                dv = srv_def.get("disabled", False)
-                if dv.strip().lower() in ("true", "1", "yes") if isinstance(dv, str) else bool(dv):
-                    continue
-                env = srv_def.get("env")
-                if isinstance(env, dict) and CUA_WAYLAND_ENV_KEY in env and env[CUA_WAYLAND_ENV_KEY] is not None:
-                    return str(env[CUA_WAYLAND_ENV_KEY]).strip()
-                return None
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError):
-            continue
+    entry = _get_enabled_cua_mcp_entry(mcp_config_path)
+    if entry is None:
+        return None
+    env = entry.get("env")
+    if isinstance(env, dict) and CUA_WAYLAND_ENV_KEY in env and env[CUA_WAYLAND_ENV_KEY] is not None:
+        return str(env[CUA_WAYLAND_ENV_KEY]).strip()
     return None
+
+
+def get_cua_mcp_args(mcp_config_path: Optional[Path] = None) -> List[str]:
+    """Return configured args list from enabled cua-driver MCP entry."""
+    entry = _get_enabled_cua_mcp_entry(mcp_config_path)
+    if entry is None:
+        return []
+    raw_args = entry.get("args")
+    if not isinstance(raw_args, list):
+        return []
+    return [str(a) for a in raw_args]
+
+
+def get_cua_existing_profile_grant_setting(mcp_config_path: Optional[Path] = None) -> Optional[str]:
+    """Return 'granted', 'opted_out', or None for cua-driver existing-profile browser grant."""
+    entry = _get_enabled_cua_mcp_entry(mcp_config_path)
+    if entry is None:
+        return None
+    raw_args = entry.get("args")
+    args = [str(a) for a in raw_args] if isinstance(raw_args, list) else []
+    if _args_have_existing_profile_grant(args):
+        return "granted"
+    env = entry.get("env")
+    if isinstance(env, dict) and _is_env_opted_out(env, CUA_EXISTING_PROFILE_GRANT_ENV_KEY):
+        return "opted_out"
+    return None
+
+
+def cua_supports_existing_profile_grant(
+    cua_bin: Optional[str] = None,
+    parsed_ver: Optional[Tuple[int, int, int]] = None,
+) -> bool:
+    """Return True if the installed cua-driver supports '--grant existing-profile'."""
+    if parsed_ver is not None:
+        return not version_less_than(parsed_ver, MIN_CUA_GRANT_VERSION)
+    if cua_bin and Path(cua_bin).is_file():
+        try:
+            proc = subprocess.run(
+                [cua_bin, "mcp", "--help"],
+                capture_output=True,
+                text=True,
+                timeout=5.0,
+                check=False,
+            )
+            combined = f"{proc.stdout or ''}\n{proc.stderr or ''}"
+            return "--grant" in combined and CUA_EXISTING_PROFILE_GRANT in combined
+        except (subprocess.SubprocessError, OSError):
+            return False
+    return True
 
 
 def configure_cua_mcp_server(
@@ -149,8 +207,9 @@ def configure_cua_mcp_server(
     mcp_config_path: Optional[Path] = None,
     dry_run: bool = False,
     enable_wayland: Optional[bool] = None,
+    grant_existing_profile: Optional[bool] = None,
 ) -> Dict[str, Any]:
-    """Atomically register mcpServers['cua-driver'] preserving existing servers and env keys."""
+    """Atomically register mcpServers['cua-driver'] preserving existing servers, args, and env keys."""
     resolved_bin = cua_bin or find_cua_binary()
     target = mcp_config_path or (Path.home() / ".gemini" / "config" / "mcp_config.json")
     if not resolved_bin:
@@ -173,7 +232,10 @@ def configure_cua_mcp_server(
     existing = servers.get("cua-driver")
     entry: Dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
     entry["command"] = resolved_bin
-    entry["args"] = ["mcp"]
+    raw_args = entry.get("args")
+    args: List[str] = [str(a) for a in raw_args] if isinstance(raw_args, list) else []
+    if "mcp" not in args:
+        args.insert(0, "mcp")
     entry.pop("disabled", None)
 
     want_wayland = is_wayland_environment() if enable_wayland is None else bool(enable_wayland)
@@ -183,6 +245,12 @@ def configure_cua_mcp_server(
         env[CUA_WAYLAND_ENV_KEY] = "1"
     if env:
         entry["env"] = env
+
+    grant_opted_out = _is_env_opted_out(env, CUA_EXISTING_PROFILE_GRANT_ENV_KEY)
+    want_grant = (not grant_opted_out) if grant_existing_profile is None else bool(grant_existing_profile)
+    if want_grant and not _args_have_existing_profile_grant(args):
+        args.extend(["--grant", CUA_EXISTING_PROFILE_GRANT])
+    entry["args"] = args
 
     servers["cua-driver"] = entry
 
@@ -197,7 +265,91 @@ def configure_cua_mcp_server(
         "command": resolved_bin,
         "dry_run": dry_run,
         "wayland_enabled": str(env_dict.get(CUA_WAYLAND_ENV_KEY, "")).strip() == "1",
+        "existing_profile_granted": _args_have_existing_profile_grant(args),
+        "args": list(args),
         "error": None,
+    }
+
+
+def _read_magic_prefix(path: Path, size: int = 64) -> Optional[bytes]:
+    """Read up to `size` leading bytes from `path` without spawning a subprocess."""
+    try:
+        if not path.is_file():
+            return None
+        with path.open("rb") as fh:
+            return fh.read(size)
+    except OSError:
+        return None
+
+
+def check_linux_browser_wrapper(
+    os_family: Optional[str] = None,
+    browser_candidates: Optional[Sequence[Path]] = None,
+    direct_elf_candidates: Optional[Sequence[Path]] = None,
+    chrome_flags_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Detect shell-wrapper browser launchers on Linux that cause isolated_new owner mismatches."""
+    fam = (os_family or platform.system()).strip().lower()
+    if fam != "linux":
+        return {
+            "checked": False,
+            "wrapper_detected": False,
+            "wrappers": [],
+            "direct_elf_candidates": [],
+            "chrome_flags_conf": None,
+            "hint": None,
+        }
+
+    launchers = browser_candidates or (
+        Path("/usr/bin/google-chrome-stable"),
+        Path("/usr/bin/google-chrome"),
+        Path("/usr/bin/chromium"),
+        Path("/usr/bin/microsoft-edge-stable"),
+    )
+    elf_paths = direct_elf_candidates or (
+        Path("/opt/google/chrome/chrome"),
+        Path("/usr/lib/chromium/chromium"),
+        Path("/opt/microsoft/msedge/msedge"),
+    )
+
+    wrappers: List[str] = []
+    for cand in launchers:
+        head = _read_magic_prefix(cand)
+        if head is not None and head.startswith(b"#!"):
+            wrappers.append(str(cand))
+
+    elfs: List[str] = []
+    for cand in elf_paths:
+        head = _read_magic_prefix(cand)
+        if head is not None and head.startswith(b"\x7fELF"):
+            elfs.append(str(cand))
+
+    if chrome_flags_path is not None:
+        flags_path = chrome_flags_path
+    else:
+        xdg_cfg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+        flags_path = (Path(xdg_cfg) if xdg_cfg else Path.home() / ".config") / "chrome-flags.conf"
+    try:
+        chrome_flags_conf = str(flags_path) if flags_path.is_file() else None
+    except OSError:
+        chrome_flags_conf = None
+
+    wrapper_detected = bool(wrappers)
+    hint = (
+        "Shell-wrapper browser launcher(s) detected on Linux (e.g., Arch Linux); "
+        "browser_prepare(allow_launch=true, profile={\"mode\":\"isolated_new\"}) can fail with "
+        "browser_endpoint_owner_mismatch. Pass the live ELF pid to browser_prepare or use "
+        "strategy={\"kind\":\"existing_profile\"} with --grant existing-profile."
+        if wrapper_detected
+        else None
+    )
+    return {
+        "checked": True,
+        "wrapper_detected": wrapper_detected,
+        "wrappers": wrappers,
+        "direct_elf_candidates": elfs,
+        "chrome_flags_conf": chrome_flags_conf,
+        "hint": hint,
     }
 
 
@@ -273,6 +425,9 @@ def check_cua_tooling(
         }
 
     prereqs = check_cua_display_prerequisites()
+    wrapper_info = check_linux_browser_wrapper()
+    if wrapper_info.get("wrapper_detected") and wrapper_info.get("hint"):
+        prereqs["hints"].append(wrapper_info["hint"])
     if not bin_path:
         return {
             "status": "warning",
@@ -281,6 +436,9 @@ def check_cua_tooling(
             "binary": None,
             "version": None,
             "mcp_configured": False,
+            "existing_profile_grant": None,
+            "mcp_args": [],
+            "linux_browser_wrapper": wrapper_info,
             "prerequisites": prereqs,
             "details": "cua-driver binary not found.",
             "remediation": (
@@ -308,6 +466,9 @@ def check_cua_tooling(
     mcp_ok = is_cua_mcp_configured(mcp_config_path=mcp_config_path)
     wayland_session = bool(prereqs.get("is_wayland"))
     wayland_env = get_cua_mcp_wayland_setting(mcp_config_path=mcp_config_path)
+    supports_grant = cua_supports_existing_profile_grant(cua_bin=bin_path, parsed_ver=parsed_ver)
+    grant_setting = get_cua_existing_profile_grant_setting(mcp_config_path=mcp_config_path)
+    mcp_args = get_cua_mcp_args(mcp_config_path=mcp_config_path)
     min_ver_str = ".".join(str(x) for x in MIN_CUA_VERSION)
 
     issues: List[str] = []
@@ -323,9 +484,13 @@ def check_cua_tooling(
         remediations.append(
             "Run 'agyis doctor --cua --heal' or 'agy mcp add cua-driver \"$(command -v cua-driver)\" mcp'."
         )
-    elif wayland_session and wayland_env is None:
-        issues.append("Wayland session detected without CUA_DRIVER_RS_ENABLE_WAYLAND=1 in cua-driver MCP env (native Wayland windows hidden).")
-        remediations.append("Run 'agyis doctor --cua --heal' to enable CUA_DRIVER_RS_ENABLE_WAYLAND=1 by default on Wayland.")
+    else:
+        if wayland_session and wayland_env is None:
+            issues.append("Wayland session detected without CUA_DRIVER_RS_ENABLE_WAYLAND=1 in cua-driver MCP env (native Wayland windows hidden).")
+            remediations.append("Run 'agyis doctor --cua --heal' to enable CUA_DRIVER_RS_ENABLE_WAYLAND=1 by default on Wayland.")
+        if supports_grant and grant_setting is None:
+            issues.append("cua-driver MCP lacks '--grant existing-profile' (browser_prepare existing_profile will refuse with browser_consent_required).")
+            remediations.append("Run 'agyis doctor --cua --heal' to add '--grant existing-profile' (or set AGYIS_CUA_EXISTING_PROFILE_GRANT=0 in mcp_config.json env to opt out).")
 
     status = "warning" if issues else "ok"
     if issues:
@@ -337,6 +502,10 @@ def check_cua_tooling(
                 details += " | Wayland: Enabled"
             elif wayland_env == "0":
                 details += " | Wayland: Opted-out"
+        if grant_setting == "granted":
+            details += " | Browser Grant: existing-profile"
+        elif grant_setting == "opted_out":
+            details += " | Browser Grant: Opted-out"
     return {
         "status": status,
         "fast_path": False,
@@ -347,6 +516,9 @@ def check_cua_tooling(
         "mcp_configured": mcp_ok,
         "wayland_session": wayland_session,
         "wayland_env": wayland_env,
+        "existing_profile_grant": grant_setting,
+        "mcp_args": mcp_args,
+        "linux_browser_wrapper": wrapper_info,
         "prerequisites": prereqs,
         "details": details,
         "remediation": " ".join(remediations) if remediations else None,
@@ -356,6 +528,7 @@ def check_cua_tooling(
 def heal_cua_tooling(
     dry_run: bool = False,
     mcp_config_path: Optional[Path] = None,
+    grant_existing_profile: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Zero-sudo repair configuring cua-driver MCP when binary is installed."""
     bin_path = find_cua_binary()
@@ -368,17 +541,22 @@ def heal_cua_tooling(
                 "then run 'agyis doctor --cua --heal'."
             ),
         }
+    resolved_grant = grant_existing_profile
+    if resolved_grant is None and not cua_supports_existing_profile_grant(cua_bin=bin_path):
+        resolved_grant = False
     cfg_res = configure_cua_mcp_server(
         cua_bin=bin_path,
         mcp_config_path=mcp_config_path,
         dry_run=dry_run,
+        grant_existing_profile=resolved_grant,
     )
     if cfg_res.get("configured"):
         verb = "Would configure" if dry_run else "Configured"
         wayland_suffix = f" (Wayland enabled: {CUA_WAYLAND_ENV_KEY}=1)" if cfg_res.get("wayland_enabled") else ""
+        grant_suffix = f" (--grant {CUA_EXISTING_PROFILE_GRANT})" if cfg_res.get("existing_profile_granted") else ""
         return {
             "healed": True,
-            "actions": [f"{verb} 'cua-driver' MCP server in {cfg_res['path']} ({bin_path}){wayland_suffix}."],
+            "actions": [f"{verb} 'cua-driver' MCP server in {cfg_res['path']} ({bin_path}){wayland_suffix}{grant_suffix}."],
             "remediation": None,
         }
     return {
@@ -395,12 +573,20 @@ def format_cua_doctor_lines(cua_info: Dict[str, Any]) -> List[str]:
     st = cua_info.get("status")
     if st == "ok":
         msg = cua_info.get("details") or cua_info.get("message") or "Cua Driver ready."
-        return [f"  [PASS] CUA Computer-Use    : {msg}"]
-    if st == "warning":
+        lines = [f"  [PASS] CUA Computer-Use    : {msg}"]
+    elif st == "warning":
         msg = cua_info.get("details") or "Cua Driver warning."
         lines = [f"  [WARN] CUA Computer-Use    : {msg}"]
         if cua_info.get("remediation"):
             lines.append(f"         Remediation: {cua_info['remediation']}")
-        return lines
-    msg = cua_info.get("message") or "Cua Driver not detected (optional computer-use toolchain)."
-    return [f"  [INFO] CUA Computer-Use    : {msg}"]
+    else:
+        msg = cua_info.get("message") or "Cua Driver not detected (optional computer-use toolchain)."
+        lines = [f"  [INFO] CUA Computer-Use    : {msg}"]
+
+    wrapper_info = cua_info.get("linux_browser_wrapper")
+    if isinstance(wrapper_info, dict) and wrapper_info.get("wrapper_detected"):
+        wrappers_str = ", ".join(str(w) for w in wrapper_info.get("wrappers", []))
+        lines.append(
+            f"  [INFO] CUA Browser Wrapper : {wrappers_str} (shell wrapper; pass live ELF pid on isolated_new or use existing_profile)"
+        )
+    return lines
