@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>Agyis Harness 2.0.0-rc0 | Deterministic guardrails for Google Antigravity</title>
-  <meta name="description" content="Deterministic lifecycle hooks, 32-subcommand developer CLI, and empirical telemetry harness for Google Antigravity and Gemini 4.">
+  <meta name="description" content="Deterministic lifecycle hooks, 31-subcommand developer CLI, and empirical telemetry harness for Google Antigravity and Gemini 4.">
   <meta property="og:title" content="Agyis Harness 2.0.0-rc0">
   <meta property="og:description" content="Deterministic lifecycle hooks, hermetic verification, and turnkey repository onboarding for Google Antigravity and Gemini 4.">
   <meta property="og:type" content="website">
@@ -33,6 +33,19 @@
 <body id="top" data-route="home" data-data-root="./data/">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <div class="v2-preview-banner" role="region" aria-label="Pre-Release Preview Notice">
+    <div class="container v2-preview-banner-inner">
+      <div class="v2-preview-banner-copy">
+        <span class="v2-preview-pill">v2.0.0-rc0 Pre-Release Preview</span>
+        <span>Previewing the v2.0.0 architecture from <code>develop</code>.</span>
+      </div>
+      <div class="v2-preview-banner-links">
+        <a href="https://kuasha420.github.io/agyis-harness/" target="_blank" rel="noopener noreferrer">View Stable v1.2.13 &#8599;</a>
+        <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc0" target="_blank" rel="noopener noreferrer">v2.0.0-rc0 Release Notes &#8599;</a>
+      </div>
+    </div>
+  </div>
 
   <header class="site-header">
     <nav id="site-nav" class="container nav-inner" aria-label="Primary">
@@ -82,10 +95,10 @@
         <aside class="hero-notice" aria-label="Role-Pinned Architecture Notice">
           <div class="hero-notice-head">
             <span class="status-pill status-pill--pass">Role-Pinned Architecture</span>
-            <p class="hero-notice-title"><strong>Role-pinned built-in dispatch</strong> &mdash; zero custom <code>.md</code> agents, deterministic <code>v1.2.x</code> guardrails</p>
+            <p class="hero-notice-title"><strong>v2.0.0-rc0</strong> &mdash; Role-pinned built-in dispatch, AFF v2 complexity ratchet &amp; zero-shim packages</p>
           </div>
           <p class="hero-notice-body">
-            Zero custom <code>.md</code> agent definitions shipped: <code>9</code> progressive-disclosure <code>specialist-roles</code> playbooks execute cleanly on built-in <code>self</code> and <code>research</code> with Turn-0 <code>[AGYIS-ROLE: &lt;role&gt;]</code> enforcement &mdash; eliminating <code>.agents/agents/*.md</code> sync drift and upstream tool-allowlist churn while keeping context lean. Field-hardened <code>v1.2.x</code> runtime capabilities add Wayland-first <code>cua-driver</code> desktop QA (<code>agyis doctor --cua</code>), scoped <code>--staged</code>/<code>--timeout</code> polyglot mutation testing across Python, Rust, and JS sub-packages, safe output and HTTP 429 failure separation, and root-session Pillar-2 plus <code>/compact</code> checkpoint safeguards.
+            Zero custom <code>.md</code> agent definitions shipped: <code>9</code> progressive-disclosure <code>specialist-roles</code> playbooks execute on built-in <code>self</code> and <code>research</code> with Turn-0 <code>[AGYIS-ROLE: &lt;role&gt;]</code> enforcement. The <code>v2.0.0-rc0</code> release candidate introduces the AFF v2 one-way complexity ratchet (<code>LOC &lt;= 200</code>, <code>CC &lt;= 50</code>), zero-shim clean packages (<code>harness/release/</code>, <code>harness/crosstalk/</code>, <code>harness/test_smells/</code>), strict ADR-014 <code>agyis audit</code> separation, the <code>AGYIS_*</code> brand cut, and <code>2,895 tests</code> with a <code>20/20</code> mutation gate.
           </p>
         </aside>
 
@@ -187,6 +200,37 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
               </div>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="v2-whats-new" class="section-v2-highlights" aria-labelledby="v2-whats-new-heading">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="v2-whats-new-heading">What&rsquo;s New in v2.0.0-rc0</h2>
+          <p>Four structural upgrades shipping on <code>develop</code> ahead of the <code>v2.0.0</code> release.</p>
+        </div>
+        <div class="card-grid-2">
+          <article class="pillar-card v2-card">
+            <p class="v2-card-tag"><code>AFF v2</code></p>
+            <h3>AFF v2 One-Way Ratchet</h3>
+            <p>Enforces <code>LOC &lt;= 200</code> and <code>CC &lt;= 50</code> across production modules via <code>.agyis/aff_baseline.json</code>, <code>--strict-no-baseline</code> CI gating, and a dynamic <code>pipeline.*</code> import ban.</p>
+          </article>
+          <article class="pillar-card v2-card">
+            <p class="v2-card-tag"><code>Zero-Shim Packages</code></p>
+            <h3>Clean Zero-Shim Packages</h3>
+            <p>Splits legacy monoliths into cohesive packages: <code>harness/release/</code>, <code>harness/crosstalk/</code>, <code>harness/test_smells/</code>, <code>trajectory/compaction_checkpoint.py</code>, <code>harmonize/workspace.py</code>, and <code>subagents/tool_registry.py</code>.</p>
+          </article>
+          <article class="pillar-card v2-card">
+            <p class="v2-card-tag"><code>ADR-014</code></p>
+            <h3>Strict ADR-014 &amp; <code>AGYIS_*</code> Brand Cut</h3>
+            <p>Isolates <code>7</code> portable <code>agyis audit</code> stages in the wheel distribution, standardizes <code>agyis-*</code> hook block IDs and <code>AGYIS_*</code>-only env vars, and closes <code>#136</code>, <code>#137</code>, and <code>#138</code>.</p>
+          </article>
+          <article class="pillar-card v2-card">
+            <p class="v2-card-tag"><code>Verification</code></p>
+            <h3>Hardened Verification Gates</h3>
+            <p>Passes <code>2,895 tests</code> across <code>158</code> modules with <code>0</code> skips, a <code>20/20</code> diff-aware micro-mutation gate, and Wayland-first <code>cua-driver</code> desktop QA.</p>
+          </article>
         </div>
       </div>
     </section>
@@ -823,6 +867,16 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
         <div class="section-header">
           <h2>Install Agyis Harness 2.0.0-rc0</h2>
           <p>Deploy the workstation plugin and <code>agyis</code> CLI in under five minutes, then run <code>agyis doctor</code> to verify your host matrix.</p>
+        </div>
+
+        <div class="install-prerelease">
+          <div class="install-box">
+            <div class="install-box-top">
+              <p><strong>Pre-Release Wheel (<code>v2.0.0-rc0</code>):</strong> Install the release candidate wheel directly via <code>uv</code> without waiting for PyPI or cloning the repo.</p>
+              <button type="button" class="copy-btn" data-copy="uv tool install --force https://github.com/kuasha420/agyis-harness/releases/download/v2.0.0-rc0/agyis_harness-2.0.0rc0-py3-none-any.whl" aria-label="Copy v2.0.0-rc0 wheel install command">Copy</button>
+            </div>
+            <pre class="install-code"><code>uv tool install --force https://github.com/kuasha420/agyis-harness/releases/download/v2.0.0-rc0/agyis_harness-2.0.0rc0-py3-none-any.whl</code></pre>
+          </div>
         </div>
 
         <div class="install-workbench" data-tabs="install-methods">

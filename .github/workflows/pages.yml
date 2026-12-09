@@ -52,13 +52,33 @@ jobs:
           python3 -m harness.cli audit sync-check --include-site
           python3 -m unittest tests/test_website_routes_and_sync.py
 
+      - name: Stage main website into _site
+        run: |
+          mkdir -p _site
+          cp -a website/. _site/
+
+      - name: Checkout develop v2 preview website
+        uses: actions/checkout@v7
+        continue-on-error: true
+        with:
+          ref: develop
+          path: _v2_checkout
+          sparse-checkout: website
+
+      - name: Stage develop v2 preview into _site/v2
+        run: |
+          if [ -f _v2_checkout/website/index.html ]; then
+            mkdir -p _site/v2
+            cp -a _v2_checkout/website/. _site/v2/
+          fi
+
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v6
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: "website"
+          path: "_site"
 
   deploy:
     name: Deploy to GitHub Pages
