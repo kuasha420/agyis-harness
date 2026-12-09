@@ -131,19 +131,16 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
     )
 
     # audit
-    p_audit = subparsers.add_parser("audit", help="Run empirical telemetry laboratory pipelines")
+    p_audit = subparsers.add_parser("audit", help="Run portable harness audit & verification stages")
     p_audit.add_argument(
         "stage",
         nargs="?",
-        default="all",
+        default="aff",
         choices=[
-            "all", "extract", "benchmark", "classify", "inventory", "dynamics",
-            "traces", "interventions", "volume", "deep", "session", "live", "clusters",
-            "artifacts", "configs", "project_configs", "project-configs", "prune",
-            "db-integrity", "eras", "export-site",
-            "certify", "verdict", "aff", "macro", "fitness", "sync-check",
+            "aff", "macro", "fitness",
+            "certify", "verdict", "prune", "db-integrity", "sync-check", "extract",
         ],
-        help="Audit pipeline stage to run (default: all)",
+        help="Portable audit stage to run (default: aff)",
     )
     p_audit.add_argument(
         "--include-site",
@@ -156,15 +153,10 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
         help="Include AST/JS Mock Density Index (MDI) and anti-synthetic test smell metrics in audit aff",
     )
     p_audit.add_argument("--db", type=str, default=None, help="Path to SQLite database")
-    p_audit.add_argument("--conv-dir", type=str, default=None, help="Path to conversations directory containing .db files")
-    p_audit.add_argument("--backfill", action="store_true", help="Force volume backfill from transcripts")
-    p_audit.add_argument("--session-id", "-s", type=str, default=None, help="Target session ID for session audit")
-    p_audit.add_argument("--save-db", action="store_true", help="Sync audited session into data/telemetry.db")
-    p_audit.add_argument("--out", type=Path, default=None, help="Export output path or directory")
-    p_audit.add_argument("--json", action="store_true", help="Output session report in JSON format")
-    p_audit.add_argument("--output-json", type=Path, default=None, help="Export analysis JSON path")
-    p_audit.add_argument("--output-report", type=Path, default=None, help="Export analysis report Markdown path")
-    p_audit.add_argument("--quiet", action="store_true", help="Suppress verbose stdout in pipeline stages")
+    p_audit.add_argument("--backfill", action="store_true", help="Force volume backfill from JSONL transcripts")
+    p_audit.add_argument("--limit", type=int, default=None, help="Limit number of transcripts processed during extract")
+    p_audit.add_argument("--reset", action="store_true", help="Reset/rebuild telemetry database during extract")
+    p_audit.add_argument("--json", action="store_true", help="Output audit report in JSON format")
     p_audit.add_argument("--days", type=int, default=90, help="Days threshold for historical argument pruning (default: 90)")
     p_audit.add_argument("--dry-run", action="store_true", help="Simulate mutation without modifying database")
     p_audit.add_argument("--repair", action="store_true", help="Apply repairs during db-integrity audit")

@@ -586,103 +586,24 @@ class TestPslCli(unittest.TestCase):
         self.assertEqual(state1_after["block_count"], 0)
         self.assertEqual(state2_after["block_count"], 0)
 
-    def test_cli_audit_session_json(self):
-        """Verifies `psl audit session --json` parses and emits report."""
-        dummy_report = {
-            "session_id": "test-session-1234",
-            "coordinator": {
-                "compacted_transcript": {"total_steps": 10},
-                "full_transcript": {"total_steps": 10, "total_chars": 500, "estimated_tokens": 125, "tool_errors": 0},
-                "compaction_savings_chars": 0,
-                "compaction_savings_pct": 0.0,
-            },
-            "subagents": [],
-            "collective_pipeline": {"total_steps": 10, "total_tools": 5, "total_tokens": 125, "offload_step_pct": 0, "offload_tool_pct": 0, "offload_token_pct": 0}
-        }
-        with patch("pipeline.analyze_live_session.find_latest_session_dir", return_value=Path(self.temp_dir.name)), \
-             patch("pipeline.analyze_live_session.analyze_session", return_value=dummy_report), \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = main(["audit", "session", "--json"])
+    def test_cli_audit_portable_extract_and_rejects_pipeline_stages(self):
+        """Verifies `agyis audit extract` dispatches to portable extract_runner and removed pipeline stages fail."""
+        custom_db = Path(self.temp_dir.name) / "portable.db"
+        with patch("harness.telemetry.extract_runner.run_jsonl_extract", return_value=0) as mock_extract:
+            code = main(["audit", "extract", "--db", str(custom_db), "--limit", "5", "--reset", "--backfill"])
             self.assertEqual(code, 0)
-            data = json.loads(mock_out.getvalue())
-            self.assertEqual(data["session_id"], "test-session-1234")
+            mock_extract.assert_called_once_with(
+                custom_db,
+                limit=5,
+                reset=True,
+                backfill_volumes=True,
+            )
 
-    def test_cli_audit_benchmark(self):
-        """Verifies `psl audit benchmark` dispatches to benchmark_reasoning_tiers.main."""
-        with patch("pipeline.benchmark_reasoning_tiers.main") as mock_bench:
-            code = main(["audit", "benchmark"])
-            self.assertEqual(code, 0)
-            mock_bench.assert_called_once_with([])
-
-    def test_cli_audit_clusters(self):
-        """Verifies `psl audit clusters` dispatches to analyze_failure_clusters.main."""
-        with patch("pipeline.analyze_failure_clusters.main", return_value=0) as mock_clusters:
-            code = main(["audit", "clusters"])
-            self.assertEqual(code, 0)
-            mock_clusters.assert_called_once_with([])
-
-    def test_cli_audit_clusters_with_custom_flags(self):
-        """Verifies `psl audit clusters --db ...` forwards custom flags cleanly."""
-        with patch("pipeline.analyze_failure_clusters.main", return_value=0) as mock_clusters:
-            code = main(["audit", "clusters", "--db", "custom.db", "--output-json", "out.json", "--output-report", "out.md"])
-            self.assertEqual(code, 0)
-            mock_clusters.assert_called_once_with([
-                "--db", "custom.db",
-                "--output-json", "out.json",
-                "--output-report", "out.md",
-            ])
-
-    def test_cli_audit_artifacts(self):
-        """Verifies `psl audit artifacts` dispatches to audit_artifacts.main."""
-        with patch("pipeline.audit_artifacts.main") as mock_artifacts:
-            code = main(["audit", "artifacts"])
-            self.assertEqual(code, 0)
-            mock_artifacts.assert_called_once_with([])
-
-    def test_cli_audit_configs(self):
-        """Verifies `psl audit configs` dispatches to audit_project_configs.main."""
-        with patch("pipeline.audit_project_configs.main") as mock_configs:
-            code = main(["audit", "configs"])
-            self.assertEqual(code, 0)
-            mock_configs.assert_called_once_with([])
-
-    def test_cli_audit_configs_aliases(self):
-        """Verifies `psl audit project_configs` and `psl audit project-configs` dispatch cleanly."""
-        with patch("pipeline.audit_project_configs.main") as mock_configs:
-            code1 = main(["audit", "project_configs"])
-            self.assertEqual(code1, 0)
-            code2 = main(["audit", "project-configs"])
-            self.assertEqual(code2, 0)
-            self.assertEqual(mock_configs.call_count, 2)
-
-    def test_cli_audit_session_with_db_flag(self):
-        """Verifies `psl audit session --save-db --db <path>` saves into specified database."""
-        sess_dir = Path(self.temp_dir.name) / "sess_dir"
-        log_dir = sess_dir / ".system_generated" / "logs"
-        log_dir.mkdir(parents=True)
-        (log_dir / "transcript.jsonl").write_text(json.dumps({"step_index": 0}) + "\n")
-
-        dummy_report = {
-            "session_id": "test-session-5678",
-            "coordinator": {},
-            "subagents": [],
-            "collective_pipeline": {}
-        }
-        custom_db = Path(self.temp_dir.name) / "audit_target.db"
-
-        with patch("pipeline.analyze_live_session.find_latest_session_dir", return_value=sess_dir), \
-             patch("pipeline.analyze_live_session.analyze_session", return_value=dummy_report), \
-             patch("pipeline.extract_transcripts.extract_session", return_value=({
-                 "session_id": "test-session-5678", "start_time": "2026-01-01", "end_time": "2026-01-01",
-                 "duration_seconds": 1.0, "total_steps": 1, "model": "gemini",
-                 "workspace_path": "/ws", "transcript_path": str(log_dir / "transcript.jsonl"),
-                 "file_size_bytes": 10, "has_errors": 0, "tool_call_count": 0,
-                 "tool_error_count": 0, "intervention_count": 0
-             }, [], [], [])), \
-             patch("sys.stdout", new_callable=io.StringIO):
-            code = main(["audit", "session", "--save-db", "--db", str(custom_db), "--json"])
-            self.assertEqual(code, 0)
-            self.assertTrue(custom_db.exists())
+        for removed_stage in ("all", "benchmark", "clusters", "artifacts", "configs", "session", "eras", "export-site"):
+            with patch("sys.stderr", new_callable=io.StringIO):
+                with self.assertRaises(SystemExit) as ctx:
+                    main(["audit", removed_stage])
+                self.assertEqual(ctx.exception.code, 2)
 
     def test_cli_project_subcommand_and_onboard_ensure_project_flag(self):
         """Verifies `agyis project {list,ensure}` dispatch and `onboard --ensure-project` parser wiring."""

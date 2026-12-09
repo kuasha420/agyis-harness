@@ -231,15 +231,17 @@ class TestUltraDeepAnalyzer(unittest.TestCase):
         json_out = self.dir_path / "out.json"
         report_out = self.dir_path / "out.md"
 
+        import argparse
+        from pipeline.analyze_ultra_deep_sessions import main as deep_main
+
         buf = io.StringIO()
         with patch("sys.stdout", buf):
-            code = cli_main([
-                "audit", "deep",
-                "--db", str(self.db_path),
-                "--output-json", str(json_out),
-                "--output-report", str(report_out),
-                "--quiet"
-            ])
+            code = deep_main(argparse.Namespace(
+                db=str(self.db_path),
+                output_json=str(json_out),
+                output_report=str(report_out),
+                quiet=True,
+            ))
 
         self.assertEqual(code, 0)
         self.assertTrue(json_out.exists())

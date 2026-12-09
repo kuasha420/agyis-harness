@@ -4,18 +4,17 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Telemetry laboratory CLI dispatcher (ADR-014).
+Portable audit CLI dispatcher (ADR-014).
 """
 
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 from pathlib import Path
 import sys
-from typing import Any, List, Optional, Tuple
+from typing import Any, Optional
 
 from harness.utils import theme
 
@@ -23,247 +22,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
 
 
-def _import_pipeline_module(module_name: str, stage: str) -> Optional[Any]:
-    """Dynamically imports a `pipeline.*` stage module without static ADR-014 coupling."""
-    try:
-        return importlib.import_module(f"pipeline.{module_name}")
-    except ModuleNotFoundError as exc:
-        if exc.name == "pipeline" or (exc.name or "").startswith("pipeline."):
-            err_msg = (
-                f"Error: Telemetry stage '{stage}' requires the 'pipeline' package from an "
-                "agyis-harness source checkout (not included in wheel distributions). "
-                "Run from a source checkout or use portable stages: aff, certify, verdict, prune, db-integrity."
-            )
-            sys.stderr.write(theme.badge("FAIL", err_msg, stream=sys.stderr) + "\n")
-            return None
-        raise
-
-
-def _run_pipeline_stage(module_name: str, arg: Any, stage: str) -> int:
-    """Imports and runs a pipeline stage `main()`, preserving non-zero exit codes."""
-    mod = _import_pipeline_module(module_name, stage)
-    if mod is None:
-        return 1
-    try:
-        rc = mod.main(arg)
-    except SystemExit as exc:
-        code = exc.code
-        if code is None:
-            return 0
-        return int(code) if isinstance(code, int) else 1
-    if isinstance(rc, bool):
-        return 0 if rc else 1
-    if isinstance(rc, int):
-        return rc
-    return 0
-
-
 def cmd_audit(args: argparse.Namespace) -> int:
-    """Dispatches telemetry laboratory subcommands."""
-    sub = getattr(args, "stage", None) or "all"
+    """Dispatches portable audit subcommands."""
+    sub = getattr(args, "stage", None) or "aff"
 
     if sub == "extract":
-        extra: List[str] = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        else:
-            extra.extend(["--db", str(DEFAULT_DB)])
-        if getattr(args, "backfill", False):
-            extra.append("--backfill-volumes")
-        if getattr(args, "conv_dir", None):
-            extra.extend(["--conv-dir", args.conv_dir])
-        return _run_pipeline_stage("extract_transcripts", extra, sub)
-    elif sub == "benchmark":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        if getattr(args, "output_json", None):
-            extra.extend(["--output-json", str(args.output_json)])
-        if getattr(args, "output_report", None):
-            extra.extend(["--output-report", str(args.output_report)])
-        return _run_pipeline_stage("benchmark_reasoning_tiers", extra, sub)
-    elif sub == "classify":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        return _run_pipeline_stage("classify_failures", extra, sub)
-    elif sub == "inventory":
-        return _run_pipeline_stage("inventory_customizations", [], sub)
-    elif sub == "dynamics":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        return _run_pipeline_stage("analyze_context_dynamics", extra, sub)
-    elif sub == "traces":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        return _run_pipeline_stage("extract_cognitive_traces", extra, sub)
-    elif sub == "interventions":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        return _run_pipeline_stage("summarize_interventions", extra, sub)
-    elif sub == "volume":
-        return _run_pipeline_stage("analyze_volume_distributions", args, sub)
-    elif sub == "deep":
-        return _run_pipeline_stage("analyze_ultra_deep_sessions", args, sub)
-    elif sub == "clusters":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        if getattr(args, "output_json", None):
-            extra.extend(["--output-json", str(args.output_json)])
-        if getattr(args, "output_report", None):
-            extra.extend(["--output-report", str(args.output_report)])
-        return _run_pipeline_stage("analyze_failure_clusters", extra, sub)
-    elif sub == "artifacts":
-        extra = []
-        if getattr(args, "output_json", None):
-            extra.extend(["--json-out", str(args.output_json)])
-        if getattr(args, "output_report", None):
-            extra.extend(["--output", str(args.output_report)])
-        return _run_pipeline_stage("audit_artifacts", extra, sub)
-    elif sub in ("configs", "project_configs", "project-configs"):
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        if getattr(args, "output_json", None):
-            extra.extend(["--json-out", str(args.output_json)])
-        if getattr(args, "output_report", None):
-            extra.extend(["--output", str(args.output_report)])
-        return _run_pipeline_stage("audit_project_configs", extra, sub)
-    elif sub == "all":
-        extra_db = ["--db", args.db] if getattr(args, "db", None) else ["--db", str(DEFAULT_DB)]
-        if _import_pipeline_module("inventory_customizations", "all") is None:
-            return 1
+        from harness.telemetry.extract_runner import run_jsonl_extract
 
-        failed_stages: List[Tuple[str, int]] = []
-
-        arrow = theme.style(theme.GLYPHS["ARROW"], "optical")
-        if getattr(args, "backfill", False) or getattr(args, "conv_dir", None):
-            print(f"{arrow} [Pre] Harvesting Transcripts & Volume Backfill...")
-            extract_extra = list(extra_db)
-            if getattr(args, "backfill", False):
-                extract_extra.append("--backfill-volumes")
-            if getattr(args, "conv_dir", None):
-                extract_extra.extend(["--conv-dir", args.conv_dir])
-            rc = _run_pipeline_stage("extract_transcripts", extract_extra, "extract")
-            if rc != 0:
-                failed_stages.append(("extract", rc))
-
-        vol_args = argparse.Namespace(
-            db=getattr(args, "db", None) or str(DEFAULT_DB),
-            backfill=getattr(args, "backfill", False),
-            output_json=None,
-            output_report=None,
-            quiet=getattr(args, "quiet", False),
+        raw_db = getattr(args, "db", None)
+        db_path = Path(raw_db) if raw_db else DEFAULT_DB
+        limit = getattr(args, "limit", None)
+        reset = bool(getattr(args, "reset", False))
+        backfill = bool(getattr(args, "backfill", False))
+        return run_jsonl_extract(
+            db_path,
+            limit=limit,
+            reset=reset,
+            backfill_volumes=backfill,
         )
-        deep_args = argparse.Namespace(
-            db=getattr(args, "db", None) or str(DEFAULT_DB),
-            output_json=None,
-            output_report=None,
-            quiet=getattr(args, "quiet", False),
-        )
-        stages: List[Tuple[str, str, str, Any]] = [
-            ("inventory", f"\n{arrow} [1/11] Scanning Customization & Extension Inventory...", "inventory_customizations", []),
-            ("classify", f"\n{arrow} [2/11] Classifying Failures & Workstation Metrics...", "classify_failures", extra_db),
-            ("interventions", f"\n{arrow} [3/11] Summarizing Operator Interventions...", "summarize_interventions", extra_db),
-            ("dynamics", f"\n{arrow} [4/11] Analyzing Context Cliff & Token Dynamics...", "analyze_context_dynamics", extra_db),
-            ("volume", f"\n{arrow} [5/11] Analyzing Tool & Command Character Volume Distributions...", "analyze_volume_distributions", vol_args),
-            ("deep", f"\n{arrow} [6/11] Analyzing Ultra-Deep 1,000+ Step Titan Sessions...", "analyze_ultra_deep_sessions", deep_args),
-            ("clusters", f"\n{arrow} [7/11] Analyzing Model Failure Clusters & Hotspots...", "analyze_failure_clusters", extra_db),
-            ("benchmark", f"\n{arrow} [8/11] Benchmarking Reasoning Tiers...", "benchmark_reasoning_tiers", extra_db),
-            ("traces", f"\n{arrow} [9/11] Extracting Cognitive & Chain-of-Thought Traces...", "extract_cognitive_traces", extra_db),
-            ("artifacts", f"\n{arrow} [10/11] Auditing Artifacts & Plan-Execution Drift...", "audit_artifacts", []),
-            ("configs", f"\n{arrow} [11/11] Auditing Project Rules & Skills Ecosystem...", "audit_project_configs", extra_db),
-        ]
-        for st_name, stage_banner, mod_name, st_arg in stages:
-            print(stage_banner.lstrip("\n") if st_name == "inventory" else stage_banner)
-            rc = _run_pipeline_stage(mod_name, st_arg, st_name)
-            if rc != 0:
-                failed_stages.append((st_name, rc))
-
-        print("\n" + theme.rule("━"))
-        if failed_stages:
-            summary = ", ".join(f"{name} (exit {code})" for name, code in failed_stages)
-            print(" " + theme.badge("FAIL", f"TELEMETRY PIPELINE FAILED: {summary}"))
-            print(theme.rule("━"))
-            return failed_stages[0][1] or 1
-        print(" " + theme.badge("PASS", "COMPLETE 360-DEGREE TELEMETRY PIPELINE EXECUTION FINISHED"))
-        print(theme.rule("━"))
-        return 0
-    elif sub in ("session", "live"):
-        analyze_live_session = _import_pipeline_module("analyze_live_session", sub)
-        if analyze_live_session is None:
-            return 1
-        session_id = getattr(args, "session_id", None)
-        save_db = getattr(args, "save_db", False)
-        out_path = getattr(args, "out", None)
-        as_json = getattr(args, "json", False)
-
-        if session_id:
-            from harness.utils.context import get_active_brain_dir
-
-            s_dir = get_active_brain_dir() / session_id
-            if not s_dir.exists():
-                cli_s_dir = Path.home() / ".gemini" / "antigravity-cli" / "brain" / session_id
-                if cli_s_dir.exists():
-                    s_dir = cli_s_dir
-        else:
-            s_dir = analyze_live_session.find_latest_session_dir()
-
-        if not s_dir or not s_dir.exists():
-            sys.stderr.write(theme.badge("FAIL", f"Session directory not found for {session_id or 'latest'}", stream=sys.stderr) + "\n")
-            return 1
-
-        report = analyze_live_session.analyze_session(s_dir)
-
-        if save_db:
-            extract_transcripts = _import_pipeline_module("extract_transcripts", sub)
-            if extract_transcripts is None:
-                return 1
-            from harness.telemetry import config
-            from harness.telemetry.db import get_db_connection
-            from harness.telemetry.extractor import upsert_session_telemetry
-
-            db_path = config.resolve_db_path(getattr(args, "db", None))
-            conn = get_db_connection(db_path)
-            try:
-                extract_transcripts.ensure_telemetry_schema(conn)
-
-                from harness.trajectory.transcript_reader import find_transcript_path
-
-                transcript_targets = []
-                root_tp, _ = find_transcript_path(s_dir)
-                if root_tp:
-                    transcript_targets.append(root_tp)
-                for sa in report.get("subagents", []):
-                    sa_cid = sa.get("conversation_id")
-                    if sa_cid:
-                        sa_tp, _ = find_transcript_path(s_dir.parent / sa_cid)
-                        if sa_tp:
-                            transcript_targets.append(sa_tp)
-                for t_path in transcript_targets:
-                    res = extract_transcripts.extract_session(t_path)
-                    if res:
-                        upsert_session_telemetry(conn, *res, commit=False)
-                conn.commit()
-            finally:
-                conn.close()
-            if not as_json:
-                print(theme.badge("PASS", f"Synchronized session {report['session_id'][:8]} and {len(report['subagents'])} subagents into telemetry.db\n"))
-
-        if as_json:
-            print(json.dumps(report, indent=2))
-        else:
-            analyze_live_session.print_report(report)
-
-        if out_path:
-            with open(out_path, "w", encoding="utf-8") as f:
-                json.dump(report, f, indent=2)
-            print(theme.badge("PASS", f"Exported structured analysis to {out_path}"))
-        return 0
     elif sub == "prune":
         from harness.telemetry.db import prune_historical_tool_arguments
         raw_db = getattr(args, "db", None)
@@ -301,26 +77,6 @@ def cmd_audit(args: argparse.Namespace) -> int:
         else:
             print_integrity_summary(result, db_path)
         return 0
-    elif sub == "eras":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", str(args.db)])
-        if getattr(args, "json", False):
-            extra.append("--json")
-        if getattr(args, "output_json", None):
-            extra.extend(["--output-json", str(args.output_json)])
-        if getattr(args, "output_report", None):
-            extra.extend(["--output-report", str(args.output_report)])
-        return _run_pipeline_stage("analyze_eras", extra, sub)
-    elif sub == "export-site":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", str(args.db)])
-        if getattr(args, "out", None):
-            extra.extend(["--out", str(args.out)])
-        if getattr(args, "json", False):
-            extra.append("--json")
-        return _run_pipeline_stage("export_website_metrics", extra, sub)
     elif sub == "certify":
         from harness.subagents.verdict import generate_audit_verdict
         import re

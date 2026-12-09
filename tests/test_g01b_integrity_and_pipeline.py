@@ -614,21 +614,24 @@ class TestErasAndWebsiteExporter(unittest.TestCase):
         conn.commit()
         conn.close()
 
-        # Verify eras CLI
+        # Verify eras pipeline entrypoint directly
+        from pipeline.analyze_eras import main as eras_main
+        from pipeline.export_website_metrics import main as export_site_main
+
         era_json = self.tmp / "era_out.json"
         era_md = self.tmp / "era_out.md"
         with patch("sys.stdout", new_callable=io.StringIO) as out_buf:
-            rc_era = cli_main(["audit", "eras", "--db", str(db_path), "--json", "--output-json", str(era_json), "--output-report", str(era_md)])
+            rc_era = eras_main(["--db", str(db_path), "--json", "--output-json", str(era_json), "--output-report", str(era_md)])
         self.assertEqual(rc_era, 0)
         era_payload = json.loads(out_buf.getvalue())
         self.assertGreaterEqual(era_payload["summary"]["total_eras"], 2)
         self.assertEqual(era_payload["eras"][0]["era_id"], "0_Pre-Harness")
         self.assertEqual(era_payload["eras"][0]["titan_sessions"], 1)
 
-        # Verify export-site CLI writes 6 clean JSON bundles without leaking secrets/prompts/emails/home paths
+        # Verify export-site pipeline entrypoint writes clean JSON bundles without leaking secrets/prompts/emails/home paths
         site_out = self.tmp / "website_data"
         with patch("sys.stdout", new_callable=io.StringIO) as site_buf:
-            rc_site = cli_main(["audit", "export-site", "--db", str(db_path), "--out", str(site_out), "--json"])
+            rc_site = export_site_main(["--db", str(db_path), "--out", str(site_out), "--json"])
         self.assertEqual(rc_site, 0)
         site_res = json.loads(site_buf.getvalue())
         self.assertEqual(site_res["bundle_count"], 7)
