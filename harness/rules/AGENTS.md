@@ -15,7 +15,7 @@ These operational rules govern cognitive behavior and human-in-the-loop alignmen
 *Explicit CLI palettes yield 10x lower human intervention rates:*
 
 ```bash
-# 🧪 Verification & Testing (Hermetic, 2,895 tests, sub-second modules)
+# 🧪 Verification & Testing (Hermetic, 2,942 tests, sub-second modules)
 ./agyis test                                   # Run complete project test suite (~24s full suite, <1.0s modules)
 python3 -m harness.cli test                    # Run complete project test suite
 agyis verify --spec                            # Verify cleanroom specifications in docs/specs/**
@@ -94,7 +94,6 @@ agyis cockpit verify [--allow-dirty]           # Audit active session against th
 agyis checkpoint [status|generate|create|verify|prune] # Carrier-grade pre-compaction state capture & succession (ADR-031A, ADR-033)
 agyis summarize [--cid <id>] [--checkpoint N|latest|all] [--range start..end] # Ranged streaming checkpoint/step summarizer (/summarize)
 agyis router <letter|alias>                    # Dynamic subagent router CLI alias (e.g. agyis router victory)
-agyis ladder <letter|alias>                    # Backwards-compatible router CLI alias (e.g. agyis ladder builder)
 agyis crosstalk {list,search,status,inspect,widget,handoff,send,archive} # Cross-project & horizontal baton handoff (/crosstalk)
 
 # 🧹 Multi-Branch Workspace, Release Automation, Clean & Cache Hygiene

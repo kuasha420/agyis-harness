@@ -37,10 +37,11 @@ _MUTATION_TOOL_NAMES = frozenset({
 })
 
 _HARMLESS_REDIR_RE = re.compile(
-    r"(?:(?<![A-Za-z0-9_])[12])?>&\s*(?:[12]\b|-)"
-    r"|(?:(?<![A-Za-z0-9_])[12]|&)?>{1,2}\s*/dev/null(?=$|[\s;&|)])"
+    r"(?:(?<![A-Za-z0-9_=-])[012])?>(?![>=])&\s*(?:[012]\b|-)"
+    r"|(?:(?<![A-Za-z0-9_=-])(?:[012]|&))?(?<![-=])>{1,2}(?![>=])\s*/dev/null(?=$|[\s;&|)}])"
+    r"|(?:(?<![A-Za-z0-9_=-])0)?(?<![-=])<(?![<=])\s*/dev/null(?=$|[\s;&|)}])"
 )
-_QUOTED_LITERAL_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"])*\"")
+_QUOTED_LITERAL_RE = re.compile(r"\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"")
 _CMD_START_MUTATION_RE = re.compile(
     r"(?:^|[;&|()]\s*|\b(?:sudo|env|xargs|nohup|exec|time|command)(?:\s+-[^\s]+)*\s+)"
     r"(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)*"
@@ -62,12 +63,12 @@ _INLINE_FILE_WRITE_RE = re.compile(
     re.I | re.DOTALL,
 )
 _NESTED_SHELL_C_RE = re.compile(
-    r"(?:^|[;&|(\n]\s*)(?:(?:sudo|env|xargs|nohup|exec|time|command)(?:\s+-[^\s]+)*\s+)*"
+    r"(?:^|[;&|(\n{]\s*)(?:(?:sudo|env|xargs|nohup|exec|time|command)(?:\s+-[^\s]+)*\s+)*"
     r"(?:/[^\s]+/)?\b(?:bash|sh|zsh|dash)\b(?:\s+(?!-c\b)[^\s;|&]+)*\s+-[a-zA-Z]*c\b\s*"
-    r"(?:\$?'([^']*)'|\$?\"((?:\\.|[^\"\\])*)\")",
+    r"(?:\$'((?:\\.|[^'\\])*)'|'([^']*)'|\$?\"((?:\\.|[^\"\\])*)\")",
     re.I | re.DOTALL,
 )
-_FILE_REDIR_RE = re.compile(r"(?:(?<![A-Za-z0-9_])[12]|&)?>{1,2}\s*([^\s;&|&]+)")
+_FILE_REDIR_RE = re.compile(r"(?:(?<![A-Za-z0-9_=-])(?:[012]|&))?(?<![-=])>{1,2}(?![>=])\s*([^\s;&|&)}]+)")
 _QUOTED_PLACEHOLDER_RE = re.compile(r"__Q(\d+)__")
 _SHELL_ASSIGN_RE = re.compile(
     r"(?:^|[;&|\n(\s])(?:(?:export|local|declare(?:\s+-[a-zA-Z]+)*|readonly)\s+)?"
@@ -274,20 +275,28 @@ def _is_mutating_shell_command(cmd: str, allow_scratch: bool = False, _depth: in
         return True
     if _depth < 3:
         for nested in _NESTED_SHELL_C_RE.finditer(cmd):
-            single_body, double_body = nested.group(1), nested.group(2)
-            inner_cmd = single_body if single_body is not None else (double_body or "").replace('\\"', '"').replace("\\\\", "\\")
+            single_ansi, single_body, double_body = nested.group(1), nested.group(2), nested.group(3)
+            if single_ansi is not None:
+                inner_cmd = single_ansi.replace("\\'", "'").replace("\\\\", "\\")
+            elif single_body is not None:
+                inner_cmd = single_body
+            else:
+                inner_cmd = (double_body or "").replace('\\"', '"').replace("\\\\", "\\")
             if inner_cmd and _is_mutating_shell_command(inner_cmd, allow_scratch=allow_scratch, _depth=_depth + 1):
                 return True
-    stripped = _HARMLESS_REDIR_RE.sub(" ", cmd)
     quoted_entries: List[Tuple[str, str]] = []
 
     def _mask_quote(match: re.Match[str]) -> str:
         idx = len(quoted_entries)
         raw_q = match.group(0)
-        quoted_entries.append((raw_q[0], raw_q[1:-1]))
+        if raw_q.startswith("$'"):
+            quoted_entries.append(("'", raw_q[2:-1]))
+        else:
+            quoted_entries.append((raw_q[0], raw_q[1:-1]))
         return f"__Q{idx}__"
 
-    unquoted = _QUOTED_LITERAL_RE.sub(_mask_quote, stripped)
+    masked = _QUOTED_LITERAL_RE.sub(_mask_quote, cmd)
+    unquoted = _HARMLESS_REDIR_RE.sub(" ", masked)
     if _CMD_START_MUTATION_RE.search(unquoted) or _INPLACE_OR_GIT_MUTATION_RE.search(unquoted):
         return True
     for m in _FILE_REDIR_RE.finditer(unquoted):

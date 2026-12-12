@@ -32,6 +32,7 @@ from unittest.mock import patch
 import argparse
 from harness.cli import main
 from harness.commands.init import cmd_init
+from harness.delivery.upgrade import parse_semver_version
 from harness.delivery import (
     DISTRIBUTABLE_ITEMS,
     GIT_EXCLUDE_PATTERNS,
@@ -597,6 +598,16 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertFalse((self.target_dir / "agents").exists())
         self.assertFalse((self.target_dir / "dangling_stale").is_symlink())
         self.assertEqual((canary_dir / "keep.txt").read_text(encoding="utf-8"), "do not delete")
+
+    def test_parse_semver_version_handles_rc_and_empty(self) -> None:
+        """parse_semver_version parses pre-release tuples and returns None for empty strings."""
+        parsed = parse_semver_version("2.0.0-rc1")
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(parsed[0], (2, 0, 0))
+        self.assertTrue(parsed[2])
+        self.assertEqual(parsed[3], "rc")
+        self.assertIsNone(parse_semver_version(""))
 
 
 if __name__ == "__main__":

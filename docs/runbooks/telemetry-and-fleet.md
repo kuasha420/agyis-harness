@@ -37,7 +37,7 @@ If your optional team telemetry hub requires GitHub org verification, refresh sc
 gh auth refresh -h github.com -s read:org
 ```
 
-Clone the repository and register the global plugin and standalone launchers (`~/.local/bin/agyis` and legacy alias `~/.local/bin/psl`):
+Clone the repository and register the global plugin and standalone launcher (`~/.local/bin/agyis`):
 
 ```bash
 git clone https://github.com/kuasha420/agyis-harness.git /path/to/agyis-harness
@@ -46,7 +46,7 @@ cd /path/to/agyis-harness
 which agyis
 ```
 
-*(If `agyis` is missing from `$PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` or `~/.zshrc`.)*
+*(If `agyis` is missing from `$PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` or `~/.zshrc`. Upgrading from a legacy `psl` install? Run `agyis doctor --heal` to migrate `~/.config/psl` to `~/.config/agyis` and clean up stale `~/.local/bin/psl` / `psl-*` shims. Once installed, run `agyis upgrade` — with `--check`, `--channel auto|stable|rc|dev`, or `--plugins` — to pull clean dev checkouts or install verified `SHA256SUMS.txt` GitHub releases and restart `agyis-sync.service` automatically.)*
 
 ---
 
@@ -141,12 +141,12 @@ When syncing across multiple workstations, update each node and verify its telem
 
 ```bash
 # Check and sync a specific remote workstation via ControlMaster SSH (ADR-027)
-agyis remote exec <target-node> "cd /path/to/agyis-harness && git pull origin main && ./agyis install --global --wheel && agyis sync"
+agyis remote exec <target-node> "agyis upgrade && agyis sync"
 agyis remote exec <target-node> "agyis status"
 agyis remote triage <target-node>
 
 # Optional: if using external knot-mesh (gh:kuasha420/knot-mesh), broadcast across nodes:
-# knot exec --all "cd /path/to/agyis-harness && git pull origin main && ./agyis install --global --wheel && agyis sync"
+# knot exec --all "agyis upgrade && agyis sync"
 ```
 
 Confirm workstation readiness locally after syncing:

@@ -37,7 +37,9 @@ from harness.mutation.probe_safety import (
     clear_backup,
     extract_diff_mutation_candidates,
     has_no_mutant_pragma,
+    is_ambient_declaration_file,
     is_arid_line,
+    is_merge_in_progress,
     is_test_file,
     parse_diff_lines,
     register_backup,
@@ -86,7 +88,9 @@ __all__ = [
     "has_no_mutant_pragma",
     "inject_mutation_failfast",
     "invert_compare_op",
+    "is_ambient_declaration_file",
     "is_arid_line",
+    "is_merge_in_progress",
     "is_test_file",
     "mutate_python_source",
     "mutate_token_source",
@@ -166,6 +170,7 @@ class MutationResult:
     planned_mutants: List[Dict[str, Any]] = field(default_factory=list)
     scoped_files: List[str] = field(default_factory=list)
     dry_run: bool = False
+    skipped_reason: Optional[str] = None
 
 
 @dataclass
@@ -185,6 +190,8 @@ class MutationConfig:
     working_tree: bool = False
     branch: Optional[str] = None
     dry_run: bool = False
+    allow_merge: bool = False
+    json_output: bool = False
 
 
 @dataclass

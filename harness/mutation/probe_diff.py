@@ -29,6 +29,7 @@ from harness.mutation.probe_operators import (
     has_no_mutant_pragma,
     inject_mutation_failfast,
     invert_compare_op,
+    is_ambient_declaration_file,
     is_arid_line,
     is_test_file,
     parse_diff_lines,
@@ -435,7 +436,7 @@ def generate_mutants_for_diff(
     mutant_counter = [0]
 
     for rel_path, line_set in diff_lines_map.items():
-        if not line_set or is_test_file(rel_path):
+        if not line_set or is_test_file(rel_path) or is_ambient_declaration_file(rel_path):
             continue
         file_path = resolve_repo_target(repo_root, rel_path)
         if file_path is None:
@@ -546,6 +547,7 @@ def run_micro_mutation_probe(
             continue
 
         clean_cmd, guarded_env = inject_non_interactive_guards(cmd_to_run, cwd=exec_cwd)
+        guarded_env["PYTHONDONTWRITEBYTECODE"] = "1"
         if "PYTHONPATH" not in guarded_env or str(repo_root) not in guarded_env.get("PYTHONPATH", ""):
             guarded_env["PYTHONPATH"] = f"{repo_root}:{guarded_env.get('PYTHONPATH', '')}".rstrip(":")
 

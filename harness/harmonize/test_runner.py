@@ -26,6 +26,7 @@ from harness.discovery_manifest import (
     has_python_unittest_files,
     resolve_node_package_manager,
 )
+from harness.discovery_subpkg import collect_nested_mutation_excludes
 from harness.harmonize.test_probes import (
     build_node_scripts_to_inject,
     build_secondary_runners_map,
@@ -96,6 +97,7 @@ class TestAuditReport:
     a11y_axe: bool = False
     all_scripts: Dict[str, str] = field(default_factory=dict)
     nested_manifests: List[str] = field(default_factory=list)
+    mutation_exclude: List[str] = field(default_factory=list)
     is_frontend: bool = False
     ui_mounting_env: Optional[str] = None
 
@@ -117,6 +119,7 @@ class TestAuditReport:
             "vrt_pixel_diff": self.vrt_pixel_diff,
             "a11y_axe": self.a11y_axe,
             "nested_manifests": self.nested_manifests,
+            "mutation_exclude": self.mutation_exclude,
             "gaps": self.gaps,
             "secondary_runners": self.secondary_runners,
         }
@@ -272,6 +275,7 @@ class TestHarmonizer:
         vrt_pixel_diff = False
         a11y_axe = False
         nested_manifests: List[str] = []
+        mutation_exclude: List[str] = []
         secondary_runners: List[Dict[str, Any]] = []
 
         package_json = ws / "package.json"
@@ -302,6 +306,7 @@ class TestHarmonizer:
                 nested_manifests, nested_runners, delegated_frm = inspect_nested_node_manifests(
                     ws, all_scripts, root_pkg_manager=pkg_manager, root_deps=deps
                 )
+                mutation_exclude = collect_nested_mutation_excludes(ws, nested_manifests)
                 if framework == "node--test" and delegated_frm:
                     framework = delegated_frm
 
@@ -413,6 +418,7 @@ class TestHarmonizer:
             a11y_axe=a11y_axe,
             all_scripts=all_scripts,
             nested_manifests=nested_manifests,
+            mutation_exclude=mutation_exclude,
             is_frontend=is_frontend,
             ui_mounting_env=ui_mounting_env,
         )
@@ -589,6 +595,7 @@ class TestHarmonizer:
             "is_monorepo": audit.is_monorepo,
             "manifest_file": audit.manifest_type or "unknown",
             "nested_manifests": audit.nested_manifests,
+            "mutation_exclude": list(audit.mutation_exclude),
             "backup_patch": backup_patch_str,
             "tiers": {
                 "tier_1a_diff": {

@@ -17,12 +17,14 @@ import sys
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from harness.discovery import is_test_file_path
+from harness.discovery_subpkg import is_excluded_from_mutation
 from harness.mutation.probe_operators import (
     FunctionMutant,
     MutationCandidate,
     MutationConfig,
     MutationResult,
     has_no_mutant_pragma,
+    is_ambient_declaration_file,
     mutate_python_source,
     mutate_token_source,
     resolve_repo_target,
@@ -270,6 +272,10 @@ def plan_all_mutants(
     suppressed_by_pragma = 0
 
     for rel_path, file_candidates in by_file.items():
+        if is_ambient_declaration_file(rel_path) or is_excluded_from_mutation(repo_root, rel_path):
+            if cfg.verbose:
+                sys.stderr.write(f"[*] Skipping excluded or ambient declaration file: {rel_path}\n")
+            continue
         file_path = resolve_repo_target(repo_root, rel_path)
         if file_path is None:
             if cfg.verbose:

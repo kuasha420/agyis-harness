@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from harness.runtime.engine_checks import check_package_engines
 from harness.runtime.healing import heal_environment
 from harness.runtime.hygiene_checks import (
+    check_cloned_plugins,
     check_database_port_conflicts,
     check_duplicate_agents,
     check_duplicate_skills,
@@ -65,6 +66,7 @@ __all__ = [
     "audit_forensic_toolchain",
     "check_architectural_fitness",
     "check_cli_binary",
+    "check_cloned_plugins",
     "check_database_port_conflicts",
     "check_duplicate_agents",
     "check_duplicate_skills",
@@ -267,8 +269,9 @@ def _summarize_subsystem_warnings(
         "duplicate_skills",
         "node_script_hygiene",
         "database_port_conflicts",
+        "cloned_plugins",
     ):
-        if results[key].get("status") == "WARNING":
+        if (results.get(key) or {}).get("status") == "WARNING":
             summary["warning"] += 1
 
     pkg_eng = results["package_engines"]
@@ -374,6 +377,7 @@ def run_doctor(
         fut_db = pool.submit(check_database_port_conflicts, workspace_root=effective_workspace)
         fut_pkg_eng = pool.submit(check_package_engines, effective_workspace or Path.cwd())
         fut_daemon = pool.submit(check_telemetry_daemon)
+        fut_plugins = pool.submit(check_cloned_plugins, config_dir=config_dir)
         fut_rea = pool.submit(
             check_rea_tooling,
             mcp_config_path=mcp_config_path,
@@ -391,6 +395,7 @@ def run_doctor(
         database_port_conflicts = fut_db.result()
         package_engines = fut_pkg_eng.result()
         telemetry_daemon = fut_daemon.result()
+        cloned_plugins = fut_plugins.result()
         rea_tooling = fut_rea.result()
         cua_tooling = fut_cua.result()
         forensic_toolchain = fut_ft.result() if fut_ft else None
@@ -420,6 +425,7 @@ def run_doctor(
         "hooks_health": hooks_health,
         "database_port_conflicts": database_port_conflicts,
         "telemetry_daemon": telemetry_daemon,
+        "cloned_plugins": cloned_plugins,
         "rea_tooling": rea_tooling,
         "cua_tooling": cua_tooling,
         "architectural_fitness": architectural_fitness,

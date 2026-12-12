@@ -10,6 +10,7 @@ Centralized SQLite database connection factory for PSL Telemetry (ADR-014, ADR-0
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -17,6 +18,9 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 
 from harness.utils.sqlite import get_db_connection
+from harness.utils.state import atomic_write_json
+
+MAX_IGNORED_EMPTY_TRANSCRIPTS = 10_000
 
 
 def prune_historical_tool_arguments(
@@ -274,6 +278,83 @@ def set_sync_watermark(
         conn.commit()
 
 
+def get_ignored_empty_transcripts_path(db_path: Path) -> Path:
+    """Returns path to the bounded cache of non-0-byte transcripts with zero projected steps."""
+    return Path(db_path).parent / ".ignored_empty_transcripts"
+
+
+def load_ignored_empty_transcripts(db_path: Path) -> Dict[str, Tuple[float, int]]:
+    """Loads bounded cache of (mtime, size) signatures for zero-step transcripts."""
+    cache_path = get_ignored_empty_transcripts_path(db_path)
+    if not cache_path.is_file():
+        return {}
+    try:
+        raw = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out: Dict[str, Tuple[float, int]] = {}
+    for k, v in raw.items():
+        if isinstance(k, str) and isinstance(v, (list, tuple)) and len(v) == 2:
+            try:
+                out[k] = (float(v[0]), int(v[1]))
+            except (TypeError, ValueError):
+                continue
+        if len(out) >= MAX_IGNORED_EMPTY_TRANSCRIPTS:
+            break
+    return out
+
+
+def record_ignored_empty_transcript(
+    db_path: Path,
+    transcript_path: Union[str, Path],
+    mtime: float,
+    size: int,
+) -> None:
+    """Records a non-0-byte transcript yielding 0 projected steps with bounded eviction."""
+    cache_path = get_ignored_empty_transcripts_path(db_path)
+    entries: Dict[str, List[Any]] = {}
+    if cache_path.is_file():
+        try:
+            raw = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                entries = {
+                    str(k): [float(v[0]), int(v[1])]
+                    for k, v in raw.items()
+                    if isinstance(v, (list, tuple)) and len(v) == 2
+                }
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
+            entries = {}
+    key = str(transcript_path)
+    entries.pop(key, None)
+    entries[key] = [float(mtime), int(size)]
+    while len(entries) > MAX_IGNORED_EMPTY_TRANSCRIPTS:
+        entries.pop(next(iter(entries)), None)
+    try:
+        atomic_write_json(cache_path, entries, indent=2)
+    except OSError:
+        pass
+
+
+def clear_ignored_empty_transcript(db_path: Path, transcript_path: Union[str, Path]) -> None:
+    """Removes a transcript from the zero-step ignored cache once it yields steps."""
+    cache_path = get_ignored_empty_transcripts_path(db_path)
+    if not cache_path.is_file():
+        return
+    try:
+        raw = json.loads(cache_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return
+        key = str(transcript_path)
+        if key not in raw:
+            return
+        raw.pop(key, None)
+        atomic_write_json(cache_path, raw, indent=2)
+    except (OSError, json.JSONDecodeError, ValueError):
+        pass
+
+
 def compute_telemetry_lag(
     db_path: Optional[Union[str, Path]] = None,
     brain_dir: Optional[Path] = None,
@@ -291,8 +372,14 @@ def compute_telemetry_lag(
         "last_db_end_time": None,
     }
     target_db = config.resolve_db_path(db_path, must_exist=False)
-    if not transcripts or not target_db.is_file():
-        res["unsynced_local"] = len(transcripts) if transcripts else 0
+    if not transcripts:
+        return res
+    ignored_empty = load_ignored_empty_transcripts(target_db)
+    if not target_db.is_file():
+        res["unsynced_local"] = sum(
+            1 for _, t_path, mtime, size in transcripts
+            if ignored_empty.get(str(t_path)) != (mtime, size)
+        )
         return res
     try:
         conn = get_db_connection(target_db, timeout=2.0, row_factory=False, read_only=True)
@@ -308,9 +395,11 @@ def compute_telemetry_lag(
             conn.close()
     except sqlite3.Error:
         return res
-    for s_id, _, _, size in transcripts:
+    for s_id, t_path, mtime, size in transcripts:
         rec = recorded.get(s_id)
         if rec is None:
+            if ignored_empty.get(str(t_path)) == (mtime, size):
+                continue
             res["unsynced_local"] += 1
         elif size > rec:
             res["stale_local"] += 1

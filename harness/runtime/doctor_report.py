@@ -192,6 +192,17 @@ def _render_services_and_toolchains(audit: Dict[str, Any]) -> None:
     if rea_t:
         _render_rea_section(rea_t)
 
+    cloned_plugins = audit.get("cloned_plugins")
+    if cloned_plugins and cloned_plugins.get("plugins"):
+        cp_st = cloned_plugins.get("status")
+        cp_kind = "WARN" if cp_st == "WARNING" else "PASS"
+        _format_status_row(
+            "Cloned Plugins:",
+            cp_kind,
+            str(cloned_plugins.get("details", "")),
+            cloned_plugins.get("remediation") if cp_kind == "WARN" else None,
+        )
+
     for line in format_cua_doctor_lines(audit.get("cua_tooling") or {}):
         print(line)
     print(theme.rule())

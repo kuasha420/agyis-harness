@@ -16,14 +16,23 @@ import gc
 import json
 import os
 from pathlib import Path
+import socket
 import sqlite3
 import sys
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+import urllib.error
 
 from harness.telemetry import config
-from harness.telemetry.db import compute_telemetry_lag, get_db_connection, iter_brain_transcripts
+from harness.telemetry.db import (
+    clear_ignored_empty_transcript,
+    compute_telemetry_lag,
+    get_db_connection,
+    iter_brain_transcripts,
+    load_ignored_empty_transcripts,
+    record_ignored_empty_transcript,
+)
 from harness.telemetry.extractor import ensure_telemetry_schema, extract_session, upsert_session_telemetry
 from harness.telemetry.sync.pull import pull_remote_sessions as _pull_remote_sessions
 from harness.telemetry.sync.push import push_local_sessions as _push_local_sessions
@@ -53,8 +62,9 @@ def _trim_process_memory() -> None:
 def _seed_mtime_cache(
     conn: sqlite3.Connection,
     mtime_cache: Dict[str, Tuple[float, int]],
+    db_path: Optional[Path] = None,
 ) -> None:
-    """Pre-seeds mtime_cache from indexed sessions so daemon restarts skip historical files."""
+    """Pre-seeds mtime_cache from indexed sessions and ignored zero-step transcripts."""
     cur = conn.cursor()
     cur.execute(
         "SELECT transcript_path, file_size_bytes FROM sessions "
@@ -76,6 +86,18 @@ def _seed_mtime_cache(
             mtime_cache[tp_str] = (st.st_mtime, st.st_size)
             if len(mtime_cache) > _MAX_MTIME_CACHE:
                 mtime_cache.pop(next(iter(mtime_cache)), None)
+
+    if db_path is not None:
+        for tp_str, (mtime, size) in load_ignored_empty_transcripts(db_path).items():
+            try:
+                st = os.stat(tp_str)
+            except OSError:
+                continue
+            if st.st_mtime == mtime and st.st_size == size:
+                mtime_cache.pop(tp_str, None)
+                mtime_cache[tp_str] = (mtime, size)
+                if len(mtime_cache) > _MAX_MTIME_CACHE:
+                    mtime_cache.pop(next(iter(mtime_cache)), None)
 
 
 def get_sync_status_path(state_dir: Optional[Path] = None) -> Path:
@@ -126,9 +148,16 @@ def harvest_local_transcripts(
             try:
                 res = extract_session(p)
                 if not res:
+                    if p.is_file():
+                        mtime_cache.pop(p_str, None)
+                        mtime_cache[p_str] = (mtime, size)
+                        if len(mtime_cache) > _MAX_MTIME_CACHE:
+                            mtime_cache.pop(next(iter(mtime_cache)), None)
+                        record_ignored_empty_transcript(db_path, p_str, mtime, size)
                     continue
                 upsert_session_telemetry(conn, *res, commit=True)
                 del res
+                clear_ignored_empty_transcript(db_path, p_str)
                 mtime_cache.pop(p_str, None)
                 mtime_cache[p_str] = (mtime, size)
                 if len(mtime_cache) > _MAX_MTIME_CACHE:
@@ -149,6 +178,53 @@ def harvest_local_transcripts(
             _trim_process_memory()
     return stored
 
+def _format_sync_error(prefix: str, exc: BaseException) -> str:
+    """Formats network/sync exceptions into a clean single-line error message."""
+    reason = getattr(exc, "reason", None)
+    raw = " ".join(str(exc).split())
+    lower = raw.lower()
+    is_dns = (
+        isinstance(exc, socket.gaierror)
+        or isinstance(reason, socket.gaierror)
+        or "temporary failure in name resolution" in lower
+        or "name or service not known" in lower
+        or "nodename nor servname" in lower
+    )
+    if is_dns:
+        detail_obj = reason if isinstance(reason, socket.gaierror) else exc
+        detail = " ".join(str(detail_obj).split()) or "DNS lookup failed"
+        return f"{prefix}: DNS resolution error ({detail})"
+    return f"{prefix}: {raw}"
+
+
+def _resolve_iteration_config(
+    pull_in_watch: bool,
+    endpoint: Optional[str],
+    token: Optional[str],
+) -> Tuple[bool, Optional[str], Optional[str]]:
+    """Reloads telemetry config per iteration when caller omitted endpoint/token/pull."""
+    iter_pull = bool(pull_in_watch)
+    iter_endpoint = endpoint
+    iter_token = token
+    try:
+        iter_cfg = config.load_config()
+        if not iter_pull:
+            iter_pull = bool(iter_cfg.get("sync_pull_in_watch", False))
+    except (ValueError, OSError):
+        pass
+    if iter_endpoint is None:
+        try:
+            iter_endpoint = config.get_sync_endpoint()
+        except (ValueError, OSError):
+            iter_endpoint = None
+    if iter_token is None:
+        try:
+            iter_token = config.get_auth_token()
+        except (ValueError, OSError):
+            iter_token = None
+    return iter_pull, iter_endpoint, iter_token
+
+
 def watch_and_sync(
     interval_sec: float = 5.0, db_path: Optional[Union[str, Path]] = None,
     endpoint: Optional[str] = None, token: Optional[str] = None,
@@ -161,12 +237,6 @@ def watch_and_sync(
 ) -> Dict[str, Any]:
     """Continuously harvests local transcripts and pushes (and optionally pulls) deltas with backoff."""
     target_db = config.resolve_db_path(db_path, must_exist=False)
-    effective_pull = bool(pull_in_watch)
-    if not effective_pull:
-        try:
-            effective_pull = bool(config.load_config().get("sync_pull_in_watch", False))
-        except ValueError:
-            effective_pull = False
 
     mtime_cache: Dict[str, Tuple[float, int]] = {}
     errors: List[str] = []
@@ -177,7 +247,7 @@ def watch_and_sync(
         conn = get_db_connection(target_db, row_factory=False)
         try:
             ensure_telemetry_schema(conn)
-            _seed_mtime_cache(conn, mtime_cache)
+            _seed_mtime_cache(conn, mtime_cache, db_path=target_db)
         finally:
             conn.close()
     except Exception as init_exc:
@@ -191,33 +261,38 @@ def watch_and_sync(
             iter_errors: List[str] = []
             harvested = pushed = pulled = 0
             push_unconfigured = False
+            effective_pull, iter_endpoint, iter_token = _resolve_iteration_config(
+                pull_in_watch, endpoint, token
+            )
             try:
                 harvested = harvest_local_transcripts(target_db, mtime_cache, brain_dir=brain_dir, error_sink=iter_errors)
                 total_harvested += harvested
                 if harvested > 0:
                     last_harvest_at = _utc_now_iso()
             except Exception as h_exc:
-                sys.stderr.write(f"[agyis-sync] Harvest iteration {iterations} error: {h_exc}\n")
-                iter_errors.append(f"Harvest iteration {iterations} error: {h_exc}")
+                msg = _format_sync_error(f"Harvest iteration {iterations} error", h_exc)
+                sys.stderr.write(f"[agyis-sync] {msg}\n")
+                iter_errors.append(msg)
             try:
                 sync_pkg = sys.modules.get("harness.telemetry.sync")
                 push_fn = getattr(sync_pkg, "push_local_sessions", _push_local_sessions)
-                push_res = push_fn(endpoint=endpoint, token=token, db_path=target_db)
+                push_res = push_fn(endpoint=iter_endpoint, token=iter_token, db_path=target_db)
                 if isinstance(push_res, dict):
                     pushed = int(push_res.get("sessions_pushed") or 0)
                     total_pushed += pushed
             except ValueError:
                 push_unconfigured = True
             except Exception as p_exc:
-                sys.stderr.write(f"[agyis-sync] Push iteration {iterations} error: {p_exc}\n")
-                iter_errors.append(f"Push iteration {iterations} error: {p_exc}")
+                msg = _format_sync_error(f"Push iteration {iterations} error", p_exc)
+                sys.stderr.write(f"[agyis-sync] {msg}\n")
+                iter_errors.append(msg)
 
             if effective_pull:
                 try:
                     sync_pkg = sys.modules.get("harness.telemetry.sync")
                     pull_fn = getattr(sync_pkg, "pull_remote_sessions", _pull_remote_sessions)
                     pull_res = pull_fn(
-                        endpoint=endpoint, token=token, db_path=target_db,
+                        endpoint=iter_endpoint, token=iter_token, db_path=target_db,
                         include_self=include_self, developer=developer, machine=machine,
                     )
                     if isinstance(pull_res, dict):
@@ -226,8 +301,9 @@ def watch_and_sync(
                 except ValueError:
                     push_unconfigured = True
                 except Exception as pl_exc:
-                    sys.stderr.write(f"[agyis-sync] Pull iteration {iterations} error: {pl_exc}\n")
-                    iter_errors.append(f"Pull iteration {iterations} error: {pl_exc}")
+                    msg = _format_sync_error(f"Pull iteration {iterations} error", pl_exc)
+                    sys.stderr.write(f"[agyis-sync] {msg}\n")
+                    iter_errors.append(msg)
 
             now_iso, base_iv = _utc_now_iso(), max(0.0, float(interval_sec))
             if iter_errors:

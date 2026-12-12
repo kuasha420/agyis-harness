@@ -44,6 +44,22 @@ CANONICAL_PLATFORM_TOOLS: frozenset[str] = frozenset({
     "list_plugin_accounts",
 })
 
+# Lazy MCP tools (Antigravity 2.34+ / 2.39.0): resolved on-demand via call_mcp_tool,
+# never listed statically in custom agent frontmatter.
+LAZY_MCP_TOOLS: frozenset[str] = frozenset({
+    "call_mcp_tool",
+    "list_resources",
+    "read_resource",
+})
+
+# Built-in Antigravity subagent TypeName values (2.39.0).
+BUILTIN_SUBAGENT_TYPES: frozenset[str] = frozenset({
+    "self",
+    "research",
+    "browser",
+    "image-generator",
+})
+
 # Root-session plan mode tools (Antigravity 2.35.2): invalid in subagent frontmatter specs.
 ROOT_PLAN_MODE_TOOLS: frozenset[str] = frozenset({
     "enter_plan_mode",
@@ -124,8 +140,10 @@ CAPABILITY_BUNDLES: Dict[str, List[str]] = {
 
 __all__ = [
     "ANTIGRAVITY_PLATFORM_TOOLS",
+    "BUILTIN_SUBAGENT_TYPES",
     "CANONICAL_PLATFORM_TOOLS",
     "CAPABILITY_BUNDLES",
+    "LAZY_MCP_TOOLS",
     "LEGACY_PLATFORM_TOOL_ALIASES",
     "MAX_AGENT_TOOLS",
     "ROOT_PLAN_MODE_TOOLS",

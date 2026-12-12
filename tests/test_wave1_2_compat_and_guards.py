@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import json
@@ -477,3 +478,12 @@ class TestWave12CompatAndGuards(unittest.TestCase):
                 self.assertTrue((state_dir / f"cockpit_direct_edits_{live_fd_cid}.json").is_file())
                 fd_advisories = drain_pending_advisories(live_fd_cid, state_dir=state_dir)
                 self.assertTrue(any("[AGYIS FLIGHT DIRECTOR] Advisory" in m for m in fd_advisories))
+
+    def test_register_core_parsers_includes_upgrade(self) -> None:
+        parser = argparse.ArgumentParser(prog="agyis")
+        subparsers = parser.add_subparsers(dest="command")
+        register_core_parsers(subparsers)
+        parsed = parser.parse_args(["upgrade", "--check", "--json"])
+        self.assertEqual(parsed.command, "upgrade")
+        self.assertTrue(parsed.check)
+        self.assertTrue(parsed.json)

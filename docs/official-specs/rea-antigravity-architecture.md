@@ -19,7 +19,7 @@
 This specification establishes the official architectural blueprint for integrating **Reverse Engineer Anything (REA)** (upstream package `rea-agents`, web `https://rea.tools/`) into **agyis-harness** within the Google Antigravity™ runtime environment.
 
 The architecture resolves three core integration classes cleanly without adding overhead to non-RE workflows:
-1. **Opt-In Doctor Latency Isolation**: Heavy disassembler probes (`rea providers --json`) execute only under `--rea` (or deprecated alias `--experimental-rea`, `--re`, or an RE workspace), keeping standard `agyis doctor` strictly sub-second (`<1.0s`) with zero false warnings.
+1. **Opt-In Doctor Latency Isolation**: Heavy disassembler probes (`rea providers --json`) execute only under `--rea` (`--re`, or an RE workspace), keeping standard `agyis doctor` strictly sub-second (`<1.0s`) with zero false warnings.
 2. **Phase-Aware Cleanroom Fence**: `completion_fence_hook.py` decouples `spec_dirty` (`docs/specs/**`, `.agents/ledger/**`) from `code_dirty`, clearing specification work via `agyis verify --spec` or `rea verify-reconstruction` without forcing unit test runs.
 3. **Subshell & Stream Resilience**: Lifecycle hooks provide transparent `PATH` shims for `rea`, elevated bounded sliding-window quotas (`8` in `15` calls, `<3` consecutive identical reads) for cleanroom specs, and character-offset pre-slicing (`>200KB`) for multi-megabyte disassembly dumps.
 
@@ -338,7 +338,7 @@ Antigravity's JSON-RPC stdio transport buffers individual tool responses. If an 
 - **First-Party Layer 1 Skill (`harness/skills/re-ops/SKILL.md`)**: Target-agnostic Agyis operational runbook housing the complete **`PSL-RE-001` On-Demand Domain Pack** — cleanroom quarantine (`PSL-RE-001 §1`), pre-analyzed Ghidra direct-mount acceleration (`PSL-RE-001 §2`), the complete 15-subcommand `agyis re` lifecycle palette, 4-vector cleanroom verification, and the 5-step REA surgical escalation ladder. Provisioned via `--role re`, `--role cleanroom`, or the `ops` skill group.
 - **Upstream Dynamic Skill (`reverse-engineer-anything`)**: Encapsulates upstream REA operational runbooks, disassembler choice matrices, and cleanroom verification protocols without vendoring external upstream markdown inside `harness/skills/`:
   - **Dynamic Discovery & Provisioning (`provision_rea_skill()` in `harness/runtime/healing.py`)**: Discovers upstream `skills/reverse-engineer-anything/SKILL.md` from `rea providers --json` package `root_path` or user `pnpm`/`npm` global stores, symlinking or downloading on-demand into target skills roots (`~/.gemini/config/skills/reverse-engineer-anything/SKILL.md` or workspace `.agents/skills/`).
-  - **Triggers**: Executed on-demand via `agyis init --rea`, `agyis onboard --rea`, `agyis doctor --rea --heal`, or `agyis install -g --rea` (with deprecated `--experimental-rea` compatibility alias).
+  - **Triggers**: Executed on-demand via `agyis init --rea`, `agyis onboard --rea`, `agyis doctor --rea --heal`, or `agyis install -g --rea`.
 
 ---
 
@@ -720,7 +720,7 @@ agyis install -g --rea                         # Configures global MCP and insta
 
 ### 7.2 Strict Preservation of the Sub-Second Doctor Invariant
 In `harness/runtime/doctor.py`:
-- When `--rea` (or `--re` / legacy `--experimental-rea`) is **omitted** in a standard workspace:
+- When `--rea` (or `--re`) is **omitted** in a standard workspace:
   - The runtime performs a fast `shutil.which("rea")` check (<0.005s).
   - Heavy disassembler discovery (`rea providers --json`) is **skipped entirely**.
   - If REA is unconfigured or absent, `doctor.py` outputs a concise informational note and adds **0 warnings** to the summary tally.

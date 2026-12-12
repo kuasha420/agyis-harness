@@ -94,6 +94,9 @@ _AGYIS_SHIM_MARKERS = (
     "agyis-harness",
     "psl-agy-harness",
     "psl_doctor",
+    "pipeline.extract_transcripts",
+    "pipeline.classify_failures",
+    "pipeline.inventory_customizations",
 )
 
 
@@ -260,32 +263,26 @@ def check_cli_binary() -> Dict[str, Any]:
     }
 
 
-def check_tool(
+def _resolve_tool_binary(
     name: str,
     spec: Dict[str, Any],
-    hermetic_python_path: Optional[Path] = None
-) -> Dict[str, Any]:
-    """Audit an individual tool against its matrix specification."""
+    hermetic_python_path: Optional[Path],
+) -> Tuple[str, Optional[str], Optional[str]]:
+    """Resolve binary path on PATH, uv candidate dirs, or hermetic uv Python."""
     binary = spec.get("binary", name)
     fallback = spec.get("fallback_binary")
-    min_version_str = spec.get("min_version")
-    optional = spec.get("optional", False)
-
-    # 1. Resolve binary in PATH
     resolved_path = shutil.which(binary)
     if not resolved_path and fallback:
         resolved_path = shutil.which(fallback)
         if resolved_path:
             binary = fallback
 
-    # For "uv", probe candidate user paths (~/.local/bin/uv, ~/.cargo/bin/uv) if not found on PATH
     if not resolved_path and (name == "uv" or binary == "uv"):
         for cand in (Path.home() / ".local/bin/uv", Path.home() / ".cargo/bin/uv"):
             if cand.exists() and os.access(cand, os.X_OK):
                 resolved_path = str(cand)
                 break
 
-    # For "python", honor hermetic_python_path if host python is missing
     hermetic_str: Optional[str] = None
     if hermetic_python_path is not None and (name == "python" or binary in ("python3", "python")):
         hp = Path(hermetic_python_path)
@@ -294,7 +291,16 @@ def check_tool(
             if not resolved_path:
                 resolved_path = hermetic_str
 
-    # Check for pyenv/conda shim hijacking
+    return binary, resolved_path, hermetic_str
+
+
+def _detect_tool_shim_and_collision(
+    name: str,
+    binary: str,
+    resolved_path: Optional[str],
+    hermetic_str: Optional[str],
+) -> Tuple[bool, Optional[str], bool, Optional[str]]:
+    """Detect pyenv/conda PATH hijacking shims and non-harness binary collisions."""
     is_shim = False
     shim_details = None
     if resolved_path:
@@ -308,7 +314,6 @@ def check_tool(
         if is_shim and hermetic_str:
             shim_details = f"{shim_details} (hermetic uv Python ready at {hermetic_str})"
 
-    # Check for libpsl / non-harness collision if auditing psl or agyis
     is_collision = False
     collision_details = None
     if (name in ("psl", "agyis") or binary in ("psl", "agyis")) and resolved_path:
@@ -323,6 +328,71 @@ def check_tool(
         if (binary == "psl" and resolved_path in ("/usr/bin/psl", "/bin/psl")) or not is_harness:
             is_collision = True
             collision_details = f"Collision detected: '{binary}' resolves to non-harness binary ({resolved_path})"
+
+    return is_shim, shim_details, is_collision, collision_details
+
+
+def _probe_tool_version(binary: str, resolved_path: str, spec: Dict[str, Any]) -> Optional[str]:
+    """Extract tool version string via argv or shell pipeline command."""
+    raw_cmd = spec.get("version_command", f"{binary} --version")
+    needs_shell = any(tok in raw_cmd for tok in ("|", "&&", "||", ";", ">", "<", "`", "$("))
+    regex = spec.get("version_regex", r"([0-9]+\.[0-9]+(?:\.[0-9]+)?)")
+    try:
+        if needs_shell:
+            quoted_bin = shlex.quote(resolved_path)
+            if raw_cmd.startswith(f"{binary} "):
+                shell_cmd = f"{quoted_bin} " + raw_cmd[len(binary) + 1:]
+            elif raw_cmd == binary:
+                shell_cmd = quoted_bin
+            else:
+                shell_cmd = raw_cmd
+            proc = subprocess.run(shell_cmd, shell=True, capture_output=True, text=True, timeout=3)
+        else:
+            argv = shlex.split(raw_cmd)
+            if argv and argv[0] == binary:
+                argv[0] = resolved_path
+            elif not argv:
+                argv = [resolved_path, "--version"]
+            proc = subprocess.run(argv, shell=False, capture_output=True, text=True, timeout=3)
+        stdout_s = proc.stdout if isinstance(proc.stdout, str) else ""
+        stderr_s = proc.stderr if isinstance(proc.stderr, str) else ""
+        m = re.search(regex, (stdout_s + " " + stderr_s).strip())
+        return m.group(1) if m else None
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
+
+
+def _evaluate_tool_status(
+    version_str: Optional[str],
+    min_version_str: Optional[str],
+    is_collision: bool,
+    is_shim: bool,
+    hermetic_str: Optional[str],
+) -> Tuple[str, bool]:
+    """Compute final status string and whether a shim was mitigated by hermetic Python."""
+    if not version_str:
+        return "UNKNOWN_VERSION", False
+    if min_version_str and version_less_than(parse_version(version_str), parse_version(min_version_str)):
+        return "OUTDATED", False
+    if is_collision:
+        return "WARNING", False
+    if is_shim:
+        return ("OK", True) if hermetic_str else ("WARNING", False)
+    return "OK", False
+
+
+def check_tool(
+    name: str,
+    spec: Dict[str, Any],
+    hermetic_python_path: Optional[Path] = None
+) -> Dict[str, Any]:
+    """Audit an individual tool against its matrix specification."""
+    min_version_str = spec.get("min_version")
+    optional = spec.get("optional", False)
+    binary, resolved_path, hermetic_str = _resolve_tool_binary(name, spec, hermetic_python_path)
+    is_shim, shim_details, is_collision, collision_details = _detect_tool_shim_and_collision(
+        name, binary, resolved_path, hermetic_str
+    )
 
     if not resolved_path:
         return {
@@ -339,79 +409,11 @@ def check_tool(
             "spec": spec,
         }
 
-    # 2. Extract version (prefer argv list / shell=False; shlex.quote if shell pipeline required)
-    version_str = None
-    raw_cmd = spec.get("version_command", f"{binary} --version")
-    needs_shell = any(tok in raw_cmd for tok in ("|", "&&", "||", ";", ">", "<", "`", "$("))
-    regex = spec.get("version_regex", r"([0-9]+\.[0-9]+(?:\.[0-9]+)?)")
-    try:
-        if needs_shell:
-            quoted_bin = shlex.quote(resolved_path)
-            if raw_cmd.startswith(f"{binary} "):
-                shell_cmd = f"{quoted_bin} " + raw_cmd[len(binary) + 1:]
-            elif raw_cmd == binary:
-                shell_cmd = quoted_bin
-            else:
-                shell_cmd = raw_cmd
-            proc = subprocess.run(
-                shell_cmd,
-                shell=True,
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
-        else:
-            argv = shlex.split(raw_cmd)
-            if argv and argv[0] == binary:
-                argv[0] = resolved_path
-            elif not argv:
-                argv = [resolved_path, "--version"]
-            proc = subprocess.run(
-                argv,
-                shell=False,
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
-        stdout_s = proc.stdout if isinstance(proc.stdout, str) else ""
-        stderr_s = proc.stderr if isinstance(proc.stderr, str) else ""
-        combined_out = (stdout_s + " " + stderr_s).strip()
-        m = re.search(regex, combined_out)
-        if m:
-            version_str = m.group(1)
-    except (subprocess.SubprocessError, OSError, ValueError):
-        version_str = None
-
-    # 3. Version comparison
-    status = "OK"
-    shim_mitigated = False
-    if not version_str:
-        status = "UNKNOWN_VERSION"
-    elif min_version_str:
-        current_v = parse_version(version_str)
-        required_v = parse_version(min_version_str)
-        if version_less_than(current_v, required_v):
-            status = "OUTDATED"
-        elif is_collision:
-            status = "WARNING"
-        elif is_shim:
-            if hermetic_str:
-                status = "OK"
-                shim_mitigated = True
-            else:
-                status = "WARNING"
-        else:
-            status = "OK"
-    elif is_collision:
-        status = "WARNING"
-    elif is_shim:
-        if hermetic_str:
-            status = "OK"
-            shim_mitigated = True
-        else:
-            status = "WARNING"
-
-    result_dict = {
+    version_str = _probe_tool_version(binary, resolved_path, spec)
+    status, shim_mitigated = _evaluate_tool_status(
+        version_str, min_version_str, is_collision, is_shim, hermetic_str
+    )
+    result_dict: Dict[str, Any] = {
         "name": name,
         "binary": binary,
         "status": status,

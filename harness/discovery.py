@@ -41,13 +41,18 @@ from harness.discovery_manifest import (
     resolve_manifest_full_command,
     resolve_node_package_manager,
 )
-from harness.discovery_py_imports import find_python_tests_importing_modules
+from harness.discovery_py_imports import _compile_import_regex, find_python_tests_importing_modules
 from harness.discovery_subpkg import (
+    _PM_DIR_FLAGS,
     build_js_file_runner_cmd,
+    detect_dir_vitest_jest,
+    find_owning_node_package,
     find_python_src_subpkg_tests,
+    is_excluded_from_mutation,
     read_pyproject_pytest_testpaths,
     resolve_nested_js_test_command,
     resolve_nested_node_fallback,
+    resolve_nested_node_package_manager,
     resolve_python_fallback_cmd,
     resolve_python_test_cmd,
     resolve_python_testpaths_candidates,
@@ -266,20 +271,38 @@ class ResolvedTests:
     cwd: Optional[str] = None
 
 
+_TEST_DIR_NAMES = frozenset({"tests", "test", "__tests__", "spec", "specs"})
+_SOURCE_ROOT_NAMES = frozenset({"harness", "pipeline", "server", "src", "lib", "app", "pkg"})
+
+
 def is_test_file_path(p_str: str) -> bool:
     """Returns True if a relative path appears to be a test file."""
     p = Path(p_str)
     name = p.name
+    parent_parts = p.parts[:-1]
+    has_test_parent = any(part in _TEST_DIR_NAMES for part in parent_parts)
+    has_source_parent = any(part in _SOURCE_ROOT_NAMES for part in parent_parts)
     if name.startswith("test_") and p.suffix == ".py":
-        return True
+        return has_test_parent or not has_source_parent
     if name.endswith("_test.py"):
         return True
     if re.search(r"\.(test|spec)\.(ts|js|tsx|jsx|mts|mjs)$", name):
         return True
-    if p.parts and ("tests" in p.parts or "test" in p.parts or "__tests__" in p.parts):
+    if has_test_parent:
         if p.suffix in (".py", ".ts", ".js", ".tsx", ".jsx", ".rs", ".go"):
             return True
     return False
+
+
+def _build_native_js_cmd(
+    pm_exec: str,
+    target_files: List[str],
+    use_vitest: bool,
+) -> str:
+    files_arg = " ".join(shlex.quote(f) for f in target_files)
+    if use_vitest:
+        return f"{pm_exec}vitest related {files_arg} --run"
+    return f"{pm_exec}jest --findRelatedTests {files_arg} --passWithNoTests"
 
 
 def _resolve_native_js_rust_tests(
@@ -303,12 +326,54 @@ def _resolve_native_js_rust_tests(
                 tier=1, tier_name="native", scope=mode, package=pkg,
             )
         target_files = js_ts_files or files
-        files_arg = " ".join(shlex.quote(f) for f in target_files)
-        js_cmd = (
-            f"{pm_exec}vitest related {files_arg} --run"
-            if has_vitest
-            else f"{pm_exec}jest --findRelatedTests {files_arg} --passWithNoTests"
-        )
+        groups: Dict[Path, Tuple[Optional[Dict[str, Any]], List[str]]] = {}
+        for f in target_files:
+            owner = find_owning_node_package(root, f)
+            key = owner[0] if owner is not None else Path(".")
+            data = owner[1] if owner is not None else None
+            groups.setdefault(key, (data, []))[1].append(f)
+
+        if len(groups) == 1 and Path(".") not in groups:
+            owner_rel, (owner_data, grp_files) = next(iter(groups.items()))
+            sub_vitest, sub_jest = detect_dir_vitest_jest(root / owner_rel, owner_data)
+            if not (sub_vitest or sub_jest):
+                return None
+            sub_pm = resolve_nested_node_package_manager(root, root / owner_rel, owner_data)
+            rel_files = [Path(f).relative_to(owner_rel).as_posix() for f in grp_files]
+            js_cmd = _build_native_js_cmd(pm_exec_prefix(sub_pm), rel_files, sub_vitest)
+            cmd = f"{js_cmd} && {cargo_cmd}" if rust_files else js_cmd
+            sub_pkg = (owner_data.get("name") if isinstance(owner_data, dict) else None) or owner_rel.name
+            return ResolvedTests(
+                runner_cmd=cmd, test_files=[], source_files=files,
+                tier=1, tier_name="native", scope=mode, package=pkg or sub_pkg,
+                cwd=None if rust_files else owner_rel.as_posix(),
+            )
+
+        if any(k != Path(".") for k in groups):
+            segments: List[str] = []
+            for owner_rel, (owner_data, grp_files) in groups.items():
+                if owner_rel == Path("."):
+                    segments.append(_build_native_js_cmd(pm_exec, grp_files, has_vitest))
+                    continue
+                sub_vitest, sub_jest = detect_dir_vitest_jest(root / owner_rel, owner_data)
+                if not (sub_vitest or sub_jest):
+                    return None
+                sub_pm = resolve_nested_node_package_manager(root, root / owner_rel, owner_data)
+                rel_files = [Path(f).relative_to(owner_rel).as_posix() for f in grp_files]
+                sub_cmd = _build_native_js_cmd(pm_exec_prefix(sub_pm), rel_files, sub_vitest)
+                if sub_cmd.startswith(f"{sub_pm} "):
+                    flag = _PM_DIR_FLAGS.get(sub_pm, "--prefix")
+                    segments.append(f"{sub_pm} {flag} {shlex.quote(owner_rel.as_posix())} {sub_cmd[len(sub_pm) + 1:]}")
+                else:
+                    segments.append(_build_native_js_cmd(pm_exec, grp_files, sub_vitest))
+            js_cmd = " && ".join(segments)
+            cmd = f"{js_cmd} && {cargo_cmd}" if (rust_files and js_ts_files) else js_cmd
+            return ResolvedTests(
+                runner_cmd=cmd, test_files=[], source_files=files,
+                tier=1, tier_name="native", scope=mode, package=pkg,
+            )
+
+        js_cmd = _build_native_js_cmd(pm_exec, target_files, has_vitest)
         cmd = f"{js_cmd} && {cargo_cmd}" if (rust_files and js_ts_files) else js_cmd
         return ResolvedTests(
             runner_cmd=cmd, test_files=[], source_files=files,
@@ -365,6 +430,41 @@ def _discover_cargo_workspace(root: Path) -> Tuple[Optional[str], bool, Dict[str
             pass
         return rel, is_ws, members
     return None, False, {}
+
+
+def _find_tests_importing_test_named_py_sources(
+    root: Path,
+    py_source_files: List[str],
+    tp_dirs: Optional[List[Path]],
+) -> List[str]:
+    """Scan test roots for imports of source modules whose filenames start with `test_`."""
+    targets: List[Tuple[str, str, str]] = []
+    for f in py_source_files:
+        p = Path(f.replace("\\", "/").lstrip("./"))
+        if not (p.name.startswith("test_") and p.suffix.lower() in (".py", ".pyi")):
+            continue
+        mod_parts = list(p.parts[:-1]) + [p.stem]
+        for mp in ([mod_parts, mod_parts[1:]] if mod_parts and mod_parts[0] == "src" and len(mod_parts) >= 2 else [mod_parts]):
+            if mp:
+                targets.append((".".join(mp), ".".join(mp[:-1]), mp[-1]))
+    pattern = _compile_import_regex(targets)
+    if pattern is None:
+        return []
+    root_res = root.resolve()
+    scan_roots = tp_dirs if tp_dirs is not None else ([root_res / "tests"] if (root_res / "tests").is_dir() else [])
+    matched: List[str] = []
+    for sroot in scan_roots:
+        for dirpath, dirnames, filenames in os.walk(sroot):
+            dirnames[:] = [d for d in dirnames if d not in (".git", "node_modules", ".venv", "__pycache__")]
+            for fname in filenames:
+                if fname.startswith("test_") and fname.endswith(".py"):
+                    fpath = Path(dirpath) / fname
+                    try:
+                        if pattern.search(fpath.read_text(encoding="utf-8", errors="replace")):
+                            matched.append(fpath.resolve().relative_to(root_res).as_posix())
+                    except (OSError, ValueError):
+                        pass
+    return sorted(set(matched))
 
 
 def _resolve_level2_structural(
@@ -433,6 +533,9 @@ def _resolve_level2_structural(
             tp_dirs = [root / tp for tp in py_testpaths if (root / tp).exists()] if py_testpaths else None
             matched_test_files.update(
                 find_python_tests_importing_modules(root, py_source_files, test_paths=tp_dirs)
+            )
+            matched_test_files.update(
+                _find_tests_importing_test_named_py_sources(root, py_source_files, tp_dirs)
             )
 
     if not matched_test_files:
@@ -592,6 +695,8 @@ def resolve_affected_tests(
                 prefix_list.append(f"{mrel}/")
                 matched_cargo_pkg = crate_name
         files = [f for f in files if any(f.startswith(p) for p in prefix_list)]
+
+    files = [f for f in files if not is_excluded_from_mutation(root, f)]
 
     if not files:
         return ResolvedTests(

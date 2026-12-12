@@ -31,7 +31,7 @@ from harness.discovery import (
     resolve_affected_tests,
 )
 from harness.discovery_py_imports import find_python_tests_importing_modules
-from harness.discovery_subpkg import resolve_python_test_cmd
+from harness.discovery_subpkg import is_excluded_from_mutation, resolve_python_test_cmd
 from harness.mutation.micro_probe_steps import (
     apply_sampling_and_dry_run,
     collect_co_modified_py_tests,
@@ -80,7 +80,9 @@ from harness.mutation.probe_operators import (
     generate_function_mutants,
     has_no_mutant_pragma,
     inject_mutation_failfast,
+    is_ambient_declaration_file,
     is_arid_line,
+    is_merge_in_progress,
     is_test_file,
     mutate_python_source,
     mutate_token_source,
@@ -124,7 +126,9 @@ __all__ = [
     "generate_mutants_for_file",
     "generate_mutants_for_function",
     "has_no_mutant_pragma",
+    "is_ambient_declaration_file",
     "is_arid_line",
+    "is_merge_in_progress",
     "is_test_file",
     "mutate_python_source",
     "mutate_token_source",
@@ -275,6 +279,7 @@ def _execute_single_mutant(
     """Verifies baseline and executes a single mutant with locked backup restoration."""
     exec_cwd = resolve_exec_cwd(repo_root, getattr(resolved, "cwd", None))
     clean_cmd, guarded_env = inject_non_interactive_guards(resolved.runner_cmd, cwd=exec_cwd)
+    guarded_env["PYTHONDONTWRITEBYTECODE"] = "1"
     if "PYTHONPATH" not in guarded_env or str(repo_root) not in guarded_env.get("PYTHONPATH", ""):
         guarded_env["PYTHONPATH"] = f"{repo_root}:{guarded_env.get('PYTHONPATH', '')}".rstrip(":")
 
@@ -356,6 +361,22 @@ def run_micro_mutation(
     if diff_err is not None:
         return diff_err
 
+    if scope == "staged" and not files and not cfg.allow_merge and is_merge_in_progress(repo_root):
+        note = "Merge commit in progress (MERGE_HEAD detected); skipping staged merge-commit mutation."
+        if not (cfg.json_output or "--json" in sys.argv):
+            sys.stderr.write(f"[*] {note}\n")
+            sys.stderr.flush()
+        return MutationResult(
+            total_mutants=0,
+            killed_mutants=0,
+            survived_mutants=[],
+            exit_code=0,
+            scope=scope,
+            scoped_files=sorted(normalized_files),
+            dry_run=cfg.dry_run,
+            skipped_reason=note,
+        )
+
     if not diff_text.strip() and not files:
         return MutationResult(
             total_mutants=0,
@@ -404,11 +425,18 @@ def run_micro_mutation(
     survived_mutants: List[SurvivingMutant] = []
     baseline_cache: Dict[str, Tuple[bool, str, float]] = {}
     errors: List[str] = []
+    emit_progress = not (cfg.json_output or "--json" in sys.argv)
+    total_selected = len(selected_planned)
 
-    for rel_path, file_path, original_content, pm in selected_planned:
-        total_mutants += 1
+    for idx, (rel_path, file_path, original_content, pm) in enumerate(selected_planned, start=1):
         resolved = _resolve_mutant_tests(repo_root, rel_path, co_modified_py_tests)
         if resolved.is_empty:
+            if is_ambient_declaration_file(rel_path) or is_excluded_from_mutation(repo_root, rel_path):
+                continue
+            if emit_progress:
+                sys.stderr.write(f"[{idx}/{total_selected}] {rel_path}:{pm.line_number} ({pm.operator})\n")
+                sys.stderr.flush()
+            total_mutants += 1
             survived_mutants.append(SurvivingMutant(
                 file_path=rel_path,
                 function_name=pm.function_name,
@@ -420,6 +448,11 @@ def run_micro_mutation(
             if cfg.fail_fast:
                 break
             continue
+
+        if emit_progress:
+            sys.stderr.write(f"[{idx}/{total_selected}] {rel_path}:{pm.line_number} ({pm.operator})\n")
+            sys.stderr.flush()
+        total_mutants += 1
 
         killed_inc, survived, should_break = _execute_single_mutant(
             rel_path, file_path, original_content, pm, resolved,

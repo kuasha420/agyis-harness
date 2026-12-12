@@ -98,7 +98,7 @@
             <p class="hero-notice-title"><strong>v2.0.0-rc0</strong> &mdash; Role-pinned built-in dispatch, AFF v2 complexity ratchet &amp; zero-shim packages</p>
           </div>
           <p class="hero-notice-body">
-            Zero custom <code>.md</code> agent definitions shipped: <code>9</code> progressive-disclosure <code>specialist-roles</code> playbooks execute on built-in <code>self</code> and <code>research</code> with Turn-0 <code>[AGYIS-ROLE: &lt;role&gt;]</code> enforcement. The <code>v2.0.0-rc0</code> release candidate introduces the AFF v2 one-way complexity ratchet (<code>LOC &lt;= 200</code>, <code>CC &lt;= 50</code>), zero-shim clean packages (<code>harness/release/</code>, <code>harness/crosstalk/</code>, <code>harness/test_smells/</code>), strict ADR-014 <code>agyis audit</code> separation, the <code>AGYIS_*</code> brand cut, and <code>2,895 tests</code> with a <code>20/20</code> mutation gate.
+            Zero custom <code>.md</code> agent definitions shipped: <code>9</code> progressive-disclosure <code>specialist-roles</code> playbooks execute on built-in <code>self</code> and <code>research</code> with Turn-0 <code>[AGYIS-ROLE: &lt;role&gt;]</code> enforcement. The <code>v2.0.0-rc0</code> release candidate introduces the AFF v2 one-way complexity ratchet (<code>LOC &lt;= 200</code>, <code>CC &lt;= 50</code>), zero-shim clean packages (<code>harness/release/</code>, <code>harness/crosstalk/</code>, <code>harness/test_smells/</code>), strict ADR-014 <code>agyis audit</code> separation, the <code>AGYIS_*</code> brand cut, and <code>2,942 tests</code> with a <code>20/20</code> mutation gate.
           </p>
         </aside>
 
@@ -229,7 +229,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
           <article class="pillar-card v2-card">
             <p class="v2-card-tag"><code>Verification</code></p>
             <h3>Hardened Verification Gates</h3>
-            <p>Passes <code>2,895 tests</code> across <code>158</code> modules with <code>0</code> skips, a <code>20/20</code> diff-aware micro-mutation gate, and Wayland-first <code>cua-driver</code> desktop QA.</p>
+            <p>Passes <code>2,942 tests</code> across <code>162</code> modules with <code>0</code> skips, a <code>20/20</code> diff-aware micro-mutation gate, and Wayland-first <code>cua-driver</code> desktop QA.</p>
           </article>
         </div>
       </div>
@@ -558,7 +558,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                     </tr>
                     <tr>
                       <td data-label="Command"><code>agyis test [-v|--mutation]</code></td>
-                      <td data-label="Purpose">Execute the full 2,895 hermetic tests suite (158 modules) or scoped <code>--mutation</code> (<code>--staged</code>, <code>--timeout</code>, polyglot Python/Rust/JS sub-packages) and clear <code>code_dirty</code>.</td>
+                      <td data-label="Purpose">Execute the full 2,942 hermetic tests suite (162 modules) or scoped <code>--mutation</code> (<code>--staged</code>, <code>--timeout</code>, polyglot Python/Rust/JS sub-packages) and clear <code>code_dirty</code>.</td>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis test" aria-label="Copy agyis test command">Copy</button></td>
                     </tr>
                     <tr>
@@ -631,7 +631,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis cockpit route A" aria-label="Copy agyis cockpit route command">Copy</button></td>
                     </tr>
                     <tr>
-                      <td data-label="Command"><code>agyis router / agyis ladder</code></td>
+                      <td data-label="Command"><code>agyis router &lt;letter|alias&gt;</code></td>
                       <td data-label="Purpose">Dynamic subagent routing across Ladder, Fan-Out, Teamwork, and Boost modes.</td>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis router victory" aria-label="Copy agyis router command">Copy</button></td>
                     </tr>
@@ -819,8 +819,8 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                 </tr>
                 <tr>
                   <td data-label="Metric">Hermetic verification</td>
-                  <td data-label="Observed figure" class="num">2,895 hermetic tests</td>
-                  <td data-label="Scope">158 test modules, 100.0 / 100 AFF score, 19 canonical + 4 swarm tools (max 20), 37 skills, 0 custom .md agents (9 role-pinned playbooks)</td>
+                  <td data-label="Observed figure" class="num">2,942 hermetic tests</td>
+                  <td data-label="Scope">162 test modules, 100.0 / 100 AFF score, 19 canonical + 4 swarm tools (max 20), 37 skills, 0 custom .md agents (9 role-pinned playbooks)</td>
                 </tr>
               </tbody>
             </table>

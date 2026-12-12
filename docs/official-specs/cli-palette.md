@@ -3,23 +3,23 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Official Specification: Consolidated 32-Command / 33-Subparser CLI Palette
+# Official Specification: Consolidated 32-Command CLI Palette
 
 **Document**: Canonical CLI Subcommand Palette & Reference Guide  
 **Project**: Agyis Harness for Google Antigravity™ (`agyis-harness`)  
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
-**Binary Entrypoint**: `agyis` (Primary) / `psl` (Deprecated Alias) / `python3 -m harness.cli`  
-**Last Updated**: 2026-12-09 (`v2.0.0-rc0`)  
+**Binary Entrypoint**: `agyis` / `python3 -m harness.cli`  
+**Last Updated**: 2026-12-12 (`v2.0.0-rc0`)  
 
 ---
 
 ## 1. Executive Overview
 
-The unified developer CLI (`agyis` or `python3 -m harness.cli`, with backward-compatible alias `psl`) registers **32 logical top-level subcommands** (`33` registered subparsers including `changelogs` alias; `router` and `ladder` registered as sibling subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
+The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **32 logical top-level subcommands** (`32` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
 
 > [!NOTE]
-> **CLI Nomenclature & Deprecation Lifecycle**: `agyis` is the primary executable. The legacy command `psl` is preserved as a backward-compatible alias (`DeprecationWarning: 'psl' is deprecated and will be removed in 3 months. Use 'agyis' instead.` on `stderr`).
+> **CLI Nomenclature**: `agyis` is the canonical executable (`psl` was retired in `v2.0.0-rc0`). Run `agyis doctor --heal` to detect and clean up legacy `~/.local/bin/psl` shims or migrate `~/.config/psl` configuration.
 
 ```text
 agyis [-h] [-v]
@@ -40,15 +40,15 @@ agyis [-h] [-v]
   ├── onboard       Unified brownfield workspace onboarding with branch isolation, cache purge & PR delivery
   ├── install       Install Agyis harness globally as Google Antigravity plugin across surfaces
   ├── uninstall     Uninstall Agyis harness global plugin cleanly without collateral damage
+  ├── upgrade       Self-upgrade Agyis harness from verified GitHub releases or clean dev checkouts
   ├── verify        Formally verify cleanroom specifications and REA reconstruction manifests (ADR-028)
   ├── gui           Introspect and control Antigravity Electron GUI via CDP WebSocket (ADR-014)
   ├── release       Unified atomic SemVer release bump (`bump`) and parity verifier (`check`)
   ├── release-notes Parse conventional commits and generate structured release notes
-  ├── changelog     Generate, update, or backfill Keep-a-Changelog entries (alias: changelogs)
+  ├── changelog     Generate, update, or backfill Keep-a-Changelog entries
   ├── checkpoint    Carrier-grade pre-compaction state capture & session succession (ADR-031A, ADR-033)
   ├── cockpit       Cockpit Flight Director pairing dashboard & 12-workflow router (ADR-031A)
   ├── router        Dynamic subagent router across canonical workflows
-  ├── ladder        Sibling subparser alias for `router` across canonical workflows
   ├── clean         Multi-branch workspace hygiene, worktree pruning & build artifact removal (ADR-031A, ADR-031B)
   ├── project       List or idempotently register workspaces in Antigravity desktop project registry
   ├── crosstalk     Discover Desktop/CLI threads, sanitize cross-project batons & render widgets
@@ -72,7 +72,7 @@ agyis [-h] [-v]
   - `--matrix <path>`: Custom path to runtime matrix configuration (defaults to `harness/runtime/matrix.json`).
   - `-w`, `--workspace <path>`: Target workspace path to inspect for config/RE activation and `engines`/`packageManager` checks.
   - `--heal`: Executes safe zero-sudo user-space auto-healing via `uv` (provisions certified CPython `3.14`, minimum `>= 3.12`).
-  - `--rea` (deprecated alias: `--experimental-rea`): Audits Reverse Engineer Anything (`REA 6.9.0`, `255` MCP tools), MCP server registration, dynamic JDK 21+ discovery ladder, Ghidra 11.0+/12.2+ headless analyzer, and Hopper display socket contracts.
+  - `--rea`: Audits Reverse Engineer Anything (`REA 6.9.0`, `255` MCP tools), MCP server registration, dynamic JDK 21+ discovery ladder, Ghidra 11.0+/12.2+ headless analyzer, and Hopper display socket contracts.
   - `--re`: Audits reverse engineering & dirtyroom forensic toolchain (`ghidra`, `objdump`, `tshark`, `ydotool`) and activates unified REA diagnostics.
   - `--cua` (alias: `--computer-use`): Audits optional Cua Driver (`cua-driver >= 0.35.2`) desktop QA integration, OS display/accessibility prerequisites (Wayland/X11/macOS/Windows), and 4-surface `mcp_config.json` registration (`--heal` registers missing surfaces).
   - `--anti-synthetic`: Audits test files for synthetic, tautological, and fake test smells.
@@ -95,7 +95,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **154** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `158` total, **2,895** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **158** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `162` total, **2,942** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -234,7 +234,7 @@ agyis [-h] [-v]
   - `--no-dedup`: Disables content-hash deduplication.
   - `--dry-run`: Simulates workspace initialization without modifications.
   - `-y`, `--yes`: Non-interactive mode, applies defaults.
-  - `--rea` (deprecated alias: `--experimental-rea`): Initializes workspace with Reverse Engineer Anything (REA) support.
+  - `--rea`: Initializes workspace with Reverse Engineer Anything (REA) support.
   - `--json`: Emits workspace initialization report in JSON.
 
 ### 13. `harmonize`
@@ -271,14 +271,14 @@ agyis [-h] [-v]
   - `--commit`: Create an atomic git commit for onboarded files (automatically active with `--pr`).
   - `--dry-run`: Preview all onboarding operations without filesystem or git mutations (preserves true `current_branch` and exposes `planned_branch`).
   - `--json`: Output machine-readable structured JSON report.
-  - `--rea` (deprecated alias: `--experimental-rea`): Provision Reverse Engineer Anything config, ledgers, and `re-ops` skill (also auto-inherited from `.agyis/config.json` `experimental_rea`).
+  - `--rea`: Provision Reverse Engineer Anything config, ledgers, and `re-ops` skill.
 * **Exit Codes**: `0` on success; `1` on dirty tree without `--allow-dirty`, invalid git repository, verification failure, or missing path.
 
 ### 15. `install`
 * **Syntax**: `agyis install [-g|--global] [--bin-dir <path>] [--copy|--symlink] [--wheel] [--no-restart] [--dry-run] [--all-surfaces] [--target <path>] [-w|--workspace [path]] [-s|--stack <stk>] [-r|--role <role>] [--subproject <path>] [--skills <list>] [--agents [list]] [--override] [--no-dedup] [--json] [--rea]`
-* **Purpose**: Installs `agyis-harness` globally into Antigravity extension surfaces (`~/.gemini/config/plugins/agyis-harness/`) and deploys standalone executable (`~/.local/bin/agyis` and backward-compatible alias `~/.local/bin/psl`), OR initializes a project workspace when `-w`/`--workspace` is provided.
+* **Purpose**: Installs `agyis-harness` globally into Antigravity extension surfaces (`~/.gemini/config/plugins/agyis-harness/`) and deploys standalone executable (`~/.local/bin/agyis`), OR initializes a project workspace when `-w`/`--workspace` is provided.
 * **Flags**:
-  - `-g`, `--global`: Installs standalone launcher scripts into user binary path (`~/.local/bin/agyis` and `~/.local/bin/psl`, `0o755`).
+  - `-g`, `--global`: Installs standalone launcher script into user binary path (`~/.local/bin/agyis`, `0o755`).
   - `--bin-dir`: Custom binary directory for standalone CLI executable.
   - `--symlink`: Installs plugin via symlink (default; tracks development changes).
   - `--copy`: Installs plugin via hermetic file copy, enforcing ADR-014 packaging filters.
@@ -289,14 +289,27 @@ agyis [-h] [-v]
   - `--target`: Custom target installation directory.
   - `-w`, `--workspace [path]`: Routes to workspace initialization (`agyis init`), deploying stack skills and tagged rules.
   - `-s|--stack|--lang`, `-r|--role` (`backend`, `frontend`, `fullstack`, `cli`, `library`, `mobile`, `desktop_gui`, `media`, `audio`, `infra`, `re`, `cleanroom`), `--subproject`, `--skills`, `--agents`, `--override`, `--no-dedup`: Forwarded to workspace initialization engine.
-  - `--rea` (deprecated alias: `--experimental-rea`): Installs global plugins with Reverse Engineer Anything (REA) MCP wiring.
+  - `--rea`: Installs global plugins with Reverse Engineer Anything (REA) MCP wiring.
   - `--json`: Outputs result in JSON format.
 
 ### 16. `uninstall`
 * **Syntax**: `agyis uninstall [--bin-dir <path>] [--dry-run] [--target <path>] [--json]`
 * **Purpose**: Unlinks or removes installed plugin and standalone launcher script cleanly, enforcing path safety guards to guarantee `REPO_ROOT` is never touched.
 
-### 17. `verify`
+### 17. `upgrade`
+* **Syntax**: `agyis upgrade [--check] [--channel {auto,stable,rc,dev}] [--version <ver>] [--plugins] [--dry-run] [--no-restart] [--json]`
+* **Purpose**: Channel-aware self-upgrade from verified GitHub releases (`SHA256SUMS.txt` mandatory checksum verification, frozen wheel/tool upgrade) or clean editable dev checkout guard (`git pull --ff-only`), with optional cloned plugin audit/fast-forward (`--plugins`).
+* **Flags**:
+  - `--check`: Checks for available updates without installing wheels or pulling git repositories.
+  - `--channel {auto,stable,rc,dev}`: Selects release channel (`auto` tracks pre-release vs GA from installed SemVer; default: `auto`).
+  - `--version <ver>`: Targets an explicit release version or tag (e.g., `2.0.0` or `v2.0.0-rc1`).
+  - `--plugins`: Also audits or fast-forward pulls clean git-cloned plugins under `~/.gemini/config/plugins/*`.
+  - `--dry-run`: Previews planned upgrade actions without mutating disk.
+  - `--no-restart`: Skips restarting `agyis-sync.service` after upgrading.
+  - `--json`: Outputs upgrade result in structured JSON format.
+* **Exit Codes**: `0` on up-to-date, check pass, or verified upgrade; `1` on dirty dev checkout, checksum verification failure, or download/install error.
+
+### 18. `verify`
 * **Syntax**: `agyis verify [--spec] [--anti-synthetic] [--scaffold] [-w|--workspace <path>] [--json]`
 * **Purpose**: Cleanroom specification, anti-synthetic test audit, and reconstruction verification engine (ADR-028, Issue #88).
 * **Flags**:
@@ -308,7 +321,7 @@ agyis [-h] [-v]
   - `--json`: Structured JSON verification output.
 * **Exit Codes**: `0` on satisfied specifications/manifests; `1` if executable code exists in `docs/specs/` or if obligations remain unsatisfied.
 
-### 18. `gui`
+### 19. `gui`
 * **Syntax**: `agyis gui [--install-launcher] [--devtools] [--trajectory-debug] [--toggle] [--no-popup] [--wait <sec>] [--port-file <path>] [--timeout <sec>] [--hud] [--hud-remove] [--server] [--server-port <port>] [--service {install,status,start,stop,restart,uninstall}] [--json] [-v]`
 * **Purpose**: Introspect and control Google Antigravity's Electron GUI via Chromium DevTools Protocol (CDP) WebSocket (ADR-014 / REA-SPEC-001).
 * **Flags**:
@@ -326,7 +339,7 @@ agyis [-h] [-v]
 
 ---
 
-### 19. `rules`
+### 20. `rules`
 * **Syntax**: `agyis rules [--dedup] [--lint] [--dry-run] [-w|--workspace <path>] [--config-dir <path>] [--json]`
 * **Purpose**: Audits, deduplicates, and harmonizes agent rule files across global and workspace configurations (Phase 21).
 * **Flags**:
@@ -334,14 +347,14 @@ agyis [-h] [-v]
   - `--dedup`: Harmonizes duplicate rule declarations to eliminate redundant prompt context.
   - `--dry-run`, `-w|--workspace`, `--config-dir`, `--json`: Simulate without disk mutation, target specific workspace/config paths, or emit JSON output.
 
-### 20. `release`
+### 21. `release`
 * **Syntax**: `agyis release {bump,check} [args]`
 * **Purpose**: Unified single-command SemVer release bump orchestrator and cross-surface parity verifier (`harness/commands/release.py`, `harness/release/release_bump.py`).
 * **Subcommands**:
   - `bump <version> [--dry-run|--apply] [--skip-og] [--skip-lock] [--skip-changelog] [--date <YYYY-MM-DD>] [--repo-url <url>] [-w|--workspace <path>] [--json]`: Plans (`--dry-run`, default) or atomically applies (`--apply`) a SemVer release bump across `pyproject.toml`, `harness/__init__.py`, `plugin.json`, `package.json`, `uv.lock`, `CHANGELOG.md`, `og-overlay.svg` / OG raster recomposition, website routes, and docs.
   - `check [--version <ver>] [--include-site] [-w|--workspace <path>] [--json]`: Verifies SemVer release parity across manifests, `uv.lock`, OG SVG, `CHANGELOG.md`, docs, and (with `--include-site`) all `website/**/*.html` routes.
 
-### 21. `release-notes`
+### 22. `release-notes`
 * **Syntax**: `agyis release-notes [--tag <tag>] [--base <ref>] [--rev <ref>] [-o|--output <file>] [--gh-release <tag>] [--title <title>] [--prerelease|--no-prerelease] [-w|--workspace <path>] [--repo-url <url>] [--json]`
 * **Purpose**: Automated conventional commit parser and publication-grade release notes generator (Phase 15).
 * **Flags**:
@@ -350,11 +363,11 @@ agyis [-h] [-v]
   - `--gh-release`, `--title`, `--prerelease` / `--no-prerelease`: Create or update GitHub release via `gh` CLI.
   - `-w|--workspace`, `--repo-url`, `--json`: Repository path, compare link URL override, and JSON output.
 
-### 22. `changelog` (Alias: `changelogs`)
+### 23. `changelog`
 * **Syntax**: `agyis changelog [--tag|--version <ver>] [--base <ref>] [--rev <ref>] [--date <YYYY-MM-DD>] [-f|--file <path>] [--write] [--backfill] [--style {canonical,keepachangelog}] [-w|--workspace <path>] [--repo-url <url>] [--json]`
 * **Purpose**: Native Keep-a-Changelog generator and idempotent `CHANGELOG.md` manager.
 
-### 23. `checkpoint`
+### 24. `checkpoint`
 * **Syntax**: `agyis checkpoint [--plan <path>] [--out <path>] [-w|--workspace <path>] [--role <role>] [--trigger-tokens <N>] [--max-age-mins <N>] [--json] [--brain-dir <path>] {status,generate,create,verify,prune}`
 * **Purpose**: Carrier-grade pre-compaction state capture, active plan synchronization, and session succession (ADR-031A, ADR-033).
 * **Subcommands & Key Flags**:
@@ -363,7 +376,7 @@ agyis [-h] [-v]
   - `verify [--max-age-mins <N>]`: Asserts `compaction_checkpoint_latest.md` exists and is within `--max-age-mins` (default `60`).
   - `prune [--retention|--keep <N>] [--dry-run]`: Retains top `N` historical checkpoints (default `5`) while preserving `compaction_checkpoint_latest.md`.
 
-### 24. `cockpit`
+### 25. `cockpit`
 * **Syntax**: `agyis cockpit [-w|--workspace <path>] [--json] {status,route,verify}`
 * **Purpose**: Standardized Cockpit Flight Director pairing dashboard and operational air traffic control (ADR-031A).
 * **Subcommands**:
@@ -371,13 +384,9 @@ agyis [-h] [-v]
   - `route <A-L|alias> [--task-id <id>]`: Outputs structured dispatch briefing and `psl_stage_transition_payload.json` template for the 12 canonical routing workflows.
   - `verify [--allow-dirty]`: Audits the active pairing session against the 5 flight director invariants.
 
-### 25. `router`
+### 26. `router`
 * **Syntax**: `agyis router [workflow] [--task-id <id>] [-w|--workspace <path>] [--json]`
 * **Purpose**: Dynamic subagent router dispatching specialized agent pipelines (`Investigator -> Planner -> Builder -> Reviewer -> Custodian -> Auditor`) across the 12 canonical workflows.
-
-### 26. `ladder`
-* **Syntax**: `agyis ladder [workflow] [--task-id <id>] [-w|--workspace <path>] [--json]`
-* **Purpose**: Backwards-compatible sibling top-level subparser aliasing `router` across the 12 canonical workflows.
 
 ### 27. `clean`
 * **Syntax**: `agyis clean [--checkpoints] [--worktrees] [--branches] [--scratch] [--dist] [--caches] [--all] [--retention <N>] [--scratch-hours <H>] [-f|--force] [--dry-run] [-w|--workspace <path>] [--json]`
@@ -447,12 +456,12 @@ agyis [-h] [-v]
 To verify the CLI palette programmatically:
 
 ```bash
-# Verify all 31 logical subcommands (31 subparser entries) are registered:
+# Verify all 32 logical subcommands (32 CLI subparsers) are registered:
 agyis --help
 # or: python3 -m harness.cli --help
 
 # Verify individual subcommand help dispatch:
-for cmd in doctor hook test audit rules skills agents subagents status remote auth sync init harmonize onboard install uninstall verify gui release release-notes changelog checkpoint cockpit router clean project crosstalk summarize re ext; do
+for cmd in doctor hook test audit rules skills agents subagents status remote auth sync init harmonize onboard install uninstall upgrade verify gui release release-notes changelog checkpoint cockpit router clean project crosstalk summarize re ext; do
     agyis "$cmd" --help > /dev/null
 done
 ```

@@ -18,6 +18,7 @@ from typing import Optional
 from harness.hooks.fence_classifiers import (
     CODE_MUTATION_TOOLS, ROLE_DEEP_EXECUTION, ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR, TIER_RANKS,
     check_has_mutable_code, is_code_file, is_commit_or_pr_command, is_test_file, normalize_role,
+    strip_quoted_shell_args,
 )
 from harness.hooks.fence_dispatch import (  # noqa: F401 - re-exported for test contracts
     _classify_dispatched_subagents,
@@ -36,7 +37,7 @@ from harness.hooks.fence_gates_steps import (  # noqa: F401 - re-exported for te
     _should_bypass_stop,
     _sync_turn_and_truth_anchor,
 )
-from harness.hooks.fence_state import load_state, save_state
+from harness.hooks.fence_state import load_state, reconcile_clean_git_state, save_state
 from harness.hooks.fence_tasks import _resolve_transcript_path, resolve_turn_id, sync_background_tasks  # noqa: F401
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_advisory
@@ -112,12 +113,18 @@ def evaluate_commit_gate(
     """Canonical commit/PR verification gate shared by PreToolUse and Stop evaluators."""
     if not (is_commit_or_pr_command(cmd) or (payload and payload.get("gate_type") == "commit")):
         return None
-    cmd_lower = (cmd or "").strip().lower()
-    is_git_commit = bool(re.search(r"\bgit\s+commit\b", cmd_lower))
-    has_commit_all = bool(re.search(r"(?:^|\s)(?:-[a-z]*a[a-z]*|--all)\b", cmd_lower))
-    is_push_or_pr = bool(re.search(r"\bgit\s+push\b|\bgh\s+pr\s+create\b", cmd_lower))
+    cmd_unquoted = strip_quoted_shell_args((cmd or "").strip()).lower()
+    is_git_commit = bool(re.search(r"\bgit\s+commit\b", cmd_unquoted))
+    has_commit_all = bool(re.search(r"(?:^|\s)(?:-[a-z]*a[a-z]*|--all)\b", cmd_unquoted))
+    is_push_or_pr = bool(re.search(r"\bgit\s+push\b|\bgh\s+pr\s+create\b", cmd_unquoted))
 
     if session_has_code is None:
+        reconcile_clean_git_state(
+            state,
+            effective_cwd,
+            conv_id=state.get("conversation_id"),
+            state_dir=state_dir,
+        )
         session_has_code = any(
             is_code_file(f) or f == "<shell-mutation>" for f in state.get("session_modified_files", [])
         ) or bool(state.get("code_dirty"))
@@ -320,12 +327,12 @@ def evaluate_stop(
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     effective_cwd = cwd if cwd is not None else (state.get("cwd") or Path.cwd())
 
+    code_dirty = _sync_turn_and_truth_anchor(state, conv_id, state_dir, brain_dir, effective_cwd, turn_id, payload)
     is_orchestrator, is_planner = _is_orchestrator_stop_caller(conv_id, payload, state_dir, brain_dir, effective_cwd)
     if is_orchestrator:
         if not is_planner or _has_dispatched_subagents(effective_cwd, payload, conv_id=conv_id, brain_dir=brain_dir):
             return _evaluate_orchestrator_stop(state, effective_cwd, conv_id, state_dir, brain_dir, payload)
 
-    code_dirty = _sync_turn_and_truth_anchor(state, conv_id, state_dir, brain_dir, effective_cwd, turn_id, payload)
     spec_dirty = bool(state.get("spec_dirty", False))
     turn_mutated = bool(state.get("turn_mutated", False))
     verified_tier = state.get("verified_tier")

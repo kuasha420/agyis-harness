@@ -26,15 +26,18 @@ from harness.hooks.fence_classifiers import (
     ROLE_SWARM_ORCHESTRATOR,
     check_has_mutable_code,
     is_cleanroom_contract_file,
+    is_code_file,
     is_ephemeral_scratch_path,
     is_manifest_verified,
+    is_test_file,
 )
 from harness.hooks.fence_dispatch import _emit_stop_deadlock_diagnostic
-from harness.hooks.fence_state import clear_spec_dirty, load_repo_mutation_receipt, save_state
+from harness.hooks.fence_state import clear_spec_dirty, load_repo_mutation_receipt, reconcile_clean_git_state, save_state
 from harness.hooks.fence_tasks import _resolve_transcript_path, resolve_turn_id
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.role_pinning import has_parent_conversation
 from harness.trajectory.transcript_reader import load_transcript_steps
+from harness.utils.git import run_git_stdout
 from harness.utils.workspace import is_harness_workspace
 
 _STOP_BYPASS_TERMINATION_REASONS: frozenset[str] = frozenset({
@@ -73,12 +76,29 @@ def _receipt_matches_staged(rcpt: object, staged_diff_hash: str, staged_file_has
     )
 
 
+def is_merge_in_progress(repo_root: Path) -> bool:
+    """Returns True when a git merge commit is in progress (.git/MERGE_HEAD exists)."""
+    if (repo_root / ".git" / "MERGE_HEAD").is_file():
+        return True
+    git_path = run_git_stdout(["rev-parse", "--git-path", "MERGE_HEAD"], cwd=repo_root)
+    if git_path:
+        cand = Path(git_path)
+        if not cand.is_absolute():
+            cand = repo_root / cand
+        return cand.is_file()
+    return False
+
+
 def _check_staged_commit_mutation(
     repo_root: Path,
     state: dict,
     state_dir: Path | None,
 ) -> tuple[bool, Optional[dict]]:
     """Checks staged git diff candidates against repo/state mutation receipts."""
+    if is_merge_in_progress(repo_root):
+        return True, None
+
+    staged_files: list[str] = []
     try:
         staged_names_proc = subprocess.run(
             ["git", "diff", "--cached", "--name-only"],
@@ -87,12 +107,17 @@ def _check_staged_commit_mutation(
             text=True,
             timeout=5,
         )
-        has_staged_changes = staged_names_proc.returncode == 0 and bool(staged_names_proc.stdout.strip())
+        if staged_names_proc.returncode == 0:
+            staged_files = [f.strip() for f in staged_names_proc.stdout.splitlines() if f.strip()]
+        has_staged_changes = bool(staged_files)
     except (subprocess.SubprocessError, OSError):
         has_staged_changes = False
 
     if not has_staged_changes:
         return False, None
+
+    if not any(is_code_file(f) and not is_test_file(f) for f in staged_files):
+        return True, None
 
     try:
         from harness.mutation.probe_safety import extract_diff_mutation_candidates
@@ -269,6 +294,8 @@ def _sync_turn_and_truth_anchor(
         elif current_turn is None:
             state["active_turn_id"] = effective_turn_id
             save_state(state, conv_id=conv_id, state_dir=state_dir)
+
+    reconcile_clean_git_state(state, effective_cwd, conv_id=conv_id, state_dir=state_dir)
 
     code_dirty = bool(state.get("code_dirty", False))
     if code_dirty:

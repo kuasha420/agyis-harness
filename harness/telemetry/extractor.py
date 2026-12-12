@@ -11,8 +11,9 @@ Decoupled into harness package core to allow standalone daemon execution without
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import sqlite3
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from harness.telemetry.config import infer_client_surface, resolve_machine_id
 from harness.telemetry.extractor_steps import (
@@ -35,28 +36,133 @@ from harness.telemetry.schema import SCHEMA_SQL, ensure_sync_columns
 from harness.telemetry.sibling_db import find_sibling_conversation_db, read_sibling_gen_metadata
 
 
-_INTERVENTION_RULES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
-    ("STEERING", ("stop", "don't", "dont", "wait", "no,", "no!", "wrong", "drifted", "cancel", "undo")),
-    ("CONFIRMATION", ("lgtm", "looks good", "proceed", "approved", "go ahead", "yes, please", "sure", "approved this document")),
-    ("CREDENTIALS", ("password", "token", "secret", "api_key", "credentials", "auth")),
-    ("CONTINUATION", ("continue", "next", "keep going", "proceed with next")),
+_RE_BOOST_CMD = re.compile(r"(?:^|\s)/boost(?:\s|$|:)", re.IGNORECASE)
+_RE_PLAN_CMD = re.compile(r"(?:^|\s)/plan(?:\s|$|:)", re.IGNORECASE)
+_RE_AGENT_BUILDER_CMD = re.compile(r"(?:^|\s)/agent-builder(?:\s|$|:)|\bagent-builder\b", re.IGNORECASE)
+_RE_LIFECYCLE_CMD = re.compile(
+    r"(?:^|\s)/(?:pause|resume|compact|crosstalk|summarize|swarm|goal)(?:\s|$|:)",
+    re.IGNORECASE,
+)
+_RE_QUOTA_ERR = re.compile(
+    r"\b(?:429|quota|rate[\s_-]?limit|too many requests|resource_exhausted|capacity|cooldown)\b",
+    re.IGNORECASE,
+)
+_RE_RETRY_CONTINUE = re.compile(
+    r"\b(?:continue|retry|try again|resume|proceed|go ahead|keep going|next|ok|okay|yes)\b|^1\.?$",
+    re.IGNORECASE,
+)
+_RE_CREDENTIAL_PATTERNS = re.compile(
+    r"(?:gh[pousr]_[A-Za-z0-9_]{8,}|(?:sk|pk)-(?:proj-|live-|test-)?[A-Za-z0-9_-]{12,}"
+    r"|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10,})"
+    r"|(?i:\bauthorization\s*:\s*(?:bearer|token)\b|--(?:token|password|api-key)\b"
+    r"|\b[a-z0-9_]*(?:api_key|auth_token|access_token|refresh_token|secret_key|password)\s*="
+    r"|\b(?:api[_-]?key|secret[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret"
+    r"|auth[_-]?token|access[_-]?token|refresh[_-]?token|bearer[_-]?token|github[_-]?token"
+    r"|session[_-]?token|oauth[_-]?token|password|passwd|credentials?)\b"
+    r"(?:\s*[:=]|\s+(?:is|are|in|at|from|into|for|to)\b)"
+    r"|\b(?:enter|provide|paste|use|set|add|update|rotate|export)\s+"
+    r"(?:the\s+|my\s+|your\s+|an?\s+)?(?:password|passwd|api[_-]?key|secret[_-]?key|credentials?"
+    r"|auth[_-]?token|access[_-]?token|bearer[_-]?token"
+    r"|token(?!\s*(?:limit|budget|count|usage|window|threshold|horizon|length|size|compaction|s\b)))\b"
+    r"|\btoken\s*[:=]\s*[\"']?[A-Za-z0-9_.-]{6,})"
+)
+_RE_STALL_NUDGE = re.compile(
+    r"\b(?:stuck|stalled|looping|in a loop|infinite loop|stop repeating|stop polling"
+    r"|keep repeating|keep calling|same tool|wake up|are you still there|why did you stop"
+    r"|did you stall|unstick|nudge)\b|^(?:hello\??|ping\??)$",
+    re.IGNORECASE,
+)
+_RE_DEFECT_CORRECTION = re.compile(
+    r"\b(?:wrong|incorrect|bug|regression|broke|broken|revert|undo|drifted|false claim"
+    r"|didn't actually|did not actually|not fixed|still broken|still failing|still fails"
+    r"|hallucinat\w*|corrupted|you missed|you forgot|don't|dont|do not|stop|cancel)\b|(?:^|\s)no[,!]",
+    re.IGNORECASE,
+)
+_RE_CONFIRMATION_STRONG = re.compile(
+    r"\b(?:lgtm|looks good|approved|approved this document|sounds good|ship it)\b",
+    re.IGNORECASE,
+)
+_RE_CONFIRMATION_SHORT = re.compile(
+    r"^(?:1|y|yes|ok|okay|sure|yep|yeah|proceed|go ahead|do it|yes,?\s*please|confirmed?)[.!]?$",
+    re.IGNORECASE,
+)
+_RE_CONFIRMATION_PHRASE = re.compile(
+    r"\b(?:lgtm|looks good|proceed|approved|go ahead|yes,?\s*please|sure|approved this document)\b",
+    re.IGNORECASE,
+)
+_RE_CONTINUATION = re.compile(r"\b(?:continue|next|keep going|proceed with next)\b", re.IGNORECASE)
+_RE_COLLABORATIVE_STEER = re.compile(
+    r"\b(?:let's|lets|prefer|instead|switch to|use|implement|refactor|extract|add|create|update"
+    r"|focus on|prioritize|make sure|design|architecture|approach|keep|also|please|could you"
+    r"|can you|how about|what if|option)\b",
+    re.IGNORECASE,
 )
 
+_CORRECTIVE_INTERVENTION_TYPES: FrozenSet[str] = frozenset({
+    "ERROR_RECOVERY",
+    "DEFECT_CORRECTION",
+    "STALL_NUDGE",
+    "STEERING",
+})
 
-def classify_intervention(text: str, preceding_failed: bool) -> str:
-    """Classifies user intervention prompt into behavioral category."""
-    lower = text.lower().strip()
-    if lower.startswith("/boost") or "/boost " in lower:
+
+def classify_intervention_category(intervention_type: Optional[str]) -> str:
+    """Maps an intervention_type label into 'collaborative' or 'corrective'."""
+    if intervention_type and intervention_type.strip().upper() in _CORRECTIVE_INTERVENTION_TYPES:
+        return "corrective"
+    return "collaborative"
+
+
+def classify_intervention(
+    text: str,
+    preceding_failed: bool,
+    preceding_error: str = "",
+    last_tool_failed: Optional[bool] = None,
+) -> str:
+    """Classifies user intervention prompt into collaborative HITL or corrective behavioral category."""
+    stripped = text.strip()
+    lower = stripped.lower()
+    if _RE_BOOST_CMD.search(lower):
         return "BOOST_ORCHESTRATION"
-    if lower.startswith("/plan") or "/plan " in lower:
+    if _RE_PLAN_CMD.search(lower):
         return "PLAN_INITIATION"
-    if lower.startswith("/agent-builder") or "/agent-builder " in lower or "agent-builder" in lower:
+    if _RE_AGENT_BUILDER_CMD.search(lower):
         return "AGENT_BUILDER_INVOCATION"
+    if _RE_LIFECYCLE_CMD.search(lower):
+        return "LIFECYCLE_CMD"
+
+    err_lower = (preceding_error or "").lower()
+    if (
+        (preceding_failed and _RE_QUOTA_ERR.search(err_lower) and _RE_RETRY_CONTINUE.search(lower))
+        or (_RE_QUOTA_ERR.search(lower) and _RE_RETRY_CONTINUE.search(lower))
+    ):
+        return "QUOTA_RECOVERY"
+
+    effective_last_failed = preceding_failed if last_tool_failed is None else last_tool_failed
+    has_corrective_cue = bool(_RE_DEFECT_CORRECTION.search(lower) or _RE_STALL_NUDGE.search(lower))
+    if not has_corrective_cue:
+        if _RE_CONFIRMATION_STRONG.search(lower) and len(lower) <= 160:
+            return "CONFIRMATION"
+        if not effective_last_failed and (
+            _RE_CONFIRMATION_SHORT.match(lower)
+            or (_RE_CONFIRMATION_PHRASE.search(lower) and len(lower) <= 120)
+        ):
+            return "CONFIRMATION"
+
     if preceding_failed:
         return "ERROR_RECOVERY"
-    for label, keywords in _INTERVENTION_RULES:
-        if any(k in lower for k in keywords):
-            return label
+    if _RE_CREDENTIAL_PATTERNS.search(stripped):
+        return "CREDENTIALS"
+    if _RE_STALL_NUDGE.search(lower):
+        return "STALL_NUDGE"
+    if _RE_DEFECT_CORRECTION.search(lower):
+        return "DEFECT_CORRECTION"
+    if _RE_CONFIRMATION_SHORT.match(lower) or _RE_CONFIRMATION_PHRASE.search(lower):
+        return "CONFIRMATION"
+    if _RE_CONTINUATION.search(lower) and len(lower) <= 80:
+        return "CONTINUATION"
+    if _RE_COLLABORATIVE_STEER.search(lower):
+        return "COLLABORATIVE_STEER"
     return "OPERATOR_GUIDANCE"
 
 
@@ -306,8 +412,10 @@ def _collect_steps_telemetry(
         for s in steps
         if s["int_idx"] is not None and s["res_meta"] is not None
     }
-    recent_tool_failed, recent_tool_name, recent_error_snippet = False, "", ""
+    turn_tool_failed, turn_failed_tool_name, turn_failed_error_snippet = False, "", ""
+    last_tool_failed = False
     last_tool_sig, repeated_tool_count = None, 0
+    fail_tracker: Dict[Tuple[Any, Any], int] = {}
 
     for i, s in enumerate(steps):
         raw_idx = s["int_idx"]
@@ -336,25 +444,39 @@ def _collect_steps_telemetry(
         if not workspace_detected and s["s_workspace"]:
             workspace_detected = s["s_workspace"]
 
-        if s_idx > 0 and (s_type == "USER_INPUT" or source == "USER_EXPLICIT") and s["clean_prompt"]:
+        if s_idx > 0 and (s_type == "USER_INPUT" or source == "USER_EXPLICIT"):
             clean_prompt = s["clean_prompt"]
-            interventions_extracted.append({
-                "session_id": session_id, "step_index": s_idx,
-                "created_at": s["created_at_iso"],
-                "prompt_text": clean_prompt, "prompt_length": len(clean_prompt),
-                "preceding_tool_failed": 1 if recent_tool_failed else 0,
-                "preceding_tool_name": recent_tool_name,
-                "preceding_error_snippet": recent_error_snippet[:500],
-                "intervention_type": classify_intervention(clean_prompt, recent_tool_failed),
-            })
+            if clean_prompt:
+                interventions_extracted.append({
+                    "session_id": session_id, "step_index": s_idx,
+                    "created_at": s["created_at_iso"],
+                    "prompt_text": clean_prompt, "prompt_length": len(clean_prompt),
+                    "preceding_tool_failed": 1 if turn_tool_failed else 0,
+                    "preceding_tool_name": turn_failed_tool_name,
+                    "preceding_error_snippet": turn_failed_error_snippet[:500],
+                    "intervention_type": classify_intervention(
+                        clean_prompt,
+                        turn_tool_failed,
+                        preceding_error=turn_failed_error_snippet,
+                        last_tool_failed=last_tool_failed,
+                    ),
+                })
+            turn_tool_failed, turn_failed_tool_name, turn_failed_error_snippet = False, "", ""
+            last_tool_failed = False
 
         for tool_offset, tool_tuple in enumerate(s["tools"] or ()):
-            row, last_tool_sig, repeated_tool_count, had_err, recent_tool_failed, recent_tool_name, recent_error_snippet = (
+            row, last_tool_sig, repeated_tool_count, had_err, step_tool_failed, step_tool_name, step_err_snippet = (
                 extract_tool_call_from_step(
                     session_id, s_idx, tool_offset, tool_tuple, res_by_idx,
                     last_tool_sig, repeated_tool_count, classify_command,
+                    fail_tracker=fail_tracker,
                 )
             )
+            last_tool_failed = step_tool_failed
+            if step_tool_failed:
+                turn_tool_failed = True
+                turn_failed_tool_name = step_tool_name
+                turn_failed_error_snippet = step_err_snippet
             if had_err:
                 has_errors = True
                 tool_error_count += 1
@@ -444,6 +566,6 @@ def extract_session(
 
 __all__ = [
     "SCHEMA_SQL", "calculate_duration", "classify_command", "classify_intervention",
-    "ensure_sync_columns", "ensure_telemetry_schema", "ensure_volume_columns",
-    "extract_session", "parse_iso_ts", "upsert_session_telemetry",
+    "classify_intervention_category", "ensure_sync_columns", "ensure_telemetry_schema",
+    "ensure_volume_columns", "extract_session", "parse_iso_ts", "upsert_session_telemetry",
 ]

@@ -22,6 +22,161 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
 
 
+def _cmd_audit_certify(args: argparse.Namespace) -> int:
+    """Executes out-of-band victory certification (--certify) and records commit binding."""
+    from harness.subagents.verdict import _resolve_git_commit_binding, generate_audit_verdict
+    import re
+    import subprocess
+    import time
+
+    cwd = Path(getattr(args, "workspace", None) or Path.cwd()).resolve()
+    task_id = getattr(args, "task_id", "DEFAULT") or "DEFAULT"
+    verdict_str = getattr(args, "verdict", "VICTORY CONFIRMED") or "VICTORY CONFIRMED"
+    skip_tests = getattr(args, "skip_tests", False)
+    as_json = getattr(args, "json", False)
+
+    test_suite_result = {
+        "command": "./agyis test",
+        "exit_code": 0,
+        "total_tests": 0,
+        "passed_tests": 0,
+        "failed_tests": 0,
+        "benchmark_latency_s": 0.0,
+    }
+
+    if not skip_tests:
+        start_t = time.perf_counter()
+        test_cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+        proc = subprocess.run(test_cmd, capture_output=True, text=True, cwd=str(cwd))
+        elapsed = time.perf_counter() - start_t
+        test_suite_result["command"] = "./agyis test"
+        test_suite_result["exit_code"] = proc.returncode
+        test_suite_result["benchmark_latency_s"] = round(elapsed, 4)
+
+        combined_out = proc.stderr + "\n" + proc.stdout
+        m = re.search(r"Ran (\d+) tests", combined_out)
+        total = int(m.group(1)) if m else 0
+        test_suite_result["total_tests"] = total
+
+        if proc.returncode == 0:
+            test_suite_result["passed_tests"] = total
+            test_suite_result["failed_tests"] = 0
+        else:
+            mf = re.search(r"failures=(\d+)", combined_out)
+            me = re.search(r"errors=(\d+)", combined_out)
+            f_count = int(mf.group(1)) if mf else 0
+            e_count = int(me.group(1)) if me else 0
+            fail_total = (f_count + e_count) or 1
+            test_suite_result["failed_tests"] = fail_total
+            test_suite_result["passed_tests"] = max(0, total - fail_total)
+
+    aff_failed = False
+    aff_result: dict[str, Any] = {
+        "status": "PASS",
+        "score": 100.0,
+        "scanned_files": 0,
+        "scanned_assets": 0,
+        "defects_count": 0,
+        "benchmark_latency_s": 0.0,
+    }
+    try:
+        from harness.runtime.aff import audit_architectural_fitness
+        aff_report = audit_architectural_fitness(workspace_root=cwd)
+        all_aff_defects = (
+            aff_report.boundary_defects + aff_report.cycle_defects + aff_report.smell_defects
+        )
+        has_crit_or_major = any(d.severity in ("CRITICAL", "MAJOR") for d in all_aff_defects)
+        aff_failed = (aff_report.status == "FAIL" or has_crit_or_major)
+        aff_result = {
+            "status": aff_report.status,
+            "score": round(aff_report.score, 2),
+            "scanned_files": aff_report.scanned_files_count,
+            "scanned_assets": aff_report.scanned_assets_count,
+            "defects_count": len(all_aff_defects),
+            "benchmark_latency_s": round(aff_report.benchmark_latency_s, 4),
+        }
+    except Exception as exc:
+        aff_failed = True
+        aff_result = {
+            "status": "ERROR",
+            "score": 0.0,
+            "scanned_files": 0,
+            "scanned_assets": 0,
+            "defects_count": 1,
+            "benchmark_latency_s": 0.0,
+            "error": str(exc),
+        }
+        sys.stderr.write(theme.badge("WARN", f"AFF audit error: {exc}", stream=sys.stderr) + "\n")
+
+    doctor_result = {"ok_count": 0, "missing_count": 0, "outdated_count": 0}
+    try:
+        from harness.runtime.doctor import audit_environment
+        doc_res = audit_environment(workspace_root=cwd)
+        doc_summary = doc_res.get("summary", {})
+        doctor_result = {
+            "ok_count": doc_summary.get("ok", 0),
+            "missing_count": doc_summary.get("missing", 0),
+            "outdated_count": doc_summary.get("outdated", 0),
+        }
+    except Exception as exc:
+        sys.stderr.write(theme.badge("WARN", f"Doctor audit warning: {exc}", stream=sys.stderr) + "\n")
+
+    if (not skip_tests and (test_suite_result["exit_code"] != 0 or test_suite_result["total_tests"] <= 0)) or aff_failed:
+        if verdict_str.upper() in ("VICTORY CONFIRMED", "PASS"):
+            verdict_str = "REJECTED"
+    elif skip_tests and verdict_str.upper() in ("VICTORY CONFIRMED", "PASS", "PROVISIONAL"):
+        # Never certify victory when tests were skipped (PSL-INV-001)
+        verdict_str = "PROVISIONAL"
+
+    head_sha, tree_hash = _resolve_git_commit_binding(cwd)
+    verdict_obj = generate_audit_verdict(
+        workspace_dir=cwd,
+        task_id=task_id,
+        verdict=verdict_str,
+        test_suite_result=test_suite_result,
+        doctor_result=doctor_result,
+        aff_result=aff_result,
+        auditor_role="auditor",
+        head_sha=head_sha,
+        tree_hash=tree_hash,
+    )
+
+    if as_json:
+        print(json.dumps(verdict_obj.to_dict(), indent=2))
+    else:
+        print(theme.banner(f"Agyis Victory Auditor Certification ({verdict_obj.protocol_version})"))
+        print(f"Task ID:        {verdict_obj.task_id}")
+        print(f"Verdict:        {verdict_obj.verdict}")
+        print(f"Auditor:        {verdict_obj.auditor_role}")
+        print(f"Timestamp:      {verdict_obj.timestamp}")
+        if verdict_obj.head_sha:
+            print(f"Commit:         {verdict_obj.head_sha[:12]} (tree {str(verdict_obj.tree_hash or '')[:12]})")
+        print(f"Artifact:       {verdict_obj.path}")
+        print(theme.rule())
+        print(
+            f"Test Suite:     {test_suite_result['passed_tests']}/{test_suite_result['total_tests']} passed "
+            f"(latency: {test_suite_result['benchmark_latency_s']}s, exit code: {test_suite_result['exit_code']})"
+        )
+        print(
+            f"AFF Audit:      {aff_result['status']} ({aff_result['score']:.1f}/100, "
+            f"{aff_result['defects_count']} defects, {aff_result['benchmark_latency_s']}s)"
+        )
+        print(
+            f"Doctor Audit:   {doctor_result['ok_count']} ok, "
+            f"{doctor_result['missing_count']} missing, {doctor_result['outdated_count']} outdated"
+        )
+        print(theme.rule("━"))
+
+    certified = (
+        not skip_tests
+        and verdict_obj.verdict.upper() in ("VICTORY CONFIRMED", "PASS")
+        and test_suite_result["exit_code"] == 0
+        and test_suite_result["total_tests"] > 0
+        and not aff_failed
+    )
+    return 0 if certified else 1
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Dispatches portable audit subcommands."""
     sub = getattr(args, "stage", None) or "aff"
@@ -78,156 +233,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
             print_integrity_summary(result, db_path)
         return 0
     elif sub == "certify":
-        from harness.subagents.verdict import generate_audit_verdict
-        import re
-        import subprocess
-        import time
-
-        cwd = Path(getattr(args, "workspace", None) or Path.cwd()).resolve()
-        task_id = getattr(args, "task_id", "DEFAULT") or "DEFAULT"
-        verdict_str = getattr(args, "verdict", "VICTORY CONFIRMED") or "VICTORY CONFIRMED"
-        skip_tests = getattr(args, "skip_tests", False)
-        as_json = getattr(args, "json", False)
-
-        test_suite_result = {
-            "command": "./agyis test",
-            "exit_code": 0,
-            "total_tests": 0,
-            "passed_tests": 0,
-            "failed_tests": 0,
-            "benchmark_latency_s": 0.0,
-        }
-
-        if not skip_tests:
-            start_t = time.perf_counter()
-            test_cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
-            proc = subprocess.run(test_cmd, capture_output=True, text=True, cwd=str(cwd))
-            elapsed = time.perf_counter() - start_t
-            test_suite_result["command"] = "./agyis test"
-            test_suite_result["exit_code"] = proc.returncode
-            test_suite_result["benchmark_latency_s"] = round(elapsed, 4)
-
-            combined_out = proc.stderr + "\n" + proc.stdout
-            m = re.search(r"Ran (\d+) tests", combined_out)
-            total = int(m.group(1)) if m else 0
-            test_suite_result["total_tests"] = total
-
-            if proc.returncode == 0:
-                test_suite_result["passed_tests"] = total
-                test_suite_result["failed_tests"] = 0
-            else:
-                mf = re.search(r"failures=(\d+)", combined_out)
-                me = re.search(r"errors=(\d+)", combined_out)
-                f_count = int(mf.group(1)) if mf else 0
-                e_count = int(me.group(1)) if me else 0
-                fail_total = f_count + e_count
-                if fail_total == 0:
-                    fail_total = 1
-                test_suite_result["failed_tests"] = fail_total
-                test_suite_result["passed_tests"] = max(0, total - fail_total)
-
-        # Architectural Fitness Function (AFF) audit
-        aff_failed = False
-        aff_result = {
-            "status": "PASS",
-            "score": 100.0,
-            "scanned_files": 0,
-            "scanned_assets": 0,
-            "defects_count": 0,
-            "benchmark_latency_s": 0.0,
-        }
-        try:
-            from harness.runtime.aff import audit_architectural_fitness
-            aff_report = audit_architectural_fitness(workspace_root=cwd)
-            all_aff_defects = (
-                aff_report.boundary_defects + aff_report.cycle_defects + aff_report.smell_defects
-            )
-            has_crit_or_major = any(d.severity in ("CRITICAL", "MAJOR") for d in all_aff_defects)
-            aff_failed = (aff_report.status == "FAIL" or has_crit_or_major)
-            aff_result = {
-                "status": aff_report.status,
-                "score": round(aff_report.score, 2),
-                "scanned_files": aff_report.scanned_files_count,
-                "scanned_assets": aff_report.scanned_assets_count,
-                "defects_count": len(all_aff_defects),
-                "benchmark_latency_s": round(aff_report.benchmark_latency_s, 4),
-            }
-        except Exception as exc:
-            aff_failed = True
-            aff_result = {
-                "status": "ERROR",
-                "score": 0.0,
-                "scanned_files": 0,
-                "scanned_assets": 0,
-                "defects_count": 1,
-                "benchmark_latency_s": 0.0,
-                "error": str(exc),
-            }
-            sys.stderr.write(theme.badge("WARN", f"AFF audit error: {exc}", stream=sys.stderr) + "\n")
-
-        # Doctor audit
-        doctor_result = {"ok_count": 0, "missing_count": 0, "outdated_count": 0}
-        try:
-            from harness.runtime.doctor import audit_environment
-            doc_res = audit_environment(workspace_root=cwd)
-            doc_summary = doc_res.get("summary", {})
-            doctor_result = {
-                "ok_count": doc_summary.get("ok", 0),
-                "missing_count": doc_summary.get("missing", 0),
-                "outdated_count": doc_summary.get("outdated", 0),
-            }
-        except Exception as exc:
-            sys.stderr.write(theme.badge("WARN", f"Doctor audit warning: {exc}", stream=sys.stderr) + "\n")
-
-        if (not skip_tests and (test_suite_result["exit_code"] != 0 or test_suite_result["total_tests"] <= 0)) or aff_failed:
-            if verdict_str.upper() in ("VICTORY CONFIRMED", "PASS"):
-                verdict_str = "REJECTED"
-        elif skip_tests and verdict_str.upper() in ("VICTORY CONFIRMED", "PASS", "PROVISIONAL"):
-            # Never certify victory when tests were skipped (PSL-INV-001)
-            verdict_str = "PROVISIONAL"
-
-        verdict_obj = generate_audit_verdict(
-            workspace_dir=cwd,
-            task_id=task_id,
-            verdict=verdict_str,
-            test_suite_result=test_suite_result,
-            doctor_result=doctor_result,
-            aff_result=aff_result,
-            auditor_role="auditor",
-        )
-
-        if as_json:
-            print(json.dumps(verdict_obj.to_dict(), indent=2))
-        else:
-            print(theme.banner(f"Agyis Victory Auditor Certification ({verdict_obj.protocol_version})"))
-            print(f"Task ID:        {verdict_obj.task_id}")
-            print(f"Verdict:        {verdict_obj.verdict}")
-            print(f"Auditor:        {verdict_obj.auditor_role}")
-            print(f"Timestamp:      {verdict_obj.timestamp}")
-            print(f"Artifact:       {verdict_obj.path}")
-            print(theme.rule())
-            print(
-                f"Test Suite:     {test_suite_result['passed_tests']}/{test_suite_result['total_tests']} passed "
-                f"(latency: {test_suite_result['benchmark_latency_s']}s, exit code: {test_suite_result['exit_code']})"
-            )
-            print(
-                f"AFF Audit:      {aff_result['status']} ({aff_result['score']:.1f}/100, "
-                f"{aff_result['defects_count']} defects, {aff_result['benchmark_latency_s']}s)"
-            )
-            print(
-                f"Doctor Audit:   {doctor_result['ok_count']} ok, "
-                f"{doctor_result['missing_count']} missing, {doctor_result['outdated_count']} outdated"
-            )
-            print(theme.rule("━"))
-
-        certified = (
-            not skip_tests
-            and verdict_obj.verdict.upper() in ("VICTORY CONFIRMED", "PASS")
-            and test_suite_result["exit_code"] == 0
-            and test_suite_result["total_tests"] > 0
-            and not aff_failed
-        )
-        return 0 if certified else 1
+        return _cmd_audit_certify(args)
 
     elif sub == "verdict":
         from harness.subagents.verdict import validate_audit_verdict

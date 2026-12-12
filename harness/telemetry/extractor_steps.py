@@ -9,6 +9,7 @@ Step/turn/intervention projection and upsert helpers for telemetry extraction (A
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -50,7 +51,21 @@ _RE_CLEAN_PROMPT = re.compile(
 _RE_CREATED_AT = re.compile(r"Created At:\s*([^\n\r]+)")
 _RE_COMPLETED_AT = re.compile(r"Completed At:\s*([^\n\r]+)")
 _RE_EXIT_CODE = re.compile(r"(?:failed with exit code:|exited with code)\s*(\d+)", re.IGNORECASE)
-_PATH_ARG_KEYS = ("Path", "TargetFile", "AbsolutePath", "FilePath", "Target", "SearchPath", "DirectoryPath")
+_PATH_ARG_KEYS = (
+    "Path", "TargetFile", "AbsolutePath", "FilePath", "file_path", "path",
+    "SearchPath", "DirectoryPath", "SearchDirectory", "Target",
+)
+_READ_TOOL_NAMES = frozenset({"read_file", "view_file", "view_file_outline", "view_code_item"})
+_EDIT_TOOL_NAMES = frozenset({
+    "edit_file", "replace_file_content", "multi_replace_file_content",
+    "write_file", "write_to_file",
+})
+_EDIT_PAYLOAD_KEYS = (
+    "StartLine", "start_line", "EndLine", "end_line",
+    "Target", "TargetContent", "Replacement", "ReplacementContent",
+    "Edits", "ReplacementChunks", "CodeContent", "Content",
+    "Overwrite", "Append", "AllowMultiple",
+)
 
 
 def _extract_step_model(step: Dict[str, Any]) -> Optional[str]:
@@ -112,6 +127,37 @@ def _detect_content_model(s_type: str, content_str: str) -> Optional[str]:
     return m_id.group(1).strip() if m_id else None
 
 
+def _build_tool_args_signature(
+    t_name: str,
+    t_args: Any,
+    target_path: Optional[Any],
+    cmd_line: Optional[Any],
+) -> str:
+    """Builds a distinguishing argument signature so paginated reads and multi-hunk edits are distinct."""
+    if not isinstance(t_args, dict):
+        return str(target_path or cmd_line or t_args)
+    if t_name in _READ_TOOL_NAMES:
+        start = t_args.get("StartLine", t_args.get("start_line"))
+        end = t_args.get("EndLine", t_args.get("end_line"))
+        offset = t_args.get("ByteOffset", t_args.get("byte_offset", t_args.get("ItemOffset")))
+        node = t_args.get("NodePaths", t_args.get("ItemPath"))
+        sig = f"{target_path}|L{start}:{end}|B{offset}"
+        return f"{sig}|N{node}" if node is not None else sig
+    if t_name in _EDIT_TOOL_NAMES:
+        edit_payload = {k: t_args[k] for k in _EDIT_PAYLOAD_KEYS if k in t_args}
+        if edit_payload:
+            canonical = json.dumps(edit_payload, sort_keys=True, default=str)
+            digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+            return f"{target_path}|H{digest}"
+        return str(target_path or json.dumps(t_args, sort_keys=True, default=str))
+    if cmd_line is not None:
+        cwd = t_args.get("Cwd") or t_args.get("cwd")
+        return f"{cmd_line}|CWD={cwd}" if cwd else str(cmd_line)
+    canonical = json.dumps(t_args, sort_keys=True, default=str)
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+    return f"{target_path}|H{digest}" if target_path else f"H{digest}"
+
+
 def _project_step_tools(raw_tools: Any) -> Tuple[int, Optional[List[Tuple[Any, ...]]]]:
     """Projects raw tool_calls list into compact tuples for downstream extraction."""
     if not isinstance(raw_tools, list):
@@ -136,7 +182,8 @@ def _project_step_tools(raw_tools: Any) -> Tuple[int, Optional[List[Tuple[Any, .
         target_path = next((t_args.get(k) for k in _PATH_ARG_KEYS if t_args.get(k)), None) if is_dict_args else None
         cmd_line = t_args.get("CommandLine") if is_dict_args else None
         args_json = json.dumps(t_args) if is_dict_args else str(t_args)
-        projected_tools.append((t_name, target_path, cmd_line, str(target_path or cmd_line or t_args), args_json, str(t_args)[:250]))
+        sig_val = _build_tool_args_signature(t_name, t_args, target_path, cmd_line)
+        projected_tools.append((t_name, target_path, cmd_line, sig_val, args_json, str(t_args)[:250]))
     return tool_count, projected_tools
 
 
@@ -287,9 +334,17 @@ def extract_tool_call_from_step(
     last_tool_sig: Optional[Tuple[Any, Any]],
     repeated_tool_count: int,
     classify_cmd_fn: Callable[[Optional[str]], Optional[str]],
+    fail_tracker: Optional[Dict[Tuple[Any, Any], int]] = None,
 ) -> Tuple[Dict[str, Any], Tuple[Any, Any], int, bool, bool, str, str]:
     """Builds a tool_call row and updates loop/error tracking state."""
     t_name, target_path, cmd_line, sig_val, args_json, args_snippet = tool_tuple
+    res_idx = (s_idx + 1 + tool_offset) if isinstance(s_idx, int) else None
+    res_meta = res_by_idx.get(res_idx) if res_idx is not None else None
+    (
+        t_status, exit_code, err_snippet, started_at, completed_at,
+        tool_duration, res_content_len, res_output_lines, is_trunc, had_error,
+    ) = _resolve_tool_result_meta(res_meta)
+
     tool_sig = (t_name, sig_val)
     is_loop = 0
     if tool_sig == last_tool_sig:
@@ -298,12 +353,16 @@ def extract_tool_call_from_step(
     else:
         last_tool_sig, repeated_tool_count = tool_sig, 1
 
-    res_idx = (s_idx + 1 + tool_offset) if isinstance(s_idx, int) else None
-    res_meta = res_by_idx.get(res_idx) if res_idx is not None else None
-    (
-        t_status, exit_code, err_snippet, started_at, completed_at,
-        tool_duration, res_content_len, res_output_lines, is_trunc, had_error,
-    ) = _resolve_tool_result_meta(res_meta)
+    if fail_tracker is not None:
+        fail_res = (t_name, target_path or cmd_line or sig_val)
+        if t_status != "SUCCESS":
+            if len(fail_tracker) >= 64 and fail_res not in fail_tracker:
+                fail_tracker.pop(next(iter(fail_tracker)))
+            fail_tracker[fail_res] = fail_tracker.get(fail_res, 0) + 1
+            if fail_tracker[fail_res] >= 2:
+                is_loop = 1
+        else:
+            fail_tracker.pop(fail_res, None)
 
     if t_status in ("FAILED", "ERROR"):
         recent_failed, recent_name, recent_err = True, t_name, err_snippet

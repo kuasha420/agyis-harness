@@ -19,7 +19,7 @@ import sqlite3
 import sys
 from typing import Optional
 
-from harness.hooks.fence_state import get_brain_dir, save_state
+from harness.hooks.fence_state import get_brain_dir, reconcile_clean_git_state, save_state
 from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_advisory
 from harness.subagents.liveness import TEAMWORK_IGNORED_DIRS
 from harness.trajectory.transcript_reader import (
@@ -152,6 +152,96 @@ def _has_crosstalk_handoff(
     return False
 
 
+_SWARM_PLAN_DISPATCH_KEYS: tuple[str, ...] = (
+    "workers",
+    "members",
+    "agents",
+    "nodes",
+    "tasks",
+    "threads",
+)
+
+
+def _has_native_plan_dispatch(eff_brain: Optional[Path], eff_cid: str) -> bool:
+    """Returns True when native swarm plan.json lists active workers, tasks, or threads."""
+    if eff_brain is None:
+        return False
+    plan_path = eff_brain / eff_cid / ".system_generated" / "swarm" / "plan.json"
+    if not plan_path.is_file():
+        return False
+    try:
+        plan_data = json.loads(plan_path.read_text(encoding="utf-8", errors="replace"))
+        if isinstance(plan_data, dict):
+            for key in _SWARM_PLAN_DISPATCH_KEYS:
+                items = plan_data.get(key)
+                if isinstance(items, (list, dict)) and len(items) > 0:
+                    return True
+    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+        pass
+    return False
+
+
+def _has_native_transcript_dispatch(eff_brain: Optional[Path], eff_cid: str) -> bool:
+    """Returns True when transcript steps contain subagent/swarm/workflow dispatch calls."""
+    if eff_brain is None:
+        return False
+    t_path, resolved_id = find_transcript_path(eff_cid, brain_dir=eff_brain)
+    if t_path is None:
+        return False
+    steps, _, _ = load_transcript_steps(t_path)
+    if extract_spawned_subagents(steps, parent_cid=resolved_id):
+        return True
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        raw_tcs = step.get("tool_calls") or step.get("toolCalls") or []
+        if not isinstance(raw_tcs, list):
+            continue
+        for tc in raw_tcs:
+            if not isinstance(tc, dict):
+                continue
+            t_name = str(tc.get("name") or "").strip()
+            if t_name in ("invoke_subagent", "run_workflow"):
+                return True
+            t_args = tc.get("args") or tc.get("arguments") or {}
+            if isinstance(t_args, str):
+                try:
+                    t_args = json.loads(t_args)
+                except (json.JSONDecodeError, ValueError, TypeError):
+                    t_args = {}
+            if not isinstance(t_args, dict):
+                continue
+            action_val = str(t_args.get("action") or t_args.get("Action") or "").strip().lower()
+            if t_name in ("swarm", "swarm_manage") and action_val == "add":
+                return True
+            if t_name == "manage_subagents" and action_val in ("spawn", "create", "start", "add", "launch"):
+                return True
+    return False
+
+
+def _has_native_db_dispatch(eff_app: Optional[Path], eff_cid: str) -> bool:
+    """Returns True when conversation_summaries.db records a child conversation for eff_cid."""
+    if eff_app is None:
+        return False
+    summaries_db = eff_app / "conversation_summaries.db"
+    if not summaries_db.is_file():
+        return False
+    try:
+        from harness.utils.sqlite import open_readonly_sqlite
+
+        conn = open_readonly_sqlite(summaries_db, timeout=0.2)
+        try:
+            cur = conn.execute(
+                "SELECT 1 FROM conversation_summaries WHERE parent_conversation_id = ? LIMIT 1",
+                (eff_cid,),
+            )
+            return cur.fetchone() is not None
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+
+
 def _classify_dispatched_subagents(
     effective_cwd: Path | str,
     payload: Optional[dict],
@@ -191,72 +281,12 @@ def _classify_dispatched_subagents(
     if eff_brain is None and eff_app is None:
         return "none"
 
-    # a. Native swarm plan.json
-    if eff_brain is not None:
-        plan_path = eff_brain / eff_cid / ".system_generated" / "swarm" / "plan.json"
-        if plan_path.is_file():
-            try:
-                plan_data = json.loads(plan_path.read_text(encoding="utf-8", errors="replace"))
-                if isinstance(plan_data, dict):
-                    for key in ("workers", "members", "agents", "nodes"):
-                        items = plan_data.get(key)
-                        if isinstance(items, (list, dict)) and len(items) > 0:
-                            return "native"
-            except (OSError, json.JSONDecodeError, ValueError, TypeError):
-                pass
-
-        # b. Native transcript inspection (invoke_subagent / run_workflow / swarm add / manage_subagents spawn)
-        t_path, resolved_id = find_transcript_path(eff_cid, brain_dir=eff_brain)
-        if t_path is not None:
-            steps, _, _ = load_transcript_steps(t_path)
-            if extract_spawned_subagents(steps, parent_cid=resolved_id):
-                return "native"
-            for step in steps:
-                if not isinstance(step, dict):
-                    continue
-                raw_tcs = step.get("tool_calls") or step.get("toolCalls") or []
-                if not isinstance(raw_tcs, list):
-                    continue
-                for tc in raw_tcs:
-                    if not isinstance(tc, dict):
-                        continue
-                    t_name = str(tc.get("name") or "").strip()
-                    if t_name in ("invoke_subagent", "run_workflow"):
-                        return "native"
-                    t_args = tc.get("args") or tc.get("arguments") or {}
-                    if isinstance(t_args, str):
-                        try:
-                            t_args = json.loads(t_args)
-                        except (json.JSONDecodeError, ValueError, TypeError):
-                            t_args = {}
-                    if not isinstance(t_args, dict):
-                        continue
-                    action_val = str(t_args.get("action") or t_args.get("Action") or "").strip().lower()
-                    if t_name in ("swarm", "swarm_manage") and action_val == "add":
-                        return "native"
-                    if t_name == "manage_subagents" and action_val in ("spawn", "create", "start", "add", "launch"):
-                        return "native"
-
-    # c. Read-only conversation_summaries.db check (0.2s timeout)
-    if eff_app is not None:
-        summaries_db = eff_app / "conversation_summaries.db"
-        if summaries_db.is_file():
-            try:
-                from harness.utils.sqlite import open_readonly_sqlite
-
-                conn = open_readonly_sqlite(summaries_db, timeout=0.2)
-                try:
-                    cur = conn.execute(
-                        "SELECT 1 FROM conversation_summaries WHERE parent_conversation_id = ? LIMIT 1",
-                        (eff_cid,),
-                    )
-                    if cur.fetchone() is not None:
-                        return "native"
-                finally:
-                    conn.close()
-            except sqlite3.Error:
-                pass
-
+    if _has_native_plan_dispatch(eff_brain, eff_cid):
+        return "native"
+    if _has_native_transcript_dispatch(eff_brain, eff_cid):
+        return "native"
+    if _has_native_db_dispatch(eff_app, eff_cid):
+        return "native"
     return "none"
 
 
@@ -289,6 +319,8 @@ def _evaluate_orchestrator_stop(
     ws_path = Path(effective_cwd)
     if is_pause_gate_active(ws_path):
         return {"decision": "allow"}
+
+    reconcile_clean_git_state(state, ws_path, conv_id=conv_id, state_dir=state_dir)
 
     if not state.get("code_dirty") and not state.get("spec_dirty") and _has_crosstalk_handoff(ws_path, conv_id=conv_id):
         return {"decision": "allow"}

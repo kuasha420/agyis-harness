@@ -18,6 +18,7 @@ import re
 import sys
 from typing import List, Optional
 
+from harness.discovery import is_git_repo
 from harness.hooks.fence_classifiers import (
     DECLARATIVE_SPEC_EXTENSIONS,
     TIER_RANKS,
@@ -25,6 +26,7 @@ from harness.hooks.fence_classifiers import (
     is_code_file,
     is_ephemeral_scratch_path,
 )
+from harness.utils.git import run_git_stdout
 from harness.utils.state import get_state_dir
 
 _ORIG_GET_STATE_DIR = get_state_dir
@@ -378,8 +380,9 @@ def record_verification(
                 state["verified_tier"] = "mutation"
         else:
             state["verified_tier"] = tier
-        if state.get("verified_tier") in ("pkg", "full") and state.get("mutation_verified", False):  # agyis: no-mutant mutation_verified requirement
-            state["session_modified_files"] = []
+        if state.get("verified_tier") in ("pkg", "full") and state.get("session_modified_files"):  # agyis: no-mutant pkg/full tier check
+            if state.get("mutation_verified", False) or _is_git_clean_on_head(state.get("cwd"))[0]:  # agyis: no-mutant mutation_verified or clean HEAD check
+                state["session_modified_files"] = []
         save_state(state, conv_id=conv_id, state_dir=state_dir)
     else:
         if tier == "spec":
@@ -460,6 +463,96 @@ def clear_spec_dirty(
     if not seen_target:
         target_state = _clear_single_spec_dirty(conv_id=conv_id, state_dir=target_dir)
     return target_state or load_state(conv_id=conv_id, state_dir=state_dir)
+
+
+def _is_git_clean_on_head(cwd: Path | str | None) -> tuple[bool, bool]:
+    """Returns (code_clean_on_head, spec_clean_on_head) via a single git status probe."""
+    if not cwd:
+        return False, False
+    target = Path(cwd)
+    if not is_git_repo(target):
+        return False, False
+    status_out = run_git_stdout(["status", "--porcelain=v1", "--branch", "-uall"], cwd=target, strip=False)
+    if status_out is None:
+        return False, False
+    lines = status_out.splitlines()
+    if not lines:
+        return False, False
+    branch_hdr = lines[0]
+    if branch_hdr.startswith("## No commits yet on ") or branch_hdr.startswith("## Initial commit on "):
+        return False, False
+
+    code_clean = True
+    spec_clean = True
+    for raw_line in lines[1:]:
+        if not raw_line.strip():
+            continue
+        path_part = raw_line[3:].strip().strip('"')
+        if "->" in path_part:
+            path_part = path_part.split("->")[-1].strip().strip('"')
+        if is_ephemeral_scratch_path(path_part, cwd=target):
+            continue
+        if is_cleanroom_contract_file(path_part):
+            spec_clean = False
+            if Path(path_part).suffix.lower() not in DECLARATIVE_SPEC_EXTENSIONS:
+                code_clean = False
+        elif is_code_file(path_part):
+            code_clean = False
+        if not code_clean and not spec_clean:
+            break
+    return code_clean, spec_clean
+
+
+def reconcile_clean_git_state(
+    state: dict,
+    cwd: Path | str | None,
+    *,
+    conv_id: Optional[str] = None,
+    state_dir: Path | None = None,
+) -> bool:
+    """Clears stale dirty flags and session_modified_files when git working tree is clean on HEAD."""
+    if not (state.get("code_dirty") or state.get("spec_dirty") or state.get("session_modified_files")):
+        return False
+    code_clean, spec_clean = _is_git_clean_on_head(cwd)
+    if not code_clean and not spec_clean:
+        return False
+
+    changed = False
+    if code_clean:
+        for flag in ("code_dirty",):
+            if state.get(flag):
+                state[flag] = False
+                changed = True
+        if state.get("session_modified_files"):
+            state["session_modified_files"] = []
+            changed = True
+        if not spec_clean:
+            for list_key in ("last_modified_files", "turn_modified_files"):
+                orig = state.get(list_key, [])
+                filtered = [f for f in orig if is_cleanroom_contract_file(f)]
+                if len(filtered) != len(orig):
+                    state[list_key] = filtered
+                    changed = True
+            if not state.get("turn_modified_files") and state.get("turn_mutated"):
+                state["turn_mutated"] = False
+                changed = True
+
+    if code_clean and spec_clean:
+        for flag in ("spec_dirty", "turn_mutated"):
+            if state.get(flag):
+                state[flag] = False
+                changed = True
+        for list_key in ("last_modified_files", "turn_modified_files"):
+            if state.get(list_key):
+                state[list_key] = []
+                changed = True
+        if state.get("block_count"):
+            state["block_count"] = 0
+            changed = True
+
+    if changed and conv_id:
+        save_state(state, conv_id=conv_id, state_dir=state_dir)
+    return changed
 
 
 def reset_state(

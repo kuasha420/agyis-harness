@@ -186,47 +186,56 @@ def _normalize_pep440_version(ver: str) -> str:
     return s
 
 
-def _check_manifests(root: Path, mismatches: List[str]) -> Dict[str, Optional[str]]:
-    """Verify pyproject.toml agrees with plugin.json, harness/__init__.py, package.json, uv.lock, and og-overlay.svg."""
+def _read_pyproject_meta(root: Path) -> Tuple[Optional[str], str]:
+    """Read project version and name from pyproject.toml."""
     py_ver: Optional[str] = None
     py_name: str = "agyis-harness"
-    plugin_ver: Optional[str] = None
-    harness_init_ver: Optional[str] = None
-    package_json_ver: Optional[str] = None
-    uv_lock_ver: Optional[str] = None
-    og_overlay_ver: Optional[str] = None
-
     py_file = root / "pyproject.toml"
-    if py_file.is_file():
-        py_raw = py_file.read_text(encoding="utf-8", errors="replace")
-        try:
-            py_doc = tomllib.loads(py_raw)
-            proj = py_doc.get("project") if isinstance(py_doc, dict) else None
-            if isinstance(proj, dict):
-                if isinstance(proj.get("version"), str) and proj["version"].strip():
-                    py_ver = proj["version"].strip()
-                if isinstance(proj.get("name"), str) and proj["name"].strip():
-                    py_name = proj["name"].strip()
-        except (tomllib.TOMLDecodeError, ValueError):
-            m = re.search(r'^version\s*=\s*"([^"]+)"', py_raw, re.M)
-            if m:
-                py_ver = m.group(1).strip()
+    if not py_file.is_file():
+        return py_ver, py_name
+    py_raw = py_file.read_text(encoding="utf-8", errors="replace")
+    try:
+        py_doc = tomllib.loads(py_raw)
+        proj = py_doc.get("project") if isinstance(py_doc, dict) else None
+        if isinstance(proj, dict):
+            if isinstance(proj.get("version"), str) and proj["version"].strip():
+                py_ver = proj["version"].strip()
+            if isinstance(proj.get("name"), str) and proj["name"].strip():
+                py_name = proj["name"].strip()
+    except (tomllib.TOMLDecodeError, ValueError):
+        m = re.search(r'^version\s*=\s*"([^"]+)"', py_raw, re.M)
+        if m:
+            py_ver = m.group(1).strip()
+    return py_ver, py_name
 
+
+def _check_plugin_manifests(root: Path, py_ver: Optional[str], mismatches: List[str]) -> Optional[str]:
+    """Verify plugin.json variants match pyproject.toml version."""
+    plugin_ver: Optional[str] = None
     for cand_rel in ("plugin.json", ".agents/plugin.json", ".claude-plugin/plugin.json"):
         p_file = root / cand_rel
-        if p_file.is_file():
-            try:
-                pdata = json.loads(p_file.read_text(encoding="utf-8"))
-                ver = str(pdata.get("version") or "").strip() if isinstance(pdata, dict) else ""
-                if cand_rel == "plugin.json":
-                    plugin_ver = ver or None
-                if py_ver and ver and ver != py_ver:
-                    mismatches.append(f"Manifest version mismatch: pyproject.toml={py_ver} != {cand_rel}={ver}")
-            except (OSError, json.JSONDecodeError, ValueError) as exc:
-                mismatches.append(f"Malformed manifest {cand_rel}: {exc}")
-
+        if not p_file.is_file():
+            continue
+        try:
+            pdata = json.loads(p_file.read_text(encoding="utf-8"))
+            ver = str(pdata.get("version") or "").strip() if isinstance(pdata, dict) else ""
+            if cand_rel == "plugin.json":
+                plugin_ver = ver or None
+            if py_ver and ver and ver != py_ver:
+                mismatches.append(f"Manifest version mismatch: pyproject.toml={py_ver} != {cand_rel}={ver}")
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            mismatches.append(f"Malformed manifest {cand_rel}: {exc}")
     if py_ver and not plugin_ver and (root / "plugin.json").is_file():
         mismatches.append("Missing version field in plugin.json")
+    return plugin_ver
+
+
+def _check_init_and_package_json(
+    root: Path, py_ver: Optional[str], mismatches: List[str]
+) -> Tuple[Optional[str], Optional[str]]:
+    """Verify harness/__init__.py and package.json versions match pyproject.toml."""
+    harness_init_ver: Optional[str] = None
+    package_json_ver: Optional[str] = None
 
     init_file = root / "harness" / "__init__.py"
     if init_file.is_file():
@@ -253,6 +262,16 @@ def _check_manifests(root: Path, mismatches: List[str]) -> Dict[str, Optional[st
                 mismatches.append("Missing version field in package.json")
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             mismatches.append(f"Malformed manifest package.json: {exc}")
+
+    return harness_init_ver, package_json_ver
+
+
+def _check_uv_lock_and_og_svg(
+    root: Path, py_ver: Optional[str], py_name: str, mismatches: List[str]
+) -> Tuple[Optional[str], Optional[str]]:
+    """Verify uv.lock package version and og-overlay.svg banner match pyproject.toml."""
+    uv_lock_ver: Optional[str] = None
+    og_overlay_ver: Optional[str] = None
 
     uv_lock_file = root / "uv.lock"
     if uv_lock_file.is_file():
@@ -285,6 +304,16 @@ def _check_manifests(root: Path, mismatches: List[str]) -> Dict[str, Optional[st
                 )
         elif py_ver:
             mismatches.append("Missing 'Version <semver>' text in website/brand/svg/og-overlay.svg")
+
+    return uv_lock_ver, og_overlay_ver
+
+
+def _check_manifests(root: Path, mismatches: List[str]) -> Dict[str, Optional[str]]:
+    """Verify pyproject.toml agrees with plugin.json, harness/__init__.py, package.json, uv.lock, and og-overlay.svg."""
+    py_ver, py_name = _read_pyproject_meta(root)
+    plugin_ver = _check_plugin_manifests(root, py_ver, mismatches)
+    harness_init_ver, package_json_ver = _check_init_and_package_json(root, py_ver, mismatches)
+    uv_lock_ver, og_overlay_ver = _check_uv_lock_and_og_svg(root, py_ver, py_name, mismatches)
 
     return {
         "pyproject_version": py_ver,
@@ -332,35 +361,41 @@ def _check_tool_registry(root: Path, mismatches: List[str]) -> Dict[str, int]:
     return counts
 
 
-def _check_test_and_empirical_parity(
+def _check_doc_test_parity(
     root: Path,
     live_tests: int,
     live_modules: int,
-    surface: Dict[str, int],
-    include_site: bool,
+    py_ver: Optional[str],
     mismatches: List[str],
-    py_ver: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Verify SSOT docs against live test counts and Gate 0 empirical telemetry JSON bundles."""
-    if live_tests > 0:
-        for rel_path in _TEST_PARITY_DOCS:
-            fpath = root / rel_path
-            if not fpath.is_file():
+) -> None:
+    """Verify SSOT docs claim the live discovered test and module counts."""
+    if live_tests <= 0:
+        return
+    for rel_path in _TEST_PARITY_DOCS:
+        fpath = root / rel_path
+        if not fpath.is_file():
+            continue
+        for idx, line in enumerate(fpath.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if _is_historical_line(line, py_ver):
                 continue
-            for idx, line in enumerate(fpath.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if _is_historical_line(line, py_ver):
-                    continue
-                for tm in _TOTAL_TEST_RE.finditer(line):
-                    raw_num = (tm.group("badge") or tm.group("bold") or tm.group("count") or "").replace(",", "")
-                    if raw_num.isdigit():
-                        claimed = int(raw_num)
-                        if claimed >= 1500 and claimed != live_tests:
-                            mismatches.append(f"{rel_path}:{idx} claims {claimed:,} tests (live discovered: {live_tests:,})")
-                for mm in _MODULE_COUNT_RE.finditer(line):
-                    raw_mod = (mm.group("mods") or mm.group("tot") or "").strip()
-                    if raw_mod.isdigit() and int(raw_mod) >= 50 and int(raw_mod) != live_modules:
-                        mismatches.append(f"{rel_path}:{idx} claims {raw_mod} test modules (live discovered: {live_modules})")
+            for tm in _TOTAL_TEST_RE.finditer(line):
+                raw_num = (tm.group("badge") or tm.group("bold") or tm.group("count") or "").replace(",", "")
+                if raw_num.isdigit():
+                    claimed = int(raw_num)
+                    if claimed >= 1500 and claimed != live_tests:
+                        mismatches.append(f"{rel_path}:{idx} claims {claimed:,} tests (live discovered: {live_tests:,})")
+            for mm in _MODULE_COUNT_RE.finditer(line):
+                raw_mod = (mm.group("mods") or mm.group("tot") or "").strip()
+                if raw_mod.isdigit() and int(raw_mod) >= 50 and int(raw_mod) != live_modules:
+                    mismatches.append(f"{rel_path}:{idx} claims {raw_mod} test modules (live discovered: {live_modules})")
 
+
+def _check_empirical_json_baselines(
+    root: Path,
+    surface: Dict[str, int],
+    mismatches: List[str],
+) -> Dict[str, Any]:
+    """Verify Gate 0 empirical overview.json and eras.json parity against docs."""
     empirical: Dict[str, Any] = {}
     data_dir = root / "website" / "data"
     overview_file = data_dir / "overview.json"
@@ -384,10 +419,10 @@ def _check_test_and_empirical_parity(
                     sessions_fmt = f"{int(sessions):,}"
                     for rel_doc in ("docs/taxonomy/empirical-baselines.md", "README.md"):
                         df = root / rel_doc
-                        if df.is_file():
-                            dtxt = df.read_text(encoding="utf-8", errors="replace")
-                            if sessions_fmt not in dtxt:
-                                mismatches.append(f"{rel_doc} missing Gate 0 baseline '{sessions_fmt}' sessions from website/data/overview.json")
+                        if df.is_file() and sessions_fmt not in df.read_text(encoding="utf-8", errors="replace"):
+                            mismatches.append(
+                                f"{rel_doc} missing Gate 0 baseline '{sessions_fmt}' sessions from website/data/overview.json"
+                            )
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             mismatches.append(f"Failed parsing website/data/overview.json: {exc}")
 
@@ -399,30 +434,59 @@ def _check_test_and_empirical_parity(
                 empirical["eras_count"] = len(era_list)
                 eb_doc = root / "docs" / "taxonomy" / "empirical-baselines.md"
                 if eb_doc.is_file() and f"{len(era_list)} eras" not in eb_doc.read_text(encoding="utf-8", errors="replace"):
-                    mismatches.append(f"docs/taxonomy/empirical-baselines.md missing '{len(era_list)} eras' baseline from website/data/eras.json")
+                    mismatches.append(
+                        f"docs/taxonomy/empirical-baselines.md missing '{len(era_list)} eras' baseline from website/data/eras.json"
+                    )
         except (OSError, json.JSONDecodeError, ValueError):
             pass
+    return empirical
 
-    if include_site and (root / "website").is_dir():
-        for html_file in sorted((root / "website").rglob("*.html")):
-            rel_html = html_file.relative_to(root).as_posix()
-            htxt = html_file.read_text(encoding="utf-8", errors="replace")
-            for idx, line in enumerate(htxt.splitlines(), 1):
-                if _is_historical_line(line, py_ver):
-                    continue
-                if live_tests > 0:
-                    for tm in _TOTAL_TEST_RE.finditer(line):
-                        raw_num = (tm.group("badge") or tm.group("bold") or tm.group("count") or "").replace(",", "")
-                        if raw_num.isdigit() and int(raw_num) >= 1500 and int(raw_num) != live_tests:
-                            mismatches.append(f"{rel_html}:{idx} claims {int(raw_num):,} tests (live: {live_tests:,})")
-                if py_ver:
-                    for label, pattern in _SITE_RELEASE_VERSION_PATTERNS:
-                        for vm in pattern.finditer(line):
-                            found_ver = vm.group("ver").strip()
-                            if found_ver != py_ver:
-                                mismatches.append(
-                                    f"{rel_html}:{idx} {label} '{found_ver}' != pyproject.toml '{py_ver}'"
-                                )
+
+def _check_site_html_parity(
+    root: Path,
+    live_tests: int,
+    py_ver: Optional[str],
+    mismatches: List[str],
+) -> None:
+    """Verify static website HTML routes match live test count and pyproject.toml version."""
+    site_dir = root / "website"
+    if not site_dir.is_dir():
+        return
+    for html_file in sorted(site_dir.rglob("*.html")):
+        rel_html = html_file.relative_to(root).as_posix()
+        htxt = html_file.read_text(encoding="utf-8", errors="replace")
+        for idx, line in enumerate(htxt.splitlines(), 1):
+            if _is_historical_line(line, py_ver):
+                continue
+            if live_tests > 0:
+                for tm in _TOTAL_TEST_RE.finditer(line):
+                    raw_num = (tm.group("badge") or tm.group("bold") or tm.group("count") or "").replace(",", "")
+                    if raw_num.isdigit() and int(raw_num) >= 1500 and int(raw_num) != live_tests:
+                        mismatches.append(f"{rel_html}:{idx} claims {int(raw_num):,} tests (live: {live_tests:,})")
+            if py_ver:
+                for label, pattern in _SITE_RELEASE_VERSION_PATTERNS:
+                    for vm in pattern.finditer(line):
+                        found_ver = vm.group("ver").strip()
+                        if found_ver != py_ver:
+                            mismatches.append(
+                                f"{rel_html}:{idx} {label} '{found_ver}' != pyproject.toml '{py_ver}'"
+                            )
+
+
+def _check_test_and_empirical_parity(
+    root: Path,
+    live_tests: int,
+    live_modules: int,
+    surface: Dict[str, int],
+    include_site: bool,
+    mismatches: List[str],
+    py_ver: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Verify SSOT docs against live test counts and Gate 0 empirical telemetry JSON bundles."""
+    _check_doc_test_parity(root, live_tests, live_modules, py_ver, mismatches)
+    empirical = _check_empirical_json_baselines(root, surface, mismatches)
+    if include_site:
+        _check_site_html_parity(root, live_tests, py_ver, mismatches)
     return empirical
 
 

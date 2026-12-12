@@ -175,11 +175,22 @@ def classify_test_tier(command: str) -> str:
     return "full"
 
 
+_AMBIENT_TS_DECLARATION_SUFFIXES: tuple[str, ...] = (".d.ts", ".d.mts", ".d.cts")
+_QUOTED_SHELL_ARG_RE = re.compile(r"\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"")
+
+
+def strip_quoted_shell_args(command: str) -> str:
+    """Replaces single, double, and ANSI-C quoted shell arguments with spaces."""
+    return _QUOTED_SHELL_ARG_RE.sub(" ", command)
+
+
 def is_commit_or_pr_command(command: str) -> bool:
     """Detects git commit, push, or gh PR creation commands."""
-    clean = command.strip()
-    if re.search(r"\b(?:git\s+commit|gh\s+pr\s+create|git\s+push)\b", clean):
-        if "--help" in clean or "--dry-run" in clean:
+    if not command:
+        return False
+    unquoted = strip_quoted_shell_args(command.strip())
+    if re.search(r"\b(?:git\s+commit|gh\s+pr\s+create|git\s+push)\b", unquoted):
+        if re.search(r"(?:^|\s)(?:--help|--dry-run)\b", unquoted):
             return False
         return True
     return False
@@ -223,7 +234,7 @@ def is_code_file(path_str: str) -> bool:
     name = p.name.lower()
     suffix = p.suffix.lower()
 
-    if name in EXEMPT_FILENAMES:
+    if name in EXEMPT_FILENAMES or name.endswith(_AMBIENT_TS_DECLARATION_SUFFIXES):
         return False
     if suffix in EXEMPT_EXTENSIONS or name.endswith(".lock"):
         return False
@@ -261,7 +272,7 @@ def check_has_mutable_code(files: list[str], cwd: Path | str | None = None) -> b
     for f in files:
         if f == "<shell-mutation>":  # agyis: no-mutant shell mutation marker
             return True
-        if is_ephemeral_scratch_path(f, cwd=cwd):
+        if is_ephemeral_scratch_path(f, cwd=cwd) or str(f).lower().endswith(_AMBIENT_TS_DECLARATION_SUFFIXES):
             continue
         if is_code_file(f) and not is_test_file(f):  # agyis: no-mutant code filter check
             f_path = Path(f)

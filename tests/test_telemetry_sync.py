@@ -37,7 +37,46 @@ from harness.telemetry import config, sync
 from pipeline import extract_transcripts
 
 
-class TestSchemaMigration(unittest.TestCase):
+class _IsolatedSyncTestCase(unittest.TestCase):
+    """Provides hermetic HOME, AGYIS_CONFIG_DIR, AGYIS_DATA_DIR, and XDG_CONFIG_HOME isolation."""
+
+    def setUp(self):
+        super().setUp()
+        self._iso_tmpdir = tempfile.TemporaryDirectory()
+        iso_root = Path(self._iso_tmpdir.name)
+        self._iso_home = iso_root / "home"
+        self._iso_config_dir = iso_root / "agyis_config"
+        self._iso_data_dir = iso_root / "agyis_data"
+        self._iso_xdg_config = iso_root / "xdg_config"
+        self._iso_state_dir = iso_root / "state"
+        for d in (
+            self._iso_home,
+            self._iso_config_dir,
+            self._iso_data_dir,
+            self._iso_xdg_config,
+            self._iso_state_dir,
+        ):
+            d.mkdir(parents=True, exist_ok=True)
+        self._iso_env_patcher = patch.dict(
+            os.environ,
+            {
+                "HOME": str(self._iso_home),
+                "AGYIS_CONFIG_DIR": str(self._iso_config_dir),
+                "AGYIS_DATA_DIR": str(self._iso_data_dir),
+                "XDG_CONFIG_HOME": str(self._iso_xdg_config),
+                "AGYIS_HARNESS_STATE_DIR": str(self._iso_state_dir),
+            },
+            clear=False,
+        )
+        self._iso_env_patcher.start()
+
+    def tearDown(self):
+        self._iso_env_patcher.stop()
+        self._iso_tmpdir.cleanup()
+        super().tearDown()
+
+
+class TestSchemaMigration(_IsolatedSyncTestCase):
     """Verifies schema evolution and ensure_sync_columns idempotency."""
 
     def test_ensure_sync_columns_on_legacy_db(self):
@@ -186,7 +225,7 @@ class TestSchemaMigration(unittest.TestCase):
             conn.close()
 
 
-class TestTelemetryDbConnection(unittest.TestCase):
+class TestTelemetryDbConnection(_IsolatedSyncTestCase):
     """Verifies centralized get_db_connection factory and WAL concurrency invariants."""
 
     def test_get_db_connection_pragmas(self):
@@ -234,7 +273,7 @@ class TestTelemetryDbConnection(unittest.TestCase):
                 conn2.close()
 
 
-class TestExtractSessionSyncFields(unittest.TestCase):
+class TestExtractSessionSyncFields(_IsolatedSyncTestCase):
     """Verifies extract_session populates origin_developer and remote_synced_at."""
 
     def test_extract_session_returns_sync_fields(self):
@@ -267,10 +306,11 @@ class TestExtractSessionSyncFields(unittest.TestCase):
             self.assertIsNone(session_row["remote_synced_at"])
 
 
-class TestConfigManagement(unittest.TestCase):
+class TestConfigManagement(_IsolatedSyncTestCase):
     """Verifies configuration, credentials, and denylist management."""
 
     def setUp(self):
+        super().setUp()
         self.tmpdir = tempfile.TemporaryDirectory()
         self.config_dir = Path(self.tmpdir.name)
         self.patcher_env = patch.dict(os.environ, {
@@ -283,6 +323,7 @@ class TestConfigManagement(unittest.TestCase):
     def tearDown(self):
         self.patcher_env.stop()
         self.tmpdir.cleanup()
+        super().tearDown()
 
     def test_config_load_defaults_and_save(self):
         cfg = config.load_config()
@@ -482,10 +523,11 @@ class TestConfigManagement(unittest.TestCase):
             self.assertIsNone(config.get_gh_cli_token())
 
 
-class TestSyncPush(unittest.TestCase):
+class TestSyncPush(_IsolatedSyncTestCase):
     """Verifies push_local_sessions filtering, redaction, SQLite state update, and dry_run."""
 
     def setUp(self):
+        super().setUp()
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "telemetry.db"
         self.config_dir = Path(self.tmpdir.name) / "config"
@@ -582,6 +624,7 @@ class TestSyncPush(unittest.TestCase):
     def tearDown(self):
         self.patcher_env.stop()
         self.tmpdir.cleanup()
+        super().tearDown()
 
     def test_push_dry_run_mode(self):
         """Dry run authenticates token, returns summary without pushing to /api/v1/sync/push or updating SQLite."""
@@ -1056,10 +1099,11 @@ class TestSyncPush(unittest.TestCase):
                     pass
 
 
-class TestSyncPull(unittest.TestCase):
+class TestSyncPull(_IsolatedSyncTestCase):
     """Verifies pull_remote_sessions delta querying, idempotent insertion, and error handling."""
 
     def setUp(self):
+        super().setUp()
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmpdir.name) / "telemetry_pull.db"
         self.config_dir = Path(self.tmpdir.name) / "config"
@@ -1083,6 +1127,7 @@ class TestSyncPull(unittest.TestCase):
     def tearDown(self):
         self.patcher_env.stop()
         self.tmpdir.cleanup()
+        super().tearDown()
 
     def test_pull_delta_and_idempotent_insertion(self):
         """Verifies delta querying and idempotent insertion into local SQLite."""

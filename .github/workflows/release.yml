@@ -126,6 +126,8 @@ jobs:
           test -f "$SDIST_PATH"
           ls -lh "$WHL_PATH" "$SDIST_PATH"
           sha256sum "$WHL_PATH" "$SDIST_PATH"
+          (cd dist && sha256sum "$(basename "$WHL_PATH")" "$(basename "$SDIST_PATH")" > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          test -f dist/SHA256SUMS.txt
 
           uv run --frozen python3 - "$WHL_PATH" "$SDIST_PATH" <<'PY'
           import subprocess
@@ -233,7 +235,11 @@ jobs:
             echo "::error::Expected exactly 1 wheel and 1 sdist in dist/"
             exit 1
           fi
-          ASSETS=("${WHL_FILES[0]}" "${SDIST_FILES[0]}")
+          if [[ ! -f dist/SHA256SUMS.txt ]]; then
+            echo "::error::Missing dist/SHA256SUMS.txt"
+            exit 1
+          fi
+          ASSETS=("${WHL_FILES[0]}" "${SDIST_FILES[0]}" "dist/SHA256SUMS.txt")
 
           if [[ "$IS_PRERELEASE" == "true" ]]; then
             PRERELEASE_FLAG="--prerelease"

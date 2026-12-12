@@ -22,6 +22,12 @@ import shlex
 import sys
 from typing import Optional
 
+from harness.hooks.drift_auditor import (
+    _FILE_REDIR_RE,
+    _HARMLESS_REDIR_RE,
+    _QUOTED_LITERAL_RE,
+    _QUOTED_PLACEHOLDER_RE,
+)
 from harness.hooks.fence_classifiers import (
     CODE_MUTATION_TOOLS,
     SHELL_MUTATION_PATTERNS,
@@ -180,16 +186,32 @@ def _find_shell_mutation_target(cmd: str, cwd: Path | str | None = None) -> Opti
     if not cmd or not cmd.strip():
         return None
     cmd_clean = cmd.strip()
-    for pat_re in (r"(?:>>|>)\s*([^\s;&|]+)", r"\btee\s+(?:-[a-zA-Z]*a\s+)?([^\s;&|]+)"):
-        m_redir = re.search(pat_re, cmd_clean)
-        if m_redir:
-            target = m_redir.group(1).strip("\"'")
-            is_benign = target in ("/dev/null", "/tmp", "&1", "&2") or target.startswith(("/dev/", "/tmp/", "&"))
-            if not is_benign and not is_ephemeral_scratch_path(target, cwd=cwd):
-                if is_code_file(target) or is_cleanroom_contract_file(target):
-                    return target
+    quoted_vals: list[str] = []
+
+    def _mask_q(m: re.Match[str]) -> str:
+        raw_q = m.group(0)
+        quoted_vals.append(raw_q[2:-1] if raw_q.startswith("$'") else raw_q[1:-1])
+        return f"__Q{len(quoted_vals) - 1}__"
+
+    def _unmask_target(raw_t: str) -> str:
+        return _QUOTED_PLACEHOLDER_RE.sub(lambda qm: quoted_vals[int(qm.group(1))], raw_t).strip("\"'")
+
+    unquoted = _HARMLESS_REDIR_RE.sub(" ", _QUOTED_LITERAL_RE.sub(_mask_q, cmd_clean))
+    for redir_match in _FILE_REDIR_RE.finditer(unquoted):
+        target = _unmask_target(redir_match.group(1))
+        is_benign = target in ("/dev/null", "/tmp", "&1", "&2") or target.startswith(("/dev/", "/tmp/", "&"))
+        if not is_benign and not is_ephemeral_scratch_path(target, cwd=cwd):
+            if is_code_file(target) or is_cleanroom_contract_file(target):
+                return target
+    m_tee = re.search(r"\btee\s+(?:-[a-zA-Z]*a\s+)?([^\s;&|)}]+)", unquoted)
+    if m_tee:
+        target = _unmask_target(m_tee.group(1))
+        is_benign = target in ("/dev/null", "/tmp", "&1", "&2") or target.startswith(("/dev/", "/tmp/", "&"))
+        if not is_benign and not is_ephemeral_scratch_path(target, cwd=cwd):
+            if is_code_file(target) or is_cleanroom_contract_file(target):
+                return target
     for pat in SHELL_MUTATION_PATTERNS:
-        if pat.search(cmd_clean):
+        if pat.search(unquoted):
             targets = _extract_shell_mutation_targets(cmd_clean, pat)
             if targets and all(is_ephemeral_scratch_path(t, cwd=cwd) for t in targets):
                 return None

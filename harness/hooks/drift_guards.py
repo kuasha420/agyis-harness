@@ -67,14 +67,43 @@ from harness.trajectory import ROLE_FLIGHT_DIRECTOR
 from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
 
 
+def _resolve_client_surface(payload: dict) -> str:
+    """Resolves explicit client_surface ('ide' / 'cli' / '') from payload, env, or Antigravity path."""
+    for holder in (
+        payload,
+        *(pd for pk in ("metadata", "context") if isinstance((pd := payload.get(pk)), dict)),
+    ):
+        for key in ("client_surface", "clientSurface"):
+            val = holder.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip().lower()
+    for env_key in ("ANTIGRAVITY_CLIENT_SURFACE", "AGYIS_CLIENT_SURFACE"):
+        val = (os.environ.get(env_key) or "").strip().lower()
+        if val:
+            return val
+    for path_key in ("transcriptPath", "transcript_path", "artifactDirectoryPath", "artifact_directory_path"):
+        raw = payload.get(path_key)
+        if isinstance(raw, str) and raw.strip():
+            norm = raw.replace("\\", "/").lower()
+            if "antigravity-cli" in norm:
+                return "cli"
+            if "/.gemini/antigravity/" in norm:
+                return "ide"
+    return ""
+
+
 def check_plan_mode_lock(payload: dict) -> Optional[dict]:
     """
     PSL Native Plan-Mode Lock (ADR-031).
 
-    Blocks code file modifications when the active session is in Plan Mode (/plan).
-    Exempts documentation, implementation_plan.md, and scratch/tmp files.
+    Blocks code file modifications when the active CLI session is in Plan Mode (/plan).
+    Exempts IDE sessions (`client_surface == 'ide'`) which do not use `exit_plan_mode`,
+    as well as documentation, implementation_plan.md, and scratch/tmp files.
     """
     if not isinstance(payload, dict):
+        return None
+
+    if _resolve_client_surface(payload) == "ide":
         return None
 
     is_plan_mode = (

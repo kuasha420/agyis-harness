@@ -9,7 +9,9 @@ Environment auto-healing implementation for Agyis Harness (ADR-014 / Antigravity
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -397,72 +399,129 @@ def heal_forensic_toolchain(
     return actions
 
 
-def heal_environment(
-    audit: Dict[str, Any],
-    matrix_path: Path,
-    re_toolchain: bool = False,
-    workspace_dir: Optional[Path] = None,
-    rea: bool = False,
-    cua: bool = False,
-) -> List[str]:
-    """Execute non-destructive user-space repairs and return manual instructions."""
-    actions_taken: List[str] = []
+_PLACEHOLDER_TELEMETRY_ENDPOINTS = frozenset({
+    "",
+    "http://localhost:8000",
+    "https://global.telemetry.org",
+    "http://global.telemetry.org",
+    "global.telemetry.org",
+})
+
+
+def _is_placeholder_endpoint(endpoint: Any) -> bool:
+    """Return True if endpoint is empty or a default placeholder URL."""
+    val = str(endpoint or "").strip().rstrip("/")
+    return val in _PLACEHOLDER_TELEMETRY_ENDPOINTS or "global.telemetry.org" in val
+
+
+def _read_json_object(path: Path) -> Optional[Dict[str, Any]]:
+    """Safely read a JSON dictionary from disk, returning None on error."""
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+
+
+def _migrate_legacy_psl_telemetry_config() -> List[str]:
+    """Non-destructively migrate ~/.config/psl/{config,credentials}.json to ~/.config/agyis/."""
+    legacy_dir = Path.home() / ".config" / "psl"
+    if not legacy_dir.is_dir():
+        return []
+
+    from harness.telemetry.config import get_config_dir
+    from harness.utils.state import atomic_write_json
+
+    target_dir = get_config_dir()
+    actions: List[str] = []
+
+    legacy_cfg = _read_json_object(legacy_dir / "config.json")
+    if legacy_cfg is not None:
+        target_cfg_path = target_dir / "config.json"
+        target_cfg = _read_json_object(target_cfg_path)
+        if target_cfg is None and not target_cfg_path.exists():
+            atomic_write_json(target_cfg_path, legacy_cfg, indent=2, trailing_newline=True)
+            actions.append(f"Migrated legacy PSL telemetry config to {target_cfg_path} (non-destructive).")
+        elif target_cfg is not None and _is_placeholder_endpoint(target_cfg.get("endpoint")):
+            legacy_ep = legacy_cfg.get("endpoint")
+            if legacy_ep and not _is_placeholder_endpoint(legacy_ep):
+                merged_cfg = {**legacy_cfg, **target_cfg, "endpoint": legacy_ep}
+                if not target_cfg.get("denylist") and legacy_cfg.get("denylist"):
+                    merged_cfg["denylist"] = legacy_cfg["denylist"]
+                atomic_write_json(target_cfg_path, merged_cfg, indent=2, trailing_newline=True)
+                actions.append(f"Updated placeholder endpoint in {target_cfg_path} from legacy {legacy_dir / 'config.json'}.")
+
+    legacy_creds = _read_json_object(legacy_dir / "credentials.json")
+    if legacy_creds is not None and legacy_creds.get("token"):
+        target_creds_path = target_dir / "credentials.json"
+        target_creds = _read_json_object(target_creds_path)
+        if target_creds is None and not target_creds_path.exists():
+            atomic_write_json(target_creds_path, legacy_creds, indent=2, trailing_newline=True, mode=0o600)
+            os.chmod(target_creds_path, 0o600)
+            actions.append(f"Migrated legacy PSL credentials to {target_creds_path} (mode 0600, non-destructive).")
+        elif target_creds is not None and not target_creds.get("token"):
+            merged_creds = {**legacy_creds, **target_creds, "token": legacy_creds["token"]}
+            if not target_creds.get("github_username") and legacy_creds.get("github_username"):
+                merged_creds["github_username"] = legacy_creds["github_username"]
+            atomic_write_json(target_creds_path, merged_creds, indent=2, trailing_newline=True, mode=0o600)
+            os.chmod(target_creds_path, 0o600)
+            actions.append(f"Updated empty credentials in {target_creds_path} from legacy {legacy_dir / 'credentials.json'} (mode 0600).")
+
+    return actions
+
+
+def _heal_tier_tools(audit: Dict[str, Any]) -> List[str]:
+    """Install hermetic uv Python 3.14 or emit OS package remediation for missing tools."""
+    actions: List[str] = []
     os_family = audit["os_family"]
     missing_distro_pkgs: List[str] = []
-
-    # Check for uv Python 3.14 provisioning
     uv_path = shutil.which("uv")
     if not uv_path:
         home_uv = Path.home() / ".local/bin/uv"
         if home_uv.exists():
             uv_path = str(home_uv)
 
-    # 1. User space heals
-    for tier_key, tier_info in audit["tiers"].items():
-        for tool in tier_info["tools"]:
-            st = tool["status"]
-            name = tool["name"]
-            spec = tool["spec"]
+    for tier_info in audit.get("tiers", {}).values():
+        for tool in tier_info.get("tools", []):
+            st, name, spec = tool["status"], tool["name"], tool["spec"]
             heal_strat = spec.get("heal_strategy", {})
-            strat_type = heal_strat.get("type")
-
-            if st in ("MISSING", "OUTDATED", "WARNING"):
-                if name == "python" and st in ("OUTDATED", "WARNING"):
-                    # If host python is outdated or shimmed, ensure uv python 3.14 is ready
-                    if uv_path:
-                        print(f"[*] Provisioning hermetic Python 3.14 via {uv_path}...", file=sys.stderr)
-                        try:
-                            proc = subprocess.run(
-                                [uv_path, "python", "install", "3.14"],
-                                capture_output=True,
-                                text=True,
-                                timeout=DEFAULT_PKG_MANAGER_TIMEOUT,
-                            )
-                            if proc.returncode == 0:
-                                actions_taken.append("Installed/verified CPython 3.14 in user-space uv toolchain.")
-                            else:
-                                actions_taken.append(f"Failed to install Python 3.14 via uv: {proc.stderr.strip()}")
-                        except subprocess.TimeoutExpired:
-                            actions_taken.append(f"Timed out installing Python 3.14 via uv ({DEFAULT_PKG_MANAGER_TIMEOUT:.0f}s limit).")
-                elif strat_type == "distro_package":
-                    pkg_map = heal_strat.get("package_names", {})
-                    pkg_name = pkg_map.get(os_family) or pkg_map.get("debian")
-                    if pkg_name and st == "MISSING":
-                        missing_distro_pkgs.append(pkg_name)
+            if st in ("MISSING", "OUTDATED", "WARNING") and name == "python" and st in ("OUTDATED", "WARNING"):
+                if uv_path:
+                    print(f"[*] Provisioning hermetic Python 3.14 via {uv_path}...", file=sys.stderr)
+                    try:
+                        proc = subprocess.run(
+                            [uv_path, "python", "install", "3.14"],
+                            capture_output=True, text=True, timeout=DEFAULT_PKG_MANAGER_TIMEOUT,
+                        )
+                        if proc.returncode == 0:
+                            actions.append("Installed/verified CPython 3.14 in user-space uv toolchain.")
+                        else:
+                            actions.append(f"Failed to install Python 3.14 via uv: {proc.stderr.strip()}")
+                    except subprocess.TimeoutExpired:
+                        actions.append(f"Timed out installing Python 3.14 via uv ({DEFAULT_PKG_MANAGER_TIMEOUT:.0f}s limit).")
+            elif st == "MISSING" and heal_strat.get("type") == "distro_package":
+                pkg_map = heal_strat.get("package_names", {})
+                pkg_name = pkg_map.get(os_family) or pkg_map.get("debian")
+                if pkg_name:
+                    missing_distro_pkgs.append(pkg_name)
 
     if missing_distro_pkgs:
-        if os_family == "arch":
-            cmd = f"sudo pacman -S {' '.join(missing_distro_pkgs)}"
-        elif os_family == "debian":
-            cmd = f"sudo apt update && sudo apt install -y {' '.join(missing_distro_pkgs)}"
-        elif os_family == "fedora":
-            cmd = f"sudo dnf install -y {' '.join(missing_distro_pkgs)}"
-        elif os_family == "darwin":
-            cmd = f"brew install {' '.join(missing_distro_pkgs)}"
-        else:
-            cmd = f"# Install: {' '.join(missing_distro_pkgs)}"
-        actions_taken.append(f"Distro package install required:\n    {cmd}")
+        cmds = {
+            "arch": f"sudo pacman -S {' '.join(missing_distro_pkgs)}",
+            "debian": f"sudo apt update && sudo apt install -y {' '.join(missing_distro_pkgs)}",
+            "fedora": f"sudo dnf install -y {' '.join(missing_distro_pkgs)}",
+            "darwin": f"brew install {' '.join(missing_distro_pkgs)}",
+        }
+        cmd = cmds.get(os_family, f"# Install: {' '.join(missing_distro_pkgs)}")
+        actions.append(f"Distro package install required:\n    {cmd}")
+    return actions
 
+
+def _heal_cli_and_shims(audit: Dict[str, Any]) -> List[str]:
+    """Reinstall agyis CLI launcher on collision and unlink verified stale PSL shims."""
+    actions: List[str] = []
     cli_binary = audit.get("cli_binary", {})
     if cli_binary.get("collision") or cli_binary.get("status") == "WARNING":
         healed_cli = False
@@ -472,14 +531,12 @@ def heal_environment(
             inst = PluginInstaller()
             if inst.default_target_dir.exists():
                 inst._install_bin(inst.default_target_dir)
-                actions_taken.append("Reinstalled agyis CLI launcher into bin_dir and aux_bin_dirs.")  # agyis: no-mutant (covered by test_doctor.py)
+                actions.append("Reinstalled agyis CLI launcher into bin_dir and aux_bin_dirs.")  # agyis: no-mutant (covered by test_doctor.py)
                 healed_cli = True
         except (ImportError, OSError, RuntimeError) as exc:
-            actions_taken.append(f"Could not auto-reinstall CLI launchers: {exc}")
+            actions.append(f"Could not auto-reinstall CLI launchers: {exc}")
         if not healed_cli and cli_binary.get("remediation"):
-            actions_taken.append(
-                f"CLI Binary Remediation:\n    {cli_binary['remediation']}"
-            )
+            actions.append(f"CLI Binary Remediation:\n    {cli_binary['remediation']}")
 
     stale_shims = audit.get("stale_psl_shims", {})
     if stale_shims.get("status") == "WARNING":  # agyis: no-mutant (covered by test_psl_doctor.py)
@@ -493,10 +550,18 @@ def heal_environment(
                     shim_path.unlink()  # agyis: no-mutant (covered by test_psl_doctor.py)
                     removed_shims.append(str(shim_path))
                 except OSError as exc:
-                    actions_taken.append(f"Could not unlink stale PSL shim {shim_path}: {exc}")  # agyis: no-mutant (defensive OSError handler)
+                    actions.append(f"Could not unlink stale PSL shim {shim_path}: {exc}")  # agyis: no-mutant (defensive OSError handler)
         if removed_shims:
-            actions_taken.append(f"Removed {len(removed_shims)} stale PSL shim(s): {', '.join(removed_shims)}")  # agyis: no-mutant (covered by test_psl_doctor.py)
+            actions.append(f"Removed {len(removed_shims)} stale PSL shim(s): {', '.join(removed_shims)}")  # agyis: no-mutant (covered by test_psl_doctor.py)
+    return actions
 
+
+def _heal_duplicates_hooks_and_db(
+    audit: Dict[str, Any],
+    workspace_dir: Optional[Path],
+) -> List[str]:
+    """Prune duplicate agents/skills, sync hooks surfaces, and rebind DB port conflicts."""
+    actions: List[str] = []
     dup_agents = audit.get("duplicate_agents", {})
     if dup_agents.get("status") == "WARNING":
         try:
@@ -505,38 +570,33 @@ def heal_environment(
             inst = PluginInstaller()
             removed_agents = inst._enforce_single_source_agents(inst.default_target_dir, dry_run=False)
             if removed_agents:
-                actions_taken.append(f"Pruned {len(removed_agents)} duplicate standalone agent(s).")
+                actions.append(f"Pruned {len(removed_agents)} duplicate standalone agent(s).")
             elif dup_agents.get("remediation"):
-                actions_taken.append(f"Duplicate Agents Remediation:\n    {dup_agents['remediation']}")
+                actions.append(f"Duplicate Agents Remediation:\n    {dup_agents['remediation']}")
         except Exception:
             if dup_agents.get("remediation"):
-                actions_taken.append(f"Duplicate Agents Remediation:\n    {dup_agents['remediation']}")
+                actions.append(f"Duplicate Agents Remediation:\n    {dup_agents['remediation']}")
 
     dup_skills = audit.get("duplicate_skills", {})
     if dup_skills.get("status") == "WARNING":
         try:
             from harness.delivery.surfaces import enforce_single_source_skills
-
             from harness.utils.context import get_config_dir
 
             removed_skills = enforce_single_source_skills(
-                config_dir=get_config_dir(),
-                workspace_dir=workspace_dir,
-                dry_run=False,
+                config_dir=get_config_dir(), workspace_dir=workspace_dir, dry_run=False,
             )
             if removed_skills:
-                actions_taken.append(f"Pruned {len(removed_skills)} duplicate skill(s).")
+                actions.append(f"Pruned {len(removed_skills)} duplicate skill(s).")
             elif dup_skills.get("remediation"):
-                actions_taken.append(f"Duplicate Skills Remediation:\n    {dup_skills['remediation']}")
+                actions.append(f"Duplicate Skills Remediation:\n    {dup_skills['remediation']}")
         except Exception:
             if dup_skills.get("remediation"):
-                actions_taken.append(f"Duplicate Skills Remediation:\n    {dup_skills['remediation']}")
+                actions.append(f"Duplicate Skills Remediation:\n    {dup_skills['remediation']}")
 
     node_hyg = audit.get("node_script_hygiene", {})
     if node_hyg.get("status") == "WARNING" and node_hyg.get("remediation"):
-        actions_taken.append(
-            f"Node Script Hygiene Remediation:\n    {node_hyg['remediation']}"
-        )
+        actions.append(f"Node Script Hygiene Remediation:\n    {node_hyg['remediation']}")
 
     hooks_h = audit.get("hooks_health", {})
     if hooks_h.get("status") == "WARNING":
@@ -544,42 +604,89 @@ def heal_environment(
             from harness.delivery.surfaces import sync_surfaces
 
             sync_surfaces(dry_run=False)
-            actions_taken.append("Synchronized canonical hooks.json and surface symlinks.")
+            actions.append("Synchronized canonical hooks.json and surface symlinks.")
         except Exception:
             if hooks_h.get("remediation"):
-                actions_taken.append(f"Hooks Health Remediation:\n    {hooks_h['remediation']}")
+                actions.append(f"Hooks Health Remediation:\n    {hooks_h['remediation']}")
 
     db_port = audit.get("database_port_conflicts", {})
     if db_port.get("status") == "WARNING" and workspace_dir is not None:
         env_file = Path(workspace_dir) / ".env"
-        port_script = (
-            Path(__file__).resolve().parent.parent
-            / "skills"
-            / "db-ops"
-            / "scripts"
-            / "detect_port_collision.py"
-        )
+        port_script = Path(__file__).resolve().parent.parent / "skills" / "db-ops" / "scripts" / "detect_port_collision.py"
         if env_file.is_file() and port_script.is_file():
             try:
                 res = subprocess.run(
                     [sys.executable, str(port_script), "--find-free", "--rebind", "--env", str(env_file)],
-                    capture_output=True,
-                    text=True,
-                    timeout=5.0,
-                    check=False,
+                    capture_output=True, text=True, timeout=5.0, check=False,
                 )
                 if res.returncode == 0:
-                    actions_taken.append(f"Rebound conflicting DB port in {env_file}.")
+                    actions.append(f"Rebound conflicting DB port in {env_file}.")
             except (subprocess.SubprocessError, OSError) as exc:
-                actions_taken.append(f"Could not auto-rebind DB port in {env_file}: {exc}")
+                actions.append(f"Could not auto-rebind DB port in {env_file}: {exc}")
+    return actions
+
+
+def _heal_telemetry_daemon(audit: Dict[str, Any]) -> List[str]:
+    """Auto-heal agyis-sync.service on version_drift, inactive, or failed states."""
+    telem = audit.get("telemetry_daemon") or {}
+    if not isinstance(telem, dict) or telem.get("status") != "WARNING":
+        return []
+    state = str(telem.get("state") or "").strip().lower()
+    if not shutil.which("systemctl"):
+        return [f"Telemetry Daemon Remediation:\n    {telem['remediation']}"] if telem.get("remediation") else []
+
+    from harness.telemetry.sync import systemd as sync_systemd
+
+    actions: List[str] = []
+    if state == "version_drift":
+        res = sync_systemd.try_restart_service()
+        if res.get("restarted"):
+            actions.append("Restarted agyis-sync.service to resolve daemon version drift.")
+            return actions
+    elif state in ("inactive", "failed", "unknown"):
+        unit_path = sync_systemd.get_service_unit_path()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            if not unit_path.exists():
+                rc_inst = sync_systemd.install_service(json_output=True)
+                rc_start = sync_systemd.start_service(json_output=True) if rc_inst == 0 else 1
+                if rc_inst == 0 and rc_start == 0:
+                    actions.append("Installed and started agyis-sync.service.")
+                    return actions
+            elif state == "failed":
+                if sync_systemd.restart_service(json_output=True) == 0:
+                    actions.append("Restarted agyis-sync.service (recovered from failed state).")
+                    return actions
+            else:
+                if sync_systemd.start_service(json_output=True) == 0:
+                    actions.append("Started agyis-sync.service.")
+                    return actions
+
+    if telem.get("remediation"):
+        actions.append(f"Telemetry Daemon Remediation:\n    {telem['remediation']}")
+    return actions
+
+
+def heal_environment(
+    audit: Dict[str, Any],
+    matrix_path: Path,
+    re_toolchain: bool = False,
+    workspace_dir: Optional[Path] = None,
+    rea: bool = False,
+    cua: bool = False,
+) -> List[str]:
+    """Execute non-destructive user-space repairs and return manual instructions."""
+    actions_taken: List[str] = []
+    actions_taken.extend(_heal_tier_tools(audit))
+    actions_taken.extend(_heal_cli_and_shims(audit))
+    actions_taken.extend(_heal_duplicates_hooks_and_db(audit, workspace_dir))
+    actions_taken.extend(_migrate_legacy_psl_telemetry_config())
+    actions_taken.extend(_heal_telemetry_daemon(audit))
 
     if rea or audit.get("rea"):
-        rea_actions = heal_rea_tooling(audit)
-        actions_taken.extend(rea_actions)
+        actions_taken.extend(heal_rea_tooling(audit))
 
     if re_toolchain or audit.get("re_toolchain") or audit.get("forensic_toolchain"):
-        re_actions = heal_forensic_toolchain(audit, workspace_dir=workspace_dir)
-        actions_taken.extend(re_actions)
+        actions_taken.extend(heal_forensic_toolchain(audit, workspace_dir=workspace_dir))
 
     if cua or audit.get("cua"):
         from harness.runtime.tool_checks_cua import heal_cua_tooling

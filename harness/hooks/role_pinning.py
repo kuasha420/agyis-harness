@@ -339,17 +339,31 @@ def extract_crosstalk_role_from_payload(
     return _find_transcript_crosstalk_role(t_path)
 
 
+def _has_child_message_marker(snippets: List[str]) -> bool:
+    """Returns True when prompt snippets carry parent-to-child delegation message markers."""
+    for s in snippets:
+        if "Message from Parent Agent:" in s or ("[Message]" in s and "sender=" in s):
+            return True
+    return False
+
+
 def check_pillar_1_intent(
     payload: Dict[str, Any],
     conversation_id: str = "",
     db_dir: Optional[Path] = None,
     timeout: Optional[float] = None,
     db_metrics: Optional[TrajectoryMetrics] = None,
+    *,
+    is_child: Optional[bool] = None,
 ) -> Optional[str]:
     """Pillar 1: Early-turn intent classification using prompt + SSOT Turn-0 SQLite/transcript."""
     snippets = _iter_payload_prompt_snippets(payload)
 
     eff_cid, art_brain = resolve_conv_and_brain(payload, conversation_id)
+    eff_brain_dir = (
+        art_brain.parent if (art_brain is not None and art_brain.name == eff_cid)
+        else (get_active_brain_dir() if get_active_brain_dir is not _ORIG_GET_ACTIVE_BRAIN_DIR else None)
+    )
     metrics = db_metrics
     if metrics is None and eff_cid and eff_cid != "default":
         metrics = read_db_trajectory_state(eff_cid, db_dir=db_dir, timeout=timeout)
@@ -369,11 +383,7 @@ def check_pillar_1_intent(
                 return matched
 
     if not snippets and eff_cid and eff_cid != "default":
-        b_dir = (
-            art_brain.parent if (art_brain is not None and art_brain.name == eff_cid)
-            else (get_active_brain_dir() if get_active_brain_dir is not _ORIG_GET_ACTIVE_BRAIN_DIR else None)
-        )
-        t_path, _ = find_transcript_path(eff_cid, brain_dir=b_dir)
+        t_path, _ = find_transcript_path(eff_cid, brain_dir=eff_brain_dir)
         if t_path is not None:
             t_steps, _, _ = load_transcript_steps(t_path)
             for ts in t_steps[:5]:
@@ -396,7 +406,20 @@ def check_pillar_1_intent(
                         if matched:
                             return matched
 
-    return _score_pillar_1_combined(snippets)
+    scored = _score_pillar_1_combined(snippets)
+    if scored == ROLE_FORENSIC_AUDITOR:
+        eff_child = (
+            is_child
+            if is_child is not None
+            else (
+                has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir)
+                or _has_child_message_marker(snippets)
+            )
+        )
+        if not eff_child:
+            combined = " ".join(snippets).lower()
+            return ROLE_DEEP_EXECUTION if any(kw in combined for kw in CODING_KEYWORDS) else None
+    return scored
 
 
 def check_pillar_2_behavior(
@@ -451,6 +474,53 @@ def check_pillar_2_behavior(
         return score_pillar_2_tools(pairs, is_post_compaction=is_post_compaction, is_child=is_child)
     except Exception as exc:
         sys.stderr.write(f"[AGYIS ROLE PINNING] Pillar 2 behavior check error: {exc}\n")
+    return None
+
+
+def _resolve_sticky_pin_match(
+    sticky: Dict[str, Any],
+    *,
+    is_child: bool,
+    has_delegated: bool,
+    is_post_compaction: bool,
+    db_metrics: Optional[TrajectoryMetrics],
+) -> Optional[Tuple[str, Optional[str], Optional[str], str]]:
+    """Returns (pinned_role, agent_name, crosstalk_role, origin) if sticky pin is valid, else None."""
+    cp_idx = db_metrics.checkpoint_index if db_metrics is not None else 0
+    sticky_cp = int(sticky.get("checkpoint", sticky.get("epoch", 0)))
+    pinned = normalize_role_str(sticky.get("pinned_role") or sticky.get("role"))
+    sticky_agent = sticky.get("agent_name")
+    sticky_agent_role = normalize_role_str(sticky_agent) if isinstance(sticky_agent, str) else None
+    sticky_origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
+    coordinator_carry = bool(
+        not is_child
+        and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR)
+        and (is_post_compaction or has_delegated)
+    )
+    stale_root_auditor = bool(
+        not is_child
+        and pinned == ROLE_FORENSIC_AUDITOR
+        and (is_post_compaction or has_delegated or sticky_origin not in ("crosstalk_role", "crosstalk_baton"))
+    )
+    invalidated = bool(
+        stale_root_auditor
+        or (is_child and pinned == ROLE_FLIGHT_DIRECTOR and sticky_agent_role != ROLE_FLIGHT_DIRECTOR)
+        or (sticky_agent_role is not None and pinned != sticky_agent_role)
+        or (sticky.get("is_fallback") and not coordinator_carry)
+    )
+    same_cp = (not is_post_compaction) and (sticky_cp == cp_idx)
+    carry_across_compaction = (
+        not invalidated
+        and (
+            (not is_child and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR))
+            or sticky_origin in ("explicit", "crosstalk_role", "crosstalk_baton", "pillar_3", "lineage")
+        )
+    )
+    if pinned and not invalidated and (same_cp or carry_across_compaction):
+        xt_saved = sticky.get("crosstalk_role") or (
+            sticky_agent if sticky_origin in ("crosstalk_role", "crosstalk_baton") else None
+        )
+        return pinned, (sticky_agent if isinstance(sticky_agent, str) else None), xt_saved, (sticky_origin or "sticky")
     return None
 
 
@@ -565,43 +635,25 @@ def classify_agent_role_details(
             return _ret(native_role, "lineage")
 
         if eff_cid not in _EPHEMERAL_CIDS and sticky:
-            cp_idx = db_metrics.checkpoint_index if db_metrics is not None else 0
-            sticky_cp = int(sticky.get("checkpoint", sticky.get("epoch", 0)))
-            pinned = normalize_role_str(sticky.get("pinned_role") or sticky.get("role"))
-            sticky_agent = sticky.get("agent_name")
-            sticky_agent_role = normalize_role_str(sticky_agent) if isinstance(sticky_agent, str) else None
-            sticky_origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
-            coordinator_carry = bool(
-                not is_child
-                and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR)
-                and (is_post_compaction or has_delegated)
-            )
-            invalidated = bool(
-                (is_child and pinned == ROLE_FLIGHT_DIRECTOR and sticky_agent_role != ROLE_FLIGHT_DIRECTOR)
-                or (sticky_agent_role is not None and pinned != sticky_agent_role)
-                or (sticky.get("is_fallback") and not coordinator_carry)
-            )
-            same_cp = (not is_post_compaction) and (sticky_cp == cp_idx)
-            carry_across_compaction = (
-                not invalidated
-                and (
-                    (not is_child and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR))
-                    or sticky_origin in ("explicit", "crosstalk_role", "crosstalk_baton", "pillar_3", "lineage")
-                )
-            )
-            if pinned and not invalidated and (same_cp or carry_across_compaction):
-                xt_saved = sticky.get("crosstalk_role") or (
-                    sticky_agent if sticky_origin in ("crosstalk_role", "crosstalk_baton") else None
-                )
+            if sticky_match := _resolve_sticky_pin_match(
+                sticky,
+                is_child=is_child,
+                has_delegated=has_delegated,
+                is_post_compaction=is_post_compaction,
+                db_metrics=db_metrics,
+            ):
+                pinned, st_agent, xt_saved, st_origin = sticky_match
                 return _ret(
                     pinned, "sticky",
-                    agent=(sticky_agent or native_agent_name),
+                    agent=(st_agent or native_agent_name),
                     pid=(parent_cid or sticky.get("parent_conversation_id")),
                     xt=xt_saved,
-                    origin=(sticky_origin or "sticky"),
+                    origin=st_origin,
                 )
 
-        if p1 := check_pillar_1_intent(payload, conversation_id=eff_cid, db_dir=db_dir, timeout=timeout, db_metrics=db_metrics):
+        if p1 := check_pillar_1_intent(
+            payload, conversation_id=eff_cid, db_dir=db_dir, timeout=timeout, db_metrics=db_metrics, is_child=is_child,
+        ):
             return _ret(p1, "pillar_1")
 
         if p2 := check_pillar_2_behavior(

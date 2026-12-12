@@ -10,7 +10,7 @@
 [![Models](https://img.shields.io/badge/Models-Gemini_4_Ready_(512k%2F1M)-8E75B2.svg)](docs/specs/antigravity_v2_34_compatibility_inventory.md)
 [![Version](https://img.shields.io/badge/Version-v2.0.0-rc0-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc0)
 [![CI](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Tests-2895_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-2942_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-1B4DFF.svg)](https://kuasha420.github.io/agyis-harness/)
 
@@ -22,7 +22,7 @@
 ---
 
 > [!IMPORTANT]
-> **Unified CLI Nomenclature**: The primary CLI executable is **`agyis`**. The legacy command `psl` is maintained as a backward-compatible alias with an active deprecation lifecycle. All workflows, scripts, and documentation use `agyis`.
+> **Unified CLI Nomenclature**: The canonical CLI executable is **`agyis`** (with `agyis doctor --heal` flagging/removing any legacy `~/.local/bin/psl` shims). All workflows, scripts, and documentation use `agyis`.
 
 > [!NOTE]
 > **Built-In Role-Pinned Dispatch (`0` Shipped Custom `.md` Agents — [Discussion #126](https://github.com/kuasha420/agyis-harness/discussions/126))**:
@@ -164,7 +164,7 @@ agyis onboard . --create-branch --pr                  # End-to-end onboarding wi
 
 ## 🛠️ Consolidated 32-Command CLI Palette
 
-The unified `agyis` CLI registers **32** logical top-level subcommands (`33` parser entries including `summarize` and `changelogs` alias; `router` and `ladder` separately — see [`docs/official-specs/cli-palette.md`](docs/official-specs/cli-palette.md)):
+The unified `agyis` CLI registers **32** logical top-level subcommands (`32` CLI subparsers including `upgrade`, `summarize`, `crosstalk`, `project`, and `release` — see [`docs/official-specs/cli-palette.md`](docs/official-specs/cli-palette.md)):
 
 ```bash
 # 🚀 Workspace Onboarding & Hygiene
@@ -193,7 +193,7 @@ agyis subagents [--json]         # Live active subagent & /swarm context health 
 # 🛫 Cockpit Flight Direction & Routing
 agyis cockpit status             # Cockpit dashboard: scaled 512k/1M tokens, subagents, plan & git
 agyis cockpit route <A-L|alias>  # Structured dispatch briefing across 12 canonical workflows
-agyis router / agyis ladder      # Dynamic subagent router subcommands (alias: ladder)
+agyis router <letter|alias>      # Dynamic subagent router subcommands
 agyis checkpoint [status|generate|create|verify|prune] # CID-scoped pre-compaction succession
 agyis summarize [--cid <id>] [--checkpoint N|latest|all] [--range start..end] # Ranged streaming checkpoint/step summarizer (/summarize)
 agyis crosstalk {list,search,status,inspect,widget,handoff,send,archive} # Cross-project & horizontal baton handoff (/crosstalk)
@@ -224,9 +224,10 @@ agyis audit [stage]              # Empirical telemetry mining, AFF (`aff --tests
 agyis release bump <ver> [--dry-run|--apply] # Atomic SemVer bump across manifests, lockfile, OG card, site & docs
 agyis release check [--include-site] # Verify SemVer release parity across manifests, OG SVG, changelog & site
 agyis release-notes              # Conventional commit parser & structured release notes
-agyis changelog                  # Keep-a-Changelog generator (`changelogs` alias)
+agyis changelog                  # Keep-a-Changelog generator
 agyis gui [--install-launcher] [--service {install,restart}] [--devtools] [--no-popup] [--toggle] # Live CDP Trajectory HUD
 agyis install [--wheel] [--all-surfaces] [--rea] # Install frozen wheel & sync surfaces
+agyis upgrade [--check] [--channel auto|stable|rc|dev] [--version <ver>] [--plugins] # Self-upgrade from verified GitHub releases or dev checkouts
 agyis uninstall                  # Clean plugin uninstallation without collateral damage
 ```
 
@@ -236,13 +237,13 @@ agyis uninstall                  # Clean plugin uninstallation without collatera
 
 Agyis declares **7** registration blocks in [`hooks.json`](hooks.json) (symlink to [`harness/hooks/hooks.json`](harness/hooks/hooks.json)) backed by **8** runner targets verified by `agyis doctor` (default state path `/tmp/agyis_harness_state_{uid}`, overridable via `AGYIS_HARNESS_STATE_DIR` / `PSL_HARNESS_STATE_DIR`):
 
-1. **`psl-command-safety-guard` (`PreToolUse`)**: Injects certified CPython >= 3.12 (`3.14` recommended via `uv`), enforces `PAGER=cat` & `SYSTEMD_PAGER=cat`, normalizes `call_mcp_tool` & eager `mcp_*` arguments, guards `swarm{action:"kill"}` during pause states, adds SSH timeouts + user PATH shims, promotes inline scripts via POSIX quote-aware scanning (`#101`), runs the **#93 Anti-Clobber Guard** (conflict-marker, catastrophic contraction, and append-only `##` monotonic protection), and enforces the **#67 Memory Guard & Cross-Worktree Concurrency Semaphore** (`matrix.json` `system_thresholds`).
-2. **`psl-anti-loop-guard` (`PreToolUse`)**: Covers `read_file`/`view_file`, `write_file`/`edit_file`, `swarm`, and `run_workflow`; breaks 3+ identical consecutive tool calls and blocks status/log polling loops.
-3. **`psl-output-compactor` (`PostToolUse`)**: Emits `{"overwriteResult": compacted}` on succeeding `run_command` outputs `>2KB` and `read_file`/`view_file` outputs `>32KB`, while preserving failing commands (`exitCode != 0` or `error`) **100% verbatim** (`{}`).
-4. **`psl-stop-verification-fence` (`PreToolUse`, `PostToolUse`, `Stop`)**: Tracks decoupled `code_dirty` vs `spec_dirty` via `verification-fence` and `post-verification-fence`; inspects `hookEventName` and `payload["error"]`, honors `StopHookArgs.continuationActive`, verifies native `invoke_subagent` / `run_workflow` / swarm dispatch Stop-Gate truth, and clears on `agyis test` or `agyis verify --spec`.
-5. **`psl-anti-drift-guard` (`PreToolUse`)**: Enforces plan boundaries (uppercase `Path`/`Content`/`Replacement`), `#93` anti-clobber & append-only checks, Native Plan-Mode Lock (`ADR-031A`), read-only Auditor write-blocks, and the Q5 read-only shell mutation guard for Turn-0 pinned roles (`[AGYIS-ROLE: reviewer|planner|coordinator|auditor|investigator]`).
-6. **`psl-token-proximity-guard` (`PreToolUse`)**: Monitors active-checkpoint token accumulation with dynamic scaling across **`256k` / `512k` / `1M`** context windows in read-only SQLite URI mode (honoring `ANTIGRAVITY_APP_DATA_DIR`).
-7. **`psl-compaction-advisory` (`PreInvocation`, `SessionStart`)**: Pins session roles, tracks the window-scaled soft checkpoint step horizon (`256k -> 80`, `512k -> 160`, `1M -> 320`), auto-saves CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`, and emits `v2.34.0` nested `systemMessage` advisories (`ADR-033`).
+1. **`agyis-command-safety-guard` (`PreToolUse`)**: Injects certified CPython >= 3.12 (`3.14` recommended via `uv`), enforces `PAGER=cat` & `SYSTEMD_PAGER=cat`, normalizes `call_mcp_tool` & eager `mcp_*` arguments, guards `swarm{action:"kill"}` during pause states, adds SSH timeouts + user PATH shims, promotes inline scripts via POSIX quote-aware scanning (`#101`), runs the **#93 Anti-Clobber Guard** (conflict-marker, catastrophic contraction, and append-only `##` monotonic protection), and enforces the **#67 Memory Guard & Cross-Worktree Concurrency Semaphore** (`matrix.json` `system_thresholds`).
+2. **`agyis-anti-loop-guard` (`PreToolUse`)**: Covers `read_file`/`view_file`, `write_file`/`edit_file`, `swarm`, and `run_workflow`; breaks 3+ identical consecutive tool calls and blocks status/log polling loops.
+3. **`agyis-output-compactor` (`PostToolUse`)**: Emits `{"overwriteResult": compacted}` on succeeding `run_command` outputs `>2KB` and `read_file`/`view_file` outputs `>32KB`, while preserving failing commands (`exitCode != 0` or `error`) **100% verbatim** (`{}`).
+4. **`agyis-stop-verification-fence` (`PreToolUse`, `PostToolUse`, `Stop`)**: Tracks decoupled `code_dirty` vs `spec_dirty` via `verification-fence` and `post-verification-fence`; inspects `hookEventName` and `payload["error"]`, honors `StopHookArgs.continuationActive`, verifies native `invoke_subagent` / `run_workflow` / swarm dispatch Stop-Gate truth, and clears on `agyis test` or `agyis verify --spec`.
+5. **`agyis-anti-drift-guard` (`PreToolUse`)**: Enforces plan boundaries (uppercase `Path`/`Content`/`Replacement`), `#93` anti-clobber & append-only checks, Native Plan-Mode Lock (`ADR-031A`, exempting `client_surface='ide'`), read-only Auditor write-blocks, and the Q5 read-only shell mutation guard for Turn-0 pinned roles (`[AGYIS-ROLE: reviewer|planner|coordinator|auditor|investigator]`).
+6. **`agyis-token-proximity-guard` (`PreToolUse`)**: Monitors active-checkpoint token accumulation with dynamic scaling across **`256k` / `512k` / `1M`** context windows in read-only SQLite URI mode (honoring `ANTIGRAVITY_APP_DATA_DIR`).
+7. **`agyis-compaction-advisory` (`PreInvocation`, `SessionStart`)**: Pins session roles, tracks the window-scaled soft checkpoint step horizon (`256k -> 80`, `512k -> 160`, `1M -> 320`), auto-saves CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`, and emits `v2.34.0` nested `systemMessage` advisories (`ADR-033`).
 
 > Full schema & event contract: 👉 **[docs/official-specs/lifecycle-hooks.md](docs/official-specs/lifecycle-hooks.md)**
 
@@ -296,7 +297,7 @@ Full reconciled tables and Issue #83 Route A/B/C scorecards:
 
 ## 🧪 Verification & Testing Contract
 
-All **2,895** unit, integration, and contract tests across **158 modules** (`154` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
+All **2,942** unit, integration, and contract tests across **162 modules** (`158` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
 
 ```bash
 ./agyis test                         # Full hermetic suite (~24s; sub-second component modules)
@@ -315,7 +316,7 @@ python3 -m harness.cli rules --lint  # Verify agent rules & zero echo duplicatio
 
 ## 🗺️ Master Roadmap & Architectural Horizons
 
-- **Horizon 0 & 1 (Completed — `v1.0.0` GA -> `v2.0.0-rc0` Uplift)**: Empirical taxonomy (`3,856`-session Gate 0 corpus), **PSL Invariant Codex v2** (`PSL-INV-001`–`008` + `PSL-RE-001`), **7** lifecycle hook blocks (**8** runner checks), **32**-command CLI suite (`33` parser entries incl. `summarize`, `crosstalk`, `project`, `release` & `changelogs`), **37** modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume` & `computer-use-ops`), **0** shipped custom `.md` agents / **9** built-in role-pinned playbooks (via `self`/`research`, superseding the `8` custom `.md` personas to eliminate `.agents/agents/*.md` sync drift and preserve `v2.34+`–`v2.38+` tool compatibility), strict `exa.hooks_pb` wire compatibility, Option-B checkpoint ConnectRPC Trajectory HUD (`v2.36.0` `conversation-view` parity, `max_inline=8`/`8 MB` bounds, `systemd 262` `--service restart`) & `:40624` playback parity, Orbital Aegis 5-route Light/Dark `2.5D` showcase, ELF/PE cleanroom RE tooling, **29/29** Antigravity `v2.34.0` / Gemini 4 compatibility drifts resolved, hardened sync-daemon/COPY/launcher stability (`#119`–`#121`), CPython `3.14` recommended runtime, slim Prettier-clean `AGENTS.md` injection (`v1.0.x` post-fence strip), non-mutating `.agyis/test_manifest.json` + privacy-shielded `/onboard` issue reporting (`onboard_report.py`, `onboard_preflight.html`), Wave 2 `agyis status --widget`, `agyis project {list,ensure --update}`, post-compaction root coordinator continuity, ranged streaming `/summarize`, Wave 3 UX polish (`16/16` skills), Issue `#88` (`verify --anti-synthetic`, `audit aff --tests`, `SM006`), optional Cua Driver (`cua-driver >= 0.35.2`) desktop QA integration, and CI/release wheel publishing.
+- **Horizon 0 & 1 (Completed — `v1.0.0` GA -> `v2.0.0-rc0` Uplift)**: Empirical taxonomy (`3,856`-session Gate 0 corpus), **PSL Invariant Codex v2** (`PSL-INV-001`–`008` + `PSL-RE-001`), **7** lifecycle hook blocks (**8** runner checks), **32**-command CLI suite (`32` CLI subparsers incl. `upgrade`, `summarize`, `crosstalk`, `project` & `release`), **37** modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume` & `computer-use-ops`), **0** shipped custom `.md` agents / **9** built-in role-pinned playbooks (via `self`/`research`, superseding the `8` custom `.md` personas to eliminate `.agents/agents/*.md` sync drift and preserve `v2.34+`–`v2.38+` tool compatibility), strict `exa.hooks_pb` wire compatibility, Option-B checkpoint ConnectRPC Trajectory HUD (`v2.36.0` `conversation-view` parity, `max_inline=8`/`8 MB` bounds, `systemd 262` `--service restart`) & `:40624` playback parity, Orbital Aegis 5-route Light/Dark `2.5D` showcase, ELF/PE cleanroom RE tooling, **29/29** Antigravity `v2.34.0` / Gemini 4 compatibility drifts resolved, hardened sync-daemon/COPY/launcher stability (`#119`–`#121`), CPython `3.14` recommended runtime, slim Prettier-clean `AGENTS.md` injection (`v1.0.x` post-fence strip), non-mutating `.agyis/test_manifest.json` + privacy-shielded `/onboard` issue reporting (`onboard_report.py`, `onboard_preflight.html`), Wave 2 `agyis status --widget`, `agyis project {list,ensure --update}`, post-compaction root coordinator continuity, ranged streaming `/summarize`, Wave 3 UX polish (`16/16` skills), Issue `#88` (`verify --anti-synthetic`, `audit aff --tests`, `SM006`), optional Cua Driver (`cua-driver >= 0.35.2`) desktop QA integration, and CI/release wheel publishing.
 - **Horizon 2 (Post-`v2.0.0-rc0`)**: Deferred `ADR-029` Spatial Terminal Multiplexing, Cross-Node Swarm & Publication, and RE & Audit Hardening.
 
 👉 **[roadmap.md](roadmap.md)** | **[CHANGELOG.md](CHANGELOG.md)** | **[docs/taxonomy/project-ledger.md](docs/taxonomy/project-ledger.md)** | **[docs/adr/README.md](docs/adr/README.md)**

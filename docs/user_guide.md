@@ -7,7 +7,7 @@
 
 **Target Audience**: Engineers, Operators, and Teams Running Google Antigravity™  
 **Version**: `2.0.0-rc0` (`2026-12-09`)  
-**Primary CLI Entrypoint**: `agyis` (backward-compatible alias: `psl`)  
+**Primary CLI Entrypoint**: `agyis`  
 
 ---
 
@@ -43,6 +43,7 @@ agyis gui --service install
 agyis doctor
 agyis doctor --heal          # Safe zero-sudo user-space remediation (uv CPython 3.14 recommended / >= 3.12)
 agyis doctor --re            # Audit reverse-engineering toolchain (JDK, Ghidra, REA, objdump)
+agyis upgrade --check        # Check GitHub releases (SHA256SUMS.txt verified) or clean dev checkouts
 agyis status                 # Show harness readiness, hooks, attention horizon & active subagents
 ```
 
@@ -64,18 +65,18 @@ For detailed human workflows, see:
 
 ## 4. Consolidated 32-Command CLI Overview
 
-`agyis` (legacy alias `psl`) registers **32** logical top-level subcommands (`33` parser entries including `summarize`, `crosstalk`, `project`, `release` & `changelogs` alias; `router` and `ladder` registered separately):
+`agyis` registers **32** logical top-level subcommands (`32` CLI subparsers including `upgrade`, `summarize`, `crosstalk`, `project`, and `release`):
 
 | Domain | Top-Level Commands (`32`) | Primary Focus |
 | :--- | :--- | :--- |
 | **Diagnostics & Testing** | `doctor`, `test`, `status` | Host matrix/`engines`/port audits, hermetic & diff-aware testing, live dashboard |
 | **Lifecycle Hooks** | `hook` | Direct protojson execution of lifecycle guards |
-| **Cockpit & Subagent Routing** | `cockpit`, `router`, `ladder`, `checkpoint`, `subagents`, `crosstalk`, `summarize` | Flight direction (`A`–`L`), checkpoints, liveness, context gauges, cross-project batons & ranged step summarization |
+| **Cockpit & Subagent Routing** | `cockpit`, `router`, `checkpoint`, `subagents`, `crosstalk`, `summarize` | Flight direction (`A`–`L`), checkpoints, liveness, context gauges, cross-project batons & ranged step summarization |
 | **Workspace & Onboarding** | `init`, `harmonize`, `onboard`, `project`, `clean`, `ext` | Scaffolding, `.agent/` pruning, `projects/*.json` registry, cache/worktree cleanup, `.agents/commands/` |
 | **Governance & Discovery** | `rules`, `skills`, `agents` | Rule lint/dedup, 37 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`), `0` shipped custom `.md` agents / `9` built-in role prompts |
 | **Telemetry & AFF Audits** | `audit`, `sync`, `auth` | Transcript mining, AFF fitness checks, hub sync & systemd daemon |
 | **Cleanroom & Reverse Eng.** | `verify`, `re` | `docs/specs/` claim verification (`--spec`), ledgers, `.dirtyroom/` Ghidra |
-| **Delivery, GUI & Releases** | `install`, `uninstall`, `gui`, `remote`, `release`, `release-notes`, `changelog` | Global install, Electron CDP HUD, ControlMaster SSH, atomic release bump & changelogs |
+| **Delivery, GUI & Releases** | `install`, `uninstall`, `upgrade`, `gui`, `remote`, `release`, `release-notes`, `changelog` | Global install, verified self-upgrade (`SHA256SUMS.txt` & dev guard), Electron CDP HUD, ControlMaster SSH, atomic release bump & changelogs |
 
 Authoritative flags, sub-actions, and exit codes live in **[cli-palette.md](official-specs/cli-palette.md)** and **[platform-surface-mapping.md](official-specs/platform-surface-mapping.md)**.
 

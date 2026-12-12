@@ -1392,5 +1392,91 @@ class TestHarmonizeDecoupledRoleAndSubproject(unittest.TestCase):
         self.assertNotIn("psl-stack-backend", payload_cli["skills_provisioned"])
 
 
+class TestTestProbesAndAuditReport(unittest.TestCase):
+    """Verify bounded depth-4 Node manifest discovery and TestAuditReport serialization."""
+
+    def test_discover_node_manifests_depth_bounds_and_pruning(self) -> None:
+        from harness.harmonize.test_probes import discover_node_manifests
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "package.json").write_text(json.dumps({"name": "root"}), encoding="utf-8")
+            (ws / "website").mkdir()
+            (ws / "website" / "package.json").write_text(json.dumps({"name": "website"}), encoding="utf-8")
+            (ws / "e2e" / "overlays" / "expo").mkdir(parents=True)
+            (ws / "e2e" / "overlays" / "expo" / "package.json").write_text(
+                json.dumps({"name": "expo-overlay"}), encoding="utf-8"
+            )
+            (ws / "a" / "b" / "c" / "d" / "e").mkdir(parents=True)
+            (ws / "a" / "b" / "c" / "d" / "package.json").write_text(json.dumps({"name": "depth4"}), encoding="utf-8")
+            (ws / "a" / "b" / "c" / "d" / "e" / "package.json").write_text(
+                json.dumps({"name": "depth5-ignored"}), encoding="utf-8"
+            )
+            (ws / "node_modules" / "pkg").mkdir(parents=True)
+            (ws / "node_modules" / "pkg" / "package.json").write_text("{}", encoding="utf-8")
+
+            rels = [p.relative_to(ws).as_posix() for p in discover_node_manifests(ws)]
+            self.assertEqual(
+                rels,
+                [
+                    "package.json",
+                    "a/b/c/d/package.json",
+                    "e2e/overlays/expo/package.json",
+                    "website/package.json",
+                ],
+            )
+            self.assertNotIn("a/b/c/d/e/package.json", rels)
+            self.assertNotIn("node_modules/pkg/package.json", rels)
+
+    def test_audit_report_to_dict_serializes_nested_and_exclusions(self) -> None:
+        from harness.harmonize.test_runner import TestAuditReport, TestHarmonizer, harmonize_test_runners
+
+        direct = TestAuditReport(
+            workspace_root=Path("/tmp/demo"),
+            detected_stack="typescript",
+            detected_role="fullstack",
+            test_framework="vitest",
+            package_manager="pnpm",
+            is_monorepo=True,
+            manifest_type="package.json",
+            manifest_path=Path("/tmp/demo/package.json"),
+            nested_manifests=["website/package.json"],
+            mutation_exclude=["website/**"],
+        )
+        direct_dict = direct.to_dict()
+        self.assertIsInstance(direct_dict, dict)
+        self.assertEqual(direct_dict["test_framework"], "vitest")
+        self.assertEqual(direct_dict["nested_manifests"], ["website/package.json"])
+        self.assertEqual(direct_dict["mutation_exclude"], ["website/**"])
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "package.json").write_text(
+                json.dumps({"name": "root", "devDependencies": {"vitest": "^2.0.0"}}),
+                encoding="utf-8",
+            )
+            (ws / "website").mkdir()
+            (ws / "website" / "package.json").write_text(
+                json.dumps({"name": "website", "scripts": {"build": "vite build"}}),
+                encoding="utf-8",
+            )
+            (ws / "e2e" / "overlays" / "expo").mkdir(parents=True)
+            (ws / "e2e" / "overlays" / "expo" / "package.json").write_text(
+                json.dumps({"name": "expo-overlay"}),
+                encoding="utf-8",
+            )
+
+            audit = TestHarmonizer(ws).audit()
+            audit_dict = audit.to_dict()
+            self.assertIsInstance(audit_dict, dict)
+            self.assertEqual(audit_dict["test_framework"], "vitest")
+            self.assertEqual(audit_dict["nested_manifests"], ["e2e/overlays/expo/package.json", "website/package.json"])
+            self.assertIn("website/**", audit_dict["mutation_exclude"])
+            self.assertIn("e2e/overlays/expo/**", audit_dict["mutation_exclude"])
+
+            dry_dict = harmonize_test_runners(ws, dry_run=True).to_dict()
+            self.assertEqual(dry_dict["audit"], audit_dict)
+
+
 if __name__ == "__main__":
     unittest.main()

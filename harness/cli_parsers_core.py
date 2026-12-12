@@ -16,6 +16,7 @@ from harness.cli_parsers_core_ext import (
     register_install_parser,
     register_onboard_parser,
     register_uninstall_parser,
+    register_upgrade_parser,
     register_verify_parser,
 )
 from harness.hooks.runner import ALIASES, HOOK_MODULES
@@ -450,4 +451,5 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
     register_onboard_parser(subparsers, ROLE_CHOICES)
     register_install_parser(subparsers, ROLE_CHOICES)
     register_uninstall_parser(subparsers)
+    register_upgrade_parser(subparsers)
     register_verify_parser(subparsers)

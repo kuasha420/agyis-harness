@@ -419,3 +419,49 @@ def register_verify_parser(subparsers: argparse._SubParsersAction) -> None:
         action="store_true",
         help="Output verification report in JSON format",
     )
+
+
+def register_upgrade_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'upgrade' subparser."""
+    p_upg = subparsers.add_parser(
+        "upgrade",
+        help="Self-upgrade Agyis harness from verified GitHub releases or clean dev checkouts",
+        description="Channel-aware self-upgrade with SHA256SUMS verification, dev symlink guard, and cloned plugin updates.",
+    )
+    p_upg.add_argument(
+        "--check",
+        action="store_true",
+        help="Check for available updates without installing or pulling",
+    )
+    p_upg.add_argument(
+        "--channel",
+        choices=["auto", "stable", "rc", "dev"],
+        default="auto",
+        help="Release channel to track (default: auto)",
+    )
+    p_upg.add_argument(
+        "--version",
+        type=str,
+        default=None,
+        help="Explicit release version or tag to install (e.g., 2.0.0 or v2.0.0-rc1)",
+    )
+    p_upg.add_argument(
+        "--plugins",
+        action="store_true",
+        help="Also audit or fast-forward pull clean git-cloned plugins under ~/.gemini/config/plugins/*",
+    )
+    p_upg.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview planned upgrade actions without mutating disk",
+    )
+    p_upg.add_argument(
+        "--no-restart",
+        action="store_true",
+        help="Do not restart agyis-sync.service after upgrading",
+    )
+    p_upg.add_argument(
+        "--json",
+        action="store_true",
+        help="Output upgrade result in JSON format",
+    )
