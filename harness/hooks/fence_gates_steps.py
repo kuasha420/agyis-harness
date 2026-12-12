@@ -32,7 +32,7 @@ from harness.hooks.fence_classifiers import (
     is_test_file,
 )
 from harness.hooks.fence_dispatch import _emit_stop_deadlock_diagnostic
-from harness.hooks.fence_state import clear_spec_dirty, load_repo_mutation_receipt, reconcile_clean_git_state, save_state
+from harness.hooks.fence_state import clear_spec_dirty, load_repo_mutation_receipt, save_state
 from harness.hooks.fence_tasks import _resolve_transcript_path, resolve_turn_id
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.role_pinning import has_parent_conversation
@@ -294,8 +294,6 @@ def _sync_turn_and_truth_anchor(
         elif current_turn is None:
             state["active_turn_id"] = effective_turn_id
             save_state(state, conv_id=conv_id, state_dir=state_dir)
-
-    reconcile_clean_git_state(state, effective_cwd, conv_id=conv_id, state_dir=state_dir)
 
     code_dirty = bool(state.get("code_dirty", False))
     if code_dirty:

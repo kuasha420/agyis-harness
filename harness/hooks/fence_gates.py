@@ -327,12 +327,12 @@ def evaluate_stop(
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     effective_cwd = cwd if cwd is not None else (state.get("cwd") or Path.cwd())
 
-    code_dirty = _sync_turn_and_truth_anchor(state, conv_id, state_dir, brain_dir, effective_cwd, turn_id, payload)
     is_orchestrator, is_planner = _is_orchestrator_stop_caller(conv_id, payload, state_dir, brain_dir, effective_cwd)
     if is_orchestrator:
         if not is_planner or _has_dispatched_subagents(effective_cwd, payload, conv_id=conv_id, brain_dir=brain_dir):
             return _evaluate_orchestrator_stop(state, effective_cwd, conv_id, state_dir, brain_dir, payload)
 
+    code_dirty = _sync_turn_and_truth_anchor(state, conv_id, state_dir, brain_dir, effective_cwd, turn_id, payload)
     spec_dirty = bool(state.get("spec_dirty", False))
     turn_mutated = bool(state.get("turn_mutated", False))
     verified_tier = state.get("verified_tier")

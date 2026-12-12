@@ -164,6 +164,19 @@ class TestCleanTreeGate2AndVerdictBinding(unittest.TestCase):
         )
         self.assertEqual(res_direct, {"decision": "allow"})
 
+    def test_worker_stop_still_blocks_on_clean_git_repo(self) -> None:
+        cid = "11111111-1111-4111-8111-000000000103"
+        record_edit("app.py", conv_id=cid, state_dir=self.state_dir, cwd=self.repo)
+        res = evaluate_stop(
+            conv_id=cid,
+            state_dir=self.state_dir,
+            cwd=self.repo,
+            payload={"conversationId": cid, "role": "builder"},
+        )
+        self.assertEqual(res.get("decision"), "continue")
+        self.assertIn("app.py", res.get("reason", ""))
+        self.assertTrue(load_state(conv_id=cid, state_dir=self.state_dir)["code_dirty"])
+
     def test_clean_head_reconciles_session_modified_files_for_non_code_commit(self) -> None:
         cid = "11111111-1111-4111-8111-000000000102"
         record_edit("app.py", conv_id=cid, state_dir=self.state_dir, cwd=self.repo)
