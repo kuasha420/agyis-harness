@@ -3325,7 +3325,7 @@
 }
 
 @layer components {
-  /* v2.0.0-rc0 Pre-Release Preview Banner */
+  /* v2.0.0-rc1 Pre-Release Preview Banner */
   .v2-preview-banner {
     position: relative;
     z-index: 125;
@@ -3393,7 +3393,7 @@
     padding-block-start: clamp(3rem, 5.5vh, 4.5rem);
   }
 
-  /* What's New in v2.0.0-rc0 Section */
+  /* What's New in v2.0.0-rc1 Section */
   .section-v2-highlights {
     padding-block: clamp(3.5rem, 6vw, 5.25rem);
     background-color: var(--surface);

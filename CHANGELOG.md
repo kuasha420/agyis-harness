@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0-rc1] - 2026-12-12
+
+### Highlights (v2.0.0 Release Candidate 1)
+- **Zero-Deadlock Staged Mutation Gate (`#170`)**: Excluded `*.d.ts`, `MERGE_HEAD`, `vitest.config.*`, and `tsconfig.json` from ambient/mutation scoping, added depth-4 nested manifest discovery, set `PYTHONDONTWRITEBYTECODE=1` with a live mutation progress bar, and isolated `test_*` source modules.
+- **Hook, Role Pinning & Output Compactor Hardening**: Prevented root `ROLE_FORENSIC_AUDITOR` hijacking on parent sessions, hardened quote/brace/redirect-safe shell guards, added `\n` line-snapping and an `8 KB` diff compactor threshold, and enforced clean-tree commit-bound `AuditVerdict` & orchestrator Gate 2 reconciliation (preserving non-orchestrator stop fence dirty state on clean git trees).
+- **Auto-Upgrade Foundation**: Added `SHA256SUMS.txt` release manifests, channel-aware `agyis upgrade` (`--check`, `--channel`, `--version`, `--plugins`, `--dry-run`, `--no-restart`, `--json`) wheel installer & cloned plugin updater, `agyis doctor --heal` daemon/legacy `psl` config migration & Oct-5 shim cleanup, and `daemon.py` config reload + empty-transcript lag accounting.
+- **Antigravity `2.39.0` Core Alignment**: Aligned `plan.json` `"tasks"`/`"threads"` parsing, `LAZY_MCP_TOOLS`, `BUILTIN_SUBAGENT_TYPES` (including `image-generator`), `client_surface='ide'` plan-mode lock exemption, and the in-place `v2.39.0` compatibility inventory (`32` logical CLI subcommands).
+- **Live Telemetry Extractor v2 & AFF Ratchet Burn-Down**: Added `classify_intervention` Collaborative HITL vs Corrective separation and arg/hunk-aware loop detection, and burned down the `.agyis/aff_baseline.json` complexity ratchet from `59 -> 50` at `100.0/100` architectural fitness (`2,943` hermetic tests across `162` modules).
+
+---
+
 ## [2.0.0-rc0] - 2026-12-09
 
 ### Highlights (v2.0.0 Release Candidate 0 — Stage 3A–3D)
@@ -826,7 +837,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc0...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc1...HEAD
+[2.0.0-rc1]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc0...v2.0.0-rc1
 [2.0.0-rc0]: https://github.com/kuasha420/agyis-harness/compare/v1.2.13...v2.0.0-rc0
 [1.2.13]: https://github.com/kuasha420/agyis-harness/compare/v1.2.12...v1.2.13
 [1.2.12]: https://github.com/kuasha420/agyis-harness/compare/v1.2.11...v1.2.12

@@ -6,7 +6,7 @@
 # Agyis Harness — Canonical User & Operator Guide
 
 **Target Audience**: Engineers, Operators, and Teams Running Google Antigravity™  
-**Version**: `2.0.0-rc0` (`2026-12-09`)  
+**Version**: `2.0.0-rc1` (`2026-12-12`)  
 **Primary CLI Entrypoint**: `agyis`  
 
 ---

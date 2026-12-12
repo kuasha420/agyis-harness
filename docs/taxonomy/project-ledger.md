@@ -3,11 +3,11 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Agyis Harness Project Ledger (`v2.0.0-rc0` — Compacted)
+# Agyis Harness Project Ledger (`v2.0.0-rc1` — Compacted)
 
 > **Archive (`0069329`)**: [`project-ledger-rc10-historical.md`](../archive/README.md#ledger) · **Baselines**: [`empirical-baselines.md`](empirical-baselines.md) · **ADRs (`001–035`)**: [`docs/adr/README.md`](../adr/README.md)
 
-## 1. Current Release Baseline (`v2.0.0-rc0` -> `v2.0.0-rc1` — 2026-12-12)
+## 1. Current Release Baseline (`v2.0.0-rc1` — 2026-12-12)
 - **v2.0 Architecture Cut & RC1 Convergence (`v2.0.0-rc0` Stage 1–3 -> `v2.0.0-rc1`)**: AFF v2 one-way complexity ratchet (`LOC <= 200`, `CC <= 50`, `.agyis/aff_baseline.json` ratcheted `59 -> 50`), zero-shim cohesive packages (`harness/release/`, `harness/crosstalk/`, `harness/test_smells/`, `harness/trajectory/compaction_checkpoint.py`, `harness/harmonize/workspace.py`, `harness/subagents/tool_registry.py`), strict ADR-014 `agyis audit` separation, `agyis-*` hook block IDs & `AGYIS_*` brand cut, Stage 3A removal of dropped aliases (`psl`, `agyis ladder`, `changelogs`, `--experimental-rea`), `agyis upgrade` (`SHA256SUMS.txt` verified), `agyis doctor --heal` legacy `~/.config/psl` / `psl-*` migration, Antigravity `2.39.0` parity (`plan.json` `"tasks"`/`"threads"`, `LAZY_MCP_TOOLS`, `BUILTIN_SUBAGENT_TYPES` incl. `image-generator`, `client_surface='ide'` plan-mode exemption), Gate 2 commit-binding, compactor/shell guard hardening, and live telemetry extractor v2.
 - **Verification**: **2,943 hermetic tests** across `158` `tests/test_*.py` + `4` `tests/e2e/test_*.py` modules (`162` total, `python3 -m harness.cli test`), **4** cleanroom specs (`agyis verify --spec`), `agyis verify --anti-synthetic`, `agyis audit sync-check` (`PASS`), and `agyis audit aff` (`100.0/100`, `PSL-INV-008`, `50` baseline entries).
 - **Surface Inventory**: **32** logical CLI commands (`32` CLI subparsers incl. `upgrade`, `summarize`, `crosstalk`, `project`, `release` & `router`), **37** modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume` & `computer-use-ops`; `>100` L ToC, `<24,576` B cap), **0** shipped custom `.md` agents / **9** built-in role-pinned playbooks, **7** `hooks.json` blocks (**8** runner checks), **7** official specs, **4** runbooks.
