@@ -422,6 +422,8 @@ class TestCleanroomObligationSchema(unittest.TestCase):
         self.assertTrue(any("invalid disposition" in e for e in errors))
 
     def test_validate_unresolved_contradictions(self):
+        from harness.cleanroom.obligation import _validate_unknowns
+
         ledger_path = self.tmp_path / "contradiction_ledger.json"
         data = _build_complete_ledger(contradictions=[{"id": "CON-1", "issue": "Symbol collision"}])
         ledger_path.write_text(json.dumps(data), encoding="utf-8")
@@ -429,6 +431,29 @@ class TestCleanroomObligationSchema(unittest.TestCase):
         valid, errors = validate_obligation_ledger(ledger_path)
         self.assertFalse(valid)
         self.assertTrue(any("contradictions" in e for e in errors))
+
+        ev_id = "ev_" + "a" * 64
+        unk_id = "unk_" + "b" * 64
+        d64 = "c" * 64
+        base_unk = {
+            "unknown_id": unk_id, "revision": 1, "previous_revision_digest": None,
+            "revision_digest": d64, "question": "q", "domain": "d",
+            "status": "resolved", "severity": "low",
+            "supporting_evidence_ids": [], "contradicting_evidence_ids": [],
+            "mutation_evidence_ids": [ev_id],
+            "resolution": {"disposition": "verified", "rationale": "ok", "evidence_ids": [ev_id]},
+        }
+        ok_errs: list[str] = []
+        _validate_unknowns([base_unk], {ev_id}, ok_errs)
+        self.assertEqual(ok_errs, [])
+
+        bad_errs: list[str] = []
+        _validate_unknowns([{**base_unk, "mutation_evidence_ids": []}], {ev_id}, bad_errs)
+        self.assertTrue(any("mutation_evidence_ids" in e for e in bad_errs))
+
+        bad_sup_errs: list[str] = []
+        _validate_unknowns([{**base_unk, "supporting_evidence_ids": "bad"}], {ev_id}, bad_sup_errs)
+        self.assertTrue(any("mutation_evidence_ids" in e for e in bad_sup_errs))
 
 
 class TestCompletionFenceAndVerifyCLI(unittest.TestCase):

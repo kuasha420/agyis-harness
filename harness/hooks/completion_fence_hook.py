@@ -343,6 +343,75 @@ def _handle_post_tool_run_command(
             clear_spec_dirty(conv_id=conv_id, state_dir=state_dir)
 
 
+def _infer_is_post_tool_event(payload: dict) -> bool:
+    """Infers whether a hook payload represents a PostToolUse event."""
+    event = str(payload.get("hookEventName") or payload.get("hookEvent") or payload.get("hook_event") or payload.get("event") or "").strip().lower()
+    if "post" in event:
+        return True
+    if "pre" in event:
+        return False
+    return any(k in payload for k in (
+        "error", "toolResponse", "tool_response", "toolOutput", "tool_output",
+        "toolResult", "tool_result", "result", "response", "exitCode", "exit_code",
+    ))
+
+
+def _sync_active_turn_state(
+    payload: dict, conv_id: str, state_dir: Path | None, cwd: Path | str | None, turn_id: str | None,
+) -> str | None:
+    """Resolves turn_id and resets per-turn mutation flags when transitioning turns."""
+    resolved = resolve_turn_id(payload, conv_id=conv_id, cwd=cwd, turn_id=turn_id)
+    if resolved is None:
+        return None
+    state = load_state(conv_id=conv_id, state_dir=state_dir)
+    active = state.get("active_turn_id")
+    if active is not None and resolved != active:
+        state.update({
+            "active_turn_id": resolved,
+            "turn_mutated": False,
+            "turn_modified_files": [],
+            "handoff_modified": False,
+        })
+        save_state(state, conv_id=conv_id, state_dir=state_dir)
+    elif active is None:
+        state["active_turn_id"] = resolved
+        save_state(state, conv_id=conv_id, state_dir=state_dir)
+    return resolved
+
+
+def _extract_mutation_target(tool_args: dict) -> str:
+    """Extracts the target file path from a code mutation tool's arguments."""
+    for key in ("Path", "TargetFile", "FilePath", "AbsolutePath", "file_path", "path"):
+        val = tool_args.get(key)
+        if val:
+            return val
+    return ""
+
+
+def _parse_post_tool_result_dict(payload: dict) -> dict:
+    """Normalizes PostToolUse tool response fields into a dictionary."""
+    raw_res = (
+        payload.get("toolResponse")
+        or payload.get("result")
+        or payload.get("toolOutput")
+        or payload.get("toolResult")
+        or payload.get("tool_result")
+        or {}
+    )
+    if isinstance(raw_res, str):
+        try:
+            parsed = json.loads(raw_res)
+            res_dict = dict(parsed) if isinstance(parsed, dict) else {"output": raw_res}
+        except (json.JSONDecodeError, ValueError):
+            res_dict = {"output": raw_res}
+    else:
+        res_dict = dict(raw_res) if isinstance(raw_res, dict) else {}
+
+    if payload.get("error") and "error" not in res_dict:
+        res_dict["error"] = payload["error"]
+    return res_dict
+
+
 def _handle_tool_call_event(
     payload: dict, conv_id: str, state_dir: Path | None, cwd: Path | str | None, turn_id: str | None,
 ) -> dict:
@@ -353,31 +422,8 @@ def _handle_tool_call_event(
     if cwd is None:
         cwd = tool_args.get("Cwd") or tool_args.get("cwd")
 
-    event = str(payload.get("hookEventName") or payload.get("hookEvent") or payload.get("hook_event") or payload.get("event") or "").strip().lower()
-    if "post" in event:
-        is_post = True
-    elif "pre" in event:
-        is_post = False
-    else:
-        is_post = any(k in payload for k in (
-            "error", "toolResponse", "tool_response", "toolOutput", "tool_output",
-            "toolResult", "tool_result", "result", "response", "exitCode", "exit_code",
-        ))
-
-    turn_id = resolve_turn_id(payload, conv_id=conv_id, cwd=cwd, turn_id=turn_id)
-    if turn_id is not None:
-        state = load_state(conv_id=conv_id, state_dir=state_dir)
-        if state.get("active_turn_id") is not None and turn_id != state.get("active_turn_id"):
-            state.update({
-                "active_turn_id": turn_id,
-                "turn_mutated": False,
-                "turn_modified_files": [],
-                "handoff_modified": False,
-            })
-            save_state(state, conv_id=conv_id, state_dir=state_dir)
-        elif state.get("active_turn_id") is None:
-            state["active_turn_id"] = turn_id
-            save_state(state, conv_id=conv_id, state_dir=state_dir)
+    is_post = _infer_is_post_tool_event(payload)
+    turn_id = _sync_active_turn_state(payload, conv_id, state_dir, cwd, turn_id)
 
     if not is_post:
         pre_check = check_pre_tool_use(tool_name=tool_name, tool_args=tool_args, payload=payload, conv_id=conv_id, state_dir=state_dir, cwd=cwd)
@@ -385,19 +431,14 @@ def _handle_tool_call_event(
             return pre_check
 
     if tool_name in CODE_MUTATION_TOOLS:
-        target = (
-            tool_args.get("Path")
-            or tool_args.get("TargetFile")
-            or tool_args.get("FilePath")
-            or tool_args.get("AbsolutePath")
-            or tool_args.get("file_path")
-            or tool_args.get("path", "")
-        )
+        target = _extract_mutation_target(tool_args)
         if target:
-            if not is_post:
-                if not _is_pre_tool_denied_by_guards(tool_name, tool_args, payload, cwd):
-                    record_edit(target, conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id)
-            elif not _post_tool_has_error(payload):
+            should_record = (
+                not _is_pre_tool_denied_by_guards(tool_name, tool_args, payload, cwd)
+                if not is_post
+                else not _post_tool_has_error(payload)
+            )
+            if should_record:
                 record_edit(target, conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id)
     elif tool_name in ("run_command", "execute_command", "bash"):
         cmd = tool_args.get("CommandLine") or tool_args.get("command") or ""
@@ -413,27 +454,7 @@ def _handle_tool_call_event(
         sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
 
     if is_post:
-        raw_res = (
-            payload.get("toolResponse")
-            or payload.get("result")
-            or payload.get("toolOutput")
-            or payload.get("toolResult")
-            or payload.get("tool_result")
-            or {}
-        )
-        if isinstance(raw_res, str):
-            try:
-                parsed = json.loads(raw_res)
-                res_dict = dict(parsed) if isinstance(parsed, dict) else {"output": raw_res}
-            except (json.JSONDecodeError, ValueError):
-                res_dict = {"output": raw_res}
-        else:
-            res_dict = dict(raw_res) if isinstance(raw_res, dict) else {}
-
-        if payload.get("error") and "error" not in res_dict:
-            res_dict["error"] = payload["error"]
-
-        handle_post_tool_use(tool_name, tool_args, res_dict, conv_id=conv_id, state_dir=state_dir)
+        handle_post_tool_use(tool_name, tool_args, _parse_post_tool_result_dict(payload), conv_id=conv_id, state_dir=state_dir)
         return {}
     return {"decision": "allow"}
 

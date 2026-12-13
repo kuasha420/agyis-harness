@@ -100,6 +100,67 @@ def _normalize_rpc_conversation(conv: Dict[str, Any], default_root: str, default
     }
 
 
+def _merge_rpc_conversations(
+    merged: Dict[str, Dict[str, Any]],
+    rpc_data: Dict[str, Any],
+    roots: Sequence[Path],
+    surf_filter: str,
+    query: Optional[str],
+) -> int:
+    """Merges ListConversations RPC entries into the SQLite-backed conversation map."""
+    rpc_count = 0
+    q_lower = query.strip().lower() if query and query.strip() else ""
+    default_root, default_surf = (str(roots[0]), infer_surface_name(roots[0])) if roots else ("", "desktop")
+    for conv in (rpc_data.get("conversations") or []):
+        if not isinstance(conv, dict):
+            continue
+        norm = _normalize_rpc_conversation(conv, default_root, default_surf)
+        cid = norm["conversation_id"]
+        if not cid or (surf_filter and surf_filter != "desktop" and cid not in merged):
+            continue
+        if q_lower and cid not in merged:
+            if q_lower not in " ".join((cid, norm["title"], norm["preview"], norm["project_id"], " ".join(norm["tags"]))).lower():
+                continue
+        rpc_count += 1
+        existing = merged.get(cid)
+        if existing is None:
+            merged[cid] = norm
+        else:
+            existing["live_rpc"] = True
+            for key in ("run_state", "archived", "pinned", "starred", "tags"):
+                existing[key] = norm[key]
+            for key in ("title", "group_id", "project_id", "parent_conversation_id"):
+                if norm[key] and not existing.get(key):
+                    existing[key] = norm[key]
+            if norm["last_modified_time"] > existing.get("last_modified_time", ""):
+                existing["last_modified_time"] = norm["last_modified_time"]
+    return rpc_count
+
+
+def _filter_and_sort_conversations(
+    merged: Dict[str, Dict[str, Any]],
+    include_archived: bool,
+    tags: Optional[Sequence[str]],
+    proj_names: Dict[str, str],
+    limit: int,
+) -> List[Dict[str, Any]]:
+    """Filters merged conversations by archive/tag criteria, enriches project names, and sorts."""
+    req_tags = {str(t).strip() for t in (tags or []) if str(t).strip()}
+    filtered: List[Dict[str, Any]] = []
+    for rec in merged.values():
+        if (not include_archived and rec.get("archived")) or (req_tags and not req_tags.issubset(set(rec.get("tags") or []))):
+            continue
+        rec.setdefault("archived", False)
+        rec.setdefault("tags", [])
+        pid = rec.get("project_id") or ""
+        if pid and pid in proj_names and not rec.get("project_name"):
+            rec["project_name"] = proj_names[pid]
+        filtered.append(rec)
+
+    filtered.sort(key=lambda item: (item.get("last_modified_time") or "", item.get("conversation_id") or ""), reverse=True)
+    return filtered[: max(1, limit)]
+
+
 def discover_conversations(
     *,
     query: Optional[str] = None,
@@ -150,47 +211,10 @@ def discover_conversations(
     rpc_res = call_conversation_service("ListConversations", rpc_payload, ls_address=ls_address, csrf_token=csrf_token, timeout=timeout)
     rpc_count = 0
     if rpc_res["ok"] and isinstance(rpc_res["data"], dict):
-        q_lower = query.strip().lower() if query and query.strip() else ""
-        default_root, default_surf = (str(roots[0]), infer_surface_name(roots[0])) if roots else ("", "desktop")
-        for conv in (rpc_res["data"].get("conversations") or []):
-            if not isinstance(conv, dict):
-                continue
-            norm = _normalize_rpc_conversation(conv, default_root, default_surf)
-            cid = norm["conversation_id"]
-            if not cid or (surf_filter and surf_filter != "desktop" and cid not in merged):
-                continue
-            if q_lower and cid not in merged:
-                if q_lower not in " ".join((cid, norm["title"], norm["preview"], norm["project_id"], " ".join(norm["tags"]))).lower():
-                    continue
-            rpc_count += 1
-            existing = merged.get(cid)
-            if existing is None:
-                merged[cid] = norm
-            else:
-                existing["live_rpc"] = True
-                for key in ("run_state", "archived", "pinned", "starred", "tags"):
-                    existing[key] = norm[key]
-                for key in ("title", "group_id", "project_id", "parent_conversation_id"):
-                    if norm[key] and not existing.get(key):
-                        existing[key] = norm[key]
-                if norm["last_modified_time"] > existing.get("last_modified_time", ""):
-                    existing["last_modified_time"] = norm["last_modified_time"]
+        rpc_count = _merge_rpc_conversations(merged, rpc_res["data"], roots, surf_filter, query)
 
     proj_names = {p["id"]: p["name"] for p in list_registered_projects(config_dir=config_dir) if p.get("name")}
-    req_tags = {str(t).strip() for t in (tags or []) if str(t).strip()}
-    filtered: List[Dict[str, Any]] = []
-    for rec in merged.values():
-        if (not include_archived and rec.get("archived")) or (req_tags and not req_tags.issubset(set(rec.get("tags") or []))):
-            continue
-        rec.setdefault("archived", False)
-        rec.setdefault("tags", [])
-        pid = rec.get("project_id") or ""
-        if pid and pid in proj_names and not rec.get("project_name"):
-            rec["project_name"] = proj_names[pid]
-        filtered.append(rec)
-
-    filtered.sort(key=lambda item: (item.get("last_modified_time") or "", item.get("conversation_id") or ""), reverse=True)
-    final_items = filtered[: max(1, limit)]
+    final_items = _filter_and_sort_conversations(merged, include_archived, tags, proj_names, limit)
     return {
         "success": True, "status": "ok", "count": len(final_items), "conversations": final_items,
         "surfaces_queried": [str(r) for r in roots], "sqlite_counts": sqlite_counts,

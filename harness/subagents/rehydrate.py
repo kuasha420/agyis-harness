@@ -34,33 +34,7 @@ class StepSummary(dict):
         return super().__eq__(other)
 
 
-def rehydrate_subagent_session(
-    conv_id: str,
-    brain_dir: Optional[Path] = None,
-) -> Dict[str, Any]:
-    """
-    Inspects subagent session transcript to reconstruct state after crash or completion.
-
-    Detects:
-    - Status: REHYDRATED_COMPLETED, REHYDRATED_INTERRUPTED, or REHYDRATED_FAILED.
-    - Role, prompt, completed files, diffs, and last step details.
-
-    Args:
-        conv_id: Conversation / session identifier, directory name, or transcript file path.
-        brain_dir: Optional brain directory. Defaults to environment or ~/.gemini/antigravity/brain.
-
-    Returns:
-        Structured rehydration dictionary.
-    """
-    b_dir = get_active_brain_dir(brain_dir)
-    t_path, target_conv_id = find_transcript_path(conv_id, brain_dir=b_dir)
-
-    if not t_path or not t_path.is_file():
-        raise FileNotFoundError(
-            f"Session transcript not found for conversation '{conv_id}' in brain dir '{b_dir}'"
-        )
-
-    # 2. Parse transcript lines
+def _load_transcript_steps(t_path: Path) -> List[Dict[str, Any]]:
     steps: List[Dict[str, Any]] = []
     try:
         with open(t_path, "r", encoding="utf-8", errors="replace") as f:
@@ -74,24 +48,12 @@ def rehydrate_subagent_session(
                     continue
     except OSError as exc:
         raise FileNotFoundError(f"Failed to read transcript at {t_path}: {exc}") from exc
+    return steps
 
-    if not steps:
-        empty_last = StepSummary({"step_index": 0, "status": "EMPTY", "content": ""})
-        return {
-            "conversation_id": target_conv_id,
-            "status": "REHYDRATED_FAILED",
-            "role": "unknown",
-            "prompt": "",
-            "completed_files": [],
-            "diffs": [],
-            "last_step": empty_last,
-            "last_step_index": 0,
-            "step_count": 0,
-            "tool_calls_count": 0,
-            "error": "Empty transcript file",
-        }
 
-    # 3. Extract role, prompt, completed files, and diffs
+def _extract_session_artifacts_from_steps(
+    steps: List[Dict[str, Any]],
+) -> Tuple[str, str, List[str], List[str], int, bool]:
     detected_role = ""
     prompt_text = ""
     completed_files: List[str] = []
@@ -102,7 +64,6 @@ def rehydrate_subagent_session(
     for s in steps:
         content = str(s.get("content", ""))
 
-        # Role extraction
         if not detected_role:
             r_val = s.get("role") or s.get("Role") or ""
             if str(r_val).strip().lower() not in ("user", "assistant", "system", "tool", "model"):
@@ -110,7 +71,6 @@ def rehydrate_subagent_session(
             if not detected_role:
                 detected_role = extract_role_from_text(content) or ""
 
-        # Prompt extraction
         if not prompt_text:
             s_type = str(s.get("type", ""))
             s_source = str(s.get("source", ""))
@@ -127,7 +87,6 @@ def rehydrate_subagent_session(
                 if clean_p and not clean_p.startswith("<subagent_reminder>"):
                     prompt_text = clean_p
 
-        # Tool calls & modifications
         raw_tools = s.get("tool_calls", [])
         if isinstance(raw_tools, list):
             for tc in raw_tools:
@@ -156,19 +115,22 @@ def rehydrate_subagent_session(
                     if t_name in ("replace_file_content", "edit_file"):
                         target_c = str(t_args.get("Target") or t_args.get("TargetContent") or "")
                         repl_c = str(t_args.get("Replacement") or t_args.get("ReplacementContent") or "")
-                        diffs.append(
-                            f"--- {tf}\n+++ {tf}\n- {target_c}\n+ {repl_c}"
-                        )
+                        diffs.append(f"--- {tf}\n+++ {tf}\n- {target_c}\n+ {repl_c}")
                     elif t_name in ("write_to_file", "write_file"):
                         diffs.append(f"+++ {tf} (created/written)")
 
-    # 4. Status determination & last step synthesis
+    return detected_role, prompt_text, completed_files, diffs, total_tool_calls, has_send_message
+
+
+def _determine_rehydration_status(
+    steps: List[Dict[str, Any]],
+    has_send_message: bool,
+) -> Tuple[str, str, StepSummary, int]:
     last_dict = steps[-1]
     last_idx = int(last_dict.get("step_index", len(steps)))
     raw_status = str(last_dict.get("status", "")).strip().upper()
     content_last = str(last_dict.get("content", ""))
     error_msg = str(last_dict.get("error", "")).strip()
-
     status = "REHYDRATED_COMPLETED"
 
     if raw_status in ("FAILED", "ERROR", "REHYDRATED_FAILED"):
@@ -187,24 +149,13 @@ def rehydrate_subagent_session(
     elif last_dict.get("tool_calls") and not (
         last_dict.get("tool_result") or last_dict.get("output") or len(steps) > last_idx
     ):
-        # Truncated or interrupted right at tool invocation without receiving tool execution output
         status = "REHYDRATED_INTERRUPTED"
     elif any(
         kw in content_last.lower()
-        for kw in (
-            "task complete",
-            "execution complete",
-            "all tests pass",
-            "passed",
-            "finished",
-            "lgtm",
-            "success",
-        )
+        for kw in ("task complete", "execution complete", "all tests pass", "passed", "finished", "lgtm", "success")
     ):
         status = "REHYDRATED_COMPLETED"
-    elif len(steps) == 1 and not last_dict.get("tool_calls"):
-        status = "REHYDRATED_INTERRUPTED"
-    elif raw_status == "RUNNING" or raw_status == "IN_PROGRESS":
+    elif (len(steps) == 1 and not last_dict.get("tool_calls")) or raw_status in ("RUNNING", "IN_PROGRESS"):
         status = "REHYDRATED_INTERRUPTED"
 
     last_summary = StepSummary({
@@ -213,6 +164,56 @@ def rehydrate_subagent_session(
         "type": last_dict.get("type", "UNKNOWN"),
         "content": content_last[:500],
     })
+    return status, error_msg, last_summary, last_idx
+
+
+def rehydrate_subagent_session(
+    conv_id: str,
+    brain_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Inspects subagent session transcript to reconstruct state after crash or completion.
+
+    Detects:
+    - Status: REHYDRATED_COMPLETED, REHYDRATED_INTERRUPTED, or REHYDRATED_FAILED.
+    - Role, prompt, completed files, diffs, and last step details.
+
+    Args:
+        conv_id: Conversation / session identifier, directory name, or transcript file path.
+        brain_dir: Optional brain directory. Defaults to environment or ~/.gemini/antigravity/brain.
+
+    Returns:
+        Structured rehydration dictionary.
+    """
+    b_dir = get_active_brain_dir(brain_dir)
+    t_path, target_conv_id = find_transcript_path(conv_id, brain_dir=b_dir)
+
+    if not t_path or not t_path.is_file():
+        raise FileNotFoundError(
+            f"Session transcript not found for conversation '{conv_id}' in brain dir '{b_dir}'"
+        )
+
+    steps = _load_transcript_steps(t_path)
+    if not steps:
+        empty_last = StepSummary({"step_index": 0, "status": "EMPTY", "content": ""})
+        return {
+            "conversation_id": target_conv_id,
+            "status": "REHYDRATED_FAILED",
+            "role": "unknown",
+            "prompt": "",
+            "completed_files": [],
+            "diffs": [],
+            "last_step": empty_last,
+            "last_step_index": 0,
+            "step_count": 0,
+            "tool_calls_count": 0,
+            "error": "Empty transcript file",
+        }
+
+    detected_role, prompt_text, completed_files, diffs, total_tool_calls, has_send_message = (
+        _extract_session_artifacts_from_steps(steps)
+    )
+    status, error_msg, last_summary, last_idx = _determine_rehydration_status(steps, has_send_message)
 
     return {
         "conversation_id": target_conv_id,

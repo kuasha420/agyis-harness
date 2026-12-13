@@ -629,6 +629,13 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
                 p1 = check_pillar_1_intent({"conversationId": cid}, conversation_id=cid, db_dir=db_dir)
                 self.assertEqual(p1, ROLE_FORENSIC_AUDITOR)
 
+                from harness.hooks.role_pinning import ROLE_DEEP_EXECUTION, classify_agent_role_details
+
+                _, meta_bucket = classify_agent_role_details({"role": ROLE_DEEP_EXECUTION})
+                self.assertIsNone(meta_bucket["agent_name"])
+                _, meta_custom = classify_agent_role_details({"agentName": "CustomReviewer"})
+                self.assertEqual(meta_custom["agent_name"], "CustomReviewer")
+
 
 if __name__ == "__main__":
     unittest.main()

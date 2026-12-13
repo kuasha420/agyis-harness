@@ -342,18 +342,13 @@ class TSJSTestSmellScanner:
 
         return self.smells, self.exemptions, self.scanned_tests
 
-    def _audit_block(
+    def _audit_sm001_zero_state_tautology(
         self,
         test_name: str,
-        block_code: str,
+        code_no_comments: str,
         start_line: int,
         end_line: int,
-        boundary_modules: List[str],
-    ) -> None:
-        code_no_comments = self._strip_js_comments_preserve_lines(block_code)
-        block_lines = code_no_comments.splitlines()
-
-        # SM001: Zero-State Tautology
+    ) -> Tuple[int, int]:
         mock_matchers = len(re.findall(r'\.(?:toHaveBeenCalled|toBeCalled)', code_no_comments))
         state_matchers = len(
             re.findall(
@@ -361,7 +356,6 @@ class TSJSTestSmellScanner:
                 code_no_comments,
             )
         )
-
         if mock_matchers >= 1 and state_matchers == 0:
             if not _is_rule_suppressed("SM001", start_line, start_line, end_line, self.pragmas):
                 self.smells.append(
@@ -380,9 +374,15 @@ class TSJSTestSmellScanner:
                         metrics={"mock_matchers": mock_matchers, "state_matchers": state_matchers, "it": 1.0},
                     )
                 )
+        return mock_matchers, state_matchers
 
-        # SM002: Direct Component Function Calls vs Mounting
-        # Detect Header(props) or Button({ onClick }) instead of render(<Header />)
+    def _audit_sm002_direct_component_calls(
+        self,
+        test_name: str,
+        block_code: str,
+        start_line: int,
+        end_line: int,
+    ) -> None:
         masked_block = self._mask_js_strings_and_comments_preserve_lines(block_code)
         mount_spans = self._find_jsx_mount_spans(masked_block)
         block_jsx_tags = set(re.findall(r"<\s*([A-Z][a-zA-Z0-9_]*)\b", masked_block))
@@ -426,12 +426,17 @@ class TSJSTestSmellScanner:
                     )
                 )
 
-        # SM003: Fake Visual Regression Tests (Fake VRT)
-        # expect(fs.existsSync('screenshot.png')).toBe(true)
+    def _audit_sm003_fake_vrt(
+        self,
+        test_name: str,
+        block_code: str,
+        block_lines: List[str],
+        start_line: int,
+        end_line: int,
+    ) -> None:
         fake_vrt_pattern = re.compile(
             r'expect\s*\(\s*(?:fs\.)?existsSync\s*\((.*?)\)\s*\)\s*\.\s*(?:toBe\s*\(\s*true\s*\)|toBeTruthy\s*\(\s*\))'
         )
-        # Require authentic VRT indicators to be invoked as a function or matcher call (e.g. difference(...) or .toHaveScreenshot())
         has_vrt_diff = any(
             re.search(r'(?:\b|\.)' + re.escape(ind) + r'\s*\(', block_code)
             for ind in VRT_DIFF_INDICATORS
@@ -459,76 +464,84 @@ class TSJSTestSmellScanner:
                         )
                     )
 
-        # SM004: Echo Assertions
-        # mockReturnValue({ id: 'x' }) followed by expect(res.id).toBe('x')
-        EXCLUDED_TS_SCALARS = {"true", "false", "0", "1", "''", '""', '``', "", "null", "undefined"}
+    def _audit_sm004_echo_assertions(
+        self,
+        test_name: str,
+        block_code: str,
+        block_lines: List[str],
+        start_line: int,
+        end_line: int,
+    ) -> None:
+        excluded_ts_scalars = {"true", "false", "0", "1", "''", '""', '``', "", "null", "undefined"}
         mock_val_pattern = re.compile(
             r'\.(?:mockReturnValue|mockResolvedValue)(?:Once)?\s*\(\s*(\{.*?\}|\[.*?\]|[\'"`].*?[\'"`]|\b\d+\b|true|false)\s*\)',
             re.DOTALL,
         )
         mock_vals = mock_val_pattern.findall(block_code)
-        if mock_vals:
-            candidate_echo_values: List[str] = []
-            for mv in mock_vals:
-                mv_stripped = mv.strip()
-                # Direct primitive match (excluding trivial scalars)
-                cleaned_mv = mv_stripped.strip("'\"`")
-                if cleaned_mv.lower() not in EXCLUDED_TS_SCALARS:
-                    candidate_echo_values.append(cleaned_mv)
-                    candidate_echo_values.append(mv_stripped)
+        if not mock_vals:
+            return
+        candidate_echo_values: List[str] = []
+        for mv in mock_vals:
+            mv_stripped = mv.strip()
+            cleaned_mv = mv_stripped.strip("'\"`")
+            if cleaned_mv.lower() not in excluded_ts_scalars:
+                candidate_echo_values.append(cleaned_mv)
+                candidate_echo_values.append(mv_stripped)
+            if (mv_stripped.startswith("{") and mv_stripped.endswith("}")) or (
+                mv_stripped.startswith("[") and mv_stripped.endswith("]")
+            ):
+                prop_values = re.findall(r'[:=]\s*([\'"`]?[^,\}\)\s\n]+[\'"`]?)', mv_stripped)
+                array_strings = re.findall(r'[\'"`]([^\'"`]+)[\'"`]', mv_stripped)
+                for pv in prop_values + array_strings:
+                    cleaned_pv = pv.strip().strip("'\"`")
+                    if cleaned_pv and cleaned_pv.lower() not in excluded_ts_scalars:
+                        candidate_echo_values.append(cleaned_pv)
+                        candidate_echo_values.append(pv.strip())
 
-                # Nested property / array element extraction
-                if (mv_stripped.startswith("{") and mv_stripped.endswith("}")) or (
-                    mv_stripped.startswith("[") and mv_stripped.endswith("]")
-                ):
-                    # Extract property values (: 'val' or : 123)
-                    prop_values = re.findall(r'[:=]\s*([\'"`]?[^,\}\)\s\n]+[\'"`]?)', mv_stripped)
-                    # Also extract array string elements
-                    array_strings = re.findall(r'[\'"`]([^\'"`]+)[\'"`]', mv_stripped)
-                    for pv in prop_values + array_strings:
-                        cleaned_pv = pv.strip().strip("'\"`")
-                        if cleaned_pv and cleaned_pv.lower() not in EXCLUDED_TS_SCALARS:
-                            candidate_echo_values.append(cleaned_pv)
-                            candidate_echo_values.append(pv.strip())
-
-            for offset, bline in enumerate(block_lines):
-                cur_line = start_line + offset
-                # Skip mock definition line
-                if "mockReturnValue" in bline or "mockResolvedValue" in bline:
+        for offset, bline in enumerate(block_lines):
+            cur_line = start_line + offset
+            if "mockReturnValue" in bline or "mockResolvedValue" in bline:
+                continue
+            for cev in candidate_echo_values:
+                if not cev or cev in {":", "{", "}"}:
                     continue
-                for cev in candidate_echo_values:
-                    if not cev or cev in {":", "{", "}"}:
-                        continue
-                    if f".toBe({cev})" in bline or f".toEqual({cev})" in bline or f".toStrictEqual({cev})" in bline:
-                        if not _is_rule_suppressed("SM004", cur_line, start_line, end_line, self.pragmas):
-                            self.smells.append(
-                                TestSmell(
-                                    file_path=self.file_path,
-                                    line_number=cur_line,
-                                    rule_id=SmellType.ECHO_ASSERTION.value,
-                                    severity=SmellSeverity.WARNING.value,
-                                    message=(
-                                        f"Echo Assertion detected: Assertion in '{test_name}' strictly mirrors "
-                                        f"hardcoded mock return value '{cev}'."
-                                    ),
-                                    context_snippet=_get_context_snippet(self.lines, cur_line),
-                                    test_name=test_name,
-                                    remediation="Verify downstream business transformation, state mutation, or edge cases rather than mirroring mock inputs.",
-                                )
+                if f".toBe({cev})" in bline or f".toEqual({cev})" in bline or f".toStrictEqual({cev})" in bline:
+                    if not _is_rule_suppressed("SM004", cur_line, start_line, end_line, self.pragmas):
+                        self.smells.append(
+                            TestSmell(
+                                file_path=self.file_path,
+                                line_number=cur_line,
+                                rule_id=SmellType.ECHO_ASSERTION.value,
+                                severity=SmellSeverity.WARNING.value,
+                                message=(
+                                    f"Echo Assertion detected: Assertion in '{test_name}' strictly mirrors "
+                                    f"hardcoded mock return value '{cev}'."
+                                ),
+                                context_snippet=_get_context_snippet(self.lines, cur_line),
+                                test_name=test_name,
+                                remediation="Verify downstream business transformation, state mutation, or edge cases rather than mirroring mock inputs.",
                             )
-                            break
+                        )
+                        break
 
-        # SM005: Boundary Exemption for TS/JS per test block
-        block_boundary_modules = []
-        for mod in BOUNDARY_MODULES:
+    def _audit_sm005_mock_density(
+        self,
+        test_name: str,
+        block_code: str,
+        mock_matchers: int,
+        state_matchers: int,
+        start_line: int,
+        end_line: int,
+    ) -> None:
+        block_boundary_modules = [
+            mod for mod in BOUNDARY_MODULES
             if (
                 f"'{mod}'" in block_code
                 or f'"{mod}"' in block_code
                 or f"`{mod}`" in block_code
                 or re.search(r'\b' + re.escape(mod) + r'\b', block_code)
-            ):
-                block_boundary_modules.append(mod)
-
+            )
+        ]
         if block_boundary_modules and mock_matchers >= 3:
             self.exemptions.append(
                 BoundaryExemptionRecord(
@@ -556,6 +569,26 @@ class TSJSTestSmellScanner:
                         metrics={"mock_operations": mock_matchers, "mock_density": mock_matchers / max(1, mock_matchers + state_matchers)},
                     )
                 )
+
+    def _audit_block(
+        self,
+        test_name: str,
+        block_code: str,
+        start_line: int,
+        end_line: int,
+        boundary_modules: List[str],
+    ) -> None:
+        code_no_comments = self._strip_js_comments_preserve_lines(block_code)
+        block_lines = code_no_comments.splitlines()
+        mock_matchers, state_matchers = self._audit_sm001_zero_state_tautology(
+            test_name, code_no_comments, start_line, end_line,
+        )
+        self._audit_sm002_direct_component_calls(test_name, block_code, start_line, end_line)
+        self._audit_sm003_fake_vrt(test_name, block_code, block_lines, start_line, end_line)
+        self._audit_sm004_echo_assertions(test_name, block_code, block_lines, start_line, end_line)
+        self._audit_sm005_mock_density(
+            test_name, block_code, mock_matchers, state_matchers, start_line, end_line,
+        )
 
 
 def audit_file_smells(file_path: Union[str, Path], content: Optional[str] = None) -> List[TestSmell]:

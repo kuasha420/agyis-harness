@@ -385,90 +385,110 @@ def extract_timestamp_from_protobuf(raw_bytes: bytes) -> Optional[float]:
 _PB_UINT64_SENTINEL: int = (1 << 63) - 1  # Filters unsigned -1 (0xFFFFFFFFFFFFFFFF = 18446744073709551615)
 
 
+def _extract_model_texts_from_subfields(raw_sub: bytes, state: Dict[str, Any]) -> None:
+    """Populates model_slug and model_display_name from nested fields 19 and 21."""
+    for ssfn, sswt, ssval in parse_pb_fields(raw_sub) or []:
+        if sswt == 2 and isinstance(ssval, bytes):
+            if ssfn == 19 and not state["model_slug"]:
+                state["model_slug"] = _ProtobufDecoders.decode_model_text(ssval)
+            elif ssfn == 21 and not state["model_display_name"]:
+                state["model_display_name"] = _ProtobufDecoders.decode_model_text(ssval)
+
+
+def _extract_usage_from_f1(val: bytes, state: Dict[str, Any]) -> None:
+    """Extracts usage, context window, checkpoint, and model metadata from outer field 1."""
+    for sfn, swt, sval in parse_pb_fields(val) or []:
+        if swt != 2 or not isinstance(sval, bytes):
+            continue
+        if sfn == 9:
+            c_ckpt, c_est, c_mct = _ProtobufDecoders.parse_csm(sval)
+            state["ckpt"] = state["ckpt"] or c_ckpt
+            state["est"] = state["est"] or c_est
+            state["mct"] = state["mct"] or c_mct
+            _extract_model_texts_from_subfields(sval, state)
+        elif sfn == 4 and state["inp"] == 0 and state["cache"] == 0:
+            state["inp"], state["cache"], state["out"], state["thought"] = _ProtobufDecoders.parse_usage_msg(sval)
+        elif sfn == 17 and state["inp"] == 0 and state["cache"] == 0:
+            for ssfn, sswt, ssval in parse_pb_fields(sval) or []:
+                if ssfn == 2 and sswt == 2 and isinstance(ssval, bytes):
+                    state["inp"], state["cache"], state["out"], state["thought"] = _ProtobufDecoders.parse_usage_msg(ssval)
+                    break
+        elif sfn == 19 and not state["model_slug"]:
+            state["model_slug"] = _ProtobufDecoders.decode_model_text(sval)
+        elif sfn == 21 and not state["model_display_name"]:
+            state["model_display_name"] = _ProtobufDecoders.decode_model_text(sval)
+
+
+def _extract_usage_from_f9(val: bytes, state: Dict[str, Any]) -> None:
+    """Extracts usage, context window, and model metadata from outer field 9."""
+    u_in, u_ca, u_out, u_th = _ProtobufDecoders.parse_usage_msg(val)
+    if u_in + u_ca > 0:
+        state["inp"], state["cache"], state["out"], state["thought"] = u_in, u_ca, u_out, u_th
+    _, c_est, c_mct = _ProtobufDecoders.parse_csm(val)
+    state["mct"] = state["mct"] or c_mct
+    if u_in == 0 and u_ca == 0 and c_est > 0 and state["est"] == 0:
+        state["est"] = c_est
+    _extract_model_texts_from_subfields(val, state)
+
+
 def extract_usage_from_protobuf(raw_bytes: bytes) -> ProtobufUsageMetrics:
     """Decodes UsageMetadata, contextWindowMetadata, checkpoint index, and model from protobuf."""
     outer = parse_pb_fields(raw_bytes)
     if not outer:
         return ProtobufUsageMetrics()
 
-    inp = cache = out = thought = est = mct = ckpt = 0
-    model_slug = ""
-    model_display_name = ""
+    state: Dict[str, Any] = {
+        "inp": 0, "cache": 0, "out": 0, "thought": 0,
+        "est": 0, "mct": 0, "ckpt": 0,
+        "model_slug": "", "model_display_name": "",
+    }
 
     for fn, wt, val in outer:
         if wt != 2 or not isinstance(val, bytes):
             continue
         if fn == 1:
-            f1_fields = parse_pb_fields(val) or []
-            for sfn, swt, sval in f1_fields:
-                if swt != 2 or not isinstance(sval, bytes):
-                    continue
-                if sfn == 9:
-                    c_ckpt, c_est, c_mct = _ProtobufDecoders.parse_csm(sval)
-                    ckpt = ckpt or c_ckpt
-                    est = est or c_est
-                    mct = mct or c_mct
-                    for ssfn, sswt, ssval in parse_pb_fields(sval) or []:
-                        if sswt == 2 and isinstance(ssval, bytes):
-                            if ssfn == 19 and not model_slug:
-                                model_slug = _ProtobufDecoders.decode_model_text(ssval)
-                            elif ssfn == 21 and not model_display_name:
-                                model_display_name = _ProtobufDecoders.decode_model_text(ssval)
-                elif sfn == 4 and inp == 0 and cache == 0:
-                    inp, cache, out, thought = _ProtobufDecoders.parse_usage_msg(sval)
-                elif sfn == 17 and inp == 0 and cache == 0:
-                    for ssfn, sswt, ssval in parse_pb_fields(sval) or []:
-                        if ssfn == 2 and sswt == 2 and isinstance(ssval, bytes):
-                            inp, cache, out, thought = _ProtobufDecoders.parse_usage_msg(ssval)
-                            break
-                elif sfn == 19 and not model_slug:
-                    model_slug = _ProtobufDecoders.decode_model_text(sval)
-                elif sfn == 21 and not model_display_name:
-                    model_display_name = _ProtobufDecoders.decode_model_text(sval)
+            _extract_usage_from_f1(val, state)
         elif fn == 9:
-            u_in, u_ca, u_out, u_th = _ProtobufDecoders.parse_usage_msg(val)
-            if u_in + u_ca > 0:
-                inp, cache, out, thought = u_in, u_ca, u_out, u_th
-            _, c_est, c_mct = _ProtobufDecoders.parse_csm(val)
-            mct = mct or c_mct
-            if u_in == 0 and u_ca == 0 and c_est > 0 and est == 0:
-                est = c_est
-            for sfn, swt, sval in parse_pb_fields(val) or []:
-                if swt == 2 and isinstance(sval, bytes):
-                    if sfn == 19 and not model_slug:
-                        model_slug = _ProtobufDecoders.decode_model_text(sval)
-                    elif sfn == 21 and not model_display_name:
-                        model_display_name = _ProtobufDecoders.decode_model_text(sval)
+            _extract_usage_from_f9(val, state)
         elif fn == 10:
             c_est, c_mct = _ProtobufDecoders.parse_cwm(val)
-            est = est or c_est
-            mct = mct or c_mct
-        elif fn == 19 and not model_slug:
-            model_slug = _ProtobufDecoders.decode_model_text(val)
-        elif fn == 21 and not model_display_name:
-            model_display_name = _ProtobufDecoders.decode_model_text(val)
+            state["est"] = state["est"] or c_est
+            state["mct"] = state["mct"] or c_mct
+        elif fn == 19 and not state["model_slug"]:
+            state["model_slug"] = _ProtobufDecoders.decode_model_text(val)
+        elif fn == 21 and not state["model_display_name"]:
+            state["model_display_name"] = _ProtobufDecoders.decode_model_text(val)
 
     return ProtobufUsageMetrics(
-        input_tokens=inp,
-        cache_read_tokens=cache,
-        output_tokens=out,
-        thought_tokens=thought,
-        estimated_tokens=est,
-        max_context_tokens=mct,
-        checkpoint_idx=ckpt,
-        model_name=model_slug or model_display_name,
-        model_slug=model_slug,
-        model_display_name=model_display_name,
+        input_tokens=state["inp"],
+        cache_read_tokens=state["cache"],
+        output_tokens=state["out"],
+        thought_tokens=state["thought"],
+        estimated_tokens=state["est"],
+        max_context_tokens=state["mct"],
+        checkpoint_idx=state["ckpt"],
+        model_name=state["model_slug"] or state["model_display_name"],
+        model_slug=state["model_slug"],
+        model_display_name=state["model_display_name"],
     )
 
 
-def extract_token_breakdown_from_protobuf(buf: bytes) -> Optional[ProtobufTokenBreakdown]:
-    """Decodes contextWindowMetadata.tokenBreakdown, promptSections, and tools from protobuf."""
-    outer = parse_pb_fields(buf)
-    if not outer:
-        return None
+_TOKEN_TYPE_ATTR_MAP: Dict[int, str] = {
+    1: "system_tokens",
+    2: "tool_tokens",
+    3: "rules_tokens",
+    4: "mcp_tool_tokens",
+    5: "skills_tokens",
+    6: "subagents_tokens",
+    7: "chat_message_tokens",
+    8: "workflows_tokens",
+    9: "plugins_tokens",
+    10: "flows_tokens",
+}
 
-    cwm_bytes: Optional[bytes] = None
+
+def _find_cwm_bytes_in_outer(outer: List[Tuple[int, int, Any]]) -> Optional[bytes]:
+    """Locates contextWindowMetadata bytes across outer field 1->9->10, 9->10, or 10."""
     for fn, wt, val in outer:
         if wt != 2 or not isinstance(val, bytes):
             continue
@@ -477,34 +497,41 @@ def extract_token_breakdown_from_protobuf(buf: bytes) -> Optional[ProtobufTokenB
                 if sfn == 9 and swt == 2 and isinstance(sval, bytes):
                     for cfn, cwt, cval in parse_pb_fields(sval) or []:
                         if cfn == 10 and cwt == 2 and isinstance(cval, bytes):
-                            cwm_bytes = cval
-                            break
+                            return cval
         elif fn == 9:
             for cfn, cwt, cval in parse_pb_fields(val) or []:
                 if cfn == 10 and cwt == 2 and isinstance(cval, bytes):
-                    cwm_bytes = cval
-                    break
+                    return cval
         elif fn == 10:
-            cwm_bytes = val
-        if cwm_bytes:
-            break
+            return val
+    return None
 
+
+def _find_tb_bytes_in_cwm(cwm_bytes: bytes) -> Optional[bytes]:
+    """Extracts tokenBreakdown bytes (field 3) from contextWindowMetadata."""
+    for fn, wt, val in parse_pb_fields(cwm_bytes) or []:
+        if fn == 3 and wt == 2 and isinstance(val, bytes):
+            return val
+    return None
+
+
+def extract_token_breakdown_from_protobuf(buf: bytes) -> Optional[ProtobufTokenBreakdown]:
+    """Decodes contextWindowMetadata.tokenBreakdown, promptSections, and tools from protobuf."""
+    outer = parse_pb_fields(buf)
+    if not outer:
+        return None
+
+    cwm_bytes = _find_cwm_bytes_in_outer(outer)
     if not cwm_bytes:
         return None
 
-    tb_bytes: Optional[bytes] = None
-    for fn, wt, val in parse_pb_fields(cwm_bytes) or []:
-        if fn == 3 and wt == 2 and isinstance(val, bytes):
-            tb_bytes = val
-            break
-
+    tb_bytes = _find_tb_bytes_in_cwm(cwm_bytes)
     if not tb_bytes:
         return None
 
     total_tokens = 0
     groups: List[ProtobufTokenGroupNode] = []
-    sys_tokens = tool_tokens = mcp_tokens = rules_tokens = skills_tokens = subagents_tokens = chat_tokens = 0
-    workflows_tokens = plugins_tokens = flows_tokens = 0
+    counts: Dict[str, int] = {attr: 0 for attr in _TOKEN_TYPE_ATTR_MAP.values()}
 
     for fn, wt, val in parse_pb_fields(tb_bytes) or []:
         if fn == 2 and wt == 0 and isinstance(val, int):
@@ -512,42 +539,16 @@ def extract_token_breakdown_from_protobuf(buf: bytes) -> Optional[ProtobufTokenB
         elif fn == 1 and wt == 2 and isinstance(val, bytes):
             g = _ProtobufDecoders.parse_token_group_node(val)
             groups.append(g)
-            if g.token_type == 1:
-                sys_tokens += g.num_tokens
-            elif g.token_type == 2:
-                tool_tokens += g.num_tokens
-            elif g.token_type == 3:
-                rules_tokens += g.num_tokens
-            elif g.token_type == 4:
-                mcp_tokens += g.num_tokens
-            elif g.token_type == 5:
-                skills_tokens += g.num_tokens
-            elif g.token_type == 6:
-                subagents_tokens += g.num_tokens
-            elif g.token_type == 7:
-                chat_tokens += g.num_tokens
-            elif g.token_type == 8:
-                workflows_tokens += g.num_tokens
-            elif g.token_type == 9:
-                plugins_tokens += g.num_tokens
-            elif g.token_type == 10:
-                flows_tokens += g.num_tokens
+            attr = _TOKEN_TYPE_ATTR_MAP.get(g.token_type)
+            if attr is not None:
+                counts[attr] += g.num_tokens
             elif g.token_type == 0 and ("system" in g.name.lower() or "identity" in g.name.lower()):
-                sys_tokens += g.num_tokens
+                counts["system_tokens"] += g.num_tokens
 
     return ProtobufTokenBreakdown(
         total_tokens=total_tokens,
-        system_tokens=sys_tokens,
-        tool_tokens=tool_tokens,
-        mcp_tool_tokens=mcp_tokens,
-        rules_tokens=rules_tokens,
-        skills_tokens=skills_tokens,
-        subagents_tokens=subagents_tokens,
-        chat_message_tokens=chat_tokens,
-        workflows_tokens=workflows_tokens,
-        plugins_tokens=plugins_tokens,
-        flows_tokens=flows_tokens,
         groups=tuple(groups),
+        **counts,
     )
 
 

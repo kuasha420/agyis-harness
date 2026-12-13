@@ -354,35 +354,28 @@ def _check_cua_safety_guard(
     return None
 
 
-def normalize_mcp_tool_call(
+def _extract_mcp_call_context(
     tool_name: str,
     tool_args: Dict[str, Any],
-    workspace_dir: Optional[Path] = None,
-    session_id: Optional[str] = None,
-) -> Tuple[str, Optional[Dict[str, Any]], Optional[str]]:
-    """Normalize MCP tool arguments and enforce PSL-RE-001 >10MB Ghidra cache checks."""
+) -> Optional[Tuple[bool, str, str, Optional[str], Dict[str, Any]]]:
+    """Extracts (is_direct_mcp, server_name, subtool, args_key, raw_arguments) or None if not applicable."""
     is_direct_mcp = tool_name.startswith("mcp_") and "_" in tool_name[4:]
-    if tool_name != "call_mcp_tool" and not is_direct_mcp:
-        return ("allow", None, None)
-    if not isinstance(tool_args, dict):
-        return ("allow", None, None)
-
+    if (tool_name != "call_mcp_tool" and not is_direct_mcp) or not isinstance(tool_args, dict):
+        return None
     if is_direct_mcp:
         server_name, subtool = _split_direct_mcp_name(tool_name[4:])
-        raw_arguments = tool_args
-        args_key = None
-    else:
-        server_name = str(tool_args.get("ServerName") or tool_args.get("server_name") or tool_args.get("server") or "").strip()
-        subtool = str(tool_args.get("ToolName") or tool_args.get("tool_name") or tool_args.get("tool") or "").strip()
-        args_key = "Arguments" if "Arguments" in tool_args else ("arguments" if "arguments" in tool_args else "Arguments")
-        raw_arguments = tool_args.get(args_key)
-        if not isinstance(raw_arguments, dict):
-            return ("allow", None, None)
+        return is_direct_mcp, server_name, subtool, None, tool_args
+    server_name = str(tool_args.get("ServerName") or tool_args.get("server_name") or tool_args.get("server") or "").strip()
+    subtool = str(tool_args.get("ToolName") or tool_args.get("tool_name") or tool_args.get("tool") or "").strip()
+    args_key = "Arguments" if "Arguments" in tool_args else ("arguments" if "arguments" in tool_args else "Arguments")
+    raw_arguments = tool_args.get(args_key)
+    if not isinstance(raw_arguments, dict):
+        return None
+    return is_direct_mcp, server_name, subtool, args_key, raw_arguments
 
-    modified_args, reasons = dict(raw_arguments), []
-    canonical_props = set(get_schema_properties(load_mcp_tool_schema(server_name, subtool)).keys())
-    srv_lower = server_name.lower()
 
+def _build_mcp_alias_map(srv_lower: str, subtool: str, canonical_props: set) -> Dict[str, str]:
+    """Builds parameter alias mappings for MCP tool argument normalization."""
     alias_map: Dict[str, str] = {}
     for active, target_k, aliases in (
         (subtool in REA_PROCEDURE_TOOLS or (srv_lower == "rea" and "procedure" in canonical_props), "procedure", ("Address", "address", "addr", "procedure_name", "target", "proc")),
@@ -400,7 +393,17 @@ def normalize_mcp_tool_call(
         alias_map.setdefault("Length", "length")
         if subtool in REA_SEARCH_TOOLS:
             alias_map.setdefault("query", "pattern")
+    return alias_map
 
+
+def _normalize_mcp_argument_keys(
+    modified_args: Dict[str, Any],
+    srv_lower: str,
+    canonical_props: set,
+    alias_map: Dict[str, str],
+) -> List[str]:
+    """Normalizes non-canonical argument keys in-place and returns human-readable reasons."""
+    reasons: List[str] = []
     for old_k in list(modified_args.keys()):
         if canonical_props and old_k in canonical_props:
             continue
@@ -424,6 +427,27 @@ def normalize_mcp_tool_call(
             else:
                 modified_args[target_k] = modified_args.pop(old_k)
                 reasons.append(f"normalized argument '{old_k}' -> '{target_k}'")
+    return reasons
+
+
+def normalize_mcp_tool_call(
+    tool_name: str,
+    tool_args: Dict[str, Any],
+    workspace_dir: Optional[Path] = None,
+    session_id: Optional[str] = None,
+) -> Tuple[str, Optional[Dict[str, Any]], Optional[str]]:
+    """Normalize MCP tool arguments and enforce PSL-RE-001 >10MB Ghidra cache checks."""
+    ctx = _extract_mcp_call_context(tool_name, tool_args)
+    if ctx is None:
+        return ("allow", None, None)
+    is_direct_mcp, server_name, subtool, args_key, raw_arguments = ctx
+
+    modified_args = dict(raw_arguments)
+    canonical_props = set(get_schema_properties(load_mcp_tool_schema(server_name, subtool)).keys())
+    srv_lower = server_name.lower()
+
+    alias_map = _build_mcp_alias_map(srv_lower, subtool, canonical_props)
+    reasons = _normalize_mcp_argument_keys(modified_args, srv_lower, canonical_props, alias_map)
 
     if srv_lower == "rea":
         deny_reason = _check_rea_ghidra_cache(modified_args, workspace_dir=workspace_dir)

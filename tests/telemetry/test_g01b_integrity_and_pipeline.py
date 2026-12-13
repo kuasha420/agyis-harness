@@ -244,6 +244,18 @@ class TestDatabaseIntegrity(unittest.TestCase):
         self.assertEqual(row_cli, ("cli", "sqlite_db"))
         conn.close()
 
+        no_tc_db = self.tmp / "no_tool_calls.db"
+        ntc_conn = sqlite3.connect(no_tc_db)
+        ntc_conn.execute(
+            "CREATE TABLE sessions (session_id TEXT PRIMARY KEY, total_steps INTEGER, tool_call_count INTEGER, "
+            "tool_error_count INTEGER, intervention_count INTEGER, has_errors INTEGER, workspace_path TEXT, "
+            "transcript_path TEXT, model TEXT)"
+        )
+        ntc_conn.commit()
+        ntc_conn.close()
+        ntc_audit = audit_database_integrity(no_tc_db)
+        self.assertEqual(ntc_audit["counts"]["tool_calls"], 0)
+
     def test_hammer_regressions_dedup_schema_null_and_failure_preservation(self) -> None:
         db_path = self.tmp / "regressions.db"
         conn = sqlite3.connect(db_path)

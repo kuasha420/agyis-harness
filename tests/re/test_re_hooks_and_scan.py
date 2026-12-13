@@ -130,6 +130,7 @@ class TestSymlinkAndExternalRoot1A(unittest.TestCase):
             )
             self.assertEqual(dec, "deny")
             self.assertIn("PSL-RE-001", rsn or "")
+            self.assertEqual(normalize_mcp_tool_call("call_mcp_tool", "not-a-dict"), ("allow", None, None))  # type: ignore[arg-type]
 
 
 class TestWarmDaemonRouting1B(unittest.TestCase):

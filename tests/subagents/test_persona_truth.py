@@ -169,6 +169,26 @@ class TestPersonaTruthValidation(unittest.TestCase):
         self.assertTrue(valid)
         self.assertEqual(errors, [])
 
+        # Explicit relative payload_path + active conv_id skip in brain_dir
+        valid_rel, errors_rel = validate_transition_payload_truth(
+            self.workspace,
+            payload_path=Path("psl_stage_transition_payload.json"),
+        )
+        self.assertTrue(valid_rel)
+        self.assertEqual(errors_rel, [])
+
+        self_cid = "aaaaaaaa-1111-4111-8111-000000000001"
+        stale_logs = self.brain / self_cid / ".system_generated" / "logs"
+        stale_logs.mkdir(parents=True, exist_ok=True)
+        stale_t = stale_logs / "transcript.jsonl"
+        stale_t.write_text(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "hi"}) + "\n", encoding="utf-8")
+        old_ts = time.time() - 3600.0
+        os.utime(stale_t, (old_ts, old_ts))
+        valid_self, errors_self = validate_transition_payload_truth(
+            self.workspace, brain_dir=self.brain, conv_id=self_cid,
+        )
+        self.assertTrue(valid_self, msg=errors_self)
+
 
 class TestCompletionFenceTruthGate(unittest.TestCase):
     """Test suite for evaluate_stop subagent truth verification."""
