@@ -50,7 +50,7 @@ jobs:
           test -f website/data/fleet_and_team.json
           test -f website/data/deep_metrics.json
           python3 -m harness.cli audit sync-check --include-site
-          python3 -m unittest tests/test_website_routes_and_sync.py
+          python3 -m unittest tests/release/test_website_routes_and_sync.py
 
       - name: Stage main website into _site
         run: |

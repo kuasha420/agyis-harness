@@ -501,7 +501,8 @@ def _resolve_level2_structural(
                 Path("tests") / f"test_{stem}{suffix}",
             ])
         elif p.parts and p.parts[0] == "harness":
-            candidates.append(Path("tests") / f"test_{stem}.py")
+            rel_dir = Path(*p.parts[1:-1])
+            candidates.extend([Path("tests") / rel_dir / f"test_{stem}.py", Path("tests") / f"test_{stem}.py"])
         else:
             candidates.extend([
                 Path("tests") / p.parent / f"test_{stem}{suffix}",
@@ -592,6 +593,8 @@ def _resolve_level3_fallback(
             dirs_to_check.append(root / "tests" / rel_dir)
             if len(p.parts) >= 4:
                 dirs_to_check.append(root / "tests" / Path(*p.parts[2:-1]))
+        elif p.parts and p.parts[0] == "harness":
+            dirs_to_check.append(root / "tests" / Path(*p.parts[1:-1]))
         dirs_to_check.extend([root / p.parent, root / p.parent / "__tests__"])
         if p.suffix.lower() in (".py", ".pyi"):
             dirs_to_check.append(root / p.parent / "tests")
