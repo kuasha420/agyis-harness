@@ -215,7 +215,7 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
         self.assertTrue((ws_go / ".agents" / "skills" / "psl-test-go" / "SKILL.md").is_file())
 
     def test_legacy_setup_detection_notice(self) -> None:
-        """Legacy .agent/ directory triggers actionable notice recommending /psl-harmonize."""
+        """Legacy .agent/ or workflows/ directory triggers actionable notice recommending /psl-harmonize."""
         ws_dir = self.isolated_base / "legacy_ws"
         (ws_dir / ".agent").mkdir(parents=True)
 
@@ -224,6 +224,13 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
         self.assertIsNotNone(res.legacy_notice)
         self.assertIn(".agent", res.legacy_notice)
         self.assertIn("/psl-harmonize", res.legacy_notice)
+
+        ws_wf = self.isolated_base / "legacy_wf_only"
+        (ws_wf / "workflows").mkdir(parents=True)
+        res_wf = install_workspace(ws_wf, source_dir=REPO_ROOT)
+        self.assertTrue(res_wf.success)
+        self.assertIsNotNone(res_wf.legacy_notice)
+        self.assertIn("workflow", res_wf.legacy_notice.lower())
 
     def test_find_workspace_root(self) -> None:
         """find_workspace_root walks up directory tree to find marker files."""
@@ -529,7 +536,10 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
             json=True,
         )
 
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout, patch(
+            "harness.commands.init.resolve_skills_for_workspace",
+            side_effect=AssertionError("monorepo preset path should not fall back"),
+        ):
             exit_code = cmd_init(args)
             self.assertEqual(exit_code, 0)
             data = json.loads(mock_stdout.getvalue())

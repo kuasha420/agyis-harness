@@ -974,7 +974,26 @@ class TestDynamicContextWindowPropagation(unittest.TestCase):
             with patch("sys.stdout", cp_create_out):
                 self.assertEqual(cmd_checkpoint(args_cp_create), 0)
             cp_create_data = json.loads(cp_create_out.getvalue())
-            self.assertIn("460,000", Path(cp_create_data["output_path"]).read_text(encoding="utf-8"))
+            cp_text = Path(cp_create_data["output_path"]).read_text(encoding="utf-8")
+            self.assertIn("460,000", cp_text)
+            self.assertIn("coordinator", cp_text)
+
+            # 5. verify check_presence=True is passed to get_active_conversation_id
+            from harness.commands.checkpoint import get_active_conversation_id
+
+            args_cp_missing = argparse.Namespace(
+                checkpoint_action="create",
+                workspace=str(self.ws),
+                session_id="missing-conv-xyz",
+                json=True,
+            )
+            cp_missing_out = io.StringIO()
+            with patch("sys.stdout", cp_missing_out), patch(
+                "harness.commands.checkpoint.get_active_conversation_id",
+                wraps=get_active_conversation_id,
+            ) as spy_conv:
+                self.assertEqual(cmd_checkpoint(args_cp_missing), 0)
+            spy_conv.assert_called_once_with("missing-conv-xyz", check_presence=True)
 
 
 class TestRc10AcceptanceGapRegressions(unittest.TestCase):

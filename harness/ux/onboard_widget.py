@@ -144,79 +144,86 @@ def normalize_onboard_view_data(
     }
 
 
-def build_onboard_widget_data(
-    *,
+def _build_onboard_report_widget_data(
     mode: str,
-    workspace: Union[Path, str],
-    onboard_summary: Optional[Mapping[str, Any]] = None,
-    report: Optional[Mapping[str, Any]] = None,
-    diagnostics: Optional[Mapping[str, Any]] = None,
-    cli_command: Optional[str] = None,
+    ws_name: str,
+    report: Mapping[str, Any],
+    diagnostics: Optional[Mapping[str, Any]],
+    cli_command: Optional[str],
 ) -> Dict[str, Any]:
-    """Assemble typed widget view_data from `cmd_onboard`, `build_onboard_report`, or diagnostics."""
-    ws_path = Path(workspace).expanduser().resolve()
-    ws_name = ws_path.name or str(ws_path)
+    """Builds onboard widget view_data from an issue/diagnostic report."""
     artifacts: List[Dict[str, str]] = []
     checks: List[Dict[str, str]] = []
     warnings: List[str] = []
 
-    if report is not None:
-        diag = report.get("diagnostics") if isinstance(report.get("diagnostics"), Mapping) else (diagnostics or {})
-        topo = diag.get("topology") if isinstance(diag.get("topology"), Mapping) else {}
-        tm = diag.get("test_manifest") if isinstance(diag.get("test_manifest"), Mapping) else {}
-        doc = diag.get("doctor_checks") if isinstance(diag.get("doctor_checks"), Mapping) else {}
-        counters = report.get("counters") if isinstance(report.get("counters"), Mapping) else {}
+    diag = report.get("diagnostics") if isinstance(report.get("diagnostics"), Mapping) else (diagnostics or {})
+    topo = diag.get("topology") if isinstance(diag.get("topology"), Mapping) else {}
+    tm = diag.get("test_manifest") if isinstance(diag.get("test_manifest"), Mapping) else {}
+    doc = diag.get("doctor_checks") if isinstance(diag.get("doctor_checks"), Mapping) else {}
+    counters = report.get("counters") if isinstance(report.get("counters"), Mapping) else {}
 
-        for key, lbl in (("engine_checks", "engines"), ("duplicate_skills", "skills"), ("hooks_health", "hooks")):
-            item = doc.get(key) if isinstance(doc.get(key), Mapping) else {}
-            st = str(item.get("status") or "OK")
-            checks.append({"label": lbl, "status": st})
-            if st in ("WARNING", "ERROR", "FAIL") and item.get("details"):
-                warnings.append(f"{lbl}: {item['details']}")
+    for key, lbl in (("engine_checks", "engines"), ("duplicate_skills", "skills"), ("hooks_health", "hooks")):
+        item = doc.get(key) if isinstance(doc.get(key), Mapping) else {}
+        st = str(item.get("status") or "OK")
+        checks.append({"label": lbl, "status": st})
+        if st in ("WARNING", "ERROR", "FAIL") and item.get("details"):
+            warnings.append(f"{lbl}: {item['details']}")
 
-        if report.get("blocked") and report.get("error"):
-            warnings.insert(0, str(report["error"]))
+    if report.get("blocked") and report.get("error"):
+        warnings.insert(0, str(report["error"]))
 
-        if tm.get("exists") and tm.get("path"):
-            artifacts.append({"label": ".agyis/test_manifest.json", "path": str(tm["path"])})
+    if tm.get("exists") and tm.get("path"):
+        artifacts.append({"label": ".agyis/test_manifest.json", "path": str(tm["path"])})
 
-        return {
-            "mode": mode,
-            "goal": {
-                "title": str(report.get("issue_title") or "Onboarding Diagnostic Report"),
-                "line": f"{ws_name} -> {report.get('target_repo', 'kuasha420/agyis-harness')} ({report.get('visibility_badge', 'Private -> OSS')})",
-            },
-            "workspace": {
-                "name": ws_name,
-                "branch": topo.get("current_branch") or "",
-                "stack": str(tm.get("framework") or "auto"),
-                "role": "report",
-                "package_manager": str(tm.get("package_manager") or ""),
-            },
-            "target": {
-                "repo": str(report.get("target_repo") or "kuasha420/agyis-harness"),
-                "branch": str(topo.get("active_base_branch") or ""),
-                "visibility": str(report.get("visibility") or "private"),
-                "visibility_badge": str(report.get("visibility_badge") or "Private -> OSS"),
-                "skills_count": 0,
-                "caches_count": 0,
-                "project_action": "issue-preview",
-            },
-            "shield": {
-                "blocked": bool(report.get("blocked", False)),
-                "error_code": report.get("error_code") or "",
-                "secrets_redacted": int(counters.get("secrets_redacted") or 0),
-                "paths_anonymized": int(counters.get("paths_anonymized") or 0),
-                "blocked_refs": int(counters.get("blocked_refs") or 0),
-                "warnings": warnings,
-            },
-            "checks": checks,
-            "artifacts": artifacts,
-            "preview": report.get("body") or report.get("mre") or "",
-            "cli_command": cli_command or report.get("gh_command_str") or "agyis onboard --report",
-        }
+    return {
+        "mode": mode,
+        "goal": {
+            "title": str(report.get("issue_title") or "Onboarding Diagnostic Report"),
+            "line": f"{ws_name} -> {report.get('target_repo', 'kuasha420/agyis-harness')} ({report.get('visibility_badge', 'Private -> OSS')})",
+        },
+        "workspace": {
+            "name": ws_name,
+            "branch": topo.get("current_branch") or "",
+            "stack": str(tm.get("framework") or "auto"),
+            "role": "report",
+            "package_manager": str(tm.get("package_manager") or ""),
+        },
+        "target": {
+            "repo": str(report.get("target_repo") or "kuasha420/agyis-harness"),
+            "branch": str(topo.get("active_base_branch") or ""),
+            "visibility": str(report.get("visibility") or "private"),
+            "visibility_badge": str(report.get("visibility_badge") or "Private -> OSS"),
+            "skills_count": 0,
+            "caches_count": 0,
+            "project_action": "issue-preview",
+        },
+        "shield": {
+            "blocked": bool(report.get("blocked", False)),
+            "error_code": report.get("error_code") or "",
+            "secrets_redacted": int(counters.get("secrets_redacted") or 0),
+            "paths_anonymized": int(counters.get("paths_anonymized") or 0),
+            "blocked_refs": int(counters.get("blocked_refs") or 0),
+            "warnings": warnings,
+        },
+        "checks": checks,
+        "artifacts": artifacts,
+        "preview": report.get("body") or report.get("mre") or "",
+        "cli_command": cli_command or report.get("gh_command_str") or "agyis onboard --report",
+    }
 
-    summary = onboard_summary or {}
+
+def _build_onboard_summary_widget_data(
+    mode: str,
+    ws_path: Path,
+    ws_name: str,
+    summary: Mapping[str, Any],
+    cli_command: Optional[str],
+) -> Dict[str, Any]:
+    """Builds onboard widget view_data from an onboarding summary payload."""
+    artifacts: List[Dict[str, str]] = []
+    checks: List[Dict[str, str]] = []
+    warnings: List[str] = []
+
     topo = summary.get("topology") if isinstance(summary.get("topology"), Mapping) else {}
     tm = summary.get("test_manifest") if isinstance(summary.get("test_manifest"), Mapping) else {}
     eng = summary.get("engine_check") if isinstance(summary.get("engine_check"), Mapping) else {}
@@ -279,6 +286,23 @@ def build_onboard_widget_data(
         "preview": "",
         "cli_command": cli_command or f"agyis onboard {ws_path}",
     }
+
+
+def build_onboard_widget_data(
+    *,
+    mode: str,
+    workspace: Union[Path, str],
+    onboard_summary: Optional[Mapping[str, Any]] = None,
+    report: Optional[Mapping[str, Any]] = None,
+    diagnostics: Optional[Mapping[str, Any]] = None,
+    cli_command: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Assemble typed widget view_data from `cmd_onboard`, `build_onboard_report`, or diagnostics."""
+    ws_path = Path(workspace).expanduser().resolve()
+    ws_name = ws_path.name or str(ws_path)
+    if report is not None:
+        return _build_onboard_report_widget_data(mode, ws_name, report, diagnostics, cli_command)
+    return _build_onboard_summary_widget_data(mode, ws_path, ws_name, onboard_summary or {}, cli_command)
 
 
 def render_onboard_cli_fallback(

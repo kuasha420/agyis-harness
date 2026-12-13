@@ -262,22 +262,11 @@ def _normalize_links(entities: List[Dict[str, Any]], raw_links: Any, is_desktop:
     return links
 
 
-def normalize_crosstalk_view_data(
+def _normalize_goal_and_route(
     view_data: Mapping[str, Any],
-    mode: Optional[str] = None,
-    *,
-    surface: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Validates and normalizes crosstalk widget input into the typed view schema."""
-    if not isinstance(view_data, Mapping):
-        raise TypeError("view_data must be a mapping")
-
-    raw_mode = mode if mode is not None else view_data.get("mode")
-    effective_mode = str(raw_mode or "constellation").strip().lower()
-    if effective_mode not in _TEMPLATE_FILES:
-        raise ValueError(f"Unsupported crosstalk widget mode: {effective_mode!r}")
-
-    desktop = is_desktop_surface(surface)
+    effective_mode: str,
+) -> tuple[Dict[str, str], Dict[str, Any], int]:
+    """Normalizes the goal and route sections of crosstalk widget data."""
     raw_goal = view_data.get("goal")
     if isinstance(raw_goal, Mapping):
         goal_title = _clean_text(raw_goal.get("title") or view_data.get("headline") or f"Crosstalk {effective_mode.title()}", 120)
@@ -287,6 +276,7 @@ def normalize_crosstalk_view_data(
         goal_title = _clean_text(raw_goal or view_data.get("headline") or f"Crosstalk {effective_mode.title()}", 120)
         goal_line = _clean_text(view_data.get("summary") or "", 180)
         goal_status = "active"
+    goal = {"title": goal_title, "line": goal_line, "status": goal_status}
 
     raw_route = view_data.get("route") if isinstance(view_data.get("route"), Mapping) else {}
     max_hops = max(1, _coerce_int(raw_route.get("max_hops") or view_data.get("max_hops"), 2))
@@ -304,7 +294,11 @@ def normalize_crosstalk_view_data(
         "role_hint": _clean_text(raw_route.get("role_hint"), 48),
         "intent": _clean_text(raw_route.get("intent") or "handoff", 32),
     }
+    return goal, route, max_hops
 
+
+def _normalize_redaction(view_data: Mapping[str, Any], route_visibility: str) -> Dict[str, Any]:
+    """Normalizes the redaction section of crosstalk widget data."""
     raw_red = view_data.get("redaction") if isinstance(view_data.get("redaction"), Mapping) else {}
     blocked_files = [
         _clean_text(p, 160)
@@ -316,9 +310,9 @@ def normalize_crosstalk_view_data(
         for w in (raw_red.get("warnings") if isinstance(raw_red.get("warnings"), list) else [])
         if _clean_text(w, 200)
     ]
-    redaction = {
+    return {
         "policy": _clean_text(raw_red.get("policy") or "standard", 32),
-        "visibility_crossing": _clean_text(raw_red.get("visibility_crossing") or route["visibility"], 48),
+        "visibility_crossing": _clean_text(raw_red.get("visibility_crossing") or route_visibility, 48),
         "tokens_scrubbed": max(0, _coerce_int(raw_red.get("tokens_scrubbed"), 0)),
         "paths_anonymized": max(0, _coerce_int(raw_red.get("paths_anonymized"), 0)),
         "blocked_files": blocked_files,
@@ -328,11 +322,11 @@ def normalize_crosstalk_view_data(
         "cli_command": _clean_text(raw_red.get("cli_command") or view_data.get("cli_command"), 240),
     }
 
-    raw_entities = view_data.get("entities") if isinstance(view_data.get("entities"), list) else []
-    entities = [_normalize_entity(item, max_hops) for item in raw_entities if isinstance(item, Mapping)]
-    entities.sort(key=lambda ent: _OUTCOME_ORDER.index(ent["outcome"]) if ent["outcome"] in _OUTCOME_ORDER else 9)
 
-    raw_threads = view_data.get("threads") if isinstance(view_data.get("threads"), list) else []
+def _normalize_threads(raw_threads: Any) -> List[Dict[str, Any]]:
+    """Normalizes the threads list of crosstalk widget data."""
+    if not isinstance(raw_threads, list):
+        return []
     threads: List[Dict[str, Any]] = []
     for item in raw_threads:
         if not isinstance(item, Mapping):
@@ -350,7 +344,13 @@ def normalize_crosstalk_view_data(
             "refs": t_refs,
             "unverified_claim": t_unverified,
         })
+    return threads
 
+
+def _normalize_edges_and_artifacts(
+    view_data: Mapping[str, Any],
+) -> tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+    """Normalizes edges and artifacts lists of crosstalk widget data."""
     raw_edges = view_data.get("edges") if isinstance(view_data.get("edges"), list) else []
     edges: List[Dict[str, Any]] = []
     for item in raw_edges:
@@ -363,10 +363,6 @@ def normalize_crosstalk_view_data(
             "hop": max(0, _coerce_int(item.get("hop"), 0)),
             "label": _clean_text(item.get("label"), 64),
         })
-
-    raw_att = view_data.get("attention") if isinstance(view_data.get("attention"), list) else []
-    attention = [_normalize_attention(item) for item in raw_att if isinstance(item, Mapping)]
-    attention.sort(key=lambda att: (_ATTENTION_RANK.get(att["kind"], 99), _SEVERITY_RANK.get(att["severity"], 9)))
 
     raw_arts = view_data.get("artifacts") if isinstance(view_data.get("artifacts"), list) else []
     artifacts: List[Dict[str, str]] = []
@@ -381,13 +377,45 @@ def normalize_crosstalk_view_data(
                 "path": path,
                 "kind": _clean_text(item.get("kind") or "baton", 32),
             })
+    return edges, artifacts
+
+
+def normalize_crosstalk_view_data(
+    view_data: Mapping[str, Any],
+    mode: Optional[str] = None,
+    *,
+    surface: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Validates and normalizes crosstalk widget input into the typed view schema."""
+    if not isinstance(view_data, Mapping):
+        raise TypeError("view_data must be a mapping")
+
+    raw_mode = mode if mode is not None else view_data.get("mode")
+    effective_mode = str(raw_mode or "constellation").strip().lower()
+    if effective_mode not in _TEMPLATE_FILES:
+        raise ValueError(f"Unsupported crosstalk widget mode: {effective_mode!r}")
+
+    desktop = is_desktop_surface(surface)
+    goal, route, max_hops = _normalize_goal_and_route(view_data, effective_mode)
+    redaction = _normalize_redaction(view_data, route["visibility"])
+
+    raw_entities = view_data.get("entities") if isinstance(view_data.get("entities"), list) else []
+    entities = [_normalize_entity(item, max_hops) for item in raw_entities if isinstance(item, Mapping)]
+    entities.sort(key=lambda ent: _OUTCOME_ORDER.index(ent["outcome"]) if ent["outcome"] in _OUTCOME_ORDER else 9)
+
+    threads = _normalize_threads(view_data.get("threads"))
+    edges, artifacts = _normalize_edges_and_artifacts(view_data)
+
+    raw_att = view_data.get("attention") if isinstance(view_data.get("attention"), list) else []
+    attention = [_normalize_attention(item) for item in raw_att if isinstance(item, Mapping)]
+    attention.sort(key=lambda att: (_ATTENTION_RANK.get(att["kind"], 99), _SEVERITY_RANK.get(att["severity"], 9)))
 
     links = _normalize_links(entities, view_data.get("links"), desktop)
 
     return {
         "version": _clean_text(view_data.get("version") or "1.0", 16),
         "mode": effective_mode,
-        "goal": {"title": goal_title, "line": goal_line, "status": goal_status},
+        "goal": goal,
         "route": route,
         "redaction": redaction,
         "entities": entities,

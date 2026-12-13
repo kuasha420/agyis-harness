@@ -137,6 +137,186 @@ def probe_binary_with_version(
     return cand, version_str
 
 
+def _audit_ghidra_tool(remediation_lines: List[str]) -> Dict[str, Any]:
+    """Audits Ghidra headless analyzer availability."""
+    ghidra_bin = find_ghidra_headless()
+    if ghidra_bin:
+        return {
+            "name": "ghidra",
+            "category": "core",
+            "status": "PASS",
+            "path": str(ghidra_bin),
+            "version": "headless-ready",
+            "details": f"Ghidra analyzeHeadless verified at {ghidra_bin}",
+        }
+    remediation_lines.append("Install Ghidra 11+ and export GHIDRA_INSTALL_DIR=/opt/ghidra")
+    return {
+        "name": "ghidra",
+        "category": "core",
+        "status": "WARN",
+        "path": None,
+        "version": None,
+        "details": "Ghidra analyzeHeadless not found in PATH or GHIDRA_INSTALL_DIR",
+    }
+
+
+def _audit_java_tool(
+    jdk_path: Optional[Path],
+    java_probe: Tuple[Optional[str], Optional[str]],
+    missing_packages: List[str],
+    remediation_lines: List[str],
+) -> Dict[str, Any]:
+    """Audits Java 21+ runtime availability."""
+    if jdk_path:
+        return {
+            "name": "java",
+            "category": "core",
+            "status": "PASS",
+            "path": str(jdk_path),
+            "version": ">=21",
+            "details": f"OpenJDK 21+ verified at {jdk_path}",
+        }
+    j_bin, j_ver = java_probe
+    if j_bin:
+        java_major = 0
+        if j_ver:
+            try:
+                java_major = int(j_ver.split(".")[0])
+            except (ValueError, IndexError):
+                m_num = re.search(r"\d+", j_ver)
+                if m_num:
+                    java_major = int(m_num.group(0))
+        is_java_21 = java_major >= 21
+        if not is_java_21:
+            missing_packages.append("jdk21-openjdk")
+            remediation_lines.append("Install OpenJDK 21+ (e.g. sudo pacman -S jdk21-openjdk / sudo apt install openjdk-21-jdk)")
+        return {
+            "name": "java",
+            "category": "core",
+            "status": "PASS" if is_java_21 else "WARN",
+            "path": str(j_bin),
+            "version": j_ver,
+            "details": (
+                f"Java 21+ runtime verified at {j_bin} (version {j_ver})"
+                if is_java_21
+                else f"Java runtime at {j_bin} is version {j_ver or 'unknown'} (< 21); OpenJDK 21+ required for Ghidra"
+            ),
+        }
+    missing_packages.append("jdk21-openjdk")
+    remediation_lines.append("Install OpenJDK 21+ (e.g. sudo pacman -S jdk21-openjdk)")
+    return {
+        "name": "java",
+        "category": "core",
+        "status": "WARN",
+        "path": None,
+        "version": None,
+        "details": "Java 21+ runtime required for Ghidra decompiler",
+    }
+
+
+def _audit_objdump_tool(
+    objdump_bin: Optional[str],
+    objdump_ver: Optional[str],
+    missing_packages: List[str],
+    remediation_lines: List[str],
+) -> Dict[str, Any]:
+    """Audits objdump / llvm-objdump disassembler availability."""
+    if objdump_bin:
+        return {
+            "name": "objdump",
+            "category": "core",
+            "status": "PASS",
+            "path": str(objdump_bin),
+            "version": objdump_ver,
+            "details": f"Disassembler verified ({Path(objdump_bin).name} {objdump_ver or ''})",
+        }
+    missing_packages.append("objdump")
+    remediation_lines.append("Install binutils (e.g. sudo pacman -S binutils)")
+    return {
+        "name": "objdump",
+        "category": "core",
+        "status": "WARN",
+        "path": None,
+        "version": None,
+        "details": "objdump/llvm-objdump not found in PATH",
+    }
+
+
+def _audit_rea_patch_tool(remediation_lines: List[str]) -> Dict[str, Any]:
+    """Audits REA MCP acceleration patch status."""
+    patch_info = check_patch()
+    p_status = patch_info.get("status")
+    launcher_path_str = str(patch_info["launcher_path"]) if patch_info.get("launcher_path") else None
+    if p_status == "applied":
+        return {
+            "name": "rea_patch",
+            "category": "core",
+            "status": "PASS",
+            "path": launcher_path_str,
+            "version": "active",
+            "details": "REA pre-analyzed Ghidra project acceleration patch active (PSL-RE-001)",
+        }
+    if p_status in ("unapplied", "partial"):
+        remediation_lines.append("Apply REA acceleration patch: agyis re patch-rea --apply (or agyis doctor --heal)")
+        return {
+            "name": "rea_patch",
+            "category": "core",
+            "status": "WARN",
+            "path": launcher_path_str,
+            "version": p_status,
+            "details": "REA acceleration patch not applied (decompiler will timeout on >10MB targets)",
+        }
+    return {
+        "name": "rea_patch",
+        "category": "core",
+        "status": "INFO",
+        "path": None,
+        "version": "not_installed",
+        "details": "REA (rea-agents) package not installed in global store",
+    }
+
+
+def _audit_dirtyroom_db_tool(
+    ws: Path,
+    is_re: bool,
+    remediation_lines: List[str],
+) -> Optional[Dict[str, Any]]:
+    """Audits dirtyroom SQLite symbol cache state."""
+    dr_root = get_dirtyroom_root(ws)
+    if dr_root:
+        db_conn = get_dirtyroom_db(dr_root)
+        if db_conn:
+            db_conn.close()
+            return {
+                "name": "dirtyroom_db",
+                "category": "core",
+                "status": "PASS",
+                "path": str(dr_root / "symbols" / "dirtyroom.db"),
+                "version": "schema-ready",
+                "details": f"Dirty-room SQLite database verified at {dr_root}",
+            }
+        remediation_lines.append("Initialize dirtyroom database: agyis re init (or agyis doctor --heal)")
+        return {
+            "name": "dirtyroom_db",
+            "category": "core",
+            "status": "WARN",
+            "path": str(dr_root),
+            "version": "missing_db",
+            "details": "Dirty-room directory exists but symbols database is not initialized",
+        }
+    if is_re:
+        remediation_lines.append("Scaffold dirty-room structure: agyis re init")
+        return {
+            "name": "dirtyroom_db",
+            "category": "core",
+            "status": "INFO",
+            "path": None,
+            "version": "unscaffolded",
+            "details": "No .dirtyroom/ directory found in workspace",
+        }
+    return None
+
+
 def audit_forensic_toolchain(
     workspace_dir: Optional[Path] = None,
     profile: Optional[str] = None,
@@ -158,26 +338,7 @@ def audit_forensic_toolchain(
     remediation_lines: List[str] = []
 
     # 1. Ghidra Headless Analyzer (Static Core)
-    ghidra_bin = find_ghidra_headless()
-    if ghidra_bin:
-        tools.append({
-            "name": "ghidra",
-            "category": "core",
-            "status": "PASS",
-            "path": str(ghidra_bin),
-            "version": "headless-ready",
-            "details": f"Ghidra analyzeHeadless verified at {ghidra_bin}",
-        })
-    else:
-        tools.append({
-            "name": "ghidra",
-            "category": "core",
-            "status": "WARN",
-            "path": None,
-            "version": None,
-            "details": "Ghidra analyzeHeadless not found in PATH or GHIDRA_INSTALL_DIR",
-        })
-        remediation_lines.append("Install Ghidra 11+ and export GHIDRA_INSTALL_DIR=/opt/ghidra")
+    tools.append(_audit_ghidra_tool(remediation_lines))
 
     # Probe binary versions concurrently to uphold the sub-second SLA.
     jdk_path = find_jdk21_path()
@@ -202,143 +363,18 @@ def audit_forensic_toolchain(
         dyn_probes = {name: fut.result() for name, fut in fut_dyn.items()}
 
     # 2. Java 21+ Runtime (Static Core)
-    if jdk_path:
-        tools.append({
-            "name": "java",
-            "category": "core",
-            "status": "PASS",
-            "path": str(jdk_path),
-            "version": ">=21",
-            "details": f"OpenJDK 21+ verified at {jdk_path}",
-        })
-    else:
-        j_bin, j_ver = java_probe
-        if j_bin:
-            java_major = 0
-            if j_ver:
-                try:
-                    java_major = int(j_ver.split(".")[0])
-                except (ValueError, IndexError):
-                    m_num = re.search(r"\d+", j_ver)
-                    if m_num:
-                        java_major = int(m_num.group(0))
-            is_java_21 = java_major >= 21
-            tools.append({
-                "name": "java",
-                "category": "core",
-                "status": "PASS" if is_java_21 else "WARN",
-                "path": str(j_bin),
-                "version": j_ver,
-                "details": (
-                    f"Java 21+ runtime verified at {j_bin} (version {j_ver})"
-                    if is_java_21
-                    else f"Java runtime at {j_bin} is version {j_ver or 'unknown'} (< 21); OpenJDK 21+ required for Ghidra"
-                ),
-            })
-            if not is_java_21:
-                missing_packages.append("jdk21-openjdk")
-                remediation_lines.append("Install OpenJDK 21+ (e.g. sudo pacman -S jdk21-openjdk / sudo apt install openjdk-21-jdk)")
-        else:
-            tools.append({
-                "name": "java",
-                "category": "core",
-                "status": "WARN",
-                "path": None,
-                "version": None,
-                "details": "Java 21+ runtime required for Ghidra decompiler",
-            })
-            missing_packages.append("jdk21-openjdk")
-            remediation_lines.append("Install OpenJDK 21+ (e.g. sudo pacman -S jdk21-openjdk)")
+    tools.append(_audit_java_tool(jdk_path, java_probe, missing_packages, remediation_lines))
 
     # 3. Disassembler: objdump / llvm-objdump (Static Core)
-    if objdump_bin:
-        tools.append({
-            "name": "objdump",
-            "category": "core",
-            "status": "PASS",
-            "path": str(objdump_bin),
-            "version": objdump_ver,
-            "details": f"Disassembler verified ({Path(objdump_bin).name} {objdump_ver or ''})",
-        })
-    else:
-        tools.append({
-            "name": "objdump",
-            "category": "core",
-            "status": "WARN",
-            "path": None,
-            "version": None,
-            "details": "objdump/llvm-objdump not found in PATH",
-        })
-        missing_packages.append("objdump")
-        remediation_lines.append("Install binutils (e.g. sudo pacman -S binutils)")
+    tools.append(_audit_objdump_tool(objdump_bin, objdump_ver, missing_packages, remediation_lines))
 
     # 4. REA MCP Acceleration Patch (PSL-RE-001)
-    patch_info = check_patch()
-    p_status = patch_info.get("status")
-    launcher_path_str = str(patch_info["launcher_path"]) if patch_info.get("launcher_path") else None
-    if p_status == "applied":
-        tools.append({
-            "name": "rea_patch",
-            "category": "core",
-            "status": "PASS",
-            "path": launcher_path_str,
-            "version": "active",
-            "details": "REA pre-analyzed Ghidra project acceleration patch active (PSL-RE-001)",
-        })
-    elif p_status in ("unapplied", "partial"):
-        tools.append({
-            "name": "rea_patch",
-            "category": "core",
-            "status": "WARN",
-            "path": launcher_path_str,
-            "version": p_status,
-            "details": "REA acceleration patch not applied (decompiler will timeout on >10MB targets)",
-        })
-        remediation_lines.append("Apply REA acceleration patch: agyis re patch-rea --apply (or agyis doctor --heal)")
-    else:
-        tools.append({
-            "name": "rea_patch",
-            "category": "core",
-            "status": "INFO",
-            "path": None,
-            "version": "not_installed",
-            "details": "REA (rea-agents) package not installed in global store",
-        })
+    tools.append(_audit_rea_patch_tool(remediation_lines))
 
     # 5. Dirtyroom SQLite Symbol Cache (Static Core)
-    dr_root = get_dirtyroom_root(ws)
-    if dr_root:
-        db_conn = get_dirtyroom_db(dr_root)
-        if db_conn:
-            db_conn.close()
-            tools.append({
-                "name": "dirtyroom_db",
-                "category": "core",
-                "status": "PASS",
-                "path": str(dr_root / "symbols" / "dirtyroom.db"),
-                "version": "schema-ready",
-                "details": f"Dirty-room SQLite database verified at {dr_root}",
-            })
-        else:
-            tools.append({
-                "name": "dirtyroom_db",
-                "category": "core",
-                "status": "WARN",
-                "path": str(dr_root),
-                "version": "missing_db",
-                "details": "Dirty-room directory exists but symbols database is not initialized",
-            })
-            remediation_lines.append("Initialize dirtyroom database: agyis re init (or agyis doctor --heal)")
-    elif is_re:
-        tools.append({
-            "name": "dirtyroom_db",
-            "category": "core",
-            "status": "INFO",
-            "path": None,
-            "version": "unscaffolded",
-            "details": "No .dirtyroom/ directory found in workspace",
-        })
-        remediation_lines.append("Scaffold dirty-room structure: agyis re init")
+    dirtyroom_tool = _audit_dirtyroom_db_tool(ws, is_re, remediation_lines)
+    if dirtyroom_tool is not None:
+        tools.append(dirtyroom_tool)
 
     # 6-9. Dynamic forensic & desktop automation tools
     for dyn_name, _, ok_prefix, missing_msg, pkg_key, rem_cmd in dynamic_specs:

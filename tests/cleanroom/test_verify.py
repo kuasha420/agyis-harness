@@ -272,6 +272,35 @@ class TestVerifyCommand(unittest.TestCase):
         data = json.loads(out_buf.getvalue())
         self.assertEqual(data["status"], "failed")
 
+        # Anti-synthetic mode enables SM006 assertion evasion and prints ANSI smell report
+        from harness.test_smells.test_smells import audit_workspace_test_smells
+
+        bad_test_dir = self.workspace / "tests"
+        bad_test_dir.mkdir(parents=True, exist_ok=True)
+        bad_test_file = bad_test_dir / "test_evasion.py"
+        bad_test_file.write_text("def test_fake():\n    assert True\n", encoding="utf-8")
+        as_args = argparse.Namespace(
+            workspace=self.workspace,
+            spec=False,
+            json=False,
+            scaffold=False,
+            anti_synthetic=True,
+            test_path=str(bad_test_file),
+        )
+        as_out = io.StringIO()
+        with patch("sys.stdout", as_out), patch("sys.stderr", io.StringIO()), patch(
+            "harness.test_smells.test_smells.audit_workspace_test_smells",
+            wraps=audit_workspace_test_smells,
+        ) as spy_audit:
+            as_code = cmd_verify(as_args)
+        self.assertEqual(as_code, 1)
+        self.assertIn("SM001", as_out.getvalue())
+        spy_audit.assert_called_once_with(
+            target_path=str(bad_test_file),
+            workspace_root=self.workspace.resolve(),
+            include_assertion_evasion=True,
+        )
+
     def test_scaffold_obligation_ledger_rea_690_schema(self) -> None:
         """Verifies scaffolded ledger uses canonical empty providers/records and 18-field ReviewedObligation."""
         from harness.cleanroom.obligation import ReviewedObligation, scaffold_obligation_ledger

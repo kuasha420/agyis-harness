@@ -500,6 +500,20 @@ class TestDeliveryWorkspacePythonCommandExtraction(unittest.TestCase):
         self.assertEqual(cmds.get("build:rust"), "cargo build --manifest-path src-tauri/Cargo.toml")
         self.assertEqual(cmds.get("lint:rust"), "cargo clippy --manifest-path src-tauri/Cargo.toml")
 
+        from harness.delivery.workspace import install_workspace
+
+        ws_agent = self.ws / "legacy_agent_ws"
+        (ws_agent / ".agent").mkdir(parents=True)
+        res_agent = install_workspace(ws_agent, dry_run=True)
+        self.assertIsNotNone(res_agent.legacy_notice)
+        self.assertIn(".agent", res_agent.legacy_notice)
+
+        ws_wf = self.ws / "legacy_wf_ws"
+        (ws_wf / "workflows").mkdir(parents=True)
+        res_wf = install_workspace(ws_wf, dry_run=True)
+        self.assertIsNotNone(res_wf.legacy_notice)
+        self.assertIn("workflow", res_wf.legacy_notice.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

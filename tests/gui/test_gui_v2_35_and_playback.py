@@ -494,6 +494,21 @@ function runCtx(setupFn, scripts) {
                 unit = generate_gui_systemd_path_unit(surface="antigravity-ide")
                 self.assertIn("Antigravity IDE/DevToolsActivePort", unit)
 
+            import contextlib
+            import io
+            import subprocess
+            from harness.gui.systemd import handle_gui_service_command
+
+            nested_unit_dir = root / "nested" / "systemd"
+            with patch("shutil.which", return_value="/usr/bin/systemctl"), contextlib.redirect_stdout(io.StringIO()):
+                svc_code = handle_gui_service_command(
+                    action="install",
+                    unit_dir=nested_unit_dir,
+                    run_systemctl=lambda _args: subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+                )
+            self.assertEqual(svc_code, 0)
+            self.assertTrue((nested_unit_dir / "antigravity-trajectory.path").is_file())
+
     def test_checkpoint_navigation_selection_rpc_timeline_and_playback_regression_in_node(self) -> None:
         """Consolidated sub-second Node VM verification of all 14 RCA regressions across Electron HUD & :40624 playback."""
         node_bin = shutil.which("node")

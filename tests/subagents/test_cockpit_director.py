@@ -254,6 +254,23 @@ class TestCockpitCliCommands(unittest.TestCase):
         self.assertIn("AGYIS COCKPIT FLIGHT DECK INVARIANTS AUDIT", output)
         self.assertIn("Overall Result: PASSED", output)
 
+        # Verify _audit_inv1_product_drift with allow_dirty=False vs allow_dirty=True
+        from harness.commands.cockpit import _audit_flight_director_invariants
+
+        _, clean_results = _audit_flight_director_invariants(self.workspace, allow_dirty=False)
+        inv1_clean = next(r for r in clean_results if r["invariant"] == "Zero Product Code Drift")
+        self.assertTrue(inv1_clean["passed"])
+
+        (self.workspace / "harness").mkdir(parents=True, exist_ok=True)
+        (self.workspace / "harness" / "dirty_probe.py").write_text("x = 1\n", encoding="utf-8")
+        _, dirty_results = _audit_flight_director_invariants(self.workspace, allow_dirty=False)
+        inv1_dirty = next(r for r in dirty_results if r["invariant"] == "Zero Product Code Drift")
+        self.assertFalse(inv1_dirty["passed"])
+
+        _, dirty_allowed = _audit_flight_director_invariants(self.workspace, allow_dirty=True)
+        inv1_allowed = next(r for r in dirty_allowed if r["invariant"] == "Zero Product Code Drift")
+        self.assertTrue(inv1_allowed["passed"])
+
     def test_router_alias(self) -> None:
         """Asserts 'agyis router <route>' routes seamlessly."""
         out = io.StringIO()

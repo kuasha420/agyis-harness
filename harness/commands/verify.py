@@ -34,115 +34,75 @@ def _is_legacy_manifest_file(path: Path) -> bool:
     return "evidence_hash" in data and "obligations" in data
 
 
-def cmd_verify(args: argparse.Namespace) -> int:
-    """
-    Verifies cleanroom specifications in docs/specs/** and reconstruction ledger/manifest
-    in .agents/ledger/{obligation_ledger.json,obligations.json,manifest.json} (ADR-028).
+def _verify_anti_synthetic(args: argparse.Namespace, workspace: Path, is_json: bool) -> int:
+    """Runs anti-synthetic and assertion-evasion verification (SM001-SM006)."""
+    from harness.test_smells.smell_models import print_ansi_smell_report
+    from harness.test_smells.test_smells import audit_workspace_test_smells
 
-    - If 'rea' executable is found and not in explicit spec mode, delegates to
-      'rea build-reconstruction-obligation-ledger' when typed obligation ledger exists.
-    - Otherwise validates cleanroom manifest/ledger.
-    - Returns 0 on valid/clean specs (--spec) or verified manifest/ledger.
-    - Returns 1 if manifest/ledger is missing or invalid, or if REA fails/times out.
-    """
-    workspace_val = getattr(args, "workspace", None)
-    workspace = Path(workspace_val).resolve() if workspace_val else Path.cwd().resolve()
-    is_spec = getattr(args, "spec", False)
-    is_json = getattr(args, "json", False)
-    is_scaffold = getattr(args, "scaffold", False)
-    is_anti_synthetic = getattr(args, "anti_synthetic", False)
-
-    # -1. Anti-Synthetic Verification Mode (Issue #88: SM001-SM005 + SM006 Assertion Evasion)
-    if is_anti_synthetic:
-        from harness.test_smells.smell_models import print_ansi_smell_report
-        from harness.test_smells.test_smells import audit_workspace_test_smells
-
-        test_path = getattr(args, "test_path", None)
-        report = audit_workspace_test_smells(
-            target_path=test_path,
-            workspace_root=workspace,
-            include_assertion_evasion=True,
-        )
-        if is_json:
-            payload = report.to_dict()
-            payload["status"] = "verified" if report.passed else "failed"
-            payload["anti_synthetic"] = True
-            print(json.dumps(payload, indent=2))
+    test_path = getattr(args, "test_path", None)
+    report = audit_workspace_test_smells(
+        target_path=test_path,
+        workspace_root=workspace,
+        include_assertion_evasion=True,
+    )
+    if is_json:
+        payload = report.to_dict()
+        payload["status"] = "verified" if report.passed else "failed"
+        payload["anti_synthetic"] = True
+        print(json.dumps(payload, indent=2))
+    else:
+        print_ansi_smell_report(report)
+        if report.passed:
+            print(theme.badge("PASS", "Anti-synthetic & assertion-evasion verification passed."))
         else:
-            print_ansi_smell_report(report)
-            if report.passed:
-                print(theme.badge("PASS", "Anti-synthetic & assertion-evasion verification passed."))
-            else:
-                print(
-                    theme.badge(
-                        "FAIL",
-                        f"Anti-synthetic verification failed ({len(report.hard_rejections)} hard rejection(s)).",
-                        stream=sys.stderr,
-                    ),
-                    file=sys.stderr,
-                )
-        return 0 if report.passed else 1
-
-    # 0. Scaffold Mode: generate typed obligation ledger adhering to REA 6.9.0
-    if is_scaffold:
-        ledger_path = workspace / ".agents" / "ledger" / "obligation_ledger.json"
-        from harness.cleanroom.obligation import scaffold_obligation_ledger
-        scaffold_obligation_ledger(ledger_path)
-        if is_json:
             print(
-                json.dumps(
-                    {
-                        "status": "scaffolded",
-                        "workspace": str(workspace),
-                        "path": str(ledger_path),
-                    },
-                    indent=2,
-                )
+                theme.badge(
+                    "FAIL",
+                    f"Anti-synthetic verification failed ({len(report.hard_rejections)} hard rejection(s)).",
+                    stream=sys.stderr,
+                ),
+                file=sys.stderr,
             )
-        else:
-            print(theme.badge("PASS", f"Scaffolded typed obligation ledger at {ledger_path}"))
-        return 0
+    return 0 if report.passed else 1
 
-    # 1. Spec Mode: explicitly validates cleanroom specifications in docs/specs/**
-    if is_spec:
-        specs_dir = workspace / "docs" / "specs"
-        spec_files = [p for p in specs_dir.rglob("*") if p.is_file()] if specs_dir.is_dir() else []
 
-        code_exts = {".py", ".ts", ".js", ".rs", ".go", ".sh", ".c", ".cpp"}
-        code_specs = [p for p in spec_files if p.suffix.lower() in code_exts]
-        if code_specs:
-            if is_json:
-                print(
-                    json.dumps(
-                        {
-                            "status": "failed",
-                            "reason": "Executable code files detected inside cleanroom specifications directory.",
-                            "workspace": str(workspace),
-                            "code_specs": [str(p.relative_to(workspace)) for p in code_specs],
-                        },
-                        indent=2,
-                    )
-                )
-            else:
-                print(
-                    theme.badge(
-                        "FAIL",
-                        f"Verification failed: Code files detected in docs/specs: {[str(p.name) for p in code_specs]}",
-                        stream=sys.stderr,
-                    ),
-                    file=sys.stderr,
-                )
-            return 1
+def _verify_scaffold(workspace: Path, is_json: bool) -> int:
+    """Scaffolds a typed obligation ledger adhering to REA 6.9.0."""
+    ledger_path = workspace / ".agents" / "ledger" / "obligation_ledger.json"
+    from harness.cleanroom.obligation import scaffold_obligation_ledger
+    scaffold_obligation_ledger(ledger_path)
+    if is_json:
+        print(
+            json.dumps(
+                {
+                    "status": "scaffolded",
+                    "workspace": str(workspace),
+                    "path": str(ledger_path),
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(theme.badge("PASS", f"Scaffolded typed obligation ledger at {ledger_path}"))
+    return 0
 
+
+def _verify_spec(workspace: Path, is_json: bool) -> int:
+    """Validates cleanroom specifications in docs/specs/**."""
+    specs_dir = workspace / "docs" / "specs"
+    spec_files = [p for p in specs_dir.rglob("*") if p.is_file()] if specs_dir.is_dir() else []
+
+    code_exts = {".py", ".ts", ".js", ".rs", ".go", ".sh", ".c", ".cpp"}
+    code_specs = [p for p in spec_files if p.suffix.lower() in code_exts]
+    if code_specs:
         if is_json:
             print(
                 json.dumps(
                     {
-                        "status": "verified",
+                        "status": "failed",
+                        "reason": "Executable code files detected inside cleanroom specifications directory.",
                         "workspace": str(workspace),
-                        "specs_dir": str(specs_dir) if specs_dir.is_dir() else None,
-                        "specs_count": len(spec_files),
-                        "spec_files": [str(p.relative_to(workspace)) for p in spec_files],
+                        "code_specs": [str(p.relative_to(workspace)) for p in code_specs],
                     },
                     indent=2,
                 )
@@ -150,96 +110,117 @@ def cmd_verify(args: argparse.Namespace) -> int:
         else:
             print(
                 theme.badge(
-                    "PASS",
-                    f"Cleanroom specifications verified ({len(spec_files)} specifications found in docs/specs/).",
-                )
+                    "FAIL",
+                    f"Verification failed: Code files detected in docs/specs: {[str(p.name) for p in code_specs]}",
+                    stream=sys.stderr,
+                ),
+                file=sys.stderr,
             )
-        try:
-            clear_spec_dirty(clear_all=True)
-        except OSError:
-            pass
-        return 0
+        return 1
 
-    # 2. Delegation to REA obligation engine if applicable
-    ledger_dir = workspace / ".agents" / "ledger"
-    typed_ledger_path = ledger_dir / "obligation_ledger.json"
-    if not typed_ledger_path.is_file():
-        alt_ledger_path = ledger_dir / "obligations.json"
-        if alt_ledger_path.is_file() and not _is_legacy_manifest_file(alt_ledger_path):
-            typed_ledger_path = alt_ledger_path
-    if shutil.which("rea") and typed_ledger_path.is_file():
-        try:
-            res_build = subprocess.run(
-                ["rea", "build-reconstruction-obligation-ledger", str(typed_ledger_path)],
-                cwd=str(workspace),
-                capture_output=True,
-                text=True,
-                timeout=30.0,
+    if is_json:
+        print(
+            json.dumps(
+                {
+                    "status": "verified",
+                    "workspace": str(workspace),
+                    "specs_dir": str(specs_dir) if specs_dir.is_dir() else None,
+                    "specs_count": len(spec_files),
+                    "spec_files": [str(p.relative_to(workspace)) for p in spec_files],
+                },
+                indent=2,
             )
-            if res_build.returncode == 0:
-                if is_json:
-                    print(
-                        json.dumps(
-                            {
-                                "status": "verified",
-                                "delegated": "rea",
-                                "command": "rea build-reconstruction-obligation-ledger",
-                                "output": (res_build.stdout or "").strip(),
-                            },
-                            indent=2,
-                        )
-                    )
-                else:
-                    if (res_build.stdout or "").strip():
-                        print(res_build.stdout.strip())
-                    print(theme.badge("PASS", "Cleanroom reconstruction verified via REA obligation engine."))
-                try:
-                    clear_spec_dirty(clear_all=True)
-                except OSError:
-                    pass
-                return 0
-            else:
-                err_code = res_build.returncode
-                err_out = (res_build.stderr or "").strip()
-                if is_json:
-                    print(
-                        json.dumps(
-                            {
-                                "status": "failed",
-                                "delegated": "rea",
-                                "command": "rea build-reconstruction-obligation-ledger",
-                                "returncode": err_code,
-                                "stderr": err_out,
-                            },
-                            indent=2,
-                        )
-                    )
-                else:
-                    if err_out:
-                        print(err_out, file=sys.stderr)
-                    print(
-                        theme.badge("FAIL", f"Verification failed: REA command returned exit code {err_code}.", stream=sys.stderr),
-                        file=sys.stderr,
-                    )
-                return err_code if err_code != 0 else 1
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        )
+    else:
+        print(
+            theme.badge(
+                "PASS",
+                f"Cleanroom specifications verified ({len(spec_files)} specifications found in docs/specs/).",
+            )
+        )
+    try:
+        clear_spec_dirty(clear_all=True)
+    except OSError:
+        pass
+    return 0
+
+
+def _verify_rea_delegated(workspace: Path, typed_ledger_path: Path, is_json: bool) -> int:
+    """Delegates cleanroom obligation verification to the external REA CLI."""
+    try:
+        res_build = subprocess.run(
+            ["rea", "build-reconstruction-obligation-ledger", str(typed_ledger_path)],
+            cwd=str(workspace),
+            capture_output=True,
+            text=True,
+            timeout=30.0,
+        )
+        if res_build.returncode == 0:
             if is_json:
                 print(
                     json.dumps(
                         {
-                            "status": "failed",
+                            "status": "verified",
                             "delegated": "rea",
                             "command": "rea build-reconstruction-obligation-ledger",
-                            "error": str(exc),
+                            "output": (res_build.stdout or "").strip(),
                         },
                         indent=2,
                     )
                 )
             else:
-                print(theme.badge("FAIL", f"Verification failed: REA execution error: {exc}", stream=sys.stderr), file=sys.stderr)
-            return 1
+                if (res_build.stdout or "").strip():
+                    print(res_build.stdout.strip())
+                print(theme.badge("PASS", "Cleanroom reconstruction verified via REA obligation engine."))
+            try:
+                clear_spec_dirty(clear_all=True)
+            except OSError:
+                pass
+            return 0
 
-    # 3. Native cleanroom manifest and specifications validation
+        err_code = res_build.returncode
+        err_out = (res_build.stderr or "").strip()
+        if is_json:
+            print(
+                json.dumps(
+                    {
+                        "status": "failed",
+                        "delegated": "rea",
+                        "command": "rea build-reconstruction-obligation-ledger",
+                        "returncode": err_code,
+                        "stderr": err_out,
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            if err_out:
+                print(err_out, file=sys.stderr)
+            print(
+                theme.badge("FAIL", f"Verification failed: REA command returned exit code {err_code}.", stream=sys.stderr),
+                file=sys.stderr,
+            )
+        return err_code if err_code != 0 else 1
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        if is_json:
+            print(
+                json.dumps(
+                    {
+                        "status": "failed",
+                        "delegated": "rea",
+                        "command": "rea build-reconstruction-obligation-ledger",
+                        "error": str(exc),
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(theme.badge("FAIL", f"Verification failed: REA execution error: {exc}", stream=sys.stderr), file=sys.stderr)
+        return 1
+
+
+def _verify_native_ledger(workspace: Path, is_json: bool) -> int:
+    """Validates native cleanroom obligation ledger/manifest and specifications."""
     target_ledger = resolve_cleanroom_ledger_path(workspace)
     ledger_exists = target_ledger is not None and target_ledger.is_file()
     if not ledger_exists:
@@ -272,8 +253,6 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return 1
 
     manifest_verified = is_manifest_verified(workspace)
-
-    # Return 1 if manifest/ledger exists but is invalid
     if ledger_exists and not manifest_verified:
         if is_json:
             print(
@@ -298,7 +277,6 @@ def cmd_verify(args: argparse.Namespace) -> int:
     specs_dir = workspace / "docs" / "specs"
     spec_files = [p for p in specs_dir.rglob("*") if p.is_file()] if specs_dir.is_dir() else []
 
-    # Report success
     if is_json:
         print(
             json.dumps(
@@ -328,3 +306,40 @@ def cmd_verify(args: argparse.Namespace) -> int:
     except OSError:
         pass
     return 0
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    """
+    Verifies cleanroom specifications in docs/specs/** and reconstruction ledger/manifest
+    in .agents/ledger/{obligation_ledger.json,obligations.json,manifest.json} (ADR-028).
+
+    - If 'rea' executable is found and not in explicit spec mode, delegates to
+      'rea build-reconstruction-obligation-ledger' when typed obligation ledger exists.
+    - Otherwise validates cleanroom manifest/ledger.
+    - Returns 0 on valid/clean specs (--spec) or verified manifest/ledger.
+    - Returns 1 if manifest/ledger is missing or invalid, or if REA fails/times out.
+    """
+    workspace_val = getattr(args, "workspace", None)
+    workspace = Path(workspace_val).resolve() if workspace_val else Path.cwd().resolve()
+    is_spec = getattr(args, "spec", False)
+    is_json = getattr(args, "json", False)
+    is_scaffold = getattr(args, "scaffold", False)
+    is_anti_synthetic = getattr(args, "anti_synthetic", False)
+
+    if is_anti_synthetic:
+        return _verify_anti_synthetic(args, workspace, is_json)
+    if is_scaffold:
+        return _verify_scaffold(workspace, is_json)
+    if is_spec:
+        return _verify_spec(workspace, is_json)
+
+    ledger_dir = workspace / ".agents" / "ledger"
+    typed_ledger_path = ledger_dir / "obligation_ledger.json"
+    if not typed_ledger_path.is_file():
+        alt_ledger_path = ledger_dir / "obligations.json"
+        if alt_ledger_path.is_file() and not _is_legacy_manifest_file(alt_ledger_path):
+            typed_ledger_path = alt_ledger_path
+    if shutil.which("rea") and typed_ledger_path.is_file():
+        return _verify_rea_delegated(workspace, typed_ledger_path, is_json)
+
+    return _verify_native_ledger(workspace, is_json)

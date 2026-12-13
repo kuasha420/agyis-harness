@@ -159,6 +159,14 @@ class TestOnboardWidgetCliAndSkill(unittest.TestCase):
         self.assertIn("skills=2", cli_txt)
         self.assertNotIn("<agent-embed", cli_txt)
 
+        rep_view = build_onboard_widget_data(
+            mode="report",
+            workspace=repo,
+            report={"issue_title": "Test"},
+            diagnostics={"topology": {"current_branch": "feat/diag"}},
+        )
+        self.assertEqual(rep_view["workspace"]["branch"], "feat/diag")
+
     def test_cli_onboard_diagnose_report_and_widget_flags(self) -> None:
         repo = self.root / "cli-diag-repo"
         _init_repo(repo, remote_url="https://github.com/private-org/closed-app.git")

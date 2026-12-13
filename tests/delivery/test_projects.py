@@ -439,6 +439,15 @@ class TestAntigravityProjectRegistry(unittest.TestCase):
         self.assertTrue(by_slug["success"])
         self.assertEqual(by_slug["project_id"], single_id)
 
+        # Unregistered existing directory returns success=False with extra fields populated
+        unreg_ws = self.root / "unreg-ws"
+        unreg_ws.mkdir()
+        unreg = resolve_project_target(unreg_ws, config_dir=self.config_dir)
+        self.assertFalse(unreg["success"])
+        self.assertEqual(unreg["status"], "unregistered")
+        self.assertTrue(unreg.get("can_ensure"))
+        self.assertEqual(unreg["workspace_path"], str(unreg_ws.resolve()))
+
         # Tier ordering in Step 3: exact display name > _uri_basename > case-insensitive name > case-insensitive _uri_basename
         alias_ws = self.root / "dir-alias"
         alias_ws.mkdir()

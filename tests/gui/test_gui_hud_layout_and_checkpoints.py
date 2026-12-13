@@ -89,7 +89,11 @@ class TestGUISystemdService(unittest.TestCase):
         mock_systemctl.return_value = MagicMock(returncode=0, stdout="active", stderr="")
 
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            # 1. Install
+            # 1. Install (including into a non-existent nested unit_dir to verify mkdir)
+            nested_unit_dir = self.unit_dir / "nested" / "systemd"
+            self.assertEqual(handle_gui_service_command(action="install", unit_dir=nested_unit_dir), 0)
+            self.assertTrue((nested_unit_dir / "antigravity-trajectory.path").exists())
+
             code = handle_gui_service_command(action="install", unit_dir=self.unit_dir)
             self.assertEqual(code, 0)
             path_file = self.unit_dir / "antigravity-trajectory.path"

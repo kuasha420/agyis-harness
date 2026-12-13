@@ -181,6 +181,205 @@ class WorkspaceInstallResult:
     message: str = ""
 
 
+def _detect_legacy_notice(ws: Path) -> Optional[str]:
+    """Detects legacy .agent/ or workflows/ directories in the workspace."""
+    if (ws / ".agent").exists() and (ws / ".agent").is_dir():
+        return (
+            "Legacy '.agent/' directory detected. Run the /psl-harmonize skill "
+            "to migrate legacy agents, workflows, and rules to modern '.agents/' structure."
+        )
+    if (ws / "workflows").exists() or (ws / ".agent" / "workflows").exists():
+        return (
+            "Legacy workflow files detected. Run the /psl-harmonize skill "
+            "to migrate legacy workflows to modular skills."
+        )
+    return None
+
+
+def _install_workspace_skills(
+    ws: Path,
+    root_ws: Path,
+    src: Path,
+    stack: Optional[str],
+    skills: Optional[List[str]],
+    role: Optional[str],
+    subproject: Optional[Union[Path, str]],
+    override: bool,
+    dry_run: bool,
+    repo_license: Optional[str],
+) -> tuple[List[str], List[str]]:
+    """Installs selected skills into <ws>/.agents/skills/ and adapts SPDX licenses."""
+    src_skills = (src / "harness" / "skills") if (src / "harness" / "skills").is_dir() else (src / "skills")
+    if skills is not None:
+        selected_skills = list(skills)
+    else:
+        selected_skills = resolve_skills_for_workspace(
+            workspace_dir=root_ws,
+            stack=stack or "auto",
+            role=role,
+            subproject=subproject,
+        )
+
+    target_skills_dir = ws / ".agents" / "skills"
+    skills_installed: List[str] = []
+    skills_skipped: List[str] = []
+
+    if selected_skills and src_skills.is_dir():
+        if not dry_run:
+            target_skills_dir.mkdir(parents=True, exist_ok=True)
+        for sk_name in selected_skills:
+            sk_dir = src_skills / sk_name
+            if not (sk_dir.exists() and sk_dir.is_dir()):
+                for cand in src_skills.iterdir():
+                    if cand.is_dir() and cand.name.lower().replace("_", "-") == sk_name.lower().replace("_", "-"):
+                        sk_dir = cand
+                        break
+            if not (sk_dir.exists() and sk_dir.is_dir()):
+                continue
+
+            dst_sk_dir = target_skills_dir / sk_dir.name
+            real_dst_dir = dst_sk_dir.resolve() if dst_sk_dir.is_symlink() else dst_sk_dir
+            if (real_dst_dir / "SKILL.md").exists() and not override:
+                skills_skipped.append(sk_dir.name)
+                continue
+
+            if not dry_run:
+                real_dst_dir.mkdir(parents=True, exist_ok=True)
+                for item in sk_dir.rglob("*"):
+                    if item.is_file():
+                        out_f = real_dst_dir / item.relative_to(sk_dir)
+                        out_f.parent.mkdir(parents=True, exist_ok=True)
+                        if repo_license and item.suffix.lower() in (".md", ".txt", ".json", ".yaml", ".yml"):
+                            file_text = item.read_text(encoding="utf-8", errors="replace")
+                            out_f.write_text(adapt_spdx_license(file_text, repo_license), encoding="utf-8")
+                        else:
+                            shutil.copy2(item, out_f)
+            skills_installed.append(sk_dir.name)
+
+    if repo_license and not dry_run and target_skills_dir.exists():
+        for sk_md in target_skills_dir.rglob("*.md"):
+            if sk_md.is_file():
+                try:
+                    txt = sk_md.read_text(encoding="utf-8", errors="replace")
+                    adp = adapt_spdx_license(txt, repo_license)
+                    if adp != txt:
+                        sk_md.write_text(adp, encoding="utf-8")
+                except OSError:
+                    pass
+
+    return skills_installed, skills_skipped
+
+
+def _install_workspace_agents(
+    ws: Path,
+    src: Path,
+    agents: Optional[List[str]],
+    include_agents: bool,
+    override: bool,
+    dry_run: bool,
+) -> tuple[List[str], List[str]]:
+    """Prunes deprecated legacy agent files or installs explicitly requested agents."""
+    src_agents = (src / "harness" / "agents") if (src / "harness" / "agents").is_dir() else (src / "agents")
+    agents_installed: List[str] = []
+    agents_skipped: List[str] = []
+    target_agents_dir = ws / ".agents" / "agents"
+    if not dry_run and not include_agents and agents is None and target_agents_dir.is_dir():
+        from harness.delivery.surfaces import LEGACY_CUSTOM_AGENT_FILES
+
+        for fname in LEGACY_CUSTOM_AGENT_FILES:
+            stale_ws_agent = target_agents_dir / fname
+            if stale_ws_agent.is_file() or stale_ws_agent.is_symlink():
+                try:
+                    stale_ws_agent.unlink()
+                except OSError:
+                    pass
+        if target_agents_dir.is_dir() and not any(target_agents_dir.iterdir()):
+            try:
+                target_agents_dir.rmdir()
+            except OSError:
+                pass
+    if agents is not None:
+        selected_agents = list(agents)
+    elif include_agents and src_agents.is_dir():
+        selected_agents = [p.stem for p in sorted(src_agents.glob("*.md"))]
+    else:
+        selected_agents = []
+
+    if selected_agents and src_agents.is_dir():
+        if not dry_run:
+            target_agents_dir.mkdir(parents=True, exist_ok=True)
+        for ag_name in selected_agents:
+            ag_src = src_agents / f"{ag_name}.md"
+            if not ag_src.is_file():
+                for cand in src_agents.glob("*.md"):
+                    if cand.stem.lower().replace("_", "-") == ag_name.lower().replace("_", "-"):
+                        ag_src = cand
+                        break
+            if not ag_src.is_file():
+                continue
+
+            dst_ag_file = target_agents_dir / ag_src.name
+            if dst_ag_file.exists() and not override:
+                agents_skipped.append(ag_src.stem)
+                continue
+
+            if not dry_run:
+                shutil.copy2(ag_src, dst_ag_file)
+            agents_installed.append(ag_src.stem)
+
+    return agents_installed, agents_skipped
+
+
+def _update_workspace_rules(
+    ws: Path,
+    src: Path,
+    detected_stack: str,
+    cmd_dict: Dict[str, str],
+    repo_license: Optional[str],
+    rea_enabled: bool,
+    dry_run: bool,
+) -> bool:
+    """Updates tagged AGYIS invariants block in <ws>/AGENTS.md."""
+    rules_path = ws / "AGENTS.md"
+    stack_tokens = [
+        s.strip()
+        for s in detected_stack.split(",")
+        if s.strip() and s.strip() != "generic"
+    ]
+    block_body = build_workspace_rules_block(
+        workspace_dir=ws,
+        source_dir=src,
+        formatted_commands=format_command_dictionary(cmd_dict, workspace_dir=ws),
+        stacks=stack_tokens or None,
+        rea_enabled=rea_enabled,
+    )
+    if block_body is None:
+        return False
+    if repo_license:
+        block_body = adapt_spdx_license(block_body, repo_license)
+
+    if rules_path.exists():
+        existing_rules = rules_path.read_text(encoding="utf-8")
+        adapted_existing = (
+            adapt_spdx_license(existing_rules, repo_license)
+            if repo_license
+            else existing_rules
+        )
+        new_rules = inject_tagged_block_clean(adapted_existing, block_body)
+        if new_rules != existing_rules and normalize_tagged_rules(
+            new_rules
+        ) != normalize_tagged_rules(existing_rules):
+            if not dry_run:
+                rules_path.write_text(new_rules, encoding="utf-8")
+            return True
+        return False
+
+    new_rules = inject_tagged_block_clean("", block_body)
+    if not dry_run:
+        rules_path.write_text(new_rules, encoding="utf-8")
+    return True
+
+
 def install_workspace(
     workspace_dir: Path,
     stack: Optional[str] = None,
@@ -212,187 +411,44 @@ def install_workspace(
         ws.mkdir(parents=True, exist_ok=True)
 
     src = Path(source_dir).resolve() if source_dir else REPO_ROOT.resolve()
-
-    # Legacy setup check
-    legacy_notice: Optional[str] = None
-    if (ws / ".agent").exists() and (ws / ".agent").is_dir():
-        legacy_notice = (
-            "Legacy '.agent/' directory detected. Run the /psl-harmonize skill "
-            "to migrate legacy agents, workflows, and rules to modern '.agents/' structure."
-        )
-    elif (ws / "workflows").exists() or (ws / ".agent" / "workflows").exists():
-        legacy_notice = (
-            "Legacy workflow files detected. Run the /psl-harmonize skill "
-            "to migrate legacy workflows to modular skills."
-        )
-
-    # Stack detection
-    if stack:
-        detected_stack = stack.strip().lower()
-    else:
-        detected_stack = detect_workspace_stack(ws) or "generic"
-
-    # Command dictionary extraction
+    legacy_notice = _detect_legacy_notice(ws)
+    detected_stack = stack.strip().lower() if stack else (detect_workspace_stack(ws) or "generic")
     cmd_dict = extract_command_dictionary(ws)
-
-    # Detect repository license
     repo_license = detect_repository_license(ws)
 
-    # Skills installation (language + role resolver, never legacy STACK_SKILL_PRESETS)
-    src_skills = (src / "harness" / "skills") if (src / "harness" / "skills").is_dir() else (src / "skills")
-    if skills is not None:
-        selected_skills = list(skills)
-    else:
-        selected_skills = resolve_skills_for_workspace(
-            workspace_dir=root_ws,
-            stack=stack or "auto",
-            role=role,
-            subproject=subproject,
-        )
-
-    target_skills_dir = ws / ".agents" / "skills"
-    skills_installed: List[str] = []
-    skills_skipped: List[str] = []
-
-    if selected_skills and src_skills.is_dir():
-        if not dry_run:
-            target_skills_dir.mkdir(parents=True, exist_ok=True)
-        for sk_name in selected_skills:
-            sk_dir = src_skills / sk_name
-            if not (sk_dir.exists() and sk_dir.is_dir()):
-                for cand in src_skills.iterdir():
-                    if cand.is_dir() and cand.name.lower().replace("_", "-") == sk_name.lower().replace("_", "-"):
-                        sk_dir = cand
-                        break
-            if not (sk_dir.exists() and sk_dir.is_dir()):
-                continue
-
-            dst_sk_dir = target_skills_dir / sk_dir.name
-            is_symlink = dst_sk_dir.is_symlink()
-            real_dst_dir = dst_sk_dir.resolve() if is_symlink else dst_sk_dir
-
-            dst_skill_file = real_dst_dir / "SKILL.md"
-
-            if dst_skill_file.exists() and not override:
-                skills_skipped.append(sk_dir.name)
-                continue
-
-            if not dry_run:
-                real_dst_dir.mkdir(parents=True, exist_ok=True)
-                for item in sk_dir.rglob("*"):
-                    if item.is_file():
-                        rel = item.relative_to(sk_dir)
-                        out_f = real_dst_dir / rel
-                        out_f.parent.mkdir(parents=True, exist_ok=True)
-                        if repo_license and item.suffix.lower() in (".md", ".txt", ".json", ".yaml", ".yml"):
-                            file_text = item.read_text(encoding="utf-8", errors="replace")
-                            adapted = adapt_spdx_license(file_text, repo_license)
-                            out_f.write_text(adapted, encoding="utf-8")
-                        else:
-                            shutil.copy2(item, out_f)
-            skills_installed.append(sk_dir.name)
-
-    # Adapt SPDX licenses of any existing installed skills if repository license is detected
-    if repo_license and not dry_run and target_skills_dir.exists():
-        for sk_md in target_skills_dir.rglob("*.md"):
-            if sk_md.is_file():
-                try:
-                    txt = sk_md.read_text(encoding="utf-8", errors="replace")
-                    adp = adapt_spdx_license(txt, repo_license)
-                    if adp != txt:
-                        sk_md.write_text(adp, encoding="utf-8")
-                except OSError:
-                    pass
-
-    # Agents installation (deprecated; prune stale agyis_*/swarm_orchestrator.md unless explicitly requested)
-    src_agents = (src / "harness" / "agents") if (src / "harness" / "agents").is_dir() else (src / "agents")
-    agents_installed: List[str] = []
-    agents_skipped: List[str] = []
-    target_agents_dir = ws / ".agents" / "agents"
-    if not dry_run and not include_agents and agents is None and target_agents_dir.is_dir():
-        from harness.delivery.surfaces import LEGACY_CUSTOM_AGENT_FILES
-
-        for fname in LEGACY_CUSTOM_AGENT_FILES:
-            stale_ws_agent = target_agents_dir / fname
-            if stale_ws_agent.is_file() or stale_ws_agent.is_symlink():
-                try:
-                    stale_ws_agent.unlink()
-                except OSError:
-                    pass
-        if target_agents_dir.is_dir() and not any(target_agents_dir.iterdir()):
-            try:
-                target_agents_dir.rmdir()
-            except OSError:
-                pass
-    if agents is not None:
-        selected_agents = list(agents)
-    elif include_agents and src_agents.is_dir():
-        selected_agents = [p.stem for p in sorted(src_agents.glob("*.md"))]
-    else:
-        selected_agents = []
-
-    if selected_agents and src_agents.is_dir():
-        target_agents_dir = ws / ".agents" / "agents"
-        if not dry_run:
-            target_agents_dir.mkdir(parents=True, exist_ok=True)
-        for ag_name in selected_agents:
-            ag_src = src_agents / f"{ag_name}.md"
-            if not ag_src.is_file():
-                for cand in src_agents.glob("*.md"):
-                    if cand.stem.lower().replace("_", "-") == ag_name.lower().replace("_", "-"):
-                        ag_src = cand
-                        break
-            if not ag_src.is_file():
-                continue
-
-            dst_ag_file = target_agents_dir / ag_src.name
-            if dst_ag_file.exists() and not override:
-                agents_skipped.append(ag_src.stem)
-                continue
-
-            if not dry_run:
-                shutil.copy2(ag_src, dst_ag_file)
-            agents_installed.append(ag_src.stem)
-
-    # Tagged rules management in <ws>/AGENTS.md
-    rules_updated = False
-    rules_path = ws / "AGENTS.md"
-    if update_rules:
-        stack_tokens = [
-            s.strip()
-            for s in detected_stack.split(",")
-            if s.strip() and s.strip() != "generic"
-        ]
-        block_body = build_workspace_rules_block(
-            workspace_dir=ws,
-            source_dir=src,
-            formatted_commands=format_command_dictionary(cmd_dict, workspace_dir=ws),
-            stacks=stack_tokens or None,
+    skills_installed, skills_skipped = _install_workspace_skills(
+        ws=ws,
+        root_ws=root_ws,
+        src=src,
+        stack=stack,
+        skills=skills,
+        role=role,
+        subproject=subproject,
+        override=override,
+        dry_run=dry_run,
+        repo_license=repo_license,
+    )
+    agents_installed, agents_skipped = _install_workspace_agents(
+        ws=ws,
+        src=src,
+        agents=agents,
+        include_agents=include_agents,
+        override=override,
+        dry_run=dry_run,
+    )
+    rules_updated = (
+        _update_workspace_rules(
+            ws=ws,
+            src=src,
+            detected_stack=detected_stack,
+            cmd_dict=cmd_dict,
+            repo_license=repo_license,
             rea_enabled=rea_enabled,
+            dry_run=dry_run,
         )
-        if block_body is not None:
-            if repo_license:
-                block_body = adapt_spdx_license(block_body, repo_license)
-
-            if rules_path.exists():
-                existing_rules = rules_path.read_text(encoding="utf-8")
-                adapted_existing = (
-                    adapt_spdx_license(existing_rules, repo_license)
-                    if repo_license
-                    else existing_rules
-                )
-                new_rules = inject_tagged_block_clean(adapted_existing, block_body)
-                if new_rules != existing_rules and normalize_tagged_rules(
-                    new_rules
-                ) != normalize_tagged_rules(existing_rules):
-                    if not dry_run:
-                        rules_path.write_text(new_rules, encoding="utf-8")
-                    rules_updated = True
-            else:
-                new_rules = inject_tagged_block_clean("", block_body)
-                if not dry_run:
-                    rules_path.write_text(new_rules, encoding="utf-8")
-                rules_updated = True
+        if update_rules
+        else False
+    )
 
     return WorkspaceInstallResult(
         success=True,
