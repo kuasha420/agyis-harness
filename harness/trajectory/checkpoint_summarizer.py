@@ -400,6 +400,34 @@ def _redact_segments_and_timeline(
     return selected_out, timeline_clean
 
 
+def _attach_fleet_tokens(
+    out: Dict[str, Any],
+    cid: str,
+    *,
+    db_dir: Optional[Union[str, Path]],
+    app_data_roots: Optional[Sequence[Union[str, Path]]],
+    brain_dir: Optional[Union[str, Path]],
+    sources: Mapping[str, Any],
+) -> None:
+    """Safely attaches fleet token-ROI telemetry or error to a summarize result."""
+    try:
+        from harness.trajectory.fleet_tokens import analyze_fleet_tokens
+
+        src_db = sources.get("db_path")
+        eff_db_dir = Path(db_dir).expanduser() if db_dir is not None else (src_db.parent if src_db is not None else None)
+        eff_app_dir = Path(app_data_roots[0]).expanduser() if app_data_roots else None
+        eff_brain_dir = Path(brain_dir).expanduser() if brain_dir is not None else None
+        tok_report = analyze_fleet_tokens(
+            cid, db_dir=eff_db_dir, app_data_dir=eff_app_dir, brain_dir=eff_brain_dir,
+        )
+        if tok_report.get("success"):
+            out["fleet_tokens"] = tok_report
+        else:
+            out["fleet_tokens_error"] = str(tok_report.get("error") or "Fleet token audit unavailable.")
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        out["fleet_tokens_error"] = str(exc)
+
+
 def summarize_conversation(
     cid_or_path: Optional[Union[str, Path]] = None, *, step_range: Optional[str] = None,
     checkpoint: Optional[Union[str, int]] = None, fmt: str = "summary",
@@ -407,6 +435,7 @@ def summarize_conversation(
     workspace_root: Optional[Union[str, Path]] = None, app_data_roots: Optional[Sequence[Union[str, Path]]] = None,
     config_dir: Optional[Union[str, Path]] = None, db_dir: Optional[Union[str, Path]] = None,
     brain_dir: Optional[Union[str, Path]] = None, use_rpc: Optional[bool] = None,
+    include_tokens: bool = False,
 ) -> Dict[str, Any]:
     """Streams and summarizes a conversation's checkpoints and step ranges safely."""
     norm_fmt = str(fmt or "summary").strip().lower()
@@ -454,7 +483,7 @@ def summarize_conversation(
         selected=selected_out, timeline=timeline_clean, total_steps=int(raw_res.get("total_steps") or 0), max_chars=max_chars,
     )
 
-    return {
+    out: Dict[str, Any] = {
         "success": True, "status": "ok", "conversation_id": cid, "title": title,
         "surface": str(summary_meta.get("surface") or "desktop"), "project_id": str(summary_meta.get("project_id") or ""),
         "run_state": str(live_meta.get("run_state") or "") if live_meta else str(summary_meta.get("run_state") or ""),
@@ -472,6 +501,11 @@ def summarize_conversation(
         "checkpoints": [{**s, "tools": dict(s["tools"])} for s in selected_out],
         "timeline": timeline_clean, "summary_text": summary_text,
     }
+    if include_tokens:
+        _attach_fleet_tokens(
+            out, cid, db_dir=db_dir, app_data_roots=app_data_roots, brain_dir=brain_dir, sources=sources,
+        )
+    return out
 
 
 def build_summarize_view_data(result: Mapping[str, Any], *, surface: Optional[str] = None) -> Dict[str, Any]:
@@ -505,12 +539,34 @@ def build_summarize_view_data(result: Mapping[str, Any], *, surface: Optional[st
         for err in errs[:2]:
             attention.append({"kind": "failure", "title": f"Checkpoint {c_idx} error", "line": str(err)[:160], "refs": [{"kind": "seq", "label": ref_lbl, "target": ref_lbl}]})
 
-    return {
+    view: Dict[str, Any] = {
         "version": "1.0", "mode": "constellation",
         "goal": {"title": f"Summary: {title[:72]}", "line": f"ckpt={result.get('checkpoint_selector', 'all')} · steps {r_start}..{r_end} · {result.get('format', 'summary')} · {result.get('total_steps', 0)} total", "status": "active"},
         "entities": entities, "attention": attention,
         "links": ([{"kind": "conversation", "id": safe_cid, "label": title[:80], "cli_command": f"agy --conversation {safe_cid}"}] if safe_cid else []),
     }
+    ft = result.get("fleet_tokens")
+    if isinstance(ft, Mapping) and ft.get("success"):
+        view["fleet_tokens"] = {
+            "root_cid": ft.get("root_cid", ""),
+            "totals": ft.get("totals") or {},
+            "flags": list(ft.get("flags") or []),
+            "flagged_agents": ft.get("flagged_agents") or {},
+            "top_agents": [
+                {
+                    "conversation_id": str(a.get("conversation_id") or "")[:12],
+                    "role": str(a.get("role") or "subagent")[:24],
+                    "calls": int(a.get("calls", 0)),
+                    "non_cached_total": int(a.get("non_cached_total", 0)),
+                    "cache_hit_pct": float(a.get("cache_hit_pct", 0.0)),
+                    "cold_cache_zero_pct": float(a.get("cold_cache_zero_pct", 0.0)),
+                    "fixed_overhead_pct": float(a.get("fixed_overhead_pct", 0.0)),
+                    "flags": list(a.get("flags") or []),
+                }
+                for a in list(ft.get("agents") or [])[:_MAX_CARD_ENTITIES]
+            ],
+        }
+    return view
 
 
 def render_summarize_cli(result: Mapping[str, Any], *, surface: Optional[str] = None) -> str:
@@ -528,6 +584,14 @@ def render_summarize_cli(result: Mapping[str, Any], *, surface: Optional[str] = 
         red = result.get("redaction") or {}
         lines.append(f"Redaction: {red.get('secrets_redacted', 0)} secrets · {red.get('paths_anonymized', 0)} paths")
     lines.append(str(result.get("summary_text") or ""))
+    ft = result.get("fleet_tokens")
+    if isinstance(ft, Mapping) and ft.get("success"):
+        from harness.trajectory.fleet_tokens import render_fleet_tokens_cli
+
+        lines.append("")
+        lines.append(render_fleet_tokens_cli(dict(ft), max_agents=10))
+    elif result.get("fleet_tokens_error"):
+        lines.append(f"\nFleet Token-ROI: unavailable ({result['fleet_tokens_error']})")
     return "\n".join(lines)
 
 

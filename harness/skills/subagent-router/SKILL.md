@@ -130,6 +130,15 @@ When coordinating distributed campaigns across parallel feature worktrees, multi
 > - **Hammer Re-Review Requirement**: Remediated diffs must re-traverse Hammer review (`[AGYIS-ROLE: reviewer]`) before returning to Custodian.
 > - **Zero Bypass to Auditor**: Under no circumstances may an architectural failure or boundary violation be bypassed to Stage 5 Auditor.
 
+### 5.5 Cache-TTL Delta Re-Review & Context Slimming (`#171`, `#162`)
+- **Cache-TTL Delta Re-Review Routing**:
+  - When a prior `[AGYIS-ROLE: reviewer]` is still warm (`< 4 min` idle, before the `240s–300s` KV cache TTL cliff) or recovering from a mid-sweep interruption, reuse it via `send_message` to preserve the `93.7%–99.1%` prompt-cache hit rate.
+  - When prior reviewer context exceeds `150k` tokens and idle time is `>= 4–5 min` (`>= 240s`), spawn a fresh delta-only `[AGYIS-ROLE: reviewer]` (`~55k` tokens) seeded strictly with the prior defect checklist and `git diff -U3` rather than paying a cold re-prefill tax.
+  - Avoid unnecessary mid-session model switching inside an active subagent (`53.1%` of mid-session cold `cache=0` events stem from mid-session model toggles).
+- **Pre-Orchestration Context Slimming (`> 120k`, `#162`)**:
+  - When root context exceeds `120k` tokens before launching a multi-stage ladder, dispatch an upfront `[AGYIS-ROLE: builder]` while root is `< 65k` or run `/compact` / `/crosstalk` handoff first.
+- **Fleet Token-ROI Audit**: Run `agyis audit fleet-tokens` (or `agyis summarize --tokens`) to inspect per-agent cache hit rates, cold `cache=0` waste, and `TokenBreakdown` fixed-overhead percentages.
+
 ---
 
 ## 6. The 4 Multi-Agent Execution Modes

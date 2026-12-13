@@ -167,6 +167,7 @@ agyis router <route>                          # Direct subagent router alias (e.
 agyis cockpit verify                          # Audit active session against the 5 flight director invariants
 agyis cockpit verify --allow-dirty            # Audit invariants permitting active uncommitted in-flight diffs
 agyis audit aff                               # Audit architectural fitness, boundary violations & structural debt
+agyis audit fleet-tokens                      # Audit fleet prompt-cache ROI, cold re-prefill & fixed role overhead
 
 # 💾 Carrier-Grade Compaction & Succession (ADR-031A)
 agyis checkpoint status                       # Inspect latest compaction checkpoint freshness and state
@@ -177,6 +178,9 @@ agyis checkpoint prune --keep 3               # Prune historical checkpoints ret
 agyis clean                                   # Safe interactive workspace debris and scratchpad cleanup
 agyis clean --all                             # Comprehensive purge of stale checkpoints, worktrees & scratchpads
 ```
+
+### Pre-Orchestration Context Slimming Gate (`> 120k`, `#162`, `#171`)
+Before launching a multi-stage ladder when root context exceeds `120k` tokens, dispatch an upfront `[AGYIS-ROLE: builder]` while root is `< 65k` or compact (`/compact` / `/crosstalk`) first. Reuse warm `[AGYIS-ROLE: reviewer]` within `< 4 min` idle, switch to fresh delta-only `reviewer` (`~55k`) when prior context `> 150k` & idle `>= 4–5 min`, and run `agyis audit fleet-tokens` to verify cache ROI.
 
 ### Anti-Code-Monkey Governance Directive
 Flight Directors must **NEVER** fabricate delegate progress updates or assume subagents are executing without inspecting disk state. Before reporting progress on downstream delegates to the human operator, run `agyis subagents --liveness` to confirm delegate heartbeat freshness. If delegates are `DEAD` or `STALE`, pause and intervene rather than guessing progress.

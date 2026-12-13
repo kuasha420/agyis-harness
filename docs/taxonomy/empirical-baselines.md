@@ -80,3 +80,21 @@ Earlier prose claiming `92%+` / `100%` reasoning accuracy (`3.63s` vs `9.26s`) a
 | Hook Latency / Residual Gaps / Cleanroom | `<0.05ms` / `4` edge gaps / Sealed | `<1.0ms` / bifurcated hook / Sealed | **`0.0078ms` / `0` gaps / `0/83` DB accesses** |
 
 > **Pink Elephant Cleanroom Verification**: Across `14` SQLite DBs / `3,416` swarm steps in Route C, `<exp-worktree-teamwork-83>` appeared in `83` passive context traces with **`0` active tool accesses** (`100.0%` cleanroom isolation).
+
+---
+
+## 6. Fleet Token-ROI & Prompt-Cache TTL Baseline (`v2.0.0-rc2`, Issue `#171`)
+
+Audited read-only (`?mode=ro`) via `harness.trajectory.protobuf` across **7 fleets / 178 conversation DBs** (`0.782s` total; `0.230s` for `f60ab0c4`'s 59 DBs):
+
+| Metric | `f60ab0c4` (`rc2`, 59 convs) | `e34ed423` (`skills`, 7 convs) | `3e0a0744` (`rc0/rc1`, 93 convs) |
+| :--- | ---: | ---: | ---: |
+| LLM Calls (`usage > 0`) | `1,452` (`350` root / `1,102` sub) | `232` | `2,594` |
+| Total Input (`uncached + cache`) | `185,958,285` (`92.1%` hit) | `45,406,138` (`92.1%` hit) | `385,415,259` (`88.6%` hit) |
+| Input Uncached | `14,674,427` | `3,582,741` | `43,904,189` |
+| Mid-Session Cold `cache=0` (`call > 0`) | `34` / `6,278,335` (`42.8%` uncached) | `10` / `2,197,442` (`61.3%` uncached) | `111` / `25,804,675` (`58.8%` uncached) |
+| Non-Cached Total (`uncached + out + think`) | `15,834,247` (`0.42x` think/out) | `4,068,714` (`0.73x` think/out) | `46,223,006` (`0.59x` think/out) |
+
+- **KV Cache Idle-Time TTL Cliff**: `<60s`: **`99.1%`** hit · `60s–240s`: **`93.7%`** hit · `240s–300s`: **`68.0%`** hit (`32.0%` miss) · `>=600s`: **`12.5%`** hit (`87.5%` miss, `9,076,842` tokens).
+- **Model-Switch Re-Prefill Cost (`f60ab0c4`)**: `16/34` mid-cold events (**`3,336,869` tokens = `53.1%`**) were mid-session model toggles (`10` at `<4m` `6s–52s` gaps), `29.8%` were `>=4m` idle TTL, and `17.1%` were `<4m` same-model.
+- **Role Fixed Overhead (`TokenBreakdown` matching units, `f60ab0c4`)**: `auditor` (`n=12`, `4–7` calls) = **`80.7%–92.8%`** (median `85.1%–85.8%`); `custodian` (`n=15`) = **`48.0%–90.6%`** (median `67.3%–74.1%`); `builder` median **`22.1%–22.7%`**. Lean built-ins: `image-generator` `5,259–5,268`, `browser` `13,255–13,679`, `research` `27,328–32,290`.

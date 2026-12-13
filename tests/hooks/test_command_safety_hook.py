@@ -395,6 +395,9 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
         cmd = "python3 -c \"import os\nprint(os.getcwd())\""
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td).resolve()
+            (ws / ".agents").mkdir(parents=True, exist_ok=True)
+            (ws / ".agyis").mkdir(parents=True, exist_ok=True)
+            (ws / ".agyis" / "test_manifest.json").write_text("{}", encoding="utf-8")
             decision, mod_cmd, reason = sanitize_command(cmd, workspace_dir=ws)
             self.assertEqual(decision, "allow")
             self.assertIsNotNone(mod_cmd)
@@ -407,7 +410,7 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
         self.assertIn("PSL-INV-003 VIOLATION", reason_fallback)
 
     def test_workspace_paths_preference_and_plugin_cwd_brain_fallback(self):
-        """workspacePaths picks <ws>/scratch/ if present, <ws>/.agents/scratch/ otherwise, or brain scratch when cwd is a plugin dir."""
+        """workspacePaths picks <ws>/scratch/ or onboarded <ws>/.agents/scratch/, else artifact/brain/state."""
         from harness.hooks.command_safety_hook import resolve_scratch_target_path
 
         with tempfile.TemporaryDirectory() as td:
@@ -419,7 +422,9 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
             self.assertEqual(ref1, str(t1))
 
             ws2 = root / "ws_agents"
-            ws2.mkdir(parents=True, exist_ok=True)
+            (ws2 / ".agents").mkdir(parents=True, exist_ok=True)
+            (ws2 / ".agyis").mkdir(parents=True, exist_ok=True)
+            (ws2 / ".agyis" / "test_manifest.json").write_text("{}", encoding="utf-8")
             t2, _ = resolve_scratch_target_path(".py", "def67890", workspace_dir=ws2)
             self.assertTrue(t2.is_absolute() and t2.is_relative_to(ws2 / ".agents" / "scratch"))
 
@@ -431,6 +436,42 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
                  patch.dict("os.environ", {"AGYIS_CONVERSATION_ID": "conv-123"}):
                 t3, _ = resolve_scratch_target_path(".py", "11223344")
                 self.assertTrue(t3.is_relative_to(brain / "conv-123" / "scratch"))
+
+    def test_unonboarded_external_repo_routes_outside_and_respects_git_exclude(self):
+        """Un-onboarded external repos route scratch to artifactDir/brain/state; .git/info/exclude opts in (#171)."""
+        from harness.delivery.constants import GIT_EXCLUDE_PATTERNS
+        from harness.hooks.command_safety_hook import promote_inline_script_to_scratch, resolve_scratch_target_path
+
+        self.assertIn(".agents/scratch/", GIT_EXCLUDE_PATTERNS)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            ext_repo = root / "external_repo"
+            ext_repo.mkdir(parents=True, exist_ok=True)
+            art_dir = root / "artifacts"
+
+            multi_cmd = "python3 -c 'import os\nprint(os.getcwd())'"
+            dec, mod_cmd, _ = promote_inline_script_to_scratch(
+                multi_cmd, workspace_dir=ext_repo, artifact_dir=art_dir
+            )
+            self.assertEqual(dec, "allow")
+            self.assertIsNotNone(mod_cmd)
+            self.assertIn(str(art_dir / "scratch"), mod_cmd)
+            self.assertFalse((ext_repo / ".agents").exists())
+
+            # Without artifact_dir, routes to brain/<cid>/scratch (when cid != default) or state_dir
+            brain = root / "brain"
+            with patch("harness.hooks.command_safety_hook.get_active_brain_dir", return_value=brain), \
+                 patch.dict("os.environ", {"AGYIS_CONVERSATION_ID": "conv-ext-1"}, clear=False):
+                t_brain, _ = resolve_scratch_target_path(".py", "deadbeef", workspace_dir=ext_repo)
+                self.assertTrue(t_brain.is_relative_to(brain / "conv-ext-1" / "scratch"))
+                self.assertFalse((ext_repo / ".agents").exists())
+
+            # With .git/info/exclude containing .agents/scratch/, workspace becomes scratch-safe
+            (ext_repo / ".git" / "info").mkdir(parents=True, exist_ok=True)
+            (ext_repo / ".git" / "info" / "exclude").write_text(".agents/scratch/\n", encoding="utf-8")
+            t_excl, _ = resolve_scratch_target_path(".py", "cafebabe", workspace_dir=ext_repo)
+            self.assertTrue(t_excl.is_relative_to(ext_repo / ".agents" / "scratch"))
 
     def test_export_path_syntax_valid_before_for_loop(self):
         """Hermetic python / shim PATH injection emits `export PATH="..."; ` valid before shell `for` loops."""

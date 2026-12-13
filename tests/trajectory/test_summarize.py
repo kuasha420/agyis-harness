@@ -441,7 +441,90 @@ class TestSummarize(unittest.TestCase):
             payload = json.loads(out_buf.getvalue())
             self.assertTrue(payload["success"])
             self.assertEqual(payload["conversation_id"], cid)
+            self.assertEqual(parsed_ns.subcommand, "summarize")
             self.assertEqual(payload["detected_surface"], "cli")
+
+    def test_summarize_tokens_flag_cli_json_and_widget(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root = tmp_path / "antigravity"
+            art_dir = tmp_path / "artifacts"
+            cid = "sess-tokens-006"
+            _build_sqlite_fixture(root, cid)
+
+            out_json = io.StringIO()
+            with redirect_stdout(out_json):
+                rc = harness_cli.main(
+                    [
+                        "summarize",
+                        "--cid",
+                        cid,
+                        "--db-dir",
+                        str(root / "conversations"),
+                        "--config-dir",
+                        str(root),
+                        "--brain-dir",
+                        str(root / "brain"),
+                        "--surface",
+                        "cli",
+                        "--tokens",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(out_json.getvalue())
+            self.assertTrue(payload["success"])
+            self.assertIn("fleet_tokens", payload)
+            self.assertTrue(payload["fleet_tokens"]["success"])
+
+            out_cli = io.StringIO()
+            with redirect_stdout(out_cli):
+                rc_cli = harness_cli.main(
+                    [
+                        "summarize",
+                        "--cid",
+                        cid,
+                        "--db-dir",
+                        str(root / "conversations"),
+                        "--config-dir",
+                        str(root),
+                        "--brain-dir",
+                        str(root / "brain"),
+                        "--surface",
+                        "cli",
+                        "--tokens",
+                    ]
+                )
+            self.assertEqual(rc_cli, 0)
+            self.assertIn("Fleet Token-ROI Audit", out_cli.getvalue())
+
+            out_widget = io.StringIO()
+            with redirect_stdout(out_widget):
+                rc_w = harness_cli.main(
+                    [
+                        "summarize",
+                        "--cid",
+                        cid,
+                        "--db-dir",
+                        str(root / "conversations"),
+                        "--config-dir",
+                        str(root),
+                        "--brain-dir",
+                        str(root / "brain"),
+                        "--surface",
+                        "desktop",
+                        "--widget",
+                        "--artifact-dir",
+                        str(art_dir),
+                        "--tokens",
+                    ]
+                )
+            self.assertEqual(rc_w, 0)
+            html_files = list(art_dir.glob("*.html"))
+            self.assertTrue(html_files)
+            html_text = html_files[0].read_text(encoding="utf-8")
+            self.assertIn("fleet_tokens", html_text)
+            self.assertIn("Fleet Token-ROI", html_text)
 
 
 if __name__ == "__main__":

@@ -179,6 +179,30 @@ def _cmd_audit_certify(args: argparse.Namespace) -> int:
     return 0 if certified else 1
 
 
+def _run_audit_fleet_tokens(args: argparse.Namespace) -> int:
+    """Executes `agyis audit fleet-tokens` in read-only mode."""
+    from harness.trajectory.fleet_tokens import analyze_fleet_tokens, render_fleet_tokens_cli
+
+    cid = getattr(args, "cid", None)
+    db_dir = getattr(args, "db_dir", None)
+    app_data_dir = getattr(args, "app_data_dir", None)
+    as_json = bool(getattr(args, "json", False))
+
+    report = analyze_fleet_tokens(
+        cid,
+        db_dir=Path(db_dir).expanduser() if db_dir else None,
+        app_data_dir=Path(app_data_dir).expanduser() if app_data_dir else None,
+    )
+    if as_json:
+        print(json.dumps(report, indent=2))
+        return 0 if report.get("success") else 1
+    if not report.get("success"):
+        sys.stderr.write(theme.badge("FAIL", str(report.get("error") or "Fleet token audit failed."), stream=sys.stderr) + "\n")
+        return 1
+    print(render_fleet_tokens_cli(report))
+    return 0
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Dispatches portable audit subcommands."""
     sub = getattr(args, "stage", None) or "aff"
@@ -344,6 +368,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         else:
             print(format_sync_check_report(report))
         return 0 if report.get("status") == "PASS" else 1
+    elif sub == "fleet-tokens":
+        return _run_audit_fleet_tokens(args)
     else:
         sys.stderr.write(theme.badge("FAIL", f"Unknown audit stage '{sub}'.", stream=sys.stderr) + "\n")
         return 1

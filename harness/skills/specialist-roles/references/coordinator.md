@@ -32,9 +32,10 @@
      - Run `agyis checkpoint status` (and `agyis checkpoint create` prior to compaction) to persist working memory.
      - Run `agyis clean` to remove scratch debris and orphaned worktrees upon phase completion.
 
-3. **Subagent & Parent Runway Context Governance (`ADR-025`, `ADR-033`, `PSL-INV-004`)**:
+3. **Subagent & Parent Runway Context Governance (`ADR-025`, `ADR-033`, `PSL-INV-004`, `#171`, `#162`)**:
    - Track child subagent depth (`>40k` tokens / `40` steps amber; `>80k` tokens / `80` steps red for isolated child delegates).
-   - Monitor the parent `512k`/`1M` attention runway (`~70%` amber, `~90%` red / compaction trigger, `80`-step soft checkpoint horizon).
+   - Monitor the parent `512k`/`1M` attention runway (`~70%` amber, `~90%` red / compaction trigger, `80`-step soft checkpoint horizon); if root context exceeds `120k` before orchestration, `/compact` or `/crosstalk` first (or dispatch upfront `builder` while `< 65k`).
+   - **Cache-TTL Delta Re-Review**: Reuse warm `[AGYIS-ROLE: reviewer]` when idle `< 4 min` (or recovering mid-sweep); spawn a fresh delta-only `reviewer` (`~55k`, defect checklist + `git diff -U3`) when prior context `> 150k` & idle `>= 4–5 min`. Avoid mid-session model toggles; audit with `agyis audit fleet-tokens`.
    - **Cross-Thread & Cross-Project Succession (`/crosstalk`)**: Use `agyis crosstalk status` / `handoff --new` (`[CROSSTALK-ROLE: coordinator]`) for horizontal succession or sanitized cross-project batons, honoring `MAX_CROSSTALK_HOPS` and Visual Preflight confirmation before `--send`.
 
 4. **Project Ledger Governance & Native Schedule Delay Fences**:

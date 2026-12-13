@@ -43,6 +43,14 @@
     <div id="ct-groups-wrap" class="divide-y divide-[var(--card-border)]"></div>
     <div id="ct-empty" class="hidden py-2 text-[var(--muted-foreground)]">No matching crosstalk threads for this filter.</div>
 
+    <div id="ct-tokens-wrap" class="hidden pt-2 border-t border-[var(--card-border)] space-y-1">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Fleet Token-ROI</span>
+        <span id="ct-tokens-summary" class="font-mono ct-mono text-[var(--muted-foreground)]"></span>
+      </div>
+      <div id="ct-tokens-list" class="space-y-0.5 font-mono ct-mono text-[var(--muted-foreground)]"></div>
+    </div>
+
     <div id="ct-footer" class="hidden pt-1 border-t border-[var(--card-border)] flex items-center justify-between gap-2 text-[var(--muted-foreground)] ct-mono">
       <span id="ct-edges-summary"></span>
       <span id="ct-schema-badge" class="font-mono"></span>
@@ -290,11 +298,43 @@
         }
       }
 
+      function renderFleetTokens() {
+        var wrap = document.getElementById("ct-tokens-wrap");
+        var summaryEl = document.getElementById("ct-tokens-summary");
+        var listEl = document.getElementById("ct-tokens-list");
+        if (!wrap || !summaryEl || !listEl) return;
+        var ft = data.fleet_tokens;
+        listEl.textContent = "";
+        if (!ft || !ft.totals) {
+          wrap.classList.add("hidden");
+          return;
+        }
+        wrap.classList.remove("hidden");
+        var t = ft.totals;
+        summaryEl.textContent =
+          (t.conversations || 0) + " convs · " +
+          Number(t.cache_hit_pct || 0).toFixed(1) + "% hit · " +
+          Number(t.cold_cache_zero_pct || 0).toFixed(1) + "% cold c=0 · " +
+          Number(t.non_cached_total || 0).toLocaleString() + " non-cached";
+        var topAgents = Array.isArray(ft.top_agents) ? ft.top_agents : [];
+        topAgents.slice(0, 6).forEach(function (a) {
+          var row = el("div", "flex items-center justify-between gap-2 truncate");
+          var label = (a.role || "subagent") + " (" + (a.conversation_id || "") + ")";
+          var stats = "nc=" + Number(a.non_cached_total || 0).toLocaleString() +
+            " · hit=" + Number(a.cache_hit_pct || 0).toFixed(0) + "%" +
+            " · fixed=" + Number(a.fixed_overhead_pct || 0).toFixed(0) + "%";
+          row.appendChild(el("span", "truncate text-[var(--foreground)]", label));
+          row.appendChild(el("span", "shrink-0", stats));
+          listEl.appendChild(row);
+        });
+      }
+
       function renderAll() {
         var isLight = document.documentElement.classList.contains("light");
         document.body.dataset.theme = isLight ? "light" : "dark";
         renderAttention();
         renderEntities();
+        renderFleetTokens();
       }
 
       var tabButtons = document.querySelectorAll(".ct-tab");

@@ -695,6 +695,7 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td).resolve()
+            (ws / ".agents" / "scratch").mkdir(parents=True, exist_ok=True)
             multiline_cmd = "python3 -c \"import os\nprint(os.environ.get('USER'))\""
             decision, mod_cmd, reason = promote_inline_script_to_scratch(multiline_cmd, workspace_dir=ws)
 
@@ -719,6 +720,7 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td).resolve()
+            (ws / ".agents" / "scratch").mkdir(parents=True, exist_ok=True)
             bash_cmd = "bash -c \"echo line1\necho line2\""
             dec_b, mod_b, _ = promote_inline_script_to_scratch(bash_cmd, workspace_dir=ws)
             self.assertEqual(dec_b, "allow")
@@ -744,6 +746,7 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td).resolve()
+            (ws / ".agents" / "scratch").mkdir(parents=True, exist_ok=True)
             node_cmd = "node -e \"const os = require('os')\nconsole.log(os.platform())\""
             dec, mod, _ = promote_inline_script_to_scratch(node_cmd, workspace_dir=ws)
             self.assertEqual(dec, "allow")
@@ -773,6 +776,7 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td).resolve()
+            (ws / ".agents" / "scratch").mkdir(parents=True, exist_ok=True)
             payload = {
                 "workspacePaths": [str(ws)],
                 "toolCall": {
@@ -806,6 +810,7 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td).resolve()
+            (ws / ".agents" / "scratch").mkdir(parents=True, exist_ok=True)
             py_cmd = "python3 -c \"import subprocess\nsubprocess.run(['bash', '-c', 'echo 1'])\""
             dec_py, mod_py, _ = promote_inline_script_to_scratch(py_cmd, workspace_dir=ws)
             self.assertEqual(dec_py, "allow")
@@ -831,6 +836,7 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td).resolve()
+            (ws / ".agents" / "scratch").mkdir(parents=True, exist_ok=True)
             compound = (
                 "bash -c \"echo step1\necho step1_done\" && "
                 "python3 -c \"import sys\nprint('step2')\""

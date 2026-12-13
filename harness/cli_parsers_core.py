@@ -169,6 +169,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
         choices=[
             "aff", "macro", "fitness",
             "certify", "verdict", "prune", "db-integrity", "sync-check", "extract",
+            "fleet-tokens",
         ],
         help="Portable audit stage to run (default: aff)",
     )
@@ -204,6 +205,9 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
     p_audit.add_argument("--verdict", type=str, default="VICTORY CONFIRMED", help="Auditor verdict (VICTORY CONFIRMED, PASS, REJECTED)")
     p_audit.add_argument("--skip-tests", action="store_true", help="Skip test suite execution during audit certification")
     p_audit.add_argument("--workspace", "-w", type=Path, default=None, help="Target workspace path for audit certification")
+    p_audit.add_argument("--cid", "--conversation-id", dest="cid", type=str, default=None, help="Root conversation ID for fleet-tokens audit")
+    p_audit.add_argument("--db-dir", type=Path, default=None, help="Optional conversations DB directory override for fleet-tokens")
+    p_audit.add_argument("--app-data-dir", type=Path, default=None, help="Optional Antigravity appDataDir override for fleet-tokens")
 
 
 def _register_rules_parser(subparsers: argparse._SubParsersAction) -> None:

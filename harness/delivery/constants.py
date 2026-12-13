@@ -88,6 +88,7 @@ GIT_EXCLUDE_PATTERNS: tuple[str, ...] = (
     ".agents/artifacts/crosstalk/",
     ".agents/teamwork/",
     ".agents/archive/",
+    ".agents/scratch/",
     "*.patch",
     ".agyis/",
     ".psl/",

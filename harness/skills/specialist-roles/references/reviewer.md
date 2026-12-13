@@ -41,6 +41,9 @@
    - Detect stale DOM retention (`element.style.display = "flex"` instead of removing stale DOM nodes/styles via `element.remove()`).
    - Reject diffs where dynamic features rely solely on cosmetic mocks or single-fixture checks.
 
+7. **Cache-TTL Delta Re-Review Discipline (`#171`)**:
+   - Keep re-reviews lean: on a fresh delta re-review (`prior ctx > 150k` and `idle >= 4–5 min`), audit strictly the prior defect checklist + `git diff -U3` (`~55k` target) without re-reading unchanged files, and avoid mid-session model switching.
+
 ## Turn-0 Prompt Block (`agyis agents prompt reviewer`)
 
 ```markdown

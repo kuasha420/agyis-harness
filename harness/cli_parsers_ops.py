@@ -336,6 +336,7 @@ def _register_summarize_parser(subparsers: argparse._SubParsersAction) -> None:
     p_summarize.add_argument("--write", action="store_true", help="Write widget HTML artifact to --artifact-dir or .agents/artifacts/")
     p_summarize.add_argument("--redact", action="store_true", help="Redact secrets, tokens, and user/workspace paths")
     p_summarize.add_argument("--strict", action="store_true", help="Apply strict cross-project redaction")
+    p_summarize.add_argument("--tokens", action="store_true", help="Include Fleet Token-ROI & prompt-cache audit section")
     p_summarize.add_argument("--workspace", "-w", type=Path, default=None, help="Workspace root override")
     p_summarize.add_argument("--config-dir", type=Path, default=None, help="Optional configuration directory override")
     p_summarize.add_argument("--db-dir", type=Path, default=None, help="Optional conversations DB directory override")

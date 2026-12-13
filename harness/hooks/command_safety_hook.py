@@ -334,7 +334,13 @@ def _inject_hermetic_python_path(modified_cmd: str, reasons: List[str]) -> str:
     return modified_cmd
 
 
-def sanitize_command(raw_cmd: str, check_preflight: bool = False, promote_scratch: bool = True, workspace_dir: Optional[Path] = None) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+def sanitize_command(
+    raw_cmd: str,
+    check_preflight: bool = False,
+    promote_scratch: bool = True,
+    workspace_dir: Optional[Path] = None,
+    artifact_dir: Optional[Any] = None,
+) -> Tuple[Optional[str], Optional[str], Optional[str]]:
     """Audits and transforms a shell command before execution."""
     cmd = raw_cmd.strip()
     if not cmd:
@@ -350,7 +356,12 @@ def sanitize_command(raw_cmd: str, check_preflight: bool = False, promote_scratc
     if hygiene_dec == "deny":
         if not promote_scratch:
             return ("deny", None, hygiene_reason)
-        promo_dec, promo_cmd, promo_reason = promote_inline_script_to_scratch(cmd, workspace_dir=workspace_dir)
+        if artifact_dir is not None:
+            promo_dec, promo_cmd, promo_reason = promote_inline_script_to_scratch(
+                cmd, workspace_dir=workspace_dir, artifact_dir=artifact_dir
+            )
+        else:
+            promo_dec, promo_cmd, promo_reason = promote_inline_script_to_scratch(cmd, workspace_dir=workspace_dir)
         if promo_dec != "allow" or promo_cmd is None:
             return ("deny", None, promo_reason or hygiene_reason)
         modified_cmd = cmd = promo_cmd
@@ -605,7 +616,8 @@ def main() -> None:
             print(json.dumps(non_shell_resp))
             return
 
-        decision, mod_cmd, reason = sanitize_command(raw_cmd, workspace_dir=ws_dir)
+        artifact_dir = payload.get("artifactDirectoryPath") or payload.get("artifact_dir")
+        decision, mod_cmd, reason = sanitize_command(raw_cmd, workspace_dir=ws_dir, artifact_dir=artifact_dir)
         if decision == "deny":
             print(json.dumps({"decision": "deny", "reason": reason}))
             return
