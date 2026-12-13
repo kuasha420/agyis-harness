@@ -143,3 +143,5 @@ agyis crosstalk archive <conversation_id>
 ```
 
 For wire schemas, `[CROSSTALK-V1]` baton fields, ConnectRPC contracts, `SessionStart` injection payloads, and widget view-model structures, see [Protocol, Schemas, and Transports](references/protocol-and-transports.md).
+
+- **Shared Transport (`v2.40.0`)**: `ConversationService` and `LanguageServerService` Connect HTTP+JSON helpers live in `harness/utils/conversation_api.py` (re-exported by `harness/crosstalk/crosstalk_db.py`) and fail open offline or on sandbox refusal.

@@ -36,7 +36,7 @@ from harness.trajectory.sqlite_step_parser import (
     _is_sdk_injection_text,
     strip_compaction_summary_text,
 )
-from harness.utils.context import get_active_conversation_id
+from harness.utils.context import get_active_conversation_id, parse_antigravity_source_metadata
 from harness.utils.state import atomic_write_json, sanitize_conv_id
 
 DEFAULT_ROLE_PINNING_CADENCE: int = 10
@@ -387,24 +387,12 @@ def resolve_conv_and_brain(payload: Dict[str, Any], conversation_id: str = "") -
     if (not cid or cid == "default") and not explicit_null_cid and (active_cid := get_active_conversation_id()):
         agyis_cid = (os.environ.get("AGYIS_CONVERSATION_ID") or "").strip()
         gemini_cid = (os.environ.get("GEMINI_CONVERSATION_ID") or "").strip()
-        ambient_run_cmd = False
-        if meta_raw := (os.environ.get("ANTIGRAVITY_SOURCE_METADATA") or "").strip():
-            try:
-                meta_obj = json.loads(meta_raw)
-                tool_dict = meta_obj.get("tool") if isinstance(meta_obj, dict) else None
-                tc = tool_dict.get("toolCall") if isinstance(tool_dict, dict) else None
-                meta_cid = (
-                    str(tool_dict.get("conversationId") or tool_dict.get("conversation_id") or "").strip()
-                    if isinstance(tool_dict, dict)
-                    else ""
-                )
-                ambient_run_cmd = (
-                    isinstance(tc, dict)
-                    and tc.get("name") == "run_command"
-                    and (not meta_cid or meta_cid == active_cid)
-                )
-            except (json.JSONDecodeError, ValueError, TypeError, AttributeError):
-                pass
+        meta = parse_antigravity_source_metadata()
+        meta_cid = str(meta.get("conversation_id") or "").strip()
+        ambient_run_cmd = (
+            meta.get("tool_name") == "run_command"
+            and (not meta_cid or meta_cid == active_cid)
+        )
         if not ambient_run_cmd:
             cid = normalize_cid(active_cid)
         elif agyis_cid or gemini_cid:

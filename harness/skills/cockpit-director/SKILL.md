@@ -180,3 +180,8 @@ agyis clean --all                             # Comprehensive purge of stale che
 
 ### Anti-Code-Monkey Governance Directive
 Flight Directors must **NEVER** fabricate delegate progress updates or assume subagents are executing without inspecting disk state. Before reporting progress on downstream delegates to the human operator, run `agyis subagents --liveness` to confirm delegate heartbeat freshness. If delegates are `DEAD` or `STALE`, pause and intervene rather than guessing progress.
+
+### Antigravity `v2.40.0` / `agy 1.5.30` Runtime Notes
+- **`swarm_pane` & `plan.json` / `channels/`**: `agyis subagents --liveness` inspects `.system_generated/swarm/plan.json` (`workers`, `members`, `agents`, `nodes`, `tasks`, `threads`, `channels`) and `.system_generated/swarm/channels/`.
+- **`swarm{action:"model"}` & `native_swarm_sizing`**: Coordinators may switch a `waiting` worker's model via `swarm{action:"model"}` instead of `kill` + `add`, and remain bound by `PSL-INV-006` Zero-Code-Thrash (never mutate product code directly).
+- **`run_workflow` & `ANTIGRAVITY_SOURCE_METADATA`**: `run_workflow` exposes `a.conversation_id` on agent handles, and `parse_antigravity_source_metadata()` provides SSOT extraction of `conversation_id`, `root_conversation_id`, `step_index`, and `tool_name`.

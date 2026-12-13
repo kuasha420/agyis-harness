@@ -406,7 +406,7 @@ def summarize_conversation(
     max_chars: int = DEFAULT_MAX_CHARS, redact: bool = False, strict_redact: bool = False,
     workspace_root: Optional[Union[str, Path]] = None, app_data_roots: Optional[Sequence[Union[str, Path]]] = None,
     config_dir: Optional[Union[str, Path]] = None, db_dir: Optional[Union[str, Path]] = None,
-    brain_dir: Optional[Union[str, Path]] = None,
+    brain_dir: Optional[Union[str, Path]] = None, use_rpc: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Streams and summarizes a conversation's checkpoints and step ranges safely."""
     norm_fmt = str(fmt or "summary").strip().lower()
@@ -423,7 +423,16 @@ def summarize_conversation(
         return {"success": False, "status": "not_found", "error": sources.get("error") or "Conversation not found."}
 
     cid = str(sources["conversation_id"])
-    summary_meta = sources.get("summary_meta") or {}
+    summary_meta = dict(sources.get("summary_meta") or {})
+    live_meta: Optional[Dict[str, Any]] = None
+    isolated_paths = any(p is not None for p in (app_data_roots, config_dir, db_dir, brain_dir))
+    if use_rpc is True or (use_rpc is None and not isolated_paths):
+        from harness.utils.conversation_api import get_live_conversation_metadata, resolve_ls_credentials
+
+        addr, tok = resolve_ls_credentials()
+        if addr and tok:
+            live_meta = get_live_conversation_metadata(cid, ls_address=addr, csrf_token=tok)
+
     raw_res = _load_raw_conversation_summary(sources, summary_meta, start_step=start_step, end_step=end_step, ckpt_sel=ckpt_sel)
     if raw_res is None or not raw_res.get("success"):
         return {"success": False, "status": "not_found", "conversation_id": cid, "error": (raw_res or {}).get("error") or f"No SQLite DB, transcript, or .pb found for conversation '{cid}'."}
@@ -433,7 +442,8 @@ def summarize_conversation(
         return {"success": False, "status": "invalid_range", "conversation_id": cid, "error": sel_err or "Invalid checkpoint."}
 
     red_tot = {"secrets_redacted": 0, "paths_anonymized": 0, "blocked_refs": 0}
-    raw_title = str(summary_meta.get("title") or (selected[0]["prompts"][0] if selected and selected[0]["prompts"] else cid))
+    live_title = str(live_meta.get("title") or "").strip() if live_meta else ""
+    raw_title = str(live_title or summary_meta.get("title") or (selected[0]["prompts"][0] if selected and selected[0]["prompts"] else cid))
     title = _redact_text(raw_title, redact=redact, strict=strict_redact, workspace_root=workspace_root, totals=red_tot)[:120]
 
     selected_out, timeline_clean = _redact_segments_and_timeline(
@@ -447,6 +457,10 @@ def summarize_conversation(
     return {
         "success": True, "status": "ok", "conversation_id": cid, "title": title,
         "surface": str(summary_meta.get("surface") or "desktop"), "project_id": str(summary_meta.get("project_id") or ""),
+        "run_state": str(live_meta.get("run_state") or "") if live_meta else str(summary_meta.get("run_state") or ""),
+        "tags": list(live_meta.get("tags") or []) if live_meta else list(summary_meta.get("tags") or []),
+        "parent_conversation_id": str(live_meta.get("parent_conversation_id") or "") if live_meta else str(summary_meta.get("parent_conversation_id") or ""),
+        "live_rpc_enriched": bool(live_meta),
         "source_kind": raw_res["source_kind"], "format": norm_fmt, "checkpoint_selector": ckpt_sel,
         "step_range": {"start": start_step, "end": end_step}, "total_steps": int(raw_res.get("total_steps") or 0),
         "checkpoint_count": int(raw_res.get("checkpoint_count") or 0), "model": raw_res.get("model") or "",

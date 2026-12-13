@@ -124,6 +124,8 @@ class TestHookRunner(unittest.TestCase):
             self.assertEqual(code, 0)
             res = json.loads(mock_out.getvalue().strip())
             self.assertEqual(res["decision"], "allow")
+        self.assertFalse(runner.is_post_tool_use_context("hook", json.dumps({"terminationReason": "USER_CANCELED", "toolCall": {"name": "x"}, "output": "ok"})))
+        self.assertFalse(runner.is_post_tool_use_context("hook", json.dumps({"continuationActive": True, "toolCall": {"name": "x"}, "output": "ok"})))
 
     def test_dispatch_anti_drift(self):
         """Verifies normal execution of anti-drift hook."""

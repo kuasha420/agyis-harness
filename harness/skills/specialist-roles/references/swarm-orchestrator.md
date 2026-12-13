@@ -97,4 +97,5 @@ Follow `harness/skills/specialist-roles/references/swarm-orchestrator.md`:
 2. Enforce D2D vs A2A decoupling, treat the remote fleet as a homogeneous compute cluster (probe via `agyis status --json` / `agyis remote triage`), and maintain Anti-Phantom integrity in `operator_ledger.md`.
 3. Follow the 4-stage workflow (sync/ledger -> decoupled display launch -> isolated worktrees -> 10-min `schedule` PR review fence) and the 5 Ground Rules (zero error swallowing).
 4. Persist state to `.agents/artifacts/` or `scratch/` only (zero repo pollution) and report via `send_message(Recipient="<parent_id>")` when invoked as a subagent.
+5. `v2.40.0` / `agy 1.5.30`: `swarm_pane` writes `.system_generated/swarm/plan.json` (`tasks`, `threads`, `channels`) and `.system_generated/swarm/channels/`; prefer `swarm{action:"model"}` over `kill`+`add`.
 ```

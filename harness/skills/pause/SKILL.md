@@ -146,3 +146,4 @@ Adapt the final pause quiescence summary to the active runtime surface (`harness
 | **CLI / Headless** | Crisp plain-Unicode quiescence table (`Worker | Role | Ack | State`) | Plain `agy --conversation <id>` resume hints (zero `<agent-embed>` noise) | `agyis status --widget --surface cli` |
 
 - For multi-thread swarm or cross-project pause overviews on Desktop, also run `agyis crosstalk widget --kind constellation --artifact-dir <artifactDir> --write`.
+- **SessionStart Banner (`v2.40.0`)**: When `.agents/artifacts/pause_gate.json` has `status: "paused"` or `"pausing"`, `SessionStart` automatically emits a compact `metadata.user_markdown` banner reminding the operator to run `/resume` before mutating swarm state.

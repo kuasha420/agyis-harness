@@ -129,12 +129,18 @@ class TestCommandSafetyReaHarmonization(unittest.TestCase):
         self.assertIn("rea", USER_TOOLCHAINS)
 
     def test_rea_path_shim_injection(self):
-        """rea commands receive user path shims."""
+        """rea commands receive user path shims unless already first on PATH."""
+        import os
         from harness.hooks.command_safety_hook import inject_path_shims
         with patch("harness.hooks.command_safety_hook.get_user_path_shims", return_value=["/home/user/.npm-global/bin", "/home/user/.local/bin"]):
-            mod, changed = inject_path_shims("rea verify-reconstruction")
-            self.assertTrue(changed)
-            self.assertIn('export PATH="/home/user/.npm-global/bin:/home/user/.local/bin:$PATH"; rea verify-reconstruction', mod)
+            with patch.dict(os.environ, {"PATH": "/usr/bin"}, clear=False):
+                mod, changed = inject_path_shims("rea verify-reconstruction")
+                self.assertTrue(changed)
+                self.assertIn('export PATH="/home/user/.npm-global/bin:/home/user/.local/bin:$PATH"; rea verify-reconstruction', mod)
+            with patch.dict(os.environ, {"PATH": "/home/user/.npm-global/bin:/home/user/.local/bin:/usr/bin"}, clear=False):
+                mod2, changed2 = inject_path_shims("rea --version")
+                self.assertFalse(changed2)
+                self.assertEqual(mod2, "rea --version")
 
     def test_command_wrapper_prefix_triggers_shim_injection(self):
         """Wrappers like 'command rea' or 'command -v rea' match USER_TOOLCHAIN_REGEX."""

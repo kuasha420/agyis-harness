@@ -192,3 +192,7 @@ Render pipeline stage transitions and multi-agent constellation overviews using 
 | :--- | :--- | :--- | :--- |
 | **Desktop App** | Compact host-tokenized `<agent-embed src="file:///.../status_board.html"></agent-embed>` + `crosstalk_constellation.html` (`<= 450px` height) | Clickable `[<role> (<id>)](conversation://<id>)` + `[ledger](file:///.../project_ledger.md)` pills | `agyis status --widget --artifact-dir <artifactDir> --write` |
 | **CLI / Headless** | Plain-Unicode stage & delegate table (`Stage \| Role \| State`) | Plain `agy --conversation <id>` commands (suppressing HTML/`conversation://` noise) | `agyis status --widget --surface cli` |
+
+### `v2.40.0` / `agy 1.5.30` Swarm & Workflow Alignment
+- **Model Switching**: Use `swarm{action:"model", name:"...", model:"..."}` to switch a `waiting` worker's model without `kill` + `add`.
+- **Workflow Handles & Metadata**: `run_workflow` agent handles expose `a.conversation_id`; `agyis subagents --liveness` inspects `.system_generated/swarm/plan.json` (`tasks`, `threads`, `channels`) and `.system_generated/swarm/channels/`.

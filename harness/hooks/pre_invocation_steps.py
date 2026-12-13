@@ -312,7 +312,12 @@ def _maybe_emit_reanchor(
     if emit_horizon:
         reanchor = build_role_reanchor_advisory(role, step_count, cadence)
         soft_adv = f"[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step {step_count}/{horizon} — consider verifying diff & checkpoints]"
-        inject_steps.append(build_system_message_step(f"{soft_adv}\n\n{reanchor}"))
+        inject_steps.append(
+            build_system_message_step(
+                f"{soft_adv}\n\n{reanchor}",
+                user_markdown=f"> **Agyis Horizon**: Checkpoint step `{step_count}/{horizon}` — verify diff & checkpoints.",
+            )
+        )
         reanchor_emitted = True
     elif should_reanchor:
         inject_steps.append(build_system_message_step(build_role_reanchor_advisory(role, step_count, cadence)))
@@ -350,6 +355,7 @@ def _build_pinning_and_reanchor_steps(
 
     if is_post_compaction:
         checkpoint_stale = _is_checkpoint_stale(workspace_dir, cp_rel, state_dir, conv_id)
+        cp_badge = f" · `{cp_rel}`" if cp_rel else ""
         inject_steps.append(
             build_system_message_step(
                 build_post_compaction_persona_prompt(
@@ -357,7 +363,8 @@ def _build_pinning_and_reanchor_steps(
                     checkpoint_path=cp_rel,
                     re_workspace_active=_has_indexed_re_workspace(workspace_dir),
                     checkpoint_stale=checkpoint_stale,
-                )
+                ),
+                user_markdown=f"> **Agyis Post-Compaction Anchor**: Role `{role}` restored{cp_badge}",
             )
         )
         pinning_or_post_compaction_emitted = True

@@ -1039,6 +1039,18 @@ class TestSubagentCompletedState(unittest.TestCase):
         with patch.dict(os.environ, {"ANTIGRAVITY_CONVERSATION_ID": "cyc-a"}, clear=False):
             self.assertEqual(resolve_active_root_conversation_id(app_data_dir=app_dir), "cyc-b")
 
+        # ANTIGRAVITY_SOURCE_METADATA rootConversationId & swarm plan.json non-str item safety
+        from harness.subagents.liveness import _extract_swarm_plan_tokens
+        meta = json.dumps({"tool": {"conversationId": "child-m", "rootConversationId": "root-m"}})
+        with patch.dict(os.environ, {"ANTIGRAVITY_SOURCE_METADATA": meta}, clear=False):
+            for k in ("ANTIGRAVITY_CONVERSATION_ID", "CONVERSATION_ID", "AGYIS_CONVERSATION_ID"):
+                os.environ.pop(k, None)
+            self.assertEqual(resolve_active_root_conversation_id(app_data_dir=app_dir), "root-m")
+        sw_dir = brain_dir / "root-m" / ".system_generated" / "swarm"
+        sw_dir.mkdir(parents=True, exist_ok=True)
+        (sw_dir / "plan.json").write_text(json.dumps({"threads": ["worker-1", "", 123]}), encoding="utf-8")
+        self.assertIn("worker-1", _extract_swarm_plan_tokens(brain_dir, "root-m"))
+
         # Integration with cockpit verify: child CID in env finds root checkpoint + ignores stale legacy
         cp_dir = self.workspace / ".agents" / "artifacts" / "checkpoints"
         cp_dir.mkdir(parents=True, exist_ok=True)

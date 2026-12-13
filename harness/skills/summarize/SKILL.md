@@ -97,3 +97,4 @@ agyis summarize --cid <conversation_id> --widget --surface cli
 
 - Pass `--redact` whenever summaries cross threads, repositories, or external reports.
 - Redaction reuses `harness.telemetry.redaction` to scrub API keys, Bearer/CSRF tokens, private keys, home directories (`[USER_HOME]`), workspace roots (`[WORKSPACE_ROOT]`), `.env` references, and `.dirtyroom/` paths, reporting exact `secrets_redacted` and `paths_anonymized` counts.
+- **Live RPC Enrichment (`v2.40.0`)**: When Language Server credentials are active (without isolated test overrides), `summarize_conversation()` optionally enriches `title`, `run_state`, `tags`, and `parent_conversation_id` via `harness/utils/conversation_api.py` (`get_live_conversation_metadata`), failing open offline or on sandbox refusal.

@@ -268,6 +268,23 @@ class TestAdvisoryContracts(unittest.TestCase):
         self.assertIn("git diff", adv)
         self.assertIn("without asking the operator what happened", adv)
 
+        # Red-Zone user_markdown 512k & 0 max_ctx edge check
+        from harness.hooks.compaction_advisory import evaluate_red_zone_advisory
+        rz_512 = evaluate_red_zone_advisory(
+            conv_id="cid-ca-512", cp_idx=0, role=ROLE_DEEP_EXECUTION, tokens=470_000, eff_thresh=460_000,
+            max_ctx=512_000, cp_rel=".agents/artifacts/checkpoints/cid-ca.md", is_subagent=False,
+            suppress_red_gauge=False, step_count=10, state_dir=None, alert_file=None, existing_alert={},
+            eff_ws=None, brain_path=None,
+        )
+        self.assertIn("/ 512,000", rz_512[0]["systemMessage"]["metadata"]["user_markdown"])
+        rz_zero = evaluate_red_zone_advisory(
+            conv_id="cid-ca-zero", cp_idx=0, role=ROLE_DEEP_EXECUTION, tokens=100, eff_thresh=100,
+            max_ctx=0, cp_rel=".agents/artifacts/checkpoints/cid-ca.md", is_subagent=False,
+            suppress_red_gauge=False, step_count=1, state_dir=None, alert_file=None, existing_alert={},
+            eff_ws=None, brain_path=None,
+        )
+        self.assertIn("0%", rz_zero[0]["systemMessage"]["metadata"]["user_markdown"])
+
     def test_flight_director_advisory_contracts(self):
         """
         Flight director advisory must enforce:

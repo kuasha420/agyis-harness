@@ -537,6 +537,20 @@ class TestSpecialistSubagents(unittest.TestCase):
         self.assertTrue(spec.inherit_mcp)
         self.assertEqual(spec.mcp_servers, ("rea",))
 
+        # ANTIGRAVITY_SOURCE_METADATA rootConversationId & swarm plan.json non-str item safety
+        import os
+        from harness.subagents.liveness import _extract_swarm_plan_tokens, resolve_active_root_conversation_id
+
+        meta = json.dumps({"tool": {"conversationId": "child-sub", "rootConversationId": "root-sub"}})
+        with patch.dict(os.environ, {"ANTIGRAVITY_SOURCE_METADATA": meta}, clear=False):
+            for k in ("ANTIGRAVITY_CONVERSATION_ID", "CONVERSATION_ID", "AGYIS_CONVERSATION_ID"):
+                os.environ.pop(k, None)
+            self.assertEqual(resolve_active_root_conversation_id(app_data_dir=self.isolated_path), "root-sub")
+        sw_dir = self.isolated_path / "root-sub" / ".system_generated" / "swarm"
+        sw_dir.mkdir(parents=True, exist_ok=True)
+        (sw_dir / "plan.json").write_text(json.dumps({"threads": ["worker-1", "", 123]}), encoding="utf-8")
+        self.assertIn("worker-1", _extract_swarm_plan_tokens(self.isolated_path, "root-sub"))
+
 
 if __name__ == "__main__":
     unittest.main()

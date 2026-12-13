@@ -369,6 +369,28 @@ def _drain_cid_pending_steps(conv_id: str, state_dir: Optional[Path]) -> List[Di
     return steps
 
 
+def _build_pause_gate_session_step(workspaces: List[Path], eff_ws: Optional[Path]) -> Optional[Dict[str, Any]]:
+    """Emits a SessionStart banner when an active pause_gate.json is present in workspace."""
+    cands = list(workspaces) if workspaces else ([eff_ws] if eff_ws is not None else [])
+    for ws in cands:
+        gate_path = ws / ".agents" / "artifacts" / "pause_gate.json"
+        if not gate_path.is_file():
+            continue
+        try:
+            data = json.loads(gate_path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, json.JSONDecodeError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        status = str(data.get("status", "")).strip().lower()
+        if status in ("paused", "pausing"):
+            return build_system_message_step(
+                f"[AGYIS PAUSE GATE ACTIVE: {gate_path}] Workspace is parked ({status}); run /resume or clear pause_gate.json before spawning or killing workers.",
+                user_markdown=f"> **Agyis Pause Gate Active** (`{status}`) — run `/resume` before mutating swarm state.",
+            )
+    return None
+
+
 def evaluate_session_start(
     payload_str: Union[str, bytes, bytearray, Dict[str, Any]] = "",
     db_dir: Optional[Path] = None,
@@ -416,6 +438,10 @@ def evaluate_session_start(
                     "pinned_at": time.time(),
                 })
                 save_sticky_role_state(state_dir, merged_sticky)
+
+        pause_step = _build_pause_gate_session_step(workspaces, eff_ws)
+        if pause_step is not None:
+            inject_steps.append(pause_step)
 
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
         return {"injectSteps": inject_steps}

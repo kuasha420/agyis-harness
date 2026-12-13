@@ -141,3 +141,4 @@ Render the 3-branch live triage report cleanly for the active surface (`harness.
 | **CLI / Headless** | Plain-Unicode triage table (`Branch | Worker | Outcome | Command`) | Plain `agy --conversation <id>` commands (zero `<agent-embed>` HTML) | `agyis status --widget --surface cli` |
 
 - Use `agyis crosstalk widget --kind constellation --artifact-dir <artifactDir> --write` when resuming multi-thread `/crosstalk` graphs on Desktop.
+- **Swarm `channels/` & `model` Alignment (`v2.40.0`)**: `agyis subagents --liveness` discovers `swarm_pane` workers via `.system_generated/swarm/plan.json` (`tasks`, `threads`, `channels`) and `.system_generated/swarm/channels/`. On quota/429 revival, prefer `swarm{action:"model"}` over `kill` + `add`.

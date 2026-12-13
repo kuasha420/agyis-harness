@@ -21,11 +21,17 @@ from pathlib import Path
 import re
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
-import urllib.error
-import urllib.request
 
 from harness.delivery.projects import normalize_folder_uri, resolve_projects_config_dir
 from harness.telemetry.redaction import sanitize_crosstalk_payload
+from harness.utils.conversation_api import (
+    _call_connect_rpc,
+    call_conversation_service,
+    call_ls_service,
+    get_live_conversation_metadata,
+    is_sandbox_refusal,
+    resolve_ls_credentials,
+)
 
 _SURFACE_DIR_NAMES: tuple[str, ...] = (
     "antigravity",
@@ -667,115 +673,12 @@ def inspect_conversation_steps(
     }
 
 
-def resolve_ls_credentials(
-    ls_address: Optional[str] = None,
-    csrf_token: Optional[str] = None,
-) -> Tuple[Optional[str], Optional[str]]:
-    """Resolves (host:port, csrf_token) from explicit args or ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN."""
-    addr = (ls_address if ls_address is not None else os.environ.get("ANTIGRAVITY_LS_ADDRESS") or "").strip()
-    token = (csrf_token if csrf_token is not None else os.environ.get("ANTIGRAVITY_CSRF_TOKEN") or "").strip()
-    for prefix in ("http://", "https://"):
-        if addr.startswith(prefix):
-            addr = addr[len(prefix):]
-    return (addr.rstrip("/") or None), (token or None)
-
-
-def is_sandbox_refusal(status_code: Optional[int], detail: str) -> bool:
-    """Detects terminal HTTP sandbox refusal (`403` / `Port ... not allowed for HTTP` / EPERM)."""
-    low = (detail or "").lower()
-    return status_code == 403 or "not allowed for http" in low or "operation not permitted" in low or (
-        "sandbox" in low and "refused" in low
-    )
-
-
-def _call_connect_rpc(
-    service_fqn: str,
-    method: str,
-    payload: Optional[Dict[str, Any]] = None,
-    *,
-    ls_address: Optional[str] = None,
-    csrf_token: Optional[str] = None,
-    timeout: float = 5.0,
-) -> Dict[str, Any]:
-    """Executes a single Connect HTTP+JSON POST against Antigravity LS without blind retries."""
-    addr, token = resolve_ls_credentials(ls_address, csrf_token)
-    base = {
-        "ok": False, "status_code": None, "sandbox_blocked": False,
-        "missing_env": False, "connection_refused": False, "data": None, "error": None,
-    }
-    if not addr or not token:
-        return {**base, "missing_env": True, "error": "ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN are required."}
-
-    req = urllib.request.Request(
-        f"http://{addr}/{service_fqn}/{method}",
-        data=json.dumps(payload if payload is not None else {}).encode("utf-8"),
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Connect-Protocol-Version": "1",
-            "x-antigravity-csrf-token": token,
-        },
-    )
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    try:
-        with opener.open(req, timeout=float(timeout)) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            return {**base, "ok": True, "status_code": getattr(resp, "status", 200), "data": json.loads(raw) if raw.strip() else {}}
-    except urllib.error.HTTPError as exc:
-        try:
-            detail = exc.read().decode("utf-8", errors="replace").strip() or str(exc)
-        except OSError:
-            detail = str(exc)
-        finally:
-            try:
-                exc.close()
-            except OSError:
-                pass
-        sb = is_sandbox_refusal(exc.code, detail)
-        msg = f"Terminal sandbox blocked loopback HTTP ({exc.code}: {detail}). Rerun outside sandbox or use CLI fallback." if sb else f"HTTP {exc.code} from {method}: {detail}"
-        return {**base, "status_code": exc.code, "sandbox_blocked": sb, "error": msg}
-    except urllib.error.URLError as exc:
-        reason = exc.reason
-        detail = str(reason or exc)
-        return {
-            **base,
-            "sandbox_blocked": bool(isinstance(reason, PermissionError) or is_sandbox_refusal(None, detail)),
-            "connection_refused": bool(isinstance(reason, ConnectionRefusedError) or "connection refused" in detail.lower()),
-            "error": detail,
-        }
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
-        detail = str(exc)
-        return {**base, "sandbox_blocked": is_sandbox_refusal(None, detail), "error": detail}
-
-
-def call_conversation_service(
-    method: str,
-    payload: Optional[Dict[str, Any]] = None,
-    *,
-    ls_address: Optional[str] = None,
-    csrf_token: Optional[str] = None,
-    timeout: float = 5.0,
-) -> Dict[str, Any]:
-    """Calls `product.v1.ConversationService/<method>` over Connect HTTP+JSON."""
-    return _call_connect_rpc("product.v1.ConversationService", method, payload, ls_address=ls_address, csrf_token=csrf_token, timeout=timeout)
-
-
-def call_ls_service(
-    method: str,
-    payload: Optional[Dict[str, Any]] = None,
-    *,
-    ls_address: Optional[str] = None,
-    csrf_token: Optional[str] = None,
-    timeout: float = 5.0,
-) -> Dict[str, Any]:
-    """Calls `exa.language_server_pb.LanguageServerService/<method>` over Connect HTTP+JSON."""
-    return _call_connect_rpc("exa.language_server_pb.LanguageServerService", method, payload, ls_address=ls_address, csrf_token=csrf_token, timeout=timeout)
-
-
 __all__ = [
+    "_call_connect_rpc",
     "call_conversation_service",
     "call_ls_service",
     "find_conversation_transcripts",
+    "get_live_conversation_metadata",
     "infer_surface_name",
     "inspect_conversation_steps",
     "is_sandbox_refusal",

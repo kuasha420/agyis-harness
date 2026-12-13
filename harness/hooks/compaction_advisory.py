@@ -193,8 +193,10 @@ def evaluate_red_zone_advisory(
                 sys.stderr.flush()
 
         if not already_alerted:
+            pct = int(round(100 * tokens / max_ctx)) if max_ctx > 0 else 0
             steps.append(build_system_message_step(
-                build_compaction_advisory(role, tokens, eff_thresh, max_context_tokens=max_ctx, checkpoint_path=cp_rel, is_subagent=is_subagent)
+                build_compaction_advisory(role, tokens, eff_thresh, max_context_tokens=max_ctx, checkpoint_path=cp_rel, is_subagent=is_subagent),
+                user_markdown=f"> **Agyis Red-Zone**: `{tokens:,} / {max_ctx:,}` tokens (`{pct}%`) — checkpoint `{cp_rel}` active.",
             ))
             if alert_file and state_dir:
                 alerted_checkpoints = sorted(hist_cps | {cp_idx})
@@ -339,4 +341,7 @@ def evaluate_safety_retry_advisory(
         "use structured REA views/helper summaries instead of raw hex/opcode dumps, "
         "and materialize verified findings immediately into a durable scratch/ artifact.]"
     )
-    return [build_system_message_step(msg)]
+    return [build_system_message_step(
+        msg,
+        user_markdown=f"> **Agyis Safety Retry Warning**: `{streak}` consecutive classifier retries ({rem_str}).",
+    )]

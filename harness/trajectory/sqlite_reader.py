@@ -44,6 +44,7 @@ from harness.utils.context import (
     get_app_data_dir_candidates,
     is_in_live_home_gemini,
     is_in_temp_dir,
+    parse_antigravity_source_metadata,
 )
 from harness.utils.tokens import estimate_tokens
 
@@ -549,6 +550,12 @@ def resolve_checkpoint_step_count(
             return metrics.checkpoint_steps
         if cum_step is None and metrics.total_steps > 0:
             return metrics.checkpoint_steps
+    if cum_step is None and norm_cid and norm_cid != "default":
+        meta = parse_antigravity_source_metadata()
+        meta_step = meta.get("step_index")
+        meta_cid = normalize_cid(str(meta.get("conversation_id") or ""))
+        if meta_step is not None and meta_cid == norm_cid:
+            return int(meta_step)
     return cum_step
 
 
