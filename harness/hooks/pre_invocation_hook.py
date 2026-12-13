@@ -72,6 +72,7 @@ from harness.hooks.role_pinning import (  # noqa: F401 - re-exported for test co
 )
 from harness.hooks.session_start_hook import (
     MAX_PAYLOAD_BYTES,
+    _build_update_notice_step,
     _drain_cid_pending_steps,
     _parse_payload,
     _resolve_workspace,
@@ -311,6 +312,9 @@ def evaluate_pre_invocation(
                 state_dir=state_dir,
             )
         )
+        upd_step = _build_update_notice_step(conv_id, state_dir, is_child=is_subagent)
+        if upd_step is not None:
+            inject_steps.append(upd_step)
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
         return {"injectSteps": inject_steps}
     except Exception as exc:

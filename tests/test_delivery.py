@@ -676,6 +676,37 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertEqual(parsed[3], "rc")
         self.assertIsNone(parse_semver_version(""))
 
+        # Phase 4 delivery helpers: OSError guard, _git_rev_parse_head, history/notifier/systemd paths
+        import subprocess
+        from harness.delivery.constants import is_agyis_source_checkout
+        from harness.delivery.upgrade import _git_rev_parse_head
+        from harness.delivery.upgrade_history import get_upgrade_history_path
+        from harness.delivery.upgrade_notifier import is_update_check_disabled
+        from harness.delivery.upgrade_systemd import get_upgrade_systemd_dir
+
+        with patch.object(Path, "resolve", side_effect=OSError("bad path")):
+            self.assertFalse(is_agyis_source_checkout(Path("/nonexistent")))
+
+        git_repo = self.isolated_base / "git_rev_repo"
+        git_repo.mkdir()
+        subprocess.run(["git", "-C", str(git_repo), "init"], capture_output=True, check=True)
+        (git_repo / "README.md").write_text("hi\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(git_repo), "add", "."], capture_output=True, check=True)
+        env_git = {**os.environ, "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@t"}
+        subprocess.run(["git", "-C", str(git_repo), "commit", "-m", "init"], capture_output=True, env=env_git, check=True)
+        sha = subprocess.run(["git", "-C", str(git_repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(_git_rev_parse_head(git_repo), sha)
+
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.isolated_base / "st"), "XDG_CONFIG_HOME": str(self.isolated_base / "xdg")}, clear=False):
+            self.assertEqual(get_upgrade_history_path(), self.isolated_base / "st" / "upgrade_history.json")
+            self.assertEqual(get_upgrade_history_path(self.isolated_base / "alt"), self.isolated_base / "alt" / "upgrade_history.json")
+            self.assertEqual(get_upgrade_systemd_dir(), self.isolated_base / "xdg" / "systemd" / "user")
+            self.assertEqual(get_upgrade_systemd_dir(self.isolated_base / "sd"), self.isolated_base / "sd")
+            os.environ["AGYIS_NO_UPDATE_CHECK"] = "1"
+            self.assertTrue(is_update_check_disabled())
+            os.environ["AGYIS_NO_UPDATE_CHECK"] = "0"
+            self.assertFalse(is_update_check_disabled())
+
 
 if __name__ == "__main__":
     unittest.main()

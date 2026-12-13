@@ -329,6 +329,19 @@ class TestStatusCliAndNoColorAlignment(unittest.TestCase):
             zone_val_cols.append(val_offset)
         self.assertEqual(len(set(zone_val_cols)), 1, f"Zone columns misaligned: {zone_val_cols}")
 
+        # 4. _print_telemetry_summary covers db_path fallback, sessions_count present/absent, and db_present=False
+        from harness.commands.status import _print_telemetry_summary
+
+        t_buf = io.StringIO()
+        with patch.dict(os.environ, {"NO_COLOR": "1"}, clear=False), patch("sys.stdout", t_buf):
+            _print_telemetry_summary({"db_present": True, "db_path": "/tmp/custom.db", "sessions_count": 2, "steps_count": 5, "tool_calls_count": 1})
+            _print_telemetry_summary({"db_present": True, "db_path": "/tmp/custom.db"})
+            _print_telemetry_summary({"db_present": True, "db_path": ""})
+        t_out = t_buf.getvalue()
+        self.assertIn("custom.db (2 sessions, 5 steps, 1 tools)", t_out)
+        self.assertIn("custom.db (present)", t_out)
+        self.assertIn("telemetry.db (present)", t_out)
+
         # 4. Specialist Subagents [TypeName=self] alignment
         bracket_cols = [
             ln.index("[TypeName=")

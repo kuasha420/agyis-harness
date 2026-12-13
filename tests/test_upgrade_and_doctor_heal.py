@@ -252,6 +252,18 @@ class TestUpgradeChannelsAndVerification(unittest.TestCase):
         self.assertTrue(parsed.no_restart)
         self.assertTrue(parsed.json)
 
+        parsed_p4 = parser.parse_args(["upgrade", "--auto", "--rollback", "--service", "status"])
+        self.assertTrue(parsed_p4.auto)
+        self.assertTrue(parsed_p4.rollback)
+        self.assertEqual(parsed_p4.service, "status")
+
+        from harness.cli_parsers_core_ext import register_install_parser
+
+        register_install_parser(subparsers, ["backend"])
+        inst_parsed = parser.parse_args(["install", "--symlink", "--source-dir", "/tmp/src"])
+        self.assertTrue(inst_parsed.symlink)
+        self.assertEqual(inst_parsed.source_dir, Path("/tmp/src"))
+
         sample_res = {
             "success": True,
             "mode": "release",

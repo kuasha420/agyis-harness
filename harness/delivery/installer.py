@@ -485,7 +485,8 @@ class PluginInstaller:
                 surfaces_synced=surfaces_synced,
                 message=(
                     "Symlink installation requires an agyis-harness source repository checkout; "
-                    "use --copy when installing from a packaged wheel."
+                    "pass --source-dir <checkout-path> (or run from a checkout), "
+                    "use --copy when installing from a packaged wheel, or run 'agyis upgrade'."
                 ),
             )
         self._ensure_source_root_plugin_symlinks()

@@ -203,6 +203,17 @@ def _render_services_and_toolchains(audit: Dict[str, Any]) -> None:
             cloned_plugins.get("remediation") if cp_kind == "WARN" else None,
         )
 
+    harness_upd = audit.get("harness_update")
+    if harness_upd:
+        hu_st = harness_upd.get("status")
+        hu_kind = "INFO" if hu_st == "INFO" else "PASS"
+        _format_status_row(
+            "Harness Update:",
+            hu_kind,
+            str(harness_upd.get("details", "")),
+            harness_upd.get("remediation") if hu_kind == "INFO" else None,
+        )
+
     for line in format_cua_doctor_lines(audit.get("cua_tooling") or {}):
         print(line)
     print(theme.rule())

@@ -15,7 +15,8 @@ import sys
 from typing import Any, Dict
 import urllib.error
 
-from harness.delivery.upgrade import run_upgrade
+from harness.delivery.upgrade import rollback_upgrade, run_upgrade
+from harness.delivery.upgrade_systemd import manage_upgrade_service
 from harness.utils import theme
 
 
@@ -56,15 +57,26 @@ def _print_upgrade_report(result: Dict[str, Any]) -> None:
 def cmd_upgrade(args: argparse.Namespace) -> int:
     """Execute agyis self-upgrade and optional git-cloned plugin updates."""
     as_json = bool(getattr(args, "json", False))
+    service_action = getattr(args, "service", None)
+    if service_action:
+        return manage_upgrade_service(str(service_action), json_output=as_json)
+
     try:
-        result = run_upgrade(
-            check=bool(getattr(args, "check", False)),
-            channel=str(getattr(args, "channel", "auto") or "auto"),
-            target_version=getattr(args, "version", None),
-            plugins=bool(getattr(args, "plugins", False)),
-            dry_run=bool(getattr(args, "dry_run", False)),
-            no_restart=bool(getattr(args, "no_restart", False)),
-        )
+        if getattr(args, "rollback", False):
+            result = rollback_upgrade(
+                dry_run=bool(getattr(args, "dry_run", False)),
+                no_restart=bool(getattr(args, "no_restart", False)),
+            )
+        else:
+            result = run_upgrade(
+                check=bool(getattr(args, "check", False)),
+                channel=str(getattr(args, "channel", "auto") or "auto"),
+                target_version=getattr(args, "version", None),
+                plugins=bool(getattr(args, "plugins", False)),
+                dry_run=bool(getattr(args, "dry_run", False)),
+                no_restart=bool(getattr(args, "no_restart", False)),
+                auto=bool(getattr(args, "auto", False)),
+            )
     except (RuntimeError, urllib.error.URLError, ValueError, OSError) as exc:
         err_payload = {"success": False, "status": "error", "error": str(exc)}
         if as_json:

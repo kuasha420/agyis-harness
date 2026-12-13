@@ -38,6 +38,34 @@ def is_packaged_wheel_install(source_dir: Optional[Path] = None) -> bool:
     return False
 
 
+def is_agyis_source_checkout(path: Path) -> bool:
+    """Return True when path is an agyis-harness source repository checkout."""
+    try:
+        resolved = Path(path).expanduser().resolve()
+    except OSError:
+        return False
+    pyproj = resolved / "pyproject.toml"
+    if not pyproj.is_file() or not (resolved / "harness" / "cli.py").is_file():
+        return False
+    try:
+        text = pyproj.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return '"agyis-harness"' in text or "'agyis-harness'" in text or "psl-agy-harness" in text
+
+
+def detect_cwd_source_checkout(start_dir: Optional[Path] = None) -> Optional[Path]:
+    """Walk start_dir (or CWD) and its parents to find an agyis-harness source checkout."""
+    try:
+        cur = Path(start_dir).expanduser().resolve() if start_dir is not None else Path.cwd().resolve()
+    except OSError:
+        return None
+    for cand in (cur, *cur.parents):
+        if is_agyis_source_checkout(cand):
+            return cand
+    return None
+
+
 DEFAULT_PLUGIN_DIR = _resolve_default_plugin_dir()
 
 DEFAULT_SURFACE_NAMES: tuple[str, ...] = (

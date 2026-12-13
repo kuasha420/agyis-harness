@@ -9,267 +9,38 @@ Self-upgrade, checksum verification, dev-checkout guard, and cloned-plugin updat
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any, Dict, List, Optional, Tuple
-import urllib.error
-import urllib.request
 
 from harness import __version__
 from harness.delivery.constants import DEFAULT_PLUGIN_DIR, DeliveryMode
 from harness.delivery.copy_install import build_frozen_wheel
 from harness.delivery.installer import PluginInstaller
+from harness.delivery.upgrade_history import get_latest_rollback_target, record_upgrade_event
+from harness.delivery.upgrade_release import (
+    GITHUB_REPO,
+    GITHUB_RELEASES_API,
+    VALID_CHANNELS,
+    _find_release_assets,
+    download_and_verify_wheel,
+    fetch_github_release_by_tag,
+    fetch_github_releases,
+    parse_semver_version,
+    parse_sha256sums,
+    resolve_effective_channel,
+    select_target_release,
+    verify_wheel_sha256,
+)
 from harness.runtime.hygiene_checks import check_cloned_plugins
 from harness.utils.context import get_config_dir
-
-GITHUB_REPO = "kuasha420/agyis-harness"
-GITHUB_RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases"
-DEFAULT_HTTP_TIMEOUT = 15.0
-MAX_RELEASE_JSON_BYTES = 2 * 1024 * 1024
-MAX_CHECKSUMS_BYTES = 128 * 1024
-MAX_WHEEL_BYTES = 100 * 1024 * 1024
-VALID_CHANNELS = ("auto", "stable", "rc", "dev")
-
-_SEMVER_RE = re.compile(r"^[vV]?(\d+)\.(\d+)\.(\d+)(?:[.-]?([0-9A-Za-z.-]+))?$")
-_SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+[* ]?(.+)$")
-
-
-def parse_semver_version(
-    raw: str,
-) -> Optional[Tuple[Tuple[int, int, int], Tuple[int, int, Tuple[int, ...]], bool, str]]:
-    """Parse SemVer string into ((major, minor, patch), pre_key, is_prerelease, channel_kind)."""
-    cleaned = str(raw or "").strip().split("+", 1)[0]
-    m = _SEMVER_RE.match(cleaned)
-    if not m:
-        return None
-    base = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
-    suffix = m.group(4)
-    if not suffix:
-        return base, (1, 0, ()), False, "stable"
-
-    low = suffix.lower()
-    if "dev" in low:
-        rank, chan = 0, "dev"
-    elif low.startswith("alpha") or re.match(r"^a\d", low):
-        rank, chan = 1, "rc"
-    elif low.startswith("beta") or re.match(r"^b\d", low):
-        rank, chan = 2, "rc"
-    elif "rc" in low or re.match(r"^c\d", low):
-        rank, chan = 3, "rc"
-    else:
-        rank, chan = 4, "rc"
-    nums = tuple(int(n) for n in re.findall(r"\d+", suffix))
-    return base, (0, rank, nums), True, chan
-
-
-def resolve_effective_channel(channel: str, installed_version: str) -> str:
-    """Resolve 'auto' release channel based on installed version (GA vs pre-release/dev)."""
-    if channel not in VALID_CHANNELS:
-        raise ValueError(f"Unsupported channel '{channel}'. Choose from: {', '.join(VALID_CHANNELS)}")
-    if channel != "auto":
-        return channel
-    parsed = parse_semver_version(installed_version)
-    if parsed and parsed[2]:
-        return parsed[3]
-    return "stable"
-
-
-def select_target_release(
-    releases: List[Dict[str, Any]],
-    installed_version: str,
-    *,
-    channel: str = "auto",
-    target_version: Optional[str] = None,
-) -> Tuple[Optional[Dict[str, Any]], str]:
-    """Select the target GitHub release matching requested version or channel."""
-    eff_channel = resolve_effective_channel(channel, installed_version)
-    non_draft = [r for r in releases if isinstance(r, dict) and not r.get("draft")]
-
-    if target_version:
-        want = target_version.strip().lstrip("vV")
-        for rel in non_draft:
-            tag = str(rel.get("tag_name") or "").strip().lstrip("vV")
-            if tag == want:
-                return rel, eff_channel
-        return None, eff_channel
-
-    candidates: List[Tuple[Tuple[Any, ...], Dict[str, Any]]] = []
-    for rel in non_draft:
-        tag = str(rel.get("tag_name") or "").strip()
-        parsed = parse_semver_version(tag)
-        if parsed is None:
-            continue
-        base, pre_key, parsed_pre, parsed_chan = parsed
-        is_pre = bool(rel.get("prerelease")) or parsed_pre
-        if eff_channel == "stable" and is_pre:
-            continue
-        if eff_channel == "rc" and is_pre and parsed_chan == "dev":
-            continue
-        candidates.append(((base, pre_key), rel))
-
-    if not candidates:
-        return None, eff_channel
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    return candidates[0][1], eff_channel
-
-
-def _github_get_bytes(url: str, *, accept: str, max_bytes: int, timeout: float) -> bytes:
-    """Perform bounded HTTPS GET request with clean headers and timeout."""
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": accept,
-            "User-Agent": f"agyis-harness/{__version__}",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = resp.read(max_bytes + 1)
-    if len(data) > max_bytes:
-        raise RuntimeError(f"Download from {url} exceeded {max_bytes} byte safety limit.")
-    return data
-
-
-def fetch_github_releases(
-    repo: str = GITHUB_REPO,
-    *,
-    timeout: float = DEFAULT_HTTP_TIMEOUT,
-) -> List[Dict[str, Any]]:
-    """Fetch recent GitHub releases metadata for repo."""
-    url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
-    raw = _github_get_bytes(
-        url,
-        accept="application/vnd.github+json",
-        max_bytes=MAX_RELEASE_JSON_BYTES,
-        timeout=timeout,
-    )
-    parsed = json.loads(raw.decode("utf-8"))
-    if not isinstance(parsed, list):
-        raise RuntimeError("Unexpected GitHub releases payload (expected list).")
-    return parsed
-
-
-def fetch_github_release_by_tag(
-    version: str,
-    repo: str = GITHUB_REPO,
-    *,
-    timeout: float = DEFAULT_HTTP_TIMEOUT,
-) -> Optional[Dict[str, Any]]:
-    """Fetch a specific GitHub release by tag (trying v-prefixed and bare tag forms)."""
-    clean = version.strip().lstrip("vV")
-    for tag in (f"v{clean}", clean):
-        url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
-        try:
-            raw = _github_get_bytes(
-                url,
-                accept="application/vnd.github+json",
-                max_bytes=MAX_RELEASE_JSON_BYTES,
-                timeout=timeout,
-            )
-            data = json.loads(raw.decode("utf-8"))
-            if isinstance(data, dict) and not data.get("draft"):
-                return data
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                continue
-            raise
-    return None
-
-
-def parse_sha256sums(text: str) -> Dict[str, str]:
-    """Parse sha256sum manifest lines into {basename: lowercase_hex_digest}."""
-    digests: Dict[str, str] = {}
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        m = _SHA256_LINE_RE.match(stripped)
-        if not m:
-            continue
-        digest, fname = m.group(1).lower(), Path(m.group(2).strip()).name
-        digests[fname] = digest
-    return digests
-
-
-def verify_wheel_sha256(wheel_path: Path, sums_text: str) -> str:
-    """Fail-closed SHA256 digest verification for a downloaded wheel against SHA256SUMS.txt."""
-    digests = parse_sha256sums(sums_text)
-    expected = digests.get(wheel_path.name)
-    if not expected:
-        raise RuntimeError(
-            f"Missing SHA256 entry for '{wheel_path.name}' in SHA256SUMS.txt; refusing unverified upgrade."
-        )
-    h = hashlib.sha256()
-    with open(wheel_path, "rb") as fh:
-        while True:
-            chunk = fh.read(65536)
-            if not chunk:
-                break
-            h.update(chunk)
-    actual = h.hexdigest().lower()
-    if not hmac.compare_digest(actual, expected):
-        raise RuntimeError(
-            f"SHA256 mismatch for '{wheel_path.name}': expected {expected}, got {actual}."
-        )
-    return actual
-
-
-def _find_release_assets(release: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Locate required .whl and SHA256SUMS.txt assets in a GitHub release."""
-    assets = release.get("assets") or []
-    wheel_asset: Optional[Dict[str, Any]] = None
-    sums_asset: Optional[Dict[str, Any]] = None
-    for asset in assets:
-        if not isinstance(asset, dict):
-            continue
-        name = str(asset.get("name") or "")
-        if name == "SHA256SUMS.txt":
-            sums_asset = asset
-        elif name.endswith(".whl"):
-            if wheel_asset is None or name.startswith("agyis_harness-"):
-                wheel_asset = asset
-
-    tag = str(release.get("tag_name") or "unknown")
-    if not wheel_asset or not wheel_asset.get("browser_download_url"):
-        raise RuntimeError(f"Release {tag} is missing a downloadable .whl asset.")
-    if not sums_asset or not sums_asset.get("browser_download_url"):
-        raise RuntimeError(f"Release {tag} is missing SHA256SUMS.txt; refusing unverified upgrade.")
-    return wheel_asset, sums_asset
-
-
-def download_and_verify_wheel(
-    release: Dict[str, Any],
-    dest_dir: Path,
-    *,
-    timeout: float = DEFAULT_HTTP_TIMEOUT,
-) -> Tuple[Path, str]:
-    """Download SHA256SUMS.txt and .whl into dest_dir and verify checksum before returning."""
-    wheel_asset, sums_asset = _find_release_assets(release)
-    sums_bytes = _github_get_bytes(
-        str(sums_asset["browser_download_url"]),
-        accept="application/octet-stream",
-        max_bytes=MAX_CHECKSUMS_BYTES,
-        timeout=timeout,
-    )
-    sums_text = sums_bytes.decode("utf-8", errors="replace")
-    wheel_name = Path(str(wheel_asset["name"])).name
-    wheel_bytes = _github_get_bytes(
-        str(wheel_asset["browser_download_url"]),
-        accept="application/octet-stream",
-        max_bytes=MAX_WHEEL_BYTES,
-        timeout=timeout,
-    )
-    wheel_path = dest_dir / wheel_name
-    wheel_path.write_bytes(wheel_bytes)
-    digest = verify_wheel_sha256(wheel_path, sums_text)
-    return wheel_path, digest
+from harness.utils.state import get_state_dir
 
 
 def detect_dev_symlink_checkout(plugin_dir: Optional[Path] = None) -> Optional[Path]:
@@ -388,12 +159,58 @@ def _install_wheel_and_sync(
     return agyis_bin, _run_post_upgrade_doctor(agyis_bin)
 
 
+def _git_rev_parse_head(checkout_dir: Path) -> Optional[str]:
+    """Return full HEAD commit SHA for checkout_dir or None on error."""
+    proc = subprocess.run(
+        ["git", "-C", str(checkout_dir), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        timeout=5.0,
+        check=False,
+    )
+    if proc.returncode == 0 and proc.stdout.strip():
+        return proc.stdout.strip()
+    return None
+
+
+def _sync_dev_checkout_and_restart(checkout_dir: Path, *, no_restart: bool = False) -> Tuple[Any, Dict[str, Any]]:
+    """Build frozen wheel if uv available, install via symlink mode, and optionally restart sync daemon."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        wheel_path = build_frozen_wheel(checkout_dir, Path(tmpdir))
+        uv_bin = shutil.which("uv") or (
+            str(Path.home() / ".local" / "bin" / "uv")
+            if (Path.home() / ".local" / "bin" / "uv").is_file()
+            else None
+        )
+        if uv_bin:
+            inst_proc = subprocess.run(
+                [uv_bin, "tool", "install", "--force", str(wheel_path)],
+                capture_output=True,
+                text=True,
+                timeout=120.0,
+                check=False,
+            )
+            if inst_proc.returncode != 0:
+                err = (inst_proc.stderr or inst_proc.stdout or "").strip()
+                raise RuntimeError(f"Local wheel install failed: {err}")
+
+    installer = PluginInstaller(source_dir=checkout_dir)
+    deliv = installer.install(mode=DeliveryMode.SYMLINK, all_surfaces=True)
+    if not no_restart and sys.platform.startswith("linux"):
+        from harness.telemetry.sync.systemd import try_restart_service
+
+        try_restart_service()
+
+    return deliv, _run_post_upgrade_doctor()
+
+
 def upgrade_dev_checkout(
     checkout_dir: Path,
     *,
     check: bool = False,
     dry_run: bool = False,
     no_restart: bool = False,
+    auto: bool = False,
 ) -> Dict[str, Any]:
     """Guard dirty dev symlink checkouts and perform clean ff-only pull + rebuild + sync."""
     st_proc = subprocess.run(
@@ -438,6 +255,18 @@ def upgrade_dev_checkout(
         }
 
     if is_dirty:
+        if auto:
+            return {
+                "success": True,
+                "mode": "dev_symlink",
+                "status": "skipped_dirty",
+                "installed_version": __version__,
+                "checkout_dir": str(checkout_dir),
+                "dirty": True,
+                "message": (
+                    f"Skipped auto-upgrade: dev symlink checkout at {checkout_dir} has uncommitted changes."
+                ),
+            }
         return {
             "success": False,
             "mode": "dev_symlink",
@@ -466,6 +295,7 @@ def upgrade_dev_checkout(
             ],
         }
 
+    from_ref = _git_rev_parse_head(checkout_dir)
     pull_proc = subprocess.run(
         ["git", "-C", str(checkout_dir), "pull", "--ff-only"],
         capture_output=True, text=True, timeout=60.0, check=False,
@@ -481,38 +311,27 @@ def upgrade_dev_checkout(
             "message": f"Clean checkout pull failed: {err}",
         }
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        wheel_path = build_frozen_wheel(checkout_dir, Path(tmpdir))
-        uv_bin = shutil.which("uv") or (str(Path.home() / ".local" / "bin" / "uv") if (Path.home() / ".local" / "bin" / "uv").is_file() else None)
-        if uv_bin:
-            inst_proc = subprocess.run(
-                [uv_bin, "tool", "install", "--force", str(wheel_path)],
-                capture_output=True, text=True, timeout=120.0, check=False,
-            )
-            if inst_proc.returncode != 0:
-                err = (inst_proc.stderr or inst_proc.stdout or "").strip()
-                return {
-                    "success": False,
-                    "mode": "dev_symlink",
-                    "status": "error",
-                    "checkout_dir": str(checkout_dir),
-                    "message": f"Local wheel install failed: {err}",
-                }
+    to_ref = _git_rev_parse_head(checkout_dir)
+    try:
+        deliv, doctor_summary = _sync_dev_checkout_and_restart(checkout_dir, no_restart=no_restart)
+    except RuntimeError as exc:
+        return {
+            "success": False,
+            "mode": "dev_symlink",
+            "status": "error",
+            "installed_version": __version__,
+            "checkout_dir": str(checkout_dir),
+            "message": str(exc),
+        }
 
-    installer = PluginInstaller(source_dir=checkout_dir)
-    deliv = installer.install(mode=DeliveryMode.SYMLINK, all_surfaces=True)
-    if not no_restart and sys.platform.startswith("linux"):
-        from harness.telemetry.sync.systemd import try_restart_service
-
-        try_restart_service()
-
-    doctor_summary = _run_post_upgrade_doctor()
     return {
         "success": deliv.success,
         "mode": "dev_symlink",
         "status": "upgraded" if deliv.success else "error",
         "installed_version": __version__,
         "checkout_dir": str(checkout_dir),
+        "from_ref": from_ref,
+        "to_ref": to_ref,
         "surfaces_synced": len(deliv.surfaces_synced),
         "doctor": doctor_summary,
         "message": f"Updated dev symlink checkout at {checkout_dir} and synced surfaces.",
@@ -564,6 +383,236 @@ def upgrade_cloned_plugins(
     }
 
 
+_EXCLUDED_ACTIVITY_FILES = frozenset({"update_check.json", "upgrade_history.json"})
+
+
+def detect_recent_session_activity(
+    state_dir: Optional[Path] = None,
+    window_seconds: float = 600.0,
+) -> Optional[Dict[str, Any]]:
+    """Detect active session state files modified within window_seconds in state_dir."""
+    sdir = Path(state_dir) if state_dir is not None else get_state_dir()
+    if not sdir.is_dir():
+        return None
+    now = time.time()
+    try:
+        entries = list(sdir.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        name = entry.name
+        if name in _EXCLUDED_ACTIVITY_FILES or (name.startswith(".update_notified_") and name.endswith(".json")):
+            continue
+        try:
+            if not entry.is_file():
+                continue
+            age = now - entry.stat().st_mtime
+        except OSError:
+            continue
+        if age < float(window_seconds):
+            return {
+                "active": True,
+                "path": str(entry),
+                "name": name,
+                "age_seconds": round(max(0.0, age), 2),
+            }
+    return None
+
+
+def _safe_refresh_update_cache(
+    *,
+    state_dir: Optional[Path] = None,
+    latest_version: Optional[str] = None,
+    channel: str = "auto",
+    update_available: bool = False,
+    tag: Optional[str] = None,
+) -> None:
+    """Best-effort refresh of update_check.json without failing upgrade/rollback."""
+    try:
+        from harness.delivery.upgrade_notifier import write_update_check_cache
+
+        write_update_check_cache(
+            state_dir=state_dir,
+            installed_version=__version__,
+            latest_version=latest_version,
+            channel=channel,
+            update_available=update_available,
+            error=None,
+            tag=tag,
+        )
+    except OSError:
+        pass
+
+
+def _record_upgrade_history_from_result(result: Dict[str, Any], state_dir: Optional[Path] = None) -> None:
+    """Record a bounded upgrade history entry when an actual upgrade succeeded."""
+    if result.get("status") != "upgraded" or not result.get("success"):
+        return
+    mode = str(result.get("mode") or "")
+    entry: Dict[str, Any] = {
+        "action": "upgrade",
+        "mode": mode,
+        "from_version": str(result.get("installed_version") or __version__),
+        "to_version": str(result.get("target_version") or __version__),
+        "channel": str(result.get("channel") or "auto"),
+    }
+    if mode == "dev_symlink":
+        entry["checkout_dir"] = result.get("checkout_dir")
+        entry["from_ref"] = result.get("from_ref")
+        entry["to_ref"] = result.get("to_ref")
+    elif result.get("sha256"):
+        entry["sha256"] = result.get("sha256")
+    try:
+        record_upgrade_event(entry, state_dir=state_dir)
+    except OSError:
+        pass
+
+
+def rollback_upgrade(
+    *,
+    dry_run: bool = False,
+    no_restart: bool = False,
+    state_dir: Optional[Path] = None,
+    repo: str = GITHUB_REPO,
+) -> Dict[str, Any]:
+    """Atomically roll back to the most recent prior known-good version or git ref in upgrade_history.json."""
+    target = get_latest_rollback_target(state_dir=state_dir, current_version=__version__)
+    if target is None:
+        return {
+            "success": False,
+            "status": "no_rollback_target",
+            "installed_version": __version__,
+            "message": "No prior upgrade history entry available for rollback.",
+        }
+
+    mode = str(target.get("mode") or "")
+    if dry_run:
+        return {
+            "success": True,
+            "mode": mode,
+            "status": "dry_run",
+            "installed_version": __version__,
+            "target": target,
+            "message": f"Dry-run: would roll back ({mode}) using recorded history target.",
+        }
+
+    if mode == "release":
+        prev_ver = str(target.get("from_version") or "").strip()
+        selected = fetch_github_release_by_tag(prev_ver, repo=repo)
+        if selected is None:
+            return {
+                "success": False,
+                "mode": "release",
+                "status": "not_found",
+                "installed_version": __version__,
+                "target_version": prev_ver,
+                "message": f"Rollback release '{prev_ver}' not found on {repo}.",
+            }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            wheel_path, sha256_hex = download_and_verify_wheel(selected, Path(tmpdir))
+            agyis_bin, doctor_summary = _install_wheel_and_sync(wheel_path, no_restart=no_restart)
+        record_upgrade_event(
+            {
+                "action": "rollback",
+                "mode": "release",
+                "from_version": __version__,
+                "to_version": prev_ver,
+                "sha256": sha256_hex,
+            },
+            state_dir=state_dir,
+        )
+        _safe_refresh_update_cache(
+            state_dir=state_dir, latest_version=prev_ver, channel=str(target.get("channel") or "auto"), update_available=False
+        )
+        return {
+            "success": True,
+            "mode": "release",
+            "status": "rolled_back",
+            "installed_version": __version__,
+            "target_version": prev_ver,
+            "sha256": sha256_hex,
+            "agyis_bin": agyis_bin,
+            "doctor": doctor_summary,
+            "message": f"Rolled back agyis-harness {__version__} -> {prev_ver} (SHA256 verified).",
+        }
+
+    if mode == "dev_symlink":
+        checkout_dir = Path(str(target.get("checkout_dir") or ""))
+        from_ref = str(target.get("from_ref") or "").strip()
+        st_proc = subprocess.run(
+            ["git", "-C", str(checkout_dir), "status", "--porcelain"],
+            capture_output=True, text=True, timeout=10.0, check=False,
+        )
+        if st_proc.returncode == 0 and st_proc.stdout.strip():
+            return {
+                "success": False,
+                "mode": "dev_symlink",
+                "status": "blocked_dirty",
+                "installed_version": __version__,
+                "checkout_dir": str(checkout_dir),
+                "message": f"Refusing rollback on dirty dev symlink checkout at {checkout_dir}.",
+            }
+        cat_proc = subprocess.run(
+            ["git", "-C", str(checkout_dir), "cat-file", "-e", from_ref],
+            capture_output=True, text=True, timeout=5.0, check=False,
+        )
+        if cat_proc.returncode != 0:
+            return {
+                "success": False,
+                "mode": "dev_symlink",
+                "status": "invalid_ref",
+                "installed_version": __version__,
+                "checkout_dir": str(checkout_dir),
+                "target_ref": from_ref,
+                "message": f"Rollback git ref '{from_ref}' does not exist in {checkout_dir}.",
+            }
+        cur_head = _git_rev_parse_head(checkout_dir)
+        co_proc = subprocess.run(
+            ["git", "-C", str(checkout_dir), "checkout", "--detach", from_ref],
+            capture_output=True, text=True, timeout=30.0, check=False,
+        )
+        if co_proc.returncode != 0:
+            err = (co_proc.stderr or co_proc.stdout or "git checkout failed").strip()
+            return {
+                "success": False,
+                "mode": "dev_symlink",
+                "status": "error",
+                "installed_version": __version__,
+                "checkout_dir": str(checkout_dir),
+                "message": f"Rollback checkout failed: {err}",
+            }
+        deliv, doctor_summary = _sync_dev_checkout_and_restart(checkout_dir, no_restart=no_restart)
+        record_upgrade_event(
+            {
+                "action": "rollback",
+                "mode": "dev_symlink",
+                "checkout_dir": str(checkout_dir),
+                "from_ref": cur_head,
+                "to_ref": from_ref,
+            },
+            state_dir=state_dir,
+        )
+        _safe_refresh_update_cache(state_dir=state_dir, latest_version=None, update_available=False)
+        return {
+            "success": deliv.success,
+            "mode": "dev_symlink",
+            "status": "rolled_back" if deliv.success else "error",
+            "installed_version": __version__,
+            "checkout_dir": str(checkout_dir),
+            "from_ref": cur_head,
+            "to_ref": from_ref,
+            "doctor": doctor_summary,
+            "message": f"Rolled back dev symlink checkout at {checkout_dir} to {from_ref[:12]}.",
+        }
+
+    return {
+        "success": False,
+        "status": "unsupported_mode",
+        "installed_version": __version__,
+        "message": f"Unsupported rollback mode '{mode}'.",
+    }
+
+
 def run_upgrade(
     *,
     check: bool = False,
@@ -572,15 +621,28 @@ def run_upgrade(
     plugins: bool = False,
     dry_run: bool = False,
     no_restart: bool = False,
+    auto: bool = False,
+    state_dir: Optional[Path] = None,
     plugin_dir: Optional[Path] = None,
     config_dir: Optional[Path | str] = None,
     repo: str = GITHUB_REPO,
 ) -> Dict[str, Any]:
     """Execute self-upgrade (dev symlink guard or GitHub release SHA256 wheel) and optional plugin updates."""
+    if auto:
+        active = detect_recent_session_activity(state_dir=state_dir, window_seconds=600.0)
+        if active is not None:
+            return {
+                "success": True,
+                "status": "skipped_active_session",
+                "installed_version": __version__,
+                "active_session": active,
+                "message": "Skipped auto-upgrade: active session detected within 600s.",
+            }
+
     dev_checkout = detect_dev_symlink_checkout(plugin_dir=plugin_dir)
     if dev_checkout is not None and not target_version:
         result = upgrade_dev_checkout(
-            dev_checkout, check=check, dry_run=dry_run, no_restart=no_restart
+            dev_checkout, check=check, dry_run=dry_run, no_restart=no_restart, auto=auto
         )
     else:
         releases = fetch_github_releases(repo=repo)
@@ -674,6 +736,16 @@ def run_upgrade(
         result["plugins"] = plug_res
         if not plug_res.get("success", True):
             result["success"] = False
+
+    _record_upgrade_history_from_result(result, state_dir=state_dir)
+    if check or result.get("status") == "upgraded":
+        _safe_refresh_update_cache(
+            state_dir=state_dir,
+            latest_version=result.get("target_version") if check else None,
+            channel=str(result.get("channel") or channel),
+            update_available=bool(result.get("update_available", False)) if check else False,
+            tag=result.get("tag") if check else None,
+        )
     return result
 
 
@@ -682,12 +754,14 @@ __all__ = [
     "GITHUB_REPO",
     "VALID_CHANNELS",
     "detect_dev_symlink_checkout",
+    "detect_recent_session_activity",
     "download_and_verify_wheel",
     "fetch_github_release_by_tag",
     "fetch_github_releases",
     "parse_semver_version",
     "parse_sha256sums",
     "resolve_effective_channel",
+    "rollback_upgrade",
     "run_upgrade",
     "select_target_release",
     "upgrade_cloned_plugins",

@@ -175,6 +175,7 @@ def _delegate_to_cwd_checkout(cwd: Path, args: argparse.Namespace) -> int:
     pypath_parts = [p for p in existing_pypath.split(os.pathsep) if p and not _same_resolved_dir(p, cwd)]
     env["PYTHONPATH"] = os.pathsep.join([str(cwd), *pypath_parts]) if pypath_parts else str(cwd)
     env["_AGYIS_TEST_REEXEC"] = "1"
+    env.setdefault("AGYIS_NO_UPDATE_CHECK", "1")
 
     has_real_fds = True
     try:
@@ -284,6 +285,7 @@ def _run_guarded_shell_runner(
 
 def cmd_test(args: argparse.Namespace) -> int:
     """Runs the test suite with diff-awareness and tier-gated verification."""
+    os.environ.setdefault("AGYIS_NO_UPDATE_CHECK", "1")
     cwd = Path.cwd().resolve()
     as_json = bool(getattr(args, "json", False))
     allow_no_tests = bool(getattr(args, "allow_no_tests", False))

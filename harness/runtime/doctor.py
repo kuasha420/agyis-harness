@@ -91,6 +91,32 @@ __all__ = [
 ]
 
 
+def check_harness_update() -> Dict[str, Any]:
+    """Read-only cached update check for doctor (zero network; strictly INFO or OK)."""
+    from harness import __version__
+    from harness.delivery.upgrade_notifier import read_cached_update_notice
+
+    notice = read_cached_update_notice(installed_version=__version__)
+    if notice and notice.get("update_available"):
+        latest = str(notice.get("latest_version") or "")
+        chan = str(notice.get("channel") or "auto")
+        return {
+            "status": "INFO",
+            "update_available": True,
+            "installed_version": __version__,
+            "latest_version": latest,
+            "channel": chan,
+            "details": f"Update available: v{__version__} -> v{latest} (channel={chan})",
+            "remediation": "Run 'agyis upgrade' to update.",
+        }
+    return {
+        "status": "OK",
+        "update_available": False,
+        "installed_version": __version__,
+        "details": f"v{__version__} (cached check)",
+    }
+
+
 def check_architectural_fitness(workspace_root: Optional[Path] = None) -> Optional[Dict[str, Any]]:
     """Audits workspace structural invariants and architectural fitness (ADR-014 / Phase 1)."""
     if not workspace_root:
@@ -426,6 +452,7 @@ def run_doctor(
         "database_port_conflicts": database_port_conflicts,
         "telemetry_daemon": telemetry_daemon,
         "cloned_plugins": cloned_plugins,
+        "harness_update": check_harness_update(),
         "rea_tooling": rea_tooling,
         "cua_tooling": cua_tooling,
         "architectural_fitness": architectural_fitness,

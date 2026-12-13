@@ -41,7 +41,7 @@ from harness.trajectory import (
     normalize_role_str,
     read_conversation_lineage,
 )
-from harness.utils.state import atomic_write_json, sanitize_conv_id
+from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
 from harness.ux.pills import conversation_pill
 
 MAX_PAYLOAD_BYTES: int = 10_485_760
@@ -369,6 +369,47 @@ def _drain_cid_pending_steps(conv_id: str, state_dir: Optional[Path]) -> List[Di
     return steps
 
 
+def _build_update_notice_step(
+    conv_id: str,
+    state_dir: Optional[Path],
+    *,
+    is_child: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Zero-network one-shot update notice step per conversation ID."""
+    if is_child or not conv_id or conv_id == "default":
+        return None
+    from harness.delivery.upgrade_notifier import is_update_check_disabled, read_cached_update_notice
+
+    if is_update_check_disabled():
+        return None
+    eff_state = state_dir if state_dir is not None else get_state_dir()
+    marker = eff_state / f".update_notified_{sanitize_conv_id(conv_id)}.json"
+    if marker.is_file():
+        return None
+    notice = read_cached_update_notice()
+    if not notice or not notice.get("update_available"):
+        return None
+    installed = str(notice.get("installed_version") or "")
+    latest = str(notice.get("latest_version") or "")
+    channel = str(notice.get("channel") or "auto")
+    try:
+        atomic_write_json(
+            marker,
+            {
+                "notified_at": time.time(),
+                "installed_version": installed,
+                "latest_version": latest,
+                "channel": channel,
+            },
+        )
+    except OSError:
+        return None
+    return build_system_message_step(
+        f"[AGYIS UPDATE AVAILABLE] {installed} -> {latest} (channel={channel}). Run 'agyis upgrade' when ready.",
+        user_markdown=f"> **Agyis Update Available**: `{installed}` -> `{latest}` (channel `{channel}`) — run `agyis upgrade` when ready.",
+    )
+
+
 def _build_pause_gate_session_step(workspaces: List[Path], eff_ws: Optional[Path]) -> Optional[Dict[str, Any]]:
     """Emits a SessionStart banner when an active pause_gate.json is present in workspace."""
     cands = list(workspaces) if workspaces else ([eff_ws] if eff_ws is not None else [])
@@ -442,6 +483,10 @@ def evaluate_session_start(
         pause_step = _build_pause_gate_session_step(workspaces, eff_ws)
         if pause_step is not None:
             inject_steps.append(pause_step)
+
+        upd_step = _build_update_notice_step(conv_id, state_dir, is_child=is_child)
+        if upd_step is not None:
+            inject_steps.append(upd_step)
 
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
         return {"injectSteps": inject_steps}

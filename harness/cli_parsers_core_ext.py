@@ -334,6 +334,7 @@ def register_install_parser(
     p_install.add_argument("--bin-dir", type=Path, default=None, help="Custom binary directory for standalone CLI executable")
     p_install.add_argument("--copy", action="store_true", help="Install via copy mode (default in packaged wheel installs)")
     p_install.add_argument("--symlink", action="store_true", help="Install via symlink mode (default in source checkouts)")
+    p_install.add_argument("--source-dir", type=Path, default=None, help="Explicit agyis-harness source checkout path (for --symlink from packaged wheel)")
     p_install.add_argument("--wheel", action="store_true", help="Build and install frozen release wheel via uv build (source checkout only)")
     p_install.add_argument("--dry-run", action="store_true", help="Simulate installation without writing to disk")
     p_install.add_argument("--no-restart", action="store_true", help="Do not restart agyis-sync.service after upgrading the live plugin")
@@ -459,6 +460,22 @@ def register_upgrade_parser(subparsers: argparse._SubParsersAction) -> None:
         "--no-restart",
         action="store_true",
         help="Do not restart agyis-sync.service after upgrading",
+    )
+    p_upg.add_argument(
+        "--auto",
+        action="store_true",
+        help="Non-interactive auto-upgrade mode (skips if active session < 600s or dirty dev checkout)",
+    )
+    p_upg.add_argument(
+        "--rollback",
+        action="store_true",
+        help="Roll back to the most recent prior known-good version or git ref in upgrade_history.json",
+    )
+    p_upg.add_argument(
+        "--service",
+        choices=["install", "status", "start", "stop", "restart", "uninstall"],
+        default=None,
+        help="Manage opt-in daily background upgrade systemd user timer",
     )
     p_upg.add_argument(
         "--json",
