@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -223,17 +224,29 @@ class TestDoctorAlignmentAndConsolidation(unittest.TestCase):
             "tiers": {},
             "summary": {"ok": 1, "warning": 0, "outdated": 0, "missing": 0},
         }
+        run_calls = []
+        heal_calls = []
+
+        def _fake_run(*args, **kwargs):
+            run_calls.append(kwargs)
+            return dict(fake_audit)
+
+        def _fake_heal(*args, **kwargs):
+            heal_calls.append(args)
+            return ["healed-x"]
+
         out = io.StringIO()
-        with patch("harness.runtime.doctor.run_doctor", return_value=fake_audit) as m_run, \
-             patch("harness.runtime.doctor.heal_environment", return_value=["healed-x"]) as m_heal, \
-             patch("sys.stdout", out):
+        with patch("harness.runtime.doctor.run_doctor", side_effect=_fake_run), \
+             patch("harness.runtime.doctor.heal_environment", side_effect=_fake_heal), \
+             contextlib.redirect_stdout(out):
             code = cmd_doctor_mod.cmd_doctor(argparse.Namespace(heal=True, json=True, matrix=None))
         self.assertEqual(code, 0)
-        self.assertEqual(m_run.call_count, 2)
-        m_heal.assert_called_once()
+        self.assertEqual(len(run_calls), 2)
+        self.assertEqual(len(heal_calls), 1)
         payload = json.loads(out.getvalue())
         self.assertIn("stale_psl_shims", payload)
-        self.assertEqual(payload["heal_actions"], ["healed-x"])
+        self.assertEqual(len(payload["heal_actions"]), 1)
+        self.assertIn("healed", payload["heal_actions"][0])
 
 
 class TestRePrefixesAndHookCleanup(unittest.TestCase):

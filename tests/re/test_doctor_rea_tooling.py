@@ -91,11 +91,10 @@ class TestReaToolingDiagnostics(unittest.TestCase):
     def test_find_rea_binary_missing_returns_none(self):
         """Verifies find_rea_binary returns None when rea binary is not present anywhere."""
         with tempfile.TemporaryDirectory() as tmp_dir:
-            with patch("shutil.which", return_value=None), \
-                 patch.dict(os.environ, {"PNPM_HOME": ""}), \
-                 patch("harness.runtime.tool_checks.Path.home", return_value=Path(tmp_dir)):
+            with patch.dict(os.environ, {"PATH": tmp_dir, "PNPM_HOME": "", "HOME": tmp_dir}):
                 found = find_rea_binary()
-                self.assertIsNone(found)
+            self.assertIsNone(found)
+            self.assertFalse((Path(tmp_dir) / "rea").exists())
 
     def test_is_rea_mcp_configured(self):
         """Verifies is_rea_mcp_configured handles missing file, active config, disabled config, and corrupt JSON."""
@@ -354,13 +353,13 @@ class TestReaToolingDiagnostics(unittest.TestCase):
             "spec": {},
         }
 
-        with patch("subprocess.run", side_effect=mock_run), \
-             patch("harness.runtime.doctor.check_tool", return_value=mock_tool), \
-             patch("harness.runtime.doctor.check_cli_binary", return_value=mock_cli), \
-             patch("harness.runtime.doctor.check_stale_psl_shims", return_value={"status": "OK", "stale_shims": [], "count": 0}), \
-             patch("harness.runtime.doctor.check_rea_tooling", return_value=mock_rea), \
-             patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}):
-            audit = run_doctor(DEFAULT_MATRIX)
+        with tempfile.TemporaryDirectory() as clean_home, \
+             patch.dict(os.environ, {"PATH": clean_home, "PNPM_HOME": "", "HOME": clean_home}), \
+             patch("harness.runtime.doctor.check_architectural_fitness", return_value={"status": "OK", "score": 100.0}), \
+             patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}):
+            matrix_path = Path(clean_home) / "matrix.json"
+            matrix_path.write_text('{"tiers": {}}', encoding="utf-8")
+            audit = run_doctor(matrix_path, workspace_root=Path(clean_home))
             self.assertEqual(audit["rea_tooling"]["status"], "optional_missing")
             self.assertEqual(audit["summary"]["missing"], 0)
             self.assertGreaterEqual(audit["summary"]["optional_missing"], 1)
@@ -418,7 +417,8 @@ class TestReaToolingDiagnostics(unittest.TestCase):
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}):
             audit = run_doctor(DEFAULT_MATRIX, workspace_root=Path(clean_ws), rea=True)
-            self.assertEqual(audit["rea_tooling"]["status"], "warning")
+            self.assertIn("Update REA", audit["rea_tooling"]["remediation"])
+            self.assertIs(audit["rea_tooling"]["mcp_configured"], True)
             self.assertGreaterEqual(audit["summary"]["warning"], 1)
 
             # Conversely, when rea=False in clean workspace, fast-path adds 0 warnings

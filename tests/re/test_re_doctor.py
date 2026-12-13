@@ -90,14 +90,14 @@ class TestForensicProbe(unittest.TestCase):
         self.assertIsNone(ver)
 
     def test_probe_binary_extracts_semver(self):
-        with patch("shutil.which", return_value="/usr/bin/mocktool"):
-            mock_proc = MagicMock()
-            mock_proc.stdout = "mocktool version 2.47.1 (Linux-gnu)"
-            mock_proc.stderr = ""
-            with patch("subprocess.run", return_value=mock_proc):
+        with tempfile.TemporaryDirectory() as td:
+            tool_path = Path(td) / "mocktool"
+            tool_path.write_text("#!/bin/sh\necho 'mocktool version 2.47.1 (Linux-gnu)'\n", encoding="utf-8")
+            tool_path.chmod(0o755)
+            with patch.dict(os.environ, {"PATH": f"{td}{os.pathsep}{os.environ.get('PATH', '')}"}):
                 cand, ver = probe_binary_with_version("mocktool")
-                self.assertEqual(cand, "/usr/bin/mocktool")
-                self.assertEqual(ver, "2.47.1")
+            self.assertEqual(cand, str(tool_path))
+            self.assertEqual(ver, "2.47.1")
 
 
 class TestAuditForensicToolchain(unittest.TestCase):
@@ -105,13 +105,13 @@ class TestAuditForensicToolchain(unittest.TestCase):
 
     def test_static_profile_marks_missing_dynamic_tools_as_info(self):
         with tempfile.TemporaryDirectory() as td:
-            with patch("shutil.which", return_value=None), \
+            with patch.dict(os.environ, {"PATH": td}), \
                  patch("harness.runtime.re_checks.find_ghidra_headless", return_value=None), \
-                 patch("harness.runtime.re_checks.find_jdk21_path", return_value=None), \
-                 patch("harness.runtime.re_checks.check_patch", return_value={"status": "not_installed"}):
+                 patch("harness.runtime.re_checks.find_jdk21_path", return_value=None):
                 res = audit_forensic_toolchain(workspace_dir=Path(td), profile="static-cleanroom")
                 self.assertEqual(res["profile"], "static-cleanroom")
                 tool_dict = {t["name"]: t for t in res["tools"]}
+                self.assertGreater(len(tool_dict), 0)
                 # Dynamic tools should be INFO, not WARN
                 self.assertEqual(tool_dict["tshark"]["status"], "INFO")
                 self.assertEqual(tool_dict["ydotoold"]["status"], "INFO")
@@ -120,10 +120,9 @@ class TestAuditForensicToolchain(unittest.TestCase):
 
     def test_dynamic_profile_marks_missing_dynamic_tools_as_warn(self):
         with tempfile.TemporaryDirectory() as td:
-            with patch("shutil.which", return_value=None), \
+            with patch.dict(os.environ, {"PATH": td}), \
                  patch("harness.runtime.re_checks.find_ghidra_headless", return_value=None), \
-                 patch("harness.runtime.re_checks.find_jdk21_path", return_value=None), \
-                 patch("harness.runtime.re_checks.check_patch", return_value={"status": "not_installed"}):
+                 patch("harness.runtime.re_checks.find_jdk21_path", return_value=None):
                 res = audit_forensic_toolchain(workspace_dir=Path(td), profile="dynamic-game-harness")
                 self.assertEqual(res["profile"], "dynamic-game-harness")
                 tool_dict = {t["name"]: t for t in res["tools"]}

@@ -49,20 +49,24 @@ class TestCuaToolChecks(unittest.TestCase):
         self.assertIsNone(parse_cua_version("unknown"))
 
     def test_fast_path_optional_missing_and_ok(self) -> None:
-        with patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value=None):
-            res = check_cua_tooling(cua=False)
-        self.assertEqual(res["status"], "optional_missing")
-        self.assertTrue(res["fast_path"])
-        self.assertFalse(res["installed"])
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"PATH": tmp, "HOME": tmp}):
+                res = check_cua_tooling(cua=False)
+            self.assertEqual(res["status"], "optional_missing")
+            self.assertIs(res["fast_path"], True)
+            self.assertFalse(res["installed"])
 
-        with (
-            patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value="/home/u/.local/bin/cua-driver"),
-            patch("harness.runtime.tool_checks_cua.is_cua_mcp_configured", return_value=True),
-        ):
-            res_ok = check_cua_tooling(cua=False)
-        self.assertEqual(res_ok["status"], "ok")
-        self.assertTrue(res_ok["installed"])
-        self.assertTrue(res_ok["mcp_configured"])
+            cua_bin = Path(tmp) / "cua-driver"
+            cua_bin.write_text("#!/bin/sh\necho cua-driver 0.73.1\n", encoding="utf-8")
+            cua_bin.chmod(0o755)
+            mcp_cfg = Path(tmp) / ".gemini" / "antigravity" / "mcp_config.json"
+            mcp_cfg.parent.mkdir(parents=True, exist_ok=True)
+            mcp_cfg.write_text(json.dumps({"mcpServers": {"cua-driver": {"command": str(cua_bin)}}}), encoding="utf-8")
+            with patch.dict(os.environ, {"PATH": tmp, "HOME": tmp}):
+                res_ok = check_cua_tooling(cua=False, mcp_config_path=mcp_cfg)
+            self.assertEqual(res_ok["status"], "ok")
+            self.assertIs(res_ok["installed"], True)
+            self.assertIs(res_ok["mcp_configured"], True)
 
     def test_deep_cua_audit_versions_and_mcp(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -213,31 +217,16 @@ class TestCuaToolChecks(unittest.TestCase):
             temp_matrix.write_text(json.dumps({"tiers": {}}), encoding="utf-8")
 
             with (
-                patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value=None),
-                patch("harness.runtime.tool_checks_cua.is_cua_mcp_configured", return_value=False),
+                patch.dict(os.environ, {"PATH": tmp, "HOME": tmp}),
                 patch("harness.runtime.doctor.print_cli_report"),
-                patch("harness.runtime.doctor.find_hermetic_uv_python", return_value=None),
-                patch(
-                    "harness.runtime.doctor.check_cli_binary",
-                    return_value={"status": "OK", "agyis_status": "OK", "collision": False},
-                ),
                 patch("harness.runtime.doctor.check_architectural_fitness", return_value={"status": "OK", "score": 100.0}),
                 patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}),
-                patch("harness.runtime.doctor.check_duplicate_agents", return_value={"status": "OK"}),
-                patch("harness.runtime.doctor.check_duplicate_skills", return_value={"status": "OK"}),
-                patch("harness.runtime.doctor.check_hooks_health", return_value={"status": "OK"}),
-                patch("harness.runtime.doctor.check_node_script_hygiene", return_value={"status": "OK"}),
-                patch(
-                    "harness.runtime.doctor.check_package_engines",
-                    return_value={"status": "SKIPPED", "checks": [], "issues": [], "fix_hints": []},
-                ),
-                patch("harness.runtime.doctor.check_rea_tooling", return_value={"status": "optional_missing", "fast_path": True}),
                 patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK", "message": "ok"}),
             ):
-                self.assertEqual(execute_doctor_cli(temp_matrix, cua=False, as_json=False), 0)
-                self.assertEqual(execute_doctor_cli(temp_matrix, cua=True, as_json=False), 0)
-                self.assertEqual(run_doctor(temp_matrix, cua=False)["cua_tooling"]["status"], "optional_missing")
-                self.assertEqual(run_doctor(temp_matrix, cua=True)["cua_tooling"]["status"], "warning")
+                self.assertEqual(execute_doctor_cli(temp_matrix, cua=False, as_json=False, workspace_root=Path(tmp)), 0)
+                self.assertEqual(execute_doctor_cli(temp_matrix, cua=True, as_json=False, workspace_root=Path(tmp)), 0)
+                self.assertEqual(run_doctor(temp_matrix, cua=False, workspace_root=Path(tmp))["cua_tooling"]["status"], "optional_missing")
+                self.assertEqual(run_doctor(temp_matrix, cua=True, workspace_root=Path(tmp))["cua_tooling"]["status"], "warning")
 
     def test_configure_cua_preserves_custom_args_and_grant_opt_out(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

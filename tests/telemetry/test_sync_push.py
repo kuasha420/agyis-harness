@@ -45,6 +45,20 @@ def _make_http_error(code: int, msg: str) -> urllib.error.HTTPError:
     )
 
 
+class _FakeHTTPResponse:
+    def __init__(self, body: bytes):
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
 class TestSyncPushRetryBackoff(unittest.TestCase):
     """Verifies retry backoff calculations and behavior on 502/503/504 transient errors."""
 
@@ -71,12 +85,9 @@ class TestSyncPushRetryBackoff(unittest.TestCase):
     def test_retry_on_502_503_504_with_jitter_backoff(self, mock_urlopen, mock_sleep, mock_random):
         """Verifies exponential jitter backoff is calculated and invoked on 502/503/504."""
         err_503 = _make_http_error(503, "Service Unavailable")
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = b'{"status": "ok"}'
-        mock_resp.__enter__.return_value = mock_resp
-
-        # First call fails with 503, second succeeds
-        mock_urlopen.side_effect = [err_503, mock_resp]
+        sleep_calls = []
+        mock_sleep.side_effect = sleep_calls.append
+        mock_urlopen.side_effect = [err_503, _FakeHTTPResponse(b'{"status": "ok"}')]
 
         result = push_local_sessions(
             endpoint="https://hub.test",
@@ -86,9 +97,10 @@ class TestSyncPushRetryBackoff(unittest.TestCase):
         )
 
         self.assertEqual(result["status"], "success")
-        self.assertEqual(mock_sleep.call_count, 1)
+        self.assertEqual(result["sessions_pushed"], 1)
+        self.assertEqual(len(sleep_calls), 1)
         # Attempt 0: (2 ** 0) + 0.5 = 1.5
-        mock_sleep.assert_called_once_with(1.5)
+        self.assertEqual(sleep_calls[0], 1.5)
         err_503.close()
 
     @patch("random.uniform", return_value=0.25)
@@ -98,12 +110,9 @@ class TestSyncPushRetryBackoff(unittest.TestCase):
         """Verifies attempt 0 and attempt 1 exponential progression."""
         err_502 = _make_http_error(502, "Bad Gateway")
         err_504 = _make_http_error(504, "Gateway Timeout")
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = b'{"status": "ok"}'
-        mock_resp.__enter__.return_value = mock_resp
-
-        # 502 -> 504 -> success
-        mock_urlopen.side_effect = [err_502, err_504, mock_resp]
+        sleep_calls = []
+        mock_sleep.side_effect = sleep_calls.append
+        mock_urlopen.side_effect = [err_502, err_504, _FakeHTTPResponse(b'{"status": "ok"}')]
 
         result = push_local_sessions(
             endpoint="https://hub.test",
@@ -113,10 +122,10 @@ class TestSyncPushRetryBackoff(unittest.TestCase):
         )
 
         self.assertEqual(result["status"], "success")
-        self.assertEqual(mock_sleep.call_count, 2)
-        # Attempt 0: (2 ** 0) + 0.25 = 1.25
-        # Attempt 1: (2 ** 1) + 0.25 = 2.25
-        mock_sleep.assert_has_calls([call(1.25), call(2.25)])
+        self.assertEqual(result["sessions_pushed"], 1)
+        self.assertEqual(len(sleep_calls), 2)
+        # Attempt 0: (2 ** 0) + 0.25 = 1.25; Attempt 1: (2 ** 1) + 0.25 = 2.25
+        self.assertEqual(sleep_calls, [1.25, 2.25])
         err_502.close()
         err_504.close()
 
@@ -125,11 +134,9 @@ class TestSyncPushRetryBackoff(unittest.TestCase):
     def test_fast_path_when_backoff_is_zero(self, mock_urlopen, mock_sleep):
         """Verifies fast path when eff_backoff == 0.0 (time.sleep never called)."""
         err_503 = _make_http_error(503, "Service Unavailable")
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = b'{"status": "ok"}'
-        mock_resp.__enter__.return_value = mock_resp
-
-        mock_urlopen.side_effect = [err_503, mock_resp]
+        sleep_calls = []
+        mock_sleep.side_effect = sleep_calls.append
+        mock_urlopen.side_effect = [err_503, _FakeHTTPResponse(b'{"status": "ok"}')]
 
         result = push_local_sessions(
             endpoint="https://hub.test",
@@ -139,7 +146,8 @@ class TestSyncPushRetryBackoff(unittest.TestCase):
         )
 
         self.assertEqual(result["status"], "success")
-        mock_sleep.assert_not_called()
+        self.assertEqual(result["sessions_pushed"], 1)
+        self.assertEqual(sleep_calls, [])
         err_503.close()
 
     @patch("time.sleep")
@@ -316,10 +324,15 @@ class TestLocalDirtySyncIssue138(unittest.TestCase):
             "user_interventions": [],
             "next_cursor": None,
         }
-        resp = MagicMock()
-        resp.read.return_value = json.dumps(pull_payload).encode("utf-8")
-        resp.__enter__.return_value = resp
-        mock_urlopen.return_value = resp
+        requests_seen = []
+
+        def _fake_urlopen(req, *args, **kwargs):
+            requests_seen.append(req)
+            if len(requests_seen) == 1:
+                return _FakeHTTPResponse(json.dumps(pull_payload).encode("utf-8"))
+            return _FakeHTTPResponse(b'{"status": "ok"}')
+
+        mock_urlopen.side_effect = _fake_urlopen
 
         pull_remote_sessions(
             endpoint="https://hub.test",
@@ -337,12 +350,6 @@ class TestLocalDirtySyncIssue138(unittest.TestCase):
         conn.commit()
         conn.close()
 
-        push_resp = MagicMock()
-        push_resp.read.return_value = b'{"status": "ok"}'
-        push_resp.__enter__.return_value = push_resp
-        mock_urlopen.reset_mock()
-        mock_urlopen.return_value = push_resp
-
         res = push_local_sessions(
             endpoint="https://hub.test",
             token="tok",
@@ -350,7 +357,7 @@ class TestLocalDirtySyncIssue138(unittest.TestCase):
             retry_backoff=0.0,
         )
         self.assertEqual(res["sessions_pushed"], 1)
-        push_req = mock_urlopen.call_args[0][0]
+        push_req = requests_seen[-1]
         self.assertEqual(push_req.get_header("User-agent"), f"agyis-harness/{__version__}")
         wire_payload = json.loads(push_req.data.decode("utf-8"))
         self.assertEqual([s["session_id"] for s in wire_payload["sessions"]], ["local-dirty-1"])

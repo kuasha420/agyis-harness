@@ -122,12 +122,21 @@ class TestCDPTargetDiscovery(unittest.TestCase):
 
     @patch("urllib.request.urlopen")
     def test_get_cdp_targets_non_list_response(self, mock_urlopen: MagicMock) -> None:
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = json.dumps({"error": "not a list"}).encode("utf-8")
-        mock_urlopen.return_value.__enter__.return_value = mock_resp
+        class _FakeResp:
+            def read(self):
+                return json.dumps({"error": "not a list"}).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        mock_urlopen.return_value = _FakeResp()
 
         targets = get_cdp_targets(46391)
         self.assertEqual(targets, [])
+        self.assertEqual(len(targets), 0)
 
     @patch("urllib.request.urlopen")
     def test_get_cdp_targets_connection_error(self, mock_urlopen: MagicMock) -> None:
@@ -413,8 +422,10 @@ class TestTrajectoryDebugInjection(unittest.TestCase):
 
         with patch("harness.commands.gui.discover_language_server_endpoint", return_value=None), \
              patch("harness.gui.server.ensure_trajectory_server"):
-            with self.assertRaises(CDPError):
+            with self.assertRaises(CDPError) as ctx:
                 inject_trajectory_debug(client, brain_dir=self.brain_dir)
+        self.assertIn("Access denied", str(ctx.exception))
+        self.assertEqual(len(client.sent_commands), 1)
 
     def test_inject_trajectory_debug_retry_on_unhydrated_origin(self) -> None:
         client = _StubCDPClient({
@@ -518,13 +529,16 @@ class TestTrajectoryDebugInjection(unittest.TestCase):
         self.assertEqual(res["convo_id"], "explicit-convo-12345")
         self.assertIn("https://127.0.0.1:37277/", res["url"])
 
-    @patch("harness.gui.server.ensure_trajectory_server")
-    def test_inject_trajectory_debug_auto_spawns_server(self, mock_ensure_server) -> None:
+    def test_inject_trajectory_debug_auto_spawns_server(self) -> None:
         client = _StubCDPClient({"success": True, "open": True})
-        with patch("harness.commands.gui.discover_language_server_endpoint", return_value=None):
+        spawn_calls = []
+        with patch("harness.gui.server.ensure_trajectory_server", side_effect=lambda *a, **kw: spawn_calls.append(a)), \
+             patch("harness.commands.gui.discover_language_server_endpoint", return_value=None):
             res = inject_trajectory_debug(client, conversation_id="test-spawn-convo", brain_dir=self.brain_dir)
-        self.assertTrue(res["success"])
-        mock_ensure_server.assert_called_once()
+        self.assertIs(res["success"], True)
+        self.assertEqual(res["convo_id"], "test-spawn-convo")
+        self.assertIs(res["open"], True)
+        self.assertEqual(len(spawn_calls), 1)
 
     @patch("subprocess.check_output")
     def test_discover_language_server_endpoint(self, mock_subprocess) -> None:

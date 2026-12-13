@@ -340,25 +340,25 @@ class TestSyncServiceCliIntegration(unittest.TestCase):
 
     @patch("harness.telemetry.sync.systemd.manage_service")
     def test_cli_sync_service_dispatch(self, mock_manage):
-        mock_manage.return_value = 0
+        recorded = []
+        mock_manage.side_effect = lambda **kw: recorded.append(kw) or 0
         code = main(["sync", "--service", "status"])
         self.assertEqual(code, 0)
-        mock_manage.assert_called_with(
-            action="status",
-            interval=5.0,
-            json_output=False,
-        )
+        self.assertEqual(len(recorded), 1)
+        self.assertEqual(recorded[0]["action"], "status")
+        self.assertEqual(recorded[0]["interval"], 5.0)
+        self.assertIs(recorded[0]["json_output"], False)
 
     @patch("harness.telemetry.sync.systemd.manage_service")
     def test_cli_sync_service_install_with_interval(self, mock_manage):
-        mock_manage.return_value = 0
+        recorded = []
+        mock_manage.side_effect = lambda **kw: recorded.append(kw) or 0
         code = main(["sync", "--service", "install", "--interval", "15.0", "--json"])
         self.assertEqual(code, 0)
-        mock_manage.assert_called_with(
-            action="install",
-            interval=15.0,
-            json_output=True,
-        )
+        self.assertEqual(len(recorded), 1)
+        self.assertEqual(recorded[0]["action"], "install")
+        self.assertEqual(recorded[0]["interval"], 15.0)
+        self.assertIs(recorded[0]["json_output"], True)
 
     def test_cli_sync_service_invalid_choice(self):
         with patch("sys.stderr", new_callable=io.StringIO):

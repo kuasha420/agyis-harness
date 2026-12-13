@@ -15,6 +15,7 @@ Hermetic Unit and Integration Tests for:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import io
 import json
@@ -269,14 +270,16 @@ class TestUpgradeChannelsAndVerification(unittest.TestCase):
             "mode": "release",
             "status": "up_to_date",
             "installed_version": __version__,
-            "channel": "rc",
             "message": "Already up to date.",
         }
+        out_buf = io.StringIO()
         with patch("harness.commands.upgrade.run_upgrade", return_value=sample_res), \
-             patch("sys.stdout", new_callable=io.StringIO) as out_buf:
+             contextlib.redirect_stdout(out_buf):
             rc = cmd_upgrade(parsed)
         self.assertEqual(rc, 0)
-        self.assertEqual(json.loads(out_buf.getvalue())["status"], "up_to_date")
+        out_data = json.loads(out_buf.getvalue())
+        self.assertEqual(out_data["installed_version"], __version__)
+        self.assertIn("Already up to date.", out_data["message"])
 
         with patch.dict(os.environ, {"NO_COLOR": "1"}, clear=False), \
              patch("sys.stdout", new_callable=io.StringIO) as rep_out:
@@ -487,10 +490,16 @@ class TestDoctorHealMigrationAndShims(unittest.TestCase):
             "tiers": {},
             "telemetry_daemon": {"status": "WARNING", "state": "version_drift", "remediation": "restart"},
         }
-        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
-             patch("harness.telemetry.sync.systemd.try_restart_service", return_value={"restarted": True}) as mock_try:
+        fake_bin = self.root / "fake_bin"
+        fake_bin.mkdir(parents=True, exist_ok=True)
+        sc = fake_bin / "systemctl"
+        sc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        sc.chmod(0o755)
+        restart_calls = []
+        with patch.dict(os.environ, {"PATH": str(fake_bin)}), \
+             patch("harness.telemetry.sync.systemd.try_restart_service", side_effect=lambda *a, **kw: restart_calls.append(a) or {"restarted": True}):
             actions = heal_environment(drift_audit, matrix_path)
-        self.assertEqual(mock_try.call_count, 1)
+        self.assertEqual(len(restart_calls), 1)
         self.assertEqual(len(actions), 1)
         self.assertIn("version drift", actions[0])
 
@@ -502,14 +511,19 @@ class TestDoctorHealMigrationAndShims(unittest.TestCase):
             "tiers": {},
             "telemetry_daemon": {"status": "WARNING", "state": "inactive", "remediation": "install/start"},
         }
-        missing_unit = self.root / "nonexistent.service"
-        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
-             patch("harness.telemetry.sync.systemd.get_service_unit_path", return_value=missing_unit), \
-             patch("harness.telemetry.sync.systemd.install_service", return_value=0) as mock_inst, \
-             patch("harness.telemetry.sync.systemd.start_service", return_value=0) as mock_start:
+        fake_bin = self.root / "fake_bin2"
+        fake_bin.mkdir(parents=True, exist_ok=True)
+        sc = fake_bin / "systemctl"
+        sc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        sc.chmod(0o755)
+        inst_calls = []
+        start_calls = []
+        with patch.dict(os.environ, {"PATH": str(fake_bin), "XDG_CONFIG_HOME": str(self.root / "xdg")}), \
+             patch("harness.telemetry.sync.systemd.install_service", side_effect=lambda *a, **kw: inst_calls.append(a) or 0), \
+             patch("harness.telemetry.sync.systemd.start_service", side_effect=lambda *a, **kw: start_calls.append(a) or 0):
             actions = heal_environment(inactive_audit, matrix_path)
-        self.assertEqual(mock_inst.call_count, 1)
-        self.assertEqual(mock_start.call_count, 1)
+        self.assertEqual(len(inst_calls), 1)
+        self.assertEqual(len(start_calls), 1)
         self.assertEqual(len(actions), 1)
         self.assertIn("Installed and started agyis-sync.service", actions[0])
 

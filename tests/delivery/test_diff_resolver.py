@@ -9,6 +9,7 @@ Unit and integration tests for Diff-Aware Testing & Tiered Dependency Resolver (
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -502,8 +503,9 @@ class TestCLIDiffIntegration(unittest.TestCase):
             self.assertIn("0 affected tests detected", buf.getvalue())
 
     def test_cli_test_affected_clean_records_affected_tier(self):
+        recorded = []
         with patch("harness.commands.test.resolve_affected_tests") as mock_resolve, \
-             patch("harness.commands.test._record_verification_all") as mock_record:
+             patch("harness.commands.test._record_verification_all", side_effect=lambda **kw: recorded.append(kw)):
             mock_resolve.return_value = ResolvedTests(
                 runner_cmd="",
                 test_files=[],
@@ -514,10 +516,13 @@ class TestCLIDiffIntegration(unittest.TestCase):
                 is_empty=True,
             )
             buf = io.StringIO()
-            with patch("sys.stdout", buf):
+            with contextlib.redirect_stdout(buf):
                 exit_code = main(["test", "--affected"])
             self.assertEqual(exit_code, 0)
-            mock_record.assert_called_once_with(success=True, tier="affected")
+            self.assertEqual(len(recorded), 1)
+            self.assertTrue(recorded[0]["success"])
+            self.assertEqual(recorded[0]["tier"], "affected")
+            self.assertIn("0 affected tests detected", buf.getvalue())
 
     def test_cli_test_diff_executes_related(self):
         with patch("harness.commands.test.resolve_affected_tests") as mock_resolve, \
@@ -540,39 +545,45 @@ class TestCLIDiffIntegration(unittest.TestCase):
             self.assertIn("tests/test_foo.py", call_cmd)
 
     def test_cli_test_full_flag(self):
-        with patch("harness.commands.test.unittest.TestLoader.discover") as mock_disc, \
-             patch("harness.commands.test.unittest.TextTestRunner.run") as mock_run:
-            mock_run.return_value = MagicMock(wasSuccessful=MagicMock(return_value=True))
-
-            exit_code = main(["test", "--full"])
+        with patch("harness.commands.test.unittest.TestLoader.discover", return_value=unittest.TestSuite()) as mock_disc:
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                exit_code = main(["test", "--full"])
             self.assertEqual(exit_code, 0)
-            mock_disc.assert_called_once()
+            self.assertEqual(mock_disc.call_count, 1)
+            self.assertIn("Ran 0 tests", buf.getvalue())
 
     def test_cli_test_buffer_enabled_by_default(self):
-        with patch("harness.commands.test.unittest.TestLoader.discover") as mock_disc, \
-             patch("harness.commands.test.unittest.TextTestRunner") as mock_runner_cls:
-            mock_runner = MagicMock()
-            mock_runner.run.return_value = MagicMock(wasSuccessful=MagicMock(return_value=True))
-            mock_runner_cls.return_value = mock_runner
+        captured_kwargs = []
+        real_runner = unittest.TextTestRunner
 
+        def _fake_runner(*args, **kwargs):
+            captured_kwargs.append(kwargs)
+            kwargs["stream"] = io.StringIO()
+            return real_runner(*args, **kwargs)
+
+        with patch("harness.commands.test.unittest.TestLoader.discover", return_value=unittest.TestSuite()), \
+             patch("harness.commands.test.unittest.TextTestRunner", side_effect=_fake_runner):
             exit_code = main(["test", "--full"])
             self.assertEqual(exit_code, 0)
-            mock_runner_cls.assert_called_once()
-            _, kwargs = mock_runner_cls.call_args
-            self.assertTrue(kwargs.get("buffer"))
+            self.assertEqual(len(captured_kwargs), 1)
+            self.assertTrue(captured_kwargs[0].get("buffer"))
 
     def test_cli_test_no_buffer_flag(self):
-        with patch("harness.commands.test.unittest.TestLoader.discover") as mock_disc, \
-             patch("harness.commands.test.unittest.TextTestRunner") as mock_runner_cls:
-            mock_runner = MagicMock()
-            mock_runner.run.return_value = MagicMock(wasSuccessful=MagicMock(return_value=True))
-            mock_runner_cls.return_value = mock_runner
+        captured_kwargs = []
+        real_runner = unittest.TextTestRunner
 
+        def _fake_runner(*args, **kwargs):
+            captured_kwargs.append(kwargs)
+            kwargs["stream"] = io.StringIO()
+            return real_runner(*args, **kwargs)
+
+        with patch("harness.commands.test.unittest.TestLoader.discover", return_value=unittest.TestSuite()), \
+             patch("harness.commands.test.unittest.TextTestRunner", side_effect=_fake_runner):
             exit_code = main(["test", "--full", "--no-buffer"])
             self.assertEqual(exit_code, 0)
-            mock_runner_cls.assert_called_once()
-            _, kwargs = mock_runner_cls.call_args
-            self.assertFalse(kwargs.get("buffer"))
+            self.assertEqual(len(captured_kwargs), 1)
+            self.assertFalse(captured_kwargs[0].get("buffer"))
 
 
 if __name__ == "__main__":

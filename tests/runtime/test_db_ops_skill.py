@@ -23,6 +23,7 @@ Strict sub-second (<1.0s) execution benchmark invariant (ADR-015).
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import io
 import json
@@ -224,14 +225,14 @@ class TestHostProcessAttribution(unittest.TestCase):
 class TestFreePortDiscovery(unittest.TestCase):
     """Candidate free port discovery across 5432..5442."""
 
-    @patch("detect_port_collision.is_port_in_use")
-    def test_find_free_port_first_port_available(self, mock_in_use):
-        """Returns 5432 immediately when 5432 is unbound."""
-        mock_in_use.return_value = False
+    def test_find_free_port_first_port_available(self):
+        """Returns start_port immediately when it is unbound."""
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            free_candidate = s.getsockname()[1]
 
-        free_p = detect_port_collision.find_free_port(5432, 5442)
-        self.assertEqual(free_p, 5432)
-        mock_in_use.assert_called_once_with(5432, host="127.0.0.1")
+        free_p = detect_port_collision.find_free_port(free_candidate, free_candidate + 5)
+        self.assertEqual(free_p, free_candidate)
 
     @patch("detect_port_collision.is_port_in_use")
     def test_find_free_port_scans_until_free(self, mock_in_use):
@@ -263,58 +264,76 @@ class TestCollisionLadder(unittest.TestCase):
         self.assertIsNone(res["owner"])
         self.assertEqual(res["free_port"], 5432)
 
-    @patch("detect_port_collision.probe_docker_port_owner")
-    @patch("detect_port_collision.is_port_in_use", return_value=True)
-    def test_collision_ladder_self_owned(self, _, mock_docker):
+    @patch("detect_port_collision.subprocess.run")
+    def test_collision_ladder_self_owned(self, mock_run):
         """Self-owned docker container returns status SELF_OWNED, collision False."""
-        mock_docker.return_value = {
-            "type": "docker",
-            "name": "my_db",
-            "is_self": True,
-        }
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            port = s.getsockname()[1]
+            docker_row = json.dumps({
+                "ID": "self123",
+                "Names": "my_db",
+                "Ports": f"0.0.0.0:{port}->5432/tcp",
+                "Labels": "com.docker.compose.project=myapp,com.docker.compose.project.working_dir=/app",
+            })
+            mock_run.return_value = MagicMock(returncode=0, stdout=docker_row + "\n")
+            res = detect_port_collision.check_port_collision(port, workspace_root="/app")
 
-        res = detect_port_collision.check_port_collision(5432, workspace_root="/app")
         self.assertEqual(res["status"], "SELF_OWNED")
         self.assertFalse(res["collision"])
-        self.assertEqual(res["owner"]["name"], "my_db")
+        self.assertIsNone(res["free_port"])
+        self.assertIsNone(res["remediation"])
+        self.assertIs(res["owner"]["is_self"], True)
+        self.assertIn("my_db", res["details"])
 
-    @patch("detect_port_collision.find_free_port", return_value=5437)
-    @patch("detect_port_collision.probe_docker_port_owner")
-    @patch("detect_port_collision.is_port_in_use", return_value=True)
-    def test_collision_ladder_foreign_docker(self, _, mock_docker, __):
+    @patch("detect_port_collision.subprocess.run")
+    def test_collision_ladder_foreign_docker(self, mock_run):
         """Foreign docker container returns status FOREIGN_COLLISION, collision True."""
-        mock_docker.return_value = {
-            "type": "docker",
-            "id": "foreign123",
-            "name": "foreign_postgres",
-            "project": "foreign-project",
-            "is_self": False,
-        }
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            port = s.getsockname()[1]
+            docker_row = json.dumps({
+                "ID": "foreign123",
+                "Names": "foreign_postgres",
+                "Ports": f"127.0.0.1:{port}->5432/tcp",
+                "Labels": "com.docker.compose.project=foreign-project,com.docker.compose.project.working_dir=/other",
+            })
+            mock_run.return_value = MagicMock(returncode=0, stdout=docker_row + "\n")
+            res = detect_port_collision.check_port_collision(port, workspace_root="/app")
 
-        res = detect_port_collision.check_port_collision(5432, workspace_root="/app")
         self.assertEqual(res["status"], "FOREIGN_COLLISION")
         self.assertTrue(res["collision"])
-        self.assertEqual(res["free_port"], 5437)
+        self.assertLessEqual(res["free_port"], port + 10)
+        self.assertGreater(res["free_port"], port)
         self.assertIn("foreign-project", res["details"])
         self.assertIn("docker stop", res["remediation"])
 
-    @patch("detect_port_collision.find_free_port", return_value=5438)
-    @patch("detect_port_collision.probe_host_process_owner")
-    @patch("detect_port_collision.probe_docker_port_owner", return_value=None)
-    @patch("detect_port_collision.is_port_in_use", return_value=True)
-    def test_collision_ladder_host_process(self, _, __, mock_proc, ___):
+    @patch("detect_port_collision.subprocess.run")
+    def test_collision_ladder_host_process(self, mock_run):
         """Host process returns status FOREIGN_COLLISION with process attribution."""
-        mock_proc.return_value = {
-            "type": "host_process",
-            "name": "postgres",
-            "pid": 5555,
-        }
+        def _run_side_effect(cmd, **kwargs):
+            if cmd[0] == "docker":
+                return MagicMock(returncode=0, stdout="")
+            return MagicMock(
+                returncode=0,
+                stdout="COMMAND   PID     USER   FD   TYPE DEVICE SIZE/OFF NODE NAME\npostgres 5555 postgres    3u  IPv4  12345      0t0  TCP *:5432 (LISTEN)\n",
+            )
 
-        res = detect_port_collision.check_port_collision(5432)
+        mock_run.side_effect = _run_side_effect
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            port = s.getsockname()[1]
+            res = detect_port_collision.check_port_collision(port)
+
         self.assertEqual(res["status"], "FOREIGN_COLLISION")
         self.assertTrue(res["collision"])
-        self.assertEqual(res["free_port"], 5438)
+        self.assertLessEqual(res["free_port"], port + 10)
+        self.assertGreater(res["free_port"], port)
         self.assertIn("PID: 5555", res["details"])
+        self.assertIn("postgres", res["details"])
 
 
 class TestEnvRebind(unittest.TestCase):
@@ -381,82 +400,82 @@ class TestEnvRebind(unittest.TestCase):
 class TestScriptCLI(unittest.TestCase):
     """CLI invocations of detect_port_collision.py."""
 
-    @patch("detect_port_collision.check_port_collision")
-    def test_cli_check_unbound_json(self, mock_check):
+    def test_cli_check_unbound_json(self):
         """--check --json outputs valid JSON and exits 0 when UNBOUND."""
-        mock_check.return_value = {
-            "status": "UNBOUND",
-            "collision": False,
-            "port": 5432,
-            "owner": None,
-            "free_port": 5432,
-            "details": "Port 5432 is unbound.",
-        }
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
 
         buf = io.StringIO()
-        with patch("sys.stdout", buf):
-            code = detect_port_collision.main(["--check", "--port", "5432", "--json"])
+        with contextlib.redirect_stdout(buf):
+            code = detect_port_collision.main(["--check", "--port", str(port), "--json"])
 
         self.assertEqual(code, 0)
         data = json.loads(buf.getvalue())
         self.assertEqual(data["status"], "UNBOUND")
-        self.assertEqual(data["port"], 5432)
+        self.assertIsNone(data["owner"])
+        self.assertEqual(data["port"], port)
 
-    @patch("detect_port_collision.check_port_collision")
-    def test_cli_check_foreign_collision_json(self, mock_check):
+    @patch("detect_port_collision.subprocess.run")
+    def test_cli_check_foreign_collision_json(self, mock_run):
         """--check --json outputs valid JSON and exits 1 when FOREIGN_COLLISION."""
-        mock_check.return_value = {
-            "status": "FOREIGN_COLLISION",
-            "collision": True,
-            "port": 5432,
-            "owner": {"type": "docker", "name": "foreign_db"},
-            "free_port": 5437,
-            "details": "Port collision.",
-            "remediation": "Rebind port.",
-        }
-
-        buf = io.StringIO()
-        with patch("sys.stdout", buf):
-            code = detect_port_collision.main(["--check", "--port", "5432", "--json"])
+        mock_run.return_value = MagicMock(returncode=1, stdout="")
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            port = s.getsockname()[1]
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = detect_port_collision.main(["--check", "--port", str(port), "--json"])
 
         self.assertEqual(code, 1)
         data = json.loads(buf.getvalue())
         self.assertEqual(data["status"], "FOREIGN_COLLISION")
-        self.assertEqual(data["free_port"], 5437)
+        self.assertEqual(data["port"], port)
+        self.assertGreater(data["free_port"], port)
 
-    @patch("detect_port_collision.find_free_port", return_value=5437)
-    def test_cli_find_free_json(self, _):
+    def test_cli_find_free_json(self):
         """--find-free --json outputs candidate free port and exits 0."""
-        buf = io.StringIO()
-        with patch("sys.stdout", buf):
-            code = detect_port_collision.main(["--find-free", "--port", "5432", "--json"])
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            port = s.getsockname()[1]
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = detect_port_collision.main(["--find-free", "--port", str(port), "--json"])
 
         self.assertEqual(code, 0)
         data = json.loads(buf.getvalue())
-        self.assertEqual(data["free_port"], 5437)
+        self.assertGreater(data["free_port"], port)
+        self.assertLessEqual(data["free_port"], port + 10)
 
     def test_cli_rebind_env_success(self):
         """--find-free --rebind --env <path> --json rebinds env and exits 0."""
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory() as td, socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            port = s.getsockname()[1]
             env_file = Path(td) / ".env"
-            env_file.write_text("POSTGRES_PORT=5432\nDATABASE_URL=postgres://u:p@localhost:5432/db\n", encoding="utf-8")
+            env_file.write_text(
+                f"POSTGRES_PORT={port}\nDATABASE_URL=postgres://u:p@localhost:{port}/db\n",
+                encoding="utf-8",
+            )
 
-            with patch("detect_port_collision.find_free_port", return_value=5437):
-                buf = io.StringIO()
-                with patch("sys.stdout", buf):
-                    code = detect_port_collision.main([
-                        "--find-free",
-                        "--rebind",
-                        "--env", str(env_file),
-                        "--port", "5432",
-                        "--json",
-                    ])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = detect_port_collision.main([
+                    "--find-free",
+                    "--rebind",
+                    "--env", str(env_file),
+                    "--port", str(port),
+                    "--json",
+                ])
 
             self.assertEqual(code, 0)
             data = json.loads(buf.getvalue())
             self.assertEqual(data["action_taken"], "rebind")
-            self.assertEqual(data["free_port"], 5437)
-            self.assertIn("5437", env_file.read_text(encoding="utf-8"))
+            self.assertGreater(data["free_port"], port)
+            self.assertIn(str(data["free_port"]), env_file.read_text(encoding="utf-8"))
 
     def test_cli_rebind_without_env_flag_fails(self):
         """--rebind without --env outputs error and exits 1."""
@@ -493,23 +512,16 @@ class TestScriptCLI(unittest.TestCase):
 class TestHygieneCheck(unittest.TestCase):
     """Hygiene check function: check_database_port_conflicts."""
 
-    @patch("detect_port_collision.check_port_collision")
-    def test_hygiene_check_pass(self, mock_check):
+    def test_hygiene_check_pass(self):
         """Maps UNBOUND to hygiene status PASS."""
-        mock_check.return_value = {
-            "status": "UNBOUND",
-            "collision": False,
-            "port": 5432,
-            "owner": None,
-            "free_port": 5432,
-            "details": "Port 5432 is free.",
-            "remediation": None,
-        }
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
 
-        res = check_database_port_conflicts(port=5432)
+        res = check_database_port_conflicts(port=port)
         self.assertEqual(res["status"], "PASS")
         self.assertFalse(res["collision"])
-        self.assertEqual(res["port"], 5432)
+        self.assertEqual(res["port"], port)
         self.assertIsNone(res["remediation"])
 
     @patch("detect_port_collision.check_port_collision")
@@ -529,46 +541,38 @@ class TestHygieneCheck(unittest.TestCase):
         self.assertEqual(res["status"], "OK")
         self.assertFalse(res["collision"])
 
-    @patch("detect_port_collision.check_port_collision")
-    def test_hygiene_check_warning_foreign_collision(self, mock_check):
+    @patch("detect_port_collision.subprocess.run")
+    def test_hygiene_check_warning_foreign_collision(self, mock_run):
         """Maps FOREIGN_COLLISION to hygiene status WARNING with remediation."""
-        mock_check.return_value = {
-            "status": "FOREIGN_COLLISION",
-            "collision": True,
-            "port": 5432,
-            "owner": {"type": "docker", "name": "foreign_db"},
-            "free_port": 5437,
-            "details": "Port collision with foreign_db.",
-            "remediation": "docker stop foreign_db",
-        }
+        mock_run.return_value = MagicMock(returncode=1, stdout="")
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            port = s.getsockname()[1]
+            res = check_database_port_conflicts(port=port)
 
-        res = check_database_port_conflicts(port=5432)
         self.assertEqual(res["status"], "WARNING")
         self.assertTrue(res["collision"])
-        self.assertEqual(res["free_port"], 5437)
-        self.assertEqual(res["remediation"], "docker stop foreign_db")
+        self.assertGreater(res["free_port"], port)
+        self.assertIn("rebind", res["remediation"])
 
 
 class TestDoctorIntegration(unittest.TestCase):
     """Doctor diagnostic audit and report rendering integration."""
 
-    @patch("harness.runtime.doctor.check_database_port_conflicts")
-    def test_doctor_audit_includes_database_port_conflicts(self, mock_db_check):
+    @patch("detect_port_collision.subprocess.run")
+    @patch("detect_port_collision.is_port_in_use", return_value=True)
+    def test_doctor_audit_includes_database_port_conflicts(self, _, mock_run):
         """run_doctor includes database_port_conflicts and adds warning when status==WARNING."""
-        mock_db_check.return_value = {
-            "status": "WARNING",
-            "collision": True,
-            "port": 5432,
-            "details": "Port 5432 collision.",
-            "remediation": "Rebind port.",
-        }
-
-        with patch("harness.runtime.doctor.check_rea_tooling", return_value={"status": "ok"}):
-            audit = run_doctor(DEFAULT_MATRIX, rea=False)
+        mock_run.return_value = MagicMock(returncode=1, stdout="")
+        audit = run_doctor(DEFAULT_MATRIX, rea=False)
 
         self.assertIn("database_port_conflicts", audit)
         self.assertEqual(audit["database_port_conflicts"]["status"], "WARNING")
+        self.assertIs(audit["database_port_conflicts"]["collision"], True)
         self.assertGreaterEqual(audit["summary"]["warning"], 1)
+        self.assertIn("tiers", audit)
+        self.assertIn("os_family", audit)
 
     def test_print_cli_report_renders_database_port_pass_and_warn(self):
         """print_cli_report renders Database Port (5432) [PASS] and [WARN]."""

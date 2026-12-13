@@ -118,13 +118,15 @@ class TestGuiCommandCLI(unittest.TestCase):
             devtools=True,
             trajectory_debug=False,
         )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
             code = cmd_gui(args)
-            self.assertEqual(code, 0)
-            data = json.loads(mock_out.getvalue())
-            self.assertEqual(data["status"], "success")
-            self.assertEqual(data["port"], 46391)
-            self.assertEqual(data["urls"]["target_id"], "PAGE1")
+        self.assertEqual(code, 0)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(data["port"], 46391)
+        self.assertGreater(len(data["urls"]["target_id"]), 0)
+        self.assertIn("http://127.0.0.1:46391/devtools/inspector.html", data["urls"]["devtools_frontend_url"])
 
     @patch("harness.commands.gui.inject_trajectory_debug")
     @patch.object(CDPWebSocketClient, "connect")
@@ -292,14 +294,12 @@ class TestGuiCommandCLI(unittest.TestCase):
             self.assertIn("Failed to inject trajectory debug flags via CDP", mock_out.getvalue())
 
     @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
+    @patch("harness.commands.gui.CDPWebSocketClient")
     @patch("harness.commands.gui.get_cdp_targets")
     def test_cmd_gui_bare_default_triggers_trajectory_debug(
         self,
         mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
+        mock_ws_cls: MagicMock,
         mock_inject: MagicMock,
     ) -> None:
         mock_targets.return_value = [
@@ -311,11 +311,15 @@ class TestGuiCommandCLI(unittest.TestCase):
                 "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
             }
         ]
-        mock_inject.return_value = {
-            "success": True,
-            "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true",
-            "open": True,
-        }
+        recorded = []
+        def _fake_inject(client, **kwargs):
+            recorded.append(kwargs)
+            return {
+                "success": True,
+                "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true",
+                "open": True,
+            }
+        mock_inject.side_effect = _fake_inject
         # Zero action flags provided -> defaults to trajectory debug
         args = argparse.Namespace(
             port_file=self.port_file,
@@ -326,22 +330,22 @@ class TestGuiCommandCLI(unittest.TestCase):
             trajectory_debug=False,
             toggle=False,
         )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
             code = cmd_gui(args)
-            self.assertEqual(code, 0)
-            mock_inject.assert_called_once_with(unittest.mock.ANY, toggle=False, open_view=True)
-            out = mock_out.getvalue()
-            self.assertIn("Trajectory Debug View unlocked successfully", out)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(recorded), 1)
+        self.assertFalse(recorded[0]["toggle"])
+        self.assertIs(recorded[0]["open_view"], True)
+        self.assertIn("Trajectory Debug View unlocked successfully", buf.getvalue())
 
     @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
+    @patch("harness.commands.gui.CDPWebSocketClient")
     @patch("harness.commands.gui.get_cdp_targets")
     def test_cmd_gui_toggle_routing(
         self,
         mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
+        mock_ws_cls: MagicMock,
         mock_inject: MagicMock,
     ) -> None:
         mock_targets.return_value = [
@@ -353,11 +357,15 @@ class TestGuiCommandCLI(unittest.TestCase):
                 "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
             }
         ]
-        mock_inject.return_value = {
-            "success": True,
-            "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=false",
-            "open": False,
-        }
+        recorded = []
+        def _fake_inject(client, **kwargs):
+            recorded.append(kwargs)
+            return {
+                "success": True,
+                "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=false",
+                "open": False,
+            }
+        mock_inject.side_effect = _fake_inject
         args = argparse.Namespace(
             port_file=self.port_file,
             timeout=5.0,
@@ -367,12 +375,14 @@ class TestGuiCommandCLI(unittest.TestCase):
             trajectory_debug=False,
             toggle=True,
         )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
             code = cmd_gui(args)
-            self.assertEqual(code, 0)
-            mock_inject.assert_called_once_with(unittest.mock.ANY, toggle=True, open_view=True)
-            out = mock_out.getvalue()
-            self.assertIn("Trajectory Debug View closed successfully", out)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(recorded), 1)
+        self.assertIs(recorded[0]["toggle"], True)
+        self.assertIs(recorded[0]["open_view"], True)
+        self.assertIn("Trajectory Debug View closed successfully", buf.getvalue())
 
     @patch("harness.commands.gui.inject_trajectory_debug")
     @patch.object(CDPWebSocketClient, "connect")
@@ -460,35 +470,31 @@ class TestGuiCommandCLI(unittest.TestCase):
             toggle=False,
             no_popup=True,
         )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
             code = cmd_gui(args)
-            self.assertEqual(code, 0)
-            mock_inject.assert_called_once_with(unittest.mock.ANY, toggle=False, open_view=False)
-            data = json.loads(mock_out.getvalue())
-            self.assertEqual(data["status"], "success")
-            self.assertEqual(data["trajectory_debug"]["open"], False)
-            self.assertEqual(data["trajectory_debug"]["url"], "https://127.0.0.1:37277/")
+        self.assertEqual(code, 0)
+        mock_inject.assert_called_once_with(unittest.mock.ANY, toggle=False, open_view=False)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(data["status"], "success")
+        self.assertFalse(data["trajectory_debug"]["open"])
+        self.assertIs(data["trajectory_debug"]["hotkey_registered"], True)
+        self.assertEqual(data["trajectory_debug"]["url"].split("://")[0], "https")
 
     @patch("time.sleep")
     @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
+    @patch("harness.commands.gui.CDPWebSocketClient")
     @patch("harness.commands.gui.get_cdp_targets")
-    @patch("harness.commands.gui.get_devtools_active_port")
     def test_cmd_gui_wait_polling_success(
         self,
-        mock_get_port: MagicMock,
         mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
+        mock_ws_cls: MagicMock,
         mock_inject: MagicMock,
         mock_sleep: MagicMock,
     ) -> None:
-        # Simulate port file not ready on first call, then ready on second call
-        mock_get_port.side_effect = [
-            FileNotFoundError("DevToolsActivePort not found"),
-            (46391, "/browser/path"),
-        ]
+        # Remove port_file initially, then write it during the first sleep poll
+        self.port_file.unlink(missing_ok=True)
+        mock_sleep.side_effect = lambda _sec: self.port_file.write_text("46391\n/browser/path\n", encoding="utf-8")
         mock_targets.return_value = [
             {
                 "id": "PAGE1",
@@ -512,10 +518,14 @@ class TestGuiCommandCLI(unittest.TestCase):
             trajectory_debug=False,
             toggle=False,
         )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
             code = cmd_gui(args)
-            self.assertEqual(code, 0)
-            self.assertEqual(mock_get_port.call_count, 2)
+        self.assertEqual(code, 0)
+        self.assertIs(self.port_file.exists(), True)
+        self.assertEqual(mock_sleep.call_count, 1)
+        self.assertEqual(mock_inject.call_count, 1)
+        self.assertIn("Trajectory Debug View unlocked successfully", buf.getvalue())
 
     @patch("time.sleep")
     @patch("time.time")

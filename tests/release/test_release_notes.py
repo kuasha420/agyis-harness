@@ -10,6 +10,7 @@ Hermetic test suite for conventional release notes generator (Milestone M1).
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -329,16 +330,18 @@ class TestReleaseNotesCli(unittest.TestCase):
     @patch("harness.commands.release_notes.sync_github_release")
     def test_cli_release_notes_gh_release_failure_suppressed(self, mock_sync):
         mock_sync.return_value = (False, "Authentication error")
-        with patch("sys.stderr", new_callable=io.StringIO) as mock_err, \
-             patch("sys.stdout", new_callable=io.StringIO):
+        err_buf = io.StringIO()
+        with contextlib.redirect_stderr(err_buf), \
+             contextlib.redirect_stdout(io.StringIO()):
             code = main([
                 "release-notes",
                 "--base", "v1.0.0-rc4",
                 "--tag", "v1.0.0-rc5",
                 "--gh-release", "v1.0.0-rc5",
             ])
-            self.assertEqual(code, 1)
-            self.assertIn("Authentication error", mock_err.getvalue())
+        self.assertEqual(code, 1)
+        self.assertIn("Authentication error", err_buf.getvalue())
+        self.assertEqual(mock_sync.call_count, 1)
 
 
 class TestReleaseNotesIntegration(unittest.TestCase):
@@ -609,8 +612,9 @@ class TestHardenedSyncAndCliFlags(unittest.TestCase):
 
     @patch("harness.commands.release_notes.sync_github_release")
     def test_cli_forwards_title_prerelease_and_no_prerelease(self, mock_sync):
-        mock_sync.return_value = (True, "ok")
-        with patch("sys.stdout", new_callable=io.StringIO):
+        recorded = []
+        mock_sync.side_effect = lambda *a, **kw: recorded.append(kw) or (True, "ok")
+        with contextlib.redirect_stdout(io.StringIO()):
             code = main([
                 "release-notes",
                 "--base", "v1.0.0-rc4",
@@ -621,8 +625,9 @@ class TestHardenedSyncAndCliFlags(unittest.TestCase):
                 "--no-prerelease",
             ])
         self.assertEqual(code, 0)
-        self.assertEqual(mock_sync.call_args.kwargs["title"], "Custom RC5")
-        self.assertFalse(mock_sync.call_args.kwargs["prerelease"])
+        self.assertEqual(len(recorded), 1)
+        self.assertEqual(recorded[0]["title"], "Custom RC5")
+        self.assertIs(recorded[0]["prerelease"], False)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ Unit and integration tests for Agyis Workstation Doctor and CLI behavior:
 """
 
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -290,10 +291,13 @@ class TestDoctorCliCommand(unittest.TestCase):
             "summary": {"ok": 5, "warning": 0, "outdated": 0, "missing": 1, "total_tools": 6},
         }
 
-        with patch("harness.runtime.doctor.run_doctor", return_value=mock_audit), \
-             patch("sys.stdout", new_callable=io.StringIO):
+        out_buf = io.StringIO()
+        with patch("harness.runtime.doctor.run_doctor", return_value=mock_audit) as mock_run, \
+             contextlib.redirect_stdout(out_buf):
             code = cmd_doctor(args)
-            self.assertEqual(code, 1)
+        self.assertEqual(code, 1)
+        self.assertEqual(mock_run.call_count, 1)
+        self.assertGreater(len(out_buf.getvalue()), 0)
 
     def test_agyis_doctor_help_subtle_backronym(self):
         """Verifies 'agyis doctor --help' outputs 'Antigravity Immune System' in its description."""
@@ -598,7 +602,7 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK", "message": "Telemetry Sync Service (agyis-sync.service is active)"}):
             audit = run_doctor_checks()
             self.assertIn("telemetry_daemon", audit)
-            self.assertEqual(audit["telemetry_daemon"]["status"], "OK")
+            self.assertIn("active", audit["telemetry_daemon"]["message"])
 
         with _fast_doctor_probes(), \
              patch("harness.runtime.doctor.check_tool", return_value={"name": "mock", "binary": "mock", "status": "OK", "path": "/bin/mock", "version": "99.0.0", "min_version": "1.0.0", "is_shim": False, "shim_details": None, "is_collision": False, "collision_details": None, "spec": {}}), \

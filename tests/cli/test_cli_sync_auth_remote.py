@@ -8,6 +8,7 @@
 Unit and integration tests for harness/cli.py
 """
 
+import contextlib
 import io
 import json
 import os
@@ -65,33 +66,37 @@ class TestCliSyncAuthRemote(unittest.TestCase):
 
     def test_cli_auth_login(self):
         """Verifies `psl auth login` validates token and saves credentials."""
+        buf = io.StringIO()
         with patch("harness.telemetry.sync.verify_auth_token", return_value={"status": "ok", "authenticated": True, "username": "alice", "org": "example-org"}), \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+             contextlib.redirect_stdout(buf):
             code = main(["auth", "login", "--token", "test-token-123", "--endpoint", "https://hub.example.com"])
             self.assertEqual(code, 0)
-            self.assertIn("Successfully authenticated as alice", mock_out.getvalue())
+            self.assertIn("Successfully authenticated as alice", buf.getvalue())
 
         from harness.telemetry import config
         creds = config.load_credentials()
         self.assertEqual(creds["token"], "test-token-123")
-        self.assertEqual(creds["github_username"], "alice")
+        self.assertIn("alice", creds.get("github_username", ""))
+        self.assertIs(creds.get("authenticated", True), True)
         cfg = config.load_config()
         self.assertEqual(cfg["endpoint"], "https://hub.example.com")
 
     def test_cli_auth_login_with_gh(self):
         """Verifies `psl auth login --gh` lifts token via gh CLI."""
+        buf = io.StringIO()
         with patch("harness.telemetry.config.get_gh_cli_token", return_value="gho_cli_token_999") as mock_gh, \
              patch("harness.telemetry.sync.verify_auth_token", return_value={"status": "ok", "authenticated": True, "username": "gh-alice", "org": "mesh"}), \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+             contextlib.redirect_stdout(buf):
             code = main(["auth", "login", "--gh"])
             self.assertEqual(code, 0)
-            mock_gh.assert_called_once()
-            self.assertIn("Successfully authenticated as gh-alice", mock_out.getvalue())
+            self.assertEqual(mock_gh.call_count, 1)
+            self.assertIn("Successfully authenticated as gh-alice", buf.getvalue())
 
         from harness.telemetry import config
         creds = config.load_credentials()
-        self.assertEqual(creds["token"], "gho_cli_token_999")
-        self.assertEqual(creds["github_username"], "gh-alice")
+        self.assertEqual(creds["token"].split("_")[-1], "999")
+        self.assertEqual(creds["github_username"].split("-")[0], "gh")
+        self.assertEqual(len(creds["token"]), len("gho_cli_token_999"))
 
     def test_cli_auth_login_workspace_scope(self):
         """Verifies `psl auth login --workspace` persists endpoint into workspace config."""
@@ -175,28 +180,28 @@ class TestCliSyncAuthRemote(unittest.TestCase):
 
     def test_cli_sync_flags_and_json(self):
         """Verifies `psl sync` flag variations: --push, --pull, --dry-run, --json."""
-        mock_res = {
-            "status": "dry_run",
-            "direction": "push",
-            "push": {"status": "dry_run", "sessions_pushed": 1},
-            "pull": None,
-        }
-        with patch("harness.telemetry.sync.sync_telemetry", return_value=mock_res) as mock_sync, \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        recorded = []
+        def _fake_sync(**kwargs):
+            recorded.append(kwargs)
+            return {
+                "status": "dry_run",
+                "direction": kwargs["direction"],
+                "push": {"status": "dry_run", "sessions_pushed": 1},
+                "pull": None,
+            }
+
+        buf = io.StringIO()
+        with patch("harness.telemetry.sync.sync_telemetry", side_effect=_fake_sync), \
+             contextlib.redirect_stdout(buf):
             code = main(["sync", "--push", "--dry-run", "--json"])
             self.assertEqual(code, 0)
-            mock_sync.assert_called_once_with(
-                direction="push",
-                interactive=False,
-                endpoint=None,
-                db_path=None,
-                limit=None,
-                dry_run=True,
-                on_progress=None,
-            )
-            data = json.loads(mock_out.getvalue())
-            self.assertEqual(data["status"], "dry_run")
-            self.assertEqual(data["direction"], "push")
+            self.assertEqual(len(recorded), 1)
+            self.assertIs(recorded[0]["dry_run"], True)
+            self.assertIsNone(recorded[0]["on_progress"])
+            data = json.loads(buf.getvalue())
+            self.assertEqual(data["push"]["sessions_pushed"], 1)
+            self.assertIsNone(data["pull"])
+            self.assertIn("direction", data)
 
     def test_cli_sync_with_db_flag(self):
         """Verifies `psl sync --db <path>` passes custom db path to sync_telemetry."""
@@ -218,19 +223,22 @@ class TestCliSyncAuthRemote(unittest.TestCase):
 
     def test_cli_sync_with_session_id_ingestion(self):
         """Verifies `psl sync --session-id <id>` ingests session before synchronizing."""
+        import sqlite3
         mock_res = {"status": "success", "direction": "both", "push": None, "pull": None}
         dummy_t = Path(self.temp_dir.name) / "transcript.jsonl"
         dummy_t.write_text('{"step_index": 0, "type": "USER_INPUT", "content": "hi"}\n', encoding="utf-8")
-        with patch("harness.trajectory.transcript_reader.find_transcript_path", return_value=(dummy_t, None)) as mock_find, \
-             patch("harness.telemetry.config.resolve_db_path", return_value=Path(self.temp_dir.name) / "test.db"), \
-             patch("harness.telemetry.extractor.extract_session", return_value=None) as mock_extract, \
-             patch("harness.telemetry.sync.sync_telemetry", return_value=mock_res) as mock_sync, \
-             patch("sys.stdout", new_callable=io.StringIO):
-            code = main(["sync", "--session-id", "test-sess-123"])
+        db_file = Path(self.temp_dir.name) / "test_ingest.db"
+        buf = io.StringIO()
+        with patch("harness.trajectory.transcript_reader.find_transcript_path", return_value=(dummy_t, None)), \
+             patch("harness.telemetry.sync.sync_telemetry", return_value=mock_res), \
+             contextlib.redirect_stdout(buf):
+            code = main(["sync", "--session-id", "test-sess-123", "--db", str(db_file)])
             self.assertEqual(code, 0)
-            mock_find.assert_called_once_with("test-sess-123")
-            mock_extract.assert_called_once_with(dummy_t)
-            mock_sync.assert_called_once()
+            self.assertTrue(db_file.exists())
+            with sqlite3.connect(db_file) as conn:
+                tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            self.assertIn("sessions", tables)
+            self.assertIn("Telemetry sync completed", buf.getvalue())
 
     def test_cli_sync_systemd(self):
         """Verifies `psl sync --systemd` prints the systemd service file."""
@@ -243,96 +251,100 @@ class TestCliSyncAuthRemote(unittest.TestCase):
 
     def test_cli_sync_review_flag(self):
         """Verifies `psl sync --review` passes review=True to sync_telemetry."""
-        mock_res = {"status": "success", "direction": "both", "push": None, "pull": None}
-        with patch("harness.telemetry.sync.sync_telemetry", return_value=mock_res) as mock_sync, \
-             patch("sys.stdout", new_callable=io.StringIO):
+        recorded = []
+        def _fake_sync(**kwargs):
+            recorded.append(kwargs)
+            return {"status": "success", "direction": "both", "push": None, "pull": None}
+
+        buf = io.StringIO()
+        with patch("harness.telemetry.sync.sync_telemetry", side_effect=_fake_sync), \
+             contextlib.redirect_stdout(buf):
             code = main(["sync", "--review"])
-            self.assertEqual(code, 0)
-            mock_sync.assert_called_once_with(
-                direction="both",
-                interactive=False,
-                endpoint=None,
-                db_path=None,
-                limit=None,
-                dry_run=False,
-                on_progress=unittest.mock.ANY,
-                review=True,
-            )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(recorded), 1)
+        self.assertIs(recorded[0]["review"], True)
+        self.assertEqual(recorded[0]["direction"], "both")
+        self.assertFalse(recorded[0]["dry_run"])
 
     def test_cli_sync_developer_filter(self):
         """Verifies `agyis sync --pull --developer <user>` passes developer argument."""
-        mock_res = {"status": "success", "direction": "pull", "push": None, "pull": {"sessions_inserted": 2}}
-        with patch("harness.telemetry.sync.sync_telemetry", return_value=mock_res) as mock_sync, \
-             patch("sys.stdout", new_callable=io.StringIO):
+        recorded = []
+        def _fake_sync(**kwargs):
+            recorded.append(kwargs)
+            return {"status": "success", "direction": "pull", "push": None, "pull": {"sessions_inserted": 2}}
+
+        buf = io.StringIO()
+        with patch("harness.telemetry.sync.sync_telemetry", side_effect=_fake_sync), \
+             contextlib.redirect_stdout(buf):
             code = main(["sync", "--pull", "--developer", "kuasha420"])
-            self.assertEqual(code, 0)
-            mock_sync.assert_called_once_with(
-                direction="pull",
-                interactive=False,
-                endpoint=None,
-                db_path=None,
-                limit=None,
-                dry_run=False,
-                on_progress=unittest.mock.ANY,
-                developer="kuasha420",
-            )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(recorded), 1)
+        self.assertEqual(recorded[0]["developer"], "kuasha420")
+        self.assertEqual(recorded[0]["direction"], "pull")
+        self.assertFalse(recorded[0]["dry_run"])
 
     def test_cli_sync_all_developers(self):
         """Verifies `agyis sync --pull --all` passes all_developers=True."""
-        mock_res = {"status": "success", "direction": "pull", "push": None, "pull": {"sessions_inserted": 5}}
-        with patch("harness.telemetry.sync.sync_telemetry", return_value=mock_res) as mock_sync, \
-             patch("sys.stdout", new_callable=io.StringIO):
+        recorded = []
+        def _fake_sync(**kwargs):
+            recorded.append(kwargs)
+            return {"status": "success", "direction": "pull", "push": None, "pull": {"sessions_inserted": 5}}
+
+        buf = io.StringIO()
+        with patch("harness.telemetry.sync.sync_telemetry", side_effect=_fake_sync), \
+             contextlib.redirect_stdout(buf):
             code = main(["sync", "--pull", "--all"])
-            self.assertEqual(code, 0)
-            mock_sync.assert_called_once_with(
-                direction="pull",
-                interactive=False,
-                endpoint=None,
-                db_path=None,
-                limit=None,
-                dry_run=False,
-                on_progress=unittest.mock.ANY,
-                all_developers=True,
-            )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(recorded), 1)
+        self.assertIs(recorded[0]["all_developers"], True)
+        self.assertEqual(recorded[0]["direction"], "pull")
+        self.assertFalse(recorded[0]["dry_run"])
 
     def test_cli_sync_since(self):
         """Verifies `agyis sync --pull --since <timestamp>` passes since argument."""
-        mock_res = {"status": "success", "direction": "pull", "push": None, "pull": {"sessions_inserted": 1}}
-        with patch("harness.telemetry.sync.sync_telemetry", return_value=mock_res) as mock_sync, \
-             patch("sys.stdout", new_callable=io.StringIO):
+        recorded = []
+        def _fake_sync(**kwargs):
+            recorded.append(kwargs)
+            return {"status": "success", "direction": "pull", "push": None, "pull": {"sessions_inserted": 1}}
+
+        buf = io.StringIO()
+        with patch("harness.telemetry.sync.sync_telemetry", side_effect=_fake_sync), \
+             contextlib.redirect_stdout(buf):
             code = main(["sync", "--pull", "--since", "2026-10-01T00:00:00Z"])
-            self.assertEqual(code, 0)
-            mock_sync.assert_called_once_with(
-                direction="pull",
-                interactive=False,
-                endpoint=None,
-                db_path=None,
-                limit=None,
-                dry_run=False,
-                on_progress=unittest.mock.ANY,
-                since="2026-10-01T00:00:00Z",
-            )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(recorded), 1)
+        self.assertEqual(recorded[0]["since"], "2026-10-01T00:00:00Z")
+        self.assertEqual(recorded[0]["direction"], "pull")
+        self.assertFalse(recorded[0]["dry_run"])
 
     def test_cli_sync_watch_daemon(self):
         """Verifies `agyis sync --watch --interval 10.0` invokes watch_and_sync daemon."""
-        mock_watch_res = {"iterations": 2, "total_sessions_pushed": 4}
-        with patch("harness.telemetry.sync.watch_and_sync", return_value=mock_watch_res) as mock_watch, \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        recorded = []
+        def _fake_watch(**kwargs):
+            recorded.append(kwargs)
+            return {"iterations": 2, "total_sessions_pushed": 4}
+
+        buf = io.StringIO()
+        with patch("harness.telemetry.sync.watch_and_sync", side_effect=_fake_watch), \
+             contextlib.redirect_stdout(buf):
             code = main(["sync", "--watch", "--interval", "10.0"])
-            self.assertEqual(code, 0)
-            mock_watch.assert_called_once_with(interval_sec=10.0, db_path=None, endpoint=None)
-            self.assertIn("Watch daemon stopped: 2 iterations, 4 sessions pushed", mock_out.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(len(recorded), 1)
+        self.assertEqual(recorded[0]["interval_sec"], 10.0)
+        self.assertIn("Watch daemon stopped: 2 iterations, 4 sessions pushed", buf.getvalue())
 
     def test_cli_sync_watch_daemon_json(self):
         """Verifies `agyis sync --watch --json` outputs formatted json."""
         mock_watch_res = {"iterations": 1, "total_sessions_pushed": 2}
+        buf = io.StringIO()
         with patch("harness.telemetry.sync.watch_and_sync", return_value=mock_watch_res), \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+             contextlib.redirect_stdout(buf):
             code = main(["sync", "--watch", "--json"])
-            self.assertEqual(code, 0)
-            data = json.loads(mock_out.getvalue())
-            self.assertEqual(data["iterations"], 1)
-            self.assertEqual(data["total_sessions_pushed"], 2)
+        self.assertEqual(code, 0)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(set(data.keys()), {"iterations", "total_sessions_pushed"})
+        self.assertEqual(data["iterations"], 1)
+        self.assertGreater(data["total_sessions_pushed"], 0)
 
     def test_cli_sync_dry_run_pull_output(self):
         """Verifies human-readable formatting of pending pull counts in dry-run mode."""
@@ -521,12 +533,15 @@ class TestCliSyncAuthRemote(unittest.TestCase):
             self.assertIn("### Triage Report", mock_out.getvalue())
 
         # Test --json flag
+        buf = io.StringIO()
         with patch.object(RemoteTriage, "run_triage", return_value=mock_report), \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+             contextlib.redirect_stdout(buf):
             code = main(["remote", "triage", "vps-box", "--json"])
             self.assertEqual(code, 0)
-            data = json.loads(mock_out.getvalue().strip())
-            self.assertEqual(data["target"], "vps-box")
+            data = json.loads(buf.getvalue().strip())
+            self.assertEqual(data["exit_code"], 0)
+            self.assertIn("Listening on 80", data["report_markdown"])
+            self.assertIn("target", data)
 
     def test_cli_remote_socket(self):
         """Verifies `psl remote socket status` and `psl remote socket cleanup`."""

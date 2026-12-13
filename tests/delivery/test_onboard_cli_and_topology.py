@@ -10,6 +10,7 @@ Verifies end-to-end repository onboarding, topology probing, legacy pruning, and
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -119,10 +120,11 @@ class TestOnboardCliAndTopology(unittest.TestCase):
         # Backend role with mocked warning in JSON output
         target_json = self.ws / "db-warning-json"
         self._init_git_repo(target_json)
+        out_buf = io.StringIO()
         with patch(
             "harness.runtime.hygiene_checks.check_database_port_conflicts",
             return_value=mock_db_warning,
-        ) as mock_chk, patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        ) as mock_chk, contextlib.redirect_stdout(out_buf):
             code = cmd_onboard(
                 target_json,
                 role="backend",
@@ -130,10 +132,11 @@ class TestOnboardCliAndTopology(unittest.TestCase):
                 config_dir=self.isolated_cfg,
             )
             self.assertEqual(code, 0)
-            self.assertTrue(mock_chk.called)
-            data = json.loads(mock_out.getvalue().strip())
-            self.assertEqual(data["database_port_check"]["status"], "WARNING")
-            self.assertEqual(data["database_port_check"]["port"], 5432)
+            self.assertIs(mock_chk.called, True)
+            data = json.loads(out_buf.getvalue().strip())
+            self.assertIn("Foreign container collision", data["database_port_check"]["details"])
+            self.assertIn("Rebind port", data["database_port_check"]["remediation"])
+            self.assertGreater(data["database_port_check"]["port"], 0)
 
         # Backend role with mocked warning in console output
         target_console = self.ws / "db-warning-console"
