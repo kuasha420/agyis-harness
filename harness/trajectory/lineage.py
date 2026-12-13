@@ -132,21 +132,34 @@ def _query_summaries_db_lineage(
 
             conn = open_readonly_sqlite(db_path, timeout=eff_timeout)
             cols = {r[1] for r in conn.execute("PRAGMA table_info(conversation_summaries)").fetchall()}
-            if "conversation_id" not in cols or "parent_conversation_id" not in cols:
-                continue
-            agent_expr = "agent_name" if "agent_name" in cols else "NULL"
-            depth_expr = "nesting_depth" if "nesting_depth" in cols else "NULL"
-            row = conn.execute(
-                f"SELECT parent_conversation_id, {agent_expr}, {depth_expr} "
-                "FROM conversation_summaries WHERE conversation_id = ?",
-                (cid,),
-            ).fetchone()
-            if row:
-                parent_cid = str(row[0]).strip() if row[0] and str(row[0]).strip() else None
-                agent_name = str(row[1]).strip() if row[1] and str(row[1]).strip() else None
-                depth = int(row[2]) if row[2] is not None else (1 if parent_cid else 0)
-                if parent_cid is not None or agent_name is not None or depth > 0:
-                    return parent_cid, agent_name, depth
+            parent_cid: Optional[str] = None
+            agent_name: Optional[str] = None
+            depth = 0
+            if "conversation_id" in cols and "parent_conversation_id" in cols:
+                agent_expr = "agent_name" if "agent_name" in cols else "NULL"
+                depth_expr = "nesting_depth" if "nesting_depth" in cols else "NULL"
+                row = conn.execute(
+                    f"SELECT parent_conversation_id, {agent_expr}, {depth_expr} "
+                    "FROM conversation_summaries WHERE conversation_id = ?",
+                    (cid,),
+                ).fetchone()
+                if row:
+                    parent_cid = str(row[0]).strip() if row[0] and str(row[0]).strip() else None
+                    agent_name = str(row[1]).strip() if row[1] and str(row[1]).strip() else None
+                    depth = int(row[2]) if row[2] is not None else (1 if parent_cid else 0)
+            if parent_cid is None:
+                cp_cols = {r[1] for r in conn.execute("PRAGMA table_info(conversation_parents)").fetchall()}
+                if "conversation_id" in cp_cols and "parent_id" in cp_cols:
+                    cp_row = conn.execute(
+                        "SELECT parent_id FROM conversation_parents WHERE conversation_id = ?",
+                        (cid,),
+                    ).fetchone()
+                    if cp_row and cp_row[0] and str(cp_row[0]).strip():
+                        parent_cid = str(cp_row[0]).strip()
+                        if depth <= 0:
+                            depth = 1
+            if parent_cid is not None or agent_name is not None or depth > 0:
+                return parent_cid, agent_name, depth
         except (sqlite3.Error, OSError, ValueError, TypeError):
             continue
         finally:

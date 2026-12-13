@@ -453,11 +453,15 @@ def update_richer_existing_metadata(
     cur.execute(
         "SELECT origin_machine, client_surface, model, model_slug, model_display_name, "
         "max_context_tokens, total_input_tokens, total_cache_read_tokens, "
-        "total_output_tokens, total_thought_tokens, peak_context_tokens "
+        "total_output_tokens, total_thought_tokens, peak_context_tokens, "
+        "parent_conversation_id, is_subagent, nesting_depth "
         "FROM sessions WHERE session_id = ?",
         (s_id,),
     )
-    ex_m, ex_s, ex_mod, ex_sl, ex_dn, ex_mc, ex_in, ex_ca, ex_ou, ex_th, ex_pk = cur.fetchone()
+    ex_m, ex_s, ex_mod, ex_sl, ex_dn, ex_mc, ex_in, ex_ca, ex_ou, ex_th, ex_pk, ex_parent, ex_sub, ex_depth = cur.fetchone()
+    inc_parent = s_row.get("parent_conversation_id")
+    inc_sub = int(s_row.get("is_subagent") or 0)
+    inc_depth = int(s_row.get("nesting_depth") or 0)
     meta_changed = (
         (ex_m is None and s_row.get("origin_machine") is not None)
         or (ex_s is None and s_row.get("client_surface") is not None)
@@ -465,6 +469,9 @@ def update_richer_existing_metadata(
         or (ex_sl is None and s_row.get("model_slug") is not None)
         or (ex_dn is None and s_row.get("model_display_name") is not None)
         or (ex_mc is None and s_row.get("max_context_tokens") is not None)
+        or (ex_parent is None and inc_parent is not None)
+        or (inc_sub > int(ex_sub or 0))
+        or (inc_depth > int(ex_depth or 0))
         or any(
             inc_v is not None and (ex_v is None or inc_v > ex_v)
             for ex_v, inc_v in (
@@ -486,6 +493,9 @@ def update_richer_existing_metadata(
             model_slug = COALESCE(model_slug, ?),
             model_display_name = COALESCE(model_display_name, ?),
             max_context_tokens = COALESCE(max_context_tokens, ?),
+            parent_conversation_id = COALESCE(parent_conversation_id, ?),
+            is_subagent = MAX(COALESCE(is_subagent, 0), COALESCE(?, 0)),
+            nesting_depth = MAX(COALESCE(nesting_depth, 0), COALESCE(?, 0)),
             total_input_tokens = CASE
                 WHEN ? IS NOT NULL AND (total_input_tokens IS NULL OR ? > total_input_tokens)
                 THEN ? ELSE total_input_tokens END,
@@ -511,6 +521,9 @@ def update_richer_existing_metadata(
             s_row.get("model_slug"),
             s_row.get("model_display_name"),
             s_row.get("max_context_tokens"),
+            inc_parent,
+            inc_sub,
+            inc_depth,
             s_row.get("total_input_tokens"), s_row.get("total_input_tokens"), s_row.get("total_input_tokens"),
             s_row.get("total_cache_read_tokens"), s_row.get("total_cache_read_tokens"), s_row.get("total_cache_read_tokens"),
             s_row.get("total_output_tokens"), s_row.get("total_output_tokens"), s_row.get("total_output_tokens"),

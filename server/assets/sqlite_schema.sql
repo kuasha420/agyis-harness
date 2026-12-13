@@ -25,7 +25,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     total_output_tokens INTEGER,
     total_thought_tokens INTEGER,
     peak_context_tokens INTEGER,
-    server_seq INTEGER
+    server_seq INTEGER,
+    parent_conversation_id TEXT,
+    is_subagent INTEGER DEFAULT 0,
+    nesting_depth INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS steps (

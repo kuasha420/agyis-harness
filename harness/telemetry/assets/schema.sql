@@ -26,7 +26,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     total_thought_tokens INTEGER,
     peak_context_tokens INTEGER,
     server_seq INTEGER,
-    local_dirty INTEGER DEFAULT 1
+    local_dirty INTEGER DEFAULT 1,
+    parent_conversation_id TEXT,
+    is_subagent INTEGER DEFAULT 0,
+    nesting_depth INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS sync_watermarks (

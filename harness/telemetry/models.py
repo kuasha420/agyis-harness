@@ -166,7 +166,7 @@ def _is_legacy_placeholder(text: str) -> bool:
 
 def _refine_variant_suffix(base_canonical: str, text: str) -> str:
     lower = text.lower()
-    if base_canonical in ("gemini-3.7", "gemini-3.6", "gemini-3.5", "gemini-3.1", "gemini-3", "gemini-2.5"):
+    if base_canonical in ("gemini-4", "gemini-3.7", "gemini-3.6", "gemini-3.5", "gemini-3.1", "gemini-3", "gemini-2.5"):
         if "flash" in lower:
             return f"{base_canonical}-flash"
         if "pro" in lower:

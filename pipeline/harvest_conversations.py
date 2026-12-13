@@ -51,6 +51,7 @@ from harness.telemetry.extractor import (
 )
 from harness.telemetry.models import normalize_model, normalize_utc_iso
 from harness.telemetry.sibling_db import read_sibling_gen_metadata
+from harness.trajectory.lineage import read_conversation_lineage
 from harness.trajectory.protobuf import extract_tool_from_protobuf
 
 
@@ -264,6 +265,9 @@ def extract_conversation_db(
     if not model_display_name and model_detected != "Unknown" and (" " in model_detected or "(" in model_detected):
         model_display_name = model_detected
 
+    parent_cid, _agent_name, depth = read_conversation_lineage(session_id, db_dir=db_path.parent)
+    is_subagent = 1 if (parent_cid or depth > 0) else 0
+
     meta_start_time = normalize_utc_iso(meta_start_time)
     base_meta = {
         "origin_machine": resolve_machine_id(workspace_detected or None),
@@ -277,6 +281,9 @@ def extract_conversation_db(
         "total_output_tokens": gen_meta.get("total_output_tokens"),
         "total_thought_tokens": gen_meta.get("total_thought_tokens"),
         "peak_context_tokens": gen_meta.get("peak_context_tokens"),
+        "parent_conversation_id": parent_cid,
+        "is_subagent": is_subagent,
+        "nesting_depth": depth,
     }
 
     if not raw_steps:

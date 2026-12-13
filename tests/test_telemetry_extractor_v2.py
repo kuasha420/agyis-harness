@@ -299,6 +299,74 @@ class TestTurnFailurePreservationV2(unittest.TestCase):
         _, _, _, interv_rows = res
         self.assertEqual(len(interv_rows), 4)
 
+        # Verify update_richer_existing_metadata enriches missing lineage without clobbering existing parent
+        import sqlite3
+        from harness.telemetry.extractor import ensure_telemetry_schema, upsert_session_telemetry
+
+        dbp = self.root / "richer_meta.db"
+        conn = sqlite3.connect(dbp)
+        ensure_telemetry_schema(conn)
+        upsert_session_telemetry(
+            conn,
+            {
+                "session_id": "rich-meta-1",
+                "total_steps": 10,
+                "model": "gemini-4-pro",
+                "source_kind": "transcript_full",
+                "remote_synced_at": "2026-12-01T00:00:00Z",
+                "local_dirty": 0,
+                "parent_conversation_id": None,
+                "is_subagent": 0,
+                "nesting_depth": 0,
+            },
+            [], [], [],
+        )
+        conn.execute("UPDATE sessions SET local_dirty = 0 WHERE session_id = 'rich-meta-1'")
+        conn.commit()
+        upsert_session_telemetry(
+            conn,
+            {
+                "session_id": "rich-meta-1",
+                "total_steps": 5,
+                "model": "gemini-4-pro",
+                "source_kind": "sqlite_db",
+                "parent_conversation_id": "root-rich",
+                "is_subagent": 1,
+                "nesting_depth": 2,
+            },
+            [], [], [],
+        )
+        self.assertEqual(
+            conn.execute(
+                "SELECT parent_conversation_id, is_subagent, nesting_depth, local_dirty "
+                "FROM sessions WHERE session_id = 'rich-meta-1'"
+            ).fetchone(),
+            ("root-rich", 1, 2, 1),
+        )
+        conn.execute("UPDATE sessions SET local_dirty = 0 WHERE session_id = 'rich-meta-1'")
+        conn.commit()
+        upsert_session_telemetry(
+            conn,
+            {
+                "session_id": "rich-meta-1",
+                "total_steps": 5,
+                "model": "gemini-4-pro",
+                "source_kind": "sqlite_db",
+                "parent_conversation_id": "other-root",
+                "is_subagent": 0,
+                "nesting_depth": 1,
+            },
+            [], [], [],
+        )
+        self.assertEqual(
+            conn.execute(
+                "SELECT parent_conversation_id, is_subagent, nesting_depth, local_dirty "
+                "FROM sessions WHERE session_id = 'rich-meta-1'"
+            ).fetchone(),
+            ("root-rich", 1, 2, 0),
+        )
+        conn.close()
+
         self.assertEqual(interv_rows[0]["preceding_tool_failed"], 1)
         self.assertEqual(interv_rows[0]["preceding_tool_name"], "run_command")
         self.assertEqual(interv_rows[0]["intervention_type"], "ERROR_RECOVERY")

@@ -34,6 +34,7 @@ from harness.telemetry.models import (
 )
 from harness.telemetry.schema import SCHEMA_SQL, ensure_sync_columns
 from harness.telemetry.sibling_db import find_sibling_conversation_db, read_sibling_gen_metadata
+from harness.trajectory.lineage import read_conversation_lineage
 
 
 _RE_BOOST_CMD = re.compile(r"(?:^|\s)/boost(?:\s|$|:)", re.IGNORECASE)
@@ -330,17 +331,21 @@ _SESSION_COLS = (
     "model_slug", "model_display_name", "max_context_tokens",
     "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
     "total_thought_tokens", "peak_context_tokens", "server_seq", "local_dirty",
+    "parent_conversation_id", "is_subagent", "nesting_depth",
 )
 _SESSION_DEFAULTS = {
     "has_errors": 0, "tool_call_count": 0, "tool_error_count": 0,
     "intervention_count": 0, "origin_developer": "local", "local_dirty": 1,
+    "is_subagent": 0, "nesting_depth": 0,
 }
 _COALESCE_COLS = {
     "origin_machine", "client_surface", "source_kind",
     "model_slug", "model_display_name", "max_context_tokens",
     "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
     "total_thought_tokens", "peak_context_tokens", "server_seq",
+    "parent_conversation_id",
 }
+_MAX_INT_COLS = {"is_subagent", "nesting_depth"}
 
 
 def upsert_session_telemetry(
@@ -358,7 +363,7 @@ def upsert_session_telemetry(
 
     cur.execute("PRAGMA table_info(sessions)")
     existing_cols = {r[1] for r in cur.fetchall()}
-    if "local_dirty" not in existing_cols:
+    if not {"local_dirty", "parent_conversation_id", "is_subagent", "nesting_depth"}.issubset(existing_cols):
         ensure_sync_columns(conn)
 
     if _apply_existing_session_merge(cur, conn, s_id, s_row, commit):
@@ -377,6 +382,8 @@ def upsert_session_telemetry(
             )
         elif c in _COALESCE_COLS:
             update_parts.append(f"{c}=COALESCE(excluded.{c}, sessions.{c})")
+        elif c in _MAX_INT_COLS:
+            update_parts.append(f"{c}=MAX(COALESCE(sessions.{c}, 0), COALESCE(excluded.{c}, 0))")
         else:
             update_parts.append(f"{c}=excluded.{c}")
     cur.execute(
@@ -406,6 +413,7 @@ def _collect_steps_telemetry(
     workspace_detected = ""
     tool_calls_extracted: List[Dict[str, Any]] = []
     interventions_extracted: List[Dict[str, Any]] = []
+    seen_intervention_steps: set[int] = set()
     has_errors, tool_error_count = False, 0
     res_by_idx = {
         s["int_idx"]: s["res_meta"]
@@ -446,7 +454,8 @@ def _collect_steps_telemetry(
 
         if s_idx > 0 and (s_type == "USER_INPUT" or source == "USER_EXPLICIT"):
             clean_prompt = s["clean_prompt"]
-            if clean_prompt:
+            if clean_prompt and s_idx not in seen_intervention_steps:
+                seen_intervention_steps.add(s_idx)
                 interventions_extracted.append({
                     "session_id": session_id, "step_index": s_idx,
                     "created_at": s["created_at_iso"],
@@ -540,6 +549,17 @@ def extract_session(
         for s in steps
     ]
 
+    if (
+        len(transcript_path.parts) >= 4
+        and transcript_path.parent.name == "logs"
+        and transcript_path.parent.parent.name == ".system_generated"
+    ):
+        derived_brain_dir = transcript_path.parents[3]
+    else:
+        derived_brain_dir = transcript_path.parent.parent
+    parent_cid, _agent_name, depth = read_conversation_lineage(session_id, brain_dir=derived_brain_dir)
+    is_subagent = 1 if (parent_cid or depth > 0) else 0
+
     source_kind = "transcript_full" if transcript_path.name == "transcript_full.jsonl" else "transcript"
     session_row = {
         "session_id": session_id, "start_time": start_time, "end_time": end_time,
@@ -560,6 +580,9 @@ def extract_session(
         "total_thought_tokens": total_thought,
         "peak_context_tokens": peak_ctx,
         "local_dirty": 1,
+        "parent_conversation_id": parent_cid,
+        "is_subagent": is_subagent,
+        "nesting_depth": depth,
     }
     return session_row, step_rows, tool_calls_extracted, interventions_extracted
 
