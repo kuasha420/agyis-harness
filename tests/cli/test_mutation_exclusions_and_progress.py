@@ -125,7 +125,7 @@ class TestMergeHeadAwareness(unittest.TestCase):
             self.assertTrue(is_merge_in_progress(repo))
 
             err_buf = io.StringIO()
-            with patch("sys.stderr", err_buf):
+            with patch.object(sys, "argv", ["agyis"]), patch("sys.stderr", err_buf):
                 res = run_micro_mutation(config=MutationConfig(repo_root=repo, staged=True))
             self.assertEqual(res.exit_code, 0)
             self.assertEqual(res.total_mutants, 0)

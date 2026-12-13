@@ -47,6 +47,8 @@ def _cmd_audit_certify(args: argparse.Namespace) -> int:
     if not skip_tests:
         start_t = time.perf_counter()
         test_cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+        if (cwd / "tests" / "__init__.py").is_file():
+            test_cmd.extend(["-t", "."])
         proc = subprocess.run(test_cmd, capture_output=True, text=True, cwd=str(cwd))
         elapsed = time.perf_counter() - start_t
         test_suite_result["command"] = "./agyis test"

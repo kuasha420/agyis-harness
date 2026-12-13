@@ -246,7 +246,7 @@ class TestAuditVerdict(unittest.TestCase):
             stdout = ""
             stderr = "Ran 42 tests in 0.100s\n\nOK\n"
 
-        with patch("subprocess.run", return_value=_FakeProc()), \
+        with patch("subprocess.run", return_value=_FakeProc()) as mock_run, \
              patch("harness.runtime.doctor.audit_environment", return_value={"summary": {"ok": 5, "missing": 0, "outdated": 0}}), \
              patch("sys.stdout", new=io.StringIO()) as ok_out:
             rc = cmd_audit(
@@ -264,6 +264,27 @@ class TestAuditVerdict(unittest.TestCase):
             self.assertEqual(cert_data["verdict"], "VICTORY CONFIRMED")
             self.assertEqual(cert_data["test_suite"]["total_tests"], 42)
             self.assertEqual(cert_data["aff_audit"]["status"], "PASS")
+            self.assertNotIn("-t", mock_run.call_args.args[0])
+
+        # 3b. when tests/__init__.py exists, certify passes -t . for recursive package discovery
+        (self.workspace / "tests").mkdir(exist_ok=True)
+        (self.workspace / "tests" / "__init__.py").write_text("", encoding="utf-8")
+        with patch("subprocess.run", return_value=_FakeProc()) as mock_run_pkg, \
+             patch("harness.runtime.doctor.audit_environment", return_value={"summary": {"ok": 5, "missing": 0, "outdated": 0}}), \
+             patch("sys.stdout", new=io.StringIO()):
+            rc_pkg = cmd_audit(
+                argparse.Namespace(
+                    stage="certify",
+                    task_id="CLI-TEST-002",
+                    verdict="VICTORY CONFIRMED",
+                    skip_tests=False,
+                    json=True,
+                    workspace=self.workspace,
+                )
+            )
+            self.assertEqual(rc_pkg, 0)
+            cmd_args = mock_run_pkg.call_args.args[0]
+            self.assertEqual(cmd_args[-2:], ["-t", "."])
 
         # 4. verdict query after valid certify -> returns 0
         with patch("sys.stdout", new=io.StringIO()):
