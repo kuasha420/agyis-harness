@@ -25,6 +25,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -32,6 +33,7 @@ from unittest.mock import patch
 import argparse
 from harness.cli import main
 from harness.commands.init import cmd_init
+from harness.delivery.surfaces import sync_surfaces_impl
 from harness.delivery.upgrade import parse_semver_version
 from harness.delivery import (
     DISTRIBUTABLE_ITEMS,
@@ -579,6 +581,9 @@ class TestPluginDelivery(unittest.TestCase):
         self.target_dir.mkdir(parents=True)
         for name in ("harness", "skills", "agents", "rules"):
             (self.target_dir / name).symlink_to(canary_dir)
+        canary_file = canary_dir / "keep_mcp.json"
+        canary_file.write_text('{"keep": true}', encoding="utf-8")
+        (self.target_dir / "mcp_config.json").symlink_to(canary_file)
         (self.target_dir / "dangling_stale").symlink_to(self.isolated_base / "missing_target")
 
         installer = PluginInstaller(
@@ -588,16 +593,78 @@ class TestPluginDelivery(unittest.TestCase):
             config_dir=self.config_dir,
             surfaces=self.surfaces,
         )
-        res = installer.install(mode=DeliveryMode.COPY)
+        res = installer.install(mode=DeliveryMode.COPY, all_surfaces=True)
         self.assertTrue(res.success)
         for name in ("harness", "skills", "rules"):
             dst = self.target_dir / name
             self.assertFalse(dst.is_symlink(), f"{name} symlink should be unlinked")
             self.assertTrue(dst.is_dir())
+        self.assertFalse((self.target_dir / "mcp_config.json").is_symlink())
+        self.assertTrue((self.target_dir / "mcp_config.json").is_file())
+        self.assertEqual(canary_file.read_text(encoding="utf-8"), '{"keep": true}')
         self.assertFalse((self.target_dir / "agents").is_symlink())
         self.assertFalse((self.target_dir / "agents").exists())
         self.assertFalse((self.target_dir / "dangling_stale").is_symlink())
         self.assertEqual((canary_dir / "keep.txt").read_text(encoding="utf-8"), "do not delete")
+
+        # Verify canonical mcp_config.json created with 0o600, tightened from 0o644, and untouched on dry_run
+        canonical_mcp = self.config_dir / "mcp_config.json"
+        self.assertTrue(canonical_mcp.is_file())
+        self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
+        os.chmod(canonical_mcp, 0o644)
+        sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=True)
+        self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o644)
+        sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=False)
+        self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
+
+        # Verify copy_distributable_tree handles missing mcp_config.json cleanly
+        from harness.delivery.copy_install import copy_distributable_tree
+        no_mcp_dir = self.isolated_base / "no_mcp_dst"
+        no_mcp_dir.mkdir(parents=True, exist_ok=True)
+        no_mcp_items = copy_distributable_tree(
+            REPO_ROOT,
+            no_mcp_dir,
+            lambda item: None if item == "mcp_config.json" else installer._find_distributable_item(item),
+            skip_harness_package=True,
+        )
+        self.assertNotIn("mcp_config.json", no_mcp_items)
+
+        # Verify SYMLINK mode fails cleanly on packaged wheel and creates root symlinks on source checkout
+        wheel_src = self.isolated_base / "wheel_pkg_src"
+        (wheel_src / "harness").mkdir(parents=True, exist_ok=True)
+        (wheel_src / "harness" / "plugin.json").write_text('{"name": "agyis-harness"}\n', encoding="utf-8")
+        wheel_inst = PluginInstaller(
+            source_dir=wheel_src,
+            default_target_dir=self.isolated_base / "wheel_sym_target",
+            config_dir=self.isolated_base / "wheel_sym_cfg",
+            surfaces=[self.isolated_base / "wheel_sym_surface"],
+            bin_dir=self.isolated_base / "wheel_sym_bin",
+            aux_bin_dirs=[],
+        )
+        wheel_sym_res = wheel_inst.install(mode=DeliveryMode.SYMLINK)
+        self.assertFalse(wheel_sym_res.success)
+        self.assertIn("use --copy", wheel_sym_res.message)
+
+        checkout_src = self.isolated_base / "checkout_sym_src"
+        for sub in ("gui", "hooks", "runtime", "skills", "rules"):
+            (checkout_src / "harness" / sub).mkdir(parents=True, exist_ok=True)
+        (checkout_src / "pyproject.toml").write_text('[project]\nname="agyis-harness"\n', encoding="utf-8")
+        (checkout_src / "plugin.json").write_text('{"name":"agyis-harness"}\n', encoding="utf-8")
+        (checkout_src / "harness" / "gui" / "mcp_config.json").write_text('{"mcpServers":{}}\n', encoding="utf-8")
+        (checkout_src / "harness" / "hooks" / "hooks.json").write_text('{"hooks":{}}\n', encoding="utf-8")
+        (checkout_src / "harness" / "runtime" / "matrix.json").write_text('{}\n', encoding="utf-8")
+        sym_inst = PluginInstaller(
+            source_dir=checkout_src,
+            default_target_dir=self.isolated_base / "checkout_sym_cfg" / "plugins" / "agyis-harness",
+            config_dir=self.isolated_base / "checkout_sym_cfg",
+            surfaces=[self.isolated_base / "checkout_sym_surface"],
+            bin_dir=self.isolated_base / "checkout_sym_bin",
+            aux_bin_dirs=[],
+        )
+        sym_res = sym_inst.install(mode=DeliveryMode.SYMLINK)
+        self.assertTrue(sym_res.success)
+        self.assertTrue((checkout_src / "mcp_config.json").is_symlink())
+        self.assertTrue((checkout_src / "hooks.json").is_symlink())
 
     def test_parse_semver_version_handles_rc_and_empty(self) -> None:
         """parse_semver_version parses pre-release tuples and returns None for empty strings."""

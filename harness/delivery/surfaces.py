@@ -348,6 +348,15 @@ def sync_surfaces_impl(
     canonical_mcp = cfg_root / "mcp_config.json"
     if not canonical_mcp.exists() and not dry_run:
         canonical_mcp.write_text("{\n  \"mcpServers\": {}\n}\n", encoding="utf-8")
+        try:
+            os.chmod(canonical_mcp, 0o600)
+        except OSError:
+            pass
+    elif canonical_mcp.exists() and not canonical_mcp.is_symlink() and not dry_run:
+        try:
+            os.chmod(canonical_mcp, 0o600)
+        except OSError:
+            pass
 
     canonical_agents_md = cfg_root / "AGENTS.md"
     if not canonical_agents_md.exists() and not dry_run:

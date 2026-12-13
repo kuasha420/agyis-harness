@@ -93,6 +93,7 @@ DISTRIBUTABLE_ITEMS: frozenset[str] = frozenset({
     "harness",
     "matrix.json",
     "hooks.json",
+    "mcp_config.json",
     "skills",
     "rules",
 })

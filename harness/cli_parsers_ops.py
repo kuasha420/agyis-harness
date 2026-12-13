@@ -94,6 +94,23 @@ def _register_gui_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Port for Trajectory HTTP API server (default: 40624)",
     )
     p_gui.add_argument(
+        "--mcp",
+        action="store_true",
+        help="Run zero-dependency stdio MCP App server for Antigravity 2.40.0+ HUD",
+    )
+    p_gui.add_argument(
+        "--brain-dir",
+        type=Path,
+        default=None,
+        help="Override Antigravity brain directory for --mcp mode",
+    )
+    p_gui.add_argument(
+        "--mcp-dev-html",
+        type=Path,
+        default=None,
+        help="Override mcp_app_hud.html path for --mcp live development",
+    )
+    p_gui.add_argument(
         "--service",
         choices=["install", "status", "start", "stop", "restart", "uninstall"],
         default=None,

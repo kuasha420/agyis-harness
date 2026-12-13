@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agyis Trajectory HUD</title>
+<style>
+  :root {
+    --color-background-primary: #0b111e;
+    --color-background-secondary: #111a2e;
+    --color-background-tertiary: #17233b;
+    --color-text-primary: #e6edf7;
+    --color-text-secondary: #94a3b8;
+    --color-border-primary: #253452;
+    --color-ring-primary: #5c8aff;
+    --accent-cyan: #26d0ce;
+    --accent-green: #2ad089;
+    --accent-orange: #f97316;
+    --accent-rose: #e11d48;
+    --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--color-background-primary);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .hud-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .hud-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    background: var(--color-background-secondary);
+    border-bottom: 1px solid var(--color-border-primary);
+  }
+
+  .hud-title {
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.02em;
+    color: var(--accent-cyan);
+    margin-right: 4px;
+  }
+
+  .hud-input, .hud-select, .hud-btn {
+    background: var(--color-background-tertiary);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+  }
+
+  .hud-input { min-width: 120px; flex: 1 1 130px; }
+  .hud-select { min-width: 180px; flex: 2 1 220px; }
+
+  .hud-btn {
+    cursor: pointer;
+    font-weight: 600;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .hud-btn:hover:not(:disabled) {
+    border-color: var(--color-ring-primary);
+  }
+
+  .hud-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .hud-btn.active {
+    background: var(--color-ring-primary);
+    color: #0b111e;
+    border-color: var(--color-ring-primary);
+  }
+
+  .hud-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px;
+    padding: 10px 12px;
+    background: var(--color-background-secondary);
+    border-bottom: 1px solid var(--color-border-primary);
+  }
+
+  .metric-card {
+    background: var(--color-background-tertiary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+
+  .metric-label {
+    font-size: 11px;
+    color: var(--color-text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .metric-value {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    margin-top: 2px;
+  }
+
+  .gauge-track {
+    width: 100%;
+    height: 6px;
+    background: var(--color-background-primary);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 6px;
+  }
+
+  .gauge-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent-green);
+    transition: width 0.2s ease, background-color 0.2s ease;
+  }
+
+  .hud-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--color-border-primary);
+    background: var(--color-background-primary);
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    background: var(--color-background-tertiary);
+    border: 1px solid var(--color-border-primary);
+    color: var(--color-text-primary);
+  }
+
+  .pill-btn { cursor: pointer; }
+  .pill-btn:hover { border-color: var(--accent-cyan); }
+  .pill.warn { border-color: var(--accent-orange); color: var(--accent-orange); }
+  .pill.crit { border-color: var(--accent-rose); color: var(--accent-rose); }
+  .pill.safe { border-color: var(--accent-green); color: var(--accent-green); }
+
+  .hud-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--color-border-primary);
+    background: var(--color-background-secondary);
+  }
+
+  .filter-group {
+    display: flex;
+    gap: 6px;
+  }
+
+  .hud-body {
+    display: grid;
+    grid-template-columns: minmax(240px, 1fr) minmax(260px, 1.2fr);
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  @media (max-width: 680px) {
+    .hud-body {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+  }
+
+  .timeline-pane {
+    border-right: 1px solid var(--color-border-primary);
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .inspector-pane {
+    overflow-y: auto;
+    padding: 12px;
+    background: var(--color-background-primary);
+  }
+
+  .step-card {
+    text-align: left;
+    width: 100%;
+    background: var(--color-background-secondary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 6px;
+    padding: 8px 10px;
+    color: var(--color-text-primary);
+    cursor: pointer;
+    font-family: var(--font-sans);
+  }
+
+  .step-card:hover { border-color: var(--color-ring-primary); }
+  .step-card.selected {
+    border-color: var(--accent-cyan);
+    background: var(--color-background-tertiary);
+  }
+  .step-card.has-error { border-left: 3px solid var(--accent-rose); }
+
+  .step-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--color-text-secondary);
+    margin-bottom: 3px;
+  }
+
+  .step-type {
+    color: var(--accent-cyan);
+    font-weight: 700;
+  }
+
+  .step-preview {
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .inspector-pre {
+    background: var(--color-background-secondary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 6px;
+    padding: 10px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-x: auto;
+  }
+
+  .status-line {
+    font-size: 11px;
+    color: var(--color-text-secondary);
+    padding: 4px 12px;
+    background: var(--color-background-secondary);
+    border-top: 1px solid var(--color-border-primary);
+  }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="hud-shell">
+  <header class="hud-header">
+    <span class="hud-title">AGYIS HUD</span>
+    <input id="convo-filter" class="hud-input" type="search" placeholder="Filter conversations..." aria-label="Filter conversations" />
+    <select id="convo-select" class="hud-select" aria-label="Select conversation"></select>
+    <button id="btn-refresh" class="hud-btn" type="button">Refresh</button>
+    <button id="btn-open-transcript" class="hud-btn hidden" type="button">Open Transcript</button>
+  </header>
+
+  <section class="hud-metrics">
+    <div class="metric-card">
+      <div class="metric-label">Context Utilization</div>
+      <div id="metric-util" class="metric-value">0.0%</div>
+      <div class="gauge-track"><div id="gauge-fill" class="gauge-fill"></div></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Tokens</div>
+      <div id="metric-tokens" class="metric-value">0 / 0</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Burn Velocity</div>
+      <div id="metric-velocity" class="metric-value">0 tok/min</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Model &amp; Steps</div>
+      <div id="metric-model" class="metric-value">-</div>
+    </div>
+  </section>
+
+  <section id="pills-bar" class="hud-pills">
+    <span id="tier-pill" class="pill safe">SAFE</span>
+    <span id="cp-pill" class="pill">CP: 0</span>
+    <span id="subagent-pills"></span>
+  </section>
+
+  <section class="hud-toolbar">
+    <div class="filter-group">
+      <button class="hud-btn active" data-filter="all" type="button">All</button>
+      <button class="hud-btn" data-filter="tools" type="button">Tools</button>
+      <button class="hud-btn" data-filter="errors" type="button">Errors</button>
+    </div>
+    <div id="step-summary" class="metric-label">0 steps</div>
+  </section>
+
+  <main class="hud-body">
+    <div id="timeline-pane" class="timeline-pane">
+      <div id="timeline-list"></div>
+      <button id="btn-load-more" class="hud-btn hidden" type="button">Load more</button>
+    </div>
+    <div id="inspector-pane" class="inspector-pane">
+      <div class="metric-label">Step Inspector</div>
+      <pre id="inspector-detail" class="inspector-pre">Select a step to inspect details.</pre>
+    </div>
+  </main>
+
+  <footer id="status-line" class="status-line">Initializing MCP App bridge...</footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var MAX_IN_FLIGHT = 24;
+  var nextRpcId = 1;
+  var pendingRequests = new Map();
+  var state = {
+    conversations: [],
+    activeCid: null,
+    parentId: null,
+    trajectory: null,
+    steps: [],
+    totalSteps: 0,
+    hasMore: false,
+    nextOffset: 0,
+    filterMode: "all",
+    convoFilter: "",
+    selectedIndex: -1,
+    hostCapabilities: {},
+    transcriptPath: ""
+  };
+
+  var el = {
+    convoFilter: document.getElementById("convo-filter"),
+    convoSelect: document.getElementById("convo-select"),
+    btnRefresh: document.getElementById("btn-refresh"),
+    btnOpenTranscript: document.getElementById("btn-open-transcript"),
+    metricUtil: document.getElementById("metric-util"),
+    gaugeFill: document.getElementById("gauge-fill"),
+    metricTokens: document.getElementById("metric-tokens"),
+    metricVelocity: document.getElementById("metric-velocity"),
+    metricModel: document.getElementById("metric-model"),
+    tierPill: document.getElementById("tier-pill"),
+    cpPill: document.getElementById("cp-pill"),
+    subagentPills: document.getElementById("subagent-pills"),
+    stepSummary: document.getElementById("step-summary"),
+    timelineList: document.getElementById("timeline-list"),
+    btnLoadMore: document.getElementById("btn-load-more"),
+    inspectorDetail: document.getElementById("inspector-detail"),
+    statusLine: document.getElementById("status-line")
+  };
+
+  function setStatus(msg) {
+    el.statusLine.textContent = msg;
+  }
+
+  function postToHost(payload) {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(payload, "*");
+    }
+  }
+
+  function sendNotification(method, params) {
+    postToHost({ jsonrpc: "2.0", method: method, params: params || {} });
+  }
+
+  function callHostMethod(method, params) {
+    if (pendingRequests.size >= MAX_IN_FLIGHT) {
+      setStatus("Request throttled: max " + MAX_IN_FLIGHT + " in-flight calls.");
+      return Promise.reject(new Error("Too many in-flight requests"));
+    }
+    var id = nextRpcId++;
+    return new Promise(function (resolve, reject) {
+      pendingRequests.set(id, { resolve: resolve, reject: reject });
+      postToHost({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
+    });
+  }
+
+  function callTool(name, args) {
+    return callHostMethod("tools/call", { name: name, arguments: args || {} });
+  }
+
+  function applyHostContext(params) {
+    if (!params || typeof params !== "object") return;
+    if (params.hostCapabilities && typeof params.hostCapabilities === "object") {
+      state.hostCapabilities = params.hostCapabilities;
+    }
+    if (params.styles && params.styles.variables && typeof params.styles.variables === "object") {
+      var vars = params.styles.variables;
+      var root = document.documentElement;
+      Object.keys(vars).forEach(function (k) {
+        if (typeof vars[k] === "string" && k.indexOf("--") === 0) {
+          root.style.setProperty(k, vars[k]);
+        }
+      });
+    }
+    updateCapabilityControls();
+  }
+
+  function updateCapabilityControls() {
+    var caps = state.hostCapabilities || {};
+    var agyCaps = caps["com.google.antigravity/ui"] || caps.antigravity || {};
+    var supportsAux = Boolean(
+      caps["com.google.antigravity/toggle-aux-pane"] ||
+      agyCaps.toggleAuxPane ||
+      agyCaps.auxPane
+    );
+    if (supportsAux && state.transcriptPath) {
+      el.btnOpenTranscript.classList.remove("hidden");
+    } else {
+      el.btnOpenTranscript.classList.add("hidden");
+    }
+  }
+
+  function renderConversations() {
+    var q = state.convoFilter.trim().toLowerCase();
+    var filtered = state.conversations.filter(function (c) {
+      if (!q) return true;
+      var hay = ((c.id || "") + " " + (c.summary || "")).toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+    el.convoSelect.innerHTML = "";
+    filtered.forEach(function (c) {
+      var opt = document.createElement("option");
+      opt.value = c.id || "";
+      var label = (c.id || "").slice(0, 8) + (c.summary ? " — " + String(c.summary).slice(0, 48) : "");
+      opt.textContent = label;
+      if (state.activeCid && c.id === state.activeCid) {
+        opt.selected = true;
+      }
+      el.convoSelect.appendChild(opt);
+    });
+  }
+
+  function renderMetrics() {
+    var t = state.trajectory || {};
+    var util = Number(t.utilization_pct || 0);
+    el.metricUtil.textContent = util.toFixed(1) + "%";
+    el.gaugeFill.style.width = Math.max(0, Math.min(100, util)) + "%";
+    el.gaugeFill.style.background = util >= 90 ? "var(--accent-rose)" : (util >= 70 ? "var(--accent-orange)" : "var(--accent-green)");
+
+    var totalTok = Number(t.total_tokens || 0).toLocaleString();
+    var maxTok = Number(t.max_context_tokens || 0).toLocaleString();
+    el.metricTokens.textContent = totalTok + " / " + maxTok;
+
+    var burn = Number(t.burn_rate_tokens_per_min || 0).toFixed(0);
+    el.metricVelocity.textContent = burn + " tok/min";
+
+    var model = t.model || "unknown";
+    el.metricModel.textContent = model + " (" + state.totalSteps + ")";
+
+    var tier = String(t.velocity_tier || "SAFE").toUpperCase();
+    el.tierPill.textContent = tier;
+    el.tierPill.className = "pill " + (tier === "CRITICAL" ? "crit" : (tier === "WARN" || tier === "WARNING" ? "warn" : "safe"));
+
+    el.cpPill.textContent = "CP: " + Number(t.checkpoint_count || 0);
+
+    el.subagentPills.innerHTML = "";
+    var subs = Array.isArray(t.subagents) ? t.subagents : [];
+    var infos = t.subagent_infos || {};
+    subs.forEach(function (sid) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pill pill-btn";
+      var info = infos[sid] || {};
+      btn.textContent = (info.role || "sub") + ":" + String(sid).slice(0, 6);
+      btn.addEventListener("click", function () {
+        loadTrajectory(sid, state.activeCid, 0, false);
+      });
+      el.subagentPills.appendChild(btn);
+    });
+  }
+
+  function stepHasError(step) {
+    if (!step) return false;
+    if (step.error || step.status === "error") return true;
+    var tcs = Array.isArray(step.tool_calls) ? step.tool_calls : [];
+    return tcs.some(function (tc) {
+      return Boolean(tc && (tc.error || tc.is_error || tc.status === "error"));
+    });
+  }
+
+  function stepHasTools(step) {
+    return Boolean(step && Array.isArray(step.tool_calls) && step.tool_calls.length > 0);
+  }
+
+  function renderTimeline() {
+    var visible = [];
+    state.steps.forEach(function (s, idx) {
+      if (state.filterMode === "errors" && !stepHasError(s)) return;
+      if (state.filterMode === "tools" && !stepHasTools(s)) return;
+      visible.push({ step: s, idx: idx });
+    });
+
+    el.stepSummary.textContent = visible.length + " shown / " + state.totalSteps + " total";
+    el.timelineList.innerHTML = "";
+
+    visible.forEach(function (entry) {
+      var s = entry.step;
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "step-card" + (entry.idx === state.selectedIndex ? " selected" : "") + (stepHasError(s) ? " has-error" : "");
+
+      var head = document.createElement("div");
+      head.className = "step-head";
+      var typeSpan = document.createElement("span");
+      typeSpan.className = "step-type";
+      typeSpan.textContent = "#" + (s.step_index != null ? s.step_index : entry.idx) + " " + (s.type || "STEP");
+      var tokSpan = document.createElement("span");
+      tokSpan.textContent = (s.cumulative_tokens || s.input_tokens || 0) + " tok";
+      head.appendChild(typeSpan);
+      head.appendChild(tokSpan);
+
+      var prev = document.createElement("div");
+      prev.className = "step-preview";
+      var tcs = Array.isArray(s.tool_calls) ? s.tool_calls.map(function (tc) { return tc.name; }).join(", ") : "";
+      prev.textContent = tcs || s.summary || s.text || s.content || "-";
+
+      btn.appendChild(head);
+      btn.appendChild(prev);
+      btn.addEventListener("click", function () {
+        state.selectedIndex = entry.idx;
+        renderTimeline();
+        el.inspectorDetail.textContent = JSON.stringify(s, null, 2);
+      });
+      el.timelineList.appendChild(btn);
+    });
+
+    if (state.hasMore) {
+      el.btnLoadMore.classList.remove("hidden");
+    } else {
+      el.btnLoadMore.classList.add("hidden");
+    }
+  }
+
+  function applyStructuredTrajectory(sc, append) {
+    if (!sc || typeof sc !== "object") return;
+    if (!append) {
+      state.trajectory = sc;
+      state.steps = Array.isArray(sc.steps) ? sc.steps.slice() : [];
+      state.selectedIndex = state.steps.length > 0 ? 0 : -1;
+      if (state.selectedIndex >= 0) {
+        el.inspectorDetail.textContent = JSON.stringify(state.steps[0], null, 2);
+      }
+    } else if (Array.isArray(sc.steps)) {
+      state.steps = state.steps.concat(sc.steps);
+    }
+    if (typeof sc.total_steps === "number") state.totalSteps = sc.total_steps;
+    else if (typeof sc.step_count === "number") state.totalSteps = sc.step_count;
+    state.hasMore = Boolean(sc.has_more);
+    state.nextOffset = typeof sc.next_offset === "number" ? sc.next_offset : state.steps.length;
+    state.transcriptPath = sc.transcript_path || state.transcriptPath || "";
+    updateCapabilityControls();
+    renderMetrics();
+    renderTimeline();
+  }
+
+  function loadTrajectory(cid, parentId, offset, append) {
+    if (!cid) return;
+    state.activeCid = cid;
+    state.parentId = parentId || null;
+    setStatus("Loading trajectory " + cid.slice(0, 8) + "...");
+    var args = { cid: cid, step_offset: offset || 0, step_limit: 200 };
+    if (parentId) args.parent_id = parentId;
+    callTool("app_load_trajectory", args)
+      .then(function (res) {
+        if (res && res.isError) {
+          var errMsg = (res.content && res.content[0] && res.content[0].text) || "Failed to load trajectory";
+          setStatus(errMsg);
+          return;
+        }
+        if (res && res.structuredContent) {
+          applyStructuredTrajectory(res.structuredContent, Boolean(append));
+          setStatus("Loaded " + state.steps.length + " / " + state.totalSteps + " steps.");
+        }
+      })
+      .catch(function (err) {
+        setStatus("Error: " + err.message);
+      });
+  }
+
+  function refreshConversations() {
+    callTool("app_list_conversations", { limit: 50 })
+      .then(function (res) {
+        if (res && res.structuredContent && Array.isArray(res.structuredContent.conversations)) {
+          state.conversations = res.structuredContent.conversations;
+          renderConversations();
+          setStatus("Refreshed " + state.conversations.length + " conversations.");
+        }
+      })
+      .catch(function (err) {
+        setStatus("Refresh failed: " + err.message);
+      });
+  }
+
+  function handleToolResult(params) {
+    var sc = params && params.structuredContent;
+    if (!sc || typeof sc !== "object") return;
+    if (Array.isArray(sc.conversations)) {
+      state.conversations = sc.conversations;
+    }
+    if (sc.active_cid) {
+      state.activeCid = sc.active_cid;
+    }
+    renderConversations();
+    if (sc.trajectory) {
+      applyStructuredTrajectory(sc.trajectory, false);
+    }
+    if (state.activeCid && state.steps.length === 0) {
+      loadTrajectory(state.activeCid, null, 0, false);
+    }
+  }
+
+  // Register message listener BEFORE sending ui/initialize
+  window.addEventListener("message", function (event) {
+    var msg = event.data;
+    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
+
+    if (msg.id !== undefined && pendingRequests.has(msg.id)) {
+      var entry = pendingRequests.get(msg.id);
+      pendingRequests.delete(msg.id);
+      if (msg.error) {
+        var rpcErr = new Error(msg.error.message || "JSON-RPC error");
+        rpcErr.code = msg.error.code;
+        entry.reject(rpcErr);
+      } else {
+        entry.resolve(msg.result);
+      }
+      return;
+    }
+
+    if (msg.method === "ui/notifications/tool-input") {
+      var args = (msg.params && msg.params.arguments) || {};
+      if (args.cid) {
+        loadTrajectory(args.cid, null, 0, false);
+      }
+    } else if (msg.method === "ui/notifications/tool-result") {
+      handleToolResult(msg.params || {});
+    } else if (msg.method === "ui/notifications/host-context-changed") {
+      applyHostContext(msg.params || {});
+    }
+  });
+
+  el.convoFilter.addEventListener("input", function () {
+    state.convoFilter = el.convoFilter.value || "";
+    renderConversations();
+  });
+
+  el.convoSelect.addEventListener("change", function () {
+    if (el.convoSelect.value) {
+      loadTrajectory(el.convoSelect.value, null, 0, false);
+    }
+  });
+
+  el.btnRefresh.addEventListener("click", refreshConversations);
+
+  el.btnLoadMore.addEventListener("click", function () {
+    if (state.activeCid && state.hasMore) {
+      loadTrajectory(state.activeCid, state.parentId, state.nextOffset, true);
+    }
+  });
+
+  el.btnOpenTranscript.addEventListener("click", function () {
+    if (!state.transcriptPath) return;
+    var uri = state.transcriptPath.indexOf("file://") === 0 ? state.transcriptPath : "file://" + state.transcriptPath;
+    callHostMethod("com.google.antigravity/toggle-aux-pane", {
+      tabType: "fileView",
+      uri: uri
+    })
+      .then(function (res) {
+        if (res && res.isError) {
+          setStatus("Aux pane unavailable for transcript.");
+        }
+      })
+      .catch(function () {
+        setStatus("Aux pane open not supported by host.");
+      });
+  });
+
+  document.querySelectorAll("[data-filter]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      state.filterMode = btn.getAttribute("data-filter") || "all";
+      document.querySelectorAll("[data-filter]").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      renderTimeline();
+    });
+  });
+
+  // Handshake: ui/initialize -> ui/notifications/initialized
+  callHostMethod("ui/initialize", {
+    protocolVersion: "2025-06-18",
+    appInfo: { name: "agyis-hud", version: "2.0.0-rc1" },
+    capabilities: {}
+  })
+    .then(function (res) {
+      applyHostContext(res || {});
+      sendNotification("ui/notifications/initialized", {});
+      setStatus("Connected to MCP App host.");
+      refreshConversations();
+    })
+    .catch(function (err) {
+      setStatus("Host handshake pending: " + err.message);
+    });
+})();
+</script>
+</body>
+</html>
