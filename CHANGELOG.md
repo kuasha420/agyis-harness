@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0-rc2] - 2026-12-13
+
+### Highlights (v2.0.0 Release Candidate 2)
+- **Audit Pipeline v2 & Gemini 4 Telemetry (`8cb724f`)**: Added Gemini 4 (`pro`/`flash`/`ultra`) & `3.8-flash` `512k` context-window rules, parent/subagent lineage schema & backfill, 6-tier step buckets, canonical model clustering, and benign exit-1 separation.
+- **Dual-Mode Trajectory HUD & Antigravity `2.40.0` MCP App (`5cab835`)**: Added pure-stdlib JSON-RPC 2.0 stdio MCP App server (`agyis gui --mcp`), `ui://agyis/hud.html` (`aux_pane` `hideFloatingComposer` + `global`, `default-src 'none'`), and `mcp_config.json` `0600` provisioning alongside the `Ctrl+Shift+T` CDP HUD.
+- **Native `2.40.0` / `agy 1.5.30` Hook & Transport Upgrades (`ad36c91`)**: Added conditional `PATH` / omitted-`decision` `overwrite` safety normalization, tightened `edit_file`/`read_file` anti-loop detection, Stop `terminationReason`/`continuationActive` + `metadata.user_markdown` badges, `swarm_pane` `plan.json` & `channels` liveness, and shared `ConversationService` HTTP+JSON transport in `crosstalk` & `summarize`.
+- **Auto-Upgrade Automation & `install --symlink` UX (`a62c648`)**: Added passive `24h`-cached update notifier (`AGYIS_NO_UPDATE_CHECK`), opt-in `agyis-upgrade.timer` (`agyis upgrade --service`) with active-session safety guards, bounded `10`-entry upgrade history + `--rollback`, and `install --symlink --source-dir` with checkout auto-detection.
+- **Test Suite Reckoning (Stage 4A–C) (`131a652`, `21972ef`)**: Reorganized tests into recursive `tests/<domain>/test_*.py` subpackages (`165` modules) with `tests/helpers/`, eliminated `sys.path.insert` / broad `except Exception` / mesh host fixtures, and burned anti-synthetic warnings from `93 -> 11` (`0` hard rejections, `0` new pragmas).
+- **AFF Ratchet Burn-Down (`8d0cffa`, `3ffea2e`)**: Decomposed `25` functions (`44 -> 19` grandfathered, `<= 20` target, `0` shrinkable, `100.0/100`).
+
+---
+
 ## [2.0.0-rc1] - 2026-12-12
 
 ### Highlights (v2.0.0 Release Candidate 1)
@@ -837,7 +849,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc1...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc2...HEAD
+[2.0.0-rc2]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc1...v2.0.0-rc2
 [2.0.0-rc1]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc0...v2.0.0-rc1
 [2.0.0-rc0]: https://github.com/kuasha420/agyis-harness/compare/v1.2.13...v2.0.0-rc0
 [1.2.13]: https://github.com/kuasha420/agyis-harness/compare/v1.2.12...v1.2.13
