@@ -62,8 +62,6 @@ class TestReaPromotionAndUnifiedDoctor(unittest.TestCase):
             "collision": False,
             "agyis_status": "OK",
             "agyis_path": "/usr/bin/agyis",
-            "psl_details": {"status": "OK", "collision": False, "path": "/usr/bin/psl"},
-            "psl_collision": {"status": "OK", "collision": False, "path": "/usr/bin/psl"},
             "details": "ok",
             "remediation": None,
         }

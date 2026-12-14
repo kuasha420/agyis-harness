@@ -5,7 +5,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-PSL Harness: Deterministic Stop-Hook Verification Fence (ADR-022)
+Agyis Harness: Deterministic Stop-Hook Verification Fence (ADR-022)
 
 Thin CLI/hook facade delegating classification, state lifecycle, task tracking,
 and gate evaluation to decomposed submodules while preserving 100% public and

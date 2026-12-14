@@ -334,8 +334,6 @@ class TestReaToolingDiagnostics(unittest.TestCase):
             "collision": False,
             "agyis_status": "OK",
             "agyis_path": "/usr/local/bin/agyis",
-            "psl_details": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
-            "psl_collision": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
             "details": "Agyis launcher OK",
             "remediation": None,
         }
@@ -389,8 +387,6 @@ class TestReaToolingDiagnostics(unittest.TestCase):
             "collision": False,
             "agyis_status": "OK",
             "agyis_path": "/usr/local/bin/agyis",
-            "psl_details": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
-            "psl_collision": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
             "details": "Agyis launcher OK",
             "remediation": None,
         }
@@ -432,7 +428,6 @@ class TestReaToolingDiagnostics(unittest.TestCase):
             "hermetic_python_available": "/fake/python",
             "path_environment": "/bin",
             "cli_binary": {"status": "OK", "path": "/bin/agyis"},
-            "psl_collision": {"status": "OK", "path": "/bin/psl"},
             "duplicate_agents": {"status": "OK", "details": "none"},
             "node_script_hygiene": {"status": "OK", "details": "clean"},
             "hooks_health": {"status": "OK", "checked_hooks": [], "hooks_path": "hooks.json"},

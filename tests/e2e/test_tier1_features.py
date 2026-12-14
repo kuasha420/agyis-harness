@@ -485,8 +485,6 @@ class TestTier1Features(OpaqueBoxTestCase):
             "collision": False,
             "agyis_status": "OK",
             "agyis_path": "/usr/local/bin/agyis",
-            "psl_details": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
-            "psl_collision": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
             "details": "Agyis launcher OK",
             "remediation": None,
         }

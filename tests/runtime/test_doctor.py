@@ -7,7 +7,7 @@
 """
 Unit and integration tests for Agyis Workstation Doctor and CLI behavior:
 - harness.runtime.doctor (run_doctor, print_cli_report, subtle backronym)
-- harness.runtime.tool_checks (check_cli_binary, check_psl_collision)
+- harness.runtime.tool_checks (check_cli_binary, check_stale_psl_shims)
 - harness.commands.doctor (cmd_doctor, --json, --heal, exit codes)
 - CLI invocation comparison (agyis doctor vs psl doctor)
 """
@@ -83,11 +83,6 @@ class TestDoctorDiagnostics(unittest.TestCase):
                 "agyis_path": "/home/user/.local/bin/agyis",
                 "details": "ok",
             },
-            "psl_collision": {
-                "status": "OK",
-                "collision": False,
-                "path": "/home/user/.local/bin/psl",
-            },
             "duplicate_agents": {"status": "OK", "details": "none"},
             "node_script_hygiene": {"status": "OK", "details": "clean"},
             "hooks_health": {"status": "OK", "checked_hooks": ["anti-drift"], "hooks_path": "hooks.json"},
@@ -105,7 +100,7 @@ class TestDoctorDiagnostics(unittest.TestCase):
         self.assertIn("Summary: 5 OK", output)
 
     def test_run_doctor_audit_structure(self):
-        """Verifies run_doctor returns all expected keys including cli_binary and psl_collision."""
+        """Verifies run_doctor returns all expected keys including cli_binary and stale_psl_shims."""
         self.assertTrue(DEFAULT_MATRIX.exists())
 
         def mock_run(cmd, *args, **kwargs):

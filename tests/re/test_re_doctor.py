@@ -155,8 +155,6 @@ class TestDoctorForensicIntegration(unittest.TestCase):
             "status": "OK",
             "path": "/usr/bin/agyis",
             "collision": False,
-            "psl_details": {"status": "OK", "collision": False, "path": "/usr/bin/psl"},
-            "psl_collision": {"status": "OK", "collision": False, "path": "/usr/bin/psl"},
         }
         mock_ft = {
             "profile": "static-cleanroom",

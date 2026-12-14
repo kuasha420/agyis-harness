@@ -74,7 +74,7 @@ def get_ssh_timeout_options() -> str:
 def ensure_ssh_socket_dir() -> Path:
     """
     Ensures ~/.cache/psl/ssh/ socket directory exists with 0700 permissions.
-    Supports AGYIS_HARNESS_STATE_DIR and PSL_HARNESS_STATE_DIR if configured.
+    Supports AGYIS_HARNESS_STATE_DIR if configured.
     """
     ssh_dir = _ssh_socket_dir_path()
     try:

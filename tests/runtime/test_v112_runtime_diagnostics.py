@@ -76,7 +76,7 @@ class TestEngineChecksAndPython314Uplift(unittest.TestCase):
             self.assertIn("corepack enable", res["fix_hints"])
             self.assertTrue(any("corepack prepare pnpm@10.0.0" in h for h in res["fix_hints"]))
 
-            with patch("harness.runtime.doctor.check_cli_binary", return_value={"status": "OK", "agyis_status": "OK", "psl_details": {"status": "OK", "collision": False}}), \
+            with patch("harness.runtime.doctor.check_cli_binary", return_value={"status": "OK", "agyis_status": "OK"}), \
                  patch("harness.runtime.doctor.check_tool", return_value={"name": "m", "binary": "m", "status": "OK", "path": "/bin/m", "version": "99.0.0", "min_version": "1.0.0", "is_shim": False, "shim_details": None, "is_collision": False, "collision_details": None, "spec": {}}), \
                  patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK", "message": "ok"}), \
                  patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}), \
