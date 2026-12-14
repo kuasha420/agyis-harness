@@ -242,6 +242,21 @@ def is_ephemeral_clobber_exempt_path(
     if raw_norm.startswith(("scratch/", "./scratch/", ".system_generated/", ".agents/artifacts/checkpoints/")):
         return True
 
+    resolved_norm = resolved.as_posix().lower()
+
+    is_contract = any(
+        marker in cand
+        for cand in (norm_check, resolved_norm, raw_norm)
+        for marker in ("docs/specs/", ".agents/ledger/")
+    )
+    if not is_contract and (
+        ".gemini/antigravity/brain/" in resolved_norm
+        or ".gemini/antigravity-cli/brain/" in resolved_norm
+        or ".gemini/antigravity/brain/" in raw_norm
+        or ".gemini/antigravity-cli/brain/" in raw_norm
+    ):
+        return True
+
     if not inside_workspace:
         temp_roots = [Path("/tmp").resolve(), Path(tempfile.gettempdir()).resolve()]
         for tmp_root in temp_roots:

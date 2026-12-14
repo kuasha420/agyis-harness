@@ -164,6 +164,35 @@ class TestCatastrophicContractionGuard(unittest.TestCase):
                     check_anti_clobber(_make_write_payload("write_file", str(out_file), "log 0\n", workspace=tmp))
                 )
 
+    def test_exempts_brain_html_artifacts_even_when_workspace_is_home(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            for rel in (
+                ".gemini/antigravity/brain/conv-1/radar_widget.html",
+                ".gemini/antigravity-cli/brain/conv-2/board.html",
+            ):
+                fpath = fake_home / rel
+                fpath.parent.mkdir(parents=True, exist_ok=True)
+                fpath.write_text("\n".join(f"<div>line {i}</div>" for i in range(80)) + "\n", encoding="utf-8")
+                self.assertTrue(is_ephemeral_clobber_exempt_path(fpath, raw_target=str(fpath), workspace_root=fake_home))
+                self.assertTrue(is_ephemeral_clobber_exempt_path(fpath, raw_target=rel, workspace_root=fake_home))
+                self.assertIsNone(
+                    check_anti_clobber(_make_write_payload("write_file", str(fpath), "<div>v2</div>\n", workspace=tmp))
+                )
+
+            # Raw relative prefix exemptions even when target_path itself lacks those segment names
+            alias_target = fake_home / "alias.py"
+            alias_target.write_text("x = 1\n", encoding="utf-8")
+            for raw_rel in ("scratch/probe.py", "./scratch/probe.py", ".system_generated/log.txt", ".agents/artifacts/checkpoints/cp.md", ".gemini/antigravity/brain/cid/widget.html", ".gemini/antigravity-cli/brain/cid/widget.html"):
+                self.assertTrue(is_ephemeral_clobber_exempt_path(alias_target, raw_target=raw_rel, workspace_root=fake_home))
+
+            contract_file = fake_home / ".gemini" / "antigravity" / "brain" / "conv-1" / "docs" / "specs" / "spec.md"
+            contract_file.parent.mkdir(parents=True, exist_ok=True)
+            contract_file.write_text("\n".join(f"- rule {i}" for i in range(80)) + "\n", encoding="utf-8")
+            self.assertFalse(
+                is_ephemeral_clobber_exempt_path(contract_file, raw_target=str(contract_file), workspace_root=fake_home)
+            )
+
     def test_honors_inline_and_env_overrides(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp)

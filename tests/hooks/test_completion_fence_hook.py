@@ -182,6 +182,7 @@ class TestCompletionFenceHookDRA(unittest.TestCase):
 
     def test_client_generic_unrecognized_refusal_message(self):
         """Client workspace without recognized config falls back to generic native runners."""
+        (self.client_dir / ".git").mkdir(exist_ok=True)
         conv_id = "test-client-generic"
         record_edit("src/module.py", conv_id=conv_id, state_dir=self.state_dir, cwd=self.client_dir)
 
@@ -253,6 +254,7 @@ class TestCompletionFenceHookDRA(unittest.TestCase):
 
     def test_client_native_runner_failure_retains_dirty(self):
         """In client repos, test failure (exit code != 0) does not clear dirty state."""
+        (self.client_dir / ".git").mkdir(exist_ok=True)
         conv_id = "test-client-fail"
         record_edit("src/app.ts", conv_id=conv_id, state_dir=self.state_dir, cwd=self.client_dir)
 
@@ -362,12 +364,14 @@ class TestCompletionFenceHookDRA(unittest.TestCase):
 
     def test_dra_subsecond_benchmark(self):
         """Validates that DRA evaluation and state transitions execute in strictly <1.0s."""
+        (self.client_dir / "package.json").write_text('{"scripts":{"test":"pnpm test"}}', encoding="utf-8")
         start = time.perf_counter()
         conv_id = "test-dra-perf"
 
         for _ in range(25):
             record_edit("src/index.ts", conv_id=conv_id, state_dir=self.state_dir, cwd=self.client_dir)
-            evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.client_dir)
+            res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.client_dir)
+            self.assertEqual(res.get("decision"), "continue")
             check_command_verification("pnpm test", exit_code=0, conv_id=conv_id, state_dir=self.state_dir, cwd=self.client_dir)
 
         duration = time.perf_counter() - start
@@ -449,6 +453,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
 
     def test_post_tool_use_exit_code_nonzero_preserves_dirty(self):
         """PostToolUse with run_command and non-zero exit code preserves code_dirty."""
+        (self.client_dir / ".git").mkdir(exist_ok=True)
         conv_id = "test-post-tool-use-nonzero"
         record_edit("src/app.py", conv_id=conv_id, state_dir=self.state_dir, cwd=self.client_dir)
 
@@ -873,6 +878,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
         and evaluate_stop blocks exit.
         """
         temp_worktree = tempfile.TemporaryDirectory()
+        (Path(temp_worktree.name) / ".git").mkdir(exist_ok=True)
         orig_cwd = os.getcwd()
         try:
             os.chdir(temp_worktree.name)
@@ -1768,6 +1774,7 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
         """Validates that evaluate_stop with AST smell and mutation checks executes in <0.10s."""
         import time
         conv_id = "test-latency-subsecond"
+        (self.ws / ".git").mkdir(exist_ok=True)
         test_file = self.ws / "tests" / "test_speed.py"
         test_file.write_text(
             "import unittest\n\n"
@@ -1780,6 +1787,7 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
         start = time.perf_counter()
         res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
         elapsed = time.perf_counter() - start
+        self.assertEqual(res.get("decision"), "continue")
         self.assertLess(elapsed, 0.50, f"evaluate_stop took {elapsed:.4f}s, exceeding 0.50s benchmark")
 
     def test_is_mutation_test_command_boundaries(self):
@@ -2235,6 +2243,7 @@ class TestStopHookTranscriptAndTurnDeterminism(unittest.TestCase):
         self.assertEqual(st_after["verified_tier"], "affected")
 
     def test_rc1_stale_pre_edit_and_nonzero_and_background_detachment(self):
+        (self.ws / ".git").mkdir(exist_ok=True)
         conv_id = "rc1-bg-and-stale"
         t_path = self._write_transcript(conv_id, [
             {"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-01T08:00:00Z"},
@@ -2353,6 +2362,7 @@ class TestStopHookTranscriptAndTurnDeterminism(unittest.TestCase):
                 self.assertTrue(st["code_dirty"], f"Mutating command '{cmd}' failed to dirty state")
 
     def test_rc3_synthetic_turn_boundary_and_child_subagent_first_exit(self):
+        (self.ws / ".git").mkdir(exist_ok=True)
         # 1. Synthetic turn boundary via transcriptPath when turnId is omitted
         conv_id = "rc3-synth-turn"
         t_path = self._write_transcript(conv_id, [
@@ -2437,6 +2447,394 @@ class TestStopHookTranscriptAndTurnDeterminism(unittest.TestCase):
                     cwd=self.ws,
                 )
                 self.assertEqual(disabled_res.get("decision"), "allow")
+
+
+class TestIssue172ArtifactAndNonProjectCwdExemptions(unittest.TestCase):
+    """Issue #172: Generative UI brain/*.html artifacts and non-project CWDs allow clean Stop."""
+
+    def setUp(self):
+        self.temp_state_dir = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self.temp_state_dir.name)
+        self.temp_root = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp_root.name)
+        self.fake_home = self.root / "home"
+        self.fake_home.mkdir(parents=True, exist_ok=True)
+        self.orig_home = os.environ.get("HOME")
+        self.orig_state_env = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["HOME"] = str(self.fake_home)
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
+
+    def tearDown(self):
+        if self.orig_home is not None:
+            os.environ["HOME"] = self.orig_home
+        else:
+            os.environ.pop("HOME", None)
+        if self.orig_state_env is not None:
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_env
+        else:
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
+        self.temp_state_dir.cleanup()
+        self.temp_root.cleanup()
+
+    def _run_main(self, payload: dict) -> dict:
+        buf = io.StringIO()
+        with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", buf):
+            completion_fence_hook.main()
+        raw = buf.getvalue().strip()
+        return json.loads(raw) if raw else {}
+
+    def test_generative_ui_brain_html_and_artifact_dir_do_not_dirty_or_block(self):
+        """Brain HTML widgets, .agents/artifacts/*, and artifactDirectoryPath never dirty state."""
+        from harness.hooks.fence_classifiers import is_artifact_or_scratch_path, resolve_artifact_dir
+
+        antigravity_widget = self.fake_home / ".gemini" / "antigravity" / "brain" / "cid-1" / "radar_widget.html"
+        cli_widget = self.fake_home / ".gemini" / "antigravity-cli" / "brain" / "cid-2" / "status.html"
+        agents_widget = self.root / "proj" / ".agents" / "artifacts" / "board.html"
+        custom_art_dir = self.root / "custom_artifacts" / "cid-3"
+        custom_widget = custom_art_dir / "widget.html"
+        for p in (antigravity_widget, cli_widget, agents_widget, custom_widget):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("<html><body><h1>Widget</h1></body></html>\n", encoding="utf-8")
+
+        self.assertIs(is_artifact_or_scratch_path("", cwd=self.fake_home), False)
+        self.assertIs(is_artifact_or_scratch_path(None, cwd=self.fake_home), False)  # type: ignore[arg-type]
+        self.assertIs(is_artifact_or_scratch_path("<shell-mutation>", cwd=self.fake_home), False)
+        self.assertIs(is_artifact_or_scratch_path(antigravity_widget, cwd=self.fake_home), True)
+        self.assertIs(is_artifact_or_scratch_path(cli_widget, cwd=self.fake_home), True)
+        self.assertIs(is_artifact_or_scratch_path(".agents/artifacts/board.html", cwd=self.root / "proj"), True)
+        self.assertIs(is_artifact_or_scratch_path(custom_widget, cwd=self.fake_home, artifact_dir=custom_art_dir), True)
+        self.assertIs(is_artifact_or_scratch_path("templates/page.html", cwd=self.root / "proj"), False)
+        self.assertIs(is_artifact_or_scratch_path("docs/specs/spec.md", cwd=self.root / "proj"), False)
+        self.assertIs(
+            is_artifact_or_scratch_path(
+                self.fake_home / ".gemini" / "antigravity" / "brain" / "cid-1" / "docs" / "specs" / "spec.md",
+                cwd=self.fake_home,
+            ),
+            False,
+        )
+
+        # resolve_artifact_dir precedence: explicit artifact_dir -> payload.artifactDirectoryPath -> payload.artifact_dir -> brain_dir -> payload brain keys
+        full_payload = {
+            "artifactDirectoryPath": "/p/ad_path",
+            "artifact_dir": "/p/ad_snake",
+            "brain_dir": "/p/b_snake",
+            "brainDirectory": "/p/b_camel",
+            "brainPath": "/p/b_path",
+        }
+        self.assertEqual(resolve_artifact_dir(full_payload, artifact_dir="/explicit/ad", brain_dir="/explicit/br"), "/explicit/ad")
+        self.assertEqual(resolve_artifact_dir(full_payload, brain_dir="/explicit/br"), "/p/ad_path")
+        self.assertEqual(resolve_artifact_dir({"artifact_dir": "/p/ad_snake", "brain_dir": "/p/b_snake"}, brain_dir="/explicit/br"), "/p/ad_snake")
+        self.assertEqual(resolve_artifact_dir({"brain_dir": "/p/b_snake"}, brain_dir="/explicit/br"), "/explicit/br")
+        self.assertEqual(resolve_artifact_dir({"brain_dir": "/p/b_snake"}), "/p/b_snake")
+        self.assertEqual(resolve_artifact_dir({"brainDirectory": "/p/b_camel"}), "/p/b_camel")
+        self.assertEqual(resolve_artifact_dir({"brainPath": "/p/b_path"}), "/p/b_path")
+        self.assertIsNone(resolve_artifact_dir({}))
+        self.assertIsNone(resolve_artifact_dir(None))
+
+        # 1. Editing brain/*.html with cwd=$HOME does not set code_dirty or turn_mutated and allows Stop
+        conv_home = "issue172-home-brain-html"
+        pre_res = self._run_main({
+            "hookEvent": "PreToolUse",
+            "conversationId": conv_home,
+            "cwd": str(self.fake_home),
+            "toolCall": {"name": "write_file", "args": {"Path": str(antigravity_widget), "Content": "<html></html>"}},
+        })
+        self.assertEqual(pre_res.get("decision"), "allow")
+        st_home = load_state(conv_id=conv_home, state_dir=self.state_dir)
+        self.assertFalse(st_home["code_dirty"])
+        self.assertFalse(st_home["turn_mutated"])
+        self.assertEqual(st_home["last_modified_files"], [])
+        stop_home = self._run_main({"conversationId": conv_home, "cwd": str(self.fake_home)})
+        self.assertEqual(stop_home.get("decision"), "allow")
+
+        # 2. Shell redirection to brain/*.html with cwd=$HOME does not dirty state
+        conv_shell = "issue172-shell-brain-html"
+        self._run_main({
+            "hookEvent": "PreToolUse",
+            "conversationId": conv_shell,
+            "cwd": str(self.fake_home),
+            "toolCall": {"name": "run_command", "args": {"CommandLine": f"echo '<h1>hi</h1>' > {cli_widget}"}},
+        })
+        self.assertFalse(load_state(conv_id=conv_shell, state_dir=self.state_dir)["code_dirty"])
+        self.assertEqual(self._run_main({"conversationId": conv_shell, "cwd": str(self.fake_home)}).get("decision"), "allow")
+
+        # 3. Custom artifactDirectoryPath inside a real git+package project is also exempted
+        proj_dir = self.root / "client_proj"
+        proj_dir.mkdir(parents=True, exist_ok=True)
+        (proj_dir / ".git").mkdir(exist_ok=True)
+        (proj_dir / "package.json").write_text('{"scripts": {"test": "vitest"}}', encoding="utf-8")
+        conv_art = "issue172-custom-artifact-dir"
+        self._run_main({
+            "hookEvent": "PreToolUse",
+            "conversationId": conv_art,
+            "cwd": str(proj_dir),
+            "artifactDirectoryPath": str(custom_art_dir),
+            "toolCall": {"name": "write_file", "args": {"Path": str(custom_widget), "Content": "<div>ok</div>"}},
+        })
+        st_art = load_state(conv_id=conv_art, state_dir=self.state_dir)
+        self.assertFalse(st_art["code_dirty"])
+        self.assertFalse(st_art["turn_mutated"])
+        self.assertFalse(check_has_mutable_code([str(custom_widget)], cwd=proj_dir, artifact_dir=custom_art_dir))
+        stop_art = self._run_main({
+            "conversationId": conv_art,
+            "cwd": str(proj_dir),
+            "artifactDirectoryPath": str(custom_art_dir),
+        })
+        self.assertEqual(stop_art.get("decision"), "allow")
+
+    def test_non_project_cwd_allows_stop_without_verification_required(self):
+        """$HOME (even with dotfiles .git), ~/.gemini, /, bare temp dir, and out-of-repo files allow Stop."""
+        import contextlib
+        from harness.hooks.fence_gates_steps import _is_recognized_code_project
+        from harness.hooks.wire_compat import drain_pending_advisories
+
+        # 1. $HOME with dotfiles .git and mocked is_git_repo=True still allows Stop
+        (self.fake_home / ".git").mkdir(exist_ok=True)
+        gemini_dir = self.fake_home / ".gemini" / "antigravity"
+        gemini_dir.mkdir(parents=True, exist_ok=True)
+        self.assertIs(_is_recognized_code_project(None, ["notes.py"]), False)
+        self.assertIs(_is_recognized_code_project(self.root / "does_not_exist", ["notes.py"]), False)
+        self.assertIs(_is_recognized_code_project(self.fake_home, ["notes.py"]), False)
+        self.assertIs(_is_recognized_code_project(gemini_dir, ["snippet.py"]), False)
+        self.assertIs(_is_recognized_code_project(Path("/"), ["tmp.py"]), False)
+
+        conv_home = "issue172-nonproject-home"
+        record_edit("notes.py", conv_id=conv_home, state_dir=self.state_dir, cwd=self.fake_home)
+        err_buf = io.StringIO()
+        with patch("harness.hooks.fence_gates_steps.is_git_repo", return_value=True), \
+             contextlib.redirect_stderr(err_buf):
+            res_home = evaluate_stop(conv_id=conv_home, state_dir=self.state_dir, cwd=self.fake_home)
+        self.assertEqual(res_home.get("decision"), "allow")
+        self.assertNotIn("Verification Required", res_home.get("reason", ""))
+        self.assertIn("[AGYIS FENCE] Non-project CWD without test runner; allowing stop cleanly.", err_buf.getvalue())
+        queued = drain_pending_advisories(conv_home, state_dir=self.state_dir)
+        self.assertTrue(any("Non-project CWD without test runner" in item for item in queued))
+        st_home = load_state(conv_id=conv_home, state_dir=self.state_dir)
+        self.assertFalse(st_home["code_dirty"])
+        self.assertFalse(st_home["turn_mutated"])
+        self.assertEqual(st_home["block_count"], 0)
+
+        # 2. Bare non-git directory with no test runner manifest
+        bare_dir = self.root / "bare_notes"
+        bare_dir.mkdir(parents=True, exist_ok=True)
+        conv_bare = "issue172-nonproject-bare"
+        record_edit("scratch_note.py", conv_id=conv_bare, state_dir=self.state_dir, cwd=bare_dir)
+        res_bare = evaluate_stop(conv_id=conv_bare, state_dir=self.state_dir, cwd=bare_dir)
+        self.assertEqual(res_bare.get("decision"), "allow")
+        self.assertNotIn("Verification Required", res_bare.get("reason", ""))
+
+        # 3. Git repo CWD whose modified files all lie outside the repo
+        git_repo = self.root / "repo_only_git"
+        (git_repo / ".git").mkdir(parents=True, exist_ok=True)
+        outside_file = self.root / "outside_dir" / "oneoff.py"
+        outside_file.parent.mkdir(parents=True, exist_ok=True)
+        outside_file.write_text("x = 1\n", encoding="utf-8")
+        self.assertFalse(_is_recognized_code_project(git_repo, [str(outside_file)]))
+
+        conv_out = "issue172-outside-git-repo"
+        record_edit(str(outside_file), conv_id=conv_out, state_dir=self.state_dir, cwd=None)
+        res_out = evaluate_stop(conv_id=conv_out, state_dir=self.state_dir, cwd=git_repo)
+        self.assertEqual(res_out.get("decision"), "allow")
+        self.assertNotIn("Verification Required", res_out.get("reason", ""))
+
+    def test_real_project_html_edits_still_require_verification(self):
+        """Real project templates/page.html edits remain code files and block Stop until verified."""
+        self.assertTrue(completion_fence_hook.is_code_file("templates/page.html"))
+
+        proj_dir = self.root / "web_app"
+        (proj_dir / ".git").mkdir(parents=True, exist_ok=True)
+        (proj_dir / "templates").mkdir(parents=True, exist_ok=True)
+        page_html = proj_dir / "templates" / "page.html"
+        page_html.write_text("<html><body>App</body></html>\n", encoding="utf-8")
+
+        conv_id = "issue172-project-html"
+        record_edit("templates/page.html", conv_id=conv_id, state_dir=self.state_dir, cwd=proj_dir)
+        st = load_state(conv_id=conv_id, state_dir=self.state_dir)
+        self.assertTrue(st["code_dirty"])
+        self.assertTrue(st["turn_mutated"])
+
+        res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=proj_dir)
+        self.assertEqual(res.get("decision"), "continue")
+        self.assertIn("Verification Required", res.get("reason", ""))
+        self.assertIn("templates/page.html", res.get("reason", ""))
+
+    def test_action_dispatch_and_commit_gate_session_file_filters(self):
+        """Covers _handle_action record_edit/evaluate_stop and evaluate_commit_gate session_modified_files filters."""
+        proj_dir = self.root / "commit_proj"
+        (proj_dir / ".git").mkdir(parents=True, exist_ok=True)
+        (proj_dir / "src").mkdir(parents=True, exist_ok=True)
+        (proj_dir / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+        custom_art = self.root / "custom_art_commit"
+        brain_widget = self.fake_home / ".gemini" / "antigravity" / "brain" / "cid-c" / "widget.html"
+        brain_widget.parent.mkdir(parents=True, exist_ok=True)
+        brain_widget.write_text("<div>ok</div>\n", encoding="utf-8")
+
+        # 1. _handle_action: action="record_edit" & action="evaluate_stop" via main()
+        conv_act = "issue172-action-eval"
+        rec_art_out = self._run_main({
+            "action": "record_edit",
+            "conversationId": conv_act,
+            "cwd": str(proj_dir),
+            "artifactDirectoryPath": str(custom_art),
+            "file_path": str(custom_art / "panel.html"),
+        })
+        self.assertEqual(rec_art_out.get("status"), "ok")
+        self.assertFalse(rec_art_out["state"]["code_dirty"])
+
+        eval_clean = self._run_main({
+            "action": "evaluate_stop",
+            "conversationId": conv_act,
+            "cwd": str(proj_dir),
+        })
+        self.assertEqual(eval_clean.get("decision"), "allow")
+
+        rec_code_out = self._run_main({
+            "action": "record_edit",
+            "conversationId": conv_act,
+            "cwd": str(proj_dir),
+            "file_path": "src/app.py",
+        })
+        self.assertEqual(rec_code_out.get("status"), "ok")
+        self.assertTrue(rec_code_out["state"]["code_dirty"])
+        eval_dirty = self._run_main({
+            "action": "evaluate_stop",
+            "conversationId": conv_act,
+            "cwd": str(proj_dir),
+        })
+        self.assertEqual(eval_dirty.get("decision"), "continue")
+
+        # 2. evaluate_commit_gate: README.md and brain widget allow commit; <shell-mutation> and real code block
+        for exempt_files in (["README.md"], [str(brain_widget)]):
+            st_ok = {
+                "conversation_id": conv_act,
+                "code_dirty": False,
+                "verified_tier": None,
+                "session_modified_files": exempt_files,
+            }
+            self.assertIsNone(
+                completion_fence_hook.evaluate_commit_gate(
+                    st_ok,
+                    effective_cwd=proj_dir,
+                    cmd="git commit -a -m 'docs or artifact'",
+                    state_dir=self.state_dir,
+                )
+            )
+        for code_files in (["<shell-mutation>"], ["src/app.py"]):
+            st_deny = {
+                "conversation_id": conv_act,
+                "code_dirty": False,
+                "verified_tier": None,
+                "session_modified_files": code_files,
+            }
+            deny_res = completion_fence_hook.evaluate_commit_gate(
+                st_deny,
+                effective_cwd=proj_dir,
+                cmd="git commit -a -m 'code change'",
+                state_dir=self.state_dir,
+            )
+            self.assertIsNotNone(deny_res)
+            self.assertEqual(deny_res["decision"], "deny")
+
+        # 3. PostToolUse run_command without result fields still detects shell mutation
+        conv_post_sh = "issue172-post-shell-no-result"
+        post_out = self._run_main({
+            "hookEventName": "PostToolUse",
+            "conversationId": conv_post_sh,
+            "cwd": str(proj_dir),
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "echo 'x = 1' > src/post_mut.py"}},
+        })
+        self.assertEqual(post_out, {})
+        st_post = load_state(conv_id=conv_post_sh, state_dir=self.state_dir)
+        self.assertTrue(st_post["code_dirty"])
+        self.assertIn("src/post_mut.py", st_post["last_modified_files"])
+
+        # 4. _evaluate_stop_with_evasion resolves effective_cwd cleanly (cwd override vs state['cwd'])
+        import subprocess
+        ev_repo = self.root / "ev_repo"
+        ev_repo.mkdir(parents=True, exist_ok=True)
+        other_repo = self.root / "other_repo"
+        other_repo.mkdir(parents=True, exist_ok=True)
+        for cmd_git in (
+            ["git", "init"],
+            ["git", "config", "user.email", "t@example.com"],
+            ["git", "config", "user.name", "Tester"],
+        ):
+            subprocess.run(cmd_git, cwd=str(ev_repo), capture_output=True, check=True)
+        (ev_repo / "tests").mkdir(parents=True, exist_ok=True)
+        test_ev = ev_repo / "tests" / "test_ev.py"
+        test_ev.write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n", encoding="utf-8")
+        subprocess.run(["git", "add", "tests/test_ev.py"], cwd=str(ev_repo), capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=str(ev_repo), capture_output=True, check=True)
+        test_ev.write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n", encoding="utf-8")
+
+        conv_ev1 = "issue172-ev-explicit-cwd"
+        save_state({
+            "conversation_id": conv_ev1,
+            "code_dirty": False,
+            "spec_dirty": False,
+            "turn_mutated": False,
+            "cwd": str(other_repo),
+            "session_modified_files": ["tests/test_ev.py"],
+            "last_modified_files": [],
+            "turn_modified_files": [],
+            "block_count": 0,
+        }, conv_id=conv_ev1, state_dir=self.state_dir)
+        res_ev1 = completion_fence_hook._evaluate_stop_with_evasion(conv_id=conv_ev1, state_dir=self.state_dir, cwd=ev_repo)
+        self.assertEqual(res_ev1.get("decision"), "continue")
+        self.assertIn("SM006", res_ev1.get("reason", ""))
+
+        conv_ev2 = "issue172-ev-state-cwd"
+        save_state({
+            "conversation_id": conv_ev2,
+            "code_dirty": False,
+            "spec_dirty": False,
+            "turn_mutated": False,
+            "cwd": str(ev_repo),
+            "session_modified_files": ["tests/test_ev.py"],
+            "last_modified_files": [],
+            "turn_modified_files": [],
+            "block_count": 0,
+        }, conv_id=conv_ev2, state_dir=self.state_dir)
+        res_ev2 = completion_fence_hook._evaluate_stop_with_evasion(conv_id=conv_ev2, state_dir=self.state_dir, cwd=None)
+        self.assertEqual(res_ev2.get("decision"), "continue")
+        self.assertIn("SM006", res_ev2.get("reason", ""))
+
+        # 5. _sync_turn_and_truth_anchor filters git_mods against artifacts without dropping real code
+        test_ev.write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n", encoding="utf-8")
+        (ev_repo / "src").mkdir(parents=True, exist_ok=True)
+        real_dirty = ev_repo / "src" / "real_dirty.py"
+        real_dirty.write_text("x = 1\n", encoding="utf-8")
+        conv_sync_real = "issue172-sync-git-real"
+        save_state({
+            "conversation_id": conv_sync_real,
+            "code_dirty": True,
+            "spec_dirty": False,
+            "turn_mutated": True,
+            "last_modified_files": [],
+            "turn_modified_files": [],
+            "block_count": 0,
+        }, conv_id=conv_sync_real, state_dir=self.state_dir)
+        res_sync_real = evaluate_stop(conv_id=conv_sync_real, state_dir=self.state_dir, cwd=ev_repo)
+        self.assertEqual(res_sync_real.get("decision"), "continue")
+        self.assertIn("src/real_dirty.py", res_sync_real.get("reason", ""))
+
+        real_dirty.unlink()
+        art_html = ev_repo / ".agents" / "artifacts" / "board.html"
+        art_html.parent.mkdir(parents=True, exist_ok=True)
+        art_html.write_text("<html></html>\n", encoding="utf-8")
+        conv_sync_art = "issue172-sync-git-art"
+        save_state({
+            "conversation_id": conv_sync_art,
+            "code_dirty": True,
+            "spec_dirty": False,
+            "turn_mutated": True,
+            "last_modified_files": [],
+            "turn_modified_files": [],
+            "block_count": 0,
+        }, conv_id=conv_sync_art, state_dir=self.state_dir)
+        res_sync_art = evaluate_stop(conv_id=conv_sync_art, state_dir=self.state_dir, cwd=ev_repo)
+        self.assertEqual(res_sync_art.get("decision"), "allow")
+        self.assertFalse(load_state(conv_id=conv_sync_art, state_dir=self.state_dir)["code_dirty"])
 
 
 if __name__ == "__main__":

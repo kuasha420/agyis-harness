@@ -674,6 +674,7 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
         os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
         self.workspace_dir = tempfile.TemporaryDirectory()
         self.cwd = Path(self.workspace_dir.name)
+        (self.cwd / ".git").mkdir(exist_ok=True)
 
     def tearDown(self):
         if self.orig_state_env is not None:

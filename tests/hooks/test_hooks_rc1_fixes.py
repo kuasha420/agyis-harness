@@ -30,7 +30,7 @@ from harness.hooks.fence_dispatch import _classify_dispatched_subagents, _evalua
 from harness.hooks.fence_gates import evaluate_commit_gate, evaluate_stop
 from harness.hooks.fence_gates_steps import _check_staged_commit_mutation, is_merge_in_progress
 from harness.hooks.fence_state import load_state, record_edit, record_verification, save_state
-from harness.hooks.fence_tasks_sync import _find_shell_mutation_target
+from harness.hooks.fence_tasks_sync import _collect_transcript_commands, _find_shell_mutation_target
 from harness.hooks.output_compactor_hook import (
     DIFF_MAX_OUTPUT_CHARS,
     MAX_OUTPUT_CHARS,
@@ -473,6 +473,71 @@ class TestCompactorAnd239ParityFixes(unittest.TestCase):
         self.assertIsNotNone(cli_block)
         assert cli_block is not None
         self.assertEqual(cli_block["decision"], "deny")
+
+    def test_shell_mutation_and_transcript_artifact_exemptions(self) -> None:
+        """Covers _find_shell_mutation_target and _collect_transcript_commands artifact vs code branches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_home = root / "home"
+            proj = root / "proj"
+            proj.mkdir(parents=True)
+            widget = fake_home / ".gemini" / "antigravity" / "brain" / "cid-1" / "widget.html"
+            widget.parent.mkdir(parents=True, exist_ok=True)
+
+            # _find_shell_mutation_target: brain HTML (non-/tmp paths too) and /tmp/foo.py are exempt; src/app.html mutates
+            self.assertIsNone(_find_shell_mutation_target(f"echo '<h1>hi</h1>' > {widget}", cwd=fake_home))
+            self.assertIsNone(_find_shell_mutation_target("echo '<h1>hi</h1>' > .gemini/antigravity/brain/cid-1/widget.html", cwd=fake_home))
+            self.assertIsNone(_find_shell_mutation_target("echo '<h1>hi</h1>' > /var/home/u/.gemini/antigravity/brain/cid-1/widget.html", cwd=proj))
+            self.assertIsNone(_find_shell_mutation_target("echo 'x = 1' > /tmp/oneoff.py", cwd=proj))
+            self.assertIsNone(_find_shell_mutation_target("echo 'x = 1' > /tmp/oneoff.py", cwd=Path("/tmp")))
+            self.assertEqual(_find_shell_mutation_target("echo '<div>app</div>' > src/app.html", cwd=proj), "src/app.html")
+
+            # _collect_transcript_commands: write_file code vs brain artifact vs missing path args
+            idx_code, _, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "write_file", "args": {"Path": "src/app.py"}}}],
+                effective_cwd=proj,
+            )
+            self.assertEqual(idx_code, 0)
+
+            idx_art, _, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "write_file", "args": {"Path": str(widget)}}}],
+                effective_cwd=fake_home,
+            )
+            self.assertEqual(idx_art, -1)
+
+            idx_noarg, _, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "write_file", "args": {}}}],
+                effective_cwd=proj,
+            )
+            self.assertEqual(idx_noarg, 0)
+
+            # _collect_transcript_commands: mutating shell vs non-mutating shell vs empty command
+            idx_sh_mut, cmds_mut, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "run_command", "args": {"CommandLine": "echo 'x=1' > src/app.py"}}}],
+                effective_cwd=proj,
+            )
+            self.assertEqual(idx_sh_mut, 0)
+            self.assertEqual(len(cmds_mut), 1)
+
+            idx_sh_art, _, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "run_command", "args": {"CommandLine": f"echo '<h1>hi</h1>' > {widget}"}}}],
+                effective_cwd=fake_home,
+            )
+            self.assertEqual(idx_sh_art, -1)
+
+            idx_sh_test, cmds_test, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest"}}}],
+                effective_cwd=proj,
+            )
+            self.assertEqual(idx_sh_test, -1)
+            self.assertEqual(len(cmds_test), 1)
+
+            idx_sh_empty, cmds_empty, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "run_command", "args": {"CommandLine": ""}}}],
+                effective_cwd=proj,
+            )
+            self.assertEqual(idx_sh_empty, -1)
+            self.assertEqual(len(cmds_empty), 1)
 
 
 if __name__ == "__main__":

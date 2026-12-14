@@ -32,11 +32,12 @@ from harness.hooks.fence_classifiers import (
     CODE_MUTATION_TOOLS,
     SHELL_MUTATION_PATTERNS,
     classify_test_tier,
+    is_artifact_or_scratch_path,
     is_cleanroom_contract_file,
     is_code_file,
-    is_ephemeral_scratch_path,
     is_mutation_test_command,
     is_test_command,
+    resolve_artifact_dir,
 )
 from harness.hooks.fence_state import (
     clear_spec_dirty,
@@ -181,7 +182,11 @@ def _extract_shell_mutation_targets(cmd_clean: str, pat: re.Pattern) -> list[str
     return []
 
 
-def _find_shell_mutation_target(cmd: str, cwd: Path | str | None = None) -> Optional[str]:
+def _find_shell_mutation_target(
+    cmd: str,
+    cwd: Path | str | None = None,
+    artifact_dir: Path | str | None = None,
+) -> Optional[str]:
     """Returns mutated non-scratch target path (or '<shell-mutation>') if cmd mutates code/specs."""
     if not cmd or not cmd.strip():
         return None
@@ -200,20 +205,20 @@ def _find_shell_mutation_target(cmd: str, cwd: Path | str | None = None) -> Opti
     for redir_match in _FILE_REDIR_RE.finditer(unquoted):
         target = _unmask_target(redir_match.group(1))
         is_benign = target in ("/dev/null", "/tmp", "&1", "&2") or target.startswith(("/dev/", "/tmp/", "&"))
-        if not is_benign and not is_ephemeral_scratch_path(target, cwd=cwd):
+        if not is_benign and not is_artifact_or_scratch_path(target, cwd=cwd, artifact_dir=artifact_dir):
             if is_code_file(target) or is_cleanroom_contract_file(target):
                 return target
     m_tee = re.search(r"\btee\s+(?:-[a-zA-Z]*a\s+)?([^\s;&|)}]+)", unquoted)
     if m_tee:
         target = _unmask_target(m_tee.group(1))
         is_benign = target in ("/dev/null", "/tmp", "&1", "&2") or target.startswith(("/dev/", "/tmp/", "&"))
-        if not is_benign and not is_ephemeral_scratch_path(target, cwd=cwd):
+        if not is_benign and not is_artifact_or_scratch_path(target, cwd=cwd, artifact_dir=artifact_dir):
             if is_code_file(target) or is_cleanroom_contract_file(target):
                 return target
     for pat in SHELL_MUTATION_PATTERNS:
         if pat.search(unquoted):
             targets = _extract_shell_mutation_targets(cmd_clean, pat)
-            if targets and all(is_ephemeral_scratch_path(t, cwd=cwd) for t in targets):
+            if targets and all(is_artifact_or_scratch_path(t, cwd=cwd, artifact_dir=artifact_dir) for t in targets):
                 return None
             return targets[0] if len(targets) == 1 else "<shell-mutation>"
     return None
@@ -331,12 +336,20 @@ def _parse_tc_args(tc: dict) -> dict:
 def _collect_transcript_commands(
     steps: list,
     effective_cwd: Path | str | None,
+    artifact_dir: Path | str | None = None,
 ) -> tuple[int, list[tuple[int, dict, dict]], list[tuple[int, dict]]]:
     """Collects paired GENERIC run_command steps, SYSTEM_MESSAGE steps, and last mutation index."""
     pending_calls: list[dict] = []
     last_mutation_step_idx = -1
     paired_commands: list[tuple[int, dict, dict]] = []
     system_messages: list[tuple[int, dict]] = []
+
+    def _is_non_artifact_mutation(tc_args: dict) -> bool:
+        for key in ("Path", "TargetFile", "FilePath", "AbsolutePath", "file_path", "path"):
+            val = _unwrap_arg_str(tc_args.get(key))
+            if val:
+                return not is_artifact_or_scratch_path(val, cwd=effective_cwd, artifact_dir=artifact_dir)
+        return True
 
     for list_idx, step in enumerate(steps):
         if not isinstance(step, dict):
@@ -356,11 +369,12 @@ def _collect_transcript_commands(
                 t_name = str(tc.get("name") or "").strip()
                 raw_args = _parse_tc_args(tc)
                 if t_name in CODE_MUTATION_TOOLS:
-                    last_mutation_step_idx = max(last_mutation_step_idx, s_idx)
+                    if _is_non_artifact_mutation(raw_args):
+                        last_mutation_step_idx = max(last_mutation_step_idx, s_idx)
                 elif t_name in ("run_command", "execute_command", "bash"):
                     cmd_str = _unwrap_arg_str(raw_args.get("CommandLine") or raw_args.get("command"))
                     cmd_cwd = _unwrap_arg_str(raw_args.get("Cwd") or raw_args.get("cwd")) or effective_cwd
-                    if cmd_str and _find_shell_mutation_target(cmd_str, cwd=cmd_cwd) is not None:
+                    if cmd_str and _find_shell_mutation_target(cmd_str, cwd=cmd_cwd, artifact_dir=artifact_dir) is not None:
                         last_mutation_step_idx = max(last_mutation_step_idx, s_idx)
                     paired_commands.append((s_idx, {"name": t_name, "args": raw_args}, step))
         elif s_type == "SYSTEM_MESSAGE":
@@ -370,7 +384,8 @@ def _collect_transcript_commands(
         last_step_idx = len(steps) - 1
         for tc in pending_calls:
             if str(tc.get("name") or "").strip() in CODE_MUTATION_TOOLS:
-                last_mutation_step_idx = max(last_mutation_step_idx, last_step_idx)
+                if _is_non_artifact_mutation(_parse_tc_args(tc)):
+                    last_mutation_step_idx = max(last_mutation_step_idx, last_step_idx)
 
     return last_mutation_step_idx, paired_commands, system_messages
 
@@ -504,7 +519,10 @@ def sync_transcript_test_evidence(
         return False
 
     effective_cwd = cwd if cwd is not None else state.get("cwd")
-    last_mutation_step_idx, paired_commands, system_messages = _collect_transcript_commands(steps, effective_cwd)
+    eff_ad = resolve_artifact_dir(payload, brain_dir=brain_dir)
+    last_mutation_step_idx, paired_commands, system_messages = _collect_transcript_commands(
+        steps, effective_cwd, artifact_dir=eff_ad,
+    )
     processed_ids = set(state.get("processed_task_ids", []))
     last_dirtied_at = state.get("last_dirtied_at")
 

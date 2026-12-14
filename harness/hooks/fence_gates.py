@@ -17,8 +17,8 @@ from typing import Optional
 
 from harness.hooks.fence_classifiers import (
     CODE_MUTATION_TOOLS, ROLE_DEEP_EXECUTION, ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR, TIER_RANKS,
-    check_has_mutable_code, is_code_file, is_commit_or_pr_command, is_test_file, normalize_role,
-    strip_quoted_shell_args,
+    check_has_mutable_code, is_artifact_or_scratch_path, is_code_file, is_commit_or_pr_command,
+    is_test_file, normalize_role, resolve_artifact_dir, strip_quoted_shell_args,
 )
 from harness.hooks.fence_dispatch import (  # noqa: F401 - re-exported for test contracts
     _classify_dispatched_subagents,
@@ -118,6 +118,7 @@ def evaluate_commit_gate(
     has_commit_all = bool(re.search(r"(?:^|\s)(?:-[a-z]*a[a-z]*|--all)\b", cmd_unquoted))
     is_push_or_pr = bool(re.search(r"\bgit\s+push\b|\bgh\s+pr\s+create\b", cmd_unquoted))
 
+    eff_ad = resolve_artifact_dir(payload)
     if session_has_code is None:
         reconcile_clean_git_state(
             state,
@@ -126,7 +127,9 @@ def evaluate_commit_gate(
             state_dir=state_dir,
         )
         session_has_code = any(
-            is_code_file(f) or f == "<shell-mutation>" for f in state.get("session_modified_files", [])
+            (is_code_file(f) or f == "<shell-mutation>")
+            and not is_artifact_or_scratch_path(f, cwd=effective_cwd, artifact_dir=eff_ad)
+            for f in state.get("session_modified_files", [])
         ) or bool(state.get("code_dirty"))
     if not session_has_code and not (is_git_commit and not has_commit_all):
         return None
@@ -152,7 +155,7 @@ def evaluate_commit_gate(
         if not session_has_code:
             return None
 
-    return _check_diff_or_push_mutation(state, effective_cwd, repo_root, is_push_or_pr)
+    return _check_diff_or_push_mutation(state, effective_cwd, repo_root, is_push_or_pr, artifact_dir=eff_ad)
 
 
 def _evaluate_commit_gate(
@@ -234,6 +237,7 @@ def _evaluate_handoff_gate(
     conv_id: str,
     state_dir: Path | None,
     payload: Optional[dict],
+    artifact_dir: Path | str | None = None,
 ) -> Optional[dict]:
     """Evaluates subagent handoff / milestone verification and micro-mutation gates."""
     is_handoff_gate = bool(state.get("handoff_modified", False))
@@ -283,7 +287,9 @@ def _evaluate_handoff_gate(
         return _trip_handoff_deadlock()
 
     mutation_bypass = bool(os.environ.get("AGYIS_NO_MUTATION") == "1" or os.environ.get("AGYIS_FENCE_BYPASS") == "1")  # agyis: no-mutant bypass check
-    has_mutables = check_has_mutable_code(state.get("session_modified_files", []), cwd=effective_cwd)
+    has_mutables = check_has_mutable_code(
+        state.get("session_modified_files", []), cwd=effective_cwd, artifact_dir=artifact_dir
+    )
     if not mutation_bypass and has_mutables and not state.get("mutation_verified", False):  # agyis: no-mutant default false check
         block_count = state.get("block_count", 0)
         if block_count < 2:
@@ -309,6 +315,7 @@ def evaluate_stop(
     turn_id: str | None = None,
     brain_dir: Path | str | None = None,
     payload: Optional[dict] = None,
+    artifact_dir: Path | str | None = None,
 ) -> dict:
     """
     Evaluates whether an agent may stop.
@@ -326,25 +333,32 @@ def evaluate_stop(
     sync_background_tasks(conv_id=conv_id, state_dir=state_dir, cwd=cwd, brain_dir=brain_dir, payload=payload)
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     effective_cwd = cwd if cwd is not None else (state.get("cwd") or Path.cwd())
+    eff_ad = resolve_artifact_dir(payload, artifact_dir=artifact_dir, brain_dir=brain_dir)
 
     is_orchestrator, is_planner = _is_orchestrator_stop_caller(conv_id, payload, state_dir, brain_dir, effective_cwd)
     if is_orchestrator:
         if not is_planner or _has_dispatched_subagents(effective_cwd, payload, conv_id=conv_id, brain_dir=brain_dir):
             return _evaluate_orchestrator_stop(state, effective_cwd, conv_id, state_dir, brain_dir, payload)
 
-    code_dirty = _sync_turn_and_truth_anchor(state, conv_id, state_dir, brain_dir, effective_cwd, turn_id, payload)
+    code_dirty = _sync_turn_and_truth_anchor(
+        state, conv_id, state_dir, brain_dir, effective_cwd, turn_id, payload, artifact_dir=eff_ad
+    )
     spec_dirty = bool(state.get("spec_dirty", False))
     turn_mutated = bool(state.get("turn_mutated", False))
     verified_tier = state.get("verified_tier")
 
     session_has_code = any(
-        is_code_file(f) or f == "<shell-mutation>" for f in state.get("session_modified_files", [])
+        (is_code_file(f) or f == "<shell-mutation>")
+        and not is_artifact_or_scratch_path(f, cwd=effective_cwd, artifact_dir=eff_ad)
+        for f in state.get("session_modified_files", [])
     ) or code_dirty
 
     for gate_res in (
         _evaluate_commit_gate(state, effective_cwd, verified_tier, session_has_code, payload),
         _evaluate_smell_gate(state, effective_cwd, conv_id, state_dir),
-        _evaluate_handoff_gate(state, effective_cwd, verified_tier, session_has_code, conv_id, state_dir, payload),
+        _evaluate_handoff_gate(
+            state, effective_cwd, verified_tier, session_has_code, conv_id, state_dir, payload, artifact_dir=eff_ad
+        ),
     ):
         if gate_res is not None:
             return gate_res
@@ -362,4 +376,6 @@ def evaluate_stop(
         save_state(state, conv_id=conv_id, state_dir=state_dir)
         return {"decision": "allow"}
 
-    return _evaluate_stop_dirty_gates(state, effective_cwd, conv_id, state_dir, code_dirty, spec_dirty)
+    return _evaluate_stop_dirty_gates(
+        state, effective_cwd, conv_id, state_dir, code_dirty, spec_dirty, artifact_dir=eff_ad
+    )

@@ -200,6 +200,7 @@ class TestTier1Features(OpaqueBoxTestCase):
 
     def test_f2_02_post_tool_use_test_command_exit_nonzero_retains_dirty(self) -> None:
         """Assures PostToolUse of a failing test command (exit 1) retains code_dirty state."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         conv_id = "c_f2_02"
         ws_file = str(self.ws / "src" / "lib.py")
 
@@ -347,6 +348,7 @@ class TestTier1Features(OpaqueBoxTestCase):
 
     def test_f3_03_workspace_code_edit_sets_dirty_true(self) -> None:
         """Assures editing code inside workspace correctly marks code_dirty = True."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         conv_id = "c_f3_03"
         ws_file = str(self.ws / "src" / "index.ts")
 

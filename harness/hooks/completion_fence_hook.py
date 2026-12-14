@@ -29,9 +29,11 @@ from harness.hooks.fence_classifiers import (
     HARNESS_TEST_RUNNER_PATTERNS, ROLE_DEEP_EXECUTION, ROLE_FLIGHT_DIRECTOR,
     ROLE_FORENSIC_AUDITOR, ROLE_SWARM_ORCHESTRATOR, SHELL_MUTATION_PATTERNS,
     TIER_RANKS, UNIVERSAL_TEST_RUNNER_PATTERNS, check_has_mutable_code,
-    classify_test_tier, extract_exit_code, is_cleanroom_contract_file, is_code_file,
+    classify_test_tier, extract_exit_code, is_artifact_or_scratch_path,
+    is_cleanroom_contract_file, is_code_file,
     is_commit_or_pr_command, is_ephemeral_scratch_path, is_manifest_verified,
     is_mutation_test_command, is_test_command, is_test_file, normalize_role,
+    resolve_artifact_dir,
 )
 from harness.hooks.fence_gates import check_completion_fence_pre_tool, check_pre_tool_use, evaluate_commit_gate, evaluate_stop
 from harness.hooks.fence_state import (
@@ -68,11 +70,18 @@ __all__ = [
 def _handle_action(
     action: str, payload: dict, conv_id: str, state_dir: Path | None,
     cwd: Path | str | None, turn_id: str | None, brain_dir: Path | str | None,
+    artifact_dir: Path | str | None = None,
 ) -> dict:
     """Dispatches explicit CLI action payloads to fence handlers."""
+    eff_ad = resolve_artifact_dir(payload, artifact_dir=artifact_dir, brain_dir=brain_dir)
     if action == "record_edit":
         fp = payload.get("file_path") or payload.get("path") or ""
-        return {"status": "ok", "state": record_edit(fp, conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id)}
+        return {
+            "status": "ok",
+            "state": record_edit(
+                fp, conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, artifact_dir=eff_ad
+            ),
+        }
     if action == "record_verification":
         st = record_verification(success=bool(payload.get("success", True)), conv_id=conv_id, state_dir=state_dir)
         return {"status": "ok", "state": st}
@@ -108,7 +117,10 @@ def _handle_action(
         return {"status": "ok", "state": clear_spec_dirty(conv_id=conv_id, state_dir=state_dir)}
     if action == "reset":
         return {"status": "ok", "state": reset_state(conv_id=conv_id, state_dir=state_dir)}
-    return _evaluate_stop_with_evasion(conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, brain_dir=brain_dir, payload=payload)
+    return _evaluate_stop_with_evasion(
+        conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id,
+        brain_dir=brain_dir, payload=payload, artifact_dir=eff_ad,
+    )
 
 
 def _check_assertion_evasion_smells(effective_cwd: Path | str | None, staged: bool = False) -> list:
@@ -132,9 +144,14 @@ def _evaluate_stop_with_evasion(
     turn_id: str | None = None,
     brain_dir: Path | str | None = None,
     payload: dict | None = None,
+    artifact_dir: Path | str | None = None,
 ) -> dict:
     """Delegate to evaluate_stop and enforce SM006 diff assertion-evasion check on test edits."""
-    res = evaluate_stop(conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, brain_dir=brain_dir, payload=payload)
+    eff_ad = resolve_artifact_dir(payload, artifact_dir=artifact_dir, brain_dir=brain_dir)
+    res = evaluate_stop(
+        conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id,
+        brain_dir=brain_dir, payload=payload, artifact_dir=eff_ad,
+    )
     if res.get("decision") != "allow":
         return res
     if os.environ.get("AGYIS_COMPLETION_FENCE_DISABLED", "").lower() in ("1", "true", "yes"):
@@ -143,13 +160,16 @@ def _evaluate_stop_with_evasion(
         return res
 
     state = load_state(conv_id=conv_id, state_dir=state_dir)
-    candidate_files = list(dict.fromkeys(
-        state.get("turn_modified_files", []) + state.get("last_modified_files", []) + state.get("session_modified_files", [])
-    ))
+    effective_cwd = cwd if cwd is not None else state.get("cwd")
+    candidate_files = [
+        f for f in dict.fromkeys(
+            state.get("turn_modified_files", []) + state.get("last_modified_files", []) + state.get("session_modified_files", [])
+        )
+        if not is_artifact_or_scratch_path(f, cwd=effective_cwd, artifact_dir=eff_ad)
+    ]
     if not any(is_test_file(f) or f == "<shell-mutation>" for f in candidate_files):
         return res
 
-    effective_cwd = cwd if cwd is not None else state.get("cwd")
     smells = _check_assertion_evasion_smells(effective_cwd)
     if not smells:
         return res
@@ -288,6 +308,7 @@ def _post_tool_has_error(payload: dict) -> bool:
 def _handle_post_tool_run_command(
     tool_name: str, tool_args: dict, payload: dict, cmd: str,
     conv_id: str, state_dir: Path | None, cwd: Path | str | None, turn_id: str | None,
+    artifact_dir: Path | str | None = None,
 ) -> None:
     """Processes PostToolUse state updates for shell commands."""
     result_keys = ("toolResponse", "result", "toolOutput", "toolResult", "tool_result")
@@ -299,7 +320,9 @@ def _handle_post_tool_run_command(
         or payload.get("error") is not None
     )
     if not has_result_fields:
-        check_shell_command_mutation(cmd, cwd=cwd, conv_id=conv_id, state_dir=state_dir, turn_id=turn_id)
+        check_shell_command_mutation(
+            cmd, cwd=cwd, conv_id=conv_id, state_dir=state_dir, turn_id=turn_id, artifact_dir=artifact_dir
+        )
         sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
         return
 
@@ -326,7 +349,9 @@ def _handle_post_tool_run_command(
         ):
             exit_code = 0
     if exit_code == 0 or (exit_code is None and not payload.get("error")):
-        check_shell_command_mutation(cmd, cwd=cwd, conv_id=conv_id, state_dir=state_dir, turn_id=turn_id)
+        check_shell_command_mutation(
+            cmd, cwd=cwd, conv_id=conv_id, state_dir=state_dir, turn_id=turn_id, artifact_dir=artifact_dir
+        )
     if exit_code is not None and cmd:
         check_command_verification(cmd, exit_code=exit_code, conv_id=conv_id, state_dir=state_dir, cwd=cwd)
         if is_mutation_test_command(cmd):
@@ -414,6 +439,7 @@ def _parse_post_tool_result_dict(payload: dict) -> dict:
 
 def _handle_tool_call_event(
     payload: dict, conv_id: str, state_dir: Path | None, cwd: Path | str | None, turn_id: str | None,
+    artifact_dir: Path | str | None = None,
 ) -> dict:
     """Processes PreToolUse / PostToolUse hook payloads."""
     tool_call = payload.get("toolCall") or {}
@@ -421,6 +447,7 @@ def _handle_tool_call_event(
     tool_args = tool_call.get("args") or {}
     if cwd is None:
         cwd = tool_args.get("Cwd") or tool_args.get("cwd")
+    eff_ad = resolve_artifact_dir(payload, artifact_dir=artifact_dir)
 
     is_post = _infer_is_post_tool_event(payload)
     turn_id = _sync_active_turn_state(payload, conv_id, state_dir, cwd, turn_id)
@@ -439,7 +466,7 @@ def _handle_tool_call_event(
                 else not _post_tool_has_error(payload)
             )
             if should_record:
-                record_edit(target, conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id)
+                record_edit(target, conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, artifact_dir=eff_ad)
     elif tool_name in ("run_command", "execute_command", "bash"):
         cmd = tool_args.get("CommandLine") or tool_args.get("command") or ""
         if not is_post and cmd:
@@ -447,9 +474,13 @@ def _handle_tool_call_event(
             if deny is not None:
                 return deny
             if not _is_pre_tool_denied_by_guards(tool_name, tool_args, payload, cwd):
-                check_shell_command_mutation(cmd, cwd=cwd, conv_id=conv_id, state_dir=state_dir, turn_id=turn_id)
+                check_shell_command_mutation(
+                    cmd, cwd=cwd, conv_id=conv_id, state_dir=state_dir, turn_id=turn_id, artifact_dir=eff_ad
+                )
         elif is_post:
-            _handle_post_tool_run_command(tool_name, tool_args, payload, cmd, conv_id, state_dir, cwd, turn_id)
+            _handle_post_tool_run_command(
+                tool_name, tool_args, payload, cmd, conv_id, state_dir, cwd, turn_id, artifact_dir=eff_ad
+            )
     elif is_post and (payload.get("transcriptPath") or payload.get("transcript_path")):
         sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
 
@@ -484,6 +515,7 @@ def main() -> None:
     raw_sd = payload.get("state_dir") if "state_dir" in payload else payload.get("stateDir")
     state_dir = Path(raw_sd) if raw_sd is not None else None
     brain_dir = payload.get("brain_dir") or payload.get("brainDirectory") or payload.get("brainPath")
+    artifact_dir = resolve_artifact_dir(payload, brain_dir=brain_dir)
     turn_id = resolve_turn_id(
         payload,
         conv_id=conv_id,
@@ -493,9 +525,12 @@ def main() -> None:
     )
 
     if action in ("record_edit", "record_verification", "task_completed", "check_command_verification", "clear_spec_dirty", "reset", "evaluate_stop"):
-        result = _handle_action(action, payload, conv_id, state_dir, cwd, turn_id, brain_dir)
+        result = _handle_action(action, payload, conv_id, state_dir, cwd, turn_id, brain_dir, artifact_dir=artifact_dir)
     elif "toolCall" in payload:
-        result = strip_wire_keys(_handle_tool_call_event(payload, conv_id, state_dir, cwd, turn_id), allowed_keys=PRE_TOOL_WIRE_KEYS)
+        result = strip_wire_keys(
+            _handle_tool_call_event(payload, conv_id, state_dir, cwd, turn_id, artifact_dir=artifact_dir),
+            allowed_keys=PRE_TOOL_WIRE_KEYS,
+        )
     elif "command" in payload or "CommandLine" in payload:
         cmd = payload.get("command") or payload.get("CommandLine") or ""
         extracted = extract_exit_code(payload)
@@ -503,7 +538,10 @@ def main() -> None:
         result = {"status": "ok", "matched": matched, "state": load_state(conv_id=conv_id, state_dir=state_dir), "decision": "allow"}
     else:
         result = strip_wire_keys(
-            _evaluate_stop_with_evasion(conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, brain_dir=brain_dir, payload=payload),
+            _evaluate_stop_with_evasion(
+                conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id,
+                brain_dir=brain_dir, payload=payload, artifact_dir=artifact_dir,
+            ),
             allowed_keys=STOP_WIRE_KEYS,
         )
     print(json.dumps(result))

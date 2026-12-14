@@ -289,12 +289,13 @@ def check_shell_command_mutation(
     conv_id: str = "default",
     state_dir: Path | None = None,
     turn_id: str | None = None,
+    artifact_dir: Path | str | None = None,
 ) -> bool:
     """Detects if a shell command mutated project code files."""
-    target = _find_shell_mutation_target(cmd, cwd=cwd)
+    target = _find_shell_mutation_target(cmd, cwd=cwd, artifact_dir=artifact_dir)
     if target is None:
         return False
-    record_edit(target, conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id)
+    record_edit(target, conv_id=conv_id, state_dir=state_dir, cwd=cwd, turn_id=turn_id, artifact_dir=artifact_dir)
     return True
 
 

@@ -968,6 +968,7 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
 
     def test_f17_01_completion_fence_anti_deadlock_valve_trips_after_2_blocks(self) -> None:
         """Assures completion fence trips safety valve on block_count >= 2."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         conv_id = "test-deadlock-valve"
         (self.ws / "src").mkdir(parents=True, exist_ok=True)
         code_file = self.ws / "src" / "app.py"
@@ -1130,6 +1131,7 @@ class TestTier3CrossFeatureCombinations(OpaqueBoxTestCase):
 
     def test_t3_02_code_edit_blocks_until_verified(self) -> None:
         """Assures editing code file dirties state and blocks stop until verified."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         conv_id = "conv-turn-302"
         (self.ws / "harness").mkdir(parents=True, exist_ok=True)
         target = self.ws / "harness" / "module.py"

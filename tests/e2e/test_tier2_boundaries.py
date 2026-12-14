@@ -118,6 +118,7 @@ class TestTier2Boundaries(OpaqueBoxTestCase):
 
     def test_b2_01_non_test_command_exit_zero_does_not_clear(self) -> None:
         """Assures non-test command with exit 0 (e.g. ls, git status) does not clear dirty state."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         conv_id = "c_b2_01"
         ws_file = str(self.ws / "src" / "main.py")
 
@@ -141,6 +142,7 @@ class TestTier2Boundaries(OpaqueBoxTestCase):
 
     def test_b2_02_null_exit_code_handling(self) -> None:
         """Assures PostToolUse with missing or null exitCode does not clear dirty state."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         conv_id = "c_b2_02"
         ws_file = str(self.ws / "src" / "main.py")
 
@@ -164,6 +166,7 @@ class TestTier2Boundaries(OpaqueBoxTestCase):
 
     def test_b2_03_negative_signal_exit_codes(self) -> None:
         """Assures commands terminated by signals (e.g. exit code 137 or -9) do not clear dirty state."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         ws_file = str(self.ws / "src" / "main.py")
 
         for sig_code in (-9, 137, 143):
@@ -210,6 +213,7 @@ class TestTier2Boundaries(OpaqueBoxTestCase):
 
     def test_b3_01_workspace_inside_tmp(self) -> None:
         """Assures that when workspace root itself is in /tmp, in-workspace code edits mark dirty."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         # self.ws is inside a temporary directory (/tmp/...)
         conv_id = "c_b3_01"
         ws_code = str(self.ws / "app" / "service.py")

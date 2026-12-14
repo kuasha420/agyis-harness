@@ -19,25 +19,27 @@ import subprocess
 import sys
 from typing import Optional
 
-from harness.discovery import detect_project_test_runner, get_git_modified_files
+from harness.discovery import detect_project_test_runner, get_git_modified_files, is_git_repo
 from harness.hooks.fence_classifiers import (
     DECLARATIVE_SPEC_EXTENSIONS,
     ROLE_FLIGHT_DIRECTOR,
     ROLE_SWARM_ORCHESTRATOR,
     check_has_mutable_code,
+    is_artifact_or_scratch_path,
     is_cleanroom_contract_file,
     is_code_file,
-    is_ephemeral_scratch_path,
     is_manifest_verified,
     is_test_file,
+    resolve_artifact_dir,
 )
 from harness.hooks.fence_dispatch import _emit_stop_deadlock_diagnostic
 from harness.hooks.fence_state import clear_spec_dirty, load_repo_mutation_receipt, save_state
 from harness.hooks.fence_tasks import _resolve_transcript_path, resolve_turn_id
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.role_pinning import has_parent_conversation
+from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_advisory
 from harness.trajectory.transcript_reader import load_transcript_steps
-from harness.utils.git import run_git_stdout
+from harness.utils.git import find_git_root, run_git_stdout
 from harness.utils.workspace import is_harness_workspace
 
 _STOP_BYPASS_TERMINATION_REASONS: frozenset[str] = frozenset({
@@ -169,10 +171,13 @@ def _check_diff_or_push_mutation(
     effective_cwd: Path | str | None,
     repo_root: Path,
     is_push_or_pr: bool,
+    artifact_dir: Path | str | None = None,
 ) -> Optional[dict]:
     """Checks diff-aware micro-mutation verification for push/PR or non-staged commits."""
     if is_push_or_pr:
-        has_mutables = check_has_mutable_code(state.get("session_modified_files", []), cwd=effective_cwd)
+        has_mutables = check_has_mutable_code(
+            state.get("session_modified_files", []), cwd=effective_cwd, artifact_dir=artifact_dir
+        )
         if has_mutables and not state.get("mutation_verified", False):  # agyis: no-mutant default false check
             return {
                 "decision": "deny",
@@ -183,7 +188,9 @@ def _check_diff_or_push_mutation(
             }
         return None
 
-    has_mutables = check_has_mutable_code(state.get("session_modified_files", []), cwd=effective_cwd)
+    has_mutables = check_has_mutable_code(
+        state.get("session_modified_files", []), cwd=effective_cwd, artifact_dir=artifact_dir
+    )
     if not has_mutables:
         try:
             from harness.mutation.micro_probe import generate_mutants_for_diff
@@ -278,6 +285,7 @@ def _sync_turn_and_truth_anchor(
     effective_cwd: Path | str | None,
     turn_id: str | None,
     payload: Optional[dict],
+    artifact_dir: Path | str | None = None,
 ) -> bool:
     """Updates active_turn_id and reconciles empty last_modified_files against git status."""
     effective_turn_id = resolve_turn_id(
@@ -295,17 +303,18 @@ def _sync_turn_and_truth_anchor(
             state["active_turn_id"] = effective_turn_id
             save_state(state, conv_id=conv_id, state_dir=state_dir)
 
+    eff_ad = resolve_artifact_dir(payload, artifact_dir=artifact_dir, brain_dir=brain_dir)
     code_dirty = bool(state.get("code_dirty", False))
     if code_dirty:
         clean_mods = [
             f for f in state.get("last_modified_files", [])
-            if not is_ephemeral_scratch_path(f, cwd=effective_cwd)
+            if not is_artifact_or_scratch_path(f, cwd=effective_cwd, artifact_dir=eff_ad)
         ]
         state["last_modified_files"] = clean_mods
         if not clean_mods:
             git_mods = [
                 f for f in get_git_modified_files(effective_cwd)
-                if not is_ephemeral_scratch_path(f, cwd=effective_cwd)
+                if not is_artifact_or_scratch_path(f, cwd=effective_cwd, artifact_dir=eff_ad)
             ]
             if not git_mods:
                 state["code_dirty"] = False
@@ -320,6 +329,67 @@ def _sync_turn_and_truth_anchor(
     return code_dirty
 
 
+def _is_recognized_code_project(
+    effective_cwd: Path | str | None,
+    modified_files: list[str],
+) -> bool:
+    """
+    Returns True when effective_cwd represents a recognized software project whose
+    code edits warrant test-runner verification, False for $HOME, /, ~/.gemini,
+    or non-project directories lacking manifests and relevant git repo files.
+    """
+    if not effective_cwd:
+        return False
+    try:
+        cwd_path = Path(effective_cwd).expanduser().resolve()
+    except (ValueError, OSError):
+        return False
+    if not cwd_path.is_dir():
+        return False
+
+    if is_harness_workspace(cwd_path):
+        return True
+    if detect_project_test_runner(cwd_path) is not None:
+        return True
+
+    try:
+        home_resolved = Path.home().resolve()
+    except (ValueError, OSError):
+        home_resolved = None
+
+    if cwd_path == Path("/"):
+        return False
+    if home_resolved is not None and (
+        cwd_path == home_resolved or cwd_path.is_relative_to(home_resolved / ".gemini")
+    ):
+        return False
+
+    git_root = find_git_root(cwd_path)
+    if git_root is not None and (
+        git_root == Path("/") or (home_resolved is not None and git_root == home_resolved)
+    ):
+        return False
+
+    in_git = bool(git_root is not None or is_git_repo(cwd_path))
+    if not in_git:
+        return False
+
+    repo_base = git_root if git_root is not None else cwd_path
+    for f in modified_files:
+        if not f:
+            continue
+        if f == "<shell-mutation>":
+            return True
+        try:
+            p = Path(f).expanduser()
+            target = p.resolve() if p.is_absolute() else (cwd_path / p).resolve()
+            if target.is_relative_to(repo_base):
+                return True
+        except (ValueError, OSError):
+            continue
+    return False
+
+
 def _evaluate_stop_dirty_gates(
     state: dict,
     effective_cwd: Path | str | None,
@@ -327,6 +397,7 @@ def _evaluate_stop_dirty_gates(
     state_dir: Path | None,
     code_dirty: bool,
     spec_dirty: bool,
+    artifact_dir: Path | str | None = None,
 ) -> dict:
     """Evaluates background-test wait, pure spec_dirty, and code_dirty stop blocks."""
     pending_tests = state.get("pending_background_tests", {})
@@ -375,14 +446,30 @@ def _evaluate_stop_dirty_gates(
             state_dir,
         )
 
+    modified_files = [
+        f for f in state.get("last_modified_files", [])
+        if not is_artifact_or_scratch_path(f, cwd=effective_cwd, artifact_dir=artifact_dir)
+    ]
+    if (
+        not spec_dirty
+        and not any(is_cleanroom_contract_file(f) for f in modified_files)
+        and not _is_recognized_code_project(effective_cwd, modified_files)
+    ):
+        state["code_dirty"] = False
+        state["turn_mutated"] = False
+        state["turn_modified_files"] = []
+        state["last_modified_files"] = []
+        state["block_count"] = 0
+        save_state(state, conv_id=conv_id, state_dir=state_dir)
+        msg = "[AGYIS FENCE] Non-project CWD without test runner; allowing stop cleanly."
+        emit_stderr_diagnostic(msg)
+        enqueue_pending_advisory(conv_id, msg, state_dir=state_dir)
+        return {"decision": "allow"}
+
     block_count = state.get("block_count", 0)
     if block_count < 2:
         state["block_count"] = block_count + 1
         save_state(state, conv_id=conv_id, state_dir=state_dir)
-        modified_files = [
-            f for f in state.get("last_modified_files", [])
-            if not is_ephemeral_scratch_path(f, cwd=effective_cwd)
-        ]
         files_str = ", ".join(modified_files) if modified_files else "untracked code files"
         has_contract = any(is_cleanroom_contract_file(f) for f in modified_files)
         has_code = any(not is_cleanroom_contract_file(f) or (Path(f).suffix.lower() not in DECLARATIVE_SPEC_EXTENSIONS) for f in modified_files)

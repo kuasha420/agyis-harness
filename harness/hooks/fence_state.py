@@ -22,9 +22,9 @@ from harness.discovery import is_git_repo
 from harness.hooks.fence_classifiers import (
     DECLARATIVE_SPEC_EXTENSIONS,
     TIER_RANKS,
+    is_artifact_or_scratch_path,
     is_cleanroom_contract_file,
     is_code_file,
-    is_ephemeral_scratch_path,
 )
 from harness.utils.git import run_git_stdout
 from harness.utils.state import get_state_dir
@@ -227,6 +227,7 @@ def record_edit(
     state_dir: Path | None = None,
     cwd: Path | str | None = None,
     turn_id: str | None = None,
+    artifact_dir: Path | str | None = None,
 ) -> dict:
     """
     Records a file edit. Phase-aware decoupling (ADR-028):
@@ -235,13 +236,13 @@ def record_edit(
     - Non-declarative code files in specs (.py, .ts, .rs, etc.) trigger code_dirty = True
       and spec_dirty = True (DEF-01 code-in-specs dual dirty guard).
     - Code files outside specs set code_dirty = True.
-    - Ephemeral scratch paths (.rea/**, decompiled/**, artifacts/rea/**, /scratch/)
-      are filtered out without modifying state.
+    - Ephemeral scratch paths and Generative UI / session artifacts (.rea/**, decompiled/**,
+      brain/<cid>/*, .agents/artifacts/*, artifact_dir/*, /scratch/) are filtered out.
     """
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     effective_cwd = cwd if cwd is not None else state.get("cwd")
 
-    if is_ephemeral_scratch_path(file_path, cwd=effective_cwd):
+    if is_artifact_or_scratch_path(file_path, cwd=effective_cwd, artifact_dir=artifact_dir):
         return state
 
     if turn_id is not None:
@@ -490,7 +491,7 @@ def _is_git_clean_on_head(cwd: Path | str | None) -> tuple[bool, bool]:
         path_part = raw_line[3:].strip().strip('"')
         if "->" in path_part:
             path_part = path_part.split("->")[-1].strip().strip('"')
-        if is_ephemeral_scratch_path(path_part, cwd=target):
+        if is_artifact_or_scratch_path(path_part, cwd=target):
             continue
         if is_cleanroom_contract_file(path_part):
             spec_clean = False
