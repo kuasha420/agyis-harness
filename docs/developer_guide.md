@@ -38,7 +38,7 @@ agyis-harness/
 │   ├── remote/               # ControlMaster SSH multiplexing & compact triage (<2KB)
 │   ├── rules/                # Curated agent governance (Codex v2: PSL-INV-001..008 + PSL-RE-001; slim Prettier-clean `universal_agents.md`)
 │   ├── runtime/              # Diagnostics, `engine_checks.py` (`engines`/`packageManager`), `healing.py`, hygiene checks, AFF
-│   ├── skills/               # 37 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`; `>100` L carry ToC, `<24,576` B cap; `.agents/skills/` symlinks)
+│   ├── skills/               # 34 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`; `<=130` L, `>100` L ToC, `<24,576` B cap; `.agents/skills/` symlinks)
 │   ├── subagents/            # Routing (`routing.py`), liveness, truth, succession, spec & scaffolding
 │   ├── telemetry/            # Session harvester, hub sync client & systemd user daemon
 │   ├── ux/                   # Generative UI widget renderer & validated deep-link pills (`assets/` via importlib.resources)

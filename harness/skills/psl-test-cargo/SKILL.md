@@ -1,9 +1,11 @@
 ---
 name: psl-test-cargo
-description: >-
-  Modular Rust test runner skill for Agyis Harness. Codifies cargo test
-  execution contracts, isolated build targets, sub-second targeted testing, clippy verification,
-  and panic-free test hygiene.
+description: Modular Rust test runner contracts using cargo test, isolated targets, sub-second focused runs, and clippy verification.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

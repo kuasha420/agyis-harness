@@ -144,7 +144,6 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "agent-builder",
         "cockpit-director",
         "subagent-router",
-        "subagent-ladder",
         "milestone-handoff",
         "code-review",
         "psl-audit-toolkit",
@@ -156,18 +155,18 @@ GROUP_PRESETS: Dict[str, List[str]] = {
     "ladder": [
         "specialist-roles",
         "agent-builder",
-        "subagent-ladder",
+        "subagent-router",
         "milestone-handoff",
         "code-review",
     ],
     "resilience": [
-        "powerloss-resume",
+        "resume",
         "db-ops",
         "storage-ops",
     ],
     "continuity": [
         "specialist-roles",
-        "graceful-parking",
+        "pause",
         "milestone-handoff",
         "git-worktree-ops",
         "crosstalk",
@@ -176,8 +175,6 @@ GROUP_PRESETS: Dict[str, List[str]] = {
     "pause-resume": [
         "pause",
         "resume",
-        "graceful-parking",
-        "powerloss-resume",
     ],
     "re": [
         "re-ops",

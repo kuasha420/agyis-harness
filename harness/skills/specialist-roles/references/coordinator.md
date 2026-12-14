@@ -14,7 +14,7 @@
    - Coordinate both sequential Quality-Gate pipelines and native stigmergic swarms without custom `.md` agent definitions:
      - **`/swarm` & `run_workflow`**: Deploy (`type_name="self"`) for multi-repository sweeps, parallel audit matrices, and fleet rehydration (Sentinel -> Orchestrators -> Concurrent Workers -> Synthesizer -> Victory Auditor).
      - **`/boost`**: Deploy for deep single-repository refactors and elusive data races.
-     - **`/subagent-router`** (alias `/subagent-ladder`): Deploy for deterministic production SWE milestones (`builder` -> `reviewer` -> `custodian` -> `auditor`).
+     - **`/subagent-router`**: Deploy for deterministic production SWE milestones (`builder` -> `reviewer` -> `custodian` -> `auditor`).
    - Delegate specialized execution to built-in subagents (`TypeName="research"` for pure read-only research, `TypeName="self"` with `[AGYIS-ROLE: <role>]` for tool-using specialists):
      - `[AGYIS-ROLE: investigator]`: hypothesis testing, `scratch/` reproduction scripts, and root cause analysis.
      - `[AGYIS-ROLE: planner]`: architectural research, dependency analysis, and artifact-first plan synthesis.

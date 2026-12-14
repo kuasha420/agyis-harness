@@ -33,7 +33,7 @@ from harness.ux import (  # noqa: E402
 )
 
 PLATFORM_SKILL_MAX_BYTES = 24576
-WAVE2_SKILLS = ("cockpit-director", "milestone-handoff", "pause", "resume", "graceful-parking")
+WAVE2_SKILLS = ("cockpit-director", "milestone-handoff", "pause", "resume")
 
 
 def _gfm_heading_slug(text: str) -> str:

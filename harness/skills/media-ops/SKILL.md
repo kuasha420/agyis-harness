@@ -1,9 +1,11 @@
 ---
 name: media-ops
-description: >-
-  Standardized native stream acquisition and high-throughput media transformation runbook for yt-dlp and ffmpeg.
-  Use when acquiring video or audio streams, overcoming CDN bot/TLS challenges, performing lossless transforms,
-  or flipping and rotating video files.
+description: Native stream acquisition with yt-dlp (--impersonate chrome) and lossless ffmpeg transforms, flips, and rotations.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

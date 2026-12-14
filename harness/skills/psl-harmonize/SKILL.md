@@ -1,9 +1,11 @@
 ---
 name: psl-harmonize
-description: >-
-  Inspect, diagnose, and harmonize legacy Antigravity agent configurations.
-  Use when migrating legacy .agent/ directories to .agents/, migrating legacy
-  workflows to modular skills, or aligning AGENTS.md rules with Agyis harness blocks.
+description: Inspect, diagnose, and migrate legacy .agent/ layouts and workflows into modular .agents/ skills and Agyis harness rules.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

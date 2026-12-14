@@ -208,15 +208,16 @@ class TestModularSkills(unittest.TestCase):
                     f"Skill '{skill.name}' at {skill.path} contains forbidden pattern '{pattern}' ({reason})",
                 )
 
-    def test_subagent_ladder_skill_contract(self) -> None:
-        """subagent-ladder skill must be discoverable and declare 6-stage lifecycle and swarm invariants."""
-        ladder = get_skill("subagent-ladder")
-        self.assertIsNotNone(ladder, "subagent-ladder skill must be discoverable")
-        self.assertEqual(ladder.name, "subagent-ladder")
-        self.assertGreater(len(ladder.description), 30)
+    def test_subagent_router_replaces_retired_ladder_contract(self) -> None:
+        """subagent-router skill must be discoverable and declare 6-stage lifecycle and swarm invariants."""
+        self.assertIsNone(get_skill("subagent-ladder"), "retired subagent-ladder skill must not exist")
+        router = get_skill("subagent-router")
+        self.assertIsNotNone(router, "subagent-router skill must be discoverable")
+        self.assertEqual(router.name, "subagent-router")
+        self.assertGreater(len(router.description), 50)
 
         # Invariants & lifecycle
-        body = ladder.body
+        body = router.body
         self.assertIn("6-Stage Pipeline", body)
         self.assertIn("Anti-Bypass Invariant", body)
         self.assertIn("Multi-Node Swarm PR Ingestion Protocol", body)
@@ -1049,24 +1050,29 @@ class TestPruneDuplicateSkills(unittest.TestCase):
 
 
 class TestResilienceAndContinuitySkills(unittest.TestCase):
-    """Hermetic unit tests validating graceful-parking and powerloss-resume skills and presets."""
+    """Hermetic unit tests validating consolidated pause/resume resilience and continuity skills and presets."""
 
     def test_resilience_and_continuity_skills_discovered(self) -> None:
-        """graceful-parking and powerloss-resume must be discovered by list_skills()."""
+        """pause and resume consolidate graceful-parking and powerloss-resume references."""
         from harness.skills import list_skills, get_skill
         skills = {s.name: s for s in list_skills()}
-        self.assertIn("graceful-parking", skills)
-        self.assertIn("powerloss-resume", skills)
+        self.assertIn("pause", skills)
+        self.assertIn("resume", skills)
+        self.assertNotIn("graceful-parking", skills)
+        self.assertNotIn("powerloss-resume", skills)
 
-        parking = get_skill("graceful-parking")
-        self.assertIsNotNone(parking)
-        self.assertIn("zero-kill", parking.description.lower())
-        self.assertIn("Zero-Kill", parking.body)
+        pause_spec = get_skill("pause")
+        self.assertIsNotNone(pause_spec)
+        self.assertIn("zero-kill", pause_spec.description.lower())
+        self.assertIn("Zero-Kill", pause_spec.body)
+        self.assertTrue((pause_spec.path.parent / "references" / "graceful-parking.md").is_file())
 
-        powerloss = get_skill("powerloss-resume")
-        self.assertIsNotNone(powerloss)
-        self.assertIn("disaster recovery", powerloss.description.lower())
-        self.assertIn("5-Phase", powerloss.body)
+        resume_spec = get_skill("resume")
+        self.assertIsNotNone(resume_spec)
+        self.assertIn("references/powerloss-recovery.md", resume_spec.body)
+        powerloss_ref = resume_spec.path.parent / "references" / "powerloss-recovery.md"
+        self.assertTrue(powerloss_ref.is_file())
+        self.assertIn("5-Phase", powerloss_ref.read_text(encoding="utf-8"))
 
     def test_resilience_and_continuity_group_presets(self) -> None:
         """GROUP_PRESETS must contain resilience and continuity preset groups."""
@@ -1076,20 +1082,20 @@ class TestResilienceAndContinuitySkills(unittest.TestCase):
 
         self.assertEqual(
             GROUP_PRESETS["resilience"],
-            ["powerloss-resume", "db-ops", "storage-ops"],
+            ["resume", "db-ops", "storage-ops"],
         )
         self.assertEqual(
             GROUP_PRESETS["continuity"],
-            ["specialist-roles", "graceful-parking", "milestone-handoff", "git-worktree-ops", "crosstalk", "onboard"],
+            ["specialist-roles", "pause", "milestone-handoff", "git-worktree-ops", "crosstalk", "onboard"],
         )
 
         resilience_synced = resolve_skills_to_sync(group="resilience")
-        self.assertEqual(resilience_synced, ["powerloss-resume", "db-ops", "storage-ops"])
+        self.assertEqual(resilience_synced, ["resume", "db-ops", "storage-ops"])
 
         continuity_synced = resolve_skills_to_sync(group="continuity")
         self.assertEqual(
             continuity_synced,
-            ["specialist-roles", "graceful-parking", "milestone-handoff", "git-worktree-ops", "crosstalk", "onboard"],
+            ["specialist-roles", "pause", "milestone-handoff", "git-worktree-ops", "crosstalk", "onboard"],
         )
 
 
@@ -1356,7 +1362,7 @@ class TestSkillsHardening(unittest.TestCase):
         return files
 
     def test_all_skills_under_24kb_platform_limit(self) -> None:
-        """Every SKILL.md must remain strictly under the 24,576-byte platform limit."""
+        """Every SKILL.md must remain strictly under 24,576 bytes, <= 130 lines, and declare agentskills.io v1.0 frontmatter."""
         for skill_md in self._all_skill_files():
             size = skill_md.stat().st_size
             self.assertLess(
@@ -1364,6 +1370,32 @@ class TestSkillsHardening(unittest.TestCase):
                 self.PLATFORM_SKILL_MAX_BYTES,
                 f"{skill_md.parent.name}/SKILL.md is {size} bytes (>= {self.PLATFORM_SKILL_MAX_BYTES})",
             )
+            raw = skill_md.read_text(encoding="utf-8")
+            line_count = len(raw.splitlines())
+            self.assertLessEqual(
+                line_count,
+                130,
+                f"{skill_md.parent.name}/SKILL.md is {line_count} lines (> 130 line budget)",
+            )
+            fm, _ = parse_frontmatter(raw)
+            self.assertEqual(
+                fm.get("license"),
+                "Apache-2.0",
+                f"{skill_md.parent.name}/SKILL.md missing agentskills.io v1.0 license",
+            )
+            self.assertTrue(
+                str(fm.get("compatibility", "")).strip(),
+                f"{skill_md.parent.name}/SKILL.md missing agentskills.io v1.0 compatibility",
+            )
+            meta = fm.get("metadata")
+            self.assertIsInstance(
+                meta,
+                dict,
+                f"{skill_md.parent.name}/SKILL.md missing agentskills.io v1.0 metadata mapping",
+            )
+            assert isinstance(meta, dict)
+            self.assertTrue(meta.get("author"), f"{skill_md.parent.name}/SKILL.md missing metadata.author")
+            self.assertTrue(meta.get("version"), f"{skill_md.parent.name}/SKILL.md missing metadata.version")
 
     def test_skills_over_100_lines_have_valid_table_of_contents(self) -> None:
         """Any SKILL.md > 100 lines must include ## Table of Contents with valid #anchor links."""

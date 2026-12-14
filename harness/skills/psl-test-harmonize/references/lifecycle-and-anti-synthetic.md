@@ -1,0 +1,32 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
+<!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
+<!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
+
+# Test Harmonization Lifecycle & Anti-Synthetic Details
+
+Extended workflow diagrams, safety guarantees, and anti-synthetic gate details supporting `psl-test-harmonize`.
+
+## 1. Dual-Mode Harmonization Flow
+
+```mermaid
+flowchart LR
+    A["Audit Manifests\n(package.json, Cargo.toml, pyproject.toml, Makefile)"] --> B{"Execution Mode?"}
+    B -->|"--dry-run (Default)"| C["Unified Diff Preview\n• Zero disk side-effects\n• Schema preview"]
+    B -->|"--apply / --yes"| D["Pre-Mutation Backup Patch\n.agyis/backups/test_harmonize_<ts>.patch"]
+    D --> E["Surgical Script Injection\n(Preserve existing custom scripts)"]
+    E --> F["Generate .agyis/test_manifest.json"]
+    F --> G["Verify via agyis test --diff"]
+```
+
+### Automated Safety Guarantees
+1. **Zero Dry-Run Mutation**: Default `agyis harmonize test` / `--dry-run --json` emits unified diffs and gap reports without touching disk.
+2. **Pre-Mutation Backup Patch**: `--apply` / `--yes` writes `.agyis/backups/test_harmonize_<timestamp>.patch` prior to editing manifests.
+3. **Custom Script Preservation**: Pre-existing custom `test*` scripts are never overwritten; only missing standardized tiers are added, preserving formatting/indentation.
+
+## 2. Anti-Synthetic Issue #88 Smell Rules (`SM001`–`SM006`)
+- **`SM001` / `SM004` / `SM005` (Stateful Fakes Over Brittle Mock Chains)**: Replace chained `MagicMock()` / `vi.fn().mockReturnValue(...)` stubs with in-memory stateful fakes or `tempfile.TemporaryDirectory()`. System boundary adapters (`socket`, `subprocess`, `docker`, `pty`) receive automatic exemptions.
+- **`SM002` (0% UI Mounting)**: Upgrade React/Vue/Svelte Vitest suites to `'happy-dom'` / `'jsdom'` with `@testing-library/react`. `TSJSTestSmellScanner` distinguishes direct component calls (`Header(props)`) from JSX mounts (`render(<Foo />)`), constructors (`new Foo()`), declarations, and builtins (`Date`, `URL`, `Error`, `Map`, `Set`, `Promise`, `RegExp`).
+- **`SM003` (Pixel VRT & A11y)**: Replace `fs.existsSync('screenshot.png')` with `await expect(page).toHaveScreenshot(...)` (`maxDiffPixelRatio`) and `@axe-core/playwright` (`injectAxe`, `checkA11y`).
+- **`SM006` (`ASSERTION_EVASION`)**: `agyis doctor --anti-synthetic`, `agyis verify --anti-synthetic`, and `completion_fence_hook` scan modified test diff hunks for deleted/relaxed assertions or newly added skips lacking SUT edits (honoring justified `# agyis: no-smell SM006` waivers).
+- **Sub-50ms AST/JS Mock Density Index (`agyis audit aff --tests`)**: Reports per-file and workspace `MDI = mocks / assertions` with blake2b caching.

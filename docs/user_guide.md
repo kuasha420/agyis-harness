@@ -24,7 +24,7 @@
 ### Three-Tier Precedence Hierarchy
 1. **Layer 3 — Workspace Local (`.agents/`)**: Repository-specific stack rules (`AGENTS.md`), project-only specialist skills/agents, and workspace commands (`agyis ext`).
 2. **Layer 2 — User Preferences (`~/.gemini/antigravity/`, `~/.gemini/config/`)**: Personal workstation defaults and user standalone skills (`~/.gemini/config/skills/`).
-3. **Layer 1 — Global Plugin (`~/.gemini/config/plugins/agyis-harness/`)**: Core **7** `hooks.json` blocks (**8** `doctor` hook runner checks), `GLOBAL_AGENTS.md` (Codex v2), **37** modular skills (`>100` lines include ToC, `<24,576` B cap; incl. `summarize`, `onboard`, `computer-use-ops`, and `specialist-roles` with **9** built-in role-pinned playbooks), and **0** shipped custom `.md` agents (zero sync drift, `v2.34+`–`v2.38+` tool compatibility, progressive disclosure).
+3. **Layer 1 — Global Plugin (`~/.gemini/config/plugins/agyis-harness/`)**: Core **7** `hooks.json` blocks (**8** `doctor` hook runner checks), `GLOBAL_AGENTS.md` (Codex v2), **34** modular skills (`<=130` lines, `>100` lines include ToC, `<24,576` B cap; incl. `summarize`, `onboard`, `computer-use-ops`, and `specialist-roles` with **9** built-in role-pinned playbooks), and **0** shipped custom `.md` agents (zero sync drift, `v2.34+`–`v2.38+` tool compatibility, progressive disclosure).
 
 ---
 
@@ -73,7 +73,7 @@ For detailed human workflows, see:
 | **Lifecycle Hooks** | `hook` | Direct protojson execution of lifecycle guards |
 | **Cockpit & Subagent Routing** | `cockpit`, `router`, `checkpoint`, `subagents`, `crosstalk`, `summarize` | Flight direction (`A`–`L`), checkpoints, liveness, context gauges, cross-project batons & ranged step summarization |
 | **Workspace & Onboarding** | `init`, `harmonize`, `onboard`, `project`, `clean`, `ext` | Scaffolding, `.agent/` pruning, `projects/*.json` registry, cache/worktree cleanup, `.agents/commands/` |
-| **Governance & Discovery** | `rules`, `skills`, `agents` | Rule lint/dedup, 37 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`), `0` shipped custom `.md` agents / `9` built-in role prompts |
+| **Governance & Discovery** | `rules`, `skills`, `agents` | Rule lint/dedup, 34 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`), `0` shipped custom `.md` agents / `9` built-in role prompts |
 | **Telemetry & AFF Audits** | `audit`, `sync`, `auth` | Transcript mining, AFF fitness checks, hub sync & systemd daemon |
 | **Cleanroom & Reverse Eng.** | `verify`, `re` | `docs/specs/` claim verification (`--spec`), ledgers, `.dirtyroom/` Ghidra |
 | **Delivery, GUI & Releases** | `install`, `uninstall`, `upgrade`, `gui`, `remote`, `release`, `release-notes`, `changelog` | Global install, verified self-upgrade (`SHA256SUMS.txt` & dev guard), Electron CDP HUD, ControlMaster SSH, atomic release bump & changelogs |

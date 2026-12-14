@@ -167,7 +167,6 @@ jobs:
               "harness/agents/__init__.py",
               "harness/skills/cockpit-director/SKILL.md",
               "harness/skills/subagent-router/SKILL.md",
-              "harness/skills/subagent-ladder/SKILL.md",
               "harness/skills/specialist-roles/SKILL.md",
               "harness/skills/specialist-roles/references/architect.md",
               "harness/skills/specialist-roles/references/auditor.md",

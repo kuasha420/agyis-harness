@@ -1,9 +1,11 @@
 ---
 name: psl-test-python
-description: >-
-  Modular Python test runner skill for Agyis Harness. Codifies hermetic
-  pytest, unittest discovery, clean-room temporary directory isolation, sub-second benchmark invariants,
-  and zero error-swallowing execution standards.
+description: Modular Python test runner contracts for hermetic pytest/unittest using TemporaryDirectory and sub-second benchmarks.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

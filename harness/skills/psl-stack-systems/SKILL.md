@@ -1,8 +1,11 @@
 ---
 name: psl-stack-systems
-description: >-
-  Systems engineering, Linux/Wayland automation, and workstation configuration standards.
-  Use when managing system configurations, background services, network probes, or Wayland/desktop automation.
+description: Linux systems engineering, Wayland desktop automation, systemd user services, and bounded workstation diagnostics.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

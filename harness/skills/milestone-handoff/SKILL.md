@@ -1,9 +1,11 @@
 ---
 name: milestone-handoff
-description: >-
-  Standardized protocol for completing, compacting, and handing off engineering milestones.
-  Use when completing a milestone or phase, updating the project ledger and roadmap,
-  verifying test suites, and instructing the operator to reset into a fresh session.
+description: Milestone completion protocol for updating project ledgers (<50L) and roadmaps, verifying suites, and triggering clean resets.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

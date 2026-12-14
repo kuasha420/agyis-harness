@@ -1,9 +1,11 @@
 ---
 name: psl-stack-python
-description: >-
-  Hermetic Python development standards and runtime execution hygiene for Agyis Harness.
-  Use when writing, testing, or executing Python scripts, lifecycle hooks, CLI commands,
-  or harness components.
+description: Hermetic Python (>=3.12) development standards, runtime execution hygiene, and zero-dependency harness packaging rules.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

@@ -494,7 +494,7 @@ const ARCHITECTURAL_ROLE_PRESETS = {
   cleanroom: ["re-ops"],
 };
 
-// Ground-truth 37 workspace skills verified against overview.json.workspace_inventory.skills.names
+// Ground-truth 34 workspace skills verified against overview.json.workspace_inventory.skills.names
 const SKILL_CATALOG = {
   "agent-builder": { category: "workflow", desc: "Guidance and deprecation guardrails for custom agents, pivoting workflows to built-in role-pinned specialist-roles playbooks plus legacy tool-ceiling validation." },
   "audio-ops": { category: "ops", desc: "PipeWire, WirePlumber, Bluetooth audio codecs, wpctl sink diagnostics, and EBU R128 loudnorm normalization." },
@@ -505,12 +505,10 @@ const SKILL_CATALOG = {
   "db-ops": { category: "ops", desc: "PostgreSQL, SQLite, and Docker DB diagnostics, lock inspection, WAL maintenance, and port 5432 collision auto-rebind." },
   "display-ops": { category: "ops", desc: "Wayland connector probing (kscreen-doctor), graceful XDG portal recovery, Electron Ozone flags, and Sunshine KMS." },
   "git-worktree-ops": { category: "ops", desc: "Isolated multi-branch Git worktree creation, cleanup, orphan pruning, stash hygiene, and index.lock recovery." },
-  "graceful-parking": { category: "workflow", desc: "Zero-kill multi-agent swarm parking, context checkpoint handoff, and deterministic resumption under token pressure." },
   "media-ops": { category: "ops", desc: "Native stream acquisition (yt-dlp impersonation ladder) and lossless ffmpeg transforms with hardware acceleration probes." },
   "milestone-handoff": { category: "workflow", desc: "Milestone completion protocol, ledger compaction (<50 lines), roadmap alignment, and fresh session reset criteria." },
   "onboard": { category: "workflow", desc: "Guided 5-stage workspace onboarding (/onboard), visual preflight card (onboard_preflight.html), and fail-closed permissioned-github issue reporting." },
   "pause": { category: "workflow", desc: "Zero-kill /pause execution suspension runbook enforcing pause_gate.json, subagent quiescence handshakes, PARKED_STATE.md, and checkpoints." },
-  "powerloss-resume": { category: "workflow", desc: "Non-destructive disaster recovery runbook for resuming workspaces after power outages or workstation crashes." },
   "psl-audit-toolkit": { category: "telemetry", desc: "Empirical telemetry analysis toolkit for session performance, failure classification, loop detection, and harness tuning." },
   "psl-harmonize": { category: "workflow", desc: "Inspect, diagnose, and migrate legacy .agent/ directories and workflows into modular .agents/ single-source layouts." },
   "psl-stack-backend": { category: "stack", desc: "Backend architectural patterns, multi-tenant isolation, API contract discipline, and database migration safety." },
@@ -529,7 +527,6 @@ const SKILL_CATALOG = {
   "sec-forensics": { category: "ops", desc: "Ephemeral read-only Docker container triage, cloud credential revocation, remote diagnostics, and forensics reports." },
   "specialist-roles": { category: "workflow", desc: "9 built-in role-pinned playbooks dispatched on self, research, run_workflow, and /crosstalk with [AGYIS-ROLE: <role>] Turn-0 markers (0 custom .md agents)." },
   "storage-ops": { category: "ops", desc: "Bounded disk triage (du -h -d 1), pacman cache hygiene, journal vacuuming, Docker pruning, Btrfs, and ntfs3 mounts." },
-  "subagent-ladder": { category: "workflow", desc: "Backwards-compatible alias for subagent-router routing specialist pipelines across 12 canonical workflows." },
   "subagent-router": { category: "workflow", desc: "Dynamic multi-agent SWE execution router across Ladder, Parallel Fan-Out, Teamwork DAG, and Tournament Boost." },
   "summarize": { category: "workflow", desc: "Ranged streaming checkpoint and step summarizer (/summarize) across SQLite, .pb, or transcript.jsonl with redaction and adaptive UX." },
   "telemetry-sync": { category: "telemetry", desc: "Cross-device telemetry delta replication, dry-run previews, systemd watch daemon setup, and self-hosted hub auth." },

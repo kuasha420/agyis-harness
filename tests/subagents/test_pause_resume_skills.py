@@ -213,7 +213,7 @@ class TestPauseAndResumeSkills(unittest.TestCase):
             "[DIRECTIVE: RESUME_EXECUTION]",
             "send_message",
             "DEAD",
-            "powerloss-resume",
+            "references/powerloss-recovery.md",
             ".git/index.lock",
             "git status -s",
             "git diff",
@@ -259,29 +259,29 @@ class TestPauseAndResumeSkills(unittest.TestCase):
         )
 
     def test_presets_backwards_compatibility_and_pause_resume_group_sync(self) -> None:
-        """resilience and continuity presets stay untouched while pause-resume resolves and syncs all 4 skills."""
+        """resilience, continuity, and pause-resume presets resolve consolidated pause/resume skills cleanly."""
         self.assertEqual(
             GROUP_PRESETS["resilience"],
-            ["powerloss-resume", "db-ops", "storage-ops"],
+            ["resume", "db-ops", "storage-ops"],
         )
         self.assertEqual(
             GROUP_PRESETS["continuity"],
-            ["specialist-roles", "graceful-parking", "milestone-handoff", "git-worktree-ops", "crosstalk", "onboard"],
+            ["specialist-roles", "pause", "milestone-handoff", "git-worktree-ops", "crosstalk", "onboard"],
         )
         self.assertEqual(
             GROUP_PRESETS["pause-resume"],
-            ["pause", "resume", "graceful-parking", "powerloss-resume"],
+            ["pause", "resume"],
         )
         self.assertEqual(
             resolve_skills_to_sync(group="pause-resume"),
-            ["pause", "resume", "graceful-parking", "powerloss-resume"],
+            ["pause", "resume"],
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:
             dest = Path(tmpdir) / ".agents" / "skills"
             synced = sync_skills(target_dir=dest, group="pause-resume")
-            self.assertEqual(len(synced), 4)
-            for skill_name in ("pause", "resume", "graceful-parking", "powerloss-resume"):
+            self.assertEqual(len(synced), 2)
+            for skill_name in ("pause", "resume"):
                 skill_file = dest / skill_name / "SKILL.md"
                 self.assertTrue(skill_file.is_file(), f"Expected synced skill at {skill_file}")
                 fm, _ = parse_frontmatter(skill_file.read_text(encoding="utf-8"))

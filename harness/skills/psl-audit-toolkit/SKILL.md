@@ -1,9 +1,11 @@
 ---
 name: psl-audit-toolkit
-description: >-
-  Empirical telemetry analysis and audit toolkit for Google Antigravity.
-  Use when the user requests an audit of session performance, failure mode classification,
-  loop detection, tool error metrics, or optimization of agent harnesses.
+description: Empirical Antigravity telemetry auditing for session performance, failure modes, loop detection, and harness optimization.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

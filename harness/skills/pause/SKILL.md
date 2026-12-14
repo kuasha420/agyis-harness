@@ -1,12 +1,12 @@
 ---
 name: pause
-description: >-
-  Standardized /pause execution suspension runbook enforcing the Zero-Kill Invariant,
-  pause gate declaration (.agents/artifacts/pause_gate.json), live subagent roster
-  quiescence handshakes ([DIRECTIVE: PAUSE_EXECUTION] -> [PARK_ACK: <UUID>]),
-  PARKED_STATE.md ledgering, and carrier-grade checkpoint capture prior to /resume.
+description: Zero-kill /pause execution suspension runbook with pause_gate.json, live roster quiescence handshakes, PARKED_STATE.md, and checkpoints.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
-
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
@@ -14,136 +14,40 @@ description: >-
 
 # Graceful Execution Suspension Runbook (`/pause`)
 
-This operational runbook governs non-destructive suspension of active sessions, multi-agent trees, and background tasks when the operator invokes `/pause`, approaches context/quota fences, or pauses work for later `/resume`.
+Non-destructive suspension runbook for active sessions, multi-agent trees, and background tasks prior to `/resume`. For Panic-Kill / Phantom Pause rationale, Mermaid handshake diagrams, and bilateral resumption details, see [Graceful Parking Reference](references/graceful-parking.md).
 
 ## Table of Contents
-1. [Zero-Kill Invariant and Scope](#1-zero-kill-invariant-and-scope)
-2. [Pause Gate and Living Artifacts](#2-pause-gate-and-living-artifacts)
-3. [4-Step Pause Execution Sequence](#3-4-step-pause-execution-sequence)
-4. [Quiescence Verification and Resume Handoff](#4-quiescence-verification-and-resume-handoff)
-5. [Tiered Native UX Briefing](#5-tiered-native-ux-briefing)
+1. [Zero-Kill Invariant and Pause Artifacts](#1-zero-kill-invariant-and-pause-artifacts)
+2. [4-Step Pause Execution Sequence](#2-4-step-pause-execution-sequence)
+3. [Quiescence Verification and Tiered Native UX](#3-quiescence-verification-and-tiered-native-ux)
 
----
+## 1. Zero-Kill Invariant and Pause Artifacts
 
-## 1. Zero-Kill Invariant and Scope
+- **Zero-Kill Invariant**: Pausing is a quiescence handshake, NEVER a kill. Ban `swarm(action='kill')`, `manage_task(Action='kill')`, `kill -9`, `pkill -9`, and destructive git wipes (`git reset --hard`, `git clean -fd`).
+- **Zero-Phantom-Pause**: Never declare the tree paused until every active leaf worker flushes handoff state and returns `[PARK_ACK: <UUID>]`.
+- **Living Artifacts (`PAUSE_GATE_FILES`)**:
+  - `.agents/artifacts/pause_gate.json` — machine-readable `<1ms` safety hook flag transitioning `"status": "pausing"` -> `"status": "paused"`.
+  - `.agents/artifacts/PARKED_STATE.md` (or `.agents/teamwork/PARKED_STATE.md`) — branch, dirty summary, worker UUID roster, `[PARK_ACK: <UUID>]` receipts, task IDs, and checkpoint pointer.
 
-### Prohibited Destructive Actions
-Pausing an execution tree is a **non-destructive quiescence handshake**, never a process kill. Coordinators and root flight directors must **NEVER** invoke destructive termination or workspace wipe primitives when pausing:
-- `swarm(action='kill')` (permanently destroys worker sessions and `share`/`branch` workspaces)
-- `manage_task(Action='kill')` (abruptly terminates in-flight background processes)
-- Shell force-kill signals (`kill -9`, `pkill -9`, `killall -9`)
-- Destructive git resets (`git checkout -- .`, `git reset --hard`, `git clean -fd`)
+## 2. 4-Step Pause Execution Sequence
 
-### Zero-Phantom-Pause Guarantee
-Never declare the workspace paused while leaf subagents continue mutating files or spending quota in the background. An execution tree is **NOT** paused until every active subagent has flushed its local handoff state and returned an explicit `[PARK_ACK: <UUID>]` token.
+1. **Step 1 — Declare Pausing Gate**: Write `.agents/artifacts/pause_gate.json` with `"status": "pausing"`, `reason`, `mode`, UTC `timestamp`, and `initiator`; initialize `PARKED_STATE.md`.
+2. **Step 2 — Inspect Full Live Roster**: Enumerate every worker and daemon before broadcasting:
+   - `manage_subagents(Action='list')`
+   - `swarm(action='status')`
+   - `manage_task(Action='list')`
+   - `agyis subagents --liveness`
+   Log every worker UUID, `[AGYIS-ROLE: <role>]`, worktree, and task ID into `PARKED_STATE.md`.
+3. **Step 3 — Broadcast & Collect Reactive Acks**: Send `[DIRECTIVE: PAUSE_EXECUTION]` via `send_message` to every active worker (finish atomic write, flush `handoff.md`/`progress.md`, stop mutating, reply `[PARK_ACK: <UUID>]`). Await reactive wakeup (`swarm_wait` or turn wakeup — no polling loops). Message unacknowledged leaf workers directly; record already `idle`/`errored` (`429`) workers without killing so `/resume` revives them in-place.
+4. **Step 4 — Finalize Gate, Ledger & Checkpoint**:
+   - Update `.agents/artifacts/pause_gate.json` to `"status": "paused"` and finalize `PARKED_STATE.md` (`git status -s`, ack table, exact `/resume` next step).
+   - Capture carrier-grade working memory via `agyis checkpoint create` and confirm with `agyis checkpoint status`.
 
-For deep background on failure modes (Panic-Kill and Phantom Pause), see the companion `graceful-parking` skill.
+## 3. Quiescence Verification and Tiered Native UX
 
----
-
-## 2. Pause Gate and Living Artifacts
-
-`/pause` writes deterministic Tier 1 Living Artifacts recognized natively by `command_safety_hook.PAUSE_GATE_FILES` and `liveness.py`:
-
-1. **Machine-Readable Pause Gate (`.agents/artifacts/pause_gate.json`)**:
-   Evaluated in `<1ms` by lifecycle safety hooks to block destructive kill commands while suspended:
-   ```json
-   {
-     "status": "pausing",
-     "reason": "operator_pause",
-     "mode": "teamwork",
-     "timestamp": "2026-11-27T00:00:00Z",
-     "initiator": "root_orchestrator"
-   }
-   ```
-   Transition `"status"` from `"pausing"` -> `"paused"` only after all active worker acknowledgments are recorded.
-
-2. **Human and Agent State Ledger (`.agents/artifacts/PARKED_STATE.md` or `.agents/teamwork/PARKED_STATE.md`)**:
-   Records active branch, dirty file summary, every discovered subagent UUID, background task ID, `[PARK_ACK: <UUID>]` receipt status, checkpoint reference, and next `/resume` entry point.
-
----
-
-## 3. 4-Step Pause Execution Sequence
-
-```mermaid
-sequenceDiagram
-    participant Op as Operator
-    participant Root as Root / Coordinator
-    participant Sub as Active Subagents
-
-    Op->>Root: /pause
-    Root->>Root: Step 1: Write .agents/artifacts/pause_gate.json ("status": "pausing")
-    Root->>Root: Step 2: Inspect live roster (manage_subagents, swarm, manage_task, liveness)
-    Root->>Sub: Step 3: send_message([DIRECTIVE: PAUSE_EXECUTION])
-    Sub->>Sub: Finish atomic write & flush handoff.md
-    Sub-->>Root: send_message([PARK_ACK: <UUID>])
-    Root->>Root: Step 4: Set pause_gate.json ("status": "paused"), write PARKED_STATE.md & agyis checkpoint create
-    Root-->>Op: Emit /resume handoff briefing
-```
-
-### Step 1: Declare the Pausing Gate
-1. Create `.agents/artifacts/pause_gate.json` with `"status": "pausing"`, `reason`, `mode`, UTC `timestamp`, and `initiator`.
-2. Initialize `PARKED_STATE.md` (`.agents/artifacts/PARKED_STATE.md` or `.agents/teamwork/PARKED_STATE.md`) to track quiescence acknowledgments as they arrive.
-
-### Step 2: Inspect the Full Live Roster
-Before broadcasting directives, enumerate every active agent and background process so no leaf worker is missed:
-1. `manage_subagents(Action='list')` — list native child subagents and their live states (`running`, `idle`, `errored`).
-2. `swarm(action='status')` — inspect active teamwork/swarm workers if a swarm is active.
-3. `manage_task(Action='list')` — list active background shell tasks and daemons.
-4. `agyis subagents --liveness` — audit heartbeat freshness (`ACTIVE`, `STALE`, `PARKED`, `DEAD`).
-
-Record every discovered worker ID, `[AGYIS-ROLE: <role>]` / built-in type (`self` or `research`), branch/worktree, and task ID in `PARKED_STATE.md`.
-
-### Step 3: Broadcast `[DIRECTIVE: PAUSE_EXECUTION]` and Await Reactive `[PARK_ACK: <UUID>]`
-1. For every active worker or child subagent, dispatch the standardized pause directive via `send_message`:
-   ```markdown
-   [DIRECTIVE: PAUSE_EXECUTION]
-   Reason: Operator /pause request (Zero-Kill suspension).
-   Instructions:
-   1. Finish your current atomic file edit (do not start new subtasks).
-   2. Flush pending progress and exact next step to your handoff.md / progress.md.
-   3. Stop invoking mutating tools and settle into an idle holding pattern.
-   4. Reply via send_message with [PARK_ACK: <YOUR_UUID>] once quiesced.
-   ```
-2. Await reactive receipt (`swarm_wait` or turn wakeup) of `[PARK_ACK: <UUID>]` from every active worker. Do **not** busy-poll `manage_task(Action='status')` and do **not** kill slow workers.
-3. If an intermediate coordinator replies with `[PARK_ACK]` without accounting for its leaf workers, send `[DIRECTIVE: PAUSE_EXECUTION]` directly to each unacknowledged leaf worker.
-4. If a worker is already `idle` or `errored` (e.g., HTTP `429`), record its exact status in `PARKED_STATE.md` without killing or respawning it so `/resume` can revive it in-place.
-
-### Step 4: Finalize Gate, Ledger, and Carrier-Grade Checkpoint
-1. Update `.agents/artifacts/pause_gate.json` to `"status": "paused"` with an updated UTC timestamp.
-2. Finalize `PARKED_STATE.md` with:
-   - Active branch, HEAD SHA, and non-destructive `git status -s` summary.
-   - Roster table showing each worker UUID, status (`PARKED` / `idle` / `errored`), `[PARK_ACK: <UUID>]` token, and handoff ledger path.
-   - Active background tasks (left running or cleanly quiesced) and exact resume instructions.
-3. Capture a carrier-grade working memory snapshot:
-   ```bash
-   agyis checkpoint create
-   ```
-   Verify the checkpoint was recorded cleanly via `agyis checkpoint status`.
-
----
-
-## 4. Quiescence Verification and Resume Handoff
-
-1. Run `agyis subagents --liveness` to confirm every tracked worker reports `PARKED` (or documented `idle`/`errored` state) with zero runaway mutators.
-2. Emit a concise operator handoff summary containing:
-   - Confirmation that `.agents/artifacts/pause_gate.json` is `"status": "paused"` and `PARKED_STATE.md` is finalized.
-   - Collected `[PARK_ACK: <UUID>]` roster and latest checkpoint identifier.
-   - Clear instruction to invoke `/resume` when ready to continue work safely.
-
-### Cross-Session Warm Handoff (`/crosstalk`)
-- If resuming in a new thread or bridging into another repository after quiescence, run `agyis crosstalk handoff --new --include-checkpoint --dry-run` (then `--send` after preflight review) so the target session inherits a sanitized baton on `SessionStart`, and inspect state with `agyis crosstalk status`.
-
----
-
-## 5. Tiered Native UX Briefing
-
-Adapt the final pause quiescence summary to the active runtime surface (`harness.ux`):
+Run `agyis subagents --liveness` to verify all tracked workers report `PARKED` (or recorded `idle`/`errored`) and hand off cleanly to `/resume` (or warm cross-thread handoff via `agyis crosstalk handoff --new --include-checkpoint --dry-run`). When `pause_gate.json` is `"paused"`/`"pausing"`, `SessionStart` (`v2.40.0`) automatically emits a compact `metadata.user_markdown` reminder banner.
 
 | Surface | Status / Roster Display | Deep-Link Pills / CLI Hints | Canonical Command |
 | :--- | :--- | :--- | :--- |
-| **Desktop App** | `<agent-embed src="file:///.../status_board.html"></agent-embed>` (or `crosstalk_constellation.html`) | Clickable `[<role> (<id>)](conversation://<id>)` + `[PARKED_STATE.md](file:///.../PARKED_STATE.md)` + `[pause_gate.json](file:///.../pause_gate.json)` | `agyis status --widget --artifact-dir <artifactDir> --write` |
-| **CLI / Headless** | Crisp plain-Unicode quiescence table (`Worker | Role | Ack | State`) | Plain `agy --conversation <id>` resume hints (zero `<agent-embed>` noise) | `agyis status --widget --surface cli` |
-
-- For multi-thread swarm or cross-project pause overviews on Desktop, also run `agyis crosstalk widget --kind constellation --artifact-dir <artifactDir> --write`.
-- **SessionStart Banner (`v2.40.0`)**: When `.agents/artifacts/pause_gate.json` has `status: "paused"` or `"pausing"`, `SessionStart` automatically emits a compact `metadata.user_markdown` banner reminding the operator to run `/resume` before mutating swarm state.
+| **Desktop App** | `<agent-embed src="file:///.../status_board.html"></agent-embed>` (+ `crosstalk_constellation.html`) | `[<role> (<id>)](conversation://<id>)` + `[PARKED_STATE.md](file:///.../PARKED_STATE.md)` + `[pause_gate.json](file:///.../pause_gate.json)` | `agyis status --widget --artifact-dir <artifactDir> --write` |
+| **CLI / Headless** | Plain-Unicode quiescence table (`Worker \| Role \| Ack \| State`) | Plain `agy --conversation <id>` (zero `<agent-embed>` noise) | `agyis status --widget --surface cli` |

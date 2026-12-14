@@ -1,9 +1,11 @@
 ---
 name: code-review
-description: >-
-  Delta-focused code review and comment resolution protocol.
-  Use when reviewing code changes, addressing pull request review comments,
-  or inspecting git diffs to prevent full-repository re-reading loops.
+description: Delta-focused code review and PR comment resolution using git diff -U3 to prevent full-repo re-reading loops.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

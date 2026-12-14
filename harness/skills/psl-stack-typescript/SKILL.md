@@ -1,9 +1,11 @@
 ---
 name: psl-stack-typescript
-description: >-
-  Strict TypeScript development standards and architectural invariants for enterprise applications.
-  Use when authoring or reviewing TypeScript/JavaScript code, defining data transfer contracts,
-  or establishing bounded module boundaries.
+description: Strict TypeScript engineering standards, explicit data contracts, and bounded module boundaries for enterprise apps.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

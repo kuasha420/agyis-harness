@@ -438,7 +438,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             self.assertIn(section, surfaces)
         self.assertEqual(len(surfaces["canonical_routes"]), 12)
         self.assertEqual(len(surfaces["roles"]), 9)
-        self.assertGreaterEqual(len(surfaces["skills"]), 36)
+        self.assertGreaterEqual(len(surfaces["skills"]), 34)
 
         json_files = sorted(DATA_DIR.glob("*.json"))
         self.assertEqual(len(json_files), 7)

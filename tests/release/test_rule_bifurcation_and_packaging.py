@@ -85,12 +85,12 @@ class TestRuleBifurcation(unittest.TestCase):
         self.assertIn("ADR-015", content)
         self.assertIn("<1.0 second", content)
 
-    def test_subagent_ladder_skill_compliance(self) -> None:
-        """subagent-ladder/SKILL.md must have 0 RecipientName references and specify Workspace: 'share'."""
-        ladder_skill = REPO_ROOT / ".agents" / "skills" / "subagent-ladder" / "SKILL.md"
-        self.assertTrue(ladder_skill.exists(), f"Missing subagent ladder skill at {ladder_skill}")
+    def test_subagent_router_skill_compliance(self) -> None:
+        """subagent-router/SKILL.md must have 0 RecipientName references and specify Workspace: 'share'."""
+        router_skill = REPO_ROOT / ".agents" / "skills" / "subagent-router" / "SKILL.md"
+        self.assertTrue(router_skill.exists(), f"Missing subagent router skill at {router_skill}")
 
-        content = ladder_skill.read_text(encoding="utf-8")
+        content = router_skill.read_text(encoding="utf-8")
 
         # Zero RecipientName references
         self.assertNotIn("RecipientName", content)
@@ -169,7 +169,6 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
             "harness/agents/__init__.py",
             "harness/skills/cockpit-director/SKILL.md",
             "harness/skills/subagent-router/SKILL.md",
-            "harness/skills/subagent-ladder/SKILL.md",
             "harness/rules/GLOBAL_AGENTS.md",
             "harness/plugin.json",
             "harness/assets/logo.svg",

@@ -28,7 +28,7 @@ agyis [-h] [-v]
   ├── test          Run hermetic test suites with diff-aware filtering & benchmark timing
   ├── audit         Run empirical telemetry laboratory extraction, certification & AFF audit
   ├── rules         Audit, deduplicate, and harmonize global & workspace agent rule files
-  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (37)
+  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (34)
   ├── agents        Catalog 0 custom .md agents, render 9 built-in role prompts, validate legacy specs
   ├── subagents     List active subagents, liveness status, and live context health gauges
   ├── status        Print harness health, active hooks (7 blocks / 8 checks), horizon & telemetry
@@ -187,7 +187,7 @@ agyis [-h] [-v]
   - Repository & working tree status.
   - Active lifecycle hooks in `hooks.json` (including `SessionStart` descriptions).
   - Cognitive Attention Horizon Gauge & active plan boundaries.
-  - Modular skills catalog count (`37`) & mirror synchronization status.
+  - Modular skills catalog count (`34`) & mirror synchronization status.
   - Specialist role playbooks (`specialist-roles`, `0` custom `.md` agents) & live active subagents health table.
 
 ### 9. `remote`

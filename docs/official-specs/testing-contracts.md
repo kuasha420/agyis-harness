@@ -68,7 +68,7 @@ tests/
 ├── test_psl_doctor.py               # 3-tier matrix auditing, uv auto-healing, distro detection
 ├── test_redaction.py                # Private key scrub, API tokens, path anonymization
 ├── test_remote_runner.py            # SSH runner, stdin script streaming, compact triage reports
-├── test_skills.py                   # Skill discovery, <24,576 B cap, >100 L ToC, specialist-roles (37 skills)
+├── test_skills.py                   # Skill discovery, <=130 L, <24,576 B cap, >100 L ToC, specialist-roles (34 skills)
 ├── test_subagent_context.py         # Microsecond token estimation, health zones (healthy/amber/red)
 ├── test_subagents.py                # Built-in role playbooks (0 custom .md agents), 7 bundles, <=20 v2.34+ validator
 ├── test_telemetry_sync.py           # Bi-directional sync, chunked push, anti-echo filter, ADR-014

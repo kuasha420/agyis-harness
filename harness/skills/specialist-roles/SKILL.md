@@ -1,10 +1,11 @@
 ---
 name: specialist-roles
-description: >-
-  Role playbooks and built-in role-pinned delegation templates for running specialist software engineering,
-  review, audit, investigation, planning, custody, and multi-node swarm workflows using built-in
-  agents (self, research, run_workflow, /crosstalk) with [AGYIS-ROLE: <role>] Turn-0 pinning
-  instead of custom agent definitions.
+description: Nine built-in role-pinned specialist playbooks using [AGYIS-ROLE: <role>] Turn-0 markers on self, research, and run_workflow.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

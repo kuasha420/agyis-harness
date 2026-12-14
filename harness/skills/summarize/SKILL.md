@@ -1,10 +1,11 @@
 ---
 name: summarize
-description: >-
-  Ranged streaming checkpoint and step summarizer (/summarize). Use when summarizing
-  specific checkpoints, step ranges (start..end), or compacted sessions from SQLite,
-  .pb, or transcript.jsonl with selective transcript_full.jsonl hydration, secret/path
-  redaction, and surface-adaptive Desktop (<agent-embed> + pills) or CLI output.
+description: Ranged streaming checkpoint and step summarizer (/summarize) with selective full-log hydration, redaction, and adaptive UX.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

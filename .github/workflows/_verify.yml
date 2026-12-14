@@ -99,7 +99,6 @@ jobs:
           assert (ir.files("harness.skills") / "specialist-roles" / "references" / "builder.md").is_file()
           assert (ir.files("harness.skills") / "cockpit-director" / "SKILL.md").is_file()
           assert (ir.files("harness.skills") / "subagent-router" / "SKILL.md").is_file()
-          assert (ir.files("harness.skills") / "subagent-ladder" / "SKILL.md").is_file()
           assert (ir.files("harness") / "plugin.json").is_file()
           assert (ir.files("harness") / "assets" / "logo.svg").is_file()
           assert (ir.files("harness.assets") / "logo.svg").is_file()

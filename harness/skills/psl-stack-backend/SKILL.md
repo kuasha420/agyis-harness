@@ -1,8 +1,11 @@
 ---
 name: psl-stack-backend
-description: >-
-  Backend architectural patterns, multi-tenant isolation, and data layer safety invariants.
-  Use when designing backend services, database migrations, API routes, or data access repositories.
+description: Backend architecture patterns, multi-tenant isolation, safe database migrations, and repository data-layer invariants.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

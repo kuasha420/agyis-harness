@@ -10,7 +10,7 @@ Verification suite for Phase 4: Rule Bifurcation, Packaging & Subagent Upgrades
 Validates:
 - GLOBAL_AGENTS.md contains universal invariants and zero harness CLI / ADR-015 benchmark mandates.
 - .agents/rules/AGENTS.md isolates harness command dictionaries and ADR-015 benchmarks.
-- subagent-ladder/SKILL.md has zero RecipientName occurrences and enforces Workspace: "share".
+- subagent-router/SKILL.md has zero RecipientName occurrences and enforces Workspace: "share".
 - Frozen wheel release build and install via PluginInstaller and CLI (agyis install -g).
 """
 
@@ -145,7 +145,6 @@ with tempfile.TemporaryDirectory() as tmp:
         "assert not [p for p in ir.files('harness.agents').iterdir() if p.name.endswith('.md')]; "
         "assert (ir.files('harness.skills') / 'cockpit-director' / 'SKILL.md').is_file(); "
         "assert (ir.files('harness.skills') / 'subagent-router' / 'SKILL.md').is_file(); "
-        "assert (ir.files('harness.skills') / 'subagent-ladder' / 'SKILL.md').is_file(); "
         "assert (ir.files('harness') / 'plugin.json').is_file(); "
         "assert (ir.files('harness') / 'assets' / 'logo.svg').is_file(); "
         "assert (ir.files('harness.assets') / 'logo.svg').is_file(); "

@@ -1,9 +1,11 @@
 ---
 name: psl-test-go
-description: >-
-  Modular Go test runner skill for Agyis Harness. Codifies go test
-  execution contracts, race condition detection (-race), hermetic package testing,
-  and strict error-checking hygiene.
+description: Modular Go test runner contracts with race detection (-race), hermetic package tests, and strict error checking.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

@@ -1,9 +1,11 @@
 ---
 name: git-worktree-ops
-description: >-
-  Standardized multi-branch Git worktree management runbook for isolated feature development,
-  safe worktree creation, branch cleanup, orphan worktree pruning, and stash hygiene without index or lock corruption.
-  Use when delegating tasks to isolated branches, recovering from locked index files, or managing parallel development trees.
+description: Multi-branch Git worktree creation, removal, orphan pruning, stale index.lock recovery, and stash hygiene without corruption.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
@@ -12,133 +14,32 @@ description: >-
 
 # Agyis Git Worktree Operations: Isolated Trees & Index Hygiene Runbook
 
-This skill establishes empirical runbooks for Git worktree isolation, multi-branch task delegation, stale worktree pruning, and index lock recovery within Google Antigravity environments.
+Tool-native runbook for multi-branch Git worktree isolation, orphan pruning, stale `index.lock` recovery, and worktree-scoped stash hygiene. See [Locks, Stashes & Cleanup Reference](references/locks-and-stashes.md).
 
 ## Table of Contents
-1. [Git Worktree Invariants](#1-git-worktree-invariants)
-2. [Worktree Lifecycle and Creation Patterns](#2-worktree-lifecycle-and-creation-patterns)
-3. [Worktree Removal and Orphan Pruning](#3-worktree-removal-and-orphan-pruning)
-4. [Git Index Locks and Stash Hygiene](#4-git-index-locks-and-stash-hygiene)
-5. [Tiered Native UX and Surface Adaptation](#5-tiered-native-ux-and-surface-adaptation)
+1. [Worktree Invariants and Lifecycle](#1-worktree-invariants-and-lifecycle)
+2. [Index Locks, Stashes, and Companion Skills](#2-index-locks-stashes-and-companion-skills)
+3. [Tiered Native UX and Surface Adaptation](#3-tiered-native-ux-and-surface-adaptation)
 
----
+## 1. Worktree Invariants and Lifecycle
 
-## 1. Git Worktree Invariants
-
-### Invariant 1: No Concurrent Branch Checkout
-Git forbids checking out the same branch in multiple worktrees at once. Attempting to do so fails with:
-`fatal: '<branch>' is already checked out at '<path>'`.
-Always create a new dedicated branch or use detached HEAD for read-only inspection.
-
-### Invariant 2: Never Use Raw `rm -rf` on Active Worktrees
-Deleting a worktree folder with `rm -rf` leaves Git's administrative metadata intact in `.git/worktrees/<name>/`. This causes subsequent checkouts or branch deletions to fail with orphaned metadata errors. Always remove with `git worktree remove` or immediately follow manual directory cleanup with `git worktree prune`.
-
----
-
-## 2. Worktree Lifecycle and Creation Patterns
-
-### 2.1 Inspect Active Worktrees
-List all attached worktrees and their current checked-out branches/commits:
+- **No Concurrent Branch Checkout**: Never check out the same branch in two worktrees; create a dedicated branch (`-b`) or use `--detach` for read-only inspection.
+- **Never Raw `rm -rf` Active Worktrees**: Always delete via `git worktree remove` (or immediately follow manual deletion with `git worktree prune`) so `.git/worktrees/` metadata never orphans.
 ```bash
-# Human-readable worktree list
-git worktree list
-
-# Script/machine-readable porcelain format
-git worktree list --porcelain
-```
-
-### 2.2 Create Isolated Worktree with New Branch
-Safely branch off `HEAD` (or a base branch) into an isolated directory:
-```bash
-# Create new branch 'feat/isolated-task' and attach to '../worktrees/isolated-task'
+git worktree list --porcelain                                        # Inspect active worktrees
 git worktree add -b feat/isolated-task ../worktrees/isolated-task HEAD
-```
-
-### 2.3 Attach Worktree to Existing Tracking Branch
-```bash
-# Attach existing remote tracking branch into a clean worktree
-git worktree add ../worktrees/fix-branch fix-branch
-```
-
-### 2.4 Detached HEAD Worktree for Read-Only Inspection
-When an agent needs to inspect, test, or bisect a commit without branching:
-```bash
 git worktree add --detach ../worktrees/inspect-commit <commit-hash>
+git worktree remove ../worktrees/isolated-task                       # Clean removal (--force discards WIP)
+git worktree prune -v                                                # Prune stale .git/worktrees entries
 ```
 
----
+## 2. Index Locks, Stashes, and Companion Skills
 
-## 3. Worktree Removal and Orphan Pruning
+- **Stale `.git/index.lock` Recovery**: Confirm no active `git` process is running (`! pgrep -f "git " >/dev/null 2>&1`) before unlinking `.git/index.lock`.
+- **Worktree-Scoped Stash & Merged Branches**: Stashes (`git stash push -u -m "wip: ..."`, `git stash list`, `git stash pop`) scope cleanly per worktree; remove merged branches via `git branch -d <branch>` after decommissioning (see [references/locks-and-stashes.md](references/locks-and-stashes.md)).
+- **Optional Cross-Platform Companion**: For general-purpose POSIX git and worktree workflows outside Antigravity-specific harness runs, `agyis-labs/skills` (`do-the-git-thing`, `agentskills.io` v1.0) is available as an optional companion skill.
 
-### 3.1 Clean Worktree Removal
-Safely delete an unneeded worktree and its working directory:
-```bash
-# Clean removal (refuses if worktree contains uncommitted modifications)
-git worktree remove ../worktrees/isolated-task
-
-# Force removal (discards untracked and modified files if abandon is intended)
-git worktree remove --force ../worktrees/isolated-task
-```
-
-### 3.2 Prune Stale & Orphaned Worktree Metadata
-When worktree directories were moved or deleted by external tools:
-```bash
-# Prune orphaned worktree entries from .git/worktrees
-git worktree prune -v
-```
-
-### 3.3 Lock and Unlock Persistent Worktrees
-Prevent automated maintenance scripts from pruning critical long-lived worktrees:
-```bash
-# Lock worktree with explanatory reason
-git worktree lock --reason "Active subagent testing run" ../worktrees/isolated-task
-
-# Unlock when ready for decommissioning
-git worktree unlock ../worktrees/isolated-task
-```
-
----
-
-## 4. Git Index Locks and Stash Hygiene
-
-### 4.1 Index Lock Recovery (`index.lock`)
-When an interrupted or crashed git command leaves `.git/index.lock` behind, preventing subsequent git operations (`fatal: Unable to create '.git/index.lock': File exists`):
-```bash
-# 1. Verify no git processes are actively running on the machine
-if ! pgrep -f "git " >/dev/null 2>&1; then
-    echo "No active git processes. Removing stale index.lock..."
-    rm -f .git/index.lock
-else
-    echo "Warning: git processes still running. Do not remove index.lock yet."
-fi
-```
-
-### 4.2 Safe Stash Management Across Worktrees
-Stashing is scoped to individual worktree working trees:
-```bash
-# Push dirty changes with descriptive label and include untracked files
-git stash push -u -m "wip: subagent worktree checkpoint"
-
-# Inspect stash list
-git stash list
-
-# Pop top stash and verify clean index
-git stash pop
-```
-
-### 4.3 Clean Merged Branches After Worktree Decommissioning
-Safely remove branches that have been merged upstream:
-```bash
-# List local branches merged into current HEAD
-git branch --merged
-
-# Delete merged branch safely
-git branch -d feat/isolated-task
-```
-
----
-
-## 5. Tiered Native UX and Surface Adaptation
+## 3. Tiered Native UX and Surface Adaptation
 
 Present parallel worktree topology and branch-handoff state via `harness.ux`:
 

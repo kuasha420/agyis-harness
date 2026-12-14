@@ -557,7 +557,6 @@
         "agent-builder",
         "cockpit-director",
         "subagent-router",
-        "subagent-ladder",
         "milestone-handoff",
         "code-review",
         "psl-audit-toolkit",
@@ -569,18 +568,18 @@
       "ladder": [
         "specialist-roles",
         "agent-builder",
-        "subagent-ladder",
+        "subagent-router",
         "milestone-handoff",
         "code-review"
       ],
       "resilience": [
-        "powerloss-resume",
+        "resume",
         "db-ops",
         "storage-ops"
       ],
       "continuity": [
         "specialist-roles",
-        "graceful-parking",
+        "pause",
         "milestone-handoff",
         "git-worktree-ops",
         "crosstalk",
@@ -588,9 +587,7 @@
       ],
       "pause-resume": [
         "pause",
-        "resume",
-        "graceful-parking",
-        "powerloss-resume"
+        "resume"
       ],
       "re": [
         "re-ops"
@@ -770,187 +767,172 @@
     {
       "name": "agent-builder",
       "category": "workflow",
-      "description": "Guidance and deprecation guardrails for custom Antigravity agents, pivoting workflows to built-in role-pinned specialist-roles skill playbooks and [AGYIS-ROLE: <role>] prompts on self/research/run_workflow, plus legacy capability bundle and tool-ceiling validation."
+      "description": "Custom agent deprecation guardrails, pivot to built-in role-pinned specialist-roles playbooks, and legacy tool-ceiling checks."
     },
     {
       "name": "audio-ops",
       "category": "ops",
-      "description": "Standardized PipeWire, WirePlumber, Bluetooth audio, and ffmpeg loudness normalization runbook. Use when diagnosing workstation audio sinks and sources via wpctl, recovering unresponsive PipeWire/WirePlumber user daemons, pairing and managing Bluetooth audio headsets/codecs, applying EBU R128 loudnorm audio filters, or fixing VLC and ffmpeg split-package codec mismatches."
+      "description": "PipeWire/WirePlumber wpctl diagnostics, daemon recovery, Bluetooth audio codecs, EBU R128 loudnorm, and VLC/ffmpeg split-package fixes."
     },
     {
       "name": "cockpit-director",
       "category": "workflow",
-      "description": "Standardized operational runbook and air-traffic control protocol for root pairing sessions. Use when conducting high-level strategic flight direction, decomposing milestones, evaluating operator trade-offs, routing tasks across the 12 canonical workflows, managing compaction lifecycles, and dispatching specialist subagent ladders without direct code thrash."
+      "description": "Root Air Traffic Control runbook for strategic direction, 12 workflow routes, compaction lifecycles, and zero-code-thrash dispatch."
     },
     {
       "name": "code-review",
       "category": "workflow",
-      "description": "Delta-focused code review and comment resolution protocol. Use when reviewing code changes, addressing pull request review comments, or inspecting git diffs to prevent full-repository re-reading loops."
+      "description": "Delta-focused code review and PR comment resolution using git diff -U3 to prevent full-repo re-reading loops."
     },
     {
       "name": "computer-use-ops",
       "category": "ops",
-      "description": "Standardized desktop computer-use QA and GUI automation runbook for cua-driver (>= 0.35.2) via Antigravity MCP. Covers platform setup (Linux X11/XWayland + AT-SPI 2, macOS TCC, Windows), MCP registration, focused 11+2 desktop QA toolset, background non-focus-stealing rules, fresh-snapshot discipline, and Agyis hook guardrails."
+      "description": "Desktop computer-use QA and GUI automation via cua-driver MCP with fresh-snapshot discipline and non-focus-stealing rules."
     },
     {
       "name": "crosstalk",
       "category": "workflow",
-      "description": "Native cross-conversation, cross-project, and horizontal context succession protocol (/crosstalk). Use when continuing work in a fresh thread, bridging tasks or insights across repositories, discovering or inspecting Desktop and CLI conversations, steering peer threads with sanitized batons, or emitting tiered Desktop/CLI UX widgets and deep-link pills."
+      "description": "Cross-conversation, cross-project, and horizontal succession (/crosstalk) with Desktop/CLI discovery, sanitized batons, and D6 guards."
     },
     {
       "name": "db-ops",
       "category": "ops",
-      "description": "Standardized database diagnostic and inspection runbook for PostgreSQL, SQLite, and Docker instances. Use when diagnosing connection pool saturation, deadlocks, long-running queries, vacuuming and WAL maintenance, running hermetic migrations, or executing non-interactive database CLI invocations without terminal hangs."
+      "description": "Non-interactive PostgreSQL, SQLite, and Docker database diagnostics, lock triage, WAL vacuuming, and port 5432 collision rebinding."
     },
     {
       "name": "display-ops",
       "category": "ops",
-      "description": "Standardized Wayland session diagnosis, kscreen-doctor display management, XDG desktop portal graceful restart, Electron Ozone/PipeWire screen capture flags, and Sunshine KMS capture capabilities runbook. Use when probing display connectors and resolutions on KDE/Wayland, recovering desktop portal screen sharing without SIGKILL, configuring Electron apps for Wayland/PipeWire sharing, or setting Linux capabilities for Sunshine streaming."
+      "description": "Wayland kscreen-doctor display management, graceful XDG portal recovery (no SIGKILL), Electron Ozone/PipeWire flags, and Sunshine KMS."
     },
     {
       "name": "git-worktree-ops",
       "category": "ops",
-      "description": "Standardized multi-branch Git worktree management runbook for isolated feature development, safe worktree creation, branch cleanup, orphan worktree pruning, and stash hygiene without index or lock corruption. Use when delegating tasks to isolated branches, recovering from locked index files, or managing parallel development trees."
-    },
-    {
-      "name": "graceful-parking",
-      "category": "workflow",
-      "description": "Standardized zero-kill swarm parking and graceful resumption protocol. Use when pausing multi-agent execution under token pressure, compacting context, handling operator pause requests, or safely freezing delegate subagents without killing processes."
+      "description": "Multi-branch Git worktree creation, removal, orphan pruning, stale index.lock recovery, and stash hygiene without corruption."
     },
     {
       "name": "media-ops",
       "category": "ops",
-      "description": "Standardized native stream acquisition and high-throughput media transformation runbook for yt-dlp and ffmpeg. Use when acquiring video or audio streams, overcoming CDN bot/TLS challenges, performing lossless transforms, or flipping and rotating video files."
+      "description": "Native stream acquisition with yt-dlp (--impersonate chrome) and lossless ffmpeg transforms, flips, and rotations."
     },
     {
       "name": "milestone-handoff",
       "category": "workflow",
-      "description": "Standardized protocol for completing, compacting, and handing off engineering milestones. Use when completing a milestone or phase, updating the project ledger and roadmap, verifying test suites, and instructing the operator to reset into a fresh session."
+      "description": "Milestone completion protocol for updating project ledgers (<50L) and roadmaps, verifying suites, and triggering clean resets."
     },
     {
       "name": "onboard",
       "category": "workflow",
-      "description": "Guided 5-stage workspace onboarding and permissioned-github issue reporting workflow (/onboard). Use when onboarding new or legacy repositories into Agyis Harness, previewing onboarding plans with the compact visual preflight card, troubleshooting Node/pnpm/registry/hook gotchas, or diagnosing and filing sanitized Private-to-OSS or OSS-to-OSS issues against kuasha420/agyis-harness."
+      "description": "Guided 5-stage workspace onboarding (/onboard), visual preflight card, gotcha healing, and sanitized GitHub issue reporting."
     },
     {
       "name": "pause",
       "category": "workflow",
-      "description": "Standardized /pause execution suspension runbook enforcing the Zero-Kill Invariant, pause gate declaration (.agents/artifacts/pause_gate.json), live subagent roster quiescence handshakes ([DIRECTIVE: PAUSE_EXECUTION] -> [PARK_ACK: <UUID>]), PARKED_STATE.md ledgering, and carrier-grade checkpoint capture prior to /resume."
-    },
-    {
-      "name": "powerloss-resume",
-      "category": "workflow",
-      "description": "Standardized disaster recovery runbook for resuming workspace execution after sudden electrical outages, desktop crashes, or reboot events without destructive git commands."
+      "description": "Zero-kill /pause execution suspension runbook with pause_gate.json, live roster quiescence handshakes, PARKED_STATE.md, and checkpoints."
     },
     {
       "name": "psl-audit-toolkit",
       "category": "telemetry",
-      "description": "Empirical telemetry analysis and audit toolkit for Google Antigravity. Use when the user requests an audit of session performance, failure mode classification, loop detection, tool error metrics, or optimization of agent harnesses."
+      "description": "Empirical Antigravity telemetry auditing for session performance, failure modes, loop detection, and harness optimization."
     },
     {
       "name": "psl-harmonize",
       "category": "workflow",
-      "description": "Inspect, diagnose, and harmonize legacy Antigravity agent configurations. Use when migrating legacy .agent/ directories to .agents/, migrating legacy workflows to modular skills, or aligning AGENTS.md rules with Agyis harness blocks."
+      "description": "Inspect, diagnose, and migrate legacy .agent/ layouts and workflows into modular .agents/ skills and Agyis harness rules."
     },
     {
       "name": "psl-stack-backend",
       "category": "stack",
-      "description": "Backend architectural patterns, multi-tenant isolation, and data layer safety invariants. Use when designing backend services, database migrations, API routes, or data access repositories."
+      "description": "Backend architecture patterns, multi-tenant isolation, safe database migrations, and repository data-layer invariants."
     },
     {
       "name": "psl-stack-python",
       "category": "stack",
-      "description": "Hermetic Python development standards and runtime execution hygiene for Agyis Harness. Use when writing, testing, or executing Python scripts, lifecycle hooks, CLI commands, or harness components."
+      "description": "Hermetic Python (>=3.12) development standards, runtime execution hygiene, and zero-dependency harness packaging rules."
     },
     {
       "name": "psl-stack-shell",
       "category": "stack",
-      "description": "Strict bash shell scripting standards and operational command patterns for Google Antigravity. Use when writing, debugging, or executing shell scripts, bash pipelines, system automation commands, or pattern-probing commands (grep, diff)."
+      "description": "Strict POSIX/bash scripting standards (set -euo pipefail, grep/diff exit-1 handling, bounded output, SSH multiplexing, stdin streaming)."
     },
     {
       "name": "psl-stack-systems",
       "category": "stack",
-      "description": "Systems engineering, Linux/Wayland automation, and workstation configuration standards. Use when managing system configurations, background services, network probes, or Wayland/desktop automation."
+      "description": "Linux systems engineering, Wayland desktop automation, systemd user services, and bounded workstation diagnostics."
     },
     {
       "name": "psl-stack-typescript",
       "category": "stack",
-      "description": "Strict TypeScript development standards and architectural invariants for enterprise applications. Use when authoring or reviewing TypeScript/JavaScript code, defining data transfer contracts, or establishing bounded module boundaries."
+      "description": "Strict TypeScript engineering standards, explicit data contracts, and bounded module boundaries for enterprise apps."
     },
     {
       "name": "psl-test-cargo",
       "category": "testing",
-      "description": "Modular Rust test runner skill for Agyis Harness. Codifies cargo test execution contracts, isolated build targets, sub-second targeted testing, clippy verification, and panic-free test hygiene."
+      "description": "Modular Rust test runner contracts using cargo test, isolated targets, sub-second focused runs, and clippy verification."
     },
     {
       "name": "psl-test-go",
       "category": "testing",
-      "description": "Modular Go test runner skill for Agyis Harness. Codifies go test execution contracts, race condition detection (-race), hermetic package testing, and strict error-checking hygiene."
+      "description": "Modular Go test runner contracts with race detection (-race), hermetic package tests, and strict error checking."
     },
     {
       "name": "psl-test-harmonize",
       "category": "testing",
-      "description": "Standardized test runner harmonization, diff-aware script injection, and anti-synthetic verification runbook. Use when analyzing test manifests (package.json, Cargo.toml, pyproject.toml, Makefile), injecting test:diff, test:watch, test:affected, test:pkg, test:full scripts, upgrading DOM mounting environments (happy-dom/jsdom, Playwright pixel diffs), creating pre-mutation backup patches, or generating .agyis/test_manifest.json."
+      "description": "Diff-aware test harmonization (test:diff/affected/pkg/full), DOM mounting upgrades, anti-synthetic gates, and .agyis/test_manifest.json."
     },
     {
       "name": "psl-test-node",
       "category": "testing",
-      "description": "Modular Node.js and TypeScript test runner skill for Agyis Harness. Codifies vitest, jest, and package manager test contracts, hermetic environment isolation, ESM/CJS compatibility, and sub-second execution invariants."
+      "description": "Modular Node.js and TypeScript test runner contracts for vitest and jest with hermetic isolation and ESM/CJS parity."
     },
     {
       "name": "psl-test-python",
       "category": "testing",
-      "description": "Modular Python test runner skill for Agyis Harness. Codifies hermetic pytest, unittest discovery, clean-room temporary directory isolation, sub-second benchmark invariants, and zero error-swallowing execution standards."
+      "description": "Modular Python test runner contracts for hermetic pytest/unittest using TemporaryDirectory and sub-second benchmarks."
     },
     {
       "name": "re-ops",
       "category": "re",
-      "description": "Standardized cleanroom reverse engineering, dirty-room operations, pre-analyzed Ghidra direct-mount acceleration, and 4-vector protocol/binary verification runbook (PSL-RE-001). Use when scaffolding quarantined .dirtyroom workspaces, executing agyis re lifecycle commands, managing REA MCP bridge daemons and query caches, auditing binary branch gates, or validating typed cleanroom specifications and obligation ledgers."
+      "description": "Cleanroom reverse engineering, .dirtyroom quarantine, pre-analyzed Ghidra direct-mount, and 4-vector verification (PSL-RE-001)."
     },
     {
       "name": "remote-ops",
       "category": "ops",
-      "description": "Standardized remote agentic operations, SSH multiplexing, stdin script streaming, and compact cloud/fleet triage (<2KB). Use when debugging VPS, staging servers, Coolify, CloudPanel, PM2 services, or multi-node worker hosts over SSH."
+      "description": "Multiplexed SSH execution, login-shell promotion, zero-disk stdin script streaming, and <2KB remote triage for VPS and fleet hosts."
     },
     {
       "name": "resume",
       "category": "workflow",
-      "description": "Standardized /resume live-first resumption runbook. Mandates live subagent and task discovery (manage_subagents, manage_task, agyis subagents --liveness, agyis checkpoint status) before spawning or clearing pause gates, executes 3-branch live triage (running/ACTIVE reattach, idle/errored/429 in-place revival, DEAD non-destructive powerloss recovery), and removes pause_gate.json only after verified readiness."
+      "description": "Live-first /resume runbook: roster and checkpoint audit first, 3-branch triage (reattach, warm revival, crash recovery), then clear gate."
     },
     {
       "name": "sec-forensics",
       "category": "ops",
-      "description": "Standardized ephemeral read-only container triage, cloud credential revocation, remote triage execution, and security forensics report compilation runbook. Use when conducting containment and investigation on potentially compromised systems, isolating host environments with read-only Docker containers, revoking exposed cloud keys (GCP/AWS), executing non-invasive remote diagnostic scripts, or compiling forensics markdown reports to PDF."
+      "description": "Ephemeral read-only container triage, emergency GCP/AWS key revocation, stdin remote script streaming, and PDF forensic reports."
     },
     {
       "name": "specialist-roles",
       "category": "workflow",
-      "description": "Role playbooks and built-in role-pinned delegation templates for running specialist software engineering, review, audit, investigation, planning, custody, and multi-node swarm workflows using built-in agents (self, research, run_workflow, /crosstalk) with [AGYIS-ROLE: <role>] Turn-0 pinning instead of custom agent definitions."
+      "description": "Nine built-in role-pinned specialist playbooks using [AGYIS-ROLE: <role>] Turn-0 markers on self, research, and run_workflow."
     },
     {
       "name": "storage-ops",
       "category": "ops",
-      "description": "Standardized workstation and server storage triage, bounded depth disk inspection, pacman cache hygiene, journal vacuuming, Docker prune, Btrfs/Timeshift snapshot inspection, and modern ntfs3 mount runbook. Use when triaging disk space exhaustion, cleaning pacman caches, vacuuming systemd journal logs, pruning Docker assets, managing Btrfs/Timeshift subvolumes, or mounting NTFS drives with in-kernel ntfs3."
-    },
-    {
-      "name": "subagent-ladder",
-      "category": "workflow",
-      "description": "Backwards-compatible alias for 'subagent-router'. Dynamically routes specialized agent pipelines (Investigator -> Planner -> Builder -> Reviewer -> Custodian -> Auditor) across 12 canonical workflows."
+      "description": "Workstation and server storage triage, bounded-depth disk checks, pacman/journal/Docker pruning, Btrfs/Timeshift, and ntfs3 mounts."
     },
     {
       "name": "subagent-router",
       "category": "workflow",
-      "description": "Dynamic subagent routing and multi-agent SWE execution protocol. Coordinates specialized agent pipelines (Investigator -> Planner -> Builder -> Reviewer -> Custodian -> Auditor) across the 12 canonical workflows, native Antigravity teamwork graphs, and tournament boosts. Callable manually via /subagent-router or dispatched downstream by Cockpit Flight Directors."
+      "description": "Dynamic multi-agent SWE routing across 12 workflows, 6-stage quality gates, 4 execution modes, and multi-node swarm PR ingestion."
     },
     {
       "name": "summarize",
       "category": "workflow",
-      "description": "Ranged streaming checkpoint and step summarizer (/summarize). Use when summarizing specific checkpoints, step ranges (start..end), or compacted sessions from SQLite, .pb, or transcript.jsonl with selective transcript_full.jsonl hydration, secret/path redaction, and surface-adaptive Desktop (<agent-embed> + pills) or CLI output."
+      "description": "Ranged streaming checkpoint and step summarizer (/summarize) with selective full-log hydration, redaction, and adaptive UX."
     },
     {
       "name": "telemetry-sync",
       "category": "telemetry",
-      "description": "Standardized telemetry synchronization, cross-device delta replication, authenticated dry-run preview, background watch daemon management, and systemd service configuration for Agyis Harness. Use when synchronizing telemetry databases with the central hub, pulling cross-device agent trajectories, filtering by developer handle, configuring telemetry background daemons, or troubleshooting hub connectivity."
+      "description": "Bi-directional telemetry SQLite replication, cross-device developer pulls, dry-run previews, watch/systemd daemons, and hub triage."
     }
   ],
   "codex_invariant_ids": [

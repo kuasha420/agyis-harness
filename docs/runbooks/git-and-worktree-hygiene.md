@@ -15,7 +15,7 @@ related_adrs: [ADR-013, ADR-014, ADR-031A, ADR-031B]
 
 This human operator runbook defines zero-loss recovery procedures for dirty working trees, parallel worktree isolation, stale `.git/index.lock` cleanup, crash debris remediation, and build cache purging prior to verification.
 
-> **Autonomous Agent Reference**: Automated multi-branch subagent worktree commands and 5-phase subagent crash resurrection protocols live in the [`git-worktree-ops`](../../harness/skills/git-worktree-ops/SKILL.md) and [`powerloss-resume`](../../harness/skills/powerloss-resume/SKILL.md) skills.
+> **Autonomous Agent Reference**: Automated multi-branch subagent worktree commands and 5-phase subagent crash resurrection protocols live in the [`git-worktree-ops`](../../harness/skills/git-worktree-ops/SKILL.md) and [`resume`](../../harness/skills/resume/SKILL.md) skills.
 
 ---
 

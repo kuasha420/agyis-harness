@@ -101,7 +101,7 @@ Copying standard harness skills into a client repository's `.agents/skills/` was
 
 | Tier | Location | Purpose |
 | :--- | :--- | :--- |
-| **Tier 1: Global Plugin** | `~/.gemini/config/plugins/agyis-harness/skills/` | Standard 37 harness capabilities (`summarize`, `onboard`, `specialist-roles`, `computer-use-ops`, `db-ops`, `remote-ops`, `code-review`, stack/test skills). |
+| **Tier 1: Global Plugin** | `~/.gemini/config/plugins/agyis-harness/skills/` | Standard 34 harness capabilities (`summarize`, `onboard`, `specialist-roles`, `computer-use-ops`, `db-ops`, `remote-ops`, `code-review`, stack/test skills). |
 | **Tier 2: Project Specialist** | `<workspace>/.agents/skills/` | Bespoke repository-only workflows or domain codegen. |
 | **Tier 3: User Standalone** | `~/.gemini/config/skills/` | Personal cross-workspace user skills. |
 

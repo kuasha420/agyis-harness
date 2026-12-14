@@ -1,9 +1,11 @@
 ---
 name: agent-builder
-description: >-
-  Guidance and deprecation guardrails for custom Antigravity agents, pivoting workflows to
-  built-in role-pinned specialist-roles skill playbooks and [AGYIS-ROLE: <role>] prompts on
-  self/research/run_workflow, plus legacy capability bundle and tool-ceiling validation.
+description: Custom agent deprecation guardrails, pivot to built-in role-pinned specialist-roles playbooks, and legacy tool-ceiling checks.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->

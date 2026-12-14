@@ -1,10 +1,11 @@
 ---
 name: computer-use-ops
-description: >-
-  Standardized desktop computer-use QA and GUI automation runbook for cua-driver
-  (>= 0.35.2) via Antigravity MCP. Covers platform setup (Linux X11/XWayland + AT-SPI 2,
-  macOS TCC, Windows), MCP registration, focused 11+2 desktop QA toolset, background
-  non-focus-stealing rules, fresh-snapshot discipline, and Agyis hook guardrails.
+description: Desktop computer-use QA and GUI automation via cua-driver MCP with fresh-snapshot discipline and non-focus-stealing rules.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
