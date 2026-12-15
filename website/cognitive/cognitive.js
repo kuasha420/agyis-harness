@@ -743,7 +743,7 @@ function initWorkflowRouter() {
     panelEl.innerHTML = `
       <div>
         <h3>Route ${escapeHtml(route.letter)}: ${escapeHtml(route.title)}</h3>
-        <p style="margin-block-start: 0.375rem;">CLI dispatch: <code>agyis cockpit route ${escapeHtml(route.letter)}</code> or <code>agyis router ${escapeHtml(route.alias)}</code></p>
+        <p style="margin-block-start: 0.375rem;">CLI dispatch: <code>agyis cockpit route ${escapeHtml(route.letter)}</code> (or <code>${escapeHtml(route.alias)}</code>)</p>
       </div>
       <div class="detail-kv-grid">
         <div class="detail-kv">

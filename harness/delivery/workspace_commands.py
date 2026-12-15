@@ -27,7 +27,7 @@ _COMMON_MAKE_TARGETS = (
 _RESERVED_CLI_NAMES = frozenset({
     "doctor", "hook", "test", "audit", "rules", "skills", "agents", "subagents",
     "status", "remote", "auth", "sync", "init", "harmonize", "onboard", "install",
-    "uninstall", "verify", "gui", "cockpit", "checkpoint", "router", "ladder",
+    "uninstall", "verify", "gui", "cockpit", "checkpoint",
     "crosstalk", "clean", "project", "release", "re", "ext",
 })
 

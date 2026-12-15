@@ -9,6 +9,12 @@ Specialist subagent management and Ladder protocol coordination (ADR-014, ADR-02
 
 from __future__ import annotations
 
+from harness.subagents.roles import (
+    CANONICAL_AGENTS,
+    CANONICAL_ROLES,
+    LEGACY_AGENT_ALIASES,
+    resolve_agent_name,
+)
 from harness.subagents.spec import (
     DEFAULT_AGENTS_DIR,
     DEFAULT_TARGET_DIR,
@@ -98,6 +104,10 @@ from harness.subagents.verdict import (
 )
 
 __all__ = [
+    "CANONICAL_AGENTS",
+    "CANONICAL_ROLES",
+    "LEGACY_AGENT_ALIASES",
+    "resolve_agent_name",
     "DEFAULT_AGENTS_DIR",
     "DEFAULT_TARGET_DIR",
     "REPO_ROOT",

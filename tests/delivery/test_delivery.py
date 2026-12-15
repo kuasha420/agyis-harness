@@ -183,7 +183,7 @@ class TestPluginDelivery(unittest.TestCase):
             "harness/gui/assets/hud.js",
             "harness/hooks/hooks.json",
             "harness/runtime/matrix.json",
-            "harness/agents/__init__.py",
+            "harness/subagents/roles.py",
             "harness/skills/cockpit-director/SKILL.md",
             "harness/rules/GLOBAL_AGENTS.md",
         ):

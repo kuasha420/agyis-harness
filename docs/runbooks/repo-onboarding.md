@@ -118,7 +118,7 @@ agyis rules --dedup
 
 ## 4. Human Workspace & Zero-Custom-Agent Boundary Controls
 
-Agyis ships **`0` custom `.md` agent personas** in Layer 1 (`harness/agents/`) to eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.38+` tool compatibility, and enable progressive-disclosure skill loading. All `9` specialist roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) run through the global `specialist-roles` skill + `agyis agents prompt <role>` on built-in `self` / `research` (enforced deterministically by `role_pinning.py` and `drift_guards.py`), and must **never** be copied into client repositories as custom `.md` files.
+Agyis ships **`0` custom `.md` agent personas** in Layer 1 (role normalization lives in `harness/subagents/roles.py`) to eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.38+` tool compatibility, and enable progressive-disclosure skill loading. All `9` specialist roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) run through the global `specialist-roles` skill + `agyis agents prompt <role>` on built-in `self` / `research` (enforced deterministically by `role_pinning.py` and `drift_guards.py`), and must **never** be copied into client repositories as custom `.md` files.
 
 | Precedence Layer | Location | Governance Rule |
 | :--- | :--- | :--- |

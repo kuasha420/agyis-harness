@@ -20,7 +20,7 @@ from unittest.mock import patch
 from harness.cli import build_parser
 from harness.commands.onboard_gates import run_onboard_verification
 from harness.commands.test import cmd_test
-from harness.discovery import detect_project_test_runner
+from harness.discovery import detect_project_test_runner, is_test_file_path
 from harness.discovery_manifest import (
     read_test_manifest,
     resolve_manifest_full_command,
@@ -308,6 +308,14 @@ class TestDiscoveryManifestAndGuards(unittest.TestCase):
         fail_payload = json.loads(out_fail.getvalue())
         self.assertFalse(fail_payload["passed"])
         self.assertEqual(fail_payload["failures"], 1)
+
+    def test_is_test_file_path_excludes_package_init_and_conftest(self) -> None:
+        self.assertFalse(is_test_file_path("tests/__init__.py"))
+        self.assertFalse(is_test_file_path("tests/subagents/__init__.py"))
+        self.assertFalse(is_test_file_path("tests/conftest.py"))
+        self.assertTrue(is_test_file_path("tests/helpers.py"))
+        self.assertTrue(is_test_file_path("tests/cli/test_cli.py"))
+        self.assertFalse(is_test_file_path("harness/cli.py"))
 
 
 if __name__ == "__main__":

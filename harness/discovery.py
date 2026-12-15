@@ -288,7 +288,7 @@ def is_test_file_path(p_str: str) -> bool:
         return True
     if re.search(r"\.(test|spec)\.(ts|js|tsx|jsx|mts|mjs)$", name):
         return True
-    if has_test_parent:
+    if has_test_parent and name not in ("__init__.py", "conftest.py"):
         if p.suffix in (".py", ".ts", ".js", ".tsx", ".jsx", ".rs", ".go"):
             return True
     return False

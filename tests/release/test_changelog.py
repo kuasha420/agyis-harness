@@ -5,7 +5,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Hermetic test suite for native Keep-a-Changelog generator and CLI (`agyis changelog`).
+Hermetic test suite for native Keep-a-Changelog generator and CLI (`agyis release changelog`).
 """
 
 from __future__ import annotations
@@ -162,7 +162,7 @@ class TestChangelogFormattingAndUpsert(unittest.TestCase):
 
 
 class TestChangelogBackfillAndCli(unittest.TestCase):
-    """Sub-second hermetic integration tests for `agyis changelog`."""
+    """Sub-second hermetic integration tests for `agyis release changelog`."""
 
     def test_backfill_rc0_through_rc9_and_unreleased_idempotent_subsecond(self):
         t0 = time.perf_counter()
@@ -204,7 +204,7 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
             )
 
             with patch("sys.stdout", new_callable=io.StringIO) as out1:
-                rc1 = main(["changelog", "-w", str(repo), "--backfill", "--write"])
+                rc1 = main(["release", "changelog", "-w", str(repo), "--backfill", "--write"])
                 self.assertEqual(rc1, 0)
                 self.assertIn("Updated", out1.getvalue())
 
@@ -228,7 +228,7 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
 
             # Second backfill write must be completely idempotent
             with patch("sys.stdout", new_callable=io.StringIO):
-                rc2 = main(["changelog", "-w", str(repo), "--backfill", "--write"])
+                rc2 = main(["release", "changelog", "-w", str(repo), "--backfill", "--write"])
                 self.assertEqual(rc2, 0)
 
             second_pass = changelog_file.read_text(encoding="utf-8")
@@ -247,6 +247,7 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
             custom_file = repo / "docs" / "HISTORY.md"
             with patch("sys.stdout", new_callable=io.StringIO) as out:
                 code = main([
+                    "release",
                     "changelog",
                     "-w", str(repo),
                     "--version", "v1.0.0-rc10",
@@ -287,7 +288,7 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
             _commit(repo, "docs: document api", ts="2026-10-02T10:00:00Z")
 
             with patch("sys.stdout", new_callable=io.StringIO) as out:
-                code = main(["changelog", "-w", str(repo)])
+                code = main(["release", "changelog", "-w", str(repo)])
                 self.assertEqual(code, 0)
                 text = out.getvalue()
                 self.assertIn("## [Unreleased]", text)
@@ -302,14 +303,34 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
                 backfill_changelog(repo_dir=repo, target_rev="missing-branch")
 
             with patch("sys.stderr", new_callable=io.StringIO) as err:
-                bad_base_rc = main(["changelog", "-w", str(repo), "--base", "does-not-exist"])
+                bad_base_rc = main(["release", "changelog", "-w", str(repo), "--base", "does-not-exist"])
                 self.assertEqual(bad_base_rc, 1)
                 self.assertIn("Invalid base ref", err.getvalue())
 
             with patch("sys.stderr", new_callable=io.StringIO) as err:
-                bad_rev_rc = main(["changelog", "-w", str(repo), "--rev", "does-not-exist"])
+                bad_rev_rc = main(["release", "changelog", "-w", str(repo), "--rev", "does-not-exist"])
                 self.assertEqual(bad_rev_rc, 1)
                 self.assertIn("Invalid target revision ref", err.getvalue())
+
+    def test_cli_release_changelog_parent_flags_forwarded(self):
+        import contextlib
+
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            _init_repo(repo)
+            _commit(repo, "feat: baseline", ts="2026-10-01T10:00:00Z")
+            _git(repo, "tag", "v1.0.0")
+            _commit(repo, "fix(cli): preserve parent flags (#101)", ts="2026-10-02T10:00:00Z")
+
+            out_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf):
+                code = main(["release", "-w", str(repo), "--json", "changelog"])
+            self.assertEqual(code, 0)
+            payload = json.loads(out_buf.getvalue())
+            self.assertTrue(payload["success"])
+            self.assertEqual(payload["version"], "Unreleased")
+            self.assertEqual(payload["commits_count"], 1)
+            self.assertIn("fix(cli): preserve parent flags (#101)", payload["section_markdown"])
 
 
 if __name__ == "__main__":

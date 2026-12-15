@@ -31,7 +31,7 @@ import sqlite3
 import sys
 from typing import Any, Dict, List, Optional
 
-from harness.agents import CANONICAL_ROLES
+from harness.subagents.roles import CANONICAL_ROLES
 from harness.release.sync_check_site import KNOWN_HOOK_EVENTS, build_website_surfaces_payload
 from harness.runtime.aff import audit_architectural_fitness
 from harness.telemetry.config import infer_client_surface

@@ -164,7 +164,7 @@ jobs:
               "harness/gui/assets/hud.js",
               "harness/hooks/hooks.json",
               "harness/runtime/matrix.json",
-              "harness/agents/__init__.py",
+              "harness/subagents/roles.py",
               "harness/skills/cockpit-director/SKILL.md",
               "harness/skills/subagent-router/SKILL.md",
               "harness/skills/specialist-roles/SKILL.md",
@@ -217,7 +217,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "Generating release notes for $TAG..."
-          uv run --frozen python3 -m harness.cli release-notes --tag "$TAG" --output dist/RELEASE_NOTES.md
+          uv run --frozen python3 -m harness.cli release notes --tag "$TAG" --output dist/RELEASE_NOTES.md
           head -n 80 dist/RELEASE_NOTES.md
 
       - name: Publish GitHub Release

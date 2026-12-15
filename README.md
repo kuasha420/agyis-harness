@@ -10,7 +10,7 @@
 [![Models](https://img.shields.io/badge/Models-Gemini_4_Ready_(512k%2F1M)-8E75B2.svg)](docs/specs/antigravity_v2_34_compatibility_inventory.md)
 [![Version](https://img.shields.io/badge/Version-v2.0.0-rc2-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc2)
 [![CI](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/kuasha420/agyis-harness/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/Tests-2996_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-3003_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![Website](https://img.shields.io/badge/Website-GitHub_Pages-1B4DFF.svg)](https://kuasha420.github.io/agyis-harness/)
 
@@ -162,9 +162,9 @@ agyis onboard . --create-branch --pr                  # End-to-end onboarding wi
 
 ---
 
-## 🛠️ Consolidated 32-Command CLI Palette
+## 🛠️ Consolidated 29-Command CLI Palette
 
-The unified `agyis` CLI registers **32** logical top-level subcommands (`32` CLI subparsers including `upgrade`, `summarize`, `crosstalk`, `project`, and `release` — see [`docs/official-specs/cli-palette.md`](docs/official-specs/cli-palette.md)):
+The unified `agyis` CLI registers **29** logical top-level subcommands (`29` CLI subparsers including `upgrade`, `summarize`, `crosstalk`, `project`, and `release` — see [`docs/official-specs/cli-palette.md`](docs/official-specs/cli-palette.md)):
 
 ```bash
 # 🚀 Workspace Onboarding & Hygiene
@@ -193,7 +193,6 @@ agyis subagents [--json]         # Live active subagent & /swarm context health 
 # 🛫 Cockpit Flight Direction & Routing
 agyis cockpit status             # Cockpit dashboard: scaled 512k/1M tokens, subagents, plan & git
 agyis cockpit route <A-L|alias>  # Structured dispatch briefing across 12 canonical workflows
-agyis router <letter|alias>      # Dynamic subagent router subcommands
 agyis checkpoint [status|generate|create|verify|prune] # CID-scoped pre-compaction succession
 agyis summarize [--cid <id>] [--checkpoint N|latest|all] [--range start..end] # Ranged streaming checkpoint/step summarizer (/summarize)
 agyis crosstalk {list,search,status,inspect,widget,handoff,send,archive} # Cross-project & horizontal baton handoff (/crosstalk)
@@ -223,8 +222,8 @@ agyis audit [stage]              # Empirical telemetry mining, AFF (`aff --tests
 # 📦 Release Automation, GUI & Deployment
 agyis release bump <ver> [--dry-run|--apply] # Atomic SemVer bump across manifests, lockfile, OG card, site & docs
 agyis release check [--include-site] # Verify SemVer release parity across manifests, OG SVG, changelog & site
-agyis release-notes              # Conventional commit parser & structured release notes
-agyis changelog                  # Keep-a-Changelog generator
+agyis release notes              # Conventional commit parser & structured release notes
+agyis release changelog          # Keep-a-Changelog generator
 agyis gui [--install-launcher] [--service {install,restart}] [--devtools] [--no-popup] [--toggle] # Live CDP Trajectory HUD
 agyis install [--wheel] [--all-surfaces] [--rea] # Install frozen wheel & sync surfaces
 agyis upgrade [--check] [--channel auto|stable|rc|dev] [--version <ver>] [--plugins] # Self-upgrade from verified GitHub releases or dev checkouts
@@ -297,7 +296,7 @@ Full reconciled tables and Issue #83 Route A/B/C scorecards:
 
 ## 🧪 Verification & Testing Contract
 
-All **2,996** unit, integration, and contract tests across **166 modules** (`162` `tests/test_*.py` + `4` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
+All **3,003** unit, integration, and contract tests across **168 modules** (`159` `tests/<domain>/test_*.py` + `9` `tests/e2e/test_*.py`) run hermetically with zero external network dependencies and zero live `~/.gemini/config/config.json` mutation:
 
 ```bash
 ./agyis test                         # Full hermetic suite (~24s; sub-second component modules)
@@ -316,7 +315,7 @@ python3 -m harness.cli rules --lint  # Verify agent rules & zero echo duplicatio
 
 ## 🗺️ Master Roadmap & Architectural Horizons
 
-- **Horizon 0 & 1 (Completed — `v1.0.0` GA -> `v2.0.0-rc2` Uplift)**: Empirical taxonomy (`3,856`-session Gate 0 corpus), **PSL Invariant Codex v2** (`PSL-INV-001`–`008` + `PSL-RE-001`), **7** lifecycle hook blocks (**8** runner checks), **32**-command CLI suite (`32` CLI subparsers incl. `upgrade`, `summarize`, `crosstalk`, `project` & `release`), **34** modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume` & `computer-use-ops`), **0** shipped custom `.md` agents / **9** built-in role-pinned playbooks (via `self`/`research`, superseding the `8` custom `.md` personas to eliminate `.agents/agents/*.md` sync drift and preserve `v2.34+`–`v2.38+` tool compatibility), strict `exa.hooks_pb` wire compatibility, Option-B checkpoint ConnectRPC Trajectory HUD (`v2.36.0` `conversation-view` parity, `max_inline=8`/`8 MB` bounds, `systemd 262` `--service restart`) & `:40624` playback parity, Orbital Aegis 5-route Light/Dark `2.5D` showcase, ELF/PE cleanroom RE tooling, **29/29** Antigravity `v2.34.0` / Gemini 4 compatibility drifts resolved, hardened sync-daemon/COPY/launcher stability (`#119`–`#121`), CPython `3.14` recommended runtime, slim Prettier-clean `AGENTS.md` injection (`v1.0.x` post-fence strip), non-mutating `.agyis/test_manifest.json` + privacy-shielded `/onboard` issue reporting (`onboard_report.py`, `onboard_preflight.html`), Wave 2 `agyis status --widget`, `agyis project {list,ensure --update}`, post-compaction root coordinator continuity, ranged streaming `/summarize`, Wave 3 UX polish (`16/16` skills), Issue `#88` (`verify --anti-synthetic`, `audit aff --tests`, `SM006`), optional Cua Driver (`cua-driver >= 0.35.2`) desktop QA integration, and CI/release wheel publishing.
+- **Horizon 0 & 1 (Completed — `v1.0.0` GA -> `v2.0.0-rc2` Uplift)**: Empirical taxonomy (`3,856`-session Gate 0 corpus), **PSL Invariant Codex v2** (`PSL-INV-001`–`008` + `PSL-RE-001`), **7** lifecycle hook blocks (**8** runner checks), **29**-command CLI suite (`29` CLI subparsers incl. `upgrade`, `summarize`, `crosstalk`, `project` & unified `release`), **34** modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume` & `computer-use-ops`), **0** shipped custom `.md` agents / **9** built-in role-pinned playbooks (via `self`/`research`, superseding the `8` custom `.md` personas to eliminate `.agents/agents/*.md` sync drift and preserve `v2.34+`–`v2.38+` tool compatibility), strict `exa.hooks_pb` wire compatibility, Option-B checkpoint ConnectRPC Trajectory HUD (`v2.36.0` `conversation-view` parity, `max_inline=8`/`8 MB` bounds, `systemd 262` `--service restart`) & `:40624` playback parity, Orbital Aegis 5-route Light/Dark `2.5D` showcase, ELF/PE cleanroom RE tooling, **29/29** Antigravity `v2.34.0` / Gemini 4 compatibility drifts resolved, hardened sync-daemon/COPY/launcher stability (`#119`–`#121`), CPython `3.14` recommended runtime, slim Prettier-clean `AGENTS.md` injection (`v1.0.x` post-fence strip), non-mutating `.agyis/test_manifest.json` + privacy-shielded `/onboard` issue reporting (`onboard_report.py`, `onboard_preflight.html`), Wave 2 `agyis status --widget`, `agyis project {list,ensure --update}`, post-compaction root coordinator continuity, ranged streaming `/summarize`, Wave 3 UX polish (`16/16` skills), Issue `#88` (`verify --anti-synthetic`, `audit aff --tests`, `SM006`), optional Cua Driver (`cua-driver >= 0.35.2`) desktop QA integration, and CI/release wheel publishing.
 - **Horizon 2 (Post-`v2.0.0-rc2`)**: Deferred `ADR-029` Spatial Terminal Multiplexing, Cross-Node Swarm & Publication, and RE & Audit Hardening.
 
 👉 **[roadmap.md](roadmap.md)** | **[CHANGELOG.md](CHANGELOG.md)** | **[docs/taxonomy/project-ledger.md](docs/taxonomy/project-ledger.md)** | **[docs/adr/README.md](docs/adr/README.md)**
@@ -334,7 +333,7 @@ python3 -m harness.cli rules --lint  # Verify agent rules & zero echo duplicatio
   - [Git, Worktree & Dirty-Tree Hygiene](docs/runbooks/git-and-worktree-hygiene.md)
   - [Dirtyroom & Cleanroom RE Operations](docs/runbooks/dirtyroom-operations.md)
 - **Official Specifications (`7`)**:
-  - [Consolidated 32-Command CLI Palette](docs/official-specs/cli-palette.md)
+  - [Consolidated 29-Command CLI Palette](docs/official-specs/cli-palette.md)
   - [Deterministic Lifecycle Hooks Contract](docs/official-specs/lifecycle-hooks.md)
   - [Cockpit Flight Director & Routing Spec](docs/official-specs/cockpit-director.md)
   - [Zero-Custom-Agent & Role Playbook Architecture](docs/official-specs/custom-agents.md)

@@ -3,7 +3,7 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Official Specification: Consolidated 32-Command CLI Palette
+# Official Specification: Consolidated 29-Command CLI Palette
 
 **Document**: Canonical CLI Subcommand Palette & Reference Guide  
 **Project**: Agyis Harness for Google Antigravity™ (`agyis-harness`)  
@@ -16,7 +16,7 @@
 
 ## 1. Executive Overview
 
-The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **32 logical top-level subcommands** (`32` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
+The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **29 logical top-level subcommands** (`29` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
 
 > [!NOTE]
 > **CLI Nomenclature**: `agyis` is the canonical executable (`psl` was retired in `v2.0.0-rc0`). Run `agyis doctor --heal` to detect and clean up legacy `~/.local/bin/psl` shims or migrate `~/.config/psl` configuration.
@@ -43,12 +43,9 @@ agyis [-h] [-v]
   ├── upgrade       Self-upgrade Agyis harness from verified GitHub releases or clean dev checkouts
   ├── verify        Formally verify cleanroom specifications and REA reconstruction manifests (ADR-028)
   ├── gui           Introspect and control Antigravity Electron GUI via CDP WebSocket (ADR-014)
-  ├── release       Unified atomic SemVer release bump (`bump`) and parity verifier (`check`)
-  ├── release-notes Parse conventional commits and generate structured release notes
-  ├── changelog     Generate, update, or backfill Keep-a-Changelog entries
+  ├── release       Unified atomic SemVer bump (`bump`), parity verifier (`check`), `notes` & `changelog`
   ├── checkpoint    Carrier-grade pre-compaction state capture & session succession (ADR-031A, ADR-033)
   ├── cockpit       Cockpit Flight Director pairing dashboard & 12-workflow router (ADR-031A)
-  ├── router        Dynamic subagent router across canonical workflows
   ├── clean         Multi-branch workspace hygiene, worktree pruning & build artifact removal (ADR-031A, ADR-031B)
   ├── project       List or idempotently register workspaces in Antigravity desktop project registry
   ├── crosstalk     Discover Desktop/CLI threads, sanitize cross-project batons & render widgets
@@ -95,7 +92,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **162** `tests/test_*.py` + **4** `tests/e2e/test_*.py` modules = `166` total, **2,996** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **159** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `168` total, **3,003** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -348,26 +345,15 @@ agyis [-h] [-v]
   - `--dry-run`, `-w|--workspace`, `--config-dir`, `--json`: Simulate without disk mutation, target specific workspace/config paths, or emit JSON output.
 
 ### 21. `release`
-* **Syntax**: `agyis release {bump,check} [args]`
-* **Purpose**: Unified single-command SemVer release bump orchestrator and cross-surface parity verifier (`harness/commands/release.py`, `harness/release/release_bump.py`).
+* **Syntax**: `agyis release [-w|--workspace <path>] [--json] {bump,check,notes,changelog} [args]`
+* **Purpose**: Unified single-command SemVer release bump orchestrator, cross-surface parity verifier, conventional release notes generator, and Keep-a-Changelog manager (`harness/commands/release.py`, `harness/release/`).
 * **Subcommands**:
   - `bump <version> [--dry-run|--apply] [--skip-og] [--skip-lock] [--skip-changelog] [--date <YYYY-MM-DD>] [--repo-url <url>] [-w|--workspace <path>] [--json]`: Plans (`--dry-run`, default) or atomically applies (`--apply`) a SemVer release bump across `pyproject.toml`, `harness/__init__.py`, `plugin.json`, `package.json`, `uv.lock`, `CHANGELOG.md`, `og-overlay.svg` / OG raster recomposition, website routes, and docs.
   - `check [--version <ver>] [--include-site] [-w|--workspace <path>] [--json]`: Verifies SemVer release parity across manifests, `uv.lock`, OG SVG, `CHANGELOG.md`, docs, and (with `--include-site`) all `website/**/*.html` routes.
+  - `notes [--tag <tag>] [--base <ref>] [--rev <ref>] [-o|--output <file>] [--gh-release <tag>] [--title <title>] [--prerelease|--no-prerelease] [-w|--workspace <path>] [--repo-url <url>] [--json]`: Conventional commit parser and GitHub Release notes generator.
+  - `changelog [--tag|--version <ver>] [--base <ref>] [--rev <ref>] [--date <YYYY-MM-DD>] [-f|--file <path>] [--write] [--backfill] [--style {canonical,keepachangelog}] [-w|--workspace <path>] [--repo-url <url>] [--json]`: Native Keep-a-Changelog generator and idempotent `CHANGELOG.md` manager.
 
-### 22. `release-notes`
-* **Syntax**: `agyis release-notes [--tag <tag>] [--base <ref>] [--rev <ref>] [-o|--output <file>] [--gh-release <tag>] [--title <title>] [--prerelease|--no-prerelease] [-w|--workspace <path>] [--repo-url <url>] [--json]`
-* **Purpose**: Automated conventional commit parser and publication-grade release notes generator (Phase 15).
-* **Flags**:
-  - `--base`, `--tag`, `--rev`: Base ref, target release tag, and target git revision to inspect.
-  - `-o`, `--output`: File path to output generated markdown release notes.
-  - `--gh-release`, `--title`, `--prerelease` / `--no-prerelease`: Create or update GitHub release via `gh` CLI.
-  - `-w|--workspace`, `--repo-url`, `--json`: Repository path, compare link URL override, and JSON output.
-
-### 23. `changelog`
-* **Syntax**: `agyis changelog [--tag|--version <ver>] [--base <ref>] [--rev <ref>] [--date <YYYY-MM-DD>] [-f|--file <path>] [--write] [--backfill] [--style {canonical,keepachangelog}] [-w|--workspace <path>] [--repo-url <url>] [--json]`
-* **Purpose**: Native Keep-a-Changelog generator and idempotent `CHANGELOG.md` manager.
-
-### 24. `checkpoint`
+### 22. `checkpoint`
 * **Syntax**: `agyis checkpoint [--plan <path>] [--out <path>] [-w|--workspace <path>] [--role <role>] [--trigger-tokens <N>] [--max-age-mins <N>] [--json] [--brain-dir <path>] {status,generate,create,verify,prune}`
 * **Purpose**: Carrier-grade pre-compaction state capture, active plan synchronization, and session succession (ADR-031A, ADR-033).
 * **Subcommands & Key Flags**:
@@ -376,7 +362,7 @@ agyis [-h] [-v]
   - `verify [--max-age-mins <N>]`: Asserts `compaction_checkpoint_latest.md` exists and is within `--max-age-mins` (default `60`).
   - `prune [--retention|--keep <N>] [--dry-run]`: Retains top `N` historical checkpoints (default `5`) while preserving `compaction_checkpoint_latest.md`.
 
-### 25. `cockpit`
+### 23. `cockpit`
 * **Syntax**: `agyis cockpit [-w|--workspace <path>] [--json] {status,route,verify}`
 * **Purpose**: Standardized Cockpit Flight Director pairing dashboard and operational air traffic control (ADR-031A).
 * **Subcommands**:
@@ -384,11 +370,7 @@ agyis [-h] [-v]
   - `route <A-L|alias> [--task-id <id>]`: Outputs structured dispatch briefing and `psl_stage_transition_payload.json` template for the 12 canonical routing workflows.
   - `verify [--allow-dirty]`: Audits the active pairing session against the 5 flight director invariants.
 
-### 26. `router`
-* **Syntax**: `agyis router [workflow] [--task-id <id>] [-w|--workspace <path>] [--json]`
-* **Purpose**: Dynamic subagent router dispatching specialized agent pipelines (`Investigator -> Planner -> Builder -> Reviewer -> Custodian -> Auditor`) across the 12 canonical workflows.
-
-### 27. `clean`
+### 24. `clean`
 * **Syntax**: `agyis clean [--checkpoints] [--worktrees] [--branches] [--scratch] [--dist] [--caches] [--all] [--retention <N>] [--scratch-hours <H>] [-f|--force] [--dry-run] [-w|--workspace <path>] [--json]`
 * **Purpose**: Multi-branch workspace hygiene, orphaned git worktree pruning, merged ephemeral branch cleanup, checkpoint retention, scratchpad expiry, build artifact removal, and build cache purging (ADR-031A, ADR-031B).
 * **Flags**:
@@ -397,14 +379,14 @@ agyis [-h] [-v]
   - `--retention <N>` / `--scratch-hours <H>`: Checkpoint retention count (default `5`) and scratchpad age threshold in hours (default `24.0`).
   - `-f`, `--force` / `--dry-run`, `-w|--workspace`, `--json`: Force removal of active worktrees/branches, preview mode, workspace root override, and JSON report.
 
-### 28. `project`
+### 25. `project`
 * **Syntax**: `agyis project {list,ensure} [args]`
 * **Purpose**: Inspects and idempotently registers Antigravity desktop workspace entries inside `<config_dir>/projects/*.json` (`harness/commands/project.py`, `harness/delivery/projects.py`), deduplicating normalized `file:///.../` folder URIs across both `gitFolder.folderUri` and bare `folderUri` entries.
 * **Subcommands**:
   - `list [--config-dir <path>] [--json]`: Lists registered Antigravity projects (`name`, `id`, `kind`, `default_branch`, `folder_uris`).
   - `ensure [path] [--config-dir <path>] [--name <name>] [--branch <branch>] [--update] [--dry-run] [--json]`: Idempotently registers `path` (default: CWD) with canonical `gitFolder` schema unless already registered (`--update` upgrades legacy bare `folderUri` entries and refreshes `defaultBranch`).
 
-### 29. `crosstalk`
+### 26. `crosstalk`
 * **Syntax**: `agyis crosstalk {list,search,status,inspect,widget,handoff,send,archive} [args]`
 * **Purpose**: Native cross-conversation, cross-project, and horizontal context succession engine (`harness/commands/crosstalk.py`, `harness/crosstalk/crosstalk.py`, `harness/ux/`). Never exposes `delete` / `DeleteConversation`.
 * **Subcommands**:
@@ -417,7 +399,7 @@ agyis [-h] [-v]
   - `send [<target> <message> | --to <cid> --message <msg>] [--title <t>] [--hops N] [--source-visibility private|oss] [--target-visibility private|oss] [--dry-run] [--json]`
   - `archive <conversation_id> [--unarchive] [--dry-run] [--json]`
 
-### 30. `re`
+### 27. `re`
 * **Syntax**: `agyis re {status,init,patch-rea,pre-analyze,find,decompile,scan,pcap,disasm,xrefs,addr,cache,daemon,seed,prime,clean} [args]`
 * **Purpose**: Cleanroom reverse engineering toolsuite, Ghidra direct-mount acceleration, persistent MCP daemon bridge & query caching engine (ADR-028, ADR-034, `PSL-RE-001`, Issue #113).
 * **Subcommands**:
@@ -438,7 +420,7 @@ agyis [-h] [-v]
   - `prime [--top <N>] [--file <path>] [--binary <name>] [--timeout <N>] [--dry-run] [--json]`: Pre-warms decompiler query cache on priority functions to guarantee sub-millisecond retrieval.
   - `clean [--locks] [--logs] [--vacuum] [--force] [--dry-run] [--json]`: Safe hygiene and space reclamation; removes orphan Ghidra locks, prunes old logs, and vacuums SQLite database.
 
-### 31. `ext`
+### 28. `ext`
 * **Syntax**: `agyis ext {list,run,init} [args]`
 * **Purpose**: Extensible workspace CLI command runner and management suite (ADR-034).
 * **Subcommands**:
@@ -446,7 +428,7 @@ agyis [-h] [-v]
   - `run <name> [-w|--workspace <path>] [args...]`: Executes a workspace extension command with runtime injection.
   - `init <name> [--type {py,sh}] [-w|--workspace <path>]`: Scaffolds a new workspace extension template.
 
-### 32. `summarize`
+### 29. `summarize`
 * **Syntax**: `agyis summarize [conversation_id] [--cid <id>] [--range <start..end>] [--checkpoint <all|latest|N>] [--format {summary,timeline,brief}] [--max-chars <N>] [--surface {auto,desktop,cli}] [--widget] [--artifact-dir <dir>] [--write] [--redact] [--strict] [--workspace <path>] [--json]`
 * **Purpose**: Ranged streaming checkpoint and step summarizer (`/summarize`, `harness/commands/summarize.py`, `harness/trajectory/checkpoint_summarizer.py`) reading SQLite (`?mode=ro`), `.pb`, or `transcript.jsonl` with selective `transcript_full.jsonl` hydration, optional secret/path redaction, and Desktop `<agent-embed>` vs CLI adaptive output.
 
@@ -456,12 +438,12 @@ agyis [-h] [-v]
 To verify the CLI palette programmatically:
 
 ```bash
-# Verify all 32 logical subcommands (32 CLI subparsers) are registered:
+# Verify all 29 logical subcommands (29 CLI subparsers) are registered:
 agyis --help
 # or: python3 -m harness.cli --help
 
 # Verify individual subcommand help dispatch:
-for cmd in doctor hook test audit rules skills agents subagents status remote auth sync init harmonize onboard install uninstall upgrade verify gui release release-notes changelog checkpoint cockpit router clean project crosstalk summarize re ext; do
+for cmd in doctor hook test audit rules skills agents subagents status remote auth sync init harmonize onboard install uninstall upgrade verify gui release checkpoint cockpit clean project crosstalk summarize re ext; do
     agyis "$cmd" --help > /dev/null
 done
 ```

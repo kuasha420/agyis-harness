@@ -20,7 +20,7 @@ import tomllib
 import unittest
 from typing import Any, Dict, List, Optional, Tuple
 
-from harness.agents import CANONICAL_ROLES
+from harness.subagents.roles import CANONICAL_ROLES
 from harness.cli_parsers_core import register_core_parsers
 from harness.cli_parsers_ops import register_ops_parsers
 from harness.subagents.tool_registry import (

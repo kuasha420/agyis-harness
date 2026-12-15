@@ -283,11 +283,11 @@ class TestGitHubReleaseSync(unittest.TestCase):
 
 
 class TestReleaseNotesCli(unittest.TestCase):
-    """Tests for agyis release-notes CLI command dispatch."""
+    """Tests for agyis release notes CLI command dispatch."""
 
     def test_cli_release_notes_stdout(self):
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = main(["release-notes", "--base", "v1.0.0-rc4", "--tag", "v1.0.0-rc5"])
+            code = main(["release", "notes", "--base", "v1.0.0-rc4", "--tag", "v1.0.0-rc5"])
             self.assertEqual(code, 0)
             out = mock_out.getvalue()
             self.assertIn("## What's Changed", out)
@@ -300,7 +300,8 @@ class TestReleaseNotesCli(unittest.TestCase):
             out_file = Path(td) / "dist" / "NOTES.md"
             with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 code = main([
-                    "release-notes",
+                    "release",
+                    "notes",
                     "--base", "v1.0.0-rc4",
                     "--tag", "v1.0.0-rc5",
                     "-o", str(out_file),
@@ -314,7 +315,8 @@ class TestReleaseNotesCli(unittest.TestCase):
     def test_cli_release_notes_json(self):
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = main([
-                "release-notes",
+                "release",
+                "notes",
                 "--base", "v1.0.0-rc4",
                 "--tag", "v1.0.0-rc5",
                 "--json",
@@ -327,6 +329,22 @@ class TestReleaseNotesCli(unittest.TestCase):
             self.assertEqual(data["commits_count"], 19)
             self.assertIn("Features & Architecture", data["categories"])
 
+    def test_cli_release_notes_parent_flags_forwarded(self):
+        out_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf):
+            code = main([
+                "release",
+                "--json",
+                "notes",
+                "--base", "v1.0.0-rc4",
+                "--tag", "v1.0.0-rc5",
+            ])
+        self.assertEqual(code, 0)
+        data = json.loads(out_buf.getvalue())
+        self.assertTrue(data["success"])
+        self.assertEqual(data["target_tag"], "v1.0.0-rc5")
+        self.assertEqual(data["commits_count"], 19)
+
     @patch("harness.commands.release_notes.sync_github_release")
     def test_cli_release_notes_gh_release_failure_suppressed(self, mock_sync):
         mock_sync.return_value = (False, "Authentication error")
@@ -334,7 +352,8 @@ class TestReleaseNotesCli(unittest.TestCase):
         with contextlib.redirect_stderr(err_buf), \
              contextlib.redirect_stdout(io.StringIO()):
             code = main([
-                "release-notes",
+                "release",
+                "notes",
                 "--base", "v1.0.0-rc4",
                 "--tag", "v1.0.0-rc5",
                 "--gh-release", "v1.0.0-rc5",
@@ -553,11 +572,18 @@ class TestTagOrderingAndRefValidation(unittest.TestCase):
                 collect_release_notes(repo, target_rev="invalid-ref")
 
             with patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                self.assertEqual(main(["release-notes", "-w", str(repo), "--base", "bad-ref"]), 1)
+                self.assertEqual(main(["release", "notes", "-w", str(repo), "--base", "bad-ref"]), 1)
                 self.assertIn("Invalid base ref", mock_err.getvalue())
             with patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                self.assertEqual(main(["release-notes", "-w", str(repo), "--rev", "bad-ref"]), 1)
+                self.assertEqual(main(["release", "notes", "-w", str(repo), "--rev", "bad-ref"]), 1)
                 self.assertIn("Invalid target revision ref", mock_err.getvalue())
+            out_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf):
+                rc_ws = main(["release", "-w", str(repo), "--json", "notes", "--base", "v1.0.0-rc9", "--tag", "v1.0.0-rc10"])
+            self.assertEqual(rc_ws, 0)
+            ws_payload = json.loads(out_buf.getvalue())
+            self.assertTrue(ws_payload["success"])
+            self.assertEqual(ws_payload["commits_count"], 1)
 
 
 class TestHardenedSyncAndCliFlags(unittest.TestCase):
@@ -616,7 +642,8 @@ class TestHardenedSyncAndCliFlags(unittest.TestCase):
         mock_sync.side_effect = lambda *a, **kw: recorded.append(kw) or (True, "ok")
         with contextlib.redirect_stdout(io.StringIO()):
             code = main([
-                "release-notes",
+                "release",
+                "notes",
                 "--base", "v1.0.0-rc4",
                 "--tag", "v1.0.0-rc5",
                 "--rev", "v1.0.0-rc5",

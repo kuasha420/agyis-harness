@@ -14,7 +14,7 @@ metadata:
 
 # Subagent Router: Dynamic Multi-Agent SWE Execution Protocol
 
-Routes engineering milestones through **`9` role playbooks** (`specialist-roles`, dispatched on built-in `research` / `self` / `run_workflow` / `/crosstalk` with Turn-0 `[AGYIS-ROLE: <role>]` pinning and `Workspace: "share"` for concurrent writers) across **12 canonical workflows** and **4 execution modes**. Engaged downstream by `cockpit-director` (`psl_stage_transition_payload.json`) or directly via `/subagent-router` / `agyis router <alias>`.
+Routes engineering milestones through **`9` role playbooks** (`specialist-roles`, dispatched on built-in `research` / `self` / `run_workflow` / `/crosstalk` with Turn-0 `[AGYIS-ROLE: <role>]` pinning and `Workspace: "share"` for concurrent writers) across **12 canonical workflows** and **4 execution modes**. Engaged downstream by `cockpit-director` (`psl_stage_transition_payload.json`) or directly via `/subagent-router` / `agyis cockpit route <alias>`.
 
 ## Table of Contents
 1. [12 Canonical Workflows and 6-Stage Pipeline](#1-12-canonical-workflows-and-6-stage-pipeline)
@@ -59,7 +59,7 @@ Full visual topology and decision matrix: [Workflow Routing Table](references/wo
 ## 4. CLI Routing, Liveness, and Tiered Native UX
 
 ```bash
-agyis router <letter|alias>             # Canonical workflow route (aliases: agyis ladder, agyis cockpit route)
+agyis cockpit route <letter|alias>      # Canonical workflow route (A-L or alias)
 agyis cockpit status                    # Flight deck overview & active subagents
 agyis subagents --liveness [--json]     # Deterministic delegate heartbeat audit (never poll in loops!)
 ```

@@ -47,7 +47,7 @@ class TestSpecialistSubagents(unittest.TestCase):
 
     def test_list_agents_discovers_all_archetypes(self) -> None:
         """Zero shipped custom .md agents; all 9 Skill/Prompt-Template role playbooks exist."""
-        from harness.agents import CANONICAL_ROLES
+        from harness.subagents.roles import CANONICAL_ROLES
         from harness.subagents import list_role_playbooks
 
         agents = list_agent_specs()
@@ -228,7 +228,7 @@ class TestSpecialistSubagents(unittest.TestCase):
         self.assertEqual(AgentArchetype.from_string("investigator:rca"), AgentArchetype.INVESTIGATOR)
         self.assertEqual(AgentArchetype.from_string("planner:architecture"), AgentArchetype.PLANNER)
 
-        from harness.agents import resolve_agent_name
+        from harness.subagents.roles import resolve_agent_name
         self.assertEqual(resolve_agent_name("builder:fast"), "builder:fast")
         self.assertEqual(resolve_agent_name("reviewer:strict"), "reviewer:strict")
         self.assertEqual(resolve_agent_name("agyis_auditor:strict"), "auditor:strict")
@@ -244,7 +244,7 @@ class TestSpecialistSubagents(unittest.TestCase):
         repo_root = DEFAULT_AGENTS_DIR.parent.parent
         self.assertFalse((repo_root / "agents").exists())
         self.assertFalse((repo_root / "agents").is_symlink())
-        self.assertTrue((DEFAULT_AGENTS_DIR / "__init__.py").is_file())
+        self.assertFalse(DEFAULT_AGENTS_DIR.exists())
 
     def test_zero_exploration_invariant_in_prompts(self) -> None:
         """Role playbooks enforce exploration/read-only invariants and prompt templates omit custom agyis_* agents."""

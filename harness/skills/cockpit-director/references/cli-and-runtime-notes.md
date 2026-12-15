@@ -28,7 +28,6 @@ agyis status --widget --artifact-dir <artifactDir> --write
 agyis crosstalk widget --kind constellation --artifact-dir <artifactDir> --write
 agyis subagents --liveness [--stale-threshold 180] [--json]
 agyis cockpit route <letter|alias> [--json]
-agyis router <route>
 agyis cockpit verify [--allow-dirty]
 agyis audit aff && agyis audit fleet-tokens
 agyis checkpoint [status|create|prune --keep 3]

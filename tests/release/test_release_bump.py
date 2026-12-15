@@ -420,8 +420,8 @@ class TestReleaseBump(unittest.TestCase):
 
     def test_cli_wiring_subparser_count_and_release_check_failure_detection(self) -> None:
         surface = count_surface_inventory(Path(__file__).resolve().parents[2])
-        self.assertEqual(surface["cli_subparsers"], 32)
-        self.assertEqual(surface["cli_logical_subcommands"], 32)
+        self.assertEqual(surface["cli_subparsers"], 29)
+        self.assertEqual(surface["cli_logical_subcommands"], 29)
 
         parser = build_parser()
         parsed_bump = parser.parse_args(["release", "bump", "1.1.1", "--skip-og", "--json"])
@@ -429,6 +429,19 @@ class TestReleaseBump(unittest.TestCase):
         self.assertEqual(parsed_bump.release_action, "bump")
         self.assertEqual(parsed_bump.version, "1.1.1")
         self.assertFalse(parsed_bump.apply)
+
+        parsed_notes = parser.parse_args(["release", "--json", "notes", "--tag", "v1.0.0-rc5"])
+        self.assertEqual(parsed_notes.subcommand, "release")
+        self.assertEqual(parsed_notes.release_action, "notes")
+        self.assertTrue(parsed_notes.json)
+        self.assertEqual(parsed_notes.tag, "v1.0.0-rc5")
+
+        parsed_cl = parser.parse_args(["release", "-w", str(self.root), "--json", "changelog", "--write"])
+        self.assertEqual(parsed_cl.subcommand, "release")
+        self.assertEqual(parsed_cl.release_action, "changelog")
+        self.assertEqual(parsed_cl.workspace, self.root)
+        self.assertTrue(parsed_cl.json)
+        self.assertTrue(parsed_cl.write)
 
         # --dry-run and --apply must be mutually exclusive
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

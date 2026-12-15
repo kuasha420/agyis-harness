@@ -166,7 +166,7 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
             "harness/gui/assets/hud.js",
             "harness/hooks/hooks.json",
             "harness/runtime/matrix.json",
-            "harness/agents/__init__.py",
+            "harness/subagents/roles.py",
             "harness/skills/cockpit-director/SKILL.md",
             "harness/skills/subagent-router/SKILL.md",
             "harness/rules/GLOBAL_AGENTS.md",
@@ -182,7 +182,7 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
         self.assertIn("agyis --version", verify_text)
 
         # Release notes & race-safe GitHub release publish
-        self.assertIn('uv run --frozen python3 -m harness.cli release-notes --tag "$TAG" --output dist/RELEASE_NOTES.md', wf_text)
+        self.assertIn('uv run --frozen python3 -m harness.cli release notes --tag "$TAG" --output dist/RELEASE_NOTES.md', wf_text)
         self.assertIn('gh release view "$TAG"', wf_text)
         self.assertIn('gh release create "$TAG"', wf_text)
         self.assertIn('gh release edit "$TAG"', wf_text)

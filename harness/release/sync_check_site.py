@@ -18,7 +18,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List
 
-from harness.agents import CANONICAL_ROLES
+from harness.subagents.roles import CANONICAL_ROLES
 from harness.skills.presets import (
     ARCHITECTURAL_ROLE_PRESETS,
     GROUP_PRESETS,

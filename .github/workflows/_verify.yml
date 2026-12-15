@@ -86,7 +86,7 @@ jobs:
           import importlib.resources as ir
           from pathlib import Path
           import harness
-          from harness.agents import resolve_agent_name
+          from harness.subagents.roles import resolve_agent_name
 
           assert "site-packages" in str(Path(harness.__file__).resolve()), harness.__file__
           assert resolve_agent_name("builder") == "builder"
@@ -94,7 +94,8 @@ jobs:
           assert (ir.files("harness.gui.assets") / "hud.js").is_file()
           assert (ir.files("harness.hooks") / "hooks.json").is_file()
           assert (ir.files("harness.runtime") / "matrix.json").is_file()
-          assert not [p for p in ir.files("harness.agents").iterdir() if p.name.endswith(".md")]
+          assert (ir.files("harness.subagents") / "roles.py").is_file()
+          assert not (ir.files("harness") / "agents").is_dir()
           assert (ir.files("harness.skills") / "specialist-roles" / "SKILL.md").is_file()
           assert (ir.files("harness.skills") / "specialist-roles" / "references" / "builder.md").is_file()
           assert (ir.files("harness.skills") / "cockpit-director" / "SKILL.md").is_file()

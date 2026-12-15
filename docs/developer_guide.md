@@ -23,11 +23,10 @@ agyis-harness/
 ├── hooks.json                # Declarative lifecycle hook registrations (7 blocks -> 8 runner targets)
 │
 ├── harness/                  # [THE PRODUCT] Distributable core package
-│   ├── cli.py                # Unified 32-command `agyis` CLI dispatcher (`32` CLI subparsers incl. `upgrade`, `summarize` & `crosstalk`)
+│   ├── cli.py                # Unified 29-command `agyis` CLI dispatcher (`29` CLI subparsers incl. `upgrade`, `summarize`, `crosstalk`, and unified `release`)
 │   ├── discovery.py          # Global/workspace resource discovery, `.agyis/test_manifest.json` (`discovery_manifest.py`) & root path resolution
-│   ├── agents/               # Empty metadata package (0 shipped custom .md agents; architectural role-pinning)
 │   ├── cleanroom/            # Specification, obligation ledger (rea@6.9.0), and reconstruction verifiers
-│   ├── commands/             # 35 handler/helper modules + __init__.py backing 32 logical top-level subcommands
+│   ├── commands/             # 35 handler/helper modules + __init__.py backing 29 logical top-level subcommands
 │   ├── delivery/             # Installer, harmonizer, `rules_inject.py`, `projects.py`, onboarder, release bumper, git topology, checkpoints
 │   ├── doctor/               # Modular diagnostics & health check runners (incl. `SM002` comment/string masking & Qt/PySide6 exclusions)
 │   ├── gui/                  # Electron CDP WebSocket unlockers & HUD (`assets/` via importlib.resources)
@@ -39,7 +38,7 @@ agyis-harness/
 │   ├── rules/                # Curated agent governance (Codex v2: PSL-INV-001..008 + PSL-RE-001; slim Prettier-clean `universal_agents.md`)
 │   ├── runtime/              # Diagnostics, `engine_checks.py` (`engines`/`packageManager`), `healing.py`, hygiene checks, AFF
 │   ├── skills/               # 34 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`; `<=130` L, `>100` L ToC, `<24,576` B cap; `.agents/skills/` symlinks)
-│   ├── subagents/            # Routing (`routing.py`), liveness, truth, succession, spec & scaffolding
+│   ├── subagents/            # Role normalization (`roles.py`, 0 custom .md agents), routing (`routing.py`), liveness, truth, succession, spec & scaffolding
 │   ├── telemetry/            # Session harvester, hub sync client & systemd user daemon
 │   ├── ux/                   # Generative UI widget renderer & validated deep-link pills (`assets/` via importlib.resources)
 │   └── utils/                # Shared helpers including state (`state.py`), plan parsing (`plan_parser.py`) & context metadata (`context.py`)
@@ -47,7 +46,7 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–035`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 158 test_*.py + 4 e2e/test_*.py hermetic suites (162 total)
+└── tests/                    # [THE PROJECT] 159 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (168 total)
 ```
 
 ### Key Non-Negotiable Architecture Rules
@@ -58,20 +57,20 @@ agyis-harness/
 
 ---
 
-## 2. Unified 32-Command CLI Architecture (`harness/cli.py`)
+## 2. Unified 29-Command CLI Architecture (`harness/cli.py`)
 
-`harness/cli.py` registers **32** logical top-level subcommands (`32` CLI subparsers incl. `upgrade`, `summarize` & `crosstalk`) backed by handler/helper modules in `harness/commands/`:
+`harness/cli.py` registers **29** logical top-level subcommands (`29` CLI subparsers incl. `upgrade`, `summarize`, `crosstalk`, and unified `release`) backed by handler/helper modules in `harness/commands/`:
 
-| Domain | Top-Level Subcommands (`32`) | Primary Backing Modules |
+| Domain | Top-Level Subcommands (`29`) | Primary Backing Modules |
 | :--- | :--- | :--- |
 | **Diagnostics & Testing** | `doctor`, `test`, `status` | `harness/commands/{doctor,test,status}.py`, `harness/runtime/` |
 | **Lifecycle Hooks** | `hook` | `harness/commands/hook.py`, `harness/hooks/runner.py` |
-| **Cockpit & Routing** | `cockpit`, `router`, `checkpoint`, `subagents`, `crosstalk`, `summarize` | `harness/commands/{cockpit,checkpoint,subagents,crosstalk,summarize}.py`, `harness/subagents/routing.py` |
+| **Cockpit & Routing** | `cockpit`, `checkpoint`, `subagents`, `crosstalk`, `summarize` | `harness/commands/{cockpit,checkpoint,subagents,crosstalk,summarize}.py`, `harness/subagents/routing.py` |
 | **Workspace & Onboarding** | `init`, `harmonize`, `onboard`, `project`, `clean`, `ext` | `harness/commands/{init,harmonize,onboard,project,clean,ext}.py`, `harness/delivery/` |
 | **Governance & Discovery** | `rules`, `skills`, `agents` | `harness/commands/{rules,skills,agents}.py`, `harness/subagents/` |
 | **Telemetry & AFF Audits** | `audit`, `sync`, `auth` | `harness/commands/{audit,sync,auth}.py`, `harness/telemetry/` |
 | **Cleanroom & Reverse Eng.** | `verify`, `re` | `harness/commands/{verify,re}.py`, `harness/cleanroom/`, `harness/re/` |
-| **Delivery, GUI & Releases** | `install`, `uninstall`, `upgrade`, `gui`, `remote`, `release`, `release-notes`, `changelog` | `harness/commands/{install,upgrade,gui,remote,release,release_notes,changelog}.py`, `harness/gui/` |
+| **Delivery, GUI & Releases** | `install`, `uninstall`, `upgrade`, `gui`, `remote`, `release` | `harness/commands/{install,upgrade,gui,remote,release,release_notes,changelog}.py`, `harness/gui/` |
 
 Authoritative flags, sub-actions, and platform boundaries live in [`cli-palette.md`](official-specs/cli-palette.md) and [`platform-surface-mapping.md`](official-specs/platform-surface-mapping.md).
 
@@ -97,8 +96,8 @@ All hooks fail open on malformed stdin. Full protojson payload contracts, scaled
 
 ## 4. Built-In Role-Pinned Playbooks, Cockpit Director & Subagent Router
 
-- **0 Custom `.md` Agents / 9 Role Playbooks (Built-In Dispatch)**: To eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.38+` tool compatibility, and enable progressive-disclosure skill loading, `harness/agents/` ships `0` custom `.md` personas ([`harness/agents/__init__.py`](../harness/agents/__init__.py)). All `9` roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) live in [`harness/skills/specialist-roles/`](../harness/skills/specialist-roles/SKILL.md), rendered via `agyis agents prompt <role>` and pinned onto built-in `self` / `research` by `role_pinning.py` + `drift_guards.py`.
-- **Cockpit & Routing**: Root sessions follow [`cockpit-director.md`](official-specs/cockpit-director.md) via `agyis cockpit` and `agyis router`, with checkpoints serialized via `agyis checkpoint`.
+- **0 Custom `.md` Agents / 9 Role Playbooks (Built-In Dispatch)**: To eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.38+` tool compatibility, and enable progressive-disclosure skill loading, Agyis ships `0` custom `.md` personas (role normalization lives in [`harness/subagents/roles.py`](../harness/subagents/roles.py)). All `9` roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) live in [`harness/skills/specialist-roles/`](../harness/skills/specialist-roles/SKILL.md), rendered via `agyis agents prompt <role>` and pinned onto built-in `self` / `research` by `role_pinning.py` + `drift_guards.py`.
+- **Cockpit & Routing**: Root sessions follow [`cockpit-director.md`](official-specs/cockpit-director.md) via `agyis cockpit` (including `agyis cockpit route`), with checkpoints serialized via `agyis checkpoint`.
 - **Legacy Validator & Boundary Enforcement**: Frontmatter tool allowlists (`CANONICAL_PLATFORM_TOOLS` / `ANTIGRAVITY_PLATFORM_TOOLS`) for legacy workspace custom `.md` auditing and deprecation notices are governed by [`custom-agents.md`](official-specs/custom-agents.md) and [`repo-onboarding.md`](runbooks/repo-onboarding.md).
 
 ---

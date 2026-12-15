@@ -638,14 +638,7 @@ def cmd_cockpit(args: argparse.Namespace) -> int:
     - route <letter|alias>: Workflow dispatch briefing & transition payload template.
     - verify: Invariant audit against the 5 Flight Director principles.
     """
-    subcommand = getattr(args, "subcommand", "")
-    action = getattr(args, "cockpit_action", None)
-    if not action:
-        if subcommand == "router":
-            wf = getattr(args, "workflow", "status")
-            action = "route" if (wf and wf.lower() != "status") else "status"
-        else:
-            action = "status"
+    action = getattr(args, "cockpit_action", None) or "status"
 
     ws_val = getattr(args, "workspace", None)
     workspace = Path(ws_val).resolve() if ws_val else Path.cwd().resolve()

@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>Agyis Harness 2.0.0-rc2 | Deterministic guardrails for Google Antigravity</title>
-  <meta name="description" content="Deterministic lifecycle hooks, 32-subcommand developer CLI, and empirical telemetry harness for Google Antigravity and Gemini 4.">
+  <meta name="description" content="Deterministic lifecycle hooks, 29-subcommand developer CLI, and empirical telemetry harness for Google Antigravity and Gemini 4.">
   <meta property="og:title" content="Agyis Harness 2.0.0-rc2">
   <meta property="og:description" content="Deterministic lifecycle hooks, hermetic verification, and turnkey repository onboarding for Google Antigravity and Gemini 4.">
   <meta property="og:type" content="website">
@@ -478,7 +478,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
       <div class="container">
         <div class="section-header">
           <h2>One CLI for diagnostics, routing, and cleanroom audits</h2>
-          <p>The unified <code>agyis</code> binary exposes 32 logical top-level subcommands (33 registered keys across 32 handlers), including <code>agyis summarize</code>, <code>agyis crosstalk</code>, 15 <code>agyis re</code> subcommands, <code>agyis project</code> registry management, unified <code>agyis release</code> automation, automatic <code>.venv/bin/python</code> promotion, and structured JSON output.</p>
+          <p>The unified <code>agyis</code> binary exposes 29 logical top-level subcommands (29 registered subparsers), including <code>agyis summarize</code>, <code>agyis crosstalk</code>, 15 <code>agyis re</code> subcommands, <code>agyis project</code> registry management, unified <code>agyis release</code> automation, automatic <code>.venv/bin/python</code> promotion, and structured JSON output.</p>
         </div>
 
         <div class="cli-explorer" data-tabs="cli-groups">
@@ -558,7 +558,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                     </tr>
                     <tr>
                       <td data-label="Command"><code>agyis test [-v|--mutation]</code></td>
-                      <td data-label="Purpose">Execute the full 2,996 hermetic tests suite (166 modules) or scoped <code>--mutation</code> (<code>--staged</code>, <code>--timeout</code>, polyglot Python/Rust/JS sub-packages) and clear <code>code_dirty</code>.</td>
+                      <td data-label="Purpose">Execute the full 3,003 hermetic tests suite (168 modules) or scoped <code>--mutation</code> (<code>--staged</code>, <code>--timeout</code>, polyglot Python/Rust/JS sub-packages) and clear <code>code_dirty</code>.</td>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis test" aria-label="Copy agyis test command">Copy</button></td>
                     </tr>
                     <tr>
@@ -627,13 +627,8 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                     </tr>
                     <tr>
                       <td data-label="Command"><code>agyis cockpit route &lt;A-L|alias&gt;</code></td>
-                      <td data-label="Purpose">Generate a structured dispatch briefing across the 12 canonical engineering workflows.</td>
+                      <td data-label="Purpose">Generate a structured dispatch briefing across the 12 canonical engineering workflows (Ladder, Fan-Out, Teamwork, and Boost modes).</td>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis cockpit route A" aria-label="Copy agyis cockpit route command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis router &lt;letter|alias&gt;</code></td>
-                      <td data-label="Purpose">Dynamic subagent routing across Ladder, Fan-Out, Teamwork, and Boost modes.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis router victory" aria-label="Copy agyis router command">Copy</button></td>
                     </tr>
                     <tr>
                       <td data-label="Command"><code>agyis checkpoint [status|create|verify]</code></td>
@@ -824,8 +819,8 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                 </tr>
                 <tr>
                   <td data-label="Metric">Hermetic verification</td>
-                  <td data-label="Observed figure" class="num">2,996 hermetic tests</td>
-                  <td data-label="Scope">166 test modules, 100.0 / 100 AFF score, 19 canonical + 4 swarm tools (max 20), 34 skills, 0 custom .md agents (9 role-pinned playbooks)</td>
+                  <td data-label="Observed figure" class="num">3,003 hermetic tests</td>
+                  <td data-label="Scope">168 test modules, 100.0 / 100 AFF score, 19 canonical + 4 swarm tools (max 20), 34 skills, 0 custom .md agents (9 role-pinned playbooks)</td>
                 </tr>
               </tbody>
             </table>

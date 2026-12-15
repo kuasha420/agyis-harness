@@ -14,6 +14,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from harness.subagents.roles import resolve_agent_name
 from harness.utils.frontmatter import parse_frontmatter
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -309,8 +310,6 @@ def get_agent_spec(
     name: str, agents_dir: Optional[Path] = None
 ) -> Optional[AgentSpec]:
     """Retrieve an agent specification by name, stem, or archetype alias."""
-    from harness.agents import resolve_agent_name
-
     norm = name.strip().lower().replace("-", "_")
     target_arch: Optional[AgentArchetype] = None
     try:

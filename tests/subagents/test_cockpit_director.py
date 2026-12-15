@@ -272,10 +272,17 @@ class TestCockpitCliCommands(unittest.TestCase):
         self.assertTrue(inv1_allowed["passed"])
 
     def test_router_alias(self) -> None:
-        """Asserts 'agyis router <route>' routes seamlessly."""
+        """Asserts retired 'agyis router' exits 2 while 'agyis cockpit route <route>' succeeds."""
+        import contextlib
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+            main(["router", "builder"])
+        self.assertEqual(ctx.exception.code, 2)
+
         out = io.StringIO()
-        with patch("sys.stdout", out):
-            code = main(["router", "builder"])
+        with contextlib.redirect_stdout(out):
+            code = main(["cockpit", "route", "builder"])
         self.assertEqual(code, 0)
         self.assertIn("ROUTE C: WELL-DEFINED SINGLE-PHASE TASK", out.getvalue())
 

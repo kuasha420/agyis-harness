@@ -3,7 +3,7 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""Extended operational CLI subparser registrations (checkpoint, cockpit, router, clean)."""
+"""Extended operational CLI subparser registrations (checkpoint, cockpit, clean)."""
 
 from __future__ import annotations
 
@@ -297,39 +297,6 @@ def register_cockpit_parser(subparsers: argparse._SubParsersAction) -> None:
         "--json",
         action="store_true",
         help="Output audit result in JSON format",
-    )
-
-
-def register_router_parser(subparsers: argparse._SubParsersAction) -> None:
-    """Register the 'router' subparser alias."""
-    p_alias = subparsers.add_parser(
-        "router",
-        help="Dynamic subagent router (alias for 'cockpit route')",
-        description="Dynamic subagent router & execution pipeline",
-    )
-    p_alias.add_argument(
-        "workflow",
-        type=str,
-        nargs="?",
-        default="status",
-        help="Workflow route letter (A-L) or alias (e.g. rca, feature, builder, overhaul, victory)",
-    )
-    p_alias.add_argument(
-        "--task-id",
-        type=str,
-        default="TASK-001",
-        help="Task or phase identifier (default: TASK-001)",
-    )
-    p_alias.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=None,
-        help="Path to workspace directory (default: current directory)",
-    )
-    p_alias.add_argument(
-        "--json",
-        action="store_true",
-        help="Output in JSON format",
     )
 
 

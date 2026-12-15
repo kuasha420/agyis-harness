@@ -497,7 +497,7 @@ class TestPluginNamespacedAgentLookups(unittest.TestCase):
 
     def test_archetype_from_string_with_plugin_namespace(self) -> None:
         from harness.subagents.spec import AgentArchetype
-        from harness.agents import resolve_agent_name
+        from harness.subagents.roles import resolve_agent_name
 
         self.assertEqual(
             AgentArchetype.from_string("psl-agy-harness:agyis_builder"),

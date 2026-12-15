@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
-from harness.agents import CANONICAL_ROLES, resolve_agent_name
+from harness.subagents.roles import CANONICAL_ROLES, resolve_agent_name
 
 SKILL_ROOT_REF: str = "harness/skills/specialist-roles/SKILL.md"
 _PURE_READONLY_ALIASES: frozenset[str] = frozenset({

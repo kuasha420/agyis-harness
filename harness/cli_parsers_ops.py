@@ -15,7 +15,6 @@ from harness.cli_parsers_ops_ext import (
     register_checkpoint_parser,
     register_clean_parser,
     register_cockpit_parser,
-    register_router_parser,
 )
 from harness.cli_parsers_project import register_project_parser
 
@@ -128,16 +127,174 @@ def _register_gui_parser(subparsers: argparse._SubParsersAction) -> None:
     )
 
 
+def _register_release_notes_subparser(release_subparsers: argparse._SubParsersAction) -> None:
+    """Register the nested 'release notes' subparser."""
+    p_rel_notes = release_subparsers.add_parser(
+        "notes",
+        help="Generate conventional release notes from git commits and PR references",
+        description="Conventional Release Notes Generator & GitHub Release Synchronizer",
+    )
+    p_rel_notes.add_argument(
+        "--tag",
+        type=str,
+        default=None,
+        help="Target release tag or ref (default: HEAD or latest tag)",
+    )
+    p_rel_notes.add_argument(
+        "--base",
+        type=str,
+        default=None,
+        help="Base release tag or ref to compare against (default: auto-detected predecessor tag)",
+    )
+    p_rel_notes.add_argument(
+        "--rev",
+        type=str,
+        default=None,
+        help="Target git revision to inspect (defaults to --tag if valid ref, else HEAD)",
+    )
+    p_rel_notes.add_argument(
+        "--output", "-o",
+        type=str,
+        default=None,
+        help="Output markdown file path",
+    )
+    p_rel_notes.add_argument(
+        "--gh-release",
+        type=str,
+        default=None,
+        help="Create or edit GitHub release using gh CLI",
+    )
+    p_rel_notes.add_argument(
+        "--title",
+        type=str,
+        default=None,
+        help="GitHub release title override when syncing via --gh-release",
+    )
+    rel_pre_group = p_rel_notes.add_mutually_exclusive_group()
+    rel_pre_group.add_argument(
+        "--prerelease",
+        dest="prerelease",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Mark GitHub release as prerelease when syncing via --gh-release",
+    )
+    rel_pre_group.add_argument(
+        "--no-prerelease",
+        dest="prerelease",
+        action="store_false",
+        default=argparse.SUPPRESS,
+        help="Mark GitHub release as stable (non-prerelease) when syncing via --gh-release",
+    )
+    p_rel_notes.set_defaults(prerelease=None)
+    p_rel_notes.add_argument(
+        "--workspace", "-w",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="Path to git repository workspace (default: current directory)",
+    )
+    p_rel_notes.add_argument(
+        "--repo-url",
+        type=str,
+        default=None,
+        help="GitHub repository URL override for changelog compare links",
+    )
+    p_rel_notes.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Output release notes and structured categories in JSON format",
+    )
+
+
+def _register_changelog_subparser(release_subparsers: argparse._SubParsersAction) -> None:
+    """Register the nested 'release changelog' subparser."""
+    p_rel_changelog = release_subparsers.add_parser(
+        "changelog",
+        help="Generate, update, or backfill Keep-a-Changelog entries in CHANGELOG.md",
+        description="Native Keep-a-Changelog Generator & Idempotent CHANGELOG.md Manager",
+    )
+    p_rel_changelog.add_argument(
+        "--tag",
+        "--version",
+        dest="tag",
+        type=str,
+        default=None,
+        help="Target release tag or version (default: Unreleased)",
+    )
+    p_rel_changelog.add_argument(
+        "--base",
+        type=str,
+        default=None,
+        help="Base release tag or ref to compare against (default: latest/predecessor tag)",
+    )
+    p_rel_changelog.add_argument(
+        "--rev",
+        type=str,
+        default=None,
+        help="Target git revision to inspect (defaults to --tag if valid ref, else HEAD)",
+    )
+    p_rel_changelog.add_argument(
+        "--date",
+        type=str,
+        default=None,
+        help="Release date override in YYYY-MM-DD format (default: git tag date or today UTC)",
+    )
+    p_rel_changelog.add_argument(
+        "--file", "-f",
+        type=Path,
+        default=Path("CHANGELOG.md"),
+        help="Target changelog file path (default: CHANGELOG.md)",
+    )
+    p_rel_changelog.add_argument(
+        "--write",
+        action="store_true",
+        help="Write/upsert the generated changelog into --file",
+    )
+    p_rel_changelog.add_argument(
+        "--backfill",
+        action="store_true",
+        help="Backfill missing SemVer release tags plus [Unreleased] into --file",
+    )
+    p_rel_changelog.add_argument(
+        "--style",
+        choices=["canonical", "keepachangelog"],
+        default="canonical",
+        help="Section heading style (default: canonical)",
+    )
+    p_rel_changelog.add_argument(
+        "--workspace", "-w",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="Path to git repository workspace (default: current directory)",
+    )
+    p_rel_changelog.add_argument(
+        "--repo-url",
+        type=str,
+        default=None,
+        help="GitHub repository URL override for compare reference links",
+    )
+    p_rel_changelog.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Output structured changelog result in JSON format",
+    )
+
+
 def _register_release_parser(subparsers: argparse._SubParsersAction) -> None:
     """Register the 'release' subparser and its subcommands."""
     p_release = subparsers.add_parser(
         "release",
-        help="Unified single-command release version bump and parity verification",
-        description="Atomic Release Version Bump, OG Card, Changelog & SSOT Parity Controller",
+        help="Unified release automation: SemVer bump, parity check, notes, and changelog",
+        description="Atomic Release Version Bump, Parity Check, Release Notes & Changelog Controller (bump, check, notes, changelog)",
     )
     p_release.add_argument("--workspace", "-w", type=Path, default=None, help="Path to repository workspace (default: current directory)")
     p_release.add_argument("--json", action="store_true", help="Output structured result in JSON format")
-    release_subparsers = p_release.add_subparsers(dest="release_action", title="actions", description="Release automation commands")
+    release_subparsers = p_release.add_subparsers(
+        dest="release_action",
+        title="actions",
+        description="Release automation commands (bump, check, notes, changelog)",
+    )
 
     p_rel_bump = release_subparsers.add_parser(
         "bump",
@@ -164,157 +321,8 @@ def _register_release_parser(subparsers: argparse._SubParsersAction) -> None:
     p_rel_check.add_argument("--include-site", action="store_true", help="Include all website/**/*.html routes in parity verification")
     p_rel_check.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Output parity verification report in JSON format")
 
-
-def _register_release_notes_parser(subparsers: argparse._SubParsersAction) -> None:
-    """Register the 'release-notes' subparser."""
-    p_relnotes = subparsers.add_parser(
-        "release-notes",
-        help="Generate conventional release notes from git commits and PR references",
-        description="Conventional Release Notes Generator & GitHub Release Synchronizer (Milestone M1)",
-    )
-    p_relnotes.add_argument(
-        "--tag",
-        type=str,
-        default=None,
-        help="Target release tag or ref (default: HEAD or latest tag)",
-    )
-    p_relnotes.add_argument(
-        "--base",
-        type=str,
-        default=None,
-        help="Base release tag or ref to compare against (default: auto-detected predecessor tag)",
-    )
-    p_relnotes.add_argument(
-        "--rev",
-        type=str,
-        default=None,
-        help="Target git revision to inspect (defaults to --tag if valid ref, else HEAD)",
-    )
-    p_relnotes.add_argument(
-        "--output", "-o",
-        type=str,
-        default=None,
-        help="Output markdown file path",
-    )
-    p_relnotes.add_argument(
-        "--gh-release",
-        type=str,
-        default=None,
-        help="Create or edit GitHub release using gh CLI",
-    )
-    p_relnotes.add_argument(
-        "--title",
-        type=str,
-        default=None,
-        help="GitHub release title override when syncing via --gh-release",
-    )
-    rel_pre_group = p_relnotes.add_mutually_exclusive_group()
-    rel_pre_group.add_argument(
-        "--prerelease",
-        dest="prerelease",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help="Mark GitHub release as prerelease when syncing via --gh-release",
-    )
-    rel_pre_group.add_argument(
-        "--no-prerelease",
-        dest="prerelease",
-        action="store_false",
-        default=argparse.SUPPRESS,
-        help="Mark GitHub release as stable (non-prerelease) when syncing via --gh-release",
-    )
-    p_relnotes.set_defaults(prerelease=None)
-    p_relnotes.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=None,
-        help="Path to git repository workspace (default: current directory)",
-    )
-    p_relnotes.add_argument(
-        "--repo-url",
-        type=str,
-        default=None,
-        help="GitHub repository URL override for changelog compare links",
-    )
-    p_relnotes.add_argument(
-        "--json",
-        action="store_true",
-        help="Output release notes and structured categories in JSON format",
-    )
-
-
-def _register_changelog_parser(subparsers: argparse._SubParsersAction) -> None:
-    """Register the 'changelog' subparser."""
-    p_changelog = subparsers.add_parser(
-        "changelog",
-        help="Generate, update, or backfill Keep-a-Changelog entries in CHANGELOG.md",
-        description="Native Keep-a-Changelog Generator & Idempotent CHANGELOG.md Manager",
-    )
-    p_changelog.add_argument(
-        "--tag",
-        "--version",
-        dest="tag",
-        type=str,
-        default=None,
-        help="Target release tag or version (default: Unreleased)",
-    )
-    p_changelog.add_argument(
-        "--base",
-        type=str,
-        default=None,
-        help="Base release tag or ref to compare against (default: latest/predecessor tag)",
-    )
-    p_changelog.add_argument(
-        "--rev",
-        type=str,
-        default=None,
-        help="Target git revision to inspect (defaults to --tag if valid ref, else HEAD)",
-    )
-    p_changelog.add_argument(
-        "--date",
-        type=str,
-        default=None,
-        help="Release date override in YYYY-MM-DD format (default: git tag date or today UTC)",
-    )
-    p_changelog.add_argument(
-        "--file", "-f",
-        type=Path,
-        default=Path("CHANGELOG.md"),
-        help="Target changelog file path (default: CHANGELOG.md)",
-    )
-    p_changelog.add_argument(
-        "--write",
-        action="store_true",
-        help="Write/upsert the generated changelog into --file",
-    )
-    p_changelog.add_argument(
-        "--backfill",
-        action="store_true",
-        help="Backfill missing SemVer release tags plus [Unreleased] into --file",
-    )
-    p_changelog.add_argument(
-        "--style",
-        choices=["canonical", "keepachangelog"],
-        default="canonical",
-        help="Section heading style (default: canonical)",
-    )
-    p_changelog.add_argument(
-        "--workspace", "-w",
-        type=Path,
-        default=None,
-        help="Path to git repository workspace (default: current directory)",
-    )
-    p_changelog.add_argument(
-        "--repo-url",
-        type=str,
-        default=None,
-        help="GitHub repository URL override for compare reference links",
-    )
-    p_changelog.add_argument(
-        "--json",
-        action="store_true",
-        help="Output structured changelog result in JSON format",
-    )
+    _register_release_notes_subparser(release_subparsers)
+    _register_changelog_subparser(release_subparsers)
 
 
 def _register_summarize_parser(subparsers: argparse._SubParsersAction) -> None:
@@ -370,11 +378,8 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
     """Register GUI, release, checkpoint, cockpit, clean, project, crosstalk, RE, and extension subparsers."""
     _register_gui_parser(subparsers)
     _register_release_parser(subparsers)
-    _register_release_notes_parser(subparsers)
-    _register_changelog_parser(subparsers)
     register_checkpoint_parser(subparsers)
     register_cockpit_parser(subparsers)
-    register_router_parser(subparsers)
     register_clean_parser(subparsers)
     register_project_parser(subparsers)
     register_crosstalk_parser(subparsers)
