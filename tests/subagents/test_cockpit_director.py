@@ -520,6 +520,33 @@ class TestStalePlanExclusionIssue94(unittest.TestCase):
         payload = json.loads(out.getvalue())
         self.assertEqual(payload["flight_director"]["tokens_estimated"], 42000)
 
+    def test_safe_plan_mtime_returns_float_or_zero(self) -> None:
+        """_safe_plan_mtime returns float > 0 for existing files and 0.0 for missing paths."""
+        from harness.utils.plan_parser import _safe_plan_mtime
+
+        plan_file = self.workspace / "implementation_plan.md"
+        plan_file.write_text("# Plan\n- [ ] Step 1\n", encoding="utf-8")
+
+        mtime = _safe_plan_mtime(plan_file)
+        self.assertIsInstance(mtime, float)
+        self.assertGreater(mtime, 0.0)
+
+        missing_mtime = _safe_plan_mtime(self.workspace / "does_not_exist.md")
+        self.assertIsInstance(missing_mtime, float)
+        self.assertEqual(missing_mtime, 0.0)
+
+    def test_is_plan_filename_rejects_dotfiles_and_metadata_json(self) -> None:
+        """_is_plan_filename rejects hidden dotfiles and .metadata.json sidecars while accepting plan docs."""
+        from harness.utils.plan_parser import _is_plan_filename
+
+        self.assertFalse(_is_plan_filename(".implementation_plan.md"))
+        self.assertFalse(_is_plan_filename("implementation_plan.md.metadata.json"))
+        self.assertFalse(_is_plan_filename("notes.md"))
+        self.assertFalse(_is_plan_filename("plan.txt"))
+        self.assertTrue(_is_plan_filename("implementation_plan.md"))
+        self.assertTrue(_is_plan_filename("plan.json"))
+        self.assertTrue(_is_plan_filename("wave4.plan.json"))
+
 
 if __name__ == "__main__":
     unittest.main()

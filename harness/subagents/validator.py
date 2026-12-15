@@ -10,7 +10,7 @@ Specialist subagent definition validation (ADR-014).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
+from typing import Any, Dict, List, Tuple
 
 from harness.utils.frontmatter import parse_frontmatter
 from harness.subagents.spec import (
@@ -26,41 +26,22 @@ from harness.subagents.tool_registry import (
 )
 
 
-def validate_agent_spec(file_path: Path | str) -> List[str]:
-    """
-    Validates agent definition file:
-    - Parses YAML frontmatter
-    - Asserts tool names exist in ANTIGRAVITY_PLATFORM_TOOLS to prevent platform hanging bug
-    - Flags contradictions (e.g. write tools listed when write: false)
-    - Verifies prompt invariants (Zero-Exploration Invariant)
-    """
-    errors: List[str] = []
-    p = Path(file_path)
-    if not p.is_file():
-        return [f"File not found: {p}"]
+def _validate_mcp_server_list(raw_servers: Any, field_label: str, errors: List[str]) -> None:
+    """Validates a list/tuple of MCP server names (or string on top-level keys)."""
+    if isinstance(raw_servers, (list, tuple)):
+        for item in raw_servers:
+            if not isinstance(item, str) or not item.strip():
+                errors.append(
+                    f"Invalid entry in {field_label}: expected non-empty string server name, got {item!r}"
+                )
 
-    try:
-        content = p.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
-        return [f"Cannot read file {p}: {exc}"]
 
-    if not content.startswith("---"):
-        return ["Missing YAML frontmatter (must start with '---')"]
-
-    try:
-        fm, prompt = parse_frontmatter(content)
-    except Exception as exc:
-        return [f"Failed to parse frontmatter: {exc}"]
-
-    if not fm:
-        return ["Empty or invalid YAML frontmatter"]
-
-    # Validate name
+def _validate_metadata_and_mcp(fm: Dict[str, Any], errors: List[str]) -> Tuple[str, Any]:
+    """Validates required agent metadata, boolean inheritance flags, and MCP server fields."""
     name = str(fm.get("name", "")).strip()
     if not name:
         errors.append("Missing required field 'name'")
 
-    # Validate archetype
     raw_arch = fm.get("archetype")
     if not raw_arch:
         errors.append("Missing required field 'archetype'")
@@ -71,7 +52,6 @@ def validate_agent_spec(file_path: Path | str) -> List[str]:
             valid_archs = [a.value for a in AgentArchetype]
             errors.append(f"Invalid archetype '{raw_arch}'. Expected one of: {valid_archs}")
 
-    # Validate inheritCustomizations & inheritMcp
     for key in ("inheritCustomizations", "inherit_customizations", "inheritMcp", "inherit_mcp"):
         if key in fm:
             val = fm[key]
@@ -84,47 +64,45 @@ def validate_agent_spec(file_path: Path | str) -> List[str]:
         if key in fm:
             raw_top_servers = fm[key]
             if isinstance(raw_top_servers, (list, tuple)):
-                for item in raw_top_servers:
-                    if not isinstance(item, str) or not item.strip():
-                        errors.append(
-                            f"Invalid entry in {key}: expected non-empty string server name, got {item!r}"
-                        )
+                _validate_mcp_server_list(raw_top_servers, key, errors)
             elif not isinstance(raw_top_servers, str):
                 errors.append(f"Field '{key}' must be a list of server names")
 
-    # Validate permissions
-    raw_perms = fm.get("permissions", {})
-    if isinstance(raw_perms, dict):
-        perms = ToolPermissions.from_dict(raw_perms)
-        raw_mcp = raw_perms.get("mcp")
-        if isinstance(raw_mcp, (list, tuple)):
-            for item in raw_mcp:
-                if not isinstance(item, str) or not item.strip():
-                    errors.append(
-                        f"Invalid entry in permissions.mcp: expected non-empty string server name, got {item!r}"
-                    )
-        raw_servers = raw_perms.get("mcp_servers")
-        if isinstance(raw_servers, (list, tuple)):
-            for item in raw_servers:
-                if not isinstance(item, str) or not item.strip():
-                    errors.append(
-                        f"Invalid entry in permissions.mcp_servers: expected non-empty string server name, got {item!r}"
-                    )
-    else:
-        perms = ToolPermissions()
+    return name, raw_arch
 
-    # Tools extraction
+
+def _validate_permissions(fm: Dict[str, Any], errors: List[str]) -> ToolPermissions:
+    """Extracts and validates agent ToolPermissions and nested MCP server declarations."""
+    raw_perms = fm.get("permissions", {})
+    if not isinstance(raw_perms, dict):
+        return ToolPermissions()
+    perms = ToolPermissions.from_dict(raw_perms)
+    _validate_mcp_server_list(raw_perms.get("mcp"), "permissions.mcp", errors)
+    _validate_mcp_server_list(raw_perms.get("mcp_servers"), "permissions.mcp_servers", errors)
+    return perms
+
+
+def _extract_declared_tools(fm: Dict[str, Any]) -> List[str]:
+    """Extracts deduplicated tool names from 'tools' and 'allowed_tools'."""
+    declared_tools: List[str] = []
     raw_tools = fm.get("tools")
     raw_allowed = fm.get("allowed_tools")
-    declared_tools: List[str] = []
     if isinstance(raw_tools, list):
-        declared_tools.extend([str(t) for t in raw_tools])
+        declared_tools.extend(str(t) for t in raw_tools)
     if isinstance(raw_allowed, list):
         for t in raw_allowed:
             st = str(t)
             if st not in declared_tools:
                 declared_tools.append(st)
+    return declared_tools
 
+
+def _validate_declared_tools(
+    declared_tools: List[str],
+    perms: ToolPermissions,
+    errors: List[str],
+) -> None:
+    """Validates tool count, canonical platform tool names, and permission contradictions."""
     if not declared_tools:
         errors.append("Agent must declare at least one tool in 'tools' or 'allowed_tools'")
     elif len(declared_tools) > MAX_AGENT_TOOLS:
@@ -164,19 +142,17 @@ def validate_agent_spec(file_path: Path | str) -> List[str]:
                 "Non-existent tools cause Antigravity subagent sessions to hang indefinitely."
             )
 
-    # Contradiction checks
     if not perms.write:
         write_tools = [t for t in declared_tools if t in ("write_file", "edit_file", "write_to_file", "replace_file_content")]
         if write_tools:
             errors.append(
                 f"Contradiction: agent has 'write: false' in permissions, but declares file mutation tools: {write_tools}"
             )
-
-    if not perms.write and perms.enable_write_tools:
-        errors.append(
-            "Contradiction: agent has 'write: false' but 'enable_write_tools: true' in permissions. "
-            "Reconcile by setting 'enable_write_tools: false' (or 'write: true')."
-        )
+        if perms.enable_write_tools:
+            errors.append(
+                "Contradiction: agent has 'write: false' but 'enable_write_tools: true' in permissions. "
+                "Reconcile by setting 'enable_write_tools: false' (or 'write: true')."
+            )
 
     if not perms.execute:
         exec_tools = [t for t in declared_tools if t in ("run_command",)]
@@ -192,23 +168,61 @@ def validate_agent_spec(file_path: Path | str) -> List[str]:
                 f"Contradiction: agent has 'subagent: false' in permissions, but declares subagent tools: {sub_tools}"
             )
 
-    # Prompt validation
+
+def _validate_prompt_body(prompt: str, raw_arch: Any, name: str, errors: List[str]) -> None:
+    """Validates required prompt invariants for specialist subagent definitions."""
     if not prompt or not prompt.strip():
         errors.append("System prompt body cannot be empty")
-    else:
-        has_sweep_invariant = (
-            "Zero-Exploration Invariant" in prompt
-            or "Targeted Macro & Deduplication Sweep Invariant" in prompt
+        return
+
+    has_sweep_invariant = (
+        "Zero-Exploration Invariant" in prompt
+        or "Targeted Macro & Deduplication Sweep Invariant" in prompt
+    )
+    if not has_sweep_invariant:
+        errors.append(
+            "System prompt must declare 'Zero-Exploration Invariant' or 'Targeted Macro & Deduplication Sweep Invariant'"
         )
-        if not has_sweep_invariant:
+
+    if raw_arch in ("investigator", "rca", "root_cause_analyst") or name in ("investigator", "agyis_investigator"):
+        if "Tool-Native Reverse Engineering Invariant" not in prompt:
             errors.append(
-                "System prompt must declare 'Zero-Exploration Invariant' or 'Targeted Macro & Deduplication Sweep Invariant'"
+                "Investigator system prompt must declare 'Tool-Native Reverse Engineering Invariant' and reference 'rea'"
             )
 
-        if raw_arch in ("investigator", "rca", "root_cause_analyst") or name in ("investigator", "agyis_investigator"):
-            if "Tool-Native Reverse Engineering Invariant" not in prompt:
-                errors.append(
-                    "Investigator system prompt must declare 'Tool-Native Reverse Engineering Invariant' and reference 'rea'"
-                )
 
+def validate_agent_spec(file_path: Path | str) -> List[str]:
+    """
+    Validates agent definition file:
+    - Parses YAML frontmatter
+    - Asserts tool names exist in ANTIGRAVITY_PLATFORM_TOOLS to prevent platform hanging bug
+    - Flags contradictions (e.g. write tools listed when write: false)
+    - Verifies prompt invariants (Zero-Exploration Invariant)
+    """
+    errors: List[str] = []
+    p = Path(file_path)
+    if not p.is_file():
+        return [f"File not found: {p}"]
+
+    try:
+        content = p.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return [f"Cannot read file {p}: {exc}"]
+
+    if not content.startswith("---"):
+        return ["Missing YAML frontmatter (must start with '---')"]
+
+    try:
+        fm, prompt = parse_frontmatter(content)
+    except Exception as exc:
+        return [f"Failed to parse frontmatter: {exc}"]
+
+    if not fm:
+        return ["Empty or invalid YAML frontmatter"]
+
+    name, raw_arch = _validate_metadata_and_mcp(fm, errors)
+    perms = _validate_permissions(fm, errors)
+    declared_tools = _extract_declared_tools(fm)
+    _validate_declared_tools(declared_tools, perms, errors)
+    _validate_prompt_body(prompt, raw_arch, name, errors)
     return errors

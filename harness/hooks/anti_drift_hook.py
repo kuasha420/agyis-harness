@@ -18,7 +18,7 @@ import json
 import os
 from pathlib import Path
 import sys
-from typing import Callable, List, Optional
+from typing import Any, Callable, List, Optional, Tuple
 
 from harness.hooks.anti_clobber import check_anti_clobber
 from harness.hooks.drift_guards import (
@@ -153,91 +153,80 @@ def check_drift(target_file: str, plan_files: set[str], strict: bool = False) ->
         }
 
 
-def main() -> None:
-    """PreToolUse anti-drift entry point consuming protojson from stdin."""
+def _read_stdin_payload() -> Optional[dict]:
+    """Reads and validates protojson dict from stdin, returning None on allow-fast cases."""
     try:
         raw_stdin = sys.stdin.read()
         if not raw_stdin.strip():
-            print(json.dumps({"decision": "allow"}))
-            return
+            return None
         payload = json.loads(raw_stdin)
-        if not isinstance(payload, dict):
-            print(json.dumps({"decision": "allow"}))
-            return
+        return payload if isinstance(payload, dict) else None
     except Exception as exc:
         print(f"[AGYIS ANTI-DRIFT] Error parsing stdin: {exc}", file=sys.stderr)
-        print(json.dumps({"decision": "allow"}))
-        return
+        return None
 
-    # Action override for direct testing/IPC
-    action = payload.get("action")
+
+def _dispatch_ipc_action(action: str, payload: dict) -> Optional[dict]:
+    """Handles direct IPC/testing action overrides and returns serialized decision payload."""
     if action == "check_auditor_write_block":
         result = check_auditor_write_block(payload)
-        print(json.dumps(strip_wire_keys(result or {"decision": "allow"}, allowed_keys=PRE_TOOL_WIRE_KEYS)))
-        return
+        return strip_wire_keys(result or {"decision": "allow"}, allowed_keys=PRE_TOOL_WIRE_KEYS)
     if action == "check_flight_director_write_guard":
         result = check_flight_director_write_guard(payload)
-        print(json.dumps(strip_wire_keys(result or {"decision": "allow"}, allowed_keys=PRE_TOOL_WIRE_KEYS)))
-        return
+        return strip_wire_keys(result or {"decision": "allow"}, allowed_keys=PRE_TOOL_WIRE_KEYS)
     if action == "reset_flight_director_edits":
         reset_flight_director_edits(conv_id=resolve_conv_and_brain(payload)[0])
-        print(json.dumps({"status": "ok", "reset": True}))
-        return
+        return {"status": "ok", "reset": True}
     if action == "check_drift":
         target = payload.get("target_file", "")
         plan_files = set(payload.get("plan_files", []))
         strict = bool(payload.get("strict", False))
-        result = check_drift(target, plan_files, strict=strict)
-        print(json.dumps(result))
-        return
+        return check_drift(target, plan_files, strict=strict)
     if action == "record_telemetry_proof":
         command = payload.get("command") or payload.get("CommandLine") or ""
         conv_id = str(payload.get("conversationId") or payload.get("conversation_id") or "default")
-        ok = record_telemetry_proof(command, conv_id=conv_id)
-        print(json.dumps({"status": "ok", "recorded": ok}))
-        return
+        return {"status": "ok", "recorded": record_telemetry_proof(command, conv_id=conv_id)}
     if action == "has_telemetry_proof":
         conv_id = str(payload.get("conversationId") or payload.get("conversation_id") or "default")
-        has_proof = has_telemetry_proof(conv_id=conv_id, payload=payload)
-        print(json.dumps({"status": "ok", "verified": has_proof}))
-        return
+        return {"status": "ok", "verified": has_telemetry_proof(conv_id=conv_id, payload=payload)}
     if action in ("check_ledger", "check_ledger_cluster_tables"):
         target = payload.get("target_file", "")
         content = payload.get("content", "")
         conv_id = str(payload.get("conversationId") or payload.get("conversation_id") or "default")
-        result = check_ledger_cluster_tables(target, content, conv_id=conv_id, payload=payload)
-        print(json.dumps(result or {"decision": "allow"}))
-        return
+        return check_ledger_cluster_tables(target, content, conv_id=conv_id, payload=payload) or {"decision": "allow"}
+    return None
 
-    # Phase 0: PSL Native Plan-Mode Lock (ADR-031)
+
+def _run_pre_tool_guards(
+    payload: dict,
+    workspace_root: Optional[str],
+) -> Tuple[Optional[dict], Optional[dict]]:
+    """Runs Phase 0-0.7 pre-tool guards; returns (early_decision, fd_guard)."""
     plan_mode_block = check_plan_mode_lock(payload)
     if plan_mode_block:
-        print(json.dumps(plan_mode_block))
-        return
+        return plan_mode_block, None
 
-    # Phase 0.5: PSL Subagent Write-Block Guard (ADR-024 / ADR-025)
     write_block = check_auditor_write_block(payload)
     if write_block:
-        print(json.dumps(write_block))
-        return
+        return write_block, None
 
-    # Phase 0.6: PSL Flight Director Anti-Thrash Guard (Issue #92)
     fd_guard = check_flight_director_write_guard(payload)
     if fd_guard and fd_guard.get("decision") == "deny":
-        print(json.dumps(fd_guard))
-        return
+        return fd_guard, None
 
-    conv_id = payload.get("conversationId") or payload.get("conversation_id")
-    workspace_paths = payload.get("workspacePaths") or []
-    workspace_root = workspace_paths[0] if workspace_paths else None
-    artifact_dir = payload.get("artifactDirectoryPath")
-
-    # Phase 0.7: PSL Anti-Clobber & Append-Only Guard (Issue #93) — BEFORE find_active_plan / is_exempt_file
     clobber_block = check_anti_clobber(payload, workspace_dir=workspace_root)
     if clobber_block and clobber_block.get("decision") == "deny":
-        print(json.dumps(strip_wire_keys(clobber_block, allowed_keys=PRE_TOOL_WIRE_KEYS)))
-        return
+        return strip_wire_keys(clobber_block, allowed_keys=PRE_TOOL_WIRE_KEYS), None
 
+    return None, fd_guard
+
+
+def _handle_delegation_and_shell(
+    payload: dict,
+    workspace_root: Optional[str],
+    conv_id: Any,
+) -> Tuple[dict, Optional[dict]]:
+    """Tracks delegation state resets and checks shell command telemetry/memory guards."""
     tool_call = payload.get("toolCall", {})
     tool_name = tool_call.get("name", "") if isinstance(tool_call, dict) else ""
     tool_args = tool_call.get("args", {}) if isinstance(tool_call, dict) else {}
@@ -246,7 +235,6 @@ def main() -> None:
 
     tool_lower = str(tool_name).strip().lower()
     tool_action = str(tool_args.get("action") or tool_args.get("Action") or "").strip().lower()
-    # Wire Flight Director edit counter reset & has_delegated continuity when delegating to subagents/swarm/workflows
     if (
         tool_lower in ("invoke_subagent", "run_workflow")
         or (tool_lower in ("swarm", "swarm_manage") and tool_action in ("add", ""))
@@ -262,37 +250,37 @@ def main() -> None:
             brain_path=delegated_brain,
         )
 
-    # Auto-record telemetry proof & enforce Linux MemAvailable guard (Issue #67) before file extraction
     if tool_lower in ("run_command", "execute_command", "bash"):
         cmd = tool_args.get("CommandLine") or tool_args.get("command") or ""
         if cmd:
             record_telemetry_proof(cmd, conv_id=str(conv_id or "default"))
             mem_block = check_memory_guard(cmd, workspace_dir=workspace_root)
             if mem_block and mem_block.get("decision") == "deny":
-                print(json.dumps(strip_wire_keys(mem_block, allowed_keys=PRE_TOOL_WIRE_KEYS)))
-                return
+                return tool_args, strip_wire_keys(mem_block, allowed_keys=PRE_TOOL_WIRE_KEYS)
 
-    target_file = _extract_target_file(payload)
+    return tool_args, None
 
-    if not target_file:
-        print(json.dumps({"decision": "allow"}))
-        return
 
-    content = (
-        tool_args.get("Content")
-        or tool_args.get("Replacement")
-        or tool_args.get("CodeContent")
-        or tool_args.get("ReplacementContent")
-        or tool_args.get("content")
-        or payload.get("Content")
-        or payload.get("Replacement")
-        or payload.get("CodeContent")
-        or payload.get("ReplacementContent")
-        or payload.get("content")
-        or ""
-    )
+def _extract_edit_content(tool_args: dict, payload: dict) -> str:
+    """Extracts candidate written/edited content from tool arguments or top-level payload."""
+    for src in (tool_args, payload):
+        for key in ("Content", "Replacement", "CodeContent", "ReplacementContent", "content"):
+            val = src.get(key)
+            if val:
+                return val
+    return ""
 
-    # Pluggable modular domain validators (ADR-014 / ADR-031)
+
+def _evaluate_plan_drift_decision(
+    target_file: str,
+    content: str,
+    conv_id: Any,
+    workspace_root: Optional[str],
+    artifact_dir: Any,
+    payload: dict,
+    fd_guard: Optional[dict],
+) -> dict:
+    """Evaluates domain drift validators and implementation_plan.md boundaries."""
     for validator in DRIFT_VALIDATORS:
         block = validator(
             target_file,
@@ -302,30 +290,68 @@ def main() -> None:
             payload=payload,
         )
         if block:
-            print(json.dumps(block))
-            return
+            return block
 
+    fallback = strip_wire_keys(fd_guard or {"decision": "allow"}, allowed_keys=PRE_TOOL_WIRE_KEYS)
     plan_path = find_active_plan(conv_id=conv_id, workspace_root=workspace_root, brain_dir=artifact_dir)
     if not plan_path or not plan_path.is_file():
-        print(json.dumps(strip_wire_keys(fd_guard or {"decision": "allow"}, allowed_keys=PRE_TOOL_WIRE_KEYS)))
-        return
+        return fallback
 
     try:
         plan_content = plan_path.read_text(encoding="utf-8")
     except OSError:
-        print(json.dumps(strip_wire_keys(fd_guard or {"decision": "allow"}, allowed_keys=PRE_TOOL_WIRE_KEYS)))
-        return
+        return fallback
 
     try:
         plan_files = parse_plan_files(plan_content)
     except Exception as exc:
         print(f"[AGYIS ANTI-DRIFT] Error parsing plan files: {exc}", file=sys.stderr)
-        print(json.dumps(strip_wire_keys(fd_guard or {"decision": "allow"}, allowed_keys=PRE_TOOL_WIRE_KEYS)))
-        return
+        return fallback
 
     strict = os.environ.get("AGYIS_STRICT_ANTI_DRIFT", "").strip().lower() in ("1", "true", "yes")
     result = check_drift(target_file, plan_files, strict=strict)
-    print(json.dumps(strip_wire_keys(result, allowed_keys=PRE_TOOL_WIRE_KEYS)))
+    return strip_wire_keys(result, allowed_keys=PRE_TOOL_WIRE_KEYS)
+
+
+def main() -> None:
+    """PreToolUse anti-drift entry point consuming protojson from stdin."""
+    payload = _read_stdin_payload()
+    if payload is None:
+        print(json.dumps({"decision": "allow"}))
+        return
+
+    action = payload.get("action")
+    if isinstance(action, str):
+        ipc_result = _dispatch_ipc_action(action, payload)
+        if ipc_result is not None:
+            print(json.dumps(ipc_result))
+            return
+
+    conv_id = payload.get("conversationId") or payload.get("conversation_id")
+    workspace_paths = payload.get("workspacePaths") or []
+    workspace_root = workspace_paths[0] if workspace_paths else None
+    artifact_dir = payload.get("artifactDirectoryPath")
+
+    early_block, fd_guard = _run_pre_tool_guards(payload, workspace_root)
+    if early_block is not None:
+        print(json.dumps(early_block))
+        return
+
+    tool_args, mem_block = _handle_delegation_and_shell(payload, workspace_root, conv_id)
+    if mem_block is not None:
+        print(json.dumps(mem_block))
+        return
+
+    target_file = _extract_target_file(payload)
+    if not target_file:
+        print(json.dumps({"decision": "allow"}))
+        return
+
+    content = _extract_edit_content(tool_args, payload)
+    decision = _evaluate_plan_drift_decision(
+        target_file, content, conv_id, workspace_root, artifact_dir, payload, fd_guard
+    )
+    print(json.dumps(decision))
 
 
 if __name__ == "__main__":

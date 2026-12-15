@@ -1083,6 +1083,79 @@ class TestAntiDriftHook(unittest.TestCase):
                 self.assertIsNone(load_sticky_role_state(ws / ".agents" / "artifacts" / "checkpoints" / cid_status, cid_status))
                 self.assertIsNone(load_sticky_role_state(state_root / "checkpoints" / cid_status, cid_status))
 
+    def test_read_stdin_payload_returns_none_on_empty_or_whitespace(self):
+        """_read_stdin_payload returns strictly None (never False) for empty, whitespace, or non-dict stdin."""
+        from harness.hooks import anti_drift_hook
+
+        orig_stdin = sys.stdin
+        try:
+            for raw in ("", "   \n\t  ", '["list", "payload"]'):
+                sys.stdin = io.StringIO(raw)
+                self.assertIsNone(anti_drift_hook._read_stdin_payload())
+
+            sys.stdin = io.StringIO('{"conversationId": "c1", "toolCall": {"name": "read_file"}}')
+            parsed = anti_drift_hook._read_stdin_payload()
+            self.assertIsInstance(parsed, dict)
+            self.assertEqual(parsed["conversationId"], "c1")
+        finally:
+            sys.stdin = orig_stdin
+
+    def test_dispatch_ipc_action_preserves_nonempty_block_result(self):
+        """_dispatch_ipc_action returns stripped block dict rather than replacing truthy result with allow."""
+        from harness.hooks import anti_drift_hook
+        from harness.hooks.wire_compat import PRE_TOOL_WIRE_KEYS
+
+        deny_payload = {
+            "action": "check_auditor_write_block",
+            "role": "auditor",
+            "toolCall": {
+                "name": "write_to_file",
+                "args": {"TargetFile": "src/app.py", "CodeContent": "x = 1"},
+            },
+        }
+        deny_res = anti_drift_hook._dispatch_ipc_action("check_auditor_write_block", deny_payload)
+        self.assertIsInstance(deny_res, dict)
+        self.assertEqual(deny_res["decision"], "deny")
+        self.assertIn("Auditor Invariant", deny_res.get("reason", ""))
+        self.assertTrue(set(deny_res.keys()).issubset(PRE_TOOL_WIRE_KEYS))
+
+        allow_payload = {
+            "action": "check_auditor_write_block",
+            "role": "builder",
+            "toolCall": {
+                "name": "write_to_file",
+                "args": {"TargetFile": "src/app.py", "CodeContent": "x = 1"},
+            },
+        }
+        allow_res = anti_drift_hook._dispatch_ipc_action("check_auditor_write_block", allow_payload)
+        self.assertEqual(allow_res, {"decision": "allow"})
+
+        reset_res = anti_drift_hook._dispatch_ipc_action(
+            "reset_flight_director_edits",
+            {"conversationId": "ipc-reset-conv"},
+        )
+        self.assertEqual(reset_res, {"status": "ok", "reset": True})
+        self.assertIs(reset_res["reset"], True)
+
+        self.assertIsNone(anti_drift_hook._dispatch_ipc_action("unknown_action", {}))
+
+    def test_run_pre_tool_guards_blocks_plan_mode_and_returns_tuple(self):
+        """_run_pre_tool_guards returns (deny_dict, None) when plan mode lock triggers."""
+        from harness.hooks import anti_drift_hook
+
+        payload = {
+            "mode": "plan",
+            "toolCall": {
+                "name": "write_to_file",
+                "args": {"TargetFile": "harness/core.py", "CodeContent": "x = 1"},
+            },
+        }
+        early_block, fd_guard = anti_drift_hook._run_pre_tool_guards(payload, str(self.workspace))
+        self.assertIsNotNone(early_block)
+        self.assertEqual(early_block["decision"], "deny")
+        self.assertIn("[AGYIS PLAN LOCK]", early_block["reason"])
+        self.assertIsNone(fd_guard)
+
 
 if __name__ == "__main__":
     unittest.main()

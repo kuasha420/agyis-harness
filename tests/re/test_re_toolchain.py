@@ -294,6 +294,27 @@ class TestReaPatcherLifecycle(unittest.TestCase):
             self.assertNotIn(PATCH_SIGNATURE, self.launcher.read_text(encoding="utf-8"))
             self.assertIn('SUPPORTED_GHIDRA_VERSION = "12.1.4"', self.policy.read_text(encoding="utf-8"))
 
+    def test_evaluate_policy_status_empty_targets_returns_false(self):
+        """Empty policy_targets returns policy_patched=False even though all([]) is True."""
+        from harness.re.patcher import _evaluate_policy_status
+
+        targets_ver, patched_ver, native_ver = _evaluate_policy_status({}, "12.2")
+        self.assertEqual(targets_ver, [])
+        self.assertFalse(patched_ver)
+        self.assertFalse(native_ver)
+
+        targets_none, patched_none, native_none = _evaluate_policy_status({}, None)
+        self.assertEqual(targets_none, [])
+        self.assertFalse(patched_none)
+        self.assertFalse(native_none)
+
+        targets_unpatched, patched_unpatched, native_unpatched = _evaluate_policy_status(
+            {"policy": self.policy}, "12.2"
+        )
+        self.assertEqual(targets_unpatched, [self.policy])
+        self.assertFalse(patched_unpatched)
+        self.assertFalse(native_unpatched)
+
 
 class TestReaMcpSchemaNormalizerHook(unittest.TestCase):
     """Verifies PreToolUse REA schema normalizer and PSL-RE-001 gate in command_safety_hook."""
@@ -2441,6 +2462,208 @@ class TestAddressInspectionAndToolchainHardening(unittest.TestCase):
         xrefs = find_cross_references(elf_path, target_va, xref_type_filter="code")
         self.assertEqual(len(xrefs), 1)
         self.assertEqual(xrefs[0]["from_address"], code_va)
+
+    def test_inspect_address_file_offset_strictly_inside_section_boundary(self):
+        """Translates FileOffset strictly inside section (addr_int > raw_offset) to exact RVA."""
+        from harness.re.address import _classify_address, inspect_address
+
+        sections = [(".text", 0x1000, 0x1000, 0x400, 0x400, 0x60000020)]
+        pe_path = self.workspace / "OffsetDelta.exe"
+        pe_path.write_bytes(_make_synthetic_pe64(sections=sections))
+
+        res = inspect_address(pe_path, "0x420")
+        self.assertEqual(res["input_type"], "FileOffset")
+        self.assertEqual(res["rva"], 0x1020)
+        self.assertEqual(res["va"], 0x140001020)
+        self.assertEqual(res["file_offset"], 0x420)
+        self.assertEqual(res["section"]["name"], ".text")
+
+        input_type, va, rva, sec, file_offset = _classify_address(
+            0x420,
+            0x140000000,
+            [{"name": ".text", "rva": 0x1000, "virtual_size": 0x1000, "raw_offset": 0x400, "raw_size": 0x400}],
+        )
+        self.assertEqual(input_type, "FileOffset")
+        self.assertEqual(rva, 0x1020)
+        self.assertEqual(va, 0x140001020)
+        self.assertEqual(file_offset, 0x420)
+        self.assertIsNotNone(sec)
+
+        from harness.re import address as addr_mod
+
+        orig_parse = addr_mod.parse_binary_sections
+        try:
+            addr_mod.parse_binary_sections = lambda _p: (0x140000000, [])
+            tuple_res = inspect_address(pe_path, "0x140001020")
+            self.assertIs(tuple_res["is_64bit"], True)
+            self.assertEqual(tuple_res["architecture"], "unknown")
+            self.assertEqual(tuple_res["rva"], 0x1020)
+        finally:
+            addr_mod.parse_binary_sections = orig_parse
+
+    def test_parse_int_address_rejects_none_and_booleans(self):
+        """parse_int_address strictly rejects None, True, and False (never treating bool as int)."""
+        from harness.re.address_symbols import parse_int_address
+
+        self.assertIsNone(parse_int_address(None))
+        self.assertIsNone(parse_int_address(True))
+        self.assertIsNone(parse_int_address(False))
+        self.assertEqual(parse_int_address(True, default=-1), -1)
+        self.assertEqual(parse_int_address(False, default=7), 7)
+        self.assertEqual(parse_int_address("0x140001020"), 0x140001020)
+        self.assertEqual(parse_int_address("deadbeef"), 0xDEADBEEF)
+        self.assertEqual(parse_int_address("00401000"), 0x00401000)
+        self.assertEqual(parse_int_address("0001234"), 1234)
+
+    def test_xrefs_resolve_binary_id_none_conn_and_rtti_sqlite_error_preserves_func_name(self):
+        """_resolve_xref_binary_id(None) returns None and rtti_classes SQLite error keeps resolved func_name."""
+        from harness.re.xrefs import _resolve_xref_binary_id, find_cross_references
+
+        self.assertIsNone(_resolve_xref_binary_id(None, "MockTarget.exe"))
+        self.assertEqual(_resolve_xref_binary_id(self.conn, "MockTarget.exe"), 1)
+        self.assertIsNone(_resolve_xref_binary_id(self.conn, "MissingTarget.exe"))
+
+        db_path = self.workspace / "broken_rtti.db"
+        conn = sqlite3.connect(db_path)
+        try:
+            cur = conn.cursor()
+            cur.executescript("""
+            CREATE TABLE binaries (id INTEGER PRIMARY KEY, name TEXT UNIQUE, sha256 TEXT, file_size INTEGER);
+            INSERT INTO binaries VALUES (1, 'BrokenRtti.exe', 'h1', 16384);
+            CREATE TABLE functions (id INTEGER PRIMARY KEY, binary_id INTEGER, name TEXT, address INTEGER, size INTEGER);
+            INSERT INTO functions VALUES (1, 1, 'FuncInDataSection', 0x140002050, 16);
+            CREATE TABLE rtti_classes (id INTEGER PRIMARY KEY, name TEXT);
+            """)
+            conn.commit()
+
+            pe_bytes = _make_synthetic_pe64(extra_payload={0x2050: struct.pack("<Q", 0x140001000)})
+            pe_path = self.workspace / "BrokenRtti.exe"
+            pe_path.write_bytes(pe_bytes)
+
+            xrefs = find_cross_references(pe_path, 0x140001000, xref_type_filter="data", conn=conn)
+            self.assertEqual(len(xrefs), 1)
+            self.assertEqual(xrefs[0]["symbol"], "FuncInDataSection + 0x0")
+        finally:
+            conn.close()
+
+    def test_xrefs_helper_contracts_query_scan_and_symbol_lookup(self):
+        """Directly exercises _query_sqlite_xrefs, _scan_code_xrefs, _scan_data_xrefs, and _lookup_xref_symbol."""
+        from harness.re.xrefs import (
+            _lookup_xref_symbol,
+            _query_sqlite_xrefs,
+            _scan_code_xrefs,
+            _scan_data_xrefs,
+        )
+
+        # 1. _query_sqlite_xrefs with conn=None returns None and leaves found_map empty
+        empty_map: Dict[int, Dict[str, Any]] = {}
+        self.assertIsNone(_query_sqlite_xrefs(None, None, 0x140001200, "all", empty_map))
+        self.assertEqual(empty_map, {})
+
+        # 2. _query_sqlite_xrefs with binary_id=None against table having binary_id col, and binary_id=1 without col
+        with_bid_conn = sqlite3.connect(":memory:")
+        no_bid_conn = sqlite3.connect(":memory:")
+        try:
+            with_bid_conn.execute(
+                "CREATE TABLE xrefs (id INTEGER PRIMARY KEY, binary_id INTEGER, from_addr INTEGER, to_addr INTEGER, xref_type TEXT)"
+            )
+            with_bid_conn.execute("INSERT INTO xrefs VALUES (1, 1, 0x140001010, 0x140001200, 'CALL')")
+            with_bid_conn.commit()
+            fm_none_bid: Dict[int, Dict[str, Any]] = {}
+            _query_sqlite_xrefs(with_bid_conn, None, 0x140001200, "all", fm_none_bid)
+            self.assertIn(0x140001010, fm_none_bid)
+
+            no_bid_conn.execute(
+                "CREATE TABLE xrefs (id INTEGER PRIMARY KEY, from_addr INTEGER, to_addr INTEGER, xref_type TEXT)"
+            )
+            no_bid_conn.execute("INSERT INTO xrefs VALUES (1, 0x140001020, 0x140001200, 'CALL')")
+            no_bid_conn.commit()
+            fm_with_bid: Dict[int, Dict[str, Any]] = {}
+            _query_sqlite_xrefs(no_bid_conn, 1, 0x140001200, "all", fm_with_bid)
+            self.assertIn(0x140001020, fm_with_bid)
+        finally:
+            with_bid_conn.close()
+            no_bid_conn.close()
+
+        # 3. _scan_code_xrefs matches either sec['name'] in ('.text', 'code') OR sec.get('is_code') + EOF boundary
+        target_va = 0x140001500
+        disp_a = target_va - (0x140001000 + 5)
+        disp_b = target_va - (0x140002000 + 5)
+        buf = bytearray(0x200)
+        buf[0x00:0x05] = b"\xE8" + struct.pack("<i", disp_a)
+        buf[0x100:0x105] = b"\xE9" + struct.pack("<i", disp_b)
+        code_map: Dict[int, Dict[str, Any]] = {}
+        _scan_code_xrefs(
+            io.BytesIO(bytes(buf)),
+            len(buf),
+            0x140000000,
+            [
+                {"name": ".text", "rva": 0x1000, "raw_offset": 0x0, "raw_size": 0x100, "is_code": False},
+                {"name": "INIT", "rva": 0x2000, "raw_offset": 0x100, "raw_size": 0x100, "is_code": True},
+            ],
+            target_va,
+            code_map,
+        )
+        self.assertIn(0x140001000, code_map)
+        self.assertIn(0x140002000, code_map)
+
+        # 4. _scan_data_xrefs returns None on struct.error (negative target_va) and matches name/is_data variants + EOF boundary
+        err_map: Dict[int, Dict[str, Any]] = {}
+        self.assertIsNone(_scan_data_xrefs(io.BytesIO(b"\x00" * 32), 32, 0x140000000, [], -1, True, err_map))
+        self.assertEqual(err_map, {})
+
+        ptr_bytes = struct.pack("<Q", target_va)
+        dbuf = bytearray(0x30)
+        dbuf[0x00:0x08] = ptr_bytes
+        dbuf[0x10:0x18] = ptr_bytes
+        dbuf[0x20:0x28] = ptr_bytes
+        data_map: Dict[int, Dict[str, Any]] = {}
+        _scan_data_xrefs(
+            io.BytesIO(bytes(dbuf)),
+            len(dbuf),
+            0x140000000,
+            [
+                {"name": ".rdata", "rva": 0x1000, "raw_offset": 0x0, "raw_size": 0x10, "is_data": False},
+                {"name": ".rodata", "rva": 0x2000, "raw_offset": 0x10, "raw_size": 0x10, "is_data": False},
+                {"name": ".const", "rva": 0x3000, "raw_offset": 0x20, "raw_size": 0x10, "is_data": True},
+            ],
+            target_va,
+            True,
+            data_map,
+        )
+        self.assertIn(0x140001000, data_map)
+        self.assertIn(0x140002000, data_map)
+        self.assertIn(0x140003000, data_map)
+
+        # 5. _lookup_xref_symbol scopes by binary_id and short-circuits on non-data known code functions
+        sym_conn = sqlite3.connect(":memory:")
+        try:
+            sym_conn.executescript("""
+            CREATE TABLE functions (id INTEGER PRIMARY KEY, binary_id INTEGER, name TEXT, address INTEGER, size INTEGER);
+            INSERT INTO functions VALUES (1, 10, 'FuncBin10', 0x140001000, 256);
+            INSERT INTO functions VALUES (2, 20, 'FuncBin20', 0x140001000, 256);
+            CREATE TABLE rtti_classes (id INTEGER PRIMARY KEY, binary_id INTEGER, name TEXT, vtable_address INTEGER);
+            INSERT INTO rtti_classes VALUES (1, 10, 'OverlapClass', 0x140001000);
+            """)
+            cur = sym_conn.cursor()
+            self.assertEqual(
+                _lookup_xref_symbol(cur, 0x140001050, {"xref_type": "code:CALL", "section": ".text"}, 10),
+                "FuncBin10 + 0x50",
+            )
+            self.assertEqual(
+                _lookup_xref_symbol(cur, 0x140001050, {"xref_type": "code:CALL", "section": ".text"}, 20),
+                "FuncBin20 + 0x50",
+            )
+            self.assertIn(
+                " + 0x50",
+                _lookup_xref_symbol(cur, 0x140001050, {"xref_type": "code:CALL", "section": ".text"}, None),
+            )
+            self.assertEqual(
+                _lookup_xref_symbol(cur, 0x140001050, {"xref_type": "sqlite:data", "section": ""}, 10),
+                "vtable OverlapClass + 0x50",
+            )
+        finally:
+            sym_conn.close()
 
 
 if __name__ == "__main__":

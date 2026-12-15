@@ -19,7 +19,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from harness.re.cache import compute_cache_key, enforce_cache_limits, get_cache_dir
 from harness.re.registry import resolve_nondot_ghidra_dir
@@ -64,6 +64,197 @@ def get_priority_functions(
     return functions
 
 
+def _resolve_prime_targets(
+    root: Path,
+    binary_name: Optional[str],
+    bin_path: Optional[Path],
+    resolved_bin_name: str,
+    symbols_file: Optional[Path],
+    top: int,
+) -> Tuple[List[str], Optional[Path], str, Optional[Dict[str, Any]]]:
+    """Resolves target function list from dirtyroom DB and/or explicit symbols file."""
+    targets: List[str] = []
+    conn = get_dirtyroom_db(root)
+    binary_id: Optional[int] = None
+
+    if conn:
+        try:
+            cursor = conn.cursor()
+            if binary_name:
+                cursor.execute(
+                    "SELECT id, name FROM binaries WHERE name = ? OR name = ? LIMIT 1",
+                    (resolved_bin_name, Path(binary_name).name),
+                )
+                r = cursor.fetchone()
+                if not r:
+                    return [], bin_path, resolved_bin_name, {
+                        "success": False,
+                        "error": f"Binary '{resolved_bin_name}' not found in dirtyroom database. Run 'agyis re pre-analyze' first.",
+                        "binary": resolved_bin_name,
+                        "candidates": 0,
+                    }
+                binary_id, resolved_bin_name = r[0], r[1]
+            elif not bin_path:
+                cursor.execute(
+                    "SELECT id, name FROM binaries ORDER BY (CASE WHEN name NOT LIKE '%.dll' AND name NOT LIKE '%.so' AND name NOT LIKE '%.dylib' THEN 0 ELSE 1 END), id LIMIT 1"
+                )
+                r = cursor.fetchone()
+                if r:
+                    binary_id, resolved_bin_name = r[0], r[1]
+                    bin_path = resolve_binary_path(resolved_bin_name, dirtyroom_root=root)
+            else:
+                cursor.execute("SELECT id FROM binaries WHERE name = ? LIMIT 1", (resolved_bin_name,))
+                r = cursor.fetchone()
+                if r:
+                    binary_id = r[0]
+
+            if not symbols_file:
+                targets = get_priority_functions(conn, binary_id=binary_id, limit=top)
+        except sqlite3.Error as e:
+            return [], bin_path, resolved_bin_name, {
+                "success": False,
+                "error": f"Database error resolving binary/functions: {e}",
+            }
+        finally:
+            conn.close()
+
+    if symbols_file:
+        sym_p = Path(symbols_file).resolve()
+        if not sym_p.is_file():
+            return [], bin_path, resolved_bin_name, {"success": False, "error": f"Symbols file not found: {sym_p}"}
+        for line in sym_p.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if s and not s.startswith("#"):
+                targets.append(s)
+
+    if targets:
+        targets = list(dict.fromkeys(targets))
+
+    if not targets:
+        return [], bin_path, resolved_bin_name, {
+            "success": False,
+            "error": f"No priority functions found for binary '{resolved_bin_name}'. Run 'agyis re pre-analyze' first or specify --file.",
+            "binary": resolved_bin_name,
+            "candidates": 0,
+        }
+    return targets, bin_path, resolved_bin_name, None
+
+
+def _check_large_binary_guard(
+    root: Path,
+    bin_path: Optional[Path],
+    resolved_bin_name: str,
+    candidate_count: int,
+    dry_run: bool,
+    nondot_ghidra: Optional[Path],
+) -> Optional[Dict[str, Any]]:
+    """Enforces PSL-RE-001 §1 guard against priming >10MB binaries without a .gpr cache."""
+    raw_ghidra = root / "ghidra"
+    gprs = (
+        sorted(nondot_ghidra.glob("*.gpr"))
+        if (nondot_ghidra and nondot_ghidra.is_dir())
+        else (sorted(raw_ghidra.glob("*.gpr")) if raw_ghidra.is_dir() else [])
+    )
+    if dry_run or not bin_path or not bin_path.is_file():
+        return None
+    try:
+        bin_size = bin_path.stat().st_size
+    except OSError:
+        bin_size = 0
+    if bin_size > _LARGE_BINARY_THRESHOLD_BYTES and not gprs:
+        size_mb = bin_size / (1024 * 1024)
+        return {
+            "success": False,
+            "error": (
+                f"PSL-RE-001 §1 Violation: Binary '{resolved_bin_name}' ({size_mb:.1f} MB) exceeds 10MB "
+                "and has no pre-analyzed Ghidra project (.gpr). Run 'agyis re pre-analyze' before priming."
+            ),
+            "binary": resolved_bin_name,
+            "candidates": candidate_count,
+        }
+    return None
+
+
+def _build_rea_env(
+    root: Path,
+    nondot_ghidra: Optional[Path],
+    resolved_bin_name: str,
+) -> Dict[str, str]:
+    """Builds subprocess environment configured for direct-mount Ghidra cache."""
+    env = os.environ.copy()
+    if nondot_ghidra and nondot_ghidra.is_dir():
+        env["REA_GHIDRA_PROJECT_DIR"] = str(nondot_ghidra)
+        nondot_gprs = sorted(nondot_ghidra.glob("*.gpr"))
+        if nondot_gprs:
+            env["REA_GHIDRA_PROJECT_NAME"] = nondot_gprs[0].stem
+            env["REA_GHIDRA_PROJECT_PATH"] = str(nondot_gprs[0])
+    env["AGYIS_DIRTYROOM"] = str(root)
+    env["REA_GHIDRA_DIRECT_MOUNT"] = "1"
+    env["REA_GHIDRA_PROGRAM_NAME"] = resolved_bin_name
+    return env
+
+
+def _prime_single_procedure(
+    proc: str,
+    bin_path: Optional[Path],
+    resolved_bin_name: str,
+    cache_dir: Path,
+    root: Path,
+    rea_bin: Optional[str],
+    env: Dict[str, str],
+    per_call_timeout: float,
+    dry_run: bool,
+) -> Tuple[str, Dict[str, Any]]:
+    """Primes one procedure via cache hit, warm daemon, or fail-fast REA CLI."""
+    cache_key = compute_cache_key(bin_path, resolved_bin_name, proc)
+    cache_file = cache_dir / f"{cache_key}.c"
+
+    if cache_file.is_file() and cache_file.stat().st_size > 0:
+        return "cached", {"procedure": proc, "status": "cached", "key": cache_key}
+
+    if dry_run:
+        return "dry_run", {"procedure": proc, "status": "would_prime", "key": cache_key}
+
+    target_arg = str(bin_path) if bin_path else resolved_bin_name
+    from harness.re.daemon import get_socket_file
+    from harness.re.decompile import decompile_via_daemon
+
+    sock_p = get_socket_file(root)
+    if not sock_p.is_symlink() and sock_p.exists():
+        daemon_out = decompile_via_daemon(target_arg, str(proc), root=root, timeout=per_call_timeout)
+        if daemon_out and daemon_out.strip():
+            from harness.utils.state import atomic_write_text
+
+            atomic_write_text(cache_file, daemon_out if daemon_out.endswith("\n") else daemon_out + "\n")
+            return "primed", {"procedure": proc, "status": "primed", "key": cache_key}
+
+    if not rea_bin:
+        return "failed", {"procedure": proc, "status": "failed", "error": "rea CLI not found in PATH"}
+
+    cmd = [rea_bin, "decompile", target_arg, "--procedure", str(proc)]
+    try:
+        proc_res = subprocess.run(
+            cmd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+            timeout=per_call_timeout,
+        )
+        if proc_res.returncode == 0 and proc_res.stdout.strip():
+            from harness.utils.state import atomic_write_text
+
+            atomic_write_text(cache_file, proc_res.stdout)
+            return "primed", {"procedure": proc, "status": "primed", "key": cache_key}
+        err = proc_res.stderr.strip() or f"exit code {proc_res.returncode}"
+        return "failed", {"procedure": proc, "status": "failed", "error": err}
+    except subprocess.TimeoutExpired:
+        return "failed", {"procedure": proc, "status": "timeout", "error": f"Exceeded {per_call_timeout}s SLA"}
+    except (subprocess.SubprocessError, OSError) as e:
+        return "failed", {"procedure": proc, "status": "failed", "error": str(e)}
+
+
 def prime_cache(
     top: int = 20,
     symbols_file: Optional[Path] = None,
@@ -85,210 +276,58 @@ def prime_cache(
     bin_path = resolve_binary_path(binary_name, dirtyroom_root=root)
     resolved_bin_name = bin_path.name if bin_path else (Path(binary_name).name if binary_name else "target")
 
-    # Connect to DB to resolve binary_id and symbols
-    targets: List[str] = []
-    conn = get_dirtyroom_db(root)
-    binary_id: Optional[int] = None
-
-    if conn:
-        try:
-            cursor = conn.cursor()
-            if binary_name:
-                cursor.execute(
-                    "SELECT id, name FROM binaries WHERE name = ? OR name = ? LIMIT 1",
-                    (resolved_bin_name, Path(binary_name).name),
-                )
-                r = cursor.fetchone()
-                if r:
-                    binary_id = r[0]
-                    resolved_bin_name = r[1]
-                else:
-                    return {
-                        "success": False,
-                        "error": f"Binary '{resolved_bin_name}' not found in dirtyroom database. Run 'agyis re pre-analyze' first.",
-                        "binary": resolved_bin_name,
-                        "candidates": 0,
-                    }
-            elif not bin_path:
-                # Mirror cmd_decompile fallback to primary registered binary
-                cursor.execute(
-                    "SELECT id, name FROM binaries ORDER BY (CASE WHEN name NOT LIKE '%.dll' AND name NOT LIKE '%.so' AND name NOT LIKE '%.dylib' THEN 0 ELSE 1 END), id LIMIT 1"
-                )
-                r = cursor.fetchone()
-                if r:
-                    binary_id = r[0]
-                    resolved_bin_name = r[1]
-                    bin_path = resolve_binary_path(resolved_bin_name, dirtyroom_root=root)
-            else:
-                cursor.execute("SELECT id FROM binaries WHERE name = ? LIMIT 1", (resolved_bin_name,))
-                r = cursor.fetchone()
-                if r:
-                    binary_id = r[0]
-
-            if not symbols_file:
-                targets = get_priority_functions(conn, binary_id=binary_id, limit=top)
-        except sqlite3.Error as e:
-            return {
-                "success": False,
-                "error": f"Database error resolving binary/functions: {e}",
-            }
-        finally:
-            conn.close()
-
-    if symbols_file:
-        sym_p = Path(symbols_file).resolve()
-        if not sym_p.is_file():
-            return {"success": False, "error": f"Symbols file not found: {sym_p}"}
-        for line in sym_p.read_text(encoding="utf-8").splitlines():
-            s = line.strip()
-            if s and not s.startswith("#"):
-                targets.append(s)
-
-    if targets:
-        targets = list(dict.fromkeys(targets))
-
-    if not targets:
-        return {
-            "success": False,
-            "error": f"No priority functions found for binary '{resolved_bin_name}'. Run 'agyis re pre-analyze' first or specify --file.",
-            "binary": resolved_bin_name,
-            "candidates": 0,
-        }
-
-    # PSL-RE-001 §1 Guard: Refuse priming >10MB binaries without a pre-analyzed Ghidra .gpr cache
-    nondot_ghidra = resolve_nondot_ghidra_dir(root)
-    raw_ghidra = root / "ghidra"
-    gprs = sorted(nondot_ghidra.glob("*.gpr")) if (nondot_ghidra and nondot_ghidra.is_dir()) else (
-        sorted(raw_ghidra.glob("*.gpr")) if raw_ghidra.is_dir() else []
+    targets, bin_path, resolved_bin_name, err_payload = _resolve_prime_targets(
+        root, binary_name, bin_path, resolved_bin_name, symbols_file, top
     )
-    if not dry_run and bin_path and bin_path.is_file():
-        try:
-            bin_size = bin_path.stat().st_size
-        except OSError:
-            bin_size = 0
-        if bin_size > _LARGE_BINARY_THRESHOLD_BYTES and not gprs:
-            size_mb = bin_size / (1024 * 1024)
-            return {
-                "success": False,
-                "error": (
-                    f"PSL-RE-001 §1 Violation: Binary '{resolved_bin_name}' ({size_mb:.1f} MB) exceeds 10MB "
-                    "and has no pre-analyzed Ghidra project (.gpr). Run 'agyis re pre-analyze' before priming."
-                ),
-                "binary": resolved_bin_name,
-                "candidates": len(targets),
-            }
+    if err_payload is not None:
+        return err_payload
+
+    nondot_ghidra = resolve_nondot_ghidra_dir(root)
+    guard_err = _check_large_binary_guard(
+        root, bin_path, resolved_bin_name, len(targets), dry_run, nondot_ghidra
+    )
+    if guard_err is not None:
+        return guard_err
 
     cache_dir = get_cache_dir(root, "decompile")
     cache_dir.mkdir(parents=True, exist_ok=True)
-
     rea_bin = shutil.which("rea")
-    env = os.environ.copy()
-    if nondot_ghidra and nondot_ghidra.is_dir():
-        env["REA_GHIDRA_PROJECT_DIR"] = str(nondot_ghidra)
-        nondot_gprs = sorted(nondot_ghidra.glob("*.gpr"))
-        if nondot_gprs:
-            env["REA_GHIDRA_PROJECT_NAME"] = nondot_gprs[0].stem
-            env["REA_GHIDRA_PROJECT_PATH"] = str(nondot_gprs[0])
-    env["AGYIS_DIRTYROOM"] = str(root)
-    env["REA_GHIDRA_DIRECT_MOUNT"] = "1"
-    env["REA_GHIDRA_PROGRAM_NAME"] = resolved_bin_name
-
-    # PSL-RE-001 §2: enforce <=10s per-call fail-fast SLA
+    env = _build_rea_env(root, nondot_ghidra, resolved_bin_name)
     per_call_timeout = min(float(timeout), _DEFAULT_FAILFAST_TIMEOUT_S)
 
-    cached_count = 0
-    primed_count = 0
-    failed_count = 0
+    counts = {"cached": 0, "primed": 0, "failed": 0, "dry_run": 0}
     results: List[Dict[str, Any]] = []
-
     start_time = time.monotonic()
 
     for proc in targets:
-        cache_key = compute_cache_key(bin_path, resolved_bin_name, proc)
-        cache_file = cache_dir / f"{cache_key}.c"
+        bucket, entry = _prime_single_procedure(
+            proc, bin_path, resolved_bin_name, cache_dir, root, rea_bin, env, per_call_timeout, dry_run
+        )
+        counts[bucket] += 1
+        results.append(entry)
 
-        if cache_file.is_file() and cache_file.stat().st_size > 0:
-            cached_count += 1
-            results.append({"procedure": proc, "status": "cached", "key": cache_key})
-            continue
-
-        if dry_run:
-            results.append({"procedure": proc, "status": "would_prime", "key": cache_key})
-            continue
-
-        target_arg = str(bin_path) if bin_path else resolved_bin_name
-        from harness.re.daemon import get_socket_file
-        from harness.re.decompile import decompile_via_daemon
-
-        sock_p = get_socket_file(root)
-        if not sock_p.is_symlink() and sock_p.exists():
-            daemon_out = decompile_via_daemon(target_arg, str(proc), root=root, timeout=per_call_timeout)
-            if daemon_out and daemon_out.strip():
-                from harness.utils.state import atomic_write_text
-
-                atomic_write_text(cache_file, daemon_out if daemon_out.endswith("\n") else daemon_out + "\n")
-                primed_count += 1
-                results.append({"procedure": proc, "status": "primed", "key": cache_key})
-                continue
-
-        if not rea_bin:
-            failed_count += 1
-            results.append({"procedure": proc, "status": "failed", "error": "rea CLI not found in PATH"})
-            continue
-
-        # Invoke REA decompile under fail-fast SLA
-        cmd = [rea_bin, "decompile", target_arg, "--procedure", str(proc)]
-        try:
-            proc_res = subprocess.run(
-                cmd,
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                check=False,
-                timeout=per_call_timeout,
-            )
-            if proc_res.returncode == 0 and proc_res.stdout.strip():
-                from harness.utils.state import atomic_write_text
-
-                atomic_write_text(cache_file, proc_res.stdout)
-                primed_count += 1
-                results.append({"procedure": proc, "status": "primed", "key": cache_key})
-            else:
-                failed_count += 1
-                err = proc_res.stderr.strip() or f"exit code {proc_res.returncode}"
-                results.append({"procedure": proc, "status": "failed", "error": err})
-        except subprocess.TimeoutExpired:
-            failed_count += 1
-            results.append({"procedure": proc, "status": "timeout", "error": f"Exceeded {per_call_timeout}s SLA"})
-        except (subprocess.SubprocessError, OSError) as e:
-            failed_count += 1
-            results.append({"procedure": proc, "status": "failed", "error": str(e)})
-
-    if primed_count > 0:
+    if counts["primed"] > 0:
         enforce_cache_limits(root)
-
-    elapsed_s = round(time.monotonic() - start_time, 2)
 
     success = True
     error_msg: Optional[str] = None
-    if not dry_run and failed_count > 0:
+    if not dry_run and counts["failed"] > 0:
         if not rea_bin:
             success = False
             error_msg = "rea CLI not found in PATH"
-        elif primed_count == 0 and cached_count == 0:
+        elif counts["primed"] == 0 and counts["cached"] == 0:
             success = False
-            error_msg = f"All {failed_count} decompilation target(s) failed."
+            error_msg = f"All {counts['failed']} decompilation target(s) failed."
 
     payload: Dict[str, Any] = {
         "success": success,
         "binary": resolved_bin_name,
         "dry_run": dry_run,
         "candidates": len(targets),
-        "already_cached": cached_count,
-        "primed": primed_count,
-        "failed": failed_count,
-        "elapsed_seconds": elapsed_s,
+        "already_cached": counts["cached"],
+        "primed": counts["primed"],
+        "failed": counts["failed"],
+        "elapsed_seconds": round(time.monotonic() - start_time, 2),
         "results": results,
     }
     if error_msg:
