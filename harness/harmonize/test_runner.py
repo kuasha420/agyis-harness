@@ -472,7 +472,7 @@ class TestHarmonizer:
                 )
                 phony_targets = "test:diff test:watch test:affected test:full" if watch_block else "test:diff test:affected test:full"
                 addition = (
-                    "\n# Added by AGYIS-HARNESS (psl-test-harmonize)\n"
+                    "\n# Added by AGYIS-HARNESS (agyis-test-harmonize)\n"
                     f".PHONY: {phony_targets}\n\n"
                     f"test:diff:\n\t{py_caps['diff_command']}\n\n"
                     f"{watch_block}"

@@ -437,50 +437,50 @@
   "presets": {
     "language_runtime": {
       "typescript": [
-        "psl-stack-typescript",
-        "psl-test-node"
+        "agyis-stack-typescript",
+        "agyis-test-node"
       ],
       "node": [
-        "psl-stack-typescript",
-        "psl-test-node"
+        "agyis-stack-typescript",
+        "agyis-test-node"
       ],
       "javascript": [
-        "psl-stack-typescript",
-        "psl-test-node"
+        "agyis-stack-typescript",
+        "agyis-test-node"
       ],
       "python": [
-        "psl-stack-python",
-        "psl-test-python"
+        "agyis-stack-python",
+        "agyis-test-python"
       ],
       "rust": [
-        "psl-test-cargo",
-        "psl-stack-systems",
-        "psl-stack-shell"
+        "agyis-test-cargo",
+        "agyis-stack-systems",
+        "agyis-stack-shell"
       ],
       "cargo": [
-        "psl-test-cargo",
-        "psl-stack-systems",
-        "psl-stack-shell"
+        "agyis-test-cargo",
+        "agyis-stack-systems",
+        "agyis-stack-shell"
       ],
       "go": [
-        "psl-test-go"
+        "agyis-test-go"
       ],
       "systems": [
-        "psl-stack-systems",
-        "psl-stack-shell"
+        "agyis-stack-systems",
+        "agyis-stack-shell"
       ],
       "shell": [
-        "psl-stack-shell"
+        "agyis-stack-shell"
       ]
     },
     "architectural_role": {
       "backend": [
-        "psl-stack-backend",
+        "agyis-stack-backend",
         "db-ops"
       ],
       "frontend": [],
       "fullstack": [
-        "psl-stack-backend",
+        "agyis-stack-backend",
         "db-ops"
       ],
       "mobile": [],
@@ -509,25 +509,25 @@
     },
     "groups": {
       "stack": [
-        "psl-stack-python",
-        "psl-stack-typescript",
-        "psl-stack-shell",
-        "psl-stack-systems",
-        "psl-stack-backend"
+        "agyis-stack-python",
+        "agyis-stack-typescript",
+        "agyis-stack-shell",
+        "agyis-stack-systems",
+        "agyis-stack-backend"
       ],
       "testing": [
-        "psl-test-python",
-        "psl-test-node",
-        "psl-test-cargo",
-        "psl-test-go",
-        "psl-test-harmonize"
+        "agyis-test-python",
+        "agyis-test-node",
+        "agyis-test-cargo",
+        "agyis-test-go",
+        "agyis-test-harmonize"
       ],
       "runners": [
-        "psl-test-python",
-        "psl-test-node",
-        "psl-test-cargo",
-        "psl-test-go",
-        "psl-test-harmonize"
+        "agyis-test-python",
+        "agyis-test-node",
+        "agyis-test-cargo",
+        "agyis-test-go",
+        "agyis-test-harmonize"
       ],
       "ops": [
         "storage-ops",
@@ -559,8 +559,8 @@
         "subagent-router",
         "milestone-handoff",
         "code-review",
-        "psl-audit-toolkit",
-        "psl-harmonize",
+        "agyis-audit-toolkit",
+        "agyis-harmonize",
         "summarize",
         "crosstalk",
         "onboard"
@@ -770,6 +770,66 @@
       "description": "Custom agent deprecation guardrails, pivot to built-in role-pinned specialist-roles playbooks, and legacy tool-ceiling checks."
     },
     {
+      "name": "agyis-audit-toolkit",
+      "category": "telemetry",
+      "description": "Empirical Antigravity telemetry auditing for session performance, failure modes, loop detection, and harness optimization."
+    },
+    {
+      "name": "agyis-harmonize",
+      "category": "workflow",
+      "description": "Inspect, diagnose, and migrate legacy .agent/ layouts and workflows into modular .agents/ skills and Agyis harness rules."
+    },
+    {
+      "name": "agyis-stack-backend",
+      "category": "stack",
+      "description": "Backend architecture patterns, multi-tenant isolation, safe database migrations, and repository data-layer invariants."
+    },
+    {
+      "name": "agyis-stack-python",
+      "category": "stack",
+      "description": "Hermetic Python (>=3.12) development standards, runtime execution hygiene, and zero-dependency harness packaging rules."
+    },
+    {
+      "name": "agyis-stack-shell",
+      "category": "stack",
+      "description": "Strict POSIX/bash scripting standards (set -euo pipefail, grep/diff exit-1 handling, bounded output, SSH multiplexing, stdin streaming)."
+    },
+    {
+      "name": "agyis-stack-systems",
+      "category": "stack",
+      "description": "Linux systems engineering, Wayland desktop automation, systemd user services, and bounded workstation diagnostics."
+    },
+    {
+      "name": "agyis-stack-typescript",
+      "category": "stack",
+      "description": "Strict TypeScript engineering standards, explicit data contracts, and bounded module boundaries for enterprise apps."
+    },
+    {
+      "name": "agyis-test-cargo",
+      "category": "testing",
+      "description": "Modular Rust test runner contracts using cargo test, isolated targets, sub-second focused runs, and clippy verification."
+    },
+    {
+      "name": "agyis-test-go",
+      "category": "testing",
+      "description": "Modular Go test runner contracts with race detection (-race), hermetic package tests, and strict error checking."
+    },
+    {
+      "name": "agyis-test-harmonize",
+      "category": "testing",
+      "description": "Diff-aware test harmonization (test:diff/affected/pkg/full), DOM mounting upgrades, anti-synthetic gates, and .agyis/test_manifest.json."
+    },
+    {
+      "name": "agyis-test-node",
+      "category": "testing",
+      "description": "Modular Node.js and TypeScript test runner contracts for vitest and jest with hermetic isolation and ESM/CJS parity."
+    },
+    {
+      "name": "agyis-test-python",
+      "category": "testing",
+      "description": "Modular Python test runner contracts for hermetic pytest/unittest using TemporaryDirectory and sub-second benchmarks."
+    },
+    {
       "name": "audio-ops",
       "category": "ops",
       "description": "PipeWire/WirePlumber wpctl diagnostics, daemon recovery, Bluetooth audio codecs, EBU R128 loudnorm, and VLC/ffmpeg split-package fixes."
@@ -828,66 +888,6 @@
       "name": "pause",
       "category": "workflow",
       "description": "Zero-kill /pause execution suspension runbook with pause_gate.json, live roster quiescence handshakes, PARKED_STATE.md, and checkpoints."
-    },
-    {
-      "name": "psl-audit-toolkit",
-      "category": "telemetry",
-      "description": "Empirical Antigravity telemetry auditing for session performance, failure modes, loop detection, and harness optimization."
-    },
-    {
-      "name": "psl-harmonize",
-      "category": "workflow",
-      "description": "Inspect, diagnose, and migrate legacy .agent/ layouts and workflows into modular .agents/ skills and Agyis harness rules."
-    },
-    {
-      "name": "psl-stack-backend",
-      "category": "stack",
-      "description": "Backend architecture patterns, multi-tenant isolation, safe database migrations, and repository data-layer invariants."
-    },
-    {
-      "name": "psl-stack-python",
-      "category": "stack",
-      "description": "Hermetic Python (>=3.12) development standards, runtime execution hygiene, and zero-dependency harness packaging rules."
-    },
-    {
-      "name": "psl-stack-shell",
-      "category": "stack",
-      "description": "Strict POSIX/bash scripting standards (set -euo pipefail, grep/diff exit-1 handling, bounded output, SSH multiplexing, stdin streaming)."
-    },
-    {
-      "name": "psl-stack-systems",
-      "category": "stack",
-      "description": "Linux systems engineering, Wayland desktop automation, systemd user services, and bounded workstation diagnostics."
-    },
-    {
-      "name": "psl-stack-typescript",
-      "category": "stack",
-      "description": "Strict TypeScript engineering standards, explicit data contracts, and bounded module boundaries for enterprise apps."
-    },
-    {
-      "name": "psl-test-cargo",
-      "category": "testing",
-      "description": "Modular Rust test runner contracts using cargo test, isolated targets, sub-second focused runs, and clippy verification."
-    },
-    {
-      "name": "psl-test-go",
-      "category": "testing",
-      "description": "Modular Go test runner contracts with race detection (-race), hermetic package tests, and strict error checking."
-    },
-    {
-      "name": "psl-test-harmonize",
-      "category": "testing",
-      "description": "Diff-aware test harmonization (test:diff/affected/pkg/full), DOM mounting upgrades, anti-synthetic gates, and .agyis/test_manifest.json."
-    },
-    {
-      "name": "psl-test-node",
-      "category": "testing",
-      "description": "Modular Node.js and TypeScript test runner contracts for vitest and jest with hermetic isolation and ESM/CJS parity."
-    },
-    {
-      "name": "psl-test-python",
-      "category": "testing",
-      "description": "Modular Python test runner contracts for hermetic pytest/unittest using TemporaryDirectory and sub-second benchmarks."
     },
     {
       "name": "re-ops",

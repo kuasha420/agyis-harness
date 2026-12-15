@@ -493,7 +493,7 @@ class TestNativeSlashCommandBypass(unittest.TestCase):
             "/db-ops",
             "/audio-ops",
             "/storage-ops",
-            "/psl-stack-typescript",
+            "/agyis-stack-typescript",
             "/git-worktree-ops",
             "/sec-forensics",
             "/custom-skill",

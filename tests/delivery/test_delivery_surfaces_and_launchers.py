@@ -477,12 +477,12 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
 
         # Create plugin skill under fake_cfg/plugins/psl-agy-harness/skills/
         plugin_skills_dir = fake_cfg / "plugins" / "psl-agy-harness" / "skills"
-        plugin_skill = plugin_skills_dir / "psl-stack-python"
+        plugin_skill = plugin_skills_dir / "agyis-stack-python"
         plugin_skill.mkdir(parents=True)
         (plugin_skill / "SKILL.md").write_text("# Plugin Python Skill\n", encoding="utf-8")
 
         # Create shadowing workspace duplicate
-        ws_dup = ws_skills / "psl-stack-python"
+        ws_dup = ws_skills / "agyis-stack-python"
         ws_dup.mkdir(parents=True)
         (ws_dup / "SKILL.md").write_text("# Redundant Workspace Python Skill\n", encoding="utf-8")
 
@@ -511,6 +511,58 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         self.assertIn(str(ws_dup), live_removed)
         self.assertFalse(ws_dup.exists(), "Live enforcement must prune workspace duplicate")
         self.assertTrue(ws_custom.exists(), "Custom project skill must remain intact")
+
+    def test_enforce_single_source_skills_prunes_legacy_renamed_psl_skills(self) -> None:
+        """Legacy psl-* skill copies/symlinks are pruned when their agyis-* successor is installed in plugin."""
+        fake_cfg = self.isolated_base / "cfg_legacy_rename"
+        fake_ws = self.isolated_base / "ws_legacy_rename"
+        ws_skills = fake_ws / ".agents" / "skills"
+        ws_skills.mkdir(parents=True)
+        cfg_skills = fake_cfg / "skills"
+        cfg_skills.mkdir(parents=True)
+
+        plugin_skills_dir = fake_cfg / "plugins" / "agyis-harness" / "skills"
+        successor = plugin_skills_dir / "agyis-stack-python"
+        successor.mkdir(parents=True)
+        (successor / "SKILL.md").write_text("# Successor Python Skill\n", encoding="utf-8")
+
+        # Stale legacy psl-stack-python in both config/skills and workspace/.agents/skills
+        stale_cfg = cfg_skills / "psl-stack-python"
+        stale_cfg.mkdir(parents=True)
+        (stale_cfg / "SKILL.md").write_text("# Legacy Config Python Skill\n", encoding="utf-8")
+        stale_ws = ws_skills / "psl-stack-python"
+        stale_ws.mkdir(parents=True)
+        (stale_ws / "SKILL.md").write_text("# Legacy Workspace Python Skill\n", encoding="utf-8")
+
+        # Unrelated legacy skill whose successor is NOT installed in plugin must NOT be pruned
+        unmatched_ws = ws_skills / "psl-test-go"
+        unmatched_ws.mkdir(parents=True)
+        (unmatched_ws / "SKILL.md").write_text("# Legacy Go Skill\n", encoding="utf-8")
+
+        dry_removed = enforce_single_source_skills(
+            config_dir=fake_cfg,
+            workspace_dir=fake_ws,
+            dry_run=True,
+            plugin_skills_dir=plugin_skills_dir,
+        )
+        self.assertIn(str(stale_cfg), dry_removed)
+        self.assertIn(str(stale_ws), dry_removed)
+        self.assertNotIn(str(unmatched_ws), dry_removed)
+        self.assertTrue(stale_cfg.exists())
+        self.assertTrue(stale_ws.exists())
+
+        live_removed = enforce_single_source_skills(
+            config_dir=fake_cfg,
+            workspace_dir=fake_ws,
+            dry_run=False,
+            plugin_skills_dir=plugin_skills_dir,
+        )
+        self.assertIn(str(stale_cfg), live_removed)
+        self.assertIn(str(stale_ws), live_removed)
+        self.assertNotIn(str(unmatched_ws), live_removed)
+        self.assertFalse(stale_cfg.exists())
+        self.assertFalse(stale_ws.exists())
+        self.assertTrue(unmatched_ws.exists())
 
     def test_copy_delivery_rules_bifurcation(self) -> None:
         """COPY installation delivers GLOBAL_AGENTS.md into rules/AGENTS.md without ADR-015 commands (Issue #53)."""

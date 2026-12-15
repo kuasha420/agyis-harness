@@ -227,7 +227,7 @@ class TestSkillAndPromptHardening(unittest.TestCase):
         self.assertIn("Output Safety Classifier Retry Exhaustion", resume_md)
         self.assertIn("safety_retry_streak", resume_md)
 
-        audit_md = (REPO_ROOT / "harness" / "skills" / "psl-audit-toolkit" / "SKILL.md").read_text(encoding="utf-8")
+        audit_md = (REPO_ROOT / "harness" / "skills" / "agyis-audit-toolkit" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("safety_filter_blocks", audit_md)
         self.assertIn("quota_429_errors", audit_md)
 

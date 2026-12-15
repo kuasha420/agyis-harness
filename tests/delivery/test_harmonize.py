@@ -960,10 +960,10 @@ class TestHarmonizeDeprecationLifecycle(unittest.TestCase):
         (self.ws / ".agent" / "rules").mkdir(parents=True)
         (self.ws / ".agent" / "rules" / "r.md").write_text("# R\n", encoding="utf-8")
 
-        res = harmonize_workspace(self.ws, prune_legacy=True, skills=["psl-stack-shell"])
+        res = harmonize_workspace(self.ws, prune_legacy=True, skills=["agyis-stack-shell"])
         self.assertTrue(res.success)
-        self.assertTrue((self.ws / ".agents" / "skills" / "psl-stack-shell" / "SKILL.md").is_file())
-        self.assertIn("psl-stack-shell", res.skills_provisioned)
+        self.assertTrue((self.ws / ".agents" / "skills" / "agyis-stack-shell" / "SKILL.md").is_file())
+        self.assertIn("agyis-stack-shell", res.skills_provisioned)
 
     def test_subproject_monorepo_git_root_resolution_and_pruning(self) -> None:
         """Harmonization in a monorepo subproject resolves root repo .git, updates exclude, and prunes cleanly."""
@@ -1268,15 +1268,15 @@ class TestHarmonizeDecoupledRoleAndSubproject(unittest.TestCase):
         self.src = self.root / "source"
         skills_src = self.src / "harness" / "skills"
         for sk in (
-            "psl-stack-typescript",
-            "psl-test-node",
-            "psl-stack-python",
-            "psl-test-python",
-            "psl-stack-backend",
+            "agyis-stack-typescript",
+            "agyis-test-node",
+            "agyis-stack-python",
+            "agyis-test-python",
+            "agyis-stack-backend",
             "db-ops",
-            "psl-audit-toolkit",
-            "psl-stack-shell",
-            "psl-stack-systems",
+            "agyis-audit-toolkit",
+            "agyis-stack-shell",
+            "agyis-stack-systems",
         ):
             sk_dir = skills_src / sk
             sk_dir.mkdir(parents=True, exist_ok=True)
@@ -1291,28 +1291,28 @@ class TestHarmonizeDecoupledRoleAndSubproject(unittest.TestCase):
         (ws / "package.json").write_text(json.dumps({"devDependencies": {"typescript": "^5.0.0"}}), encoding="utf-8")
 
         ts_only = resolve_skills_for_workspace(ws, stack="typescript")
-        self.assertEqual(ts_only, ["psl-stack-typescript", "psl-test-node"])
-        self.assertNotIn("psl-stack-backend", ts_only)
+        self.assertEqual(ts_only, ["agyis-stack-typescript", "agyis-test-node"])
+        self.assertNotIn("agyis-stack-backend", ts_only)
 
         ts_backend = resolve_skills_for_workspace(ws, stack="typescript", role="backend")
-        self.assertEqual(ts_backend, ["psl-stack-typescript", "psl-test-node", "psl-stack-backend", "db-ops"])
+        self.assertEqual(ts_backend, ["agyis-stack-typescript", "agyis-test-node", "agyis-stack-backend", "db-ops"])
 
         ts_frontend = resolve_skills_for_workspace(ws, stack="typescript", role="frontend")
-        self.assertEqual(ts_frontend, ["psl-stack-typescript", "psl-test-node"])
-        self.assertNotIn("psl-stack-backend", ts_frontend)
+        self.assertEqual(ts_frontend, ["agyis-stack-typescript", "agyis-test-node"])
+        self.assertNotIn("agyis-stack-backend", ts_frontend)
 
         ts_cli = resolve_skills_for_workspace(ws, stack="typescript", role="cli")
-        self.assertEqual(ts_cli, ["psl-stack-typescript", "psl-test-node"])
+        self.assertEqual(ts_cli, ["agyis-stack-typescript", "agyis-test-node"])
 
         # Backwards compatibility for legacy audit/all/generic & explicit skills override
-        self.assertEqual(resolve_skills_for_workspace(ws, stack="audit"), ["psl-audit-toolkit"])
+        self.assertEqual(resolve_skills_for_workspace(ws, stack="audit"), ["agyis-audit-toolkit"])
         all_skills = resolve_skills_for_workspace(ws, stack="all")
-        for expected in ("psl-stack-typescript", "psl-stack-python", "psl-stack-backend", "psl-audit-toolkit"):
+        for expected in ("agyis-stack-typescript", "agyis-stack-python", "agyis-stack-backend", "agyis-audit-toolkit"):
             self.assertIn(expected, all_skills)
-        self.assertEqual(resolve_skills_for_workspace(ws, stack="generic", role="backend"), ["psl-stack-backend", "db-ops"])
+        self.assertEqual(resolve_skills_for_workspace(ws, stack="generic", role="backend"), ["agyis-stack-backend", "db-ops"])
         self.assertEqual(
-            resolve_skills_for_workspace(ws, stack="typescript", role="backend", skills=["psl-stack-shell"]),
-            ["psl-stack-shell"],
+            resolve_skills_for_workspace(ws, stack="typescript", role="backend", skills=["agyis-stack-shell"]),
+            ["agyis-stack-shell"],
         )
 
     def test_resolve_skills_for_workspace_explicit_empty_skills_overrides_presets(self) -> None:
@@ -1344,19 +1344,19 @@ class TestHarmonizeDecoupledRoleAndSubproject(unittest.TestCase):
         res_web = harmonize_workspace(monorepo, source_dir=self.src, subproject="apps/web")
         self.assertTrue(res_web.success)
         self.assertEqual(res_web.workspace_dir, web_dir.resolve())
-        self.assertEqual(set(res_web.skills_provisioned), {"psl-stack-typescript", "psl-test-node"})
-        self.assertNotIn("psl-stack-backend", res_web.skills_provisioned)
-        self.assertTrue((web_dir / ".agents" / "skills" / "psl-stack-typescript" / "SKILL.md").is_file())
+        self.assertEqual(set(res_web.skills_provisioned), {"agyis-stack-typescript", "agyis-test-node"})
+        self.assertNotIn("agyis-stack-backend", res_web.skills_provisioned)
+        self.assertTrue((web_dir / ".agents" / "skills" / "agyis-stack-typescript" / "SKILL.md").is_file())
         self.assertFalse((monorepo / ".agents" / "skills").exists())
 
         res_api = harmonize_workspace(monorepo, source_dir=self.src, subproject="services/api", role="backend")
         self.assertTrue(res_api.success)
         self.assertEqual(res_api.workspace_dir, api_dir.resolve())
-        self.assertEqual(set(res_api.skills_provisioned), {"psl-stack-python", "psl-test-python", "psl-stack-backend", "db-ops"})
+        self.assertEqual(set(res_api.skills_provisioned), {"agyis-stack-python", "agyis-test-python", "agyis-stack-backend", "db-ops"})
 
         res_audit = harmonize_workspace(web_dir, source_dir=self.src, stack="audit")
         self.assertTrue(res_audit.success)
-        self.assertEqual(res_audit.skills_provisioned, ["psl-audit-toolkit"])
+        self.assertEqual(res_audit.skills_provisioned, ["agyis-audit-toolkit"])
 
     def test_cli_harmonize_forwards_role_and_subproject(self) -> None:
         monorepo = self.root / "cli_mono"
@@ -1378,7 +1378,7 @@ class TestHarmonizeDecoupledRoleAndSubproject(unittest.TestCase):
         payload_api = json.loads(buf_api.getvalue())
         self.assertTrue(payload_api["success"])
         self.assertEqual(payload_api["workspace_dir"], str(api_dir.resolve()))
-        for sk in ("psl-stack-python", "psl-test-python", "psl-stack-backend", "db-ops"):
+        for sk in ("agyis-stack-python", "agyis-test-python", "agyis-stack-backend", "db-ops"):
             self.assertIn(sk, payload_api["skills_provisioned"])
 
         buf_cli = io.StringIO()
@@ -1387,9 +1387,9 @@ class TestHarmonizeDecoupledRoleAndSubproject(unittest.TestCase):
         self.assertEqual(rc_cli, 0)
         payload_cli = json.loads(buf_cli.getvalue())
         self.assertTrue(payload_cli["success"])
-        self.assertIn("psl-stack-typescript", payload_cli["skills_provisioned"])
-        self.assertIn("psl-test-node", payload_cli["skills_provisioned"])
-        self.assertNotIn("psl-stack-backend", payload_cli["skills_provisioned"])
+        self.assertIn("agyis-stack-typescript", payload_cli["skills_provisioned"])
+        self.assertIn("agyis-test-node", payload_cli["skills_provisioned"])
+        self.assertNotIn("agyis-stack-backend", payload_cli["skills_provisioned"])
 
 
 class TestTestProbesAndAuditReport(unittest.TestCase):

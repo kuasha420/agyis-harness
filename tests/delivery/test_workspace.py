@@ -23,7 +23,10 @@ from harness.delivery import (
     detect_test_command,
     extract_command_dictionary,
 )
-from harness.delivery.workspace import _has_python_files
+from harness.delivery.workspace import (
+    _has_python_files,
+    resolve_skills_for_workspace,
+)
 from harness.utils.workspace import (
     detect_project_test_runner,
     is_harness_workspace,
@@ -513,6 +516,43 @@ class TestDeliveryWorkspacePythonCommandExtraction(unittest.TestCase):
         res_wf = install_workspace(ws_wf, dry_run=True)
         self.assertIsNotNone(res_wf.legacy_notice)
         self.assertIn("workflow", res_wf.legacy_notice.lower())
+
+
+class TestResolveSkillsForWorkspace(unittest.TestCase):
+    """Hermetic unit tests for resolve_skills_for_workspace stack and role resolution."""
+
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.ws = Path(self.temp_dir.name)
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def test_resolve_audit_stack_returns_agyis_audit_toolkit(self) -> None:
+        """Stack 'audit' resolves strictly to ['agyis-audit-toolkit'] while non-audit stacks omit it."""
+        self.assertEqual(
+            resolve_skills_for_workspace(self.ws, stack="audit"),
+            ["agyis-audit-toolkit"],
+        )
+        self.assertEqual(resolve_skills_for_workspace(self.ws, stack="generic"), [])
+        self.assertEqual(
+            resolve_skills_for_workspace(self.ws, stack="python"),
+            ["agyis-stack-python", "agyis-test-python"],
+        )
+
+    def test_resolve_composite_audit_role_and_all_presets(self) -> None:
+        """Composite stack tokens, role presets, and 'all' include renamed agyis-* skills cleanly."""
+        self.assertEqual(
+            resolve_skills_for_workspace(self.ws, stack="audit,python"),
+            ["agyis-audit-toolkit", "agyis-stack-python", "agyis-test-python"],
+        )
+        self.assertEqual(
+            resolve_skills_for_workspace(self.ws, stack="audit", role="backend"),
+            ["agyis-audit-toolkit", "agyis-stack-backend", "db-ops"],
+        )
+        all_skills = resolve_skills_for_workspace(self.ws, stack="all")
+        for expected in ("agyis-stack-backend", "agyis-test-harmonize", "agyis-audit-toolkit", "re-ops"):
+            self.assertIn(expected, all_skills)
 
 
 if __name__ == "__main__":

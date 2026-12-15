@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-08T19:09:49Z",
+  "generated_at": "2026-12-15T14:44:50Z",
   "totals": {
     "total_sessions": 3856,
     "total_steps": 742273,
@@ -26,6 +26,18 @@
       "count": 34,
       "names": [
         "agent-builder",
+        "agyis-audit-toolkit",
+        "agyis-harmonize",
+        "agyis-stack-backend",
+        "agyis-stack-python",
+        "agyis-stack-shell",
+        "agyis-stack-systems",
+        "agyis-stack-typescript",
+        "agyis-test-cargo",
+        "agyis-test-go",
+        "agyis-test-harmonize",
+        "agyis-test-node",
+        "agyis-test-python",
         "audio-ops",
         "cockpit-director",
         "code-review",
@@ -38,18 +50,6 @@
         "milestone-handoff",
         "onboard",
         "pause",
-        "psl-audit-toolkit",
-        "psl-harmonize",
-        "psl-stack-backend",
-        "psl-stack-python",
-        "psl-stack-shell",
-        "psl-stack-systems",
-        "psl-stack-typescript",
-        "psl-test-cargo",
-        "psl-test-go",
-        "psl-test-harmonize",
-        "psl-test-node",
-        "psl-test-python",
         "re-ops",
         "remote-ops",
         "resume",
@@ -109,7 +109,7 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 220,
+      "scanned_files": 254,
       "scanned_assets": 20,
       "defects_count": 0
     }

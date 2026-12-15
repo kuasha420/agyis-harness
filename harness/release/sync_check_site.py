@@ -54,13 +54,13 @@ _CODEX_RE_PACK_RE = re.compile(
 
 def classify_skill_category(skill_name: str) -> str:
     """Deterministically classify a product skill into one of 6 categories."""
-    if skill_name.startswith("psl-stack-"):
+    if skill_name.startswith("agyis-stack-"):
         return "stack"
-    if skill_name.startswith("psl-test-"):
+    if skill_name.startswith("agyis-test-"):
         return "testing"
     if skill_name == "re-ops":
         return "re"
-    if skill_name in ("telemetry-sync", "psl-audit-toolkit"):
+    if skill_name in ("telemetry-sync", "agyis-audit-toolkit"):
         return "telemetry"
     if skill_name.endswith("-ops") or skill_name == "sec-forensics":
         return "ops"

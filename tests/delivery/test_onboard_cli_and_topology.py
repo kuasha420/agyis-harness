@@ -65,7 +65,7 @@ class TestOnboardCliAndTopology(unittest.TestCase):
             self.assertEqual(data["role"], "infra")
             self.assertIn("topology", data)
             self.assertIn("skills_provisioned", data)
-            self.assertIn("psl-stack-shell", data["skills_provisioned"])
+            self.assertIn("agyis-stack-shell", data["skills_provisioned"])
             self.assertIn("storage-ops", data["skills_provisioned"])
 
     def test_onboard_pr_open_mock(self):

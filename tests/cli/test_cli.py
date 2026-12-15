@@ -182,13 +182,13 @@ class TestPslCli(unittest.TestCase):
             self.assertEqual(code, 0)
             out = mock_out.getvalue()
             self.assertTrue("Agyis Modular Skills" in out or "PSL Modular Skills" in out)
-            self.assertIn("psl-stack-shell", out)
+            self.assertIn("agyis-stack-shell", out)
 
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = main(["skills", "psl-stack-python"])
+            code = main(["skills", "agyis-stack-python"])
             self.assertEqual(code, 0)
             out = mock_out.getvalue()
-            self.assertIn("Skill: psl-stack-python", out)
+            self.assertIn("Skill: agyis-stack-python", out)
 
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = main(["skills", "--json"])

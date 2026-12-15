@@ -15,7 +15,7 @@ related_adrs: [ADR-014, ADR-015, ADR-026, ADR-027, ADR-030, ADR-031B]
 
 This human operator runbook establishes **`agyis onboard`** as the universal path for onboarding repositories to **Agyis Harness**, enforcing clean global-vs-workspace agent and skill boundaries, submitting PRs across forks, and resolving port `5432` Docker collisions.
 
-> **Autonomous Agent Reference**: Automated `.agent/` migration mechanics, agent frontmatter validation (`ANTIGRAVITY_PLATFORM_TOOLS`), and low-level SQL/Docker diagnostics are handled by the [`psl-harmonize`](../../harness/skills/psl-harmonize/SKILL.md), [`agent-builder`](../../harness/skills/agent-builder/SKILL.md), and [`db-ops`](../../harness/skills/db-ops/SKILL.md) skills alongside [`custom-agents.md`](../official-specs/custom-agents.md).
+> **Autonomous Agent Reference**: Automated `.agent/` migration mechanics, agent frontmatter validation (`ANTIGRAVITY_PLATFORM_TOOLS`), and low-level SQL/Docker diagnostics are handled by the [`agyis-harmonize`](../../harness/skills/agyis-harmonize/SKILL.md), [`agent-builder`](../../harness/skills/agent-builder/SKILL.md), and [`db-ops`](../../harness/skills/db-ops/SKILL.md) skills alongside [`custom-agents.md`](../official-specs/custom-agents.md).
 
 ---
 

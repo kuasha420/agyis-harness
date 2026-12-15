@@ -40,14 +40,14 @@ from harness.skills import DEFAULT_SKILLS_DIR, get_skill  # noqa: E402
 PLATFORM_SKILL_MAX_BYTES = 24576
 WAVE3_SKILLS = (
     "agent-builder",
+    "agyis-audit-toolkit",
+    "agyis-harmonize",
     "audio-ops",
     "code-review",
     "db-ops",
     "display-ops",
     "git-worktree-ops",
     "media-ops",
-    "psl-audit-toolkit",
-    "psl-harmonize",
     "re-ops",
     "remote-ops",
     "sec-forensics",

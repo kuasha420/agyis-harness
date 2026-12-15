@@ -49,11 +49,11 @@ class TestModularSkills(unittest.TestCase):
     """Test suite for modular stack skills and registry operations."""
 
     EXPECTED_STACK_SKILLS = {
-        "psl-stack-shell",
-        "psl-stack-typescript",
-        "psl-stack-python",
-        "psl-stack-backend",
-        "psl-stack-systems",
+        "agyis-stack-shell",
+        "agyis-stack-typescript",
+        "agyis-stack-python",
+        "agyis-stack-backend",
+        "agyis-stack-systems",
     }
 
     def setUp(self) -> None:
@@ -102,13 +102,15 @@ class TestModularSkills(unittest.TestCase):
 
     def test_get_skill_lookup(self) -> None:
         """Skills must be retrievable by exact name, hyphen, or underscore variant."""
-        shell_spec = get_skill("psl-stack-shell")
+        shell_spec = get_skill("agyis-stack-shell")
         self.assertIsNotNone(shell_spec)
-        self.assertEqual(shell_spec.name, "psl-stack-shell")
+        self.assertEqual(shell_spec.name, "agyis-stack-shell")
 
-        shell_spec_under = get_skill("psl_stack_shell")
+        shell_spec_under = get_skill("agyis_stack_shell")
         self.assertIsNotNone(shell_spec_under)
-        self.assertEqual(shell_spec_under.name, "psl-stack-shell")
+        self.assertEqual(shell_spec_under.name, "agyis-stack-shell")
+
+        self.assertIsNone(get_skill("psl-stack-shell"))
 
         non_existent = get_skill("non-existent-skill-xyz")
         self.assertIsNone(non_existent)
@@ -300,13 +302,13 @@ class TestModularSkills(unittest.TestCase):
             content = (prov_path / "SKILL.md").read_text(encoding="utf-8")
             self.assertIn("Dynamic REA skill", content)
 
-    def test_psl_test_runner_skills_contract(self) -> None:
+    def test_agyis_test_runner_skills_contract(self) -> None:
         """Modular test runner skills (python, node, cargo, go) must satisfy discovery and instructions."""
         expected_runners = {
-            "psl-test-python": ("Sub-Second Benchmark Invariant", "pytest"),
-            "psl-test-node": ("vitest", "jest"),
-            "psl-test-cargo": ("cargo test", "clippy"),
-            "psl-test-go": ("go test", "-race"),
+            "agyis-test-python": ("Sub-Second Benchmark Invariant", "pytest"),
+            "agyis-test-node": ("vitest", "jest"),
+            "agyis-test-cargo": ("cargo test", "clippy"),
+            "agyis-test-go": ("go test", "-race"),
         }
         for runner_name, keywords in expected_runners.items():
             with self.subTest(runner=runner_name):
@@ -496,9 +498,9 @@ class TestModularSkills(unittest.TestCase):
         """Assert selective synchronization by skill_names, group presets, stack presets, and auto-stack."""
         # 1. Sync by explicit skill names
         target_name = self.isolated_path / "sync_name"
-        synced_name = sync_skills(target_dir=target_name, skill_names=["psl-stack-python", "storage-ops"])
+        synced_name = sync_skills(target_dir=target_name, skill_names=["agyis-stack-python", "storage-ops"])
         self.assertEqual(len(synced_name), 2)
-        self.assertTrue((target_name / "psl-stack-python" / "SKILL.md").exists())
+        self.assertTrue((target_name / "agyis-stack-python" / "SKILL.md").exists())
         self.assertTrue((target_name / "storage-ops" / "SKILL.md").exists())
         self.assertFalse((target_name / "audio-ops").exists())
 
@@ -508,16 +510,16 @@ class TestModularSkills(unittest.TestCase):
         self.assertGreaterEqual(len(synced_group), 8)
         self.assertTrue((target_group / "storage-ops" / "SKILL.md").exists())
         self.assertTrue((target_group / "remote-ops" / "SKILL.md").exists())
-        self.assertFalse((target_group / "psl-stack-python").exists())
+        self.assertFalse((target_group / "agyis-stack-python").exists())
 
         # 3. Sync by stack preset (python)
         target_stack = self.isolated_path / "sync_stack"
         synced_stack = sync_skills(target_dir=target_stack, stack="python")
         self.assertEqual(len(synced_stack), 2)
-        self.assertTrue((target_stack / "psl-stack-python" / "SKILL.md").exists())
-        self.assertTrue((target_stack / "psl-test-python" / "SKILL.md").exists())
-        self.assertFalse((target_stack / "psl-stack-backend").exists())
-        self.assertFalse((target_stack / "psl-stack-typescript").exists())
+        self.assertTrue((target_stack / "agyis-stack-python" / "SKILL.md").exists())
+        self.assertTrue((target_stack / "agyis-test-python" / "SKILL.md").exists())
+        self.assertFalse((target_stack / "agyis-stack-backend").exists())
+        self.assertFalse((target_stack / "agyis-stack-typescript").exists())
 
         # 4. Sync by auto stack detection in workspace with pyproject.toml
         auto_ws = self.isolated_path / "auto_workspace"
@@ -526,10 +528,10 @@ class TestModularSkills(unittest.TestCase):
         dest_dir = auto_ws / ".agents" / "skills"
         synced_auto = sync_skills(target_dir=dest_dir, stack="auto")
         self.assertEqual(len(synced_auto), 2)
-        self.assertTrue((dest_dir / "psl-stack-python" / "SKILL.md").exists())
-        self.assertTrue((dest_dir / "psl-test-python" / "SKILL.md").exists())
-        self.assertFalse((dest_dir / "psl-stack-backend").exists())
-        self.assertFalse((dest_dir / "psl-stack-typescript").exists())
+        self.assertTrue((dest_dir / "agyis-stack-python" / "SKILL.md").exists())
+        self.assertTrue((dest_dir / "agyis-test-python" / "SKILL.md").exists())
+        self.assertFalse((dest_dir / "agyis-stack-backend").exists())
+        self.assertFalse((dest_dir / "agyis-stack-typescript").exists())
 
         # 5. Unknown group or stack raises ValueError
         with self.assertRaises(ValueError):
@@ -604,11 +606,11 @@ class TestModularSkills(unittest.TestCase):
         self.assertEqual(STACK_PRESETS["node"], STACK_PRESETS["typescript"])
         self.assertEqual(
             STACK_PRESETS["node"],
-            ["psl-stack-typescript", "psl-test-node"],
+            ["agyis-stack-typescript", "agyis-test-node"],
         )
 
     def test_language_runtime_presets_contract(self) -> None:
-        """LANGUAGE_RUNTIME_PRESETS contains decoupled runtimes with zero psl-stack-backend."""
+        """LANGUAGE_RUNTIME_PRESETS contains decoupled runtimes with zero agyis-stack-backend."""
         expected_keys = {
             "typescript",
             "node",
@@ -623,37 +625,37 @@ class TestModularSkills(unittest.TestCase):
         self.assertEqual(set(LANGUAGE_RUNTIME_PRESETS.keys()), expected_keys)
         for lang, skills in LANGUAGE_RUNTIME_PRESETS.items():
             self.assertNotIn(
-                "psl-stack-backend",
+                "agyis-stack-backend",
                 skills,
-                f"psl-stack-backend must not be in default language preset for {lang}",
+                f"agyis-stack-backend must not be in default language preset for {lang}",
             )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["typescript"],
-            ["psl-stack-typescript", "psl-test-node"],
+            ["agyis-stack-typescript", "agyis-test-node"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["node"],
-            ["psl-stack-typescript", "psl-test-node"],
+            ["agyis-stack-typescript", "agyis-test-node"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["javascript"],
-            ["psl-stack-typescript", "psl-test-node"],
+            ["agyis-stack-typescript", "agyis-test-node"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["python"],
-            ["psl-stack-python", "psl-test-python"],
+            ["agyis-stack-python", "agyis-test-python"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["go"],
-            ["psl-test-go"],
+            ["agyis-test-go"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["rust"],
-            ["psl-test-cargo", "psl-stack-systems", "psl-stack-shell"],
+            ["agyis-test-cargo", "agyis-stack-systems", "agyis-stack-shell"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["shell"],
-            ["psl-stack-shell"],
+            ["agyis-stack-shell"],
         )
 
     def test_architectural_role_presets_contract(self) -> None:
@@ -679,12 +681,12 @@ class TestModularSkills(unittest.TestCase):
         # Composite role synthesizes backend persistence and db ops
         self.assertEqual(
             ARCHITECTURAL_ROLE_PRESETS["fullstack"],
-            ["psl-stack-backend", "db-ops"],
+            ["agyis-stack-backend", "db-ops"],
         )
         # Backend role
         self.assertEqual(
             ARCHITECTURAL_ROLE_PRESETS["backend"],
-            ["psl-stack-backend", "db-ops"],
+            ["agyis-stack-backend", "db-ops"],
         )
         # Frontend role
         self.assertEqual(
@@ -720,9 +722,9 @@ class TestModularSkills(unittest.TestCase):
                 dest = self.isolated_path / f"role_{role}"
                 synced = sync_skills(target_dir=dest, stack="python", role=role)
                 self.assertEqual(len(synced), 2)
-                self.assertTrue((dest / "psl-stack-python" / "SKILL.md").exists())
-                self.assertTrue((dest / "psl-test-python" / "SKILL.md").exists())
-                self.assertFalse((dest / "psl-stack-backend").exists())
+                self.assertTrue((dest / "agyis-stack-python" / "SKILL.md").exists())
+                self.assertTrue((dest / "agyis-test-python" / "SKILL.md").exists())
+                self.assertFalse((dest / "agyis-stack-backend").exists())
 
     def test_composite_role_fullstack_provisioning(self) -> None:
         """Composite role 'fullstack' provisions backend and db-ops skills alongside stack skills."""
@@ -730,9 +732,9 @@ class TestModularSkills(unittest.TestCase):
         self.assertEqual(
             resolved,
             [
-                "psl-stack-typescript",
-                "psl-test-node",
-                "psl-stack-backend",
+                "agyis-stack-typescript",
+                "agyis-test-node",
+                "agyis-stack-backend",
                 "db-ops",
             ],
         )
@@ -740,9 +742,9 @@ class TestModularSkills(unittest.TestCase):
         synced = sync_skills(target_dir=dest, stack="typescript", role="fullstack")
         # In-tree skills available in harness/skills/ are synced to workspace
         self.assertEqual(len(synced), 4)
-        self.assertTrue((dest / "psl-stack-typescript" / "SKILL.md").exists())
-        self.assertTrue((dest / "psl-test-node" / "SKILL.md").exists())
-        self.assertTrue((dest / "psl-stack-backend" / "SKILL.md").exists())
+        self.assertTrue((dest / "agyis-stack-typescript" / "SKILL.md").exists())
+        self.assertTrue((dest / "agyis-test-node" / "SKILL.md").exists())
+        self.assertTrue((dest / "agyis-stack-backend" / "SKILL.md").exists())
         self.assertTrue((dest / "db-ops" / "SKILL.md").exists())
 
     def test_detect_workspace_role_heuristics(self) -> None:
@@ -948,11 +950,11 @@ class TestModularSkills(unittest.TestCase):
         """resolve_skills_to_sync accepts comma-separated stacks and deduplicates output."""
         skills = resolve_skills_to_sync(stack="typescript,rust")
         self.assertIsNotNone(skills)
-        self.assertIn("psl-stack-typescript", skills)
-        self.assertIn("psl-test-node", skills)
-        self.assertIn("psl-test-cargo", skills)
-        self.assertIn("psl-stack-systems", skills)
-        self.assertIn("psl-stack-shell", skills)
+        self.assertIn("agyis-stack-typescript", skills)
+        self.assertIn("agyis-test-node", skills)
+        self.assertIn("agyis-test-cargo", skills)
+        self.assertIn("agyis-stack-systems", skills)
+        self.assertIn("agyis-stack-shell", skills)
 
     def test_resolve_skills_to_sync_auto_polyglot(self) -> None:
         """resolve_skills_to_sync with stack='auto' detects all stacks in non-monorepo polyglot."""
@@ -965,8 +967,8 @@ class TestModularSkills(unittest.TestCase):
 
         skills = resolve_skills_to_sync(stack="auto", workspace_root=ws)
         self.assertIsNotNone(skills)
-        self.assertIn("psl-stack-typescript", skills)
-        self.assertIn("psl-test-cargo", skills)
+        self.assertIn("agyis-stack-typescript", skills)
+        self.assertIn("agyis-test-cargo", skills)
 
 
 class TestPruneDuplicateSkills(unittest.TestCase):

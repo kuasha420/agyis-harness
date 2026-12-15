@@ -65,7 +65,7 @@ class TestOnboardSkillsAndCaches(unittest.TestCase):
         skills_dir = target / ".agents" / "skills"
         self.assertTrue((skills_dir / "git-worktree-ops").exists())
         self.assertTrue((skills_dir / "telemetry-sync").exists())
-        self.assertFalse((skills_dir / "psl-stack-python").exists())
+        self.assertFalse((skills_dir / "agyis-stack-python").exists())
 
     def test_onboard_explicit_skills_comma_string(self):
         """Verifies explicit skills as comma-separated string."""
@@ -165,7 +165,7 @@ class TestOnboardSkillsAndCaches(unittest.TestCase):
         self._init_git_repo(target)
 
         fake_cfg = self.ws / "fake_cfg"
-        plugin_skill_dir = fake_cfg / "plugins" / "psl-agy-harness" / "skills" / "psl-stack-python"
+        plugin_skill_dir = fake_cfg / "plugins" / "psl-agy-harness" / "skills" / "agyis-stack-python"
         plugin_skill_dir.mkdir(parents=True)
         (plugin_skill_dir / "SKILL.md").write_text("# Plugin Skill\n", encoding="utf-8")
 
@@ -180,8 +180,8 @@ class TestOnboardSkillsAndCaches(unittest.TestCase):
             code = cmd_onboard(target, lang="python", config_dir=fake_cfg)
         self.assertEqual(code, 0)
 
-        # psl-stack-python should have been deduplicated against plugin
-        self.assertFalse((target / ".agents" / "skills" / "psl-stack-python").exists())
+        # agyis-stack-python should have been deduplicated against plugin
+        self.assertFalse((target / ".agents" / "skills" / "agyis-stack-python").exists())
         # custom-mesh-op must be preserved
         self.assertTrue(custom_skill.exists())
 

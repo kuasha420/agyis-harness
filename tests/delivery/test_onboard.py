@@ -145,9 +145,9 @@ class TestOnboardCommand(unittest.TestCase):
 
         # Verify skills provisioned
         skills_dir = target / ".agents" / "skills"
-        self.assertTrue((skills_dir / "psl-stack-python").exists())
-        self.assertTrue((skills_dir / "psl-test-python").exists())
-        self.assertTrue((skills_dir / "psl-stack-backend").exists())
+        self.assertTrue((skills_dir / "agyis-stack-python").exists())
+        self.assertTrue((skills_dir / "agyis-test-python").exists())
+        self.assertTrue((skills_dir / "agyis-stack-backend").exists())
         self.assertTrue((skills_dir / "db-ops").exists())
 
         # Verify zero git pollution
@@ -176,9 +176,9 @@ class TestOnboardCommand(unittest.TestCase):
 
         # Skills should be installed in subproject directory
         sub_skills = sub / ".agents" / "skills"
-        self.assertTrue((sub_skills / "psl-stack-typescript").exists())
-        self.assertTrue((sub_skills / "psl-test-node").exists())
-        self.assertFalse((sub_skills / "psl-stack-backend").exists())
+        self.assertTrue((sub_skills / "agyis-stack-typescript").exists())
+        self.assertTrue((sub_skills / "agyis-test-node").exists())
+        self.assertFalse((sub_skills / "agyis-stack-backend").exists())
 
     def test_onboard_polyglot_comma_separated_lang(self):
         """Verifies onboarding with comma-separated --lang provisions skills for all stacks."""
@@ -200,8 +200,8 @@ class TestOnboardCommand(unittest.TestCase):
         self.assertEqual(code, 0)
 
         skills_dir = target / ".agents" / "skills"
-        self.assertTrue((skills_dir / "psl-stack-typescript").exists())
-        self.assertTrue((skills_dir / "psl-test-cargo").exists())
+        self.assertTrue((skills_dir / "agyis-stack-typescript").exists())
+        self.assertTrue((skills_dir / "agyis-test-cargo").exists())
         self.assertTrue((skills_dir / "display-ops").exists())
 
 

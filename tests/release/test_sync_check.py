@@ -18,6 +18,7 @@ from harness.release.sync_check import (
     format_sync_check_report,
     run_sync_check,
 )
+from harness.release.sync_check_site import classify_skill_category
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -312,6 +313,25 @@ class TestSyncCheckUplift(unittest.TestCase):
         self.assertTrue(verify_wf.is_file())
         self.assertIn("uses: ./.github/workflows/_verify.yml", ci_wf.read_text(encoding="utf-8"))
         self.assertIn("uses: ./.github/workflows/_verify.yml", release_wf.read_text(encoding="utf-8"))
+
+    def test_classify_skill_category_covers_all_skill_taxonomy_branches(self) -> None:
+        expected = {
+            "agyis-stack-python": "stack",
+            "agyis-stack-backend": "stack",
+            "agyis-test-python": "testing",
+            "agyis-test-harmonize": "testing",
+            "re-ops": "re",
+            "telemetry-sync": "telemetry",
+            "agyis-audit-toolkit": "telemetry",
+            "remote-ops": "ops",
+            "sec-forensics": "ops",
+            "agyis-harmonize": "workflow",
+            "demo-skill": "workflow",
+            "psl-audit-toolkit": "workflow",
+        }
+        for skill_name, category in expected.items():
+            with self.subTest(skill=skill_name):
+                self.assertEqual(classify_skill_category(skill_name), category)
 
 
 if __name__ == "__main__":

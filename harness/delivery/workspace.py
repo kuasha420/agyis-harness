@@ -57,17 +57,17 @@ _ALL_WORKSPACE_SKILLS: List[str] = _dedup_skills(
         for s in group_skills
     ]
     + [
-        "psl-stack-backend",
+        "agyis-stack-backend",
         "db-ops",
-        "psl-test-harmonize",
-        "psl-audit-toolkit",
+        "agyis-test-harmonize",
+        "agyis-audit-toolkit",
         "re-ops",
     ]
 )
 
 STACK_SKILL_PRESETS: Dict[str, List[str]] = {
     **STACK_PRESETS,
-    "audit": ["psl-audit-toolkit"],
+    "audit": ["agyis-audit-toolkit"],
     "all": list(_ALL_WORKSPACE_SKILLS),
 }
 
@@ -116,7 +116,7 @@ def resolve_skills_for_workspace(
 
     for tok in tokens:
         if tok == "audit":
-            resolved.append("psl-audit-toolkit")
+            resolved.append("agyis-audit-toolkit")
         elif tok == "all":
             resolved.extend(_ALL_WORKSPACE_SKILLS)
         elif tok == "generic":
@@ -185,12 +185,12 @@ def _detect_legacy_notice(ws: Path) -> Optional[str]:
     """Detects legacy .agent/ or workflows/ directories in the workspace."""
     if (ws / ".agent").exists() and (ws / ".agent").is_dir():
         return (
-            "Legacy '.agent/' directory detected. Run the /psl-harmonize skill "
+            "Legacy '.agent/' directory detected. Run the /agyis-harmonize skill "
             "to migrate legacy agents, workflows, and rules to modern '.agents/' structure."
         )
     if (ws / "workflows").exists() or (ws / ".agent" / "workflows").exists():
         return (
-            "Legacy workflow files detected. Run the /psl-harmonize skill "
+            "Legacy workflow files detected. Run the /agyis-harmonize skill "
             "to migrate legacy workflows to modular skills."
         )
     return None

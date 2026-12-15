@@ -198,6 +198,22 @@ def enforce_single_source_agents_impl(
     return removed
 
 
+LEGACY_RENAMED_SKILL_MAP: Dict[str, str] = {
+    "psl-audit-toolkit": "agyis-audit-toolkit",
+    "psl-harmonize": "agyis-harmonize",
+    "psl-stack-backend": "agyis-stack-backend",
+    "psl-stack-python": "agyis-stack-python",
+    "psl-stack-shell": "agyis-stack-shell",
+    "psl-stack-systems": "agyis-stack-systems",
+    "psl-stack-typescript": "agyis-stack-typescript",
+    "psl-test-cargo": "agyis-test-cargo",
+    "psl-test-go": "agyis-test-go",
+    "psl-test-harmonize": "agyis-test-harmonize",
+    "psl-test-node": "agyis-test-node",
+    "psl-test-python": "agyis-test-python",
+}
+
+
 def get_plugin_provided_skills(
     config_dir: Path | str,
     plugin_skills_dir: Optional[Path | str] = None,
@@ -245,6 +261,11 @@ def enforce_single_source_skills(
     removed: List[str] = []
 
     plugin_skill_names = get_plugin_provided_skills(cfg, plugin_skills_dir=plugin_skills_dir)
+    legacy_prunable: Set[str] = {
+        old_name
+        for old_name, new_name in LEGACY_RENAMED_SKILL_MAP.items()
+        if new_name in plugin_skill_names
+    }
 
     standalone_skills_dir = cfg / "skills"
     standalone_skill_names: Set[str] = set()
@@ -278,9 +299,9 @@ def enforce_single_source_skills(
             except (ValueError, OSError):
                 pass
 
-        for sname in plugin_skill_names:
+        for sname in sorted(plugin_skill_names | legacy_prunable):
             dup_dir = cand_dir / sname
-            if dup_dir.exists():
+            if dup_dir.exists() or dup_dir.is_symlink():
                 if not dry_run:
                     try:
                         if dup_dir.is_symlink():
@@ -297,11 +318,11 @@ def enforce_single_source_skills(
         if not is_harness_workspace(ws_root):
             ws_skills = ws_root / ".agents" / "skills"
             if ws_skills.is_dir():
-                global_skill_names = plugin_skill_names | standalone_skill_names
+                global_skill_names = plugin_skill_names | standalone_skill_names | legacy_prunable
                 for sname in sorted(global_skill_names):
                     dup_ws_dir = ws_skills / sname
                     if dup_ws_dir.exists() or dup_ws_dir.is_symlink():
-                        if not dup_ws_dir.is_symlink():
+                        if not dup_ws_dir.is_symlink() and sname not in legacy_prunable:
                             standalone_cand = standalone_skills_dir / sname
                             try:
                                 if standalone_cand.is_symlink() and standalone_cand.resolve() == dup_ws_dir.resolve():

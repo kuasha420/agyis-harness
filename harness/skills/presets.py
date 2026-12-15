@@ -13,51 +13,51 @@ from typing import Dict, List
 
 LANGUAGE_RUNTIME_PRESETS: Dict[str, List[str]] = {
     "typescript": [
-        "psl-stack-typescript",
-        "psl-test-node",
+        "agyis-stack-typescript",
+        "agyis-test-node",
     ],
     "node": [
-        "psl-stack-typescript",
-        "psl-test-node",
+        "agyis-stack-typescript",
+        "agyis-test-node",
     ],
     "javascript": [
-        "psl-stack-typescript",
-        "psl-test-node",
+        "agyis-stack-typescript",
+        "agyis-test-node",
     ],
     "python": [
-        "psl-stack-python",
-        "psl-test-python",
+        "agyis-stack-python",
+        "agyis-test-python",
     ],
     "rust": [
-        "psl-test-cargo",
-        "psl-stack-systems",
-        "psl-stack-shell",
+        "agyis-test-cargo",
+        "agyis-stack-systems",
+        "agyis-stack-shell",
     ],
     "cargo": [
-        "psl-test-cargo",
-        "psl-stack-systems",
-        "psl-stack-shell",
+        "agyis-test-cargo",
+        "agyis-stack-systems",
+        "agyis-stack-shell",
     ],
     "go": [
-        "psl-test-go",
+        "agyis-test-go",
     ],
     "systems": [
-        "psl-stack-systems",
-        "psl-stack-shell",
+        "agyis-stack-systems",
+        "agyis-stack-shell",
     ],
     "shell": [
-        "psl-stack-shell",
+        "agyis-stack-shell",
     ],
 }
 
 ARCHITECTURAL_ROLE_PRESETS: Dict[str, List[str]] = {
     "backend": [
-        "psl-stack-backend",
+        "agyis-stack-backend",
         "db-ops",
     ],
     "frontend": [],
     "fullstack": [
-        "psl-stack-backend",
+        "agyis-stack-backend",
         "db-ops",
     ],
     "mobile": [],
@@ -89,32 +89,32 @@ ARCHITECTURAL_ROLE_PRESETS: Dict[str, List[str]] = {
 STACK_PRESETS: Dict[str, List[str]] = {
     **LANGUAGE_RUNTIME_PRESETS,
     "backend": [
-        "psl-stack-backend",
+        "agyis-stack-backend",
         "db-ops",
     ],
 }
 
 GROUP_PRESETS: Dict[str, List[str]] = {
     "stack": [
-        "psl-stack-python",
-        "psl-stack-typescript",
-        "psl-stack-shell",
-        "psl-stack-systems",
-        "psl-stack-backend",
+        "agyis-stack-python",
+        "agyis-stack-typescript",
+        "agyis-stack-shell",
+        "agyis-stack-systems",
+        "agyis-stack-backend",
     ],
     "testing": [
-        "psl-test-python",
-        "psl-test-node",
-        "psl-test-cargo",
-        "psl-test-go",
-        "psl-test-harmonize",
+        "agyis-test-python",
+        "agyis-test-node",
+        "agyis-test-cargo",
+        "agyis-test-go",
+        "agyis-test-harmonize",
     ],
     "runners": [
-        "psl-test-python",
-        "psl-test-node",
-        "psl-test-cargo",
-        "psl-test-go",
-        "psl-test-harmonize",
+        "agyis-test-python",
+        "agyis-test-node",
+        "agyis-test-cargo",
+        "agyis-test-go",
+        "agyis-test-harmonize",
     ],
     "ops": [
         "storage-ops",
@@ -146,8 +146,8 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "subagent-router",
         "milestone-handoff",
         "code-review",
-        "psl-audit-toolkit",
-        "psl-harmonize",
+        "agyis-audit-toolkit",
+        "agyis-harmonize",
         "summarize",
         "crosstalk",
         "onboard",
