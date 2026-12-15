@@ -439,6 +439,37 @@ def resolve_session_model_and_tokens(
     )
 
 
+def is_corrupted_parent(
+    cur: sqlite3.Cursor,
+    session_id: str,
+    existing_parent: Optional[str],
+    max_hops: int = 16,
+) -> bool:
+    """Returns True if existing_parent is blank, self-referential, or part of a cycle containing session_id."""
+    if existing_parent is None:
+        return False
+    curr = str(existing_parent).strip()
+    if not curr or curr == session_id:
+        return True
+    seen: set[str] = set()
+    for _ in range(max_hops):
+        if curr == session_id:
+            return True
+        if curr in seen:
+            return False
+        seen.add(curr)  # agyis: no-mutant equivalent cycle short-circuit (returns False at max_hops anyway)
+        row = cur.execute(
+            "SELECT parent_conversation_id FROM sessions WHERE session_id = ?",
+            (curr,),
+        ).fetchone()
+        if not row or not row[0]:
+            return False
+        curr = str(row[0]).strip()
+        if not curr:
+            return False
+    return False
+
+
 def update_richer_existing_metadata(
     cur: sqlite3.Cursor,
     conn: sqlite3.Connection,
@@ -459,9 +490,35 @@ def update_richer_existing_metadata(
         (s_id,),
     )
     ex_m, ex_s, ex_mod, ex_sl, ex_dn, ex_mc, ex_in, ex_ca, ex_ou, ex_th, ex_pk, ex_parent, ex_sub, ex_depth = cur.fetchone()
-    inc_parent = s_row.get("parent_conversation_id")
+    raw_inc_parent = s_row.get("parent_conversation_id")
+    inc_parent = str(raw_inc_parent).strip() if raw_inc_parent is not None and str(raw_inc_parent).strip() else None
+    if inc_parent == s_id:
+        inc_parent = None
     inc_sub = int(s_row.get("is_subagent") or 0)
     inc_depth = int(s_row.get("nesting_depth") or 0)
+    locally_invalid = ex_parent is not None and str(ex_parent).strip() in ("", s_id)
+    parent_corrupted = locally_invalid or is_corrupted_parent(cur, s_id, ex_parent)
+    can_repair_parent = locally_invalid or (
+        parent_corrupted and inc_parent is not None and not is_corrupted_parent(cur, s_id, inc_parent)
+    )
+    if can_repair_parent:
+        next_parent = inc_parent
+        next_sub = inc_sub
+        next_depth = inc_depth
+        lineage_changed = (
+            (ex_parent != next_parent)
+            or (int(ex_sub or 0) != next_sub)
+            or (int(ex_depth or 0) != next_depth)
+        )
+    else:
+        next_parent = ex_parent if ex_parent is not None else inc_parent
+        next_sub = max(int(ex_sub or 0), inc_sub)
+        next_depth = max(int(ex_depth or 0), inc_depth)
+        lineage_changed = (
+            (ex_parent is None and inc_parent is not None)
+            or (inc_sub > int(ex_sub or 0))
+            or (inc_depth > int(ex_depth or 0))
+        )
     meta_changed = (
         (ex_m is None and s_row.get("origin_machine") is not None)
         or (ex_s is None and s_row.get("client_surface") is not None)
@@ -469,9 +526,7 @@ def update_richer_existing_metadata(
         or (ex_sl is None and s_row.get("model_slug") is not None)
         or (ex_dn is None and s_row.get("model_display_name") is not None)
         or (ex_mc is None and s_row.get("max_context_tokens") is not None)
-        or (ex_parent is None and inc_parent is not None)
-        or (inc_sub > int(ex_sub or 0))
-        or (inc_depth > int(ex_depth or 0))
+        or lineage_changed
         or any(
             inc_v is not None and (ex_v is None or inc_v > ex_v)
             for ex_v, inc_v in (
@@ -493,9 +548,9 @@ def update_richer_existing_metadata(
             model_slug = COALESCE(model_slug, ?),
             model_display_name = COALESCE(model_display_name, ?),
             max_context_tokens = COALESCE(max_context_tokens, ?),
-            parent_conversation_id = COALESCE(parent_conversation_id, ?),
-            is_subagent = MAX(COALESCE(is_subagent, 0), COALESCE(?, 0)),
-            nesting_depth = MAX(COALESCE(nesting_depth, 0), COALESCE(?, 0)),
+            parent_conversation_id = ?,
+            is_subagent = ?,
+            nesting_depth = ?,
             total_input_tokens = CASE
                 WHEN ? IS NOT NULL AND (total_input_tokens IS NULL OR ? > total_input_tokens)
                 THEN ? ELSE total_input_tokens END,
@@ -521,9 +576,9 @@ def update_richer_existing_metadata(
             s_row.get("model_slug"),
             s_row.get("model_display_name"),
             s_row.get("max_context_tokens"),
-            inc_parent,
-            inc_sub,
-            inc_depth,
+            next_parent,
+            next_sub,
+            next_depth,
             s_row.get("total_input_tokens"), s_row.get("total_input_tokens"), s_row.get("total_input_tokens"),
             s_row.get("total_cache_read_tokens"), s_row.get("total_cache_read_tokens"), s_row.get("total_cache_read_tokens"),
             s_row.get("total_output_tokens"), s_row.get("total_output_tokens"), s_row.get("total_output_tokens"),

@@ -371,6 +371,43 @@ class TestLivenessSwarmPaneAndTransport(unittest.TestCase):
                     self.assertIn("root-", res["parent_conversation_id"])
                     self.assertTrue(res["live_rpc_enriched"])
 
+    def test_query_single_summaries_db_returns_normalized_rows(self) -> None:
+        import sqlite3
+        from harness.crosstalk.crosstalk_db import _query_single_summaries_db
+
+        with tempfile.TemporaryDirectory() as td:
+            app_root = Path(td)
+            db_path = app_root / "conversation_summaries.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "CREATE TABLE conversation_summaries ("
+                "conversation_id TEXT PRIMARY KEY, title TEXT, preview TEXT, step_count INTEGER, "
+                "last_modified_time TEXT, workspace_uris TEXT, parent_conversation_id TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO conversation_summaries VALUES "
+                "('cid-sum-1', 'Summary Title', 'Preview body', 4, '2026-12-15T12:00:00Z', 'file:///repo', '')"
+            )
+            conn.commit()
+            conn.close()
+
+            rows = _query_single_summaries_db(
+                db_path,
+                app_root,
+                "desktop",
+                query=None,
+                project_id=None,
+                norm_ws_uri=None,
+                parent_conversation_id=None,
+                include_children=True,
+                limit=10,
+                timeout=0.5,
+            )
+            self.assertIsInstance(rows, list)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["conversation_id"], "cid-sum-1")
+            self.assertEqual(rows[0]["title"], "Summary Title")
+
 
 if __name__ == "__main__":
     unittest.main()

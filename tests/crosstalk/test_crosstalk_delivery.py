@@ -40,6 +40,8 @@ from harness.crosstalk import (
     steer_conversation,
     validate_crosstalk_guards,
 )
+from harness.crosstalk.crosstalk_db import _query_single_summaries_db
+from harness.crosstalk.crosstalk_summaries import load_parents_map
 from harness.delivery import (
     GIT_EXCLUDE_PATTERNS,
     configure_git_exclude,
@@ -942,6 +944,52 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
         self.assertTrue(steer_explicit["success"])
         self.assertEqual(steer_explicit["role_hint"], "reviewer")
         self.assertEqual(self.ls_state.ls_messages[-1]["items"][0]["text"], "[AGYIS-ROLE: reviewer] Review diff")
+
+    def test_load_parents_map_and_query_single_summaries_db(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            app_root = Path(td)
+            db_path = app_root / "conversation_summaries.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "CREATE TABLE conversation_summaries ("
+                "conversation_id TEXT PRIMARY KEY, title TEXT, preview TEXT, step_count INTEGER, "
+                "last_modified_time TEXT, workspace_uris TEXT, parent_conversation_id TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO conversation_summaries VALUES "
+                "('child-cid-1', 'Child', 'Work', 3, '2026-12-15T12:00:00Z', 'file:///repo', '')"
+            )
+            self.assertEqual(load_parents_map(conn, {"conversation_summaries"}), {})
+            self.assertIsInstance(load_parents_map(conn, {"conversation_summaries"}), dict)
+
+            conn.execute("CREATE TABLE conversation_parents (conversation_id TEXT PRIMARY KEY, parent_id TEXT)")
+            conn.execute("INSERT INTO conversation_parents VALUES ('child-cid-1', 'parent-cid-0')")
+            conn.commit()
+            parents = load_parents_map(conn, {"conversation_summaries", "conversation_parents"})
+            self.assertEqual(parents, {"child-cid-1": "parent-cid-0"})
+            self.assertEqual(parents.get("child-cid-1"), "parent-cid-0")
+            conn.close()
+
+            # Missing parent_id column in conversation_parents must safely return {} without OperationalError
+            bad_conn = sqlite3.connect(":memory:")
+            bad_conn.execute("CREATE TABLE conversation_parents (conversation_id TEXT PRIMARY KEY)")
+            self.assertEqual(load_parents_map(bad_conn, {"conversation_parents"}), {})
+            bad_conn.close()
+
+            rows = _query_single_summaries_db(
+                db_path,
+                app_root,
+                "desktop",
+                query=None,
+                project_id=None,
+                norm_ws_uri=None,
+                parent_conversation_id="parent-cid-0",
+                include_children=True,
+                limit=10,
+                timeout=0.5,
+            )
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["parent_conversation_id"], "parent-cid-0")
 
 
 if __name__ == "__main__":

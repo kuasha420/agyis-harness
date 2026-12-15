@@ -333,6 +333,25 @@ class TestTrajectorySSOT(unittest.TestCase):
         self.assertEqual(metrics.turn0_prompt, "[Message] Implement feature X")
         self.assertEqual(metrics.latest_user_prompt, "[Message] Implement feature X")
 
+    def test_parse_step_json_dict_and_workspace_matches_text(self) -> None:
+        """_parse_step_json_dict returns {} on non-strings; _first_positive_int skips <=0; workspace_matches_text handles empty/matching text."""
+        from harness.trajectory.sqlite_step_parser import _first_positive_int, _parse_step_json_dict
+        from harness.trajectory.workspace_cid import workspace_matches_text
+
+        self.assertEqual(_parse_step_json_dict(None), {})
+        self.assertIsInstance(_parse_step_json_dict(None), dict)
+        self.assertEqual(_parse_step_json_dict(42), {})
+        self.assertEqual(_parse_step_json_dict("{invalid"), {})
+        self.assertEqual(_parse_step_json_dict("[1, 2]"), {})
+        self.assertEqual(_parse_step_json_dict('{"step_type": 14}'), {"step_type": 14})
+
+        self.assertEqual(_first_positive_int({"a": 0, "b": 5}, ("a", "b")), 5)
+        self.assertEqual(_first_positive_int({"a": -3, "b": 0}, ("a", "b")), 0)
+
+        self.assertIs(workspace_matches_text("", "/tmp/ws", "file:///tmp/ws"), False)
+        self.assertIs(workspace_matches_text("other", "/tmp/ws", "file:///tmp/ws"), False)
+        self.assertIs(workspace_matches_text("path=/tmp/ws", "/tmp/ws", "file:///tmp/ws"), True)
+
 
 if __name__ == "__main__":
     unittest.main()

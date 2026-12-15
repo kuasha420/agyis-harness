@@ -21,6 +21,7 @@ from harness.telemetry.extractor_steps import (
     _extract_step_usage_and_model,
     _project_transcript_step,
     extract_tool_call_from_step,
+    is_corrupted_parent,
     read_projected_steps,
     resolve_session_model_and_tokens,
     update_richer_existing_metadata,
@@ -272,28 +273,38 @@ def _apply_existing_session_merge(
     s_id: str,
     s_row: Dict[str, Any],
     commit: bool,
-) -> bool:
-    """Checks existing session row; returns True if an early-exit metadata-only update was performed."""
+) -> Tuple[bool, bool]:
+    """Checks existing session row; returns (early_exit, overwrite_lineage)."""
     cur.execute(
         "SELECT remote_synced_at, origin_developer, total_steps, source_kind, "
-        "transcript_path, file_size_bytes, end_time, tool_call_count, local_dirty "
+        "transcript_path, file_size_bytes, end_time, tool_call_count, local_dirty, "
+        "parent_conversation_id "
         "FROM sessions WHERE session_id = ?",
         (s_id,),
     )
     existing = cur.fetchone()
     if not existing:
-        return False
+        return False, False
 
     (
         existing_synced_at, existing_origin, existing_steps, existing_sk,
         existing_tp, existing_file_size, existing_end_time,
-        existing_tool_calls, existing_local_dirty,
+        existing_tool_calls, existing_local_dirty, existing_parent,
     ) = existing
     existing_rank = _infer_source_kind_rank(existing_sk, existing_tp)
     incoming_rank = _infer_source_kind_rank(s_row.get("source_kind"), s_row.get("transcript_path"))
     if incoming_rank < existing_rank:
         update_richer_existing_metadata(cur, conn, s_id, s_row, commit)
-        return True
+        return True, False
+
+    raw_inc_parent = s_row.get("parent_conversation_id")
+    inc_parent = str(raw_inc_parent).strip() if raw_inc_parent is not None and str(raw_inc_parent).strip() else None
+    if inc_parent == s_id:
+        inc_parent = None
+    s_row["parent_conversation_id"] = inc_parent
+
+    parent_corrupted = is_corrupted_parent(cur, s_id, existing_parent)
+    overwrite_lineage = parent_corrupted or (inc_parent is not None and inc_parent != existing_parent)
 
     inc_steps = s_row.get("total_steps")
     inc_size = s_row.get("file_size_bytes")
@@ -301,8 +312,10 @@ def _apply_existing_session_merge(
     inc_end_time = s_row.get("end_time")
     norm_existing_end = normalize_utc_iso(existing_end_time) if existing_end_time else None
 
+    lineage_mutated = overwrite_lineage and (existing_parent != inc_parent)
     grew_or_mutated = (
-        (inc_steps is not None and (existing_steps is None or inc_steps > existing_steps))
+        lineage_mutated
+        or (inc_steps is not None and (existing_steps is None or inc_steps > existing_steps))
         or (inc_size is not None and (existing_file_size is None or inc_size > existing_file_size))
         or (inc_tool_calls is not None and (existing_tool_calls is None or inc_tool_calls > existing_tool_calls))
         or (inc_end_time is not None and (norm_existing_end is None or inc_end_time > norm_existing_end))
@@ -319,7 +332,7 @@ def _apply_existing_session_merge(
 
     if existing_origin and existing_origin != "local":
         s_row["origin_developer"] = existing_origin
-    return False
+    return False, overwrite_lineage
 
 
 _SESSION_COLS = (
@@ -366,7 +379,8 @@ def upsert_session_telemetry(
     if not {"local_dirty", "parent_conversation_id", "is_subagent", "nesting_depth"}.issubset(existing_cols):
         ensure_sync_columns(conn)
 
-    if _apply_existing_session_merge(cur, conn, s_id, s_row, commit):
+    early_exit, overwrite_lineage = _apply_existing_session_merge(cur, conn, s_id, s_row, commit)
+    if early_exit:
         return
 
     for tbl in ("tool_calls", "user_interventions", "steps"):
@@ -380,6 +394,8 @@ def upsert_session_telemetry(
                 "model=CASE WHEN excluded.model IS NOT NULL AND excluded.model != 'Unknown' "
                 "THEN excluded.model ELSE COALESCE(sessions.model, excluded.model) END"
             )
+        elif overwrite_lineage and c in ("parent_conversation_id", "is_subagent", "nesting_depth"):
+            update_parts.append(f"{c}=excluded.{c}")
         elif c in _COALESCE_COLS:
             update_parts.append(f"{c}=COALESCE(excluded.{c}, sessions.{c})")
         elif c in _MAX_INT_COLS:
