@@ -46,6 +46,23 @@ def _quote_systemd_token(value: str) -> str:
     return value
 
 
+def _format_systemd_env(key: str, value: str) -> str:
+    """Formats a systemd Environment= directive with specifier escaping and full quoting."""
+    escaped_val = value.replace("%", "%%")
+    return f"Environment={_quote_systemd_token(f'{key}={escaped_val}')}"
+
+
+def _resolve_daemon_telemetry_db_path() -> Path:
+    """Resolves the persistent daemon telemetry DB path without transient state-dir leakage."""
+    explicit_db = os.environ.get("AGYIS_TELEMETRY_DB", "").strip()
+    if explicit_db:
+        return Path(explicit_db).expanduser().resolve()
+    explicit_data_dir = os.environ.get("AGYIS_DATA_DIR", "").strip()
+    if explicit_data_dir:
+        return Path(explicit_data_dir).expanduser().resolve() / "telemetry.db"
+    return (Path.home() / ".local" / "share" / "agyis" / "telemetry.db").resolve()
+
+
 def _is_transient_dir(path: Path) -> bool:
     parts = {p.lower() for p in path.parts}
     norm = path.as_posix().lower()
@@ -63,9 +80,28 @@ def generate_systemd_service(
     agyis_bin: Optional[str] = None,
 ) -> str:
     """Generates the systemd user service unit definition for agyis-sync.service."""
+    using_agyis_bin = False
+    if python_bin:
+        exec_cmd = f"{_quote_systemd_token(python_bin)} -m harness.cli sync --watch --interval {interval_sec}"
+    elif agyis_bin:
+        using_agyis_bin = True
+        exec_cmd = f"{_quote_systemd_token(agyis_bin)} sync --watch --interval {interval_sec}"
+    else:
+        discovered_agyis = shutil.which("agyis")
+        if discovered_agyis:
+            using_agyis_bin = True
+            exec_cmd = f"{_quote_systemd_token(discovered_agyis)} sync --watch --interval {interval_sec}"
+        else:
+            py_path = sys.executable or "/usr/bin/python3"
+            exec_cmd = f"{_quote_systemd_token(py_path)} -m harness.cli sync --watch --interval {interval_sec}"
+
     resolved_work_dir: Path
     if working_dir:
         resolved_work_dir = Path(working_dir).resolve()
+    elif using_agyis_bin:
+        # Global agyis launcher probes CWD via _detect_cwd_checkout() and diverts
+        # resolve_db_path() into <repo>/data/telemetry.db; keep WorkingDirectory at HOME.
+        resolved_work_dir = Path.home()
     else:
         # Detect stable repo root without pinning to transient worktrees, plugin dirs, or site-packages
         cand = Path(__file__).resolve().parents[3]
@@ -83,17 +119,11 @@ def generate_systemd_service(
 
     work_dir = _quote_systemd_token(str(resolved_work_dir))
 
-    if python_bin:
-        exec_cmd = f"{_quote_systemd_token(python_bin)} -m harness.cli sync --watch --interval {interval_sec}"
-    elif agyis_bin:
-        exec_cmd = f"{_quote_systemd_token(agyis_bin)} sync --watch --interval {interval_sec}"
-    else:
-        discovered_agyis = shutil.which("agyis")
-        if discovered_agyis:
-            exec_cmd = f"{_quote_systemd_token(discovered_agyis)} sync --watch --interval {interval_sec}"
-        else:
-            py_path = sys.executable or "/usr/bin/python3"
-            exec_cmd = f"{_quote_systemd_token(py_path)} -m harness.cli sync --watch --interval {interval_sec}"
+    env_lines = ["Environment=PYTHONUNBUFFERED=1"]
+    if not working_dir:
+        db_path = _resolve_daemon_telemetry_db_path()
+        env_lines.append(_format_systemd_env("AGYIS_TELEMETRY_DB", str(db_path)))
+    env_block = "\n".join(env_lines)
 
     return f"""[Unit]
 Description=Agyis Telemetry Background Sync Service
@@ -109,7 +139,7 @@ Restart=on-failure
 RestartSec=10s
 MemoryMax=500M
 MemoryHigh=300M
-Environment=PYTHONUNBUFFERED=1
+{env_block}
 
 [Install]
 WantedBy=default.target
