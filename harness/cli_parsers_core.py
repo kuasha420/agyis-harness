@@ -436,6 +436,72 @@ def _register_sync_parser(subparsers: argparse._SubParsersAction) -> None:
     p_sync.add_argument("--since", type=str, default=None, help="Pull telemetry deltas since a specific ISO timestamp watermark")
 
 
+def _register_flags_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'flags' subparser and its subcommands."""
+    p_flags = subparsers.add_parser(
+        "flags",
+        help="Inspect and manage runtime feature flags (channel defaults & overrides)",
+        description="Runtime Feature Flag Registry & Scope-Isolated Override Controller",
+    )
+    p_flags.add_argument("--json", action="store_true", help="Output feature flags in JSON format")
+    p_flags.add_argument(
+        "-w",
+        "--workspace",
+        type=Path,
+        default=None,
+        help="Target workspace directory path for .agyis/config.json resolution",
+    )
+    p_flags.add_argument(
+        "--channel",
+        choices=["auto", "stable", "rc", "dev"],
+        default=None,
+        help="Override release channel for default flag evaluation (auto, stable, rc, dev)",
+    )
+    flags_subs = p_flags.add_subparsers(
+        dest="flags_action",
+        title="actions",
+        description="Feature flag management commands (list, status, enable, disable, reset)",
+    )
+
+    def _add_shared_flags(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Output result in JSON format")
+        sub.add_argument(
+            "-w",
+            "--workspace",
+            type=Path,
+            default=argparse.SUPPRESS,
+            help="Target workspace directory path for .agyis/config.json resolution",
+        )
+        sub.add_argument(
+            "--channel",
+            choices=["auto", "stable", "rc", "dev"],
+            default=argparse.SUPPRESS,
+            help="Override release channel for default flag evaluation",
+        )
+
+    p_flist = flags_subs.add_parser("list", help="List all registered feature flags and effective states")
+    _add_shared_flags(p_flist)
+
+    p_fstatus = flags_subs.add_parser("status", help="Inspect effective state of one or all feature flags")
+    p_fstatus.add_argument("flag", nargs="?", default=None, help="Optional feature flag name to inspect")
+    _add_shared_flags(p_fstatus)
+
+    for action_name, help_txt in (
+        ("enable", "Enable a feature flag in global or workspace config"),
+        ("disable", "Disable a feature flag in global or workspace config"),
+        ("reset", "Remove a feature flag override from global or workspace config"),
+    ):
+        p_mut = flags_subs.add_parser(action_name, help=help_txt)
+        p_mut.add_argument("flag", help="Registered feature flag name")
+        p_mut.add_argument(
+            "--scope",
+            choices=["global", "workspace"],
+            default="global",
+            help="Target config scope for persistence (default: global)",
+        )
+        _add_shared_flags(p_mut)
+
+
 def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
     """Register runtime, telemetry, auth, sync, onboarding, and verification subparsers."""
     _register_doctor_parser(subparsers)
@@ -450,6 +516,7 @@ def register_core_parsers(subparsers: argparse._SubParsersAction) -> None:
     _register_remote_parser(subparsers)
     _register_auth_parser(subparsers)
     _register_sync_parser(subparsers)
+    _register_flags_parser(subparsers)
     register_init_parser(subparsers, ROLE_CHOICES)
     register_harmonize_parser(subparsers, ROLE_CHOICES)
     register_onboard_parser(subparsers, ROLE_CHOICES)

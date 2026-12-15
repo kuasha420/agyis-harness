@@ -478,7 +478,7 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
       <div class="container">
         <div class="section-header">
           <h2>One CLI for diagnostics, routing, and cleanroom audits</h2>
-          <p>The unified <code>agyis</code> binary exposes 29 logical top-level subcommands (29 registered subparsers), including <code>agyis summarize</code>, <code>agyis crosstalk</code>, 15 <code>agyis re</code> subcommands, <code>agyis project</code> registry management, unified <code>agyis release</code> automation, automatic <code>.venv/bin/python</code> promotion, and structured JSON output.</p>
+          <p>The unified <code>agyis</code> binary exposes 30 logical top-level subcommands (30 registered subparsers), including <code>agyis flags</code>, <code>agyis summarize</code>, <code>agyis crosstalk</code>, 15 <code>agyis re</code> subcommands, <code>agyis project</code> registry management, unified <code>agyis release</code> automation, automatic <code>.venv/bin/python</code> promotion, and structured JSON output.</p>
         </div>
 
         <div class="cli-explorer" data-tabs="cli-groups">
@@ -558,13 +558,18 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                     </tr>
                     <tr>
                       <td data-label="Command"><code>agyis test [-v|--mutation]</code></td>
-                      <td data-label="Purpose">Execute the full 3,012 hermetic tests suite (169 modules) or scoped <code>--mutation</code> (<code>--staged</code>, <code>--timeout</code>, polyglot Python/Rust/JS sub-packages) and clear <code>code_dirty</code>.</td>
+                      <td data-label="Purpose">Execute the full 3,023 hermetic tests suite (171 modules) or scoped <code>--mutation</code> (<code>--staged</code>, <code>--timeout</code>, polyglot Python/Rust/JS sub-packages) and clear <code>code_dirty</code>.</td>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis test" aria-label="Copy agyis test command">Copy</button></td>
                     </tr>
                     <tr>
                       <td data-label="Command"><code>agyis verify [--spec|--anti-synthetic]</code></td>
                       <td data-label="Purpose">Validate cleanroom specifications in <code>docs/specs/</code>, anti-synthetic test smells (<code>SM001</code>–<code>SM006</code>), and typed <code>rea@6.9.0</code> obligation ledgers.</td>
                       <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis verify --spec" aria-label="Copy agyis verify command">Copy</button></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Command"><code>agyis flags [list|status|enable|disable|reset]</code></td>
+                      <td data-label="Purpose">Inspect and manage channel-gated runtime feature flags (<code>stable</code>/<code>rc</code>/<code>dev</code>) with scope-isolated global and workspace overrides.</td>
+                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis flags list" aria-label="Copy agyis flags list command">Copy</button></td>
                     </tr>
                   </tbody>
                 </table>
@@ -819,8 +824,8 @@ ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
                 </tr>
                 <tr>
                   <td data-label="Metric">Hermetic verification</td>
-                  <td data-label="Observed figure" class="num">3,012 hermetic tests</td>
-                  <td data-label="Scope">169 test modules, 100.0 / 100 AFF score, 19 canonical + 4 swarm tools (max 20), 34 skills, 0 custom .md agents (9 role-pinned playbooks)</td>
+                  <td data-label="Observed figure" class="num">3,023 hermetic tests</td>
+                  <td data-label="Scope">171 test modules, 100.0 / 100 AFF score, 19 canonical + 4 swarm tools (max 20), 34 skills, 0 custom .md agents (9 role-pinned playbooks)</td>
                 </tr>
               </tbody>
             </table>

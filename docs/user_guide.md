@@ -63,13 +63,13 @@ For detailed human workflows, see:
 
 ---
 
-## 4. Consolidated 29-Command CLI Overview
+## 4. Consolidated 30-Command CLI Overview
 
-`agyis` registers **29** logical top-level subcommands (`29` CLI subparsers including `upgrade`, `summarize`, `crosstalk`, `project`, and `release`):
+`agyis` registers **30** logical top-level subcommands (`30` CLI subparsers including `flags`, `upgrade`, `summarize`, `crosstalk`, `project`, and `release`):
 
-| Domain | Top-Level Commands (`29`) | Primary Focus |
+| Domain | Top-Level Commands (`30`) | Primary Focus |
 | :--- | :--- | :--- |
-| **Diagnostics & Testing** | `doctor`, `test`, `status` | Host matrix/`engines`/port audits, hermetic & diff-aware testing, live dashboard |
+| **Diagnostics, Flags & Testing** | `doctor`, `test`, `status`, `flags` | Host matrix/`engines`/port audits, hermetic & diff-aware testing, live dashboard, channel-gated feature flags |
 | **Lifecycle Hooks** | `hook` | Direct protojson execution of lifecycle guards |
 | **Cockpit & Subagent Routing** | `cockpit`, `checkpoint`, `subagents`, `crosstalk`, `summarize` | Flight direction (`A`–`L`), checkpoints, liveness, context gauges, cross-project batons & ranged step summarization |
 | **Workspace & Onboarding** | `init`, `harmonize`, `onboard`, `project`, `clean`, `ext` | Scaffolding, `.agent/` pruning, `projects/*.json` registry, cache/worktree cleanup, `.agents/commands/` |

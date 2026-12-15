@@ -29,6 +29,7 @@ from harness.commands.doctor import DEFAULT_MATRIX, cmd_doctor
 from harness.runtime.doctor import (
     check_duplicate_agents,
     check_duplicate_skills,
+    check_feature_flags,
     check_hooks_health,
     check_node_script_hygiene,
     check_telemetry_daemon,
@@ -37,10 +38,10 @@ from harness.runtime.doctor import (
     find_hermetic_uv_python,
     heal_environment,
     parse_version,
-    print_cli_report,
     run_doctor,
     run_doctor_checks,
 )
+from harness.runtime.doctor_report import print_cli_report
 from harness.runtime.tool_checks import (
     _parse_rea_providers,
     check_cli_binary,
@@ -60,6 +61,18 @@ def _fast_doctor_probes():
         check_database_port_conflicts=MagicMock(return_value={"status": "PASS"}),
         check_duplicate_agents=MagicMock(return_value={"status": "OK"}),
         check_duplicate_skills=MagicMock(return_value={"status": "OK"}),
+        check_feature_flags=MagicMock(
+            return_value={
+                "status": "OK",
+                "channel": "stable",
+                "enabled_count": 0,
+                "total_flags": 5,
+                "unknown_flags": [],
+                "invalid_values": [],
+                "details": "channel=stable | 0/5 enabled",
+                "remediation": None,
+            }
+        ),
         check_hooks_health=MagicMock(return_value={"status": "OK"}),
         check_node_script_hygiene=MagicMock(return_value={"status": "OK"}),
         check_package_engines=MagicMock(return_value={"status": "SKIPPED", "checks": [], "issues": [], "fix_hints": []}),
@@ -1362,6 +1375,96 @@ class TestPslDoctor(unittest.TestCase):
             audit = run_doctor(matrix_path)
             self.assertIn("hooks_health", audit)
             self.assertIn(audit["hooks_health"]["status"], ("OK", "WARNING"))
+
+    def test_check_feature_flags_ok_on_unrelated_keys_and_warning_on_unknown_feature(self):
+        """check_feature_flags returns OK on {'rea': False} and WARNING on unknown 'features' keys."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cfg_dir = root / "cfg"
+            ws_dir = root / "ws"
+            (ws_dir / ".agyis").mkdir(parents=True)
+            ws_cfg = ws_dir / ".agyis" / "config.json"
+            ws_cfg.write_text(json.dumps({"rea": False}), encoding="utf-8")
+
+            clean_env = {
+                k: v for k, v in os.environ.items() if not k.startswith("AGYIS_FEATURE_")
+            }
+            clean_env.update({
+                "AGYIS_CONFIG_DIR": str(cfg_dir),
+                "AGYIS_RELEASE_CHANNEL": "stable",
+                "AGYIS_FEATURES": "",
+            })
+            with patch.dict(os.environ, clean_env, clear=True):
+                ok_res = check_feature_flags(workspace_root=ws_dir)
+                self.assertEqual(ok_res["status"], "OK")
+                self.assertEqual(ok_res["unknown_flags"], [])
+                self.assertEqual(ok_res["invalid_values"], [])
+
+                ws_cfg.write_text(
+                    json.dumps({"rea": False, "features": {"unknown_beta_flag": True}}),
+                    encoding="utf-8",
+                )
+                warn_res = check_feature_flags(workspace_root=ws_dir)
+                self.assertEqual(warn_res["status"], "WARNING")
+                self.assertEqual(warn_res["unknown_flags"][0]["flag"], "unknown_beta_flag")
+
+    def test_run_doctor_feature_flags_warning_and_report_rendering(self):
+        """run_doctor tallies feature_flags WARNING in summary and print_cli_report renders Feature Flags row."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cfg_dir = root / "cfg"
+            ws_dir = root / "ws"
+            (ws_dir / ".agyis").mkdir(parents=True)
+            ws_cfg = ws_dir / ".agyis" / "config.json"
+            ws_cfg.write_text(
+                json.dumps({"rea": False, "features": {"unknown_beta_flag": True}}),
+                encoding="utf-8",
+            )
+            clean_env = {
+                k: v for k, v in os.environ.items() if not k.startswith("AGYIS_FEATURE_")
+            }
+            clean_env.update({
+                "AGYIS_CONFIG_DIR": str(cfg_dir),
+                "AGYIS_RELEASE_CHANNEL": "stable",
+                "AGYIS_FEATURES": "",
+            })
+            with patch.dict(os.environ, clean_env, clear=True), \
+                 _fast_doctor_probes(), \
+                 patch("harness.runtime.doctor.check_feature_flags", wraps=check_feature_flags), \
+                 patch("harness.runtime.doctor.check_tool", return_value={"name": "m", "binary": "m", "status": "OK", "path": "/bin/m", "version": "99.0.0", "min_version": "1.0.0", "is_shim": False, "shim_details": None, "is_collision": False, "collision_details": None, "spec": {}}), \
+                 patch("harness.runtime.doctor.check_cli_binary", return_value={"status": "OK", "collision": False}), \
+                 patch("harness.runtime.doctor.check_stale_psl_shims", return_value={"status": "OK", "stale_shims": [], "count": 0}):
+                doc_audit = run_doctor(DEFAULT_MATRIX, workspace_root=ws_dir, rea=False)
+
+            self.assertEqual(doc_audit["feature_flags"]["status"], "WARNING")
+            self.assertEqual(doc_audit["summary"]["warning"], 1)
+
+            out_buf = io.StringIO()
+            with patch.dict(os.environ, {"NO_COLOR": "1"}, clear=False), contextlib.redirect_stdout(out_buf):
+                print_cli_report(doc_audit)
+            rendered = out_buf.getvalue()
+            self.assertIn("Feature Flags:", rendered)
+            self.assertIn("[WARN]", rendered)
+            self.assertIn("1 unknown", rendered)
+
+            ok_report_audit = {
+                "os_family": "linux",
+                "feature_flags": {
+                    "status": "OK",
+                    "channel": "stable",
+                    "enabled_count": 0,
+                    "total_flags": 5,
+                },
+                "tiers": {},
+                "summary": {"ok": 1, "warning": 0, "outdated": 0, "missing": 0},
+            }
+            ok_buf = io.StringIO()
+            with patch.dict(os.environ, {"NO_COLOR": "1"}, clear=False), contextlib.redirect_stdout(ok_buf):
+                print_cli_report(ok_report_audit)
+            ok_rendered = ok_buf.getvalue()
+            self.assertIn("Feature Flags:", ok_rendered)
+            self.assertIn("[PASS]", ok_rendered)
+            self.assertIn("channel=stable | 0/5 enabled", ok_rendered)
 
 
 if __name__ == "__main__":

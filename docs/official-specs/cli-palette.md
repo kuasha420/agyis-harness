@@ -3,7 +3,7 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Official Specification: Consolidated 29-Command CLI Palette
+# Official Specification: Consolidated 30-Command CLI Palette
 
 **Document**: Canonical CLI Subcommand Palette & Reference Guide  
 **Project**: Agyis Harness for Google Antigravity™ (`agyis-harness`)  
@@ -16,7 +16,7 @@
 
 ## 1. Executive Overview
 
-The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **29 logical top-level subcommands** (`29` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
+The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **30 logical top-level subcommands** (`30` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
 
 > [!NOTE]
 > **CLI Nomenclature**: `agyis` is the canonical executable (`psl` was retired in `v2.0.0-rc0`). Run `agyis doctor --heal` to detect and clean up legacy `~/.local/bin/psl` shims or migrate `~/.config/psl` configuration.
@@ -35,6 +35,7 @@ agyis [-h] [-v]
   ├── remote        Remote agentic execution, SSH multiplexing & cloud/mesh triage (ADR-027)
   ├── auth          Manage GitHub organization authentication for central hub sync
   ├── sync          Bi-directional telemetry sync and native background systemd daemon (ADR-030)
+  ├── flags         Inspect and manage channel-gated runtime feature flags (global/workspace overrides)
   ├── init          Initialize workspace project with stack skills, tagged rules & cleanroom ledgers
   ├── harmonize     Harmonize legacy .agent/ directories and PSL-HARNESS rules into .agents/
   ├── onboard       Unified brownfield workspace onboarding with branch isolation, cache purge & PR delivery
@@ -92,7 +93,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **160** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `169` total, **3,012** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **162** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `171` total, **3,023** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -433,18 +434,26 @@ agyis [-h] [-v]
 * **Syntax**: `agyis summarize [conversation_id] [--cid <id>] [--range <start..end>] [--checkpoint <all|latest|N>] [--format {summary,timeline,brief}] [--max-chars <N>] [--surface {auto,desktop,cli}] [--widget] [--artifact-dir <dir>] [--write] [--redact] [--strict] [--workspace <path>] [--json]`
 * **Purpose**: Ranged streaming checkpoint and step summarizer (`/summarize`, `harness/commands/summarize.py`, `harness/trajectory/checkpoint_summarizer.py`) reading SQLite (`?mode=ro`), `.pb`, or `transcript.jsonl` with selective `transcript_full.jsonl` hydration, optional secret/path redaction, and Desktop `<agent-embed>` vs CLI adaptive output.
 
+### 30. `flags`
+* **Syntax**: `agyis flags [--json] [-w|--workspace <path>] [--channel {auto,stable,rc,dev}] {list,status,enable,disable,reset} [args]`
+* **Purpose**: Runtime feature flag registry and scope-isolated override controller (`harness/commands/flags.py`, `harness/runtime/feature_flags.py`) enforcing deterministic precedence (`AGYIS_FEATURE_<UPPER_NAME>` > `AGYIS_FEATURES` > workspace `.agyis/config.json` > global `~/.config/agyis/config.json` > channel default `stable`/`rc`/`dev`) across post-2.0 RC/experimental tracks (`watchtower_v2`, `opencode_audit_v2_ingestor`, `interactive_cockpit_mcp`, `swarm_task_graphs`, `cron_policy_automation`).
+* **Subcommands**:
+  - `list`: Lists all registered feature flags, effective state, precedence source, stage, channel default, and owner issue (also default action when omitted).
+  - `status [flag]`: Displays effective evaluation for a single flag or all flags plus doctor audit warnings (`unknown_flags` / `invalid_values`).
+  - `enable <flag> [--scope {global,workspace}]` / `disable <flag> [--scope {global,workspace}]` / `reset <flag> [--scope {global,workspace}]`: Atomically persists or removes a single-scope override in `config.json["features"]` while preserving all unrelated keys without cross-scope merging.
+
 ---
 
 ## 3. Verification & Compliance
 To verify the CLI palette programmatically:
 
 ```bash
-# Verify all 29 logical subcommands (29 CLI subparsers) are registered:
+# Verify all 30 logical subcommands (30 CLI subparsers) are registered:
 agyis --help
 # or: python3 -m harness.cli --help
 
 # Verify individual subcommand help dispatch:
-for cmd in doctor hook test audit rules skills agents subagents status remote auth sync init harmonize onboard install uninstall upgrade verify gui release checkpoint cockpit clean project crosstalk summarize re ext; do
+for cmd in doctor hook test audit rules skills agents subagents status remote auth sync flags init harmonize onboard install uninstall upgrade verify gui release checkpoint cockpit clean project crosstalk summarize re ext; do
     agyis "$cmd" --help > /dev/null
 done
 ```

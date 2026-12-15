@@ -214,6 +214,21 @@ def _render_services_and_toolchains(audit: Dict[str, Any]) -> None:
             harness_upd.get("remediation") if hu_kind == "INFO" else None,
         )
 
+    ff_data = audit.get("feature_flags")
+    if ff_data:
+        ff_st = ff_data.get("status")
+        ff_kind = "WARN" if ff_st == "WARNING" else "PASS"
+        ff_detail = str(
+            ff_data.get("details")
+            or f"channel={ff_data.get('channel', 'stable')} | {ff_data.get('enabled_count', 0)}/{ff_data.get('total_flags', 0)} enabled"
+        )
+        _format_status_row(
+            "Feature Flags:",
+            ff_kind,
+            ff_detail,
+            ff_data.get("remediation") if ff_kind == "WARN" else None,
+        )
+
     for line in format_cua_doctor_lines(audit.get("cua_tooling") or {}):
         print(line)
     print(theme.rule())

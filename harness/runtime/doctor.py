@@ -70,6 +70,7 @@ __all__ = [
     "check_database_port_conflicts",
     "check_duplicate_agents",
     "check_duplicate_skills",
+    "check_feature_flags",
     "check_hooks_health",
     "check_node_script_hygiene",
     "check_package_engines",
@@ -89,6 +90,13 @@ __all__ = [
     "run_doctor",
     "run_doctor_checks",
 ]
+
+
+def check_feature_flags(workspace_root: Optional[Path] = None) -> Dict[str, Any]:
+    """Audit global and workspace feature flag overrides for unknown keys or invalid types."""
+    from harness.runtime.feature_flags import audit_feature_flags
+
+    return audit_feature_flags(workspace_root=workspace_root)
 
 
 def check_harness_update() -> Dict[str, Any]:
@@ -296,6 +304,7 @@ def _summarize_subsystem_warnings(
         "node_script_hygiene",
         "database_port_conflicts",
         "cloned_plugins",
+        "feature_flags",
     ):
         if (results.get(key) or {}).get("status") == "WARNING":
             summary["warning"] += 1
@@ -391,6 +400,7 @@ def run_doctor(
     duplicate_skills = check_duplicate_skills(workspace_root=effective_workspace, config_dir=config_dir)
     node_script_hygiene = check_node_script_hygiene(workspace_root=effective_workspace)
     hooks_health = check_hooks_health(hooks_path=hooks_path)
+    feature_flags = check_feature_flags(workspace_root=effective_workspace)
     architectural_fitness = check_architectural_fitness(effective_workspace)
 
     is_re = is_re_workspace(effective_workspace)
@@ -452,6 +462,7 @@ def run_doctor(
         "database_port_conflicts": database_port_conflicts,
         "telemetry_daemon": telemetry_daemon,
         "cloned_plugins": cloned_plugins,
+        "feature_flags": feature_flags,
         "harness_update": check_harness_update(),
         "rea_tooling": rea_tooling,
         "cua_tooling": cua_tooling,

@@ -60,6 +60,7 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "cmd_crosstalk": ("harness.commands.crosstalk", "cmd_crosstalk"),
     "cmd_summarize": ("harness.commands.summarize", "cmd_summarize"),
     "cmd_project": ("harness.commands.project", "cmd_project"),
+    "cmd_flags": ("harness.commands.flags", "cmd_flags"),
     "cmd_re": ("harness.commands.re", "main"),
     "cmd_ext": ("harness.commands.ext", "main"),
     "discover_workspace_commands": ("harness.runtime.extensions", "discover_workspace_commands"),
@@ -94,6 +95,7 @@ _SUBCOMMAND_ATTRS: Dict[str, str] = {
     "crosstalk": "cmd_crosstalk",
     "summarize": "cmd_summarize",
     "project": "cmd_project",
+    "flags": "cmd_flags",
 }
 
 
