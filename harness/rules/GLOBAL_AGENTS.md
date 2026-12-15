@@ -27,7 +27,7 @@ Operational invariants for cognitive discipline, epistemic honesty, and architec
 - **Surgical Edits & DB Ports**: Use contiguous `edit_file` edits preserving unrelated code; fix DB port collisions via `detect_port_collision.py --find-free --rebind --env .env` rather than killing host services.
 
 ## 4. Context Signal Hygiene & Runway Discipline (PSL-INV-004)
-- **Scaled Runway & Horizon**: Across `256k`/`512k`/`1M` windows, converge deliverables around `~70%` (amber), checkpoint at `~90%` (red), and honor the `80`/`160`/`320` soft step horizon.
+- **Scaled Runway & Horizon**: Across `256k`/`512k`/`1M` windows, converge deliverables around `~70%` (amber), run `agyis checkpoint prep --note "..."` before `/compact` at `~90%` (red) to persist atomic `.wakeup_<cid>.json` + live subagents without `/pause`, and honor the `80`/`160`/`320` soft step horizon.
 - **Anti-Loop & Reactive Wait**: Never re-read identical slices, repeat searches, poll `manage_task(Action='status')`, or tail logs; emit one concise update and await reactive wakeup.
 - **Single-Source `.agents/` & Delegation**: Symlink `.agents/` skills/rules (`antigravity-cli#1876`). Exhaust native CLI flags first; delegate sweeps via built-in `research`, `self` (`Workspace="share"`/`"branch"`), `run_workflow`, or `/crosstalk` with `[AGYIS-ROLE: <role>]` (`specialist-roles`) — never ship custom `.agents/agents/*.md`. Enforce redaction, `.dirtyroom/` quarantine, hop ceilings, and soft-archiving on `/crosstalk`.
 

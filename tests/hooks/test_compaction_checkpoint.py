@@ -1101,6 +1101,283 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
         self.assertIn("git reset --hard", sys_msg)
         self.assertIn("AUTONOMOUS CONTINUATION", sys_msg)
 
+    def test_compact_refresh_writes_wakeup_and_one_shot_restore_hooks(self) -> None:
+        """Verify /compact preserves note into .wakeup_<cid>.json and PreInvocation/SessionStart consume once."""
+        from harness.hooks.compaction_advisory import evaluate_red_zone_advisory
+        from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
+        from harness.hooks.pre_invocation_steps import _refresh_checkpoint_on_compact
+        from harness.hooks.role_prompts import (
+            build_compaction_advisory,
+            build_post_compaction_persona_prompt,
+        )
+        from harness.hooks.session_start_hook import (
+            _build_wakeup_session_step,
+            evaluate_session_start,
+        )
+        from harness.hooks.token_proximity_guard import format_terminal_gauge
+        from harness.trajectory.wakeup_envelope import (
+            read_wakeup_envelope,
+            write_wakeup_envelope,
+        )
+
+        # Direct prompt/advisory/guard assertions
+        adv_root = build_compaction_advisory("deep_execution", 240_000, 230_000)
+        self.assertIn("agyis checkpoint prep", adv_root)
+        self.assertIn("preserve_active_subagents", build_post_compaction_persona_prompt(
+            "deep_execution",
+            wakeup_envelope={"conversation_id": "cid-p", "note": "Keep alive", "live_subagents": []},
+        ))
+        _refresh_checkpoint_on_compact(payload={}, conv_id="default", eff_ws=self.ws, brain_path=None)
+        rz_direct = evaluate_red_zone_advisory(
+            conv_id="cid-rz-direct",
+            cp_idx=0,
+            role="deep_execution",
+            tokens=235_000,
+            eff_thresh=230_000,
+            max_ctx=256_000,
+            cp_rel=".agents/artifacts/checkpoints/cid-rz-direct.md",
+            is_subagent=False,
+            suppress_red_gauge=False,
+            step_count=1,
+            state_dir=None,
+            alert_file=None,
+            existing_alert={},
+            eff_ws=None,
+            brain_path=None,
+        )
+        self.assertIn("agyis checkpoint prep", rz_direct[0]["systemMessage"]["metadata"]["user_markdown"])
+
+        state_dir = self.ws / "agyis_state"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        app_dir = self.ws / "app_data"
+        brain_dir = app_dir / "brain"
+        brain_dir.mkdir(parents=True, exist_ok=True)
+        cid_compact = "conv-compact-wakeup-1"
+        cid_session = "conv-session-wakeup-2"
+
+        with patch.dict(
+            os.environ,
+            {
+                "AGYIS_HARNESS_STATE_DIR": str(state_dir),
+                "AGYIS_APP_DATA_DIR": str(app_dir),
+                "ANTIGRAVITY_APP_DATA_DIR": str(app_dir),
+                "AGYIS_BRAIN_DIR": str(brain_dir),
+                "ANTIGRAVITY_BRAIN_DIR": str(brain_dir),
+                "AGYIS_CONVERSATIONS_DIR": str(app_dir / "conversations"),
+            },
+        ):
+            # 1. Prep writes note; /compact refresh preserves it without clobbering
+            write_wakeup_envelope(
+                workspace_dir=self.ws,
+                conv_id=cid_compact,
+                note="Keep builder subagent alive",
+                state_dir=state_dir,
+            )
+            cp_file = self.ws / ".agents" / "artifacts" / "checkpoints" / f"{cid_compact}.md"
+            stale_ts = time.time() - 10.0
+            os.utime(cp_file, (stale_ts, stale_ts))
+
+            res_compact = evaluate_pre_invocation(
+                {"conversationId": cid_compact, "prompt": "/compact", "workspacePath": str(self.ws)},
+                workspace_dir=self.ws,
+            )
+            self.assertEqual(res_compact, {"injectSteps": []})
+            self.assertGreater(cp_file.stat().st_mtime, stale_ts + 5.0)
+            env_after_compact = read_wakeup_envelope(cid_compact, state_dir=state_dir)
+            self.assertIsNotNone(env_after_compact)
+            assert env_after_compact is not None
+            self.assertEqual(env_after_compact["note"], "Keep builder subagent alive")
+            self.assertFalse(env_after_compact["consumed"])
+            self.assertTrue(env_after_compact["preserve_active_subagents"])
+            self.assertFalse((self.ws / ".agents" / "artifacts" / "pause_gate.json").exists())
+
+            # 2. Normal prompt must NOT consume .wakeup_<cid>.json
+            evaluate_pre_invocation(
+                {"conversationId": cid_compact, "step_count": 2, "prompt": "Normal coding turn", "role": "deep_execution"},
+                workspace_dir=self.ws,
+            )
+            env_after_normal = read_wakeup_envelope(cid_compact, state_dir=state_dir)
+            assert env_after_normal is not None
+            self.assertFalse(env_after_normal["consumed"])
+
+            # 3. Post-compaction consumes once inside the single injectSteps[0] item
+            res_post = evaluate_pre_invocation(
+                {
+                    "conversationId": cid_compact,
+                    "step_count": 5,
+                    "prompt": "# Resuming from a compaction\nSummary.",
+                    "role": "deep_execution",
+                },
+                workspace_dir=self.ws,
+            )
+            steps_post = res_post.get("injectSteps", [])
+            self.assertEqual(len(steps_post), 1)
+            msg_post = steps_post[0]["systemMessage"]["systemMessage"]
+            self.assertIn("[AGYIS WAKE-UP ENVELOPE]", msg_post)
+            self.assertIn("Keep builder subagent alive", msg_post)
+            env_consumed = read_wakeup_envelope(cid_compact, state_dir=state_dir)
+            assert env_consumed is not None
+            self.assertTrue(env_consumed["consumed"])
+
+            # 4. SessionStart consumes once for root, ignores child, emits 0 steps when absent
+            write_wakeup_envelope(
+                workspace_dir=self.ws,
+                conv_id="conv-session-direct-helper",
+                note="Default is_child=False check",
+                state_dir=state_dir,
+            )
+            direct_step = _build_wakeup_session_step("conv-session-direct-helper")
+            self.assertIsNotNone(direct_step)
+            assert direct_step is not None
+            self.assertIn("Default is_child=False check", direct_step["systemMessage"]["systemMessage"])
+            self.assertIsNone(_build_wakeup_session_step("conv-session-direct-helper"))
+
+            write_wakeup_envelope(
+                workspace_dir=self.ws,
+                conv_id=cid_session,
+                note="SessionStart resume note",
+                state_dir=state_dir,
+            )
+            res_child = evaluate_session_start(
+                {
+                    "hookEventName": "SessionStart",
+                    "conversationId": cid_session,
+                    "isSubagent": True,
+                    "workspacePaths": [str(self.ws)],
+                },
+                workspace_dir=self.ws,
+            )
+            self.assertEqual(res_child, {"injectSteps": []})
+            env_still_unconsumed = read_wakeup_envelope(cid_session, state_dir=state_dir)
+            assert env_still_unconsumed is not None
+            self.assertFalse(env_still_unconsumed["consumed"])
+
+            res_root1 = evaluate_session_start(
+                {
+                    "hookEventName": "SessionStart",
+                    "conversationId": cid_session,
+                    "workspacePaths": [str(self.ws)],
+                },
+                workspace_dir=self.ws,
+            )
+            root_steps1 = res_root1.get("injectSteps", [])
+            self.assertEqual(len(root_steps1), 1)
+            self.assertIn("[AGYIS WAKE-UP ENVELOPE]", root_steps1[0]["systemMessage"]["systemMessage"])
+            self.assertIn("SessionStart resume note", root_steps1[0]["systemMessage"]["systemMessage"])
+
+            res_root2 = evaluate_session_start(
+                {
+                    "hookEventName": "SessionStart",
+                    "conversationId": cid_session,
+                    "workspacePaths": [str(self.ws)],
+                },
+                workspace_dir=self.ws,
+            )
+            self.assertEqual(res_root2, {"injectSteps": []})
+
+            # 5. Red-Zone advisory & terminal gauge preserve existing markers + checkpoint prep cue
+            res_red1 = evaluate_pre_invocation(
+                {
+                    "conversationId": "conv-red-cue",
+                    "tokens": 235_000,
+                    "step_count": 2,
+                    "role": "deep_execution",
+                    "prompt": "Keep working",
+                },
+                workspace_dir=self.ws,
+            )
+            red1_msg = res_red1["injectSteps"][0]["systemMessage"]["systemMessage"]
+            red1_md = res_red1["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"]
+            self.assertIn("COMPACTION IMMINENT", red1_msg)
+            self.assertIn("agyis checkpoint prep", red1_msg)
+            self.assertIn("agyis checkpoint prep", red1_md)
+
+            res_red2 = evaluate_pre_invocation(
+                {
+                    "conversationId": "conv-red-cue",
+                    "tokens": 250_000,
+                    "step_count": 5,
+                    "role": "deep_execution",
+                    "prompt": "Still working",
+                },
+                workspace_dir=self.ws,
+            )
+            gauge_msg = res_red2["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertIn("[AGYIS TOKEN GAUGE:", gauge_msg)
+            self.assertIn("Compaction Checkpoint Active]", gauge_msg)
+            self.assertIn("agyis checkpoint prep", gauge_msg)
+
+            gauge_str = format_terminal_gauge(240_000, 256_000)
+            self.assertIn("CRITICAL", gauge_str)
+            self.assertIn("COMPACTION IMMINENT", gauge_str)
+            self.assertIn("agyis checkpoint prep", gauge_str)
+
+    def test_compact_refresh_fresh_checkpoint_paths(self) -> None:
+        """Verify fresh_cp <2.0s branches: skip when unconsumed envelope exists, reuse CheckpointResult when missing."""
+        from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
+        from harness.trajectory.wakeup_envelope import (
+            get_wakeup_envelope_path,
+            read_wakeup_envelope,
+            write_wakeup_envelope,
+        )
+
+        state_dir = self.ws / "agyis_state_fresh"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        app_dir = self.ws / "app_data_fresh"
+        brain_dir = app_dir / "brain"
+        brain_dir.mkdir(parents=True, exist_ok=True)
+        cp_dir = self.ws / ".agents" / "artifacts" / "checkpoints"
+        cp_dir.mkdir(parents=True, exist_ok=True)
+
+        with patch.dict(
+            os.environ,
+            {
+                "AGYIS_HARNESS_STATE_DIR": str(state_dir),
+                "AGYIS_APP_DATA_DIR": str(app_dir),
+                "ANTIGRAVITY_APP_DATA_DIR": str(app_dir),
+                "AGYIS_BRAIN_DIR": str(brain_dir),
+                "ANTIGRAVITY_BRAIN_DIR": str(brain_dir),
+                "AGYIS_CONVERSATIONS_DIR": str(app_dir / "conversations"),
+            },
+        ):
+            # Branch A: fresh <2.0s checkpoint AND unconsumed .wakeup_<cid>.json -> early return preserves both
+            cid_a = "conv-fresh-skip-1"
+            write_wakeup_envelope(
+                workspace_dir=self.ws,
+                conv_id=cid_a,
+                note="Keep untouched",
+                state_dir=state_dir,
+            )
+            cp_a = cp_dir / f"{cid_a}.md"
+            cp_a.write_text("SENTINEL_UNCONSUMED\n", encoding="utf-8")
+            res_a = evaluate_pre_invocation(
+                {"conversationId": cid_a, "prompt": "/compact", "workspacePath": str(self.ws)},
+                workspace_dir=self.ws,
+            )
+            self.assertEqual(res_a, {"injectSteps": []})
+            self.assertEqual(cp_a.read_text(encoding="utf-8"), "SENTINEL_UNCONSUMED\n")
+            env_a = read_wakeup_envelope(cid_a, state_dir=state_dir)
+            assert env_a is not None
+            self.assertEqual(env_a["note"], "Keep untouched")
+
+            # Branch B: fresh <2.0s checkpoint WITHOUT .wakeup_<cid>.json -> reuses CheckpointResult & writes envelope
+            cid_b = "conv-fresh-reuse-2"
+            cp_b = cp_dir / f"{cid_b}.md"
+            cp_b.write_text("SENTINEL_NO_ENVELOPE\n", encoding="utf-8")
+            env_b_path = get_wakeup_envelope_path(cid_b, state_dir=state_dir)
+            self.assertFalse(env_b_path.exists())
+            res_b = evaluate_pre_invocation(
+                {"conversationId": cid_b, "prompt": "/compact", "workspacePath": str(self.ws)},
+                workspace_dir=self.ws,
+            )
+            self.assertEqual(res_b, {"injectSteps": []})
+            self.assertEqual(cp_b.read_text(encoding="utf-8"), "SENTINEL_NO_ENVELOPE\n")
+            env_b = read_wakeup_envelope(cid_b, state_dir=state_dir)
+            self.assertIsNotNone(env_b)
+            assert env_b is not None
+            self.assertEqual(env_b["checkpoint_path"], f".agents/artifacts/checkpoints/{cid_b}.md")
+            self.assertTrue(env_b["preserve_active_subagents"])
+
 
 class TestSuccessionProtocol(unittest.TestCase):
     def setUp(self) -> None:

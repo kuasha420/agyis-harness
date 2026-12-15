@@ -432,6 +432,39 @@ def _build_pause_gate_session_step(workspaces: List[Path], eff_ws: Optional[Path
     return None
 
 
+def _build_wakeup_session_step(conv_id: str, *, is_child: bool = False) -> Optional[Dict[str, Any]]:
+    """Atomically consumes unconsumed `.wakeup_<cid>.json` for root SessionStart and formats restoration step."""
+    if is_child or not conv_id or conv_id == "default":
+        return None
+    try:
+        from harness.trajectory.wakeup_envelope import (
+            consume_wakeup_envelope,
+            format_wakeup_prompt_block,
+        )
+
+        envelope = consume_wakeup_envelope(conv_id, consumed_by=conv_id)
+        if not envelope:
+            return None
+        block = format_wakeup_prompt_block(envelope)
+        if not block:
+            return None
+        note = str(envelope.get("note") or "").strip()
+        cp_path = str(envelope.get("checkpoint_path") or "").strip()
+        live_count = len(envelope.get("live_subagents") or [])
+        parts = ["> **Agyis Wake-Up Envelope Restored**"]
+        if cp_path:
+            parts.append(f"checkpoint `{cp_path}`")
+        if live_count:
+            parts.append(f"`{live_count}` live subagent(s) preserved")
+        if note:
+            parts.append(f"note: {note[:120]}")
+        user_md = " — ".join(parts) if len(parts) > 1 else parts[0]
+        return build_system_message_step(block, user_markdown=user_md)
+    except Exception as exc:
+        sys.stderr.write(f"[AGYIS SESSION START] Warning: Failed consuming wake-up envelope: {exc}\n")
+        return None
+
+
 def evaluate_session_start(
     payload_str: Union[str, bytes, bytearray, Dict[str, Any]] = "",
     db_dir: Optional[Path] = None,
@@ -483,6 +516,10 @@ def evaluate_session_start(
         pause_step = _build_pause_gate_session_step(workspaces, eff_ws)
         if pause_step is not None:
             inject_steps.append(pause_step)
+
+        wakeup_step = _build_wakeup_session_step(conv_id, is_child=is_child)
+        if wakeup_step is not None:
+            inject_steps.append(wakeup_step)
 
         upd_step = _build_update_notice_step(conv_id, state_dir, is_child=is_child)
         if upd_step is not None:

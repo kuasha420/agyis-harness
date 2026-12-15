@@ -29,7 +29,7 @@ metadata:
 The Root Cockpit is an Air Traffic Control Tower, not a construction site: preserve root context for strategic steering, trade-offs, living artifacts, and specialist dispatch.
 - **Healthy (`<70%` context and `<80` steps)**: Normal autonomous routing across `512k`/`1M` windows (`SOFT_CHECKPOINT_STEP_ADVISORY = 80`).
 - **Amber (`~70%–89%` or `>=80` steps)**: Converge active stages cleanly; avoid new sweeps.
-- **Red (`>=90%` or `>=16` spawns)**: Capture checkpoint (`agyis checkpoint generate`), hand off via `/crosstalk` or `/compact`.
+- **Red (`>=90%` or `>=16` spawns)**: Capture checkpoint (`agyis checkpoint prep --note "..."` / `generate`), hand off via `/crosstalk` or `/compact`.
 
 ## 2. Pillar 1: Zero-Code-Thrash Invariant
 
@@ -55,7 +55,7 @@ Full matrix: `harness/skills/subagent-router/references/workflow-routing-table.m
 
 ## 5. Pillar 4: Compaction Lifecycle and Native Succession
 
-At `>=90%` context (or `>120k` pre-orchestration), run `agyis checkpoint generate` -> `.agents/artifacts/compaction_checkpoint_latest.md`, then `/compact` or horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new`) / `TypeName="self"` (`[AGYIS-ROLE: coordinator]`) / `swarm` `fork`. On post-compaction wake-up, autonomously run `git status`, read the latest checkpoint + plan, run native tests, and continue without asking *"What was I doing?"* (see [references/cli-and-runtime-notes.md](references/cli-and-runtime-notes.md)).
+At `>=90%` context (or `>120k` pre-orchestration), run `agyis checkpoint prep [--note "..."]` to refresh `.agents/artifacts/checkpoints/<cid>.md` AND write atomic `.wakeup_<cid>.json` (preserving live subagents across compaction with zero `/pause`), then `/compact` or hand off via `/crosstalk` (`agyis crosstalk handoff --new`) / `TypeName="self"` (`[AGYIS-ROLE: coordinator]`) / `swarm` `fork`. On post-compaction wake-up (`SessionStart` / `PreInvocation` consumes `.wakeup_<cid>.json` once), autonomously run `git status`, read the latest checkpoint + plan, run native tests, and continue without asking *"What was I doing?"* (see [references/cli-and-runtime-notes.md](references/cli-and-runtime-notes.md)).
 
 ## 6. Pillar 5: 3-Tier Storage Hierarchy and CLI Palette
 
@@ -66,6 +66,6 @@ agyis cockpit status [--json]            # Attention horizon, stage & active sub
 agyis cockpit route <letter|alias>       # Dispatch briefing & psl_stage_transition_payload.json
 agyis cockpit verify [--allow-dirty]     # Audit session against the 5 Flight Director invariants
 agyis subagents --liveness [--json]      # Deterministic delegate heartbeat inspection
-agyis checkpoint [status|create|prune]   # Pre-compaction working memory capture
+agyis checkpoint [prep --note "..."|status|create|prune]   # Pre-compaction wake-up & checkpoint capture
 agyis clean [--all]                      # Safe workspace debris & worktree cleanup
 ```

@@ -92,7 +92,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **159** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `168` total, **3,003** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **160** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `169` total, **3,012** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -354,12 +354,13 @@ agyis [-h] [-v]
   - `changelog [--tag|--version <ver>] [--base <ref>] [--rev <ref>] [--date <YYYY-MM-DD>] [-f|--file <path>] [--write] [--backfill] [--style {canonical,keepachangelog}] [-w|--workspace <path>] [--repo-url <url>] [--json]`: Native Keep-a-Changelog generator and idempotent `CHANGELOG.md` manager.
 
 ### 22. `checkpoint`
-* **Syntax**: `agyis checkpoint [--plan <path>] [--out <path>] [-w|--workspace <path>] [--role <role>] [--trigger-tokens <N>] [--max-age-mins <N>] [--json] [--brain-dir <path>] {status,generate,create,verify,prune}`
-* **Purpose**: Carrier-grade pre-compaction state capture, active plan synchronization, and session succession (ADR-031A, ADR-033).
+* **Syntax**: `agyis checkpoint [--cid|--session-id <id>] [--note <text>] [--plan <path>] [--out <path>] [-w|--workspace <path>] [--role <role>] [--trigger-tokens <N>] [--max-age-mins <N>] [--json] [--brain-dir <path>] {status,prep,generate,create,verify,prune}`
+* **Purpose**: Carrier-grade pre-compaction state capture, atomic CID-scoped `.wakeup_<cid>.json` wake-up envelopes, active plan synchronization, and session succession (ADR-031A, ADR-033, Issue `#162`).
 * **Subcommands & Key Flags**:
-  - `status [--trigger-tokens <N>]`: Displays current checkpoint state, tokens, subagents, and git status.
-  - `generate` (default action) / `create`: Generates `.agents/artifacts/cockpit_checkpoint.md` / `compaction_checkpoint_latest.md` from live workspace state (`--plan`, `--out`, `--role`, `--trigger-tokens`, `--brain-dir`).
-  - `verify [--max-age-mins <N>]`: Asserts `compaction_checkpoint_latest.md` exists and is within `--max-age-mins` (default `60`).
+  - `prep [--note <text>] [--cid <id>]`: Refreshes per-conversation `.agents/artifacts/checkpoints/<cid>.md` AND writes atomic `.wakeup_<cid>.json` (`preserve_active_subagents: true`, capturing git state, plan progress, optional `--note`, and active/stale/parked `live_subagents` with zero `/pause`) for one-shot restoration on post-compaction `PreInvocation` or `SessionStart`.
+  - `status [--trigger-tokens <N>] [--cid <id>]`: Displays current checkpoint state, tokens, subagents, and git status.
+  - `generate` (default action) / `create [--cid <id>]`: Generates `.agents/artifacts/checkpoints/<cid>.md` / `compaction_checkpoint_latest.md` from live workspace state (`--plan`, `--out`, `--role`, `--trigger-tokens`, `--brain-dir`).
+  - `verify [--max-age-mins <N>] [--cid <id>]`: Asserts latest checkpoint exists and is within `--max-age-mins` (default `60`).
   - `prune [--retention|--keep <N>] [--dry-run]`: Retains top `N` historical checkpoints (default `5`) while preserving `compaction_checkpoint_latest.md`.
 
 ### 23. `cockpit`

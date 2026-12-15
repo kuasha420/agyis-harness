@@ -355,6 +355,14 @@ def _build_pinning_and_reanchor_steps(
 
     if is_post_compaction:
         checkpoint_stale = _is_checkpoint_stale(workspace_dir, cp_rel, state_dir, conv_id)
+        wakeup_envelope: Optional[Dict[str, Any]] = None
+        if conv_id not in ("", "default", None):
+            try:
+                from harness.trajectory.wakeup_envelope import consume_wakeup_envelope
+
+                wakeup_envelope = consume_wakeup_envelope(conv_id, consumed_by=conv_id)
+            except Exception as exc:
+                sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed consuming wake-up envelope: {exc}\n")
         cp_badge = f" · `{cp_rel}`" if cp_rel else ""
         inject_steps.append(
             build_system_message_step(
@@ -363,6 +371,7 @@ def _build_pinning_and_reanchor_steps(
                     checkpoint_path=cp_rel,
                     re_workspace_active=_has_indexed_re_workspace(workspace_dir),
                     checkpoint_stale=checkpoint_stale,
+                    wakeup_envelope=wakeup_envelope,
                 ),
                 user_markdown=f"> **Agyis Post-Compaction Anchor**: Role `{role}` restored{cp_badge}",
             )
@@ -438,13 +447,17 @@ def _refresh_checkpoint_on_compact(
     eff_ws: Optional[Path],
     brain_path: Optional[Path],
 ) -> None:
-    """Best-effort fail-open checkpoint refresh triggered when `/compact` is invoked."""
+    """Best-effort fail-open checkpoint and wake-up envelope refresh triggered when `/compact` is invoked."""
     if eff_ws is None or not conv_id or conv_id == "default":
         return
     try:
+        from harness.trajectory.wakeup_envelope import (
+            read_wakeup_envelope,
+            write_wakeup_envelope,
+        )
+
         cp_target = eff_ws / ".agents" / "artifacts" / "checkpoints" / f"{conv_id}.md"
-        if cp_target.is_file() and (time.time() - cp_target.stat().st_mtime) < 2.0:
-            return
+        fresh_cp = cp_target.is_file() and (time.time() - cp_target.stat().st_mtime) < 2.0
         state_dir = resolve_cid_state_dir(conv_id, eff_ws, payload) or (brain_path / ".agyis" if brain_path else None)
         sticky = load_sticky_role_state(state_dir, conv_id)
         raw_role = (
@@ -453,15 +466,35 @@ def _refresh_checkpoint_on_compact(
             else None
         ) or payload.get("role") or "coordinator"
         eff_role = str(raw_role).strip() or "coordinator"
-        from harness.trajectory.compaction_checkpoint import generate_compaction_checkpoint
 
-        generate_compaction_checkpoint(
-            workspace_dir=eff_ws,
-            session_id=conv_id,
-            orchestrator_role=eff_role,
-            trigger_tokens=_parse_int_field(payload, ("tokens", "token_count", "tokenCount", "num_tokens", "numTokens")),
-            brain_dir=brain_path,
-        )
+        if fresh_cp:
+            if read_wakeup_envelope(conv_id, include_consumed=False) is not None:
+                return
+            from harness.trajectory.compaction_checkpoint import CheckpointResult
+
+            cp_res = CheckpointResult(content="", output_path=cp_target, latest_path=cp_target)
+        else:
+            from harness.trajectory.compaction_checkpoint import generate_compaction_checkpoint
+
+            cp_res = generate_compaction_checkpoint(
+                workspace_dir=eff_ws,
+                session_id=conv_id,
+                orchestrator_role=eff_role,
+                trigger_tokens=_parse_int_field(payload, ("tokens", "token_count", "tokenCount", "num_tokens", "numTokens")),
+                brain_dir=brain_path,
+            )
+
+        try:
+            write_wakeup_envelope(
+                workspace_dir=eff_ws,
+                conv_id=conv_id,
+                preserve_existing_note=True,
+                checkpoint_result=cp_res,
+                orchestrator_role=eff_role,
+                brain_dir=brain_path,
+            )
+        except Exception as exc:
+            sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed writing wake-up envelope on /compact: {exc}\n")
     except Exception as exc:
         sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed refreshing checkpoint on /compact: {exc}\n")
 

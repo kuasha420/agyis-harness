@@ -1,0 +1,436 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""
+Atomic CID-Scoped Pre-Compaction Wake-Up Envelope (Wave 3, Issue #162).
+
+Leaf module persisting `.wakeup_<safe_cid>.json` inside `state_dir` (guarded by
+a sibling `.wakeup_<safe_cid>.lock` via `fcntl.flock`) so `/compact`, `agyis
+checkpoint prep [--note]`, post-compaction re-anchors, and `SessionStart` hooks
+restore workspace/plan state and preserve live subagents with zero `/pause`.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None  # type: ignore[assignment]
+import json
+from pathlib import Path
+import sys
+import time
+from typing import Any, Dict, Iterator, List, Optional, Union
+
+from harness.subagents.liveness import (
+    SubagentLivenessStatus,
+    probe_subagent_liveness,
+    resolve_active_root_conversation_id,
+)
+from harness.trajectory import compaction_checkpoint as _cc
+from harness.utils.state import (
+    atomic_write_json,
+    get_state_dir,
+    sanitize_conv_id,
+    utc_now_iso,
+)
+
+MAX_WAKEUP_ENVELOPE_BYTES: int = 131_072
+WAKEUP_SCHEMA_VERSION: int = 1
+_LIVE_SUBAGENT_STATES: frozenset[str] = frozenset({"ACTIVE", "STALE", "PARKED"})
+
+
+def get_wakeup_envelope_path(conv_id: str, state_dir: Optional[Path] = None) -> Path:
+    """Returns canonical `.wakeup_<safe_cid>.json` path inside `state_dir` or `get_state_dir()`."""
+    base = Path(state_dir) if state_dir is not None else get_state_dir()
+    return base / f".wakeup_{sanitize_conv_id(conv_id)}.json"
+
+
+def _get_wakeup_lock_path(conv_id: str, state_dir: Optional[Path] = None) -> Path:
+    """Returns sibling `.wakeup_<safe_cid>.lock` path for flock synchronization."""
+    base = Path(state_dir) if state_dir is not None else get_state_dir()
+    return base / f".wakeup_{sanitize_conv_id(conv_id)}.lock"
+
+
+@contextmanager
+def _wakeup_lock(lock_path: Path) -> Iterator[None]:
+    """Acquires an exclusive flock on `lock_path` when available, failing open on OSError."""
+    lf = None
+    locked = False
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lf = lock_path.open("a+", encoding="utf-8")
+        if fcntl is not None:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            locked = True
+    except OSError:
+        pass
+    try:
+        yield
+    finally:
+        if lf is not None:
+            if locked and fcntl is not None:
+                try:
+                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            try:
+                lf.close()
+            except OSError:
+                pass
+
+
+def _resolve_conv_id(
+    conv_id: Optional[str] = None,
+    *,
+    brain_dir: Optional[Union[Path, str]] = None,
+    fallback_session: bool = False,
+) -> Optional[str]:
+    """Resolves non-default conversation ID, optionally falling back to 'session'."""
+    if conv_id is not None:
+        cleaned = str(conv_id).strip()
+        if cleaned and cleaned != "default":
+            return cleaned
+        if not fallback_session:
+            return None
+    b_path = Path(brain_dir) if brain_dir is not None else None
+    resolved = resolve_active_root_conversation_id(brain_dir=b_path)
+    if resolved:
+        r_clean = str(resolved).strip()
+        if r_clean and r_clean != "default":
+            return r_clean
+    return "session" if fallback_session else None
+
+
+def _read_bounded_envelope(path: Path) -> Optional[Dict[str, Any]]:
+    """Reads `.wakeup_<cid>.json` safely within the 128 KiB bound, failing open on errors."""
+    try:
+        if not path.is_file():
+            return None
+        size = path.stat().st_size
+        if not (0 < size <= MAX_WAKEUP_ENVELOPE_BYTES):
+            return None
+        parsed = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        return parsed if isinstance(parsed, dict) else None
+    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+        return None
+
+
+def _resolve_subagent_brain_dir(
+    brain_dir: Optional[Union[Path, str]],
+    eff_cid: str,
+) -> Optional[Path]:
+    """Normalizes a session-scoped brain_dir back to its parent brain root when needed."""
+    if brain_dir is None:
+        return None
+    b_path = Path(brain_dir)
+    if eff_cid and b_path.name == eff_cid:
+        return b_path.parent
+    return b_path
+
+
+def _merge_live_subagents(
+    ws: Path,
+    eff_cid: str,
+    brain_dir: Optional[Union[Path, str]] = None,
+) -> List[Dict[str, Any]]:
+    """Merges SubagentEntry context metrics with SubagentLivenessStatus without altering pause gates."""
+    subagent_brain = _resolve_subagent_brain_dir(brain_dir, eff_cid)
+    entries_by_cid: Dict[str, Any] = {}
+    liveness_by_cid: Dict[str, SubagentLivenessStatus] = {}
+
+    try:
+        for entry in _cc.collect_active_subagents(ws, brain_dir=subagent_brain, session_id=eff_cid):
+            cid = str(entry.conversation_id or "").strip()
+            if cid and cid != eff_cid:
+                entries_by_cid[cid] = entry
+    except Exception as exc:
+        sys.stderr.write(f"[AGYIS WAKEUP] Failed collecting active subagents: {exc}\n")
+
+    try:
+        for status in probe_subagent_liveness(workspace_dir=ws, brain_dir=subagent_brain, conv_id=eff_cid):
+            cid = str(status.conversation_id or "").strip()
+            if cid and cid != eff_cid:
+                liveness_by_cid[cid] = status
+    except Exception as exc:
+        sys.stderr.write(f"[AGYIS WAKEUP] Failed probing subagent liveness: {exc}\n")
+
+    ordered_cids = list(entries_by_cid.keys()) + [
+        cid for cid in liveness_by_cid.keys() if cid not in entries_by_cid
+    ]
+    merged: List[Dict[str, Any]] = []
+    for sub_cid in ordered_cids:
+        entry = entries_by_cid.get(sub_cid)
+        live = liveness_by_cid.get(sub_cid)
+        liveness_state = live.liveness_state if live is not None else "ACTIVE"
+        if liveness_state not in _LIVE_SUBAGENT_STATES:
+            continue
+        entry_role = str(entry.role).strip() if entry is not None and entry.role else ""
+        live_role = str(live.role).strip() if live is not None and live.role else ""
+        if entry_role and (entry_role.lower() != "subagent" or not live_role):
+            eff_role = entry_role
+        else:
+            eff_role = live_role or entry_role or "subagent"
+
+        merged.append({
+            "conversation_id": sub_cid,
+            "role": eff_role,
+            "liveness_state": liveness_state,
+            "is_parked": bool(live.is_parked) if live is not None else (liveness_state == "PARKED"),
+            "health_zone": entry.health_zone if entry is not None else "HEALTHY",
+            "recommendation": entry.recommendation if entry is not None else "REUSE",
+            "step_count": int(entry.step_count) if entry is not None else 0,
+            "token_count": int(entry.token_count) if entry is not None else 0,
+            "heartbeat_age_seconds": float(live.heartbeat_age_seconds) if live is not None else 0.0,
+            "last_heartbeat_iso": live.last_heartbeat_iso if live is not None else None,
+            "parent_conversation_id": (entry.parent_conversation_id if entry is not None else None) or eff_cid,
+            "progress_file": live.progress_file if live is not None else None,
+        })
+    return merged
+
+
+def write_wakeup_envelope(
+    workspace_dir: Union[Path, str],
+    conv_id: Optional[str] = None,
+    *,
+    session_id: Optional[str] = None,
+    note: Optional[str] = None,
+    preserve_existing_note: bool = False,
+    checkpoint_result: Optional[Any] = None,
+    state_dir: Optional[Path] = None,
+    brain_dir: Optional[Union[Path, str]] = None,
+    plan_path: Optional[Union[Path, str]] = None,
+    output_path: Optional[Union[Path, str]] = None,
+    orchestrator_role: str = "coordinator",
+    trigger_tokens: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Generates/refreshes checkpoint (if needed) and atomically writes `.wakeup_<cid>.json`."""
+    ws = Path(workspace_dir).resolve()
+    raw_cid = conv_id if conv_id is not None else session_id
+    eff_cid = _resolve_conv_id(raw_cid, brain_dir=brain_dir, fallback_session=True) or "session"
+
+    cp_res = checkpoint_result
+    if cp_res is None:
+        cp_res = _cc.generate_compaction_checkpoint(
+            workspace_dir=ws,
+            session_id=eff_cid,
+            orchestrator_role=orchestrator_role,
+            trigger_tokens=trigger_tokens,
+            plan_path=plan_path,
+            output_path=output_path,
+            brain_dir=brain_dir,
+        )
+
+    cp_out = getattr(cp_res, "output_path", None)
+    cp_latest = getattr(cp_res, "latest_path", None) or cp_out
+    if cp_out is not None:
+        try:
+            cp_rel = Path(cp_out).resolve().relative_to(ws).as_posix()
+        except ValueError:
+            cp_rel = str(cp_out)
+    else:
+        cp_rel = f".agents/artifacts/checkpoints/{eff_cid}.md"
+
+    git_state = _cc.inspect_git_state(ws)
+    b_path = Path(brain_dir) if brain_dir is not None else None
+    active_artifact_brain = (
+        b_path / eff_cid
+        if (b_path is not None and b_path.name != eff_cid and (b_path / eff_cid).is_dir())
+        else b_path
+    )
+    plan_status = _cc.parse_implementation_plan(
+        ws,
+        plan_path=plan_path,
+        brain_dir=active_artifact_brain,
+        conv_id=eff_cid,
+    )
+    live_subagents = _merge_live_subagents(ws, eff_cid, brain_dir=brain_dir)
+
+    incoming_note = note.strip() if isinstance(note, str) and note.strip() else None
+    env_path = get_wakeup_envelope_path(eff_cid, state_dir=state_dir)
+    lock_path = _get_wakeup_lock_path(eff_cid, state_dir=state_dir)
+
+    with _wakeup_lock(lock_path):
+        existing = _read_bounded_envelope(env_path)
+        eff_note = incoming_note
+        if preserve_existing_note and existing and not existing.get("consumed"):
+            prev_note = existing.get("note")
+            if isinstance(prev_note, str) and prev_note.strip():
+                eff_note = prev_note.strip()
+
+        now_epoch = time.time()
+        now_iso = utc_now_iso()
+        keep_created = bool(existing and not existing.get("consumed"))
+        created_at = existing.get("created_at", now_epoch) if keep_created and existing else now_epoch
+        created_iso = existing.get("created_iso", now_iso) if keep_created and existing else now_iso
+
+        envelope: Dict[str, Any] = {
+            "schema_version": WAKEUP_SCHEMA_VERSION,
+            "conversation_id": eff_cid,
+            "workspace": str(ws),
+            "created_at": created_at,
+            "created_iso": created_iso,
+            "updated_at": now_epoch,
+            "updated_iso": now_iso,
+            "orchestrator_role": orchestrator_role,
+            "note": eff_note,
+            "checkpoint_path": cp_rel,
+            "checkpoint_latest_path": str(cp_latest) if cp_latest is not None else None,
+            "git": {
+                "branch": git_state.branch,
+                "commit_hash": git_state.commit_hash,
+                "commit_short": git_state.commit_short,
+                "is_dirty": bool(git_state.is_dirty),
+                "modified_files": list(git_state.modified_files[:50]),
+                "untracked_files": list(git_state.untracked_files[:50]),
+            },
+            "plan": {
+                "plan_path": plan_status.plan_path,
+                "plan_title": plan_status.plan_title,
+                "total_tasks": plan_status.total_tasks,
+                "completed_tasks": plan_status.completed_tasks,
+                "pending_tasks": plan_status.pending_tasks,
+                "current_phase": plan_status.current_phase,
+                "next_pending_phase": plan_status.next_pending_phase,
+                "next_pending_task": plan_status.next_pending_task,
+            },
+            "live_subagents": live_subagents,
+            "preserve_active_subagents": True,
+            "consumed": False,
+            "consumed_at": None,
+            "consumed_iso": None,
+            "consumed_by": None,
+        }
+        env_path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(env_path, envelope, indent=2)
+    return envelope
+
+
+def read_wakeup_envelope(
+    conv_id: Optional[str] = None,
+    *,
+    state_dir: Optional[Path] = None,
+    include_consumed: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """Reads `.wakeup_<cid>.json` safely under flock, failing open on missing/corrupt/oversized files."""
+    eff_cid = _resolve_conv_id(conv_id, fallback_session=False)
+    if not eff_cid:
+        return None
+    env_path = get_wakeup_envelope_path(eff_cid, state_dir=state_dir)
+    if not env_path.is_file():
+        return None
+    with _wakeup_lock(_get_wakeup_lock_path(eff_cid, state_dir=state_dir)):
+        data = _read_bounded_envelope(env_path)
+    if data is None:
+        return None
+    if not include_consumed and data.get("consumed"):
+        return None
+    return data
+
+
+def consume_wakeup_envelope(
+    conv_id: Optional[str] = None,
+    *,
+    consumed_by: Optional[str] = None,
+    state_dir: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    """Atomically reads and marks `.wakeup_<cid>.json` consumed once inside `fcntl.flock`."""
+    eff_cid = _resolve_conv_id(conv_id, fallback_session=False)
+    if not eff_cid:
+        return None
+    env_path = get_wakeup_envelope_path(eff_cid, state_dir=state_dir)
+    if not env_path.is_file():
+        return None
+
+    with _wakeup_lock(_get_wakeup_lock_path(eff_cid, state_dir=state_dir)):
+        data = _read_bounded_envelope(env_path)
+        if data is None or data.get("consumed"):
+            return None
+        updated = dict(data)
+        updated["consumed"] = True
+        updated["consumed_at"] = time.time()
+        updated["consumed_iso"] = utc_now_iso()
+        updated["consumed_by"] = consumed_by or eff_cid
+        try:
+            atomic_write_json(env_path, updated, indent=2)
+        except OSError as exc:
+            sys.stderr.write(f"[AGYIS WAKEUP] Warning: Failed marking envelope consumed '{env_path}': {exc}\n")
+            return None
+        return updated
+
+
+def format_wakeup_prompt_block(envelope: Optional[Dict[str, Any]]) -> str:
+    """Formats a consumed wake-up envelope into a compact restoration block for systemMessage injection."""
+    if not isinstance(envelope, dict) or not envelope:
+        return ""
+
+    cid = str(envelope.get("conversation_id") or "").strip() or "unknown"
+    role = str(envelope.get("orchestrator_role") or "").strip() or "coordinator"
+    lines: List[str] = [
+        "[AGYIS WAKE-UP ENVELOPE]",
+        f"Session: {cid} | Role: {role}",
+    ]
+
+    note = str(envelope.get("note") or "").strip()
+    if note:
+        lines.append(f"Operator Note: {note}")
+
+    cp_path = str(envelope.get("checkpoint_path") or "").strip()
+    if cp_path:
+        lines.append(f"Checkpoint: {cp_path}")
+
+    git_info = envelope.get("git")
+    if isinstance(git_info, dict) and (git_info.get("branch") or git_info.get("commit_short")):
+        branch = str(git_info.get("branch") or "detached")
+        commit_short = str(git_info.get("commit_short") or "unknown")
+        if git_info.get("is_dirty"):
+            mod_n = len(git_info.get("modified_files") or [])
+            unt_n = len(git_info.get("untracked_files") or [])
+            git_status = f"DIRTY ({mod_n} modified, {unt_n} untracked)"
+        else:
+            git_status = "CLEAN"
+        lines.append(f"Git: {branch} @ {commit_short} ({git_status})")
+
+    plan_info = envelope.get("plan")
+    if isinstance(plan_info, dict) and (
+        plan_info.get("plan_path") or plan_info.get("current_phase") or plan_info.get("next_pending_task")
+    ):
+        p_path = str(plan_info.get("plan_path") or "N/A")
+        done = int(plan_info.get("completed_tasks") or 0)
+        total = int(plan_info.get("total_tasks") or 0)
+        phase = str(plan_info.get("current_phase") or "N/A")
+        nxt = str(plan_info.get("next_pending_task") or "N/A")
+        lines.append(f"Plan: {p_path} ({done}/{total} tasks) | Phase: {phase} | Next: {nxt}")
+
+    live = envelope.get("live_subagents") or []
+    preserve_flag = bool(envelope.get("preserve_active_subagents", True))
+    if isinstance(live, list) and live:
+        lines.append(
+            f"Preserved Live Subagents ({len(live)} | preserve_active_subagents={preserve_flag} | zero /pause — retain CIDs via send_message / manage_subagents):"
+        )
+        for sub in live[:20]:
+            if not isinstance(sub, dict):
+                continue
+            lines.append(
+                f"  - {sub.get('conversation_id')} | role={sub.get('role')} | "
+                f"liveness={sub.get('liveness_state')} | health={sub.get('health_zone')} | "
+                f"steps={sub.get('step_count')}"
+            )
+    else:
+        lines.append(f"Preserved Live Subagents: none (preserve_active_subagents={preserve_flag}, zero /pause)")
+
+    return "\n".join(lines)
+
+
+__all__ = [
+    "MAX_WAKEUP_ENVELOPE_BYTES",
+    "WAKEUP_SCHEMA_VERSION",
+    "consume_wakeup_envelope",
+    "format_wakeup_prompt_block",
+    "get_wakeup_envelope_path",
+    "read_wakeup_envelope",
+    "write_wakeup_envelope",
+]

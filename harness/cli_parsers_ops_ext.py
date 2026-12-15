@@ -56,6 +56,77 @@ def _register_checkpoint_generate(cp_subparsers: argparse._SubParsersAction) -> 
         help="Path to conversation brain directory (default: from env or ~/.gemini/antigravity/brain/<conv_id>)",
     )
     p_cp_gen.add_argument(
+        "--cid", "--session-id",
+        dest="session_id",
+        type=str,
+        default=argparse.SUPPRESS,
+        help="Target conversation/session ID",
+    )
+    p_cp_gen.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Output result in JSON format",
+    )
+
+
+def _register_checkpoint_prep(cp_subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'checkpoint prep' subcommand."""
+    p_cp_prep = cp_subparsers.add_parser(
+        "prep",
+        help="Prepare checkpoint artifact and atomic wake-up envelope before /compact",
+        description="Capture checkpoint state, note, and live subagents into .wakeup_<cid>.json with zero /pause",
+    )
+    p_cp_prep.add_argument(
+        "--note",
+        type=str,
+        default=argparse.SUPPRESS,
+        help="Operator wake-up note to preserve across compaction",
+    )
+    p_cp_prep.add_argument(
+        "--cid", "--session-id",
+        dest="session_id",
+        type=str,
+        default=argparse.SUPPRESS,
+        help="Target conversation/session ID",
+    )
+    p_cp_prep.add_argument(
+        "--plan",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="Path to implementation plan markdown file",
+    )
+    p_cp_prep.add_argument(
+        "--out",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="Custom output markdown file path",
+    )
+    p_cp_prep.add_argument(
+        "--workspace", "-w",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="Path to workspace directory (default: current directory)",
+    )
+    p_cp_prep.add_argument(
+        "--role",
+        type=str,
+        default=argparse.SUPPRESS,
+        help="Orchestrator role identifier",
+    )
+    p_cp_prep.add_argument(
+        "--trigger-tokens",
+        type=int,
+        default=argparse.SUPPRESS,
+        help="Context tokens trigger threshold (default: auto-scaled at 90%% of active model context window)",
+    )
+    p_cp_prep.add_argument(
+        "--brain-dir",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="Path to conversation brain directory (default: from env or ~/.gemini/antigravity/brain/<conv_id>)",
+    )
+    p_cp_prep.add_argument(
         "--json",
         action="store_true",
         default=argparse.SUPPRESS,
@@ -83,6 +154,13 @@ def _register_checkpoint_ops(cp_subparsers: argparse._SubParsersAction) -> None:
         help="Path to workspace directory (default: current directory)",
     )
     p_cp_ver.add_argument(
+        "--cid", "--session-id",
+        dest="session_id",
+        type=str,
+        default=argparse.SUPPRESS,
+        help="Target conversation/session ID",
+    )
+    p_cp_ver.add_argument(
         "--json",
         action="store_true",
         default=argparse.SUPPRESS,
@@ -105,6 +183,13 @@ def _register_checkpoint_ops(cp_subparsers: argparse._SubParsersAction) -> None:
         type=int,
         default=argparse.SUPPRESS,
         help="Context tokens trigger threshold (default: auto-scaled at 90%% of active model context window)",
+    )
+    p_cp_stat.add_argument(
+        "--cid", "--session-id",
+        dest="session_id",
+        type=str,
+        default=argparse.SUPPRESS,
+        help="Target conversation/session ID",
     )
     p_cp_stat.add_argument(
         "--json",
@@ -136,6 +221,13 @@ def _register_checkpoint_ops(cp_subparsers: argparse._SubParsersAction) -> None:
         type=Path,
         default=argparse.SUPPRESS,
         help="Path to workspace directory (default: current directory)",
+    )
+    p_cp_prune.add_argument(
+        "--cid", "--session-id",
+        dest="session_id",
+        type=str,
+        default=argparse.SUPPRESS,
+        help="Target conversation/session ID",
     )
     p_cp_prune.add_argument(
         "--json",
@@ -199,12 +291,26 @@ def register_checkpoint_parser(subparsers: argparse._SubParsersAction) -> None:
         default=None,
         help="Path to conversation brain directory (default: from env or ~/.gemini/antigravity/brain/<conv_id>)",
     )
+    p_checkpoint.add_argument(
+        "--cid", "--session-id",
+        dest="session_id",
+        type=str,
+        default=None,
+        help="Target conversation/session ID",
+    )
+    p_checkpoint.add_argument(
+        "--note",
+        type=str,
+        default=None,
+        help="Optional operator wake-up note for pre-compaction continuation",
+    )
 
     cp_subparsers = p_checkpoint.add_subparsers(
         dest="checkpoint_action",
         help="Checkpoint action (default: generate)",
     )
     _register_checkpoint_generate(cp_subparsers)
+    _register_checkpoint_prep(cp_subparsers)
     _register_checkpoint_ops(cp_subparsers)
 
 

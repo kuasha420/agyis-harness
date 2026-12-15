@@ -329,7 +329,7 @@ def format_terminal_gauge(
         tier_key = "CRITICAL" if "CRITICAL" in v_upper else ("ELEVATED" if "ELEVATED" in v_upper else "SAFE")
         color, status = styles[tier_key], eff_vel_tier
     elif tokens >= eff_red:
-        color, status = styles["CRITICAL"], "CRITICAL (COMPACTION IMMINENT)"
+        color, status = styles["CRITICAL"], "CRITICAL (COMPACTION IMMINENT — run agyis checkpoint prep)"
     elif burn_rate is not None and burn_rate >= CRITICAL_BURN_RATE_PER_MIN:
         disp_tier = resolve_display_velocity_tier(tokens, denom, "CRITICAL", mins_to_compaction)
         color, status = styles[disp_tier], disp_tier

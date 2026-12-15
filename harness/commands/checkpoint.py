@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import sys
 import time
 from typing import Any, Dict, Optional
 
@@ -22,6 +23,10 @@ from harness.trajectory.compaction_checkpoint import (
     inspect_git_state,
     prune_stale_checkpoints,
     resolve_checkpoint_retention,
+)
+from harness.trajectory.wakeup_envelope import (
+    get_wakeup_envelope_path,
+    write_wakeup_envelope,
 )
 from harness.utils.context import (
     get_active_brain_dir,
@@ -55,8 +60,10 @@ def _resolve_latest_checkpoint(workspace: Path, session_id: Optional[str] = None
     return None, default_expected
 
 
-def _checkpoint_generate(args: argparse.Namespace, workspace: Path, is_json: bool) -> int:
-    """Handles `agyis checkpoint generate|create`."""
+def _resolve_checkpoint_inputs(
+    args: argparse.Namespace,
+) -> tuple[Optional[Any], Optional[Any], str, Optional[str], Optional[Path], int]:
+    """Resolves shared checkpoint CLI parameters and auto-scaled trigger threshold."""
     plan_path = getattr(args, "plan", None)
     out_path = getattr(args, "out", None)
     role = getattr(args, "role", None) or os.environ.get("AGYIS_ROLE", "coordinator")
@@ -79,16 +86,46 @@ def _checkpoint_generate(args: argparse.Namespace, workspace: Path, is_json: boo
                 trigger_tokens = int(ctx_win.get("compaction_threshold") or COMPACTION_THRESHOLD)
             except Exception:
                 trigger_tokens = COMPACTION_THRESHOLD
+    return plan_path, out_path, role, conv_id, brain_dir, trigger_tokens
 
-    res = generate_compaction_checkpoint(
-        workspace_dir=workspace,
-        session_id=getattr(args, "session_id", None) if brain_dir is not None else conv_id,
-        orchestrator_role=role,
-        trigger_tokens=trigger_tokens,
-        plan_path=plan_path,
-        output_path=out_path,
-        brain_dir=brain_dir,
-    )
+
+def _emit_checkpoint_error(msg: str, workspace: Path, is_json: bool) -> int:
+    """Emits structured JSON or themed stderr error for checkpoint failures and returns 1."""
+    if is_json:
+        print(json.dumps({"status": "error", "error": msg, "workspace": str(workspace)}))
+    else:
+        from harness.utils import theme
+
+        sys.stderr.write(theme.badge("FAIL", msg, stream=sys.stderr) + "\n")
+    return 1
+
+
+def _checkpoint_generate(args: argparse.Namespace, workspace: Path, is_json: bool) -> int:
+    """Handles `agyis checkpoint generate|create`."""
+    if not workspace.is_dir():
+        return _emit_checkpoint_error(
+            f"Workspace path does not exist or is not a directory: {workspace}",
+            workspace,
+            is_json,
+        )
+    plan_path, out_path, role, conv_id, brain_dir, trigger_tokens = _resolve_checkpoint_inputs(args)
+
+    try:
+        res = generate_compaction_checkpoint(
+            workspace_dir=workspace,
+            session_id=getattr(args, "session_id", None) if brain_dir is not None else conv_id,
+            orchestrator_role=role,
+            trigger_tokens=trigger_tokens,
+            plan_path=plan_path,
+            output_path=out_path,
+            brain_dir=brain_dir,
+        )
+    except OSError as exc:
+        return _emit_checkpoint_error(
+            f"Failed writing checkpoint state in {workspace}: {exc}",
+            workspace,
+            is_json,
+        )
 
     if is_json:
         print(
@@ -109,6 +146,71 @@ def _checkpoint_generate(args: argparse.Namespace, workspace: Path, is_json: boo
         print(f"  Artifact:   {res.output_path} ({len(res.content):,} bytes)")
         print(f"  Latest:     {res.latest_path}")
         print(f"  Latency:    {res.elapsed_ms:.2f} ms")
+    return 0
+
+
+def _checkpoint_prep(args: argparse.Namespace, workspace: Path, is_json: bool) -> int:
+    """Handles `agyis checkpoint prep` (checkpoint artifact + atomic `.wakeup_<cid>.json`)."""
+    if not workspace.is_dir():
+        return _emit_checkpoint_error(
+            f"Workspace path does not exist or is not a directory: {workspace}",
+            workspace,
+            is_json,
+        )
+    plan_path, out_path, role, conv_id, brain_dir, trigger_tokens = _resolve_checkpoint_inputs(args)
+    raw_note = getattr(args, "note", None)
+    note = raw_note.strip() if isinstance(raw_note, str) and raw_note.strip() else None
+
+    try:
+        envelope = write_wakeup_envelope(
+            workspace_dir=workspace,
+            conv_id=conv_id,
+            note=note,
+            preserve_existing_note=False,
+            plan_path=plan_path,
+            output_path=out_path,
+            brain_dir=brain_dir,
+            orchestrator_role=role,
+            trigger_tokens=trigger_tokens,
+        )
+    except OSError as exc:
+        return _emit_checkpoint_error(
+            f"Failed writing wake-up envelope in {workspace}: {exc}",
+            workspace,
+            is_json,
+        )
+    eff_cid = str(envelope.get("conversation_id") or "session")
+    env_path = get_wakeup_envelope_path(eff_cid)
+    cp_path = envelope.get("checkpoint_path")
+    live_subagents = envelope.get("live_subagents") or []
+
+    if is_json:
+        print(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "conversation_id": eff_cid,
+                    "envelope_path": str(env_path),
+                    "checkpoint_path": cp_path,
+                    "output_path": cp_path,
+                    "note": envelope.get("note"),
+                    "preserve_active_subagents": bool(envelope.get("preserve_active_subagents", True)),
+                    "live_subagents_count": len(live_subagents),
+                    "live_subagents": live_subagents,
+                    "envelope": envelope,
+                }
+            )
+        )
+    else:
+        from harness.utils import theme
+
+        print(theme.badge("PASS", "Pre-Compaction Wake-Up Envelope Prepared"))
+        print(f"  Session:    {eff_cid}")
+        print(f"  Checkpoint: {cp_path}")
+        print(f"  Envelope:   {env_path}")
+        print(f"  Subagents:  {len(live_subagents)} live preserved (zero /pause)")
+        if envelope.get("note"):
+            print(f"  Note:       {envelope['note']}")
     return 0
 
 
@@ -355,6 +457,7 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
     """
     Handles `agyis checkpoint` subcommands:
     - generate / create (default): Assembles and writes pre-compaction checkpoint artifact.
+    - prep: Refreshes checkpoint and writes atomic `.wakeup_<cid>.json` with live subagents.
     - verify: Asserts latest checkpoint presence and freshness within --max-age-mins.
     - status: Reports token proximity, active subagents, git dirty status, and latest checkpoint.
     - prune: Prunes stale historical compaction checkpoints while preserving latest.
@@ -366,6 +469,8 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
 
     if action in ("generate", "create"):
         return _checkpoint_generate(args, workspace, is_json)
+    if action == "prep":
+        return _checkpoint_prep(args, workspace, is_json)
     if action == "verify":
         return _checkpoint_verify(args, workspace, is_json)
     if action == "status":
