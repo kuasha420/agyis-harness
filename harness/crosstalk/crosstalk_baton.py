@@ -106,7 +106,7 @@ def serialize_crosstalk_envelope(envelope: Dict[str, Any]) -> str:
     lineage = [str(x).strip() for x in (envelope.get("lineage") or []) if str(x).strip()]
     proj_lineage = [str(x).strip() for x in (envelope.get("project_lineage") or []) if str(x).strip()]
     artifacts = [str(x).strip() for x in (envelope.get("artifacts") or []) if str(x).strip()]
-    return "\n".join([
+    lines = [
         " ".join(header_parts),
         f"from_cid: {str(envelope.get('from_cid') or 'none').strip() or 'none'}",
         f"from_project: {str(envelope.get('from_project') or 'unknown').strip() or 'unknown'}",
@@ -118,8 +118,11 @@ def serialize_crosstalk_envelope(envelope: Dict[str, Any]) -> str:
         f"lineage: {','.join(lineage) if lineage else 'none'}",
         f"project_lineage: {','.join(proj_lineage) if proj_lineage else 'none'}",
         f"artifacts: {','.join(artifacts) if artifacts else 'none'}",
-        "[/CROSSTALK-V1]",
-    ])
+    ]
+    if envelope.get("custody_reset"):
+        lines.append("custody_reset: true")
+    lines.append("[/CROSSTALK-V1]")
+    return "\n".join(lines)
 
 
 def parse_crosstalk_envelope(text: str) -> Optional[Dict[str, Any]]:
@@ -153,6 +156,8 @@ def parse_crosstalk_envelope(text: str) -> Optional[Dict[str, Any]]:
                 parsed["max_hops"] = int(v)
             elif k in ("lineage", "project_lineage", "artifacts") and v and v.lower() != "none":
                 parsed[k] = [item.strip() for item in v.split(",") if item.strip()]
+            elif k == "custody_reset":
+                parsed["custody_reset"] = v.lower() in ("true", "1", "yes")
         return parsed
 
     hop_m, role_m = _INLINE_HOP_RE.search(text), _INLINE_ROLE_RE.search(text)
@@ -181,12 +186,20 @@ def validate_crosstalk_guards(
     project_lineage: Optional[Sequence[str]] = None,
     artifacts: Optional[Sequence[str]] = None,
     raw_text: str = "",
+    inbound_max_hops: Optional[int] = None,
 ) -> Tuple[bool, Optional[str], Optional[str]]:
     """Enforces hop bounds, self-target/cycle bans, and `.dirtyroom/` outbound blocks."""
-    if max_hops < 1 or max_hops > HARD_MAX_CROSSTALK_HOPS:
+    if hop < 1:
+        return False, "invalid_hops", f"--hops must be >= 1 (got {hop}); crosstalk hop indices are 1-based."
+    if max_hops < 1:
+        return False, "invalid_hops", f"--max-hops must be >= 1 (got {max_hops}; allowed range 1..{HARD_MAX_CROSSTALK_HOPS})."
+    if max_hops > HARD_MAX_CROSSTALK_HOPS:
         return False, "hop_limit_exceeded", f"max_hops={max_hops} exceeds HARD_MAX_CROSSTALK_HOPS={HARD_MAX_CROSSTALK_HOPS}."
-    if hop < 1 or hop > max_hops:
-        return False, "hop_limit_exceeded", f"Crosstalk hop {hop}/{max_hops} exceeds hop budget (hard ceiling {HARD_MAX_CROSSTALK_HOPS})."
+    if hop > max_hops:
+        msg = f"Crosstalk hop {hop}/{max_hops} exceeds hop budget (hard ceiling {HARD_MAX_CROSSTALK_HOPS})."
+        if inbound_max_hops is not None:
+            msg += f" (inbound baton capped max_hops={inbound_max_hops}; pass --reset-custody to start an operator-authorized fresh custody wave)"
+        return False, "hop_limit_exceeded", msg
 
     c_cid, t_cid = (caller_cid or "").strip(), (target_cid or "").strip()
     if c_cid and t_cid and c_cid == t_cid:

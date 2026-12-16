@@ -88,6 +88,14 @@ def _add_handoff_subparser(xt_subparsers: argparse._SubParsersAction) -> None:
         help=f"Maximum hop budget (default: {MAX_CROSSTALK_HOPS}, hard ceiling: 3)",
     )
     p_handoff.add_argument(
+        "--reset-custody",
+        "--reset-hop",
+        action="store_true",
+        dest="reset_custody",
+        default=False,
+        help="Start an operator-authorized fresh custody wave (resets hop counter to 1 and active cross-project cycle check while preserving audit lineage)",
+    )
+    p_handoff.add_argument(
         "--source-visibility",
         choices=["private", "oss"],
         default="private",

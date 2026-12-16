@@ -991,6 +991,166 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["parent_conversation_id"], "parent-cid-0")
 
+    def test_hops_validation_inbound_hint_and_reset_custody(self) -> None:
+        """Verifies --hops 0, --max-hops 0, 2/2 inbound baton hint, --reset-custody, and custody_reset round-trip."""
+        import io
+        from unittest.mock import patch
+        from harness.cli import main as cli_main
+
+        # 1. validate_crosstalk_guards rejects hop < 1 and max_hops < 1 with invalid_hops
+        ok, reason, msg = validate_crosstalk_guards(hop=0, max_hops=2)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "invalid_hops")
+        self.assertIn("--hops must be >= 1 (got 0)", msg or "")
+
+        ok, reason, msg = validate_crosstalk_guards(hop=1, max_hops=0)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "invalid_hops")
+        self.assertIn("--max-hops must be >= 1 (got 0", msg or "")
+
+        # 2. Inbound baton at hop 2/2: next handoff without --reset-custody includes --reset-custody hint
+        baton_dir = self.ws_a / ".agents" / "artifacts" / "crosstalk"
+        baton_dir.mkdir(parents=True, exist_ok=True)
+        (baton_dir / "inbound_caller-2.json").write_text(
+            json.dumps({
+                "schema_version": "crosstalk.baton.v1",
+                "direction": "inbound",
+                "conversation_id": "caller-2",
+                "from_project": "repo-beta",
+                "to_project": "repo-alpha",
+                "hop": 2,
+                "max_hops": 2,
+                "lineage": ["caller-0", "caller-1"],
+                "project_lineage": ["repo-alpha", "repo-beta"],
+            }),
+            encoding="utf-8",
+        )
+        blocked_res = handoff_conversation(
+            "repo-beta",
+            "Try hop 3",
+            caller_cid="caller-2",
+            source_ws=self.ws_a,
+            config_dir=self.config_dir,
+            dry_run=True,
+        )
+        self.assertFalse(blocked_res["success"])
+        self.assertEqual(blocked_res["reason"], "hop_limit_exceeded")
+        self.assertIn("inbound baton capped max_hops=2; pass --reset-custody", blocked_res["error"])
+
+        # 3. reset_custody=True starts a fresh custody wave (hop=1, cycle reset, audit lineage preserved)
+        reset_res = handoff_conversation(
+            "repo-beta",
+            "Fresh wave after operator approval",
+            caller_cid="caller-2",
+            source_ws=self.ws_a,
+            config_dir=self.config_dir,
+            reset_custody=True,
+            dry_run=False,
+            ls_address=self.ls_addr,
+            csrf_token="ls-csrf",
+        )
+        self.assertTrue(reset_res["success"], reset_res)
+        self.assertEqual(reset_res["hop"], 1)
+        self.assertEqual(reset_res["max_hops"], MAX_CROSSTALK_HOPS)
+        self.assertTrue(reset_res["envelope"].get("custody_reset"))
+        self.assertIn("caller-2", reset_res["envelope"]["lineage"])
+
+        # Baton JSON persists custody_reset: true
+        inbound_written = json.loads(Path(reset_res["inbound_baton_path"]).read_text(encoding="utf-8"))
+        self.assertTrue(inbound_written.get("custody_reset"))
+
+        # parse_crosstalk_envelope round-trips custody_reset: true cleanly
+        serialized = serialize_crosstalk_envelope(reset_res["envelope"])
+        self.assertIn("custody_reset: true", serialized)
+        parsed = parse_crosstalk_envelope(serialized)
+        self.assertIsNotNone(parsed)
+        self.assertTrue(parsed.get("custody_reset"))
+
+        # 4. CLI --hops 0 / --max-hops 0 are NOT silently coerced, and --reset-hop alias works
+        with patch("sys.stdout", new=io.StringIO()) as out_hops0:
+            rc_h0 = cli_main([
+                "crosstalk", "handoff", "--to", "repo-beta", "--summary", "Test",
+                "--hops", "0", "--config-dir", str(self.config_dir), "--dry-run", "--json",
+            ])
+        self.assertEqual(rc_h0, 1)
+        self.assertEqual(json.loads(out_hops0.getvalue())["reason"], "invalid_hops")
+
+        with patch("sys.stdout", new=io.StringIO()) as out_max0:
+            rc_m0 = cli_main([
+                "crosstalk", "handoff", "--to", "repo-beta", "--summary", "Test",
+                "--max-hops", "0", "--config-dir", str(self.config_dir), "--dry-run", "--json",
+            ])
+        self.assertEqual(rc_m0, 1)
+        self.assertEqual(json.loads(out_max0.getvalue())["reason"], "invalid_hops")
+
+        with patch("sys.stdout", new=io.StringIO()) as out_reset:
+            rc_reset = cli_main([
+                "crosstalk", "handoff", "--to", "repo-beta", "--summary", "Test",
+                "--reset-hop", "--config-dir", str(self.config_dir), "--dry-run", "--json",
+            ])
+        self.assertEqual(rc_reset, 0)
+        self.assertTrue(json.loads(out_reset.getvalue())["envelope"].get("custody_reset"))
+
+    def test_cli_parser_and_handler_custody_hop_defaults(self) -> None:
+        """Kills default/fallback mutations on --reset-custody parser, _handle_handoff, and _handle_send."""
+        import argparse
+        import contextlib
+        import io
+        from harness.cli import build_parser
+        from harness.commands.crosstalk import _handle_handoff, _handle_send
+
+        # 1. Parser default for --reset-custody / --reset-hop is False, and flags set it True
+        parser = build_parser("agyis")
+        args_default = parser.parse_args(["crosstalk", "handoff", "--to", "repo-beta"])
+        self.assertFalse(args_default.reset_custody)
+        self.assertTrue(parser.parse_args(["crosstalk", "handoff", "--to", "repo-beta", "--reset-custody"]).reset_custody)
+        self.assertTrue(parser.parse_args(["crosstalk", "handoff", "--to", "repo-beta", "--reset-hop"]).reset_custody)
+
+        # 2. _handle_handoff defaults reset_custody to False when Namespace omits the attribute
+        ns_handoff = argparse.Namespace(
+            to="repo-beta",
+            workspace=str(self.ws_a),
+            config_dir=str(self.config_dir),
+            summary="No reset_custody attr",
+            dry_run=True,
+        )
+        buf_h = io.StringIO()
+        with contextlib.redirect_stdout(buf_h):
+            rc_h = _handle_handoff(ns_handoff, is_json=True)
+        self.assertEqual(rc_h, 0)
+        self.assertFalse(json.loads(buf_h.getvalue())["envelope"].get("custody_reset"))
+
+        # 3. _handle_send defaults hops=None -> 1 (passes max_hops=1) and respects explicit hops=2 (fails max_hops=1)
+        ns_send_none = argparse.Namespace(
+            to_cid="conv-target",
+            message_flag="Ping default hop",
+            workspace=str(self.ws_a),
+            config_dir=str(self.config_dir),
+            hops=None,
+            max_hops=1,
+            dry_run=True,
+        )
+        buf_sn = io.StringIO()
+        with contextlib.redirect_stdout(buf_sn):
+            rc_sn = _handle_send(ns_send_none, is_json=True)
+        self.assertEqual(rc_sn, 0)
+        self.assertEqual(json.loads(buf_sn.getvalue())["status"], "dry_run")
+
+        ns_send_two = argparse.Namespace(
+            to_cid="conv-target",
+            message_flag="Ping hop 2",
+            workspace=str(self.ws_a),
+            config_dir=str(self.config_dir),
+            hops=2,
+            max_hops=1,
+            dry_run=True,
+        )
+        buf_s2 = io.StringIO()
+        with contextlib.redirect_stdout(buf_s2):
+            rc_s2 = _handle_send(ns_send_two, is_json=True)
+        self.assertEqual(rc_s2, 1)
+        self.assertEqual(json.loads(buf_s2.getvalue())["reason"], "hop_limit_exceeded")
+
 
 if __name__ == "__main__":
     unittest.main()

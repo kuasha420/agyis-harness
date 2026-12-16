@@ -241,6 +241,7 @@ class TestAuditVerdict(unittest.TestCase):
             self.assertFalse(json.loads(v_skip_out.getvalue().strip())["valid"])
 
         # 3. full certify with executed tests & passing AFF -> returns 0 and Gate 2 grants clearance
+        (self.workspace / "tests").mkdir(exist_ok=True)
         class _FakeProc:
             returncode = 0
             stdout = ""
@@ -290,6 +291,81 @@ class TestAuditVerdict(unittest.TestCase):
         with patch("sys.stdout", new=io.StringIO()):
             rc = cmd_audit(argparse.Namespace(stage="verdict", json=True, workspace=self.workspace))
             self.assertEqual(rc, 0)
+
+    def test_cli_audit_certify_manifest_and_polyglot_counts(self):
+        """Zero-mock hermetic test for manifest-configured polyglot runners & zero-test rejection."""
+        import sys
+        from harness.commands.audit import _parse_js_runner_counts, _parse_test_suite_counts
+
+        # Unit checks for multi-framework output parsing & ANSI stripping
+        self.assertEqual(_parse_test_suite_counts("\x1b[32mTests  75 passed (75)\x1b[0m", 0), (75, 75, 0))
+        self.assertEqual(_parse_test_suite_counts("Tests  2 failed | 73 passed (75)", 1), (75, 73, 2))
+        self.assertEqual(_parse_test_suite_counts("Tests  1 failed | 0 passed (1)", 1), (1, 0, 1))
+        self.assertEqual(_parse_test_suite_counts("Tests  5 passed (5)", 1), (5, 5, 1))
+        self.assertEqual(_parse_js_runner_counts("Tests  0 passed (0)", 0), (0, 0, 0))
+        self.assertEqual(_parse_test_suite_counts("Tests:       75 passed, 75 total", 0), (75, 75, 0))
+        self.assertEqual(_parse_test_suite_counts("12 passed in 0.05s", 0), (12, 12, 0))
+        self.assertEqual(_parse_test_suite_counts("test result: ok. 8 passed; 0 failed; 0 ignored;", 0), (8, 8, 0))
+        self.assertEqual(_parse_test_suite_counts("# tests 5\n# pass 5\n# fail 0\n", 0), (5, 5, 0))
+        self.assertEqual(_parse_test_suite_counts("--- PASS: TestOne (0.00s)\n--- PASS: TestTwo (0.00s)\n", 0), (2, 2, 0))
+        self.assertEqual(_parse_test_suite_counts("Ran 0 tests in 0.000s\n\nOK\n", 0), (0, 0, 0))
+        self.assertEqual(_parse_test_suite_counts("Tests  0 passed (0)", 0), (0, 0, 0))
+        self.assertEqual(_parse_test_suite_counts("No test files found", 1), (0, 0, 0))
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            # No runner & no tests/ dir -> command="none", exit_code=1, total_tests=0, REJECTED
+            with patch("sys.stdout", new=io.StringIO()) as no_runner_out:
+                rc_none = cmd_audit(
+                    argparse.Namespace(
+                        stage="certify", task_id="POLY-NONE", verdict="VICTORY CONFIRMED",
+                        skip_tests=False, json=True, workspace=ws,
+                    )
+                )
+            self.assertEqual(rc_none, 1)
+            none_data = json.loads(no_runner_out.getvalue().strip())
+            self.assertEqual(none_data["verdict"], "REJECTED")
+            self.assertEqual(none_data["test_suite"]["command"], "none")
+            self.assertEqual(none_data["test_suite"]["total_tests"], 0)
+
+            # Real subprocess via .agyis/test_manifest.json emitting Vitest summary -> VICTORY CONFIRMED
+            (ws / ".agyis").mkdir(parents=True, exist_ok=True)
+            manifest_path = ws / ".agyis" / "test_manifest.json"
+            py_exe = json.dumps(sys.executable)
+            manifest_path.write_text(
+                json.dumps({"tier_3_full": f'{sys.executable} -c "print(\'Tests  75 passed (75)\')"'}),
+                encoding="utf-8",
+            )
+            with patch("sys.stdout", new=io.StringIO()) as vitest_out:
+                rc_vitest = cmd_audit(
+                    argparse.Namespace(
+                        stage="certify", task_id="POLY-VITEST", verdict="VICTORY CONFIRMED",
+                        skip_tests=False, json=True, workspace=ws,
+                    )
+                )
+            self.assertEqual(rc_vitest, 0, vitest_out.getvalue())
+            vitest_data = json.loads(vitest_out.getvalue().strip())
+            self.assertEqual(vitest_data["verdict"], "VICTORY CONFIRMED")
+            self.assertEqual(vitest_data["test_suite"]["total_tests"], 75)
+            self.assertEqual(vitest_data["test_suite"]["passed_tests"], 75)
+
+            # Zero-test manifest output -> REJECTED even if exit code is 0
+            manifest_path.write_text(
+                json.dumps({"tier_3_full": f'{sys.executable} -c "print(\'No test files found\')"'}),
+                encoding="utf-8",
+            )
+            with patch("sys.stdout", new=io.StringIO()) as zero_out:
+                rc_zero = cmd_audit(
+                    argparse.Namespace(
+                        stage="certify", task_id="POLY-ZERO", verdict="VICTORY CONFIRMED",
+                        skip_tests=False, json=True, workspace=ws,
+                    )
+                )
+            self.assertEqual(rc_zero, 1)
+            zero_data = json.loads(zero_out.getvalue().strip())
+            self.assertEqual(zero_data["verdict"], "REJECTED")
+            self.assertEqual(zero_data["test_suite"]["total_tests"], 0)
+            _ = py_exe
 
 
 if __name__ == "__main__":

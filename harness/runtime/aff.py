@@ -70,8 +70,12 @@ __all__ = [
 ]
 
 
+_JS_TS_SOURCE_EXTS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+_JS_TS_EXCLUDED_SUFFIXES = (".min.js", ".min.mjs", ".d.ts", ".d.mts", ".d.cts")
+
+
 def _discover_workspace_files(base_dir: Path) -> Tuple[List[Path], List[Path]]:
-    """Single os.walk discovering bounded .py and .js files while skipping ignored dirs and gitignored files."""
+    """Single os.walk discovering bounded .py and JS/TS source files while skipping ignored dirs and gitignored files."""
     effective_ignored = IGNORED_DIRS | _EXTRA_IGNORED_DIRS
     py_files: List[Path] = []
     js_files: List[Path] = []
@@ -81,7 +85,7 @@ def _discover_workspace_files(base_dir: Path) -> Tuple[List[Path], List[Path]]:
         for f in files:
             if f.endswith(".py"):
                 py_files.append(root_path / f)
-            elif f.endswith(".js") and not f.endswith(".min.js"):
+            elif f.endswith(_JS_TS_SOURCE_EXTS) and not f.endswith(_JS_TS_EXCLUDED_SUFFIXES):
                 js_files.append(root_path / f)
     all_discovered = py_files + js_files
     if all_discovered:

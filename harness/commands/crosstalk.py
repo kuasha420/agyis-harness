@@ -437,6 +437,9 @@ def _handle_handoff(args: argparse.Namespace, *, is_json: bool) -> int:
     checkpoint = getattr(args, "checkpoint", None)
     include_cp = bool(getattr(args, "include_checkpoint", False)) or (checkpoint is not None)
 
+    raw_max_hops = getattr(args, "max_hops", MAX_CROSSTALK_HOPS)
+    eff_max_hops = MAX_CROSSTALK_HOPS if raw_max_hops is None else int(raw_max_hops)
+
     res = handoff_conversation(
         target,
         brief,
@@ -446,7 +449,8 @@ def _handle_handoff(args: argparse.Namespace, *, is_json: bool) -> int:
         role_hint=getattr(args, "role", None),
         group_id=getattr(args, "group_id", None),
         hop=getattr(args, "hops", None),
-        max_hops=int(getattr(args, "max_hops", MAX_CROSSTALK_HOPS) or MAX_CROSSTALK_HOPS),
+        max_hops=eff_max_hops,
+        reset_custody=bool(getattr(args, "reset_custody", False)),
         model=str(getattr(args, "model", "flash") or "flash"),
         tags=tags,
         include_checkpoint=include_cp,
@@ -517,13 +521,17 @@ def _handle_send(args: argparse.Namespace, *, is_json: bool) -> int:
         return _emit_error("Message text is required (<message> or --message).", is_json=is_json)
 
     src_vis, tgt_vis, strict, vis_label = _visibility_meta(args)
+    raw_hop = getattr(args, "hops", 1)
+    eff_hop = 1 if raw_hop is None else int(raw_hop)
+    raw_max_hops = getattr(args, "max_hops", MAX_CROSSTALK_HOPS)
+    eff_max_hops = MAX_CROSSTALK_HOPS if raw_max_hops is None else int(raw_max_hops)
     res = steer_conversation(
         str(target_cid).strip(),
         str(message),
         title=getattr(args, "title", None),
         source_ws=ws,
-        hop=int(getattr(args, "hops", 1) or 1),
-        max_hops=int(getattr(args, "max_hops", MAX_CROSSTALK_HOPS) or MAX_CROSSTALK_HOPS),
+        hop=eff_hop,
+        max_hops=eff_max_hops,
         strict=strict,
         transport=str(getattr(args, "transport", "auto") or "auto"),
         dry_run=bool(getattr(args, "dry_run", False)),

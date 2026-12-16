@@ -21,12 +21,13 @@ group_id: <conversationGroupId-or-none>
 lineage: <comma-separated-cids>
 project_lineage: <comma-separated-projects>
 artifacts: <comma-separated-safe-paths>
+custody_reset: true   # included only when --reset-custody / --reset-hop is authorized
 [/CROSSTALK-V1]
 ```
 
 ## 2. Tier-1 Baton Ledger (`crosstalk.baton.v1`)
 
-Written atomically to `<target_ws>/.agents/artifacts/crosstalk/inbound_<new_cid>.json` and `<source_ws>/.agents/artifacts/crosstalk/outbound_<new_cid>.json` (ignored via `.git/info/exclude`):
+Written atomically to `<target_ws>/.agents/artifacts/crosstalk/inbound_<new_cid>.json` and `<source_ws>/.agents/artifacts/crosstalk/outbound_<new_cid>.json` (ignored via `.git/info/exclude`). The default 2-hop budget (`MAX_CROSSTALK_HOPS = 2`, hard ceiling `3`) prevents autonomous cross-thread ping-pong and runaway loops; passing `--reset-custody` (`--reset-hop`) starts an operator-authorized fresh custody wave (`hop: 1`, resets active cross-project cycle check while preserving audit `lineage`/`project_lineage`, sets `"custody_reset": true`):
 
 ```json
 {
@@ -56,7 +57,8 @@ Written atomically to `<target_ws>/.agents/artifacts/crosstalk/inbound_<new_cid>
     "strict": false
   },
   "created_at": "2026-11-28T00:00:00Z",
-  "consumed": false
+  "consumed": false,
+  "custody_reset": true
 }
 ```
 

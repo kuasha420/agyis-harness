@@ -283,6 +283,7 @@ def _resolve_handoff_context(
     group_id: Optional[str],
     hop: Optional[int],
     max_hops: int,
+    reset_custody: bool,
     lineage: Optional[Sequence[str]],
     project_lineage: Optional[Sequence[str]],
     eff_caller_cid: Optional[str],
@@ -297,8 +298,17 @@ def _resolve_handoff_context(
         or (src_ws_path.name if src_ws_path else "")
         or "unknown"
     ).strip()
-    eff_hop = hop if hop is not None else (int(inbound.get("hop", 0)) + 1 if inbound else 1)
-    eff_max_hops = min(int(max_hops), int(inbound.get("max_hops", max_hops))) if inbound else int(max_hops)
+    inbound_max_hops = (
+        int(inbound["max_hops"])
+        if (inbound and inbound.get("max_hops") is not None and not reset_custody)
+        else None
+    )
+    if reset_custody:
+        eff_hop = 1 if hop is None else hop
+        eff_max_hops = int(max_hops)
+    else:
+        eff_hop = hop if hop is not None else (int(inbound.get("hop", 0)) + 1 if inbound else 1)
+        eff_max_hops = min(int(max_hops), int(inbound.get("max_hops", max_hops))) if inbound else int(max_hops)
     eff_group_id = (group_id or (inbound.get("group_id") if inbound else None) or "").strip() or None
 
     cid_lineage: List[str] = list(dict.fromkeys([
@@ -316,6 +326,8 @@ def _resolve_handoff_context(
         "src_project_label": src_project_label,
         "eff_hop": eff_hop,
         "eff_max_hops": eff_max_hops,
+        "inbound_max_hops": inbound_max_hops,
+        "reset_custody": reset_custody,
         "eff_group_id": eff_group_id,
         "cid_lineage": cid_lineage,
         "proj_lineage": proj_lineage,
@@ -388,6 +400,8 @@ def _dispatch_handoff_rpc(
         "artifacts": art_list, "brief_preview": sanitized_body[:240], "redaction": audit_summary,
         "created_at": _utc_now_iso(), "consumed": False,
     }
+    if ctx.get("reset_custody"):
+        baton_record["custody_reset"] = True
     inbound_path, outbound_path = write_handoff_ledgers(tgt_ws_path, src_ws_path, new_cid, baton_record)
 
     group_warning: Optional[str] = None
@@ -428,6 +442,7 @@ def handoff_conversation(
     group_id: Optional[str] = None,
     hop: Optional[int] = None,
     max_hops: int = MAX_CROSSTALK_HOPS,
+    reset_custody: bool = False,
     lineage: Optional[Sequence[str]] = None,
     project_lineage: Optional[Sequence[str]] = None,
     model: str = "flash",
@@ -460,7 +475,7 @@ def handoff_conversation(
     tgt_ws_path = Path(target_res["workspace_path"]).resolve() if target_res.get("workspace_path") else None
 
     ctx = _resolve_handoff_context(
-        from_project=from_project, group_id=group_id, hop=hop, max_hops=max_hops,
+        from_project=from_project, group_id=group_id, hop=hop, max_hops=max_hops, reset_custody=reset_custody,
         lineage=lineage, project_lineage=project_lineage, eff_caller_cid=eff_caller_cid,
         src_ws_path=src_ws_path, target_project_name=target_project_name,
     )
@@ -471,7 +486,8 @@ def handoff_conversation(
     allowed, reason, guard_err = validate_crosstalk_guards(
         hop=ctx["eff_hop"], max_hops=ctx["eff_max_hops"], caller_cid=eff_caller_cid,
         from_project=ctx["src_project_label"], to_project=target_project_name,
-        lineage=ctx["cid_lineage"], project_lineage=ctx["proj_lineage"], artifacts=art_list, raw_text=combined_raw_body,
+        lineage=ctx["cid_lineage"], project_lineage=[] if reset_custody else ctx["proj_lineage"],
+        artifacts=art_list, raw_text=combined_raw_body, inbound_max_hops=ctx["inbound_max_hops"],
     )
     if not allowed:
         return _fail_res("blocked", guard_err or "Crosstalk blocked.", dry_run=dry_run, blocked=True, reason=reason, target=target_res)
@@ -492,6 +508,8 @@ def handoff_conversation(
         "group_id": ctx["eff_group_id"], "lineage": ctx["cid_lineage"],
         "project_lineage": ctx["next_proj_lineage"], "artifacts": art_list,
     }
+    if reset_custody:
+        envelope["custody_reset"] = True
     envelope_header = serialize_crosstalk_envelope(envelope)
     full_prompt = f"{envelope_header}\n\n{sanitized_body}" if sanitized_body else envelope_header
     resolved_title = (title or f"[{intent}] {target_project_name}").strip()

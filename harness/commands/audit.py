@@ -13,8 +13,11 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
+import subprocess
 import sys
-from typing import Any, Optional
+import time
+from typing import Any, Optional, Tuple
 
 from harness.utils import theme
 
@@ -22,12 +25,149 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
 
 
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _parse_js_runner_counts(clean_out: str, returncode: int) -> Optional[Tuple[int, int, int]]:
+    """Parse Vitest, Jest, or Node --test summary counts if present."""
+    m_vitest = re.search(r"^\s*Tests\s+(.+?)\s*\((\d+)\)\s*$", clean_out, re.MULTILINE)
+    if m_vitest:
+        body, total = m_vitest.group(1), int(m_vitest.group(2))
+        m_vp = re.search(r"(\d+)\s+passed", body)
+        m_vf = re.search(r"(\d+)\s+failed", body)
+        passed = int(m_vp.group(1)) if m_vp else 0
+        failed_raw = int(m_vf.group(1)) if m_vf else 0
+        if passed == 0 and failed_raw == 0:
+            return 0, 0, 0
+        return total, passed, (failed_raw if (returncode == 0 or failed_raw > 0) else 1)
+
+    m_jest = re.search(r"^\s*Tests:\s+(.+?(\d+)\s+total)\s*$", clean_out, re.MULTILINE)
+    if m_jest:
+        body, total = m_jest.group(1), int(m_jest.group(2))
+        m_jp = re.search(r"(\d+)\s+passed", body)
+        m_jf = re.search(r"(\d+)\s+failed", body)
+        passed = int(m_jp.group(1)) if m_jp else 0
+        failed_raw = int(m_jf.group(1)) if m_jf else 0
+        if passed == 0 and failed_raw == 0:
+            return 0, 0, 0
+        return total, passed, (failed_raw if (returncode == 0 or failed_raw > 0) else 1)
+
+    m_nt = re.search(r"^#\s+tests\s+(\d+)\s*$", clean_out, re.MULTILINE)
+    if m_nt:
+        total = int(m_nt.group(1))
+        m_np = re.search(r"^#\s+pass\s+(\d+)\s*$", clean_out, re.MULTILINE)
+        m_nf = re.search(r"^#\s+fail\s+(\d+)\s*$", clean_out, re.MULTILINE)
+        passed = int(m_np.group(1)) if m_np else (total if returncode == 0 else 0)
+        failed = int(m_nf.group(1)) if m_nf else (0 if returncode == 0 else max(1, total - passed))
+        if total <= 0 or (passed == 0 and failed == 0):
+            return 0, 0, 0
+        return total, passed, failed
+    return None
+
+
+def _parse_test_suite_counts(combined_out: str, returncode: int) -> Tuple[int, int, int]:
+    """Parse (total, passed, failed) test counts across unittest, Vitest, Jest, Pytest, Cargo, Go, and Node."""
+    clean_out = _ANSI_ESCAPE_RE.sub("", combined_out or "")
+    if re.search(r"No test files found|Ran 0 tests?\b|0\s+passed\b", clean_out, re.IGNORECASE) and not re.search(
+        r"[1-9]\d*\s+(?:passed|failed)", clean_out
+    ):
+        return 0, 0, 0
+
+    m_unit = re.search(r"Ran (\d+) tests?", clean_out)
+    if m_unit:
+        total = int(m_unit.group(1))
+        if total <= 0:
+            return 0, 0, 0
+        if returncode == 0:
+            return total, total, 0
+        mf = re.search(r"failures=(\d+)", clean_out)
+        me = re.search(r"errors=(\d+)", clean_out)
+        fail_total = ((int(mf.group(1)) if mf else 0) + (int(me.group(1)) if me else 0)) or 1
+        return total, max(0, total - fail_total), fail_total
+
+    js_res = _parse_js_runner_counts(clean_out, returncode)
+    if js_res is not None:
+        return js_res
+
+    cargo_matches = re.findall(r"test result:\s+\S+\.\s+(\d+)\s+passed;\s+(\d+)\s+failed;", clean_out)
+    if cargo_matches:
+        passed = sum(int(p) for p, _ in cargo_matches)
+        failed = sum(int(f) for _, f in cargo_matches)
+        total = passed + failed
+        return (total, passed, (failed if returncode == 0 or failed > 0 else 1)) if total > 0 else (0, 0, 0)
+
+    m_pp = re.search(r"(\d+)\s+passed", clean_out)
+    m_pf = re.search(r"(\d+)\s+failed", clean_out)
+    m_pe = re.search(r"(\d+)\s+error", clean_out)
+    if m_pp or m_pf or m_pe:
+        passed = int(m_pp.group(1)) if m_pp else 0
+        failed = (int(m_pf.group(1)) if m_pf else 0) + (int(m_pe.group(1)) if m_pe else 0)
+        total = passed + failed
+        return (total, passed, (failed if returncode == 0 or failed > 0 else 1)) if total > 0 else (0, 0, 0)
+
+    go_pass = len(re.findall(r"^---\s+PASS:", clean_out, re.MULTILINE))
+    go_fail = len(re.findall(r"^---\s+FAIL:", clean_out, re.MULTILINE))
+    if go_pass or go_fail:
+        return go_pass + go_fail, go_pass, go_fail
+    go_ok = len(re.findall(r"^ok\s+\S+", clean_out, re.MULTILINE))
+    go_err = len(re.findall(r"^FAIL\s+\S+", clean_out, re.MULTILINE))
+    if go_ok or go_err:
+        return go_ok + go_err, go_ok, go_err
+
+    return 0, 0, 0
+
+
+def _run_certify_test_suite(cwd: Path) -> dict[str, Any]:
+    """Resolve and execute the native or manifest-configured test suite for certification."""
+    from harness.commands.test import _is_agyis_source_repo
+    from harness.discovery import detect_project_test_runner
+    from harness.discovery_manifest import resolve_manifest_full_command
+
+    use_shell = False
+    if _is_agyis_source_repo(cwd):
+        test_cmd: Any = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+        if (cwd / "tests" / "__init__.py").is_file():
+            test_cmd.extend(["-t", "."])
+        display_cmd = "./agyis test"
+    else:
+        resolved_cmd = resolve_manifest_full_command(cwd) or detect_project_test_runner(cwd)
+        if resolved_cmd:
+            test_cmd = resolved_cmd
+            display_cmd = resolved_cmd
+            use_shell = True
+        elif (cwd / "tests").is_dir():
+            test_cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+            if (cwd / "tests" / "__init__.py").is_file():
+                test_cmd.extend(["-t", "."])
+            display_cmd = "python3 -m unittest discover -s tests"
+        else:
+            return {
+                "command": "none",
+                "exit_code": 1,
+                "total_tests": 0,
+                "passed_tests": 0,
+                "failed_tests": 0,
+                "benchmark_latency_s": 0.0,
+            }
+
+    start_t = time.perf_counter()
+    proc = subprocess.run(test_cmd, capture_output=True, text=True, cwd=str(cwd), shell=use_shell)
+    elapsed = time.perf_counter() - start_t
+    combined_out = f"{proc.stderr or ''}\n{proc.stdout or ''}"
+    total, passed, failed = _parse_test_suite_counts(combined_out, proc.returncode)
+    return {
+        "command": display_cmd,
+        "exit_code": proc.returncode,
+        "total_tests": total,
+        "passed_tests": passed,
+        "failed_tests": failed,
+        "benchmark_latency_s": round(elapsed, 4),
+    }
+
+
 def _cmd_audit_certify(args: argparse.Namespace) -> int:
     """Executes out-of-band victory certification (--certify) and records commit binding."""
     from harness.subagents.verdict import _resolve_git_commit_binding, generate_audit_verdict
-    import re
-    import subprocess
-    import time
 
     cwd = Path(getattr(args, "workspace", None) or Path.cwd()).resolve()
     task_id = getattr(args, "task_id", "DEFAULT") or "DEFAULT"
@@ -45,32 +185,7 @@ def _cmd_audit_certify(args: argparse.Namespace) -> int:
     }
 
     if not skip_tests:
-        start_t = time.perf_counter()
-        test_cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
-        if (cwd / "tests" / "__init__.py").is_file():
-            test_cmd.extend(["-t", "."])
-        proc = subprocess.run(test_cmd, capture_output=True, text=True, cwd=str(cwd))
-        elapsed = time.perf_counter() - start_t
-        test_suite_result["command"] = "./agyis test"
-        test_suite_result["exit_code"] = proc.returncode
-        test_suite_result["benchmark_latency_s"] = round(elapsed, 4)
-
-        combined_out = proc.stderr + "\n" + proc.stdout
-        m = re.search(r"Ran (\d+) tests", combined_out)
-        total = int(m.group(1)) if m else 0
-        test_suite_result["total_tests"] = total
-
-        if proc.returncode == 0:
-            test_suite_result["passed_tests"] = total
-            test_suite_result["failed_tests"] = 0
-        else:
-            mf = re.search(r"failures=(\d+)", combined_out)
-            me = re.search(r"errors=(\d+)", combined_out)
-            f_count = int(mf.group(1)) if mf else 0
-            e_count = int(me.group(1)) if me else 0
-            fail_total = (f_count + e_count) or 1
-            test_suite_result["failed_tests"] = fail_total
-            test_suite_result["passed_tests"] = max(0, total - fail_total)
+        test_suite_result = _run_certify_test_suite(cwd)
 
     aff_failed = False
     aff_result: dict[str, Any] = {
