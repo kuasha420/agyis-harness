@@ -42,16 +42,17 @@ function escapeHtml(raw) {
   }[ch]));
 }
 
-// Illustrative schematic state for Option B disjoint checkpoint switcher & SPA route focus (PSL-INV-007)
+// Illustrative schematic state for proportional multi-row context packing & SPA route focus (PSL-INV-007)
 const HUD_SCHEMATIC_PROFILES = {
   root: {
-    pill: "Wtc: agyis-harness (512k)",
+    meta: "HTTP :40624 | Antigravity v2.40.0 | agyis-harness (512k)",
     status: "Active route: /c/9bbbcf1e (Root coordinator, 2 child subagents attached)",
     capacity: 512000,
     checkpoints: {
       cp1: {
-        rows: 2,
-        inflationPct: 4.1,
+        rows: 3,
+        inflationPct: 3.4,
+        burnVelocity: "14.2k tok/min",
         segments: [
           { label: "System & Rules", tokens: 24800, color: "#1B4DFF" },
           { label: "Platform & MCP Tools", tokens: 38200, color: "#5C8AFF" },
@@ -61,19 +62,21 @@ const HUD_SCHEMATIC_PROFILES = {
         ],
       },
       cp2: {
-        rows: 1,
-        inflationPct: 2.3,
+        rows: 2,
+        inflationPct: 2.1,
+        burnVelocity: "6.8k tok/min",
         segments: [
           { label: "System & Rules", tokens: 24800, color: "#1B4DFF" },
           { label: "Platform & MCP Tools", tokens: 38200, color: "#5C8AFF" },
-          { label: "CID Checkpoint Summary", tokens: 18400, color: "#26D0CE" },
+          { label: "Checkpoint Summary", tokens: 18400, color: "#26D0CE" },
           { label: "Post-Compaction Tool Turns", tokens: 44100, color: "#2AD089" },
           { label: "Thinking & Reasoning", tokens: 14900, color: "#F5B74F" },
         ],
       },
       all: {
-        rows: 2,
-        inflationPct: 5.8,
+        rows: 3,
+        inflationPct: 4.8,
+        burnVelocity: "11.4k tok/min",
         segments: [
           { label: "System & Rules", tokens: 49600, color: "#1B4DFF" },
           { label: "Platform & MCP Tools", tokens: 76400, color: "#5C8AFF" },
@@ -85,13 +88,14 @@ const HUD_SCHEMATIC_PROFILES = {
     },
   },
   child: {
-    pill: "Wtc: [AGYIS-ROLE: builder] (512k | <- Parent)",
-    status: "Active route: /c/ffa96935 (Split pane built-in self child, [AGYIS-ROLE: builder], builtin-role-pinned, parent jump enabled)",
+    meta: "HTTP :40624 | Split Pane | [AGYIS-ROLE: builder] (512k)",
+    status: "Active route: /c/ffa96935 (Split pane built-in self child, [AGYIS-ROLE: builder], parent jump enabled)",
     capacity: 512000,
     checkpoints: {
       cp1: {
-        rows: 1,
+        rows: 2,
         inflationPct: 1.9,
+        burnVelocity: "9.6k tok/min",
         segments: [
           { label: "System & Builder Spec", tokens: 16200, color: "#1B4DFF" },
           { label: "Scoped Tools (8/20)", tokens: 14100, color: "#5C8AFF" },
@@ -103,10 +107,11 @@ const HUD_SCHEMATIC_PROFILES = {
       cp2: {
         rows: 1,
         inflationPct: 1.4,
+        burnVelocity: "4.3k tok/min",
         segments: [
           { label: "System & Builder Spec", tokens: 16200, color: "#1B4DFF" },
           { label: "Scoped Tools (8/20)", tokens: 14100, color: "#5C8AFF" },
-          { label: "CID Checkpoint Summary", tokens: 12100, color: "#26D0CE" },
+          { label: "Checkpoint Summary", tokens: 12100, color: "#26D0CE" },
           { label: "Final Verification Output", tokens: 18200, color: "#2AD089" },
           { label: "Thinking & Reasoning", tokens: 9400, color: "#F5B74F" },
         ],
@@ -114,6 +119,7 @@ const HUD_SCHEMATIC_PROFILES = {
       all: {
         rows: 2,
         inflationPct: 3.1,
+        burnVelocity: "7.8k tok/min",
         segments: [
           { label: "System & Builder Spec", tokens: 32400, color: "#1B4DFF" },
           { label: "Scoped Tools (8/20)", tokens: 28200, color: "#5C8AFF" },
@@ -125,13 +131,14 @@ const HUD_SCHEMATIC_PROFILES = {
     },
   },
   auditor: {
-    pill: "Wtc: [AGYIS-ROLE: auditor] (512k | Read-Only)",
+    meta: "HTTP :40624 | Split Pane | [AGYIS-ROLE: auditor] (512k | Read-Only)",
     status: "Active route: /c/4285221e (Split pane built-in self Gate 2 verifier, [AGYIS-ROLE: auditor], zero write permissions)",
     capacity: 512000,
     checkpoints: {
       cp1: {
-        rows: 1,
+        rows: 2,
         inflationPct: 1.6,
+        burnVelocity: "7.1k tok/min",
         segments: [
           { label: "System & Auditor Spec", tokens: 14800, color: "#1B4DFF" },
           { label: "Verifier Tools (6/20)", tokens: 11200, color: "#5C8AFF" },
@@ -143,6 +150,7 @@ const HUD_SCHEMATIC_PROFILES = {
       cp2: {
         rows: 1,
         inflationPct: 1.2,
+        burnVelocity: "3.2k tok/min",
         segments: [
           { label: "System & Auditor Spec", tokens: 14800, color: "#1B4DFF" },
           { label: "Verifier Tools (6/20)", tokens: 11200, color: "#5C8AFF" },
@@ -152,8 +160,9 @@ const HUD_SCHEMATIC_PROFILES = {
         ],
       },
       all: {
-        rows: 1,
+        rows: 2,
         inflationPct: 2.5,
+        burnVelocity: "5.5k tok/min",
         segments: [
           { label: "System & Auditor Spec", tokens: 29600, color: "#1B4DFF" },
           { label: "Verifier Tools (6/20)", tokens: 22400, color: "#5C8AFF" },
@@ -166,7 +175,7 @@ const HUD_SCHEMATIC_PROFILES = {
   },
 };
 
-// All 15 agyis re subcommands verified verbatim from harness/commands/re.py
+// All 16 agyis re subcommands verified verbatim from harness/commands/re.py
 const RE_SUBCOMMANDS = [
   {
     name: "status",
@@ -223,6 +232,13 @@ const RE_SUBCOMMANDS = [
     flags: "<target> --binary <bin> --bytes 128 --limit 50",
     example: "agyis re disasm 0x140042a10 --bytes 128",
     purpose: "Disassemble instructions at a symbol or virtual address via native Intel-syntax objdump.",
+  },
+  {
+    name: "scan",
+    category: "query",
+    flags: "--bytes <hex> | --disp <off> | --vtable <va|cls> --binary <bin> --section <sec> --func <fn> --limit 50 --json",
+    example: "agyis re scan --bytes \"48 8B ?? 00\" --section .text --limit 25 --json",
+    purpose: "Run bounded binary scans for wildcard hex byte patterns, ModRM disp32/disp8 offsets, or RTTI vtable layouts (Issue #153).",
   },
   {
     name: "decompile",
@@ -300,12 +316,12 @@ const OBLIGATION_SCHEMA_KEYS = [
 function initHudSchematic() {
   const routeSelect = document.getElementById("hud-route-select");
   const cpControls = document.getElementById("hud-checkpoint-controls");
-  const pillEl = document.getElementById("hud-wtc-workspace-pill");
+  const metaEl = document.getElementById("hud-ctx-workspace-meta");
   const statusEl = document.getElementById("hud-route-status");
-  const capEl = document.getElementById("hud-wtc-capacity");
-  const packEl = document.getElementById("hud-wtc-packing");
-  const rowsEl = document.getElementById("hud-wtc-rows");
-  const legendEl = document.getElementById("hud-wtc-legend");
+  const capEl = document.getElementById("hud-ctx-capacity");
+  const packEl = document.getElementById("hud-ctx-packing");
+  const rowsEl = document.getElementById("hud-ctx-rows");
+  const legendEl = document.getElementById("hud-ctx-legend");
   if (!routeSelect || !cpControls || !rowsEl) return;
 
   let activeRoute = "root";
@@ -315,17 +331,17 @@ function initHudSchematic() {
     const profile = HUD_SCHEMATIC_PROFILES[activeRoute] || HUD_SCHEMATIC_PROFILES.root;
     const cp = profile.checkpoints[activeCp] || profile.checkpoints.cp1;
 
-    if (pillEl) pillEl.textContent = profile.pill;
+    if (metaEl) metaEl.textContent = profile.meta;
     if (statusEl) statusEl.textContent = profile.status;
 
     const usedTokens = cp.segments.reduce((sum, seg) => sum + seg.tokens, 0);
     const pct = (usedTokens / profile.capacity) * 100;
 
     if (capEl) {
-      capEl.textContent = `Window: ${formatInt(profile.capacity)} tokens | Used: ${formatInt(usedTokens)} (${pct.toFixed(1)}%)`;
+      capEl.textContent = `Window: ${formatInt(profile.capacity)} tokens | Used: ${formatInt(usedTokens)} (${pct.toFixed(1)}%) | Burn velocity: ${cp.burnVelocity}`;
     }
     if (packEl) {
-      packEl.textContent = `Atc layout: ${cp.rows} row${cp.rows === 1 ? "" : "s"} | ztc inflation: ${cp.inflationPct.toFixed(1)}% (<= 10% gate)`;
+      packEl.textContent = `Proportional layout: ${cp.rows} allocation row${cp.rows === 1 ? "" : "s"} | Clamping overhead: ${cp.inflationPct.toFixed(1)}% (<= 10% budget)`;
     }
 
     for (const btn of cpControls.querySelectorAll("button")) {
@@ -334,7 +350,7 @@ function initHudSchematic() {
       btn.classList.toggle("is-active", selected);
     }
 
-    // Split segments proportionally across Atc row count
+    // Split segments proportionally across the active allocation row count
     const rowCapacity = profile.capacity / cp.rows;
     const rowBuckets = Array.from({ length: cp.rows }, () => []);
     let currentRow = 0;
@@ -356,17 +372,17 @@ function initHudSchematic() {
     }
 
     rowsEl.innerHTML = rowBuckets.map((rowSegs) => `
-      <div class="hud-wtc-row">
+      <div class="hud-ctx-row">
         ${rowSegs.map((seg) => {
           const widthPct = Math.max(0.6, (seg.sliceTokens / rowCapacity) * 100);
-          return `<span class="hud-wtc-seg" style="width: ${widthPct.toFixed(2)}%; background-color: ${seg.color};" title="${escapeHtml(seg.label)}: ${formatInt(seg.sliceTokens)} tokens"></span>`;
+          return `<span class="hud-ctx-seg" style="width: ${widthPct.toFixed(2)}%; background-color: ${seg.color};" title="${escapeHtml(seg.label)}: ${formatInt(seg.sliceTokens)} tokens"></span>`;
         }).join("")}
       </div>
     `).join("");
 
     if (legendEl) {
       legendEl.innerHTML = cp.segments.map((seg) => `
-        <span class="hud-wtc-legend-item">
+        <span class="hud-ctx-legend-item">
           <span class="hud-swatch" style="background-color: ${seg.color};"></span>
           <span>${escapeHtml(seg.label)}: ${formatInt(seg.tokens)}</span>
         </span>
@@ -406,7 +422,7 @@ function initReCommandPalette() {
     }
 
     cardEl.innerHTML = `
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+      <div class="flex-row-between">
         <h3><code>agyis re ${escapeHtml(cmd.name)}</code></h3>
         <button type="button" class="copy-btn" data-copy-text="${escapeHtml(cmd.example)}">Copy example</button>
       </div>
@@ -462,7 +478,7 @@ function initReCommandPalette() {
     tbodyEl.innerHTML = filtered.map((c) => {
       const isSelected = active ? c.name === active.name : false;
       return `
-      <tr data-re-row="${escapeHtml(c.name)}" class="${isSelected ? "is-selected" : ""}" style="cursor: pointer;">
+      <tr data-re-row="${escapeHtml(c.name)}" class="${isSelected ? "is-selected" : ""}">
         <td data-label="Subcommand"><button type="button" class="re-cmd-select-btn" data-re-select="${escapeHtml(c.name)}" aria-pressed="${isSelected ? "true" : "false"}"><code>agyis re ${escapeHtml(c.name)}</code></button></td>
         <td data-label="Category"><span class="status-pill status-pill--info">${escapeHtml(c.category)}</span></td>
         <td data-label="Key flags"><code>${escapeHtml(c.flags)}</code></td>
@@ -575,7 +591,9 @@ async function hydrateAffMetrics() {
       const el = document.getElementById(id);
       if (el) el.textContent = text;
     };
-    setText("aff-score", `${Number(aff.score).toFixed(1)}/100`);
+    const formattedScore = `${Number(aff.score).toFixed(1)}/100`;
+    setText("hud-kpi-aff", formattedScore);
+    setText("aff-score", formattedScore);
     setText("aff-status", `AFF status: ${aff.status}`);
     setText("aff-files", formatInt(aff.scanned_files));
     setText("aff-assets", formatInt(aff.scanned_assets));

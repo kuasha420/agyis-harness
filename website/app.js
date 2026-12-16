@@ -1,7 +1,6 @@
 const bundleCache = new Map();
 const intFormatter = new Intl.NumberFormat("en-US");
 const THEME_STORAGE_KEY = "color-scheme";
-const TILT_MAX_DEG = 2.2;
 let themeGlobalsBound = false;
 
 function getColorSchemeMeta() {
@@ -25,7 +24,7 @@ function writeStoredColorScheme(scheme) {
       localStorage.removeItem(THEME_STORAGE_KEY);
     }
   } catch {
-    // Ignore storage denial (e.g. strict privacy modes); meta state still applies in-memory
+    // Storage access can be blocked in private browsing; in-memory meta state still updates.
   }
 }
 
@@ -49,6 +48,15 @@ function applyMetaColorScheme(contentValue) {
   const meta = getColorSchemeMeta();
   if (meta && meta.getAttribute("content") !== contentValue) {
     meta.setAttribute("content", contentValue);
+  }
+  if (document.documentElement) {
+    if (contentValue === "light" || contentValue === "dark") {
+      document.documentElement.dataset.theme = contentValue;
+      document.documentElement.style.colorScheme = contentValue;
+    } else {
+      delete document.documentElement.dataset.theme;
+      document.documentElement.style.removeProperty("color-scheme");
+    }
   }
 }
 
@@ -82,7 +90,6 @@ function initThemeToggle() {
 
     const schemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
     const handleSystemSchemeChange = () => {
-      // Never remove stored override when OS changes to match it; only notify when following system
       if (!readStoredColorScheme()) {
         const metaContent = getColorSchemeMeta()?.getAttribute("content")?.trim();
         if (metaContent !== "light" && metaContent !== "dark") {
@@ -248,10 +255,7 @@ function initTabs(root) {
 
     if (scroll && typeof nextTab.scrollIntoView === "function") {
       try {
-        nextTab.scrollIntoView({
-          block: "nearest",
-          inline: "nearest",
-        });
+        nextTab.scrollIntoView({ block: "nearest", inline: "nearest" });
       } catch {
         nextTab.scrollIntoView(false);
       }
@@ -342,7 +346,7 @@ async function copyStringToClipboard(text) {
       await navigator.clipboard.writeText(text);
       return;
     } catch {
-      // Fall through to textarea + execCommand fallback on permission or non-HTTPS rejection
+      // Fall through to execCommand fallback if clipboard permission is unavailable.
     }
   }
 
@@ -380,8 +384,9 @@ function bindCopyButtons(root = document) {
     button.dataset.copyBound = "1";
 
     let resetTimer = 0;
-    const defaultLabel = button.dataset.copyDefaultLabel || button.textContent.trim();
-    button.dataset.copyDefaultLabel = defaultLabel;
+    const statusTarget = button.querySelector("[data-copy-status]") || button;
+    const defaultLabel = statusTarget.dataset.copyDefaultLabel || statusTarget.textContent.trim();
+    statusTarget.dataset.copyDefaultLabel = defaultLabel;
 
     button.addEventListener("click", async () => {
       let text =
@@ -404,7 +409,7 @@ function bindCopyButtons(root = document) {
 
       try {
         await copyStringToClipboard(text);
-        button.textContent = successLabel;
+        statusTarget.textContent = successLabel;
         button.classList.add("is-copied");
         button.dataset.copyState = "copied";
         const announcement =
@@ -412,7 +417,7 @@ function bindCopyButtons(root = document) {
           `Copied ${text.length > 72 ? "snippet" : text} to clipboard`;
         announce(announcement);
       } catch {
-        button.textContent = "Failed";
+        statusTarget.textContent = "Failed";
         button.classList.remove("is-copied");
         button.dataset.copyState = "failed";
         announce("Unable to copy text to clipboard");
@@ -420,7 +425,7 @@ function bindCopyButtons(root = document) {
 
       clearTimeout(resetTimer);
       resetTimer = setTimeout(() => {
-        button.textContent = defaultLabel;
+        statusTarget.textContent = defaultLabel;
         button.classList.remove("is-copied");
         delete button.dataset.copyState;
       }, 2200);
@@ -433,7 +438,7 @@ function initHeaderScroll() {
   if (!header) return;
 
   const updateHeader = () => {
-    header.classList.toggle("is-scrolled", window.scrollY > 24);
+    header.classList.toggle("is-scrolled", window.scrollY > 8);
   };
 
   updateHeader();
@@ -448,7 +453,7 @@ function initNavbar() {
   const links = nav.querySelector(".nav-links");
   if (!toggle || !links) return;
 
-  const desktopQuery = window.matchMedia("(min-width: 900px)");
+  const desktopQuery = window.matchMedia("(min-width: 921px)");
 
   function setMenuOpen(open, { returnFocus = false } = {}) {
     links.classList.toggle("is-open", open);
@@ -537,97 +542,139 @@ function initOnboardingStepper() {
   }
 }
 
-function clampValue(value, min, max) {
-  return Math.max(min, Math.min(max, value));
+/* Progressive IntersectionObserver fallback for browsers without CSS scroll-driven view() timelines */
+function initParallaxFallback() {
+  if (
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    CSS.supports("(animation-timeline: view()) and (animation-range: entry)")
+  ) {
+    return;
+  }
+
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const stages = Array.from(document.querySelectorAll(".parallax-stage"));
+  if (stages.length === 0) return;
+
+  const activeStages = new Set();
+  let rafId = 0;
+
+  function clearTransforms() {
+    for (const stage of stages) {
+      const layer = stage.querySelector(".parallax-layer");
+      if (layer) {
+        layer.style.removeProperty("transform");
+      }
+    }
+  }
+
+  function updateVisibleStages() {
+    rafId = 0;
+    if (motionQuery.matches) {
+      clearTransforms();
+      return;
+    }
+
+    const viewportHeight = window.innerHeight || 1;
+    for (const stage of activeStages) {
+      const layer = stage.querySelector(".parallax-layer");
+      if (!layer) continue;
+      const rect = stage.getBoundingClientRect();
+      const totalSpan = rect.height + viewportHeight;
+      if (totalSpan <= 0) continue;
+      const progress = Math.max(0, Math.min(1, (viewportHeight - rect.top) / totalSpan));
+      const shiftPct = (progress - 0.5) * 8;
+      layer.style.transform = `translateY(${shiftPct.toFixed(2)}%) scale(1.08)`;
+    }
+  }
+
+  function requestUpdate() {
+    if (rafId || activeStages.size === 0 || motionQuery.matches) return;
+    rafId = requestAnimationFrame(updateVisibleStages);
+  }
+
+  if (motionQuery.matches) {
+    clearTransforms();
+  }
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          activeStages.add(entry.target);
+        } else {
+          activeStages.delete(entry.target);
+        }
+      }
+      requestUpdate();
+    },
+    { threshold: 0 }
+  );
+
+  for (const stage of stages) {
+    observer.observe(stage);
+  }
+
+  window.addEventListener("scroll", requestUpdate, { passive: true });
+  window.addEventListener("resize", requestUpdate, { passive: true });
+
+  if (typeof motionQuery.addEventListener === "function") {
+    motionQuery.addEventListener("change", () => {
+      if (motionQuery.matches) {
+        clearTransforms();
+      } else {
+        requestUpdate();
+      }
+    });
+  }
 }
 
-function resetTiltCard(card) {
-  if (!card) return;
-  if (card._agyisTiltRaf) {
-    cancelAnimationFrame(card._agyisTiltRaf);
-    card._agyisTiltRaf = 0;
-  }
-  delete card.dataset.tilting;
-  card.style.removeProperty("--tilt-x");
-  card.style.removeProperty("--tilt-y");
-  card.style.removeProperty("--spot-x");
-  card.style.removeProperty("--spot-y");
-}
+/* Hydrate live exported telemetry counts on any page declaring [data-metric] hooks */
+async function initHomeMetrics() {
+  const metricNodes = document.querySelectorAll("[data-metric]");
+  if (metricNodes.length === 0) return;
 
-function initPointerTilt(root = document) {
-  if (!root) return;
-  const motionQuery = window.matchMedia("(prefers-reduced-motion: no-preference)");
-  const hoverQuery = window.matchMedia("(hover: hover)");
-  const isTiltEnabled = () => motionQuery.matches && hoverQuery.matches;
+  try {
+    const [overview, eras, deep] = await Promise.all([
+      fetchBundle("overview.json"),
+      fetchBundle("eras.json"),
+      fetchBundle("deep_metrics.json"),
+    ]);
 
-  const cards = root.querySelectorAll("[data-tilt], .art-card, .kpi-card");
-  if (cards.length === 0) return;
+    const totals = overview?.totals || {};
+    const comp = overview?.compaction_highlights || {};
+    const inv = overview?.workspace_inventory || {};
+    const proto = deep?.context_dynamics?.protobuf_token_summary || {};
+    const inputTok = Number(proto.total_input_tokens || 0);
+    const cacheTok = Number(proto.total_cache_read_tokens || 0);
+    const totalPromptTok = inputTok + cacheTok;
+    const cacheHitPct = totalPromptTok > 0 ? (cacheTok / totalPromptTok) * 100 : 0;
 
-  if (!isTiltEnabled()) {
-    for (const card of cards) {
-      resetTiltCard(card);
-    }
-  }
-
-  for (const card of cards) {
-    if (card.dataset.tiltBound === "1") continue;
-    card.dataset.tiltBound = "1";
-
-    let lastX = 0;
-    let lastY = 0;
-
-    const scheduleUpdate = (event) => {
-      if (!isTiltEnabled() || event.pointerType === "touch") {
-        resetTiltCard(card);
-        return;
-      }
-      lastX = event.clientX;
-      lastY = event.clientY;
-      card.dataset.tilting = "1";
-      if (card._agyisTiltRaf) return;
-
-      card._agyisTiltRaf = requestAnimationFrame(() => {
-        card._agyisTiltRaf = 0;
-        if (!isTiltEnabled() || card.dataset.tilting !== "1") return;
-        const rect = card.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return;
-
-        const relX = clampValue(lastX - rect.left, 0, rect.width);
-        const relY = clampValue(lastY - rect.top, 0, rect.height);
-        const normX = relX / rect.width - 0.5;
-        const normY = relY / rect.height - 0.5;
-
-        const tiltX = clampValue(-normY * (TILT_MAX_DEG * 2), -TILT_MAX_DEG, TILT_MAX_DEG);
-        const tiltY = clampValue(normX * (TILT_MAX_DEG * 2), -TILT_MAX_DEG, TILT_MAX_DEG);
-
-        card.style.setProperty("--tilt-x", `${tiltX.toFixed(2)}deg`);
-        card.style.setProperty("--tilt-y", `${tiltY.toFixed(2)}deg`);
-        card.style.setProperty("--spot-x", `${relX.toFixed(1)}px`);
-        card.style.setProperty("--spot-y", `${relY.toFixed(1)}px`);
-      });
+    const values = {
+      total_sessions: formatInt(totals.total_sessions),
+      total_steps: formatInt(totals.total_steps),
+      total_tool_calls: formatInt(totals.total_tool_calls),
+      adjusted_fail_rate_pct: formatPct(totals.adjusted_fail_rate_pct, 2),
+      compaction_2kb_pct: formatPct(comp["2kb_savings_pct"], 2),
+      eras_count: formatInt(Array.isArray(eras?.eras) ? eras.eras.length : 0),
+      aff_score: `${Number(inv?.aff?.score ?? 100).toFixed(1)}/100`,
+      aff_files: formatInt(inv?.aff?.scanned_files),
+      skills_count: formatInt(inv?.skills?.count),
+      roles_count: formatInt(inv?.agents?.roles_count),
+      hooks_count: formatInt(inv?.hooks?.count),
+      protobuf_cache_hit_pct: cacheHitPct > 0 ? formatPct(cacheHitPct, 2) : "",
+      protobuf_total_tokens_b:
+        totalPromptTok > 0 ? `${(totalPromptTok / 1e9).toFixed(2)}B` : "",
     };
 
-    card.addEventListener("pointerenter", scheduleUpdate);
-    card.addEventListener("pointermove", scheduleUpdate);
-    card.addEventListener("pointerleave", () => resetTiltCard(card));
-    card.addEventListener("pointercancel", () => resetTiltCard(card));
-  }
-
-  if (!root._agyisTiltListenersBound) {
-    root._agyisTiltListenersBound = true;
-    const handleCapabilityChange = () => {
-      if (!isTiltEnabled()) {
-        document
-          .querySelectorAll("[data-tilt], .art-card, .kpi-card")
-          .forEach((card) => resetTiltCard(card));
+    for (const node of metricNodes) {
+      const key = node.getAttribute("data-metric");
+      if (key && values[key]) {
+        node.textContent = values[key];
       }
-    };
-    if (typeof motionQuery.addEventListener === "function") {
-      motionQuery.addEventListener("change", handleCapabilityChange);
     }
-    if (typeof hoverQuery.addEventListener === "function") {
-      hoverQuery.addEventListener("change", handleCapabilityChange);
-    }
+  } catch {
+    // Keep server-rendered static fallback numbers intact if fetch fails offline.
   }
 }
 
@@ -638,7 +685,8 @@ function bootSharedShell() {
   bindCopyButtons(document);
   initHeaderScroll();
   initNavbar();
-  initPointerTilt(document);
+  initParallaxFallback();
+  void initHomeMetrics();
 }
 
 window.AgyisSite = Object.freeze({

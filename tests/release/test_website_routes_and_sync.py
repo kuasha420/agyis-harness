@@ -40,7 +40,7 @@ EXTERNAL_SCHEMES: Tuple[str, ...] = (
     "javascript:",
 )
 
-_HOME_PATH_RE = re.compile(r"/home/[A-Za-z0-9._-]+")
+_HOME_PATH_RE = re.compile(r"(?:/home/|/Users/)[A-Za-z0-9._-]+")
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _RAW_SECRET_PREFIX_RE = re.compile(
     r"(?:ghp_|github_pat_|AKIA|\bsk-|AIza|-----BEGIN)"
@@ -332,10 +332,16 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "telemetry/telemetry.js",
             "cognitive/cognitive.js",
             "hud-re/hud-re.js",
-            "assets/art/art-cognitive-lattice.webp",
-            "assets/art/art-cognitive-lattice.png",
-            "assets/art/art-telemetry-optics.webp",
-            "assets/art/art-telemetry-optics.png",
+            "assets/art/hero-v2-orbital.webp",
+            "assets/art/hero-v2-orbital.jpg",
+            "assets/art/art-cockpit-director.webp",
+            "assets/art/art-cockpit-director.jpg",
+            "assets/art/art-rehab-prism.webp",
+            "assets/art/art-rehab-prism.jpg",
+            "assets/art/art-trajectory-optics.webp",
+            "assets/art/art-trajectory-optics.jpg",
+            "assets/art/art-ecosystem-constellation.webp",
+            "assets/art/art-ecosystem-constellation.jpg",
             "data/manifest.json",
             "data/overview.json",
             "data/surfaces.json",
@@ -393,7 +399,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             )
 
         overview = json.loads((DATA_DIR / "overview.json").read_text(encoding="utf-8"))
-        self.assertEqual(overview["totals"]["total_sessions"], 3856)
+        self.assertEqual(overview["totals"]["total_sessions"], 4815)
         self.assertIn("compaction_highlights", overview)
         inv = overview["workspace_inventory"]
         for key in ("skills", "agents", "hooks", "aff"):
@@ -401,7 +407,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
         eras = json.loads((DATA_DIR / "eras.json").read_text(encoding="utf-8"))
         self.assertIsInstance(eras["eras"], list)
-        self.assertEqual(len(eras["eras"]), 12)
+        self.assertEqual(len(eras["eras"]), 15)
         self.assertIn("model_controlled_comparison", eras)
         self.assertIn("summary", eras)
 
@@ -459,12 +465,14 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
         html_files = sorted(WEBSITE_DIR.rglob("*.html"))
         self.assertEqual(len(html_files), 5)
-        for hpath in html_files:
-            content = hpath.read_text(encoding="utf-8")
-            rel = hpath.relative_to(WEBSITE_DIR)
+        js_files = sorted(WEBSITE_DIR.rglob("*.js"))
+        self.assertEqual(len(js_files), 4)
+        for asset_path in (*html_files, *js_files):
+            content = asset_path.read_text(encoding="utf-8")
+            rel = asset_path.relative_to(WEBSITE_DIR)
             self.assertIsNone(
                 _HOME_PATH_RE.search(content),
-                f"Leaked /home/ path in website/{rel}",
+                f"Leaked local home path in website/{rel}",
             )
             self.assertIsNone(
                 _EMAIL_RE.search(content),
@@ -619,8 +627,10 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             )
 
         for rel_route, image_name in (
-            ("index.html", "art-deterministic-gate.png"),
-            ("hud-re/index.html", "art-telemetry-optics.png"),
+            ("index.html", "hero-v2-orbital.jpg"),
+            ("telemetry/index.html", "art-rehab-prism.jpg"),
+            ("cognitive/index.html", "art-cockpit-director.jpg"),
+            ("hud-re/index.html", "art-trajectory-optics.jpg"),
         ):
             img_matches = [
                 attrs
@@ -630,13 +640,18 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             self.assertGreater(
                 len(img_matches),
                 0,
-                f"{rel_route} missing primary 3D illustration {image_name}",
+                f"{rel_route} missing primary v2.0 visual {image_name}",
             )
             for attrs in img_matches:
+                self.assertEqual(
+                    (attrs.get("fetchpriority") or "").strip().lower(),
+                    "high",
+                    f"{rel_route} primary visual {image_name} must declare fetchpriority='high'",
+                )
                 self.assertNotEqual(
                     (attrs.get("loading") or "").strip().lower(),
                     "lazy",
-                    f"{rel_route} primary illustration {image_name} must not carry loading='lazy'",
+                    f"{rel_route} primary visual {image_name} must not carry loading='lazy'",
                 )
 
     def test_website_index_and_workspace_sync_check_parity(self) -> None:
@@ -671,29 +686,82 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
     def test_hero_architecture_notice_and_cta_links(self) -> None:
         index_text = (WEBSITE_DIR / "index.html").read_text(encoding="utf-8")
-        styles_text = (WEBSITE_DIR / "styles.css").read_text(encoding="utf-8")
+        hud_re_text = (WEBSITE_DIR / "hud-re" / "index.html").read_text(encoding="utf-8")
+        hud_re_js = (WEBSITE_DIR / "hud-re" / "hud-re.js").read_text(encoding="utf-8")
 
-        self.assertIn('class="hero-notice"', index_text)
-        self.assertIn('class="btn-secondary"', index_text)
-        self.assertIn("Role-Pinned Architecture", index_text)
-        self.assertIn("./cognitive/", index_text)
-        self.assertIn(".hero-notice {", styles_text)
-        self.assertIn(".btn-secondary {", styles_text)
+        for required_home in (
+            "Cockpit Director",
+            "./cognitive/",
+            "35 hours",
+            "agyis-harness",
+            "opencode-connector",
+            "opencode-zero",
+            "knot-mesh",
+        ):
+            self.assertIn(
+                required_home,
+                index_text,
+                f"website/index.html missing v2.0 GA marker {required_home!r}",
+            )
 
-        target_files = (
-            WEBSITE_DIR / "index.html",
-            WEBSITE_DIR / "cognitive" / "index.html",
+        self.assertIn(
+            "interactive_cockpit_mcp",
+            hud_re_text,
+            "website/hud-re/index.html must document interactive_cockpit_mcp opt-in flag",
+        )
+        self.assertIn(
+            'name: "scan"',
+            hud_re_js,
+            "website/hud-re/hud-re.js must include the 16th 'scan' agyis re subcommand",
+        )
+
+        html_files = tuple(WEBSITE_DIR / rel for rel in EXPECTED_ROUTES)
+        js_files = (
+            WEBSITE_DIR / "app.js",
+            WEBSITE_DIR / "telemetry" / "telemetry.js",
             WEBSITE_DIR / "cognitive" / "cognitive.js",
             WEBSITE_DIR / "hud-re" / "hud-re.js",
         )
-        stale_markers = ("1x Quota", "1x Standard", "2.6–4x", "2.6-4x")
-        for fpath in target_files:
+        for hpath in html_files:
+            content = hpath.read_text(encoding="utf-8")
+            self.assertTrue(
+                content.startswith("<!DOCTYPE html>"),
+                f"{hpath.relative_to(REPO_ROOT)} must begin cleanly with <!DOCTYPE html> on line 1",
+            )
+            self.assertIsNone(
+                re.search(r"<style\b", content, re.I),
+                f"Inline <style> tag forbidden in {hpath.relative_to(REPO_ROOT)}",
+            )
+
+        forbidden_editorial = (
+            ".v2-preview-banner",
+            "Pre-Release Preview",
+            "neon-generated",
+            "Wtc",
+            "xtc",
+            "ytc",
+            "ztc",
+            "\u2014",
+            "&mdash;",
+            " \u2013 ",
+            " &ndash; ",
+        )
+        stale_markers = ("1x Quota", "1x Standard", "2.6\u20134x", "2.6-4x")
+        for fpath in html_files + js_files:
             content = fpath.read_text(encoding="utf-8")
+            rel = fpath.relative_to(REPO_ROOT)
+            for token in forbidden_editorial:
+                self.assertNotIn(
+                    token,
+                    content,
+                    f"Forbidden v2.0 GA editorial/jargon token {token!r} found in {rel}",
+                )
+            lower_content = content.lower()
             for marker in stale_markers:
                 self.assertNotIn(
                     marker.lower(),
-                    content.lower(),
-                    f"Stale custom-agent quota marker {marker!r} found in {fpath.relative_to(REPO_ROOT)}",
+                    lower_content,
+                    f"Stale custom-agent quota marker {marker!r} found in {rel}",
                 )
 
 

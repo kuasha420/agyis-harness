@@ -36,7 +36,7 @@ function escapeHtml(raw) {
   }[ch]));
 }
 
-// Ground-truth PSL Invariant Codex v2 (verified from rules/AGENTS.md)
+// Ground-truth Agyis Codex (PSL-INV-001 to PSL-INV-008 + PSL-RE-001)
 const CODEX_INVARIANTS = [
   {
     id: "PSL-INV-001",
@@ -61,10 +61,10 @@ const CODEX_INVARIANTS = [
   },
   {
     id: "PSL-INV-004",
-    title: "Context signal hygiene and runway discipline",
+    title: "Context signal hygiene and scaled runway discipline",
     category: "runtime",
     layer: "Compactor + Anti-loop + Token gauge + PreInvocation",
-    summary: "Scale checkpoints proportionally across 512k/840k/1M windows (70% amber, 90% red, 80-step horizon). Never poll manage_task in loops, maintain single-source .agents/ symlinks, and delegate broad sweeps.",
+    summary: "Scale checkpoints proportionally across 256k/512k/1M windows (70% amber, 90% red with agyis checkpoint prep before /compact) and honor the scaled 80/160/320 soft step horizon. Never poll manage_task in loops and keep single-source .agents/ symlinks.",
   },
   {
     id: "PSL-INV-005",
@@ -78,7 +78,7 @@ const CODEX_INVARIANTS = [
     title: "Independent verification and subagent governance",
     category: "governance",
     layer: "Anti-drift + Gate 2 certification + spec.py",
-    summary: "Enforce Author != Verifier via Dual-Auditor Gate 2, zero coordinator code thrash, <= 20 canonical v2.34+ tools per subagent spec, and on-disk delegate liveness inspection.",
+    summary: "Enforce Author != Verifier via Dual-Auditor Gate 2, zero coordinator code thrash, role-pinned built-in self/research dispatch (0 custom .md agents), and on-disk delegate liveness inspection.",
   },
   {
     id: "PSL-INV-007",
@@ -106,14 +106,14 @@ const CODEX_INVARIANTS = [
 // Ground-truth tool taxonomy from harness/subagents/tool_registry.py
 const TOOL_TAXONOMY = {
   canonical: {
-    description: "CANONICAL_PLATFORM_TOOLS (19 tools): Standard Antigravity v2.34+ built-in platform tools permitted in specialist agent frontmatter subject to MAX_AGENT_TOOLS = 20.",
+    description: "CANONICAL_PLATFORM_TOOLS (19 tools): Standard Antigravity v2.40.0 built-in platform tools validated against MAX_AGENT_TOOLS = 20.",
     items: [
       "read_file", "write_file", "edit_file", "run_command", "manage_task",
       "invoke_subagent", "manage_subagents", "send_message", "define_subagent",
       "schedule", "generate_image", "search_web", "ask_question", "finish",
       "run_workflow", "update_focus", "update_steps", "search_marketplace",
       "list_plugin_accounts",
-    ].map((name) => ({ name, note: "Canonical v2.34+" })),
+    ].map((name) => ({ name, note: "Canonical v2.40.0" })),
   },
   swarm: {
     description: "SWARM_RUNTIME_TOOLS (4 tools): Injected dynamically by Antigravity Swarm sessions. Listing these statically in agent frontmatter breaks invoke_subagent executor resolution.",
@@ -125,14 +125,14 @@ const TOOL_TAXONOMY = {
     ],
   },
   plan: {
-    description: "ROOT_PLAN_MODE_TOOLS (2 tools): Root-session Antigravity 2.35.2 plan-mode controls. Disallowed inside subagent frontmatter specifications.",
+    description: "ROOT_PLAN_MODE_TOOLS (2 tools): Root-session Antigravity plan-mode controls. Disallowed inside subagent frontmatter specifications.",
     items: [
       { name: "enter_plan_mode", note: "Root session only" },
       { name: "exit_plan_mode", note: "Root session only" },
     ],
   },
   legacy: {
-    description: "LEGACY_PLATFORM_TOOL_ALIASES (9 aliases): Automatically flagged and normalized to canonical v2.34+ equivalents across the 30 ANTIGRAVITY_PLATFORM_TOOLS registry.",
+    description: "LEGACY_PLATFORM_TOOL_ALIASES (9 aliases): Automatically flagged and normalized to canonical v2.40.0 equivalents across the 30 ANTIGRAVITY_PLATFORM_TOOLS registry.",
     items: [
       { name: "view_file", note: "Normalized -> read_file" },
       { name: "write_to_file", note: "Normalized -> write_file" },
@@ -622,19 +622,28 @@ function initPersonaInspector() {
       btn.setAttribute("aria-selected", String(isSelected));
     }
 
+    const invariantsHtml = Array.isArray(spec.invariants) && spec.invariants.length > 0
+      ? `<div>
+          <span class="detail-kv-label chart-sub-heading">Core playbook invariants</span>
+          <ul class="inspector-list">
+            ${spec.invariants.map((inv) => `<li>${escapeHtml(inv)}</li>`).join("")}
+          </ul>
+        </div>`
+      : "";
+
     panelEl.innerHTML = `
-      <div>
+      <div class="stack-sm">
         <h3><code>${escapeHtml(spec.tag)}</code> (${escapeHtml(spec.role)})</h3>
-        <p style="margin-block-start: 0.375rem;">${escapeHtml(spec.description)}</p>
+        <p>${escapeHtml(spec.description)}</p>
       </div>
       <div class="detail-kv-grid">
         <div class="detail-kv">
           <span class="detail-kv-label">Built-in dispatch &amp; CLI</span>
-          <span class="detail-kv-val"><code>${escapeHtml(spec.builtin)}</code> &mdash; <code>agyis agents prompt ${escapeHtml(spec.name)}</code></span>
+          <span class="detail-kv-val"><code>${escapeHtml(spec.builtin)}</code> | <code>agyis agents prompt ${escapeHtml(spec.name)}</code></span>
         </div>
         <div class="detail-kv">
-          <span class="detail-kv-label">Dispatch mode &amp; legacy scope</span>
-          <span class="detail-kv-val">${escapeHtml(spec.dispatchMode)} (${spec.tools.length} / 20 scoped tools)</span>
+          <span class="detail-kv-label">Dispatch mode &amp; scoped tools</span>
+          <span class="detail-kv-val">${escapeHtml(spec.dispatchMode)} (${spec.tools.length} / 20 tools)</span>
         </div>
         <div class="detail-kv">
           <span class="detail-kv-label">Write posture</span>
@@ -645,9 +654,10 @@ function initPersonaInspector() {
           <span class="detail-kv-val">${spec.subagents ? "yes" : "no"} / ${escapeHtml(spec.archetype)}</span>
         </div>
       </div>
+      ${invariantsHtml}
       <div>
-        <span class="detail-kv-label" style="margin-block-end: 0.5rem;">Capability scope &amp; playbook (<code>${escapeHtml(spec.ref)}</code>)</span>
-        <div class="tool-list-grid" style="margin-block-start: 0;">
+        <span class="detail-kv-label chart-sub-heading">Capability scope &amp; playbook (<code>${escapeHtml(spec.ref)}</code>)</span>
+        <div class="tool-list-grid">
           ${spec.tools.map((t) => `<div class="tool-cell"><code>${escapeHtml(t)}</code></div>`).join("")}
         </div>
       </div>
@@ -657,7 +667,7 @@ function initPersonaInspector() {
   listEl.innerHTML = SPECIALIST_PERSONAS.map((p) => `
     <button type="button" class="selector-item" role="option" data-persona="${escapeHtml(p.name)}">
       <code>${escapeHtml(p.name)}</code>
-      <span style="font-family: var(--font-mono); font-size: 0.8125rem;">${escapeHtml(p.builtin)}</span>
+      <span class="mono-status">${escapeHtml(p.builtin)}</span>
     </button>
   `).join("");
 
@@ -673,7 +683,7 @@ function initPersonaInspector() {
       <tr>
         <td data-label="Role playbook"><code>${escapeHtml(p.tag)}</code></td>
         <td data-label="Built-in dispatch"><code>${escapeHtml(p.builtin)}</code></td>
-        <td data-label="Reference / capabilities">${p.tools.length} / 20</td>
+        <td data-label="Tool scope">${p.tools.length} / 20</td>
         <td data-label="Write posture">${escapeHtml(p.writePosture)}</td>
         <td data-label="Subagents">${p.subagents ? '<span class="status-pill status-pill--info">allowed</span>' : '<span class="status-pill status-pill--warn">disabled</span>'}</td>
         <td data-label="Dispatch mode"><span class="status-pill status-pill--pass">${escapeHtml(p.dispatchMode)}</span></td>
@@ -741,9 +751,9 @@ function initWorkflowRouter() {
     const jsonPreview = JSON.stringify(payloadTemplate, null, 2);
 
     panelEl.innerHTML = `
-      <div>
+      <div class="stack-sm">
         <h3>Route ${escapeHtml(route.letter)}: ${escapeHtml(route.title)}</h3>
-        <p style="margin-block-start: 0.375rem;">CLI dispatch: <code>agyis cockpit route ${escapeHtml(route.letter)}</code> (or <code>${escapeHtml(route.alias)}</code>)</p>
+        <p>CLI dispatch: <code>agyis cockpit route ${escapeHtml(route.letter)}</code> (or <code>${escapeHtml(route.alias)}</code>)</p>
       </div>
       <div class="detail-kv-grid">
         <div class="detail-kv">
@@ -760,7 +770,7 @@ function initWorkflowRouter() {
         </div>
         <div class="detail-kv">
           <span class="detail-kv-label">Mnemonic aliases</span>
-          <span class="detail-kv-val">${escapeHtml(route.mnemonic_aliases.join(", "))}</span>
+          <span class="detail-kv-val">${escapeHtml((route.mnemonic_aliases || []).join(", "))}</span>
         </div>
       </div>
       <div class="detail-kv">
@@ -773,10 +783,10 @@ function initWorkflowRouter() {
       </div>
       <div class="detail-kv">
         <span class="detail-kv-label">Empirical precedent</span>
-        <span class="detail-kv-val">${escapeHtml(route.empirical_precedent)}</span>
+        <span class="detail-kv-val">${escapeHtml(route.empirical_precedent || "Verified production cockpit run")}</span>
       </div>
       <div>
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-block-end: 0.5rem;">
+        <div class="flex-row-between chart-sub-heading">
           <span class="detail-kv-label">Stage transition template (<code>psl_stage_transition_payload.json</code>)</span>
           <button type="button" class="copy-btn" data-copy-text="${escapeHtml(jsonPreview)}">Copy JSON</button>
         </div>
@@ -891,6 +901,14 @@ function initSkillsAndPresets(liveSkillNames) {
       statusEl.textContent = `Showing ${filtered.length} of ${skills.length} verified workspace skills`;
     }
 
+    if (catGroup) {
+      for (const btn of catGroup.querySelectorAll("button")) {
+        const selected = btn.dataset.skillCat === activeCat;
+        btn.setAttribute("aria-pressed", String(selected));
+        btn.classList.toggle("is-active", selected);
+      }
+    }
+
     if (filtered.length === 0) {
       gridEl.innerHTML = "<p>No skills match the active filter.</p>";
       return;
@@ -903,14 +921,6 @@ function initSkillsAndPresets(liveSkillNames) {
         <span class="skill-meta">Category: ${escapeHtml(s.category)}</span>
       </article>
     `).join("");
-
-    if (catGroup) {
-      for (const btn of catGroup.querySelectorAll("button")) {
-        const selected = btn.dataset.skillCat === activeCat;
-        btn.setAttribute("aria-pressed", String(selected));
-        btn.classList.toggle("is-active", selected);
-      }
-    }
   }
 
   if (catGroup) {
@@ -932,10 +942,10 @@ function hydrateFromSurfaces(surfaces) {
   if (tax && typeof tax === "object") {
     if (Array.isArray(tax.canonical_platform_tools)) {
       TOOL_TAXONOMY.canonical.description =
-        `CANONICAL_PLATFORM_TOOLS (${tax.canonical_platform_tools.length} tools): Standard Antigravity v2.34+ built-in platform tools permitted in specialist agent frontmatter subject to MAX_AGENT_TOOLS = ${tax.max_agent_tools || 20}.`;
+        `CANONICAL_PLATFORM_TOOLS (${tax.canonical_platform_tools.length} tools): Standard Antigravity v2.40.0 built-in platform tools validated against MAX_AGENT_TOOLS = ${tax.max_agent_tools || 20}.`;
       TOOL_TAXONOMY.canonical.items = tax.canonical_platform_tools.map((name) => ({
         name,
-        note: "Canonical v2.34+",
+        note: "Canonical v2.40.0",
       }));
     }
     if (Array.isArray(tax.swarm_runtime_tools)) {
@@ -965,14 +975,18 @@ function hydrateFromSurfaces(surfaces) {
       CANONICAL_ROUTES.push({
         letter: r.letter,
         alias: r.alias,
-        mnemonics: Array.isArray(r.mnemonic_aliases) ? r.mnemonic_aliases : [],
+        mnemonic_aliases: Array.isArray(r.mnemonic_aliases) ? r.mnemonic_aliases : [],
         title: r.title,
-        starter: r.starting_specialist,
-        pipeline: r.pipeline_route,
+        starting_specialist: r.starting_specialist,
+        pipeline_route: r.pipeline_route,
         mode: r.mode,
-        invariant: r.critical_invariants,
-        deliverable: r.primary_deliverable,
-        stages: Array.isArray(r.stage_sequence) ? r.stage_sequence : [],
+        critical_invariants: r.critical_invariants,
+        primary_deliverable: r.primary_deliverable,
+        empirical_precedent: r.empirical_precedent || "",
+        stage_sequence: Array.isArray(r.stage_sequence) ? r.stage_sequence : ["PLANNING"],
+        default_artifacts: r.default_artifacts && typeof r.default_artifacts === "object"
+          ? r.default_artifacts
+          : {},
       });
     }
   }
@@ -1030,10 +1044,14 @@ async function bootCognitivePage() {
     }
     if (overviewRes.status === "fulfilled" && overviewRes.value) {
       const inv = overviewRes.value?.workspace_inventory || {};
-      const agentsEl = document.getElementById("cog-kpi-agents");
+      const rolesEl = document.getElementById("cog-kpi-roles");
       const skillsEl = document.getElementById("cog-kpi-skills");
-      if (agentsEl && typeof inv.agents?.count === "number") agentsEl.textContent = String(inv.agents.count);
-      if (skillsEl && typeof inv.skills?.count === "number") skillsEl.textContent = String(inv.skills.count);
+      if (rolesEl && typeof inv.agents?.roles_count === "number") {
+        rolesEl.textContent = String(inv.agents.roles_count);
+      }
+      if (skillsEl && typeof inv.skills?.count === "number") {
+        skillsEl.textContent = String(inv.skills.count);
+      }
       if (Array.isArray(inv.skills?.names)) {
         liveSkillNames = inv.skills.names;
       }

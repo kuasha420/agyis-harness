@@ -1,24 +1,27 @@
 {
-  "generated_at": "2026-12-15T15:34:36Z",
+  "generated_at": "2026-12-16T09:52:59Z",
   "totals": {
-    "total_sessions": 3856,
-    "total_steps": 742273,
-    "total_tool_calls": 405666,
-    "total_tool_errors": 13128,
-    "total_interventions": 7056,
-    "overall_tool_error_rate_pct": 3.24,
-    "overall_session_intervention_rate": 1.83,
-    "titan_sessions": 92,
-    "titan_steps": 236861,
-    "titan_steps_share_pct": 31.9
+    "total_sessions": 4815,
+    "total_steps": 865799,
+    "total_tool_calls": 462965,
+    "total_tool_errors": 14830,
+    "benign_exit_1_count": 1490,
+    "adjusted_tool_errors": 13340,
+    "adjusted_fail_rate_pct": 2.88,
+    "total_interventions": 7777,
+    "overall_tool_error_rate_pct": 3.2,
+    "overall_session_intervention_rate": 1.62,
+    "titan_sessions": 105,
+    "titan_steps": 263475,
+    "titan_steps_share_pct": 30.4
   },
   "date_range": {
     "min_utc": "2026-05-24T20:06:25Z",
-    "max_utc": "2026-11-25T23:14:25Z"
+    "max_utc": "2026-12-15T14:29:07Z"
   },
   "compaction_highlights": {
-    "2kb_savings_pct": 58.3,
-    "32kb_savings_pct": 6.58,
+    "2kb_savings_pct": 62.31,
+    "32kb_savings_pct": 6.63,
     "failure_preservation_violations": 0
   },
   "workspace_inventory": {
@@ -109,7 +112,7 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 254,
+      "scanned_files": 263,
       "scanned_assets": 20,
       "defects_count": 0
     }
