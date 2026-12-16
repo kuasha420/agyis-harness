@@ -278,6 +278,39 @@ class TestG01AReviewRegressions(unittest.TestCase):
         self.assertEqual(param_names[10], "retry_backoff")
         self.assertEqual(param_names[11], "machine")
 
+    def test_pull_remote_sessions_dry_run_returns_summary(self) -> None:
+        class _FakeResp:
+            def __init__(self, body: bytes) -> None:
+                self._body = body
+
+            def read(self) -> bytes:
+                return self._body
+
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        def fake_urlopen(req, *args, **kwargs):
+            url = getattr(req, "full_url", str(req))
+            if "/auth/verify" in url:
+                return _FakeResp(b'{"authenticated": true, "username": "alice"}')
+            return _FakeResp(b'{"total_matching": 3, "sessions": [{"session_id": "s1"}]}')
+
+        db_file = self.tmp / "dry_run_pull.db"
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            res = pull_remote_sessions(
+                endpoint="https://hub.example.com",
+                token="tok-123",
+                db_path=db_file,
+                dry_run=True,
+            )
+        self.assertIsInstance(res, dict)
+        self.assertEqual(res["status"], "dry_run")
+        self.assertTrue(res["dry_run"])
+        self.assertEqual(res["sessions_to_pull"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

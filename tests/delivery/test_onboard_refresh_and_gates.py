@@ -129,22 +129,6 @@ class TestOnboardRefreshAndGates(unittest.TestCase):
 
         real_run = subprocess.run
         with patch(
-            "harness.delivery.onboard_report.collect_onboard_diagnostics",
-            return_value={
-                "collected_at": "2026-01-01T00:00:00Z",
-                "workspace": str(repo),
-                "subproject": None,
-                "subproject_path": str(repo),
-                "agyis_version": "1.2.2",
-                "python_runtime": {"version": "3.14.0", "implementation": "CPython", "executable": "python3"},
-                "os_summary": {"system": "Linux", "release": "6.0", "machine": "x86_64", "systemd": {}},
-                "doctor_checks": {"engine_checks": {"status": "OK"}, "duplicate_skills": {"status": "OK"}, "hooks_health": {"status": "OK"}},
-                "topology": {"current_branch": "main", "repo_slug": None},
-                "test_manifest": {"exists": False},
-                "last_failure_trace": "AssertionError: boom_trace",
-                "readiness_warnings": [],
-            },
-        ), patch(
             "harness.delivery.onboard_report.subprocess.run",
             side_effect=lambda cmd, *a, **kw: (
                 subprocess.CompletedProcess(cmd, 1, stdout="", stderr="offline")

@@ -654,11 +654,16 @@ class TestCmdDecompilePSLINV009(unittest.TestCase):
 
     def test_preanalyze_alias_dispatches_correctly(self):
         """Verifies 'preanalyze' alias is recognized in re subcommand (DEF-REVIEW-001)."""
+        import contextlib
+        import io
         from harness.commands.re import main as re_main
-        with patch("harness.commands.re.cmd_preanalyze", return_value=0) as mock_cmd:
-            code = re_main(["preanalyze", "/tmp/nonexistent.bin"])
-            self.assertEqual(code, 0)
-            mock_cmd.assert_called_once()
+
+        missing_bin = self.workspace / "nonexistent.bin"
+        err_buf = io.StringIO()
+        with contextlib.redirect_stderr(err_buf):
+            code = re_main(["preanalyze", str(missing_bin)])
+        self.assertEqual(code, 1)
+        self.assertNotIn("invalid choice", err_buf.getvalue().lower())
 
     def test_cmd_decompile_query_cache_and_bypass(self):
         """Verifies decompiler query caching and --no-cache bypass flag."""

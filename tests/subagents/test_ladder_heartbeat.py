@@ -278,6 +278,22 @@ class TestLadderHeartbeat(unittest.TestCase):
 
     def test_cmd_subagents_json_and_text_ladder_attribution(self) -> None:
         """cmd_subagents annotates text output and appends ladder_stage to JSON."""
+        import contextlib
+
+        arm_stage_heartbeat(
+            task_id="ISSUE-84",
+            stage="executioner",
+            agent_id="conv-test-99",
+            role_title="Stage 1: Executioner",
+            workspace_dir=self.tmp,
+        )
+        pulse_stage_heartbeat(
+            step_count=5,
+            last_action="editing code",
+            status="in_progress",
+            workspace_dir=self.tmp,
+        )
+
         mock_status = SubagentContextStatus(
             conversation_id="conv-test-99",
             role="agyis_builder",
@@ -288,41 +304,26 @@ class TestLadderHeartbeat(unittest.TestCase):
             latency_ms=0.8,
         )
 
-        heartbeat = {
-            "event": "ladder_heartbeat",
-            "protocol_version": "2026.1",
-            "task_id": "ISSUE-84",
-            "stage": "executioner",
-            "active_agent_id": "conv-test-99",
-            "subagent_role": "Stage 1: Executioner",
-            "step_count": 5,
-            "elapsed_s": 25.0,
-            "status": "in_progress",
-            "last_action": "editing code",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "is_stale": False,
-        }
-
-        with patch("harness.subagents.list_active_subagent_statuses", return_value=[mock_status]), \
-             patch("harness.subagents.heartbeat.read_stage_heartbeat", return_value=heartbeat):
-
+        with patch("harness.subagents.list_active_subagent_statuses", return_value=[mock_status]):
             # Text mode
-            with patch("sys.stdout", new_callable=io.StringIO) as out_text:
-                args = argparse.Namespace(json=False, brain_dir=None)
+            out_text = io.StringIO()
+            with contextlib.redirect_stdout(out_text):
+                args = argparse.Namespace(json=False, brain_dir=None, workspace_dir=self.tmp)
                 ret = cmd_subagents(args)
-                self.assertEqual(ret, 0)
-                text = out_text.getvalue()
-                self.assertIn("Active Ladder Stage: Executioner [IN_PROGRESS]", text)
-                self.assertIn("Executioner", text)
+            self.assertEqual(ret, 0)
+            text = out_text.getvalue()
+            self.assertIn("Active Ladder Stage: Executioner [IN_PROGRESS]", text)
+            self.assertIn("Executioner", text)
 
             # JSON mode
-            with patch("sys.stdout", new_callable=io.StringIO) as out_json:
-                args_json = argparse.Namespace(json=True, brain_dir=None)
+            out_json = io.StringIO()
+            with contextlib.redirect_stdout(out_json):
+                args_json = argparse.Namespace(json=True, brain_dir=None, workspace_dir=self.tmp)
                 ret = cmd_subagents(args_json)
-                self.assertEqual(ret, 0)
-                data = json.loads(out_json.getvalue().strip())
-                self.assertEqual(len(data), 1)
-                self.assertEqual(data[0]["ladder_stage"], "executioner")
+            self.assertEqual(ret, 0)
+            data = json.loads(out_json.getvalue().strip())
+            self.assertEqual(len(data), 1)
+            self.assertEqual(data[0]["ladder_stage"], "executioner")
 
     def test_cmd_subagents_with_workspace_dir_passthrough(self) -> None:
         """cmd_subagents with workspace_dir reads heartbeat from specified directory."""

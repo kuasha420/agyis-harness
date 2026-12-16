@@ -256,18 +256,24 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
             self.assertTrue(res1["dry_run"])
 
     def test_agyis_doctor_subcommand(self):
-        """Verifies doctor runs with clean stderr on agyis."""
+        """Verifies doctor --json runs with clean stderr and emits valid summary JSON."""
+        import contextlib
+
         mock_audit = {
             "summary": {"total": 5, "available": 5, "missing": 0, "outdated": 0},
             "tiers": {},
         }
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
         with patch("harness.runtime.doctor.run_doctor", return_value=mock_audit), \
-             patch("harness.runtime.doctor.print_cli_report"):
-            with patch("sys.stdout", new_callable=io.StringIO), \
-                 patch("sys.stderr", new_callable=io.StringIO) as agyis_err:
-                code1 = main(["doctor"], prog="agyis")
-                self.assertEqual(code1, 0)
-                self.assertEqual(agyis_err.getvalue(), "")
+             contextlib.redirect_stdout(out_buf), \
+             contextlib.redirect_stderr(err_buf):
+            code1 = main(["doctor", "--json"], prog="agyis")
+        self.assertEqual(code1, 0)
+        self.assertEqual(err_buf.getvalue(), "")
+        payload = json.loads(out_buf.getvalue())
+        self.assertIn("summary", payload)
+        self.assertIn("tiers", payload)
 
     def test_agyis_remote_socket_status(self):
         """Verifies remote socket status runs with clean stderr on agyis."""

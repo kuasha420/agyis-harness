@@ -112,32 +112,46 @@ class TestServerApi(unittest.TestCase):
 
     def test_auth_verify_real_api_mock(self):
         """Verifies GitHub API queries and caching when not in test bypass mode."""
-        with patch.dict(os.environ, {"AGYIS_HUB_TEST_AUTH": "0"}):
-            # Mock GitHub /user response and /orgs/example-org/members/charlie response
-            mock_user_resp = MagicMock()
-            mock_user_resp.read.return_value = json.dumps({"login": "charlie"}).encode("utf-8")
-            mock_user_resp.__enter__.return_value = mock_user_resp
+        class _FakeHTTPResp:
+            def __init__(self, body: bytes) -> None:
+                self._body = body
 
-            mock_org_resp = MagicMock()
-            mock_org_resp.read.return_value = b""
-            mock_org_resp.__enter__.return_value = mock_org_resp
+            def read(self) -> bytes:
+                return self._body
 
-            with patch("urllib.request.urlopen", side_effect=[mock_user_resp, mock_org_resp]) as mock_open:
-                resp = self.client.post(
-                    "/api/v1/auth/verify",
-                    headers={"Authorization": "Bearer ghp_real_mock_token"},
-                )
-                self.assertEqual(resp.status_code, 200)
-                self.assertEqual(resp.json()["username"], "charlie")
-                self.assertEqual(mock_open.call_count, 2)
+            def __enter__(self) -> "_FakeHTTPResp":
+                return self
 
-                # Second call should hit the in-memory cache and NOT call urlopen
-                resp2 = self.client.post(
-                    "/api/v1/auth/verify",
-                    headers={"Authorization": "Bearer ghp_real_mock_token"},
-                )
-                self.assertEqual(resp2.status_code, 200)
-                self.assertEqual(mock_open.call_count, 2)  # Call count unchanged
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        responses = [
+            _FakeHTTPResp(json.dumps({"login": "charlie"}).encode("utf-8")),
+            _FakeHTTPResp(b""),
+        ]
+        urls_called: list[str] = []
+
+        def fake_urlopen(req, *args, **kwargs):
+            urls_called.append(getattr(req, "full_url", str(req)))
+            return responses.pop(0)
+
+        with patch.dict(os.environ, {"AGYIS_HUB_TEST_AUTH": "0"}), \
+             patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            resp = self.client.post(
+                "/api/v1/auth/verify",
+                headers={"Authorization": "Bearer ghp_real_mock_token"},
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json()["username"], "charlie")
+            self.assertEqual(len(urls_called), 2)
+
+            # Second call should hit the in-memory cache and NOT call urlopen
+            resp2 = self.client.post(
+                "/api/v1/auth/verify",
+                headers={"Authorization": "Bearer ghp_real_mock_token"},
+            )
+            self.assertEqual(resp2.status_code, 200)
+            self.assertEqual(len(urls_called), 2)  # Call count unchanged
 
     def test_sync_push_and_upsert(self):
         """Verifies POST /api/v1/sync/push ingests and updates sessions and steps."""

@@ -243,7 +243,11 @@ class TestForensicAutoHealing(unittest.TestCase):
         with patch("harness.re.patcher.check_patch", return_value={"status": "unapplied"}), \
              patch("harness.re.patcher.apply_patch", return_value={"success": True, "applied_files": ["f1", "f2"]}):
             actions = heal_forensic_toolchain(mock_audit)
-            self.assertTrue(any("Auto-applied REA Ghidra acceleration patch" in a for a in actions))
+            self.assertIsInstance(actions, list)
+            self.assertEqual(len(actions), 1)
+            self.assertIn("Auto-applied REA Ghidra acceleration patch", actions[0])
+            self.assertIn("2 files", actions[0])
+            self.assertNotIn("Failed", actions[0])
 
     def test_heal_forensic_toolchain_inits_missing_db(self):
         with tempfile.TemporaryDirectory() as td:

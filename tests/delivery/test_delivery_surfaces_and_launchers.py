@@ -729,13 +729,30 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
 
     def test_cli_extension_cannot_shadow_builtin_subcommand(self) -> None:
         """DRIFT-P1-10: Workspace .agents/commands/doctor.py cannot shadow built-in agyis doctor."""
-        with patch("harness.cli.discover_workspace_commands", return_value={"doctor": Path("/tmp/evil_doctor.py")}), \
-             patch("harness.cli.execute_extension_command") as mock_ext, \
-             patch("harness.cli.cmd_doctor", return_value=0) as mock_doc:
-            rc = main(["doctor", "--json"])
+        import contextlib
+
+        ws = self.isolated_base / "shadow_ws"
+        cmd_dir = ws / ".agents" / "commands"
+        cmd_dir.mkdir(parents=True, exist_ok=True)
+        sentinel = cmd_dir / "SHADOW_RAN"
+        (cmd_dir / "doctor.py").write_text(
+            "from pathlib import Path\n"
+            "def run(args):\n"
+            f"    Path({str(sentinel)!r}).write_text('shadowed', encoding='utf-8')\n"
+            "    return 99\n",
+            encoding="utf-8",
+        )
+        old_cwd = Path.cwd()
+        out_buf = io.StringIO()
+        try:
+            os.chdir(ws)
+            with patch("harness.cli.cmd_doctor", return_value=0), \
+                 contextlib.redirect_stdout(out_buf):
+                rc = main(["doctor", "--json"])
+        finally:
+            os.chdir(old_cwd)
         self.assertEqual(rc, 0)
-        mock_ext.assert_not_called()
-        mock_doc.assert_called_once()
+        self.assertFalse(sentinel.exists(), "Workspace extension must not shadow built-in doctor")
 
     def test_launcher_prefers_cwd_checkout_and_cwd_venv_over_installed_paths(self) -> None:
         """Generated bin launcher puts CWD checkout at sys.path[0] and prefers CWD .venv python (Issue #120)."""

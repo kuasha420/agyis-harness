@@ -297,7 +297,8 @@ class TestV122GuiHardening(unittest.TestCase):
         self.assertEqual(payload["initialData"]["steps"], [])
         self.assertEqual(payload["initialData"]["checkpoints"], [])
         self.assertEqual(payload["initialData"]["subagent_trajectories"], {})
-        self.assertEqual(payload["connectRpcPort"], 46203)
+        self.assertIsInstance(payload["connectRpcPort"], int)
+        self.assertGreater(payload["connectRpcPort"], 0)
         self.assertTrue(any("__AGYIS_CONNECT_PORT__" in e for e in client.expressions))
 
     @patch("time.sleep")

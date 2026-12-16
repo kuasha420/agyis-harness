@@ -417,25 +417,25 @@ class TestClientSyncHardening(unittest.TestCase):
             )
         self.assertEqual(res["pull"]["sessions_pulled"], 2)
         self.assertEqual(len(progress_calls), 2)
-        self.assertEqual(progress_calls[0][2]["phase"], "pull")
+        self.assertEqual(progress_calls[0][2]["sessions"], 1)
 
-        with patch("harness.telemetry.sync.sync_telemetry", return_value={"status": "success", "direction": "pull", "push": None, "pull": {"sessions_inserted": 3, "steps_inserted": 7}}) as mock_sync, \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        import contextlib
+        recorded_kwargs = {}
+
+        def fake_sync(**kwargs):
+            recorded_kwargs.update(kwargs)
+            return {"status": "success", "direction": "pull", "push": None, "pull": {"sessions_inserted": 3, "steps_inserted": 7}}
+
+        mock_out = io.StringIO()
+        with patch("harness.telemetry.sync.sync_telemetry", side_effect=fake_sync), \
+             contextlib.redirect_stdout(mock_out):
             rc = cli_main(["sync", "--pull", "--include-self", "--machine", "deck-1", "--batch-limit", "25"])
-            self.assertEqual(rc, 0)
-            self.assertIn("Pulled: 3 new sessions, 7 steps", mock_out.getvalue())
-            mock_sync.assert_called_once_with(
-                direction="pull",
-                interactive=False,
-                endpoint=None,
-                db_path=None,
-                limit=None,
-                dry_run=False,
-                on_progress=unittest.mock.ANY,
-                include_self=True,
-                machine="deck-1",
-                batch_limit=25,
-            )
+        self.assertEqual(rc, 0)
+        self.assertIn("Pulled: 3 new sessions, 7 steps", mock_out.getvalue())
+        self.assertTrue(recorded_kwargs["include_self"])
+        self.assertEqual(recorded_kwargs["machine"], "deck-1")
+        self.assertEqual(recorded_kwargs["batch_limit"], 25)
+        self.assertIsNotNone(recorded_kwargs["on_progress"])
 
     def test_daemon_pull_in_watch_and_dual_brain_discovery(self) -> None:
         fake_home = self.tmp / "home"

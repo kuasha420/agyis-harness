@@ -1,1 +1,1 @@
-{"schema_version": 2, "thresholds": {"max_function_lines": 200, "max_function_cc": 50}, "entries": {"harness/cleanroom/obligation.py::_validate_binding_item": {"loc": 147, "cc": 71}, "harness/telemetry/sync/pull.py::pull_remote_sessions": {"loc": 237, "cc": 62}}}
+{"schema_version": 2, "thresholds": {"max_function_lines": 200, "max_function_cc": 50}, "entries": {}}

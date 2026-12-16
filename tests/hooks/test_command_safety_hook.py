@@ -152,8 +152,10 @@ class TestCommandSafetyReaHarmonization(unittest.TestCase):
 
     def test_rea_preflight_package_suggestion(self):
         """Preflight tool check emits actionable suggestion for missing rea."""
+        import os
+        import tempfile
         from harness.hooks.command_safety_hook import check_preflight_tool_availability
-        with patch("shutil.which", return_value=None), patch("harness.hooks.command_safety_hook.get_user_path_shims", return_value=[]):
+        with tempfile.TemporaryDirectory() as empty_bin, patch.dict(os.environ, {"PATH": empty_bin, "HOME": empty_bin}, clear=False):
             res = check_preflight_tool_availability("rea verify")
             self.assertFalse(res["available"])
             self.assertEqual(res["binary"], "rea")

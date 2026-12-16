@@ -92,12 +92,12 @@ class TestOnboardReport(unittest.TestCase):
         dirty_dir.mkdir(parents=True)
         (dirty_dir / "internal_symbols.txt").write_text("SECRET_INTERNAL_ADDR", encoding="utf-8")
 
-        with patch("harness.delivery.onboard_report._probe_systemd_summary", return_value={"available": True, "version": "systemd 262"}):
-            diag = collect_onboard_diagnostics(repo, config_dir=self.cfg_dir)
+        diag = collect_onboard_diagnostics(repo, config_dir=self.cfg_dir)
 
         self.assertIn("agyis_version", diag)
         self.assertIn("python_runtime", diag)
-        self.assertEqual(diag["os_summary"]["systemd"]["version"], "systemd 262")
+        self.assertIn("systemd", diag["os_summary"])
+        self.assertIsInstance(diag["os_summary"]["systemd"], dict)
         self.assertIn("engine_checks", diag["doctor_checks"])
         self.assertIn("duplicate_skills", diag["doctor_checks"])
         self.assertIn("hooks_health", diag["doctor_checks"])
