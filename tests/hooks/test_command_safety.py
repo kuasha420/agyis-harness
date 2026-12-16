@@ -11,8 +11,11 @@ Unit and integration tests for harness/hooks/command_safety_hook.py
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import sqlite3
 import subprocess
+import tempfile
 import unittest
 
 from unittest.mock import patch
@@ -30,6 +33,20 @@ from harness.hooks.command_safety_hook import (
 
 
 class TestCommandSafety(unittest.TestCase):
+    def setUp(self):
+        self._orig_home = os.environ.get("HOME")
+        self._tmp_home_ctx = tempfile.TemporaryDirectory()
+        self._tmp_home = Path(self._tmp_home_ctx.name)
+        (self._tmp_home / ".local" / "bin").mkdir(parents=True, exist_ok=True)
+        os.environ["HOME"] = str(self._tmp_home)
+
+    def tearDown(self):
+        if self._orig_home is not None:
+            os.environ["HOME"] = self._orig_home
+        else:
+            os.environ.pop("HOME", None)
+        self._tmp_home_ctx.cleanup()
+
     def test_dangerous_patterns_blocked(self):
         dangerous = [
             "rm -rf /",
@@ -333,7 +350,6 @@ class TestCommandSafety(unittest.TestCase):
         Replays representative multi-line f-string failing command lines from a synthetic
         SQLite tool_calls fixture under sanitize_command() to verify hermetic promotion and denial.
         """
-        import tempfile
         from harness.telemetry.schema import SCHEMA_SQL
 
         with tempfile.TemporaryDirectory() as td:
@@ -388,8 +404,54 @@ class TestCommandSafety(unittest.TestCase):
                 decision, mod_cmd, reason = sanitize_command(cmd, workspace_dir=tmp_path)
                 self.assertEqual(decision, "allow")
                 self.assertIsNotNone(mod_cmd)
-                self.assertTrue(".agents/scratch/exec_" in mod_cmd or "scratch/exec_" in mod_cmd)
+                self.assertIsNotNone(re.search(r"scratch/(?:[^/\s]+/)?exec_[0-9a-f]{8}\.py\b", mod_cmd))
+                extracted_scripts = [tok for tok in shlex.split(mod_cmd) if tok.endswith(".py")]
+                self.assertEqual(len(extracted_scripts), 1)
+                self.assertTrue(Path(extracted_scripts[0]).is_file())
                 self.assertIn("[AGYIS COGNITIVE HINT]", reason or "")
+
+                # Deterministically exercise the CI cid == "default" fallback path
+                # (<state_dir>/scratch/default/exec_<hash>.py) on both CI and local workstations
+                ci_state = tmp_path / "state"
+                ci_home = tmp_path / "home"
+                ci_home.mkdir(parents=True, exist_ok=True)
+                ci_env_keys = (
+                    "AGYIS_CONVERSATION_ID",
+                    "ANTIGRAVITY_CONVERSATION_ID",
+                    "ANTIGRAVITY_SOURCE_METADATA",
+                    "GEMINI_CONVERSATION_ID",
+                    "ANTIGRAVITY_ARTIFACT_DIR",
+                    "ANTIGRAVITY_BRAIN_DIR",
+                    "ANTIGRAVITY_APP_DATA_DIR",
+                    "GEMINI_BRAIN_DIR",
+                    "AGYIS_HARNESS_STATE_DIR",
+                    "HOME",
+                )
+                saved_env = {k: os.environ.get(k) for k in ci_env_keys}
+                try:
+                    for k in ci_env_keys:
+                        os.environ.pop(k, None)
+                    os.environ["AGYIS_CONVERSATION_ID"] = ""
+                    os.environ["AGYIS_HARNESS_STATE_DIR"] = str(ci_state)
+                    os.environ["HOME"] = str(ci_home)
+                    ci_dec, ci_mod, ci_reason = sanitize_command(cmd, workspace_dir=tmp_path)
+                    self.assertEqual(ci_dec, "allow")
+                    self.assertIsNotNone(ci_mod)
+                    self.assertRegex(ci_mod, r"scratch/default/exec_[0-9a-f]{8}\.py\b")
+                    ci_scripts = [tok for tok in shlex.split(ci_mod) if tok.endswith(".py")]
+                    self.assertEqual(len(ci_scripts), 1)
+                    ci_script_path = Path(ci_scripts[0])
+                    self.assertTrue(ci_script_path.is_file())
+                    self.assertTrue(
+                        ci_script_path.resolve().is_relative_to((ci_state / "scratch" / "default").resolve())
+                    )
+                    self.assertIn("[AGYIS COGNITIVE HINT]", ci_reason or "")
+                finally:
+                    for k, old_val in saved_env.items():
+                        if old_val is not None:
+                            os.environ[k] = old_val
+                        else:
+                            os.environ.pop(k, None)
 
                 # When promote_scratch is False, verify it is safely denied per PSL-INV-003
                 denied_dec, denied_mod, denied_reason = sanitize_command(cmd, promote_scratch=False)
