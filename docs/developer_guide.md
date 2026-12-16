@@ -29,7 +29,7 @@ agyis-harness/
 │   ├── commands/             # 36 handler/helper modules + __init__.py backing 30 logical top-level subcommands
 │   ├── delivery/             # Installer, harmonizer, `rules_inject.py`, `projects.py`, onboarder, release bumper, git topology, checkpoints
 │   ├── doctor/               # Modular diagnostics & health check runners (incl. `SM002` comment/string masking & Qt/PySide6 exclusions)
-│   ├── gui/                  # Electron CDP WebSocket unlockers & HUD (`assets/` via importlib.resources)
+│   ├── gui/                  # Electron CDP Trajectory Debug View & v2.40.0 stdio MCP App HUD (`mcp_app.py`, `assets/` via importlib.resources)
 │   ├── harmonize/            # Legacy `.agent/` -> `.agents/` harmonization & `.agyis/test_manifest.json` probes (`test_runner.py`, `test_probes.py`)
 │   ├── hooks/                # 7 hooks.json blocks (8 doctor hook checks; fail-safe runner, `#101` `inline_script_guard.py`, `#93` anti-clobber & `#67` semaphore)
 │   ├── mutation/             # Atomic file mutation & backup/patch helpers
@@ -46,13 +46,13 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–035`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 162 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (171 total)
+└── tests/                    # [THE PROJECT] 167 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (176 total)
 ```
 
 ### Key Non-Negotiable Architecture Rules
 1. **Zero Mandatory External Dependencies (`PSL-INV-008`)**: `harness/` uses **strictly Python 3.12+ standard library** (CPython `3.14` recommended via `uv`). Never import `pytest`, `requests`, `pydantic`, or `pipeline/` inside `harness/` (enforced by `agyis audit aff`).
 2. **Externalized Foreign Assets (`PSL-INV-008`)**: Place browser/UI JS and CSS assets under `harness/gui/assets/` and load via `importlib.resources`, never as raw multiline Python strings.
-3. **Hermetic State Isolation (`harness/utils/state.py`, `PSL-INV-001`)**: Persistent runtime state defaults to `/tmp/agyis_harness_state_{uid}` and honors `AGYIS_HARNESS_STATE_DIR` / `PSL_HARNESS_STATE_DIR` overrides. Tests must inject isolated `tempfile.TemporaryDirectory()` paths.
+3. **Hermetic State Isolation (`harness/utils/state.py`, `PSL-INV-001`)**: Persistent runtime state defaults to `/tmp/agyis_harness_state_{uid}` and honors `AGYIS_HARNESS_STATE_DIR` (with lower-priority `PLUGIN_DATA` fallback). Tests must inject isolated `tempfile.TemporaryDirectory()` paths.
 4. **On-Demand REA Skill Provisioning (`harness/runtime/healing.py`)**: Searches installed `rea-agents` packages, standalone `<config_dir>/skills/reverse-engineer-anything`, and `~/.gemini/config/plugins/agyis-harness/skills/reverse-engineer-anything` rather than vendoring upstream skills in-tree; full cleanroom RE rules (`PSL-RE-001`) load on demand via `harness/skills/re-ops/SKILL.md`.
 
 ---
@@ -96,7 +96,7 @@ All hooks fail open on malformed stdin. Full protojson payload contracts, scaled
 
 ## 4. Built-In Role-Pinned Playbooks, Cockpit Director & Subagent Router
 
-- **0 Custom `.md` Agents / 9 Role Playbooks (Built-In Dispatch)**: To eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.38+` tool compatibility, and enable progressive-disclosure skill loading, Agyis ships `0` custom `.md` personas (role normalization lives in [`harness/subagents/roles.py`](../harness/subagents/roles.py)). All `9` roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) live in [`harness/skills/specialist-roles/`](../harness/skills/specialist-roles/SKILL.md), rendered via `agyis agents prompt <role>` and pinned onto built-in `self` / `research` by `role_pinning.py` + `drift_guards.py`.
+- **0 Custom `.md` Agents / 9 Role Playbooks (Built-In Dispatch)**: To eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.40+` tool compatibility, and enable progressive-disclosure skill loading, Agyis ships `0` custom `.md` personas (role normalization lives in [`harness/subagents/roles.py`](../harness/subagents/roles.py)). All `9` roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) live in [`harness/skills/specialist-roles/`](../harness/skills/specialist-roles/SKILL.md), rendered via `agyis agents prompt <role>` and pinned onto built-in `self` / `research` by `role_pinning.py` + `drift_guards.py`.
 - **Cockpit & Routing**: Root sessions follow [`cockpit-director.md`](official-specs/cockpit-director.md) via `agyis cockpit` (including `agyis cockpit route`), with checkpoints serialized via `agyis checkpoint`.
 - **Legacy Validator & Boundary Enforcement**: Frontmatter tool allowlists (`CANONICAL_PLATFORM_TOOLS` / `ANTIGRAVITY_PLATFORM_TOOLS`) for legacy workspace custom `.md` auditing and deprecation notices are governed by [`custom-agents.md`](official-specs/custom-agents.md) and [`repo-onboarding.md`](runbooks/repo-onboarding.md).
 
@@ -104,7 +104,9 @@ All hooks fail open on malformed stdin. Full protojson payload contracts, scaled
 
 ## 5. GUI HUD, Cleanroom Specs & Extensible Workspace CLI
 
-- **Electron CDP HUD (`agyis gui`)**: Assets under `harness/gui/assets/` track SPA routes (including split routes `/c/<id1>+<id2>?focused=<id2>`), fall back to `localStorage["agy_session_csrf_token"]`, stream live ConnectRPC updates, and purge stale DOM/style nodes on re-injection (`PSL-INV-007`). Opt-in CDP desktop launcher management lives in `harness/gui/launcher.py`.
+- **Dual-Mode Trajectory HUD (`agyis gui` & `agyis gui --mcp`)**:
+  - **Localhost Trajectory Debug View (`agyis gui`, Always ON)**: Assets under `harness/gui/assets/` track SPA routes (including split routes `/c/<id1>+<id2>?focused=<id2>`), fall back to `localStorage["agy_session_csrf_token"]`, stream live ConnectRPC updates, and purge stale DOM/style nodes on re-injection (`PSL-INV-007`). Opt-in CDP desktop launcher management lives in `harness/gui/launcher.py`.
+  - **Antigravity `v2.40.0` Stdio MCP App (`agyis gui --mcp`)**: Implemented in [`harness/gui/mcp_app.py`](../harness/gui/mcp_app.py), serving `ui://agyis/hud.html` (`text/html;profile=mcp-app`) and paginated trajectory tools over JSON-RPC 2.0 stdio; gated by runtime feature flag `interactive_cockpit_mcp` (`OFF` by default on `stable` GA, `ON` on `rc`/`dev`).
 - **Cleanroom Verification (`agyis verify`)**: Validates **4** cleanroom RE specifications (including `antigravity_v2_34_compatibility_inventory.md`; verified via `agyis verify --spec`) in `docs/specs/` (zero executable code permitted inside `docs/specs/`), and verifies typed `.agents/ledger/{obligation_ledger.json,obligations.json}` coverage via `agyis verify` (`rea@6.9.0` schema, `ADR-028`, `PSL-INV-002`, `PSL-RE-001`).
 - **Dirtyroom Acceleration (`agyis re`) & Extensions (`agyis ext`)**: `.dirtyroom/` Ghidra `-noanalysis -readOnly` queries stay isolated under `PSL-RE-001` ([`rea-antigravity-architecture.md`](official-specs/rea-antigravity-architecture.md)); workspace extensions run inside `.agents/commands/` under `ADR-034`.
 

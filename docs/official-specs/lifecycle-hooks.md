@@ -60,7 +60,7 @@ All payloads use strict camelCase keys:
 
 ### `injectSteps` Envelope & Nested `systemMessage` Contract
 `SessionStart`, `PreInvocation`, and `PostInvocation` inject steps via `"injectSteps"`:
-- **`systemMessage`** *(required in `agyis-harness`)*: **MUST use a nested dictionary** (`{"systemMessage": {"systemMessage": "...", "metadata": {}}}`); passing a raw string fails protojson decoding. All `pre_invocation_hook.py` advisories (role pinning, `80`-step checkpoint horizon nudges, and compaction alerts) emit nested `systemMessage` exclusively.
+- **`systemMessage`** *(required in `agyis-harness`)*: **MUST use a nested dictionary** (`{"systemMessage": {"systemMessage": "...", "metadata": {}}}`); passing a raw string fails protojson decoding. All `pre_invocation_hook.py` advisories (role pinning, window-scaled `80`/`160`/`320`-step checkpoint horizon nudges, post-compaction `.wakeup_<cid>.json` restoration, and compaction alerts) emit nested `systemMessage` exclusively.
 - **`userMessage`** *(persistent synthetic user turn)*: plain string -> `{"userMessage": "..."}`.
 - **`ephemeralMessage`** *(deprecated legacy variant)*: previously used for transient nudges, **never emitted** by `agyis-harness` (`v2.34.0+` hooks standardize on nested `systemMessage`).
 
@@ -74,7 +74,7 @@ Returning `{"decision": "continue", "reason": "..."}` blocks termination and re-
 
 ## 3. Reference Implementation: `agyis-harness` Hooks
 
-`hooks.json` registers **7** named hook blocks dispatching **7** Python hook modules via `python3 -m harness.hooks.runner <name>` across **8** verified hook check slots (`agyis-stop-verification-fence` registers both `verification-fence` on `PreToolUse`/`Stop` and `post-verification-fence` on `PostToolUse`, so `doctor.py` / `hygiene_checks.py` verifies 8 command entries across the 7 blocks). Ephemeral state caches default to `/tmp/agyis_harness_state_{uid}` (overridable via `AGYIS_HARNESS_STATE_DIR` / `PSL_HARNESS_STATE_DIR`):
+`hooks.json` registers **7** named hook blocks dispatching **7** Python hook modules via `python3 -m harness.hooks.runner <name>` across **8** verified hook check slots (`agyis-stop-verification-fence` registers both `verification-fence` on `PreToolUse`/`Stop` and `post-verification-fence` on `PostToolUse`, so `doctor.py` / `hygiene_checks.py` verifies 8 command entries across the 7 blocks). Ephemeral state caches default to `/tmp/agyis_harness_state_{uid}` (overridable via `AGYIS_HARNESS_STATE_DIR`, or lower-priority `PLUGIN_DATA`):
 
 1. `command_safety_hook.py` (`agyis-command-safety-guard`): PreToolUse shell sanitizer (`run_command`, `manage_task`, `manage_subagents`, `swarm`, `run_workflow`, `call_mcp_tool`, `mcp_.*`), Python >= 3.12 runtime injector, eager/lazy MCP normalization, `/swarm` pause guard, SSH timeouts, grep/diff exit normalizer (ADR-013), **#93 Anti-Clobber Guard** (`anti_clobber.py`), and **#67 Memory Guard & Cross-Worktree Concurrency Semaphore** (`resource_semaphore.py`, `matrix.json` `system_thresholds`).
 2. `anti_loop_hook.py` (`agyis-anti-loop-guard`): PreToolUse repetitive call breaker across canonical `v2.34+` and alias tools (`read_file`, `write_file`, `edit_file`, `run_command`, `swarm`, `run_workflow`, `read_board`, `manage_task`), Issue #41 `manage_task(Action='status')` advisory allow, `.system_generated/{tasks,logs}/` log-polling Exit 2 deny, and non-blocking scaled checkpoint step horizon advisory (`256k -> 80`, `512k -> 160`, `1M -> 320` via `get_scaled_step_horizon()`).
@@ -272,7 +272,7 @@ The `anti_drift_hook.py` hook (`agyis-anti-drift-guard`) intercepts file modific
 
 #### B. Plan Discovery & Boundary Extraction
 1. **Plan Discovery (`find_active_plan`)**:
-   - Searches `PSL_PLAN_PATH` environment variable override.
+   - Searches `AGYIS_PLAN_PATH` environment variable override.
    - Searches workspace root: `.agents/artifacts/implementation_plan.md`, `implementation_plan.md`, `phase_*_plan.md`.
    - Searches current working directory and walks parent worktrees.
    - Searches active conversation brain directory (`~/.gemini/antigravity/brain/<conv_id>/`).
@@ -296,14 +296,14 @@ Non-code and operational files are never blocked by the anti-drift gate:
   ```json
   {
     "decision": "allow",
-    "reason": "PSL Anti-Drift Notice: Target file '<file>' was not declared in implementation_plan.md; permitted under non-strict mode."
+    "reason": "[AGYIS ANTI-DRIFT] Notice: Target file '<file>' was not declared in implementation_plan.md; permitted under non-strict mode."
   }
   ```
-- **Undeclared Edit (Strict Mode, `PSL_STRICT_ANTI_DRIFT=1` or `strict=True`)**: Emits:
+- **Undeclared Edit (Strict Mode, `AGYIS_STRICT_ANTI_DRIFT=1` or `strict=True`)**: Emits:
   ```json
   {
     "decision": "ask",
-    "reason": "PSL Anti-Drift Gate: Target file '<file>' is not listed in implementation_plan.md. Please confirm intentional edit."
+    "reason": "[AGYIS ANTI-DRIFT] Gate: Target file '<file>' is not listed in implementation_plan.md. Please confirm intentional edit."
   }
   ```
 
@@ -316,14 +316,14 @@ Non-code and operational files are never blocked by the anti-drift gate:
 * **File Location**: `harness/hooks/anti_drift_hook.py`, `harness/subagents/`
 
 #### A. Auditor Permissions Paradox & Write-Block Guard (`role_pinning.py` + `drift_guards.py`)
-In the PSL Subagent Ladder protocol, verification delegates carrying `[AGYIS-ROLE: auditor]` (running inside built-in `TypeName="self"` via role-pinned built-in dispatch) require command execution privileges (`run_command`) to run automated tests and doctor diagnostics, but must never mutate source files or test fixtures. Because built-in `self` grants write and execute tools in the agent's environment, `role_pinning.py` persists Turn-0 `[AGYIS-ROLE: <role>]` markers (`role_state_<cid>.json`) and `check_auditor_write_block()` in `drift_guards.py` enforces a deterministic software fence in `PreToolUse`.
+In the Agyis Subagent Ladder protocol, verification delegates carrying `[AGYIS-ROLE: auditor]` (running inside built-in `TypeName="self"` via role-pinned built-in dispatch) require command execution privileges (`run_command`) to run automated tests and doctor diagnostics, but must never mutate source files or test fixtures. Because built-in `self` grants write and execute tools in the agent's environment, `role_pinning.py` persists Turn-0 `[AGYIS-ROLE: <role>]` markers (`role_state_<cid>.json`) and `check_auditor_write_block()` in `drift_guards.py` enforces a deterministic software fence in `PreToolUse`.
 
 - **Interception Trigger**: Tool call is `write_file`, `edit_file` (or legacy `write_to_file`, `replace_file_content`, `multi_replace_file_content`), OR a mutating `run_command` shell command caught by the Q5 shell mutation guard (`_is_mutating_shell_command`), AND pinned calling role (`role_state_<cid>.json` or legacy `AGYIS_AGENT_NAME`) is `auditor`, `reviewer`, `planner`, `coordinator`, or `investigator` (on product files).
 - **Response Contract**:
   ```json
   {
     "decision": "deny",
-    "reason": "PSL Auditor Invariant: auditor role is strictly verification-only and cannot mutate files."
+    "reason": "[AGYIS WRITE GUARD] Auditor Invariant: auditor is strictly verification-only and cannot mutate files."
   }
   ```
 - **Allowed Tools**: Read and command execution tools (`run_command`, `read_file`, `manage_task`, `send_message`, `read_board`, `post_message`, `search_web`) remain available for hermetic verification.
@@ -332,9 +332,9 @@ In the PSL Subagent Ladder protocol, verification delegates carrying `[AGYIS-ROL
 `estimate_subagent_context()` calculates subagent context consumption, step depth, and health status in microseconds with zero LLM API token overhead:
 - **Transcripts $\le 2\text{ MB}$**: Exact line-by-line streaming parser extracting exact steps, characters, and explicit token telemetry in $<1.5\text{ ms}$.
 - **Titan Transcripts $> 2\text{ MB}$**: Fast size-heuristic fallback estimating token volume and step depth in $<0.1\text{ ms}$ without loading titan payloads into RAM.
-- **Window-Scaled Health Zones** (`256k` baseline; scales proportionally for Gemini 4 `512k`/`1M` models):
-  - 🟢 **HEALTHY** (`<65%` window fill AND `<80` active-checkpoint steps): Attention aperture wide open. Recommendation: `REUSE`.
-  - 🟡 **AMBER** (`65%–80%` window fill OR `>=80` active-checkpoint steps while `<80%` fill): Context degradation beginning. Recommendation: `COMPACT_SOON`.
+- **Window-Scaled Health Zones** (`256k` baseline; scales proportionally for Gemini 4 `512k`/`1M` models alongside the `80`/`160`/`320` soft step horizon):
+  - 🟢 **HEALTHY** (`<65%` window fill AND below scaled checkpoint steps `80`/`160`/`320`): Attention aperture wide open. Recommendation: `REUSE`.
+  - 🟡 **AMBER** (`65%–80%` window fill OR `>=80`/`160`/`320` scaled active-checkpoint steps while `<80%` fill): Context degradation beginning. Recommendation: `COMPACT_SOON`.
   - 🔴 **RED ALERT** (`>=80%` window fill): Context cliff active. Recommendation: `HANDOFF_OR_COMPACT`.
 
 #### C. Zero-Exploration Invariant
@@ -381,9 +381,10 @@ The compaction advisory hook operates at the `PreInvocation` and `SessionStart` 
    - Emits role-appropriate directives anchored via `ROLE_PERSONA_PROMPTS` (`ROLE_FLIGHT_DIRECTOR`, `ROLE_DEEP_EXECUTION`, `ROLE_FORENSIC_AUDITOR`, `ROLE_SWARM_ORCHESTRATOR`), bypassing native platform slash commands (`/compact`, `/plan`, `/boost`, etc.) and re-anchoring automatically upon post-compaction checkpoint transitions (`build_post_compaction_persona_prompt()`).
    - All directives—including role pinning, scaled checkpoint horizon nudges (`[AGYIS CHECKPOINT HORIZON ADVISORY]`), and compaction alerts—are wrapped exclusively in the required nested `systemMessage` envelope (`{"systemMessage": {"systemMessage": "...", "metadata": {}}}`); deprecated `"ephemeralMessage"` is never emitted by `pre_invocation_hook.py`.
 2. **De-Spammed Advisory Invariant**:
-   - Tracked per-session inside `/tmp/agyis_harness_state_{uid}` (overridable via `AGYIS_HARNESS_STATE_DIR` / `PSL_HARNESS_STATE_DIR`).
+   - Tracked per-session inside `/tmp/agyis_harness_state_{uid}` (overridable via `AGYIS_HARNESS_STATE_DIR` or lower-priority `PLUGIN_DATA`).
    - When token consumption crosses the dynamically scaled `~90%` red threshold (`230,000` on `256k`; `460,000` on Gemini 4 `512k`; `900,000` on `1M`), injects a structured compaction directive into `injectSteps` **once** per checkpoint threshold crossing; subsequent turns emit a compact single-line badge to conserve prompt tokens.
-3. **Carrier-Grade Pre-Compaction Checkpoint Awareness**:
-   - Synchronizes with `agyis checkpoint generate` (`harness/trajectory/compaction_checkpoint.py`), referencing `.agents/artifacts/checkpoints/<conv_id>.md`, `.agents/artifacts/cockpit_checkpoint.md`, and `.agents/artifacts/active_plan.md` for seamless state succession across turn compactions.
+3. **Zero-Pause Pre-Compaction Prep & Atomic Wake-Up Envelope (`agyis checkpoint prep`, Issue `#162`)**:
+   - Before `/compact`, running `agyis checkpoint prep --note "..."` refreshes `.agents/artifacts/checkpoints/<cid>.md` (and `compaction_checkpoint_latest.md` / `cockpit_checkpoint.md`) AND atomically writes `.wakeup_<cid>.json` (`preserve_active_subagents: true`, capturing git state, plan progress, optional operator note, and active/stale/parked `live_subagents` with zero `/pause`).
+   - On the first post-compaction `PreInvocation` or `SessionStart`, `pre_invocation_hook.py` consumes `.wakeup_<cid>.json` one-shot and injects the restored state and live subagent roster in a nested `systemMessage` envelope, preventing lost continuity across compactions.
 4. **Hermetic Fail-Open Protocol**:
    - On transcript lock contention or parse anomalies, the hook fails open with empty steps (`{"injectSteps": []}`), guaranteeing model prompt dispatch is never stalled.

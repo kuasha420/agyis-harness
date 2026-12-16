@@ -26,7 +26,7 @@ agyis [-h] [-v]
   ├── doctor        Audit host workstation runtimes, port collisions, RE toolchain, and auto-heal
   ├── hook          Run a lifecycle hook handler directly via fail-safe runner
   ├── test          Run hermetic test suites with diff-aware filtering & benchmark timing
-  ├── audit         Run empirical telemetry laboratory extraction, certification & AFF audit
+  ├── audit         Run portable harness audit stages (aff, certify, sync-check, extract, fleet-tokens)
   ├── rules         Audit, deduplicate, and harmonize global & workspace agent rule files
   ├── skills        List, inspect, synchronize, and deduplicate modular product skills (34)
   ├── agents        Catalog 0 custom .md agents, render 9 built-in role prompts, validate legacy specs
@@ -43,7 +43,7 @@ agyis [-h] [-v]
   ├── uninstall     Uninstall Agyis harness global plugin cleanly without collateral damage
   ├── upgrade       Self-upgrade Agyis harness from verified GitHub releases or clean dev checkouts
   ├── verify        Formally verify cleanroom specifications and REA reconstruction manifests (ADR-028)
-  ├── gui           Introspect and control Antigravity Electron GUI via CDP WebSocket (ADR-014)
+  ├── gui           Introspect Antigravity GUI via CDP WebSocket or v2.40.0 stdio MCP App (ADR-014)
   ├── release       Unified atomic SemVer bump (`bump`), parity verifier (`check`), `notes` & `changelog`
   ├── checkpoint    Carrier-grade pre-compaction state capture & session succession (ADR-031A, ADR-033)
   ├── cockpit       Cockpit Flight Director pairing dashboard & 12-workflow router (ADR-031A)
@@ -115,34 +115,20 @@ agyis [-h] [-v]
   - `--no-buffer`: Disables stdout/stderr buffering during test execution.
   - `--allow-no-tests`: Exits cleanly with status `0` when no executable test runner or zero discovered tests exist.
   - `--json`: Outputs test or mutation results in structured JSON format.
-* **Side Effects**: Upon zero exit code, sweeps `$AGYIS_HARNESS_STATE_DIR/verification_state_*.json` (or `$PSL_HARNESS_STATE_DIR`), setting `code_dirty = False` and `block_count = 0` to unlock agent completion.
+* **Side Effects**: Upon zero exit code, sweeps `$AGYIS_HARNESS_STATE_DIR/verification_state_*.json` (or lower-priority `$PLUGIN_DATA/state`), setting `code_dirty = False` and `block_count = 0` to unlock agent completion.
 
 ### 4. `audit`
-* **Syntax**: `agyis audit [stage] [options]`
-* **Purpose**: Runs empirical telemetry laboratory pipelines against local or federated databases (`data/telemetry.db`). Lazy-imports development stages from `pipeline/` on demand.
-* **Stages**:
-  - `all` (default): Runs extract, classify, inventory, dynamics, traces, interventions, volume, clusters.
-  - `extract`: Ingests raw `transcript.jsonl` from `~/.gemini/antigravity/brain/` into `data/telemetry.db`.
-  - `benchmark`: Executes reasoning tier latency vs. accuracy benchmark.
-  - `classify`: Categorizes trajectories into WHAT_WORKED and WHAT_FAILED taxonomy buckets.
-  - `inventory`: Catalogs plugins, skills, rules, hooks, and MCP servers across workspaces.
-  - `dynamics`: Computes context saturation and step-count degradation curves.
-  - `traces`: Extracts Chain-of-Thought thinking traces and identifies cognitive failure modes.
-  - `interventions`: Aggregates operator rescue and steering prompts.
-  - `volume`: Audits tool output and input character volume distributions.
-  - `deep`: Mines ultra-deep sessions (>=1,000 steps) and survival archetypes.
-  - `session`: Detailed forensic audit of a single session UUID (`-s <session_id>`).
-  - `live`: Real-time active session inspector.
-  - `clusters`: Mined cross-model failure clusters and intervention hotspots.
-  - `artifacts` / `configs` / `project-configs`: Audits workspace/plugin artifacts, configurations, and per-project overrides (also accepts `project_configs`).
-  - `prune`: Prunes older telemetry sessions beyond `--days` (`--dry-run` supported).
-  - `db-integrity`: Audits SQLite telemetry DB integrity (`--repair` supported).
-  - `eras`: Analyzes historical telemetry eras (`data/telemetry.db`).
-  - `export-site`: Exports anonymized website telemetry bundles (`--out`, `--surfaces-only`).
-  - `certify` / `verdict`: Runs full suite + doctor audit to issue/inspect out-of-band `audit_verdict.json` (Gate 2).
-  - `aff` (aliases: `macro`, `fitness`): Evaluates automated architectural fitness, module boundaries, and dependency acyclicity (`PSL-INV-008`; `--tests` also scans `tests/`).
-  - `sync-check`: Audits manifest versions, live discovered test/module counts, tool registry parity, surface inventory, and Gate 0 empirical baselines (`--include-site` also checks static `website/*.html` and `website/data/*` bundles).
-* **Key Flags**: `--db <path>`, `--conv-dir <path>`, `--backfill`, `-s|--session-id <id>`, `--save-db`, `--out <path>`, `--json`, `--output-json <path>`, `--output-report <path>`, `--quiet`, `--days <N>`, `--dry-run`, `--repair`, `--tests`, `--task-id <id>`, `--verdict <verdict>`, `--skip-tests`, `--include-site`, `-w|--workspace <path>`.
+* **Syntax**: `agyis audit [stage] [--include-site] [--tests] [--strict-no-baseline] [--update-baseline] [--db <path>] [--backfill] [--limit <N>] [--reset] [--days <N>] [--dry-run] [--repair] [--task-id <id>] [--verdict <verdict>] [--skip-tests] [-w|--workspace <path>] [--cid|--conversation-id <id>] [--db-dir <path>] [--app-data-dir <path>] [--json]`
+* **Purpose**: Runs the **10** portable harness audit, verification, and local telemetry stages with zero coupling to `pipeline/` (`ADR-014`).
+* **Stages (`10`)**:
+  - `aff` *(default)* / `macro` / `fitness`: Evaluates automated architectural fitness, layer boundaries, externalized assets, and DAG acyclicity (`PSL-INV-008`; `--tests` adds AST/JS Mock Density Index & anti-synthetic metrics; `--strict-no-baseline` fails on all violations without grandfathering; `--update-baseline` initializes or shrink-ratchets `.agyis/aff_baseline.json`).
+  - `certify` / `verdict`: Runs full suite + doctor audit to issue or inspect commit-bound out-of-band `audit_verdict.json` (Gate 2; supports `--task-id`, `--verdict`, `--skip-tests`, `-w|--workspace`).
+  - `prune`: Prunes older telemetry arguments/records beyond `--days` (default `90`; `--dry-run` supported).
+  - `db-integrity`: Audits SQLite telemetry DB integrity (`--db`, `--repair` supported).
+  - `sync-check`: Audits manifest versions, live discovered test/module counts, tool registry parity, surface inventory, and Gate 0 empirical baselines (`--include-site` also checks static `website/**/*.html` and `website/data/*` bundles).
+  - `extract`: Ingests local `transcript.jsonl` transcripts into SQLite (`--db`, `--backfill`, `--limit <N>`, `--reset`).
+  - `fleet-tokens`: Audits Fleet Token-ROI and prompt-cache efficiency across a conversation lineage tree (`--cid|--conversation-id <id>`, `--db-dir <path>`, `--app-data-dir <path>`).
+* **Key Flags**: `--include-site`, `--tests`, `--strict-no-baseline`, `--update-baseline`, `--db <path>`, `--backfill`, `--limit <N>`, `--reset`, `--json`, `--days <N>`, `--dry-run`, `--repair`, `--task-id <id>`, `--verdict <verdict>`, `--skip-tests`, `-w|--workspace <path>`, `--cid|--conversation-id <id>`, `--db-dir <path>`, `--app-data-dir <path>`.
 
 ### 5. `skills`
 * **Syntax**: `agyis skills [name] [--sync] [-g|--group <grp>] [-s|--stack <stk>] [--skills <list>] [--override] [-w|--workspace [path]] [--no-dedup] [--prune-duplicates] [--dry-run] [--config-dir <path>] [--json]`
@@ -162,18 +148,16 @@ agyis [-h] [-v]
   - `--json`: Emits complete skill catalog and metadata in JSON format.
 
 ### 6. `agents`
-* **Syntax**: `agyis agents [name|action] [target_name] [--task <text>] [--scope-desc <text>] [--deliverables <text>] [--pure-readonly] [--allow-custom-agent] [--wipe|--prune] [--dry-run] [--config-dir <path>] [--sync] [-w|--workspace [path]] [--agents <list>] [--override] [--no-dedup] [--json] [--id <conv_id>] [--recent-hours <h>] [--brain-dir <path>] [-a|--archetype <arch>] [-b|--bundle <bnd>] [--scope {project,global}] [-m|--model <model>]`
+* **Syntax**: `agyis agents [name|action] [target_name] [--task <text>] [--scope-desc <text>] [--deliverables <text>] [--pure-readonly] [--wipe|--prune] [--dry-run] [--config-dir <path>] [-w|--workspace [path]] [--override] [--no-dedup] [--json] [--id <conv_id>] [--recent-hours <h>] [--brain-dir <path>] [-a|--archetype <arch>] [-b|--bundle <bnd>] [--scope {project,global}] [-m|--model <model>]`
 * **Purpose**: Reports `0` shipped custom `.md` agents, renders `9` built-in role-pinned specialist prompts (`specialist-roles`), wipes stale custom `.md` artifacts (`--wipe`), and validates/rehydrates any legacy workspace agent definitions.
 * **Sub-Actions**:
   - `agyis agents [--json]`: Lists the `9` built-in role playbooks (`0` shipped custom `.md` agents) and audits any stale custom `.md` artifacts across workspace, global config, and plugin caches.
-  - `agyis agents prompt <role> [--json]`: Prints the Turn-0 `[AGYIS-ROLE: <role>]` preamble and playbook reference for built-in `self` / `research` dispatch.
-  - `agyis agents --wipe [--dry-run]` (or `agyis agents wipe`): Non-destructively removes stale custom `.md` agent files and surface symlinks.
+  - `agyis agents prompt <role> [--task <text>] [--scope-desc <text>] [--deliverables <text>] [--pure-readonly] [--json]`: Prints the Turn-0 `[AGYIS-ROLE: <role>]` preamble and playbook reference for built-in `self` / `research` dispatch.
+  - `agyis agents --wipe [--dry-run]` (or `agyis agents wipe` / `prune`): Non-destructively removes stale custom `.md` agent files and surface symlinks.
   - `agyis agents <name>`: Inspects a role playbook or legacy agent specification.
-  - `agyis agents create <name> -a <archetype> -b <bundle> [--scope project|global]`: Legacy workspace agent scaffolding (deprecated in favor of built-in role-pinned `specialist-roles`; emits architectural deprecation notice).
-  - `agyis agents validate [target_name]`: Validates YAML frontmatter, `<=20` canonical `v2.34+` tool ceiling (`CANONICAL_PLATFORM_TOOLS`), and hanging-bug defenses (`PSL-INV-006`).
+  - `agyis agents validate [target_name]`: Validates YAML frontmatter, `<=20` canonical `v2.34+` tool ceiling (`CANONICAL_PLATFORM_TOOLS`), and hanging-bug defenses (`PSL-INV-006`) on legacy workspace `.md` files.
   - `agyis agents rehydrate [target_name] [--id <conv_id>]`: Reconstructs agent conversation context from disk.
-  - `agyis agents --sync`: Deprecated; prunes stale workspace custom `.md` files rather than syncing them.
-* **Key Flags**: `--task`, `--scope-desc`, `--deliverables`, `--pure-readonly`, `--allow-custom-agent`, `--wipe|--prune`, `--dry-run`, `--config-dir <path>`, `-a|--archetype {architect,auditor,builder,coordinator,custodian,investigator,planner,reviewer,swarm_orchestrator}` (also accepts legacy aliases `main,executioner,hammer`), `-b|--bundle {read_only,verifier,adversarial_verifier,builder,investigator,orchestrator,full}`, `--scope {project,global}`, `-m|--model <model>`, `--agents <list>`, `-w|--workspace [path]`, `--override`, `--no-dedup`, `--id`, `--recent-hours`, `--brain-dir`, `--json`.
+* **Key Flags**: `--task`, `--scope-desc`, `--deliverables`, `--pure-readonly`, `--wipe|--prune`, `--dry-run`, `--config-dir <path>`, `-a|--archetype {architect,auditor,builder,coordinator,custodian,investigator,planner,reviewer,swarm_orchestrator}`, `-b|--bundle {read_only,verifier,builder,orchestrator,full}`, `--scope {project,global}`, `-m|--model <model>`, `-w|--workspace [path]`, `--override`, `--no-dedup`, `--id`, `--recent-hours`, `--brain-dir`, `--json`.
 
 ### 7. `subagents`
 * **Syntax**: `agyis subagents [--json] [--liveness] [--stale-threshold <sec>] [--dead-threshold <sec>] [-w|--workspace <path>] [--brain-dir <path>] [-a|--all] [--session|--conversation-id <id>]`
@@ -195,7 +179,7 @@ agyis [-h] [-v]
   - `exec <target> "<cmd>" [-p|--port <port>] [-l|--login-shell] [-t|--timeout <sec>]`: Executes command over OpenSSH ControlMaster socket; optional login shell wrapping (`bash -l -c`) for user toolchains.
   - `script <target> <file> [--stage] [-p|--port <port>] [-t|--timeout <sec>] [args...]`: Streams local script to remote target via stdin (zero disk footprint) or stages with trap cleanup.
   - `triage <target> [--profile all|ports|services|resources|logs] [--service <svc>] [-n|--lines <lines>] [-p|--port <port>] [-t|--timeout <sec>] [--json]`: Gathers compact (<2KB) health report across OS metrics.
-  - `socket [status|cleanup]`: Lists or closes active OpenSSH ControlMaster multiplexing sockets in `~/.cache/agyis/ssh/` (or `~/.cache/psl/ssh/`).
+  - `socket [status|cleanup]`: Lists or closes active OpenSSH ControlMaster multiplexing sockets in `~/.cache/agyis/ssh/`.
 
 ### 10. `auth`
 * **Syntax**: `agyis auth <login|status|logout> [options]`
@@ -215,8 +199,8 @@ agyis [-h] [-v]
   - `-r`, `--remote <url>`: Central telemetry hub endpoint URL; `--db <path>`: SQLite telemetry database path.
   - `--watch [--interval 5.0]`: Runs continuous background synchronization loop.
   - `--systemd`: Emits systemd user service unit definition.
-  - `--service {install,status,start,stop,uninstall}`: Manages native background synchronization systemd user service.
-  - `-i|--interactive`, `--review`, `-l|--limit <N>`, `-s|--session-id <id>`, `--dry-run`, `--json`, `--all-developers|--all`, `--developer <name>`, `--since <timestamp>`.
+  - `--service {install,status,start,stop,restart,uninstall}`: Manages native background synchronization systemd user service.
+  - `-i|--interactive`, `--review`, `-l|--limit <N>`, `-s|--session-id <id>`, `--dry-run`, `--json`, `--all-developers|--all`, `--include-self`, `--developer <name>`, `--machine <id>`, `--batch-limit <N>`, `--since <timestamp>`.
 
 ### 12. `init`
 * **Syntax**: `agyis init [path] [-s|--stack <stk>] [-r|--role <role>] [--subproject <path>] [--skills <list>] [--agents [list]] [--override] [--no-dedup] [--dry-run] [-y|--yes] [--json] [--rea]`
@@ -261,7 +245,7 @@ agyis [-h] [-v]
   - `--allow-dirty`: Proceed on a dirty tree by automatically exporting `.agents/artifacts/pre_onboard_safety.patch` (and `wip-safety-pre-onboard.patch` backward-compat alias).
   - `--purge-caches` / `--no-cache-purge`: Purge untracked build caches (`.next`, `.turbo`) while protecting `git ls-files`-tracked paths before verification (default: True).
   - `--prune-legacy` / `--no-prune`: Safely archive legacy `.agent/` to tar.gz and prune (default: True).
-  - `--config-dir`: Optional custom configuration directory (overrides `AGYIS_CONFIG_DIR` / `PSL_CONFIG_DIR` / `~/.gemini/config`).
+  - `--config-dir`: Optional custom configuration directory (overrides `AGYIS_CONFIG_DIR` / `~/.gemini/config`).
   - `--ensure-project` / `--update-project`: Ensure/upgrade workspace registration in `<config_dir>/projects/*.json` (`gitFolder` + `defaultBranch`) for Antigravity desktop discovery.
   - `--diagnose` / `--report` / `--mre` / `--submit-issue` / `--widget` / `--refresh` / `--last-failure-trace` / `--visibility`: Collect onboarding diagnostics, build privacy-shielded reports (fail-closed `--visibility private|oss` scrubbing & `.dirtyroom/` hard block), refresh existing `.agents/` (`--refresh`), inspect `--last-failure-trace`, synthesize an MRE, file via `permissioned-github`, or render `onboard_preflight.html`.
   - `--pr`, `--open-pr`, `--create-pr`: Open GitHub Pull Request via `gh pr create` upon verified test pass.
@@ -273,12 +257,13 @@ agyis [-h] [-v]
 * **Exit Codes**: `0` on success; `1` on dirty tree without `--allow-dirty`, invalid git repository, verification failure, or missing path.
 
 ### 15. `install`
-* **Syntax**: `agyis install [-g|--global] [--bin-dir <path>] [--copy|--symlink] [--wheel] [--no-restart] [--dry-run] [--all-surfaces] [--target <path>] [-w|--workspace [path]] [-s|--stack <stk>] [-r|--role <role>] [--subproject <path>] [--skills <list>] [--agents [list]] [--override] [--no-dedup] [--json] [--rea]`
+* **Syntax**: `agyis install [-g|--global] [--bin-dir <path>] [--copy|--symlink] [--source-dir <path>] [--wheel] [--no-restart] [--dry-run] [--all-surfaces] [--target <path>] [-w|--workspace [path]] [-s|--stack <stk>] [-r|--role <role>] [--subproject <path>] [--skills <list>] [--agents [list]] [--override] [--no-dedup] [--json] [--rea]`
 * **Purpose**: Installs `agyis-harness` globally into Antigravity extension surfaces (`~/.gemini/config/plugins/agyis-harness/`) and deploys standalone executable (`~/.local/bin/agyis`), OR initializes a project workspace when `-w`/`--workspace` is provided.
 * **Flags**:
   - `-g`, `--global`: Installs standalone launcher script into user binary path (`~/.local/bin/agyis`, `0o755`).
   - `--bin-dir`: Custom binary directory for standalone CLI executable.
-  - `--symlink`: Installs plugin via symlink (default; tracks development changes).
+  - `--symlink`: Installs plugin via symlink (default in source checkouts; tracks development changes).
+  - `--source-dir <path>`: Explicit `agyis-harness` source checkout path (used with `--symlink` when running from a packaged wheel).
   - `--copy`: Installs plugin via hermetic file copy, enforcing ADR-014 packaging filters.
   - `--wheel`: Builds and installs frozen release wheel via `uv build`.
   - `--no-restart`: Skips restarting the background GUI/sync service after installation.
@@ -286,7 +271,7 @@ agyis [-h] [-v]
   - `--all-surfaces`: Synchronizes all auxiliary Antigravity surface configurations.
   - `--target`: Custom target installation directory.
   - `-w`, `--workspace [path]`: Routes to workspace initialization (`agyis init`), deploying stack skills and tagged rules.
-  - `-s|--stack|--lang`, `-r|--role` (`backend`, `frontend`, `fullstack`, `cli`, `library`, `mobile`, `desktop_gui`, `media`, `audio`, `infra`, `re`, `cleanroom`), `--subproject`, `--skills`, `--agents`, `--override`, `--no-dedup`: Forwarded to workspace initialization engine.
+  - `-s|--stack|--lang`, `-r|--role` (`backend`, `frontend`, `fullstack`, `cli`, `library`, `mobile`, `desktop_gui`, `media`, `audio`, `infra`, `re`, `cleanroom`, `none`), `--subproject`, `--skills`, `--agents`, `--override`, `--no-dedup`: Forwarded to workspace initialization engine.
   - `--rea`: Installs global plugins with Reverse Engineer Anything (REA) MCP wiring.
   - `--json`: Outputs result in JSON format.
 
@@ -295,8 +280,8 @@ agyis [-h] [-v]
 * **Purpose**: Unlinks or removes installed plugin and standalone launcher script cleanly, enforcing path safety guards to guarantee `REPO_ROOT` is never touched.
 
 ### 17. `upgrade`
-* **Syntax**: `agyis upgrade [--check] [--channel {auto,stable,rc,dev}] [--version <ver>] [--plugins] [--dry-run] [--no-restart] [--json]`
-* **Purpose**: Channel-aware self-upgrade from verified GitHub releases (`SHA256SUMS.txt` mandatory checksum verification, frozen wheel/tool upgrade) or clean editable dev checkout guard (`git pull --ff-only`), with optional cloned plugin audit/fast-forward (`--plugins`).
+* **Syntax**: `agyis upgrade [--check] [--channel {auto,stable,rc,dev}] [--version <ver>] [--plugins] [--dry-run] [--no-restart] [--auto] [--rollback] [--service {install,status,start,stop,restart,uninstall}] [--json]`
+* **Purpose**: Channel-aware self-upgrade from verified GitHub releases (`SHA256SUMS.txt` mandatory checksum verification, frozen wheel/tool upgrade) or clean editable dev checkout guard (`git pull --ff-only`), with instant prior-version `--rollback`, non-interactive `--auto` mode, optional cloned plugin audit/fast-forward (`--plugins`), and daily background upgrade systemd user timer (`--service`).
 * **Flags**:
   - `--check`: Checks for available updates without installing wheels or pulling git repositories.
   - `--channel {auto,stable,rc,dev}`: Selects release channel (`auto` tracks pre-release vs GA from installed SemVer; default: `auto`).
@@ -304,6 +289,9 @@ agyis [-h] [-v]
   - `--plugins`: Also audits or fast-forward pulls clean git-cloned plugins under `~/.gemini/config/plugins/*`.
   - `--dry-run`: Previews planned upgrade actions without mutating disk.
   - `--no-restart`: Skips restarting `agyis-sync.service` after upgrading.
+  - `--auto`: Non-interactive auto-upgrade mode (safely skips if an active session was touched `< 600s` ago or on a dirty dev checkout).
+  - `--rollback`: Rolls back to the most recent prior known-good version or git ref recorded in `upgrade_history.json`.
+  - `--service {install,status,start,stop,restart,uninstall}`: Manages the opt-in daily background upgrade systemd user timer (`agyis-upgrade.timer`).
   - `--json`: Outputs upgrade result in structured JSON format.
 * **Exit Codes**: `0` on up-to-date, check pass, or verified upgrade; `1` on dirty dev checkout, checksum verification failure, or download/install error.
 
@@ -320,17 +308,19 @@ agyis [-h] [-v]
 * **Exit Codes**: `0` on satisfied specifications/manifests; `1` if executable code exists in `docs/specs/` or if obligations remain unsatisfied.
 
 ### 19. `gui`
-* **Syntax**: `agyis gui [--install-launcher] [--devtools] [--trajectory-debug] [--toggle] [--no-popup] [--wait <sec>] [--port-file <path>] [--timeout <sec>] [--hud] [--hud-remove] [--server] [--server-port <port>] [--service {install,status,start,stop,restart,uninstall}] [--json] [-v]`
-* **Purpose**: Introspect and control Google Antigravity's Electron GUI via Chromium DevTools Protocol (CDP) WebSocket (ADR-014 / REA-SPEC-001).
+* **Syntax**: `agyis gui [--install-launcher] [--devtools] [--trajectory-debug] [--toggle] [--no-popup] [--wait <sec>] [--port-file <path>] [--timeout <sec>] [--hud] [--hud-remove] [--server] [--server-port <port>] [--mcp] [--brain-dir <path>] [--mcp-dev-html <path>] [--service {install,status,start,stop,restart,uninstall}] [--json] [-v]`
+* **Purpose**: Introspect and control Google Antigravity's Electron GUI via Chromium DevTools Protocol (CDP) WebSocket (always-on localhost **Trajectory Debug View**), or run the zero-dependency Antigravity `v2.40.0+` stdio MCP App HUD server (`--mcp`, `ui://agyis/hud.html`).
 * **Flags**:
   - `--install-launcher`: Installs `~/.local/share/applications/antigravity.desktop` with `--remote-debugging-port=0 %U`; restart Antigravity completely from your desktop launcher so single-instance Electron binds CDP and emits `DevToolsActivePort`.
-  - `--trajectory-debug`: Performs best-effort `jetski.developer.customFlagOverrides` `localStorage` injection and mounts the In-Situ Trajectory Debug HUD (`#agyis-trajectory-hud`) over CDP WebSocket (default action; `?trajectoryDebugOpen=true` was removed in Antigravity `v2.34.0`).
+  - `--trajectory-debug`: Performs best-effort `jetski.developer.customFlagOverrides` `localStorage` injection and mounts the In-Situ Trajectory Debug HUD (`#agyis-trajectory-hud`) over CDP WebSocket (default action; always ON across all channels).
   - `--no-popup`, `--no-open`, `--setup-only`: Injects flags and hotkeys (F12, Ctrl+Shift+T) without opening the modal popup.
   - `--toggle`: Toggles Trajectory Debug View open/closed state.
   - `--devtools`: Inspects active port and prints Chrome Inspect and direct webview URLs.
   - `--wait <sec>` / `--port-file <path>` / `--timeout <sec>`: Polling wait timeout, `DevToolsActivePort` path override, and CDP connection timeout (default `5.0s`).
   - `--hud` / `--hud-remove`: Injects, updates, or removes real-time token burn velocity HUD badge in Antigravity GUI.
   - `--server` / `--server-port <port>`: Starts background Trajectory HTTP API server (default port `40624`).
+  - `--mcp`: Runs the zero-dependency stdio MCP App server (`harness/gui/mcp_app.py`, `ui://agyis/hud.html`, `text/html;profile=mcp-app`) for Antigravity `v2.40.0+`. Gated by runtime feature flag `interactive_cockpit_mcp` (`OFF` by default on `stable` GA, `ON` on `rc`/`dev`; opt in with `agyis flags enable interactive_cockpit_mcp`). Localhost `agyis gui` Trajectory Debug View remains always ON.
+  - `--brain-dir <path>` / `--mcp-dev-html <path>`: Override Antigravity brain directory or `mcp_app_hud.html` path during `--mcp` execution/development.
   - `--service {install,status,start,stop,restart,uninstall}`: Manages automatic GUI HUD unlock systemd user service.
   - `-v`, `--verbose` / `--json`: Verbose retry diagnostics to stderr / structured JSON report.
 * **Exit Codes**: `0` on successful injection; `1` if Antigravity GUI is not running or CDP fails.
@@ -392,23 +382,23 @@ agyis [-h] [-v]
 * **Syntax**: `agyis crosstalk {list,search,status,inspect,widget,handoff,send,archive} [args]`
 * **Purpose**: Native cross-conversation, cross-project, and horizontal context succession engine (`harness/commands/crosstalk.py`, `harness/crosstalk/crosstalk.py`, `harness/ux/`). Never exposes `delete` / `DeleteConversation`.
 * **Subcommands**:
-  - `list [--project <p>] [--surface desktop|cli|ide|all] [--query <q>] [--include-archived] [--limit N] [--json]`
-  - `search [query] [--query <q>] [--project <p>] [--surface ...] [--include-archived] [--limit N] [--json]`
-  - `status [--session <cid>] [--workspace <ws>] [--surface auto|desktop|cli] [--json]`
-  - `inspect <conversation_id> [--steps N] [--strict] [--json]`
-  - `widget [--kind preflight|constellation] [--payload <file|-|json>] [--surface auto|desktop|cli] [--title <t>] [--artifact-dir <dir>] [--write] [--json]`
-  - `handoff [--to <target>|--new] [--project <p>] [--title <t>] [--summary <s>] [--task <t>] [--hops N] [--source-visibility private|oss] [--target-visibility private|oss] [--dry-run|--send] [--json]`
-  - `send [<target> <message> | --to <cid> --message <msg>] [--title <t>] [--hops N] [--source-visibility private|oss] [--target-visibility private|oss] [--dry-run] [--json]`
+  - `list [-p|--project <p>] [--surface desktop|cli|ide|all] [-q|--query <q>] [--include-archived] [--include-children] [--limit N] [--config-dir <path>] [--json]`
+  - `search [query] [-q|--query <q>] [-p|--project <p>] [--surface desktop|cli|ide|all] [--include-archived] [--include-children] [--limit N] [--config-dir <path>] [--json]`
+  - `status [--session|--cid <cid>] [-w|--workspace <ws>] [--surface auto|desktop|cli] [--limit N] [--config-dir <path>] [--json]`
+  - `inspect <conversation_id> [--steps|--tail N] [--strict] [--config-dir <path>] [--json]`
+  - `widget [--kind|--mode preflight|constellation] [--payload <file|-|json>] [--surface auto|desktop|cli] [--title <t>] [--summary|--line <s>] [--from-project <p>] [--to-project <p>] [--artifact-dir <dir>] [--write] [--dry-run] [-w|--workspace <ws>] [--config-dir <path>] [--json]`
+  - `handoff [--to <target>|--new] [-p|--project <p>] [--title <t>] [--summary <s>] [--task <t>] [--brief <text>] [--hops N] [--max-hops N] [--reset-custody|--reset-hop] [--source-visibility private|oss] [--target-visibility private|oss] [--role <role>] [--model <model>] [--group-id <id>] [--tags <csv>] [--checkpoint <path>] [--include-checkpoint] [--ensure-project] [--strict] [--dry-run|--send] [-w|--workspace <ws>] [--config-dir <path>] [--json]`
+  - `send [<target> <message> | --to <cid> -m|--message <msg>] [--title <t>] [--hops N] [--max-hops N] [--source-visibility private|oss] [--target-visibility private|oss] [--transport auto|agentapi|ls_rpc] [--strict] [--dry-run] [-w|--workspace <ws>] [--config-dir <path>] [--json]`
   - `archive <conversation_id> [--unarchive] [--dry-run] [--json]`
 
 ### 27. `re`
 * **Syntax**: `agyis re {status,init,patch-rea,pre-analyze,find,decompile,scan,pcap,disasm,xrefs,addr,cache,daemon,seed,prime,clean} [args]`
-* **Purpose**: Cleanroom reverse engineering toolsuite, Ghidra direct-mount acceleration, persistent MCP daemon bridge & query caching engine (ADR-028, ADR-034, `PSL-RE-001`, Issue #113).
-* **Subcommands**:
+* **Purpose**: Cleanroom reverse engineering toolsuite (`16` subcommands including `scan`), Ghidra direct-mount acceleration, persistent MCP daemon bridge & query caching engine (ADR-028, ADR-034, `PSL-RE-001`, Issue #113, Issue #153).
+* **Subcommands (`16`)**:
   - `status [--json]`: Reports status of dirtyroom scaffolding, symbol database, and REA patches.
   - `init [path] [--project <name>] [--json]`: Turnkey dirtyroom scaffolding (`.dirtyroom/{ghidra,symbols,logs,pcaps,cache/decompile}`).
   - `patch-rea [--apply|--revert|--check] [--json]`: Idempotently manages `rea-agents` acceleration patch and zero-copy direct mount for sub-2s decompilation on $>10\text{MB}$ binaries (`-noanalysis -readOnly`).
-  - `pre-analyze <bin> [--project <name>] [--overwrite] [--json]`: Executes headless Ghidra pre-analysis and indexes symbols into SQLite.
+  - `pre-analyze <bin> [--project <name>] [--overwrite] [--json]` *(alias: `preanalyze`)*: Executes headless Ghidra pre-analysis and indexes symbols into SQLite.
   - `find <pattern> [--type all|func|str|rtti] [--limit <N>] [--json]`: Sub-millisecond symbol and string query from pre-analyzed SQLite database.
   - `decompile <procedure|address> [--binary <name>] [--no-cache] [--timeout <N>]`: Targeted procedure decompilation using pre-analyzed Ghidra project, warm daemon routing (when running), and deterministic query cache (<5ms cached, <0.8s via MCP); automatically resolves interior virtual addresses to entry procedures.
   - `scan [--bytes|--pattern <hex>|--disp <off>|--vtable <va|class>] [--binary <name>] [--section <sec>] [--func <name|va>] [--limit <N>] [--json]`: Bounded byte/pattern/displacement/vtable scan across binary sections or functions.
@@ -431,8 +421,8 @@ agyis [-h] [-v]
   - `init <name> [--type {py,sh}] [-w|--workspace <path>]`: Scaffolds a new workspace extension template.
 
 ### 29. `summarize`
-* **Syntax**: `agyis summarize [conversation_id] [--cid <id>] [--range <start..end>] [--checkpoint <all|latest|N>] [--format {summary,timeline,brief}] [--max-chars <N>] [--surface {auto,desktop,cli}] [--widget] [--artifact-dir <dir>] [--write] [--redact] [--strict] [--workspace <path>] [--json]`
-* **Purpose**: Ranged streaming checkpoint and step summarizer (`/summarize`, `harness/commands/summarize.py`, `harness/trajectory/checkpoint_summarizer.py`) reading SQLite (`?mode=ro`), `.pb`, or `transcript.jsonl` with selective `transcript_full.jsonl` hydration, optional secret/path redaction, and Desktop `<agent-embed>` vs CLI adaptive output.
+* **Syntax**: `agyis summarize [conversation_id] [--cid|--conversation-id <id>] [--range <start..end>] [--checkpoint <all|latest|N>] [--format {summary,timeline,brief}] [--max-chars <N>] [--surface {auto,desktop,cli}] [--widget] [--artifact-dir <dir>] [--write] [--redact] [--strict] [--tokens] [-w|--workspace <path>] [--config-dir <path>] [--db-dir <path>] [--brain-dir <path>] [--json]`
+* **Purpose**: Ranged streaming checkpoint and step summarizer (`/summarize`, `harness/commands/summarize.py`, `harness/trajectory/checkpoint_summarizer.py`) reading SQLite (`?mode=ro`), `.pb`, or `transcript.jsonl` with selective `transcript_full.jsonl` hydration, optional secret/path redaction, Fleet Token-ROI & prompt-cache auditing (`--tokens`), and Desktop `<agent-embed>` vs CLI adaptive output.
 
 ### 30. `flags`
 * **Syntax**: `agyis flags [--json] [-w|--workspace <path>] [--channel {auto,stable,rc,dev}] {list,status,enable,disable,reset} [args]`

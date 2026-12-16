@@ -5,144 +5,200 @@
 
 # Agyis Harness — Canonical User & Operator Guide
 
-**Target Audience**: Engineers, Operators, and Teams Running Google Antigravity™  
+**Target Audience**: Programmers, Vibecoders, Operators, and Teams Running Google Antigravity™  
 **Version**: `2.0.0-rc4` (`2026-12-16`)  
-**Primary CLI Entrypoint**: `agyis`  
+**Supported Stack**: Antigravity Desktop `v2.40.0` (`v2.34+` compat) · `agy v1.5.30` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M`)  
+**Primary CLI Entrypoint**: `agyis`
 
 ---
 
-## 1. What Agyis Harness Does
+## 1. Install & Verify Your Workstation
 
-**Agyis Harness (`agyis-harness`)** is the autonomous agent runtime harness and immune system for **Google Antigravity™** (`Desktop v2.34.0+`, `agy v1.5.15`, `IDE v2.8.0`). Grounded in [`empirical-baselines.md`](taxonomy/empirical-baselines.md) and **PSL Invariant Codex v2** (`PSL-INV-001`–`008` core invariants + on-demand `PSL-RE-001` in `re-ops`), it protects coding sessions and multi-agent runs deterministically in code:
-
-- **Silent Runtime & Shell Failures**: Injects a certified CPython >= 3.12 (`3.14` recommended via `uv`) runtime, disables interactive terminal pagers (`PAGER=cat`, `SYSTEMD_PAGER=cat`), and neutralizes benign exit-code-1 returns on standalone `grep`/`rg`/`diff` probes.
-- **Runaway Tool Loops & Polling**: Breaks 3+ identical consecutive tool invocations and blocks token-wasting `manage_task(status)` / log-tailing polling loops.
-- **Context Runway & Compaction Succession**: Dynamically scales across **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`/`1M`)** and **`256k`** context windows (`70%` amber, `90%` red, window-scaled checkpoint step horizon `256k -> 80`, `512k -> 160`, `1M -> 320`), emitting `v2.34.0+` nested `systemMessage` advisories and serializing CID-scoped checkpoints (`.agents/artifacts/checkpoints/<conv_id>.md`).
-- **Premature Completion & Cleanroom Fences**: Blocks stopping until modified source (`code_dirty`) clears `agyis test` or modified cleanroom contracts (`spec_dirty`) clear `agyis verify --spec`.
-- **Single-Source Workspace Hygiene**: Onboards repositories on isolated branches without duplicating global rules, skills, or agents across precedence tiers.
-
-### Three-Tier Precedence Hierarchy
-1. **Layer 3 — Workspace Local (`.agents/`)**: Repository-specific stack rules (`AGENTS.md`), project-only specialist skills/agents, and workspace commands (`agyis ext`).
-2. **Layer 2 — User Preferences (`~/.gemini/antigravity/`, `~/.gemini/config/`)**: Personal workstation defaults and user standalone skills (`~/.gemini/config/skills/`).
-3. **Layer 1 — Global Plugin (`~/.gemini/config/plugins/agyis-harness/`)**: Core **7** `hooks.json` blocks (**8** `doctor` hook runner checks), `GLOBAL_AGENTS.md` (Codex v2), **34** modular skills (`<=130` lines, `>100` lines include ToC, `<24,576` B cap; incl. `summarize`, `onboard`, `computer-use-ops`, and `specialist-roles` with **9** built-in role-pinned playbooks), and **0** shipped custom `.md` agents (zero sync drift, `v2.34+`–`v2.38+` tool compatibility, progressive disclosure).
-
----
-
-## 2. Quick Start: Global Installation & Workstation Audit
+Install **Agyis Harness** globally as a zero-dependency CLI and Antigravity plugin, then audit your machine:
 
 ```bash
-# Install Agyis globally as a frozen wheel across all Antigravity surfaces
-agyis install --global --wheel --all-surfaces
-# Optional: enable CDP DevTools desktop launcher & auto-unlock HUD service
-agyis gui --install-launcher
-# Restart Antigravity from your desktop launcher after `--install-launcher`
-# so the single-instance Electron process launches with `--remote-debugging-port=0`.
-agyis gui --service install
+# Option A: Standalone zero-clone install (recommended for daily users)
+uv tool install git+https://github.com/kuasha420/agyis-harness.git
+agyis install --global
 
-# Audit 3-tier runtime matrix, engines/packageManager constraints, 8 hook runner checks & port 5432 collisions
+# Option B: Frozen release wheel from a local checkout (all surfaces)
+./agyis install --global --wheel --all-surfaces
+
+# Verify runtimes, hook runners, feature flags & database port 5432 collisions
 agyis doctor
-agyis doctor --heal          # Safe zero-sudo user-space remediation (uv CPython 3.14 recommended / >= 3.12)
-agyis doctor --re            # Audit reverse-engineering toolchain (JDK, Ghidra, REA, objdump)
-agyis upgrade --check        # Check GitHub releases (SHA256SUMS.txt verified) or clean dev checkouts
-agyis status                 # Show harness readiness, hooks, attention horizon & active subagents
+agyis doctor --heal          # Safe zero-sudo user-space healing (uv CPython 3.14 / >=3.12)
+agyis doctor --rea           # Optional: audit Reverse Engineer Anything (REA v6.9.0) toolchain
+agyis doctor --cua           # Optional: audit Cua Driver desktop QA prerequisites
+agyis status --widget        # Live readiness, runway gauge, skills & active delegates
 ```
 
-When REA diagnostics or initialization run, `harness/runtime/healing.py` checks both `<config_dir>/skills/reverse-engineer-anything` and `~/.gemini/config/plugins/agyis-harness/skills/reverse-engineer-anything` (alongside local `rea-agents` packages) before fetching on demand, preventing duplicate workspace provisioning.
+### How Agyis Layers Stay Clean (3-Tier Precedence)
+1. **Workspace Local (`.agents/`)** — Highest precedence: project-specific stack rules (`AGENTS.md`), project-only skills, and local workspace CLI extensions (`agyis ext`).
+2. **Workstation User (`~/.gemini/config/`, `~/.gemini/antigravity/`)** — Personal preferences, credentials, and standalone user skills.
+3. **Global Agyis Plugin (`~/.gemini/config/plugins/agyis-harness/`)** — Ships **7** `hooks.json` blocks (**8** `doctor` runner checks), **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`), **34** modular skills (`12` `agyis-*` core/stack/test + `22` operational, all `<=130` lines), **0** custom `.md` agents, and **9** built-in role-pinned playbooks, backed by **30** logical CLI commands (**30** CLI subparsers).
 
 ---
 
-## 3. Onboarding, Harmonizing & Git Hygiene
+## 2. Onboard Any Repository
 
-- **Greenfield Init**: `agyis init [path] -s python -r cli` scaffolds `.agents/` stack rules, skills, and cleanroom ledgers.
-- **Brownfield Golden Path**: `agyis onboard . --create-branch chore/onboard` (supports `--allow-dirty`, `--ensure-project`, `--lang`, `--role`, `--subproject`, `--skills`, `--pr`) handles branch isolation, `git ls-files`-safe cache invalidation, 4-phase `.agent/` pruning with full `.agent/` link rewriting, slim Prettier-clean `AGENTS.md` injection (relocating custom project sections safely), non-mutating `.agyis/test_manifest.json` generation, `engines`/`packageManager` preflight, single-source skill deduplication, port `5432` checks, and PR creation.
-- **Project Registry & Maintenance Commands**: `agyis project list`, `agyis project ensure [path] [--dry-run]`, `agyis harmonize . [--dry-run]`, `agyis skills --prune-duplicates`, `agyis rules --lint`, and `agyis rules --dedup`.
+Navigate to any repository — greenfield or multi-year brownfield — and run a single command:
 
-For detailed human workflows, see:
-- **[Repository Onboarding, Agent Boundaries & Cross-Repo PRs](runbooks/repo-onboarding.md)**
-- **[Git, Worktree & Dirty-Tree Hygiene](runbooks/git-and-worktree-hygiene.md)**
-
----
-
-## 4. Consolidated 30-Command CLI Overview
-
-`agyis` registers **30** logical top-level subcommands (`30` CLI subparsers including `flags`, `upgrade`, `summarize`, `crosstalk`, `project`, and `release`):
-
-| Domain | Top-Level Commands (`30`) | Primary Focus |
-| :--- | :--- | :--- |
-| **Diagnostics, Flags & Testing** | `doctor`, `test`, `status`, `flags` | Host matrix/`engines`/port audits, hermetic & diff-aware testing, live dashboard, channel-gated feature flags |
-| **Lifecycle Hooks** | `hook` | Direct protojson execution of lifecycle guards |
-| **Cockpit & Subagent Routing** | `cockpit`, `checkpoint`, `subagents`, `crosstalk`, `summarize` | Flight direction (`A`–`L`), checkpoints, liveness, context gauges, cross-project batons & ranged step summarization |
-| **Workspace & Onboarding** | `init`, `harmonize`, `onboard`, `project`, `clean`, `ext` | Scaffolding, `.agent/` pruning, `projects/*.json` registry, cache/worktree cleanup, `.agents/commands/` |
-| **Governance & Discovery** | `rules`, `skills`, `agents` | Rule lint/dedup, 34 modular skills (incl. `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`), `0` shipped custom `.md` agents / `9` built-in role prompts |
-| **Telemetry & AFF Audits** | `audit`, `sync`, `auth` | Transcript mining, AFF fitness checks, hub sync & systemd daemon |
-| **Cleanroom & Reverse Eng.** | `verify`, `re` | `docs/specs/` claim verification (`--spec`), ledgers, `.dirtyroom/` Ghidra |
-| **Delivery, GUI & Releases** | `install`, `uninstall`, `upgrade`, `gui`, `remote`, `release` | Global install, verified self-upgrade (`SHA256SUMS.txt` & dev guard), Electron CDP HUD, ControlMaster SSH, atomic release bump, parity checks, release notes & changelogs |
-
-Authoritative flags, sub-actions, and exit codes live in **[cli-palette.md](official-specs/cli-palette.md)** and **[platform-surface-mapping.md](official-specs/platform-surface-mapping.md)**.
-
----
-
-## 5. Lifecycle Hooks & Runtime State
-
-Agyis registers **7** hook blocks in `hooks.json` covering **8** runner targets verified by `agyis doctor`:
-- `PreToolUse`: `command-safety` (CPython `>=3.12` / `3.14` recommended, `#101` POSIX quote-aware inline script promotion, eager/lazy MCP normalization, `/swarm` pause guard, `#93` anti-clobber guard, `#67` memory/concurrency semaphore), `anti-loop`, `anti-drift` (plan boundaries, `#94` static `*PLAN*.md` exclusion, `#93` anti-clobber, Auditor write-block, Q5 read-only shell guard), `token-proximity` (`resolve_display_velocity_tier` `<25%` fill burn-rate gate), and `verification-fence` dirty tracking.
-- `PostToolUse`: `compactor` (`overwriteResult` on `>2KB` succeeding `run_command` & `>32KB` `read_file`, 100% verbatim on errors) and `post-verification-fence`.
-- `PreInvocation`, `SessionStart`: `pre-invocation` (scaled `256k`/`512k`/`1M` runway, window-scaled checkpoint step horizon `80`/`160`/`320`, and `systemMessage` advisories + checkpoint auto-save).
-- `Stop`: `verification-fence` (`code_dirty` vs `spec_dirty` clearance with `continuationActive` awareness, native `invoke_subagent` Stop-Gate truth & 2-block anti-deadlock valve).
-
-Hook state persists under `/tmp/agyis_harness_state_{uid}` by default (override via `AGYIS_HARNESS_STATE_DIR` or `PSL_HARNESS_STATE_DIR`). For JSON payload schemas and event contracts, see **[lifecycle-hooks.md](official-specs/lifecycle-hooks.md)** and **[platform-surface-mapping.md](official-specs/platform-surface-mapping.md)**.
-
----
-
-## 6. Daily Operator Workflows
-
-### Cockpit & Compaction Succession ([cockpit-director.md](official-specs/cockpit-director.md))
 ```bash
-agyis cockpit status              # Inspect flight deck health, tokens, subagents & git state
-agyis cockpit route rca           # Generate structured workflow briefing (routes A–L)
-agyis checkpoint create           # Save compaction_checkpoint_latest.md & cockpit_checkpoint.md
-agyis summarize --checkpoint latest # Summarize latest checkpoint & active trajectory steps
-agyis clean --all                 # Prune expired checkpoints, dead worktrees, branches & scratch
+cd /path/to/your-project
+
+# Standard onboarding: auto-detects stack/role, purges build caches, migrates .agent/, deduplicates skills
+agyis onboard .
+
+# Isolate onboarding onto a feature branch and register in Antigravity Desktop
+agyis onboard . --create-branch chore/agyis-onboard --ensure-project
+
+# Target a monorepo subproject or explicit stack/role
+agyis onboard . --subproject services/billing --lang typescript --role backend
+
+# Preview safely with zero disk or git changes
+agyis onboard . --dry-run --json
 ```
 
-### Telemetry Hub & Fleet Sync (Optional Self-Hosted Hub — [telemetry-and-fleet.md](runbooks/telemetry-and-fleet.md))
-```bash
-# Local transcript mining works standalone with zero remote hub:
-agyis audit extract
+Useful day-two hygiene commands:
+- `agyis onboard . --refresh`: Compact maintenance pass when updating an already-onboarded repo.
+- `agyis project list` / `agyis project ensure . --update`: Keep Antigravity Desktop workspace registrations clean.
+- `agyis skills --prune-duplicates` & `agyis rules --lint` / `--dedup`: Remove redundant workspace copies (~4,500 tokens/turn saved).
+- `agyis clean --all`: Prune expired checkpoints, dead worktrees, merged ephemeral branches, and stale scratch files.
 
-# Optional: authenticate only when syncing across devices via a self-hosted/team hub
-agyis auth login --gh --endpoint <telemetry-hub-url>
-agyis sync
-agyis sync --service install && agyis sync --service status
-```
-
-### Cleanroom Specs, RE & Antigravity GUI
-```bash
-agyis verify --spec               # Verify 4 cleanroom RE specs (including v2.34.0 drift inventory)
-agyis verify --anti-synthetic     # Audit test suites for anti-synthetic smells (SM001-SM006)
-agyis audit aff --tests           # Enforce architectural fitness across harness/ and tests/
-agyis verify                      # Validate .agents/ledger/{obligation_ledger.json,obligations.json} (rea@6.9.0 schema)
-agyis re init && agyis re pre-analyze ./target.bin
-agyis re addr 0x401000 --binary ./target.bin # Inspect PE32/PE32+ & Linux ELF64/ELF32 addresses/symbols
-agyis re patch-rea --apply        # Apply zero-copy direct mount patch (bypasses 1.3GB disk clone)
-agyis re seed --pcap session.pcap # Ingest network packets into SQLite and link to runs
-agyis re daemon start             # Launch persistent REA MCP bridge supervisor (<0.8s queries)
-agyis re prime --top 25           # Pre-warm decompiler query cache on priority functions
-agyis re cache status             # Inspect decompiler query cache (<5ms responses, --json supported)
-agyis re clean                    # Safely purge orphan Ghidra locks, prune logs, and vacuum DB
-agyis gui --install-launcher      # Install opt-in CDP desktop launcher override (--remote-debugging-port=0)
-agyis gui                         # Unlock Trajectory Debug HUD over CDP WebSocket (--toggle, --devtools, --service)
-```
-*See [dirtyroom-operations.md](runbooks/dirtyroom-operations.md) and the Layer 1 `re-ops` skill (`PSL-RE-001`, `--role re` / `--role cleanroom`) for full preparation, seeding, priming, 4-vector verification, and hygiene lifecycle.*
+> Detailed human runbooks: **[Repository Onboarding & Agent Boundaries](runbooks/repo-onboarding.md)** · **[Git, Worktree & Dirty-Tree Hygiene](runbooks/git-and-worktree-hygiene.md)**
 
 ---
 
-## 7. Quick Troubleshooting & Reference Map
+## 3. Pilot with Cockpit Director
 
-- **Stop Hook Blocks Completion**: Run `agyis test` (or native repo tests per [testing-contracts.md](official-specs/testing-contracts.md)) to clear `code_dirty`; run `agyis verify --spec` to clear `spec_dirty` after `docs/specs/` edits.
-- **Python / Runtime Warnings**: Run `agyis doctor --heal` to provision CPython `3.14` (minimum `>= 3.12`) via `uv`.
-- **Port 5432 Collisions**: Run `detect_port_collision.py --find-free --rebind --env .env` (see [repo-onboarding.md](runbooks/repo-onboarding.md#6-database-port-5432-collision-check-prisma-p1000)).
-- **High Context Overhead**: Run `agyis skills --prune-duplicates` and `agyis rules --dedup`.
-- **Stale Worktrees or Index Locks**: Follow [git-and-worktree-hygiene.md](runbooks/git-and-worktree-hygiene.md) (`agyis clean --checkpoints --worktrees`).
+**Agyis Cockpit** keeps your main conversation clean as an **Air Traffic Control Tower** so you stay focused on architecture, taste, and product decisions while specialist delegates build, review, commit, and verify in isolated contexts:
 
-**Further Reading**: [ADR Registry](adr/README.md) · [CLI Palette](official-specs/cli-palette.md) · [Lifecycle Hooks](official-specs/lifecycle-hooks.md) · [Cockpit Director](official-specs/cockpit-director.md) · [Platform Surface Mapping](official-specs/platform-surface-mapping.md) · [Testing Contracts](official-specs/testing-contracts.md) · [Empirical Baselines](taxonomy/empirical-baselines.md)
+```bash
+agyis cockpit status              # Runway gauge, git status, active delegates & checkpoints
+agyis cockpit route feature       # Dispatch briefing for any of the 12 routes (A–L or alias)
+agyis cockpit verify              # Check that the coordinator kept product code clean
+agyis agents prompt reviewer      # Emit a Turn-0 [AGYIS-ROLE: reviewer] playbook prompt
+agyis subagents --liveness        # Confirm real delegate heartbeats & context zones
+```
+
+- **12 Canonical Workflow Routes (`A–L`)**: Route bug investigations (`rca`), new features (`feature`), single-phase builds (`builder`), multi-module overhauls (`overhaul`), golden merges, fuzzing, and dual-auditor victory sign-off (`victory`).
+- **6-Stage Verification Ladder (`Author != Verifier`)**: `Planner -> Builder -> Reviewer -> Custodian -> Auditor -> Archival`. Builders never certify their own diffs; read-only reviewers and victory auditors verify independently before work promotes.
+- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) load progressively from `specialist-roles` on built-in `self` / `research` subagents — zero `.agents/agents/*.md` sync drift across `v2.34+`–`v2.40+`.
+
+> Full operational contract: **[Cockpit Flight Director Living Contract](official-specs/cockpit-director.md)** · **[Built-In Role Playbooks](official-specs/custom-agents.md)**
+
+---
+
+## 4. Guardrails You Notice (Automatically Enforced)
+
+Agyis enforces **Agyis Codex v2** (`PSL-INV-001`–`008`) deterministically outside the model's context window so you spend zero prompt tokens nagging the agent:
+
+- **No More Context Floods**: Succeeding terminal dumps `>2KB` and file reads `>32KB` are compacted cleanly while **errors and non-zero exits stay 100% verbatim** so debugging never loses a single traceback line.
+- **No Benign Shell Panics or Broken Subshells**: Interactive pagers (`PAGER=cat`), empty-match `grep`/`diff` probes (`|| [ $? -eq 1 ]`), SSH timeouts, user `PATH` shims, and hermetic `uv` CPython `>=3.12` (`3.14`) are handled automatically.
+- **No Infinite Loops or Log Polling**: Identical repeated tool calls (`>=3`) and background task-log polling loops are blocked in favor of Antigravity's native reactive wakeups.
+- **No Accidental File Clobbering**: Unresolved git conflict markers, catastrophic full-file shrinks, and non-monotonic deletes in `CHANGELOG.md` or ledgers are caught before touching disk.
+- **Real Verification Before "Done!"**: Agents cannot declare completion with unverified edits. Run `agyis test` (or `--diff` / `--mutation --staged`) to clear code edits, `agyis verify --spec` for cleanroom specs, and `agyis verify --anti-synthetic` + `agyis audit aff --tests` to catch tautological tests and architecture drift.
+- **Scaled Context Runway (`512k` / `1M` / `256k`)**: Advisories scale proportionally (`70%` amber / `90%` red; soft checkpoint step horizon `80` / `160` / `320`) so long Gemini 4 sessions converge gracefully instead of hitting a sudden cliff.
+
+*Ephemeral hook state lives safely outside your repo at `/tmp/agyis_harness_state_{uid}` (override via `AGYIS_HARNESS_STATE_DIR` or lower-priority `PLUGIN_DATA`). Full wire schema: **[Lifecycle Hooks Contract](official-specs/lifecycle-hooks.md)**.*
+
+---
+
+## 5. Inspect Context with Trajectory Debug View (`agyis gui`)
+
+See live token utilization, burn velocity, compaction checkpoints, and subagent trees directly while you work:
+
+```bash
+# Always-on localhost Trajectory Debug View (Antigravity Desktop)
+agyis gui --install-launcher      # Opt-in desktop launcher override (--remote-debugging-port=0)
+# Restart Antigravity completely from your desktop launcher after installing the override
+agyis gui --service install       # Optional: auto-unlock Trajectory Debug View systemd service
+agyis gui                         # Open Trajectory Debug View (--toggle, --devtools, --no-popup)
+
+# Experimental Antigravity v2.40.0 stdio MCP App sidebar preview (ui://agyis/hud.html)
+agyis gui --mcp
+```
+
+> **Feature-Flag Boundary**: Localhost **Trajectory Debug View** (`agyis gui`) is **always ON** across every channel. The experimental `v2.40.0` sidebar MCP App (`agyis gui --mcp`) is governed by the `interactive_cockpit_mcp` feature flag — **ON** by default on `rc`/`dev` channels and **OFF** by default on `stable` GA (`agyis flags enable interactive_cockpit_mcp` to opt in on `stable`).
+
+---
+
+## 6. Long Sessions & Marathon Continuity
+
+Run multi-hour or multi-day builds without losing state to compaction, quota limits, or breaks:
+
+```bash
+# Zero-pause pre-compaction prep: refreshes checkpoint markdown + atomic .wakeup_<cid>.json
+agyis checkpoint prep --note "Finish Wave 5C docs, then run Gate 2 audit"
+
+# Summarize any session or checkpoint range (add --tokens for Fleet Token-ROI & cache hit)
+agyis summarize --checkpoint latest --tokens
+
+# Sanitized cross-thread or cross-project baton handoff (use --reset-custody for a fresh wave)
+agyis crosstalk handoff --new --title "Wave 6" --summary "..." --task "..." --send
+agyis crosstalk handoff --to <project> --reset-custody --dry-run
+```
+
+- **Zero-Kill Overnight `/pause` & `/resume`**: Suspend live agent fleets cleanly with `/pause` (`pause_gate.json` + `[PARK_ACK]`) and reattach hours later with `/resume` — zero lost edits or dead subagent rework.
+- **Zero-Leak Batons**: `/crosstalk` automatically scrubs secrets, tokens, and local home paths before creating successor threads and never exposes conversation deletion.
+
+---
+
+## 7. Cleanroom Reverse Engineering (`16` `agyis re` Subcommands)
+
+For opt-in binary analysis and cleanroom reconstruction under `PSL-RE-001` (`re-ops`), Agyis isolates all proprietary artifacts inside `.dirtyroom/` and accelerates Ghidra queries via disk caching, warm MCP daemon routing, and zero-copy direct mounts:
+
+```bash
+agyis doctor --rea                          # Audit JDK 21+, Ghidra, REA v6.9.0, objdump & tshark
+agyis re init . --project TargetApp         # Scaffold quarantined .dirtyroom/ & dirtyroom symlink
+agyis re patch-rea --apply                  # Enable zero-copy Ghidra direct mount (-noanalysis -readOnly)
+agyis re pre-analyze ./target.bin           # One-time headless analysis + SQLite symbol index
+agyis re daemon start && agyis re prime --top 25
+agyis re find "Auth"                        # <2ms SQLite symbol/string/RTTI search
+agyis re scan --bytes "48 8B ?? 00"         # Bounded byte, ModRM displacement & vtable scanner (16th subcommand)
+agyis re decompile HandleAuth               # Tier 1 cache (<5ms) -> Tier 2 daemon (<0.8s) -> Tier 3 CLI
+agyis verify --spec && agyis verify         # Verify cleanroom docs/specs/ & REA 6.9.0 obligation ledger
+```
+
+> Complete `16`-subcommand workflow (`status`, `init`, `patch-rea`, `pre-analyze`, `find`, `decompile`, `scan`, `pcap`, `disasm`, `xrefs`, `addr`, `cache`, `daemon`, `seed`, `prime`, `clean`): **[Dirty-Room Operations Runbook](runbooks/dirtyroom-operations.md)**
+
+---
+
+## 8. Feature Flags, Safe Upgrades & Optional Telemetry
+
+### Feature Flags (`agyis flags`)
+Manage post-2.0 preview tracks deterministically across `stable`, `rc`, and `dev` channels (`AGYIS_FEATURE_<NAME>` > `AGYIS_FEATURES` > workspace `.agyis/config.json` > global `~/.config/agyis/config.json` > channel default):
+
+```bash
+agyis flags list                                          # Inspect effective states & sources
+agyis flags enable interactive_cockpit_mcp --scope global # Opt into MCP sidebar HUD on stable
+agyis flags disable watchtower_v2 --scope workspace       # Override for a single repo
+agyis flags reset interactive_cockpit_mcp                 # Return to channel default
+```
+
+### Safe Upgrades & Instant Rollbacks (`agyis upgrade`)
+```bash
+agyis upgrade --check            # Check verified GitHub releases (SHA256SUMS.txt) or clean dev git checkout
+agyis upgrade                    # Upgrade on active channel (--channel auto|stable|rc|dev, --plugins)
+agyis upgrade --rollback         # Instant rollback to prior known-good version in upgrade_history.json
+agyis upgrade --auto             # Non-interactive upgrade (skips active sessions <600s or dirty checkouts)
+agyis upgrade --service install  # Optional daily background upgrade systemd user timer
+```
+
+### Local & Optional Self-Hosted Telemetry
+Local transcript extraction (`agyis audit extract`) and fleet token-ROI audits (`agyis audit fleet-tokens`) work 100% offline. If you run an optional self-hosted/team telemetry hub, see **[Telemetry Setup, Daemon & Fleet Sync](runbooks/telemetry-and-fleet.md)** (`agyis auth login --gh`, `agyis sync --service install`).
+
+---
+
+## 9. Quick Troubleshooting & Reference Map
+
+| Symptom | Fast Fix |
+| :--- | :--- |
+| **Stop hook blocks completion** | Run `agyis test` (or native repo tests) to clear code edits; run `agyis verify --spec` after `docs/specs/` edits. |
+| **Python / runtime warnings** | Run `agyis doctor --heal` to provision hermetic CPython `3.14` (`>=3.12`) via `uv`. |
+| **Port `5432` DB collision** | Run `detect_port_collision.py --find-free --rebind --env .env` ([onboarding runbook](runbooks/repo-onboarding.md#6-database-port-5432-collision-check-prisma-p1000)). |
+| **High per-turn prompt bloat** | Run `agyis skills --prune-duplicates` and `agyis rules --dedup`. |
+| **Stale worktrees or checkpoints** | Run `agyis clean --checkpoints --worktrees` ([git hygiene runbook](runbooks/git-and-worktree-hygiene.md)). |
+| **MCP sidebar HUD says disabled** | Use always-on `agyis gui` for localhost Trajectory Debug View, or run `agyis flags enable interactive_cockpit_mcp`. |
+
+**Explore More**: **[Documentation Hub](README.md)** · **[Consolidated 30-Command CLI Palette](official-specs/cli-palette.md)** · **[Developer Guide](developer_guide.md)** · **[Lifecycle Hooks](official-specs/lifecycle-hooks.md)** · **[Platform Surfaces](official-specs/platform-surface-mapping.md)** · **[Testing Contracts](official-specs/testing-contracts.md)** · **[Empirical Baselines](taxonomy/empirical-baselines.md)** · **[ADR Registry](adr/README.md)**

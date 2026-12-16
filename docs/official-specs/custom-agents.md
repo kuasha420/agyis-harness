@@ -9,7 +9,7 @@
 
 > [!NOTE]
 > **Built-In Role-Pinned Dispatch (`0` Shipped Custom `.md` Agents):**  
-> Agyis Harness ships **`0` custom `.md` agent definitions** and instead runs **`9` progressive-disclosure role playbooks** in [`harness/skills/specialist-roles/`](../../harness/skills/specialist-roles/SKILL.md) paired with `agyis agents prompt <role>`. Eliminating `.agents/agents/*.md` removes multi-tier sync drift, preserves `v2.34+`–`v2.38+` tool compatibility without frontmatter allowlist lock-in, and loads role instructions on demand rather than inflating always-on rules (`#1876`). *(Historical note: upstream [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890) was reverted upstream on `2026-11-30`; Agyis retains built-in role-pinned dispatch solely as an intentional architectural standard.)*
+> Agyis Harness ships **`0` custom `.md` agent definitions** and instead runs **`9` progressive-disclosure role playbooks** in [`harness/skills/specialist-roles/`](../../harness/skills/specialist-roles/SKILL.md) paired with `agyis agents prompt <role>`. Eliminating `.agents/agents/*.md` removes multi-tier sync drift, preserves `v2.34+`–`v2.40+` tool compatibility without frontmatter allowlist lock-in, and loads role instructions on demand rather than inflating always-on rules (`#1876`). *(Historical note: upstream [`antigravity-cli#1890`](https://github.com/google-antigravity/antigravity-cli/issues/1890) was reverted upstream on `2026-11-30`; Agyis retains built-in role-pinned dispatch solely as an intentional architectural standard.)*
 
 Rather than shipping custom `.md` agent definitions in `.agents/agents/` or plugin `agents/`, `agyis-harness` delivers **9 progressive-disclosure role playbooks** (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, and `swarm_orchestrator`) in [`harness/skills/specialist-roles/`](../../harness/skills/specialist-roles/SKILL.md) paired with `agyis agents prompt <role>`. Parent sessions dispatch `invoke_subagent(TypeName="research" | "self", Role=..., Workspace=..., Prompt="[AGYIS-ROLE: <role>] ...")`, `run_workflow(type_name="self")`, or `/crosstalk`, while `PreInvocation` (`role_pinning.py`) and `PreToolUse` (`drift_guards.py`) enforce deterministic role and read-only safety fences (`PSL-INV-006`).
 
@@ -327,7 +327,7 @@ sequenceDiagram
     Agent->>LS: ToolCall: write_file("tests/test_foo.py", ...)
     LS->>Hook: PreToolUse(cid=<cid>, tool="write_file")
     Note over Hook: check_auditor_write_block detects write attempt for pinned auditor role
-    Hook-->>LS: Exit 2 / Intercepted ("PSL Auditor Invariant: verification-only")
+    Hook-->>LS: Exit 2 / Intercepted ("[AGYIS WRITE GUARD] Auditor Invariant: verification-only")
     LS-->>Agent: Error feedback: Tool execution denied by security fence
     Agent->>Agent: Recovers cleanly; reports verification findings without mutating code
 ```
