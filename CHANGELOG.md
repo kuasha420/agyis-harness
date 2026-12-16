@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0-rc4] - 2026-12-16
+
+### Highlights (v2.0.0 Release Candidate 4)
+- **CI-Deterministic `default`-CID Safe Scratch Replay Fix**: Updated `test_historical_fstring_failures_replay` in `tests/hooks/test_command_safety.py` to match safe workspace or state-scoped `scratch/(?:[^/\s]+/)?exec_<hash>.py` promotion targets, verify extracted scripts exist on disk, explicitly exercise the CI `cid == "default"` (`<state_dir>/scratch/default/exec_<hash>.py`) fallback path across both CI and local workstations, and isolate `TestCommandSafety` with a hermetic `HOME` fixture (`3,059` tests across `176` modules).
+- **Clean Pre-Release Verification Cut**: Cut `v2.0.0-rc4` atop `v2.0.0-rc3` (`236bc41`) with `uv.lock`, manifests, OG cards, docs, and static site synchronized and passing all strict release, AFF (`100.0/100`, `0` baseline), anti-synthetic (`0` rejections, `0` warnings), and plugin validation gates.
+
+---
+
 ## [2.0.0-rc3] - 2026-12-16
 
 ### Highlights (v2.0.0 Release Candidate 3)
@@ -863,7 +871,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc3...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc4...HEAD
+[2.0.0-rc4]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc3...v2.0.0-rc4
 [2.0.0-rc3]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc2...v2.0.0-rc3
 [2.0.0-rc2]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc1...v2.0.0-rc2
 [2.0.0-rc1]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc0...v2.0.0-rc1
