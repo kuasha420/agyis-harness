@@ -17,17 +17,32 @@ import json
 import os
 from pathlib import Path
 import sys
-from typing import Any, Dict, List, Optional, TextIO
+from typing import Any, Dict, List, Optional, TextIO, Union
 
 from harness import __version__
 from harness.gui.server import _resolve_brain_dir, get_cached_trajectory
 from harness.gui.trajectory_catalog import build_hud_runtime_payload
 from harness.gui.trajectory_hud import get_recent_conversations
+from harness.runtime.feature_flags import is_feature_enabled
 
 HUD_RESOURCE_URI = "ui://agyis/hud.html"
 HUD_MIME_TYPE = "text/html;profile=mcp-app"
+HUD_FEATURE_FLAG = "interactive_cockpit_mcp"
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 MAX_TOOL_RESULT_BYTES = 950 * 1024  # Strictly under 1 MiB MCP Apps ceiling
+
+_HUD_TOOL_NAMES = frozenset({
+    "open_trajectory_hud",
+    "app_list_conversations",
+    "app_load_trajectory",
+})
+
+_HUD_DISABLED_MESSAGE = (
+    "MCP Agyis HUD sidebar is gated behind feature flag 'interactive_cockpit_mcp' "
+    "(disabled by default on the stable release channel). "
+    "Enable it with `agyis flags enable interactive_cockpit_mcp`, "
+    "or run `agyis gui` for the full localhost Trajectory Debug View."
+)
 
 _SUMMARY_KEYS = (
     "conversation_id",
@@ -53,6 +68,22 @@ _SUMMARY_KEYS = (
     "system_prompt_slices",
     "tool_def_slices",
 )
+
+
+class _FeatureFlagConfigError(Exception):
+    """Raised when runtime feature-flag evaluation fails due to invalid config or env."""
+
+
+def _normalize_optional_workspace_root(
+    workspace_root: Optional[Union[str, Path]],
+) -> Optional[Path]:
+    """Normalize optional workspace_root, treating blank/whitespace strings as None."""
+    if workspace_root is None:
+        return None
+    if isinstance(workspace_root, str):
+        cleaned = workspace_root.strip()
+        return Path(cleaned) if cleaned else None
+    return Path(workspace_root)
 
 
 def _jsonrpc_result(req_id: Any, result: Dict[str, Any]) -> Dict[str, Any]:
@@ -146,9 +177,18 @@ class MCPAppServer:
         self,
         brain_dir: Optional[Path] = None,
         dev_html_path: Optional[Path] = None,
+        workspace_root: Optional[Union[str, Path]] = None,
     ) -> None:
         self.brain_dir = Path(brain_dir) if brain_dir is not None else None
         self.dev_html_path = Path(dev_html_path) if dev_html_path is not None else None
+        self.workspace_root = _normalize_optional_workspace_root(workspace_root)
+
+    def _is_hud_enabled(self) -> bool:
+        """Return True when the `interactive_cockpit_mcp` feature flag is enabled."""
+        try:
+            return is_feature_enabled(HUD_FEATURE_FLAG, workspace_root=self.workspace_root)
+        except ValueError as exc:
+            raise _FeatureFlagConfigError(str(exc)) from exc
 
     def _effective_brain_dir(self) -> Path:
         return _resolve_brain_dir(self.brain_dir)
@@ -285,6 +325,43 @@ class MCPAppServer:
         )
         return {"content": [{"type": "text", "text": text}], "structuredContent": structured}
 
+    def _handle_resources_list(self, req_id: Any) -> Dict[str, Any]:
+        if not self._is_hud_enabled():
+            return _jsonrpc_result(req_id, {"resources": []})
+        return _jsonrpc_result(req_id, {
+            "resources": [{
+                "uri": HUD_RESOURCE_URI,
+                "name": "Agyis Trajectory HUD",
+                "description": "Dual-Mode Trajectory & Context HUD for Google Antigravity",
+                "mimeType": HUD_MIME_TYPE,
+                "_meta": {"ui": {"prefersBorder": False}},
+            }]
+        })
+
+    def _handle_resources_read(self, req_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+        uri = params.get("uri")
+        if uri != HUD_RESOURCE_URI:
+            return _jsonrpc_error(req_id, -32602, f"Unknown resource URI: {uri!r}")
+        if not self._is_hud_enabled():
+            return _jsonrpc_error(req_id, -32002, _HUD_DISABLED_MESSAGE)
+        try:
+            html_text = self._load_hud_html()
+        except (FileNotFoundError, OSError, UnicodeDecodeError) as exc:
+            return _jsonrpc_error(req_id, -32603, f"Failed to load HUD asset: {exc}")
+        return _jsonrpc_result(req_id, {
+            "contents": [{
+                "uri": HUD_RESOURCE_URI,
+                "mimeType": HUD_MIME_TYPE,
+                "text": html_text,
+                "_meta": {"ui": {"prefersBorder": False}},
+            }]
+        })
+
+    def _handle_tools_list(self, req_id: Any) -> Dict[str, Any]:
+        if not self._is_hud_enabled():
+            return _jsonrpc_result(req_id, {"tools": []})
+        return _jsonrpc_result(req_id, {"tools": _tool_definitions()})
+
     def _handle_tools_call(self, params: Dict[str, Any]) -> Dict[str, Any]:
         name = params.get("name")
         args = params.get("arguments")
@@ -292,6 +369,10 @@ class MCPAppServer:
             args = {}
         if not isinstance(args, dict):
             return _tool_error("Tool arguments must be an object")
+        if not isinstance(name, str) or not name:
+            return _tool_error(f"Unknown tool: {name!r}")
+        if name in _HUD_TOOL_NAMES and not self._is_hud_enabled():
+            return _tool_error(_HUD_DISABLED_MESSAGE)
         if name == "open_trajectory_hud":
             return self._call_open_trajectory_hud(args)
         if name == "app_list_conversations":
@@ -331,39 +412,20 @@ class MCPAppServer:
         if method == "ping":
             return _jsonrpc_result(req_id, {})
 
-        if method == "resources/list":
-            return _jsonrpc_result(req_id, {
-                "resources": [{
-                    "uri": HUD_RESOURCE_URI,
-                    "name": "Agyis Trajectory HUD",
-                    "description": "Dual-Mode Trajectory & Context HUD for Google Antigravity",
-                    "mimeType": HUD_MIME_TYPE,
-                    "_meta": {"ui": {"prefersBorder": False}},
-                }]
-            })
+        try:
+            if method == "resources/list":
+                return self._handle_resources_list(req_id)
 
-        if method == "resources/read":
-            uri = params.get("uri")
-            if uri != HUD_RESOURCE_URI:
-                return _jsonrpc_error(req_id, -32602, f"Unknown resource URI: {uri!r}")
-            try:
-                html_text = self._load_hud_html()
-            except (FileNotFoundError, OSError) as exc:
-                return _jsonrpc_error(req_id, -32603, f"Failed to load HUD asset: {exc}")
-            return _jsonrpc_result(req_id, {
-                "contents": [{
-                    "uri": HUD_RESOURCE_URI,
-                    "mimeType": HUD_MIME_TYPE,
-                    "text": html_text,
-                    "_meta": {"ui": {"prefersBorder": False}},
-                }]
-            })
+            if method == "resources/read":
+                return self._handle_resources_read(req_id, params)
 
-        if method == "tools/list":
-            return _jsonrpc_result(req_id, {"tools": _tool_definitions()})
+            if method == "tools/list":
+                return self._handle_tools_list(req_id)
 
-        if method == "tools/call":
-            return _jsonrpc_result(req_id, self._handle_tools_call(params))
+            if method == "tools/call":
+                return _jsonrpc_result(req_id, self._handle_tools_call(params))
+        except _FeatureFlagConfigError as exc:
+            return _jsonrpc_error(req_id, -32603, f"Feature flag configuration error: {exc}")
 
         return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
 
@@ -397,7 +459,12 @@ def run_mcp_app_server(
     dev_html_path: Optional[Path] = None,
     stdin: Optional[TextIO] = None,
     stdout: Optional[TextIO] = None,
+    workspace_root: Optional[Union[str, Path]] = None,
 ) -> int:
     """Entrypoint for `agyis gui --mcp` stdio MCP App server."""
-    server = MCPAppServer(brain_dir=brain_dir, dev_html_path=dev_html_path)
+    server = MCPAppServer(
+        brain_dir=brain_dir,
+        dev_html_path=dev_html_path,
+        workspace_root=workspace_root,
+    )
     return server.serve(stdin=stdin, stdout=stdout)

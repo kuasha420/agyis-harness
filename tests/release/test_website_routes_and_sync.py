@@ -560,6 +560,14 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         build_block = wf[build_idx:deploy_idx]
         deploy_block = wf[deploy_idx:]
         self.assertRegex(build_block, r"actions/upload-pages-artifact@v\d+")
+        self.assertIn("cp -a website/. _site/", build_block)
+        self.assertNotIn("_v2_checkout", build_block)
+        self.assertNotIn("ref: develop", build_block)
+        self.assertIn("_site/v2/index.html", build_block)
+        self.assertIn('<meta http-equiv="refresh" content="0; url=../">', build_block)
+        self.assertIn('<link rel="canonical" href="../">', build_block)
+        self.assertIn("window.location.replace('../')", build_block)
+        self.assertIn('<a href="../">', build_block)
         self.assertIn("needs: build", deploy_block)
         self.assertRegex(deploy_block, r"actions/deploy-pages@v\d+")
 
