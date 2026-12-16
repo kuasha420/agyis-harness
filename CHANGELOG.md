@@ -17,6 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0-rc3] - 2026-12-16
+
+### Highlights (v2.0.0 Release Candidate 3)
+- **Fleet Token-ROI Audit & Cache-TTL Routing (`#171`, `250850c`)**: Added `agyis audit fleet-tokens`, `summarize --tokens`, Cache-TTL delta routing, and safe external-repo scratch extraction.
+- **Stop-Hook Generative UI & Non-Project CWD Exemption (`#172`, `ae5a57d`)**: Exempted Generative UI `brain/*.html` (`artifactDirectoryPath`) artifacts and non-project `$HOME` CWDs from the stop-hook test gate.
+- **Stage 4D Rules/Skills Token Diet & CLI Surface Consolidation (`4e5350e`, `68c6420`, `9685139`, `ade7029`)**: Applied `-65.3%` rules token diet, consolidated `37 -> 34` skills all `<= 130L` with `agentskills.io` v1.0 metadata, renamed `12` `psl-* -> agyis-*` skills with legacy duplicate pruning, retired the `harness/agents/` shim in favor of `harness/subagents/roles.py`, pruned CLI surface `32 -> 29` (`+1` `flags` -> `30`), and cleaned residual `#137` mocks.
+- **Telemetry Sync Daemon Hardening (`5da7a78`)**: Pinned `HOME` `WorkingDirectory` and `AGYIS_TELEMETRY_DB` in `agyis-sync.service`.
+- **Pre-Compaction Housekeeping & One-Shot Wake-Up Envelope (`#162`, `b550bd6`)**: Added `agyis checkpoint prep` and atomic `.wakeup_<cid>.json` envelopes preserving live subagents across `/compact`.
+- **Channel-Aware Feature Flag System & `agyis flags` CLI (`8d0e626`)**: Added leaf `harness/runtime/feature_flags.py`, `agyis flags` (`30` CLI commands), and `agyis doctor` feature-flag audit.
+- **Spotless GA Gate (Waves 4A–4C — `#173`, `f30e23f`, `d5b8a1c`, `5ed3ccc`)**: Fixed `parent_conversation_id` 2-cycles & repaired `16 -> 0` DB cycle pairs, burned AFF complexity baseline `19 -> 0` (`--strict-no-baseline`, `100.0/100`), and burned anti-synthetic warnings `11 -> 0` (`0` hard rejections, `0` warnings).
+- **External Audit & Crosstalk Hardening (Wave 4D — `#175`, `#176`, `fcbecb8`)**: Added manifest/stack-aware test execution & multi-framework count parsing in `agyis audit certify`, JS/TS source discovery in `agyis audit aff`, and `agyis crosstalk handoff --reset-custody` / `--hops >= 1` validation UX.
+
+---
+
 ## [2.0.0-rc2] - 2026-12-13
 
 ### Highlights (v2.0.0 Release Candidate 2)
@@ -849,7 +863,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc2...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc3...HEAD
+[2.0.0-rc3]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc2...v2.0.0-rc3
 [2.0.0-rc2]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc1...v2.0.0-rc2
 [2.0.0-rc1]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc0...v2.0.0-rc1
 [2.0.0-rc0]: https://github.com/kuasha420/agyis-harness/compare/v1.2.13...v2.0.0-rc0

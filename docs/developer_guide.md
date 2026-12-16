@@ -6,7 +6,7 @@
 # Agyis Harness — Developer & Architecture Guide
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
-**Version**: `2.0.0-rc2` (`2026-12-13`)  
+**Version**: `2.0.0-rc3` (`2026-12-16`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---
