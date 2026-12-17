@@ -3,7 +3,7 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""Hermetic verification suite for the 5-route Orbital Aegis website and SSOT parity."""
+"""Hermetic verification suite for the 10-route Orbital Aegis website and SSOT parity."""
 
 from __future__ import annotations
 
@@ -23,12 +23,21 @@ WEBSITE_DIR = REPO_ROOT / "website"
 DATA_DIR = WEBSITE_DIR / "data"
 PAGES_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pages.yml"
 
-EXPECTED_ROUTES: Tuple[str, ...] = (
+PRIMARY_NAV_ROUTES: Tuple[str, ...] = (
     "index.html",
     "telemetry/index.html",
     "cognitive/index.html",
     "hud-re/index.html",
+    "blog/index.html",
     "brand/index.html",
+)
+
+EXPECTED_ROUTES: Tuple[str, ...] = (
+    *PRIMARY_NAV_ROUTES,
+    "blog/agyis-v2-0-ga/index.html",
+    "blog/self-rehab-v1-to-v2/index.html",
+    "blog/nextjs-production-rescue/index.html",
+    "blog/project-immortal-cleanroom-re/index.html",
 )
 
 EXTERNAL_SCHEMES: Tuple[str, ...] = (
@@ -269,7 +278,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             )
 
     def test_primary_site_nav_links_to_all_five_routes_via_relative_paths(self) -> None:
-        expected_targets = {(WEBSITE_DIR / r).resolve() for r in EXPECTED_ROUTES}
+        expected_targets = {(WEBSITE_DIR / r).resolve() for r in PRIMARY_NAV_ROUTES}
         for rel_route in EXPECTED_ROUTES:
             source_html = WEBSITE_DIR / rel_route
             parsed = self.parsed_routes[rel_route]
@@ -332,6 +341,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "telemetry/telemetry.js",
             "cognitive/cognitive.js",
             "hud-re/hud-re.js",
+            "blog/blog.js",
             "assets/art/hero-v2-orbital.webp",
             "assets/art/hero-v2-orbital.jpg",
             "assets/art/art-cockpit-director.webp",
@@ -490,9 +500,9 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             )
 
         html_files = sorted(WEBSITE_DIR.rglob("*.html"))
-        self.assertEqual(len(html_files), 5)
+        self.assertEqual(len(html_files), len(EXPECTED_ROUTES))
         js_files = sorted(WEBSITE_DIR.rglob("*.js"))
-        self.assertEqual(len(js_files), 4)
+        self.assertEqual(len(js_files), 5)
         for asset_path in (*html_files, *js_files):
             content = asset_path.read_text(encoding="utf-8")
             rel = asset_path.relative_to(WEBSITE_DIR)
@@ -747,6 +757,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             WEBSITE_DIR / "telemetry" / "telemetry.js",
             WEBSITE_DIR / "cognitive" / "cognitive.js",
             WEBSITE_DIR / "hud-re" / "hud-re.js",
+            WEBSITE_DIR / "blog" / "blog.js",
         )
         for hpath in html_files:
             content = hpath.read_text(encoding="utf-8")
@@ -788,6 +799,56 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
                     marker.lower(),
                     lower_content,
                     f"Stale custom-agent quota marker {marker!r} found in {rel}",
+                )
+
+        # Structural privacy/IP fence checks across all 10 HTML + 5 JS files (zero confidential literals)
+        allowed_external_prefixes = (
+            "https://antigravity.google",
+            "https://deepmind.google",
+            "https://github.com/purrfectsoft",
+            "https://github.com/kuasha420",
+            "https://github.com/agyis-labs",
+            "https://github.com/project-immortal/immortal",
+            "https://kuasha420.github.io/agyis-harness",
+            "https://fonts.googleapis.com",
+            "https://fonts.gstatic.com",
+            "http://www.w3.org/2000/svg",
+            "https://www.w3.org/2000/svg",
+        )
+        binary_artifact_re = re.compile(r"\b[A-Za-z0-9_.-]+\.(?:exe|dll|so|dylib|pdb)\b", re.I)
+        ipv4_re = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b")
+        long_hex_addr_re = re.compile(r"\b0x[0-9a-f]{7,}\b", re.I)
+        allowed_hex_placeholders = {"0x140042a10"}
+
+        for fpath in html_files + js_files:
+            content = fpath.read_text(encoding="utf-8")
+            rel = fpath.relative_to(REPO_ROOT)
+
+            for match in re.finditer(r'https?://[^\s"\'<>`]+', content):
+                url = match.group(0)
+                self.assertTrue(
+                    url.startswith(allowed_external_prefixes),
+                    f"Unauthorized external URL {url!r} found in {rel}",
+                )
+
+            bin_match = binary_artifact_re.search(content)
+            self.assertIsNone(
+                bin_match,
+                f"Binary artifact filename {bin_match.group(0)!r} found in {rel}" if bin_match else "",
+            )
+
+            ip_match = ipv4_re.search(content)
+            self.assertIsNone(
+                ip_match,
+                f"Raw IPv4 address {ip_match.group(0)!r} found in {rel}" if ip_match else "",
+            )
+
+            for hex_match in long_hex_addr_re.finditer(content):
+                addr = hex_match.group(0).lower()
+                self.assertIn(
+                    addr,
+                    allowed_hex_placeholders,
+                    f"Unauthorized hex memory address {addr!r} found in {rel}",
                 )
 
 

@@ -41,6 +41,11 @@ jobs:
           test -f website/telemetry/index.html
           test -f website/cognitive/index.html
           test -f website/hud-re/index.html
+          test -f website/blog/index.html
+          test -f website/blog/agyis-v2-0-ga/index.html
+          test -f website/blog/self-rehab-v1-to-v2/index.html
+          test -f website/blog/nextjs-production-rescue/index.html
+          test -f website/blog/project-immortal-cleanroom-re/index.html
           test -f website/brand/index.html
           test -f website/data/manifest.json
           test -f website/data/overview.json

@@ -1358,6 +1358,77 @@ function createHeroOpticsEngine(canvas) {
   };
 }
 
+/* Zero-CLS audience typewriter eyebrow on Hero stage */
+function initHeroTypewriter() {
+  const el = document.getElementById("hero-typewriter-text");
+  if (!el) return;
+
+  const PHRASES = [
+    "For vibecoders,",
+    "For solo builders,",
+    "For mom-and-pop dev shops,",
+    "For staff engineers,",
+    "For reverse engineers,",
+    "For multi-agent fleets,",
+  ];
+
+  el.textContent = PHRASES[0];
+  if (prefersReducedMotion() || QA_SCREENSHOT) return;
+
+  let phraseIdx = 0;
+  let charCount = PHRASES[0].length;
+  let deleting = false;
+  let timerId = 0;
+  let active = true;
+
+  function tick() {
+    if (!active || prefersReducedMotion() || QA_SCREENSHOT) {
+      el.textContent = PHRASES[0];
+      return;
+    }
+
+    const current = PHRASES[phraseIdx];
+    let delay = 44;
+
+    if (!deleting) {
+      if (charCount < current.length) {
+        charCount += 1;
+        el.textContent = current.slice(0, charCount);
+        delay = charCount >= current.length ? 1850 : 42;
+        if (charCount >= current.length) deleting = true;
+      } else {
+        deleting = true;
+        delay = 1850;
+      }
+    } else if (charCount > 0) {
+      charCount -= 1;
+      el.textContent = current.slice(0, charCount);
+      delay = charCount === 0 ? 220 : 24;
+      if (charCount === 0) {
+        deleting = false;
+        phraseIdx = (phraseIdx + 1) % PHRASES.length;
+      }
+    }
+
+    timerId = setTimeout(tick, delay);
+  }
+
+  timerId = setTimeout(() => {
+    deleting = true;
+    tick();
+  }, 1900);
+
+  if (typeof reducedMotionQuery.addEventListener === "function") {
+    reducedMotionQuery.addEventListener("change", () => {
+      if (prefersReducedMotion()) {
+        active = false;
+        clearTimeout(timerId);
+        el.textContent = PHRASES[0];
+      }
+    });
+  }
+}
+
 /* Home Hero: 5-Beat Cinema Stage + zero-CLS Plain/Wire HUD lens + 60 FPS canvas */
 function initHeroSessionStage() {
   const stage = document.getElementById("session-stage");
@@ -2146,6 +2217,7 @@ function initRehabWipe() {
   /* Sync #rehab-wipe imagery when switching Self-rehab <-> Production rescue tabs */
   const proofCases = wipe.closest('[data-tabs="proof-cases"]');
   if (proofCases) {
+    const studyLinks = Array.from(proofCases.querySelectorAll("[data-study-link]"));
     const syncStudy = (isProd) => {
       const activeStudy = isProd ? "prod" : "self";
       wipe.dataset.study = activeStudy;
@@ -2153,6 +2225,9 @@ function initRehabWipe() {
         const isActive = layer.getAttribute("data-wipe-study") === activeStudy;
         if (isActive) layer.removeAttribute("aria-hidden");
         else layer.setAttribute("aria-hidden", "true");
+      }
+      for (const link of studyLinks) {
+        link.classList.toggle("is-active", link.getAttribute("data-study-link") === activeStudy);
       }
     };
     const prodTab = document.getElementById("proof-tab-prod");
@@ -2500,6 +2575,7 @@ function bootSharedShell() {
   initNavbar();
   initDepthStages();
   initTilt(document);
+  initHeroTypewriter();
   initHeroSessionStage();
   initCockpitPortal();
   initGuardrailsWorkbench();
