@@ -6,7 +6,7 @@
 # Agyis Harness — Canonical User & Operator Guide
 
 **Target Audience**: Programmers, Vibecoders, Operators, and Teams Running Google Antigravity™  
-**Version**: `2.0.0-rc4` (`2026-12-16`)  
+**Version**: `2.0.0` (`2026-12-17`)  
 **Supported Stack**: Antigravity Desktop `v2.41.2` (`v2.34+` compat; certified multi-hour swarm baseline incl. `2.41.2` `"Authentication expired"` mid-session fix & `2.41.0–2.41.1` DB/restart fixes) · `agy v1.5.32` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M`)  
 **Primary CLI Entrypoint**: `agyis`
 

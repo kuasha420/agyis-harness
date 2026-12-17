@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0] - 2026-12-17
+
+### Highlights (v2.0.0 GA — Built atop `v2.0.0-rc0..rc4` and `v1.2.13`)
+- **GA Quality & Security Architecture**: `3,069/3,069` hermetic tests (`176` recursive `tests/<domain>/test_*.py` modules), `100.0/100` AFF `--strict-no-baseline` (`264` Python files / `20` JS assets, `0` cycles, `0` grandfathered baseline entries), `0/0` anti-synthetic warnings/rejections, `0` shipped custom `.md` agents / `-65.3%` rules token diet / `34` single-source skills (`<= 130` lines, `agentskills.io` v1.0) / `9` built-in role-pinned playbooks, `30` logical CLI subcommands including `agyis flags` channel gates (`interactive_cockpit_mcp` OFF on `stable` GA / ON on `rc` & `dev`), `agyis checkpoint prep` + atomic `.wakeup_<cid>.json` envelopes, and `agyis crosstalk handoff --reset-custody`.
+- **Antigravity `2.41.2` (`agy 1.5.32`) Runtime & Hook Hardening**: Chromium space-joined `setproctitle` argv / `sidecar_sdk/register_loader.js` / `ELECTRON_RUN_AS_NODE=1` CDP process detection (`0` false positives), same-origin HTTP LanguageServer endpoint discovery & `:40624` `hud_stream.js` `baseUrl` isolation, cyclic `parent_id` guard in Trajectory HUD lineage resolution, `PLANNER_RESPONSE` (`step_type=15`) invocation-based checkpoint horizon (`checkpoint_invocations`), `0`-token UI-only notices (`systemMessage=""` with `user_markdown`), `swarm_members.py` `members.json` `>4h` / `stopped` worker liveness, and `/pause`+`/resume` `2.41.0–2.41.2` guardrails.
+- **Human-First Orbital Aegis `v2.0` Website & Documentation Revamp**: `4,815`-session empirical telemetry (`11.89B` input+cache tokens, `92.11%` prompt-cache hit rate), Clear-View Hero Cinema Windshield + Docked 2-Row Cockpit Console + Antigravity-inspired dual-polarity Orbital Cursor ring, real sanitized `Trajectory Debug View` captures (`agyis gui`), Project Immortal cleanroom RE proof, Pilot's Seat `"Meet your flight crew"` (`#crew`), `Field Notes` (`/blog/`) with 4 dispatches (GA launch dispatch + 3 empirical case studies), Orbital Aegis themed footer, Obsidian & Porcelain dual polarity, and revamped `README.md` / `docs/`.
+
+---
+
 ## [2.0.0-rc4] - 2026-12-16
 
 ### Highlights (v2.0.0 Release Candidate 4)
@@ -871,7 +880,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc4...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc4...v2.0.0
 [2.0.0-rc4]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc3...v2.0.0-rc4
 [2.0.0-rc3]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc2...v2.0.0-rc3
 [2.0.0-rc2]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc1...v2.0.0-rc2
