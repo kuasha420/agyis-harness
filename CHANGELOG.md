@@ -17,6 +17,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.1] - 2026-12-17
+
+### Breaking Changes
+- **Breaking (Telemetry Hub Server Env Vars & v1.x Upgrade — `P1-CI-5`)**: Legacy `PSL_*` server environment variables now fail fast at startup/auth validation with no silent fallback (`PSL_GITHUB_ORG` -> `AGYIS_GITHUB_ORG`, `PSL_GITHUB_TEAM` -> `AGYIS_GITHUB_TEAM`, `PSL_CORS_ORIGINS` -> `AGYIS_CORS_ORIGINS`, `PSL_AUTH_CACHE_MAX_ENTRIES` -> `AGYIS_AUTH_CACHE_MAX_ENTRIES`, `PSL_HUB_TEST_AUTH` -> `AGYIS_HUB_TEST_AUTH`). Existing v1.x deployments upgrading to `v2.0.1` must also pin `POSTGRES_DB=psl_telemetry` / `POSTGRES_USER=psl_admin` in `.env` (or dump/restore into `agyis_telemetry` / `agyis_admin`), migrate `/opt/psl/telemetry-hub` -> `/opt/agyis/telemetry-hub` (or override `DEPLOY_DIR`), and switch `psl-telemetry-hub.service` -> `agyis-telemetry-hub.service` (see `server/README.md`).
+
+### Highlights (v2.0.1 Hardening Release — `40/40` Shipped Items across Wave A & Wave B)
+- **Wave Summary & Scope**: Ships all `40` prioritized hardening fixes (`20 P1` + `4 TEL` + `16` curated Tier C1 `P2` items) across `3,097` hermetic tests (`179` recursive `tests/<domain>/test_*.py` modules), `100.0/100` AFF `--strict-no-baseline` (`265` Python files / `20` JS assets, `0` cycles, `0` baseline entries), and `0/0` anti-synthetic warnings/rejections. The remaining `10` high-churn/breaking Tier C2 `P2` items (including `psl_stage_transition_payload.json`) are deferred to `v2.0.2`/`v2.1.0`.
+
+### Bug Fixes & Hardening
+- **Telemetry Extraction, Lineage & Sync (`TEL-1`–`TEL-4`, `P1-RT-1`, `P2-RT-3`, `P2-RT-4`)**:
+  - Streamed all sibling `gen_metadata` and `steps` rows with `fetchmany(256)` (`TEL-1`, removing `LIMIT 500`/`1000` clipping while preserving newest-first preference), deduplicated rewound append-only `step_index` transcript rows (`latest` wins), and treated `gen_metadata` as the authoritative disjoint source for visible `total_output_tokens` vs `total_thought_tokens` with downward re-harvest correction (`TEL-2`).
+  - Auto-detected and rewrote legacy `agyis-sync.service` units missing explicit `Environment=AGYIS_TELEMETRY_DB=` (`TEL-3`); guarded parent-edge persistence against self-references, cycles, reverse edges, and timestamp-inverted pointers, added bounded (`max_hops=16`) recursive `workspace_path` inheritance across ingestion and query paths, and introduced idempotent `harness.telemetry.lineage_repair` (`--dry-run` / apply) (`TEL-4`).
+  - Guarded `local_dirty = 0` sync push updates with pre-POST `(total_steps, file_size_bytes, end_time)` snapshot predicates (`P1-RT-1`), batched `.ignored_empty_transcripts` disk flushes with `OSError` warning logging (`P2-RT-3`), and surfaced config/credentials parse errors in `watch_and_sync()` (`P2-RT-4`).
+- **Hooks, Role Pinning, GUI & Runtime (`P1-RT-2`–`P1-RT-5`, `P2-RT-1`, `P2-RT-2`, `P2-RT-5`–`P2-RT-7`, `P2-CI-4`)**:
+  - Normalized ISO-8601 task message timestamps and preserved `transcript_cleared` on `OSError` (`P1-RT-2`), threaded `state_dir` through `_evaluate_commit_gate` (`P1-RT-3`), safely coerced `null`/bool/non-numeric sticky checkpoints and returned `ROLE_DEEP_EXECUTION` (`child_fallback`) on child errors (`P1-RT-4`).
+  - Cleared step inspector detail on 0-step conversation switches (`P1-RT-5`), added 30s `REQUEST_TTL_MS` eviction for in-flight MCP HUD RPC requests (`P2-RT-1`), and bumped `mcp_app_hud.html` `appInfo.version` to `2.0.1`.
+  - Preserved exception details in doctor auto-healing (`P2-RT-2`), searched all `app_dirs` in fleet token transcript discovery (`P2-RT-5`), warned and failed closed on non-boolean feature-flag overrides (`P2-RT-6`), preserved `max(loc)`/`max(cc)` on duplicate AFF `qualname`s (`P2-RT-7`), and counted pytest `0 passed, N error` failures in `agyis audit certify` (`P2-CI-4`).
+- **Delivery, Upgrade, Crosstalk & Remote Hardening (`P1-CI-1`–`P1-CI-4`, `P2-CI-1`, `P2-CI-6`, `P2-CI-8`)**:
+  - Preferred `UV_TOOL_BIN_DIR` / `XDG_BIN_HOME` / `~/.local/bin/agyis` over stale `PATH` binaries (`P1-CI-1`), fixed `dev_symlink` no-op detection, clean-tree enforcement, and branch-preserving rollback (`P1-CI-2`), separated immutable `audit_project_lineage` from cycle-checked `project_lineage` on `--reset-custody` (`P1-CI-3`), and preserved cached update metadata on transient network failures with a 30-minute error backoff (`P1-CI-4`).
+  - Surfaced non-zero `systemctl` errors and broken symlinks in upgrade systemd unit management (`P2-CI-1`), replaced silent exception swallows with `_logger.warning(...)` across delivery and remote runners (`P2-CI-6`), and enforced explicit `https://` release URL checks alongside an anchored prerelease regex in `.github/workflows/release.yml` (`P2-CI-8`).
+
+### Documentation, Website & Test Suite
+- **Hermetic Test Isolation & Sub-Second Benchmarks (`P1-T-1`–`P1-T-5`, `P2-T-1`)**: Fixed `AGYIS_CONFIG_DIR`/`AGYIS_DATA_DIR` isolation leaks across E2E, `test_crosstalk_delivery.py`, and `test_rea_cleanroom.py`; isolated `ANTIGRAVITY_APP_DATA_DIR` across hook/cockpit/upgrade suites and adopted `git fast-import` in `test_changelog.py` (bringing 9/10 slow modules strictly under `1.0s`); and restored exact contract assertions (`0` `SM004`/`SM006` issues).
+- **Website Performance, SEO, Telemetry & Doc Parity (`P1-W-1`–`P1-W-5`, `P2-W-1`–`P2-W-3`, `P2-W-7`)**: Refreshed `website/data/` surface inventory (`--surfaces-only`, preserving the `4,815`-session empirical `totals`), removed `"psl-agy-harness"` slug residuals, gated QA text-box scanning and eliminated idle `rAF` / background-tab `setInterval` CPU burn in `website/app.js`, added `<link rel="canonical">` across all 10 routes + `twitter:*` tags on `brand/`, pinned Docs URLs to `main`, aligned image/lightbox dimensions (`1920x1086`, `1024x1024`), harmonized blog metadata, reconciled `v2.0.0-rc4` (`3,059`) and `-65.3%` rules-diet figures, updated pre-refactor `tests/` and spec links across `docs/official-specs/` and `docs/specs/`, and cleaned placeholder `file://` URI syntax in `lifecycle-hooks.md`.
+
+---
+
 ## [2.0.0] - 2026-12-17
 
 ### Highlights (v2.0.0 GA — Built atop `v2.0.0-rc0..rc4` and `v1.2.13`)
@@ -880,7 +907,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc4...v2.0.0
 [2.0.0-rc4]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc3...v2.0.0-rc4
 [2.0.0-rc3]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc2...v2.0.0-rc3
