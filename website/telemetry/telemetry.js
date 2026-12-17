@@ -120,6 +120,77 @@ function svgEl(tag, attrs = {}, textContent = null) {
   return node;
 }
 
+function addVerticalGradient(svg, id, colorVar, topOpacity = 0.24, bottomOpacity = 0.01) {
+  let defs = svg.querySelector("defs");
+  if (!defs) {
+    defs = svgEl("defs");
+    svg.appendChild(defs);
+  }
+  const grad = svgEl("linearGradient", { id, x1: "0", y1: "0", x2: "0", y2: "1" });
+  grad.appendChild(svgEl("stop", { offset: "0%", "stop-color": colorVar, "stop-opacity": topOpacity }));
+  grad.appendChild(svgEl("stop", { offset: "100%", "stop-color": colorVar, "stop-opacity": bottomOpacity }));
+  defs.appendChild(grad);
+  return `url(#${id})`;
+}
+
+function addAnnotationFlag(svg, x, y, label, { minX = 48, maxX = 912, accent = "var(--chart-line)", stemToY = null } = {}) {
+  const textLen = String(label || "").length;
+  const pillW = Math.max(54, Math.round(textLen * 6.3 + 16));
+  const pillH = 20;
+  const clampedX = Math.max(minX + pillW / 2, Math.min(maxX - pillW / 2, x));
+
+  const g = svgEl("g", { class: "chart-annotation-flag", "pointer-events": "none" });
+  if (typeof stemToY === "number" && stemToY > y + pillH / 2 + 2) {
+    g.appendChild(svgEl("line", {
+      x1: x.toFixed(1),
+      y1: (y + pillH / 2).toFixed(1),
+      x2: x.toFixed(1),
+      y2: stemToY.toFixed(1),
+      stroke: accent,
+      "stroke-width": 1,
+      "stroke-dasharray": "3 3",
+      "stroke-opacity": 0.6,
+    }));
+  }
+  g.appendChild(svgEl("rect", {
+    x: (clampedX - pillW / 2).toFixed(1),
+    y: (y - pillH / 2).toFixed(1),
+    width: pillW,
+    height: pillH,
+    rx: 4,
+    fill: "var(--chart-dot-fill)",
+    stroke: accent,
+    "stroke-width": 1,
+    "fill-opacity": 0.92,
+  }));
+  g.appendChild(svgEl("text", {
+    x: clampedX.toFixed(1),
+    y: (y + 3.5).toFixed(1),
+    fill: "var(--chart-ink)",
+    "text-anchor": "middle",
+    "font-family": "JetBrains Mono, monospace",
+    "font-size": 10,
+    "font-weight": 600,
+  }, label));
+  svg.appendChild(g);
+}
+
+function applySpotlight(items, activeIdx) {
+  items.forEach((node, idx) => {
+    if (!node) return;
+    if (activeIdx < 0) {
+      node.style.removeProperty("opacity");
+      node.classList.remove("is-spotlight");
+    } else if (idx === activeIdx) {
+      node.style.opacity = "1";
+      node.classList.add("is-spotlight");
+    } else {
+      node.style.opacity = "0.42";
+      node.classList.remove("is-spotlight");
+    }
+  });
+}
+
 function prefersReducedMotion() {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -480,7 +551,8 @@ function initRehabLedger() {
 
     if (announce && liveEl) {
       const label = activeStudy === "rescue" ? "Next.js rescue" : "Self-rehab";
-      liveEl.textContent = `${label}, ${activePhase}: ${study.summary[activePhase] || study.summary.after}`;
+      const phaseLabel = activePhase === "before" ? "Without Agyis" : "With Agyis";
+      liveEl.textContent = `${label}, ${phaseLabel}: ${study.summary[activePhase] || study.summary.after}`;
     }
 
     refreshSegmented(studyGroup);
@@ -705,18 +777,20 @@ function initEraChart(erasData, overview, tooltip) {
 
     const W = 960;
     const H = 360;
-    const pad = { top: 28, right: 34, bottom: 68, left: 68 };
+    const pad = { top: 38, right: 34, bottom: 68, left: 68 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
     const values = series.map((d) => Number(d[metricKey]) || 0);
-    const maxVal = Math.max(...values, 1) * 1.15;
+    const maxVal = Math.max(...values, 1) * 1.18;
     const maxSessions = Math.max(...series.map((d) => Number(d.sessions) || 0), 1);
 
     const xFor = (idx) => series.length === 1
       ? pad.left + plotW / 2
       : pad.left + (idx / (series.length - 1)) * plotW;
     const yFor = (val) => pad.top + plotH - (val / maxVal) * plotH;
+
+    const areaGradUrl = addVerticalGradient(svg, "era-area-grad", "var(--chart-line)", 0.24, 0.01);
 
     const ticks = 4;
     for (let i = 0; i <= ticks; i++) {
@@ -742,11 +816,12 @@ function initEraChart(erasData, overview, tooltip) {
     }
 
     const barW = Math.min(34, Math.max(12, plotW / Math.max(series.length * 1.8, 1)));
+    const barNodes = [];
     series.forEach((item, idx) => {
       const sess = Number(item.sessions) || 0;
       const barH = (sess / maxSessions) * (plotH * 0.42);
       const cx = xFor(idx);
-      svg.appendChild(svgEl("rect", {
+      const rect = svgEl("rect", {
         x: (cx - barW / 2).toFixed(1),
         y: (pad.top + plotH - barH).toFixed(1),
         width: barW.toFixed(1),
@@ -754,16 +829,34 @@ function initEraChart(erasData, overview, tooltip) {
         rx: 3,
         fill: "var(--chart-bar)",
         "data-bar-anim": "y",
-      }));
+      });
+      barNodes.push(rect);
+      svg.appendChild(rect);
     });
 
     const populatedPoints = series
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => Number(item.sessions || 0) > 0);
     if (populatedPoints.length >= 2) {
-      const pointsStr = populatedPoints
-        .map(({ item, idx }) => `${xFor(idx).toFixed(1)},${yFor(Number(item[metricKey]) || 0).toFixed(1)}`)
-        .join(" ");
+      const coords = populatedPoints.map(({ item, idx }) => ({
+        x: xFor(idx),
+        y: yFor(Number(item[metricKey]) || 0),
+      }));
+      const baseY = pad.top + plotH;
+      const areaD = [
+        `M ${coords[0].x.toFixed(1)} ${baseY.toFixed(1)}`,
+        ...coords.map((pt) => `L ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`),
+        `L ${coords[coords.length - 1].x.toFixed(1)} ${baseY.toFixed(1)}`,
+        "Z",
+      ].join(" ");
+      svg.appendChild(svgEl("path", {
+        d: areaD,
+        fill: areaGradUrl,
+        class: "chart-area-fill",
+        "pointer-events": "none",
+      }));
+
+      const pointsStr = coords.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
       svg.appendChild(svgEl("polyline", {
         points: pointsStr,
         fill: "none",
@@ -775,7 +868,34 @@ function initEraChart(erasData, overview, tooltip) {
       }));
     }
 
-    function updateReadout(item, target, ev = null) {
+    if (cohortKey === "all") {
+      const milestones = [
+        { eraId: "0_Pre-Harness", label: "Pre-harness", accent: "var(--semantic-warn)" },
+        { eraId: "8_v1.0.0-rc11", label: "Loop guard", accent: "var(--chart-line)" },
+        { eraId: "13_v2.0.0-rc4", label: "v2.0", accent: "var(--semantic-pass)" },
+      ];
+      milestones.forEach((m) => {
+        const idx = series.findIndex((item) => item.era_id === m.eraId && Number(item.sessions || 0) > 0);
+        if (idx < 0) return;
+        const cx = xFor(idx);
+        const cy = yFor(Number(series[idx][metricKey]) || 0);
+        addAnnotationFlag(svg, cx, 16, m.label, {
+          minX: pad.left,
+          maxX: W - pad.right,
+          accent: m.accent,
+          stemToY: Math.max(28, cy - 8),
+        });
+      });
+    }
+
+    const dotNodes = [];
+    const setEraFocus = (idx) => {
+      applySpotlight(dotNodes, idx);
+      applySpotlight(barNodes, idx);
+    };
+
+    function updateReadout(item, target, ev = null, focusIdx = -1) {
+      if (focusIdx >= 0) setEraFocus(focusIdx);
       const isPop = Number(item.sessions || 0) > 0;
       if (readout) {
         readout.textContent = isPop
@@ -836,12 +956,17 @@ function initEraChart(erasData, overview, tooltip) {
           ? `${item.label}: ${meta.label} ${meta.fmt(item[metricKey])}, ${formatInt(item.sessions)} sessions`
           : `${item.label}: 0 sessions pending capture`,
       });
-      circle.addEventListener("pointerenter", (ev) => updateReadout(item, circle, ev));
-      circle.addEventListener("pointermove", (ev) => updateReadout(item, circle, ev));
-      circle.addEventListener("pointerleave", () => tooltip?.hide(circle));
-      circle.addEventListener("focus", () => updateReadout(item, circle));
-      circle.addEventListener("blur", () => tooltip?.hide(circle));
-      circle.addEventListener("click", (ev) => updateReadout(item, circle, ev));
+      dotNodes.push(circle);
+      const clearEra = () => {
+        tooltip?.hide(circle);
+        setEraFocus(-1);
+      };
+      circle.addEventListener("pointerenter", (ev) => updateReadout(item, circle, ev, idx));
+      circle.addEventListener("pointermove", (ev) => updateReadout(item, circle, ev, idx));
+      circle.addEventListener("pointerleave", clearEra);
+      circle.addEventListener("focus", () => updateReadout(item, circle, null, idx));
+      circle.addEventListener("blur", clearEra);
+      circle.addEventListener("click", (ev) => updateReadout(item, circle, ev, idx));
       svg.appendChild(circle);
 
       const hit = svgEl("circle", {
@@ -851,10 +976,10 @@ function initEraChart(erasData, overview, tooltip) {
         fill: "transparent",
         style: "cursor: pointer",
       });
-      hit.addEventListener("pointerenter", (ev) => updateReadout(item, circle, ev));
-      hit.addEventListener("pointermove", (ev) => updateReadout(item, circle, ev));
-      hit.addEventListener("pointerleave", () => tooltip?.hide(circle));
-      hit.addEventListener("click", (ev) => updateReadout(item, circle, ev));
+      hit.addEventListener("pointerenter", (ev) => updateReadout(item, circle, ev, idx));
+      hit.addEventListener("pointermove", (ev) => updateReadout(item, circle, ev, idx));
+      hit.addEventListener("pointerleave", clearEra);
+      hit.addEventListener("click", (ev) => updateReadout(item, circle, ev, idx));
       svg.appendChild(hit);
     });
 
@@ -960,16 +1085,58 @@ function initModelChart(modelsData, tooltip) {
       });
 
     const rowH = 30;
-    const pad = { top: 20, right: 132, bottom: 24, left: 265 };
+    const pad = { top: 32, right: 132, bottom: 24, left: 265 };
     const W = 960;
-    const H = Math.max(240, pad.top + pad.bottom + rows.length * rowH);
+    const H = Math.max(252, pad.top + pad.bottom + rows.length * rowH);
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     svg.innerHTML = "";
 
     const plotW = W - pad.left - pad.right;
     const maxVal = Math.max(...rows.map((r) => Number(r[metricKey]) || 0), 1);
 
-    function showRow(row, target, ev = null) {
+    const thresholdCfg = {
+      tool_error_rate_pct: { value: 4.0, label: "4%+ high-churn zone", danger: true },
+      average_steps: { value: 250, label: "250+ marathon horizon", danger: false },
+      average_thinking_tokens: { value: 15000, label: "15k+ deep think", danger: false },
+    }[metricKey];
+
+    if (thresholdCfg && maxVal > thresholdCfg.value) {
+      const tx = pad.left + (thresholdCfg.value / maxVal) * plotW;
+      const bandW = Math.max(0, pad.left + plotW - tx);
+      if (thresholdCfg.danger && bandW > 6) {
+        svg.appendChild(svgEl("rect", {
+          x: tx.toFixed(1),
+          y: (pad.top - 4).toFixed(1),
+          width: bandW.toFixed(1),
+          height: (rows.length * rowH + 4).toFixed(1),
+          rx: 4,
+          fill: "var(--semantic-fail)",
+          "fill-opacity": 0.08,
+          class: "chart-danger-band",
+          "pointer-events": "none",
+        }));
+      }
+      svg.appendChild(svgEl("line", {
+        x1: tx.toFixed(1),
+        y1: (pad.top - 4).toFixed(1),
+        x2: tx.toFixed(1),
+        y2: (pad.top + rows.length * rowH).toFixed(1),
+        stroke: thresholdCfg.danger ? "var(--semantic-fail)" : "var(--chart-line)",
+        "stroke-dasharray": "4 4",
+        "stroke-opacity": 0.55,
+        "pointer-events": "none",
+      }));
+      addAnnotationFlag(svg, tx + Math.min(bandW / 2, 74), 14, thresholdCfg.label, {
+        minX: pad.left,
+        maxX: W - 16,
+        accent: thresholdCfg.danger ? "var(--semantic-fail)" : "var(--chart-line)",
+      });
+    }
+
+    const rowGroups = [];
+
+    function showRow(row, target, ev = null, focusIdx = -1) {
+      if (focusIdx >= 0) applySpotlight(rowGroups, focusIdx);
       const errRate = Number(row.tool_error_rate_pct || 0);
       const perCallRel = Math.max(0, 100 - errRate);
       if (readout) {
@@ -1003,6 +1170,7 @@ function initModelChart(modelsData, tooltip) {
         class: "chart-point-target",
         "aria-label": `${row.name}: ${cfg.label} ${cfg.fmt(val)}, per-call reliability ${formatPct(perCallRel, 2)}, ${formatInt(row.session_count)} sessions`,
       });
+      rowGroups.push(g);
 
       g.appendChild(svgEl("rect", {
         x: 0,
@@ -1043,12 +1211,16 @@ function initModelChart(modelsData, tooltip) {
         "font-size": 11,
       }, rightLabel));
 
-      g.addEventListener("pointerenter", (ev) => showRow(row, g, ev));
-      g.addEventListener("pointermove", (ev) => showRow(row, g, ev));
-      g.addEventListener("pointerleave", () => tooltip?.hide(g));
-      g.addEventListener("focus", () => showRow(row, g));
-      g.addEventListener("blur", () => tooltip?.hide(g));
-      g.addEventListener("click", (ev) => showRow(row, g, ev));
+      const clearRow = () => {
+        tooltip?.hide(g);
+        applySpotlight(rowGroups, -1);
+      };
+      g.addEventListener("pointerenter", (ev) => showRow(row, g, ev, idx));
+      g.addEventListener("pointermove", (ev) => showRow(row, g, ev, idx));
+      g.addEventListener("pointerleave", clearRow);
+      g.addEventListener("focus", () => showRow(row, g, null, idx));
+      g.addEventListener("blur", clearRow);
+      g.addEventListener("click", (ev) => showRow(row, g, ev, idx));
       svg.appendChild(g);
     });
 
@@ -1188,7 +1360,7 @@ function initCompactorSimulator(deepData, tooltip) {
     compSvg.innerHTML = "";
     const W = 540;
     const H = 280;
-    const pad = { top: 24, right: 20, bottom: 44, left: 50 };
+    const pad = { top: 34, right: 20, bottom: 44, left: 50 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
     const maxReduction = Math.max(...sims.map((s) => Number(s.pct_volume_reduction) || 0), 60);
@@ -1216,6 +1388,8 @@ function initCompactorSimulator(deepData, tooltip) {
 
     const slotW = plotW / Math.max(sims.length, 1);
     const barW = Math.min(48, slotW * 0.62);
+    const compGroups = [];
+    const defaultIdx = sims.findIndex((s) => s.threshold_bytes === 2048);
 
     sims.forEach((sim, idx) => {
       const cx = pad.left + idx * slotW + slotW / 2;
@@ -1229,6 +1403,7 @@ function initCompactorSimulator(deepData, tooltip) {
         class: "chart-point-target",
         "aria-label": `${sim.threshold_label} cap: ${formatPct(sim.pct_volume_reduction, 2)} volume reduction, ${formatInt(sim.saved_tokens)} saved tokens, ${formatInt(sim.failure_preservation_violations)} violations`,
       });
+      compGroups.push(g);
 
       g.appendChild(svgEl("rect", {
         x: (cx - barW / 2).toFixed(1),
@@ -1261,6 +1436,7 @@ function initCompactorSimulator(deepData, tooltip) {
       }, sim.threshold_label));
 
       const showTip = (ev = null) => {
+        applySpotlight(compGroups, idx);
         tooltip?.show(
           g,
           `${sim.threshold_label} cap (${formatInt(sim.threshold_bytes)} B)`,
@@ -1273,13 +1449,18 @@ function initCompactorSimulator(deepData, tooltip) {
         );
       };
 
+      const clearTip = () => {
+        tooltip?.hide(g);
+        applySpotlight(compGroups, -1);
+      };
+
       const activate = () => {
         activeThreshold = sim.threshold_bytes;
         renderCompactor();
       };
       g.addEventListener("pointerenter", showTip);
       g.addEventListener("pointermove", showTip);
-      g.addEventListener("pointerleave", () => tooltip?.hide(g));
+      g.addEventListener("pointerleave", clearTip);
       g.addEventListener("click", activate);
       g.addEventListener("keydown", (ev) => {
         if (ev.key === "Enter" || ev.key === " ") {
@@ -1293,9 +1474,21 @@ function initCompactorSimulator(deepData, tooltip) {
           readout.textContent = `${sim.threshold_label} cap: ${formatPct(sim.pct_volume_reduction, 2)} cut · ${formatMillions(sim.saved_tokens)} tokens saved · ${formatInt(sim.failure_preservation_violations)} violations.`;
         }
       });
-      g.addEventListener("blur", () => tooltip?.hide(g));
+      g.addEventListener("blur", clearTip);
       compSvg.appendChild(g);
     });
+
+    if (defaultIdx >= 0) {
+      const defCx = pad.left + defaultIdx * slotW + slotW / 2;
+      const defBarH = (Number(sims[defaultIdx].pct_volume_reduction) / maxPct) * plotH;
+      const defY = pad.top + plotH - defBarH;
+      addAnnotationFlag(compSvg, defCx, 14, "Default 2KB · 0 lost", {
+        minX: pad.left,
+        maxX: W - pad.right,
+        accent: "var(--semantic-pass)",
+        stemToY: Math.max(26, defY - 18),
+      });
+    }
 
     if (readout) {
       readout.textContent = `${active.threshold_label} cap saves ${formatMillions(active.saved_tokens)} tokens (${formatPct(active.pct_volume_reduction, 2)}), ${formatInt(active.failure_preservation_violations)} violations.`;
@@ -1332,6 +1525,7 @@ function initCompactorSimulator(deepData, tooltip) {
       { key: "gt_50k", color: "var(--semantic-fail)", label: ">50KB" },
     ];
 
+    const toolGroups = [];
     tools.forEach((tool, idx) => {
       const y = pad.top + idx * rowH;
       const buckets = tool.buckets || {};
@@ -1347,6 +1541,7 @@ function initCompactorSimulator(deepData, tooltip) {
         class: "chart-point-target",
         "aria-label": `${tool.tool_name}: ${formatInt(tool.call_count)} calls, ${formatPct(tool.pct_exceeding_2kb, 2)} exceeding 2KB`,
       });
+      toolGroups.push(g);
       g.appendChild(svgEl("title", {}, `${tool.tool_name} (${formatInt(tool.call_count)} calls, ${formatPct(tool.pct_exceeding_2kb, 2)} >2KB)`));
 
       g.appendChild(svgEl("text", {
@@ -1383,6 +1578,7 @@ function initCompactorSimulator(deepData, tooltip) {
       }, `${Number(tool.pct_exceeding_2kb || 0).toFixed(1)}% >2K`));
 
       const showTool = (ev = null) => {
+        applySpotlight(toolGroups, idx);
         if (readout) {
           readout.textContent = `${tool.tool_name}: ${formatInt(tool.call_count)} calls · ${formatPct(tool.pct_exceeding_2kb, 2)} over 2KB.`;
         }
@@ -1397,11 +1593,15 @@ function initCompactorSimulator(deepData, tooltip) {
           ev
         );
       };
+      const clearTool = () => {
+        tooltip?.hide(g);
+        applySpotlight(toolGroups, -1);
+      };
       g.addEventListener("pointerenter", showTool);
       g.addEventListener("pointermove", showTool);
-      g.addEventListener("pointerleave", () => tooltip?.hide(g));
+      g.addEventListener("pointerleave", clearTool);
       g.addEventListener("focus", () => showTool());
-      g.addEventListener("blur", () => tooltip?.hide(g));
+      g.addEventListener("blur", clearTool);
       g.addEventListener("click", showTool);
       distSvg.appendChild(g);
     });
@@ -1486,7 +1686,9 @@ function initTitanAndSaturation(deepData, tooltip) {
       : null;
 
     if (summaryCopy && errMult) {
-      summaryCopy.textContent = `Errors climb ${errMult}x as context passes 200k tokens.`;
+      const peakK = Math.round(Number(pb.max_peak_context_tokens || 625118) / 1000);
+      const intClause = intMult ? ` and interventions jump ${intMult}x` : "";
+      summaryCopy.textContent = `Errors climb ${errMult}x${intClause} once context passes 200k tokens (peaking at ${formatInt(peakK)}k).`;
     }
     if (ctxNote) {
       const shareRuns = Number(macro.all_sessions_count) > 0
@@ -1509,7 +1711,7 @@ function initTitanAndSaturation(deepData, tooltip) {
     satSvg.innerHTML = "";
     const W = 960;
     const H = 300;
-    const pad = { top: 28, right: 44, bottom: 52, left: 64 };
+    const pad = { top: 36, right: 44, bottom: 52, left: 64 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -1517,6 +1719,22 @@ function initTitanAndSaturation(deepData, tooltip) {
     const maxErr = Math.max(...buckets.map((b) => Number(b.avg_errors) || 0), 1);
     const slotW = plotW / buckets.length;
     const barW = Math.min(82, slotW * 0.48);
+
+    const satGradUrl = addVerticalGradient(satSvg, "sat-area-grad", "var(--semantic-fail)", 0.22, 0.01);
+
+    // Highlight 200k+ danger zone on the rightmost saturation bucket
+    const dangerX = pad.left + (buckets.length - 1) * slotW;
+    satSvg.appendChild(svgEl("rect", {
+      x: dangerX.toFixed(1),
+      y: pad.top.toFixed(1),
+      width: slotW.toFixed(1),
+      height: plotH.toFixed(1),
+      rx: 6,
+      fill: "var(--semantic-fail)",
+      "fill-opacity": 0.09,
+      class: "chart-danger-band",
+      "pointer-events": "none",
+    }));
 
     for (let i = 0; i <= 4; i++) {
       const y = pad.top + plotH - (i / 4) * plotH;
@@ -1539,13 +1757,14 @@ function initTitanAndSaturation(deepData, tooltip) {
       }, formatInt(sessTick)));
     }
 
-    const errPoints = [];
+    const errCoords = [];
+    const satGroups = [];
     buckets.forEach((b, idx) => {
       const cx = pad.left + idx * slotW + slotW / 2;
       const barH = (Number(b.sessions) / maxSess) * plotH;
       const yBar = pad.top + plotH - barH;
-      const yErr = pad.top + plotH - (Number(b.avg_errors) / maxErr) * (plotH * 0.9);
-      errPoints.push(`${cx.toFixed(1)},${yErr.toFixed(1)}`);
+      const yErr = pad.top + plotH - (Number(b.avg_errors) / maxErr) * (plotH * 0.88);
+      errCoords.push({ x: cx, y: yErr });
 
       const g = svgEl("g", {
         tabindex: "0",
@@ -1553,6 +1772,7 @@ function initTitanAndSaturation(deepData, tooltip) {
         class: "chart-point-target",
         "aria-label": `${b.bucket}: ${formatInt(b.sessions)} sessions, ${Number(b.avg_errors).toFixed(2)} avg errors, ${Number(b.avg_interventions).toFixed(2)} avg interventions`,
       });
+      satGroups.push(g);
 
       g.appendChild(svgEl("rect", {
         x: (cx - barW / 2).toFixed(1),
@@ -1583,6 +1803,7 @@ function initTitanAndSaturation(deepData, tooltip) {
       }, `${Number(b.avg_errors).toFixed(2)} err / ${Number(b.avg_interventions).toFixed(2)} int`));
 
       const showBucket = (ev = null) => {
+        applySpotlight(satGroups, idx);
         if (satReadout) {
           satReadout.textContent = `${b.bucket}: ${formatInt(b.sessions)} sessions · ${Number(b.avg_errors).toFixed(2)} avg errors · ${Number(b.avg_interventions).toFixed(2)} avg interventions.`;
         }
@@ -1597,35 +1818,66 @@ function initTitanAndSaturation(deepData, tooltip) {
           ev
         );
       };
+      const clearBucket = () => {
+        tooltip?.hide(g);
+        applySpotlight(satGroups, -1);
+      };
       g.addEventListener("pointerenter", showBucket);
       g.addEventListener("pointermove", showBucket);
-      g.addEventListener("pointerleave", () => tooltip?.hide(g));
+      g.addEventListener("pointerleave", clearBucket);
       g.addEventListener("focus", () => showBucket());
-      g.addEventListener("blur", () => tooltip?.hide(g));
+      g.addEventListener("blur", clearBucket);
       g.addEventListener("click", showBucket);
       satSvg.appendChild(g);
     });
 
+    if (errCoords.length >= 2) {
+      const baseY = pad.top + plotH;
+      const areaD = [
+        `M ${errCoords[0].x.toFixed(1)} ${baseY.toFixed(1)}`,
+        ...errCoords.map((pt) => `L ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`),
+        `L ${errCoords[errCoords.length - 1].x.toFixed(1)} ${baseY.toFixed(1)}`,
+        "Z",
+      ].join(" ");
+      satSvg.appendChild(svgEl("path", {
+        d: areaD,
+        fill: satGradUrl,
+        class: "chart-area-fill",
+        "pointer-events": "none",
+      }));
+    }
+
     satSvg.appendChild(svgEl("polyline", {
-      points: errPoints.join(" "),
+      points: errCoords.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" "),
       fill: "none",
       stroke: "var(--semantic-fail)",
       "stroke-width": 2.5,
       "stroke-linejoin": "round",
       class: "chart-draw",
     }));
-    buckets.forEach((b, idx) => {
-      const cx = pad.left + idx * slotW + slotW / 2;
-      const yErr = pad.top + plotH - (Number(b.avg_errors) / maxErr) * (plotH * 0.9);
+    errCoords.forEach((pt) => {
       satSvg.appendChild(svgEl("circle", {
-        cx: cx.toFixed(1),
-        cy: yErr.toFixed(1),
+        cx: pt.x.toFixed(1),
+        cy: pt.y.toFixed(1),
         r: 4.5,
         fill: "var(--semantic-fail)",
         stroke: "var(--chart-dot-fill)",
         "stroke-width": 1.5,
       }));
     });
+
+    const lastPt = errCoords[errCoords.length - 1];
+    if (lastPt) {
+      const firstErr = Number(buckets[0]?.avg_errors || 0);
+      const lastErr = Number(buckets[buckets.length - 1]?.avg_errors || 0);
+      const multTxt = firstErr > 0 ? `${(lastErr / firstErr).toFixed(1)}x errors` : "danger zone";
+      addAnnotationFlag(satSvg, lastPt.x, 16, `200k+ · ${multTxt}`, {
+        minX: pad.left,
+        maxX: W - pad.right,
+        accent: "var(--semantic-fail)",
+        stemToY: Math.max(28, lastPt.y - 8),
+      });
+    }
 
     observeChartDrawOnce(satSvg);
   }

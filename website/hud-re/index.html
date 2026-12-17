@@ -27,9 +27,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css">
-  <script type="module" src="../app.js"></script>
-  <script type="module" src="./hud-re.js"></script>
+  <link rel="stylesheet" href="../styles.css?v=2.0.0">
+  <script type="module" src="../app.js?v=2.0.0"></script>
+  <script type="module" src="./hud-re.js?v=2.0.0"></script>
 </head>
 <body id="top" data-route="hud-re" data-data-root="../data">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -48,8 +48,8 @@
         <li><a href="../cognitive/" class="nav-link">Pilot's Seat</a></li>
         <li><a href="./" class="nav-link is-active" aria-current="page">HUD &amp; RE</a></li>
         <li><a href="../brand/" class="nav-link">Brand</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
       </ul>
       <div class="nav-actions">
         <button type="button" class="theme-toggle" id="theme-toggle">
@@ -120,52 +120,106 @@
       <div class="container">
         <div class="section-header">
           <h2 id="hud-heading">Inspect live context pressure</h2>
-          <p>Switch routes and checkpoints to inspect active window allocation.</p>
+          <p>View a real sanitized <code>agyis gui</code> capture or switch to the interactive context packer.</p>
         </div>
 
-        <div class="hud-schematic" aria-label="Interactive Trajectory HUD context packing workbench">
-          <div class="hud-bar-header">
-            <div class="hud-brand-group">
-              <img src="../assets/logo.svg" alt="" width="20" height="20">
-              <span>Trajectory HUD</span>
-              <span class="hud-meta-readout" id="hud-ctx-workspace-meta">Local :40624 &middot; agyis-harness &middot; 512k</span>
-            </div>
-            <label class="control-field" for="hud-route-select">
-              <span>Route</span>
-              <select id="hud-route-select">
-                <option value="root">/c/9bbbcf1e (Coordinator)</option>
-                <option value="child">/c/ffa96935 (Builder)</option>
-                <option value="auditor">/c/4285221e (Auditor)</option>
-              </select>
-            </label>
-          </div>
-
-          <div class="hud-body">
-            <div class="hud-controls-row">
-              <p id="hud-route-status" class="hud-status-line">Active: /c/9bbbcf1e &middot; Coordinator &middot; 2 panes</p>
-              <div id="hud-checkpoint-controls" class="segmented segmented--dark" role="radiogroup" aria-label="Checkpoint scope">
-                <span class="segmented-indicator" aria-hidden="true"></span>
-                <button type="button" class="segmented-opt is-active" role="radio" aria-checked="true" data-cp="cp1">Checkpoint 1</button>
-                <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-cp="cp2">Checkpoint 2</button>
-                <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-cp="all">Combined view</button>
-              </div>
-            </div>
-
-            <div class="hud-ctx-track-wrap">
-              <div class="hud-ctx-meta">
-                <span id="hud-ctx-capacity">512,000 window &middot; 342,400 used (66.9%) &middot; 14.2k tok/min</span>
-                <span class="hud-brand-group">
-                  <span id="hud-ctx-packing">3 rows &middot; 3.4% overhead</span>
-                  <button type="button" class="info-popover-btn" popovertarget="hud-packing-info" aria-label="About proportional packing and 2 px width floor">?</button>
-                </span>
-              </div>
-              <div id="hud-ctx-rows" class="hud-ctx-rows" aria-label="Proportional context allocation bars"></div>
-              <div id="hud-ctx-legend" class="hud-ctx-legend"></div>
-            </div>
+        <div class="control-bar">
+          <div id="hud-view-controls" class="segmented" role="tablist" aria-label="Trajectory HUD display mode">
+            <span class="segmented-indicator" aria-hidden="true"></span>
+            <button type="button" class="segmented-opt is-active" role="tab" id="hud-tab-capture" aria-selected="true" aria-controls="hud-panel-capture">Real UI Capture</button>
+            <button type="button" class="segmented-opt" role="tab" id="hud-tab-inspector" aria-selected="false" aria-controls="hud-panel-inspector" tabindex="-1">Interactive Inspector</button>
           </div>
         </div>
 
-        <p class="mono-status section-block-gap">Simulated layout. Live sessions stream directly from <code>agyis gui</code>.</p>
+        <div id="hud-view-stack" class="crossfade-stack">
+          <div class="crossfade-pane is-active" data-pane-active="true" role="tabpanel" id="hud-panel-capture" aria-labelledby="hud-tab-capture">
+            <div class="hud-capture-frame">
+              <button
+                type="button"
+                class="hud-capture-btn"
+                id="hud-capture-overview-btn"
+                data-lightbox-src="../assets/art/hud-real-overview.webp"
+                data-lightbox-alt="Trajectory Debug View full overview showing live context window pressure, multi-row proportional allocation bars, step table, and Step Inspector"
+                aria-label="Zoom Trajectory Debug View overview capture"
+              >
+                <img
+                  class="hud-capture-img"
+                  src="../assets/art/hud-real-overview.webp"
+                  alt="Trajectory Debug View full overview showing live context window pressure, multi-row proportional allocation bars, step table, and Step Inspector"
+                  width="1920"
+                  height="1086"
+                  loading="lazy"
+                >
+              </button>
+            </div>
+            <div class="hud-bars-strip">
+              <button
+                type="button"
+                class="hud-capture-btn"
+                id="hud-capture-bars-btn"
+                data-lightbox-src="../assets/art/hud-real-bars.webp"
+                data-lightbox-alt="Proportional 3-row token allocation bars (0k / 128k / 256k), Active Context, Cache, and tok/m chips, and 8-color legend"
+                aria-label="Zoom 3-row proportional context bars capture"
+              >
+                <img
+                  class="hud-capture-img"
+                  src="../assets/art/hud-real-bars.webp"
+                  alt="Proportional 3-row token allocation bars (0k / 128k / 256k), Active Context, Cache, and tok/m chips, and 8-color legend"
+                  width="1296"
+                  height="304"
+                  loading="lazy"
+                >
+              </button>
+            </div>
+            <p class="mono-status section-block-gap">Rendered directly from <code>agyis gui</code>. Click either capture to zoom.</p>
+          </div>
+
+          <div class="crossfade-pane" data-pane-active="false" role="tabpanel" id="hud-panel-inspector" aria-labelledby="hud-tab-inspector" aria-hidden="true" inert>
+            <div class="hud-schematic" aria-label="Interactive Trajectory HUD context packing workbench">
+              <div class="hud-bar-header">
+                <div class="hud-brand-group">
+                  <img src="../assets/logo.svg" alt="" width="20" height="20">
+                  <span>Trajectory HUD</span>
+                  <span class="hud-meta-readout" id="hud-ctx-workspace-meta">Local :40624 &middot; agyis-harness &middot; 512k</span>
+                </div>
+                <label class="control-field" for="hud-route-select">
+                  <span>Route</span>
+                  <select id="hud-route-select">
+                    <option value="root">/c/9bbbcf1e (Coordinator)</option>
+                    <option value="child">/c/ffa96935 (Builder)</option>
+                    <option value="auditor">/c/4285221e (Auditor)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="hud-body">
+                <div class="hud-controls-row">
+                  <p id="hud-route-status" class="hud-status-line">Active: /c/9bbbcf1e &middot; Coordinator &middot; 2 panes</p>
+                  <div id="hud-checkpoint-controls" class="segmented segmented--dark" role="radiogroup" aria-label="Checkpoint scope">
+                    <span class="segmented-indicator" aria-hidden="true"></span>
+                    <button type="button" class="segmented-opt is-active" role="radio" aria-checked="true" data-cp="cp1">Checkpoint 1</button>
+                    <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-cp="cp2">Checkpoint 2</button>
+                    <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-cp="all">Combined view</button>
+                  </div>
+                </div>
+
+                <div class="hud-ctx-track-wrap">
+                  <div class="hud-ctx-meta">
+                    <span id="hud-ctx-capacity">512,000 window &middot; 342,400 used (66.9%) &middot; 14.2k tok/min</span>
+                    <span class="hud-brand-group">
+                      <span id="hud-ctx-packing">3 rows &middot; 3.4% overhead</span>
+                      <button type="button" class="info-popover-btn" popovertarget="hud-packing-info" aria-label="About proportional packing and 2 px width floor">?</button>
+                    </span>
+                  </div>
+                  <div id="hud-ctx-rows" class="hud-ctx-rows" aria-label="Proportional context allocation bars"></div>
+                  <div id="hud-ctx-legend" class="hud-ctx-legend"></div>
+                </div>
+              </div>
+            </div>
+
+            <p class="mono-status section-block-gap">Simulated layout. Live sessions stream directly from <code>agyis gui</code>.</p>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -234,6 +288,50 @@ agyis flags enable interactive_cockpit_mcp</code></pre>
           </div>
         </div>
 
+        <article class="immortal-banner section-block-gap reveal-up" aria-labelledby="immortal-heading">
+          <div class="flex-row-between">
+            <h3 id="immortal-heading">Flagship cleanroom proof: Project Immortal</h3>
+            <a class="immortal-link" href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer">project-immortal/immortal<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          </div>
+          <p>Quarantined a 66.9 MB 64-bit Unreal Engine 3 binary (~357k Ghidra functions, 817k strings, 848 RTTI classes) and reconstructed an acyclic 5-crate Rust DAG (<code>immortal-core</code>, <code>immortal-entities</code>, <code>immortal-extract</code>, <code>immortal-net</code>, <code>immortal-server</code>; 181 commits) replicating input, 12 device channels, combat/damage, shield, mount, and ultimate flows.</p>
+          <div class="immortal-stats" aria-label="Project Immortal verified telemetry and cleanroom outputs">
+            <div class="metric-cell">
+              <span class="metric-figure tabular-num">355</span>
+              <span class="metric-label">Agyis sessions</span>
+              <span class="metric-sub">91,481 steps &middot; 55,513 tool calls &middot; 3.22% error rate</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-figure tabular-num">2.74B</span>
+              <span class="metric-label">Tokens across 171 metered runs</span>
+              <span class="metric-sub">91.50% cache hit &middot; 596 subagents &middot; 93 swarms</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-figure tabular-num">14,122 / 14,131</span>
+              <span class="metric-label">Decoded oracle packets</span>
+              <span class="metric-sub">0 leftover bytes &middot; 106 actor channels &middot; 413 world-space SAT convex hulls across 6 UPKs</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-figure tabular-num">249</span>
+              <span class="metric-label">Rust tests on HEAD</span>
+              <span class="metric-sub">clippy -D warnings clean &middot; 1,986 rea MCP &middot; 1,094 cargo test runs</span>
+            </div>
+          </div>
+          <div class="immortal-sla-grid" aria-label="3-tier Ghidra cache latency SLA">
+            <div class="immortal-sla-tier">
+              <strong>Tier 1 &middot; &lt;5 ms</strong>
+              <span>Local SQLite and disk cache</span>
+            </div>
+            <div class="immortal-sla-tier">
+              <strong>Tier 2 &middot; &lt;0.8 s</strong>
+              <span>Persistent <code>rea</code> daemon</span>
+            </div>
+            <div class="immortal-sla-tier">
+              <strong>Tier 3 &middot; &lt;6 s</strong>
+              <span>Cold direct-mount via <code>agyis re patch-rea --apply</code> (<code>-noanalysis -readOnly</code>, replacing &gt;1.5 GB <code>.rep/</code> clones and 8-15 s stalls)</span>
+            </div>
+          </div>
+        </article>
+
         <div class="re-palette section-block-gap reveal-up" aria-label="Searchable agyis re command palette">
           <div class="re-palette-bar">
             <label for="re-search-input" class="sr-only">Search agyis re commands</label>
@@ -277,11 +375,32 @@ agyis flags enable interactive_cockpit_mcp</code></pre>
       <div class="container">
         <div class="section-header">
           <h2 id="ledger-heading">Verified cleanroom obligation ledger</h2>
-          <p>Every reconstructed behavior binds to cryptographic evidence and strict schema validation before certification passes.</p>
-          <p><a href="https://github.com/kuasha420/agyis-harness/blob/develop/docs/official-specs/rea-antigravity-architecture.md" class="text-link" target="_blank" rel="noopener noreferrer">Read schema spec</a></p>
+          <p>Every reconstructed behavior binds to cryptographic evidence and strict REA 6.9.0 schema validation before certification passes.</p>
+          <div class="flex-row-between">
+            <a href="https://github.com/kuasha420/agyis-harness/blob/develop/docs/official-specs/rea-antigravity-architecture.md" class="text-link" target="_blank" rel="noopener noreferrer">Read schema spec</a>
+            <a class="immortal-link" href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer">Project Immortal ledger<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          </div>
         </div>
 
-        <details class="drawer-details" id="ledger-details">
+        <div class="immortal-stats section-block-gap reveal-up" aria-label="Project Immortal obligation ledger summary">
+          <div class="metric-cell">
+            <span class="metric-figure tabular-num">31</span>
+            <span class="metric-label">Typed obligations</span>
+            <span class="metric-sub">20 satisfied &middot; 2 partial &middot; 2 in progress &middot; 0 open &middot; 6 planned &middot; 1 archived</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-figure tabular-num">18</span>
+            <span class="metric-label">REA 6.9.0 schema keys</span>
+            <span class="metric-sub">Strict validation across every reviewed obligation</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-figure tabular-num">22</span>
+            <span class="metric-label">Immutable SHA-256 evidence records</span>
+            <span class="metric-sub">EV-BIN &middot; EV-NET &middot; EV-LOG &middot; EV-UPK &middot; EV-PCAP &middot; EV-ORACLE</span>
+          </div>
+        </div>
+
+        <details class="drawer-details section-block-gap" id="ledger-details">
           <summary>Inspect 18-key obligation ledger schema</summary>
           <div class="drawer-body stack-md">
             <div id="ledger-group-controls" class="segmented segmented--compact" role="group" aria-label="Filter obligation schema keys">
@@ -397,6 +516,10 @@ agyis sync --service install</code></pre>
       <p>Proportional multi-row packing enforces a 2 px minimum clickable width floor and isolates checkpoints so resets never double-count.</p>
     </div>
     <div id="hud-bar-tooltip" class="bar-tooltip" role="tooltip" aria-hidden="true"></div>
+    <dialog id="hud-lightbox" class="hud-lightbox" aria-label="Trajectory Debug View full-resolution capture">
+      <button type="button" class="hud-lightbox-close" id="hud-lightbox-close" aria-label="Close zoomed capture">Close</button>
+      <img class="hud-lightbox-img" id="hud-lightbox-img" src="../assets/art/hud-real-overview.webp" alt="">
+    </dialog>
   </main>
 
   <footer class="site-footer">
@@ -416,9 +539,9 @@ agyis sync --service install</code></pre>
           <li><a href="../cognitive/">Pilot's Seat</a></li>
           <li><a href="./" aria-current="page">HUD &amp; RE</a></li>
           <li><a href="../brand/">Brand</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer">Docs</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">GitHub</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4" target="_blank" rel="noopener noreferrer">Releases<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
         </ul>
       </nav>
     </div>

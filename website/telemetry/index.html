@@ -27,9 +27,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css">
-  <script type="module" src="../app.js"></script>
-  <script type="module" src="./telemetry.js"></script>
+  <link rel="stylesheet" href="../styles.css?v=2.0.0">
+  <script type="module" src="../app.js?v=2.0.0"></script>
+  <script type="module" src="./telemetry.js?v=2.0.0"></script>
 </head>
 <body id="top" data-route="telemetry" data-data-root="../data">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -48,8 +48,8 @@
         <li><a href="../cognitive/" class="nav-link">Pilot's Seat</a></li>
         <li><a href="../hud-re/" class="nav-link">HUD &amp; RE</a></li>
         <li><a href="../brand/" class="nav-link">Brand</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
       </ul>
       <div class="nav-actions">
         <button type="button" class="theme-toggle" id="theme-toggle">
@@ -122,13 +122,13 @@
 
         <article class="ledger-card" aria-label="Codebase rehabilitation ledger">
           <div class="ledger-media polarity-swap" id="ledger-media" data-study="self" data-phase="after">
-            <img id="ledger-img-self-before" class="crossfade-pane" src="../assets/art/art-rehab-chaos.webp" alt="Fractured amber shards representing baseline agyis-harness Python codebase before rehabilitation" width="1344" height="756" data-study="self" data-phase="before" aria-hidden="true" inert>
+            <img id="ledger-img-self-before" class="crossfade-pane" src="../assets/art/art-rehab-chaos.webp" alt="Fractured amber shards representing baseline agyis-harness Python codebase without Agyis" width="1344" height="756" data-study="self" data-phase="before" aria-hidden="true" inert>
             <picture id="ledger-img-self-after" class="crossfade-pane is-active" data-study="self" data-phase="after" data-pane-active="true">
               <source srcset="../assets/art/art-rehab-prism.webp" type="image/webp">
-              <img src="../assets/art/art-rehab-prism.jpg" alt="Fragmented amber shards entering a sapphire optical prism and emerging as aligned cyan beams" width="1344" height="756" fetchpriority="high">
+              <img src="../assets/art/art-rehab-prism.jpg" alt="Fragmented amber shards entering a sapphire optical prism and emerging as aligned cyan beams with Agyis" width="1344" height="756" fetchpriority="high">
             </picture>
-            <img id="ledger-img-rescue-before" class="crossfade-pane" src="../assets/art/art-rescue-chaos.webp" alt="Tangled amber circuit traces representing an untested Next.js and Prisma production app before rescue" width="1344" height="756" data-study="rescue" data-phase="before" aria-hidden="true" inert>
-            <img id="ledger-img-rescue-after" class="crossfade-pane" src="../assets/art/art-rescue-aligned.webp" alt="Aligned cyan optical rails representing the verified Next.js and Prisma production app after 35-hour rescue" width="1344" height="756" data-study="rescue" data-phase="after" aria-hidden="true" inert>
+            <img id="ledger-img-rescue-before" class="crossfade-pane" src="../assets/art/art-rescue-chaos.webp" alt="Tangled amber circuit traces representing an untested Next.js and Prisma production app without Agyis" width="1344" height="756" data-study="rescue" data-phase="before" aria-hidden="true" inert>
+            <img id="ledger-img-rescue-after" class="crossfade-pane" src="../assets/art/art-rescue-aligned.webp" alt="Aligned cyan optical rails representing the verified Next.js and Prisma production app with Agyis" width="1344" height="756" data-study="rescue" data-phase="after" aria-hidden="true" inert>
           </div>
           <div class="ledger-body">
             <div class="control-bar">
@@ -137,10 +137,10 @@
                 <button type="button" class="segmented-opt is-active" role="tab" id="ledger-tab-self" aria-selected="true" aria-controls="ledger-panel-stack" data-study="self">Self-rehab · 7.5d</button>
                 <button type="button" class="segmented-opt" role="tab" id="ledger-tab-rescue" aria-selected="false" aria-controls="ledger-panel-stack" data-study="rescue">Next.js rescue · 35h</button>
               </div>
-              <div id="ledger-phase-toggle" class="segmented segmented--compact segmented--cinema" role="radiogroup" aria-label="Before or after rehabilitation">
+              <div id="ledger-phase-toggle" class="segmented segmented--compact segmented--cinema" role="radiogroup" aria-label="Without Agyis or with Agyis">
                 <span class="segmented-indicator" aria-hidden="true"></span>
-                <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-phase="before">Before</button>
-                <button type="button" class="segmented-opt is-active" role="radio" aria-checked="true" data-phase="after">After</button>
+                <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-phase="before">Without Agyis</button>
+                <button type="button" class="segmented-opt is-active" role="radio" aria-checked="true" data-phase="after">With Agyis</button>
               </div>
             </div>
 
@@ -186,8 +186,8 @@
       <div class="container stack-md">
         <div class="chart-header">
           <div>
-            <h2 id="era-heading">Era progression</h2>
-            <p>Errors, interventions, and savings across fifteen chronological release eras.</p>
+            <h2 id="era-heading">From runaway retries to 92% cache stability</h2>
+            <p class="story-lead">Across 15 chronological release eras, deterministic hooks cut human interventions 74% (1.65 to 0.43 per 100 steps) and dropped loop candidates 46x. Session volume bars stay visible underneath so low-N windows stay transparent.</p>
           </div>
           <div class="control-bar">
             <label class="control-field" for="era-metric-select">
@@ -219,6 +219,11 @@
           <li><span class="legend-swatch legend-swatch--bar"></span> Session count</li>
         </ul>
 
+        <div class="story-takeaway">
+          <span class="story-takeaway-stat">Takeaway for your repo</span>
+          <span>Pre-tool loop guards and 2KB compaction cut mid-run babysitting while sustaining 92.11% prompt-cache reuse.</span>
+        </div>
+
         <details class="drawer-details sr-table-toggle">
           <summary>Era data table</summary>
           <div class="drawer-body">
@@ -248,9 +253,9 @@
       <div class="container stack-md">
         <div class="chart-header">
           <div>
-            <h2 id="model-heading">Model reliability</h2>
-            <p>
-              Compare attributed tiers on errors, step horizon, and deliberation depth.
+            <h2 id="model-heading">Where models stumble without a harness</h2>
+            <p class="story-lead">
+              Even frontier models average 2.8% to 5.0% tool errors across multi-step sessions, proving reliability comes from deterministic fences rather than prompts alone. Unattributed legacy buckets stay isolated off by default.
               <button type="button" class="info-popover-btn" popovertarget="accuracy-popover" aria-label="Metric note on accuracy percent">?</button>
             </p>
             <div id="accuracy-popover" popover class="info-popover">
@@ -284,6 +289,11 @@
           <li><span class="legend-swatch legend-swatch--warn"></span> Legacy bucket</li>
         </ul>
 
+        <div class="story-takeaway">
+          <span class="story-takeaway-stat">Takeaway for your repo</span>
+          <span>Pair balanced tiers like <code>gemini-4-hydrogen</code> (3.00% error) with stop fences instead of burning frontier quota on routine edits.</span>
+        </div>
+
         <details class="drawer-details sr-table-toggle">
           <summary>Model data table</summary>
           <div class="drawer-body">
@@ -314,8 +324,8 @@
       <div class="container stack-md">
         <div class="chart-header">
           <div>
-            <h2 id="compactor-heading">Compactor simulator</h2>
-            <p id="compactor-volume-desc">Test output caps while keeping every failure diagnostic intact.</p>
+            <h2 id="compactor-heading">Stop paying for dead terminal noise</h2>
+            <p class="story-lead" id="compactor-volume-desc">Unchecked test logs and file dumps burned 255M output tokens across 462,965 tool calls. Capping routine stdout at 2KB cuts 62.31% of volume while preserving every failure diagnostic verbatim.</p>
           </div>
           <div class="control-bar">
             <div id="compactor-cap-controls" class="segmented segmented--compact segmented--cinema" role="radiogroup" aria-label="Compactor threshold cap">
@@ -367,6 +377,11 @@
 
         <p id="compactor-chart-readout" class="table-caption-meta" aria-live="polite">Select a cap or hover any bar.</p>
 
+        <div class="story-takeaway">
+          <span class="story-takeaway-stat">Takeaway for your repo</span>
+          <span>Default 2KB compaction recovers 158.92M output tokens with 0 lost failures across 2,691 non-zero exits.</span>
+        </div>
+
         <h3 class="sub-heading" id="exit1-heading">Exit code 1 breakdown</h3>
         <div class="strip-grid" id="exit1-breakdown-grid" aria-label="Exit code 1 root-cause breakdown">
           <div class="strip-cell">
@@ -415,9 +430,9 @@
       <div class="container stack-md">
         <div class="chart-header">
           <div>
-            <h2 id="titan-heading">Context saturation</h2>
-            <p>
-              <span id="titan-summary-copy">Errors climb 10.7x as context passes 200k tokens.</span>
+            <h2 id="titan-heading">When a single thread hits 625k context</h2>
+            <p class="story-lead">
+              <span id="titan-summary-copy">Errors climb 10.7x and interventions jump 6.1x once context passes 200k tokens (peaking at 625k).</span> 105 marathon runs represent 2.2% of sessions yet consume 30.4% of all steps, with 47 falling into thrashing traps.
               <button type="button" class="info-popover-btn" popovertarget="context-popover" aria-label="Dataset note on context saturation">?</button>
             </p>
             <div id="context-popover" popover class="info-popover">
@@ -443,6 +458,11 @@
           <li><span class="legend-swatch legend-swatch--accent-solid"></span> Breakthrough: 25</li>
           <li><span class="legend-swatch legend-swatch--fail"></span> Trap: 47</li>
         </ul>
+
+        <div class="story-takeaway">
+          <span class="story-takeaway-stat">Takeaway for your repo</span>
+          <span>Checkpoint around 70% runway and hand off via <code>/crosstalk</code> before a marathon thread crosses into the 200k+ danger zone.</span>
+        </div>
 
         <details class="drawer-details sr-table-toggle">
           <summary>Saturation data table</summary>
@@ -716,9 +736,9 @@
           <li><a href="../cognitive/">Pilot's Seat</a></li>
           <li><a href="../hud-re/">HUD &amp; RE</a></li>
           <li><a href="../brand/">Brand</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer">Docs</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">GitHub</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4" target="_blank" rel="noopener noreferrer">Releases<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
         </ul>
       </nav>
     </div>

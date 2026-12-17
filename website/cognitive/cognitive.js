@@ -278,6 +278,178 @@ const RUNWAY_TIERS = {
   "1M": { total: 1000, label: "1M", amber: "700k", red: "900k", horizon: 320 },
 };
 
+const CREW_PROFILES = [
+  {
+    role: "investigator",
+    nickname: "Bug Detective",
+    superpower: "Reproduces tricky bugs in scratch before anyone guesses at a fix.",
+    guardrail: "Strictly read-only on your product code.",
+  },
+  {
+    role: "planner",
+    nickname: "Blueprint Mapper",
+    superpower: "Maps affected files, risks, and checks into a clear plan first.",
+    guardrail: "Writes plans only, never touches source files.",
+  },
+  {
+    role: "architect",
+    nickname: "Systems Designer",
+    superpower: "Leads cross-module refactors while keeping imports clean and acyclic.",
+    guardrail: "Delegates surprises to investigator and never self-certifies.",
+  },
+  {
+    role: "builder",
+    nickname: "Focused Coder",
+    superpower: "Writes surgical diffs and runs targeted tests on your exact task.",
+    guardrail: "Zero scope creep; hands off to an independent reviewer.",
+  },
+  {
+    role: "reviewer",
+    nickname: "Second Pair of Eyes",
+    superpower: "Reads your exact diff to catch regressions and subtle logic bugs.",
+    guardrail: "Write-blocked by runtime hooks so review stays independent.",
+  },
+  {
+    role: "custodian",
+    nickname: "Repo & Git Keeper",
+    superpower: "Keeps git commits atomic, scratch files out of git, and fitness at 100/100.",
+    guardrail: "Read-only on source code; never runs destructive git resets.",
+  },
+  {
+    role: "auditor",
+    nickname: "Final Test Certifier",
+    superpower: "Runs the full test suite and health checks on clean HEAD before sign-off.",
+    guardrail: "Never patches code in-band; signs a verified verdict.",
+  },
+  {
+    role: "coordinator",
+    nickname: "Flight Director",
+    superpower: "Splits milestones into safe lanes, dispatches playbooks, and tracks checkpoints.",
+    guardrail: "Zero direct code edits; keeps you in the pilot's seat.",
+  },
+  {
+    role: "swarm_orchestrator",
+    nickname: "Fleet Conductor",
+    superpower: "Coordinates multi-machine workers, worktrees, and staggered PR merges.",
+    guardrail: "Pauses for your call whenever fleet capacity runs dry.",
+  },
+];
+
+const CREW_SCENARIOS = {
+  default: {
+    roles: [],
+    formations: [],
+    summary: "Pick a scenario to highlight the crew roles and flight formation that fit your job.",
+  },
+  vibe: {
+    roles: ["coordinator", "builder", "reviewer"],
+    formations: ["solo-ladder"],
+    summary: "Solo Ladder pairs you with Builder and Reviewer so weekend shipping stays fast and safe.",
+  },
+  rescue: {
+    roles: ["investigator", "planner", "builder", "reviewer", "auditor"],
+    formations: ["parallel-wingmen"],
+    summary: "Parallel Wingmen scouts failing paths side by side while Investigator, Builder, and Auditor lock down the fix.",
+  },
+  ship: {
+    roles: ["coordinator", "architect", "builder", "reviewer", "custodian", "auditor", "swarm_orchestrator"],
+    formations: ["native-swarm-fleet"],
+    summary: "Native /swarm Fleet runs specialists across isolated worktrees and verifies every diff through Gate 2.",
+  },
+};
+
+function initCrewSection() {
+  const podsEl = document.getElementById("crew-pods");
+  const inspectorEl = document.getElementById("crew-inspector");
+  const scenariosEl = document.getElementById("crew-scenarios");
+  const statusEl = document.getElementById("crew-scenario-status");
+  const formationsEl = document.getElementById("crew-formations");
+  if (!podsEl || !inspectorEl || !scenariosEl || !statusEl || !formationsEl) return;
+
+  let selectedRole = "investigator";
+  let activeScenario = "default";
+
+  inspectorEl.innerHTML = CREW_PROFILES.map((p) => {
+    const isInitial = p.role === selectedRole;
+    return `<div class="crossfade-pane${isInitial ? " is-active" : ""}" data-crew-pane="${escapeHtml(p.role)}" data-pane-active="${String(isInitial)}" aria-hidden="${String(!isInitial)}"${isInitial ? "" : " inert"}>
+      <div class="flex-row-between">
+        <span><strong>${escapeHtml(p.nickname)}</strong> (<code>${escapeHtml(p.role)}</code>): ${escapeHtml(p.superpower)} <strong>Guardrail:</strong> ${escapeHtml(p.guardrail)}</span>
+        <button type="button" class="text-btn" data-jump-role="${escapeHtml(p.role)}">Full role</button>
+      </div>
+    </div>`;
+  }).join("");
+
+  const crewPanes = new Map(
+    Array.from(inspectorEl.querySelectorAll(":scope > [data-crew-pane]"), (el) => [el.dataset.crewPane, el])
+  );
+
+  statusEl.innerHTML = Object.entries(CREW_SCENARIOS).map(([key, sc]) => {
+    const isInitial = key === activeScenario;
+    return `<p class="methodology-note crossfade-pane${isInitial ? " is-active" : ""}" data-scenario-pane="${escapeHtml(key)}" data-pane-active="${String(isInitial)}" aria-hidden="${String(!isInitial)}"${isInitial ? "" : " inert"}>${escapeHtml(sc.summary)}</p>`;
+  }).join("");
+
+  const scenarioPanes = new Map(
+    Array.from(statusEl.querySelectorAll(":scope > [data-scenario-pane]"), (el) => [el.dataset.scenarioPane, el])
+  );
+
+  const memberButtons = Array.from(podsEl.querySelectorAll("button[data-crew-role]"));
+  const scenarioButtons = Array.from(scenariosEl.querySelectorAll("button[data-crew-scenario]"));
+  const formationCards = Array.from(formationsEl.querySelectorAll("[data-formation]"));
+
+  function renderCrew() {
+    for (const btn of memberButtons) {
+      const isSelected = btn.dataset.crewRole === selectedRole;
+      btn.classList.toggle("is-active", isSelected);
+      btn.setAttribute("aria-pressed", String(isSelected));
+    }
+    activatePane(inspectorEl, crewPanes.get(selectedRole) || crewPanes.get("investigator"));
+  }
+
+  function renderScenario() {
+    const sc = CREW_SCENARIOS[activeScenario] || CREW_SCENARIOS.default;
+    const roleSet = new Set(sc.roles);
+    const formSet = new Set(sc.formations);
+
+    for (const btn of scenarioButtons) {
+      const isActive = btn.dataset.crewScenario === activeScenario;
+      btn.classList.toggle("is-active", isActive);
+      btn.classList.toggle("is-highlighted", isActive);
+      btn.setAttribute("aria-pressed", String(isActive));
+    }
+    for (const btn of memberButtons) {
+      btn.classList.toggle("is-highlighted", roleSet.has(btn.dataset.crewRole));
+    }
+    for (const card of formationCards) {
+      card.classList.toggle("is-highlighted", formSet.has(card.dataset.formation));
+    }
+    activatePane(statusEl, scenarioPanes.get(activeScenario) || scenarioPanes.get("default"));
+  }
+
+  podsEl.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-crew-role]");
+    if (!btn) return;
+    selectedRole = btn.dataset.crewRole;
+    renderCrew();
+  });
+
+  inspectorEl.addEventListener("click", (ev) => {
+    const jump = ev.target.closest("[data-jump-role]");
+    if (jump) jumpToRole(jump.dataset.jumpRole);
+  });
+
+  scenariosEl.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-crew-scenario]");
+    if (!btn) return;
+    const next = btn.dataset.crewScenario;
+    activeScenario = activeScenario === next ? "default" : next;
+    renderScenario();
+  });
+
+  bindArrowNav(scenariosEl, "button[data-crew-scenario]");
+  renderCrew();
+  renderScenario();
+}
+
 let selectRoleExternal = null;
 
 function jumpToRole(roleName) {
@@ -1111,6 +1283,7 @@ function initSkillsAndPresets(presets, skills) {
 }
 
 async function bootCognitivePage() {
+  initCrewSection();
   initModeBar();
   initRunwayLab();
 

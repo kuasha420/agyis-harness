@@ -325,6 +325,7 @@ function initTabs(root) {
       const isTarget = panel === activePanel;
       if (usesCrossfade) {
         panel.classList.toggle("is-active", isTarget);
+        panel.dataset.paneActive = String(isTarget);
         panel.toggleAttribute("inert", !isTarget);
         if (isTarget) {
           panel.removeAttribute("aria-hidden");
@@ -1364,6 +1365,7 @@ function initHeroSessionStage() {
 
   const BEAT_MS = 2800;
   const captionStack = document.getElementById("cinema-caption-stack");
+  const consoleDeck = document.getElementById("cinema-console-deck");
   const plates = Array.from(stage.querySelectorAll("[data-beat-plate]"));
   const panels = Array.from(stage.querySelectorAll("[data-beat]"));
   const tabs = Array.from(stage.querySelectorAll("[data-beat-tab]"));
@@ -1371,15 +1373,36 @@ function initHeroSessionStage() {
   const playLabel = playBtn?.querySelector("[data-play-label]");
   const modeButtons = Array.from(stage.querySelectorAll("[data-mode-val]"));
   const modeGroup = stage.querySelector("[data-stage-mode]");
+  const teleBadge = document.getElementById("cinema-tele-badge");
+  const teleCtx = document.getElementById("cinema-tele-ctx");
+  const teleCache = document.getElementById("cinema-tele-cache");
+  const teleRate = document.getElementById("cinema-tele-rate");
+  const ribbonSegs = Object.fromEntries(
+    Array.from(stage.querySelectorAll("#cinema-mini-ribbon [data-seg]")).map((el) => [
+      el.getAttribute("data-seg"),
+      el,
+    ])
+  );
+  const presetButtons = Array.from(stage.querySelectorAll("[data-prompt-preset]"));
+  const promptCaptionTitle = document.getElementById("prompt-caption-title");
+  const promptCaptionSub = document.getElementById("prompt-caption-sub");
+  const promptWireText = document.getElementById("prompt-wire-text");
+  const laneButtons = Array.from(stage.querySelectorAll("[data-fleet-lane]"));
+  const reviewBtn = document.getElementById("hero-review-btn");
   const interceptButtons = Array.from(stage.querySelectorAll("[data-intercept]"));
   const interceptGroup = stage.querySelector("[data-intercepts]");
   const blockedEl = document.getElementById("guardrail-blocked");
   const patchedEl = document.getElementById("guardrail-patched");
   const guardrailWireEl = document.getElementById("guardrail-wire");
+  const guardrailWireSub = document.getElementById("guardrail-wire-sub");
   const steerStatus = document.getElementById("steer-status");
+  const steerSub = document.getElementById("steer-sub");
   const steerWire = document.getElementById("steer-wire");
+  const steerWireSub = document.getElementById("steer-wire-sub");
   const approveBtn = document.getElementById("steer-approve");
   const pauseBtn = document.getElementById("steer-pause");
+  const pauseGlyph = pauseBtn?.querySelector(".steer-pause-glyph");
+  const pauseLabel = pauseBtn?.querySelector("[data-pause-label]");
   const injectBtn = document.getElementById("steer-inject");
   const constraintEl = document.getElementById("fleet-constraint");
   const wireConstraintEl = document.getElementById("fleet-wire-constraint");
@@ -1387,30 +1410,114 @@ function initHeroSessionStage() {
 
   const optics = createHeroOpticsEngine(document.getElementById("hero-optics-canvas"));
 
+  const TELEMETRY = [
+    {
+      badge: "PrePrompt · route:auto",
+      tone: "cobalt",
+      ctx: "ctx 3.5%",
+      cache: "Cache 14k",
+      rate: "1.1k tok/m",
+      segs: { cobalt: 5, cyan: 4, emerald: 8, amber: 1, coral: 0 },
+    },
+    {
+      badge: "Hook Json PreInvocation > · 14s",
+      tone: "cyan",
+      ctx: "ctx 19.4%",
+      cache: "Cache 82k",
+      rate: "2.4k tok/m",
+      segs: { cobalt: 10, cyan: 9, emerald: 17, amber: 4, coral: 0 },
+    },
+    {
+      badge: "share · worktree · 30 Child Subagents",
+      tone: "cobalt",
+      ctx: "ctx 46.8%",
+      cache: "Cache 214k",
+      rate: "3.6k tok/m",
+      segs: { cobalt: 14, cyan: 18, emerald: 24, amber: 8, coral: 1 },
+    },
+    {
+      badge: "$ ./agyis test --mutation --staged · 20/20 KILLED",
+      tone: "emerald",
+      ctx: "ctx 69.7%",
+      cache: "Cache 353k",
+      rate: "4.2k tok/m",
+      segs: { cobalt: 14, cyan: 18, emerald: 25, amber: 11, coral: 7 },
+    },
+    {
+      badge: "Compaction Checkpoint #2 · 45 ms",
+      tone: "emerald",
+      ctx: "ctx 31.2%",
+      cache: "Cache 198k",
+      rate: "0.8k tok/m",
+      segs: { cobalt: 8, cyan: 9, emerald: 19, amber: 3, coral: 0 },
+    },
+  ];
+
+  const DEFAULT_PROMPT = {
+    title: '"Add Stripe webhook verification and upgrade-safe checkout tests."',
+    sub: "Scoped request enters the planner prism.",
+    wire: "root /c/9bbbcf1e · ctx 18k/512k (3.5%) · route: auto",
+    badge: "PrePrompt · route:auto",
+  };
+
+  const PROMPT_PRESETS = {
+    grill: {
+      title: '"/grill-me on migrating checkout webhooks without double-charging retries."',
+      sub: "Interactive interview resolves edge cases before edits start.",
+      wire: "root /c/9bbbcf1e · preset: /grill-me · route: interview",
+      badge: "PrePrompt · /grill-me interview",
+    },
+    crosstalk: {
+      title: '"/crosstalk hand off failing checkout tests to a clean reviewer thread."',
+      sub: "Sanitized baton moves cleanly with author-verifier separation.",
+      wire: "root /c/9bbbcf1e · preset: /crosstalk · protocol: CROSSTALK-V1",
+      badge: "PrePrompt · /crosstalk baton",
+    },
+    reops: {
+      title: '"/re-ops quarantine legacy binary and map packet framing in a ledger."',
+      sub: "Untrusted artifacts stay isolated inside .dirtyroom with SHA-256 evidence.",
+      wire: "root /c/9bbbcf1e · preset: /re-ops · gate: PSL-RE-001",
+      badge: "PrePrompt · /re-ops quarantine",
+    },
+  };
+
+  const FLEET_LANES = {
+    builder: "Builder edits in an isolated worktree with zero self-approval.",
+    reviewer: "Reviewer audits diffs read-only and cannot modify product files.",
+    custodian: "Custodian runs staged mutation gates and owns clean local commits.",
+    auditor: "Auditor verifies Gate 2 fitness and signs off independent test runs.",
+  };
+
   const INTERCEPTS = {
     payment: {
       blocked: "Blocked unverified webhook replay before merge.",
-      patched: "Signature check enforced. 20/20 mutants killed.",
-      wire: "PreCommit · reject · replay-check missing -> 20/20 killed",
+      patched: "BLOCKED 12 surviving mutants -> 20/20 KILLED · APPROVED.",
+      wire: "PreCommit · ./agyis test --mutation --staged -> 20/20 killed",
+      wireSub: "aegis barrier deflected anomaly at gate before merge",
+      badge: "$ ./agyis test --mutation --staged · 20/20 KILLED",
     },
     fake: {
       blocked: "Rejected tautology assertion hiding broken refund.",
-      patched: "Replaced with real fixture. 20/20 mutants killed.",
-      wire: "Stop · decision: continue · tautology caught -> 20/20 killed",
+      patched: "BLOCKED 3 mock-only checks -> 20/20 KILLED · APPROVED.",
+      wire: "Stop · ./agyis verify --anti-synthetic -> 20/20 killed",
+      wireSub: "replaced tautology check with real fixture verification",
+      badge: "$ ./agyis verify --anti-synthetic · 20/20 KILLED",
     },
     loop: {
       blocked: "Stopped fourth identical file read immediately.",
-      patched: "Agent pivoted to line slice. 20/20 mutants killed.",
+      patched: "BLOCKED 4th identical read -> pivoted cleanly to line slice.",
       wire: "PreToolUse · decision: deny · repeat 4/3 -> pivoted",
+      wireSub: "anti-loop hook halted thrashing without burning context",
+      badge: "$ agyis hook anti-loop --window 15 · PIVOTED",
     },
   };
 
   const WIRE_READOUTS = [
     "/c/9bbbcf1e · ctx 18k/512k (3.5%)",
     "/c/9bbbcf1e · route B · 4 lanes",
-    "/c/9bbbcf1e · Author != Verifier",
-    "/c/9bbbcf1e · hook barrier armed",
-    "/c/9bbbcf1e · gate ready · 45 ms",
+    "/c/9bbbcf1e · 30 subagents · RO lock",
+    "/c/9bbbcf1e · ctx 69.7% · Cache 353k",
+    "/c/9bbbcf1e · checkpoint #2 · 45 ms",
   ];
 
   const CONSTRAINTS = [
@@ -1424,7 +1531,11 @@ function initHeroSessionStage() {
   let userPaused = prefersReducedMotion();
   let timerId = 0;
   let fleetPaused = false;
+  let reviewOpen = false;
+  let activePreset = null;
+  let activeIntercept = "payment";
   let constraintIdx = 0;
+  let handoffPulseTimer = 0;
 
   stage.style.setProperty("--beat-ms", `${BEAT_MS}ms`);
 
@@ -1446,6 +1557,41 @@ function initHeroSessionStage() {
     syncSegmentedGroup(modeGroup);
   }
 
+  function resolveTelemetryBadge(index) {
+    const snap = TELEMETRY[index] || TELEMETRY[0];
+    if (index === 0 && activePreset && PROMPT_PRESETS[activePreset]) {
+      return { text: PROMPT_PRESETS[activePreset].badge, tone: "cobalt" };
+    }
+    if (index === 3 && INTERCEPTS[activeIntercept]) {
+      return { text: INTERCEPTS[activeIntercept].badge, tone: "emerald" };
+    }
+    if (index === 4 && fleetPaused) {
+      return { text: "Paused · 0 workers killed · 45 ms checkpoint", tone: "amber" };
+    }
+    return { text: snap.badge, tone: snap.tone };
+  }
+
+  function updateTelemetryBar(index) {
+    const snap = TELEMETRY[index] || TELEMETRY[0];
+    if (teleBadge) {
+      const b = resolveTelemetryBadge(index);
+      teleBadge.textContent = b.text;
+      teleBadge.dataset.tone = b.tone;
+    }
+    if (teleCtx) teleCtx.textContent = snap.ctx;
+    if (teleCache) teleCache.textContent = snap.cache;
+    if (teleRate) teleRate.textContent = snap.rate;
+    let offset = 0;
+    for (const [key, pct] of Object.entries(snap.segs)) {
+      const seg = ribbonSegs[key];
+      if (seg) {
+        seg.style.setProperty("--seg-x", `${offset}%`);
+        seg.style.setProperty("--seg-s", (pct / 100).toFixed(3));
+      }
+      offset += pct;
+    }
+  }
+
   function showBeat(index, { focus = false } = {}) {
     activeBeat = ((index % panels.length) + panels.length) % panels.length;
     setCrossfadePane(captionStack, panels[activeBeat]);
@@ -1455,6 +1601,7 @@ function initHeroSessionStage() {
       tabs[i]?.setAttribute("aria-selected", String(isCurrent));
       if (tabs[i]) tabs[i].tabIndex = isCurrent ? 0 : -1;
     }
+    updateTelemetryBar(activeBeat);
     if (wireHudReadout) {
       wireHudReadout.textContent = WIRE_READOUTS[activeBeat] || WIRE_READOUTS[0];
     }
@@ -1526,10 +1673,45 @@ function initHeroSessionStage() {
     });
   }
 
+  for (const btn of presetButtons) {
+    btn.addEventListener("click", () => {
+      pauseAuto(true);
+      const key = btn.dataset.promptPreset || "";
+      activePreset = activePreset === key ? null : key;
+      const spec = (activePreset && PROMPT_PRESETS[activePreset]) || DEFAULT_PROMPT;
+      for (const other of presetButtons) {
+        const isOn = other.dataset.promptPreset === activePreset;
+        other.setAttribute("aria-pressed", String(isOn));
+        other.classList.toggle("is-active", isOn);
+      }
+      if (promptCaptionTitle) promptCaptionTitle.textContent = spec.title;
+      if (promptCaptionSub) promptCaptionSub.textContent = spec.sub;
+      if (promptWireText) promptWireText.textContent = spec.wire;
+      updateTelemetryBar(activeBeat);
+      announce(activePreset ? `Selected prompt preset ${btn.textContent.trim()}.` : "Restored default prompt.");
+    });
+  }
+
+  for (const btn of laneButtons) {
+    btn.addEventListener("click", () => {
+      pauseAuto(true);
+      const key = btn.dataset.fleetLane || "builder";
+      const summary = FLEET_LANES[key] || FLEET_LANES.builder;
+      for (const other of laneButtons) {
+        const isOn = other === btn;
+        other.setAttribute("aria-pressed", String(isOn));
+        other.classList.toggle("is-active", isOn);
+      }
+      if (constraintEl) constraintEl.textContent = summary;
+      announce(summary);
+    });
+  }
+
   for (const btn of interceptButtons) {
     btn.addEventListener("click", () => {
       pauseAuto(true);
       const key = btn.dataset.intercept || "payment";
+      activeIntercept = key;
       const item = INTERCEPTS[key] || INTERCEPTS.payment;
       for (const other of interceptButtons) {
         other.setAttribute("aria-pressed", String(other === btn));
@@ -1537,21 +1719,82 @@ function initHeroSessionStage() {
       if (blockedEl) blockedEl.textContent = item.blocked;
       if (patchedEl) patchedEl.textContent = item.patched;
       if (guardrailWireEl) guardrailWireEl.textContent = item.wire;
+      if (guardrailWireSub) guardrailWireSub.textContent = item.wireSub;
+      updateTelemetryBar(activeBeat);
       optics.setState({ intercept: key });
       syncSegmentedGroup(interceptGroup);
+    });
+  }
+
+  function syncPauseControl() {
+    if (!pauseBtn) return;
+    pauseBtn.setAttribute("aria-pressed", String(fleetPaused));
+    if (pauseGlyph) pauseGlyph.textContent = fleetPaused ? "\u25B6" : "\u25A0";
+    if (pauseLabel) pauseLabel.textContent = fleetPaused ? "Resume" : "Pause";
+  }
+
+  function setReviewState(open) {
+    reviewOpen = open;
+    if (!reviewBtn) return;
+    reviewBtn.setAttribute("aria-pressed", String(open));
+    reviewBtn.classList.toggle("is-active", open);
+    if (open) {
+      if (steerStatus) {
+        steerStatus.textContent = "Diff preview: 3 files (+84 -12)";
+        steerStatus.dataset.tone = "cyan";
+      }
+      if (steerSub) {
+        steerSub.textContent = "webhooks.py +52 -8 · test_checkout.py +32 -4 · 0 unverified lines.";
+      }
+      if (steerWireSub) {
+        steerWireSub.textContent = "diff open · webhooks.py (+52/-8), test_checkout.py (+32/-4)";
+      }
+    } else {
+      if (steerStatus) {
+        steerStatus.textContent = fleetPaused
+          ? "Fleet paused · 45 ms checkpoint saved."
+          : "Ready for your decision.";
+        steerStatus.dataset.tone = fleetPaused ? "warn" : "";
+      }
+      if (steerSub) {
+        steerSub.textContent = fleetPaused
+          ? "Frozen · 0 workers killed · Compaction Checkpoint #2 sealed."
+          : "0 workers killed · verified commit fcbecb8 awaits your signal.";
+      }
+      if (steerWireSub) {
+        steerWireSub.textContent = fleetPaused
+          ? "state: paused · 0 workers killed"
+          : "human-in-command · [CROSSTALK-V1] ready";
+      }
+    }
+  }
+
+  if (reviewBtn) {
+    reviewBtn.addEventListener("click", () => {
+      pauseAuto(true);
+      setReviewState(!reviewOpen);
     });
   }
 
   if (approveBtn) {
     approveBtn.addEventListener("click", () => {
       pauseAuto(true);
+      fleetPaused = false;
+      syncPauseControl();
+      setReviewState(false);
       if (steerStatus) {
-        steerStatus.textContent = "Verified commit fcbecb8 · 3,061 tests passed.";
+        steerStatus.textContent = "Verified commit fcbecb8 · 3,065 tests passed.";
         steerStatus.dataset.tone = "pass";
       }
-      if (steerWire) steerWire.textContent = "gate: PASS · commit fcbecb8 · 3,061/3,061";
+      if (steerSub) steerSub.textContent = "0 workers killed · Compaction Checkpoint #2 archived cleanly.";
+      if (steerWire) steerWire.textContent = "gate: PASS · commit fcbecb8 · 3,065/3,065";
+      if (steerWireSub) steerWireSub.textContent = "[GATE-2] PASS · verified commit fcbecb8";
+      if (teleBadge) {
+        teleBadge.textContent = "[GATE-2] PASS · commit fcbecb8";
+        teleBadge.dataset.tone = "emerald";
+      }
       optics.setState({ approveFlash: 1, fleetPaused: false });
-      announce("Approved and verified commit fcbecb8 with 3,061 tests passed.");
+      announce("Approved and verified commit fcbecb8 with 3,065 tests passed.");
     });
   }
 
@@ -1559,19 +1802,34 @@ function initHeroSessionStage() {
     pauseBtn.addEventListener("click", () => {
       pauseAuto(true);
       fleetPaused = !fleetPaused;
-      pauseBtn.setAttribute("aria-pressed", String(fleetPaused));
-      pauseBtn.textContent = fleetPaused ? "Resume" : "Pause";
+      syncPauseControl();
+      reviewOpen = false;
+      if (reviewBtn) {
+        reviewBtn.setAttribute("aria-pressed", "false");
+        reviewBtn.classList.remove("is-active");
+      }
       if (steerStatus) {
         steerStatus.textContent = fleetPaused
           ? "Fleet paused · 45 ms checkpoint saved."
           : "Warm resume complete · four lanes restored.";
         steerStatus.dataset.tone = fleetPaused ? "warn" : "cyan";
       }
+      if (steerSub) {
+        steerSub.textContent = fleetPaused
+          ? "Frozen · 0 workers killed · working trees preserved cleanly."
+          : "4 isolated lanes reattached · ready for your signal.";
+      }
       if (steerWire) {
         steerWire.textContent = fleetPaused
-          ? "state: paused · checkpoint 45 ms · gate locked"
+          ? "state: paused · 0 workers killed · checkpoint 45 ms"
           : "state: active · reattached 4 lanes";
       }
+      if (steerWireSub) {
+        steerWireSub.textContent = fleetPaused
+          ? "state: paused · 0 killed · press Resume anytime"
+          : "human-in-command · [CROSSTALK-V1] ready";
+      }
+      updateTelemetryBar(activeBeat);
       optics.setState({ fleetPaused });
     });
   }
@@ -1579,16 +1837,38 @@ function initHeroSessionStage() {
   if (injectBtn) {
     injectBtn.addEventListener("click", () => {
       pauseAuto(true);
+      fleetPaused = false;
+      syncPauseControl();
+      reviewOpen = false;
+      if (reviewBtn) {
+        reviewBtn.setAttribute("aria-pressed", "false");
+        reviewBtn.classList.remove("is-active");
+      }
       const text = CONSTRAINTS[constraintIdx % CONSTRAINTS.length];
       constraintIdx += 1;
-      if (constraintEl) constraintEl.textContent = `Constraint: ${text}`;
+      const hopNum = ((constraintIdx - 1) % 2) + 1;
+      if (constraintEl) constraintEl.textContent = `Constraint active: ${text}`;
       if (wireConstraintEl) wireConstraintEl.textContent = `constraint: "${text}"`;
       if (steerStatus) {
         steerStatus.textContent = `Steered: ${text}`;
         steerStatus.dataset.tone = "cyan";
       }
-      showBeat(2);
-      announce(`Replaying fleet with constraint: ${text}`);
+      if (steerSub) steerSub.textContent = `[CROSSTALK-V1] hop ${hopNum}/2 · constraint forwarded to Builder lane.`;
+      if (steerWire) steerWire.textContent = `[CROSSTALK-V1] hop ${hopNum}/2 · "${text}"`;
+      if (steerWireSub) steerWireSub.textContent = `handoff pulse dispatched · select Steer to cycle`;
+      if (teleBadge) {
+        teleBadge.textContent = `[CROSSTALK-V1] hop ${hopNum}/2 · steered`;
+        teleBadge.dataset.tone = "cyan";
+      }
+      if (consoleDeck && !prefersReducedMotion()) {
+        consoleDeck.classList.remove("is-handoff-pulse");
+        void consoleDeck.offsetHeight;
+        consoleDeck.classList.add("is-handoff-pulse");
+        clearTimeout(handoffPulseTimer);
+        handoffPulseTimer = setTimeout(() => consoleDeck.classList.remove("is-handoff-pulse"), 680);
+      }
+      optics.setState({ fleetPaused: false });
+      announce(`Steered with constraint: ${text} via CROSSTALK-V1 hop ${hopNum} of 2.`);
     });
   }
 
@@ -1777,14 +2057,21 @@ function initRehabWipe() {
   const handle = document.getElementById("rehab-wipe-handle");
   if (!wipe || !handle) return;
 
+  const tagBefore = document.getElementById("rehab-tag-before");
+  const tagAfter = document.getElementById("rehab-tag-after");
+
   let pct = 52;
   let dragging = false;
   let userInteracted = false;
 
   function setPct(next) {
     pct = Math.max(12, Math.min(88, next));
+    const rounded = Math.round(pct);
     wipe.style.setProperty("--wipe", `${pct.toFixed(1)}%`);
-    handle.setAttribute("aria-valuenow", String(Math.round(pct)));
+    handle.setAttribute("aria-valuenow", String(rounded));
+    handle.setAttribute("aria-valuetext", `${rounded}% Without Agyis, ${100 - rounded}% With Agyis`);
+    if (tagBefore) tagBefore.classList.toggle("is-faded", rounded < 24);
+    if (tagAfter) tagAfter.classList.toggle("is-faded", rounded > 76);
   }
 
   function updateFromClientX(clientX) {

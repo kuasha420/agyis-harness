@@ -27,8 +27,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=2.0.0">
+  <script type="module" src="./app.js?v=2.0.0"></script>
 </head>
 <body id="top" data-route="home" data-data-root="./data/">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -47,8 +47,8 @@
         <li><a href="./cognitive/" class="nav-link">Pilot's Seat</a></li>
         <li><a href="./hud-re/" class="nav-link">HUD &amp; RE</a></li>
         <li><a href="./brand/" class="nav-link">Brand</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
       </ul>
       <div class="nav-actions">
         <button type="button" class="theme-toggle" id="theme-toggle">
@@ -149,60 +149,99 @@
                   <span data-play-label>Pause</span>
                 </button>
               </div>
+            </div>
+
+            <div class="cinema-console-deck" id="cinema-console-deck">
+              <div class="cinema-tele-dock" aria-label="Live session telemetry">
+                <div class="cinema-tele-meter">
+                  <div class="cinema-mini-ribbon" id="cinema-mini-ribbon" aria-hidden="true">
+                    <span class="cinema-ribbon-seg cinema-ribbon-seg--cobalt" data-seg="cobalt"></span>
+                    <span class="cinema-ribbon-seg cinema-ribbon-seg--cyan" data-seg="cyan"></span>
+                    <span class="cinema-ribbon-seg cinema-ribbon-seg--emerald" data-seg="emerald"></span>
+                    <span class="cinema-ribbon-seg cinema-ribbon-seg--amber" data-seg="amber"></span>
+                    <span class="cinema-ribbon-seg cinema-ribbon-seg--coral" data-seg="coral"></span>
+                  </div>
+                  <span class="cinema-tele-scale" aria-hidden="true">128k</span>
+                </div>
+                <span class="cinema-tele-badge" id="cinema-tele-badge" data-tone="cobalt">PrePrompt &middot; route:auto</span>
+                <div class="cinema-tele-readout">
+                  <span class="cinema-tele-stat" id="cinema-tele-ctx">ctx 3.5%</span>
+                  <span class="cinema-tele-cache" id="cinema-tele-cache">Cache 14k</span>
+                  <span class="cinema-tele-rate" id="cinema-tele-rate">1.1k tok/m</span>
+                </div>
+              </div>
 
               <div class="cinema-caption-band">
                 <div class="crossfade-stack crossfade-stack--center" id="cinema-caption-stack">
-                  <div class="crossfade-pane cinema-beat-row is-active" data-beat="0" id="beat-panel-0" role="tabpanel" aria-labelledby="beat-tab-0">
+                  <div class="crossfade-pane cinema-beat-row is-active" data-pane-active="true" data-beat="0" id="beat-panel-0" role="tabpanel" aria-labelledby="beat-tab-0">
                     <div class="crossfade-stack crossfade-stack--center">
-                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active">
-                        <p class="cinema-caption-title">"Add Stripe webhook verification and upgrade-safe checkout tests."</p>
-                        <p class="cinema-caption-sub">Scoped request enters the planner prism.</p>
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active" data-pane-active="true">
+                        <p class="cinema-caption-title" id="prompt-caption-title">"Add Stripe webhook verification and upgrade-safe checkout tests."</p>
+                        <p class="cinema-caption-sub cinema-caption-sub--pills">
+                          <span class="cinema-skill-pill">cockpit-director</span>
+                          <span class="cinema-skill-pill cinema-skill-pill--cyan">subagent-router</span>
+                          <span class="cinema-caption-sub-text" id="prompt-caption-sub">Scoped request enters the planner prism.</span>
+                        </p>
                       </div>
-                      <div class="crossfade-pane mode-wire cinema-caption-copy" inert aria-hidden="true">
-                        <p class="cinema-wire-text">root /c/9bbbcf1e · ctx 18k/512k (3.5%) · route: auto</p>
-                        <p class="cinema-caption-sub">role: planner -&gt; classify scope and risk</p>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" data-pane-active="false" inert aria-hidden="true">
+                        <p class="cinema-wire-text" id="prompt-wire-text">root /c/9bbbcf1e &middot; ctx 18k/512k (3.5%) &middot; route: auto</p>
+                        <p class="cinema-caption-sub" id="prompt-wire-sub">skills: cockpit-director, subagent-router &middot; PrePrompt scope classification</p>
                       </div>
                     </div>
-                    <div class="cinema-caption-controls" aria-hidden="true"></div>
+                    <div class="cinema-caption-controls" role="group" aria-label="Quick prompt presets">
+                      <button type="button" class="cinema-preset-chip" data-prompt-preset="grill" aria-pressed="false">/grill-me</button>
+                      <button type="button" class="cinema-preset-chip" data-prompt-preset="crosstalk" aria-pressed="false">/crosstalk</button>
+                      <button type="button" class="cinema-preset-chip" data-prompt-preset="reops" aria-pressed="false">/re-ops</button>
+                    </div>
                   </div>
 
-                  <div class="crossfade-pane cinema-beat-row" data-beat="1" id="beat-panel-1" role="tabpanel" aria-labelledby="beat-tab-1" inert aria-hidden="true">
+                  <div class="crossfade-pane cinema-beat-row" data-pane-active="false" data-beat="1" id="beat-panel-1" role="tabpanel" aria-labelledby="beat-tab-1" inert aria-hidden="true">
                     <div class="crossfade-stack crossfade-stack--center">
-                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active" data-pane-active="true">
                         <p class="cinema-caption-title">Route B splits work across four isolated lanes.</p>
-                        <p class="cinema-caption-sub">Cockpit Director assigns strict write boundaries.</p>
+                        <p class="cinema-caption-sub">Cockpit Director assigns strict write boundaries before any edit runs.</p>
                       </div>
-                      <div class="crossfade-pane mode-wire cinema-caption-copy" inert aria-hidden="true">
-                        <p class="cinema-wire-text">route: B · ladder · lanes: builder, reviewer, custodian, auditor</p>
-                        <p class="cinema-caption-sub">cockpit-director -&gt; dispatch 4 pinned playbooks</p>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" data-pane-active="false" inert aria-hidden="true">
+                        <p class="cinema-wire-text">Hook Json PreInvocation &gt; &middot; Worked for 14s &middot; route: B (4 lanes)</p>
+                        <p class="cinema-caption-sub">cockpit-director -&gt; dispatch builder, reviewer:ro, custodian, auditor</p>
                       </div>
                     </div>
-                    <div class="cinema-caption-controls" aria-hidden="true"></div>
+                    <ul class="cinema-caption-controls cinema-checklist-pills" aria-label="Cockpit routing checklist">
+                      <li class="is-done"><span class="cinema-check-glyph" aria-hidden="true">&#10003;</span>Scope</li>
+                      <li class="is-done"><span class="cinema-check-glyph" aria-hidden="true">&#10003;</span>4 lanes</li>
+                      <li class="is-active"><span class="cinema-check-glyph" aria-hidden="true">&#8759;</span>Dispatch</li>
+                      <li class="is-pending"><span class="cinema-check-glyph" aria-hidden="true">&#9675;</span>Gate 2</li>
+                    </ul>
                   </div>
 
-                  <div class="crossfade-pane cinema-beat-row" data-beat="2" id="beat-panel-2" role="tabpanel" aria-labelledby="beat-tab-2" inert aria-hidden="true">
+                  <div class="crossfade-pane cinema-beat-row" data-pane-active="false" data-beat="2" id="beat-panel-2" role="tabpanel" aria-labelledby="beat-tab-2" inert aria-hidden="true">
                     <div class="crossfade-stack crossfade-stack--center">
-                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active" data-pane-active="true">
                         <p class="cinema-caption-title" id="fleet-caption-title">Builder, read-only Reviewer, Custodian, Auditor.</p>
-                        <p class="cinema-caption-sub" id="fleet-constraint">Authors never certify their own edits.</p>
+                        <p class="cinema-caption-sub" id="fleet-constraint">Builder edits in an isolated worktree with zero self-approval.</p>
                       </div>
-                      <div class="crossfade-pane mode-wire cinema-caption-copy" inert aria-hidden="true">
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" data-pane-active="false" inert aria-hidden="true">
                         <p class="cinema-wire-text">[AGYIS-ROLE: builder] -&gt; [reviewer:ro] -&gt; [custodian] -&gt; [auditor]</p>
-                        <p class="cinema-caption-sub" id="fleet-wire-constraint">fence: Author != Verifier · read-only lock active</p>
+                        <p class="cinema-caption-sub" id="fleet-wire-constraint">fence: Author != Verifier &middot; share worktree &middot; 30 Child Subagents</p>
                       </div>
                     </div>
-                    <div class="cinema-caption-controls" aria-hidden="true"></div>
+                    <div class="cinema-caption-controls" role="group" aria-label="Active fleet lanes">
+                      <button type="button" class="cinema-lane-pill is-active" data-fleet-lane="builder" aria-pressed="true"><span class="cinema-live-dot" aria-hidden="true"></span>Builder</button>
+                      <button type="button" class="cinema-lane-pill" data-fleet-lane="reviewer" aria-pressed="false"><span class="cinema-live-dot" aria-hidden="true"></span>Reviewer RO</button>
+                      <button type="button" class="cinema-lane-pill" data-fleet-lane="custodian" aria-pressed="false"><span class="cinema-live-dot" aria-hidden="true"></span>Custodian</button>
+                      <button type="button" class="cinema-lane-pill" data-fleet-lane="auditor" aria-pressed="false"><span class="cinema-live-dot" aria-hidden="true"></span>Auditor</button>
+                    </div>
                   </div>
 
-                  <div class="crossfade-pane cinema-beat-row" data-beat="3" id="beat-panel-3" role="tabpanel" aria-labelledby="beat-tab-3" inert aria-hidden="true">
+                  <div class="crossfade-pane cinema-beat-row" data-pane-active="false" data-beat="3" id="beat-panel-3" role="tabpanel" aria-labelledby="beat-tab-3" inert aria-hidden="true">
                     <div class="crossfade-stack crossfade-stack--center">
-                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active" data-pane-active="true">
                         <p class="cinema-caption-title" id="guardrail-blocked">Blocked unverified webhook replay before merge.</p>
-                        <p class="cinema-caption-sub" id="guardrail-patched">Signature check enforced. 20/20 mutants killed.</p>
+                        <p class="cinema-caption-sub" id="guardrail-patched">BLOCKED 12 surviving mutants -&gt; 20/20 KILLED &middot; APPROVED.</p>
                       </div>
-                      <div class="crossfade-pane mode-wire cinema-caption-copy" inert aria-hidden="true">
-                        <p class="cinema-wire-text" id="guardrail-wire">PreCommit · reject · replay-check missing -&gt; 20/20 killed</p>
-                        <p class="cinema-caption-sub">aegis barrier deflected anomaly at gate</p>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" data-pane-active="false" inert aria-hidden="true">
+                        <p class="cinema-wire-text" id="guardrail-wire">PreCommit &middot; ./agyis test --mutation --staged -&gt; 20/20 killed</p>
+                        <p class="cinema-caption-sub" id="guardrail-wire-sub">aegis barrier deflected anomaly at gate before merge</p>
                       </div>
                     </div>
                     <div class="cinema-caption-controls">
@@ -215,20 +254,21 @@
                     </div>
                   </div>
 
-                  <div class="crossfade-pane cinema-beat-row" data-beat="4" id="beat-panel-4" role="tabpanel" aria-labelledby="beat-tab-4" inert aria-hidden="true">
+                  <div class="crossfade-pane cinema-beat-row" data-pane-active="false" data-beat="4" id="beat-panel-4" role="tabpanel" aria-labelledby="beat-tab-4" inert aria-hidden="true">
                     <div class="crossfade-stack crossfade-stack--center">
-                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active" data-pane-active="true">
                         <p class="cinema-caption-title" id="steer-status">Ready for your decision.</p>
-                        <p class="cinema-caption-sub">Approve, pause in 45 ms, or inject a constraint.</p>
+                        <p class="cinema-caption-sub" id="steer-sub">0 workers killed &middot; verified commit fcbecb8 awaits your signal.</p>
                       </div>
-                      <div class="crossfade-pane mode-wire cinema-caption-copy" inert aria-hidden="true">
-                        <p class="cinema-wire-text" id="steer-wire">gate: ready · commit fcbecb8 · checkpoint 45 ms</p>
-                        <p class="cinema-caption-sub">human-in-command · awaiting operator signal</p>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" data-pane-active="false" inert aria-hidden="true">
+                        <p class="cinema-wire-text" id="steer-wire">gate: ready &middot; commit fcbecb8 &middot; checkpoint #2 (45 ms)</p>
+                        <p class="cinema-caption-sub" id="steer-wire-sub">human-in-command &middot; [CROSSTALK-V1] ready</p>
                       </div>
                     </div>
                     <div class="cinema-caption-controls">
+                      <button type="button" class="cinema-review-pill" id="hero-review-btn" aria-pressed="false">[Review] +84 -12</button>
                       <button type="button" class="steer-btn steer-btn--approve" id="steer-approve">Approve &amp; Ship</button>
-                      <button type="button" class="steer-btn steer-btn--pause" id="steer-pause" aria-pressed="false">Pause</button>
+                      <button type="button" class="steer-btn steer-btn--pause" id="steer-pause" aria-pressed="false"><span class="steer-pause-glyph" aria-hidden="true">&#9632;</span><span data-pause-label>Pause</span></button>
                       <button type="button" class="steer-btn" id="steer-inject">Steer</button>
                     </div>
                   </div>
@@ -355,7 +395,7 @@ agyis onboard . --verify</code></pre>
             <div role="tabpanel" aria-labelledby="wb-tab-loop" tabindex="0">
               <div class="wb-panel-inner workbench-grid">
                 <div class="trace-col">
-                  <h3 class="trace-label">Before</h3>
+                  <h3 class="trace-label">Without Agyis</h3>
                   <pre class="trace-code"><code>[call 1] read_file("compactor.py", 1, 200) -&gt; allowed
 [call 2] read_file("compactor.py", 1, 200) -&gt; allowed
 [call 3] read_file("compactor.py", 1, 200) -&gt; allowed
@@ -363,7 +403,7 @@ agyis onboard . --verify</code></pre>
 frequency_window = 15 | max_repeats = 3 | status = stalled</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
-                  <h3 class="trace-label trace-label-pass">After</h3>
+                  <h3 class="trace-label trace-label-pass">With Agyis</h3>
                   <pre class="trace-code"><code>{
   "decision": "deny",
   "reason": "[AGYIS ANTI-LOOP] Blocked 4th identical read_file execution (limit 3) during PreToolUse. Pivot strategy."
@@ -375,13 +415,13 @@ frequency_window = 15 | max_repeats = 3 | status = stalled</code></pre>
             <div role="tabpanel" aria-labelledby="wb-tab-compactor" hidden="until-found">
               <div class="wb-panel-inner workbench-grid">
                 <div class="trace-col">
-                  <h3 class="trace-label">Before</h3>
+                  <h3 class="trace-label">Without Agyis</h3>
                   <pre class="trace-code"><code>test_port_scan PASSED
 test_env_parse PASSED
 ... 418 passing lines (16,320 chars) ...</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
-                  <h3 class="trace-label trace-label-pass">After</h3>
+                  <h3 class="trace-label trace-label-pass">With Agyis</h3>
                   <pre class="trace-code"><code>[... AGYIS Compactor: 14,820 characters truncated | 12 diagnostic lines preserved ...]
 AssertionError: expected free port != 5432</code></pre>
                 </div>
@@ -391,13 +431,13 @@ AssertionError: expected free port != 5432</code></pre>
             <div role="tabpanel" aria-labelledby="wb-tab-safety" hidden="until-found">
               <div class="wb-panel-inner workbench-grid">
                 <div class="trace-col">
-                  <h3 class="trace-label">Before</h3>
+                  <h3 class="trace-label">Without Agyis</h3>
                   <pre class="trace-code"><code>$ git log -p -n 20
 [pager hangs waiting for TTY]
 $ rg "legacy_token" src/ -&gt; exit 1</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
-                  <h3 class="trace-label trace-label-pass">After</h3>
+                  <h3 class="trace-label trace-label-pass">With Agyis</h3>
                   <pre class="trace-code"><code>PAGER=cat GIT_PAGER=cat git log -p -n 20
 rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
                 </div>
@@ -407,12 +447,12 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
             <div role="tabpanel" aria-labelledby="wb-tab-fence" hidden="until-found">
               <div class="wb-panel-inner workbench-grid">
                 <div class="trace-col">
-                  <h3 class="trace-label">Before</h3>
+                  <h3 class="trace-label">Without Agyis</h3>
                   <pre class="trace-code"><code>edit_file("healing.py") -&gt; OK
 "Fix is complete." (tests skipped)</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
-                  <h3 class="trace-label trace-label-pass">After</h3>
+                  <h3 class="trace-label trace-label-pass">With Agyis</h3>
                   <pre class="trace-code"><code>{
   "decision": "continue",
   "reason": "Run agyis test and clear mutation gates before stopping."
@@ -439,15 +479,17 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
 
         <div class="rehab-wipe-frame scroll-scale-in">
           <figure class="rehab-wipe depth-stage" id="rehab-wipe" data-study="self">
-            <img class="depth-layer depth-layer--before" data-wipe-study="self" src="./assets/art/art-rehab-chaos.webp" alt="Fractured amber shards representing baseline Python codebase before rehabilitation" width="1344" height="756">
+            <img class="depth-layer depth-layer--before" data-wipe-study="self" src="./assets/art/art-rehab-chaos.webp" alt="Fractured amber shards representing baseline Python codebase without Agyis" width="1344" height="756">
             <picture class="depth-layer depth-layer--after" data-wipe-study="self">
               <source srcset="./assets/art/art-rehab-prism.webp" type="image/webp">
-              <img src="./assets/art/art-rehab-prism.jpg" alt="Aligned cyan optical beams representing Python codebase after rehabilitation" width="1344" height="756">
+              <img src="./assets/art/art-rehab-prism.jpg" alt="Aligned cyan optical beams representing Python codebase with Agyis" width="1344" height="756">
             </picture>
-            <img class="depth-layer depth-layer--before" data-wipe-study="prod" src="./assets/art/art-rescue-chaos.webp" alt="Tangled amber traces representing an untested Next.js and Prisma app before production rescue" width="1344" height="756" aria-hidden="true">
-            <img class="depth-layer depth-layer--after" data-wipe-study="prod" src="./assets/art/art-rescue-aligned.webp" alt="Aligned cyan optical channels representing the verified Next.js and Prisma app after 35-hour production rescue" width="1344" height="756" aria-hidden="true">
+            <img class="depth-layer depth-layer--before" data-wipe-study="prod" src="./assets/art/art-rescue-chaos.webp" alt="Tangled amber traces representing an untested Next.js and Prisma app without Agyis" width="1344" height="756" aria-hidden="true">
+            <img class="depth-layer depth-layer--after" data-wipe-study="prod" src="./assets/art/art-rescue-aligned.webp" alt="Aligned cyan optical channels representing the verified Next.js and Prisma app with Agyis" width="1344" height="756" aria-hidden="true">
             <img class="depth-layer depth-layer--spine" src="./assets/art/art-rehab-spine.svg" alt="" width="1200" height="2160" aria-hidden="true">
-            <button type="button" class="rehab-wipe-handle" id="rehab-wipe-handle" role="slider" aria-label="Compare before and after rehabilitation" aria-valuemin="12" aria-valuemax="88" aria-valuenow="52">
+            <span class="rehab-wipe-tag rehab-wipe-tag--before" id="rehab-tag-before" aria-hidden="true">Without Agyis</span>
+            <span class="rehab-wipe-tag rehab-wipe-tag--after" id="rehab-tag-after" aria-hidden="true">With Agyis</span>
+            <button type="button" class="rehab-wipe-handle" id="rehab-wipe-handle" role="slider" aria-label="Compare codebase without Agyis and with Agyis" aria-valuemin="12" aria-valuemax="88" aria-valuenow="52" aria-valuetext="52% Without Agyis, 48% With Agyis">
               <span class="rehab-wipe-grip" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 3 12 9 6"/><polyline points="15 6 21 12 15 18"/></svg>
               </span>
@@ -501,7 +543,7 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
           </div>
 
           <div class="proof-footer-bar">
-            <p class="proof-ledger-line">Verified locally by <strong>3,061 hermetic tests</strong> across 176 modules.</p>
+            <p class="proof-ledger-line">Verified locally by <strong>3,065 hermetic tests</strong> across 176 modules.</p>
             <a href="./telemetry/" class="text-link">Telemetry proof</a>
           </div>
         </div>
@@ -510,16 +552,27 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
 
     <section id="optics" class="optics-bleed-band" aria-labelledby="optics-heading">
       <div class="optics-bleed-grid">
-        <figure class="optics-bleed-stage depth-stage" id="optics-stage">
-          <picture class="depth-layer depth-layer--scene polarity-dark">
-            <source srcset="./assets/art/art-trajectory-optics.webp" type="image/webp">
-            <img src="./assets/art/art-trajectory-optics.jpg" alt="Optical bench supporting translucent glass token allocation bars" width="1344" height="756">
-          </picture>
-          <img class="depth-layer depth-layer--scene polarity-light" src="./assets/art/art-trajectory-optics-light.webp" alt="" width="1344" height="756" aria-hidden="true">
-          <img class="depth-layer depth-layer--mid polarity-dark" src="./assets/art/art-trajectory-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
-          <img class="depth-layer depth-layer--mid polarity-light" src="./assets/art/art-trajectory-mid-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
-          <img class="depth-layer depth-layer--beam" src="./assets/art/art-trajectory-beam.svg" alt="" width="1000" height="2160" aria-hidden="true">
-        </figure>
+        <div class="optics-visual-col">
+          <figure class="optics-bleed-stage depth-stage" id="optics-stage">
+            <picture class="depth-layer depth-layer--scene polarity-dark">
+              <source srcset="./assets/art/art-trajectory-optics.webp" type="image/webp">
+              <img src="./assets/art/art-trajectory-optics.jpg" alt="Optical bench supporting translucent glass token allocation bars" width="1344" height="756">
+            </picture>
+            <img class="depth-layer depth-layer--scene polarity-light" src="./assets/art/art-trajectory-optics-light.webp" alt="" width="1344" height="756" aria-hidden="true">
+            <img class="depth-layer depth-layer--mid polarity-dark" src="./assets/art/art-trajectory-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
+            <img class="depth-layer depth-layer--mid polarity-light" src="./assets/art/art-trajectory-mid-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
+            <img class="depth-layer depth-layer--beam" src="./assets/art/art-trajectory-beam.svg" alt="" width="1000" height="2160" aria-hidden="true">
+          </figure>
+          <figure class="optics-hud-plate reveal-up">
+            <a class="optics-hud-plate-link" href="./hud-re/#trajectory-hud" aria-label="Open full Trajectory Debug View capture">
+              <img src="./assets/art/hud-real-overview.webp" alt="Sanitized Trajectory Debug View showing multi-row proportional context bars, step table, and Step Inspector" width="1920" height="1086" loading="lazy">
+            </a>
+            <figcaption class="optics-hud-plate-cap">
+              <span>Trajectory Debug View &middot; <code>agyis gui</code></span>
+              <a href="./hud-re/#trajectory-hud">Open capture</a>
+            </figcaption>
+          </figure>
+        </div>
 
         <div class="optics-editorial reveal-up">
           <h2 id="optics-heading">Inspect every token and binary</h2>
@@ -538,6 +591,7 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
               <span class="optics-stagger-sub">Channel-gated rollouts with instant recovery.</span>
             </button>
           </div>
+          <p class="optics-immortal-note"><a href="./hud-re/#cleanroom-re">Project Immortal</a>: 355 Agyis sessions &middot; 14,122/14,131 decoded oracle packets &middot; 249 Rust tests.</p>
           <a href="./hud-re/" class="text-link">HUD and RE</a>
         </div>
       </div>
@@ -615,9 +669,9 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
           <li><a href="./cognitive/">Pilot's Seat</a></li>
           <li><a href="./hud-re/">HUD &amp; RE</a></li>
           <li><a href="./brand/">Brand</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer">Docs</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">GitHub</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4" target="_blank" rel="noopener noreferrer">Releases<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
         </ul>
       </nav>
     </div>

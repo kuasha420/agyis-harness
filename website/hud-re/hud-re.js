@@ -692,6 +692,143 @@ function initHudSchematic() {
   });
 
   render();
+
+  return {
+    dismissTooltip: clearPinned,
+    syncControls() {
+      const initSegmented = getSiteHelper("initSegmented");
+      if (initSegmented) initSegmented(cpControls);
+    },
+  };
+}
+
+function initHudViewSwitcher(hudController) {
+  const controls = document.getElementById("hud-view-controls");
+  const stackEl = document.getElementById("hud-view-stack");
+  if (!controls || !stackEl) return;
+
+  const tabs = Array.from(controls.querySelectorAll('[role="tab"]'));
+  const panels = Array.from(stackEl.children).filter((el) => el.getAttribute("role") === "tabpanel");
+  if (tabs.length === 0 || panels.length === 0) return;
+
+  function applyPane(activePanel) {
+    const sharedCrossfade = getSiteHelper("setCrossfadePane");
+    if (sharedCrossfade) {
+      sharedCrossfade(stackEl, activePanel);
+    } else {
+      for (const panel of panels) {
+        const isTarget = panel === activePanel;
+        panel.classList.toggle("is-active", isTarget);
+        panel.dataset.paneActive = String(isTarget);
+        panel.toggleAttribute("inert", !isTarget);
+        if (isTarget) {
+          panel.removeAttribute("aria-hidden");
+        } else {
+          panel.setAttribute("aria-hidden", "true");
+        }
+      }
+    }
+  }
+
+  function selectTab(nextTab, { focus = false } = {}) {
+    const targetId = nextTab.getAttribute("aria-controls");
+    const activePanel = panels.find((panel) => panel.id === targetId);
+    if (!activePanel) return;
+
+    for (const tab of tabs) {
+      const isSelected = tab === nextTab;
+      tab.setAttribute("aria-selected", String(isSelected));
+      tab.classList.toggle("is-active", isSelected);
+      tab.tabIndex = isSelected ? 0 : -1;
+    }
+
+    applyPane(activePanel);
+    if (hudController) {
+      if (activePanel.id !== "hud-panel-inspector") {
+        hudController.dismissTooltip();
+      } else {
+        hudController.syncControls();
+      }
+    }
+
+    const initSegmented = getSiteHelper("initSegmented");
+    if (initSegmented) initSegmented(controls);
+    if (focus) nextTab.focus();
+  }
+
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => selectTab(tab));
+    tab.addEventListener("keydown", (ev) => {
+      const idx = tabs.indexOf(tab);
+      let next = -1;
+      if (ev.key === "ArrowRight") next = (idx + 1) % tabs.length;
+      else if (ev.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+      else if (ev.key === "Home") next = 0;
+      else if (ev.key === "End") next = tabs.length - 1;
+      if (next >= 0) {
+        ev.preventDefault();
+        selectTab(tabs[next], { focus: true });
+      }
+    });
+  }
+
+  const initialTab = tabs.find((t) => t.getAttribute("aria-selected") === "true") || tabs[0];
+  selectTab(initialTab);
+}
+
+function initHudLightbox() {
+  const dialog = document.getElementById("hud-lightbox");
+  const imgEl = document.getElementById("hud-lightbox-img");
+  const closeBtn = document.getElementById("hud-lightbox-close");
+  const triggers = Array.from(document.querySelectorAll(".hud-capture-btn[data-lightbox-src]"));
+  if (!dialog || !imgEl || triggers.length === 0) return;
+
+  let lastTrigger = null;
+
+  function closeLightbox() {
+    if (typeof dialog.close === "function" && dialog.open) {
+      dialog.close();
+    } else if (dialog.hasAttribute("open")) {
+      dialog.removeAttribute("open");
+      if (lastTrigger && typeof lastTrigger.focus === "function") {
+        lastTrigger.focus();
+      }
+    }
+  }
+
+  function openLightbox(trigger) {
+    const src = trigger.getAttribute("data-lightbox-src");
+    if (!src) return;
+    lastTrigger = trigger;
+    imgEl.src = src;
+    imgEl.alt = trigger.getAttribute("data-lightbox-alt") || "";
+    if (typeof dialog.showModal === "function") {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+    if (closeBtn) closeBtn.focus();
+  }
+
+  for (const trigger of triggers) {
+    trigger.addEventListener("click", () => openLightbox(trigger));
+  }
+
+  if (closeBtn) {
+    closeBtn.addEventListener("click", closeLightbox);
+  }
+
+  dialog.addEventListener("click", (ev) => {
+    if (ev.target === dialog) {
+      closeLightbox();
+    }
+  });
+
+  dialog.addEventListener("close", () => {
+    if (lastTrigger && typeof lastTrigger.focus === "function") {
+      lastTrigger.focus();
+    }
+  });
 }
 
 function initReCommandPalette() {
@@ -1099,7 +1236,9 @@ async function hydrateAffMetrics(gaugeController) {
 }
 
 function bootHudRePage() {
-  initHudSchematic();
+  const hudController = initHudSchematic();
+  initHudViewSwitcher(hudController);
+  initHudLightbox();
   initReCommandPalette();
   initObligationLedgerExplorer();
   initMiniCliTabs();

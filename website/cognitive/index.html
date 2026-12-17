@@ -27,9 +27,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css">
-  <script type="module" src="../app.js"></script>
-  <script type="module" src="./cognitive.js"></script>
+  <link rel="stylesheet" href="../styles.css?v=2.0.0">
+  <script type="module" src="../app.js?v=2.0.0"></script>
+  <script type="module" src="./cognitive.js?v=2.0.0"></script>
 </head>
 <body id="top" data-route="cognitive" data-data-root="../data">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -48,8 +48,8 @@
         <li><a href="./" class="nav-link is-active" aria-current="page">Pilot's Seat</a></li>
         <li><a href="../hud-re/" class="nav-link">HUD &amp; RE</a></li>
         <li><a href="../brand/" class="nav-link">Brand</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
       </ul>
       <div class="nav-actions">
         <button type="button" class="theme-toggle" id="theme-toggle">
@@ -108,6 +108,7 @@
     <nav class="subnav" aria-label="Pilot's Seat sections">
       <div class="container subnav-inner">
         <ul class="subnav-links">
+          <li><a href="#crew">Crew</a></li>
           <li><a href="#router">Router</a></li>
           <li><a href="#personas">Roles</a></li>
           <li><a href="#codex">Codex</a></li>
@@ -116,6 +117,123 @@
         </ul>
       </div>
     </nav>
+
+    <section id="crew" class="crew-section cog-band cog-band--tint" aria-labelledby="crew-heading">
+      <div class="container stack-md">
+        <div class="section-header reveal-up" style="--stagger: 0">
+          <h2 id="crew-heading">Meet your flight crew</h2>
+          <p>Whether you are building a weekend app or steering a production refactor, you set direction while nine focused specialists handle the heavy lifting.</p>
+        </div>
+
+        <div class="crew-duo reveal-up" style="--stagger: 1" aria-label="You and your Flight Director">
+          <article class="crew-duo-card">
+            <h3>You, the Pilot</h3>
+            <p>Set intent, approve merges, steer trade-offs, and pause anytime without losing context.</p>
+          </article>
+          <article class="crew-duo-card">
+            <h3>Your Flight Director <code>coordinator</code></h3>
+            <p>Plans lanes, routes the right playbook, and never edits product code behind your back.</p>
+          </article>
+        </div>
+
+        <div class="stack-sm reveal-up" style="--stagger: 2">
+          <div id="crew-pods" class="crew-pods" role="group" aria-label="Nine specialist roles in three pods">
+            <div class="crew-pod">
+              <h3>Scout &amp; Plan</h3>
+              <button type="button" class="crew-member-btn is-active" data-crew-role="investigator" aria-pressed="true">
+                <span>Bug Detective</span>
+                <code>investigator</code>
+              </button>
+              <button type="button" class="crew-member-btn" data-crew-role="planner" aria-pressed="false">
+                <span>Blueprint Mapper</span>
+                <code>planner</code>
+              </button>
+              <button type="button" class="crew-member-btn" data-crew-role="architect" aria-pressed="false">
+                <span>Systems Designer</span>
+                <code>architect</code>
+              </button>
+            </div>
+
+            <div class="crew-pod">
+              <h3>Build &amp; Check</h3>
+              <button type="button" class="crew-member-btn" data-crew-role="builder" aria-pressed="false">
+                <span>Focused Coder</span>
+                <code>builder</code>
+              </button>
+              <button type="button" class="crew-member-btn" data-crew-role="reviewer" aria-pressed="false">
+                <span>Second Pair of Eyes</span>
+                <code>reviewer</code>
+              </button>
+              <button type="button" class="crew-member-btn" data-crew-role="custodian" aria-pressed="false">
+                <span>Repo &amp; Git Keeper</span>
+                <code>custodian</code>
+              </button>
+            </div>
+
+            <div class="crew-pod">
+              <h3>Ship &amp; Command</h3>
+              <button type="button" class="crew-member-btn" data-crew-role="auditor" aria-pressed="false">
+                <span>Final Test Certifier</span>
+                <code>auditor</code>
+              </button>
+              <button type="button" class="crew-member-btn" data-crew-role="coordinator" aria-pressed="false">
+                <span>Flight Director</span>
+                <code>coordinator</code>
+              </button>
+              <button type="button" class="crew-member-btn" data-crew-role="swarm_orchestrator" aria-pressed="false">
+                <span>Fleet Conductor</span>
+                <code>swarm_orchestrator</code>
+              </button>
+            </div>
+          </div>
+
+          <div id="crew-inspector" class="crew-inspector crossfade-stack crossfade-stack--center" aria-live="polite">
+            <div class="crossfade-pane is-active" data-crew-pane="investigator">
+              <div class="flex-row-between">
+                <span><strong>Bug Detective</strong> (<code>investigator</code>): Reproduces tricky bugs in scratch before anyone guesses. <strong>Guardrail:</strong> Strictly read-only on product code.</span>
+                <button type="button" class="text-btn" data-jump-role="investigator">Full role</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stack-sm section-block-gap reveal-up" style="--stagger: 3">
+          <div class="control-bar">
+            <div id="crew-scenarios" class="crew-scenarios" role="group" aria-label="Pick a workflow scenario">
+              <button type="button" class="crew-scenario-btn" data-crew-scenario="vibe" aria-pressed="false">Weekend vibecoding</button>
+              <button type="button" class="crew-scenario-btn" data-crew-scenario="rescue" aria-pressed="false">Solo shop rescue</button>
+              <button type="button" class="crew-scenario-btn" data-crew-scenario="ship" aria-pressed="false">Large multi-file ship</button>
+            </div>
+            <div id="crew-scenario-status" class="crossfade-stack crossfade-stack--center" aria-live="polite">
+              <p class="methodology-note crossfade-pane is-active" data-scenario-pane="default">Pick a scenario to highlight the crew roles and flight formation that fit your job.</p>
+            </div>
+          </div>
+
+          <div id="crew-formations" class="crew-formations" aria-label="Five flight formations">
+            <article class="crew-formation-card" data-formation="solo-ladder">
+              <h3>Solo Ladder</h3>
+              <p>One focused task moves cleanly from coding to independent review and final test certification.</p>
+            </article>
+            <article class="crew-formation-card" data-formation="parallel-wingmen">
+              <h3>Parallel Wingmen</h3>
+              <p>Read-only scouts investigate logs and options side by side before one clean synthesis.</p>
+            </article>
+            <article class="crew-formation-card" data-formation="teamwork-dag">
+              <h3><code>/teamwork</code> DAG</h3>
+              <p>Dependent subtasks run as a structured task graph across isolated worktrees.</p>
+            </article>
+            <article class="crew-formation-card" data-formation="boost-deep-think">
+              <h3><code>/boost</code> Deep Think</h3>
+              <p>Competing coding passes tackle a tough problem so reviewers pick the cleanest patch.</p>
+            </article>
+            <article class="crew-formation-card" data-formation="native-swarm-fleet">
+              <h3>Native <code>/swarm</code> Fleet</h3>
+              <p>A full crew coordinates over a shared message board and separate worktrees for major ships.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section id="router" class="cog-band" aria-labelledby="router-heading">
       <div class="container stack-md">
@@ -389,9 +507,9 @@
           <li><a href="./" aria-current="page">Pilot's Seat</a></li>
           <li><a href="../hud-re/">HUD &amp; RE</a></li>
           <li><a href="../brand/">Brand</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer">Docs</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">GitHub</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4" target="_blank" rel="noopener noreferrer">Releases<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
         </ul>
       </nav>
     </div>
