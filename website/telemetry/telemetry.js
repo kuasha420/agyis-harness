@@ -1239,7 +1239,7 @@ function initCompactorSimulator(deepData, tooltip) {
     const head = Math.max(4, Math.floor((maxChars - 1) * 0.52));
     const tail = Math.max(4, maxChars - 1 - head);
     return {
-      text: `${raw.slice(0, head)}...${raw.slice(raw.length - tail)}`,
+      text: `${raw.slice(0, head)}…${raw.slice(raw.length - tail)}`,
       truncated: true,
     };
   }
@@ -1276,6 +1276,7 @@ function initCompactorSimulator(deepData, tooltip) {
         class: "chart-point-target",
         "aria-label": `${tool.tool_name}: ${formatInt(tool.call_count)} calls, ${formatPct(tool.pct_exceeding_2kb, 2)} exceeding 2KB`,
       });
+      g.appendChild(svgEl("title", {}, `${tool.tool_name} (${formatInt(tool.call_count)} calls, ${formatPct(tool.pct_exceeding_2kb, 2)} >2KB)`));
 
       g.appendChild(svgEl("text", {
         x: pad.left - 10,
