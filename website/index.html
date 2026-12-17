@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>Agyis Harness 2.0.0-rc4 | Your agents build. You pilot.</title>
-  <meta name="description" content="Deterministic guardrails, independent verification, and clean session handoffs for autonomous coding fleets in Google Antigravity.">
+  <title>Agyis Harness 2.0.0-rc4 | Build at the speed of thought. Stay in the pilot's seat.</title>
+  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat. Deterministic guardrails, independent verification, and clean handoffs for Google Antigravity.">
   <meta property="og:title" content="Agyis Harness 2.0.0-rc4">
-  <meta property="og:description" content="Your agents build. You pilot. Deterministic guardrails, Cockpit Director routing, and live telemetry for Google Antigravity.">
+  <meta property="og:description" content="Build at the speed of thought. Stay in the pilot's seat. Deterministic guardrails, Cockpit Director routing, and live telemetry for Google Antigravity.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/">
   <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
@@ -16,7 +16,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Agyis Harness 2.0.0-rc4">
-  <meta name="twitter:description" content="Your agents build. You pilot. Deterministic guardrails for Google Antigravity.">
+  <meta name="twitter:description" content="Build at the speed of thought. Stay in the pilot's seat. Deterministic guardrails for Google Antigravity.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f2f5fb" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#070c17" media="(prefers-color-scheme: dark)">
@@ -34,7 +34,7 @@
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
-  <header class="site-header">
+  <header class="site-header site-nav--light-hero">
     <nav id="site-nav" class="container nav-inner" aria-label="Primary">
       <a href="./" class="brand-link">
         <img src="./assets/logo.svg" alt="" width="30" height="30">
@@ -53,7 +53,7 @@
       <div class="nav-actions">
         <button type="button" class="theme-toggle" id="theme-toggle">
           <span class="theme-toggle-opt theme-toggle-opt--to-light">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
             <span class="sr-only">Switch to light theme</span>
           </span>
           <span class="theme-toggle-opt theme-toggle-opt--to-dark">
@@ -67,129 +67,172 @@
 
   <main>
     <section id="hero-stage" class="hero-stage depth-stage depth-stage--hero" aria-labelledby="main-content">
-      <picture class="hero-media depth-layer depth-layer--scene" aria-hidden="true">
+      <picture class="hero-media depth-layer depth-layer--scene polarity-dark" aria-hidden="true">
         <source srcset="./assets/art/hero-v2-orbital.webp" type="image/webp">
         <img src="./assets/art/hero-v2-orbital.jpg" alt="" width="1344" height="756" fetchpriority="high">
       </picture>
+      <img class="hero-media depth-layer depth-layer--scene polarity-light" src="./assets/art/hero-v2-orbital-light.webp" alt="" width="1344" height="756" fetchpriority="high" aria-hidden="true">
       <div class="hero-atmosphere" aria-hidden="true"></div>
       <div class="depth-watermark" aria-hidden="true">AGYIS</div>
-      <img class="depth-layer depth-layer--mid depth-layer--plinth" src="./assets/art/hero-v2-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--mid depth-layer--plinth polarity-dark" src="./assets/art/hero-v2-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--mid depth-layer--plinth polarity-light" src="./assets/art/hero-v2-mid-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
 
       <div class="hero-shell">
         <div class="hero-content">
-          <h1 id="main-content" tabindex="-1">Your agents build. You pilot.</h1>
-          <p class="hero-summary">Deterministic guardrails, independent verification, and clean session handoffs for coding fleets in Google Antigravity.</p>
+          <h1 id="main-content" tabindex="-1">Build at the speed of thought. <span class="hero-h1-sub">Stay in the pilot's seat.</span></h1>
+          <p class="hero-summary">Deterministic guardrails, independent verification, and clean handoffs for Google Antigravity.</p>
           <div class="hero-actions">
             <a href="#quickstart" class="btn-primary">Install in 30s</a>
           </div>
         </div>
 
         <div class="session-stage-wrap">
-          <div id="session-stage" class="session-stage" data-mode="plain" tabindex="0" aria-label="Interactive Agyis session choreography">
-            <div class="session-stage-bar">
-              <div class="segmented segmented--dark segmented--compact" data-stage-mode role="group" aria-label="Session view mode">
-                <span class="segmented-indicator" aria-hidden="true"></span>
-                <button type="button" class="segmented-opt" data-mode-val="plain" aria-pressed="true">Plain</button>
-                <button type="button" class="segmented-opt" data-mode-val="wire" aria-pressed="false">Wire</button>
-              </div>
-              <span class="session-stage-meta view-wire" hidden>/c/9bbbcf1e · ctx 18k/512k (3.5%)</span>
-              <button type="button" class="stage-play-btn" id="stage-play-btn" aria-pressed="false" aria-label="Pause session playback">
-                <svg class="icon-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
-                <svg class="icon-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
-                <span data-play-label>Pause</span>
-              </button>
-            </div>
-
-            <div class="session-stage-viewport">
-              <div class="beat-panel" data-beat="0" id="beat-panel-0" role="tabpanel" aria-labelledby="beat-tab-0">
-                <div class="beat-prompt-card">
-                  <p class="beat-prompt-quote view-plain">"Add Stripe webhook verification and upgrade-safe checkout tests."</p>
-                  <p class="beat-wire-line view-wire" hidden>root /c/9bbbcf1e · ctx 18k/512k (3.5%) · route: auto</p>
-                  <p class="beat-prompt-sub view-wire" hidden>role: planner -&gt; classify scope and risk</p>
+          <div id="session-stage" class="session-stage" data-mode="plain" tabindex="0" aria-label="Interactive Agyis session cinema stage">
+            <div class="cinema-aperture">
+              <div class="cinema-plates" aria-hidden="true">
+                <div class="cinema-beat-plate is-active" data-beat-plate="0">
+                  <img src="./assets/art/hero-beat-1-dark.webp" alt="" width="1344" height="756">
+                </div>
+                <div class="cinema-beat-plate" data-beat-plate="1">
+                  <img src="./assets/art/hero-beat-2-dark.webp" alt="" width="1344" height="756">
+                </div>
+                <div class="cinema-beat-plate" data-beat-plate="2">
+                  <img src="./assets/art/hero-beat-3-dark.webp" alt="" width="1344" height="756">
+                </div>
+                <div class="cinema-beat-plate" data-beat-plate="3">
+                  <img src="./assets/art/hero-beat-4-dark.webp" alt="" width="1344" height="756">
+                </div>
+                <div class="cinema-beat-plate" data-beat-plate="4">
+                  <img src="./assets/art/hero-beat-5-dark.webp" alt="" width="1344" height="756">
                 </div>
               </div>
 
-              <div class="beat-panel beat-cockpit" data-beat="1" id="beat-panel-1" role="tabpanel" aria-labelledby="beat-tab-1" hidden>
-                <svg class="cockpit-lens-svg" viewBox="0 0 760 190" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="lens-grad" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#1b4dff"/>
-                      <stop offset="100%" stop-color="#26d0ce"/>
-                    </linearGradient>
-                  </defs>
-                  <polygon points="105,36 156,65 156,125 105,154 54,125 54,65" fill="rgba(16,28,51,0.9)" stroke="url(#lens-grad)" stroke-width="3"/>
-                  <polygon points="105,54 140,74 140,116 105,136 70,116 70,74" fill="none" stroke="rgba(38,208,206,0.45)" stroke-width="1.5"/>
-                  <circle cx="105" cy="95" r="8" fill="#26d0ce"/>
-                  <path class="cockpit-spline" style="--i:0" d="M156,74 C290,74 360,28 690,28"/>
-                  <path class="cockpit-spline" style="--i:1" d="M156,88 C300,88 370,72 690,72"/>
-                  <path class="cockpit-spline" style="--i:2" d="M156,102 C300,102 370,118 690,118"/>
-                  <path class="cockpit-spline" style="--i:3" d="M156,116 C290,116 360,162 690,162"/>
-                  <circle cx="690" cy="28" r="6" fill="#6390ff"/>
-                  <circle cx="690" cy="72" r="6" fill="#f59e0b"/>
-                  <circle cx="690" cy="118" r="6" fill="#26d0ce"/>
-                  <circle cx="690" cy="162" r="6" fill="#2ad089"/>
+              <canvas id="hero-optics-canvas" class="cinema-canvas" aria-hidden="true"></canvas>
+
+              <div class="cinema-wire-reticle" aria-hidden="true">
+                <svg viewBox="0 0 1200 500" preserveAspectRatio="none">
+                  <g fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.55">
+                    <path d="M20,44 L20,20 L44,20"/>
+                    <path d="M1156,20 L1180,20 L1180,44"/>
+                    <path d="M20,400 L20,424 L44,424"/>
+                    <path d="M1156,424 L1180,424 L1180,400"/>
+                  </g>
+                  <g stroke="currentColor" stroke-width="0.75" opacity="0.24" stroke-dasharray="4 8">
+                    <line x1="600" y1="24" x2="600" y2="420"/>
+                    <line x1="24" y1="220" x2="1176" y2="220"/>
+                  </g>
+                  <g stroke="currentColor" stroke-width="1" opacity="0.4">
+                    <line x1="200" y1="20" x2="200" y2="28"/>
+                    <line x1="400" y1="20" x2="400" y2="28"/>
+                    <line x1="800" y1="20" x2="800" y2="28"/>
+                    <line x1="1000" y1="20" x2="1000" y2="28"/>
+                    <line x1="20" y1="120" x2="28" y2="120"/>
+                    <line x1="20" y1="320" x2="28" y2="320"/>
+                    <line x1="1172" y1="120" x2="1180" y2="120"/>
+                    <line x1="1172" y1="320" x2="1180" y2="320"/>
+                  </g>
                 </svg>
-                <p class="beat-caption view-plain">Route B fans out across four isolated specialist lanes.</p>
-                <p class="beat-wire-line view-wire" hidden>route: B · ladder · lanes: builder, reviewer, custodian, auditor</p>
+                <span class="cinema-wire-corner" id="wire-hud-readout">/c/9bbbcf1e · ctx 18k/512k (3.5%)</span>
               </div>
 
-              <div class="beat-panel" data-beat="2" id="beat-panel-2" role="tabpanel" aria-labelledby="beat-tab-2" hidden>
-                <div class="fleet-rail">
-                  <span class="fleet-rail-line" aria-hidden="true"></span>
-                  <span class="fleet-packet" aria-hidden="true"></span>
-                  <div class="fleet-lane">
-                    <span class="fleet-lane-head">Builder</span>
-                    <span class="fleet-lane-role">edits and tests</span>
-                  </div>
-                  <div class="fleet-lane fleet-lane--ro">
-                    <span class="fleet-lane-head">
-                      <span>Reviewer</span>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-label="Read-only lock"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-                    </span>
-                    <span class="fleet-lane-role">read-only lock</span>
-                  </div>
-                  <div class="fleet-lane">
-                    <span class="fleet-lane-head">Custodian</span>
-                    <span class="fleet-lane-role">atomic commit</span>
-                  </div>
-                  <div class="fleet-lane">
-                    <span class="fleet-lane-head">Auditor</span>
-                    <span class="fleet-lane-role">Gate 2 certify</span>
-                  </div>
-                </div>
-                <p class="fleet-constraint" id="fleet-constraint" hidden></p>
-                <p class="beat-wire-line view-wire" hidden>[AGYIS-ROLE: builder] -&gt; [reviewer:ro] -&gt; [custodian] -&gt; [auditor]</p>
-              </div>
+              <div class="cinema-vignette" aria-hidden="true"></div>
 
-              <div class="beat-panel beat-guardrail" data-beat="3" id="beat-panel-3" role="tabpanel" aria-labelledby="beat-tab-3" hidden>
-                <div class="segmented segmented--dark segmented--compact" data-intercepts role="group" aria-label="Real guardrail intercepts">
+              <div class="cinema-top-hud">
+                <div class="segmented segmented--cinema segmented--compact" data-stage-mode role="group" aria-label="Session view mode">
                   <span class="segmented-indicator" aria-hidden="true"></span>
-                  <button type="button" class="segmented-opt" data-intercept="payment" aria-pressed="true">Payment Bug</button>
-                  <button type="button" class="segmented-opt" data-intercept="fake" aria-pressed="false">Fake Test</button>
-                  <button type="button" class="segmented-opt" data-intercept="loop" aria-pressed="false">Loop Trap</button>
+                  <button type="button" class="segmented-opt" data-mode-val="plain" aria-pressed="true">Plain</button>
+                  <button type="button" class="segmented-opt" data-mode-val="wire" aria-pressed="false">Wire</button>
                 </div>
-                <div class="aegis-barrier-track" id="aegis-barrier-track">
-                  <div class="guardrail-side">
-                    <span class="guardrail-tag guardrail-tag--block">Intercepted</span>
-                    <p class="guardrail-text" id="guardrail-blocked">Blocked unverified webhook replay before merge.</p>
-                  </div>
-                  <span class="aegis-barrier-blade" aria-hidden="true"></span>
-                  <div class="guardrail-side">
-                    <span class="guardrail-tag guardrail-tag--pass">Patched</span>
-                    <p class="guardrail-text" id="guardrail-patched">Signature check enforced. 20/20 mutants killed.</p>
-                  </div>
-                </div>
-                <p class="beat-wire-line view-wire" id="guardrail-wire" hidden>PreCommit · reject · replay-check missing -&gt; 20/20 mutants killed</p>
+                <button type="button" class="stage-play-btn" id="stage-play-btn" aria-pressed="false" aria-label="Pause session playback">
+                  <svg class="icon-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                  <svg class="icon-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+                  <span data-play-label>Pause</span>
+                </button>
               </div>
 
-              <div class="beat-panel beat-steer" data-beat="4" id="beat-panel-4" role="tabpanel" aria-labelledby="beat-tab-4" hidden>
-                <p class="steer-status" id="steer-status">Ready for your decision.</p>
-                <div class="steer-actions">
-                  <button type="button" class="steer-btn steer-btn--approve" id="steer-approve">Approve &amp; Ship</button>
-                  <button type="button" class="steer-btn steer-btn--pause" id="steer-pause" aria-pressed="false">Pause</button>
-                  <button type="button" class="steer-btn" id="steer-inject">Steer</button>
+              <div class="cinema-caption-band">
+                <div class="crossfade-stack crossfade-stack--center" id="cinema-caption-stack">
+                  <div class="crossfade-pane cinema-beat-row is-active" data-beat="0" id="beat-panel-0" role="tabpanel" aria-labelledby="beat-tab-0">
+                    <div class="crossfade-stack crossfade-stack--center">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active">
+                        <p class="cinema-caption-title">"Add Stripe webhook verification and upgrade-safe checkout tests."</p>
+                        <p class="cinema-caption-sub">Scoped request enters the planner prism.</p>
+                      </div>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" inert aria-hidden="true">
+                        <p class="cinema-wire-text">root /c/9bbbcf1e · ctx 18k/512k (3.5%) · route: auto</p>
+                        <p class="cinema-caption-sub">role: planner -&gt; classify scope and risk</p>
+                      </div>
+                    </div>
+                    <div class="cinema-caption-controls" aria-hidden="true"></div>
+                  </div>
+
+                  <div class="crossfade-pane cinema-beat-row" data-beat="1" id="beat-panel-1" role="tabpanel" aria-labelledby="beat-tab-1" inert aria-hidden="true">
+                    <div class="crossfade-stack crossfade-stack--center">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active">
+                        <p class="cinema-caption-title">Route B splits work across four isolated lanes.</p>
+                        <p class="cinema-caption-sub">Cockpit Director assigns strict write boundaries.</p>
+                      </div>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" inert aria-hidden="true">
+                        <p class="cinema-wire-text">route: B · ladder · lanes: builder, reviewer, custodian, auditor</p>
+                        <p class="cinema-caption-sub">cockpit-director -&gt; dispatch 4 pinned playbooks</p>
+                      </div>
+                    </div>
+                    <div class="cinema-caption-controls" aria-hidden="true"></div>
+                  </div>
+
+                  <div class="crossfade-pane cinema-beat-row" data-beat="2" id="beat-panel-2" role="tabpanel" aria-labelledby="beat-tab-2" inert aria-hidden="true">
+                    <div class="crossfade-stack crossfade-stack--center">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active">
+                        <p class="cinema-caption-title" id="fleet-caption-title">Builder, read-only Reviewer, Custodian, Auditor.</p>
+                        <p class="cinema-caption-sub" id="fleet-constraint">Authors never certify their own edits.</p>
+                      </div>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" inert aria-hidden="true">
+                        <p class="cinema-wire-text">[AGYIS-ROLE: builder] -&gt; [reviewer:ro] -&gt; [custodian] -&gt; [auditor]</p>
+                        <p class="cinema-caption-sub" id="fleet-wire-constraint">fence: Author != Verifier · read-only lock active</p>
+                      </div>
+                    </div>
+                    <div class="cinema-caption-controls" aria-hidden="true"></div>
+                  </div>
+
+                  <div class="crossfade-pane cinema-beat-row" data-beat="3" id="beat-panel-3" role="tabpanel" aria-labelledby="beat-tab-3" inert aria-hidden="true">
+                    <div class="crossfade-stack crossfade-stack--center">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active">
+                        <p class="cinema-caption-title" id="guardrail-blocked">Blocked unverified webhook replay before merge.</p>
+                        <p class="cinema-caption-sub" id="guardrail-patched">Signature check enforced. 20/20 mutants killed.</p>
+                      </div>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" inert aria-hidden="true">
+                        <p class="cinema-wire-text" id="guardrail-wire">PreCommit · reject · replay-check missing -&gt; 20/20 killed</p>
+                        <p class="cinema-caption-sub">aegis barrier deflected anomaly at gate</p>
+                      </div>
+                    </div>
+                    <div class="cinema-caption-controls">
+                      <div class="segmented segmented--dark segmented--compact" data-intercepts role="group" aria-label="Real guardrail intercepts">
+                        <span class="segmented-indicator" aria-hidden="true"></span>
+                        <button type="button" class="segmented-opt" data-intercept="payment" aria-pressed="true">Payment Bug</button>
+                        <button type="button" class="segmented-opt" data-intercept="fake" aria-pressed="false">Fake Test</button>
+                        <button type="button" class="segmented-opt" data-intercept="loop" aria-pressed="false">Loop Trap</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="crossfade-pane cinema-beat-row" data-beat="4" id="beat-panel-4" role="tabpanel" aria-labelledby="beat-tab-4" inert aria-hidden="true">
+                    <div class="crossfade-stack crossfade-stack--center">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active">
+                        <p class="cinema-caption-title" id="steer-status">Ready for your decision.</p>
+                        <p class="cinema-caption-sub">Approve, pause in 45 ms, or inject a constraint.</p>
+                      </div>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" inert aria-hidden="true">
+                        <p class="cinema-wire-text" id="steer-wire">gate: ready · commit fcbecb8 · checkpoint 45 ms</p>
+                        <p class="cinema-caption-sub">human-in-command · awaiting operator signal</p>
+                      </div>
+                    </div>
+                    <div class="cinema-caption-controls">
+                      <button type="button" class="steer-btn steer-btn--approve" id="steer-approve">Approve &amp; Ship</button>
+                      <button type="button" class="steer-btn steer-btn--pause" id="steer-pause" aria-pressed="false">Pause</button>
+                      <button type="button" class="steer-btn" id="steer-inject">Steer</button>
+                    </div>
+                  </div>
                 </div>
-                <p class="beat-wire-line view-wire" id="steer-wire" hidden>gate: ready · commit fcbecb8 · checkpoint 45 ms</p>
               </div>
             </div>
 
@@ -204,90 +247,103 @@
         </div>
       </div>
 
-      <img class="depth-layer depth-layer--near" src="./assets/art/hero-v2-near.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--near polarity-dark" src="./assets/art/hero-v2-near.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--near polarity-light" src="./assets/art/hero-v2-near-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
     </section>
 
-    <section id="quickstart" class="site-band" aria-labelledby="quickstart-heading">
-      <div class="container quickstart-dock reveal-up" id="install">
-        <div class="quickstart-dock-head">
-          <h2 id="quickstart-heading">Install in 30 seconds</h2>
-          <p class="quickstart-meta">
-            <span>Python 3.12+ · zero dependencies · Apache-2.0 · <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4" target="_blank" rel="noopener noreferrer">v2.0.0-rc4</a></span>
-          </p>
-        </div>
-        <div class="quickstart-inline terminal-block">
-          <pre class="terminal-code"><code>uv tool install git+https://github.com/kuasha420/agyis-harness.git
+    <section id="quickstart" class="quickstart-ribbon-band" aria-labelledby="quickstart-heading">
+      <div class="container">
+        <div class="quickstart-ribbon" id="install">
+          <div class="quickstart-ribbon-main">
+            <pre class="quickstart-ribbon-code"><code>uv tool install git+https://github.com/kuasha420/agyis-harness.git
 agyis install --global --wheel --all-surfaces
 agyis onboard . --verify</code></pre>
-          <button
-            type="button"
-            class="copy-btn copy-btn-morph"
-            data-copy="uv tool install git+https://github.com/kuasha420/agyis-harness.git&#10;agyis install --global --wheel --all-surfaces&#10;agyis onboard . --verify"
-            aria-label="Copy install commands"
-          >
-            <span class="copy-icon-wrap" aria-hidden="true">
-              <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-              <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-            </span>
-            <span data-copy-status>Copy</span>
-          </button>
+            <button
+              type="button"
+              class="copy-btn copy-btn-morph"
+              data-copy="uv tool install git+https://github.com/kuasha420/agyis-harness.git&#10;agyis install --global --wheel --all-surfaces&#10;agyis onboard . --verify"
+              aria-label="Copy install commands"
+            >
+              <span class="copy-icon-wrap" aria-hidden="true">
+                <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              </span>
+              <span data-copy-status>Copy</span>
+            </button>
+          </div>
+          <div class="quickstart-ribbon-foot">
+            <h2 id="quickstart-heading" class="sr-only">Quickstart installation</h2>
+            <span>Python 3.12+ · zero dependencies · Apache-2.0 · <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4" target="_blank" rel="noopener noreferrer">v2.0.0-rc4</a></span>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="cockpit" class="site-band site-band--tint" aria-labelledby="cockpit-heading">
-      <div class="container">
-        <div class="band-head-row reveal-up">
-          <div class="band-head-copy">
-            <h2 id="cockpit-heading">Steer fleets like Air Traffic Control</h2>
-            <p>The Cockpit Director routes execution across nine roles while you decide.</p>
-          </div>
+    <section id="cockpit" class="cockpit-portal depth-stage" aria-labelledby="cockpit-heading">
+      <picture class="depth-layer depth-layer--scene polarity-dark" aria-hidden="true">
+        <source srcset="./assets/art/art-cockpit-director.webp" type="image/webp">
+        <img src="./assets/art/art-cockpit-director.jpg" alt="" width="1344" height="756">
+      </picture>
+      <img class="depth-layer depth-layer--scene polarity-light" src="./assets/art/art-cockpit-director-light.webp" alt="" width="1344" height="756" aria-hidden="true">
+      <img class="depth-layer depth-layer--mid polarity-dark" src="./assets/art/art-cockpit-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--mid polarity-light" src="./assets/art/art-cockpit-mid-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--near polarity-dark" src="./assets/art/art-cockpit-near.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--near polarity-light" src="./assets/art/art-cockpit-near-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <div class="cockpit-pulse-ring" aria-hidden="true"></div>
+      <div class="depth-scrim" aria-hidden="true"></div>
+
+      <div class="container cockpit-portal-inner depth-content">
+        <div class="cockpit-pocket reveal-up">
+          <h2 id="cockpit-heading">Steer fleets like Air Traffic Control</h2>
+          <p>The Cockpit Director routes execution across nine roles while you decide.</p>
           <a href="./cognitive/" class="text-link">Pilot's Seat</a>
         </div>
 
-        <figure class="depth-stage depth-stage--wide depth-stage--framed reveal-up" style="--stagger: 1">
-          <picture class="depth-layer depth-layer--scene">
-            <source srcset="./assets/art/art-cockpit-director.webp" type="image/webp">
-            <img src="./assets/art/art-cockpit-director.jpg" alt="Dark glass control tower deck overlooking cobalt and cyan optical flight corridors" width="1344" height="756">
-          </picture>
-          <img class="depth-layer depth-layer--mid" src="./assets/art/art-cockpit-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
-          <img class="depth-layer depth-layer--near" src="./assets/art/art-cockpit-near.svg" alt="" width="3840" height="2160" aria-hidden="true">
-        </figure>
-
-        <div class="cockpit-strip reveal-up" style="--stagger: 2" data-tabs="cockpit-strip">
-          <div class="segmented" focusgroup="tablist nomemory" role="tablist" aria-label="Cockpit continuity controls">
-            <span class="segmented-indicator" aria-hidden="true"></span>
-            <button type="button" class="segmented-opt" role="tab" id="ck-tab-cp" aria-selected="true" focusgroupstart>45 ms checkpoints</button>
-            <button type="button" class="segmented-opt" role="tab" id="ck-tab-pause" aria-selected="false">Overnight /pause</button>
-            <button type="button" class="segmented-opt" role="tab" id="ck-tab-cross" aria-selected="false">Clean /crosstalk</button>
+        <div class="cockpit-vdock reveal-up" style="--stagger: 1" data-tabs="cockpit-strip">
+          <div class="cockpit-vdock-list" focusgroup="tablist nomemory" role="tablist" aria-orientation="vertical" aria-label="Cockpit continuity controls">
+            <button type="button" class="cockpit-vdock-btn" role="tab" id="ck-tab-cp" aria-selected="true" focusgroupstart>45 ms checkpoints</button>
+            <button type="button" class="cockpit-vdock-btn" role="tab" id="ck-tab-pause" aria-selected="false">Overnight /pause</button>
+            <button type="button" class="cockpit-vdock-btn" role="tab" id="ck-tab-cross" aria-selected="false">Clean /crosstalk</button>
           </div>
-          <div>
-            <div class="cockpit-strip-detail" role="tabpanel" aria-labelledby="ck-tab-cp">Persist delegates and wake state before compacting.</div>
-            <div class="cockpit-strip-detail" role="tabpanel" aria-labelledby="ck-tab-pause" hidden="until-found">Suspend fleets safely overnight and reattach cleanly with working trees intact.</div>
-            <div class="cockpit-strip-detail" role="tabpanel" aria-labelledby="ck-tab-cross" hidden="until-found">Pass sanitized batons across fresh threads with strict author-verifier separation.</div>
+          <div class="cockpit-vdock-detail">
+            <div class="crossfade-stack crossfade-stack--center">
+              <div class="crossfade-pane is-active" role="tabpanel" aria-labelledby="ck-tab-cp">Persist delegates and wake state before compacting.</div>
+              <div class="crossfade-pane" role="tabpanel" aria-labelledby="ck-tab-pause" inert aria-hidden="true">Suspend fleets overnight and reattach with working trees intact.</div>
+              <div class="crossfade-pane" role="tabpanel" aria-labelledby="ck-tab-cross" inert aria-hidden="true">Pass sanitized batons across threads with author-verifier separation.</div>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="guardrails" class="site-band" aria-labelledby="guardrails-heading">
-      <div class="container">
-        <div class="band-head-row reveal-up">
-          <div class="band-head-copy">
-            <h2 id="guardrails-heading">Stop mistakes before they land</h2>
-            <p><span data-metric="hooks_count">7</span> Python hooks inspect calls, outputs, and stops.</p>
+    <section id="guardrails" class="guardrails-band" aria-labelledby="guardrails-heading">
+      <div class="container guardrails-split workbench-scope" data-tabs="guardrails-workbench" id="guardrails-workbench-root">
+        <div class="guardrails-rail-col reveal-up">
+          <h2 id="guardrails-heading">Stop mistakes before they land</h2>
+          <p><span data-metric="hooks_count">7</span> Python hooks inspect calls, outputs, and stops.</p>
+          <div class="guardrails-vrail" focusgroup="tablist nomemory" role="tablist" aria-orientation="vertical" aria-label="Runtime hook simulations">
+            <button type="button" class="vrail-tab" role="tab" id="wb-tab-loop" aria-selected="true" focusgroupstart>
+              <span class="vrail-tab-title"><span class="vrail-shield-dot" aria-hidden="true"></span>Anti-Loop</span>
+              <span class="vrail-tab-hook">PreToolUse</span>
+            </button>
+            <button type="button" class="vrail-tab" role="tab" id="wb-tab-compactor" aria-selected="false">
+              <span class="vrail-tab-title"><span class="vrail-shield-dot" aria-hidden="true"></span>Compactor</span>
+              <span class="vrail-tab-hook">PostToolUse</span>
+            </button>
+            <button type="button" class="vrail-tab" role="tab" id="wb-tab-safety" aria-selected="false">
+              <span class="vrail-tab-title"><span class="vrail-shield-dot" aria-hidden="true"></span>Safety</span>
+              <span class="vrail-tab-hook">PreToolUse</span>
+            </button>
+            <button type="button" class="vrail-tab" role="tab" id="wb-tab-fence" aria-selected="false">
+              <span class="vrail-tab-title"><span class="vrail-shield-dot" aria-hidden="true"></span>Stop Fence</span>
+              <span class="vrail-tab-hook">Stop</span>
+            </button>
           </div>
         </div>
 
-        <div class="workbench reveal-up" style="--stagger: 1" data-tabs="guardrails-workbench" id="guardrails-workbench">
+        <div class="workbench guardrails-console reveal-up" style="--stagger: 1" id="guardrails-workbench">
           <div class="workbench-head">
-            <div class="segmented" focusgroup="tablist nomemory" role="tablist" aria-label="Runtime hook simulations">
-              <span class="segmented-indicator" aria-hidden="true"></span>
-              <button type="button" class="segmented-opt" role="tab" id="wb-tab-loop" aria-selected="true" focusgroupstart>Anti-Loop</button>
-              <button type="button" class="segmented-opt" role="tab" id="wb-tab-compactor" aria-selected="false">Compactor</button>
-              <button type="button" class="segmented-opt" role="tab" id="wb-tab-safety" aria-selected="false">Safety</button>
-              <button type="button" class="segmented-opt" role="tab" id="wb-tab-fence" aria-selected="false">Stop Fence</button>
-            </div>
+            <span class="workbench-status" id="wb-status" data-state="pass">Ready</span>
             <button type="button" class="sim-btn" id="wb-run-sim">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
               <span>Run simulation</span>
@@ -304,13 +360,13 @@ agyis onboard . --verify</code></pre>
 [call 2] read_file("compactor.py", 1, 200) -&gt; allowed
 [call 3] read_file("compactor.py", 1, 200) -&gt; allowed
 [call 4] read_file("compactor.py", 1, 200) -&gt; context burned
-frequency_window = 15 | max_repeats = 3 | poll_limit = 2 | status = stalled</code></pre>
+frequency_window = 15 | max_repeats = 3 | status = stalled</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
                   <h3 class="trace-label trace-label-pass">After</h3>
                   <pre class="trace-code"><code>{
   "decision": "deny",
-  "reason": "[AGYIS ANTI-LOOP] Blocked 4th identical read_file execution (limit 3) during PreToolUse. Pivot strategy or read a targeted line slice instead of repeating identical parameters."
+  "reason": "[AGYIS ANTI-LOOP] Blocked 4th identical read_file execution (limit 3) during PreToolUse. Pivot strategy."
 }</code></pre>
                 </div>
               </div>
@@ -369,161 +425,173 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
       </div>
     </section>
 
-    <section id="proof" class="site-band site-band--tint" aria-labelledby="proof-heading">
-      <div class="container">
-        <div class="band-head-row reveal-up">
-          <div class="band-head-copy">
-            <h2 id="proof-heading">Proven on real codebases</h2>
-            <p><span data-metric="total_sessions">4,815</span> sessions, <span data-metric="protobuf_total_tokens_b">11.89B</span> tokens, two full rehabilitations.</p>
+    <section id="proof" class="proof-stage-band" aria-labelledby="proof-heading">
+      <div data-tabs="proof-cases">
+        <div class="proof-centered-head reveal-up">
+          <h2 id="proof-heading">Proven on real codebases</h2>
+          <p><span data-metric="total_sessions">4,815</span> sessions, <span data-metric="protobuf_total_tokens_b">11.89B</span> tokens, two rehabilitations.</p>
+          <div class="segmented" focusgroup="tablist nomemory" role="tablist" aria-label="Rehabilitation case studies">
+            <span class="segmented-indicator" aria-hidden="true"></span>
+            <button type="button" class="segmented-opt" role="tab" id="proof-tab-self" aria-selected="true" focusgroupstart>Self-rehab · Python · 7.5 days</button>
+            <button type="button" class="segmented-opt" role="tab" id="proof-tab-prod" aria-selected="false">Production rescue · Next.js · 35 hours</button>
           </div>
         </div>
 
-        <figure class="rehab-wipe depth-stage depth-stage--wide depth-stage--framed reveal-up" style="--stagger: 1" id="rehab-wipe">
-          <img class="depth-layer depth-layer--before" src="./assets/art/art-rehab-chaos.webp" alt="Fractured amber shards before codebase rehabilitation" width="1344" height="756">
-          <picture class="depth-layer depth-layer--after">
-            <source srcset="./assets/art/art-rehab-prism.webp" type="image/webp">
-            <img src="./assets/art/art-rehab-prism.jpg" alt="Aligned cyan optical beams after codebase rehabilitation" width="1344" height="756">
-          </picture>
-          <img class="depth-layer depth-layer--spine" src="./assets/art/art-rehab-spine.svg" alt="" width="1200" height="2160" aria-hidden="true">
-          <button type="button" class="rehab-wipe-handle" id="rehab-wipe-handle" role="slider" aria-label="Compare before and after rehabilitation" aria-valuemin="12" aria-valuemax="88" aria-valuenow="52">
-            <span class="rehab-wipe-grip" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 3 12 9 6"/><polyline points="15 6 21 12 15 18"/></svg>
-            </span>
-          </button>
-        </figure>
-
-        <div data-tabs="proof-cases" class="reveal-up" style="--stagger: 2">
-          <div class="proof-controls">
-            <div class="segmented" focusgroup="tablist nomemory" role="tablist" aria-label="Rehabilitation case studies">
-              <span class="segmented-indicator" aria-hidden="true"></span>
-              <button type="button" class="segmented-opt" role="tab" id="proof-tab-self" aria-selected="true" focusgroupstart>Self-rehab · Python · 7.5 days</button>
-              <button type="button" class="segmented-opt" role="tab" id="proof-tab-prod" aria-selected="false">Production rescue · Next.js · 35 hours</button>
-            </div>
-          </div>
-
-          <div class="proof-panel" role="tabpanel" aria-labelledby="proof-tab-self">
-            <div class="metric-hairline">
-              <div class="metric-cell">
-                <span class="proof-figure-lg" data-count-from="86" data-count-to="0" data-count-prefix="86 to ">86 to 0</span>
-                <span class="metric-label">God-functions</span>
-              </div>
-              <div class="metric-cell">
-                <span class="proof-figure-lg" data-count-from="93" data-count-to="0" data-count-prefix="93 to ">93 to 0</span>
-                <span class="metric-label">Synthetic warnings</span>
-              </div>
-              <div class="metric-cell">
-                <span class="proof-figure-lg" data-count-from="86.88" data-count-to="94.57" data-count-decimals="2" data-count-suffix="%">94.57%</span>
-                <span class="metric-label">Cache hit rate</span>
-              </div>
-              <div class="metric-cell">
-                <span class="proof-figure-lg" data-metric="aff_score">100.0/100</span>
-                <span class="metric-label">Fitness score</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="proof-panel" role="tabpanel" aria-labelledby="proof-tab-prod" hidden="until-found">
-            <div class="metric-hairline">
-              <div class="metric-cell">
-                <span class="proof-figure-lg" data-count-from="0" data-count-to="43" data-count-prefix="0% to " data-count-suffix="%">0% to 43%</span>
-                <span class="metric-label">Test-to-prod ratio</span>
-              </div>
-              <div class="metric-cell">
-                <span class="proof-figure-lg" data-count-from="0" data-count-to="376">376</span>
-                <span class="metric-label">Steps per turn</span>
-              </div>
-              <div class="metric-cell">
-                <span class="proof-figure-lg" data-count-from="0" data-count-to="72" data-count-suffix="%">72%</span>
-                <span class="metric-label">Fewer interventions</span>
-              </div>
-              <div class="metric-cell">
-                <span class="proof-figure-lg" data-count-from="0" data-count-to="6">6</span>
-                <span class="metric-label">Payment flaws caught</span>
-              </div>
-            </div>
-          </div>
+        <div class="rehab-wipe-frame scroll-scale-in">
+          <figure class="rehab-wipe depth-stage" id="rehab-wipe">
+            <img class="depth-layer depth-layer--before" src="./assets/art/art-rehab-chaos.webp" alt="Fractured amber shards before codebase rehabilitation" width="1344" height="756">
+            <picture class="depth-layer depth-layer--after">
+              <source srcset="./assets/art/art-rehab-prism.webp" type="image/webp">
+              <img src="./assets/art/art-rehab-prism.jpg" alt="Aligned cyan optical beams after codebase rehabilitation" width="1344" height="756">
+            </picture>
+            <img class="depth-layer depth-layer--spine" src="./assets/art/art-rehab-spine.svg" alt="" width="1200" height="2160" aria-hidden="true">
+            <button type="button" class="rehab-wipe-handle" id="rehab-wipe-handle" role="slider" aria-label="Compare before and after rehabilitation" aria-valuemin="12" aria-valuemax="88" aria-valuenow="52">
+              <span class="rehab-wipe-grip" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 3 12 9 6"/><polyline points="15 6 21 12 15 18"/></svg>
+              </span>
+            </button>
+          </figure>
         </div>
 
-        <div class="proof-footer-bar">
-          <p class="proof-ledger-line">Verified locally by <strong>3,061 hermetic tests</strong> across 176 modules and 100.0/100 architectural fitness.</p>
-          <a href="./telemetry/" class="text-link">Telemetry proof</a>
+        <div class="proof-metrics-wrap">
+          <div class="crossfade-stack">
+            <div class="crossfade-pane is-active" role="tabpanel" aria-labelledby="proof-tab-self">
+              <div class="metric-hairline">
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="86" data-count-to="0" data-count-prefix="86&rarr;">86&rarr;0</span>
+                  <span class="metric-label">God-functions</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="93" data-count-to="0" data-count-prefix="93&rarr;">93&rarr;0</span>
+                  <span class="metric-label">Synthetic warnings</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="86.88" data-count-to="94.57" data-count-decimals="2" data-count-suffix="%">94.57%</span>
+                  <span class="metric-label">Cache hit rate</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-metric="aff_score_short">100.0</span>
+                  <span class="metric-label">Fitness score (of 100)</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="crossfade-pane" role="tabpanel" aria-labelledby="proof-tab-prod" inert aria-hidden="true">
+              <div class="metric-hairline">
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="0" data-count-to="43" data-count-prefix="0&rarr;" data-count-suffix="%">0&rarr;43%</span>
+                  <span class="metric-label">Test-to-prod ratio</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="0" data-count-to="376">376</span>
+                  <span class="metric-label">Steps per turn</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="0" data-count-to="72" data-count-suffix="%">72%</span>
+                  <span class="metric-label">Fewer interventions</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="0" data-count-to="6">6</span>
+                  <span class="metric-label">Payment flaws caught</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="proof-footer-bar">
+            <p class="proof-ledger-line">Verified locally by <strong>3,061 hermetic tests</strong> across 176 modules.</p>
+            <a href="./telemetry/" class="text-link">Telemetry proof</a>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="optics" class="site-band" aria-labelledby="optics-heading">
-      <div class="container">
-        <div class="band-head-row reveal-up">
-          <div class="band-head-copy">
-            <h2 id="optics-heading">Inspect every token and binary</h2>
-            <p>Track context pressure and isolate untrusted binaries.</p>
-          </div>
-          <a href="./hud-re/" class="text-link">HUD and RE</a>
-        </div>
-
-        <figure class="depth-stage depth-stage--wide depth-stage--framed reveal-up" style="--stagger: 1">
-          <picture class="depth-layer depth-layer--scene">
+    <section id="optics" class="optics-bleed-band" aria-labelledby="optics-heading">
+      <div class="optics-bleed-grid">
+        <figure class="optics-bleed-stage depth-stage" id="optics-stage">
+          <picture class="depth-layer depth-layer--scene polarity-dark">
             <source srcset="./assets/art/art-trajectory-optics.webp" type="image/webp">
-            <img src="./assets/art/art-trajectory-optics.jpg" alt="Dark slate optical bench supporting translucent glass token allocation bars" width="1344" height="756">
+            <img src="./assets/art/art-trajectory-optics.jpg" alt="Optical bench supporting translucent glass token allocation bars" width="1344" height="756">
           </picture>
-          <img class="depth-layer depth-layer--mid" src="./assets/art/art-trajectory-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
+          <img class="depth-layer depth-layer--scene polarity-light" src="./assets/art/art-trajectory-optics-light.webp" alt="" width="1344" height="756" aria-hidden="true">
+          <img class="depth-layer depth-layer--mid polarity-dark" src="./assets/art/art-trajectory-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
+          <img class="depth-layer depth-layer--mid polarity-light" src="./assets/art/art-trajectory-mid-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
           <img class="depth-layer depth-layer--beam" src="./assets/art/art-trajectory-beam.svg" alt="" width="1000" height="2160" aria-hidden="true">
         </figure>
 
-        <ul class="optics-callouts reveal-up" style="--stagger: 2">
-          <li>Live 3-row token map inside your editor</li>
-          <li><span data-metric="skills_count">34</span> modular skills and 16 cleanroom commands</li>
-          <li>Channel flags with instant atomic rollbacks</li>
-        </ul>
+        <div class="optics-editorial reveal-up">
+          <h2 id="optics-heading">Inspect every token and binary</h2>
+          <p>Track context pressure and isolate untrusted binaries.</p>
+          <div class="optics-stagger-list" id="optics-callouts">
+            <button type="button" class="optics-stagger-item is-active" style="--indent: 0rem" data-beam-pos="38%">
+              <span class="optics-stagger-title">Trajectory Debug View</span>
+              <span class="optics-stagger-sub">Live 3-row token map inside your editor.</span>
+            </button>
+            <button type="button" class="optics-stagger-item" style="--indent: 1.25rem" data-beam-pos="60%">
+              <span class="optics-stagger-title"><span data-metric="skills_count">34</span> modular skills</span>
+              <span class="optics-stagger-sub">16 cleanroom commands alongside stack runbooks.</span>
+            </button>
+            <button type="button" class="optics-stagger-item" style="--indent: 2.5rem" data-beam-pos="82%">
+              <span class="optics-stagger-title">Flags and rollbacks</span>
+              <span class="optics-stagger-sub">Channel-gated rollouts with instant recovery.</span>
+            </button>
+          </div>
+          <a href="./hud-re/" class="text-link">HUD and RE</a>
+        </div>
       </div>
     </section>
 
-    <section id="ecosystem" class="site-band site-band--tint" aria-labelledby="ecosystem-heading">
-      <div class="container ecosystem-layout">
-        <div class="band-head-row reveal-up">
-          <div class="band-head-copy">
-            <h2 id="ecosystem-heading">The Agyis ecosystem</h2>
-            <p>Open tools extending guardrails, portable skills, and shared hardware.</p>
-          </div>
-        </div>
+    <section id="ecosystem" class="ecosystem-finale depth-stage" aria-labelledby="ecosystem-heading">
+      <picture class="depth-layer depth-layer--scene polarity-dark" aria-hidden="true">
+        <source srcset="./assets/art/art-ecosystem-constellation.webp" type="image/webp">
+        <img src="./assets/art/art-ecosystem-constellation.jpg" alt="" width="1344" height="756">
+      </picture>
+      <img class="depth-layer depth-layer--scene polarity-light" src="./assets/art/art-ecosystem-constellation-light.webp" alt="" width="1344" height="756" aria-hidden="true">
+      <div class="depth-scrim" aria-hidden="true"></div>
 
-        <div class="constellation-stage depth-stage depth-stage--framed reveal-up" style="--stagger: 1">
-          <picture class="depth-layer depth-layer--scene" aria-hidden="true">
-            <source srcset="./assets/art/art-ecosystem-constellation.webp" type="image/webp">
-            <img src="./assets/art/art-ecosystem-constellation.jpg" alt="" width="1344" height="756">
-          </picture>
+      <div class="container ecosystem-finale-head depth-content reveal-up">
+        <h2 id="ecosystem-heading">The Agyis ecosystem</h2>
+        <p>Open tools extending guardrails, portable skills, and shared hardware.</p>
+      </div>
 
-          <div class="constellation-grid">
-            <a class="constellation-node constellation-node--tl tilt-card" data-tilt="2.5" href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer">
-              <h3>OpenCode Connector</h3>
-              <p>Bidirectional Antigravity and OpenCode bridge over read-only SQLite, [CROSSTALK-V1], and MCP.</p>
-              <span class="ecosystem-repo">agyis-labs/opencode-connector</span>
-            </a>
+      <div class="orbital-ring-wrap depth-content" id="orbital-constellation">
+        <svg class="orbital-svg" viewBox="0 0 1200 560" preserveAspectRatio="none" aria-hidden="true">
+          <ellipse class="orbital-ring-circle" cx="600" cy="280" rx="220" ry="155"/>
+          <ellipse class="orbital-ring-circle" cx="600" cy="280" rx="390" ry="225"/>
+          <path class="orbital-spline" data-orbit-spline="0" d="M600,280 C490,210 380,150 240,120"/>
+          <path class="orbital-spline" data-orbit-spline="1" d="M600,280 C710,210 820,150 960,120"/>
+          <path class="orbital-spline" data-orbit-spline="2" d="M600,280 C490,350 380,410 240,440"/>
+          <path class="orbital-spline" data-orbit-spline="3" d="M600,280 C710,350 820,410 960,440"/>
+        </svg>
 
-            <a class="constellation-node constellation-node--tr tilt-card" data-tilt="2.5" href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer">
-              <h3>OpenCode Zero</h3>
-              <p>$0-first open-weight workspace: 35 providers, 53 model families, automatic 429 failover.</p>
-              <span class="ecosystem-repo">agyis-labs/opencode-zero</span>
-            </a>
+        <a class="orbital-node orbital-node--nw tilt-card" data-tilt="2.5" data-orbit-node="0" href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer">
+          <h3>OpenCode Connector</h3>
+          <p>Bidirectional Antigravity and OpenCode bridge over read-only SQLite, [CROSSTALK-V1], and MCP.</p>
+          <span class="ecosystem-repo">agyis-labs/opencode-connector</span>
+        </a>
 
-            <a class="constellation-core tilt-card" data-tilt="6" href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">
-              <img src="./assets/art/brand-emblem-3d.webp" alt="Agyis seven-sided Orbital Aegis shield emblem" width="256" height="256">
-              <span class="constellation-core-slug">kuasha420/agyis-harness</span>
-            </a>
+        <a class="orbital-node orbital-node--ne tilt-card" data-tilt="2.5" data-orbit-node="1" href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer">
+          <h3>OpenCode Zero</h3>
+          <p>$0-first open-weight workspace: 35 providers, 53 model families, automatic 429 failover.</p>
+          <span class="ecosystem-repo">agyis-labs/opencode-zero</span>
+        </a>
 
-            <a class="constellation-node constellation-node--bl tilt-card" data-tilt="2.5" href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer">
-              <h3>Agyis Skills</h3>
-              <p>Pure-POSIX gatekeepers like do-the-git-thing with rescue refs, built for 75+ coding clients.</p>
-              <span class="ecosystem-repo">agyis-labs/skills</span>
-            </a>
+        <a class="orbital-hub tilt-card" data-tilt="8" href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">
+          <img src="./assets/art/brand-emblem-3d.webp" alt="Agyis seven-sided Orbital Aegis shield emblem" width="256" height="256">
+          <span class="orbital-hub-slug">kuasha420/agyis-harness</span>
+        </a>
 
-            <a class="constellation-node constellation-node--br tilt-card" data-tilt="2.5" href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer">
-              <h3>Knot Mesh</h3>
-              <p>Arch/Wayland spatial KVM and multi-node hardware swarm fabric powered by knot-stripd.</p>
-              <span class="ecosystem-repo">kuasha420/knot-mesh</span>
-            </a>
-          </div>
-        </div>
+        <a class="orbital-node orbital-node--sw tilt-card" data-tilt="2.5" data-orbit-node="2" href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer">
+          <h3>Agyis Skills</h3>
+          <p>Pure-POSIX gatekeepers like do-the-git-thing with rescue refs, built for 75+ coding clients.</p>
+          <span class="ecosystem-repo">agyis-labs/skills</span>
+        </a>
+
+        <a class="orbital-node orbital-node--se tilt-card" data-tilt="2.5" data-orbit-node="3" href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer">
+          <h3>Knot Mesh</h3>
+          <p>Arch/Wayland spatial KVM and multi-node hardware swarm fabric powered by knot-stripd.</p>
+          <span class="ecosystem-repo">kuasha420/knot-mesh</span>
+        </a>
       </div>
     </section>
   </main>

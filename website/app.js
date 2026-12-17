@@ -218,6 +218,22 @@ function hasFocusableDescendant(element) {
   );
 }
 
+/* Zero-CLS single-cell CSS Grid crossfade helper */
+function setCrossfadePane(stackEl, activeEl) {
+  if (!stackEl) return;
+  const panes = Array.from(stackEl.children).filter((el) => el.classList.contains("crossfade-pane"));
+  for (const pane of panes) {
+    const isActive = pane === activeEl;
+    pane.classList.toggle("is-active", isActive);
+    pane.toggleAttribute("inert", !isActive);
+    if (isActive) {
+      pane.removeAttribute("aria-hidden");
+    } else {
+      pane.setAttribute("aria-hidden", "true");
+    }
+  }
+}
+
 /* Sliding active-pill highlight for .segmented controls */
 function syncSegmentedGroup(group) {
   if (!group) return;
@@ -273,12 +289,15 @@ function initTabs(root) {
   }
 
   const tablist = root.querySelector('[role="tablist"]');
-  const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
-  const panels = Array.from(root.querySelectorAll('[role="tabpanel"]'));
+  const tabs = Array.from(tablist ? tablist.querySelectorAll('[role="tab"]') : []);
+  const panels = Array.from(root.querySelectorAll('[role="tabpanel"]')).filter((panel) =>
+    tabs.some((t) => t.id === panel.getAttribute("aria-labelledby"))
+  );
   if (!tablist || tabs.length === 0 || panels.length === 0) return null;
 
   root.dataset.tabsBound = "1";
   const supportsFocusGroup = Object.hasOwn(HTMLElement.prototype, "focusGroup");
+  const isVertical = tablist.getAttribute("aria-orientation") === "vertical";
   let currentIndex = 0;
 
   function panelForTab(tab) {
@@ -300,9 +319,18 @@ function initTabs(root) {
       }
     }
 
+    const usesCrossfade = panels.every((p) => p.classList.contains("crossfade-pane"));
     for (const panel of panels) {
       const isTarget = panel === activePanel;
-      if (isTarget) {
+      if (usesCrossfade) {
+        panel.classList.toggle("is-active", isTarget);
+        panel.toggleAttribute("inert", !isTarget);
+        if (isTarget) {
+          panel.removeAttribute("aria-hidden");
+        } else {
+          panel.setAttribute("aria-hidden", "true");
+        }
+      } else if (isTarget) {
         panel.removeAttribute("hidden");
         if (!hasFocusableDescendant(panel)) {
           panel.tabIndex = 0;
@@ -319,7 +347,7 @@ function initTabs(root) {
       requestAnimationFrame(() => syncSegmentedGroup(tablist));
     }
 
-    if (scroll && typeof nextTab.scrollIntoView === "function") {
+    if (scroll && !isVertical && typeof nextTab.scrollIntoView === "function") {
       try {
         nextTab.scrollIntoView({ block: "nearest", inline: "nearest" });
       } catch {
@@ -334,6 +362,7 @@ function initTabs(root) {
     if (notify) {
       root.dispatchEvent(
         new CustomEvent("agyis:tabchange", {
+          bubbles: true,
           detail: {
             index: currentIndex,
             total: tabs.length,
@@ -347,26 +376,20 @@ function initTabs(root) {
 
   const initialTab =
     tabs.find((tab) => tab.getAttribute("aria-selected") === "true") || tabs[0];
-  selectTab(initialTab, { focus: false, scroll: false, notify: true });
+  selectTab(initialTab, { focus: false, scroll: false, notify: false });
 
   for (const tab of tabs) {
     tab.addEventListener("click", () => {
       selectTab(tab, { focus: false, scroll: true });
     });
 
-    tab.addEventListener("focus", () => {
-      if (tab.getAttribute("aria-selected") !== "true") {
-        selectTab(tab, { focus: false, scroll: true });
-      }
-    });
-
     tab.addEventListener("keydown", (event) => {
       const index = tabs.indexOf(tab);
       let nextIndex = -1;
 
-      if (event.key === "ArrowRight") {
+      if ((!isVertical && event.key === "ArrowRight") || (isVertical && event.key === "ArrowDown")) {
         nextIndex = (index + 1) % tabs.length;
-      } else if (event.key === "ArrowLeft") {
+      } else if ((!isVertical && event.key === "ArrowLeft") || (isVertical && event.key === "ArrowUp")) {
         nextIndex = (index - 1 + tabs.length) % tabs.length;
       } else if (event.key === "Home") {
         nextIndex = 0;
@@ -511,7 +534,11 @@ function initChartDraw(root = document) {
   if (targets.length === 0) return;
 
   for (const el of targets) {
-    if (typeof el.getTotalLength === "function" && !el.style.getPropertyValue("--path-len") && el.classList.contains("chart-draw")) {
+    if (
+      typeof el.getTotalLength === "function" &&
+      !el.style.getPropertyValue("--path-len") &&
+      el.classList.contains("chart-draw")
+    ) {
       try {
         el.style.setProperty("--path-len", String(Math.ceil(el.getTotalLength())));
       } catch {
@@ -796,7 +823,6 @@ function initDepthStages() {
   enforceGpuBudget();
   updateFallbackProgress();
 
-  /* Damped opposing pointer parallax for desktop fine pointers */
   if (!coarsePointerQuery.matches) {
     for (const stage of stages) {
       if (stage.classList.contains("rehab-wipe")) continue;
@@ -882,12 +908,462 @@ function initTilt(root = document) {
   }
 }
 
-/* Home Hero: 5-Beat Interactive Live Agyis Session Stage + 2.9D tilt & scroll-flattening */
+/* Real-time 60 FPS high-DPI HTML5 canvas optics engine aligned to Nano Banana beat plates */
+function createHeroOpticsEngine(canvas) {
+  if (!canvas) {
+    return { setState() {}, renderOnce() {} };
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return { setState() {}, renderOnce() {} };
+  }
+
+  const state = {
+    beat: 0,
+    wire: false,
+    wireAlpha: 0,
+    intercept: "payment",
+    fleetPaused: false,
+    holdAlpha: 0,
+    approveFlash: 0,
+    visible: true,
+  };
+
+  let width = 1200;
+  let height = 500;
+  let rafId = 0;
+  let lastTime = 0;
+  let elapsed = 0;
+
+  /* Deterministic pre-allocated particles (zero per-frame allocations) */
+  const ribbonSeeds = Array.from({ length: 42 }, (_, i) => ({
+    phase: i / 42,
+    speed: 0.22 + (i % 7) * 0.035,
+    amp: 4 + (i % 5) * 4.5,
+    lane: i % 2 === 0 ? 1 : -1,
+    size: 1.4 + (i % 4) * 0.7,
+  }));
+
+  const sparkSeeds = Array.from({ length: 34 }, (_, i) => ({
+    phase: i / 34,
+    speed: 0.55 + (i % 6) * 0.14,
+    spread: ((i * 37) % 100) / 100 - 0.5,
+    size: 1.5 + (i % 3) * 0.85,
+  }));
+
+  const conduitSeeds = Array.from({ length: 24 }, (_, i) => ({
+    lane: i % 4,
+    phase: (i * 0.17) % 1,
+    speed: 0.24 + (i % 3) * 0.06,
+  }));
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = rect.width;
+    height = rect.height;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  /* Match object-fit: cover + 106% beat-plate box on 1344x756 plates */
+  function mapPlate(nx, ny) {
+    const imgRatio = 1344 / 756;
+    const viewW = width * 1.06;
+    const viewH = height * 1.06;
+    const viewRatio = viewW / Math.max(1, viewH);
+    let drawW;
+    let drawH;
+    let offX;
+    let offY;
+    if (viewRatio > imgRatio) {
+      drawW = viewW;
+      drawH = viewW / imgRatio;
+      offX = (width - drawW) * 0.5;
+      offY = (height - drawH) * 0.5;
+    } else {
+      drawH = viewH;
+      drawW = viewH * imgRatio;
+      offX = (width - drawW) * 0.5;
+      offY = (height - drawH) * 0.5;
+    }
+    return { x: offX + nx * drawW, y: offY + ny * drawH, drawW, drawH };
+  }
+
+  function drawGlowDot(x, y, r, color, alpha) {
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
+    grad.addColorStop(0, color);
+    grad.addColorStop(1, "rgba(7, 12, 23, 0)");
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBeat0(t) {
+    const entry = mapPlate(0, 0.45);
+    const prism = mapPlate(0.57, 0.5);
+
+    /* Converging focus rings around intake prism */
+    for (let i = 0; i < 3; i += 1) {
+      const p = (t * 0.42 + i / 3) % 1;
+      const radius = 14 + (1 - p) * Math.min(width, height) * 0.24;
+      ctx.save();
+      ctx.strokeStyle = i % 2 === 0 ? "#26d0ce" : "#6390ff";
+      ctx.globalAlpha = p * (1 - p) * 1.65;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(prism.x, prism.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    /* Flowing sapphire/cyan particle ribbon */
+    for (const s of ribbonSeeds) {
+      const u = (t * s.speed + s.phase) % 1;
+      const x = entry.x + (prism.x - entry.x) * u;
+      const taper = 1 - u * 0.85;
+      const y = entry.y + (prism.y - entry.y) * u + Math.sin(u * 10 - t * 3.2) * s.amp * taper * s.lane;
+      const alpha = Math.sin(u * Math.PI) * 0.85;
+      drawGlowDot(x, y, s.size, s.lane > 0 ? "#26d0ce" : "#6390ff", alpha);
+    }
+
+    drawGlowDot(prism.x, prism.y, 4.5, "#d8e6ff", 0.55 + Math.sin(t * 2.8) * 0.2);
+  }
+
+  function drawBeat1(t) {
+    const entry = mapPlate(0, 0.23);
+    const hub = mapPlate(0.36, 0.36);
+    const exits = [0.12, 0.3, 0.5, 0.73].map((ny) => mapPlate(1.0, ny));
+    const colors = ["#6390ff", "#26d0ce", "#38bdf8", "#2ad089"];
+
+    /* Rotating double-hexagonal optical reticle */
+    const r = Math.min(width, height) * 0.14;
+    ctx.save();
+    ctx.translate(hub.x, hub.y);
+    for (let ring = 0; ring < 2; ring += 1) {
+      ctx.save();
+      ctx.rotate(t * (ring === 0 ? 0.35 : -0.5) + ring * 0.52);
+      ctx.strokeStyle = ring === 0 ? "#26d0ce" : "#6390ff";
+      ctx.globalAlpha = ring === 0 ? 0.65 : 0.45;
+      ctx.lineWidth = ring === 0 ? 2 : 1.25;
+      ctx.beginPath();
+      const rad = ring === 0 ? r : r * 0.68;
+      for (let k = 0; k < 6; k += 1) {
+        const a = (k * Math.PI) / 3;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    /* Incoming beam */
+    ctx.save();
+    ctx.strokeStyle = "#6390ff";
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(entry.x, entry.y);
+    ctx.lineTo(hub.x, hub.y);
+    ctx.stroke();
+    ctx.restore();
+
+    /* 4 fanned perspective Bezier lanes with gliding packets */
+    exits.forEach((ex, idx) => {
+      const c1x = hub.x + (ex.x - hub.x) * 0.32;
+      const c1y = hub.y + (ex.y - hub.y) * 0.12;
+      const c2x = hub.x + (ex.x - hub.x) * 0.68;
+      const c2y = ex.y;
+      ctx.save();
+      ctx.strokeStyle = colors[idx];
+      ctx.globalAlpha = 0.38;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(hub.x, hub.y);
+      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex.x, ex.y);
+      ctx.stroke();
+      ctx.restore();
+
+      for (let p = 0; p < 2; p += 1) {
+        const u = (t * 0.38 + idx * 0.19 + p * 0.5) % 1;
+        const inv = 1 - u;
+        const bx = inv * inv * inv * hub.x + 3 * inv * inv * u * c1x + 3 * inv * u * u * c2x + u * u * u * ex.x;
+        const by = inv * inv * inv * hub.y + 3 * inv * inv * u * c1y + 3 * inv * u * u * c2y + u * u * u * ex.y;
+        drawGlowDot(bx, by, 2.8, colors[idx], Math.sin(u * Math.PI) * 0.92);
+      }
+    });
+  }
+
+  function drawBeat2(t) {
+    const ys = [0.28, 0.4, 0.52, 0.64];
+    const left = mapPlate(0.08, 0.5).x;
+    const right = mapPlate(0.93, 0.5).x;
+    const fence = mapPlate(0.57, 0.5).x;
+
+    /* 4 synchronized horizontal energy conduits */
+    for (const ny of ys) {
+      const y = mapPlate(0.5, ny).y;
+      const grad = ctx.createLinearGradient(left, y, right, y);
+      grad.addColorStop(0, "rgba(99, 144, 255, 0.12)");
+      grad.addColorStop(0.5, "rgba(38, 208, 206, 0.45)");
+      grad.addColorStop(1, "rgba(42, 208, 137, 0.18)");
+      ctx.save();
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(left, y);
+      ctx.lineTo(right, y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const s of conduitSeeds) {
+      const u = (t * s.speed + s.phase) % 1;
+      const x = left + (right - left) * u;
+      const y = mapPlate(0.5, ys[s.lane]).y;
+      const verified = x > fence;
+      drawGlowDot(x, y, 2.5, verified ? "#2ad089" : "#26d0ce", Math.sin(u * Math.PI) * 0.85);
+    }
+
+    /* Shimmering vertical sapphire verification plane at x~57% */
+    const pulse = 0.45 + Math.sin(t * 2.4) * 0.2;
+    const vGrad = ctx.createLinearGradient(fence, 0, fence, height);
+    vGrad.addColorStop(0, "rgba(38, 208, 206, 0)");
+    vGrad.addColorStop(0.5, `rgba(99, 144, 255, ${pulse.toFixed(2)})`);
+    vGrad.addColorStop(1, "rgba(38, 208, 206, 0)");
+    ctx.save();
+    ctx.strokeStyle = vGrad;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(fence, height * 0.1);
+    ctx.lineTo(fence, height * 0.86);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBeat3(t) {
+    const impact = mapPlate(0.33, 0.44);
+    const conduitStart = mapPlate(0.52, 0.5);
+    const conduitEnd = mapPlate(1.0, 0.5);
+    const isFake = state.intercept === "fake";
+    const isLoop = state.intercept === "loop";
+    const sparkColor = isFake ? "#ff6b6b" : isLoop ? "#fb923c" : "#f59e0b";
+    const speedMul = isLoop ? 1.55 : isFake ? 1.25 : 1.0;
+
+    /* Incoming anomaly sparks deflecting off angled barrier left face */
+    for (const s of sparkSeeds) {
+      const u = (t * s.speed * speedMul + s.phase) % 1;
+      let sx;
+      let sy;
+      if (u < 0.48) {
+        const k = u / 0.48;
+        sx = impact.x * k;
+        sy = impact.y + s.spread * (isLoop ? Math.sin(k * 9) * 90 : 120) * (1 - k * 0.5);
+      } else {
+        const k = (u - 0.48) / 0.52;
+        sx = impact.x - k * (isFake ? 130 : 95) * (0.4 + Math.abs(s.spread));
+        sy = impact.y + s.spread * 240 * k - (1 - k) * 18;
+      }
+      drawGlowDot(sx, sy, s.size, sparkColor, (1 - Math.abs(u - 0.5) * 1.9) * 0.9);
+    }
+
+    /* Shimmering impact ripple arcs */
+    for (let i = 0; i < 3; i += 1) {
+      const p = (t * 0.9 * speedMul + i / 3) % 1;
+      ctx.save();
+      ctx.strokeStyle = sparkColor;
+      ctx.globalAlpha = (1 - p) * 0.72;
+      ctx.lineWidth = isFake ? 1.4 : 2;
+      if (isFake) ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(impact.x, impact.y, 12 + p * 68, Math.PI * 0.62, Math.PI * 1.38);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    /* Calm verified cyan packets gliding right */
+    ctx.save();
+    ctx.strokeStyle = "rgba(38, 208, 206, 0.4)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(conduitStart.x, conduitStart.y);
+    ctx.lineTo(conduitEnd.x, conduitEnd.y);
+    ctx.stroke();
+    ctx.restore();
+
+    for (let i = 0; i < 6; i += 1) {
+      const u = (t * 0.34 + i / 6) % 1;
+      const px = conduitStart.x + (conduitEnd.x - conduitStart.x) * u;
+      drawGlowDot(px, conduitStart.y, 2.8, "#2ad089", Math.sin(u * Math.PI) * 0.9);
+    }
+  }
+
+  function drawBeat4(t) {
+    const center = mapPlate(0.5, 0.43);
+    const rx = center.drawW * 0.22;
+    const ry = center.drawH * 0.25;
+    const spin = state.fleetPaused ? 0 : t * 0.48;
+    const arcColor = state.holdAlpha > 0.5 ? "#f59e0b" : "#2ad089";
+
+    /* Calibrated concentric rotary horizon telemetry ellipse */
+    ctx.save();
+    ctx.translate(center.x, center.y);
+    ctx.strokeStyle = arcColor;
+    ctx.globalAlpha = 0.68;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, spin, spin + Math.PI * (state.holdAlpha > 0.5 ? 1.9 : 1.15));
+    ctx.stroke();
+
+    ctx.strokeStyle = "#26d0ce";
+    ctx.globalAlpha = 0.38;
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([3, 9]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx * 1.12, ry * 1.12, 0, -spin * 0.6, -spin * 0.6 + Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    /* Expanding emerald confirmation ring on Approve & Ship */
+    if (state.approveFlash > 0.01) {
+      const expand = 1 + (1 - state.approveFlash) * 0.55;
+      ctx.strokeStyle = "#2ad089";
+      ctx.globalAlpha = state.approveFlash * 0.9;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx * expand, ry * expand, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawWireAnchors(t) {
+    if (state.wireAlpha < 0.02) return;
+    const anchors =
+      state.beat === 0
+        ? [mapPlate(0.57, 0.5)]
+        : state.beat === 1
+          ? [mapPlate(0.36, 0.36)]
+          : state.beat === 2
+            ? [mapPlate(0.57, 0.4), mapPlate(0.57, 0.52)]
+            : state.beat === 3
+              ? [mapPlate(0.33, 0.44), mapPlate(0.72, 0.5)]
+              : [mapPlate(0.5, 0.43)];
+
+    ctx.save();
+    ctx.globalAlpha = state.wireAlpha * (0.65 + Math.sin(t * 4) * 0.2);
+    ctx.strokeStyle = "#26d0ce";
+    ctx.lineWidth = 1.2;
+    for (const pt of anchors) {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 11, 0, Math.PI * 2);
+      ctx.moveTo(pt.x - 16, pt.y);
+      ctx.lineTo(pt.x - 7, pt.y);
+      ctx.moveTo(pt.x + 7, pt.y);
+      ctx.lineTo(pt.x + 16, pt.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function renderFrame(dt) {
+    elapsed += dt;
+    state.wireAlpha += ((state.wire ? 1 : 0) - state.wireAlpha) * Math.min(1, dt * 8);
+    state.holdAlpha += ((state.fleetPaused ? 1 : 0) - state.holdAlpha) * Math.min(1, dt * 6);
+    if (state.approveFlash > 0) {
+      state.approveFlash = Math.max(0, state.approveFlash - dt * 1.15);
+    }
+
+    ctx.clearRect(0, 0, width, height);
+    if (state.beat === 0) drawBeat0(elapsed);
+    else if (state.beat === 1) drawBeat1(elapsed);
+    else if (state.beat === 2) drawBeat2(elapsed);
+    else if (state.beat === 3) drawBeat3(elapsed);
+    else drawBeat4(elapsed);
+    drawWireAnchors(elapsed);
+  }
+
+  function loop(now) {
+    rafId = 0;
+    if (!state.visible || prefersReducedMotion()) return;
+    const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
+    lastTime = now;
+    renderFrame(dt);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function start() {
+    if (prefersReducedMotion()) {
+      renderFrame(0.016);
+      return;
+    }
+    if (!rafId && state.visible) {
+      lastTime = 0;
+      rafId = requestAnimationFrame(loop);
+    }
+  }
+
+  resize();
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(() => {
+      resize();
+      if (prefersReducedMotion()) renderFrame(0.016);
+    }).observe(canvas);
+  }
+
+  if (typeof IntersectionObserver === "function") {
+    new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          state.visible = entry.isIntersecting;
+          if (state.visible) start();
+        }
+      },
+      { threshold: 0.02 }
+    ).observe(canvas);
+  }
+
+  window.addEventListener("agyis-theme-change", () => {
+    if (prefersReducedMotion()) renderFrame(0.016);
+  });
+
+  start();
+
+  return {
+    setState(patch) {
+      Object.assign(state, patch);
+      if (prefersReducedMotion()) renderFrame(0.016);
+      else start();
+    },
+    renderOnce() {
+      resize();
+      renderFrame(0.016);
+    },
+  };
+}
+
+/* Home Hero: 5-Beat Cinema Stage + zero-CLS Plain/Wire HUD lens + 60 FPS canvas */
 function initHeroSessionStage() {
   const stage = document.getElementById("session-stage");
   if (!stage) return;
 
   const BEAT_MS = 2800;
+  const captionStack = document.getElementById("cinema-caption-stack");
+  const plates = Array.from(stage.querySelectorAll("[data-beat-plate]"));
   const panels = Array.from(stage.querySelectorAll("[data-beat]"));
   const tabs = Array.from(stage.querySelectorAll("[data-beat-tab]"));
   const playBtn = document.getElementById("stage-play-btn");
@@ -896,7 +1372,6 @@ function initHeroSessionStage() {
   const modeGroup = stage.querySelector("[data-stage-mode]");
   const interceptButtons = Array.from(stage.querySelectorAll("[data-intercept]"));
   const interceptGroup = stage.querySelector("[data-intercepts]");
-  const barrierTrack = document.getElementById("aegis-barrier-track");
   const blockedEl = document.getElementById("guardrail-blocked");
   const patchedEl = document.getElementById("guardrail-patched");
   const guardrailWireEl = document.getElementById("guardrail-wire");
@@ -906,17 +1381,21 @@ function initHeroSessionStage() {
   const pauseBtn = document.getElementById("steer-pause");
   const injectBtn = document.getElementById("steer-inject");
   const constraintEl = document.getElementById("fleet-constraint");
+  const wireConstraintEl = document.getElementById("fleet-wire-constraint");
+  const wireHudReadout = document.getElementById("wire-hud-readout");
+
+  const optics = createHeroOpticsEngine(document.getElementById("hero-optics-canvas"));
 
   const INTERCEPTS = {
     payment: {
       blocked: "Blocked unverified webhook replay before merge.",
       patched: "Signature check enforced. 20/20 mutants killed.",
-      wire: "PreCommit · reject · replay-check missing -> 20/20 mutants killed",
+      wire: "PreCommit · reject · replay-check missing -> 20/20 killed",
     },
     fake: {
       blocked: "Rejected tautology assertion hiding broken refund.",
       patched: "Replaced with real fixture. 20/20 mutants killed.",
-      wire: "Stop · decision: continue · tautology caught -> 20/20 mutants killed",
+      wire: "Stop · decision: continue · tautology caught -> 20/20 killed",
     },
     loop: {
       blocked: "Stopped fourth identical file read immediately.",
@@ -924,6 +1403,14 @@ function initHeroSessionStage() {
       wire: "PreToolUse · decision: deny · repeat 4/3 -> pivoted",
     },
   };
+
+  const WIRE_READOUTS = [
+    "/c/9bbbcf1e · ctx 18k/512k (3.5%)",
+    "/c/9bbbcf1e · route B · 4 lanes",
+    "/c/9bbbcf1e · Author != Verifier",
+    "/c/9bbbcf1e · hook barrier armed",
+    "/c/9bbbcf1e · gate ready · 45 ms",
+  ];
 
   const CONSTRAINTS = [
     "Keep rate-limit strict on retries",
@@ -941,29 +1428,38 @@ function initHeroSessionStage() {
   stage.style.setProperty("--beat-ms", `${BEAT_MS}ms`);
 
   function setMode(mode) {
-    stage.dataset.mode = mode;
+    const isWire = mode === "wire";
+    stage.dataset.mode = isWire ? "wire" : "plain";
     for (const btn of modeButtons) {
-      btn.setAttribute("aria-pressed", String(btn.dataset.modeVal === mode));
+      btn.setAttribute("aria-pressed", String(btn.dataset.modeVal === stage.dataset.mode));
     }
-    for (const el of stage.querySelectorAll(".view-wire")) {
-      el.hidden = mode !== "wire";
+    for (const panel of panels) {
+      const plainPane = panel.querySelector(".mode-plain");
+      const wirePane = panel.querySelector(".mode-wire");
+      const modeStack = plainPane?.parentElement;
+      if (modeStack) {
+        setCrossfadePane(modeStack, isWire ? wirePane : plainPane);
+      }
     }
-    for (const el of stage.querySelectorAll(".view-plain")) {
-      el.hidden = mode === "wire";
-    }
+    optics.setState({ wire: isWire });
     syncSegmentedGroup(modeGroup);
   }
 
   function showBeat(index, { focus = false } = {}) {
     activeBeat = ((index % panels.length) + panels.length) % panels.length;
+    setCrossfadePane(captionStack, panels[activeBeat]);
     for (let i = 0; i < panels.length; i += 1) {
       const isCurrent = i === activeBeat;
-      panels[i].hidden = !isCurrent;
+      plates[i]?.classList.toggle("is-active", isCurrent);
       tabs[i]?.setAttribute("aria-selected", String(isCurrent));
       if (tabs[i]) tabs[i].tabIndex = isCurrent ? 0 : -1;
     }
+    if (wireHudReadout) {
+      wireHudReadout.textContent = WIRE_READOUTS[activeBeat] || WIRE_READOUTS[0];
+    }
+    optics.setState({ beat: activeBeat });
     if (focus && tabs[activeBeat]) {
-      tabs[activeBeat].focus();
+      tabs[activeBeat].focus({ preventScroll: true });
     }
     if (activeBeat === 3 && interceptGroup) {
       requestAnimationFrame(() => syncSegmentedGroup(interceptGroup));
@@ -1024,11 +1520,8 @@ function initHeroSessionStage() {
 
   if (playBtn) {
     playBtn.addEventListener("click", () => {
-      if (playing && !userPaused) {
-        pauseAuto(true);
-      } else {
-        resumeAuto();
-      }
+      if (playing && !userPaused) pauseAuto(true);
+      else resumeAuto();
     });
   }
 
@@ -1043,12 +1536,7 @@ function initHeroSessionStage() {
       if (blockedEl) blockedEl.textContent = item.blocked;
       if (patchedEl) patchedEl.textContent = item.patched;
       if (guardrailWireEl) guardrailWireEl.textContent = item.wire;
-      const blade = barrierTrack?.querySelector(".aegis-barrier-blade");
-      if (blade && !prefersReducedMotion()) {
-        blade.style.animation = "none";
-        void blade.offsetHeight;
-        blade.style.removeProperty("animation");
-      }
+      optics.setState({ intercept: key });
       syncSegmentedGroup(interceptGroup);
     });
   }
@@ -1061,6 +1549,7 @@ function initHeroSessionStage() {
         steerStatus.dataset.tone = "pass";
       }
       if (steerWire) steerWire.textContent = "gate: PASS · commit fcbecb8 · 3,061/3,061";
+      optics.setState({ approveFlash: 1, fleetPaused: false });
       announce("Approved and verified commit fcbecb8 with 3,061 tests passed.");
     });
   }
@@ -1082,6 +1571,7 @@ function initHeroSessionStage() {
           ? "state: paused · checkpoint 45 ms · gate locked"
           : "state: active · reattached 4 lanes";
       }
+      optics.setState({ fleetPaused });
     });
   }
 
@@ -1090,10 +1580,8 @@ function initHeroSessionStage() {
       pauseAuto(true);
       const text = CONSTRAINTS[constraintIdx % CONSTRAINTS.length];
       constraintIdx += 1;
-      if (constraintEl) {
-        constraintEl.textContent = `Constraint: ${text}`;
-        constraintEl.hidden = false;
-      }
+      if (constraintEl) constraintEl.textContent = `Constraint: ${text}`;
+      if (wireConstraintEl) wireConstraintEl.textContent = `constraint: "${text}"`;
       if (steerStatus) {
         steerStatus.textContent = `Steered: ${text}`;
         steerStatus.dataset.tone = "cyan";
@@ -1158,12 +1646,6 @@ function initHeroSessionStage() {
     let flatten = 1;
     let tiltRaf = 0;
 
-    const updateFlatten = () => {
-      const vh = window.innerHeight || 900;
-      flatten = Math.max(0, 1 - window.scrollY / (vh * 0.55));
-      if (!tiltRaf) tiltRaf = requestAnimationFrame(tickTilt);
-    };
-
     const tickTilt = () => {
       const rxGoal = prefersReducedMotion() ? 0 : targetRx * flatten;
       const ryGoal = prefersReducedMotion() ? 0 : targetRy * flatten;
@@ -1178,14 +1660,20 @@ function initHeroSessionStage() {
       }
     };
 
+    const updateFlatten = () => {
+      const vh = window.innerHeight || 900;
+      flatten = Math.max(0, 1 - window.scrollY / (vh * 0.55));
+      if (!tiltRaf) tiltRaf = requestAnimationFrame(tickTilt);
+    };
+
     hero.addEventListener("pointermove", (event) => {
       if (prefersReducedMotion() || event.pointerType === "touch") return;
       const rect = hero.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-      targetRx = -ny * 2.8;
-      targetRy = nx * 3.6;
+      targetRx = -ny * 2.2;
+      targetRy = nx * 2.8;
       if (!tiltRaf) tiltRaf = requestAnimationFrame(tickTilt);
     });
 
@@ -1210,13 +1698,32 @@ function initHeroSessionStage() {
   }
 }
 
-/* Home Guardrails Workbench: simulation playhead + diff flash */
+/* Home Cockpit Portal: concentric gate-glow pulse on dock switch */
+function initCockpitPortal() {
+  const portal = document.getElementById("cockpit");
+  if (!portal) return;
+  let pulseTimer = 0;
+  portal.addEventListener("agyis:tabchange", () => {
+    if (prefersReducedMotion()) return;
+    portal.classList.remove("is-pulsing");
+    void portal.offsetHeight;
+    portal.classList.add("is-pulsing");
+    clearTimeout(pulseTimer);
+    pulseTimer = setTimeout(() => portal.classList.remove("is-pulsing"), 720);
+  });
+}
+
+/* Home Guardrails Workbench: step-by-step simulation playhead + crimson/emerald flash */
 function initGuardrailsWorkbench() {
+  const root = document.getElementById("guardrails-workbench-root");
   const wb = document.getElementById("guardrails-workbench");
-  if (!wb) return;
+  const statusEl = document.getElementById("wb-status");
+  if (!wb || !root) return;
   const runBtn = document.getElementById("wb-run-sim");
+  const OUTCOMES = ["Blocked (deny)", "Compacted (-62%)", "Rewritten safely", "Paused (continue)"];
   let flashTimer = 0;
   let simTimer = 0;
+  let activeIdx = 0;
 
   function triggerFlash() {
     if (prefersReducedMotion()) return;
@@ -1224,21 +1731,34 @@ function initGuardrailsWorkbench() {
     void wb.offsetHeight;
     wb.classList.add("is-flashing");
     clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => wb.classList.remove("is-flashing"), 560);
+    flashTimer = setTimeout(() => wb.classList.remove("is-flashing"), 580);
   }
 
   function runSimulation() {
     wb.classList.remove("is-simulating");
     void wb.offsetHeight;
     wb.classList.add("is-simulating");
+    if (statusEl) {
+      statusEl.textContent = "Inspecting...";
+      statusEl.dataset.state = "block";
+    }
     clearTimeout(simTimer);
     simTimer = setTimeout(() => {
       wb.classList.remove("is-simulating");
+      if (statusEl) {
+        statusEl.textContent = OUTCOMES[activeIdx] || "Protected";
+        statusEl.dataset.state = "pass";
+      }
       triggerFlash();
     }, prefersReducedMotion() ? 20 : 920);
   }
 
-  wb.addEventListener("agyis:tabchange", () => {
+  root.addEventListener("agyis:tabchange", (event) => {
+    activeIdx = event.detail?.index ?? 0;
+    if (statusEl) {
+      statusEl.textContent = "Ready";
+      statusEl.dataset.state = "pass";
+    }
     triggerFlash();
   });
 
@@ -1312,7 +1832,6 @@ function initRehabWipe() {
     }
   });
 
-  /* Subtle one-way scroll scrub before the visitor drags manually */
   let scrollRaf = 0;
   const onScroll = () => {
     scrollRaf = 0;
@@ -1321,7 +1840,7 @@ function initRehabWipe() {
     const vh = window.innerHeight || 1;
     if (rect.bottom < 0 || rect.top > vh) return;
     const progress = Math.max(0, Math.min(1, (vh - rect.top) / (vh + rect.height)));
-    setPct(32 + progress * 38);
+    setPct(24 + progress * 54);
   };
 
   window.addEventListener(
@@ -1335,6 +1854,53 @@ function initRehabWipe() {
   );
 
   setPct(52);
+}
+
+/* Home Optics: hover/focus/click callouts slide the cyan caliper blade */
+function initOpticsCallouts() {
+  const stage = document.getElementById("optics-stage");
+  const list = document.getElementById("optics-callouts");
+  if (!stage || !list) return;
+  const items = Array.from(list.querySelectorAll("[data-beam-pos]"));
+
+  function activate(item) {
+    const pos = item.dataset.beamPos || "50%";
+    stage.style.setProperty("--beam-x", pos);
+    for (const other of items) {
+      other.classList.toggle("is-active", other === item);
+    }
+  }
+
+  for (const item of items) {
+    item.addEventListener("mouseenter", () => activate(item));
+    item.addEventListener("focus", () => activate(item));
+    item.addEventListener("click", () => activate(item));
+  }
+}
+
+/* Home Ecosystem: hover/focus satellite nodes brightens radial SVG spline */
+function initOrbitalConstellation() {
+  const wrap = document.getElementById("orbital-constellation");
+  if (!wrap) return;
+  const nodes = Array.from(wrap.querySelectorAll("[data-orbit-node]"));
+  const splines = new Map(
+    Array.from(wrap.querySelectorAll("[data-orbit-spline]")).map((el) => [
+      el.getAttribute("data-orbit-spline"),
+      el,
+    ])
+  );
+
+  for (const node of nodes) {
+    const idx = node.getAttribute("data-orbit-node");
+    const spline = splines.get(idx);
+    if (!spline) continue;
+    const on = () => spline.classList.add("is-lit");
+    const off = () => spline.classList.remove("is-lit");
+    node.addEventListener("mouseenter", on);
+    node.addEventListener("focus", on);
+    node.addEventListener("mouseleave", off);
+    node.addEventListener("blur", off);
+  }
 }
 
 /* Staggered below-the-fold reveals & animated numeric roll-ups */
@@ -1392,7 +1958,7 @@ function initRevealsAndCounters() {
   const counterObs = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
-        if (entry.isIntersecting && !entry.target.closest("[hidden]")) {
+        if (entry.isIntersecting && !entry.target.closest("[hidden], [inert]")) {
           runCounter(entry.target);
           counterObs.unobserve(entry.target);
         }
@@ -1440,11 +2006,11 @@ function initBrandSpecimen() {
   if (typeToggle && typeStage && sampleEl && labelEl) {
     const SPECS = {
       display: {
-        sample: "Your agents build. You pilot.",
+        sample: "Build at the speed of thought.",
         label: "Instrument Sans 700 · -0.035em",
       },
       body: {
-        sample: "Deterministic hooks keep autonomous coding sessions fast, verifiable, and steerable across every repository.",
+        sample: "Stay in the pilot's seat. Deterministic hooks keep autonomous coding sessions fast, verifiable, and steerable across every repository.",
         label: "Instrument Sans 400 · 17px / 1.58",
       },
       mono: {
@@ -1512,6 +2078,7 @@ async function initHomeMetrics() {
       compaction_2kb_pct: formatPct(comp["2kb_savings_pct"], 2),
       eras_count: formatInt(Array.isArray(eras?.eras) ? eras.eras.length : 0),
       aff_score: `${Number(inv?.aff?.score ?? 100).toFixed(1)}/100`,
+      aff_score_short: Number(inv?.aff?.score ?? 100).toFixed(1),
       aff_files: formatInt(inv?.aff?.scanned_files),
       skills_count: formatInt(inv?.skills?.count),
       roles_count: formatInt(inv?.agents?.roles_count),
@@ -1538,7 +2105,7 @@ function collectVisibleTextBoxes() {
   const selectors = "h1, h2, h3, p, a, button, li, summary, .metric-figure, .proof-figure-lg";
   const nodes = document.querySelectorAll(selectors);
   for (const el of nodes) {
-    if (el.closest("[hidden], .sr-only, .visually-hidden, [aria-hidden='true']")) continue;
+    if (el.closest("[hidden], [inert], .sr-only, .visually-hidden, [aria-hidden='true']")) continue;
     const rect = el.getBoundingClientRect();
     if (rect.width < 2 || rect.height < 2) continue;
     if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
@@ -1627,8 +2194,11 @@ function bootSharedShell() {
   initDepthStages();
   initTilt(document);
   initHeroSessionStage();
+  initCockpitPortal();
   initGuardrailsWorkbench();
   initRehabWipe();
+  initOpticsCallouts();
+  initOrbitalConstellation();
   initRevealsAndCounters();
   initChartDraw(document);
   initBrandSpecimen();
@@ -1645,6 +2215,7 @@ window.AgyisSite = Object.freeze({
   bindCopyButtons,
   initTabs,
   initSegmented,
+  setCrossfadePane,
   initPopovers,
   positionTooltip,
   initChartDraw,

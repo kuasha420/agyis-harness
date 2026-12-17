@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.0.0-rc4</title>
-  <meta name="description" content="Live Trajectory HUD context inspection (agyis gui), opt-in interactive_cockpit_mcp sidebar preview, 16 quarantined cleanroom reverse engineering commands, 18-key obligation ledger, and 100.0/100 architectural fitness.">
+  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat with live Trajectory HUD (agyis gui), opt-in interactive_cockpit_mcp preview, 16 cleanroom RE commands, 18-key ledger, and 100.0/100 AFF.">
   <meta property="og:title" content="Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.0.0-rc4">
   <meta property="og:description" content="See every token. Sandbox every binary. Live context inspection, 16 cleanroom RE commands, 18-key ledger, and 100.0/100 architectural fitness.">
   <meta property="og:type" content="website">
@@ -67,12 +67,14 @@
   </header>
 
   <main>
-    <section class="subpage-banner depth-stage depth-stage--banner" aria-labelledby="main-content">
-      <picture class="depth-layer depth-layer--scene">
+    <section class="subpage-banner subpage-banner--dual depth-stage depth-stage--banner" aria-labelledby="main-content">
+      <picture class="depth-layer depth-layer--scene polarity-dark">
         <source srcset="../assets/art/art-trajectory-optics.webp" type="image/webp">
         <img src="../assets/art/art-trajectory-optics.jpg" alt="Dark optical bench framing three proportional glass context bars in cobalt, cyan, emerald, and amber" width="1344" height="756" fetchpriority="high">
       </picture>
-      <img class="depth-layer depth-layer--mid" src="../assets/art/art-trajectory-mid.svg" alt="" aria-hidden="true" width="3840" height="2160">
+      <img class="depth-layer depth-layer--scene polarity-light" src="../assets/art/art-trajectory-optics-light.webp" alt="Sunlit porcelain optical bench framing three proportional glass context bars in sapphire, teal, emerald, and amber" width="1344" height="756">
+      <img class="depth-layer depth-layer--mid polarity-dark" src="../assets/art/art-trajectory-mid.svg" alt="" aria-hidden="true" width="3840" height="2160">
+      <img class="depth-layer depth-layer--mid polarity-light" src="../assets/art/art-trajectory-mid-light.svg" alt="" aria-hidden="true" width="3840" height="2160">
       <img class="depth-layer depth-layer--beam" src="../assets/art/art-trajectory-beam.svg" alt="" aria-hidden="true" width="1000" height="2160">
       <div class="depth-scrim" aria-hidden="true"></div>
       <div class="subpage-banner-inner container depth-content">
@@ -207,7 +209,7 @@ agyis flags enable interactive_cockpit_mcp</code></pre>
       </div>
     </section>
 
-    <section id="cleanroom-re" class="ops-band ops-band--tint backdrop-band" aria-labelledby="re-heading">
+    <section id="cleanroom-re" class="ops-band ops-band--tint backdrop-band backdrop-band--dual" aria-labelledby="re-heading">
       <img class="backdrop-band-img" src="../assets/art/cleanroom-vault-bg.webp" alt="" aria-hidden="true" width="1344" height="756" loading="lazy">
       <div class="container">
         <div class="section-header">
@@ -339,7 +341,7 @@ agyis flags enable interactive_cockpit_mcp</code></pre>
           </div>
 
           <div class="stack-md">
-            <div class="mini-cli" id="ops-mini-cli" data-tabs>
+            <div class="mini-cli" id="ops-mini-cli">
               <div class="mini-cli-head">
                 <div class="segmented segmented--compact" role="tablist" aria-label="Operational CLI domains">
                   <span class="segmented-indicator" aria-hidden="true"></span>
@@ -362,23 +364,23 @@ agyis flags enable interactive_cockpit_mcp</code></pre>
                   <span data-copy-status>Copy</span>
                 </button>
               </div>
-              <div class="mini-cli-body">
-                <div role="tabpanel" id="cli-panel-flags" aria-labelledby="cli-tab-flags">
+              <div class="mini-cli-body crossfade-stack" id="ops-mini-cli-body">
+                <div class="crossfade-pane is-active" role="tabpanel" id="cli-panel-flags" aria-labelledby="cli-tab-flags" tabindex="0">
                   <pre class="terminal-code"><code>agyis flags status
 agyis flags enable interactive_cockpit_mcp
 agyis flags disable watchtower_v2</code></pre>
                 </div>
-                <div role="tabpanel" id="cli-panel-upgrade" aria-labelledby="cli-tab-upgrade" hidden="until-found">
+                <div class="crossfade-pane" role="tabpanel" id="cli-panel-upgrade" aria-labelledby="cli-tab-upgrade" aria-hidden="true" inert>
                   <pre class="terminal-code"><code>agyis upgrade --check
 agyis upgrade
 agyis upgrade --rollback</code></pre>
                 </div>
-                <div role="tabpanel" id="cli-panel-audit" aria-labelledby="cli-tab-audit" hidden="until-found">
+                <div class="crossfade-pane" role="tabpanel" id="cli-panel-audit" aria-labelledby="cli-tab-audit" aria-hidden="true" inert>
                   <pre class="terminal-code"><code>agyis audit aff --strict-no-baseline --tests
 agyis checkpoint status
 agyis clean --caches</code></pre>
                 </div>
-                <div role="tabpanel" id="cli-panel-remote" aria-labelledby="cli-tab-remote" hidden="until-found">
+                <div class="crossfade-pane" role="tabpanel" id="cli-panel-remote" aria-labelledby="cli-tab-remote" aria-hidden="true" inert>
                   <pre class="terminal-code"><code>agyis remote triage &lt;host&gt;
 agyis remote exec &lt;host&gt; "&lt;cmd&gt;"
 agyis sync --service install</code></pre>

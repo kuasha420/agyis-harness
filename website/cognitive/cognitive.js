@@ -82,6 +82,22 @@ function refreshSegmented(root) {
   if (shared && root) shared(root);
 }
 
+function activatePane(stackEl, activeEl) {
+  if (!stackEl || !activeEl) return;
+  const shared = siteHelper("setCrossfadePane");
+  if (shared) {
+    shared(stackEl, activeEl);
+    return;
+  }
+  for (const pane of stackEl.querySelectorAll(":scope > .crossfade-pane")) {
+    const isTarget = pane === activeEl;
+    pane.classList.toggle("is-active", isTarget);
+    pane.setAttribute("data-pane-active", String(isTarget));
+    pane.setAttribute("aria-hidden", String(!isTarget));
+    pane.inert = !isTarget;
+  }
+}
+
 function bindArrowNav(container, selector, vertical = false) {
   container.addEventListener("keydown", (ev) => {
     const prevKey = vertical ? "ArrowUp" : "ArrowLeft";
@@ -280,13 +296,17 @@ function initModeBar() {
   const stageEl = document.getElementById("mode-diagram-stage");
   if (!group || !summaryEl || !stageEl) return;
 
+  const modeKeys = Object.keys(EXECUTION_MODES);
   let activeMode = "LADDER";
 
-  function render() {
-    const cfg = EXECUTION_MODES[activeMode] || EXECUTION_MODES.LADDER;
-    summaryEl.textContent = cfg.summary;
-    stageEl.dataset.mode = activeMode;
-    stageEl.innerHTML = cfg.nodes
+  summaryEl.innerHTML = modeKeys.map((key) => {
+    const isInitial = key === activeMode;
+    return `<p class="methodology-note crossfade-pane${isInitial ? " is-active" : ""}" data-mode-pane="${escapeHtml(key)}" aria-hidden="${String(!isInitial)}"${isInitial ? "" : " inert"}>${escapeHtml(EXECUTION_MODES[key].summary)}</p>`;
+  }).join("");
+
+  stageEl.innerHTML = modeKeys.map((key) => {
+    const isInitial = key === activeMode;
+    const nodesHtml = EXECUTION_MODES[key].nodes
       .map((n, idx) => {
         const node = `<span class="mode-node" style="--stagger: ${idx}">${escapeHtml(n.text)}</span>`;
         const link = n.sep
@@ -295,6 +315,20 @@ function initModeBar() {
         return node + link;
       })
       .join("");
+    return `<div class="mode-diagram crossfade-pane${isInitial ? " is-active" : ""}" data-mode="${escapeHtml(key)}" data-mode-pane="${escapeHtml(key)}" aria-hidden="${String(!isInitial)}"${isInitial ? "" : " inert"}>${nodesHtml}</div>`;
+  }).join("");
+
+  const summaryPanes = new Map(
+    Array.from(summaryEl.querySelectorAll(":scope > [data-mode-pane]"), (el) => [el.dataset.modePane, el])
+  );
+  const diagramPanes = new Map(
+    Array.from(stageEl.querySelectorAll(":scope > [data-mode-pane]"), (el) => [el.dataset.modePane, el])
+  );
+
+  function render() {
+    stageEl.dataset.mode = activeMode;
+    activatePane(summaryEl, summaryPanes.get(activeMode) || summaryPanes.get("LADDER"));
+    activatePane(stageEl, diagramPanes.get(activeMode) || diagramPanes.get("LADDER"));
 
     for (const btn of group.querySelectorAll("button[data-mode]")) {
       const selected = btn.dataset.mode === activeMode;
@@ -343,8 +377,100 @@ function initWorkflowRouter(routes) {
     </tr>`;
   }
 
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const STAGE_XS = [50, 150, 250, 350, 450, 550];
   let activeLetter = routes[0].letter;
   let inspectedStageKey = null;
+  let lastFilteredKey = "";
+
+  const headersHtml = routes.map((r, idx) => {
+    const isInitial = idx === 0;
+    const cmd = `agyis cockpit route ${r.letter}`;
+    return `<div class="crossfade-pane${isInitial ? " is-active" : ""}" data-route-pane="${escapeHtml(r.letter)}" aria-hidden="${String(!isInitial)}"${isInitial ? "" : " inert"}>
+      <div class="flex-row-between">
+        <h3>Route ${escapeHtml(r.letter)}: ${escapeHtml(r.title)}</h3>
+        <div class="flex-row-between">
+          <code>${escapeHtml(cmd)}</code>
+          ${copyButtonHtml(cmd, "Copy")}
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+
+  const nodesHtml = PIPELINE_STAGES.map((stage, idx) => {
+    const barrier = idx === 2
+      ? `<div class="stage-barrier" aria-label="Independent verification boundary"><span>Author != Verifier</span></div>`
+      : "";
+    return `<button type="button" class="stage-node is-inactive" data-stage-key="${escapeHtml(stage.key)}" aria-pressed="false">
+      <span class="stage-node-dot" aria-hidden="true"></span>
+      <span class="stage-node-label">${escapeHtml(stage.label)}</span>
+      <span class="stage-node-role">${escapeHtml(stage.short)}</span>
+    </button>${barrier}`;
+  }).join("");
+
+  const readoutsHtml = PIPELINE_STAGES.map((stage, idx) => {
+    const isInitial = idx === 0;
+    return `<div class="crossfade-pane${isInitial ? " is-active" : ""}" data-stage-pane="${escapeHtml(stage.key)}" aria-hidden="${String(!isInitial)}"${isInitial ? "" : " inert"}>
+      <div class="flex-row-between methodology-note">
+        <span><strong>${escapeHtml(stage.label)}</strong> (<span data-stage-status>Active</span>) &middot; ${escapeHtml(stage.note)}</span>
+        <button type="button" class="text-btn" data-jump-role="${escapeHtml(stage.role)}">Inspect role</button>
+      </div>
+    </div>`;
+  }).join("");
+
+  const fieldsHtml = routes.map((r, idx) => {
+    const isInitial = idx === 0;
+    return `<div class="crossfade-pane${isInitial ? " is-active" : ""}" data-route-pane="${escapeHtml(r.letter)}" aria-hidden="${String(!isInitial)}"${isInitial ? "" : " inert"}>
+      <dl class="stage-fields">
+        <div class="stage-field">
+          <dt class="stage-field-key">Entry role</dt>
+          <dd class="stage-field-val"><code>${escapeHtml(r.starting_specialist)}</code> &middot; ${escapeHtml(r.mode === "PARALLEL_FANOUT" ? "Parallel" : "Ladder")}</dd>
+        </div>
+        <div class="stage-field">
+          <dt class="stage-field-key">Deliverable</dt>
+          <dd class="stage-field-val">${escapeHtml(r.primary_deliverable)}</dd>
+        </div>
+        <div class="stage-field">
+          <dt class="stage-field-key">Guardrail</dt>
+          <dd class="stage-field-val">${escapeHtml(r.critical_invariants)}</dd>
+        </div>
+      </dl>
+    </div>`;
+  }).join("");
+
+  panelEl.innerHTML = `
+    <p id="route-empty-msg" class="methodology-note" hidden>No route matches the active filter.</p>
+    <div id="route-stage-shell" class="stack-md">
+      <div id="route-header-stack" class="crossfade-stack crossfade-stack--center">${headersHtml}</div>
+      <div class="stage-graph" role="group" aria-label="6-stage pipeline graph">
+        <svg class="stage-graph-svg" viewBox="0 0 600 40" preserveAspectRatio="none" aria-hidden="true">
+          <line x1="50" y1="20" x2="550" y2="20" stroke="var(--border-strong)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round"/>
+          <g id="stage-active-spans"></g>
+        </svg>
+        ${nodesHtml}
+      </div>
+      <div id="stage-readout-stack" class="crossfade-stack crossfade-stack--center" aria-live="polite">${readoutsHtml}</div>
+      <div id="route-fields-stack" class="crossfade-stack">${fieldsHtml}</div>
+    </div>
+  `;
+  bindCopies(panelEl);
+
+  const emptyMsgEl = panelEl.querySelector("#route-empty-msg");
+  const shellEl = panelEl.querySelector("#route-stage-shell");
+  const headerStack = panelEl.querySelector("#route-header-stack");
+  const fieldsStack = panelEl.querySelector("#route-fields-stack");
+  const readoutStack = panelEl.querySelector("#stage-readout-stack");
+  const spansGroup = panelEl.querySelector("#stage-active-spans");
+  const stageButtons = Array.from(panelEl.querySelectorAll("button[data-stage-key]"));
+  const headerPanes = new Map(
+    Array.from(headerStack.querySelectorAll(":scope > [data-route-pane]"), (el) => [el.dataset.routePane, el])
+  );
+  const fieldPanes = new Map(
+    Array.from(fieldsStack.querySelectorAll(":scope > [data-route-pane]"), (el) => [el.dataset.routePane, el])
+  );
+  const readoutPanes = new Map(
+    Array.from(readoutStack.querySelectorAll(":scope > [data-stage-pane]"), (el) => [el.dataset.stagePane, el])
+  );
 
   function getFiltered() {
     const q = (searchInput?.value || "").trim().toLowerCase();
@@ -358,14 +484,13 @@ function initWorkflowRouter(routes) {
     });
   }
 
-  function renderStageReadout(route, activeSet) {
-    const readoutEl = panelEl.querySelector("#stage-node-readout");
-    if (!readoutEl) return;
-    const stage = PIPELINE_STAGES.find((s) => s.key === inspectedStageKey) || PIPELINE_STAGES[0];
-    const inRoute = activeSet.has(stage.key);
-    const statusText = inRoute ? "Active" : "Skipped";
-    readoutEl.innerHTML = `<span><strong>${escapeHtml(stage.label)}</strong> (${escapeHtml(statusText)}) &middot; ${escapeHtml(stage.note)}</span>
-      <button type="button" class="text-btn" data-jump-role="${escapeHtml(stage.role)}">Inspect role</button>`;
+  function syncStageReadout(activeSet) {
+    const stageKey = readoutPanes.has(inspectedStageKey) ? inspectedStageKey : PIPELINE_STAGES[0].key;
+    for (const [key, pane] of readoutPanes) {
+      const statusSpan = pane.querySelector("[data-stage-status]");
+      if (statusSpan) statusSpan.textContent = activeSet.has(key) ? "Active" : "Skipped";
+    }
+    activatePane(readoutStack, readoutPanes.get(stageKey));
   }
 
   function buildPayload(route) {
@@ -387,32 +512,37 @@ function initWorkflowRouter(routes) {
     }, null, 2);
   }
 
-  function buildPipelineSvg(activeSet) {
-    const xs = [50, 150, 250, 350, 450, 550];
+  function syncPipelineSpans(activeSet) {
+    if (!spansGroup) return;
+    spansGroup.replaceChildren();
     const activeIndices = PIPELINE_STAGES
       .map((s, i) => (activeSet.has(s.key) ? i : -1))
       .filter((i) => i >= 0);
 
-    const activeSpans = [];
     for (let k = 0; k < activeIndices.length - 1; k += 1) {
-      const a = activeIndices[k];
-      const b = activeIndices[k + 1];
-      activeSpans.push(
-        `<line x1="${xs[a]}" y1="20" x2="${xs[b]}" y2="20" stroke="var(--cyan)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round" opacity="0.9"/>`
-      );
+      const line = document.createElementNS(SVG_NS, "line");
+      line.setAttribute("x1", String(STAGE_XS[activeIndices[k]]));
+      line.setAttribute("y1", "20");
+      line.setAttribute("x2", String(STAGE_XS[activeIndices[k + 1]]));
+      line.setAttribute("y2", "20");
+      line.setAttribute("stroke", "var(--cyan)");
+      line.setAttribute("stroke-width", "2.5");
+      line.setAttribute("vector-effect", "non-scaling-stroke");
+      line.setAttribute("stroke-linecap", "round");
+      line.setAttribute("opacity", "0.9");
+      spansGroup.appendChild(line);
     }
-
-    return `<svg class="stage-graph-svg" viewBox="0 0 600 40" preserveAspectRatio="none" aria-hidden="true">
-      <line x1="50" y1="20" x2="550" y2="20" stroke="var(--border-strong)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round"/>
-      ${activeSpans.join("")}
-    </svg>`;
   }
 
   function renderDetail(route) {
     if (!route) {
-      panelEl.innerHTML = `<p class="methodology-note">No route matches the active filter.</p>`;
+      emptyMsgEl.hidden = false;
+      shellEl.hidden = true;
       return;
     }
+
+    emptyMsgEl.hidden = true;
+    shellEl.hidden = false;
 
     const activeSet = new Set(Array.isArray(route.stage_sequence) ? route.stage_sequence : []);
     if (!inspectedStageKey || !PIPELINE_STAGES.some((s) => s.key === inspectedStageKey)) {
@@ -420,59 +550,23 @@ function initWorkflowRouter(routes) {
       inspectedStageKey = firstActive ? firstActive.key : PIPELINE_STAGES[0].key;
     }
 
-    const cmd = `agyis cockpit route ${route.letter}`;
-    const nodesHtml = PIPELINE_STAGES.map((stage, idx) => {
-      const isActive = activeSet.has(stage.key);
-      const isCurrent = stage.key === inspectedStageKey;
-      const cls = [
-        "stage-node",
-        isActive ? "is-active" : "is-inactive",
-        isCurrent ? "is-current" : "",
-      ].filter(Boolean).join(" ");
-      const barrier = idx === 2
-        ? `<div class="stage-barrier" aria-label="Independent verification boundary"><span>Author != Verifier</span></div>`
-        : "";
-      return `<button type="button" class="${cls}" data-stage-key="${escapeHtml(stage.key)}" aria-pressed="${isCurrent ? "true" : "false"}"${isCurrent ? ' aria-current="step"' : ""}>
-        <span class="stage-node-dot" aria-hidden="true"></span>
-        <span class="stage-node-label">${escapeHtml(stage.label)}</span>
-        <span class="stage-node-role">${escapeHtml(stage.short)}</span>
-      </button>${barrier}`;
-    }).join("");
+    activatePane(headerStack, headerPanes.get(route.letter));
+    activatePane(fieldsStack, fieldPanes.get(route.letter));
+    syncPipelineSpans(activeSet);
 
-    panelEl.innerHTML = `
-      <div class="flex-row-between">
-        <h3>Route ${escapeHtml(route.letter)}: ${escapeHtml(route.title)}</h3>
-        <div class="flex-row-between">
-          <code>${escapeHtml(cmd)}</code>
-          ${copyButtonHtml(cmd, "Copy")}
-        </div>
-      </div>
+    for (const btn of stageButtons) {
+      const key = btn.dataset.stageKey;
+      const isActive = activeSet.has(key);
+      const isCurrent = key === inspectedStageKey;
+      btn.classList.toggle("is-active", isActive);
+      btn.classList.toggle("is-inactive", !isActive);
+      btn.classList.toggle("is-current", isCurrent);
+      btn.setAttribute("aria-pressed", String(isCurrent));
+      if (isCurrent) btn.setAttribute("aria-current", "step");
+      else btn.removeAttribute("aria-current");
+    }
 
-      <div class="stage-graph" role="group" aria-label="6-stage pipeline graph">
-        ${buildPipelineSvg(activeSet)}
-        ${nodesHtml}
-      </div>
-
-      <div id="stage-node-readout" class="flex-row-between methodology-note" aria-live="polite"></div>
-
-      <dl class="stage-fields">
-        <div class="stage-field">
-          <dt class="stage-field-key">Entry role</dt>
-          <dd class="stage-field-val"><code>${escapeHtml(route.starting_specialist)}</code> &middot; ${escapeHtml(route.mode === "PARALLEL_FANOUT" ? "Parallel" : "Ladder")}</dd>
-        </div>
-        <div class="stage-field">
-          <dt class="stage-field-key">Deliverable</dt>
-          <dd class="stage-field-val">${escapeHtml(route.primary_deliverable)}</dd>
-        </div>
-        <div class="stage-field">
-          <dt class="stage-field-key">Guardrail</dt>
-          <dd class="stage-field-val">${escapeHtml(route.critical_invariants)}</dd>
-        </div>
-      </dl>
-    `;
-
-    renderStageReadout(route, activeSet);
-    bindCopies(panelEl);
+    syncStageReadout(activeSet);
 
     const payload = buildPayload(route);
     if (jsonCodeEl) jsonCodeEl.textContent = payload;
@@ -487,29 +581,46 @@ function initWorkflowRouter(routes) {
       inspectedStageKey = null;
     }
 
-    const buttonsHtml = filtered.map((r) => {
-      const selected = r.letter === activeLetter;
-      return `<button type="button" class="segmented-opt${selected ? " is-active" : ""}" data-route-letter="${escapeHtml(r.letter)}" aria-pressed="${selected ? "true" : "false"}" aria-label="Route ${escapeHtml(r.letter)}: ${escapeHtml(r.alias)}" title="${escapeHtml(r.letter)}: ${escapeHtml(r.alias)}">${escapeHtml(r.letter)}</button>`;
-    }).join("");
+    const filteredKey = filtered.map((r) => r.letter).join(",");
+    const setChanged = filteredKey !== lastFilteredKey;
+    lastFilteredKey = filteredKey;
 
     stripEl.hidden = filtered.length === 0;
-    stripEl.innerHTML = `<span class="segmented-indicator" aria-hidden="true"></span>${buttonsHtml}`;
+    if (setChanged) {
+      const buttonsHtml = filtered.map((r) => {
+        const selected = r.letter === activeLetter;
+        return `<button type="button" class="segmented-opt${selected ? " is-active" : ""}" data-route-letter="${escapeHtml(r.letter)}" aria-pressed="${selected ? "true" : "false"}" aria-label="Route ${escapeHtml(r.letter)}: ${escapeHtml(r.alias)}" title="${escapeHtml(r.letter)}: ${escapeHtml(r.alias)}">${escapeHtml(r.letter)}</button>`;
+      }).join("");
+      stripEl.innerHTML = `<span class="segmented-indicator" aria-hidden="true"></span>${buttonsHtml}`;
+    } else {
+      for (const btn of stripEl.querySelectorAll("button[data-route-letter]")) {
+        const selected = btn.dataset.routeLetter === activeLetter;
+        btn.classList.toggle("is-active", selected);
+        btn.setAttribute("aria-pressed", String(selected));
+      }
+    }
     refreshSegmented(stripEl);
 
     const selected = filtered.find((r) => r.letter === activeLetter) || filtered[0] || null;
     renderDetail(selected);
 
     if (tbodyEl) {
-      tbodyEl.innerHTML = filtered.map((r) => `
-        <tr class="${r.letter === activeLetter ? "is-selected" : ""}" data-route-row="${escapeHtml(r.letter)}">
-          <td data-label="Route"><button type="button" class="text-btn" data-route-letter="${escapeHtml(r.letter)}">${escapeHtml(r.letter)}</button></td>
-          <td data-label="Alias"><code>${escapeHtml(r.alias)}</code></td>
-          <td data-label="Entry"><code>${escapeHtml(r.starting_specialist)}</code></td>
-          <td data-label="Mode"><code>${escapeHtml(r.mode)}</code></td>
-          <td data-label="Pipeline">${escapeHtml(r.pipeline_route)}</td>
-          <td data-label="Deliverable">${escapeHtml(r.primary_deliverable)}</td>
-        </tr>
-      `).join("");
+      if (setChanged) {
+        tbodyEl.innerHTML = filtered.map((r) => `
+          <tr class="${r.letter === activeLetter ? "is-selected" : ""}" data-route-row="${escapeHtml(r.letter)}">
+            <td data-label="Route"><button type="button" class="text-btn" data-route-letter="${escapeHtml(r.letter)}">${escapeHtml(r.letter)}</button></td>
+            <td data-label="Alias"><code>${escapeHtml(r.alias)}</code></td>
+            <td data-label="Entry"><code>${escapeHtml(r.starting_specialist)}</code></td>
+            <td data-label="Mode"><code>${escapeHtml(r.mode)}</code></td>
+            <td data-label="Pipeline">${escapeHtml(r.pipeline_route)}</td>
+            <td data-label="Deliverable">${escapeHtml(r.primary_deliverable)}</td>
+          </tr>
+        `).join("");
+      } else {
+        for (const row of tbodyEl.querySelectorAll("tr[data-route-row]")) {
+          row.classList.toggle("is-selected", row.dataset.routeRow === activeLetter);
+        }
+      }
     }
   }
 
@@ -528,14 +639,14 @@ function initWorkflowRouter(routes) {
       const route = routes.find((r) => r.letter === activeLetter);
       if (route) {
         const activeSet = new Set(Array.isArray(route.stage_sequence) ? route.stage_sequence : []);
-        for (const btn of panelEl.querySelectorAll("button[data-stage-key]")) {
+        for (const btn of stageButtons) {
           const isCurrent = btn.dataset.stageKey === inspectedStageKey;
           btn.classList.toggle("is-current", isCurrent);
           btn.setAttribute("aria-pressed", String(isCurrent));
           if (isCurrent) btn.setAttribute("aria-current", "step");
           else btn.removeAttribute("aria-current");
         }
-        renderStageReadout(route, activeSet);
+        syncStageReadout(activeSet);
       }
       return;
     }
@@ -588,11 +699,55 @@ function initPersonas(roles, maxTools = 20) {
 
   let selectedRole = roles[0].role;
 
-  function renderDetail() {
-    const spec = roles.find((r) => r.role === selectedRole) || roles[0];
+  panelEl.innerHTML = `<div id="persona-detail-stack" class="crossfade-stack">${roles.map((spec, idx) => {
+    const isInitial = idx === 0;
     const meta = ROLE_META[spec.role] || { posture: "Scoped", subagents: false, tools: [] };
     const cmd = `agyis agents prompt ${spec.role}`;
     const typename = spec.default_typename || "self";
+    return `<div class="crossfade-pane${isInitial ? " is-active" : ""}" data-persona-pane="${escapeHtml(spec.role)}" aria-hidden="${String(!isInitial)}"${isInitial ? "" : " inert"}>
+      <div class="stack-md">
+        <div class="stack-sm">
+          <div class="flex-row-between">
+            <h3>${escapeHtml(spec.title)}</h3>
+            <code>[AGYIS-ROLE: ${escapeHtml(spec.role)}]</code>
+          </div>
+          <p class="methodology-note">${escapeHtml(spec.summary)}</p>
+        </div>
+
+        <dl class="stage-fields">
+          <div class="stage-field">
+            <dt class="stage-field-key">Built-in dispatch</dt>
+            <dd class="stage-field-val"><code>${escapeHtml(typename)}</code></dd>
+          </div>
+          <div class="stage-field">
+            <dt class="stage-field-key">Write posture</dt>
+            <dd class="stage-field-val">${escapeHtml(meta.posture)}</dd>
+          </div>
+          <div class="stage-field">
+            <dt class="stage-field-key">Prompt CLI</dt>
+            <dd class="stage-field-val flex-row-between">
+              <code>${escapeHtml(cmd)}</code>
+              ${copyButtonHtml(cmd, "Copy")}
+            </dd>
+          </div>
+        </dl>
+
+        <div class="stack-sm">
+          <span class="mono-status">Scoped tools (${meta.tools.length} / ${maxTools})</span>
+          <div class="inline-mono-list">${meta.tools.map((t) => escapeHtml(t)).join(", ")}</div>
+        </div>
+      </div>
+    </div>`;
+  }).join("")}</div>`;
+  bindCopies(panelEl);
+
+  const detailStack = panelEl.querySelector("#persona-detail-stack");
+  const detailPanes = new Map(
+    Array.from(detailStack.querySelectorAll(":scope > [data-persona-pane]"), (el) => [el.dataset.personaPane, el])
+  );
+
+  function renderDetail() {
+    const spec = roles.find((r) => r.role === selectedRole) || roles[0];
 
     for (const btn of listEl.querySelectorAll("button[data-persona]")) {
       const isSelected = btn.dataset.persona === spec.role;
@@ -600,40 +755,7 @@ function initPersonas(roles, maxTools = 20) {
       btn.setAttribute("aria-selected", String(isSelected));
     }
 
-    panelEl.innerHTML = `
-      <div class="stack-sm">
-        <div class="flex-row-between">
-          <h3>${escapeHtml(spec.title)}</h3>
-          <code>[AGYIS-ROLE: ${escapeHtml(spec.role)}]</code>
-        </div>
-        <p class="methodology-note">${escapeHtml(spec.summary)}</p>
-      </div>
-
-      <dl class="stage-fields">
-        <div class="stage-field">
-          <dt class="stage-field-key">Built-in dispatch</dt>
-          <dd class="stage-field-val"><code>${escapeHtml(typename)}</code></dd>
-        </div>
-        <div class="stage-field">
-          <dt class="stage-field-key">Write posture</dt>
-          <dd class="stage-field-val">${escapeHtml(meta.posture)}</dd>
-        </div>
-        <div class="stage-field">
-          <dt class="stage-field-key">Prompt CLI</dt>
-          <dd class="stage-field-val flex-row-between">
-            <code>${escapeHtml(cmd)}</code>
-            ${copyButtonHtml(cmd, "Copy")}
-          </dd>
-        </div>
-      </dl>
-
-      <div class="stack-sm">
-        <span class="mono-status">Scoped tools (${meta.tools.length} / ${maxTools})</span>
-        <div class="inline-mono-list">${meta.tools.map((t) => escapeHtml(t)).join(", ")}</div>
-      </div>
-    `;
-
-    bindCopies(panelEl);
+    activatePane(detailStack, detailPanes.get(spec.role) || detailPanes.get(roles[0].role));
   }
 
   listEl.innerHTML = roles.map((r) => `
@@ -676,9 +798,8 @@ function initPersonas(roles, maxTools = 20) {
 
 function initToolTaxonomy(tax) {
   const controls = document.getElementById("tool-group-controls");
-  const descEl = document.getElementById("tool-group-description");
-  const listEl = document.getElementById("tool-group-list");
-  if (!controls || !descEl || !listEl || !tax) return;
+  const stackEl = document.getElementById("tool-group-stack");
+  if (!controls || !stackEl || !tax) return;
 
   const groups = {
     canonical: {
@@ -706,16 +827,29 @@ function initToolTaxonomy(tax) {
   };
 
   let activeGroup = "canonical";
+  const entries = Object.entries(groups);
 
   controls.innerHTML = `<span class="segmented-indicator" aria-hidden="true"></span>` +
-    Object.entries(groups).map(([key, g]) => `
+    entries.map(([key, g]) => `
       <button type="button" class="segmented-opt${key === activeGroup ? " is-active" : ""}" role="radio" aria-checked="${key === activeGroup ? "true" : "false"}" data-tool-group="${key}">${escapeHtml(g.label)} (${g.items.length})</button>
     `).join("");
 
+  stackEl.innerHTML = entries.map(([key, g]) => {
+    const isInitial = key === activeGroup;
+    return `<div class="crossfade-pane${isInitial ? " is-active" : ""}" data-tool-pane="${key}" aria-hidden="${String(!isInitial)}"${isInitial ? "" : " inert"}>
+      <div class="stack-sm">
+        <p class="methodology-note">${escapeHtml(g.desc)}</p>
+        <div class="inline-mono-list">${escapeHtml(g.items.join(", "))}</div>
+      </div>
+    </div>`;
+  }).join("");
+
+  const toolPanes = new Map(
+    Array.from(stackEl.querySelectorAll(":scope > [data-tool-pane]"), (el) => [el.dataset.toolPane, el])
+  );
+
   function render() {
-    const bucket = groups[activeGroup] || groups.canonical;
-    descEl.textContent = bucket.desc;
-    listEl.textContent = bucket.items.join(", ");
+    activatePane(stackEl, toolPanes.get(activeGroup) || toolPanes.get("canonical"));
     for (const btn of controls.querySelectorAll("button[data-tool-group]")) {
       const selected = btn.dataset.toolGroup === activeGroup;
       btn.classList.toggle("is-active", selected);
@@ -773,9 +907,16 @@ function initRunwayLab() {
   const pctEl = document.getElementById("runway-pct");
   const tokensEl = document.getElementById("runway-tokens");
   const stepsEl = document.getElementById("runway-steps");
+  const feedbackEl = document.getElementById("runway-feedback");
   const statusEl = document.getElementById("runway-status");
   const alertEl = document.getElementById("runway-alert");
-  if (!lab || !toggle || !slider || !pctEl || !tokensEl || !stepsEl || !statusEl || !alertEl) return;
+  if (!lab || !toggle || !slider || !pctEl || !tokensEl || !stepsEl || !feedbackEl || !statusEl || !alertEl) return;
+
+  alertEl.innerHTML = `<div class="flex-row-between">
+    <span>Checkpoint now: <code>agyis checkpoint prep (~45 ms)</code></span>
+    ${copyButtonHtml("agyis checkpoint prep", "Copy")}
+  </div>`;
+  bindCopies(alertEl);
 
   let tierKey = "512k";
   let lastAlertKey = "";
@@ -804,21 +945,12 @@ function initRunwayLab() {
     const alertKey = `${zone}:${tierKey}`;
     if (alertKey !== lastAlertKey) {
       lastAlertKey = alertKey;
-      if (zone === "danger") {
-        statusEl.hidden = true;
-        alertEl.hidden = false;
-        alertEl.innerHTML = `<div class="flex-row-between">
-          <span>Checkpoint now: <code>agyis checkpoint prep (~45 ms)</code></span>
-          ${copyButtonHtml("agyis checkpoint prep", "Copy")}
-        </div>`;
-        bindCopies(alertEl);
-      } else {
-        alertEl.hidden = true;
-        statusEl.hidden = false;
+      if (zone !== "danger") {
         statusEl.textContent = zone === "warn"
           ? `Converge deliverables \u00b7 80/160/320 horizon (${tier.horizon} steps, red at ${tier.red})`
           : `Safe cruise runway \u00b7 amber at ${tier.amber}, red at ${tier.red}.`;
       }
+      activatePane(feedbackEl, zone === "danger" ? alertEl : statusEl);
     }
 
     for (const btn of toggle.querySelectorAll("button[data-window]")) {

@@ -363,18 +363,88 @@ function initPopoverFallback() {
   }
 }
 
+function setCrossfadePane(stackEl, activeEl) {
+  if (!stackEl || !activeEl) return;
+  const shared = getSiteHelper("setCrossfadePane");
+  if (shared) {
+    shared(stackEl, activeEl);
+    return;
+  }
+  for (const pane of stackEl.children) {
+    const isActive = pane === activeEl;
+    pane.classList.toggle("is-active", isActive);
+    pane.dataset.paneActive = String(isActive);
+    pane.toggleAttribute("inert", !isActive);
+    if (isActive) {
+      pane.removeAttribute("aria-hidden");
+    } else {
+      pane.setAttribute("aria-hidden", "true");
+    }
+  }
+}
+
+function buildLedgerPane(studyKey, phaseKey, includeIds = false) {
+  const study = REHAB_STUDIES[studyKey] || REHAB_STUDIES.self;
+  const isDefault = includeIds;
+  const summaryText = study.summary[phaseKey] || study.summary.after;
+  const statsHtml = study.stats.map((item) => `
+    <div class="ledger-stat">
+      <span class="ledger-val">${escapeHtml(phaseKey === "before" ? item.before : item.after)}</span>
+      <span class="ledger-key">${escapeHtml(item.key)}</span>
+    </div>
+  `).join("");
+  const commitsHtml = study.commits.length > 0
+    ? [
+        "<span>Commits</span>",
+        ...study.commits.map(
+          (c) => `<a href="${escapeHtml(c.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.sha)}</a>`
+        ),
+      ].join("")
+    : `<span>${escapeHtml(study.privateNote)}</span>`;
+
+  const pane = document.createElement("div");
+  pane.className = "crossfade-pane stack-sm";
+  pane.style.alignContent = "start";
+  pane.dataset.study = studyKey;
+  pane.dataset.phase = phaseKey;
+  pane.innerHTML = `
+    <p${isDefault ? ' id="ledger-summary"' : ""}>${escapeHtml(summaryText)}</p>
+    <div class="ledger-stats"${isDefault ? ' id="ledger-stats"' : ""}>${statsHtml}</div>
+    <div class="ledger-commits"${isDefault ? ' id="ledger-commits"' : ""} aria-label="${study.commits.length > 0 ? "Verified public commits" : "Anonymized rescue summary"}">${commitsHtml}</div>
+  `;
+  return pane;
+}
+
 function initRehabLedger() {
   const studyGroup = document.getElementById("ledger-study-toggle");
   const phaseGroup = document.getElementById("ledger-phase-toggle");
-  const summaryEl = document.getElementById("ledger-summary");
-  const statsEl = document.getElementById("ledger-stats");
-  const commitsEl = document.getElementById("ledger-commits");
-  if (!studyGroup || !phaseGroup || !statsEl) return;
+  const panelStack = document.getElementById("ledger-panel-stack");
+  const liveEl = document.getElementById("ledger-live");
+  const afterPicture = document.getElementById("ledger-img-after");
+  if (!studyGroup || !phaseGroup || !panelStack) return;
+
+  // Stack all 4 (study x phase) panes in a single CSS Grid cell for 0px vertical CLS
+  const paneMap = new Map();
+  panelStack.innerHTML = "";
+  for (const studyKey of ["self", "rescue"]) {
+    for (const phaseKey of ["before", "after"]) {
+      const isDefault = studyKey === "self" && phaseKey === "after";
+      const pane = buildLedgerPane(studyKey, phaseKey, isDefault);
+      panelStack.appendChild(pane);
+      paneMap.set(`${studyKey}:${phaseKey}`, pane);
+    }
+  }
+
+  if (afterPicture && !prefersReducedMotion()) {
+    afterPicture.style.transitionProperty = "opacity";
+    afterPicture.style.transitionDuration = "260ms";
+    afterPicture.style.transitionTimingFunction = "ease-out";
+  }
 
   let activeStudy = "self";
   let activePhase = "after";
 
-  function render() {
+  function render({ announce = false } = {}) {
     const study = REHAB_STUDIES[activeStudy] || REHAB_STUDIES.self;
 
     for (const btn of studyGroup.querySelectorAll("button[data-study]")) {
@@ -388,28 +458,29 @@ function initRehabLedger() {
       btn.classList.toggle("is-active", selected);
     }
 
-    if (summaryEl) {
-      summaryEl.textContent = study.summary[activePhase] || study.summary.after;
+    panelStack.setAttribute(
+      "aria-labelledby",
+      activeStudy === "rescue" ? "ledger-tab-rescue" : "ledger-tab-self"
+    );
+
+    const activePane = paneMap.get(`${activeStudy}:${activePhase}`);
+    if (activePane) {
+      setCrossfadePane(panelStack, activePane);
     }
 
-    statsEl.innerHTML = study.stats.map((item) => `
-      <div class="ledger-stat">
-        <span class="ledger-val">${escapeHtml(activePhase === "before" ? item.before : item.after)}</span>
-        <span class="ledger-key">${escapeHtml(item.key)}</span>
-      </div>
-    `).join("");
-
-    if (commitsEl) {
-      if (study.commits.length > 0) {
-        commitsEl.innerHTML = [
-          "<span>Commits</span>",
-          ...study.commits.map(
-            (c) => `<a href="${escapeHtml(c.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.sha)}</a>`
-          ),
-        ].join("");
-      } else {
-        commitsEl.innerHTML = `<span>${escapeHtml(study.privateNote)}</span>`;
+    if (afterPicture) {
+      afterPicture.style.opacity = activePhase === "after" ? "1" : "0";
+      const afterImg = afterPicture.querySelector("img");
+      if (afterImg) {
+        afterImg.alt = activePhase === "after"
+          ? "Fragmented amber shards entering a sapphire optical prism and emerging as aligned cyan beams"
+          : "Fractured amber shards representing baseline codebase state before rehabilitation";
       }
+    }
+
+    if (announce && liveEl) {
+      const label = activeStudy === "rescue" ? "Next.js rescue" : "Self-rehab";
+      liveEl.textContent = `${label}, ${activePhase}: ${study.summary[activePhase] || study.summary.after}`;
     }
 
     refreshSegmented(studyGroup);
@@ -420,27 +491,27 @@ function initRehabLedger() {
     const btn = ev.target.closest("button[data-study]");
     if (!btn || btn.dataset.study === activeStudy) return;
     activeStudy = btn.dataset.study;
-    render();
+    render({ announce: true });
   });
 
   phaseGroup.addEventListener("click", (ev) => {
     const btn = ev.target.closest("button[data-phase]");
     if (!btn || btn.dataset.phase === activePhase) return;
     activePhase = btn.dataset.phase;
-    render();
+    render({ announce: true });
   });
 
   bindSegmentedKeyboard(studyGroup, (btn) => {
     if (btn.dataset.study) {
       activeStudy = btn.dataset.study;
-      render();
+      render({ announce: true });
     }
   });
 
   bindSegmentedKeyboard(phaseGroup, (btn) => {
     if (btn.dataset.phase) {
       activePhase = btn.dataset.phase;
-      render();
+      render({ announce: true });
     }
   });
 

@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160" preserveAspectRatio="none" fill="none">
+  <defs>
+    <clipPath id="hnl-outer-only">
+      <rect x="0" y="0" width="422" height="2160" />
+      <rect x="3418" y="0" width="422" height="2160" />
+    </clipPath>
+    <linearGradient id="hnl-body" x1="0" y1="1080" x2="360" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B8C7DC" />
+      <stop offset="46%" stop-color="#D2DCEB" />
+      <stop offset="82%" stop-color="#E3EAF4" />
+      <stop offset="100%" stop-color="#EEF2F9" />
+    </linearGradient>
+    <linearGradient id="hnl-step" x1="120" y1="1080" x2="320" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A8B9D1" />
+      <stop offset="68%" stop-color="#C8D4E5" />
+      <stop offset="100%" stop-color="#DCE4F0" />
+    </linearGradient>
+    <linearGradient id="hnl-fin" x1="252" y1="0" x2="396" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8FA3BF" />
+      <stop offset="52%" stop-color="#D9E2EF" />
+      <stop offset="100%" stop-color="#F2F5FB" />
+    </linearGradient>
+    <linearGradient id="hnl-bevel" x1="206" y1="1080" x2="348" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8FA3BF" />
+      <stop offset="52%" stop-color="#64748B" />
+      <stop offset="100%" stop-color="#B8C7DC" />
+    </linearGradient>
+    <linearGradient id="hnl-rim" x1="280" y1="0" x2="280" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#475569" stop-opacity="0.45" />
+      <stop offset="28%" stop-color="#1B4DFF" stop-opacity="0.62" />
+      <stop offset="55%" stop-color="#0D9488" stop-opacity="0.72" />
+      <stop offset="82%" stop-color="#1B4DFF" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#475569" stop-opacity="0.38" />
+    </linearGradient>
+    <linearGradient id="hnl-rim-fin" x1="330" y1="0" x2="330" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#475569" stop-opacity="0.32" />
+      <stop offset="52%" stop-color="#1B4DFF" stop-opacity="0.52" />
+      <stop offset="100%" stop-color="#334155" stop-opacity="0.34" />
+    </linearGradient>
+    <filter id="hnl-dof" x="-12%" y="-2%" width="136%" height="104%">
+      <feGaussianBlur stdDeviation="4.4" edgeMode="duplicate" />
+    </filter>
+    <filter id="hnl-pip-blur" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="6" />
+    </filter>
+  </defs>
+
+  <g clip-path="url(#hnl-outer-only)">
+  <g>
+    <g filter="url(#hnl-dof)">
+      <!-- Main canted brushed satin-silver control-tower pillar (strictly <= 348px) -->
+      <polygon points="-24,-24 348,-24 224,2184 -24,2184" fill="url(#hnl-body)" />
+
+      <!-- Secondary inner recessed anodized-silver structural step -->
+      <polygon points="158,-24 316,-24 196,2184 96,2184" fill="url(#hnl-step)" />
+
+      <!-- Deep architectural slate weather-seal shadow channel -->
+      <polygon points="122,-24 148,-24 62,2184 36,2184" fill="#3D4E66" />
+      <line x1="149" y1="0" x2="63" y2="2160" stroke="#F4F7FC" stroke-width="2.2" opacity="0.82" />
+
+      <!-- Sleek slender secondary frosted-quartz aperture mullion fin -->
+      <polygon points="374,-24 396,-24 274,2184 252,2184" fill="url(#hnl-fin)" opacity="0.94" />
+
+      <!-- Subtle cool frosted-quartz corner pane veil between primary pillar and thin fin -->
+      <polygon points="348,-24 374,-24 252,2184 224,2184" fill="#CBD5E1" opacity="0.28" />
+
+      <!-- Inner chamfered satin-silver glass-edge bezel -->
+      <polygon points="330,-24 348,-24 224,2184 206,2184" fill="url(#hnl-bevel)" />
+
+      <!-- Horizontal transom tie bars -->
+      <polygon points="0,340 326,340 324,362 0,362" fill="#9FB2CC" />
+      <polygon points="0,1802 246,1802 244,1824 0,1824" fill="#9FB2CC" />
+      <line x1="0" y1="340" x2="326" y2="340" stroke="#475569" stroke-width="1.8" opacity="0.65" />
+      <line x1="0" y1="362" x2="324" y2="362" stroke="#F4F7FC" stroke-width="1.6" opacity="0.82" />
+      <line x1="0" y1="1802" x2="246" y2="1802" stroke="#F4F7FC" stroke-width="1.6" opacity="0.82" />
+      <line x1="0" y1="1824" x2="244" y2="1824" stroke="#475569" stroke-width="1.8" opacity="0.65" />
+
+      <!-- Crisp slate-sapphire grazing edge + bright sunlit porcelain rim -->
+      <line x1="348" y1="0" x2="224" y2="2160" stroke="url(#hnl-rim)" stroke-width="2.6" />
+      <line x1="345" y1="0" x2="221" y2="2160" stroke="#F4F7FC" stroke-width="1.4" opacity="0.85" />
+      <line x1="396" y1="0" x2="274" y2="2160" stroke="url(#hnl-rim-fin)" stroke-width="2.0" />
+
+      <!-- Restrained telemetry indicator pip recessed in dark bezel -->
+      <rect x="114" y="1602" width="8" height="26" rx="3" fill="#334155" />
+      <rect x="116" y="1604" width="4" height="22" rx="2" fill="#D97706" opacity="0.92" />
+    </g>
+    <ellipse cx="118" cy="1615" rx="12" ry="20" fill="#D97706" opacity="0.16" filter="url(#hnl-pip-blur)" />
+  </g>
+  <g transform="translate(3840,0) scale(-1,1)">
+    <g filter="url(#hnl-dof)">
+      <!-- Main canted brushed satin-silver control-tower pillar (strictly <= 348px) -->
+      <polygon points="-24,-24 348,-24 224,2184 -24,2184" fill="url(#hnl-body)" />
+
+      <!-- Secondary inner recessed anodized-silver structural step -->
+      <polygon points="158,-24 316,-24 196,2184 96,2184" fill="url(#hnl-step)" />
+
+      <!-- Deep architectural slate weather-seal shadow channel -->
+      <polygon points="122,-24 148,-24 62,2184 36,2184" fill="#3D4E66" />
+      <line x1="149" y1="0" x2="63" y2="2160" stroke="#F4F7FC" stroke-width="2.2" opacity="0.82" />
+
+      <!-- Sleek slender secondary frosted-quartz aperture mullion fin -->
+      <polygon points="374,-24 396,-24 274,2184 252,2184" fill="url(#hnl-fin)" opacity="0.94" />
+
+      <!-- Subtle cool frosted-quartz corner pane veil between primary pillar and thin fin -->
+      <polygon points="348,-24 374,-24 252,2184 224,2184" fill="#CBD5E1" opacity="0.28" />
+
+      <!-- Inner chamfered satin-silver glass-edge bezel -->
+      <polygon points="330,-24 348,-24 224,2184 206,2184" fill="url(#hnl-bevel)" />
+
+      <!-- Horizontal transom tie bars -->
+      <polygon points="0,340 326,340 324,362 0,362" fill="#9FB2CC" />
+      <polygon points="0,1802 246,1802 244,1824 0,1824" fill="#9FB2CC" />
+      <line x1="0" y1="340" x2="326" y2="340" stroke="#475569" stroke-width="1.8" opacity="0.65" />
+      <line x1="0" y1="362" x2="324" y2="362" stroke="#F4F7FC" stroke-width="1.6" opacity="0.82" />
+      <line x1="0" y1="1802" x2="246" y2="1802" stroke="#F4F7FC" stroke-width="1.6" opacity="0.82" />
+      <line x1="0" y1="1824" x2="244" y2="1824" stroke="#475569" stroke-width="1.8" opacity="0.65" />
+
+      <!-- Crisp slate-sapphire grazing edge + bright sunlit porcelain rim -->
+      <line x1="348" y1="0" x2="224" y2="2160" stroke="url(#hnl-rim)" stroke-width="2.6" />
+      <line x1="345" y1="0" x2="221" y2="2160" stroke="#F4F7FC" stroke-width="1.4" opacity="0.85" />
+      <line x1="396" y1="0" x2="274" y2="2160" stroke="url(#hnl-rim-fin)" stroke-width="2.0" />
+
+      <!-- Restrained telemetry indicator pip recessed in dark bezel -->
+      <rect x="114" y="1602" width="8" height="26" rx="3" fill="#334155" />
+      <rect x="116" y="1604" width="4" height="22" rx="2" fill="#0D9488" opacity="0.92" />
+    </g>
+    <ellipse cx="118" cy="1615" rx="12" ry="20" fill="#0D9488" opacity="0.16" filter="url(#hnl-pip-blur)" />
+  </g>
+  </g>
+</svg>

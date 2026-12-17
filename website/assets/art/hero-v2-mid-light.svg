@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160" preserveAspectRatio="xMidYMax slice" fill="none">
+  <defs>
+    <clipPath id="hml-bottom-band">
+      <rect x="0" y="1686" width="3840" height="474" />
+    </clipPath>
+    <clipPath id="hml-deck-clip">
+      <polygon points="0,1886 380,1886 520,1824 910,1824 1080,1748 2760,1748 2930,1824 3320,1824 3460,1886 3840,1886 3840,2160 0,2160" />
+    </clipPath>
+    <linearGradient id="hml-wing-body" x1="1920" y1="1810" x2="1920" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C6D3E5" />
+      <stop offset="32%" stop-color="#D9E2EF" />
+      <stop offset="72%" stop-color="#E6EDF7" />
+      <stop offset="100%" stop-color="#F2F5FB" />
+    </linearGradient>
+    <linearGradient id="hml-plinth-top" x1="1920" y1="1730" x2="1920" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D4DFEE" />
+      <stop offset="18%" stop-color="#E1E9F4" />
+      <stop offset="62%" stop-color="#EBF0F8" />
+      <stop offset="100%" stop-color="#F2F5FB" />
+    </linearGradient>
+    <linearGradient id="hml-glass-sheen" x1="900" y1="1720" x2="2940" y2="1920" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B4DFF" stop-opacity="0.02" />
+      <stop offset="30%" stop-color="#1B4DFF" stop-opacity="0.08" />
+      <stop offset="50%" stop-color="#0D9488" stop-opacity="0.11" />
+      <stop offset="70%" stop-color="#1B4DFF" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#1B4DFF" stop-opacity="0.02" />
+    </linearGradient>
+    <linearGradient id="hml-crest-rim" x1="0" y1="1780" x2="3840" y2="1780" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#64748B" stop-opacity="0.45" />
+      <stop offset="18%" stop-color="#334155" stop-opacity="0.72" />
+      <stop offset="34%" stop-color="#1B4DFF" stop-opacity="0.90" />
+      <stop offset="47%" stop-color="#0D9488" />
+      <stop offset="50%" stop-color="#1B4DFF" />
+      <stop offset="53%" stop-color="#0D9488" />
+      <stop offset="66%" stop-color="#1B4DFF" stop-opacity="0.90" />
+      <stop offset="82%" stop-color="#334155" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#64748B" stop-opacity="0.45" />
+    </linearGradient>
+    <linearGradient id="hml-chamfer-face" x1="1920" y1="1730" x2="1920" y2="1772" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8FA3BF" />
+      <stop offset="48%" stop-color="#B8C7DC" />
+      <stop offset="100%" stop-color="#D9E2EF" />
+    </linearGradient>
+    <linearGradient id="hml-ridge-shadow" x1="1920" y1="1688" x2="1920" y2="1765" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#334155" stop-opacity="0" />
+      <stop offset="74%" stop-color="#334155" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#1E293B" stop-opacity="0.22" />
+    </linearGradient>
+    <linearGradient id="hml-lane-fade" x1="1920" y1="1756" x2="1920" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2F5FB" stop-opacity="0.92" />
+      <stop offset="58%" stop-color="#F2F5FB" stop-opacity="0.48" />
+      <stop offset="100%" stop-color="#F2F5FB" stop-opacity="0.04" />
+    </linearGradient>
+    <mask id="hml-lane-mask">
+      <rect x="0" y="1750" width="3840" height="410" fill="url(#hml-lane-fade)" />
+    </mask>
+    <filter id="hml-soft" x="-5%" y="-50%" width="110%" height="220%">
+      <feGaussianBlur stdDeviation="14" />
+    </filter>
+  </defs>
+
+  <g clip-path="url(#hml-bottom-band)">
+    <!-- Soft architectural separation shadow along plinth crest (strictly inside bottom 22%) -->
+    <polygon points="880,1782 1070,1708 2770,1708 2960,1782" fill="url(#hml-ridge-shadow)" filter="url(#hml-soft)" />
+
+    <!-- Primary outer brushed satin-silver wing plinth -->
+    <polygon points="0,1872 372,1872 512,1810 902,1810 1072,1732 2768,1732 2938,1810 3328,1810 3468,1872 3840,1872 3840,2160 0,2160" fill="url(#hml-wing-body)" />
+
+    <!-- Machined upper bevel chamfer face -->
+    <polygon points="0,1872 372,1872 512,1810 902,1810 1072,1732 2768,1732 2938,1810 3328,1810 3468,1872 3840,1872 3840,1888 3460,1888 3320,1826 2930,1826 2760,1750 1080,1750 910,1826 520,1826 380,1888 0,1888" fill="url(#hml-chamfer-face)" />
+
+    <!-- Elevated central frosted-porcelain optical deck -->
+    <polygon points="0,1888 380,1888 520,1826 910,1826 1080,1750 2760,1750 2930,1826 3320,1826 3460,1888 3840,1888 3840,2160 0,2160" fill="url(#hml-plinth-top)" />
+
+    <!-- Frosted quartz laminate reflectance across central slab -->
+    <polygon points="1096,1756 2744,1756 2990,2160 850,2160" fill="url(#hml-glass-sheen)" />
+
+    <!-- Stepped flanking satin-silver terrace shoulders -->
+    <polygon points="0,1948 640,1948 748,2006 0,2006" fill="#D5DFEE" opacity="0.88" />
+    <polygon points="3840,1948 3200,1948 3092,2006 3840,2006" fill="#D5DFEE" opacity="0.88" />
+    <polyline points="0,1948 640,1948 748,2006 0,2006" stroke="#8FA3BF" stroke-width="2" opacity="0.78" />
+    <polyline points="3840,1948 3200,1948 3092,2006 3840,2006" stroke="#8FA3BF" stroke-width="2" opacity="0.78" />
+
+    <!-- Secondary recessed central optical tier -->
+    <polygon points="1310,1812 2530,1812 2680,1868 1160,1868" fill="#CEDAE9" opacity="0.78" />
+    <polyline points="1160,1868 1310,1812 2530,1812 2680,1868" stroke="#64748B" stroke-width="1.8" opacity="0.58" />
+    <line x1="1330" y1="1816" x2="2510" y2="1816" stroke="#1B4DFF" stroke-width="1.4" opacity="0.58" />
+
+    <!-- Crisp sapphire-cobalt & teal perspective lane inlay lines clipped to plinth deck -->
+    <g clip-path="url(#hml-deck-clip)" mask="url(#hml-lane-mask)">
+    <polygon points="1918.5,1756 1921.5,1756 1923.5,2160 1916.5,2160" fill="#1B4DFF" opacity="0.72" />
+    <polygon points="1743.7,1756 1745.7,1756 1642.4,2160 1637.6,2160" fill="#0D9488" opacity="0.56" />
+    <polygon points="2094.3,1756 2096.3,1756 2202.4,2160 2197.6,2160" fill="#0D9488" opacity="0.56" />
+    <polygon points="1543.5,1756 1545.3,1756 1322.1,2160 1317.9,2160" fill="#1B4DFF" opacity="0.42" />
+    <polygon points="2294.7,1756 2296.5,1756 2522.1,2160 2517.9,2160" fill="#1B4DFF" opacity="0.42" />
+    <polygon points="1318.3,1756 1319.9,1756 961.8,2160 958.2,2160" fill="#475569" opacity="0.36" />
+    <polygon points="2520.1,1756 2521.7,1756 2881.8,2160 2878.2,2160" fill="#475569" opacity="0.36" />
+    <polygon points="1055.5,1756 1056.9,1756 541.5,2160 538.5,2160" fill="#64748B" opacity="0.28" />
+    <polygon points="2783.1,1756 2784.5,1756 3301.5,2160 3298.5,2160" fill="#64748B" opacity="0.28" />
+    <polygon points="1866.1,1790 1843.7,1790 1842,1806 1864.9,1806" fill="#1B4DFF" opacity="0.36" />
+    <polygon points="1973.9,1790 1996.3,1790 1998,1806 1975.1,1806" fill="#1B4DFF" opacity="0.36" />
+    <polygon points="1861.2,1855 1836.8,1855 1834.3,1878 1859.4,1878" fill="#1B4DFF" opacity="0.46" />
+    <polygon points="1978.8,1855 2003.2,1855 2005.7,1878 1980.6,1878" fill="#1B4DFF" opacity="0.46" />
+    <polygon points="1854.7,1940 1827.6,1940 1824.2,1972 1852.3,1972" fill="#1B4DFF" opacity="0.54" />
+    <polygon points="1985.3,1940 2012.4,1940 2015.8,1972 1987.7,1972" fill="#1B4DFF" opacity="0.54" />
+    <polygon points="1846.4,2050 1815.8,2050 1811.3,2092 1843.2,2092" fill="#1B4DFF" opacity="0.58" />
+    <polygon points="1993.6,2050 2024.2,2050 2028.7,2092 1996.8,2092" fill="#1B4DFF" opacity="0.58" />
+    </g>
+
+    <!-- Lower machined structural datum groove -->
+    <polyline points="0,2042 980,2042 1085,1992 2755,1992 2860,2042 3840,2042" stroke="#8FA3BF" stroke-width="2.5" opacity="0.76" />
+    <polyline points="0,2045 980,2045 1085,1995 2755,1995 2860,2045 3840,2045" stroke="#F4F7FC" stroke-width="2" />
+    <line x1="1420" y1="1992" x2="2420" y2="1992" stroke="#1B4DFF" stroke-width="2.2" opacity="0.62" />
+
+    <!-- Recessed central keystone bevel notch (sapphire-inlaid Agyis echo) -->
+    <polygon points="1780,1732 1812,1748 2028,1748 2060,1732" fill="#B8C7DC" />
+    <polyline points="1780,1732 1812,1748 2028,1748 2060,1732" stroke="#1B4DFF" stroke-width="3" opacity="0.92" />
+
+    <!-- Precision chamfer seam lines -->
+    <line x1="1072" y1="1732" x2="1080" y2="1750" stroke="#475569" stroke-width="2" opacity="0.68" />
+    <line x1="2768" y1="1732" x2="2760" y2="1750" stroke="#475569" stroke-width="2" opacity="0.68" />
+    <line x1="512" y1="1810" x2="520" y2="1826" stroke="#64748B" stroke-width="1.8" opacity="0.58" />
+    <line x1="3328" y1="1810" x2="3320" y2="1826" stroke="#64748B" stroke-width="1.8" opacity="0.58" />
+
+    <!-- Calibration micro-ticks -->
+    <rect x="1150.5" y="1736" width="3" height="12" fill="#1B4DFF" opacity="0.82" />
+    <rect x="1214.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="1278.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="1342.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="1406.5" y="1736" width="3" height="12" fill="#1B4DFF" opacity="0.82" />
+    <rect x="1470.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="1534.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="1598.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="1662.5" y="1736" width="3" height="12" fill="#1B4DFF" opacity="0.82" />
+    <rect x="1726.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="1790.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="1854.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="1918.5" y="1736" width="3" height="12" fill="#1B4DFF" opacity="0.82" />
+    <rect x="1982.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="2046.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="2110.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="2174.5" y="1736" width="3" height="12" fill="#1B4DFF" opacity="0.82" />
+    <rect x="2238.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="2302.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="2366.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="2430.5" y="1736" width="3" height="12" fill="#1B4DFF" opacity="0.82" />
+    <rect x="2494.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="2558.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="2622.5" y="1742" width="3" height="6" fill="#475569" opacity="0.48" />
+    <rect x="2686.5" y="1736" width="3" height="12" fill="#1B4DFF" opacity="0.82" />
+    <rect x="868" y="1802" width="18" height="4" rx="2" fill="#D97706" opacity="0.88" />
+    <rect x="2954" y="1802" width="18" height="4" rx="2" fill="#D97706" opacity="0.88" />
+
+    <!-- Crisp anodized sapphire-cobalt crest inlay + bright sunlit quartz highlight -->
+    <polyline points="0,1872 372,1872 512,1810 902,1810 1072,1732 2768,1732 2938,1810 3328,1810 3468,1872 3840,1872" stroke="url(#hml-crest-rim)" stroke-width="3.2" stroke-linejoin="miter" />
+    <polyline points="0,1875 372,1875 512,1813 902,1813 1072,1735 2768,1735 2938,1813 3328,1813 3468,1875 3840,1875" stroke="#F4F7FC" stroke-width="1.8" opacity="0.92" />
+
+    <!-- Inner secondary bevel hairline -->
+    <polyline points="0,1888 380,1888 520,1826 910,1826 1080,1750 2760,1750 2930,1826 3320,1826 3460,1888 3840,1888" stroke="#F4F7FC" stroke-width="2" opacity="0.88" />
+
+    <!-- Seamless porcelain grounding fade to #F2F5FB canvas edge -->
+    <rect x="0" y="2108" width="3840" height="52" fill="#F2F5FB" opacity="0.82" />
+  </g>
+</svg>

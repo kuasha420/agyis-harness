@@ -98,12 +98,12 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 3.4,
         burnVelocity: "14.2k tok/min",
         segments: [
-          { label: "System & Rules", tokens: 24800, color: "#1B4DFF", status: "Pinned" },
-          { label: "Platform & MCP Tools", tokens: 38200, color: "#5C8AFF", status: "Cached" },
-          { label: "User & Assistant Turns", tokens: 164000, color: "#26D0CE", status: "Active" },
-          { label: "Compacted Tool Outputs", tokens: 82600, color: "#2AD089", status: "Compacted" },
-          { label: "Thinking & Reasoning", tokens: 32400, color: "#F5B74F", status: "Reasoning" },
-          { label: "Hook Guardrail Checks", tokens: 400, color: "#A78BFA", status: "Verified" },
+          { label: "System & Rules", short: "System", tokens: 24800, color: "#1B4DFF", status: "Pinned" },
+          { label: "Platform & MCP Tools", short: "Tools", tokens: 38200, color: "#5C8AFF", status: "Cached" },
+          { label: "User & Assistant Turns", short: "Turns", tokens: 164000, color: "#26D0CE", status: "Active" },
+          { label: "Compacted Tool Outputs", short: "Outputs", tokens: 82600, color: "#2AD089", status: "Compacted" },
+          { label: "Thinking & Reasoning", short: "Thinking", tokens: 32400, color: "#F5B74F", status: "Reasoning" },
+          { label: "Hook Guardrail Checks", short: "Hooks", tokens: 400, color: "#A78BFA", status: "Verified" },
         ],
       },
       cp2: {
@@ -111,12 +111,12 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 2.1,
         burnVelocity: "6.8k tok/min",
         segments: [
-          { label: "System & Rules", tokens: 24800, color: "#1B4DFF", status: "Pinned" },
-          { label: "Platform & MCP Tools", tokens: 38200, color: "#5C8AFF", status: "Cached" },
-          { label: "Checkpoint Summary", tokens: 18400, color: "#26D0CE", status: "Sealed" },
-          { label: "Post-Compaction Outputs", tokens: 43800, color: "#2AD089", status: "Active" },
-          { label: "Thinking & Reasoning", tokens: 14900, color: "#F5B74F", status: "Reasoning" },
-          { label: "Hook Guardrail Checks", tokens: 300, color: "#A78BFA", status: "Verified" },
+          { label: "System & Rules", short: "System", tokens: 24800, color: "#1B4DFF", status: "Pinned" },
+          { label: "Platform & MCP Tools", short: "Tools", tokens: 38200, color: "#5C8AFF", status: "Cached" },
+          { label: "Checkpoint Summary", short: "Summary", tokens: 18400, color: "#26D0CE", status: "Sealed" },
+          { label: "Post-Compaction Outputs", short: "Outputs", tokens: 43800, color: "#2AD089", status: "Active" },
+          { label: "Thinking & Reasoning", short: "Thinking", tokens: 14900, color: "#F5B74F", status: "Reasoning" },
+          { label: "Hook Guardrail Checks", short: "Hooks", tokens: 300, color: "#A78BFA", status: "Verified" },
         ],
       },
       all: {
@@ -124,19 +124,19 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 4.8,
         burnVelocity: "11.4k tok/min",
         segments: [
-          { label: "System & Rules", tokens: 49600, color: "#1B4DFF", status: "Pinned" },
-          { label: "Platform & MCP Tools", tokens: 76400, color: "#5C8AFF", status: "Cached" },
-          { label: "Dialogue & Checkpoint", tokens: 182400, color: "#26D0CE", status: "Combined" },
-          { label: "Tool Outputs (Compacted)", tokens: 126400, color: "#2AD089", status: "Compacted" },
-          { label: "Thinking & Reasoning", tokens: 47300, color: "#F5B74F", status: "Reasoning" },
-          { label: "Hook Guardrail Checks", tokens: 700, color: "#A78BFA", status: "Verified" },
+          { label: "System & Rules", short: "System", tokens: 49600, color: "#1B4DFF", status: "Pinned" },
+          { label: "Platform & MCP Tools", short: "Tools", tokens: 76400, color: "#5C8AFF", status: "Cached" },
+          { label: "Dialogue & Checkpoint", short: "Dialogue", tokens: 182400, color: "#26D0CE", status: "Combined" },
+          { label: "Tool Outputs (Compacted)", short: "Outputs", tokens: 126400, color: "#2AD089", status: "Compacted" },
+          { label: "Thinking & Reasoning", short: "Thinking", tokens: 47300, color: "#F5B74F", status: "Reasoning" },
+          { label: "Hook Guardrail Checks", short: "Hooks", tokens: 700, color: "#A78BFA", status: "Verified" },
         ],
       },
     },
   },
   child: {
-    meta: "Local :40624 \u00b7 Builder split pane \u00b7 512k",
-    status: "Active: /c/ffa96935 \u00b7 Builder \u00b7 parent jump ready",
+    meta: "Local :40624 \u00b7 builder pane \u00b7 512k",
+    status: "Active: /c/ffa96935 \u00b7 Builder \u00b7 parent jump",
     capacity: 512000,
     checkpoints: {
       cp1: {
@@ -144,12 +144,12 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 1.9,
         burnVelocity: "9.6k tok/min",
         segments: [
-          { label: "System & Role Spec", tokens: 16200, color: "#1B4DFF", status: "Pinned" },
-          { label: "Scoped Tools (8/20)", tokens: 14100, color: "#5C8AFF", status: "Cached" },
-          { label: "Plan & File Reads", tokens: 96000, color: "#26D0CE", status: "Active" },
-          { label: "Edit & Test Traces", tokens: 41800, color: "#2AD089", status: "Compacted" },
-          { label: "Thinking & Reasoning", tokens: 21500, color: "#F5B74F", status: "Reasoning" },
-          { label: "Hook Guardrail Checks", tokens: 400, color: "#A78BFA", status: "Verified" },
+          { label: "System & Role Spec", short: "System", tokens: 16200, color: "#1B4DFF", status: "Pinned" },
+          { label: "Scoped Tools (8/20)", short: "Tools", tokens: 14100, color: "#5C8AFF", status: "Cached" },
+          { label: "Plan & File Reads", short: "Reads", tokens: 96000, color: "#26D0CE", status: "Active" },
+          { label: "Edit & Test Traces", short: "Traces", tokens: 41800, color: "#2AD089", status: "Compacted" },
+          { label: "Thinking & Reasoning", short: "Thinking", tokens: 21500, color: "#F5B74F", status: "Reasoning" },
+          { label: "Hook Guardrail Checks", short: "Hooks", tokens: 400, color: "#A78BFA", status: "Verified" },
         ],
       },
       cp2: {
@@ -157,12 +157,12 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 1.4,
         burnVelocity: "4.3k tok/min",
         segments: [
-          { label: "System & Role Spec", tokens: 16200, color: "#1B4DFF", status: "Pinned" },
-          { label: "Scoped Tools (8/20)", tokens: 14100, color: "#5C8AFF", status: "Cached" },
-          { label: "Checkpoint Summary", tokens: 12100, color: "#26D0CE", status: "Sealed" },
-          { label: "Verification Output", tokens: 17900, color: "#2AD089", status: "Passed" },
-          { label: "Thinking & Reasoning", tokens: 9400, color: "#F5B74F", status: "Reasoning" },
-          { label: "Hook Guardrail Checks", tokens: 300, color: "#A78BFA", status: "Verified" },
+          { label: "System & Role Spec", short: "System", tokens: 16200, color: "#1B4DFF", status: "Pinned" },
+          { label: "Scoped Tools (8/20)", short: "Tools", tokens: 14100, color: "#5C8AFF", status: "Cached" },
+          { label: "Checkpoint Summary", short: "Summary", tokens: 12100, color: "#26D0CE", status: "Sealed" },
+          { label: "Verification Output", short: "Outputs", tokens: 17900, color: "#2AD089", status: "Passed" },
+          { label: "Thinking & Reasoning", short: "Thinking", tokens: 9400, color: "#F5B74F", status: "Reasoning" },
+          { label: "Hook Guardrail Checks", short: "Hooks", tokens: 300, color: "#A78BFA", status: "Verified" },
         ],
       },
       all: {
@@ -170,19 +170,19 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 3.1,
         burnVelocity: "7.8k tok/min",
         segments: [
-          { label: "System & Role Spec", tokens: 32400, color: "#1B4DFF", status: "Pinned" },
-          { label: "Scoped Tools (8/20)", tokens: 28200, color: "#5C8AFF", status: "Cached" },
-          { label: "Plan & File Reads", tokens: 108100, color: "#26D0CE", status: "Combined" },
-          { label: "Edit & Test Traces", tokens: 59700, color: "#2AD089", status: "Compacted" },
-          { label: "Thinking & Reasoning", tokens: 30900, color: "#F5B74F", status: "Reasoning" },
-          { label: "Hook Guardrail Checks", tokens: 700, color: "#A78BFA", status: "Verified" },
+          { label: "System & Role Spec", short: "System", tokens: 32400, color: "#1B4DFF", status: "Pinned" },
+          { label: "Scoped Tools (8/20)", short: "Tools", tokens: 28200, color: "#5C8AFF", status: "Cached" },
+          { label: "Plan & File Reads", short: "Reads", tokens: 108100, color: "#26D0CE", status: "Combined" },
+          { label: "Edit & Test Traces", short: "Traces", tokens: 59700, color: "#2AD089", status: "Compacted" },
+          { label: "Thinking & Reasoning", short: "Thinking", tokens: 30900, color: "#F5B74F", status: "Reasoning" },
+          { label: "Hook Guardrail Checks", short: "Hooks", tokens: 700, color: "#A78BFA", status: "Verified" },
         ],
       },
     },
   },
   auditor: {
-    meta: "Local :40624 \u00b7 Auditor split pane \u00b7 Read-only",
-    status: "Active: /c/4285221e \u00b7 Auditor \u00b7 zero write access",
+    meta: "Local :40624 \u00b7 auditor pane \u00b7 512k",
+    status: "Active: /c/4285221e \u00b7 Auditor \u00b7 read-only",
     capacity: 512000,
     checkpoints: {
       cp1: {
@@ -190,12 +190,12 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 1.6,
         burnVelocity: "7.1k tok/min",
         segments: [
-          { label: "System & Role Spec", tokens: 14800, color: "#1B4DFF", status: "Pinned" },
-          { label: "Verifier Tools (6/20)", tokens: 11200, color: "#5C8AFF", status: "Cached" },
-          { label: "Diff & Artifact Reads", tokens: 58200, color: "#26D0CE", status: "Active" },
-          { label: "Test & AFF Logs", tokens: 34200, color: "#2AD089", status: "Compacted" },
-          { label: "Thinking & Reasoning", tokens: 17400, color: "#F5B74F", status: "Reasoning" },
-          { label: "Hook Guardrail Checks", tokens: 400, color: "#A78BFA", status: "Verified" },
+          { label: "System & Role Spec", short: "System", tokens: 14800, color: "#1B4DFF", status: "Pinned" },
+          { label: "Verifier Tools (6/20)", short: "Tools", tokens: 11200, color: "#5C8AFF", status: "Cached" },
+          { label: "Diff & Artifact Reads", short: "Reads", tokens: 58200, color: "#26D0CE", status: "Active" },
+          { label: "Test & AFF Logs", short: "Logs", tokens: 34200, color: "#2AD089", status: "Compacted" },
+          { label: "Thinking & Reasoning", short: "Thinking", tokens: 17400, color: "#F5B74F", status: "Reasoning" },
+          { label: "Hook Guardrail Checks", short: "Hooks", tokens: 400, color: "#A78BFA", status: "Verified" },
         ],
       },
       cp2: {
@@ -203,12 +203,12 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 1.2,
         burnVelocity: "3.2k tok/min",
         segments: [
-          { label: "System & Role Spec", tokens: 14800, color: "#1B4DFF", status: "Pinned" },
-          { label: "Verifier Tools (6/20)", tokens: 11200, color: "#5C8AFF", status: "Cached" },
-          { label: "Evidence Digest", tokens: 9800, color: "#26D0CE", status: "Sealed" },
-          { label: "Signed Verdict Output", tokens: 6100, color: "#2AD089", status: "Signed" },
-          { label: "Thinking & Reasoning", tokens: 7100, color: "#F5B74F", status: "Reasoning" },
-          { label: "Hook Guardrail Checks", tokens: 300, color: "#A78BFA", status: "Verified" },
+          { label: "System & Role Spec", short: "System", tokens: 14800, color: "#1B4DFF", status: "Pinned" },
+          { label: "Verifier Tools (6/20)", short: "Tools", tokens: 11200, color: "#5C8AFF", status: "Cached" },
+          { label: "Evidence Digest", short: "Digest", tokens: 9800, color: "#26D0CE", status: "Sealed" },
+          { label: "Signed Verdict Output", short: "Verdict", tokens: 6100, color: "#2AD089", status: "Signed" },
+          { label: "Thinking & Reasoning", short: "Thinking", tokens: 7100, color: "#F5B74F", status: "Reasoning" },
+          { label: "Hook Guardrail Checks", short: "Hooks", tokens: 300, color: "#A78BFA", status: "Verified" },
         ],
       },
       all: {
@@ -216,12 +216,12 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 2.5,
         burnVelocity: "5.5k tok/min",
         segments: [
-          { label: "System & Role Spec", tokens: 29600, color: "#1B4DFF", status: "Pinned" },
-          { label: "Verifier Tools (6/20)", tokens: 22400, color: "#5C8AFF", status: "Cached" },
-          { label: "Diff & Evidence Digest", tokens: 68000, color: "#26D0CE", status: "Combined" },
-          { label: "Test & Verdict Logs", tokens: 40300, color: "#2AD089", status: "Compacted" },
-          { label: "Thinking & Reasoning", tokens: 24500, color: "#F5B74F", status: "Reasoning" },
-          { label: "Hook Guardrail Checks", tokens: 700, color: "#A78BFA", status: "Verified" },
+          { label: "System & Role Spec", short: "System", tokens: 29600, color: "#1B4DFF", status: "Pinned" },
+          { label: "Verifier Tools (6/20)", short: "Tools", tokens: 22400, color: "#5C8AFF", status: "Cached" },
+          { label: "Diff & Evidence Digest", short: "Digest", tokens: 68000, color: "#26D0CE", status: "Combined" },
+          { label: "Test & Verdict Logs", short: "Logs", tokens: 40300, color: "#2AD089", status: "Compacted" },
+          { label: "Thinking & Reasoning", short: "Thinking", tokens: 24500, color: "#F5B74F", status: "Reasoning" },
+          { label: "Hook Guardrail Checks", short: "Hooks", tokens: 700, color: "#A78BFA", status: "Verified" },
         ],
       },
     },
@@ -575,9 +575,9 @@ function initHudSchematic() {
       legendEl.innerHTML = cp.segments
         .map(
           (seg, idx) =>
-            `<button type="button" class="hud-ctx-legend-item" data-legend-seg="${idx}" style="border:0;background:transparent;padding:0;color:inherit;font:inherit;cursor:pointer;">` +
+            `<button type="button" class="hud-ctx-legend-item" data-legend-seg="${idx}" aria-label="Inspect ${escapeHtml(seg.label)}: ${formatInt(seg.tokens)} tokens" title="${escapeHtml(seg.label)}: ${formatInt(seg.tokens)} tokens" style="border:0;background:transparent;padding:0;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;">` +
             `<span class="hud-swatch" style="background-color:${seg.color};" aria-hidden="true"></span>` +
-            `<span>${escapeHtml(seg.label)} ${escapeHtml(formatCompactTokens(seg.tokens))}</span>` +
+            `<span>${escapeHtml(seg.short || seg.label)} ${escapeHtml(formatCompactTokens(seg.tokens))}</span>` +
             `</button>`
         )
         .join("");
@@ -928,8 +928,14 @@ Validation: ${escapeHtml(selected.constraint)}</code></pre>
 
 function initMiniCliTabs() {
   const root = document.getElementById("ops-mini-cli");
+  const stackEl = document.getElementById("ops-mini-cli-body");
   const copyBtn = document.getElementById("ops-mini-cli-copy");
-  if (!root || !copyBtn) return;
+  if (!root || !stackEl || !copyBtn) return;
+
+  const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
+  const panels = Array.from(stackEl.querySelectorAll('[role="tabpanel"]'));
+  const tablist = root.querySelector('[role="tablist"]');
+  if (tabs.length === 0 || panels.length === 0) return;
 
   function syncCopyFromPanel(panel) {
     const code = panel?.querySelector("code");
@@ -938,12 +944,69 @@ function initMiniCliTabs() {
     }
   }
 
-  root.addEventListener("agyis:tabchange", (ev) => {
-    syncCopyFromPanel(ev.detail?.panel);
-  });
+  function setActivePane(activePanel) {
+    const sharedCrossfade = getSiteHelper("setCrossfadePane");
+    if (sharedCrossfade) {
+      sharedCrossfade(stackEl, activePanel);
+    } else {
+      for (const panel of panels) {
+        const isTarget = panel === activePanel;
+        panel.classList.toggle("is-active", isTarget);
+        panel.setAttribute("aria-hidden", String(!isTarget));
+        if (isTarget) {
+          panel.removeAttribute("inert");
+        } else {
+          panel.setAttribute("inert", "");
+        }
+      }
+    }
+    for (const panel of panels) {
+      if (panel === activePanel) {
+        panel.tabIndex = 0;
+      } else {
+        panel.removeAttribute("tabindex");
+      }
+    }
+  }
 
-  const initialPanel = root.querySelector('[role="tabpanel"]:not([hidden])');
-  if (initialPanel) syncCopyFromPanel(initialPanel);
+  function selectTab(nextTab, { focus = false } = {}) {
+    const targetId = nextTab.getAttribute("aria-controls");
+    const activePanel = panels.find((panel) => panel.id === targetId);
+    if (!activePanel) return;
+
+    for (const tab of tabs) {
+      const isSelected = tab === nextTab;
+      tab.setAttribute("aria-selected", String(isSelected));
+      tab.tabIndex = isSelected ? 0 : -1;
+    }
+    setActivePane(activePanel);
+    syncCopyFromPanel(activePanel);
+
+    if (tablist) {
+      const initSegmented = getSiteHelper("initSegmented");
+      if (initSegmented) initSegmented(tablist);
+    }
+    if (focus) nextTab.focus();
+  }
+
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => selectTab(tab));
+    tab.addEventListener("keydown", (ev) => {
+      const idx = tabs.indexOf(tab);
+      let next = -1;
+      if (ev.key === "ArrowRight") next = (idx + 1) % tabs.length;
+      else if (ev.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+      else if (ev.key === "Home") next = 0;
+      else if (ev.key === "End") next = tabs.length - 1;
+      if (next >= 0) {
+        ev.preventDefault();
+        selectTab(tabs[next], { focus: true });
+      }
+    });
+  }
+
+  const initialTab = tabs.find((t) => t.getAttribute("aria-selected") === "true") || tabs[0];
+  selectTab(initialTab);
 }
 
 function createAffGaugeController() {

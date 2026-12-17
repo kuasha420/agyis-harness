@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>Pilot's Seat | Agyis Harness 2.0.0-rc4</title>
-  <meta name="description" content="Stay in the pilot's seat with Agyis Cockpit Director: 9 built-in roles, 12 deterministic routes, a 6-stage pipeline, interactive context runway, and 34 modular skills.">
+  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat with 9 built-in roles, 12 deterministic routes, a 6-stage pipeline, interactive context runway, and 34 modular skills.">
   <meta property="og:title" content="Pilot's Seat | Agyis Harness 2.0.0-rc4">
-  <meta property="og:description" content="9 built-in roles. 12 deterministic routes. Zero custom agent drift.">
+  <meta property="og:description" content="Build at the speed of thought. Stay in the pilot's seat. 9 built-in roles, 12 deterministic routes, zero custom agent drift.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/cognitive/">
   <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
@@ -16,7 +16,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Pilot's Seat | Agyis Harness 2.0.0-rc4">
-  <meta name="twitter:description" content="9 built-in roles. 12 deterministic routes. Zero custom agent drift.">
+  <meta name="twitter:description" content="Build at the speed of thought. Stay in the pilot's seat. 9 built-in roles, 12 deterministic routes, zero custom agent drift.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f2f5fb" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#070c17" media="(prefers-color-scheme: dark)">
@@ -67,18 +67,21 @@
   </header>
 
   <main>
-    <section class="subpage-banner depth-stage depth-stage--banner" aria-labelledby="main-content">
-      <picture class="depth-layer depth-layer--scene">
+    <section class="subpage-banner subpage-banner--dual depth-stage depth-stage--banner" aria-labelledby="main-content">
+      <picture class="depth-layer depth-layer--scene polarity-dark">
         <source srcset="../assets/art/art-cockpit-director.webp" type="image/webp">
         <img src="../assets/art/art-cockpit-director.jpg" alt="Dark glass control tower deck overlooking cobalt and cyan optical flight corridors" width="1344" height="756" fetchpriority="high">
       </picture>
-      <img class="depth-layer depth-layer--mid" src="../assets/art/art-cockpit-mid.svg" alt="" aria-hidden="true" width="3840" height="2160">
+      <img class="depth-layer depth-layer--scene polarity-light" src="../assets/art/art-cockpit-director-light.webp" alt="Sunlit architectural glass control tower deck overlooking sapphire and teal optical flight corridors" width="1344" height="756">
+      <img class="depth-layer depth-layer--mid polarity-dark" src="../assets/art/art-cockpit-mid.svg" alt="" aria-hidden="true" width="3840" height="2160">
+      <img class="depth-layer depth-layer--mid polarity-light" src="../assets/art/art-cockpit-mid-light.svg" alt="" aria-hidden="true" width="3840" height="2160">
       <div class="depth-scrim" aria-hidden="true"></div>
       <div class="subpage-banner-inner container depth-content">
         <h1 id="main-content" tabindex="-1">Stay in the pilot's seat</h1>
         <p>9 built-in roles. 12 deterministic routes. Zero custom agent drift.</p>
       </div>
-      <img class="depth-layer depth-layer--near" src="../assets/art/art-cockpit-near.svg" alt="" aria-hidden="true" width="3840" height="2160">
+      <img class="depth-layer depth-layer--near polarity-dark" src="../assets/art/art-cockpit-near.svg" alt="" aria-hidden="true" width="3840" height="2160">
+      <img class="depth-layer depth-layer--near polarity-light" src="../assets/art/art-cockpit-near-light.svg" alt="" aria-hidden="true" width="3840" height="2160">
     </section>
 
     <div class="container">
@@ -130,9 +133,11 @@
               <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-mode="TEAMWORK_DAG">Teamwork DAG</button>
               <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-mode="BOOST_TOURNAMENT">Boost</button>
             </div>
-            <p id="mode-summary" class="methodology-note" aria-live="polite">Sequential specialist gates separate authoring from independent review and audit.</p>
+            <div id="mode-summary" class="crossfade-stack crossfade-stack--center" aria-live="polite">
+              <p class="methodology-note crossfade-pane is-active">Sequential specialist gates separate authoring from independent review and audit.</p>
+            </div>
           </div>
-          <div id="mode-diagram-stage" class="mode-diagram" data-mode="LADDER" aria-label="Execution mode flow"></div>
+          <div id="mode-diagram-stage" class="crossfade-stack" data-mode="LADDER" aria-label="Execution mode flow"></div>
         </div>
 
         <div class="stack-sm section-block-gap reveal-up" style="--stagger: 2">
@@ -220,8 +225,7 @@
               <div id="tool-group-controls" class="segmented segmented--compact" role="radiogroup" aria-label="Platform tool taxonomy">
                 <span class="segmented-indicator" aria-hidden="true"></span>
               </div>
-              <p id="tool-group-description" class="methodology-note"></p>
-              <div id="tool-group-list" class="inline-mono-list" aria-live="polite"></div>
+              <div id="tool-group-stack" class="crossfade-stack" aria-live="polite"></div>
             </div>
           </details>
         </div>
@@ -269,8 +273,10 @@
             <label class="sr-only" for="runway-slider">Context pressure percentage</label>
             <input type="range" id="runway-slider" class="runway-slider" min="0" max="100" step="1" value="45" aria-valuetext="45 percent context pressure, 230k of 512k tokens, safe runway">
 
-            <p class="runway-status methodology-note" id="runway-status" aria-live="polite">Safe cruise runway.</p>
-            <div class="runway-alert" id="runway-alert" hidden aria-live="polite"></div>
+            <div id="runway-feedback" class="crossfade-stack crossfade-stack--center" aria-live="polite">
+              <p class="runway-status methodology-note crossfade-pane is-active" id="runway-status">Safe cruise runway.</p>
+              <div class="runway-alert crossfade-pane" id="runway-alert" aria-hidden="true" inert></div>
+            </div>
 
             <p class="methodology-note">Pause overnight with <code>/pause</code>, resume live with <code>/resume</code>, or hand off cleanly.</p>
           </div>

@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>Empirical Proof | Agyis Harness 2.0.0-rc4</title>
-  <meta name="description" content="Empirical telemetry proof for Agyis Harness: 4,815 real sessions, 11.89B prompt and cache tokens, 15 release eras, codebase rehabilitation, and SHA-256 verified bundles.">
+  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat. Empirical telemetry proof for Agyis Harness: 4,815 real sessions, 11.89B prompt and cache tokens, and SHA-256 verified bundles.">
   <meta property="og:title" content="Empirical Proof | Agyis Harness 2.0.0-rc4">
   <meta property="og:description" content="4,815 real sessions, 92.11% cache hit across 11.89B tokens, 62.31% compaction savings, and verified codebase rehabilitation.">
   <meta property="og:type" content="website">
@@ -67,35 +67,38 @@
   </header>
 
   <main>
-    <section class="subpage-banner subpage-banner--adaptive depth-stage depth-stage--compact" aria-labelledby="main-content">
-      <img src="../assets/art/telemetry-observatory-bg.webp" alt="" class="depth-layer depth-layer--scene" width="1344" height="756" aria-hidden="true">
-      <div class="depth-scrim depth-scrim--adaptive" aria-hidden="true"></div>
-      <div class="container depth-content stack-md">
+    <section class="subpage-banner subpage-banner--dual depth-stage depth-stage--compact" aria-labelledby="main-content">
+      <img src="../assets/art/telemetry-observatory-bg.webp" alt="" class="depth-layer depth-layer--scene polarity-dark" width="1344" height="756" aria-hidden="true">
+      <img src="../assets/art/telemetry-observatory-bg-light.webp" alt="" class="depth-layer depth-layer--scene polarity-light" width="1344" height="756" aria-hidden="true">
+      <div class="depth-scrim" aria-hidden="true"></div>
+      <div class="container depth-content">
         <div class="subpage-banner-inner">
           <h1 id="main-content" tabindex="-1">Empirical proof</h1>
           <p>4,815 real sessions. 11.89B prompt and cache tokens. Verified.</p>
         </div>
-
-        <div class="metric-hairline" aria-label="Corpus summary metrics">
-          <div class="metric-cell">
-            <span class="metric-figure" id="kpi-sessions">4,815</span>
-            <span class="metric-label">sessions</span>
-          </div>
-          <div class="metric-cell">
-            <span class="metric-figure" id="kpi-cache-hit">92.11%</span>
-            <span class="metric-label">cache hit</span>
-          </div>
-          <div class="metric-cell">
-            <span class="metric-figure" id="kpi-compaction">62.31%</span>
-            <span class="metric-label">compaction</span>
-          </div>
-          <div class="metric-cell">
-            <span class="metric-figure" id="kpi-error-rate">3.20%</span>
-            <span class="metric-label">error rate</span>
-          </div>
-        </div>
       </div>
     </section>
+
+    <div class="container">
+      <div class="metric-hairline" aria-label="Corpus summary metrics">
+        <div class="metric-cell">
+          <span class="metric-figure" id="kpi-sessions">4,815</span>
+          <span class="metric-label">sessions</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-figure" id="kpi-cache-hit">92.11%</span>
+          <span class="metric-label">cache hit</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-figure" id="kpi-compaction">62.31%</span>
+          <span class="metric-label">compaction</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-figure" id="kpi-error-rate">3.20%</span>
+          <span class="metric-label">error rate</span>
+        </div>
+      </div>
+    </div>
 
     <nav class="subnav" aria-label="Telemetry sections">
       <div class="container subnav-inner">
@@ -118,54 +121,60 @@
         </div>
 
         <article class="ledger-card" aria-label="Codebase rehabilitation ledger">
-          <div class="ledger-media">
-            <picture>
+          <div class="ledger-media polarity-swap" id="ledger-media">
+            <img id="ledger-img-before" src="../assets/art/art-rehab-chaos.webp" alt="" width="1344" height="756" aria-hidden="true">
+            <picture id="ledger-img-after">
               <source srcset="../assets/art/art-rehab-prism.webp" type="image/webp">
               <img src="../assets/art/art-rehab-prism.jpg" alt="Fragmented amber shards entering a sapphire optical prism and emerging as aligned cyan beams" width="1344" height="756" fetchpriority="high">
             </picture>
           </div>
           <div class="ledger-body">
             <div class="control-bar">
-              <div id="ledger-study-toggle" class="segmented segmented--compact" role="tablist" aria-label="Select rehabilitated codebase">
+              <div id="ledger-study-toggle" class="segmented segmented--compact segmented--cinema" role="tablist" aria-label="Select rehabilitated codebase">
                 <span class="segmented-indicator" aria-hidden="true"></span>
-                <button type="button" class="segmented-opt is-active" role="tab" id="ledger-tab-self" aria-selected="true" data-study="self">Self-rehab · 7.5d</button>
-                <button type="button" class="segmented-opt" role="tab" id="ledger-tab-rescue" aria-selected="false" data-study="rescue">Next.js rescue · 35h</button>
+                <button type="button" class="segmented-opt is-active" role="tab" id="ledger-tab-self" aria-selected="true" aria-controls="ledger-panel-stack" data-study="self">Self-rehab · 7.5d</button>
+                <button type="button" class="segmented-opt" role="tab" id="ledger-tab-rescue" aria-selected="false" aria-controls="ledger-panel-stack" data-study="rescue">Next.js rescue · 35h</button>
               </div>
-              <div id="ledger-phase-toggle" class="segmented segmented--compact" role="radiogroup" aria-label="Before or after rehabilitation">
+              <div id="ledger-phase-toggle" class="segmented segmented--compact segmented--cinema" role="radiogroup" aria-label="Before or after rehabilitation">
                 <span class="segmented-indicator" aria-hidden="true"></span>
                 <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-phase="before">Before</button>
                 <button type="button" class="segmented-opt is-active" role="radio" aria-checked="true" data-phase="after">After</button>
               </div>
             </div>
 
-            <p id="ledger-summary" aria-live="polite">Public agyis-harness (Python): 47 commits, 100.0/100 fitness, 44.84 ms checkpoints.</p>
+            <div id="ledger-panel-stack" class="crossfade-stack" role="tabpanel" aria-labelledby="ledger-tab-self">
+              <div class="crossfade-pane is-active stack-sm" data-study="self" data-phase="after" data-pane-active="true">
+                <p id="ledger-summary">Public agyis-harness (Python): 47 commits, 100.0/100 fitness, 44.84 ms checkpoints.</p>
 
-            <div class="ledger-stats" id="ledger-stats" aria-live="polite">
-              <div class="ledger-stat">
-                <span class="ledger-val">0</span>
-                <span class="ledger-key">god-functions</span>
-              </div>
-              <div class="ledger-stat">
-                <span class="ledger-val">0</span>
-                <span class="ledger-key">synthetic warnings</span>
-              </div>
-              <div class="ledger-stat">
-                <span class="ledger-val">94.57%</span>
-                <span class="ledger-key">cache hit</span>
-              </div>
-              <div class="ledger-stat">
-                <span class="ledger-val">0</span>
-                <span class="ledger-key">mutants surviving</span>
+                <div class="ledger-stats" id="ledger-stats">
+                  <div class="ledger-stat">
+                    <span class="ledger-val">0</span>
+                    <span class="ledger-key">god-functions</span>
+                  </div>
+                  <div class="ledger-stat">
+                    <span class="ledger-val">0</span>
+                    <span class="ledger-key">synthetic warnings</span>
+                  </div>
+                  <div class="ledger-stat">
+                    <span class="ledger-val">94.57%</span>
+                    <span class="ledger-key">cache hit</span>
+                  </div>
+                  <div class="ledger-stat">
+                    <span class="ledger-val">0</span>
+                    <span class="ledger-key">mutants surviving</span>
+                  </div>
+                </div>
+
+                <div class="ledger-commits" id="ledger-commits" aria-label="Verified public commits">
+                  <span>Commits</span>
+                  <a href="https://github.com/kuasha420/agyis-harness/commit/f30e23f" target="_blank" rel="noopener noreferrer">f30e23f</a>
+                  <a href="https://github.com/kuasha420/agyis-harness/commit/5ed3ccc" target="_blank" rel="noopener noreferrer">5ed3ccc</a>
+                  <a href="https://github.com/kuasha420/agyis-harness/commit/5da7a78" target="_blank" rel="noopener noreferrer">5da7a78</a>
+                  <a href="https://github.com/kuasha420/agyis-harness/commit/fcbecb8" target="_blank" rel="noopener noreferrer">fcbecb8</a>
+                </div>
               </div>
             </div>
-
-            <div class="ledger-commits" id="ledger-commits" aria-label="Verified public commits">
-              <span>Commits</span>
-              <a href="https://github.com/kuasha420/agyis-harness/commit/f30e23f" target="_blank" rel="noopener noreferrer">f30e23f</a>
-              <a href="https://github.com/kuasha420/agyis-harness/commit/5ed3ccc" target="_blank" rel="noopener noreferrer">5ed3ccc</a>
-              <a href="https://github.com/kuasha420/agyis-harness/commit/5da7a78" target="_blank" rel="noopener noreferrer">5da7a78</a>
-              <a href="https://github.com/kuasha420/agyis-harness/commit/fcbecb8" target="_blank" rel="noopener noreferrer">fcbecb8</a>
-            </div>
+            <p id="ledger-live" class="sr-only" aria-live="polite" aria-atomic="true"></p>
           </div>
         </article>
       </div>
@@ -197,7 +206,7 @@
           </div>
         </div>
 
-        <div class="chart-canvas-wrap reveal-up">
+        <div class="chart-canvas-wrap scroll-scale-in">
           <svg id="era-chart-svg" class="chart-svg" viewBox="0 0 960 360" role="img" aria-label="Era progression line and session volume chart"></svg>
         </div>
 
@@ -262,7 +271,7 @@
           </div>
         </div>
 
-        <div class="chart-canvas-wrap reveal-up">
+        <div class="chart-canvas-wrap scroll-scale-in">
           <svg id="model-chart-svg" class="chart-svg" viewBox="0 0 960 460" role="img" aria-label="Model and reasoning-tier comparison chart"></svg>
         </div>
 
@@ -307,7 +316,7 @@
             <p id="compactor-volume-desc">Test output caps while keeping every failure diagnostic intact.</p>
           </div>
           <div class="control-bar">
-            <div id="compactor-cap-controls" class="segmented segmented--compact" role="radiogroup" aria-label="Compactor threshold cap">
+            <div id="compactor-cap-controls" class="segmented segmented--compact segmented--cinema" role="radiogroup" aria-label="Compactor threshold cap">
               <span class="segmented-indicator" aria-hidden="true"></span>
             </div>
           </div>
@@ -332,7 +341,7 @@
           </div>
         </div>
 
-        <div class="split-grid reveal-up">
+        <div class="split-grid scroll-scale-in">
           <div>
             <h3 class="chart-sub-heading">Savings by cap</h3>
             <div class="chart-canvas-wrap">
@@ -415,7 +424,7 @@
           </div>
         </div>
 
-        <div class="chart-canvas-wrap reveal-up">
+        <div class="chart-canvas-wrap scroll-scale-in">
           <svg id="saturation-chart-svg" class="chart-svg" viewBox="0 0 960 300" role="img" aria-label="Context token saturation histogram showing session count and average errors"></svg>
         </div>
 
