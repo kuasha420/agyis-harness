@@ -121,12 +121,14 @@
         </div>
 
         <article class="ledger-card" aria-label="Codebase rehabilitation ledger">
-          <div class="ledger-media polarity-swap" id="ledger-media">
-            <img id="ledger-img-before" src="../assets/art/art-rehab-chaos.webp" alt="" width="1344" height="756" aria-hidden="true">
-            <picture id="ledger-img-after">
+          <div class="ledger-media polarity-swap" id="ledger-media" data-study="self" data-phase="after">
+            <img id="ledger-img-self-before" class="crossfade-pane" src="../assets/art/art-rehab-chaos.webp" alt="Fractured amber shards representing baseline agyis-harness Python codebase before rehabilitation" width="1344" height="756" data-study="self" data-phase="before" aria-hidden="true" inert>
+            <picture id="ledger-img-self-after" class="crossfade-pane is-active" data-study="self" data-phase="after" data-pane-active="true">
               <source srcset="../assets/art/art-rehab-prism.webp" type="image/webp">
               <img src="../assets/art/art-rehab-prism.jpg" alt="Fragmented amber shards entering a sapphire optical prism and emerging as aligned cyan beams" width="1344" height="756" fetchpriority="high">
             </picture>
+            <img id="ledger-img-rescue-before" class="crossfade-pane" src="../assets/art/art-rescue-chaos.webp" alt="Tangled amber circuit traces representing an untested Next.js and Prisma production app before rescue" width="1344" height="756" data-study="rescue" data-phase="before" aria-hidden="true" inert>
+            <img id="ledger-img-rescue-after" class="crossfade-pane" src="../assets/art/art-rescue-aligned.webp" alt="Aligned cyan optical rails representing the verified Next.js and Prisma production app after 35-hour rescue" width="1344" height="756" data-study="rescue" data-phase="after" aria-hidden="true" inert>
           </div>
           <div class="ledger-body">
             <div class="control-bar">

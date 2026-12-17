@@ -225,6 +225,7 @@ function setCrossfadePane(stackEl, activeEl) {
   for (const pane of panes) {
     const isActive = pane === activeEl;
     pane.classList.toggle("is-active", isActive);
+    pane.dataset.paneActive = String(isActive);
     pane.toggleAttribute("inert", !isActive);
     if (isActive) {
       pane.removeAttribute("aria-hidden");
@@ -1854,6 +1855,25 @@ function initRehabWipe() {
   );
 
   setPct(52);
+
+  /* Sync #rehab-wipe imagery when switching Self-rehab <-> Production rescue tabs */
+  const proofCases = wipe.closest('[data-tabs="proof-cases"]');
+  if (proofCases) {
+    const syncStudy = (isProd) => {
+      const activeStudy = isProd ? "prod" : "self";
+      wipe.dataset.study = activeStudy;
+      for (const layer of wipe.querySelectorAll("[data-wipe-study]")) {
+        const isActive = layer.getAttribute("data-wipe-study") === activeStudy;
+        if (isActive) layer.removeAttribute("aria-hidden");
+        else layer.setAttribute("aria-hidden", "true");
+      }
+    };
+    const prodTab = document.getElementById("proof-tab-prod");
+    syncStudy(prodTab?.getAttribute("aria-selected") === "true");
+    proofCases.addEventListener("agyis:tabchange", (event) => {
+      syncStudy(event.detail?.tab?.id === "proof-tab-prod");
+    });
+  }
 }
 
 /* Home Optics: hover/focus/click callouts slide the cyan caliper blade */

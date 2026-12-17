@@ -4989,6 +4989,25 @@
     transform: scale(1.03);
   }
 
+  /* Smooth dual-study swap inside #rehab-wipe (0px CLS, preserves exact --wipe clip-path & z-index) */
+  #rehab-wipe > [data-wipe-study] {
+    transition-property: opacity, visibility;
+    transition-duration: 360ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  #rehab-wipe[data-study="self"] > [data-wipe-study="prod"],
+  #rehab-wipe[data-study="prod"] > [data-wipe-study="self"] {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  #rehab-wipe[data-study="self"] > [data-wipe-study="self"],
+  #rehab-wipe[data-study="prod"] > [data-wipe-study="prod"] {
+    opacity: 1;
+    visibility: visible;
+  }
+
   .depth-layer--spine {
     z-index: 4;
     inset-block: -2%;
@@ -5956,6 +5975,21 @@
     border: 1px solid var(--border);
     background-color: var(--console-bg);
     aspect-ratio: 16 / 9;
+  }
+
+  .ledger-media > picture,
+  .ledger-media > img {
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .ledger-media > .crossfade-pane {
+    inline-size: 100%;
+    block-size: 100%;
+    transform: none;
+    transition-property: opacity, visibility;
+    transition-duration: 320ms;
+    transition-timing-function: var(--ease-out);
   }
 
   .ledger-media img {
@@ -7239,7 +7273,8 @@
       translate: none !important;
     }
 
-    .crossfade-pane {
+    .crossfade-pane,
+    #rehab-wipe > [data-wipe-study] {
       transition-duration: 0.01ms;
       transform: none;
     }

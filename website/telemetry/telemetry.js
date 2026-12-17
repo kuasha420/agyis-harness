@@ -420,7 +420,7 @@ function initRehabLedger() {
   const phaseGroup = document.getElementById("ledger-phase-toggle");
   const panelStack = document.getElementById("ledger-panel-stack");
   const liveEl = document.getElementById("ledger-live");
-  const afterPicture = document.getElementById("ledger-img-after");
+  const mediaEl = document.getElementById("ledger-media");
   if (!studyGroup || !phaseGroup || !panelStack) return;
 
   // Stack all 4 (study x phase) panes in a single CSS Grid cell for 0px vertical CLS
@@ -435,10 +435,11 @@ function initRehabLedger() {
     }
   }
 
-  if (afterPicture && !prefersReducedMotion()) {
-    afterPicture.style.transitionProperty = "opacity";
-    afterPicture.style.transitionDuration = "260ms";
-    afterPicture.style.transitionTimingFunction = "ease-out";
+  const mediaMap = new Map();
+  if (mediaEl) {
+    for (const slot of mediaEl.querySelectorAll("[data-study][data-phase]")) {
+      mediaMap.set(`${slot.dataset.study}:${slot.dataset.phase}`, slot);
+    }
   }
 
   let activeStudy = "self";
@@ -468,13 +469,12 @@ function initRehabLedger() {
       setCrossfadePane(panelStack, activePane);
     }
 
-    if (afterPicture) {
-      afterPicture.style.opacity = activePhase === "after" ? "1" : "0";
-      const afterImg = afterPicture.querySelector("img");
-      if (afterImg) {
-        afterImg.alt = activePhase === "after"
-          ? "Fragmented amber shards entering a sapphire optical prism and emerging as aligned cyan beams"
-          : "Fractured amber shards representing baseline codebase state before rehabilitation";
+    if (mediaEl) {
+      mediaEl.dataset.study = activeStudy;
+      mediaEl.dataset.phase = activePhase;
+      const activeMedia = mediaMap.get(`${activeStudy}:${activePhase}`);
+      if (activeMedia) {
+        setCrossfadePane(mediaEl, activeMedia);
       }
     }
 
