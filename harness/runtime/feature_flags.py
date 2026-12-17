@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import sys
 from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
 from harness.telemetry.config import get_config_path, get_workspace_config_path
@@ -220,12 +221,18 @@ def _read_raw_config_dict(path: Optional[Path]) -> Dict[str, Any]:
 
 
 def _extract_bool_override(data: Dict[str, Any], name: str) -> Optional[bool]:
-    """Extract a strict boolean override from config['features'][name], or None."""
+    """Extract a strict boolean override from config['features'][name], warning and failing closed on non-bools."""
     features = data.get("features")
     if not isinstance(features, dict) or name not in features:
         return None
     val = features[name]
-    return val if isinstance(val, bool) else None
+    if not isinstance(val, bool):
+        sys.stderr.write(
+            f"[AGYIS FEATURE FLAGS] Warning: Ignoring non-boolean override for '{name}' "
+            f"(expected bool, got {type(val).__name__}).\n"
+        )
+        return None
+    return val
 
 
 def get_feature_spec(name: str) -> FeatureFlagSpec:

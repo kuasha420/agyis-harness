@@ -263,6 +263,29 @@ class TestAffV2Ratchet(unittest.TestCase):
         self.assertIn('packages = ["harness"]', pyproject)
         self.assertNotIn(".agyis", pyproject)
 
+    def test_duplicate_qualname_preserves_max_loc_and_cc(self) -> None:
+        """P2-RT-7: Duplicate qualname in a module preserves max(loc) and max(cc)."""
+        from harness.runtime.aff_baseline import _collect_current_function_map
+
+        pkg = self.root / "harness"
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("", encoding="utf-8")
+        long_branch = _make_long_function("dup_fn", 205)
+        high_cc = _make_high_cc_function("dup_fn", 52)
+        (pkg / "dup.py").write_text(f"{long_branch}\n{high_cc}\n", encoding="utf-8")
+        py_files, _ = _discover_workspace_files(pkg)
+        facts = _collect_pkg_facts(py_files, workspace_root=self.root)
+        func_map = _collect_current_function_map(self.root, py_files, facts)
+        entry = func_map["harness/dup.py::dup_fn"]
+        self.assertGreater(entry[3], MAX_FUNCTION_LINES)
+        self.assertGreater(entry[4], MAX_FUNCTION_CC)
+
+        report = audit_architectural_fitness(workspace_root=self.root, target_pkg="harness")
+        self.assertEqual(report.status, "FAIL")
+        self.assertTrue(
+            any(s.smell_type == "FUNCTION_COMPLEXITY" and "dup_fn" in s.description for s in report.smell_defects)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

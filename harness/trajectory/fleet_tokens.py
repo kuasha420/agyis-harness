@@ -131,8 +131,18 @@ def _collect_child_edges(
                 aname = str(info.get("agent_name") or "").strip()
                 edges.setdefault(child_id, (aname, aname))
 
-    eff_brain = brain_dir or (app_dirs[0] / "brain" if app_dirs and (app_dirs[0] / "brain").is_dir() else None)
-    t_path, _ = find_transcript_path(cid, brain_dir=eff_brain)
+    t_path: Optional[Path] = None
+    if brain_dir is not None:
+        t_path, _ = find_transcript_path(cid, brain_dir=brain_dir)
+    else:
+        for app_dir in app_dirs:
+            cand_brain = app_dir / "brain"
+            if cand_brain.is_dir():
+                t_path, _ = find_transcript_path(cid, brain_dir=cand_brain)
+                if t_path is not None:
+                    break
+        if t_path is None:
+            t_path, _ = find_transcript_path(cid)
     if t_path is not None:
         steps, _, _ = load_transcript_steps(t_path)
         for child_id, role in extract_spawned_subagents(steps, parent_cid=cid).items():

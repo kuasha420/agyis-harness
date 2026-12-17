@@ -636,6 +636,61 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
                 _, meta_custom = classify_agent_role_details({"agentName": "CustomReviewer"})
                 self.assertEqual(meta_custom["agent_name"], "CustomReviewer")
 
+    def test_sticky_null_checkpoint_and_child_exception_fallback(self) -> None:
+        """P1-RT-4: Null/non-numeric sticky checkpoint coerces to 0; child exception uses child_fallback."""
+        from harness.hooks.role_pinning import (
+            ROLE_DEEP_EXECUTION,
+            _resolve_sticky_pin_match,
+            classify_agent_role_details,
+        )
+
+        # Null checkpoint / non-numeric epoch must not raise TypeError/ValueError
+        match_null = _resolve_sticky_pin_match(
+            {"checkpoint": None, "epoch": None, "pinned_role": ROLE_DEEP_EXECUTION, "sticky_origin": "explicit"},
+            is_child=True,
+            has_delegated=False,
+            is_post_compaction=False,
+            db_metrics=None,
+        )
+        self.assertIsNotNone(match_null)
+        self.assertEqual(match_null[0], ROLE_DEEP_EXECUTION)
+
+        match_bad_str = _resolve_sticky_pin_match(
+            {"checkpoint": "invalid", "pinned_role": ROLE_FLIGHT_DIRECTOR, "sticky_origin": "explicit"},
+            is_child=False,
+            has_delegated=False,
+            is_post_compaction=False,
+            db_metrics=None,
+        )
+        self.assertIsNotNone(match_bad_str)
+        self.assertEqual(match_bad_str[0], ROLE_FLIGHT_DIRECTOR)
+
+        # Post-is_child exception falls back to ROLE_DEEP_EXECUTION / child_fallback
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_dir = root / "convs"
+            db_dir.mkdir(parents=True)
+            parent_cid = "11111111-1111-4111-8111-000000000001"
+            child_cid = "22222222-2222-4222-8222-000000000002"
+            with patch(
+                "harness.hooks.role_pinning.read_conversation_lineage",
+                return_value=(parent_cid, None, 1),
+            ), patch(
+                "harness.hooks.role_pinning._classify_by_fallback_tiers",
+                side_effect=RuntimeError("boom"),
+            ):
+                role, meta = classify_agent_role_details(
+                    {"conversationId": child_cid},
+                    conversation_id=child_cid,
+                    db_dir=db_dir,
+                    workspace_dir=root,
+                )
+            self.assertEqual(role, ROLE_DEEP_EXECUTION)
+            self.assertEqual(meta["source"], "child_fallback")
+            self.assertTrue(meta["is_child"])
+            self.assertTrue(meta["is_fallback"])
+            self.assertFalse(meta["has_delegated"])
+
 
 if __name__ == "__main__":
     unittest.main()

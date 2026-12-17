@@ -79,7 +79,15 @@ def _collect_current_function_map(
         rel_posix = _rel_posix_path(root_path, py_file)
         for qualname, lineno, loc, cc in facts.get("functions", ()):
             key = f"{rel_posix}::{qualname}"
-            func_map[key] = (rel_posix, qualname, int(lineno), int(loc), int(cc))
+            cur_lineno, cur_loc, cur_cc = int(lineno), int(loc), int(cc)
+            prev = func_map.get(key)
+            if prev is None:
+                func_map[key] = (rel_posix, qualname, cur_lineno, cur_loc, cur_cc)
+            else:
+                max_loc = max(prev[3], cur_loc)
+                max_cc = max(prev[4], cur_cc)
+                best_lineno = cur_lineno if (cur_loc, cur_cc) > (prev[3], prev[4]) else prev[2]
+                func_map[key] = (rel_posix, qualname, best_lineno, max_loc, max_cc)
     return func_map
 
 

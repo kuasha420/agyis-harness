@@ -528,6 +528,77 @@ class TestLocalDirtySyncIssue138(unittest.TestCase):
         self.assertEqual(nt[0]["started_at"], "2026-01-01T00:00:00Z")
         self.assertEqual(ni[0]["created_at"], "2026-01-01T00:00:00Z")
 
+    def test_midflight_session_update_preserves_local_dirty(self):
+        """P1-RT-1: Mid-flight DB modification during HTTP POST must keep local_dirty=1."""
+        conn = sqlite3.connect(self.db_path)
+        upsert_session_telemetry(
+            conn,
+            {
+                "session_id": "midflight-sess",
+                "start_time": "2026-12-01T10:00:00Z",
+                "end_time": "2026-12-01T10:05:00Z",
+                "total_steps": 3,
+                "file_size_bytes": 500,
+                "origin_developer": "local",
+                "source_kind": "transcript",
+                "local_dirty": 1,
+            },
+            [], [], [],
+        )
+        conn.execute(
+            """
+            INSERT INTO sessions (session_id, start_time, origin_developer, remote_synced_at, local_dirty)
+            VALUES ('unmodified-null-sess', '2026-12-01T10:01:00Z', 'local', NULL, 1)
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        def _simulate_midflight_harvest(*_args, **_kwargs):
+            c = sqlite3.connect(self.db_path)
+            upsert_session_telemetry(
+                c,
+                {
+                    "session_id": "midflight-sess",
+                    "start_time": "2026-12-01T10:00:00Z",
+                    "end_time": "2026-12-01T10:10:00Z",
+                    "total_steps": 6,
+                    "file_size_bytes": 1100,
+                    "origin_developer": "local",
+                    "source_kind": "transcript",
+                    "local_dirty": 1,
+                },
+                [], [], [],
+            )
+            c.close()
+            return _FakeHTTPResponse(b'{"status": "ok"}')
+
+        with patch("urllib.request.urlopen", side_effect=_simulate_midflight_harvest):
+            res = push_local_sessions(
+                endpoint="https://hub.test",
+                token="tok",
+                db_path=self.db_path,
+                retry_backoff=0.0,
+            )
+
+        self.assertEqual(res["status"], "success")
+        self.assertEqual(res["sessions_pushed"], 2)
+
+        check_conn = sqlite3.connect(self.db_path)
+        mid_row = check_conn.execute(
+            "SELECT local_dirty, remote_synced_at, total_steps FROM sessions WHERE session_id = 'midflight-sess'"
+        ).fetchone()
+        unmod_row = check_conn.execute(
+            "SELECT local_dirty, remote_synced_at FROM sessions WHERE session_id = 'unmodified-null-sess'"
+        ).fetchone()
+        check_conn.close()
+
+        self.assertEqual(mid_row[0], 1)
+        self.assertIsNone(mid_row[1])
+        self.assertEqual(mid_row[2], 6)
+        self.assertEqual(unmod_row[0], 0)
+        self.assertIsNotNone(unmod_row[1])
+
 
 if __name__ == "__main__":
     unittest.main()

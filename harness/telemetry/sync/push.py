@@ -373,14 +373,22 @@ def _post_batch_with_retry(
             raise
 
 
-def _mark_batch_synced(db_file: Path, batch_session_ids: List[str], now_iso: str) -> None:
-    """Marks pushed sessions with remote_synced_at and clears local_dirty."""
+def _mark_batch_synced(
+    db_file: Path,
+    batch_snapshots: List[Tuple[str, Any, Any, Any]],
+    now_iso: str,
+) -> None:
+    """Marks pushed sessions with remote_synced_at and clears local_dirty if unmodified."""
     update_conn = get_db_connection(db_file)
     try:
         update_cur = update_conn.cursor()
         update_cur.executemany(
-            "UPDATE sessions SET remote_synced_at = ?, local_dirty = 0 WHERE session_id = ?",
-            [(now_iso, s_id) for s_id in batch_session_ids],
+            "UPDATE sessions SET remote_synced_at = ?, local_dirty = 0 "
+            "WHERE session_id = ? AND total_steps IS ? AND file_size_bytes IS ? AND end_time IS ?",
+            [
+                (now_iso, s_id, total_steps, file_size_bytes, end_time)
+                for s_id, total_steps, file_size_bytes, end_time in batch_snapshots
+            ],
         )
         update_conn.commit()
     finally:
@@ -445,6 +453,10 @@ def push_local_sessions(
 
     for batch_idx, batch_sessions in enumerate(batches):
         batch_session_ids = [s["session_id"] for s in batch_sessions]
+        batch_snapshots = [
+            (s["session_id"], s.get("total_steps"), s.get("file_size_bytes"), s.get("end_time"))
+            for s in batch_sessions
+        ]
         raw_steps, raw_tools, raw_interventions = _fetch_batch_children(db_file, batch_session_ids)
         session_ws_roots = _build_session_ws_roots(batch_sessions, workspace_root)
         sanitized_sessions = _sanitize_batch_sessions(batch_sessions, session_ws_roots, workspace_root)
@@ -464,7 +476,7 @@ def push_local_sessions(
         )
 
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        _mark_batch_synced(db_file, batch_session_ids, now_iso)
+        _mark_batch_synced(db_file, batch_snapshots, now_iso)
 
         total_sessions_pushed += len(sanitized_sessions)
         total_steps_pushed += len(sanitized_steps)

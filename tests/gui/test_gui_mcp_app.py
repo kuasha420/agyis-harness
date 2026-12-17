@@ -690,6 +690,103 @@ class TestMCPConfigDeliveryAndPermissions(unittest.TestCase):
             self.assertTrue((checkout_src / "hooks.json").is_symlink())
             self.assertTrue(sym_target.is_symlink())
 
+    def test_mcp_app_hud_html_inspector_clear_ttl_and_version(self) -> None:
+        """P1-RT-5 & P2-RT-1: Clears inspectorDetail on 0-step switch, evicts expired RPCs, and uses 2.0.1."""
+        import importlib.resources
+        import shutil
+        import subprocess
+
+        html = importlib.resources.files("harness.gui.assets").joinpath("mcp_app_hud.html").read_text(encoding="utf-8")
+        self.assertIn('version: "2.0.1"', html)
+        self.assertNotIn("2.0.0-rc1", html)
+        self.assertIn("REQUEST_TTL_MS", html)
+        self.assertIn("evictExpiredRequests", html)
+
+        script_match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
+        self.assertIsNotNone(script_match)
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js is required to verify mcp_app_hud.html runtime behavior")
+
+        harness_js = r"""
+const posted = [];
+const listeners = {};
+const elements = {};
+function makeEl(id) {
+  return {
+    id, textContent: "", innerHTML: "", value: "", className: "",
+    style: { setProperty() {} },
+    classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
+    children: [],
+    appendChild(ch) { this.children.push(ch); },
+    addEventListener(ev, fn) { (listeners["el:" + id + ":" + ev] ||= []).push(fn); },
+    setAttribute() {}, getAttribute() { return "all"; }
+  };
+}
+let nowMs = 1000000;
+Date.now = () => nowMs;
+global.window = {
+  parent: { postMessage(msg) { posted.push(msg); } },
+  addEventListener(ev, fn) { (listeners["win:" + ev] ||= []).push(fn); }
+};
+global.window.parent.window = global.window.parent;
+global.document = {
+  documentElement: makeEl("root"),
+  getElementById(id) { return (elements[id] ||= makeEl(id)); },
+  createElement(tag) { return makeEl("dyn:" + tag); },
+  querySelectorAll() { return []; }
+};
+global.window.postMessage = (msg) => {};
+""" + script_match.group(1) + r"""
+(async () => {
+  const onMsg = listeners["win:message"][0];
+  const initMsg = posted.find((m) => m.method === "ui/initialize");
+  if (!initMsg || initMsg.params.appInfo.version !== "2.0.1") {
+    throw new Error("Bad appInfo version: " + JSON.stringify(initMsg));
+  }
+  onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: { hostCapabilities: {} } } });
+  await Promise.resolve();
+
+  // Populate 1 step, then switch to 0 steps and verify inspectorDetail is cleared
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
+    structuredContent: { active_cid: "c1", trajectory: { total_steps: 1, steps: [{ step_index: 0, type: "ASSISTANT", text: "hi" }] } }
+  } } });
+  if (!elements["inspector-detail"].textContent.includes("hi")) {
+    throw new Error("Inspector did not populate on step 0");
+  }
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
+    structuredContent: { active_cid: "c2", trajectory: { total_steps: 0, steps: [] } }
+  } } });
+  if (elements["inspector-detail"].textContent !== "") {
+    throw new Error("Inspector was not cleared on 0-step switch: " + elements["inspector-detail"].textContent);
+  }
+
+  // Fill remaining 23+1=24 in-flight slots without host replies, advance past TTL, and verify 25th call succeeds
+  const selectEl = elements["convo-select"];
+  const onChange = listeners["el:convo-select:change"][0];
+  for (let i = 0; i < 24; i++) {
+    selectEl.value = "cid-" + i;
+    onChange();
+  }
+  const throttledBefore = posted.length;
+  selectEl.value = "cid-overflow";
+  onChange();
+  if (posted.length !== throttledBefore) {
+    throw new Error("Expected 25th call before TTL to be throttled");
+  }
+  nowMs += 31000;
+  selectEl.value = "cid-after-ttl";
+  onChange();
+  if (posted.length !== throttledBefore + 1) {
+    throw new Error("Expected TTL eviction to allow new call after 30s");
+  }
+  console.log("HUD_RUNTIME_OK");
+  process.exit(0);
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        self.assertIn("HUD_RUNTIME_OK", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

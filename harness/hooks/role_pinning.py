@@ -487,7 +487,16 @@ def _resolve_sticky_pin_match(
 ) -> Optional[Tuple[str, Optional[str], Optional[str], str]]:
     """Returns (pinned_role, agent_name, crosstalk_role, origin) if sticky pin is valid, else None."""
     cp_idx = db_metrics.checkpoint_index if db_metrics is not None else 0
-    sticky_cp = int(sticky.get("checkpoint", sticky.get("epoch", 0)))
+    raw_cp = sticky.get("checkpoint")
+    if raw_cp is None:
+        raw_cp = sticky.get("epoch")
+    if isinstance(raw_cp, bool) or raw_cp is None:
+        sticky_cp = 0
+    else:
+        try:
+            sticky_cp = int(raw_cp)
+        except (TypeError, ValueError):
+            sticky_cp = 0
     pinned = normalize_role_str(sticky.get("pinned_role") or sticky.get("role"))
     sticky_agent = sticky.get("agent_name")
     sticky_agent_role = normalize_role_str(sticky_agent) if isinstance(sticky_agent, str) else None
@@ -708,10 +717,12 @@ def classify_agent_role_details(
         )
     except Exception as exc:
         sys.stderr.write(f"[AGYIS ROLE PINNING] Role classification fallback error: {exc}\n")
-    return ROLE_FLIGHT_DIRECTOR, _build_role_meta(
-        ROLE_FLIGHT_DIRECTOR, agent_name=native_agent_name, parent_cid=parent_cid,
-        source="root_fallback", is_fallback=True, is_child=is_child,
-        has_delegated=has_delegated, sticky=sticky,
+    fallback_role = ROLE_DEEP_EXECUTION if is_child else ROLE_FLIGHT_DIRECTOR
+    fallback_source = "child_fallback" if is_child else "root_fallback"
+    return fallback_role, _build_role_meta(
+        fallback_role, agent_name=native_agent_name, parent_cid=parent_cid,
+        source=fallback_source, is_fallback=True, is_child=is_child,
+        has_delegated=False if is_child else has_delegated, sticky=sticky,
     )
 
 

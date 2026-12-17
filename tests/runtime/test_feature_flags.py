@@ -8,7 +8,9 @@
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import FrozenInstanceError
+import io
 import json
 import os
 from pathlib import Path
@@ -374,11 +376,23 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 set_feature_flag("watchtower_v2", True, scope="workspace", workspace_root=self.ws_dir)
 
-            # Strict bool: non-bool in config['features'][name] is NOT coerced to True
-            ws_cfg.write_text(json.dumps({"features": {"watchtower_v2": "false"}}), encoding="utf-8")
-            res = evaluate_feature_flag("watchtower_v2", workspace_root=self.ws_dir, channel="stable")
+            # Strict bool: non-bool in config['features'][name] warns and fails closed (not coerced to True)
+            ws_cfg.write_text(json.dumps({"features": {"watchtower_v2": "false", "interactive_cockpit_mcp": "true", "opencode_audit_v2_ingestor": 1}}), encoding="utf-8")
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                res = evaluate_feature_flag("watchtower_v2", workspace_root=self.ws_dir, channel="stable")
+                res_str_true = evaluate_feature_flag("interactive_cockpit_mcp", workspace_root=self.ws_dir, channel="stable")
+                res_int_one = evaluate_feature_flag("opencode_audit_v2_ingestor", workspace_root=self.ws_dir, channel="stable")
             self.assertFalse(res["enabled"])
             self.assertEqual(res["source"], "default:stable")
+            self.assertFalse(res_str_true["enabled"])
+            self.assertEqual(res_str_true["source"], "default:stable")
+            self.assertFalse(res_int_one["enabled"])
+            self.assertEqual(res_int_one["source"], "default:stable")
+            stderr_out = err_buf.getvalue()
+            self.assertIn("watchtower_v2", stderr_out)
+            self.assertIn("interactive_cockpit_mcp", stderr_out)
+            self.assertIn("opencode_audit_v2_ingestor", stderr_out)
 
     def test_audit_feature_flags_ok_vs_warnings(self) -> None:
         ws_cfg = self.ws_dir / ".agyis" / "config.json"

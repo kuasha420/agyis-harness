@@ -9,7 +9,6 @@ Background Task Tracking, Shell Mutation & PostToolUse Handlers for Completion F
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
@@ -115,13 +114,8 @@ def _load_sorted_task_messages(messages_dir: Path) -> Optional[list[tuple[float,
             data = json.loads(msg_file.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 continue
-            ts_str = data.get("timestamp")
-            sort_val = 0.0
-            if ts_str and isinstance(ts_str, str):
-                try:
-                    sort_val = datetime.fromisoformat(ts_str.replace("Z", "+00:00")).timestamp()
-                except (ValueError, TypeError):
-                    sort_val = 0.0
+            parsed_ts, _ = _parse_iso_timestamp(data.get("timestamp"))
+            sort_val = parsed_ts if parsed_ts is not None else 0.0
             if sort_val == 0.0:
                 try:
                     sort_val = msg_file.stat().st_mtime
@@ -201,7 +195,16 @@ def _process_task_message(
         return None
 
     msg_timestamp = data.get("timestamp")
-    if last_dirtied_at and msg_timestamp and msg_timestamp < last_dirtied_at:
+    msg_ts, msg_subsec = _parse_iso_timestamp(msg_timestamp)
+    if last_dirtied_at:
+        dirtied_ts, dirtied_subsec = _parse_iso_timestamp(last_dirtied_at)
+        if dirtied_ts is not None:
+            if msg_ts is None:
+                return None
+            min_ts = int(dirtied_ts) if (not msg_subsec and dirtied_subsec) else dirtied_ts
+            if msg_ts < min_ts:
+                return None
+    elif msg_timestamp is not None and msg_ts is None:
         return None
 
     task_tier = pending_tests.get(task_id, {}).get("tier") or classify_test_tier(cmd)
@@ -258,7 +261,7 @@ def sync_background_tasks(
 
     parsed_messages = _load_sorted_task_messages(messages_dir)
     if parsed_messages is None:
-        return False
+        return transcript_cleared
 
     pending_tests = state.get("pending_background_tests", {})
     processed_ids = set(state.get("processed_task_ids", []))

@@ -253,6 +253,35 @@ class TestFleetTokens(unittest.TestCase):
                 )
             self.assertEqual(rc_miss, 1)
 
+    def test_discover_fleet_conversations_searches_all_app_dirs_for_transcript(self) -> None:
+        """P2-RT-5: Transcript discovery falls through app_dirs[0]/brain to subsequent app_dirs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir_primary = Path(tmp) / "primary_app"
+            (app_dir_primary / "brain").mkdir(parents=True)
+            app_dir_secondary = Path(tmp) / "secondary_app"
+            db_dir = app_dir_secondary / "conversations"
+            root_id = "fleet-root-app2"
+            sub_id = "fleet-sub-app2"
+
+            _create_conv_db(db_dir / f"{root_id}.db", [_build_gen_blob(inp=100, cache=0, out=10, thought=5)], [1_700_000_100])
+            _create_conv_db(db_dir / f"{sub_id}.db", [_build_gen_blob(inp=50, cache=0, out=5, thought=1)], [1_700_000_200])
+
+            logs_dir = app_dir_secondary / "brain" / root_id / ".system_generated" / "logs"
+            logs_dir.mkdir(parents=True, exist_ok=True)
+            (logs_dir / "transcript.jsonl").write_text(
+                json.dumps({
+                    "step_index": 0,
+                    "tool_calls": [{"name": "invoke_subagent", "args": {"conversationId": sub_id, "Role": "builder"}}],
+                }) + "\n",
+                encoding="utf-8",
+            )
+
+            discovered = discover_fleet_conversations(
+                root_id, db_dir=db_dir, app_data_dir=app_dir_primary
+            )
+            cids = [d["conversation_id"] for d in discovered]
+            self.assertEqual(cids, [root_id, sub_id])
+
 
 if __name__ == "__main__":
     unittest.main()

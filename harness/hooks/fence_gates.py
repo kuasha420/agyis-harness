@@ -168,6 +168,7 @@ def _evaluate_commit_gate(
     verified_tier: str | None,
     session_has_code: bool,
     payload: Optional[dict],
+    state_dir: Path | None = None,
 ) -> Optional[dict]:
     """Evaluates commit verification gate when explicitly requested in payload."""
     return evaluate_commit_gate(
@@ -176,6 +177,7 @@ def _evaluate_commit_gate(
         verified_tier=verified_tier,
         session_has_code=session_has_code,
         payload=payload,
+        state_dir=state_dir,
     )
 
 
@@ -358,7 +360,7 @@ def evaluate_stop(
     ) or code_dirty
 
     for gate_res in (
-        _evaluate_commit_gate(state, effective_cwd, verified_tier, session_has_code, payload),
+        _evaluate_commit_gate(state, effective_cwd, verified_tier, session_has_code, payload, state_dir=state_dir),
         _evaluate_smell_gate(state, effective_cwd, conv_id, state_dir),
         _evaluate_handoff_gate(
             state, effective_cwd, verified_tier, session_has_code, conv_id, state_dir, payload, artifact_dir=eff_ad

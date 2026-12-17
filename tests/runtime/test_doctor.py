@@ -1466,6 +1466,28 @@ class TestPslDoctor(unittest.TestCase):
             self.assertIn("[PASS]", ok_rendered)
             self.assertIn("channel=stable | 0/5 enabled", ok_rendered)
 
+    def test_heal_duplicates_hooks_and_db_preserves_exception_details(self):
+        """P2-RT-2: _heal_duplicates_hooks_and_db surfaces exception messages instead of dropping them."""
+        from harness.runtime.healing import _heal_duplicates_hooks_and_db
+
+        audit = {
+            "duplicate_agents": {"status": "WARNING", "remediation": "run agent cleanup"},
+            "duplicate_skills": {"status": "WARNING", "remediation": "run skill cleanup"},
+            "hooks_health": {"status": "WARNING", "remediation": "run sync surfaces"},
+        }
+        with patch("harness.delivery.installer.PluginInstaller", side_effect=RuntimeError("agent-boom")), \
+             patch("harness.delivery.surfaces.enforce_single_source_skills", side_effect=RuntimeError("skill-boom")), \
+             patch("harness.delivery.surfaces.sync_surfaces", side_effect=RuntimeError("hooks-boom")):
+            actions = _heal_duplicates_hooks_and_db(audit, workspace_dir=None)
+
+        joined = "\n".join(actions)
+        self.assertIn("agent-boom", joined)
+        self.assertIn("run agent cleanup", joined)
+        self.assertIn("skill-boom", joined)
+        self.assertIn("run skill cleanup", joined)
+        self.assertIn("hooks-boom", joined)
+        self.assertIn("run sync surfaces", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

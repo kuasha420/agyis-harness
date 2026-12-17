@@ -69,7 +69,7 @@ def _parse_test_suite_counts(combined_out: str, returncode: int) -> Tuple[int, i
     """Parse (total, passed, failed) test counts across unittest, Vitest, Jest, Pytest, Cargo, Go, and Node."""
     clean_out = _ANSI_ESCAPE_RE.sub("", combined_out or "")
     if re.search(r"No test files found|Ran 0 tests?\b|0\s+passed\b", clean_out, re.IGNORECASE) and not re.search(
-        r"[1-9]\d*\s+(?:passed|failed)", clean_out
+        r"[1-9]\d*\s+(?:passed|failed|error)", clean_out
     ):
         return 0, 0, 0
 

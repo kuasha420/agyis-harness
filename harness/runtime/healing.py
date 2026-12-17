@@ -573,7 +573,8 @@ def _heal_duplicates_hooks_and_db(
                 actions.append(f"Pruned {len(removed_agents)} duplicate standalone agent(s).")
             elif dup_agents.get("remediation"):
                 actions.append(f"Duplicate Agents Remediation:\n    {dup_agents['remediation']}")
-        except Exception:
+        except Exception as exc:
+            actions.append(f"Could not auto-prune duplicate agents: {exc}")
             if dup_agents.get("remediation"):
                 actions.append(f"Duplicate Agents Remediation:\n    {dup_agents['remediation']}")
 
@@ -590,7 +591,8 @@ def _heal_duplicates_hooks_and_db(
                 actions.append(f"Pruned {len(removed_skills)} duplicate skill(s).")
             elif dup_skills.get("remediation"):
                 actions.append(f"Duplicate Skills Remediation:\n    {dup_skills['remediation']}")
-        except Exception:
+        except Exception as exc:
+            actions.append(f"Could not auto-prune duplicate skills: {exc}")
             if dup_skills.get("remediation"):
                 actions.append(f"Duplicate Skills Remediation:\n    {dup_skills['remediation']}")
 
@@ -605,7 +607,8 @@ def _heal_duplicates_hooks_and_db(
 
             sync_surfaces(dry_run=False)
             actions.append("Synchronized canonical hooks.json and surface symlinks.")
-        except Exception:
+        except Exception as exc:
+            actions.append(f"Could not auto-sync hooks and surfaces: {exc}")
             if hooks_h.get("remediation"):
                 actions.append(f"Hooks Health Remediation:\n    {hooks_h['remediation']}")
 

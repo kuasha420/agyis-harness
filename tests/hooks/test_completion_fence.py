@@ -1397,6 +1397,134 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
             "allow",
         )
 
+    def test_sync_background_tasks_iso_timestamp_normalization_and_invalid_rejection(self):
+        """P1-RT-2: Mixed ISO offsets/subseconds sort accurately and invalid/non-string timestamps are rejected."""
+        conv_id = "test-iso-norm-tasks"
+        brain_dir = Path(self.temp_dir.name) / "brain_iso"
+        msg_dir = brain_dir / ".system_generated" / "messages"
+        msg_dir.mkdir(parents=True, exist_ok=True)
+
+        def _write_msg(fname: str, task_id: str, ts_val):
+            payload = {
+                "sender": f"{conv_id}/{task_id}",
+                "content": f'Task id "{task_id}" finished with result:\n\nThe command exited with code 0.',
+                "sourceMetadata": {
+                    "tool": {"toolCall": {"argumentsJson": json.dumps({"CommandLine": "pytest", "Cwd": str(self.cwd)})}}
+                },
+            }
+            if ts_val is not None:
+                payload["timestamp"] = ts_val
+            (msg_dir / fname).write_text(json.dumps(payload), encoding="utf-8")
+
+        # 1. Non-string, unparseable, missing, and timezone-stale (+02:00 = 10:00Z < 10:30Z) must NOT clear
+        record_edit("src/app.py", conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd)
+        st = load_state(conv_id=conv_id, state_dir=self.state_dir)
+        st["last_dirtied_at"] = "2026-10-21T10:30:00Z"
+        save_state(st, conv_id=conv_id, state_dir=self.state_dir)
+
+        _write_msg("m_nonstr.json", "task-101", 123456)
+        _write_msg("m_bad.json", "task-102", "not-an-iso-ts")
+        _write_msg("m_missing.json", "task-103", None)
+        _write_msg("m_tz_stale.json", "task-104", "2026-10-21T12:00:00+02:00")
+        self.assertFalse(
+            completion_fence_hook.sync_background_tasks(
+                conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd, brain_dir=brain_dir
+            )
+        )
+        self.assertTrue(load_state(conv_id=conv_id, state_dir=self.state_dir)["code_dirty"])
+
+        # 2. Newer subsecond timestamp (.100000Z > Z despite '.' < 'Z' in ASCII) MUST clear
+        st = load_state(conv_id=conv_id, state_dir=self.state_dir)
+        st["last_dirtied_at"] = "2026-10-21T10:00:00Z"
+        save_state(st, conv_id=conv_id, state_dir=self.state_dir)
+        _write_msg("m_subsec_newer.json", "task-105", "2026-10-21T10:00:00.100000Z")
+        self.assertTrue(
+            completion_fence_hook.sync_background_tasks(
+                conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd, brain_dir=brain_dir
+            )
+        )
+        self.assertFalse(load_state(conv_id=conv_id, state_dir=self.state_dir)["code_dirty"])
+
+    def test_sync_background_tasks_preserves_transcript_cleared_on_messages_oserror(self):
+        """P1-RT-2: OSError listing messages_dir returns transcript_cleared instead of False."""
+        conv_id = "test-msg-oserror"
+        brain_dir = Path(self.temp_dir.name) / "brain_oserr"
+        msg_dir = brain_dir / ".system_generated" / "messages"
+        msg_dir.mkdir(parents=True, exist_ok=True)
+        logs_dir = brain_dir / ".system_generated" / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
+        record_edit("src/app.py", conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd)
+        st = load_state(conv_id=conv_id, state_dir=self.state_dir)
+        st["last_dirtied_at"] = "2026-12-01T09:00:00Z"
+        st["pending_background_tests"] = {"task-999": {"command": "pytest", "tier": "affected"}}
+        save_state(st, conv_id=conv_id, state_dir=self.state_dir)
+
+        t_path = logs_dir / "transcript.jsonl"
+        t_path.write_text(
+            "\n".join([
+                json.dumps({"step_index": 0, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest tests/test_app.py"}}], "created_at": "2026-12-01T09:01:00Z"}),
+                json.dumps({"step_index": 1, "type": "GENERIC", "status": "DONE", "content": "Command exited with code 0.", "created_at": "2026-12-01T09:01:05Z"}),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+
+        with patch("harness.hooks.fence_tasks._load_sorted_task_messages", return_value=None):
+            res = completion_fence_hook.sync_background_tasks(
+                conv_id=conv_id,
+                state_dir=self.state_dir,
+                cwd=self.cwd,
+                brain_dir=brain_dir,
+                payload={"transcriptPath": str(t_path)},
+            )
+        self.assertTrue(res)
+
+    def test_evaluate_stop_threads_state_dir_to_commit_gate(self):
+        """P1-RT-3: _evaluate_commit_gate forwards state_dir to evaluate_commit_gate."""
+        import subprocess
+        from harness.hooks.fence_gates import _evaluate_commit_gate, evaluate_commit_gate
+
+        conv_id = "test-commit-state-dir"
+        repo_dir = Path(self.temp_dir.name) / "clean_repo"
+        repo_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init"], cwd=repo_dir, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo_dir, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo_dir, capture_output=True, check=True)
+        (repo_dir / "app.py").write_text("x = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "app.py"], cwd=repo_dir, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo_dir, capture_output=True, check=True)
+
+        iso_state_dir = Path(self.temp_dir.name) / "isolated_commit_state"
+        env_state_dir = Path(self.temp_dir.name) / "env_commit_state"
+        env_state_dir.mkdir(parents=True, exist_ok=True)
+        record_edit("app.py", conv_id=conv_id, state_dir=iso_state_dir, cwd=repo_dir)
+        st = load_state(conv_id=conv_id, state_dir=iso_state_dir)
+        st["conversation_id"] = conv_id
+        save_state(st, conv_id=conv_id, state_dir=iso_state_dir)
+
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(env_state_dir)}):
+            res = _evaluate_commit_gate(
+                st,
+                repo_dir,
+                None,
+                None,
+                {"gate_type": "commit"},
+                state_dir=iso_state_dir,
+            )
+            self.assertIsNone(res)
+            self.assertFalse(load_state(conv_id=conv_id, state_dir=iso_state_dir)["code_dirty"])
+            self.assertEqual(list(env_state_dir.iterdir()), [])
+
+            record_edit("app.py", conv_id=conv_id, state_dir=iso_state_dir, cwd=repo_dir)
+            with patch("harness.hooks.fence_gates.evaluate_commit_gate", wraps=evaluate_commit_gate) as spy_gate:
+                evaluate_stop(
+                    conv_id=conv_id,
+                    state_dir=iso_state_dir,
+                    cwd=repo_dir,
+                    payload={"gate_type": "commit"},
+                )
+            self.assertEqual(spy_gate.call_args.kwargs.get("state_dir"), iso_state_dir)
+
 
 if __name__ == "__main__":
     unittest.main()
