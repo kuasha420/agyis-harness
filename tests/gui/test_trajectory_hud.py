@@ -11,13 +11,14 @@ Sub-second benchmark invariant: <0.10s benchmark.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import tempfile
 import time
 import unittest
 from unittest.mock import patch
 
-from harness.gui.trajectory_hud import load_conversation_trajectory
+from harness.gui.trajectory_hud import _scan_parent_from_brain, load_conversation_trajectory
 
 
 class TestTrajectoryHudNativeUpc(unittest.TestCase):
@@ -479,6 +480,76 @@ class TestTrajectoryHudNativeUpc(unittest.TestCase):
             traj = load_conversation_trajectory(parent_id, brain_dir=base_brain)
             self.assertEqual(traj["subagents"], [child_id])
             self.assertTrue(all("\\" not in sid for sid in traj["subagents"]))
+
+    def test_parent_scan_avoids_cyclic_sender_reference_on_root(self):
+        """P1-4: Newer child/sibling referencing root via sender= never becomes root's parent_id."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_brain = Path(tmpdir)
+            root_id = "11111111-1111-4111-8111-111111111111"
+            child_id = "22222222-2222-4222-8222-222222222222"
+            generic_child_id = "33333333-3333-4333-8333-333333333333"
+            swarm_child_id = "44444444-4444-4444-8444-444444444444"
+            sibling_id = "55555555-5555-4555-8555-555555555555"
+            for cid in (root_id, child_id, generic_child_id, swarm_child_id, sibling_id):
+                (base_brain / cid).mkdir(parents=True, exist_ok=True)
+
+            root_log = base_brain / root_id / "transcript.jsonl"
+            root_steps = [
+                {
+                    "step_index": 0,
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [
+                        {
+                            "name": "invoke_subagent",
+                            "args": {"TypeName": "self", "Role": "Builder"},
+                            "output": json.dumps({"conversationId": child_id}),
+                        }
+                    ],
+                },
+                {
+                    "step_index": 1,
+                    "type": "GENERIC",
+                    "content": (
+                        "Created At: 2026-12-17T10:00:00Z\n"
+                        "Completed At: 2026-12-17T10:00:01Z\n"
+                        f'Created the following subagent:\n{{"conversationId": "{generic_child_id}"}}'
+                    ),
+                },
+                {
+                    "step_index": 2,
+                    "type": "GENERIC",
+                    "content": (
+                        "Created At: 2026-12-17T10:00:02Z\n"
+                        "Completed At: 2026-12-17T10:00:03Z\n"
+                        + json.dumps({"status": "added", "name": "worker-1", "conversation_id": swarm_child_id})
+                    ),
+                },
+            ]
+            root_log.write_text("\n".join(json.dumps(s) for s in root_steps) + "\n", encoding="utf-8")
+
+            now = time.time()
+            os.utime(root_log, (now - 100, now - 100))
+
+            for cid, offset in ((child_id, 10), (generic_child_id, 20), (swarm_child_id, 30), (sibling_id, 40)):
+                clog = base_brain / cid / "transcript.jsonl"
+                clog.write_text(
+                    json.dumps({
+                        "step_index": 0,
+                        "type": "SYSTEM_MESSAGE",
+                        "content": f"[Message] sender={root_id} invoke_subagent swarm invokeSubagent task",
+                    }) + "\n",
+                    encoding="utf-8",
+                )
+                os.utime(clog, (now + offset, now + offset))
+
+            root_traj = load_conversation_trajectory(root_id, brain_dir=base_brain)
+            self.assertIsNone(root_traj["parent_id"])
+            self.assertEqual(load_conversation_trajectory(child_id, brain_dir=base_brain)["parent_id"], root_id)
+            self.assertEqual(load_conversation_trajectory(generic_child_id, brain_dir=base_brain)["parent_id"], root_id)
+            self.assertEqual(load_conversation_trajectory(swarm_child_id, brain_dir=base_brain)["parent_id"], root_id)
+            self.assertIsNone(load_conversation_trajectory(sibling_id, brain_dir=base_brain)["parent_id"])
+            # Explicit exclude skips an otherwise matching spawn record (backward-compatible optional param)
+            self.assertIsNone(_scan_parent_from_brain(base_brain, child_id, exclude={root_id}))
 
     def test_non_checkpoint_summary_tags_do_not_split_checkpoints(self):
         """#107.1: <summary> and <CONTEXT_SUMMARY> inside tools/GENERIC/assistant prose do NOT split checkpoints."""

@@ -89,6 +89,7 @@ def build_hotkey_script() -> str:
 def discover_language_server_endpoint(
     timeout: float = 0.25,
     candidate_ports: Optional[List[int]] = None,
+    preferred_proto: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Discovers the active ephemeral loopback port and protocol used by Antigravity's
@@ -123,8 +124,9 @@ def discover_language_server_endpoint(
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
 
-    # Prioritize HTTPS outer loop to match Electron HTTPS window and --https_server_port 0
-    for proto in ("https", "http"):
+    # Honor preferred_proto (when http/https) on candidate_ports first; default stays HTTPS-first
+    protos = ("http", "https") if (preferred_proto or "").strip().lower() == "http" else ("https", "http")
+    for proto in protos:
         ssl_ctx = ctx if proto == "https" else None
         for p in unique_ports:
             for method in ("Heartbeat", "GetCascadeTrajectory"):
@@ -190,6 +192,7 @@ def inject_trajectory_debug(
     convo_id = conversation_id
     parent_convo_id: Optional[str] = None
     page_url: Optional[str] = None
+    preferred_proto: Optional[str] = None
     candidate_ports: List[int] = []
     try:
         page_url = client.evaluate("window.location.href")
@@ -206,6 +209,8 @@ def inject_trajectory_debug(
                 convo_id = m_sub.group(1)
             elif route_id and not convo_id:
                 convo_id = route_id
+            if page_url.startswith(("http://", "https://")):
+                preferred_proto = page_url.split("://", 1)[0]
             m_port = re.search(r"https?://127\.0\.0\.1:(\d+)", page_url)
             if m_port:
                 candidate_ports.append(int(m_port.group(1)))
@@ -221,7 +226,10 @@ def inject_trajectory_debug(
     if ls_slot is not None and ls_slot.endpoint is not None:
         ls_endpoint = ls_slot.endpoint
     else:
-        ls_endpoint = discover_language_server_endpoint(candidate_ports=candidate_ports)
+        ls_endpoint = discover_language_server_endpoint(
+            candidate_ports=candidate_ports,
+            preferred_proto=preferred_proto,
+        )
         if ls_slot is not None and ls_endpoint is not None:
             ls_slot.endpoint = ls_endpoint
     connect_rpc_port = ls_endpoint["port"] if ls_endpoint else None

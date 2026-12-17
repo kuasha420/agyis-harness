@@ -581,6 +581,99 @@ class TestTrajectoryDebugInjection(unittest.TestCase):
             self.assertEqual(endpoint["url"], "https://127.0.0.1:42161")
 
     @patch("subprocess.check_output")
+    def test_discover_language_server_endpoint_preferred_proto_http_and_fallback(self, mock_subprocess) -> None:
+        mock_subprocess.return_value = (
+            "LISTEN 0 8192 127.0.0.1:32809 0.0.0.0:* users:((\"language_server\",pid=123,fd=1))\n"
+            "LISTEN 0 8192 127.0.0.1:45357 0.0.0.0:* users:((\"language_server\",pid=123,fd=2))\n"
+        )
+        import urllib.error
+
+        def fake_urlopen(req, timeout=0.25, context=None):
+            url = req.full_url
+            if url.startswith("http://127.0.0.1:45357/") or url.startswith("https://127.0.0.1:32809/"):
+                mock_resp = MagicMock()
+                mock_resp.__enter__.return_value = mock_resp
+                return mock_resp
+            raise urllib.error.URLError("Connection refused")
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            ep_http = discover_language_server_endpoint(candidate_ports=[45357], preferred_proto="http")
+            self.assertEqual(ep_http, {"port": 45357, "url": "http://127.0.0.1:45357", "proto": "http"})
+            # Default behavior (preferred_proto=None) stays HTTPS-first
+            ep_default = discover_language_server_endpoint(candidate_ports=[45357])
+            self.assertEqual(ep_default, {"port": 32809, "url": "https://127.0.0.1:32809", "proto": "https"})
+
+        def https_only_urlopen(req, timeout=0.25, context=None):
+            if req.full_url.startswith("https://127.0.0.1:32809/"):
+                mock_resp = MagicMock()
+                mock_resp.__enter__.return_value = mock_resp
+                return mock_resp
+            raise urllib.error.URLError("Connection refused")
+
+        with patch("urllib.request.urlopen", side_effect=https_only_urlopen):
+            ep_fallback = discover_language_server_endpoint(candidate_ports=[45357], preferred_proto="http")
+            self.assertEqual(ep_fallback, {"port": 32809, "url": "https://127.0.0.1:32809", "proto": "https"})
+
+    def test_inject_trajectory_debug_passes_preferred_proto_and_hud_stream_http_locport(self) -> None:
+        for url, expected_proto, expected_ports in (
+            ("http://127.0.0.1:45357/c/abc", "http", [45357]),
+            ("https://127.0.0.1:32809/c/abc", "https", [32809]),
+        ):
+            client = MagicMock()
+            client.evaluate.side_effect = [
+                url,
+                {"success": True, "flags": {}, "url": url},
+                {"success": True, "open": False},
+            ]
+            with patch("harness.commands.gui.discover_language_server_endpoint", return_value=None) as mock_disc, \
+                 patch("harness.gui.server.ensure_trajectory_server"):
+                inject_trajectory_debug(client, open_view=False, toggle=False, brain_dir=self.brain_dir)
+            mock_disc.assert_called_once_with(candidate_ports=expected_ports, preferred_proto=expected_proto)
+
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node binary unavailable")
+        stream_path = json.dumps(str(importlib.resources.files("harness.gui.assets").joinpath("hud_stream.js")))
+        script = f"""
+        const fs = require('fs');
+        const vm = require('vm');
+        const src = fs.readFileSync({stream_path}, 'utf8');
+        function probe(location, opts) {{
+            const ctx = {{ window: {{ location }}, globalThis: null, global: null }};
+            ctx.globalThis = ctx;
+            ctx.global = ctx;
+            vm.runInNewContext(src, ctx);
+            return ctx.window.resolveRpcEndpoint(opts);
+        }}
+        console.log(JSON.stringify({{
+            httpIp: probe({{ protocol: 'http:', hostname: '127.0.0.1', port: '45357', origin: 'http://127.0.0.1:45357' }}),
+            httpLocal: probe({{ protocol: 'http:', hostname: 'localhost', port: '45357', origin: 'http://localhost:45357' }}),
+            httpOriginOnly: probe({{ protocol: 'http:', hostname: '127.0.0.1', port: '', origin: 'http://127.0.0.1:45357' }}),
+            httpsIp: probe({{ protocol: 'https:', hostname: '127.0.0.1', port: '32809', origin: 'https://127.0.0.1:32809' }}),
+            playback: probe({{ protocol: 'http:', hostname: '127.0.0.1', port: '40624', origin: 'http://127.0.0.1:40624' }}),
+            playbackOverride: probe({{ protocol: 'http:', hostname: '127.0.0.1', port: '40624', origin: 'http://127.0.0.1:40624' }}, {{ port: 45357 }}),
+            remote: probe({{ protocol: 'http:', hostname: 'example.com', port: '8080', origin: 'http://example.com:8080' }}),
+        }}));
+        """
+        proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=True)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data["httpIp"]["port"], 45357)
+        self.assertEqual(data["httpIp"]["baseUrl"], "http://127.0.0.1:45357")
+        self.assertEqual(data["httpLocal"]["port"], 45357)
+        self.assertEqual(data["httpLocal"]["baseUrl"], "http://localhost:45357")
+        self.assertEqual(data["httpOriginOnly"]["port"], 45357)
+        self.assertEqual(data["httpOriginOnly"]["baseUrl"], "http://127.0.0.1:45357")
+        self.assertEqual(data["httpsIp"]["port"], 32809)
+        self.assertEqual(data["httpsIp"]["baseUrl"], "https://127.0.0.1:32809")
+        self.assertEqual(data["playback"]["port"], 40623)
+        self.assertNotIn(":40624", data["playback"]["baseUrl"])
+        self.assertTrue(data["playback"]["baseUrl"].endswith(":40623"))
+        self.assertEqual(data["playbackOverride"]["port"], 45357)
+        self.assertEqual(data["playbackOverride"]["baseUrl"], "http://127.0.0.1:45357")
+        self.assertEqual(data["remote"]["port"], 40623)
+        self.assertEqual(data["remote"]["baseUrl"], "http://127.0.0.1:40623")
+
+    @patch("subprocess.check_output")
     def test_discover_language_server_endpoint_empty(self, mock_subprocess) -> None:
         mock_subprocess.side_effect = FileNotFoundError()
         endpoint = discover_language_server_endpoint()

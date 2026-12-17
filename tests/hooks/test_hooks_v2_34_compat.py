@@ -53,6 +53,32 @@ from harness.hooks.token_proximity_guard import _velocity_from_telemetry_db
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+_AMBIENT_ENV_KEYS = (
+    "AGYIS_HARNESS_STATE_DIR",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "ANTIGRAVITY_ROOT_CONVERSATION_ID",
+    "ANTIGRAVITY_APP_DATA_DIR",
+    "ANTIGRAVITY_SOURCE_METADATA",
+    "ANTIGRAVITY_BRAIN_DIR",
+)
+_ENV_PATCHER = None
+
+
+def setUpModule() -> None:
+    global _ENV_PATCHER
+    _ENV_PATCHER = patch.dict(os.environ, {}, clear=False)
+    _ENV_PATCHER.start()
+    for key in _AMBIENT_ENV_KEYS:
+        os.environ.pop(key, None)
+
+
+def tearDownModule() -> None:
+    global _ENV_PATCHER
+    if _ENV_PATCHER is not None:
+        _ENV_PATCHER.stop()
+        _ENV_PATCHER = None
+
+
 class TestHooksV234Compat(unittest.TestCase):
     """Hermetic verification of Antigravity v2.34.0 lifecycle hook drift fixes."""
 

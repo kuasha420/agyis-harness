@@ -17,7 +17,7 @@ import importlib.resources
 import json
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from harness.gui.trajectory_catalog import (  # noqa: F401
     _SYS_TAG_DEFS,
@@ -90,14 +90,72 @@ def _collect_subagent_details(
     return details_by_sid
 
 
-def _scan_parent_from_brain(base_brain: Path, conversation_id: str) -> Optional[str]:
-    """Scans recent brain transcripts to infer a parent conversation ID when metadata is absent."""
+def _matches_invoke_subagent_step(obj: Dict[str, Any], conversation_id: str) -> bool:
+    """Returns True when a legacy invokeSubagent payload lists conversation_id."""
+    inv = obj.get("invokeSubagent")
+    if not isinstance(inv, dict):
+        return False
+    subagents = inv.get("subagents")
+    if not isinstance(subagents, list):
+        return False
+    for sub in subagents:
+        if isinstance(sub, dict):
+            sid = str(sub.get("conversationId") or sub.get("id") or "").strip("\"' \t\r\n")
+            if sid == conversation_id:
+                return True
+    return False
+
+
+def _matches_generic_swarm_add(obj: Dict[str, Any], conversation_id: str) -> bool:
+    """Returns True when a GENERIC swarm-add step (with Created/Completed At header) spawned conversation_id."""
+    if str(obj.get("type") or "").upper() != "GENERIC":
+        return False
+    content = str(obj.get("content") or "")
+    brace = content.find("{")
+    if brace <= 0 or "Command output:" in content or "[Message]" in content:
+        return False
+    prefix_lines = [ln for ln in content[:brace].splitlines() if ln.strip()]
+    if not prefix_lines or not all(ln.startswith(("Created At:", "Completed At:")) for ln in prefix_lines):
+        return False
+    try:
+        g_obj = json.loads(content[brace:])
+    except (json.JSONDecodeError, ValueError):
+        return False
+    if not isinstance(g_obj, dict) or g_obj.get("status") != "added":
+        return False
+    return str(g_obj.get("conversation_id") or g_obj.get("conversationId") or "").strip() == conversation_id
+
+
+def _line_spawns_conversation(line: str, conversation_id: str, parent_cid: str) -> bool:
+    """Returns True when a raw JSONL transcript line is an actual spawn record for conversation_id."""
+    if conversation_id not in line:
+        return False
+    try:
+        obj = json.loads(line)
+    except (json.JSONDecodeError, ValueError):
+        return False
+    if not isinstance(obj, dict):
+        return False
+    if conversation_id in extract_spawned_subagents([obj], parent_cid=parent_cid):
+        return True
+    return _matches_invoke_subagent_step(obj, conversation_id) or _matches_generic_swarm_add(obj, conversation_id)
+
+
+def _scan_parent_from_brain(
+    base_brain: Path,
+    conversation_id: str,
+    exclude: Optional[Iterable[str]] = None,
+) -> Optional[str]:
+    """Scans recent brain transcripts to infer a parent conversation ID from spawn records when metadata is absent."""
     if not base_brain.is_dir():
         return None
+    excluded = {conversation_id, ".system_generated"}
+    if exclude:
+        excluded.update(exclude)
     try:
         dated: List[Tuple[float, Path, Path]] = []
         for d in base_brain.iterdir():
-            if d.is_dir() and d.name not in (conversation_id, ".system_generated"):
+            if d.is_dir() and d.name not in excluded:
                 t_log, _ = find_transcript_path(d)
                 if t_log and t_log.is_file():
                     try:
@@ -109,7 +167,7 @@ def _scan_parent_from_brain(base_brain: Path, conversation_id: str) -> Optional[
             try:
                 with open(t_log, "r", encoding="utf-8", errors="replace") as f:
                     for line in f:
-                        if conversation_id in line:
+                        if _line_spawns_conversation(line, conversation_id, d.name):
                             return d.name
             except OSError:
                 continue
@@ -140,7 +198,8 @@ def _resolve_lineage_and_subagents(
     meta_parent, _ = _load_meta_parent(base_brain / conversation_id)
     resolved_parent = parent_id or meta_parent
     if resolved_parent is None:
-        resolved_parent = _scan_parent_from_brain(base_brain, conversation_id)
+        excluded_ids = {sid.strip("\"' \t\r\n") for sid in spawned} | set(subagents)
+        resolved_parent = _scan_parent_from_brain(base_brain, conversation_id, exclude=excluded_ids)
     return resolved_parent, subagents, subagent_infos
 
 

@@ -752,6 +752,45 @@ class TestV234GuiAndHudCompatibility(unittest.TestCase):
             found = detect_antigravity_without_cdp(proc_root=proc)
             self.assertEqual([p["pid"] for p in found], [101])
 
+    def test_detect_antigravity_without_cdp_v241_setproctitle_and_sidecars(self) -> None:
+        from harness.gui.launcher import detect_antigravity_without_cdp
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = Path(tmp)
+            # (a) space-joined cmdline with --remote-debugging-port=0 (NOT reported)
+            (proc / "101").mkdir()
+            (proc / "101" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity --remote-debugging-port=0\x00")
+            # (b) space-joined --type=zygote helper and malformed-quote renderer (NOT reported)
+            (proc / "102").mkdir()
+            (proc / "102" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity --type=zygote --no-zygote-sandbox\x00")
+            (proc / "103").mkdir()
+            (proc / "103" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity --type=renderer --title='unclosed\x00")
+            # (c) language_server under /opt/Antigravity/resources/bin (NOT reported)
+            (proc / "104").mkdir()
+            (proc / "104" / "cmdline").write_bytes(b"/opt/Antigravity/resources/bin/language_server\x00--standalone\x00")
+            # (d) v2.41.2 plugin sidecar & ELECTRON_RUN_AS_NODE=1 (NOT reported)
+            (proc / "105").mkdir()
+            (proc / "105" / "cmdline").write_bytes(
+                b"/opt/Antigravity/antigravity\x00--import=file:///home/u/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js\x00main.mjs\x00"
+            )
+            (proc / "106").mkdir()
+            (proc / "106" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity\x00worker.js\x00")
+            (proc / "106" / "environ").write_bytes(b"PATH=/usr/bin\x00ELECTRON_RUN_AS_NODE=1\x00")
+            # (e) genuine main process without --remote-debugging-port (STILL reported)
+            (proc / "107").mkdir()
+            (proc / "107" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity --ozone-platform=wayland\x00")
+            (proc / "108").mkdir()
+            (proc / "108" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity\x00")
+            # Non-matching helper binary inside antigravity-ide folder (NOT reported even with include_ide=True)
+            (proc / "109").mkdir()
+            (proc / "109" / "cmdline").write_bytes(b"/opt/antigravity-ide/resources/bin/helper\x00")
+
+            found = detect_antigravity_without_cdp(proc_root=proc)
+            self.assertEqual([p["pid"] for p in found], [107, 108])
+            self.assertEqual(found[0]["exe"], "/opt/Antigravity/antigravity")
+            self.assertEqual(found[0]["cmdline"], ["/opt/Antigravity/antigravity", "--ozone-platform=wayland"])
+            self.assertEqual([p["pid"] for p in detect_antigravity_without_cdp(proc_root=proc, include_ide=True)], [107, 108])
+
     def test_find_page_target_prefers_hub_port_over_playback_and_browser_wcv(self) -> None:
         targets = [
             {"id": "WCV1", "type": "page", "title": "Local App", "url": "http://127.0.0.1:40624/c/other"},

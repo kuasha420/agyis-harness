@@ -32,6 +32,32 @@ from harness.hooks.command_safety_hook import (
 )
 
 
+_AMBIENT_ENV_KEYS = (
+    "AGYIS_HARNESS_STATE_DIR",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "ANTIGRAVITY_ROOT_CONVERSATION_ID",
+    "ANTIGRAVITY_APP_DATA_DIR",
+    "ANTIGRAVITY_SOURCE_METADATA",
+    "ANTIGRAVITY_BRAIN_DIR",
+)
+_ENV_PATCHER = None
+
+
+def setUpModule():
+    global _ENV_PATCHER
+    _ENV_PATCHER = patch.dict(os.environ, {}, clear=False)
+    _ENV_PATCHER.start()
+    for key in _AMBIENT_ENV_KEYS:
+        os.environ.pop(key, None)
+
+
+def tearDownModule():
+    global _ENV_PATCHER
+    if _ENV_PATCHER is not None:
+        _ENV_PATCHER.stop()
+        _ENV_PATCHER = None
+
+
 class TestCommandSafety(unittest.TestCase):
     def setUp(self):
         self._orig_home = os.environ.get("HOME")
