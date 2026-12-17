@@ -3749,7 +3749,8 @@
 
   .footer-columns {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(5.5rem, auto) minmax(12.25rem, auto) minmax(8.5rem, auto);
+    justify-content: space-between;
     gap: 1.5rem 1.75rem;
     min-inline-size: 0;
   }
@@ -9947,6 +9948,41 @@
   html.is-screenshot,
   html.is-screenshot * {
     scroll-behavior: auto !important;
+  }
+
+  .orbital-cursor-canvas {
+    position: fixed;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    pointer-events: none;
+    z-index: 45;
+  }
+
+  .hero-content {
+    z-index: 60;
+  }
+
+  .session-stage-wrap {
+    position: relative;
+    z-index: 55;
+  }
+
+  .site-footer > .container {
+    position: relative;
+    z-index: 50;
+  }
+
+  html.is-reduced-motion .orbital-cursor-canvas {
+    display: none;
+    opacity: 0;
+  }
+
+  @media (pointer: coarse), (prefers-reduced-motion: reduce), print {
+    .orbital-cursor-canvas {
+      display: none;
+      opacity: 0;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

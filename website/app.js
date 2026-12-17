@@ -2562,6 +2562,314 @@ async function initQaHooks() {
   }
 }
 
+function initOrbitalCursor() {
+  if (!document.body) return;
+  if (coarsePointerQuery.matches || prefersReducedMotion()) return;
+  if (document.getElementById("orbital-cursor-canvas")) return;
+
+  const canvas = document.createElement("canvas");
+  canvas.id = "orbital-cursor-canvas";
+  canvas.className = "orbital-cursor-canvas";
+  canvas.setAttribute("aria-hidden", "true");
+  document.body.prepend(canvas);
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const DARK_PALETTE = [
+    [99, 144, 255],  /* Electric Cobalt #6390ff */
+    [38, 208, 206],  /* Refraction Cyan #26d0ce */
+    [42, 208, 137],  /* Emerald Check #2ad089 */
+    [148, 184, 255], /* Ice Sapphire #94b8ff */
+    [129, 140, 248], /* Prism Violet #818cf8 */
+  ];
+
+  const LIGHT_PALETTE = [
+    [27, 77, 255],   /* Signal Cobalt #1b4dff */
+    [9, 111, 103],   /* Deep Teal #096f67 */
+    [8, 145, 178],   /* Refraction Cyan #0891b2 */
+    [79, 70, 229],   /* Prism Indigo #4f46e5 */
+    [15, 118, 110],  /* Emerald #0f766e */
+  ];
+
+  const SPACING = 30;
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+  let dots = [];
+  let activeTheme = getActiveTheme();
+
+  let targetX = window.innerWidth * 0.56;
+  let targetY = window.innerHeight * 0.34;
+  let curX = targetX;
+  let curY = targetY;
+  let hasMoved = false;
+  let lastPointerMove = 0;
+  let rafId = 0;
+  let lastTs = 0;
+  let elapsed = 0;
+
+  function hash2(c, r) {
+    const n = Math.sin(c * 127.1 + r * 311.7) * 43758.5453123;
+    return n - Math.floor(n);
+  }
+
+  function rebuildGrid() {
+    width = Math.max(1, window.innerWidth);
+    height = Math.max(1, window.innerHeight);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const cols = Math.ceil(width / SPACING) + 2;
+    const rows = Math.ceil(height / SPACING) + 2;
+    const built = [];
+    for (let r = -1; r < rows; r += 1) {
+      for (let c = -1; c < cols; c += 1) {
+        const jx = (hash2(c, r) - 0.5) * 9.5;
+        const jy = (hash2(r + 19, c + 37) - 0.5) * 9.5;
+        const baseX = (c + 0.5) * SPACING + jx;
+        const baseY = (r + 0.5) * SPACING + jy;
+        if (baseX < -SPACING || baseX > width + SPACING || baseY < -SPACING || baseY > height + SPACING) {
+          continue;
+        }
+        built.push({
+          x: baseX,
+          y: baseY,
+          jitter: hash2(c * 3 + 7, r * 5 + 11),
+        });
+      }
+    }
+    dots = built;
+    if (!hasMoved) {
+      targetX = width * 0.54;
+      targetY = height * 0.34;
+      curX = targetX;
+      curY = targetY;
+    }
+  }
+
+  function samplePalette(palette, normPhase) {
+    const p = ((normPhase % 1) + 1) % 1;
+    const scaled = p * palette.length;
+    const idx = Math.floor(scaled) % palette.length;
+    const next = (idx + 1) % palette.length;
+    const frac = scaled - Math.floor(scaled);
+    const a = palette[idx];
+    const b = palette[next];
+    return [
+      Math.round(a[0] + (b[0] - a[0]) * frac),
+      Math.round(a[1] + (b[1] - a[1]) * frac),
+      Math.round(a[2] + (b[2] - a[2]) * frac),
+    ];
+  }
+
+  function drawFrame() {
+    ctx.clearRect(0, 0, width, height);
+    const isDark = activeTheme === "dark";
+    const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
+    const dormantColor = isDark ? "rgba(186, 206, 245, 0.085)" : "rgba(30, 52, 92, 0.085)";
+    const baseRadius = 1.25;
+    const rotPhase = elapsed * 0.085;
+    let ringCapsules = 0;
+
+    ctx.fillStyle = dormantColor;
+    ctx.beginPath();
+    for (let i = 0; i < dots.length; i += 1) {
+      const d = dots[i];
+      const dx = d.x - curX;
+      const dy = d.y - curY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > 410 || dist < 44) {
+        if (dist >= 44) {
+          ctx.moveTo(d.x + baseRadius, d.y);
+          ctx.arc(d.x, d.y, baseRadius, 0, Math.PI * 2);
+        }
+        continue;
+      }
+
+      const angle = Math.atan2(dy, dx);
+      const outerMod =
+        336 +
+        Math.sin(angle * 3 + elapsed * 0.65) * 28 +
+        Math.cos(angle * 2 - elapsed * 0.45) * 20;
+      const innerSoft = 74 + Math.sin(angle * 2 + elapsed * 0.5) * 7;
+
+      if (dist >= outerMod) {
+        ctx.moveTo(d.x + baseRadius, d.y);
+        ctx.arc(d.x, d.y, baseRadius, 0, Math.PI * 2);
+      }
+    }
+    ctx.fill();
+
+    for (let i = 0; i < dots.length; i += 1) {
+      const d = dots[i];
+      const dx = d.x - curX;
+      const dy = d.y - curY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 395 || dist < 44) continue;
+
+      const angle = Math.atan2(dy, dx);
+      const outerR =
+        336 +
+        Math.sin(angle * 3 + elapsed * 0.65) * 28 +
+        Math.cos(angle * 2 - elapsed * 0.45) * 20;
+      const innerR = 74 + Math.sin(angle * 2 + elapsed * 0.5) * 7;
+      if (dist >= outerR) continue;
+
+      const radialSpan = outerR - innerR;
+      const u = Math.max(0, Math.min(1, (dist - innerR) / Math.max(1, radialSpan)));
+      /* Smooth bell curve peaking across the orbital annulus while hollowing the core */
+      const bell = dist < innerR ? 0 : Math.sin(u * Math.PI);
+      const coreFade = Math.max(0, Math.min(1, (dist - 44) / 36));
+      const energy = bell * (0.72 + d.jitter * 0.28);
+
+      if (energy < 0.04) {
+        const dotAlpha = (isDark ? 0.085 : 0.085) * (0.25 + 0.75 * coreFade);
+        ctx.fillStyle = isDark
+          ? `rgba(186, 206, 245, ${dotAlpha.toFixed(3)})`
+          : `rgba(30, 52, 92, ${dotAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, baseRadius, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+
+      const normAngle = (angle + Math.PI) / (Math.PI * 2) + rotPhase;
+      const rgb = samplePalette(palette, normAngle);
+      const len = 3.2 + energy * 7.2;
+      const thick = 1.55 + energy * 0.55;
+      const alpha = (isDark ? 0.56 : 0.48) * Math.pow(energy, 0.9);
+      ringCapsules += 1;
+
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.rotate(angle);
+      ctx.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = thick;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.45, 0);
+      ctx.lineTo(len * 0.55, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    window.__ORBITAL_CURSOR_STATE__ = {
+      active: true,
+      theme: activeTheme,
+      curX: Math.round(curX * 10) / 10,
+      curY: Math.round(curY * 10) / 10,
+      targetX: Math.round(targetX * 10) / 10,
+      targetY: Math.round(targetY * 10) / 10,
+      dots: dots.length,
+      ringCapsules,
+    };
+  }
+
+  function tick(now) {
+    rafId = 0;
+    if (document.hidden || coarsePointerQuery.matches || prefersReducedMotion()) {
+      lastTs = 0;
+      return;
+    }
+    const dt = lastTs ? Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000)) : 0.016;
+    lastTs = now;
+    elapsed += dt;
+
+    const nowMs = performance.now();
+    let goalX = targetX;
+    let goalY = targetY;
+    if (!hasMoved || nowMs - lastPointerMove > 3200) {
+      const idleScale = hasMoved ? 24 : Math.min(110, width * 0.08);
+      goalX = (hasMoved ? targetX : width * 0.54) + Math.sin(elapsed * 0.48) * idleScale;
+      goalY = (hasMoved ? targetY : height * 0.36) + Math.cos(elapsed * 0.36) * (idleScale * 0.55);
+    }
+
+    /* Frame-rate independent damping matching ~0.06 per 60fps tick (smooth 1.0-1.3s glide) */
+    const alpha = 1 - Math.pow(1 - 0.06, dt * 60);
+    curX += (goalX - curX) * alpha;
+    curY += (goalY - curY) * alpha;
+
+    drawFrame();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function startLoop() {
+    if (!rafId && !document.hidden && !coarsePointerQuery.matches && !prefersReducedMotion()) {
+      lastTs = 0;
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  function stopLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+
+  window.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch") return;
+    targetX = event.clientX;
+    targetY = event.clientY;
+    hasMoved = true;
+    lastPointerMove = performance.now();
+    startLoop();
+  }, { passive: true });
+
+  window.addEventListener("resize", rebuildGrid, { passive: true });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      stopLoop();
+    } else {
+      startLoop();
+    }
+  });
+
+  const syncTheme = () => {
+    activeTheme = getActiveTheme();
+    drawFrame();
+  };
+
+  window.addEventListener("agyis-theme-change", syncTheme);
+
+  const meta = getColorSchemeMeta();
+  if (meta && typeof MutationObserver === "function") {
+    const mo = new MutationObserver(syncTheme);
+    mo.observe(meta, { attributes: true, attributeFilter: ["content"] });
+  }
+
+  const handleCapabilityChange = () => {
+    if (coarsePointerQuery.matches || prefersReducedMotion()) {
+      stopLoop();
+      ctx.clearRect(0, 0, width, height);
+      canvas.style.display = "none";
+      window.__ORBITAL_CURSOR_STATE__ = { active: false, theme: activeTheme };
+    } else {
+      canvas.style.display = "";
+      rebuildGrid();
+      startLoop();
+    }
+  };
+
+  if (typeof reducedMotionQuery.addEventListener === "function") {
+    reducedMotionQuery.addEventListener("change", handleCapabilityChange);
+  }
+  if (typeof coarsePointerQuery.addEventListener === "function") {
+    coarsePointerQuery.addEventListener("change", handleCapabilityChange);
+  }
+
+  rebuildGrid();
+  drawFrame();
+  if (!QA_SCREENSHOT) {
+    startLoop();
+  }
+}
+
 function bootSharedShell() {
   if (QA_REDUCED_MOTION) {
     document.documentElement.classList.add("is-reduced-motion");
@@ -2573,6 +2881,7 @@ function bootSharedShell() {
   bindCopyButtons(document);
   initHeaderScroll();
   initNavbar();
+  initOrbitalCursor();
   initDepthStages();
   initTilt(document);
   initHeroTypewriter();
