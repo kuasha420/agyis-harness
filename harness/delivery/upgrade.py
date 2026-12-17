@@ -10,6 +10,7 @@ Self-upgrade, checksum verification, dev-checkout guard, and cloned-plugin updat
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -23,7 +24,13 @@ from harness import __version__
 from harness.delivery.constants import DEFAULT_PLUGIN_DIR, DeliveryMode
 from harness.delivery.copy_install import build_frozen_wheel
 from harness.delivery.installer import PluginInstaller
-from harness.delivery.upgrade_history import get_latest_rollback_target, record_upgrade_event
+from harness.delivery.upgrade_history import (
+    get_latest_rollback_target,
+    git_current_branch as _git_current_branch,
+    git_rev_parse_head as _git_rev_parse_head,
+    record_upgrade_event,
+)
+from harness.delivery.upgrade_notifier import detect_recent_session_activity
 from harness.delivery.upgrade_release import (
     GITHUB_REPO,
     GITHUB_RELEASES_API,
@@ -38,9 +45,12 @@ from harness.delivery.upgrade_release import (
     select_target_release,
     verify_wheel_sha256,
 )
+from harness.delivery.upgrade_systemd import resolve_preferred_agyis_binary
 from harness.runtime.hygiene_checks import check_cloned_plugins
 from harness.utils.context import get_config_dir
 from harness.utils.state import get_state_dir
+
+_logger = logging.getLogger(__name__)
 
 
 def detect_dev_symlink_checkout(plugin_dir: Optional[Path] = None) -> Optional[Path]:
@@ -80,13 +90,8 @@ def _resolve_uv_binary() -> str:
 
 
 def _resolve_agyis_binary() -> str:
-    """Resolve installed agyis executable path."""
-    agyis_bin = shutil.which("agyis")
-    if not agyis_bin:
-        cand = Path.home() / ".local" / "bin" / "agyis"
-        if cand.is_file() and os.access(cand, os.X_OK):
-            agyis_bin = str(cand)
-    return agyis_bin or "agyis"
+    """Resolve installed agyis executable path, preferring uv tool bin dirs over PATH."""
+    return resolve_preferred_agyis_binary() or "agyis"
 
 
 def _run_post_upgrade_doctor(agyis_bin: Optional[str] = None) -> Dict[str, Any]:
@@ -109,8 +114,13 @@ def _run_post_upgrade_doctor(agyis_bin: Optional[str] = None) -> Dict[str, Any]:
                         "summary": data["summary"],
                         "telemetry_daemon": (data.get("telemetry_daemon") or {}).get("state"),
                     }
-            except json.JSONDecodeError:
-                pass
+            except json.JSONDecodeError as exc:
+                _logger.warning(
+                    "Failed to parse JSON output from '%s doctor --json' (exit %s): %s",
+                    resolved_bin,
+                    proc.returncode,
+                    exc,
+                )
     from harness.runtime.doctor import DEFAULT_MATRIX, run_doctor
 
     audit = run_doctor(DEFAULT_MATRIX)
@@ -157,20 +167,6 @@ def _install_wheel_and_sync(
         raise RuntimeError(f"Surface sync failed (exit {sync_proc.returncode}): {detail}")
 
     return agyis_bin, _run_post_upgrade_doctor(agyis_bin)
-
-
-def _git_rev_parse_head(checkout_dir: Path) -> Optional[str]:
-    """Return full HEAD commit SHA for checkout_dir or None on error."""
-    proc = subprocess.run(
-        ["git", "-C", str(checkout_dir), "rev-parse", "HEAD"],
-        capture_output=True,
-        text=True,
-        timeout=5.0,
-        check=False,
-    )
-    if proc.returncode == 0 and proc.stdout.strip():
-        return proc.stdout.strip()
-    return None
 
 
 def _sync_dev_checkout_and_restart(checkout_dir: Path, *, no_restart: bool = False) -> Tuple[Any, Dict[str, Any]]:
@@ -220,7 +216,18 @@ def upgrade_dev_checkout(
         timeout=10.0,
         check=False,
     )
-    is_dirty = bool(st_proc.stdout.strip()) if st_proc.returncode == 0 else False
+    if st_proc.returncode != 0:
+        err = (st_proc.stderr or st_proc.stdout or "git status --porcelain failed").strip()
+        return {
+            "success": False,
+            "mode": "dev_symlink",
+            "status": "error",
+            "installed_version": __version__,
+            "checkout_dir": str(checkout_dir),
+            "dirty": True,
+            "message": f"Failed to inspect git working tree at {checkout_dir}: {err}",
+        }
+    is_dirty = bool(st_proc.stdout.strip())
 
     if check:
         behind = 0
@@ -296,6 +303,7 @@ def upgrade_dev_checkout(
         }
 
     from_ref = _git_rev_parse_head(checkout_dir)
+    branch = _git_current_branch(checkout_dir)
     pull_proc = subprocess.run(
         ["git", "-C", str(checkout_dir), "pull", "--ff-only"],
         capture_output=True, text=True, timeout=60.0, check=False,
@@ -312,6 +320,19 @@ def upgrade_dev_checkout(
         }
 
     to_ref = _git_rev_parse_head(checkout_dir)
+    if from_ref and to_ref and from_ref == to_ref:
+        return {
+            "success": True,
+            "mode": "dev_symlink",
+            "status": "up_to_date",
+            "installed_version": __version__,
+            "checkout_dir": str(checkout_dir),
+            "from_ref": from_ref,
+            "to_ref": to_ref,
+            "branch": branch,
+            "update_available": False,
+            "message": f"Dev symlink checkout at {checkout_dir} is already up to date ({to_ref[:12]}).",
+        }
     try:
         deliv, doctor_summary = _sync_dev_checkout_and_restart(checkout_dir, no_restart=no_restart)
     except RuntimeError as exc:
@@ -332,6 +353,7 @@ def upgrade_dev_checkout(
         "checkout_dir": str(checkout_dir),
         "from_ref": from_ref,
         "to_ref": to_ref,
+        "branch": branch,
         "surfaces_synced": len(deliv.surfaces_synced),
         "doctor": doctor_summary,
         "message": f"Updated dev symlink checkout at {checkout_dir} and synced surfaces.",
@@ -383,42 +405,6 @@ def upgrade_cloned_plugins(
     }
 
 
-_EXCLUDED_ACTIVITY_FILES = frozenset({"update_check.json", "upgrade_history.json"})
-
-
-def detect_recent_session_activity(
-    state_dir: Optional[Path] = None,
-    window_seconds: float = 600.0,
-) -> Optional[Dict[str, Any]]:
-    """Detect active session state files modified within window_seconds in state_dir."""
-    sdir = Path(state_dir) if state_dir is not None else get_state_dir()
-    if not sdir.is_dir():
-        return None
-    now = time.time()
-    try:
-        entries = list(sdir.iterdir())
-    except OSError:
-        return None
-    for entry in entries:
-        name = entry.name
-        if name in _EXCLUDED_ACTIVITY_FILES or (name.startswith(".update_notified_") and name.endswith(".json")):
-            continue
-        try:
-            if not entry.is_file():
-                continue
-            age = now - entry.stat().st_mtime
-        except OSError:
-            continue
-        if age < float(window_seconds):
-            return {
-                "active": True,
-                "path": str(entry),
-                "name": name,
-                "age_seconds": round(max(0.0, age), 2),
-            }
-    return None
-
-
 def _safe_refresh_update_cache(
     *,
     state_dir: Optional[Path] = None,
@@ -440,8 +426,8 @@ def _safe_refresh_update_cache(
             error=None,
             tag=tag,
         )
-    except OSError:
-        pass
+    except OSError as exc:
+        _logger.warning("Failed to refresh update_check.json cache: %s", exc)
 
 
 def _record_upgrade_history_from_result(result: Dict[str, Any], state_dir: Optional[Path] = None) -> None:
@@ -457,15 +443,21 @@ def _record_upgrade_history_from_result(result: Dict[str, Any], state_dir: Optio
         "channel": str(result.get("channel") or "auto"),
     }
     if mode == "dev_symlink":
+        from_ref = result.get("from_ref")
+        to_ref = result.get("to_ref")
+        if from_ref and to_ref and from_ref == to_ref:
+            return
         entry["checkout_dir"] = result.get("checkout_dir")
-        entry["from_ref"] = result.get("from_ref")
-        entry["to_ref"] = result.get("to_ref")
+        entry["from_ref"] = from_ref
+        entry["to_ref"] = to_ref
+        if result.get("branch"):
+            entry["branch"] = result.get("branch")
     elif result.get("sha256"):
         entry["sha256"] = result.get("sha256")
     try:
         record_upgrade_event(entry, state_dir=state_dir)
-    except OSError:
-        pass
+    except OSError as exc:
+        _logger.warning("Failed to record upgrade history event: %s", exc)
 
 
 def rollback_upgrade(
@@ -543,7 +535,17 @@ def rollback_upgrade(
             ["git", "-C", str(checkout_dir), "status", "--porcelain"],
             capture_output=True, text=True, timeout=10.0, check=False,
         )
-        if st_proc.returncode == 0 and st_proc.stdout.strip():
+        if st_proc.returncode != 0:
+            err = (st_proc.stderr or st_proc.stdout or "git status --porcelain failed").strip()
+            return {
+                "success": False,
+                "mode": "dev_symlink",
+                "status": "error",
+                "installed_version": __version__,
+                "checkout_dir": str(checkout_dir),
+                "message": f"Refusing rollback: failed to inspect git status at {checkout_dir}: {err}",
+            }
+        if st_proc.stdout.strip():
             return {
                 "success": False,
                 "mode": "dev_symlink",
@@ -567,8 +569,14 @@ def rollback_upgrade(
                 "message": f"Rollback git ref '{from_ref}' does not exist in {checkout_dir}.",
             }
         cur_head = _git_rev_parse_head(checkout_dir)
+        branch = str(target.get("branch") or "").strip() or _git_current_branch(checkout_dir)
+        checkout_cmd = (
+            ["git", "-C", str(checkout_dir), "checkout", "-B", branch, from_ref]
+            if branch
+            else ["git", "-C", str(checkout_dir), "checkout", "--detach", from_ref]
+        )
         co_proc = subprocess.run(
-            ["git", "-C", str(checkout_dir), "checkout", "--detach", from_ref],
+            checkout_cmd,
             capture_output=True, text=True, timeout=30.0, check=False,
         )
         if co_proc.returncode != 0:
@@ -582,18 +590,17 @@ def rollback_upgrade(
                 "message": f"Rollback checkout failed: {err}",
             }
         deliv, doctor_summary = _sync_dev_checkout_and_restart(checkout_dir, no_restart=no_restart)
-        record_upgrade_event(
-            {
-                "action": "rollback",
-                "mode": "dev_symlink",
-                "checkout_dir": str(checkout_dir),
-                "from_ref": cur_head,
-                "to_ref": from_ref,
-            },
-            state_dir=state_dir,
-        )
-        _safe_refresh_update_cache(state_dir=state_dir, latest_version=None, update_available=False)
-        return {
+        rb_event: Dict[str, Any] = {
+            "action": "rollback",
+            "mode": "dev_symlink",
+            "checkout_dir": str(checkout_dir),
+            "from_ref": cur_head,
+            "to_ref": from_ref,
+        }
+        if branch:
+            rb_event["branch"] = branch
+        record_upgrade_event(rb_event, state_dir=state_dir)
+        rb_res: Dict[str, Any] = {
             "success": deliv.success,
             "mode": "dev_symlink",
             "status": "rolled_back" if deliv.success else "error",
@@ -604,6 +611,9 @@ def rollback_upgrade(
             "doctor": doctor_summary,
             "message": f"Rolled back dev symlink checkout at {checkout_dir} to {from_ref[:12]}.",
         }
+        if branch:
+            rb_res["branch"] = branch
+        return rb_res
 
     return {
         "success": False,
@@ -738,7 +748,7 @@ def run_upgrade(
             result["success"] = False
 
     _record_upgrade_history_from_result(result, state_dir=state_dir)
-    if check or result.get("status") == "upgraded":
+    if result.get("mode") == "release" and (check or result.get("status") == "upgraded"):
         _safe_refresh_update_cache(
             state_dir=state_dir,
             latest_version=result.get("target_version") if check else None,

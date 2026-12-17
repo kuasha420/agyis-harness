@@ -277,6 +277,40 @@ def get_conversation(
     }
 
 
+def _dedupe_nonempty(values: Sequence[Any]) -> List[str]:
+    """Strip and deduplicate non-empty string values while preserving order."""
+    return list(dict.fromkeys(str(x).strip() for x in values if str(x).strip()))
+
+
+def _build_project_lineages(
+    *,
+    inbound: Optional[Dict[str, Any]],
+    project_lineage: Optional[Sequence[str]],
+    src_project_label: str,
+    target_project_name: str,
+    reset_custody: bool,
+) -> Tuple[List[str], List[str], List[str]]:
+    """Return (active_proj_lineage, next_proj_lineage, audit_proj_lineage)."""
+    inbound_active = list((inbound.get("project_lineage") or ()) if inbound else ())
+    inbound_audit = list((inbound.get("audit_project_lineage") or ()) if inbound else ())
+    inbound_ends = [inbound.get(k) for k in ("from_project", "to_project") if inbound and inbound.get(k)]
+    explicit_arg = list(project_lineage or ())
+    initial_src = [src_project_label] if not inbound and src_project_label != "unknown" else []
+
+    audit_in = _dedupe_nonempty([*inbound_audit, *inbound_active, *inbound_ends, *explicit_arg, *initial_src])
+    audit_proj_lineage = _dedupe_nonempty([*audit_in, target_project_name])
+    if reset_custody:
+        proj_lineage: List[str] = []
+        next_proj_lineage = _dedupe_nonempty(
+            [p for p in (src_project_label, target_project_name) if p and p != "unknown"]
+        ) or ([target_project_name] if target_project_name else [])
+        return proj_lineage, next_proj_lineage, audit_proj_lineage
+
+    proj_lineage = _dedupe_nonempty([*inbound_active, *inbound_ends, *explicit_arg, *initial_src])
+    next_proj_lineage = _dedupe_nonempty([*proj_lineage, target_project_name])
+    return proj_lineage, next_proj_lineage, audit_proj_lineage
+
+
 def _resolve_handoff_context(
     *,
     from_project: Optional[str],
@@ -311,17 +345,18 @@ def _resolve_handoff_context(
         eff_max_hops = min(int(max_hops), int(inbound.get("max_hops", max_hops))) if inbound else int(max_hops)
     eff_group_id = (group_id or (inbound.get("group_id") if inbound else None) or "").strip() or None
 
-    cid_lineage: List[str] = list(dict.fromkeys([
-        *(str(x).strip() for x in ((inbound.get("lineage") or []) if inbound else ()) if str(x).strip()),
-        *(str(x).strip() for x in (lineage or ()) if str(x).strip()),
+    cid_lineage = _dedupe_nonempty([
+        *((inbound.get("lineage") or ()) if inbound else ()),
+        *(lineage or ()),
         *([eff_caller_cid] if eff_caller_cid else []),
-    ]))
-    proj_lineage: List[str] = list(dict.fromkeys([
-        *(str(x).strip() for x in ((inbound.get("project_lineage") or []) if inbound else ()) if str(x).strip()),
-        *(str(inbound.get(k)).strip() for k in ("from_project", "to_project") if inbound and inbound.get(k)),
-        *(str(x).strip() for x in (project_lineage or ()) if str(x).strip()),
-        *([src_project_label] if not inbound and src_project_label != "unknown" else []),
-    ]))
+    ])
+    proj_lineage, next_proj_lineage, audit_proj_lineage = _build_project_lineages(
+        inbound=inbound,
+        project_lineage=project_lineage,
+        src_project_label=src_project_label,
+        target_project_name=target_project_name,
+        reset_custody=reset_custody,
+    )
     return {
         "src_project_label": src_project_label,
         "eff_hop": eff_hop,
@@ -331,7 +366,8 @@ def _resolve_handoff_context(
         "eff_group_id": eff_group_id,
         "cid_lineage": cid_lineage,
         "proj_lineage": proj_lineage,
-        "next_proj_lineage": list(dict.fromkeys([*proj_lineage, target_project_name])),
+        "next_proj_lineage": next_proj_lineage,
+        "audit_proj_lineage": audit_proj_lineage,
     }
 
 
@@ -397,6 +433,7 @@ def _dispatch_handoff_rpc(
         "from_project": ctx["src_project_label"], "to_project": target_project_name, "to_project_id": target_project_id,
         "intent": intent, "hop": eff_hop, "max_hops": eff_max_hops, "role_hint": eff_role_hint, "group_id": eff_group_id,
         "title": resolved_title, "lineage": ctx["cid_lineage"], "project_lineage": ctx["next_proj_lineage"],
+        "audit_project_lineage": ctx["audit_proj_lineage"],
         "artifacts": art_list, "brief_preview": sanitized_body[:240], "redaction": audit_summary,
         "created_at": _utc_now_iso(), "consumed": False,
     }
@@ -506,7 +543,8 @@ def handoff_conversation(
         "from_cid": eff_caller_cid, "from_project": ctx["src_project_label"], "to_project": target_project_name,
         "intent": intent, "hop": ctx["eff_hop"], "max_hops": ctx["eff_max_hops"], "role_hint": eff_role_hint,
         "group_id": ctx["eff_group_id"], "lineage": ctx["cid_lineage"],
-        "project_lineage": ctx["next_proj_lineage"], "artifacts": art_list,
+        "project_lineage": ctx["next_proj_lineage"], "audit_project_lineage": ctx["audit_proj_lineage"],
+        "artifacts": art_list,
     }
     if reset_custody:
         envelope["custody_reset"] = True

@@ -105,6 +105,7 @@ def serialize_crosstalk_envelope(envelope: Dict[str, Any]) -> str:
         header_parts.append(f"[CROSSTALK-ROLE: {role_hint}]")
     lineage = [str(x).strip() for x in (envelope.get("lineage") or []) if str(x).strip()]
     proj_lineage = [str(x).strip() for x in (envelope.get("project_lineage") or []) if str(x).strip()]
+    audit_proj_lineage = [str(x).strip() for x in (envelope.get("audit_project_lineage") or []) if str(x).strip()]
     artifacts = [str(x).strip() for x in (envelope.get("artifacts") or []) if str(x).strip()]
     lines = [
         " ".join(header_parts),
@@ -117,8 +118,10 @@ def serialize_crosstalk_envelope(envelope: Dict[str, Any]) -> str:
         f"group_id: {str(envelope.get('group_id') or 'none').strip() or 'none'}",
         f"lineage: {','.join(lineage) if lineage else 'none'}",
         f"project_lineage: {','.join(proj_lineage) if proj_lineage else 'none'}",
-        f"artifacts: {','.join(artifacts) if artifacts else 'none'}",
     ]
+    if audit_proj_lineage:
+        lines.append(f"audit_project_lineage: {','.join(audit_proj_lineage)}")
+    lines.append(f"artifacts: {','.join(artifacts) if artifacts else 'none'}")
     if envelope.get("custody_reset"):
         lines.append("custody_reset: true")
     lines.append("[/CROSSTALK-V1]")
@@ -154,7 +157,7 @@ def parse_crosstalk_envelope(text: str) -> Optional[Dict[str, Any]]:
                     parsed["hop"] = int(v)
             elif k == "max_hops" and v.isdigit():
                 parsed["max_hops"] = int(v)
-            elif k in ("lineage", "project_lineage", "artifacts") and v and v.lower() != "none":
+            elif k in ("lineage", "project_lineage", "audit_project_lineage", "artifacts") and v and v.lower() != "none":
                 parsed[k] = [item.strip() for item in v.split(",") if item.strip()]
             elif k == "custody_reset":
                 parsed["custody_reset"] = v.lower() in ("true", "1", "yes")

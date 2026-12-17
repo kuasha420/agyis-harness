@@ -27,7 +27,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from server import __version__
-from server.auth import verify_github_token
+from server.auth import validate_legacy_env, verify_github_token
 from server.storage import Storage, get_storage
 
 
@@ -239,6 +239,7 @@ def _resolve_storage(application: Starlette) -> Storage:
 
 def _resolve_cors_origins() -> List[str]:
     """Parses explicit CORS allowlist from AGYIS_CORS_ORIGINS (default: [])."""
+    validate_legacy_env(("PSL_CORS_ORIGINS",))
     raw = os.environ.get("AGYIS_CORS_ORIGINS") or ""
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
@@ -246,6 +247,7 @@ def _resolve_cors_origins() -> List[str]:
 @asynccontextmanager
 async def _lifespan(application: Starlette) -> AsyncIterator[None]:
     """Initializes storage on ASGI startup and closes it cleanly on shutdown."""
+    validate_legacy_env()
     _resolve_storage(application)
     try:
         yield
@@ -257,6 +259,7 @@ async def _lifespan(application: Starlette) -> AsyncIterator[None]:
 
 def create_app(database_url: Optional[str] = None) -> Starlette:
     """Factory creating configured Starlette application instance."""
+    validate_legacy_env()
     routes = [
         Route("/api/v1/health", health_endpoint, methods=["GET"]),
         Route("/api/v1/auth/verify", auth_verify_endpoint, methods=["POST"]),

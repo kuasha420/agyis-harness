@@ -10,6 +10,7 @@ Agyis Harness Delivery & Global Plugin Installer (ADR-030).
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -34,6 +35,8 @@ from harness.delivery.surfaces import (
     enforce_single_source_skills as enforce_single_source_skills_impl,
     sync_surfaces_impl,
 )
+
+_logger = logging.getLogger(__name__)
 
 
 class PluginInstaller:
@@ -265,52 +268,44 @@ class PluginInstaller:
 
         atomic_write_json(config_path, data, indent=2, trailing_newline=True, mode=0o600)
 
-    def _enable_in_config(
-        self,
-        plugin_name: str = "agyis-harness",
-        config_dir: Optional[Path] = None,
-    ) -> None:
-        """Ensures plugin is marked enabled in config_dir/config.json, preserving sibling keys."""
+    def _update_plugin_config(self, plugin_name: str, config_dir: Optional[Path], *, enable: bool) -> None:
+        """Updates plugin enablement entry in config_dir/config.json atomically."""
         config_path = (config_dir or self.config_dir) / "config.json"
-        try:
-            data: Dict[str, Any] = {}
-            if config_path.is_file():
-                data = json.loads(config_path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                data = {}
-            if "plugins" not in data or not isinstance(data["plugins"], dict):
-                data["plugins"] = {}
-            existing_entry = data["plugins"].get(plugin_name)
-            if isinstance(existing_entry, dict):
-                entry = dict(existing_entry)
-                entry["enabled"] = True
-            else:
-                entry = {"enabled": True}
-            data["plugins"][plugin_name] = entry
-            self._write_json_atomic(config_path, data)
-        except (OSError, json.JSONDecodeError):
-            pass
-
-    def _remove_from_config(
-        self,
-        plugin_name: str = "agyis-harness",
-        config_dir: Optional[Path] = None,
-    ) -> None:
-        """Removes plugin entry from config_dir/config.json atomically if present."""
-        config_path = (config_dir or self.config_dir) / "config.json"
-        if not config_path.is_file():
+        if not enable and not config_path.is_file():
             return
         try:
-            data = json.loads(config_path.read_text(encoding="utf-8"))
+            data = json.loads(config_path.read_text(encoding="utf-8")) if config_path.is_file() else {}
             if not isinstance(data, dict):
+                data = {} if enable else None
+            if data is None:
                 return
             plugins = data.get("plugins")
-            if not isinstance(plugins, dict) or plugin_name not in plugins:
+            if not isinstance(plugins, dict):
+                if not enable:
+                    return
+                plugins = {}
+                data["plugins"] = plugins
+            if enable:
+                existing = plugins.get(plugin_name)
+                entry = dict(existing) if isinstance(existing, dict) else {}
+                entry["enabled"] = True
+                plugins[plugin_name] = entry
+            elif plugin_name in plugins:
+                del plugins[plugin_name]
+            else:
                 return
-            del plugins[plugin_name]
             self._write_json_atomic(config_path, data)
-        except (OSError, json.JSONDecodeError):
-            pass
+        except (OSError, json.JSONDecodeError) as exc:
+            action = "enable" if enable else "remove"
+            _logger.warning("Failed to %s plugin '%s' in %s: %s", action, plugin_name, config_path, exc)
+
+    def _enable_in_config(self, plugin_name: str = "agyis-harness", config_dir: Optional[Path] = None) -> None:
+        """Ensures plugin is marked enabled in config_dir/config.json, preserving sibling keys."""
+        self._update_plugin_config(plugin_name, config_dir, enable=True)
+
+    def _remove_from_config(self, plugin_name: str = "agyis-harness", config_dir: Optional[Path] = None) -> None:
+        """Removes plugin entry from config_dir/config.json atomically if present."""
+        self._update_plugin_config(plugin_name, config_dir, enable=False)
 
     def _enforce_single_source_agents(
         self,

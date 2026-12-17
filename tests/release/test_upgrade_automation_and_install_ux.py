@@ -159,16 +159,31 @@ class TestUpgradeNotifier(unittest.TestCase):
             self.assertIsNotNone(cached)
             self.assertEqual(cached["latest_version"], "9.9.9")
 
-        # Network error fails silently and records cooldown timestamp
+        # Network error preserves prior cached update notice and applies short error backoff TTL
         with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("offline")):
             res = upgrade_notifier.check_for_update_cached(
                 state_dir=self.state_dir, allow_network=True, force=True
             )
-            self.assertIsNone(res)
+            self.assertIsNotNone(res)
+            self.assertEqual(res["latest_version"], "9.9.9")
+            self.assertTrue(res["update_available"])
         raw = json.loads((self.state_dir / "update_check.json").read_text(encoding="utf-8"))
-        self.assertFalse(raw["update_available"])
+        self.assertTrue(raw["update_available"])
+        self.assertEqual(raw["latest_version"], "9.9.9")
         self.assertIn("offline", raw["error"])
         self.assertIsInstance(raw["checked_at"], float)
+
+        # Cold-cache network error returns None and records error with short backoff
+        (self.state_dir / "update_check.json").unlink()
+        with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("offline")):
+            cold_res = upgrade_notifier.check_for_update_cached(
+                state_dir=self.state_dir, allow_network=True, force=True
+            )
+            self.assertIsNone(cold_res)
+        cold_raw = json.loads((self.state_dir / "update_check.json").read_text(encoding="utf-8"))
+        self.assertFalse(cold_raw["update_available"])
+        self.assertIsNone(cold_raw["latest_version"])
+        self.assertIn("offline", cold_raw["error"])
 
 
 class TestUpgradeSystemdTimer(unittest.TestCase):

@@ -90,7 +90,7 @@ jobs:
           uv run --frozen python3 -m harness.cli release check --version "$TAG" --include-site
 
           IS_PRE="false"
-          if [[ "$TAG" =~ (rc|alpha|beta|dev) ]]; then
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+[.-]?(rc|alpha|beta|dev)([0-9A-Za-z.-]*)?(\+[0-9A-Za-z.-]+)?$ ]]; then
             IS_PRE="true"
           fi
           if [[ -n "${GITHUB_OUTPUT:-}" ]]; then

@@ -30,6 +30,21 @@ done
 
 echo "✔ Local deployment dependencies verified."
 
+# Reject legacy PSL_* hub environment variables without silent fallback
+for pair in \
+  "PSL_GITHUB_ORG:AGYIS_GITHUB_ORG" \
+  "PSL_GITHUB_TEAM:AGYIS_GITHUB_TEAM" \
+  "PSL_CORS_ORIGINS:AGYIS_CORS_ORIGINS" \
+  "PSL_AUTH_CACHE_MAX_ENTRIES:AGYIS_AUTH_CACHE_MAX_ENTRIES" \
+  "PSL_HUB_TEST_AUTH:AGYIS_HUB_TEST_AUTH"; do
+  old_var="${pair%%:*}"
+  new_var="${pair##*:}"
+  if [ -n "${!old_var:-}" ] && [ -z "${!new_var:-}" ]; then
+    echo "✘ Error: Legacy '${old_var}' is no longer supported; rename it to '${new_var}'." >&2
+    exit 1
+  fi
+done
+
 # 2. Synchronize server codebase to remote VPS staging directory
 echo "▶ Synchronizing server codebase to ${REMOTE_USER}@${TARGET_HOST}:${DEPLOY_DIR}..."
 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "${REMOTE_USER}@${TARGET_HOST}" \
@@ -50,7 +65,24 @@ set -euo pipefail
 
 cd "${DEPLOY_DIR}/server"
 
-# Generate or preserve .env file
+# Reject unmigrated PSL_* keys in existing remote .env (no silent fallback)
+if [ -f .env ]; then
+  for pair in \
+    "PSL_GITHUB_ORG:AGYIS_GITHUB_ORG" \
+    "PSL_GITHUB_TEAM:AGYIS_GITHUB_TEAM" \
+    "PSL_CORS_ORIGINS:AGYIS_CORS_ORIGINS" \
+    "PSL_AUTH_CACHE_MAX_ENTRIES:AGYIS_AUTH_CACHE_MAX_ENTRIES" \
+    "PSL_HUB_TEST_AUTH:AGYIS_HUB_TEST_AUTH"; do
+    old_var="\${pair%%:*}"
+    new_var="\${pair##*:}"
+    if grep -qE "^[[:space:]]*\${old_var}=.+" .env && ! grep -qE "^[[:space:]]*\${new_var}=.+" .env; then
+      echo "✘ Error: Legacy '\${old_var}' found in remote .env; rename it to '\${new_var}'." >&2
+      exit 1
+    fi
+  done
+fi
+
+# Generate or preserve .env file (uses AGYIS_* variables; legacy PSL_* vars are rejected)
 if [ ! -f .env ]; then
   echo "Generating fresh production .env configuration..."
   PG_PASSWORD=\$(openssl rand -hex 24)
@@ -59,6 +91,9 @@ POSTGRES_DB=agyis_telemetry
 POSTGRES_USER=agyis_admin
 POSTGRES_PASSWORD=\${PG_PASSWORD}
 AGYIS_GITHUB_ORG=${AGYIS_GITHUB_ORG:-}
+AGYIS_GITHUB_TEAM=${AGYIS_GITHUB_TEAM:-}
+AGYIS_CORS_ORIGINS=${AGYIS_CORS_ORIGINS:-}
+AGYIS_AUTH_CACHE_MAX_ENTRIES=${AGYIS_AUTH_CACHE_MAX_ENTRIES:-1024}
 PORT=${HUB_PORT}
 ENV_EOF
   chmod 600 .env

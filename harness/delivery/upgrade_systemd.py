@@ -69,6 +69,20 @@ def _resolve_working_dir(working_dir: Optional[Union[str, Path]] = None) -> Path
     return Path.home()
 
 
+def resolve_preferred_agyis_binary() -> Optional[str]:
+    """Resolve agyis executable preferring uv tool bin directories over PATH."""
+    candidates: list[Path] = []
+    for env_key in ("UV_TOOL_BIN_DIR", "XDG_BIN_HOME"):
+        raw = (os.environ.get(env_key) or "").strip()
+        if raw:
+            candidates.append(Path(raw).expanduser() / "agyis")
+    candidates.append(Path.home() / ".local" / "bin" / "agyis")
+    for cand in candidates:
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return shutil.which("agyis")
+
+
 def generate_upgrade_service(
     agyis_bin: Optional[str] = None,
     working_dir: Optional[Union[str, Path]] = None,
@@ -78,7 +92,7 @@ def generate_upgrade_service(
     if agyis_bin:
         exec_cmd = f"{_quote_systemd_token(agyis_bin)} upgrade --auto --plugins"
     else:
-        discovered_agyis = shutil.which("agyis")
+        discovered_agyis = resolve_preferred_agyis_binary()
         if discovered_agyis:
             exec_cmd = f"{_quote_systemd_token(discovered_agyis)} upgrade --auto --plugins"
         else:
@@ -151,6 +165,9 @@ def _install_upgrade_units(target_dir: Path, json_output: bool) -> int:
     timer_path = target_dir / TIMER_NAME
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
+        for p in (service_path, timer_path):
+            if p.is_symlink():
+                p.unlink()
         service_path.write_text(generate_upgrade_service(), encoding="utf-8")
         timer_path.write_text(generate_upgrade_timer(), encoding="utf-8")
         res_reload = _run_systemctl(["daemon-reload"])
@@ -186,6 +203,25 @@ def _install_upgrade_units(target_dir: Path, json_output: bool) -> int:
 def _status_upgrade_units(target_dir: Path, json_output: bool) -> int:
     service_path = target_dir / SERVICE_NAME
     timer_path = target_dir / TIMER_NAME
+    broken = [p for p in (service_path, timer_path) if p.is_symlink() and not p.exists()]
+    if broken:
+        msg = (
+            f"Broken systemd unit symlink(s): {', '.join(str(p) for p in broken)}. "
+            "Run 'agyis upgrade --service install' or 'uninstall'."
+        )
+        if json_output:
+            print(json.dumps({
+                "service": SERVICE_NAME,
+                "timer": TIMER_NAME,
+                "installed": False,
+                "active": False,
+                "status": "broken_symlink",
+                "broken_paths": [str(p) for p in broken],
+                "error": msg,
+            }, indent=2))
+        else:
+            sys.stderr.write(theme.badge("FAIL", msg, stream=sys.stderr) + "\n")
+        return 1
     if not timer_path.exists() or not service_path.exists():
         if json_output:
             print(json.dumps({"service": SERVICE_NAME, "timer": TIMER_NAME, "installed": False, "active": False, "status": "not_installed"}, indent=2))
@@ -217,13 +253,21 @@ def _status_upgrade_units(target_dir: Path, json_output: bool) -> int:
 
 def _control_upgrade_timer(action: str, target_dir: Path, json_output: bool) -> int:
     timer_path = target_dir / TIMER_NAME
-    if action in ("start", "restart") and not timer_path.exists():
-        msg = f"Timer '{TIMER_NAME}' is not installed. Run 'agyis upgrade --service install' first."
-        if json_output:
-            print(json.dumps({"success": False, "action": action, "error": msg}, indent=2))
-        else:
-            sys.stderr.write(theme.badge("FAIL", msg, stream=sys.stderr) + "\n")
-        return 1
+    if action in ("start", "restart"):
+        if timer_path.is_symlink() and not timer_path.exists():
+            msg = f"Timer '{TIMER_NAME}' at {timer_path} is a broken symlink. Run 'agyis upgrade --service install' first."
+            if json_output:
+                print(json.dumps({"success": False, "action": action, "error": msg}, indent=2))
+            else:
+                sys.stderr.write(theme.badge("FAIL", msg, stream=sys.stderr) + "\n")
+            return 1
+        if not timer_path.exists():
+            msg = f"Timer '{TIMER_NAME}' is not installed. Run 'agyis upgrade --service install' first."
+            if json_output:
+                print(json.dumps({"success": False, "action": action, "error": msg}, indent=2))
+            else:
+                sys.stderr.write(theme.badge("FAIL", msg, stream=sys.stderr) + "\n")
+            return 1
     try:
         res = _run_systemctl([action, TIMER_NAME])
         if res.returncode != 0:
@@ -239,17 +283,30 @@ def _control_upgrade_timer(action: str, target_dir: Path, json_output: bool) -> 
     return 0
 
 
+def _is_benign_unit_absent_err(stderr: str) -> bool:
+    """Return True when systemctl reports an expected non-loaded or absent unit error."""
+    low = (stderr or "").lower()
+    return any(tok in low for tok in ("not loaded", "not found", "does not exist", "no such file", "not active", "not enabled"))
+
+
 def _uninstall_upgrade_units(target_dir: Path, json_output: bool) -> int:
     service_path = target_dir / SERVICE_NAME
     timer_path = target_dir / TIMER_NAME
     try:
-        _run_systemctl(["stop", TIMER_NAME])
-        _run_systemctl(["stop", SERVICE_NAME])
-        _run_systemctl(["disable", TIMER_NAME])
+        for cmd in (["stop", TIMER_NAME], ["stop", SERVICE_NAME], ["disable", TIMER_NAME]):
+            res = _run_systemctl(cmd)
+            if res.returncode != 0:
+                err_txt = (res.stderr or res.stdout or "").strip()
+                if not _is_benign_unit_absent_err(err_txt):
+                    _handle_systemctl_error(err_txt or f"exit {res.returncode}")
+                    return 1
         for p in (timer_path, service_path):
-            if p.exists():
+            if p.exists() or p.is_symlink():
                 p.unlink()
-        _run_systemctl(["daemon-reload"])
+        res_reload = _run_systemctl(["daemon-reload"])
+        if res_reload.returncode != 0:
+            _handle_systemctl_error(res_reload.stderr or res_reload.stdout or f"exit {res_reload.returncode}")
+            return 1
     except subprocess.TimeoutExpired:
         sys.stderr.write(theme.badge("FAIL", "Timed out uninstalling upgrade timer.", stream=sys.stderr) + "\n")
         return 1
@@ -298,4 +355,5 @@ __all__ = [
     "generate_upgrade_timer",
     "get_upgrade_systemd_dir",
     "manage_upgrade_service",
+    "resolve_preferred_agyis_binary",
 ]

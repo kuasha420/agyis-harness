@@ -9,8 +9,10 @@ Bounded upgrade history ledger (`upgrade_history.json`) for atomic `--rollback`.
 
 from __future__ import annotations
 
+from collections import Counter
 import json
 from pathlib import Path
+import subprocess
 import time
 from typing import Any, Dict, List, Optional
 
@@ -52,6 +54,47 @@ def record_upgrade_event(entry: Dict[str, Any], state_dir: Optional[Path] = None
     return hist_path
 
 
+def git_rev_parse_head(checkout_dir: Path) -> Optional[str]:
+    """Return current HEAD commit SHA for checkout_dir, or None when unavailable."""
+    if not checkout_dir.is_dir():
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(checkout_dir), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode == 0 and proc.stdout.strip():
+        return proc.stdout.strip()
+    return None
+
+
+def git_current_branch(checkout_dir: Path) -> Optional[str]:
+    """Return active branch name for checkout_dir, or None when detached/unavailable."""
+    if not checkout_dir.is_dir():
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(checkout_dir), "symbolic-ref", "--short", "-q", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode == 0 and proc.stdout.strip():
+        return proc.stdout.strip()
+    return None
+
+
+_git_head_sha = git_rev_parse_head
+
+
 def get_latest_rollback_target(
     state_dir: Optional[Path] = None,
     *,
@@ -59,16 +102,33 @@ def get_latest_rollback_target(
 ) -> Optional[Dict[str, Any]]:
     """Return the most recent valid prior upgrade target for rollback, or None if unavailable."""
     history = read_upgrade_history(state_dir=state_dir)
+    rolled_back_dev: Counter[tuple[str, str]] = Counter()
     for entry in reversed(history):
         action = str(entry.get("action") or "upgrade")
+        mode = str(entry.get("mode") or "")
+        if action == "rollback" and mode == "dev_symlink":
+            rb_dir = str(entry.get("checkout_dir") or "").strip()
+            rb_to = str(entry.get("to_ref") or "").strip()
+            if rb_dir and rb_to:
+                rolled_back_dev[(rb_dir, rb_to)] += 1
+            continue
         if action != "upgrade":
             continue
-        mode = str(entry.get("mode") or "")
         if mode == "dev_symlink":
             from_ref = str(entry.get("from_ref") or "").strip()
+            to_ref = str(entry.get("to_ref") or "").strip()
             checkout_dir = str(entry.get("checkout_dir") or "").strip()
-            if from_ref and checkout_dir:
-                return entry
+            if not from_ref or not checkout_dir:
+                continue
+            if to_ref and from_ref == to_ref:
+                continue
+            if rolled_back_dev.get((checkout_dir, from_ref), 0) > 0:
+                rolled_back_dev[(checkout_dir, from_ref)] -= 1
+                continue
+            head_ref = _git_head_sha(Path(checkout_dir))
+            if head_ref and head_ref == from_ref:
+                continue
+            return entry
         elif mode == "release":
             from_ver = str(entry.get("from_version") or "").strip()
             if from_ver and from_ver != current_version:
@@ -80,6 +140,8 @@ __all__ = [
     "MAX_UPGRADE_HISTORY",
     "get_latest_rollback_target",
     "get_upgrade_history_path",
+    "git_current_branch",
+    "git_rev_parse_head",
     "read_upgrade_history",
     "record_upgrade_event",
 ]

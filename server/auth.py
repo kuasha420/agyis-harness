@@ -19,7 +19,7 @@ import json
 import os
 import threading
 import time
-from typing import Optional, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 import urllib.error
 import urllib.request
 
@@ -36,11 +36,37 @@ class AuthResult:
     error: Optional[str] = None
 
 
+LEGACY_ENV_RENAMES: Dict[str, str] = {
+    "PSL_GITHUB_ORG": "AGYIS_GITHUB_ORG",
+    "PSL_GITHUB_TEAM": "AGYIS_GITHUB_TEAM",
+    "PSL_CORS_ORIGINS": "AGYIS_CORS_ORIGINS",
+    "PSL_AUTH_CACHE_MAX_ENTRIES": "AGYIS_AUTH_CACHE_MAX_ENTRIES",
+    "PSL_HUB_TEST_AUTH": "AGYIS_HUB_TEST_AUTH",
+}
+
+
+def validate_legacy_env(keys: Optional[Sequence[str]] = None) -> None:
+    """Fail fast when a legacy PSL_* variable is set without its AGYIS_* replacement."""
+    check_keys = keys if keys is not None else tuple(LEGACY_ENV_RENAMES.keys())
+    for legacy in check_keys:
+        replacement = LEGACY_ENV_RENAMES[legacy]
+        if (os.environ.get(legacy) or "").strip() and not (os.environ.get(replacement) or "").strip():
+            raise RuntimeError(
+                f"Legacy environment variable '{legacy}' is no longer supported; "
+                f"migrate to '{replacement}' (no silent fallback)."
+            )
+
+
+def _resolve_max_token_cache_entries() -> int:
+    validate_legacy_env(("PSL_AUTH_CACHE_MAX_ENTRIES",))
+    return max(1, int(os.environ.get("AGYIS_AUTH_CACHE_MAX_ENTRIES", "1024")))
+
+
 # Thread-safe bounded LRU in-memory cache: token_hash -> (expiry_timestamp, AuthResult)
 _TOKEN_CACHE: "OrderedDict[str, Tuple[float, AuthResult]]" = OrderedDict()
 _CACHE_LOCK = threading.Lock()
 CACHE_TTL_SECONDS = 300.0
-MAX_TOKEN_CACHE_ENTRIES = max(1, int(os.environ.get("AGYIS_AUTH_CACHE_MAX_ENTRIES", "1024")))
+MAX_TOKEN_CACHE_ENTRIES = _resolve_max_token_cache_entries()
 
 
 def _hash_token(token: str) -> str:
@@ -81,6 +107,9 @@ def clear_auth_cache() -> None:
 
 def verify_github_token(token: Optional[str]) -> AuthResult:
     """Verifies a GitHub token against GitHub API and checks organization membership."""
+    validate_legacy_env(
+        ("PSL_GITHUB_ORG", "PSL_GITHUB_TEAM", "PSL_AUTH_CACHE_MAX_ENTRIES", "PSL_HUB_TEST_AUTH")
+    )
     if not token or not token.strip():
         return AuthResult(
             authenticated=False,

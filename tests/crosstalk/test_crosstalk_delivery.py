@@ -1038,10 +1038,25 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
         self.assertIn("inbound baton capped max_hops=2; pass --reset-custody", blocked_res["error"])
 
         # 3. reset_custody=True starts a fresh custody wave (hop=1, cycle reset, audit lineage preserved)
+        # Inbound at repo-alpha already visited repo-gamma in the prior wave
+        (baton_dir / "inbound_caller-reset.json").write_text(
+            json.dumps({
+                "schema_version": "crosstalk.baton.v1",
+                "direction": "inbound",
+                "conversation_id": "caller-reset",
+                "from_project": "repo-gamma",
+                "to_project": "repo-alpha",
+                "hop": 2,
+                "max_hops": 2,
+                "lineage": ["caller-0", "caller-1"],
+                "project_lineage": ["repo-alpha", "repo-beta", "repo-gamma"],
+            }),
+            encoding="utf-8",
+        )
         reset_res = handoff_conversation(
             "repo-beta",
             "Fresh wave after operator approval",
-            caller_cid="caller-2",
+            caller_cid="caller-reset",
             source_ws=self.ws_a,
             config_dir=self.config_dir,
             reset_custody=True,
@@ -1053,11 +1068,52 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
         self.assertEqual(reset_res["hop"], 1)
         self.assertEqual(reset_res["max_hops"], MAX_CROSSTALK_HOPS)
         self.assertTrue(reset_res["envelope"].get("custody_reset"))
-        self.assertIn("caller-2", reset_res["envelope"]["lineage"])
+        self.assertIn("caller-reset", reset_res["envelope"]["lineage"])
+        self.assertEqual(reset_res["envelope"]["project_lineage"], ["repo-alpha", "repo-beta"])
+        self.assertEqual(
+            reset_res["envelope"]["audit_project_lineage"],
+            ["repo-alpha", "repo-beta", "repo-gamma"],
+        )
 
-        # Baton JSON persists custody_reset: true
+        # Baton JSON persists custody_reset: true and separated active/audit lineages
         inbound_written = json.loads(Path(reset_res["inbound_baton_path"]).read_text(encoding="utf-8"))
         self.assertTrue(inbound_written.get("custody_reset"))
+        self.assertEqual(inbound_written.get("project_lineage"), ["repo-alpha", "repo-beta"])
+        self.assertEqual(
+            inbound_written.get("audit_project_lineage"),
+            ["repo-alpha", "repo-beta", "repo-gamma"],
+        )
+
+        # Hop-2 in the new wave (repo-beta -> repo-gamma) must NOT trip Hop-2 cycle guard!
+        hop2_cid = reset_res["conversation_id"]
+        hop2_res = handoff_conversation(
+            "repo-gamma",
+            "Hop 2 in fresh custody wave",
+            caller_cid=hop2_cid,
+            source_ws=self.ws_b,
+            config_dir=self.config_dir,
+            dry_run=False,
+            ls_address=self.ls_addr,
+            csrf_token="ls-csrf",
+        )
+        self.assertTrue(hop2_res["success"], hop2_res)
+        self.assertEqual(hop2_res["hop"], 2)
+        self.assertEqual(
+            hop2_res["envelope"]["project_lineage"],
+            ["repo-alpha", "repo-beta", "repo-gamma"],
+        )
+
+        # Hop-2 revisiting repo-alpha within the NEW wave IS still blocked as a cycle
+        hop2_cycle = handoff_conversation(
+            "repo-alpha",
+            "Should still block new-wave cycle",
+            caller_cid=hop2_cid,
+            source_ws=self.ws_b,
+            config_dir=self.config_dir,
+            dry_run=True,
+        )
+        self.assertFalse(hop2_cycle["success"])
+        self.assertEqual(hop2_cycle["reason"], "cycle_detected")
 
         # parse_crosstalk_envelope round-trips custody_reset: true cleanly
         serialized = serialize_crosstalk_envelope(reset_res["envelope"])
@@ -1065,6 +1121,7 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
         parsed = parse_crosstalk_envelope(serialized)
         self.assertIsNotNone(parsed)
         self.assertTrue(parsed.get("custody_reset"))
+        self.assertEqual(parsed.get("audit_project_lineage"), ["repo-alpha", "repo-beta", "repo-gamma"])
 
         # 4. CLI --hops 0 / --max-hops 0 are NOT silently coerced, and --reset-hop alias works
         with patch("sys.stdout", new=io.StringIO()) as out_hops0:

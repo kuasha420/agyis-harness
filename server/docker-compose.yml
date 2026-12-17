@@ -26,9 +26,11 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-agyis_admin}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/${POSTGRES_DB:-agyis_telemetry}
+      # Agyis Telemetry Hub configuration (legacy PSL_* variables fail fast at startup; migrate to AGYIS_*)
       AGYIS_GITHUB_ORG: ${AGYIS_GITHUB_ORG:-}
       AGYIS_GITHUB_TEAM: ${AGYIS_GITHUB_TEAM:-}
       AGYIS_CORS_ORIGINS: ${AGYIS_CORS_ORIGINS:-}
+      AGYIS_AUTH_CACHE_MAX_ENTRIES: ${AGYIS_AUTH_CACHE_MAX_ENTRIES:-1024}
       PORT: 8000
     depends_on:
       db:

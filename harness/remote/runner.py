@@ -12,6 +12,7 @@ and non-login PATH safety for remote agent operations.
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 import re
@@ -19,6 +20,8 @@ import shlex
 import subprocess
 import time
 from typing import Any, Dict, List, Optional, Tuple
+
+_logger = logging.getLogger(__name__)
 
 
 def get_socket_dir() -> Path:
@@ -36,8 +39,8 @@ def get_socket_dir() -> Path:
     try:
         sock_dir.mkdir(parents=True, exist_ok=True)
         sock_dir.chmod(0o700)
-    except OSError:
-        pass
+    except OSError as exc:
+        _logger.warning("Failed to prepare SSH socket directory %s with 0700 permissions: %s", sock_dir, exc)
     return sock_dir
 
 

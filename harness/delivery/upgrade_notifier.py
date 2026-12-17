@@ -27,6 +27,7 @@ from harness.delivery.upgrade_release import (
 from harness.utils.state import atomic_write_json, get_state_dir
 
 UPDATE_CACHE_TTL_SECONDS = 86400
+ERROR_BACKOFF_TTL_SECONDS = 1800
 PASSIVE_CHECK_TIMEOUT_SECONDS = 2.0
 NO_UPDATE_CHECK_ENV = "AGYIS_NO_UPDATE_CHECK"
 _DISABLED_VALUES = frozenset({"1", "true", "yes", "on"})
@@ -160,9 +161,14 @@ def check_for_update_cached(
     if not force and existing:
         checked_at = existing.get("checked_at")
         cached_inst = str(existing.get("installed_version") or "")
+        effective_ttl = (
+            min(float(ttl_seconds), float(ERROR_BACKOFF_TTL_SECONDS))
+            if existing.get("error")
+            else float(ttl_seconds)
+        )
         if (
             isinstance(checked_at, (int, float))
-            and (time.time() - float(checked_at)) < float(ttl_seconds)
+            and (time.time() - float(checked_at)) < effective_ttl
             and cached_inst == __version__
         ):
             return read_cached_update_notice(state_dir=sdir, installed_version=__version__)
@@ -193,23 +199,68 @@ def check_for_update_cached(
         )
         return read_cached_update_notice(state_dir=sdir, installed_version=__version__)
     except (urllib.error.URLError, TimeoutError, OSError, RuntimeError, ValueError, json.JSONDecodeError) as exc:
+        prev_latest = existing.get("latest_version") if isinstance(existing, dict) else None
+        prev_tag = existing.get("tag") if isinstance(existing, dict) else None
+        prev_channel = str(existing.get("channel") or channel) if isinstance(existing, dict) else channel
+        prev_avail = bool(
+            prev_latest and _is_strictly_newer(str(prev_latest).strip().lstrip("vV"), __version__)
+        )
         write_update_check_cache(
             state_dir=sdir,
             checked_at=time.time(),
             installed_version=__version__,
-            latest_version=None,
-            channel=channel,
-            update_available=False,
+            latest_version=prev_latest,
+            channel=prev_channel,
+            update_available=prev_avail,
             error=str(exc),
+            tag=prev_tag,
         )
+        return read_cached_update_notice(state_dir=sdir, installed_version=__version__)
+
+
+_EXCLUDED_ACTIVITY_FILES = frozenset({"update_check.json", "upgrade_history.json"})
+
+
+def detect_recent_session_activity(
+    state_dir: Optional[Path] = None,
+    window_seconds: float = 600.0,
+) -> Optional[Dict[str, Any]]:
+    """Detect active session state files modified within window_seconds in state_dir."""
+    sdir = Path(state_dir) if state_dir is not None else get_state_dir()
+    if not sdir.is_dir():
         return None
+    now = time.time()
+    try:
+        entries = list(sdir.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        name = entry.name
+        if name in _EXCLUDED_ACTIVITY_FILES or (name.startswith(".update_notified_") and name.endswith(".json")):
+            continue
+        try:
+            if not entry.is_file():
+                continue
+            age = now - entry.stat().st_mtime
+        except OSError:
+            continue
+        if age < float(window_seconds):
+            return {
+                "active": True,
+                "path": str(entry),
+                "name": name,
+                "age_seconds": round(max(0.0, age), 2),
+            }
+    return None
 
 
 __all__ = [
+    "ERROR_BACKOFF_TTL_SECONDS",
     "NO_UPDATE_CHECK_ENV",
     "PASSIVE_CHECK_TIMEOUT_SECONDS",
     "UPDATE_CACHE_TTL_SECONDS",
     "check_for_update_cached",
+    "detect_recent_session_activity",
     "get_update_cache_path",
     "is_update_check_disabled",
     "read_cached_update_notice",

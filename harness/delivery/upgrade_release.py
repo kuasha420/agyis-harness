@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from harness import __version__
@@ -111,10 +112,20 @@ def select_target_release(
     return candidates[0][1], eff_channel
 
 
+def _require_https_url(url: str) -> str:
+    """Validate that an outbound download/API URL uses explicit https:// with a non-empty host."""
+    cleaned = str(url or "").strip()
+    parsed = urllib.parse.urlsplit(cleaned)
+    if parsed.scheme.lower() != "https" or not parsed.netloc:
+        raise RuntimeError(f"Refusing non-HTTPS release asset URL: '{cleaned}'.")
+    return cleaned
+
+
 def _github_get_bytes(url: str, *, accept: str, max_bytes: int, timeout: float) -> bytes:
     """Perform bounded HTTPS GET request with clean headers and timeout."""
+    safe_url = _require_https_url(url)
     req = urllib.request.Request(
-        url,
+        safe_url,
         headers={
             "Accept": accept,
             "User-Agent": f"agyis-harness/{__version__}",
@@ -123,7 +134,7 @@ def _github_get_bytes(url: str, *, accept: str, max_bytes: int, timeout: float) 
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = resp.read(max_bytes + 1)
     if len(data) > max_bytes:
-        raise RuntimeError(f"Download from {url} exceeded {max_bytes} byte safety limit.")
+        raise RuntimeError(f"Download from {safe_url} exceeded {max_bytes} byte safety limit.")
     return data
 
 
@@ -242,16 +253,18 @@ def download_and_verify_wheel(
 ) -> Tuple[Path, str]:
     """Download SHA256SUMS.txt and .whl into dest_dir and verify checksum before returning."""
     wheel_asset, sums_asset = _find_release_assets(release)
+    sums_url = _require_https_url(str(sums_asset["browser_download_url"]))
     sums_bytes = _github_get_bytes(
-        str(sums_asset["browser_download_url"]),
+        sums_url,
         accept="application/octet-stream",
         max_bytes=MAX_CHECKSUMS_BYTES,
         timeout=timeout,
     )
     sums_text = sums_bytes.decode("utf-8", errors="replace")
     wheel_name = Path(str(wheel_asset["name"])).name
+    wheel_url = _require_https_url(str(wheel_asset["browser_download_url"]))
     wheel_bytes = _github_get_bytes(
-        str(wheel_asset["browser_download_url"]),
+        wheel_url,
         accept="application/octet-stream",
         max_bytes=MAX_WHEEL_BYTES,
         timeout=timeout,

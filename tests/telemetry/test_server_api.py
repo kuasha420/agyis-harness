@@ -738,6 +738,49 @@ class TestServerHardeningUnit(unittest.TestCase):
             self.assertFalse(res.authenticated)
             self.assertEqual(res.status_code, 503)
 
+    def test_legacy_psl_env_vars_fail_fast_without_fallback(self):
+        """P1-CI-5: legacy PSL_* variables fail fast with explicit AGYIS_* migration error."""
+        from server.auth import LEGACY_ENV_RENAMES, _resolve_max_token_cache_entries, verify_github_token
+
+        for legacy_var, new_var in LEGACY_ENV_RENAMES.items():
+            with patch.dict(
+                os.environ,
+                {legacy_var: "legacy-value", new_var: ""},
+                clear=False,
+            ):
+                with self.assertRaises(RuntimeError) as ctx_app:
+                    create_app("sqlite:///:memory:")
+                self.assertIn(legacy_var, str(ctx_app.exception))
+                self.assertIn(new_var, str(ctx_app.exception))
+
+                if legacy_var == "PSL_AUTH_CACHE_MAX_ENTRIES":
+                    with self.assertRaises(RuntimeError) as ctx_cache:
+                        _resolve_max_token_cache_entries()
+                    self.assertIn(new_var, str(ctx_cache.exception))
+                elif legacy_var != "PSL_CORS_ORIGINS":
+                    with self.assertRaises(RuntimeError) as ctx_auth:
+                        verify_github_token("test-token-alice")
+                    self.assertIn(new_var, str(ctx_auth.exception))
+
+        # When both legacy and new AGYIS_* variable are set, new AGYIS_* takes precedence cleanly
+        with patch.dict(
+            os.environ,
+            {
+                "PSL_GITHUB_ORG": "legacy-org",
+                "AGYIS_GITHUB_ORG": "example-org",
+                "PSL_HUB_TEST_AUTH": "0",
+                "AGYIS_HUB_TEST_AUTH": "1",
+            },
+            clear=False,
+        ):
+            app_ok = create_app("sqlite:///:memory:")
+            try:
+                res = verify_github_token("test-token-alice")
+                self.assertTrue(res.authenticated)
+                self.assertEqual(res.org, "example-org")
+            finally:
+                app_ok.state.storage.close()
+
 
 if __name__ == "__main__":
     unittest.main()

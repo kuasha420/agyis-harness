@@ -9,11 +9,14 @@ Remote SSH command inspection, timeout injection, and payload sanitization (ADR-
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 import re
 import shlex
 from typing import Callable, List, Optional, Tuple
+
+_logger = logging.getLogger(__name__)
 
 SSH_TIMEOUT_OPTIONS = (
     "-o ControlMaster=auto "
@@ -80,8 +83,8 @@ def ensure_ssh_socket_dir() -> Path:
     try:
         ssh_dir.mkdir(parents=True, exist_ok=True)
         ssh_dir.chmod(0o700)
-    except OSError:
-        pass
+    except OSError as exc:
+        _logger.warning("Failed to prepare SSH socket directory %s with 0700 permissions: %s", ssh_dir, exc)
     return ssh_dir
 
 
