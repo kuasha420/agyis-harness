@@ -119,7 +119,7 @@ def _sanitize_workspace_label(repo_name: Optional[str], full_path: Optional[str]
     if cand.lower() in home_users:
         return "[USER_HOME]"
     if cand.lower() in _PUBLIC_REPO_SLUGS:
-        return cand
+        return "agyis-harness"
     if cand.startswith("workspace-"):
         return cand
     seed = full or cand
@@ -206,6 +206,53 @@ def _collect_workspace_inventory(repo_root: Path) -> Dict[str, Any]:
     }
 
 
+def _aggregate_top_repos(workspaces: List[Dict[str, Any]], limit: int = 25) -> List[Dict[str, Any]]:
+    """Merge per-workspace stats sharing the same sanitized repo_name before slicing."""
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for w in workspaces:
+        repo = _sanitize_workspace_label(w.get("repo_name"), full_path=w.get("workspace_path"))
+        perf = w.get("performance", {})
+        cfg = w.get("config", {})
+        sess = int(perf.get("session_count", 0) or 0)
+        b = buckets.setdefault(
+            repo,
+            {
+                "repo_name": repo,
+                "sessions": 0,
+                "_steps_sum": 0.0,
+                "_err_sum": 0.0,
+                "_interv_sum": 0.0,
+                "_auto_sum": 0.0,
+                "rule_file_count": 0,
+                "skill_count": 0,
+            },
+        )
+        b["sessions"] += sess
+        b["_steps_sum"] += float(perf.get("avg_steps", 0.0) or 0.0) * sess
+        b["_err_sum"] += float(perf.get("error_rate_pct", 0.0) or 0.0) * sess
+        b["_interv_sum"] += float(perf.get("interventions_per_session", 0.0) or 0.0) * sess
+        b["_auto_sum"] += float(perf.get("autonomous_pct", 0.0) or 0.0) * sess
+        b["rule_file_count"] = max(b["rule_file_count"], int(cfg.get("rule_file_count", 0) or 0))
+        b["skill_count"] = max(b["skill_count"], int(cfg.get("skill_count", 0) or 0))
+
+    merged: List[Dict[str, Any]] = []
+    for b in buckets.values():
+        sess = b["sessions"]
+        denom = sess if sess > 0 else 1
+        merged.append({
+            "repo_name": b["repo_name"],
+            "sessions": sess,
+            "avg_steps": round(b["_steps_sum"] / denom, 1),
+            "error_rate_pct": round(b["_err_sum"] / denom, 2),
+            "interventions_per_session": round(b["_interv_sum"] / denom, 2),
+            "autonomous_pct": round(b["_auto_sum"] / denom, 1),
+            "rule_file_count": b["rule_file_count"],
+            "skill_count": b["skill_count"],
+        })
+    merged.sort(key=lambda item: (-item["sessions"], item["repo_name"]))
+    return merged[:limit]
+
+
 def _collect_fleet_and_team(db_path: Path, ws_audit: Dict[str, Any]) -> Dict[str, Any]:
     conn = get_db_connection(db_path, row_factory=False, read_only=True)
     try:
@@ -272,19 +319,7 @@ def _collect_fleet_and_team(db_path: Path, ws_audit: Dict[str, Any]) -> Dict[str
                 if max_ts is None or norm_ts > max_ts:
                     max_ts = norm_ts
 
-    top_repos = [
-        {
-            "repo_name": _sanitize_workspace_label(w.get("repo_name"), full_path=w.get("workspace_path")),
-            "sessions": w.get("performance", {}).get("session_count", 0),
-            "avg_steps": w.get("performance", {}).get("avg_steps", 0.0),
-            "error_rate_pct": w.get("performance", {}).get("error_rate_pct", 0.0),
-            "interventions_per_session": w.get("performance", {}).get("interventions_per_session", 0.0),
-            "autonomous_pct": w.get("performance", {}).get("autonomous_pct", 0.0),
-            "rule_file_count": w.get("config", {}).get("rule_file_count", 0),
-            "skill_count": w.get("config", {}).get("skill_count", 0),
-        }
-        for w in ws_audit.get("workspaces", [])[:25]
-    ]
+    top_repos = _aggregate_top_repos(ws_audit.get("workspaces", []), limit=25)
 
     raw_remote_summary = ws_audit.get("redacted_remote_summary", {})
     sanitized_remote_summary = {

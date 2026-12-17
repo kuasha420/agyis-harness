@@ -1,27 +1,27 @@
 {
   "schema_version": "1.1.0",
-  "generated_at": "2026-12-16T09:52:59Z",
+  "generated_at": "2026-12-17T15:21:00Z",
   "source_db": "telemetry.db",
   "bundles": {
-    "overview.json": {
-      "bytes": 2795,
-      "sha256": "63fe8c91a2ff8b8174ec376ea6bf598fd8a1860d3eef9cf6ba41fe2e4d360e72"
+    "deep_metrics.json": {
+      "bytes": 77550,
+      "sha256": "8fb0e0ab5af252d187630dee09109c46391bbb877793bd7e145c381fc5f7bd43"
     },
     "eras.json": {
       "bytes": 99934,
       "sha256": "9ddeeee8f6c1703b5a98a034d49ff21bf66054ef4f49e83a45c0bec9d7816918"
     },
+    "fleet_and_team.json": {
+      "bytes": 7677,
+      "sha256": "4f43941b61bb59b8aea3ff9de48d247df753d61a9a5f510904dc27c7eccdc575"
+    },
     "models.json": {
       "bytes": 44333,
       "sha256": "9513f3a8e85ffebdc477017cf3360667ac722c55f17ec80081d69b20c3facebe"
     },
-    "fleet_and_team.json": {
-      "bytes": 8219,
-      "sha256": "c5f44b58e7a8328396eecf4236037ff405ef617362ef0a3273ad830afcdb7227"
-    },
-    "deep_metrics.json": {
-      "bytes": 77558,
-      "sha256": "8203c754c35edba035753b68172a1200425b8792cfa563fc2a1ef78684356fa7"
+    "overview.json": {
+      "bytes": 2795,
+      "sha256": "4401a15e5b57a96fdbec8af886ff97c341130eec8bbfae5fd8fa3f90623c68ab"
     },
     "surfaces.json": {
       "bytes": 38376,

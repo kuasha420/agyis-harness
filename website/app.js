@@ -1693,12 +1693,20 @@ function initHeroSessionStage() {
 
   function startTimer() {
     stopTimer();
-    if (prefersReducedMotion() || userPaused || !playing) return;
+    if (document.hidden || prefersReducedMotion() || userPaused || !playing) return;
     stage.classList.add("is-playing");
     timerId = setInterval(() => {
       showBeat(activeBeat + 1);
     }, BEAT_MS);
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      stopTimer();
+    } else if (!userPaused && playing && !prefersReducedMotion()) {
+      startTimer();
+    }
+  });
 
   function syncPlayButton() {
     if (!playBtn) return;
@@ -1830,7 +1838,7 @@ function initHeroSessionStage() {
       if (steerSub) {
         steerSub.textContent = fleetPaused
           ? "Frozen · 0 workers killed · Compaction Checkpoint #2 sealed."
-          : "0 workers killed · verified commit fcbecb8 awaits your signal.";
+          : "0 workers killed · verified commit db0a4e5 awaits your signal.";
       }
       if (steerWireSub) {
         steerWireSub.textContent = fleetPaused
@@ -1854,18 +1862,18 @@ function initHeroSessionStage() {
       syncPauseControl();
       setReviewState(false);
       if (steerStatus) {
-        steerStatus.textContent = "Verified commit fcbecb8 · 3,065 tests passed.";
+        steerStatus.textContent = "Verified commit db0a4e5 · 3,097 tests passed.";
         steerStatus.dataset.tone = "pass";
       }
       if (steerSub) steerSub.textContent = "0 workers killed · Compaction Checkpoint #2 archived cleanly.";
-      if (steerWire) steerWire.textContent = "gate: PASS · commit fcbecb8 · 3,065/3,065";
-      if (steerWireSub) steerWireSub.textContent = "[GATE-2] PASS · verified commit fcbecb8";
+      if (steerWire) steerWire.textContent = "gate: PASS · commit db0a4e5 · 3,097/3,097";
+      if (steerWireSub) steerWireSub.textContent = "[GATE-2] PASS · verified commit db0a4e5";
       if (teleBadge) {
-        teleBadge.textContent = "[GATE-2] PASS · commit fcbecb8";
+        teleBadge.textContent = "[GATE-2] PASS · commit db0a4e5";
         teleBadge.dataset.tone = "emerald";
       }
       optics.setState({ approveFlash: 1, fleetPaused: false });
-      announce("Approved and verified commit fcbecb8 with 3,065 tests passed.");
+      announce("Approved and verified commit db0a4e5 with 3,097 tests passed.");
     });
   }
 
@@ -2396,7 +2404,7 @@ function initBrandSpecimen() {
         label: "Instrument Sans 400 · 17px / 1.58",
       },
       mono: {
-        sample: "agyis onboard . --verify  # 3,061 tests passed in 0.72s",
+        sample: "agyis onboard . --verify  # 3,097 tests passed in 0.72s",
         label: "JetBrains Mono 500 · tabular-nums",
       },
     };
@@ -2419,15 +2427,31 @@ function initBrandSpecimen() {
 
   if (clockEl && !prefersReducedMotion() && !QA_SCREENSHOT) {
     let ticks = 42 * 6000 + 1840;
+    let clockTimerId = 0;
     const pad = (n) => String(n).padStart(2, "0");
-    setInterval(() => {
-      ticks += 10;
-      const hrs = Math.floor(ticks / 360000) % 24;
-      const mins = Math.floor((ticks % 360000) / 6000);
-      const secs = Math.floor((ticks % 6000) / 100);
-      const cs = ticks % 100;
-      clockEl.textContent = `${pad(hrs)}:${pad(mins)}:${pad(secs)}.${pad(cs)}`;
-    }, 100);
+    const stopClock = () => {
+      if (clockTimerId) {
+        clearInterval(clockTimerId);
+        clockTimerId = 0;
+      }
+    };
+    const startClock = () => {
+      stopClock();
+      if (document.hidden || prefersReducedMotion() || QA_SCREENSHOT) return;
+      clockTimerId = setInterval(() => {
+        ticks += 10;
+        const hrs = Math.floor(ticks / 360000) % 24;
+        const mins = Math.floor((ticks % 360000) / 6000);
+        const secs = Math.floor((ticks % 6000) / 100);
+        const cs = ticks % 100;
+        clockEl.textContent = `${pad(hrs)}:${pad(mins)}:${pad(secs)}.${pad(cs)}`;
+      }, 100);
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stopClock();
+      else startClock();
+    });
+    startClock();
   }
 }
 
@@ -2557,15 +2581,31 @@ async function initQaHooks() {
       document.body.dataset.qaReady = "1";
       document.body.id = "screenshot-ready";
     }
-  } else {
-    window.__QA_TEXT_BOXES__ = collectVisibleTextBoxes();
   }
 }
 
+function orbitalHash2(c, r) {
+  const n = Math.sin(c * 127.1 + r * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function sampleOrbitalPalette(palette, normPhase) {
+  const p = ((normPhase % 1) + 1) % 1;
+  const scaled = p * palette.length;
+  const idx = Math.floor(scaled) % palette.length;
+  const next = (idx + 1) % palette.length;
+  const frac = scaled - Math.floor(scaled);
+  const a = palette[idx];
+  const b = palette[next];
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * frac),
+    Math.round(a[1] + (b[1] - a[1]) * frac),
+    Math.round(a[2] + (b[2] - a[2]) * frac),
+  ];
+}
+
 function initOrbitalCursor() {
-  if (!document.body) return;
-  if (coarsePointerQuery.matches || prefersReducedMotion()) return;
-  if (document.getElementById("orbital-cursor-canvas")) return;
+  if (!document.body || document.getElementById("orbital-cursor-canvas")) return;
 
   const canvas = document.createElement("canvas");
   canvas.id = "orbital-cursor-canvas";
@@ -2574,7 +2614,10 @@ function initOrbitalCursor() {
   document.body.prepend(canvas);
 
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) {
+    canvas.remove();
+    return;
+  }
 
   const DARK_PALETTE = [
     [99, 144, 255],  /* Electric Cobalt #6390ff */
@@ -2593,6 +2636,7 @@ function initOrbitalCursor() {
   ];
 
   const SPACING = 30;
+  const IDLE_TIMEOUT_MS = 3200;
   let width = 0;
   let height = 0;
   let dpr = 1;
@@ -2609,9 +2653,13 @@ function initOrbitalCursor() {
   let lastTs = 0;
   let elapsed = 0;
 
-  function hash2(c, r) {
-    const n = Math.sin(c * 127.1 + r * 311.7) * 43758.5453123;
-    return n - Math.floor(n);
+  function isDisabled() {
+    return coarsePointerQuery.matches || prefersReducedMotion();
+  }
+
+  function isIdleSettled(nowMs) {
+    if (!hasMoved) return true;
+    return nowMs - lastPointerMove > IDLE_TIMEOUT_MS && Math.hypot(targetX - curX, targetY - curY) < 0.4;
   }
 
   function rebuildGrid() {
@@ -2627,18 +2675,14 @@ function initOrbitalCursor() {
     const built = [];
     for (let r = -1; r < rows; r += 1) {
       for (let c = -1; c < cols; c += 1) {
-        const jx = (hash2(c, r) - 0.5) * 9.5;
-        const jy = (hash2(r + 19, c + 37) - 0.5) * 9.5;
+        const jx = (orbitalHash2(c, r) - 0.5) * 9.5;
+        const jy = (orbitalHash2(r + 19, c + 37) - 0.5) * 9.5;
         const baseX = (c + 0.5) * SPACING + jx;
         const baseY = (r + 0.5) * SPACING + jy;
         if (baseX < -SPACING || baseX > width + SPACING || baseY < -SPACING || baseY > height + SPACING) {
           continue;
         }
-        built.push({
-          x: baseX,
-          y: baseY,
-          jitter: hash2(c * 3 + 7, r * 5 + 11),
-        });
+        built.push({ x: baseX, y: baseY, jitter: orbitalHash2(c * 3 + 7, r * 5 + 11) });
       }
     }
     dots = built;
@@ -2650,84 +2694,50 @@ function initOrbitalCursor() {
     }
   }
 
-  function samplePalette(palette, normPhase) {
-    const p = ((normPhase % 1) + 1) % 1;
-    const scaled = p * palette.length;
-    const idx = Math.floor(scaled) % palette.length;
-    const next = (idx + 1) % palette.length;
-    const frac = scaled - Math.floor(scaled);
-    const a = palette[idx];
-    const b = palette[next];
-    return [
-      Math.round(a[0] + (b[0] - a[0]) * frac),
-      Math.round(a[1] + (b[1] - a[1]) * frac),
-      Math.round(a[2] + (b[2] - a[2]) * frac),
-    ];
-  }
-
   function drawFrame() {
     ctx.clearRect(0, 0, width, height);
     const isDark = activeTheme === "dark";
     const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
-    const dormantColor = isDark ? "rgba(186, 206, 245, 0.085)" : "rgba(30, 52, 92, 0.085)";
     const baseRadius = 1.25;
     const rotPhase = elapsed * 0.085;
+    const activeItems = [];
     let ringCapsules = 0;
 
-    ctx.fillStyle = dormantColor;
+    ctx.fillStyle = isDark ? "rgba(186, 206, 245, 0.085)" : "rgba(30, 52, 92, 0.085)";
     ctx.beginPath();
     for (let i = 0; i < dots.length; i += 1) {
       const d = dots[i];
       const dx = d.x - curX;
       const dy = d.y - curY;
       const dist = Math.hypot(dx, dy);
-
-      if (dist > 410 || dist < 44) {
-        if (dist >= 44) {
-          ctx.moveTo(d.x + baseRadius, d.y);
-          ctx.arc(d.x, d.y, baseRadius, 0, Math.PI * 2);
-        }
-        continue;
-      }
-
-      const angle = Math.atan2(dy, dx);
-      const outerMod =
-        336 +
-        Math.sin(angle * 3 + elapsed * 0.65) * 28 +
-        Math.cos(angle * 2 - elapsed * 0.45) * 20;
-      const innerSoft = 74 + Math.sin(angle * 2 + elapsed * 0.5) * 7;
-
-      if (dist >= outerMod) {
+      if (dist < 44) continue;
+      if (dist > 395) {
         ctx.moveTo(d.x + baseRadius, d.y);
         ctx.arc(d.x, d.y, baseRadius, 0, Math.PI * 2);
+        continue;
       }
-    }
-    ctx.fill();
-
-    for (let i = 0; i < dots.length; i += 1) {
-      const d = dots[i];
-      const dx = d.x - curX;
-      const dy = d.y - curY;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 395 || dist < 44) continue;
-
       const angle = Math.atan2(dy, dx);
       const outerR =
         336 +
         Math.sin(angle * 3 + elapsed * 0.65) * 28 +
         Math.cos(angle * 2 - elapsed * 0.45) * 20;
+      if (dist >= outerR) {
+        ctx.moveTo(d.x + baseRadius, d.y);
+        ctx.arc(d.x, d.y, baseRadius, 0, Math.PI * 2);
+        continue;
+      }
       const innerR = 74 + Math.sin(angle * 2 + elapsed * 0.5) * 7;
-      if (dist >= outerR) continue;
-
-      const radialSpan = outerR - innerR;
-      const u = Math.max(0, Math.min(1, (dist - innerR) / Math.max(1, radialSpan)));
-      /* Smooth bell curve peaking across the orbital annulus while hollowing the core */
+      const u = Math.max(0, Math.min(1, (dist - innerR) / Math.max(1, outerR - innerR)));
       const bell = dist < innerR ? 0 : Math.sin(u * Math.PI);
       const coreFade = Math.max(0, Math.min(1, (dist - 44) / 36));
-      const energy = bell * (0.72 + d.jitter * 0.28);
+      activeItems.push({ d, angle, coreFade, energy: bell * (0.72 + d.jitter * 0.28) });
+    }
+    ctx.fill();
 
+    for (let i = 0; i < activeItems.length; i += 1) {
+      const { d, angle, coreFade, energy } = activeItems[i];
       if (energy < 0.04) {
-        const dotAlpha = (isDark ? 0.085 : 0.085) * (0.25 + 0.75 * coreFade);
+        const dotAlpha = 0.085 * (0.25 + 0.75 * coreFade);
         ctx.fillStyle = isDark
           ? `rgba(186, 206, 245, ${dotAlpha.toFixed(3)})`
           : `rgba(30, 52, 92, ${dotAlpha.toFixed(3)})`;
@@ -2736,19 +2746,15 @@ function initOrbitalCursor() {
         ctx.fill();
         continue;
       }
-
-      const normAngle = (angle + Math.PI) / (Math.PI * 2) + rotPhase;
-      const rgb = samplePalette(palette, normAngle);
+      const rgb = sampleOrbitalPalette(palette, (angle + Math.PI) / (Math.PI * 2) + rotPhase);
       const len = 3.2 + energy * 7.2;
-      const thick = 1.55 + energy * 0.55;
       const alpha = (isDark ? 0.56 : 0.48) * Math.pow(energy, 0.9);
       ringCapsules += 1;
-
       ctx.save();
       ctx.translate(d.x, d.y);
       ctx.rotate(angle);
       ctx.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha.toFixed(3)})`;
-      ctx.lineWidth = thick;
+      ctx.lineWidth = 1.55 + energy * 0.55;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(-len * 0.45, 0);
@@ -2771,34 +2777,32 @@ function initOrbitalCursor() {
 
   function tick(now) {
     rafId = 0;
-    if (document.hidden || coarsePointerQuery.matches || prefersReducedMotion()) {
+    if (document.hidden || isDisabled()) {
       lastTs = 0;
+      return;
+    }
+    if (isIdleSettled(performance.now())) {
+      curX = targetX;
+      curY = targetY;
+      lastTs = 0;
+      drawFrame();
       return;
     }
     const dt = lastTs ? Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000)) : 0.016;
     lastTs = now;
     elapsed += dt;
 
-    const nowMs = performance.now();
-    let goalX = targetX;
-    let goalY = targetY;
-    if (!hasMoved || nowMs - lastPointerMove > 3200) {
-      const idleScale = hasMoved ? 24 : Math.min(110, width * 0.08);
-      goalX = (hasMoved ? targetX : width * 0.54) + Math.sin(elapsed * 0.48) * idleScale;
-      goalY = (hasMoved ? targetY : height * 0.36) + Math.cos(elapsed * 0.36) * (idleScale * 0.55);
-    }
-
     /* Frame-rate independent damping matching ~0.06 per 60fps tick (smooth 1.0-1.3s glide) */
     const alpha = 1 - Math.pow(1 - 0.06, dt * 60);
-    curX += (goalX - curX) * alpha;
-    curY += (goalY - curY) * alpha;
+    curX += (targetX - curX) * alpha;
+    curY += (targetY - curY) * alpha;
 
     drawFrame();
     rafId = requestAnimationFrame(tick);
   }
 
   function startLoop() {
-    if (!rafId && !document.hidden && !coarsePointerQuery.matches && !prefersReducedMotion()) {
+    if (!rafId && !QA_SCREENSHOT && !document.hidden && !isDisabled()) {
       lastTs = 0;
       rafId = requestAnimationFrame(tick);
     }
@@ -2809,49 +2813,21 @@ function initOrbitalCursor() {
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
-  }
-
-  window.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "touch") return;
-    targetX = event.clientX;
-    targetY = event.clientY;
-    hasMoved = true;
-    lastPointerMove = performance.now();
-    startLoop();
-  }, { passive: true });
-
-  window.addEventListener("resize", rebuildGrid, { passive: true });
-
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      stopLoop();
-    } else {
-      startLoop();
-    }
-  });
-
-  const syncTheme = () => {
-    activeTheme = getActiveTheme();
-    drawFrame();
-  };
-
-  window.addEventListener("agyis-theme-change", syncTheme);
-
-  const meta = getColorSchemeMeta();
-  if (meta && typeof MutationObserver === "function") {
-    const mo = new MutationObserver(syncTheme);
-    mo.observe(meta, { attributes: true, attributeFilter: ["content"] });
+    lastTs = 0;
   }
 
   const handleCapabilityChange = () => {
-    if (coarsePointerQuery.matches || prefersReducedMotion()) {
+    if (isDisabled()) {
       stopLoop();
       ctx.clearRect(0, 0, width, height);
       canvas.style.display = "none";
       window.__ORBITAL_CURSOR_STATE__ = { active: false, theme: activeTheme };
-    } else {
-      canvas.style.display = "";
-      rebuildGrid();
+      return;
+    }
+    canvas.style.display = "";
+    rebuildGrid();
+    drawFrame();
+    if (hasMoved && !isIdleSettled(performance.now())) {
       startLoop();
     }
   };
@@ -2863,11 +2839,44 @@ function initOrbitalCursor() {
     coarsePointerQuery.addEventListener("change", handleCapabilityChange);
   }
 
-  rebuildGrid();
-  drawFrame();
-  if (!QA_SCREENSHOT) {
+  window.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch" || isDisabled()) return;
+    targetX = event.clientX;
+    targetY = event.clientY;
+    hasMoved = true;
+    lastPointerMove = performance.now();
     startLoop();
+  }, { passive: true });
+
+  window.addEventListener("resize", () => {
+    if (!isDisabled()) {
+      rebuildGrid();
+      drawFrame();
+    }
+  }, { passive: true });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      stopLoop();
+    } else if (!isDisabled() && hasMoved && !isIdleSettled(performance.now())) {
+      startLoop();
+    }
+  });
+
+  const syncTheme = () => {
+    activeTheme = getActiveTheme();
+    if (!isDisabled()) drawFrame();
+  };
+
+  window.addEventListener("agyis-theme-change", syncTheme);
+
+  const meta = getColorSchemeMeta();
+  if (meta && typeof MutationObserver === "function") {
+    const mo = new MutationObserver(syncTheme);
+    mo.observe(meta, { attributes: true, attributeFilter: ["content"] });
   }
+
+  handleCapabilityChange();
 }
 
 function bootSharedShell() {

@@ -66,11 +66,11 @@
     "top_local_repositories": [
       {
         "repo_name": "agyis-harness",
-        "sessions": 619,
-        "avg_steps": 134.5,
-        "error_rate_pct": 3.16,
-        "interventions_per_session": 0.62,
-        "autonomous_pct": 52.5,
+        "sessions": 773,
+        "avg_steps": 142.3,
+        "error_rate_pct": 3.17,
+        "interventions_per_session": 0.67,
+        "autonomous_pct": 53.2,
         "rule_file_count": 2,
         "skill_count": 68
       },
@@ -111,26 +111,6 @@
         "error_rate_pct": 5.1,
         "interventions_per_session": 0.0,
         "autonomous_pct": 45.2,
-        "rule_file_count": 0,
-        "skill_count": 0
-      },
-      {
-        "repo_name": "psl-agy-harness",
-        "sessions": 83,
-        "avg_steps": 195.3,
-        "error_rate_pct": 3.47,
-        "interventions_per_session": 1.29,
-        "autonomous_pct": 59.0,
-        "rule_file_count": 2,
-        "skill_count": 68
-      },
-      {
-        "repo_name": "psl-agy-harness",
-        "sessions": 71,
-        "avg_steps": 148.8,
-        "error_rate_pct": 2.9,
-        "interventions_per_session": 0.38,
-        "autonomous_pct": 52.1,
         "rule_file_count": 0,
         "skill_count": 0
       },

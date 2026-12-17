@@ -11,6 +11,7 @@
   <meta property="og:description" content="47 atomic commits across 7.5 days: 86 god-functions to 0, 93 synthetic warnings to 0, 94.57% cache hit rate, and 19 pre-commit verification catches.">
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/self-rehab-v1-to-v2/">
+  <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/blog/self-rehab-v1-to-v2/">
   <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -31,10 +32,10 @@
   <script type="module" src="../../app.js?v=2.0.0"></script>
   <script type="module" src="../blog.js?v=2.0.0"></script>
 </head>
-<body id="top" data-route="blog" data-data-root="../../data">
+<body id="top" data-route="blog-article" data-data-root="../../data">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
-  <div class="article-progress" aria-hidden="true"></div>
+  <div class="article-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
 
   <header class="site-header">
     <nav id="site-nav" class="container nav-inner" aria-label="Primary">
@@ -50,7 +51,7 @@
         <li><a href="../../hud-re/" class="nav-link">HUD &amp; RE</a></li>
         <li><a href="../" class="nav-link is-active" aria-current="page">Field Notes</a></li>
         <li><a href="../../brand/" class="nav-link">Brand</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
         <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
       </ul>
       <div class="nav-actions">
@@ -140,7 +141,7 @@
           <h2 id="ratchet-burndown">Burning down the ratchet in 47 commits</h2>
           <p>Instead of rewriting in one sweeping branch, we placed every structural violation under a one-way ratchet inside <code>agyis audit aff</code>. Any commit could shrink the list, never grow it, across 553 changed files (+47,227 / -25,982 LOC).</p>
           <p>Across 7 days, 2 hours, and 29 minutes from December 8 to December 16, the ratchet dropped cleanly from 86 at <code>v1.2.13</code> to 59 at <code>rc0</code>, 19 at <code>rc2</code>, 12 in Wave 4A, 2 in Wave 4B, and 0 in Wave 4C. Every leaf module in <code>harness/</code> ended under 800 lines with an acyclic import graph, and 100% of domain packages passed 3,059 hermetic checks (the <code>rc4</code> tag snapshot).</p>
-          <p>We also cut always-on rules by 65.0% down to 9.95 KB and 92 lines, slimmed all 34 skills under 130 lines each (max 125 lines), and replaced all 16 custom agent files with 9 role-pinned playbooks on built-in subagents.</p>
+          <p>We also cut always-on rules by 65.3% down to 9.95 KB and 92 lines, slimmed all 34 skills under 130 lines each (max 125 lines), and replaced all 16 custom agent files with 9 role-pinned playbooks on built-in subagents.</p>
 
           <figure class="article-hero-media">
             <img src="../../assets/art/art-rehab-chaos.webp" alt="Fractured amber optical channels representing coupled legacy debt before architectural refactoring" width="1344" height="756" loading="lazy">
@@ -229,7 +230,7 @@
           <div class="footer-col">
             <h3>Resources</h3>
             <ul class="footer-col-list">
-              <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
               <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
               <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
               <li><a href="../self-rehab-v1-to-v2/">Case Studies</a></li>

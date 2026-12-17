@@ -9,7 +9,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v2.0.0-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0)
 [![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.41.2-4285F4.svg)](https://antigravity.google)
-[![Tests](https://img.shields.io/badge/Tests-3069_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-3097_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
@@ -95,7 +95,7 @@ Whether you are hardening a zero-dependency library or rescuing a fast-moving vi
 
 | Dimension | **Case Study A (Public): `agyis-harness` Self-Rehab** (`v1.2.13 -> v2.0.0-rc4`) | **Case Study B (Anonymized): Next.js + Prisma Rescue** (35-Hour Rehab) |
 | :--- | :--- | :--- |
-| **Starting Debt -> Result** | Pure-stdlib Python (`86` god-functions, `93` anti-synthetic warnings, `28.4 KB` rules) -> **`0` god-functions (`100/100` AFF `--strict-no-baseline`), `0` warnings, `-65.3%` rules (`9.95 KB`), `3,061` hermetic tests (`176` modules)** in `47` commits (`7.5d`). | 5-month-old `97`-commit vibecoded Next.js + Prisma full-stack e-commerce app (`0` tests, high/crit CVEs) -> **`43.0%` test-to-code ratio (`284` Vitest in `2.77s` + `91` Playwright E2E/VRT/WCAG-AA across `17` routes), `0` high/crit prod CVEs, `0` leaks in `127` commits, `100/100` AFF** in `34` commits (`35h`). |
+| **Starting Debt -> Result** | Pure-stdlib Python (`86` god-functions, `93` anti-synthetic warnings, `28.4 KB` rules) -> **`0` god-functions (`100/100` AFF `--strict-no-baseline`), `0` warnings, `-65.3%` rules (`9.95 KB`), `3,059` hermetic tests (`176` modules)** in `47` commits (`7.5d`). | 5-month-old `97`-commit vibecoded Next.js + Prisma full-stack e-commerce app (`0` tests, high/crit CVEs) -> **`43.0%` test-to-code ratio (`284` Vitest in `2.77s` + `91` Playwright E2E/VRT/WCAG-AA across `17` routes), `0` high/crit prod CVEs, `0` leaks in `127` commits, `100/100` AFF** in `34` commits (`35h`). |
 | **Steerable Automation** | **`218.1` steps/turn** (peaking `423.3`), corrective babysitting cut **`2.3x`** (`24.3% -> 10.4%`, `0%` in Gen 5), **`94.57%`** peak cache hit, **`0`-turn** autonomous sync-service self-heal. | **`376–393` steps/turn** (`72%` fewer interventions than corpus baseline), **`35/36`** human turns pure product/design/security steering (incl. `/goal` walk & client feedback), **`93.25%`** cache hit (`2.64%` tool error). |
 | **`Author != Verifier` Catches** | **`1.82x`** verify-to-build (`133` vs `73`), **`19`** pre-commit/Gate 2 blocks (`3` P1 cycle/lineage bugs caught after passing tests; **`31`** Wave 4 mutants killed). | **`1.87x`** verify-to-build (`71` vs `38`), **`17`** pre-commit `REJECT` verdicts catching **`6`** payment signature/replay/transaction bugs & a shadowed TOTP rate-limit passing unit tests missed. |
 | **Continuity & Proof** | `4` zero-leak `/crosstalk` batons, **`8h 26m`** overnight `/pause -> /resume`, `44.8 ms` checkpoints. Auditable commits: [`f30e23f`](https://github.com/kuasha420/agyis-harness/commit/f30e23f), [`5ed3ccc`](https://github.com/kuasha420/agyis-harness/commit/5ed3ccc), [`5da7a78`](https://github.com/kuasha420/agyis-harness/commit/5da7a78), [`fcbecb8`](https://github.com/kuasha420/agyis-harness/commit/fcbecb8). | `41` stop-hook blocks (`SM001` greenwash + staged mutation blocks `13/20 -> 20/20`), `4` zero-leak `/crosstalk` handoffs (`166` convs), HTTP-404 crash recovery, `/resume` across `429` & `3h 20m` break, `53.5 ms` checkpoints. |
@@ -169,10 +169,10 @@ Global skills and rules stay in one place so your repositories never pay duplica
 </details>
 
 <details>
-<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,069 Hermetic Tests)</strong></summary>
+<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,097 Hermetic Tests)</strong></summary>
 
 - **Audited Corpus (`2026-05-24`–`2026-12-15`)**: **`4,815` sessions** (`4,509` IDE / `306` CLI) spanning **`15 eras`**, `865,799` steps, `462,965` deduplicated tool calls (`3.20%` raw / `2.88%` adjusted error rate), `62.31%` `>2KB` output compaction savings (`0` error-truncation violations), and **`92.11%`** prompt-cache hit rate across **`11.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
-- **Live Surface Inventory**: **`3,069` hermetic tests** across **`176` test modules** (`167` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`34` modular skills** (`12` `agyis-*` core/stack/test + `22` operational), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`7` `hooks.json` blocks** (`8` doctor runner checks), **`30` logical CLI commands** (`30` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`100.0/100` AFF** (`--strict-no-baseline`), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
+- **Live Surface Inventory**: **`3,097` hermetic tests** across **`179` test modules** (`170` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`34` modular skills** (`12` `agyis-*` core/stack/test + `22` operational), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`7` `hooks.json` blocks** (`8` doctor runner checks), **`30` logical CLI commands** (`30` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`100.0/100` AFF** (`--strict-no-baseline`), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
 - **Deep References**: [Empirical Baselines](docs/taxonomy/empirical-baselines.md) · [Project Ledger](docs/taxonomy/project-ledger.md) · [Roadmap](roadmap.md) · [Changelog](CHANGELOG.md) · [ADR Registry](docs/adr/README.md)
 
 </details>

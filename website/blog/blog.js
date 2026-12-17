@@ -100,7 +100,6 @@ function initArticleProgress() {
   const article = document.querySelector(".article-body") || document.querySelector("main");
   if (!bar || !article) return;
 
-  const innerFill = bar.querySelector(".article-progress-bar") || bar.firstElementChild;
   let rafId = 0;
 
   function update() {
@@ -115,9 +114,6 @@ function initArticleProgress() {
     bar.style.setProperty("--progress", ratio.toFixed(4));
     bar.style.setProperty("--scroll-progress", ratio.toFixed(4));
     bar.style.setProperty("--article-progress", `${pct}%`);
-    if (innerFill && innerFill !== bar) {
-      innerFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-    }
     if (bar.hasAttribute("aria-valuenow")) {
       bar.setAttribute("aria-valuenow", String(pct));
     }

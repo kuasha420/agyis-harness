@@ -800,6 +800,16 @@ function initHudLightbox() {
     const src = trigger.getAttribute("data-lightbox-src");
     if (!src) return;
     lastTrigger = trigger;
+    const thumbImg = trigger.querySelector("img");
+    const w = thumbImg?.getAttribute("width");
+    const h = thumbImg?.getAttribute("height");
+    if (w && h) {
+      imgEl.setAttribute("width", w);
+      imgEl.setAttribute("height", h);
+    } else {
+      imgEl.removeAttribute("width");
+      imgEl.removeAttribute("height");
+    }
     imgEl.src = src;
     imgEl.alt = trigger.getAttribute("data-lightbox-alt") || "";
     if (typeof dialog.showModal === "function") {

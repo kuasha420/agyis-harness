@@ -1412,7 +1412,7 @@
         "interventions": 80,
         "interventions_per_100_steps": 1.55,
         "duration_hours": 130.5,
-        "workspace_name": "psl-agy-harness",
+        "workspace_name": "agyis-harness",
         "start_date": "2026-11-04",
         "archetype": "TYPE_C_THRASHING_TRAP"
       },
@@ -2309,7 +2309,7 @@
         "interventions": 27,
         "interventions_per_100_steps": 2.05,
         "duration_hours": 27.9,
-        "workspace_name": "psl-agy-harness",
+        "workspace_name": "agyis-harness",
         "start_date": "2026-11-08",
         "archetype": "TYPE_C_THRASHING_TRAP"
       },
@@ -2608,7 +2608,7 @@
         "interventions": 12,
         "interventions_per_100_steps": 1.13,
         "duration_hours": 24.3,
-        "workspace_name": "psl-agy-harness",
+        "workspace_name": "agyis-harness",
         "start_date": "2026-10-10",
         "archetype": "TYPE_B_SYSTEMS_BREAKTHROUGH"
       },
@@ -2660,7 +2660,7 @@
         "interventions": 13,
         "interventions_per_100_steps": 1.28,
         "duration_hours": 18.0,
-        "workspace_name": "psl-agy-harness",
+        "workspace_name": "agyis-harness",
         "start_date": "2026-11-02",
         "archetype": "TYPE_B_SYSTEMS_BREAKTHROUGH"
       },

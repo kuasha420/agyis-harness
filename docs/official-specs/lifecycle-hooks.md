@@ -277,7 +277,7 @@ The `anti_drift_hook.py` hook (`agyis-anti-drift-guard`) intercepts file modific
    - Searches current working directory and walks parent worktrees.
    - Searches active conversation brain directory (`~/.gemini/antigravity/brain/<conv_id>/`).
 2. **Boundary Parsing (`parse_plan_files`)**:
-   - Extracts targets from markdown links (`[basename](file:///path/to/file)` or relative links).
+   - Extracts targets from markdown links (`file://` URI links or relative paths).
    - Extracts targets from action headers (`#### [MODIFY] <markdown-file-link>`, `#### [NEW] path/to/file`, `#### [DELETE] ...`).
    - Extracts targets from backticks (` `path/to/file.py` `), excluding tool names, commands, keywords, and flags.
    - Indexes full paths, relative subpaths, and basenames for multi-resolution matching.
