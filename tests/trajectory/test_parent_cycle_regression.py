@@ -225,27 +225,22 @@ class TestParentCycleRegression(unittest.TestCase):
         conn = sqlite3.connect(db_path)
         ensure_telemetry_schema(conn)
 
-        # Seed a corrupted 2-cycle (root <-> child) and a valid non-corrupt child row
+        # Seed a legacy corrupted 2-cycle (root <-> child) and a valid non-corrupt child row directly in SQLite
         for sid, pcid, tp in (
             (root_cid, child_cid, str(root_t)),
             (child_cid, root_cid, str(child_t)),
             (valid_child, true_parent, str(child_t)),
         ):
-            upsert_session_telemetry(
-                conn,
-                {
-                    "session_id": sid,
-                    "total_steps": 5,
-                    "model": "gemini-4-pro",
-                    "source_kind": "transcript_full",
-                    "transcript_path": tp,
-                    "parent_conversation_id": pcid,
-                    "is_subagent": 1,
-                    "nesting_depth": 1,
-                    "local_dirty": 0,
-                },
-                [], [], [],
+            conn.execute(
+                """
+                INSERT INTO sessions (
+                    session_id, total_steps, model, source_kind, transcript_path,
+                    parent_conversation_id, is_subagent, nesting_depth, local_dirty
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (sid, 5, "gemini-4-pro", "transcript_full", tp, pcid, 1, 1, 0),
             )
+        conn.commit()
         conn.execute("UPDATE sessions SET local_dirty = 0")
         conn.commit()
 
@@ -339,19 +334,16 @@ class TestParentCycleRegression(unittest.TestCase):
             (child1_cid, root_cid),
             (child2_cid, root_cid),
         ):
-            upsert_session_telemetry(
-                conn,
-                {
-                    "session_id": sid,
-                    "total_steps": 4,
-                    "model": "gemini-4-pro",
-                    "source_kind": "transcript_full",
-                    "parent_conversation_id": pcid,
-                    "is_subagent": 1,
-                    "nesting_depth": 1,
-                },
-                [], [], [],
+            conn.execute(
+                """
+                INSERT INTO sessions (
+                    session_id, total_steps, model, source_kind,
+                    parent_conversation_id, is_subagent, nesting_depth, local_dirty
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (sid, 4, "gemini-4-pro", "transcript_full", pcid, 1, 1, 0),
             )
+        conn.commit()
         conn.execute("UPDATE sessions SET local_dirty = 0")
         conn.commit()
 

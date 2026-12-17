@@ -514,6 +514,58 @@ class TestSyncServiceLifecycle(unittest.TestCase):
             self.assertFalse(res_missing["attempted"])
             self.assertFalse(res_missing["restarted"])
 
+    def test_legacy_unit_detection_and_rewrite_pins_telemetry_db(self):
+        """TEL-3: Detects legacy unit missing AGYIS_TELEMETRY_DB= and rewrites + daemon-reloads."""
+        legacy_unit = (
+            "[Unit]\nDescription=Legacy\n\n"
+            "[Service]\nExecStart=/usr/bin/agyis sync --watch --interval 12.0\n"
+            "Environment=PYTHONUNBUFFERED=1\n"
+            "# Environment=AGYIS_TELEMETRY_DB=/commented/out.db\n"
+        )
+        self.assertTrue(systemd.is_legacy_unit_missing_db_env(legacy_unit))
+        self.assertFalse(systemd.is_legacy_unit_missing_db_env("Environment=AGYIS_TELEMETRY_DB=/data/telemetry.db\n"))
+        self.assertFalse(systemd.is_legacy_unit_missing_db_env('Environment="AGYIS_TELEMETRY_DB=/my dir/telemetry.db"\n'))
+
+        self.unit_path.parent.mkdir(parents=True, exist_ok=True)
+        self.unit_path.write_text(legacy_unit, encoding="utf-8")
+        with patch.dict(os.environ, {"AGYIS_TELEMETRY_DB": str(Path(self.temp_dir.name) / "pinned.db")}):
+            self.assertTrue(systemd.ensure_unit_pins_telemetry_db(unit_path=self.unit_path))
+            rewritten = self.unit_path.read_text(encoding="utf-8")
+            self.assertIn("Environment=AGYIS_TELEMETRY_DB=", rewritten)
+            self.assertIn("--interval 12.0", rewritten)
+            self.assertFalse(systemd.ensure_unit_pins_telemetry_db(unit_path=self.unit_path))
+
+        # restart_service and try_restart_service auto-rewrite legacy units and run daemon-reload
+        self.unit_path.write_text(legacy_unit, encoding="utf-8")
+        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
+             patch("subprocess.run", return_value=subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")) as mock_run, \
+             patch.dict(os.environ, {"XDG_CONFIG_HOME": self.temp_dir.name, "AGYIS_TELEMETRY_DB": str(Path(self.temp_dir.name) / "pinned.db")}), \
+             patch("sys.stdout", new_callable=io.StringIO):
+            rc = systemd.restart_service(unit_path=self.unit_path)
+            self.assertEqual(rc, 0)
+            self.assertIn("Environment=AGYIS_TELEMETRY_DB=", self.unit_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                [c.args[0] for c in mock_run.call_args_list],
+                [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "restart", "agyis-sync.service"]],
+            )
+
+            self.unit_path.write_text(legacy_unit, encoding="utf-8")
+            mock_run.reset_mock()
+            res = systemd.try_restart_service()
+            self.assertTrue(res["restarted"])
+            self.assertIn("Environment=AGYIS_TELEMETRY_DB=", self.unit_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                [c.args[0] for c in mock_run.call_args_list],
+                [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "try-restart", "agyis-sync.service"]],
+            )
+
+            # OSError during rewrite logs warning and returns False without crashing
+            self.unit_path.write_text(legacy_unit, encoding="utf-8")
+            with patch("pathlib.Path.write_text", side_effect=OSError("read-only fs")), \
+                 patch("sys.stderr", new_callable=io.StringIO) as mock_err:
+                self.assertFalse(systemd.ensure_unit_pins_telemetry_db(unit_path=self.unit_path))
+                self.assertIn("read-only fs", mock_err.getvalue())
+
 
 class TestSyncServiceCliIntegration(unittest.TestCase):
     """Verifies CLI flag parsing and dispatch through agyis sync --service."""

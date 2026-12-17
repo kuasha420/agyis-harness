@@ -23,9 +23,14 @@ from harness.telemetry.extractor_steps import (
     extract_tool_call_from_step,
     is_corrupted_parent,
     read_projected_steps,
+    resolve_incoming_parent_edge,
     resolve_session_model_and_tokens,
     update_richer_existing_metadata,
     upsert_child_rows,
+)
+from harness.telemetry.lineage_repair import (
+    propagate_workspace_to_descendants,
+    resolve_parent_workspace_path,
 )
 from harness.telemetry.models import (
     calculate_duration,
@@ -267,43 +272,58 @@ def _infer_source_kind_rank(source_kind: Optional[str], transcript_path: Optiona
     return 0
 
 
+def _sanitize_incoming_parent(
+    cur: sqlite3.Cursor,
+    s_id: str,
+    s_row: Dict[str, Any],
+    eff_start: Optional[str],
+) -> Optional[str]:
+    raw_inc_parent = s_row.get("parent_conversation_id")
+    inc_parent = resolve_incoming_parent_edge(cur, s_id, raw_inc_parent, child_start_time=eff_start)
+    if raw_inc_parent is not None and str(raw_inc_parent).strip() and inc_parent is None:
+        s_row["is_subagent"] = 0
+        s_row["nesting_depth"] = 0
+    s_row["parent_conversation_id"] = inc_parent
+    return inc_parent
+
+
 def _apply_existing_session_merge(
     cur: sqlite3.Cursor,
     conn: sqlite3.Connection,
     s_id: str,
     s_row: Dict[str, Any],
     commit: bool,
-) -> Tuple[bool, bool]:
-    """Checks existing session row; returns (early_exit, overwrite_lineage)."""
+) -> Tuple[bool, bool, Optional[str]]:
+    """Checks existing session row; returns (early_exit, overwrite_lineage, effective_parent)."""
     cur.execute(
         "SELECT remote_synced_at, origin_developer, total_steps, source_kind, "
         "transcript_path, file_size_bytes, end_time, tool_call_count, local_dirty, "
-        "parent_conversation_id "
+        "parent_conversation_id, start_time, total_input_tokens, total_cache_read_tokens, "
+        "total_output_tokens, total_thought_tokens "
         "FROM sessions WHERE session_id = ?",
         (s_id,),
     )
     existing = cur.fetchone()
     if not existing:
-        return False, False
+        inc_parent = _sanitize_incoming_parent(cur, s_id, s_row, s_row.get("start_time"))
+        return False, False, inc_parent
 
     (
         existing_synced_at, existing_origin, existing_steps, existing_sk,
         existing_tp, existing_file_size, existing_end_time,
         existing_tool_calls, existing_local_dirty, existing_parent,
+        existing_start_time, ex_in, ex_ca, ex_out, ex_th,
     ) = existing
     existing_rank = _infer_source_kind_rank(existing_sk, existing_tp)
     incoming_rank = _infer_source_kind_rank(s_row.get("source_kind"), s_row.get("transcript_path"))
     if incoming_rank < existing_rank:
         update_richer_existing_metadata(cur, conn, s_id, s_row, commit)
-        return True, False
+        return True, False, None
 
-    raw_inc_parent = s_row.get("parent_conversation_id")
-    inc_parent = str(raw_inc_parent).strip() if raw_inc_parent is not None and str(raw_inc_parent).strip() else None
-    if inc_parent == s_id:
-        inc_parent = None
-    s_row["parent_conversation_id"] = inc_parent
+    eff_start = s_row.get("start_time") or existing_start_time
+    inc_parent = _sanitize_incoming_parent(cur, s_id, s_row, eff_start)
 
-    parent_corrupted = is_corrupted_parent(cur, s_id, existing_parent)
+    parent_corrupted = is_corrupted_parent(cur, s_id, existing_parent, child_start_time=eff_start)
     overwrite_lineage = parent_corrupted or (inc_parent is not None and inc_parent != existing_parent)
 
     inc_steps = s_row.get("total_steps")
@@ -312,9 +332,19 @@ def _apply_existing_session_merge(
     inc_end_time = s_row.get("end_time")
     norm_existing_end = normalize_utc_iso(existing_end_time) if existing_end_time else None
 
+    tokens_changed = any(
+        s_row.get(k) is not None and s_row.get(k) != ex_v
+        for k, ex_v in (
+            ("total_input_tokens", ex_in),
+            ("total_cache_read_tokens", ex_ca),
+            ("total_output_tokens", ex_out),
+            ("total_thought_tokens", ex_th),
+        )
+    )
     lineage_mutated = overwrite_lineage and (existing_parent != inc_parent)
     grew_or_mutated = (
         lineage_mutated
+        or tokens_changed
         or (inc_steps is not None and (existing_steps is None or inc_steps > existing_steps))
         or (inc_size is not None and (existing_file_size is None or inc_size > existing_file_size))
         or (inc_tool_calls is not None and (existing_tool_calls is None or inc_tool_calls > existing_tool_calls))
@@ -332,7 +362,8 @@ def _apply_existing_session_merge(
 
     if existing_origin and existing_origin != "local":
         s_row["origin_developer"] = existing_origin
-    return False, overwrite_lineage
+    eff_parent = inc_parent if overwrite_lineage else (inc_parent or existing_parent)
+    return False, overwrite_lineage, eff_parent
 
 
 _SESSION_COLS = (
@@ -352,7 +383,7 @@ _SESSION_DEFAULTS = {
     "is_subagent": 0, "nesting_depth": 0,
 }
 _COALESCE_COLS = {
-    "origin_machine", "client_surface", "source_kind",
+    "origin_machine", "client_surface", "source_kind", "workspace_path",
     "model_slug", "model_display_name", "max_context_tokens",
     "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
     "total_thought_tokens", "peak_context_tokens", "server_seq",
@@ -379,9 +410,16 @@ def upsert_session_telemetry(
     if not {"local_dirty", "parent_conversation_id", "is_subagent", "nesting_depth"}.issubset(existing_cols):
         ensure_sync_columns(conn)
 
-    early_exit, overwrite_lineage = _apply_existing_session_merge(cur, conn, s_id, s_row, commit)
+    early_exit, overwrite_lineage, eff_parent = _apply_existing_session_merge(cur, conn, s_id, s_row, commit)
     if early_exit:
         return
+
+    ws_clean = str(s_row.get("workspace_path") or "").strip() or None
+    if ws_clean is None and eff_parent:
+        ws_clean = resolve_parent_workspace_path(cur, eff_parent, child_id=s_id)
+    s_row["workspace_path"] = ws_clean
+    if ws_clean and not s_row.get("origin_machine"):
+        s_row["origin_machine"] = resolve_machine_id(ws_clean)
 
     for tbl in ("tool_calls", "user_interventions", "steps"):
         cur.execute(f"DELETE FROM {tbl} WHERE session_id = ?", (s_id,))
@@ -409,6 +447,8 @@ def upsert_session_telemetry(
     )
 
     upsert_child_rows(cur, step_rows, tool_rows, interv_rows)
+    if ws_clean:
+        propagate_workspace_to_descendants(cur, s_id, ws_clean)
     if commit:
         conn.commit()
 

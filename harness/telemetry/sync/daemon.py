@@ -32,6 +32,7 @@ from harness.telemetry.db import (
     iter_brain_transcripts,
     load_ignored_empty_transcripts,
     record_ignored_empty_transcript,
+    record_ignored_empty_transcripts_batch,
 )
 from harness.telemetry.extractor import ensure_telemetry_schema, extract_session, upsert_session_telemetry
 from harness.telemetry.sync.pull import pull_remote_sessions as _pull_remote_sessions
@@ -142,6 +143,8 @@ def harvest_local_transcripts(
     if not modified:
         return 0
     conn, stored = get_db_connection(db_path, row_factory=False), 0
+    ignored_to_record: Dict[str, Tuple[float, int]] = {}
+    ignored_to_clear: List[str] = []
     try:
         ensure_telemetry_schema(conn)
         for p, p_str, mtime, size in modified:
@@ -153,11 +156,11 @@ def harvest_local_transcripts(
                         mtime_cache[p_str] = (mtime, size)
                         if len(mtime_cache) > _MAX_MTIME_CACHE:
                             mtime_cache.pop(next(iter(mtime_cache)), None)
-                        record_ignored_empty_transcript(db_path, p_str, mtime, size)
+                        ignored_to_record[p_str] = (mtime, size)
                     continue
                 upsert_session_telemetry(conn, *res, commit=True)
                 del res
-                clear_ignored_empty_transcript(db_path, p_str)
+                ignored_to_clear.append(p_str)
                 mtime_cache.pop(p_str, None)
                 mtime_cache[p_str] = (mtime, size)
                 if len(mtime_cache) > _MAX_MTIME_CACHE:
@@ -173,6 +176,12 @@ def harvest_local_transcripts(
                     cid_lbl = p.parts[-4] if len(p.parts) >= 4 else p.parent.name
                     error_sink.append(f"{cid_lbl}: {exc}")
     finally:
+        if ignored_to_record or ignored_to_clear:
+            record_ignored_empty_transcripts_batch(
+                db_path,
+                updates=ignored_to_record,
+                removals=ignored_to_clear,
+            )
         conn.close()
         if stored > 0 or len(modified) >= 5:
             _trim_process_memory()
@@ -197,10 +206,18 @@ def _format_sync_error(prefix: str, exc: BaseException) -> str:
     return f"{prefix}: {raw}"
 
 
+def _record_config_error(exc: BaseException, error_sink: Optional[List[str]]) -> None:
+    msg = f"Config parse error: {exc}"
+    sys.stderr.write(f"[agyis-sync] {msg}\n")
+    if error_sink is not None and msg not in error_sink:
+        error_sink.append(msg)
+
+
 def _resolve_iteration_config(
     pull_in_watch: bool,
     endpoint: Optional[str],
     token: Optional[str],
+    error_sink: Optional[List[str]] = None,
 ) -> Tuple[bool, Optional[str], Optional[str]]:
     """Reloads telemetry config per iteration when caller omitted endpoint/token/pull."""
     iter_pull = bool(pull_in_watch)
@@ -210,17 +227,19 @@ def _resolve_iteration_config(
         iter_cfg = config.load_config()
         if not iter_pull:
             iter_pull = bool(iter_cfg.get("sync_pull_in_watch", False))
-    except (ValueError, OSError):
-        pass
+    except (ValueError, OSError) as exc:
+        _record_config_error(exc, error_sink)
     if iter_endpoint is None:
         try:
             iter_endpoint = config.get_sync_endpoint()
-        except (ValueError, OSError):
+        except (ValueError, OSError) as exc:
+            _record_config_error(exc, error_sink)
             iter_endpoint = None
     if iter_token is None:
         try:
             iter_token = config.get_auth_token()
-        except (ValueError, OSError):
+        except (ValueError, OSError) as exc:
+            _record_config_error(exc, error_sink)
             iter_token = None
     return iter_pull, iter_endpoint, iter_token
 
@@ -262,7 +281,7 @@ def watch_and_sync(
             harvested = pushed = pulled = 0
             push_unconfigured = False
             effective_pull, iter_endpoint, iter_token = _resolve_iteration_config(
-                pull_in_watch, endpoint, token
+                pull_in_watch, endpoint, token, error_sink=iter_errors
             )
             try:
                 harvested = harvest_local_transcripts(target_db, mtime_cache, brain_dir=brain_dir, error_sink=iter_errors)

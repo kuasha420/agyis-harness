@@ -168,6 +168,9 @@ def extract_conversation_db(
 ) -> Optional[Tuple[Dict[str, Any], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]]:
     """Parses a native Antigravity conversation database into telemetry tuples.
 
+    Uses `read_sibling_gen_metadata` as the authoritative disjoint token source where
+    `total_output_tokens` tracks visible output tokens ONLY (disjoint from `total_thought_tokens`).
+
     Returns:
         (session_row, step_rows, tool_calls_extracted, interventions_extracted) or None if invalid.
     """

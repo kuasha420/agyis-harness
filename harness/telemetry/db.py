@@ -11,10 +11,13 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import logging
 import os
 from pathlib import Path
 import sqlite3
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
+
+_logger = logging.getLogger(__name__)
 
 
 from harness.utils.sqlite import get_db_connection
@@ -306,6 +309,69 @@ def load_ignored_empty_transcripts(db_path: Path) -> Dict[str, Tuple[float, int]
     return out
 
 
+def _read_ignored_empty_entries(cache_path: Path) -> Dict[str, List[Any]]:
+    """Reads raw .ignored_empty_transcripts JSON entries, logging OSError on disk failures."""
+    if not cache_path.is_file():
+        return {}
+    try:
+        raw = json.loads(cache_path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        _logger.warning("Failed reading ignored-empty cache %s: %s", cache_path, exc)
+        return {}
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    entries: Dict[str, List[Any]] = {}
+    for k, v in raw.items():
+        if isinstance(k, str) and isinstance(v, (list, tuple)) and len(v) == 2:
+            try:
+                entries[k] = [float(v[0]), int(v[1])]
+            except (TypeError, ValueError):
+                continue
+    return entries
+
+
+def record_ignored_empty_transcripts_batch(
+    db_path: Path,
+    updates: Optional[Dict[Union[str, Path], Tuple[float, int]]] = None,
+    removals: Optional[Iterable[Union[str, Path]]] = None,
+) -> bool:
+    """Atomically applies batched updates/removals to .ignored_empty_transcripts with OSError logging."""
+    upd_items = [(str(k), [float(v[0]), int(v[1])]) for k, v in (updates or {}).items()]
+    rem_keys = [str(r) for r in (removals or ())]
+    if not upd_items and not rem_keys:
+        return False
+
+    cache_path = get_ignored_empty_transcripts_path(db_path)
+    if not upd_items and not cache_path.is_file():
+        return False
+
+    entries = _read_ignored_empty_entries(cache_path)
+    changed = False
+    for rk in rem_keys:
+        if rk in entries:
+            entries.pop(rk, None)
+            changed = True
+    for key, val in upd_items:
+        if entries.get(key) != val:
+            changed = True
+        entries.pop(key, None)
+        entries[key] = val
+
+    if not changed:
+        return False
+
+    while len(entries) > MAX_IGNORED_EMPTY_TRANSCRIPTS:
+        entries.pop(next(iter(entries)), None)
+    try:
+        atomic_write_json(cache_path, entries, indent=2)
+        return True
+    except OSError as exc:
+        _logger.warning("Failed writing ignored-empty cache %s: %s", cache_path, exc)
+        return False
+
+
 def record_ignored_empty_transcript(
     db_path: Path,
     transcript_path: Union[str, Path],
@@ -313,46 +379,15 @@ def record_ignored_empty_transcript(
     size: int,
 ) -> None:
     """Records a non-0-byte transcript yielding 0 projected steps with bounded eviction."""
-    cache_path = get_ignored_empty_transcripts_path(db_path)
-    entries: Dict[str, List[Any]] = {}
-    if cache_path.is_file():
-        try:
-            raw = json.loads(cache_path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                entries = {
-                    str(k): [float(v[0]), int(v[1])]
-                    for k, v in raw.items()
-                    if isinstance(v, (list, tuple)) and len(v) == 2
-                }
-        except (OSError, json.JSONDecodeError, ValueError, TypeError):
-            entries = {}
-    key = str(transcript_path)
-    entries.pop(key, None)
-    entries[key] = [float(mtime), int(size)]
-    while len(entries) > MAX_IGNORED_EMPTY_TRANSCRIPTS:
-        entries.pop(next(iter(entries)), None)
-    try:
-        atomic_write_json(cache_path, entries, indent=2)
-    except OSError:
-        pass
+    record_ignored_empty_transcripts_batch(
+        db_path,
+        updates={str(transcript_path): (float(mtime), int(size))},
+    )
 
 
 def clear_ignored_empty_transcript(db_path: Path, transcript_path: Union[str, Path]) -> None:
     """Removes a transcript from the zero-step ignored cache once it yields steps."""
-    cache_path = get_ignored_empty_transcripts_path(db_path)
-    if not cache_path.is_file():
-        return
-    try:
-        raw = json.loads(cache_path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            return
-        key = str(transcript_path)
-        if key not in raw:
-            return
-        raw.pop(key, None)
-        atomic_write_json(cache_path, raw, indent=2)
-    except (OSError, json.JSONDecodeError, ValueError):
-        pass
+    record_ignored_empty_transcripts_batch(db_path, removals=(str(transcript_path),))
 
 
 def compute_telemetry_lag(

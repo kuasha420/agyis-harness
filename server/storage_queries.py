@@ -207,7 +207,7 @@ def _session_upsert_sql(ph: str) -> str:
             model = CASE
                 WHEN excluded.model IS NOT NULL AND excluded.model != 'Unknown'
                 THEN excluded.model ELSE COALESCE(sessions.model, excluded.model) END,
-            workspace_path = COALESCE(excluded.workspace_path, sessions.workspace_path),
+            workspace_path = COALESCE(NULLIF(TRIM(excluded.workspace_path), ''), sessions.workspace_path),
             transcript_path = COALESCE(excluded.transcript_path, sessions.transcript_path),
             file_size_bytes = CASE
                 WHEN excluded.file_size_bytes IS NOT NULL AND (sessions.file_size_bytes IS NULL OR excluded.file_size_bytes >= sessions.file_size_bytes)
@@ -232,16 +232,20 @@ def _session_upsert_sql(ph: str) -> str:
             model_display_name = COALESCE(excluded.model_display_name, sessions.model_display_name),
             max_context_tokens = COALESCE(excluded.max_context_tokens, sessions.max_context_tokens),
             total_input_tokens = CASE
-                WHEN excluded.total_input_tokens IS NOT NULL AND (sessions.total_input_tokens IS NULL OR excluded.total_input_tokens >= sessions.total_input_tokens)
+                WHEN excluded.total_input_tokens IS NOT NULL
+                     AND (sessions.total_steps IS NULL OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps))
                 THEN excluded.total_input_tokens ELSE sessions.total_input_tokens END,
             total_cache_read_tokens = CASE
-                WHEN excluded.total_cache_read_tokens IS NOT NULL AND (sessions.total_cache_read_tokens IS NULL OR excluded.total_cache_read_tokens >= sessions.total_cache_read_tokens)
+                WHEN excluded.total_cache_read_tokens IS NOT NULL
+                     AND (sessions.total_steps IS NULL OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps))
                 THEN excluded.total_cache_read_tokens ELSE sessions.total_cache_read_tokens END,
             total_output_tokens = CASE
-                WHEN excluded.total_output_tokens IS NOT NULL AND (sessions.total_output_tokens IS NULL OR excluded.total_output_tokens >= sessions.total_output_tokens)
+                WHEN excluded.total_output_tokens IS NOT NULL
+                     AND (sessions.total_steps IS NULL OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps))
                 THEN excluded.total_output_tokens ELSE sessions.total_output_tokens END,
             total_thought_tokens = CASE
-                WHEN excluded.total_thought_tokens IS NOT NULL AND (sessions.total_thought_tokens IS NULL OR excluded.total_thought_tokens >= sessions.total_thought_tokens)
+                WHEN excluded.total_thought_tokens IS NOT NULL
+                     AND (sessions.total_steps IS NULL OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps))
                 THEN excluded.total_thought_tokens ELSE sessions.total_thought_tokens END,
             peak_context_tokens = CASE
                 WHEN excluded.peak_context_tokens IS NOT NULL AND (sessions.peak_context_tokens IS NULL OR excluded.peak_context_tokens >= sessions.peak_context_tokens)
@@ -341,7 +345,7 @@ def execute_upsert_batch(
             in_sk = s.get("source_kind")
             ex_rank = _SOURCE_KIND_RANK.get(ex_sk or "", 0)
             in_rank = _SOURCE_KIND_RANK.get(in_sk or "", 0)
-            lower_richness = ex_rank > 0 and in_rank > 0 and in_rank < ex_rank
+            lower_richness = ex_rank > 0 and in_rank < ex_rank
             if (ex_steps is not None and in_steps is not None and int(in_steps) < int(ex_steps)) or lower_richness:
                 is_stale = True
                 stale_sids.add(s_id)
@@ -437,6 +441,67 @@ def _rows_to_dicts(cur: Any, rows: Sequence[Any], is_postgres: bool) -> List[Dic
     return [dict(r) for r in rows]
 
 
+def _inherit_delta_workspaces(
+    cur: Any,
+    sessions: List[Dict[str, Any]],
+    ph: str,
+    max_hops: int = 16,
+) -> None:
+    """Backfills missing subagent workspace_path recursively along parent_conversation_id in query results."""
+    known: Dict[str, Tuple[Optional[str], Optional[str]]] = {}
+    need_parents: Set[str] = set()
+    for s in sessions:
+        sid = s.get("session_id")
+        if not sid:
+            continue
+        ws = str(s.get("workspace_path") or "").strip() or None
+        pcid = str(s.get("parent_conversation_id") or "").strip() or None
+        known[sid] = (pcid, ws)
+        if ws is None and pcid is not None:
+            need_parents.add(pcid)
+
+    for _ in range(max_hops):
+        missing = [pid for pid in need_parents if pid not in known]
+        if not missing:
+            break
+        for i in range(0, len(missing), 500):
+            chunk = missing[i : i + 500]
+            c_ph = ",".join([ph] * len(chunk))
+            cur.execute(
+                f"SELECT session_id, parent_conversation_id, workspace_path FROM sessions WHERE session_id IN ({c_ph})",
+                chunk,
+            )
+            for r_sid, r_pid, r_ws in cur.fetchall():
+                p_clean = str(r_pid or "").strip() or None
+                w_clean = str(r_ws or "").strip() or None
+                known[r_sid] = (p_clean, w_clean)
+        next_parents: Set[str] = set()
+        for pid in need_parents:
+            entry = known.get(pid)
+            if entry and entry[1] is None and entry[0]:
+                next_parents.add(entry[0])
+        need_parents = next_parents
+        if not need_parents:
+            break
+
+    for s in sessions:
+        if str(s.get("workspace_path") or "").strip():
+            continue
+        curr = str(s.get("parent_conversation_id") or "").strip() or None
+        seen: Set[str] = {s["session_id"]} if s.get("session_id") else set()
+        for _ in range(max_hops):
+            if not curr or curr in seen:
+                break
+            seen.add(curr)
+            entry = known.get(curr)
+            if not entry:
+                break
+            if entry[1]:
+                s["workspace_path"] = entry[1]
+                break
+            curr = entry[0]
+
+
 def execute_fetch_delta(
     cur: Any,
     since: str = "1970-01-01T00:00:00Z",
@@ -508,6 +573,8 @@ def execute_fetch_delta(
     page_sql = f"{base_sql} {order_clause} LIMIT {ph} OFFSET {ph}"
     cur.execute(page_sql, params + [int(limit), eff_offset])
     sessions = _rows_to_dicts(cur, cur.fetchall(), is_postgres)
+    if sessions:
+        _inherit_delta_workspaces(cur, sessions, ph)
 
     if not sessions:
         return {

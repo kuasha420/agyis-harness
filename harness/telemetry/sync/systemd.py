@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -144,6 +145,52 @@ MemoryHigh=300M
 [Install]
 WantedBy=default.target
 """
+
+
+def is_legacy_unit_missing_db_env(unit_text: str) -> bool:
+    """Returns True if unit_text lacks an explicit non-empty Environment=AGYIS_TELEMETRY_DB= line."""
+    for raw_line in unit_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if line.startswith("Environment=") and "AGYIS_TELEMETRY_DB=" in line:
+            _, _, val = line.partition("AGYIS_TELEMETRY_DB=")
+            if val.strip().strip('"').strip("'"):
+                return False
+    return True
+
+
+def ensure_unit_pins_telemetry_db(
+    unit_path: Optional[Union[str, Path]] = None,
+    interval: float = 5.0,
+    service_path: Optional[Union[str, Path]] = None,
+) -> bool:
+    """Detects and rewrites legacy systemd units missing Environment=AGYIS_TELEMETRY_DB=.
+
+    Returns True when an existing unit file was rewritten.
+    """
+    target = get_service_unit_path(unit_path or service_path)
+    if not target.is_file():
+        return False
+    try:
+        existing = target.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    if not is_legacy_unit_missing_db_env(existing):
+        return False
+    eff_interval = interval
+    m_iv = re.search(r"--interval\s+([0-9]+(?:\.[0-9]+)?)", existing)
+    if m_iv:
+        try:
+            eff_interval = float(m_iv.group(1))
+        except ValueError:
+            pass
+    try:
+        target.write_text(generate_systemd_service(interval_sec=eff_interval), encoding="utf-8")
+    except OSError as exc:
+        sys.stderr.write(f"[agyis-sync] Failed rewriting legacy systemd unit {target}: {exc}\n")
+        return False
+    return True
 
 
 def _run_systemctl(args: list[str], timeout: float = 15.0) -> subprocess.CompletedProcess:
@@ -279,6 +326,11 @@ def start_service(
         return 1
 
     try:
+        if ensure_unit_pins_telemetry_db(target):
+            res_reload = _run_systemctl(["daemon-reload"])
+            if res_reload.returncode != 0:
+                _handle_systemctl_error(res_reload.stderr)
+                return 1
         res = _run_systemctl(["start", SERVICE_NAME])
         if res.returncode != 0:
             _handle_systemctl_error(res.stderr)
@@ -336,6 +388,11 @@ def restart_service(
         return 1
 
     try:
+        if ensure_unit_pins_telemetry_db(target):
+            res_reload = _run_systemctl(["daemon-reload"])
+            if res_reload.returncode != 0:
+                _handle_systemctl_error(res_reload.stderr)
+                return 1
         res = _run_systemctl(["restart", SERVICE_NAME])
         if res.returncode != 0:
             _handle_systemctl_error(res.stderr)
@@ -356,6 +413,11 @@ def try_restart_service(timeout: float = 5.0) -> Dict[str, Any]:
     if not shutil.which("systemctl"):
         return {"service": SERVICE_NAME, "attempted": False, "restarted": False, "reason": "systemctl_not_found"}
     try:
+        if ensure_unit_pins_telemetry_db():
+            res_reload = _run_systemctl(["daemon-reload"], timeout=timeout)
+            if res_reload.returncode != 0:
+                err = (res_reload.stderr or res_reload.stdout or "").strip()
+                return {"service": SERVICE_NAME, "attempted": True, "restarted": False, "reason": err or f"exit_{res_reload.returncode}"}
         res = _run_systemctl(["try-restart", SERVICE_NAME], timeout=timeout)
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
         return {"service": SERVICE_NAME, "attempted": True, "restarted": False, "reason": str(exc)}

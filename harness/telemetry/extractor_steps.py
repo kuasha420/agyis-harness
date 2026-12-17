@@ -16,6 +16,11 @@ import re
 import sqlite3
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from harness.telemetry.lineage_repair import (
+    is_parent_timestamp_inverted,
+    propagate_workspace_to_descendants,
+    resolve_parent_workspace_path,
+)
 from harness.telemetry.models import (
     calculate_duration,
     normalize_child_rows,
@@ -224,7 +229,7 @@ def _extract_step_res_meta(
 def _project_transcript_step(s: Dict[str, Any]) -> Dict[str, Any]:
     """Projects a raw JSONL transcript step to bounded fields, discarding multi-MB blobs."""
     raw_idx = s.get("step_index")
-    has_int_idx = isinstance(raw_idx, int)
+    has_int_idx = isinstance(raw_idx, int) and not isinstance(raw_idx, bool)
     raw_step_index = raw_idx if "step_index" in s else 0
     s_type, source, status = s.get("type", "UNKNOWN"), s.get("source", "UNKNOWN"), s.get("status", "DONE")
     created_at_iso = normalize_utc_iso(s.get("created_at"))
@@ -270,8 +275,13 @@ def _project_transcript_step(s: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def read_projected_steps(transcript_path: Path) -> Optional[List[Dict[str, Any]]]:
-    """Reads and projects all JSONL transcript steps sorted by sort_key."""
-    steps: List[Dict[str, Any]] = []
+    """Reads and projects JSONL transcript steps sorted by sort_key.
+
+    Deduplicates append-only rewound integer step_index rows (latest row wins)
+    so rewound turns are never double-counted in token or tool-call aggregates.
+    """
+    by_idx: Dict[int, Dict[str, Any]] = {}
+    unindexed: List[Dict[str, Any]] = []
     try:
         with open(transcript_path, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -279,11 +289,17 @@ def read_projected_steps(transcript_path: Path) -> Optional[List[Dict[str, Any]]
                     try:
                         obj = json.loads(line)
                         if isinstance(obj, dict):
-                            steps.append(_project_transcript_step(obj))
+                            proj = _project_transcript_step(obj)
+                            int_idx = proj["int_idx"]
+                            if int_idx is not None:
+                                by_idx[int_idx] = proj
+                            else:
+                                unindexed.append(proj)
                     except (json.JSONDecodeError, ValueError):
                         continue
     except (FileNotFoundError, OSError):
         return None
+    steps = list(by_idx.values()) + unindexed
     if not steps:
         return None
     steps.sort(key=lambda s: s["sort_key"])
@@ -394,6 +410,14 @@ def extract_tool_call_from_step(
     return row, last_tool_sig, repeated_tool_count, had_error, recent_failed, recent_name, recent_err
 
 
+_AUTHORITATIVE_GEN_TOKEN_KEYS = (
+    "total_input_tokens",
+    "total_cache_read_tokens",
+    "total_output_tokens",
+    "total_thought_tokens",
+)
+
+
 def resolve_session_model_and_tokens(
     model_detected: str,
     model_slug: Optional[str],
@@ -407,7 +431,13 @@ def resolve_session_model_and_tokens(
     step_peak_ctx: int,
     cp_peak_ctx: int,
 ) -> Tuple[str, Optional[str], Optional[str], int, Optional[int], Optional[int], Optional[int], Optional[int], Optional[int]]:
-    """Merges step-level and sibling-DB model/token telemetry."""
+    """Merges step-level and sibling-DB model/token telemetry.
+
+    When sibling gen_metadata contains authoritative token usage, gen_metadata is treated as
+    the authoritative disjoint source: total_output_tokens records visible output tokens ONLY
+    and is disjoint from total_thought_tokens (avoiding max()-inflation from transcript sums
+    that conflate output + thinking).
+    """
     model_slug = model_slug or gen_meta.get("model_slug")
     model_display_name = model_display_name or gen_meta.get("model_display_name")
     if model_detected == "Unknown":
@@ -423,10 +453,17 @@ def resolve_session_model_and_tokens(
         model_display_name = model_detected
 
     resolved_max_ctx = step_max_ctx or gen_meta.get("max_context_tokens") or norm_model.context_window_tokens
-    total_in = max(step_in_tot, gen_meta.get("total_input_tokens") or 0) or None
-    total_cache = max(step_cache_tot, gen_meta.get("total_cache_read_tokens") or 0) or None
-    total_out = max(step_out_tot, gen_meta.get("total_output_tokens") or 0) or None
-    total_thought = max(step_thought_tot, gen_meta.get("total_thought_tokens") or 0) or None
+    has_authoritative_gen = any((gen_meta.get(k) or 0) > 0 for k in _AUTHORITATIVE_GEN_TOKEN_KEYS)
+    if has_authoritative_gen:
+        total_in = int(gen_meta.get("total_input_tokens") or 0)
+        total_cache = int(gen_meta.get("total_cache_read_tokens") or 0)
+        total_out = int(gen_meta.get("total_output_tokens") or 0)
+        total_thought = int(gen_meta.get("total_thought_tokens") or 0)
+    else:
+        total_in = step_in_tot or None
+        total_cache = step_cache_tot or None
+        total_out = step_out_tot or None
+        total_thought = step_thought_tot or None
     effective_step_peak = (
         step_peak_ctx
         if step_peak_ctx > 0
@@ -444,13 +481,18 @@ def is_corrupted_parent(
     session_id: str,
     existing_parent: Optional[str],
     max_hops: int = 16,
+    child_start_time: Optional[str] = None,
 ) -> bool:
-    """Returns True if existing_parent is blank, self-referential, or part of a cycle containing session_id."""
+    """Returns True if existing_parent is blank, self-referential, timestamp-inverted, or cyclic."""
     if existing_parent is None:
         return False
     curr = str(existing_parent).strip()
     if not curr or curr == session_id:
         return True
+    eff_child_ts = child_start_time
+    if eff_child_ts is None:
+        c_row = cur.execute("SELECT start_time FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+        eff_child_ts = c_row[0] if c_row else None
     seen: set[str] = set()
     for _ in range(max_hops):
         if curr == session_id:
@@ -459,15 +501,103 @@ def is_corrupted_parent(
             return False
         seen.add(curr)  # agyis: no-mutant equivalent cycle short-circuit (returns False at max_hops anyway)
         row = cur.execute(
-            "SELECT parent_conversation_id FROM sessions WHERE session_id = ?",
+            "SELECT parent_conversation_id, start_time FROM sessions WHERE session_id = ?",
             (curr,),
         ).fetchone()
-        if not row or not row[0]:
+        if not row:
+            return False
+        if eff_child_ts and row[1] and is_parent_timestamp_inverted(eff_child_ts, row[1]):
+            return True
+        if not row[0]:
             return False
         curr = str(row[0]).strip()
         if not curr:
             return False
     return False
+
+
+def resolve_incoming_parent_edge(
+    cur: sqlite3.Cursor,
+    session_id: str,
+    raw_inc_parent: Any,
+    child_start_time: Optional[str] = None,
+) -> Optional[str]:
+    """Validates incoming parent_conversation_id against self-ref, cycles, and inverted pointers.
+
+    If a reverse 2-cycle collision occurs where existing parent row is strictly older than
+    child_start_time, clears the inverted reverse edge on the parent so the valid edge wins.
+    """
+    inc_parent = str(raw_inc_parent).strip() if raw_inc_parent is not None and str(raw_inc_parent).strip() else None
+    if inc_parent is None or inc_parent == session_id:
+        return None
+    if not is_corrupted_parent(cur, session_id, inc_parent, child_start_time=child_start_time):
+        return inc_parent
+    p_row = cur.execute(
+        "SELECT parent_conversation_id, start_time FROM sessions WHERE session_id = ?",
+        (inc_parent,),
+    ).fetchone()
+    if (
+        p_row
+        and str(p_row[0] or "").strip() == session_id
+        and child_start_time
+        and p_row[1]
+        and is_parent_timestamp_inverted(p_row[1], child_start_time)
+        and not is_parent_timestamp_inverted(child_start_time, p_row[1])
+    ):
+        cur.execute(
+            "UPDATE sessions SET parent_conversation_id = NULL, is_subagent = 0, "
+            "nesting_depth = 0, local_dirty = 1 WHERE session_id = ?",
+            (inc_parent,),
+        )
+        return inc_parent
+    return None
+
+
+def _compute_richer_token_change(
+    allow_overwrite: bool,
+    pairs: Tuple[Tuple[Any, Any], ...],
+    ex_pk: Any,
+    inc_pk: Any,
+) -> bool:
+    for ex_v, inc_v in pairs:
+        if inc_v is None:
+            continue
+        if allow_overwrite:
+            if inc_v != ex_v:
+                return True
+        elif ex_v is None or inc_v > ex_v:
+            return True
+    return inc_pk is not None and (ex_pk is None or inc_pk > ex_pk)
+
+
+def _resolve_richer_lineage_update(
+    cur: sqlite3.Cursor,
+    s_id: str,
+    s_row: Dict[str, Any],
+    ex_parent: Optional[str],
+    ex_sub: Any,
+    ex_depth: Any,
+    eff_start: Optional[str],
+) -> Tuple[Optional[str], int, int, bool]:
+    raw_inc_parent = s_row.get("parent_conversation_id")
+    inc_parent = resolve_incoming_parent_edge(cur, s_id, raw_inc_parent, child_start_time=eff_start)
+    rejected = bool(raw_inc_parent is not None and str(raw_inc_parent).strip() and inc_parent is None)
+    inc_sub = 0 if rejected else int(s_row.get("is_subagent") or 0)
+    inc_depth = 0 if rejected else int(s_row.get("nesting_depth") or 0)
+    locally_invalid = ex_parent is not None and str(ex_parent).strip() in ("", s_id)
+    parent_corrupted = locally_invalid or is_corrupted_parent(cur, s_id, ex_parent, child_start_time=eff_start)
+    can_repair = locally_invalid or (
+        parent_corrupted and inc_parent is not None and not is_corrupted_parent(cur, s_id, inc_parent, child_start_time=eff_start)
+    )
+    if can_repair:
+        next_parent, next_sub, next_depth = inc_parent, inc_sub, inc_depth
+        changed = (ex_parent != next_parent) or (int(ex_sub or 0) != next_sub) or (int(ex_depth or 0) != next_depth)
+        return next_parent, next_sub, next_depth, changed
+    next_parent = ex_parent if ex_parent is not None else inc_parent
+    next_sub = max(int(ex_sub or 0), inc_sub)
+    next_depth = max(int(ex_depth or 0), inc_depth)
+    changed = (ex_parent is None and inc_parent is not None) or (inc_sub > int(ex_sub or 0)) or (inc_depth > int(ex_depth or 0))
+    return next_parent, next_sub, next_depth, changed
 
 
 def update_richer_existing_metadata(
@@ -477,7 +607,12 @@ def update_richer_existing_metadata(
     s_row: Dict[str, Any],
     commit: bool,
 ) -> None:
-    """Enriches missing/superior metadata when an incoming source has lower rank than existing."""
+    """Enriches missing/superior metadata when an incoming source has lower rank than existing.
+
+    Authoritative gen_metadata token sources (e.g. sqlite_db) may overwrite inflated
+    total_output_tokens downward (since total_output_tokens is visible output ONLY, disjoint
+    from total_thought_tokens), while never clobbering existing counts with None.
+    """
     inc_model = s_row.get("model")
     if inc_model in (None, "", "Unknown", "Gemini 3.5/Flash/Pro (Default)"):
         inc_model = None
@@ -485,57 +620,43 @@ def update_richer_existing_metadata(
         "SELECT origin_machine, client_surface, model, model_slug, model_display_name, "
         "max_context_tokens, total_input_tokens, total_cache_read_tokens, "
         "total_output_tokens, total_thought_tokens, peak_context_tokens, "
-        "parent_conversation_id, is_subagent, nesting_depth "
+        "parent_conversation_id, is_subagent, nesting_depth, workspace_path, start_time "
         "FROM sessions WHERE session_id = ?",
         (s_id,),
     )
-    ex_m, ex_s, ex_mod, ex_sl, ex_dn, ex_mc, ex_in, ex_ca, ex_ou, ex_th, ex_pk, ex_parent, ex_sub, ex_depth = cur.fetchone()
-    raw_inc_parent = s_row.get("parent_conversation_id")
-    inc_parent = str(raw_inc_parent).strip() if raw_inc_parent is not None and str(raw_inc_parent).strip() else None
-    if inc_parent == s_id:
-        inc_parent = None
-    inc_sub = int(s_row.get("is_subagent") or 0)
-    inc_depth = int(s_row.get("nesting_depth") or 0)
-    locally_invalid = ex_parent is not None and str(ex_parent).strip() in ("", s_id)
-    parent_corrupted = locally_invalid or is_corrupted_parent(cur, s_id, ex_parent)
-    can_repair_parent = locally_invalid or (
-        parent_corrupted and inc_parent is not None and not is_corrupted_parent(cur, s_id, inc_parent)
+    (
+        ex_m, ex_s, ex_mod, ex_sl, ex_dn, ex_mc, ex_in, ex_ca,
+        ex_ou, ex_th, ex_pk, ex_parent, ex_sub, ex_depth, ex_ws, ex_st,
+    ) = cur.fetchone()
+    eff_start = s_row.get("start_time") or ex_st
+    next_parent, next_sub, next_depth, lineage_changed = _resolve_richer_lineage_update(
+        cur, s_id, s_row, ex_parent, ex_sub, ex_depth, eff_start
     )
-    if can_repair_parent:
-        next_parent = inc_parent
-        next_sub = inc_sub
-        next_depth = inc_depth
-        lineage_changed = (
-            (ex_parent != next_parent)
-            or (int(ex_sub or 0) != next_sub)
-            or (int(ex_depth or 0) != next_depth)
-        )
-    else:
-        next_parent = ex_parent if ex_parent is not None else inc_parent
-        next_sub = max(int(ex_sub or 0), inc_sub)
-        next_depth = max(int(ex_depth or 0), inc_depth)
-        lineage_changed = (
-            (ex_parent is None and inc_parent is not None)
-            or (inc_sub > int(ex_sub or 0))
-            or (inc_depth > int(ex_depth or 0))
-        )
+
+    ex_ws_clean = str(ex_ws or "").strip() or None
+    inc_ws_clean = str(s_row.get("workspace_path") or "").strip() or None
+    next_ws = ex_ws_clean or inc_ws_clean or resolve_parent_workspace_path(cur, next_parent, child_id=s_id)
+    allow_overwrite = (
+        s_row.get("source_kind") == "sqlite_db"
+        or (s_row.get("source_kind") is None and str(s_row.get("transcript_path") or "").lower().endswith(".db"))
+    )
+    token_pairs = (
+        (ex_in, s_row.get("total_input_tokens")),
+        (ex_ca, s_row.get("total_cache_read_tokens")),
+        (ex_ou, s_row.get("total_output_tokens")),
+        (ex_th, s_row.get("total_thought_tokens")),
+    )
     meta_changed = (
-        (ex_m is None and s_row.get("origin_machine") is not None)
-        or (ex_s is None and s_row.get("client_surface") is not None)
+        any(ex_v is None and inc_v is not None for ex_v, inc_v in (
+            (ex_m, s_row.get("origin_machine")), (ex_s, s_row.get("client_surface")),
+            (ex_sl, s_row.get("model_slug")), (ex_dn, s_row.get("model_display_name")),
+            (ex_mc, s_row.get("max_context_tokens")), (ex_ws_clean, next_ws),
+        ))
         or (ex_mod in (None, "", "Unknown", "Gemini 3.5/Flash/Pro (Default)") and inc_model is not None)
-        or (ex_sl is None and s_row.get("model_slug") is not None)
-        or (ex_dn is None and s_row.get("model_display_name") is not None)
-        or (ex_mc is None and s_row.get("max_context_tokens") is not None)
         or lineage_changed
-        or any(
-            inc_v is not None and (ex_v is None or inc_v > ex_v)
-            for ex_v, inc_v in (
-                (ex_in, s_row.get("total_input_tokens")), (ex_ca, s_row.get("total_cache_read_tokens")),
-                (ex_ou, s_row.get("total_output_tokens")), (ex_th, s_row.get("total_thought_tokens")),
-                (ex_pk, s_row.get("peak_context_tokens")),
-            )
-        )
+        or _compute_richer_token_change(allow_overwrite, token_pairs, ex_pk, s_row.get("peak_context_tokens"))
     )
+    ov_flag = 1 if allow_overwrite else 0
     cur.execute(
         """
         UPDATE sessions
@@ -548,20 +669,21 @@ def update_richer_existing_metadata(
             model_slug = COALESCE(model_slug, ?),
             model_display_name = COALESCE(model_display_name, ?),
             max_context_tokens = COALESCE(max_context_tokens, ?),
+            workspace_path = COALESCE(NULLIF(TRIM(workspace_path), ''), ?),
             parent_conversation_id = ?,
             is_subagent = ?,
             nesting_depth = ?,
             total_input_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_input_tokens IS NULL OR ? > total_input_tokens)
+                WHEN ? IS NOT NULL AND (total_input_tokens IS NULL OR ? = 1 OR ? > total_input_tokens)
                 THEN ? ELSE total_input_tokens END,
             total_cache_read_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_cache_read_tokens IS NULL OR ? > total_cache_read_tokens)
+                WHEN ? IS NOT NULL AND (total_cache_read_tokens IS NULL OR ? = 1 OR ? > total_cache_read_tokens)
                 THEN ? ELSE total_cache_read_tokens END,
             total_output_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_output_tokens IS NULL OR ? > total_output_tokens)
+                WHEN ? IS NOT NULL AND (total_output_tokens IS NULL OR ? = 1 OR ? > total_output_tokens)
                 THEN ? ELSE total_output_tokens END,
             total_thought_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_thought_tokens IS NULL OR ? > total_thought_tokens)
+                WHEN ? IS NOT NULL AND (total_thought_tokens IS NULL OR ? = 1 OR ? > total_thought_tokens)
                 THEN ? ELSE total_thought_tokens END,
             peak_context_tokens = CASE
                 WHEN ? IS NOT NULL AND (peak_context_tokens IS NULL OR ? > peak_context_tokens)
@@ -576,18 +698,21 @@ def update_richer_existing_metadata(
             s_row.get("model_slug"),
             s_row.get("model_display_name"),
             s_row.get("max_context_tokens"),
+            next_ws,
             next_parent,
             next_sub,
             next_depth,
-            s_row.get("total_input_tokens"), s_row.get("total_input_tokens"), s_row.get("total_input_tokens"),
-            s_row.get("total_cache_read_tokens"), s_row.get("total_cache_read_tokens"), s_row.get("total_cache_read_tokens"),
-            s_row.get("total_output_tokens"), s_row.get("total_output_tokens"), s_row.get("total_output_tokens"),
-            s_row.get("total_thought_tokens"), s_row.get("total_thought_tokens"), s_row.get("total_thought_tokens"),
+            s_row.get("total_input_tokens"), ov_flag, s_row.get("total_input_tokens"), s_row.get("total_input_tokens"),
+            s_row.get("total_cache_read_tokens"), ov_flag, s_row.get("total_cache_read_tokens"), s_row.get("total_cache_read_tokens"),
+            s_row.get("total_output_tokens"), ov_flag, s_row.get("total_output_tokens"), s_row.get("total_output_tokens"),
+            s_row.get("total_thought_tokens"), ov_flag, s_row.get("total_thought_tokens"), s_row.get("total_thought_tokens"),
             s_row.get("peak_context_tokens"), s_row.get("peak_context_tokens"), s_row.get("peak_context_tokens"),
             1 if meta_changed else None,
             s_id,
         ),
     )
+    if next_ws and ex_ws_clean is None:
+        propagate_workspace_to_descendants(cur, s_id, next_ws)
     if commit:
         conn.commit()
 

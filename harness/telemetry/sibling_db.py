@@ -76,13 +76,96 @@ def parse_json_gen_row(raw_str: str) -> Dict[str, Any]:
     }
 
 
+_STREAM_BATCH_SIZE = 256
+
+
+def _accumulate_gen_row(raw: Any, acc: Dict[str, Any]) -> None:
+    """Accumulates one gen_metadata row (protobuf or JSON) into bounded totals."""
+    if not raw:
+        return
+    if isinstance(raw, (bytes, bytearray)):
+        gm = extract_usage_from_protobuf(bytes(raw))
+        acc["tot_in"] += gm.input_tokens
+        acc["tot_cache"] += gm.cache_read_tokens
+        acc["tot_out"] += gm.output_tokens
+        acc["tot_thought"] += gm.thought_tokens
+        acc["max_ctx"] = max(acc["max_ctx"], gm.max_context_tokens)
+        acc["peak_ctx"] = max(acc["peak_ctx"], gm.total_prompt_tokens or gm.estimated_tokens)
+        acc["slug"] = acc["slug"] or gm.model_slug
+        acc["disp"] = acc["disp"] or gm.model_display_name
+    elif isinstance(raw, str):
+        parsed = parse_json_gen_row(raw)
+        if parsed:
+            acc["tot_in"] += parsed["in"]
+            acc["tot_cache"] += parsed["cache"]
+            acc["tot_out"] += parsed["out"]
+            acc["tot_thought"] += parsed["thought"]
+            acc["max_ctx"] = max(acc["max_ctx"], parsed["mct"])
+            acc["peak_ctx"] = max(acc["peak_ctx"], (parsed["in"] + parsed["cache"]) or parsed["est"])
+            acc["slug"] = acc["slug"] or parsed["slug"]
+            acc["disp"] = acc["disp"] or parsed["disp"]
+
+
+def _stream_gen_metadata(cur: sqlite3.Cursor, order_col: str, acc: Dict[str, Any]) -> None:
+    """Streams all gen_metadata rows newest-first in bounded batches via fetchmany."""
+    cur.execute(f"SELECT data FROM gen_metadata ORDER BY {order_col} DESC")
+    while True:
+        batch = cur.fetchmany(_STREAM_BATCH_SIZE)
+        if not batch:
+            break
+        for (raw,) in batch:
+            _accumulate_gen_row(raw, acc)
+
+
+def _stream_step_metadata(cur: sqlite3.Cursor, order_col: str, acc: Dict[str, Any]) -> None:
+    """Streams steps.metadata newest-first in bounded batches when gen_metadata lacks tokens/model."""
+    need_tokens = not any((acc["tot_in"], acc["tot_cache"], acc["tot_out"], acc["tot_thought"]))
+    if not need_tokens and (acc["slug"] or acc["disp"]):
+        return
+    cur.execute(f"SELECT metadata FROM steps WHERE metadata IS NOT NULL ORDER BY {order_col} DESC")
+    s_in = s_cache = s_out = s_thought = 0
+    while True:
+        batch = cur.fetchmany(_STREAM_BATCH_SIZE)
+        if not batch:
+            break
+        for (raw,) in batch:
+            if not isinstance(raw, (bytes, bytearray)):
+                continue
+            sm = extract_usage_from_protobuf(bytes(raw))
+            if need_tokens:
+                s_in += sm.input_tokens
+                s_cache += sm.cache_read_tokens
+                s_out += sm.output_tokens
+                s_thought += sm.thought_tokens
+                acc["max_ctx"] = max(acc["max_ctx"], sm.max_context_tokens)
+                acc["peak_ctx"] = max(acc["peak_ctx"], sm.total_prompt_tokens or sm.estimated_tokens)
+            acc["slug"] = acc["slug"] or sm.model_slug
+            acc["disp"] = acc["disp"] or sm.model_display_name
+            if not need_tokens and acc["slug"] and acc["disp"]:
+                return
+    if need_tokens and any((s_in, s_cache, s_out, s_thought)):
+        acc["tot_in"] = s_in
+        acc["tot_cache"] = s_cache
+        acc["tot_out"] = s_out
+        acc["tot_thought"] = s_thought
+
+
 def read_sibling_gen_metadata(db_path: Optional[Path]) -> Dict[str, Any]:
-    """Reads token totals, max_context_tokens, and model names from sibling conversation DB."""
+    """Reads token totals, max_context_tokens, and model names from sibling conversation DB.
+
+    Streams all `gen_metadata` and `steps` rows in bounded `fetchmany` batches ordered newest-first
+    so sessions exceeding 500/1000 rows are summed completely without unbounded memory growth,
+    while preserving newest-first `model_slug`/`model_display_name` preference.
+    `total_output_tokens` reflects visible output tokens ONLY and is strictly disjoint from
+    `total_thought_tokens`.
+    """
     if db_path is None or not db_path.is_file():
         return {}
     conn: Optional[sqlite3.Connection] = None
-    gen_rows = []
-    step_meta_rows = []
+    acc: Dict[str, Any] = {
+        "tot_in": 0, "tot_cache": 0, "tot_out": 0, "tot_thought": 0,
+        "max_ctx": 0, "peak_ctx": 0, "slug": "", "disp": "",
+    }
     try:
         from harness.utils.sqlite import open_readonly_sqlite
 
@@ -96,16 +179,15 @@ def read_sibling_gen_metadata(db_path: Optional[Path]) -> Dict[str, Any]:
             cols = {r[1] for r in cur.fetchall()}
             if "data" in cols:
                 order_col = "idx" if "idx" in cols else "rowid"
-                cur.execute(f"SELECT data FROM gen_metadata ORDER BY {order_col} DESC LIMIT 500")
-                gen_rows = cur.fetchall()
+                _stream_gen_metadata(cur, order_col, acc)
 
-        if "steps" in tables:
+        has_usage = any((acc["tot_in"], acc["tot_cache"], acc["tot_out"], acc["tot_thought"]))
+        if "steps" in tables and (not has_usage or (not acc["slug"] and not acc["disp"])):
             cur.execute("PRAGMA table_info(steps)")
             s_cols = {r[1] for r in cur.fetchall()}
             if "metadata" in s_cols:
                 order_col = "idx" if "idx" in s_cols else "rowid"
-                cur.execute(f"SELECT metadata FROM steps WHERE metadata IS NOT NULL ORDER BY {order_col} DESC LIMIT 1000")
-                step_meta_rows = cur.fetchall()
+                _stream_step_metadata(cur, order_col, acc)
     except (sqlite3.Error, OSError):
         return {}
     finally:
@@ -115,60 +197,16 @@ def read_sibling_gen_metadata(db_path: Optional[Path]) -> Dict[str, Any]:
             except sqlite3.Error:
                 pass
 
-    tot_in = tot_cache = tot_out = tot_thought = max_ctx = peak_ctx = 0
-    slug = disp = ""
-    for (raw,) in gen_rows:
-        if not raw:
-            continue
-        if isinstance(raw, (bytes, bytearray)):
-            gm = extract_usage_from_protobuf(bytes(raw))
-            tot_in += gm.input_tokens
-            tot_cache += gm.cache_read_tokens
-            tot_out += gm.output_tokens
-            tot_thought += gm.thought_tokens
-            max_ctx = max(max_ctx, gm.max_context_tokens)
-            peak_ctx = max(peak_ctx, gm.total_prompt_tokens or gm.estimated_tokens)
-            slug = slug or gm.model_slug
-            disp = disp or gm.model_display_name
-        elif isinstance(raw, str):
-            parsed = parse_json_gen_row(raw)
-            if parsed:
-                tot_in += parsed["in"]
-                tot_cache += parsed["cache"]
-                tot_out += parsed["out"]
-                tot_thought += parsed["thought"]
-                max_ctx = max(max_ctx, parsed["mct"])
-                peak_ctx = max(peak_ctx, (parsed["in"] + parsed["cache"]) or parsed["est"])
-                slug = slug or parsed["slug"]
-                disp = disp or parsed["disp"]
-
-    if (tot_in == 0 and tot_cache == 0) or (not slug and not disp):
-        s_in = s_cache = s_out = s_thought = 0
-        for (raw,) in step_meta_rows:
-            if not isinstance(raw, (bytes, bytearray)):
-                continue
-            sm = extract_usage_from_protobuf(bytes(raw))
-            if tot_in == 0 and tot_cache == 0:
-                s_in += sm.input_tokens
-                s_cache += sm.cache_read_tokens
-                s_out += sm.output_tokens
-                s_thought += sm.thought_tokens
-                max_ctx = max(max_ctx, sm.max_context_tokens)
-                peak_ctx = max(peak_ctx, sm.total_prompt_tokens or sm.estimated_tokens)
-            slug = slug or sm.model_slug
-            disp = disp or sm.model_display_name
-        if tot_in == 0 and tot_cache == 0 and (s_in > 0 or s_cache > 0 or s_out > 0):
-            tot_in, tot_cache, tot_out, tot_thought = s_in, s_cache, s_out, s_thought
-
+    has_usage = any((acc["tot_in"], acc["tot_cache"], acc["tot_out"], acc["tot_thought"]))
     return {
-        "model_slug": slug or None,
-        "model_display_name": disp or None,
-        "max_context_tokens": max_ctx or None,
-        "total_input_tokens": tot_in if tot_in > 0 else None,
-        "total_cache_read_tokens": tot_cache if tot_cache > 0 else None,
-        "total_output_tokens": tot_out if tot_out > 0 else None,
-        "total_thought_tokens": tot_thought if tot_thought > 0 else None,
-        "peak_context_tokens": peak_ctx if peak_ctx > 0 else None,
+        "model_slug": acc["slug"] or None,
+        "model_display_name": acc["disp"] or None,
+        "max_context_tokens": acc["max_ctx"] or None,
+        "total_input_tokens": acc["tot_in"] if has_usage else None,
+        "total_cache_read_tokens": acc["tot_cache"] if has_usage else None,
+        "total_output_tokens": acc["tot_out"] if has_usage else None,
+        "total_thought_tokens": acc["tot_thought"] if has_usage else None,
+        "peak_context_tokens": acc["peak_ctx"] if acc["peak_ctx"] > 0 else None,
     }
 
 

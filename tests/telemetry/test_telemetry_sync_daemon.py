@@ -562,6 +562,57 @@ class TestWatchAndSync(unittest.TestCase):
         self.assertEqual(res["total_sessions_harvested"], 1)
         mock_gc.assert_called()
 
+    def test_p2_rt_3_batch_ignored_empty_flush_and_oserror_logging(self):
+        """P2-RT-3: harvest_local_transcripts flushes .ignored_empty_transcripts in one batch and logs OSError."""
+        from harness.telemetry import db as telem_db
+        from harness.utils.state import atomic_write_json
+
+        brain_dir = Path(self.tmpdir.name) / "brain_empty_batch"
+        for idx in range(5):
+            t_dir = brain_dir / f"empty-sess-{idx}" / ".system_generated" / "logs"
+            t_dir.mkdir(parents=True, exist_ok=True)
+            (t_dir / "transcript.jsonl").write_text("not-json-at-all\n", encoding="utf-8")
+
+        cache = {}
+        with patch("harness.telemetry.db.atomic_write_json", wraps=atomic_write_json) as mock_write:
+            stored = sync.harvest_local_transcripts(self.db_path, cache, brain_dir=brain_dir)
+        self.assertEqual(stored, 0)
+        self.assertEqual(mock_write.call_count, 1)
+        loaded = telem_db.load_ignored_empty_transcripts(self.db_path)
+        self.assertEqual(len(loaded), 5)
+
+        with patch("harness.telemetry.db.atomic_write_json", side_effect=OSError("disk full")), \
+             self.assertLogs("harness.telemetry.db", level="WARNING") as cm:
+            ok = telem_db.record_ignored_empty_transcripts_batch(
+                self.db_path, updates={"/tmp/extra.jsonl": (1.0, 10)}
+            )
+        self.assertFalse(ok)
+        self.assertTrue(any("disk full" in line for line in cm.output))
+
+    def test_p2_rt_4_config_parse_error_surfaced_not_silenced(self):
+        """P2-RT-4: Malformed config.json surfaces parse errors in stderr, errors list, and sync status."""
+        cfg_dir = Path(self.tmpdir.name) / "bad_cfg"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "config.json").write_text("{bad-json", encoding="utf-8")
+
+        err_buf = io.StringIO()
+        with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(cfg_dir)}, clear=False), \
+             contextlib.redirect_stderr(err_buf):
+            res = sync.watch_and_sync(
+                interval_sec=0.001,
+                db_path=self.db_path,
+                run_once=True,
+                brain_dir=Path(self.tmpdir.name) / "missing_brain",
+                state_dir=self.state_dir,
+            )
+
+        self.assertGreaterEqual(res["consecutive_failures"], 1)
+        self.assertTrue(any("Config parse error" in e for e in res["errors"]))
+        self.assertIn("Config parse error", err_buf.getvalue())
+        health = sync.read_sync_status(state_dir=self.state_dir)
+        self.assertIn("Config parse error", health.get("last_error") or "")
+        self.assertIn(health.get("status"), ("error", "degraded"))
+
 
 class TestSystemdServiceGenerator(unittest.TestCase):
     """Verifies systemd unit definition generator (Issue #1)."""
