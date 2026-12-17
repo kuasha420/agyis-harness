@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>Pilot's Seat &amp; Cockpit Director | Agyis Harness 2.0.0-rc4</title>
-  <meta name="description" content="Stay in the pilot's seat with Agyis Cockpit Director: Zero-Code-Thrash dispatch, 12 canonical routes (A to L), 6-stage quality ladder, 9 built-in role-pinned playbooks, scaled 80/160/320 context runway, and 34 modular skills.">
-  <meta property="og:title" content="Pilot's Seat &amp; Cockpit Director | Agyis Harness 2.0.0-rc4">
-  <meta property="og:description" content="Air Traffic Control for agent fleets: Cockpit Director, 12 canonical routes, 6-stage quality ladder, 9 role-pinned built-in playbooks, Agyis Codex, and 34 modular skills.">
+  <title>Pilot's Seat | Agyis Harness 2.0.0-rc4</title>
+  <meta name="description" content="Stay in the pilot's seat with Agyis Cockpit Director: 9 built-in roles, 12 deterministic routes, a 6-stage pipeline, interactive context runway, and 34 modular skills.">
+  <meta property="og:title" content="Pilot's Seat | Agyis Harness 2.0.0-rc4">
+  <meta property="og:description" content="9 built-in roles. 12 deterministic routes. Zero custom agent drift.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/cognitive/">
   <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Pilot's Seat &amp; Cockpit Director | Agyis Harness 2.0.0-rc4">
-  <meta name="twitter:description" content="Cockpit Director routing, 9 role-pinned built-in playbooks (0 custom agents), 12 canonical routes, and 34 modular skills.">
+  <meta name="twitter:title" content="Pilot's Seat | Agyis Harness 2.0.0-rc4">
+  <meta name="twitter:description" content="9 built-in roles. 12 deterministic routes. Zero custom agent drift.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f2f5fb" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#070c17" media="(prefers-color-scheme: dark)">
@@ -31,7 +31,7 @@
   <script type="module" src="../app.js"></script>
   <script type="module" src="./cognitive.js"></script>
 </head>
-<body id="top" data-route="cognitive" data-data-root="../data/">
+<body id="top" data-route="cognitive" data-data-root="../data">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
@@ -67,310 +67,300 @@
   </header>
 
   <main>
-    <section class="page-hero" aria-labelledby="main-content">
-      <div class="container">
-        <div class="subpage-masthead-grid">
-          <div>
-            <h1 id="main-content" tabindex="-1">Stay in the pilot's seat</h1>
-            <p>The Agyis Cockpit Director turns your root conversation into Air Traffic Control for agent fleets. Zero-Code-Thrash dispatch keeps architecture, product taste, and risk calls in your hands while specialist execution flows through 12 canonical routes (A to L), a 6-stage quality ladder, and 9 built-in role-pinned playbooks (0 custom <code>.md</code> agents).</p>
-            <div class="kpi-strip" aria-label="Cockpit architecture summary">
-              <div class="kpi-card">
-                <span class="kpi-value" id="cog-kpi-roles">9</span>
-                <span class="kpi-label">Role playbooks (0 custom .md)</span>
-              </div>
-              <div class="kpi-card">
-                <span class="kpi-value">12</span>
-                <span class="kpi-label">Canonical routes (A to L)</span>
-              </div>
-              <div class="kpi-card">
-                <span class="kpi-value">6</span>
-                <span class="kpi-label">Quality ladder stages</span>
-              </div>
-              <div class="kpi-card">
-                <span class="kpi-value" id="cog-kpi-skills">34</span>
-                <span class="kpi-label">Modular workspace skills</span>
-              </div>
-            </div>
-          </div>
+    <section class="subpage-banner depth-stage depth-stage--banner" aria-labelledby="main-content">
+      <picture class="depth-layer depth-layer--scene">
+        <source srcset="../assets/art/art-cockpit-director.webp" type="image/webp">
+        <img src="../assets/art/art-cockpit-director.jpg" alt="Dark glass control tower deck overlooking cobalt and cyan optical flight corridors" width="1344" height="756" fetchpriority="high">
+      </picture>
+      <img class="depth-layer depth-layer--mid" src="../assets/art/art-cockpit-mid.svg" alt="" aria-hidden="true" width="3840" height="2160">
+      <div class="depth-scrim" aria-hidden="true"></div>
+      <div class="subpage-banner-inner container depth-content">
+        <h1 id="main-content" tabindex="-1">Stay in the pilot's seat</h1>
+        <p>9 built-in roles. 12 deterministic routes. Zero custom agent drift.</p>
+      </div>
+      <img class="depth-layer depth-layer--near" src="../assets/art/art-cockpit-near.svg" alt="" aria-hidden="true" width="3840" height="2160">
+    </section>
 
-          <figure class="parallax-frame parallax-stage">
-            <picture class="parallax-layer">
-              <source srcset="../assets/art/art-cockpit-director.webp" type="image/webp">
-              <img src="../assets/art/art-cockpit-director.jpg" alt="Architectural dark glass control tower deck overlooking cobalt and cyan optical flight corridors and hexagonal verification gates" width="1344" height="756" fetchpriority="high">
-            </picture>
-          </figure>
+    <div class="container">
+      <div class="metric-hairline" aria-label="Cockpit architecture summary">
+        <div class="metric-cell">
+          <span class="metric-figure tabular-num" id="cog-kpi-roles" data-metric="roles_count">9</span>
+          <span class="metric-label">Built-in roles</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-figure tabular-num">12</span>
+          <span class="metric-label">Canonical routes</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-figure tabular-num">6</span>
+          <span class="metric-label">Pipeline stages</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-figure tabular-num" id="cog-kpi-skills" data-metric="skills_count">34</span>
+          <span class="metric-label">Modular skills</span>
         </div>
       </div>
-    </section>
+    </div>
 
     <nav class="subnav" aria-label="Pilot's Seat sections">
       <div class="container subnav-inner">
         <ul class="subnav-links">
-          <li><a href="#router">Cockpit &amp; 12 routes</a></li>
-          <li><a href="#personas">9 role playbooks</a></li>
-          <li><a href="#codex">Agyis Codex</a></li>
-          <li><a href="#runway">Runway &amp; continuity</a></li>
-          <li><a href="#skills">34 skills catalog</a></li>
+          <li><a href="#router">Router</a></li>
+          <li><a href="#personas">Roles</a></li>
+          <li><a href="#codex">Codex</a></li>
+          <li><a href="#runway">Runway</a></li>
+          <li><a href="#skills">Skills</a></li>
         </ul>
       </div>
     </nav>
 
     <section id="router" class="cog-band" aria-labelledby="router-heading">
-      <div class="container">
-        <div class="section-header">
-          <h2 id="router-heading">Cockpit Director, 6-stage ladder, and 12-workflow router</h2>
-          <p>A Zero-Code-Thrash Coordinator never mixes product code editing into the orchestration loop. Every task routes deterministically through <code>harness/subagents/routing.py</code> (Protocol <code>2026.1</code>) across the 6-stage quality ladder: Planner, Builder, Reviewer, Custodian, Auditor, and Archival.</p>
+      <div class="container stack-md">
+        <div class="section-header reveal-up" style="--stagger: 0">
+          <h2 id="router-heading">Route every task without code thrash</h2>
+          <p>Your root thread directs architecture and risk while specialists execute across six gated stages.</p>
         </div>
 
-        <div class="card-grid-2">
-          <div class="inspector-panel">
-            <h3>Four execution modes with Antigravity v2.40.0 parity</h3>
-            <ul class="inspector-list">
-              <li><strong><code>LADDER</code>:</strong> Sequential specialist quality gates enforcing Planner, Builder, independent Reviewer, Custodian commit gate, Auditor verification, and Archival.</li>
-              <li><strong><code>PARALLEL_FANOUT</code>:</strong> Coordinator-led parallel research and diagnostic tracks running in isolated contexts without cross-contamination.</li>
-              <li><strong><code>TEAMWORK_DAG</code>:</strong> Native <code>/swarm</code>, <code>run_workflow</code> (with <code>a.conversation_id</code> handles), and <code>/teamwork</code> task graphs across isolated worktrees; model changes use <code>swarm{action:"model"}</code> without killing workers.</li>
-              <li><strong><code>BOOST_TOURNAMENT</code>:</strong> Native <code>/boost</code> multi-perspective competition pairing deep coding passes with high-reliability reviewers.</li>
-            </ul>
+        <div class="stack-sm reveal-up" style="--stagger: 1">
+          <div class="control-bar">
+            <div id="mode-segmented" class="segmented" role="radiogroup" aria-label="Execution modes">
+              <span class="segmented-indicator" aria-hidden="true"></span>
+              <button type="button" class="segmented-opt is-active" role="radio" aria-checked="true" data-mode="LADDER">Ladder</button>
+              <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-mode="PARALLEL_FANOUT">Parallel</button>
+              <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-mode="TEAMWORK_DAG">Teamwork DAG</button>
+              <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-mode="BOOST_TOURNAMENT">Boost</button>
+            </div>
+            <p id="mode-summary" class="methodology-note" aria-live="polite">Sequential specialist gates separate authoring from independent review and audit.</p>
           </div>
-          <div class="inspector-panel">
-            <h3>Stage transition dispatch contract</h3>
-            <p>Every stage handoff validates against <code>psl_stage_transition_payload.json</code> (Protocol <code>2026.1</code>) enforcing explicit keys for <code>diff_summary</code>, <code>verification</code>, <code>artifacts</code>, and <code>defect_ledger</code>.</p>
-            <pre class="code-panel"><code>agyis cockpit status
-agyis cockpit route A
-agyis cockpit verify --allow-dirty</code></pre>
+          <div id="mode-diagram-stage" class="mode-diagram" data-mode="LADDER" aria-label="Execution mode flow"></div>
+        </div>
+
+        <div class="stack-sm section-block-gap reveal-up" style="--stagger: 2">
+          <div class="control-bar">
+            <div id="route-selector-strip" class="segmented segmented--compact" role="group" aria-label="Workflow routes A to L">
+              <span class="segmented-indicator" aria-hidden="true"></span>
+            </div>
+            <div class="flex-row-between">
+              <label class="control-field" for="route-search-input">
+                <span class="sr-only">Filter routes</span>
+                <input type="search" id="route-search-input" placeholder="Filter A to L or alias">
+              </label>
+              <label class="control-field" for="route-mode-select">
+                <span class="sr-only">Filter routes by mode</span>
+                <select id="route-mode-select">
+                  <option value="all">All modes</option>
+                  <option value="LADDER">Ladder</option>
+                  <option value="PARALLEL_FANOUT">Parallel</option>
+                </select>
+              </label>
+            </div>
           </div>
+
+          <article id="route-detail-panel" class="inspector-panel stack-md" aria-live="polite"></article>
         </div>
 
-        <div class="control-bar section-block-gap">
-          <label class="control-field" for="route-search-input">
-            <span>Filter route</span>
-            <input type="search" id="route-search-input" placeholder="Letter, alias, or title (e.g. rca, victory)">
-          </label>
-          <label class="control-field" for="route-mode-select">
-            <span>Mode</span>
-            <select id="route-mode-select">
-              <option value="all">All 12 routes</option>
-              <option value="LADDER">LADDER (11)</option>
-              <option value="PARALLEL_FANOUT">PARALLEL_FANOUT (1)</option>
-            </select>
-          </label>
-        </div>
+        <details class="drawer-details reveal-up" style="--stagger: 3">
+          <summary>Inspect JSON schema and full table</summary>
+          <div class="drawer-body stack-md">
+            <div class="stack-sm">
+              <div class="flex-row-between">
+                <span class="mono-status" id="route-json-label">Stage handoff payload</span>
+                <button type="button" id="route-json-copy" class="copy-btn copy-btn-morph" data-copy-text="">
+                  <span class="copy-icon-wrap" aria-hidden="true">
+                    <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                  </span>
+                  <span data-copy-status>Copy JSON</span>
+                </button>
+              </div>
+              <pre class="code-panel"><code id="route-json-code"></code></pre>
+            </div>
 
-        <div id="route-selector-grid" class="route-grid-buttons" aria-label="Workflow route selector"></div>
-        <article id="route-detail-panel" class="inspector-panel" aria-live="polite"></article>
-
-        <div tabindex="0" role="region" aria-labelledby="routes-table-caption" class="table-wrapper section-block-gap">
-          <table class="data-table">
-            <caption id="routes-table-caption">12 canonical Cockpit Director routing workflows (A to L)</caption>
-            <thead>
-              <tr>
-                <th scope="col">Route</th>
-                <th scope="col">Alias</th>
-                <th scope="col">Entry role</th>
-                <th scope="col">Mode</th>
-                <th scope="col">Pipeline sequence</th>
-                <th scope="col">Primary deliverable</th>
-              </tr>
-            </thead>
-            <tbody id="routes-table-tbody"></tbody>
-          </table>
-        </div>
+            <div tabindex="0" role="region" aria-labelledby="routes-table-caption" class="table-wrapper">
+              <table class="data-table">
+                <caption id="routes-table-caption">Canonical routes (A to L)</caption>
+                <thead id="routes-table-thead"></thead>
+                <tbody id="routes-table-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
       </div>
     </section>
 
     <section id="personas" class="cog-band cog-band--tint" aria-labelledby="personas-heading">
-      <div class="container">
-        <div class="section-header">
-          <h2 id="personas-heading">9 built-in role-pinned playbooks and tool taxonomy</h2>
-          <p>Agyis ships <strong>0 custom <code>.md</code> agents</strong>. Instead, all <strong>9 specialist role playbooks</strong> (<code>harness/skills/specialist-roles/references/*.md</code> via <code>agyis agents prompt &lt;role&gt;</code>) dispatch on native Antigravity built-in <code>self</code> and <code>research</code> agents using Turn-0 <code>[AGYIS-ROLE: &lt;role&gt;]</code> markers, eliminating surface sync drift while enforcing write boundaries in runtime hooks.</p>
+      <div class="container stack-md">
+        <div class="section-header reveal-up" style="--stagger: 0">
+          <h2 id="personas-heading">Nine specialist roles, zero agent drift</h2>
+          <p>Every specialist runs on native built-in agents with Turn-0 markers and hook-enforced write boundaries.</p>
         </div>
 
-        <div class="inspector-layout">
-          <div id="persona-selector-list" class="selector-list" role="listbox" aria-label="Role-pinned playbooks"></div>
-          <article id="persona-detail-panel" class="inspector-panel" aria-live="polite"></article>
+        <div class="inspector-layout reveal-up" style="--stagger: 1">
+          <div id="persona-selector-list" class="selector-list" role="listbox" aria-label="Specialist roles"></div>
+          <article id="persona-detail-panel" class="inspector-panel stack-md" aria-live="polite"></article>
         </div>
 
-        <div tabindex="0" role="region" aria-labelledby="persona-table-caption" class="table-wrapper section-block-gap">
-          <table class="data-table">
-            <caption id="persona-table-caption">Summary of all 9 built-in role-pinned specialist playbooks</caption>
-            <thead>
-              <tr>
-                <th scope="col">Role playbook</th>
-                <th scope="col">Built-in dispatch</th>
-                <th scope="col">Tool scope</th>
-                <th scope="col">Write posture</th>
-                <th scope="col">Subagents</th>
-                <th scope="col">Dispatch mode</th>
-              </tr>
-            </thead>
-            <tbody id="persona-summary-tbody"></tbody>
-          </table>
+        <div class="stack-sm section-block-gap reveal-up" style="--stagger: 2">
+          <details class="drawer-details">
+            <summary>Compare all 9 roles</summary>
+            <div class="drawer-body">
+              <div tabindex="0" role="region" aria-labelledby="persona-table-caption" class="table-wrapper">
+                <table class="data-table">
+                  <caption id="persona-table-caption">Role summary</caption>
+                  <thead id="persona-table-thead"></thead>
+                  <tbody id="persona-summary-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+
+          <details class="drawer-details">
+            <summary>Platform tool taxonomy</summary>
+            <div class="drawer-body stack-sm">
+              <div id="tool-group-controls" class="segmented segmented--compact" role="radiogroup" aria-label="Platform tool taxonomy">
+                <span class="segmented-indicator" aria-hidden="true"></span>
+              </div>
+              <p id="tool-group-description" class="methodology-note"></p>
+              <div id="tool-group-list" class="inline-mono-list" aria-live="polite"></div>
+            </div>
+          </details>
         </div>
-
-        <h3 class="sub-heading">Antigravity v2.40.0 platform tool taxonomy (<code>harness/subagents/tool_registry.py</code>)</h3>
-        <p class="methodology-note">Hydrated live from <code>surfaces.json</code>. Legacy custom spec validators still enforce <code>MAX_AGENT_TOOLS = 20</code> via <code>agyis agents validate --json</code>.</p>
-
-        <div class="control-bar section-block-gap">
-          <div id="tool-group-controls" class="segmented-group" role="radiogroup" aria-label="Platform tool taxonomy group">
-            <button type="button" class="segmented-btn is-active" role="radio" aria-checked="true" data-tool-group="canonical">Canonical platform (19)</button>
-            <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-tool-group="swarm">Swarm runtime (4)</button>
-            <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-tool-group="plan">Root plan mode (2)</button>
-            <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-tool-group="legacy">Legacy aliases (9)</button>
-          </div>
-        </div>
-
-        <p id="tool-group-description" class="methodology-note"></p>
-        <div id="tool-group-grid" class="tool-list-grid" aria-live="polite"></div>
       </div>
     </section>
 
     <section id="codex" class="cog-band" aria-labelledby="codex-heading">
-      <div class="container">
-        <div class="section-header">
-          <h2 id="codex-heading">Agyis Codex (PSL-INV-001 to PSL-INV-008 and PSL-RE-001)</h2>
-          <p>Eight universal engineering invariants plus the on-demand cleanroom reverse engineering domain pack govern every session. Deterministic mechanics (compaction, loop breaking, exit sanitization, stop verification fences, and scaled token gauges) run in hooks while behavioral invariants anchor author discipline.</p>
+      <div class="container stack-md">
+        <div class="section-header reveal-up" style="--stagger: 0">
+          <h2 id="codex-heading">Rules your runtime actually enforces</h2>
+          <p>Eight universal invariants and one cleanroom domain rule keep every session empirically verifiable.</p>
         </div>
 
-        <div class="control-bar">
-          <div id="codex-filter-group" class="segmented-group" role="group" aria-label="Filter Agyis Codex invariants">
-            <button type="button" class="segmented-btn is-active" data-codex-cat="all" aria-pressed="true">All (9)</button>
-            <button type="button" class="segmented-btn" data-codex-cat="verification" aria-pressed="false">Verification &amp; honesty</button>
-            <button type="button" class="segmented-btn" data-codex-cat="runtime" aria-pressed="false">Hooks &amp; runtime</button>
-            <button type="button" class="segmented-btn" data-codex-cat="governance" aria-pressed="false">Multi-agent &amp; fitness</button>
-            <button type="button" class="segmented-btn" data-codex-cat="re" aria-pressed="false">On-demand RE</button>
-          </div>
-        </div>
-
-        <div id="codex-cards-grid" class="card-grid-3"></div>
+        <div id="codex-accordion" class="hairline-accordion reveal-up" style="--stagger: 1" aria-label="Agyis Codex invariants"></div>
       </div>
     </section>
 
     <section id="runway" class="cog-band cog-band--tint" aria-labelledby="runway-heading">
       <div class="container">
         <div class="split-grid">
-          <article class="inspector-panel">
-            <h2 id="runway-heading">Scaled 80/160/320 runway and context continuity</h2>
-            <p>Token gauges and soft step horizons scale proportionally across 256k, 512k, and 1M context windows. Converge active deliverables around 70% (amber), run <code>agyis checkpoint prep</code> at 90% (red) before <code>/compact</code> to persist atomic wake state and live delegates without pausing, and pause or hand off cleanly across multi-day campaigns.</p>
-
-            <div class="runway-bar-list">
-              <div class="runway-row">
-                <div class="runway-row-head">
-                  <span>256k window tier</span>
-                  <span>179k amber | 230k red | 80-step horizon</span>
-                </div>
-                <div class="runway-track" aria-hidden="true">
-                  <span class="runway-seg-safe"></span><span class="runway-seg-amber"></span><span class="runway-seg-red"></span>
-                </div>
-              </div>
-              <div class="runway-row">
-                <div class="runway-row-head">
-                  <span>512k window tier</span>
-                  <span>358k amber | 461k red | 160-step horizon</span>
-                </div>
-                <div class="runway-track" aria-hidden="true">
-                  <span class="runway-seg-safe"></span><span class="runway-seg-amber"></span><span class="runway-seg-red"></span>
-                </div>
-              </div>
-              <div class="runway-row">
-                <div class="runway-row-head">
-                  <span>1M frontier context tier</span>
-                  <span>700k amber | 900k red | 320-step horizon</span>
-                </div>
-                <div class="runway-track" aria-hidden="true">
-                  <span class="runway-seg-safe"></span><span class="runway-seg-amber"></span><span class="runway-seg-red"></span>
-                </div>
+          <div id="runway-lab" class="runway-lab is-safe reveal-up" style="--stagger: 0; --runway-pct: 45%">
+            <div class="flex-row-between">
+              <h2 id="runway-heading">Stay ahead of context limits</h2>
+              <div id="runway-window-toggle" class="segmented segmented--compact" role="radiogroup" aria-label="Context window size">
+                <span class="segmented-indicator" aria-hidden="true"></span>
+                <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-window="256k">256k</button>
+                <button type="button" class="segmented-opt is-active" role="radio" aria-checked="true" data-window="512k">512k</button>
+                <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-window="1M">1M</button>
               </div>
             </div>
+            <p class="methodology-note">Drag pressure across 256k, 512k, or 1M windows to preview amber convergence and red checkpoints.</p>
 
-            <pre class="code-panel"><code># Zero-pause pre-compaction checkpoint (~45 ms)
-agyis checkpoint prep --note "Milestone checkpoint before /compact"
+            <div class="runway-readout" id="runway-readout">
+              <strong class="tabular-num" id="runway-pct">45%</strong>
+              <span class="mono-status tabular-num" id="runway-tokens">230k / 512k tokens</span>
+              <span class="mono-status tabular-num" id="runway-steps">72 / 160 steps</span>
+            </div>
 
-# Overnight fleet pause and warm resume (v2.40.0 SessionStart aware)
-/pause
-/resume
+            <div class="runway-meter" aria-hidden="true">
+              <div class="runway-fill" id="runway-fill"></div>
+              <span class="runway-tick--70"></span>
+              <span class="runway-tick--90"></span>
+            </div>
 
-# Sanitized cross-thread handoff with fresh hop-budget custody
-agyis crosstalk handoff --new --include-checkpoint --reset-custody</code></pre>
-          </article>
+            <label class="sr-only" for="runway-slider">Context pressure percentage</label>
+            <input type="range" id="runway-slider" class="runway-slider" min="0" max="100" step="1" value="45" aria-valuetext="45 percent context pressure, 230k of 512k tokens, safe runway">
 
-          <article class="inspector-panel">
-            <h2>Gate 2 dual-auditor certification</h2>
-            <p>Code authors never self-certify production diffs (<code>PSL-INV-006</code>). Before branch promotion, independent Reviewer, Custodian, and Auditor roles execute on built-in <code>self</code> subagents to evaluate clean committed revisions on HEAD.</p>
-            <ul class="inspector-list">
-              <li><strong><code>[AGYIS-ROLE: reviewer]</code>:</strong> Delta-focused diff review (<code>git diff -U3</code>) checking contract mismatches, duplication, and subtle logic flaws (<code>write: false</code> enforced by runtime hooks).</li>
-              <li><strong><code>[AGYIS-ROLE: custodian]</code>:</strong> Enforces 4-pillar architectural fitness hygiene, clean git trees, and atomic commits without scratch document pollution.</li>
-              <li><strong><code>[AGYIS-ROLE: auditor]</code>:</strong> Executes the full hermetic test suite, <code>agyis audit aff --strict-no-baseline</code> (100.0/100), anti-synthetic checks, and <code>agyis doctor</code>, writing signed <code>.agents/artifacts/audit_verdict.json</code>.</li>
-            </ul>
-            <pre class="code-panel"><code>agyis audit certify --task-id TASK-001
-agyis audit verdict
-agyis subagents --liveness</code></pre>
-          </article>
+            <p class="runway-status methodology-note" id="runway-status" aria-live="polite">Safe cruise runway.</p>
+            <div class="runway-alert" id="runway-alert" hidden aria-live="polite"></div>
+
+            <p class="methodology-note">Pause overnight with <code>/pause</code>, resume live with <code>/resume</code>, or hand off cleanly.</p>
+          </div>
+
+          <div class="inspector-panel stack-md reveal-up" style="--stagger: 1">
+            <h3>Independent Gate 2 sign-off</h3>
+            <p class="methodology-note">Authors never self-certify production diffs. Three independent roles verify clean committed revisions on HEAD.</p>
+
+            <div class="gate-chain" aria-label="Gate 2 certification chain">
+              <button type="button" class="gate-step" data-jump-role="reviewer">Reviewer</button>
+              <span class="gate-arrow" aria-hidden="true">&#8594;</span>
+              <button type="button" class="gate-step" data-jump-role="custodian">Custodian</button>
+              <span class="gate-arrow" aria-hidden="true">&#8594;</span>
+              <button type="button" class="gate-step" data-jump-role="auditor">Auditor</button>
+              <span class="gate-arrow" aria-hidden="true">&#8594;</span>
+              <span class="gate-step gate-step--pass">PASS</span>
+            </div>
+
+            <div class="flex-row-between">
+              <code>agyis audit certify</code>
+              <button type="button" class="copy-btn copy-btn-morph" data-copy-text="agyis audit certify">
+                <span class="copy-icon-wrap" aria-hidden="true">
+                  <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                </span>
+                <span data-copy-status>Copy</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
     <section id="skills" class="cog-band" aria-labelledby="skills-heading">
-      <div class="container">
-        <div class="section-header">
-          <h2 id="skills-heading">34 modular skills explorer</h2>
-          <p>12 <code>agyis-*</code> core, stack, and test skills plus 22 operational and workflow runbooks (34 total), hydrated live from <code>surfaces.json</code> and <code>overview.json</code>. Every skill conforms to <code>agentskills.io</code> v1.0 under 130 lines and installs via single-source symlinks so repositories never duplicate global plugin files.</p>
+      <div class="container stack-md">
+        <div class="section-header reveal-up" style="--stagger: 0">
+          <h2 id="skills-heading">Install only the skills you need</h2>
+          <p>Modular skills link from one global source without duplicating files into your repository.</p>
         </div>
 
-        <div class="preset-box">
-          <h3>Language and role preset resolver (<code>harness/skills/presets.py</code>)</h3>
+        <div class="preset-box reveal-up" style="--stagger: 1">
           <div class="control-bar">
-            <label class="control-field" for="preset-lang-select">
-              <span>Language runtime (9)</span>
-              <select id="preset-lang-select">
-                <option value="python">python</option>
-                <option value="typescript">typescript</option>
-                <option value="node">node</option>
-                <option value="javascript">javascript</option>
-                <option value="rust">rust</option>
-                <option value="cargo">cargo</option>
-                <option value="go">go</option>
-                <option value="systems">systems</option>
-                <option value="shell">shell</option>
-              </select>
-            </label>
-            <label class="control-field" for="preset-role-select">
-              <span>Architectural role (12)</span>
-              <select id="preset-role-select">
-                <option value="backend">backend</option>
-                <option value="frontend">frontend</option>
-                <option value="fullstack">fullstack</option>
-                <option value="mobile">mobile</option>
-                <option value="desktop_gui">desktop_gui</option>
-                <option value="cli">cli</option>
-                <option value="library">library</option>
-                <option value="media">media</option>
-                <option value="audio">audio</option>
-                <option value="infra">infra</option>
-                <option value="re">re</option>
-                <option value="cleanroom">cleanroom</option>
-              </select>
-            </label>
+            <div class="flex-row-between">
+              <label class="control-field" for="preset-lang-select">
+                <span>Runtime</span>
+                <select id="preset-lang-select">
+                  <option value="python">python</option>
+                </select>
+              </label>
+              <label class="control-field" for="preset-role-select">
+                <span>Role</span>
+                <select id="preset-role-select">
+                  <option value="backend">backend</option>
+                </select>
+              </label>
+            </div>
+            <div class="flex-row-between">
+              <code id="preset-command">agyis init . -s python -r backend</code>
+              <button type="button" id="preset-copy-btn" class="copy-btn copy-btn-morph" data-copy-text="agyis init . -s python -r backend">
+                <span class="copy-icon-wrap" aria-hidden="true">
+                  <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                </span>
+                <span data-copy-status>Copy</span>
+              </button>
+            </div>
           </div>
-          <div id="preset-output-line" class="mono-status"></div>
+          <div id="preset-resolved" class="inline-mono-list" aria-live="polite"></div>
         </div>
 
-        <div class="control-bar">
-          <label class="control-field" for="skill-search-input">
-            <span>Search skills</span>
-            <input type="search" id="skill-search-input" placeholder="Skill name or domain (e.g. db-ops, pytest)">
-          </label>
-          <div id="skill-category-group" class="segmented-group" role="group" aria-label="Filter skills by category">
-            <button type="button" class="segmented-btn is-active" data-skill-cat="all" aria-pressed="true">All (34)</button>
-            <button type="button" class="segmented-btn" data-skill-cat="stack" aria-pressed="false">Stack (5)</button>
-            <button type="button" class="segmented-btn" data-skill-cat="testing" aria-pressed="false">Testing (5)</button>
-            <button type="button" class="segmented-btn" data-skill-cat="ops" aria-pressed="false">Workstation &amp; ops (9)</button>
-            <button type="button" class="segmented-btn" data-skill-cat="workflow" aria-pressed="false">Workflow &amp; continuity (12)</button>
-            <button type="button" class="segmented-btn" data-skill-cat="telemetry" aria-pressed="false">Telemetry (2)</button>
-            <button type="button" class="segmented-btn" data-skill-cat="re" aria-pressed="false">Cleanroom RE (1)</button>
+        <div class="control-bar reveal-up" style="--stagger: 2">
+          <div id="skill-category-group" class="segmented segmented--compact" role="group" aria-label="Skill categories">
+            <span class="segmented-indicator" aria-hidden="true"></span>
+            <button type="button" class="segmented-opt is-active" data-skill-cat="stack" aria-pressed="true">Stack</button>
+            <button type="button" class="segmented-opt" data-skill-cat="testing" aria-pressed="false">Testing</button>
+            <button type="button" class="segmented-opt" data-skill-cat="ops" aria-pressed="false">Ops</button>
+            <button type="button" class="segmented-opt" data-skill-cat="workflow" aria-pressed="false">Workflow</button>
+            <button type="button" class="segmented-opt" data-skill-cat="telemetry" aria-pressed="false">Telemetry</button>
+            <button type="button" class="segmented-opt" data-skill-cat="re" aria-pressed="false">RE</button>
+          </div>
+          <div class="flex-row-between">
+            <label class="control-field" for="skill-search-input">
+              <span class="sr-only">Search all 34 skills</span>
+              <input type="search" id="skill-search-input" placeholder="Search all 34 skills">
+            </label>
+            <button type="button" id="skills-show-all-btn" class="text-btn" aria-pressed="false">Show all 34</button>
           </div>
         </div>
 
-        <p id="skills-count-status" class="mono-status chart-sub-heading">Showing 34 of 34 verified workspace skills</p>
+        <p id="skills-count-status" class="mono-status" aria-live="polite"></p>
         <div id="skills-grid" class="card-grid-3"></div>
       </div>
     </section>

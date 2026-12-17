@@ -5,6 +5,46 @@
 
 const LOCAL_BUNDLE_CACHE = new Map();
 const SVG_NS = "http://www.w3.org/2000/svg";
+const DRAWN_SVGS = new WeakSet();
+const SVG_OBSERVERS = new WeakMap();
+const TITAN_DEFAULT_LIMIT = 10;
+const DRAW_DURATION_MS = 450;
+
+const REHAB_STUDIES = {
+  self: {
+    summary: {
+      before: "Baseline v1.2.13 before monotonic fitness and anti-synthetic ratchets.",
+      after: "Public agyis-harness (Python): 47 commits, 100.0/100 fitness, 44.84 ms checkpoints.",
+    },
+    stats: [
+      { key: "god-functions", before: "86", after: "0" },
+      { key: "synthetic warnings", before: "93", after: "0" },
+      { key: "cache hit", before: "86.88%", after: "94.57%" },
+      { key: "mutants surviving", before: "31", after: "0" },
+    ],
+    commits: [
+      { sha: "f30e23f", href: "https://github.com/kuasha420/agyis-harness/commit/f30e23f" },
+      { sha: "5ed3ccc", href: "https://github.com/kuasha420/agyis-harness/commit/5ed3ccc" },
+      { sha: "5da7a78", href: "https://github.com/kuasha420/agyis-harness/commit/5da7a78" },
+      { sha: "fcbecb8", href: "https://github.com/kuasha420/agyis-harness/commit/fcbecb8" },
+    ],
+    privateNote: "",
+  },
+  rescue: {
+    summary: {
+      before: "Anonymized 97-commit Next.js + Prisma app with zero automated tests.",
+      after: "Anonymized Next.js + Prisma app: 34 commits in 35h, 93.25% cache hit.",
+    },
+    stats: [
+      { key: "test ratio", before: "0%", after: "43.0%" },
+      { key: "Vitest tests", before: "0", after: "284" },
+      { key: "mutants killed", before: "13/20", after: "20/20" },
+      { key: "payment flaws", before: "6", after: "0" },
+    ],
+    commits: [],
+    privateNote: "Anonymized private platform · 17 pre-commit blocks · 91 E2E checks · 0 high CVEs",
+  },
+};
 
 function getSiteHelper(name) {
   return window.AgyisSite && typeof window.AgyisSite[name] === "function"
@@ -20,7 +60,8 @@ async function fetchBundle(filename) {
   if (LOCAL_BUNDLE_CACHE.has(filename)) {
     return LOCAL_BUNDLE_CACHE.get(filename);
   }
-  const dataRoot = document.body?.dataset?.dataRoot || "../data/";
+  const rawRoot = document.body?.dataset?.dataRoot || "../data/";
+  const dataRoot = rawRoot.endsWith("/") ? rawRoot : `${rawRoot}/`;
   const url = new URL(`${dataRoot}${filename}`, document.baseURI);
   const response = await fetch(url);
   if (!response.ok) {
@@ -33,7 +74,7 @@ async function fetchBundle(filename) {
 
 function formatInt(value) {
   const shared = getSiteHelper("formatInt");
-  if (shared) return shared(value);
+  if (shared) return shared(Math.round(Number(value) || 0));
   return new Intl.NumberFormat("en-US").format(Math.round(Number(value) || 0));
 }
 
@@ -79,6 +120,18 @@ function svgEl(tag, attrs = {}, textContent = null) {
   return node;
 }
 
+function prefersReducedMotion() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("reducedMotion") === "1" || params.get("screenshot") === "1") {
+      return true;
+    }
+  } catch {
+    // Ignore malformed query string.
+  }
+  return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+}
+
 function shortEraTag(eraId) {
   const raw = String(eraId || "");
   if (raw.startsWith("0_")) return "Pre";
@@ -86,6 +139,319 @@ function shortEraTag(eraId) {
   const parts = raw.split("_");
   const core = parts.length > 1 ? parts.slice(1).join("_") : raw;
   return core.replace(/^v1\.0\.0-/, "1.0-").replace(/^v2\.0\.0-/, "2.0-").replace(/^v/, "");
+}
+
+function refreshSegmented(group, { init = false } = {}) {
+  if (!group) return;
+  if (init) {
+    const helper = getSiteHelper("initSegmented");
+    if (helper) {
+      helper(group.parentElement || document);
+    }
+  }
+  const indicator = group.querySelector(".segmented-indicator");
+  const active = group.querySelector(
+    '[aria-selected="true"], [aria-checked="true"], [aria-pressed="true"], .is-active'
+  );
+  if (indicator && active && active.offsetWidth > 0) {
+    indicator.style.inlineSize = `${active.offsetWidth}px`;
+    indicator.style.transform = `translateX(${active.offsetLeft}px)`;
+    group.dataset.segReady = "1";
+  }
+}
+
+function bindSegmentedKeyboard(group, onSelect) {
+  if (!group) return;
+  group.addEventListener("keydown", (ev) => {
+    const buttons = Array.from(group.querySelectorAll("button"));
+    const idx = buttons.indexOf(document.activeElement);
+    if (idx < 0 || buttons.length < 2) return;
+    let next = -1;
+    if (ev.key === "ArrowRight") next = (idx + 1) % buttons.length;
+    else if (ev.key === "ArrowLeft") next = (idx - 1 + buttons.length) % buttons.length;
+    else if (ev.key === "Home") next = 0;
+    else if (ev.key === "End") next = buttons.length - 1;
+    if (next >= 0) {
+      ev.preventDefault();
+      buttons[next].focus();
+      onSelect(buttons[next]);
+    }
+  });
+}
+
+function createTooltipController() {
+  const el = document.getElementById("chart-tooltip");
+  let activeTarget = null;
+
+  function place(x, y) {
+    if (!el) return;
+    const sharedPos = getSiteHelper("positionTooltip");
+    if (sharedPos) {
+      sharedPos(el, x, y);
+      return;
+    }
+    const pad = 12;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const width = el.offsetWidth || 220;
+    const height = el.offsetHeight || 64;
+    const left = Math.max(pad, Math.min(vw - width - pad, x + 14));
+    const preferredTop = y - height - 14;
+    const top = preferredTop >= pad ? preferredTop : Math.min(vh - height - pad, y + 18);
+    el.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
+  }
+
+  function show(target, title, lines, pointerEvent = null) {
+    if (!el) return;
+    activeTarget = target;
+    el.innerHTML = [
+      `<strong>${escapeHtml(title)}</strong>`,
+      ...lines.map((line) => `<div>${escapeHtml(line)}</div>`),
+    ].join("");
+    el.setAttribute("aria-hidden", "false");
+    el.classList.add("is-visible");
+
+    let x = 0;
+    let y = 0;
+    if (pointerEvent && typeof pointerEvent.clientX === "number" && (pointerEvent.clientX || pointerEvent.clientY)) {
+      x = pointerEvent.clientX;
+      y = pointerEvent.clientY;
+    } else if (target && typeof target.getBoundingClientRect === "function") {
+      const rect = target.getBoundingClientRect();
+      x = rect.left + rect.width / 2;
+      y = rect.top;
+    }
+    place(x, y);
+  }
+
+  function hide(target = null) {
+    if (!el) return;
+    if (target && activeTarget && target !== activeTarget) return;
+    activeTarget = null;
+    el.classList.remove("is-visible");
+    el.setAttribute("aria-hidden", "true");
+  }
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") hide();
+  });
+  window.addEventListener("scroll", () => hide(), { passive: true });
+  return { show, hide };
+}
+
+function observeChartDrawOnce(svg) {
+  if (!svg) return;
+  const prevObserver = SVG_OBSERVERS.get(svg);
+  if (prevObserver) {
+    prevObserver.disconnect();
+    SVG_OBSERVERS.delete(svg);
+  }
+
+  const lines = Array.from(svg.querySelectorAll(".chart-draw"));
+  const bars = Array.from(svg.querySelectorAll("[data-bar-anim]"));
+
+  const revealImmediate = () => {
+    DRAWN_SVGS.add(svg);
+    for (const line of lines) {
+      const len = Math.ceil(typeof line.getTotalLength === "function" ? line.getTotalLength() : 1200);
+      line.style.transition = "none";
+      line.style.setProperty("--path-len", String(len));
+      line.classList.add("is-drawn");
+    }
+    for (const bar of bars) {
+      bar.style.removeProperty("transform");
+      bar.style.removeProperty("transition");
+    }
+  };
+
+  if (DRAWN_SVGS.has(svg) || prefersReducedMotion() || typeof IntersectionObserver !== "function") {
+    revealImmediate();
+    return;
+  }
+
+  for (const line of lines) {
+    const len = Math.ceil(typeof line.getTotalLength === "function" ? line.getTotalLength() : 1200);
+    line.style.setProperty("--path-len", String(len));
+    line.classList.remove("is-drawn");
+  }
+
+  bars.forEach((bar) => {
+    const dir = bar.dataset.barAnim === "x" ? "x" : "y";
+    bar.style.transformBox = "fill-box";
+    bar.style.transformOrigin = dir === "x" ? "0% 50%" : "50% 100%";
+    bar.style.transform = dir === "x" ? "scaleX(0)" : "scaleY(0)";
+    bar.style.transition = `transform ${DRAW_DURATION_MS}ms ease-out`;
+  });
+
+  const triggerDraw = () => {
+    if (DRAWN_SVGS.has(svg)) return;
+    DRAWN_SVGS.add(svg);
+    requestAnimationFrame(() => {
+      for (const line of lines) {
+        line.classList.add("is-drawn");
+      }
+      for (const bar of bars) {
+        bar.style.transform = "scale(1)";
+      }
+      window.setTimeout(() => {
+        for (const bar of bars) {
+          bar.style.removeProperty("transform");
+          bar.style.removeProperty("transition");
+        }
+      }, DRAW_DURATION_MS + 80);
+    });
+  };
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          observer.disconnect();
+          SVG_OBSERVERS.delete(svg);
+          triggerDraw();
+          break;
+        }
+      }
+    },
+    { threshold: 0.12 }
+  );
+  SVG_OBSERVERS.set(svg, observer);
+  observer.observe(svg);
+}
+
+function initPopoverFallback() {
+  const sharedPopovers = getSiteHelper("initPopovers");
+  if (sharedPopovers) {
+    sharedPopovers(document);
+    return;
+  }
+  if (Object.hasOwn(HTMLElement.prototype, "popover")) return;
+
+  const triggers = document.querySelectorAll("[popovertarget]");
+  for (const btn of triggers) {
+    const targetId = btn.getAttribute("popovertarget");
+    const panel = targetId ? document.getElementById(targetId) : null;
+    if (!panel) continue;
+    const setOpen = (open) => {
+      panel.classList.toggle(":popover-open", open);
+      btn.setAttribute("aria-expanded", String(open));
+      if (open) {
+        const rect = btn.getBoundingClientRect();
+        const pad = 12;
+        const left = Math.max(pad, Math.min((window.innerWidth || 1280) - (panel.offsetWidth || 280) - pad, rect.left));
+        const top = Math.min((window.innerHeight || 800) - (panel.offsetHeight || 160) - pad, rect.bottom + 8);
+        panel.style.left = `${left.toFixed(1)}px`;
+        panel.style.top = `${Math.max(pad, top).toFixed(1)}px`;
+      }
+    };
+    setOpen(false);
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      setOpen(!panel.classList.contains(":popover-open"));
+    });
+    document.addEventListener("click", (ev) => {
+      if (panel.classList.contains(":popover-open") && !panel.contains(ev.target) && ev.target !== btn) {
+        setOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && panel.classList.contains(":popover-open")) {
+        setOpen(false);
+        btn.focus();
+      }
+    });
+  }
+}
+
+function initRehabLedger() {
+  const studyGroup = document.getElementById("ledger-study-toggle");
+  const phaseGroup = document.getElementById("ledger-phase-toggle");
+  const summaryEl = document.getElementById("ledger-summary");
+  const statsEl = document.getElementById("ledger-stats");
+  const commitsEl = document.getElementById("ledger-commits");
+  if (!studyGroup || !phaseGroup || !statsEl) return;
+
+  let activeStudy = "self";
+  let activePhase = "after";
+
+  function render() {
+    const study = REHAB_STUDIES[activeStudy] || REHAB_STUDIES.self;
+
+    for (const btn of studyGroup.querySelectorAll("button[data-study]")) {
+      const selected = btn.dataset.study === activeStudy;
+      btn.setAttribute("aria-selected", String(selected));
+      btn.classList.toggle("is-active", selected);
+    }
+    for (const btn of phaseGroup.querySelectorAll("button[data-phase]")) {
+      const selected = btn.dataset.phase === activePhase;
+      btn.setAttribute("aria-checked", String(selected));
+      btn.classList.toggle("is-active", selected);
+    }
+
+    if (summaryEl) {
+      summaryEl.textContent = study.summary[activePhase] || study.summary.after;
+    }
+
+    statsEl.innerHTML = study.stats.map((item) => `
+      <div class="ledger-stat">
+        <span class="ledger-val">${escapeHtml(activePhase === "before" ? item.before : item.after)}</span>
+        <span class="ledger-key">${escapeHtml(item.key)}</span>
+      </div>
+    `).join("");
+
+    if (commitsEl) {
+      if (study.commits.length > 0) {
+        commitsEl.innerHTML = [
+          "<span>Commits</span>",
+          ...study.commits.map(
+            (c) => `<a href="${escapeHtml(c.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.sha)}</a>`
+          ),
+        ].join("");
+      } else {
+        commitsEl.innerHTML = `<span>${escapeHtml(study.privateNote)}</span>`;
+      }
+    }
+
+    refreshSegmented(studyGroup);
+    refreshSegmented(phaseGroup);
+  }
+
+  studyGroup.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-study]");
+    if (!btn || btn.dataset.study === activeStudy) return;
+    activeStudy = btn.dataset.study;
+    render();
+  });
+
+  phaseGroup.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-phase]");
+    if (!btn || btn.dataset.phase === activePhase) return;
+    activePhase = btn.dataset.phase;
+    render();
+  });
+
+  bindSegmentedKeyboard(studyGroup, (btn) => {
+    if (btn.dataset.study) {
+      activeStudy = btn.dataset.study;
+      render();
+    }
+  });
+
+  bindSegmentedKeyboard(phaseGroup, (btn) => {
+    if (btn.dataset.phase) {
+      activePhase = btn.dataset.phase;
+      render();
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    refreshSegmented(studyGroup);
+    refreshSegmented(phaseGroup);
+  }, { passive: true });
+
+  render();
+  refreshSegmented(studyGroup, { init: true });
+  refreshSegmented(phaseGroup, { init: true });
 }
 
 function hydrateKpisAndProvenance(manifest, overview, fleet, eras, deep) {
@@ -111,30 +477,19 @@ function hydrateKpisAndProvenance(manifest, overview, fleet, eras, deep) {
     if (el) el.textContent = text;
   };
 
-  setText("kpi-sessions", formatInt(totals.total_sessions));
-  setText("kpi-sessions-sub", `Audited sessions across ${formatInt(eraCount)} eras`);
-  setText("kpi-steps", formatInt(totals.total_steps));
-  if (totalPromptTok > 0) {
-    setText("kpi-tokens", `${(totalPromptTok / 1e9).toFixed(2)}B`);
-    setText("kpi-tokens-sub", `Prompt and cache tokens (${formatPct(cacheHitPct, 2)} hit)`);
+  if (Number(totals.total_sessions) > 0) {
+    setText("kpi-sessions", formatInt(totals.total_sessions));
   }
-  setText("kpi-tools", formatInt(totals.total_tool_calls));
-  setText(
-    "kpi-tools-sub",
-    `Tool calls (${formatPct(totals.overall_tool_error_rate_pct, 2)} error rate)`
-  );
-  setText("kpi-compaction", formatPct(comp["2kb_savings_pct"], 2));
-  setText(
-    "kpi-compaction-sub",
-    `2KB savings (${formatInt(comp.failure_preservation_violations)} lost failures)`
-  );
-  setText("kpi-titans", formatInt(totals.titan_sessions));
-  setText(
-    "kpi-titans-sub",
-    `Titan runs (${formatPct(totals.titan_steps_share_pct, 1)} step share)`
-  );
+  if (cacheHitPct > 0) {
+    setText("kpi-cache-hit", formatPct(cacheHitPct, 2));
+  }
+  if (Number.isFinite(Number(comp["2kb_savings_pct"]))) {
+    setText("kpi-compaction", formatPct(comp["2kb_savings_pct"], 2));
+  }
+  if (Number.isFinite(Number(totals.overall_tool_error_rate_pct))) {
+    setText("kpi-error-rate", formatPct(totals.overall_tool_error_rate_pct, 2));
+  }
 
-  // Provenance streams from fleet_and_team.json
   const devs = fleet?.developers || {};
   const kuasha = devs.kuasha420 || { sessions: 0, steps: 0 };
   const local = devs.local || { sessions: 0, steps: 0 };
@@ -183,14 +538,13 @@ function hydrateKpisAndProvenance(manifest, overview, fleet, eras, deep) {
     ].join("");
   }
 
-  // Live privacy audit 5-flag grid
   const audit = manifest?.privacy_audit || {};
   const auditNotes = {
-    raw_prompts_included: "Prompt bodies stripped via _BLOCKED_KEYS",
-    emails_redacted: "All email addresses scrubbed before export",
-    secrets_stripped: "PEM, Bearer, ghp_, AKIA, sk-, AIza, xox*",
-    home_paths_anonymized: "Home directories and private repo names SHA-256 masked",
-    leak_checks_passed: "Verified by _assert_no_leaks() at export",
+    raw_prompts_included: "Prompt bodies stripped before export",
+    emails_redacted: "Email addresses scrubbed before export",
+    secrets_stripped: "PEM, Bearer, and provider API keys removed",
+    home_paths_anonymized: "Home paths and private repo names SHA-256 masked",
+    leak_checks_passed: "Verified by automated export leak checks",
   };
   const auditGrid = document.getElementById("privacy-audit-grid");
   if (auditGrid && Object.keys(audit).length > 0) {
@@ -207,7 +561,6 @@ function hydrateKpisAndProvenance(manifest, overview, fleet, eras, deep) {
     }).join("");
   }
 
-  // Bundle SHA-256 table
   const bundlesTbody = document.getElementById("manifest-bundles-tbody");
   const bundles = manifest?.bundles || {};
   if (bundlesTbody && Object.keys(bundles).length > 0) {
@@ -221,7 +574,7 @@ function hydrateKpisAndProvenance(manifest, overview, fleet, eras, deep) {
   }
 }
 
-function initEraChart(erasData, overview) {
+function initEraChart(erasData, overview, tooltip) {
   const svg = document.getElementById("era-chart-svg");
   const readout = document.getElementById("era-chart-readout");
   const metricSelect = document.getElementById("era-metric-select");
@@ -237,31 +590,30 @@ function initEraChart(erasData, overview) {
   }
 
   const mcc = erasData?.model_controlled_comparison || {};
-  const modelKeys = Object.keys(mcc);
-  for (const modelKey of modelKeys) {
+  for (const modelKey of Object.keys(mcc)) {
     const entries = mcc[modelKey] || [];
     const totalN = entries.reduce((sum, item) => sum + (Number(item.sessions) || 0), 0);
     const opt = document.createElement("option");
     opt.value = modelKey;
-    opt.textContent = `${modelKey} (${formatInt(totalN)} sessions, ${entries.length} eras)`;
+    opt.textContent = `${modelKey} (${formatInt(totalN)})`;
     cohortSelect.appendChild(opt);
   }
 
   const metricMeta = {
     interventions_per_100_steps: {
-      label: "Interventions / 100 steps",
+      label: "Interventions / 100",
       fmt: (v) => Number(v || 0).toFixed(2),
     },
     errors_per_1k_calls: {
-      label: "Errors / 1k tool calls",
+      label: "Errors / 1k calls",
       fmt: (v) => Number(v || 0).toFixed(2),
     },
     loop_candidates_per_1k_calls: {
-      label: "Loop candidates / 1k calls",
+      label: "Loops / 1k calls",
       fmt: (v) => Number(v || 0).toFixed(2),
     },
     compaction_savings_2kb_pct: {
-      label: "2KB compaction savings %",
+      label: "2KB compaction",
       fmt: (v) => formatPct(v, 2),
     },
   };
@@ -276,13 +628,13 @@ function initEraChart(erasData, overview) {
 
     svg.innerHTML = "";
     if (series.length === 0) {
-      svg.appendChild(svgEl("text", { x: 480, y: 180, fill: "var(--chart-axis)", "text-anchor": "middle" }, "No era records available for this cohort."));
+      svg.appendChild(svgEl("text", { x: 480, y: 180, fill: "var(--chart-axis)", "text-anchor": "middle" }, "No era records for this cohort."));
       return;
     }
 
     const W = 960;
     const H = 360;
-    const pad = { top: 28, right: 34, bottom: 72, left: 68 };
+    const pad = { top: 28, right: 34, bottom: 68, left: 68 };
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -295,7 +647,6 @@ function initEraChart(erasData, overview) {
       : pad.left + (idx / (series.length - 1)) * plotW;
     const yFor = (val) => pad.top + plotH - (val / maxVal) * plotH;
 
-    // Horizontal gridlines and Y axis labels
     const ticks = 4;
     for (let i = 0; i <= ticks; i++) {
       const val = (maxVal / ticks) * i;
@@ -319,7 +670,6 @@ function initEraChart(erasData, overview) {
       }, meta.fmt(val)));
     }
 
-    // Session volume background bars
     const barW = Math.min(34, Math.max(12, plotW / Math.max(series.length * 1.8, 1)));
     series.forEach((item, idx) => {
       const sess = Number(item.sessions) || 0;
@@ -332,10 +682,10 @@ function initEraChart(erasData, overview) {
         height: barH.toFixed(1),
         rx: 3,
         fill: "var(--chart-bar)",
+        "data-bar-anim": "y",
       }));
     });
 
-    // Polyline across populated eras (skip empty trailing HEAD bucket so n=0 does not imply a drop to 0)
     const populatedPoints = series
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => Number(item.sessions || 0) > 0);
@@ -350,20 +700,33 @@ function initEraChart(erasData, overview) {
         "stroke-width": 2.75,
         "stroke-linejoin": "round",
         "stroke-linecap": "round",
+        class: "chart-draw",
       }));
     }
 
-    function updateReadout(item) {
-      if (!readout) return;
-      const cohortLabel = cohortKey === "all" ? "All sessions" : cohortKey;
-      if (Number(item.sessions || 0) <= 0) {
-        readout.textContent = `${cohortLabel} | ${item.label}: 0 synced sessions in this post-tag bucket yet.`;
-        return;
+    function updateReadout(item, target, ev = null) {
+      const isPop = Number(item.sessions || 0) > 0;
+      if (readout) {
+        readout.textContent = isPop
+          ? `${shortEraTag(item.era_id)}: ${meta.label} ${meta.fmt(item[metricKey])} · ${formatInt(item.sessions)} sessions · ${formatInt(item.steps)} steps`
+          : `${shortEraTag(item.era_id)}: 0 synced sessions yet.`;
       }
-      readout.textContent = `${cohortLabel} | ${item.label}: ${meta.label} = ${meta.fmt(item[metricKey])} | Sessions: ${formatInt(item.sessions)} | Steps: ${formatInt(item.steps)} | Errors/1k: ${Number(item.errors_per_1k_calls || 0).toFixed(2)} | Interventions/100: ${Number(item.interventions_per_100_steps || 0).toFixed(2)}`;
+      if (tooltip && target) {
+        tooltip.show(
+          target,
+          item.label || shortEraTag(item.era_id),
+          isPop
+            ? [
+                `${meta.label}: ${meta.fmt(item[metricKey])}`,
+                `Sessions: ${formatInt(item.sessions)} · Steps: ${formatInt(item.steps)}`,
+                `Errors/1k: ${Number(item.errors_per_1k_calls || 0).toFixed(2)} · Int/100: ${Number(item.interventions_per_100_steps || 0).toFixed(2)}`,
+              ]
+            : ["0 synced sessions pending capture"],
+          ev
+        );
+      }
     }
 
-    // Focusable data points and X labels
     series.forEach((item, idx) => {
       const cx = xFor(idx);
       const isPopulated = Number(item.sessions || 0) > 0;
@@ -402,47 +765,54 @@ function initEraChart(erasData, overview) {
           ? `${item.label}: ${meta.label} ${meta.fmt(item[metricKey])}, ${formatInt(item.sessions)} sessions`
           : `${item.label}: 0 sessions pending capture`,
       });
-      circle.addEventListener("mouseenter", () => updateReadout(item));
-      circle.addEventListener("focus", () => updateReadout(item));
-      circle.addEventListener("click", () => updateReadout(item));
+      circle.addEventListener("pointerenter", (ev) => updateReadout(item, circle, ev));
+      circle.addEventListener("pointermove", (ev) => updateReadout(item, circle, ev));
+      circle.addEventListener("pointerleave", () => tooltip?.hide(circle));
+      circle.addEventListener("focus", () => updateReadout(item, circle));
+      circle.addEventListener("blur", () => tooltip?.hide(circle));
+      circle.addEventListener("click", (ev) => updateReadout(item, circle, ev));
       svg.appendChild(circle);
+
+      const hit = svgEl("circle", {
+        cx: cx.toFixed(1),
+        cy: cy.toFixed(1),
+        r: 14,
+        fill: "transparent",
+        style: "cursor: pointer",
+      });
+      hit.addEventListener("pointerenter", (ev) => updateReadout(item, circle, ev));
+      hit.addEventListener("pointermove", (ev) => updateReadout(item, circle, ev));
+      hit.addEventListener("pointerleave", () => tooltip?.hide(circle));
+      hit.addEventListener("click", (ev) => updateReadout(item, circle, ev));
+      svg.appendChild(hit);
     });
 
-    // Set initial summary in readout
-    if (populatedPoints.length >= 2) {
+    if (readout && populatedPoints.length >= 2) {
       const first = populatedPoints[0].item;
       const last = populatedPoints[populatedPoints.length - 1].item;
-      const cohortLabel = cohortKey === "all"
-        ? `All ${formatInt(totalSessionsAll)} sessions`
-        : cohortKey;
-      if (readout) {
-        readout.textContent = `${cohortLabel} (${series.length} eras): ${shortEraTag(first.era_id)} ${meta.fmt(first[metricKey])} -> ${shortEraTag(last.era_id)} ${meta.fmt(last[metricKey])} (${meta.label}). Focus or hover any node for details.`;
-      }
+      readout.textContent = `${shortEraTag(first.era_id)} ${meta.fmt(first[metricKey])} to ${shortEraTag(last.era_id)} ${meta.fmt(last[metricKey])} (${meta.label}).`;
     } else if (series.length >= 1) {
-      updateReadout(series[0]);
+      updateReadout(series[0], null);
     }
 
-    // Accessible fallback table
     if (tbody) {
       tbody.innerHTML = series.map((item) => {
         const hasSessions = Number(item.sessions || 0) > 0;
-        const errorsCell = hasSessions ? Number(item.errors_per_1k_calls || 0).toFixed(2) : "n/a";
-        const intCell = hasSessions ? Number(item.interventions_per_100_steps || 0).toFixed(2) : "n/a";
-        const loopsCell = hasSessions ? Number(item.loop_candidates_per_1k_calls || 0).toFixed(2) : "n/a";
-        const compCell = hasSessions ? formatPct(item.compaction_savings_2kb_pct, 2) : "n/a";
         return `
-        <tr>
-          <td data-label="Era"><code>${escapeHtml(item.era_id)}</code> (${escapeHtml(item.label)})</td>
-          <td data-label="Sessions">${formatInt(item.sessions)}</td>
-          <td data-label="Steps">${formatInt(item.steps)}</td>
-          <td data-label="Errors / 1k">${errorsCell}</td>
-          <td data-label="Interventions / 100">${intCell}</td>
-          <td data-label="Loops / 1k">${loopsCell}</td>
-          <td data-label="2KB savings">${compCell}</td>
-        </tr>
-      `;
+          <tr>
+            <td data-label="Era"><code>${escapeHtml(item.era_id)}</code> (${escapeHtml(item.label)})</td>
+            <td data-label="Sessions">${formatInt(item.sessions)}</td>
+            <td data-label="Steps">${formatInt(item.steps)}</td>
+            <td data-label="Errors / 1k">${hasSessions ? Number(item.errors_per_1k_calls || 0).toFixed(2) : "n/a"}</td>
+            <td data-label="Interventions / 100">${hasSessions ? Number(item.interventions_per_100_steps || 0).toFixed(2) : "n/a"}</td>
+            <td data-label="Loops / 1k">${hasSessions ? Number(item.loop_candidates_per_1k_calls || 0).toFixed(2) : "n/a"}</td>
+            <td data-label="2KB savings">${hasSessions ? formatPct(item.compaction_savings_2kb_pct, 2) : "n/a"}</td>
+          </tr>
+        `;
       }).join("");
     }
+
+    observeChartDrawOnce(svg);
   }
 
   metricSelect.addEventListener("change", render);
@@ -450,7 +820,7 @@ function initEraChart(erasData, overview) {
   render();
 }
 
-function initModelChart(modelsData) {
+function initModelChart(modelsData, tooltip) {
   const svg = document.getElementById("model-chart-svg");
   const readout = document.getElementById("model-chart-readout");
   const metricSelect = document.getElementById("model-metric-select");
@@ -483,14 +853,14 @@ function initModelChart(modelsData) {
     isLegacy: true,
   }));
 
-  if (legacyLabel && legacyRows.length > 0) {
-    const parts = legacyRows.map((r) => `${r.tier_id}: ${formatInt(r.session_count)}`);
-    legacyLabel.textContent = `Include unattributed legacy buckets (${parts.join(", ")})`;
+  const legacyTotal = legacyRows.reduce((sum, r) => sum + Number(r.session_count || 0), 0);
+  if (legacyLabel && legacyTotal > 0) {
+    legacyLabel.textContent = `Include legacy buckets (${formatInt(legacyTotal)})`;
   }
 
   const metricConfig = {
     tool_error_rate_pct: {
-      label: "Tool error rate %",
+      label: "Tool error rate",
       fmt: (v) => formatPct(v, 2),
       sortAsc: true,
     },
@@ -519,7 +889,7 @@ function initModelChart(modelsData) {
       });
 
     const rowH = 30;
-    const pad = { top: 20, right: 120, bottom: 24, left: 265 };
+    const pad = { top: 20, right: 132, bottom: 24, left: 265 };
     const W = 960;
     const H = Math.max(240, pad.top + pad.bottom + rows.length * rowH);
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -528,12 +898,24 @@ function initModelChart(modelsData) {
     const plotW = W - pad.left - pad.right;
     const maxVal = Math.max(...rows.map((r) => Number(r[metricKey]) || 0), 1);
 
-    function showRow(row) {
-      if (!readout) return;
+    function showRow(row, target, ev = null) {
       const errRate = Number(row.tool_error_rate_pct || 0);
       const perCallRel = Math.max(0, 100 - errRate);
-      const tag = row.isLegacy ? "Isolated unattributed legacy" : "Attributed empirical";
-      readout.textContent = `${row.name} (${tag}, n=${formatInt(row.session_count)}): Tool error rate ${formatPct(errRate, 2)} (Per-call reliability ${formatPct(perCallRel, 2)}) | Zero-error sessions ${formatPct(row.accuracy_percent, 1)} | Avg steps ${Number(row.average_steps || 0).toFixed(1)} | Avg thinking ${formatInt(row.average_thinking_tokens)}`;
+      if (readout) {
+        readout.textContent = `${row.tier_id} (n=${formatInt(row.session_count)}): ${formatPct(errRate, 2)} error · ${formatPct(perCallRel, 2)} per-call ok · ${Number(row.average_steps || 0).toFixed(1)} avg steps.`;
+      }
+      if (tooltip && target) {
+        tooltip.show(
+          target,
+          `${row.name} (n=${formatInt(row.session_count)})`,
+          [
+            `Tool error rate: ${formatPct(errRate, 2)} (${formatPct(perCallRel, 2)} per-call ok)`,
+            `Zero-error sessions: ${formatPct(row.accuracy_percent, 1)}`,
+            `Avg steps: ${Number(row.average_steps || 0).toFixed(1)} · Thinking: ${formatInt(row.average_thinking_tokens)}`,
+          ],
+          ev
+        );
+      }
     }
 
     rows.forEach((row, idx) => {
@@ -576,6 +958,7 @@ function initModelChart(modelsData) {
         height: 15,
         rx: 3,
         fill: barColor,
+        "data-bar-anim": "x",
       }));
 
       const rightLabel = metricKey === "tool_error_rate_pct"
@@ -589,17 +972,19 @@ function initModelChart(modelsData) {
         "font-size": 11,
       }, rightLabel));
 
-      g.addEventListener("mouseenter", () => showRow(row));
-      g.addEventListener("focus", () => showRow(row));
-      g.addEventListener("click", () => showRow(row));
+      g.addEventListener("pointerenter", (ev) => showRow(row, g, ev));
+      g.addEventListener("pointermove", (ev) => showRow(row, g, ev));
+      g.addEventListener("pointerleave", () => tooltip?.hide(g));
+      g.addEventListener("focus", () => showRow(row, g));
+      g.addEventListener("blur", () => tooltip?.hide(g));
+      g.addEventListener("click", (ev) => showRow(row, g, ev));
       svg.appendChild(g);
     });
 
     if (readout) {
-      const hiddenCount = includeLegacy ? 0 : legacyRows.reduce((s, r) => s + Number(r.session_count || 0), 0);
       readout.textContent = includeLegacy
-        ? `Showing ${rows.length} tiers including isolated unattributed legacy buckets. Focus or hover any row for details.`
-        : `Showing ${rows.length} attributed empirical tiers (${formatInt(hiddenCount)} unattributed legacy sessions excluded by default). Focus or hover any row for details.`;
+        ? `Showing ${rows.length} tiers including legacy buckets.`
+        : `Showing ${rows.length} attributed tiers (${formatInt(legacyTotal)} legacy excluded).`;
     }
 
     if (tbody) {
@@ -623,6 +1008,8 @@ function initModelChart(modelsData) {
         `;
       }).join("");
     }
+
+    observeChartDrawOnce(svg);
   }
 
   metricSelect.addEventListener("change", render);
@@ -630,7 +1017,7 @@ function initModelChart(modelsData) {
   render();
 }
 
-function initCompactorSimulator(deepData) {
+function initCompactorSimulator(deepData, tooltip) {
   const controls = document.getElementById("compactor-cap-controls");
   const compSvg = document.getElementById("compactor-chart-svg");
   const distSvg = document.getElementById("tool-dist-svg");
@@ -642,43 +1029,30 @@ function initCompactorSimulator(deepData) {
   const sims = deepData?.compactor_simulations || [];
   const tools = (deepData?.tool_distributions || []).slice(0, 8);
   const exit1 = deepData?.exit_code_1_breakdown || {};
-  const volSummary = deepData?.volume_summary || {};
-
-  const volDesc = document.getElementById("compactor-volume-desc");
-  if (volDesc && Number(volSummary.total_output_tokens) > 0) {
-    volDesc.textContent = `Simulates PostToolUse truncation across ${formatInt(volSummary.total_output_tokens)} recorded output tokens while preserving 100% of non-zero command diagnostics and tracebacks.`;
-  }
-
-  const exitHeading = document.getElementById("exit1-heading");
-  if (exitHeading && Number(exit1.total) > 0) {
-    exitHeading.textContent = `Exit code 1 root-cause breakdown (${formatInt(exit1.total)} command exits)`;
-  }
 
   let activeThreshold = 2048;
 
-  // Populate exit code 1 breakdown
   if (exitGrid && exit1.total) {
     exitGrid.innerHTML = `
-      <div class="exit1-card">
-        <div class="exit1-num">${formatInt(exit1.grep_diff_benign)} (${formatPct(exit1.grep_diff_pct, 2)})</div>
-        <div class="exit1-desc">Benign <code>grep</code> / <code>diff</code> empty-match exits out of ${formatInt(exit1.total)}</div>
+      <div class="strip-cell">
+        <span class="strip-val">${formatPct(exit1.grep_diff_pct, 2)}</span>
+        <span class="strip-lbl">Benign grep/diff (${formatInt(exit1.grep_diff_benign)})</span>
       </div>
-      <div class="exit1-card">
-        <div class="exit1-num">${formatInt(exit1.python_traceback)} (${formatPct(exit1.python_traceback_pct, 2)})</div>
-        <div class="exit1-desc">Python runtime tracebacks preserved verbatim</div>
+      <div class="strip-cell">
+        <span class="strip-val">${formatPct(exit1.python_traceback_pct, 2)}</span>
+        <span class="strip-lbl">Python tracebacks (${formatInt(exit1.python_traceback)})</span>
       </div>
-      <div class="exit1-card">
-        <div class="exit1-num">${formatInt(exit1.python_syntax_total)} (${formatPct(exit1.python_syntax_pct, 2)})</div>
-        <div class="exit1-desc">Python syntax errors (${formatInt(exit1.fstring_backslash)} f-string backslashes)</div>
+      <div class="strip-cell">
+        <span class="strip-val">${formatPct(exit1.python_syntax_pct, 2)}</span>
+        <span class="strip-lbl">Syntax errors (${formatInt(exit1.python_syntax_total)})</span>
       </div>
-      <div class="exit1-card">
-        <div class="exit1-num">${formatInt(exit1.other_cli)} (${formatPct(exit1.other_cli_pct, 2)})</div>
-        <div class="exit1-desc">Other CLI test, build, and runtime exits</div>
+      <div class="strip-cell">
+        <span class="strip-val">${formatPct(exit1.other_cli_pct, 2)}</span>
+        <span class="strip-lbl">Other CLI exits (${formatInt(exit1.other_cli)})</span>
       </div>
     `;
   }
 
-  // Render accessible table for compactor simulations
   if (compTbody) {
     compTbody.innerHTML = sims.map((s) => `
       <tr>
@@ -692,26 +1066,32 @@ function initCompactorSimulator(deepData) {
     `).join("");
   }
 
-  // Render 6-cap segmented buttons
-  controls.innerHTML = "";
+  controls.innerHTML = '<span class="segmented-indicator" aria-hidden="true"></span>';
   sims.forEach((sim) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "segmented-btn";
+    btn.className = "segmented-opt";
     btn.setAttribute("role", "radio");
     btn.dataset.threshold = String(sim.threshold_bytes);
-    const suffix = sim.threshold_bytes === 2048
-      ? " (default)"
-      : sim.threshold_bytes === 32768
-        ? " (read_file)"
-        : "";
-    btn.textContent = `${sim.threshold_label}${suffix}`;
+    const note = sim.threshold_bytes === 2048 ? " (default)" : "";
+    btn.textContent = sim.threshold_label;
+    btn.setAttribute("aria-label", `${sim.threshold_label}${note}`);
     btn.addEventListener("click", () => {
       activeThreshold = sim.threshold_bytes;
       renderCompactor();
     });
     controls.appendChild(btn);
   });
+
+  bindSegmentedKeyboard(controls, (btn) => {
+    const val = Number(btn.dataset.threshold);
+    if (Number.isFinite(val)) {
+      activeThreshold = val;
+      renderCompactor();
+    }
+  });
+
+  window.addEventListener("resize", () => refreshSegmented(controls), { passive: true });
 
   function renderCompactor() {
     const active = sims.find((s) => s.threshold_bytes === activeThreshold) || sims[1] || sims[0];
@@ -722,6 +1102,7 @@ function initCompactorSimulator(deepData) {
       btn.setAttribute("aria-checked", String(isSelected));
       btn.classList.toggle("is-active", isSelected);
     }
+    refreshSegmented(controls);
 
     const setText = (id, text) => {
       const el = document.getElementById(id);
@@ -731,9 +1112,8 @@ function initCompactorSimulator(deepData) {
     setText("sim-saved-tokens", formatMillions(active.saved_tokens));
     setText("sim-impacted-calls", formatInt(active.impacted_calls));
     setText("sim-violations", formatInt(active.failure_preservation_violations));
-    setText("sim-failures-preserved", `Failure violations (${formatInt(active.failures_preserved)} preserved)`);
+    setText("sim-failures-preserved", `Lost failures (${formatInt(active.failures_preserved)} kept)`);
 
-    // Render Compactor threshold bar SVG
     compSvg.innerHTML = "";
     const W = 540;
     const H = 280;
@@ -786,6 +1166,7 @@ function initCompactorSimulator(deepData) {
         height: barH.toFixed(1),
         rx: 4,
         fill: isSelected ? "var(--chart-line)" : "var(--chart-bar-strong)",
+        "data-bar-anim": "y",
       }));
 
       g.appendChild(svgEl("text", {
@@ -808,10 +1189,26 @@ function initCompactorSimulator(deepData) {
         "font-size": 11,
       }, sim.threshold_label));
 
+      const showTip = (ev = null) => {
+        tooltip?.show(
+          g,
+          `${sim.threshold_label} cap (${formatInt(sim.threshold_bytes)} B)`,
+          [
+            `Volume cut: ${formatPct(sim.pct_volume_reduction, 2)}`,
+            `Saved: ${formatMillions(sim.saved_tokens)} tokens`,
+            `Calls trimmed: ${formatInt(sim.impacted_calls)} · Violations: ${formatInt(sim.failure_preservation_violations)}`,
+          ],
+          ev
+        );
+      };
+
       const activate = () => {
         activeThreshold = sim.threshold_bytes;
         renderCompactor();
       };
+      g.addEventListener("pointerenter", showTip);
+      g.addEventListener("pointermove", showTip);
+      g.addEventListener("pointerleave", () => tooltip?.hide(g));
       g.addEventListener("click", activate);
       g.addEventListener("keydown", (ev) => {
         if (ev.key === "Enter" || ev.key === " ") {
@@ -820,16 +1217,20 @@ function initCompactorSimulator(deepData) {
         }
       });
       g.addEventListener("focus", () => {
+        showTip();
         if (readout) {
-          readout.textContent = `Cap ${sim.threshold_label}: ${formatPct(sim.pct_volume_reduction, 2)} reduction (${formatInt(sim.saved_tokens)} tokens saved across ${formatInt(sim.impacted_calls)} calls, ${formatInt(sim.failures_preserved)} failures preserved, ${formatInt(sim.failure_preservation_violations)} violations).`;
+          readout.textContent = `${sim.threshold_label} cap: ${formatPct(sim.pct_volume_reduction, 2)} cut · ${formatMillions(sim.saved_tokens)} tokens saved · ${formatInt(sim.failure_preservation_violations)} violations.`;
         }
       });
+      g.addEventListener("blur", () => tooltip?.hide(g));
       compSvg.appendChild(g);
     });
 
     if (readout) {
-      readout.textContent = `Active cap ${active.threshold_label} (${formatInt(active.threshold_bytes)} bytes): saves ${formatInt(active.saved_tokens)} tokens (${formatPct(active.pct_volume_reduction, 2)}) across ${formatInt(active.impacted_calls)} calls with ${formatInt(active.failure_preservation_violations)} failure preservation violations.`;
+      readout.textContent = `${active.threshold_label} cap saves ${formatMillions(active.saved_tokens)} tokens (${formatPct(active.pct_volume_reduction, 2)}), ${formatInt(active.failure_preservation_violations)} violations.`;
     }
+
+    observeChartDrawOnce(compSvg);
   }
 
   function formatToolDistLabel(name, maxChars = 27) {
@@ -838,12 +1239,11 @@ function initCompactorSimulator(deepData) {
     const head = Math.max(4, Math.floor((maxChars - 1) * 0.52));
     const tail = Math.max(4, maxChars - 1 - head);
     return {
-      text: `${raw.slice(0, head)}…${raw.slice(raw.length - tail)}`,
+      text: `${raw.slice(0, head)}...${raw.slice(raw.length - tail)}`,
       truncated: true,
     };
   }
 
-  // Render stacked tool output distribution SVG
   function renderToolDist() {
     distSvg.innerHTML = "";
     const W = 620;
@@ -868,7 +1268,7 @@ function initCompactorSimulator(deepData) {
         bucketSpecs.reduce((s, b) => s + Number(buckets[b.key] || 0), 0),
         1
       );
-      const formattedLabel = formatToolDistLabel(tool.tool_name, 27);
+      const formattedLabel = formatToolDistLabel(tool.tool_name, 25);
 
       const g = svgEl("g", {
         tabindex: "0",
@@ -876,7 +1276,6 @@ function initCompactorSimulator(deepData) {
         class: "chart-point-target",
         "aria-label": `${tool.tool_name}: ${formatInt(tool.call_count)} calls, ${formatPct(tool.pct_exceeding_2kb, 2)} exceeding 2KB`,
       });
-      g.appendChild(svgEl("title", {}, `${tool.tool_name} (${formatInt(tool.call_count)} calls, ${formatPct(tool.pct_exceeding_2kb, 2)} >2KB)`));
 
       g.appendChild(svgEl("text", {
         x: pad.left - 10,
@@ -898,6 +1297,7 @@ function initCompactorSimulator(deepData) {
           width: Math.max(1.5, segW).toFixed(1),
           height: Math.max(12, rowH - 12).toFixed(1),
           fill: spec.color,
+          "data-bar-anim": "x",
         }));
         offsetX += segW;
       });
@@ -910,31 +1310,50 @@ function initCompactorSimulator(deepData) {
         "font-size": 10.5,
       }, `${Number(tool.pct_exceeding_2kb || 0).toFixed(1)}% >2K`));
 
-      const announceTool = () => {
-        if (!readout) return;
-        readout.textContent = `${tool.tool_name}: ${formatInt(tool.call_count)} calls | Avg ${formatInt(tool.avg_output_chars)} chars | p95 ${formatInt(tool.p95_output_chars)} chars | ${formatPct(tool.pct_exceeding_2kb, 2)} exceeding 2KB (${formatMillions(tool.estimated_output_tokens)} tokens).`;
+      const showTool = (ev = null) => {
+        if (readout) {
+          readout.textContent = `${tool.tool_name}: ${formatInt(tool.call_count)} calls · ${formatPct(tool.pct_exceeding_2kb, 2)} over 2KB.`;
+        }
+        tooltip?.show(
+          g,
+          tool.tool_name,
+          [
+            `Calls: ${formatInt(tool.call_count)} · Over 2KB: ${formatPct(tool.pct_exceeding_2kb, 2)}`,
+            `Avg: ${formatInt(tool.avg_output_chars)} chars · p95: ${formatInt(tool.p95_output_chars)} chars`,
+            `Estimated output: ${formatMillions(tool.estimated_output_tokens)} tokens`,
+          ],
+          ev
+        );
       };
-      g.addEventListener("mouseenter", announceTool);
-      g.addEventListener("focus", announceTool);
-      g.addEventListener("click", announceTool);
+      g.addEventListener("pointerenter", showTool);
+      g.addEventListener("pointermove", showTool);
+      g.addEventListener("pointerleave", () => tooltip?.hide(g));
+      g.addEventListener("focus", () => showTool());
+      g.addEventListener("blur", () => tooltip?.hide(g));
+      g.addEventListener("click", showTool);
       distSvg.appendChild(g);
     });
+
+    observeChartDrawOnce(distSvg);
   }
 
   renderCompactor();
+  refreshSegmented(controls, { init: true });
   renderToolDist();
 }
 
-function initTitanAndSaturation(deepData) {
+function initTitanAndSaturation(deepData, tooltip) {
   const barEl = document.getElementById("titan-archetype-bar");
   const satSvg = document.getElementById("saturation-chart-svg");
   const satReadout = document.getElementById("saturation-chart-readout");
   const satTbody = document.getElementById("saturation-table-tbody");
   const ctxNote = document.getElementById("context-dynamics-note");
+  const summaryCopy = document.getElementById("titan-summary-copy");
   const searchInput = document.getElementById("titan-search-input");
   const archSelect = document.getElementById("titan-archetype-select");
   const countEl = document.getElementById("titan-filter-count");
   const titanTbody = document.getElementById("titan-sessions-tbody");
+  const toggleBtn = document.getElementById("titan-toggle-btn");
 
   const titan = deepData?.titan_sessions || {};
   const macro = titan.macro_summary || {};
@@ -945,7 +1364,7 @@ function initTitanAndSaturation(deepData) {
   const totalT = Math.max(surv + brk + trap, 1);
 
   const barLegend = document.getElementById("titan-archetype-legend");
-  if (barEl) {
+  if (barEl && surv + brk + trap > 0) {
     barEl.setAttribute(
       "aria-label",
       `Titan session archetype split: ${formatInt(surv)} survivors, ${formatInt(brk)} breakthroughs, ${formatInt(trap)} thrashing traps`
@@ -953,42 +1372,28 @@ function initTitanAndSaturation(deepData) {
     barEl.innerHTML = `
       <div class="archetype-seg archetype-seg--survivor" style="width: ${((surv / totalT) * 100).toFixed(2)}%;" title="Survivor: ${formatInt(surv)}" aria-label="Survivor: ${formatInt(surv)}"><span class="archetype-seg-label">Survivor:</span><span class="archetype-seg-count">${formatInt(surv)}</span></div>
       <div class="archetype-seg archetype-seg--breakthrough" style="width: ${((brk / totalT) * 100).toFixed(2)}%;" title="Breakthrough: ${formatInt(brk)}" aria-label="Breakthrough: ${formatInt(brk)}"><span class="archetype-seg-label">Breakthrough:</span><span class="archetype-seg-count">${formatInt(brk)}</span></div>
-      <div class="archetype-seg archetype-seg--trap" style="width: ${((trap / totalT) * 100).toFixed(2)}%;" title="Thrashing trap: ${formatInt(trap)}" aria-label="Thrashing trap: ${formatInt(trap)}"><span class="archetype-seg-label">Thrashing trap:</span><span class="archetype-seg-count">${formatInt(trap)}</span></div>
+      <div class="archetype-seg archetype-seg--trap" style="width: ${((trap / totalT) * 100).toFixed(2)}%;" title="Trap: ${formatInt(trap)}" aria-label="Trap: ${formatInt(trap)}"><span class="archetype-seg-label">Trap:</span><span class="archetype-seg-count">${formatInt(trap)}</span></div>
     `;
   }
-  if (barLegend) {
+  if (barLegend && surv + brk + trap > 0) {
     barLegend.innerHTML = `
-      <li><span class="legend-swatch legend-swatch--pass"></span> Survivor: ${formatInt(surv)} (TYPE_A_SURVIVOR)</li>
-      <li><span class="legend-swatch legend-swatch--accent-solid"></span> Breakthrough: ${formatInt(brk)} (TYPE_B_SYSTEMS_BREAKTHROUGH)</li>
-      <li><span class="legend-swatch legend-swatch--fail"></span> Thrashing trap: ${formatInt(trap)} (TYPE_C_THRASHING_TRAP)</li>
+      <li><span class="legend-swatch legend-swatch--pass"></span> Survivor: ${formatInt(surv)}</li>
+      <li><span class="legend-swatch legend-swatch--accent-solid"></span> Breakthrough: ${formatInt(brk)}</li>
+      <li><span class="legend-swatch legend-swatch--fail"></span> Trap: ${formatInt(trap)}</li>
     `;
   }
 
-  const titanSummaryCopy = document.getElementById("titan-summary-copy");
-  if (titanSummaryCopy && Number(macro.total_titan_sessions) > 0) {
-    const shareRuns = Number(macro.all_sessions_count) > 0
-      ? (Number(macro.total_titan_sessions) / Number(macro.all_sessions_count)) * 100
-      : 0;
-    titanSummaryCopy.textContent = `${formatInt(macro.total_titan_sessions)} Titan sessions (at least 1,000 steps each) represent ${shareRuns.toFixed(1)}% of runs yet consume ${formatPct(macro.titan_steps_share_pct, 1)} of all recorded steps (${formatInt(macro.total_titan_steps)} steps) and ${formatPct(macro.titan_tools_share_pct, 1)} of all tool calls.`;
-  }
-
-  const titanHeading = document.getElementById("titan-inspector-heading");
-  if (titanHeading && Number(macro.total_titan_sessions) > 0) {
-    titanHeading.textContent = `Titan session inspector (${formatInt(macro.total_titan_sessions)} deep trajectories)`;
-  }
-
-  if (archSelect) {
+  if (archSelect && surv + brk + trap > 0) {
     const setOpt = (val, label) => {
       const opt = archSelect.querySelector(`option[value="${val}"]`);
       if (opt) opt.textContent = label;
     };
-    setOpt("all", `All archetypes (${formatInt(totalT)})`);
+    setOpt("all", `All (${formatInt(totalT)})`);
     setOpt("TYPE_A_SURVIVOR", `Survivor (${formatInt(surv)})`);
-    setOpt("TYPE_B_SYSTEMS_BREAKTHROUGH", `Systems breakthrough (${formatInt(brk)})`);
-    setOpt("TYPE_C_THRASHING_TRAP", `Thrashing trap (${formatInt(trap)})`);
+    setOpt("TYPE_B_SYSTEMS_BREAKTHROUGH", `Breakthrough (${formatInt(brk)})`);
+    setOpt("TYPE_C_THRASHING_TRAP", `Trap (${formatInt(trap)})`);
   }
 
-  // Context token saturation histogram
   const cd = deepData?.context_dynamics || {};
   const buckets = cd.token_saturation_buckets || [];
   const sim = cd.compaction_simulation || {};
@@ -998,7 +1403,7 @@ function initTitanAndSaturation(deepData) {
     ? (Number(pb.total_cache_read_tokens || 0) / protoTotalTok) * 100
     : 0;
 
-  if (ctxNote && buckets.length > 0) {
+  if (buckets.length > 0) {
     const firstB = buckets[0];
     const lastB = buckets[buckets.length - 1];
     const errMult = Number(firstB?.avg_errors) > 0
@@ -1007,13 +1412,25 @@ function initTitanAndSaturation(deepData) {
     const intMult = Number(firstB?.avg_interventions) > 0
       ? (Number(lastB?.avg_interventions || 0) / Number(firstB.avg_interventions)).toFixed(1)
       : null;
-    const multSentence = errMult && intMult
-      ? ` Average errors climb ${errMult}x and interventions climb ${intMult}x from under-20k runs to 200k+ runs.`
-      : "";
-    const protoChunk = protoTotalTok > 0
-      ? ` totaling ${(protoTotalTok / 1e9).toFixed(2)}B prompt and cache tokens at ${formatPct(protoCacheHit, 2)} cache hit`
-      : "";
-    ctxNote.textContent = `Across ${formatInt(cd.total_estimated_tokens)} estimated tokens (${formatInt(pb.sessions_with_protobuf_tokens)} protobuf-instrumented sessions${protoChunk}), ${formatInt(sim.steps_exceeding_2kb)} steps exceed 2KB (${formatPct(sim.potential_savings_pct, 2)} potential token savings).${multSentence}`;
+
+    if (summaryCopy && errMult) {
+      summaryCopy.textContent = `Errors climb ${errMult}x as context passes 200k tokens.`;
+    }
+    if (ctxNote) {
+      const shareRuns = Number(macro.all_sessions_count) > 0
+        ? (Number(macro.total_titan_sessions || 0) / Number(macro.all_sessions_count)) * 100
+        : 0;
+      const multSentence = errMult && intMult
+        ? ` Average errors climb ${errMult}x and interventions climb ${intMult}x from under-20k runs to 200k+ runs.`
+        : "";
+      const protoChunk = protoTotalTok > 0
+        ? ` totaling ${(protoTotalTok / 1e9).toFixed(2)}B prompt and cache tokens at ${formatPct(protoCacheHit, 2)} cache hit`
+        : "";
+      const titanChunk = Number(macro.total_titan_sessions) > 0
+        ? ` ${formatInt(macro.total_titan_sessions)} Titan sessions (1,000+ steps each) represent ${shareRuns.toFixed(1)}% of runs yet consume ${formatPct(macro.titan_steps_share_pct, 1)} of recorded steps (${formatInt(macro.total_titan_steps)}) and ${formatPct(macro.titan_tools_share_pct, 1)} of tool calls.`
+        : "";
+      ctxNote.textContent = `Across ${formatInt(cd.total_estimated_tokens)} estimated tokens (${formatInt(pb.sessions_with_protobuf_tokens)} protobuf-instrumented sessions${protoChunk}), ${formatInt(sim.steps_exceeding_2kb)} steps exceed 2KB (${formatPct(sim.potential_savings_pct, 2)} potential token savings).${multSentence}${titanChunk}`;
+    }
   }
 
   if (satSvg && buckets.length > 0) {
@@ -1029,7 +1446,6 @@ function initTitanAndSaturation(deepData) {
     const slotW = plotW / buckets.length;
     const barW = Math.min(82, slotW * 0.48);
 
-    // Baseline gridlines
     for (let i = 0; i <= 4; i++) {
       const y = pad.top + plotH - (i / 4) * plotH;
       const sessTick = Math.round((maxSess / 4) * i);
@@ -1073,6 +1489,7 @@ function initTitanAndSaturation(deepData) {
         height: barH.toFixed(1),
         rx: 4,
         fill: "var(--chart-bar-strong)",
+        "data-bar-anim": "y",
       }));
 
       g.appendChild(svgEl("text", {
@@ -1093,23 +1510,37 @@ function initTitanAndSaturation(deepData) {
         "font-size": 10.5,
       }, `${Number(b.avg_errors).toFixed(2)} err / ${Number(b.avg_interventions).toFixed(2)} int`));
 
-      const showBucket = () => {
-        if (!satReadout) return;
-        satReadout.textContent = `${b.bucket}: ${formatInt(b.sessions)} sessions | Avg steps: ${Number(b.avg_steps).toFixed(1)} | Avg errors: ${Number(b.avg_errors).toFixed(2)} | Avg interventions: ${Number(b.avg_interventions).toFixed(2)} | Avg tokens: ${formatInt(b.avg_tokens)}`;
+      const showBucket = (ev = null) => {
+        if (satReadout) {
+          satReadout.textContent = `${b.bucket}: ${formatInt(b.sessions)} sessions · ${Number(b.avg_errors).toFixed(2)} avg errors · ${Number(b.avg_interventions).toFixed(2)} avg interventions.`;
+        }
+        tooltip?.show(
+          g,
+          b.bucket,
+          [
+            `Sessions: ${formatInt(b.sessions)} · Avg steps: ${Number(b.avg_steps).toFixed(1)}`,
+            `Avg errors: ${Number(b.avg_errors).toFixed(2)} · Avg interventions: ${Number(b.avg_interventions).toFixed(2)}`,
+            `Avg tokens: ${formatInt(b.avg_tokens)}`,
+          ],
+          ev
+        );
       };
-      g.addEventListener("mouseenter", showBucket);
-      g.addEventListener("focus", showBucket);
+      g.addEventListener("pointerenter", showBucket);
+      g.addEventListener("pointermove", showBucket);
+      g.addEventListener("pointerleave", () => tooltip?.hide(g));
+      g.addEventListener("focus", () => showBucket());
+      g.addEventListener("blur", () => tooltip?.hide(g));
       g.addEventListener("click", showBucket);
       satSvg.appendChild(g);
     });
 
-    // Overlay average error escalation line
     satSvg.appendChild(svgEl("polyline", {
       points: errPoints.join(" "),
       fill: "none",
       stroke: "var(--semantic-fail)",
       "stroke-width": 2.5,
       "stroke-linejoin": "round",
+      class: "chart-draw",
     }));
     buckets.forEach((b, idx) => {
       const cx = pad.left + idx * slotW + slotW / 2;
@@ -1123,6 +1554,8 @@ function initTitanAndSaturation(deepData) {
         "stroke-width": 1.5,
       }));
     });
+
+    observeChartDrawOnce(satSvg);
   }
 
   if (satTbody) {
@@ -1138,8 +1571,8 @@ function initTitanAndSaturation(deepData) {
     `).join("");
   }
 
-  // Searchable / filterable Titan session table
   const allSessions = titan.sessions || [];
+  let showAllTitans = false;
 
   function archetypeBadge(code) {
     if (code === "TYPE_A_SURVIVOR") {
@@ -1148,13 +1581,14 @@ function initTitanAndSaturation(deepData) {
     if (code === "TYPE_B_SYSTEMS_BREAKTHROUGH") {
       return '<span class="status-pill status-pill--info">Breakthrough</span>';
     }
-    return '<span class="status-pill status-pill--fail">Thrashing trap</span>';
+    return '<span class="status-pill status-pill--fail">Trap</span>';
   }
 
   function renderTitanTable() {
     if (!titanTbody) return;
     const query = (searchInput?.value || "").trim().toLowerCase();
     const arch = archSelect?.value || "all";
+    const isFiltered = Boolean(query) || arch !== "all";
 
     const filtered = allSessions.filter((s) => {
       if (arch !== "all" && s.archetype !== arch) return false;
@@ -1163,11 +1597,29 @@ function initTitanAndSaturation(deepData) {
       return hay.includes(query);
     });
 
+    const visible = showAllTitans ? filtered : filtered.slice(0, TITAN_DEFAULT_LIMIT);
+
     if (countEl) {
-      countEl.textContent = `Showing ${formatInt(filtered.length)} of ${formatInt(allSessions.length)} Titan sessions`;
+      if (isFiltered) {
+        countEl.textContent = `Showing ${formatInt(visible.length)} of ${formatInt(filtered.length)} matching (${formatInt(allSessions.length)} total)`;
+      } else {
+        countEl.textContent = `Showing ${formatInt(visible.length)} of ${formatInt(allSessions.length)} sessions`;
+      }
     }
 
-    if (filtered.length === 0) {
+    if (toggleBtn) {
+      if (filtered.length > TITAN_DEFAULT_LIMIT) {
+        toggleBtn.hidden = false;
+        toggleBtn.setAttribute("aria-expanded", String(showAllTitans));
+        toggleBtn.textContent = showAllTitans
+          ? `Show top ${TITAN_DEFAULT_LIMIT}`
+          : `Show all ${formatInt(filtered.length)}`;
+      } else {
+        toggleBtn.hidden = true;
+      }
+    }
+
+    if (visible.length === 0) {
       titanTbody.innerHTML = `
         <tr>
           <td data-label="Session" colspan="9">No Titan sessions match the active filter.</td>
@@ -1176,27 +1628,47 @@ function initTitanAndSaturation(deepData) {
       return;
     }
 
-    titanTbody.innerHTML = filtered.map((s) => `
+    titanTbody.innerHTML = visible.map((s) => `
       <tr>
         <td data-label="Session"><code>${escapeHtml(s.session_short)}</code></td>
         <td data-label="Archetype">${archetypeBadge(s.archetype)}</td>
         <td data-label="Steps">${formatInt(s.total_steps)}</td>
-        <td data-label="Tool calls">${formatInt(s.tool_calls)}</td>
-        <td data-label="Error rate">${formatPct(s.error_rate_pct, 2)}</td>
-        <td data-label="Interventions / 100">${Number(s.interventions_per_100_steps || 0).toFixed(2)}</td>
-        <td data-label="Duration (h)">${Number(s.duration_hours || 0).toFixed(1)}</td>
+        <td data-label="Tools">${formatInt(s.tool_calls)}</td>
+        <td data-label="Errors">${formatPct(s.error_rate_pct, 2)}</td>
+        <td data-label="Int / 100">${Number(s.interventions_per_100_steps || 0).toFixed(2)}</td>
+        <td data-label="Hours">${Number(s.duration_hours || 0).toFixed(1)}</td>
         <td data-label="Workspace"><code>${escapeHtml(s.workspace_name)}</code></td>
         <td data-label="Date">${escapeHtml(s.start_date)}</td>
       </tr>
     `).join("");
   }
 
-  if (searchInput) searchInput.addEventListener("input", renderTitanTable);
-  if (archSelect) archSelect.addEventListener("change", renderTitanTable);
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      showAllTitans = false;
+      renderTitanTable();
+    });
+  }
+  if (archSelect) {
+    archSelect.addEventListener("change", () => {
+      showAllTitans = false;
+      renderTitanTable();
+    });
+  }
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", () => {
+      showAllTitans = !showAllTitans;
+      renderTitanTable();
+    });
+  }
   renderTitanTable();
 }
 
 async function bootTelemetryObservatory() {
+  initPopoverFallback();
+  initRehabLedger();
+  const tooltip = createTooltipController();
+
   try {
     const [manifest, overview, fleet, eras, models, deep] = await Promise.all([
       fetchBundle("manifest.json"),
@@ -1208,14 +1680,14 @@ async function bootTelemetryObservatory() {
     ]);
 
     hydrateKpisAndProvenance(manifest, overview, fleet, eras, deep);
-    initEraChart(eras, overview);
-    initModelChart(models);
-    initCompactorSimulator(deep);
-    initTitanAndSaturation(deep);
+    initEraChart(eras, overview, tooltip);
+    initModelChart(models, tooltip);
+    initCompactorSimulator(deep, tooltip);
+    initTitanAndSaturation(deep, tooltip);
   } catch (err) {
     const readout = document.getElementById("era-chart-readout");
     if (readout) {
-      readout.textContent = `Unable to load telemetry JSON bundles (${err.message}). Serve the website directory over HTTP to enable dynamic charts.`;
+      readout.textContent = `Unable to load telemetry JSON bundles (${err.message}).`;
     }
   }
 }

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>The Agyis Brand System | Agyis Harness 2.0.0-rc4</title>
-  <meta name="description" content="Official Orbital Aegis identity, vector marks, sub-product lockups, color palette tokens, typography specimens, and naming stewardship for Agyis.">
-  <meta property="og:title" content="The Agyis Brand System">
-  <meta property="og:description" content="Official Orbital Aegis vector marks, ecosystem lockups, color tokens, and art-directed visuals for Agyis Harness 2.0.0-rc4.">
+  <title>The Agyis Brand | Agyis Harness 2.0.0-rc4</title>
+  <meta name="description" content="Official Orbital Aegis marks, ecosystem lockups, color tokens, and type specimens under Apache License 2.0.">
+  <meta property="og:title" content="The Agyis Brand">
+  <meta property="og:description" content="Official Orbital Aegis marks, ecosystem lockups, color tokens, and art-directed visuals for Agyis Harness 2.0.0-rc4.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/brand/">
   <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
@@ -62,83 +62,73 @@
   </header>
 
   <main>
-    <section class="brand-masthead" aria-labelledby="main-content">
-      <div class="container brand-masthead-grid">
-        <div>
-          <h1 id="main-content" class="brand-page-title" tabindex="-1">The Agyis brand system</h1>
-          <p>The Orbital Aegis visual language unites the Agyis ecosystem across web surfaces, the Electron Trajectory HUD, ANSI and NO_COLOR terminals, and structured hook output. Every mark, palette token, and editorial render is openly licensed under Apache License 2.0.</p>
-        </div>
-        <figure class="brand-emblem-frame">
+    <section class="brand-spotlight" aria-labelledby="main-content">
+      <div class="container brand-spotlight-inner">
+        <figure class="brand-emblem-hover tilt-card" data-tilt="8">
           <picture>
             <source srcset="../assets/art/brand-emblem-3d.webp" type="image/webp">
-            <img src="../assets/art/brand-emblem-3d.png" alt="Sculptural obsidian-marine hexagonal shield emblem suspending a sapphire-cobalt optical keystone" width="1024" height="1024" fetchpriority="high">
+            <img src="../assets/art/brand-emblem-3d.png" alt="Sculptural seven-sided Orbital Aegis heraldic shield with porcelain split A and cobalt-cyan diamond keystone" width="1024" height="1024" fetchpriority="high">
           </picture>
         </figure>
+        <h1 id="main-content" class="brand-page-title" tabindex="-1">The Agyis brand</h1>
+        <p>Official Orbital Aegis marks, lockups, palette, and type under Apache-2.0.</p>
+        <div class="asset-links">
+          <a href="../assets/art/brand-emblem-3d.webp" download="brand-emblem-3d.webp">WebP</a>
+          <a href="../assets/art/brand-emblem-3d.png" download="brand-emblem-3d.png">PNG</a>
+        </div>
       </div>
     </section>
 
-    <nav class="subnav" aria-label="Brand sections">
-      <div class="container subnav-inner">
-        <ul class="subnav-links">
-          <li><a href="#identity">Marks and lockups</a></li>
-          <li><a href="#ecosystem-lockups">Ecosystem products</a></li>
-          <li><a href="#palette">Color palette</a></li>
-          <li><a href="#typography">Typography</a></li>
-          <li><a href="#visuals">Editorial visuals</a></li>
-          <li><a href="#stewardship">Naming and stewardship</a></li>
-        </ul>
-      </div>
-    </nav>
-
     <section id="identity" class="brand-section" aria-labelledby="identity-heading">
       <div class="container">
-        <div class="section-header">
-          <h2 id="identity-heading">Umbrella marks and downloadable exports</h2>
-          <p>Every Orbital Aegis vector master builds clearspace directly into its 128x128 frame so favicons, terminal banners, and high-resolution release cards remain razor-sharp without synthetic blur filters.</p>
+        <div class="band-head-row">
+          <h2 id="identity-heading">Marks</h2>
+          <div class="segmented segmented--compact" data-brand-stage-toggle role="group" aria-label="Mark preview background">
+            <span class="segmented-indicator" aria-hidden="true"></span>
+            <button type="button" class="segmented-opt" data-tone="light" aria-pressed="true">Light</button>
+            <button type="button" class="segmented-opt" data-tone="dark" aria-pressed="false">Dark</button>
+          </div>
         </div>
 
-        <div class="specimen-grid">
+        <div class="specimen-grid" id="brand-mark-grid">
           <article class="specimen-item">
-            <div class="specimen-stage specimen-light">
-              <img src="../assets/logo.svg" alt="Agyis Orbital Aegis primary mark on porcelain surface" width="112" height="112">
+            <div class="specimen-stage specimen-light" data-stage-tone="light">
+              <img src="../assets/logo.svg" alt="Agyis primary mark" width="104" height="104">
             </div>
-            <div class="specimen-meta">
-              <h3>Primary mark on light surface</h3>
-              <p>Anodized marine body with cobalt-to-cyan stroke and suspended four-facet keystone.</p>
+            <div class="specimen-meta specimen-meta--row">
+              <h3>Primary mark</h3>
               <div class="asset-links">
                 <a href="./svg/agyis-mark.svg" download="agyis-mark.svg">SVG</a>
-                <a href="./raster/agyis-mark-1024.png" download="agyis-mark-1024.png">PNG 1024</a>
-                <a href="./raster/agyis-mark-512.png" download="agyis-mark-512.png">PNG 512</a>
-                <a href="./raster/agyis-mark-128.png" download="agyis-mark-128.png">PNG 128</a>
-                <a href="./raster/agyis-mark-512.webp" download="agyis-mark-512.webp">WebP 512</a>
+                <a href="./raster/agyis-mark-1024.png" download="agyis-mark-1024.png">1024</a>
+                <a href="./raster/agyis-mark-512.png" download="agyis-mark-512.png">512</a>
+                <a href="./raster/agyis-mark-128.png" download="agyis-mark-128.png">128</a>
+                <a href="./raster/agyis-mark-512.webp" download="agyis-mark-512.webp">WebP</a>
                 <a href="../favicon.ico" download="agyis-favicon.ico">ICO</a>
               </div>
             </div>
           </article>
 
           <article class="specimen-item">
-            <div class="specimen-stage specimen-dark">
-              <img src="./svg/agyis-mark.svg" alt="Agyis Orbital Aegis primary mark on obsidian-marine surface" width="112" height="112">
+            <div class="specimen-stage specimen-dark" data-stage-tone="dark">
+              <img src="./svg/agyis-mark.svg" alt="Agyis app icon mark" width="104" height="104">
             </div>
-            <div class="specimen-meta">
-              <h3>Primary mark on dark surface</h3>
-              <p>High-contrast pairing engineered for Obsidian Marine terminals, IDE panels, and release headers.</p>
+            <div class="specimen-meta specimen-meta--row">
+              <h3>App icons</h3>
               <div class="asset-links">
-                <a href="../assets/apple-touch-icon.png" download="apple-touch-icon.png">Apple Touch 180</a>
-                <a href="../assets/android-chrome-192x192.png" download="android-chrome-192x192.png">Android 192</a>
-                <a href="../assets/android-chrome-512x512.png" download="android-chrome-512x512.png">Android 512</a>
-                <a href="./raster/agyis-mark-1024.webp" download="agyis-mark-1024.webp">WebP 1024</a>
+                <a href="../assets/apple-touch-icon.png" download="apple-touch-icon.png">180</a>
+                <a href="../assets/android-chrome-192x192.png" download="android-chrome-192x192.png">192</a>
+                <a href="../assets/android-chrome-512x512.png" download="android-chrome-512x512.png">512</a>
+                <a href="./raster/agyis-mark-1024.webp" download="agyis-mark-1024.webp">WebP</a>
               </div>
             </div>
           </article>
 
           <article class="specimen-item">
-            <div class="specimen-stage specimen-light">
-              <img src="./svg/agyis-mark-dark.svg" alt="Monochrome obsidian Orbital Aegis mark" width="112" height="112">
+            <div class="specimen-stage specimen-light" data-stage-tone="light">
+              <img src="./svg/agyis-mark-dark.svg" alt="Monochrome dark mark" width="104" height="104">
             </div>
-            <div class="specimen-meta">
-              <h3>Monochrome dark ink</h3>
-              <p>Single-ink geometry for print schematics, documentation headers, and technical stamps.</p>
+            <div class="specimen-meta specimen-meta--row">
+              <h3>Dark monochrome</h3>
               <div class="asset-links">
                 <a href="./svg/agyis-mark-dark.svg" download="agyis-mark-dark.svg">SVG</a>
               </div>
@@ -146,12 +136,11 @@
           </article>
 
           <article class="specimen-item">
-            <div class="specimen-stage specimen-dark">
-              <img src="./svg/agyis-mark-light.svg" alt="Monochrome porcelain Orbital Aegis mark" width="112" height="112">
+            <div class="specimen-stage specimen-dark" data-stage-tone="dark">
+              <img src="./svg/agyis-mark-light.svg" alt="Monochrome light mark" width="104" height="104">
             </div>
-            <div class="specimen-meta">
-              <h3>Monochrome light ink</h3>
-              <p>Inverted single-ink emblem for dark terminal banners, watermarks, and hardware stickers.</p>
+            <div class="specimen-meta specimen-meta--row">
+              <h3>Light monochrome</h3>
               <div class="asset-links">
                 <a href="./svg/agyis-mark-light.svg" download="agyis-mark-light.svg">SVG</a>
               </div>
@@ -160,28 +149,26 @@
 
           <article class="specimen-item specimen-wide">
             <div class="specimen-stage specimen-light">
-              <img src="./svg/agyis-wordmark-dark.svg" alt="Agyis Harness horizontal lockup in dark ink" width="380" height="64">
+              <img src="./svg/agyis-wordmark-dark.svg" alt="Agyis Harness dark wordmark" width="360" height="60">
             </div>
-            <div class="specimen-meta">
-              <h3>Horizontal lockup (dark ink)</h3>
-              <p>Primary masthead pairing the Orbital Aegis emblem with bold Instrument Sans typography.</p>
+            <div class="specimen-meta specimen-meta--row">
+              <h3>Dark wordmark</h3>
               <div class="asset-links">
                 <a href="./svg/agyis-wordmark-dark.svg" download="agyis-wordmark-dark.svg">SVG</a>
-                <a href="./raster/agyis-wordmark-dark.png" download="agyis-wordmark-dark.png">PNG 760x128</a>
+                <a href="./raster/agyis-wordmark-dark.png" download="agyis-wordmark-dark.png">PNG</a>
               </div>
             </div>
           </article>
 
           <article class="specimen-item specimen-wide">
             <div class="specimen-stage specimen-dark">
-              <img src="./svg/agyis-wordmark-light.svg" alt="Agyis Harness horizontal lockup in light ink" width="380" height="64">
+              <img src="./svg/agyis-wordmark-light.svg" alt="Agyis Harness light wordmark" width="360" height="60">
             </div>
-            <div class="specimen-meta">
-              <h3>Horizontal lockup (light ink)</h3>
-              <p>Dark-surface masthead lockup used on Open Graph cards for v2.0.0-rc4 release links and keynote decks.</p>
+            <div class="specimen-meta specimen-meta--row">
+              <h3>Light wordmark</h3>
               <div class="asset-links">
                 <a href="./svg/agyis-wordmark-light.svg" download="agyis-wordmark-light.svg">SVG</a>
-                <a href="./raster/agyis-wordmark-light.png" download="agyis-wordmark-light.png">PNG 760x128</a>
+                <a href="./raster/agyis-wordmark-light.png" download="agyis-wordmark-light.png">PNG</a>
               </div>
             </div>
           </article>
@@ -191,70 +178,62 @@
 
     <section id="ecosystem-lockups" class="brand-section brand-section-tint" aria-labelledby="ecosystem-lockups-heading">
       <div class="container">
-        <div class="section-header">
-          <h2 id="ecosystem-lockups-heading">Sub-product identity lockups</h2>
-          <p>Each module in the Agyis constellation shares the same Orbital Aegis emblem, clean sentence-case naming, and cobalt-cyan optical accent hierarchy.</p>
+        <div class="band-head-row">
+          <h2 id="ecosystem-lockups-heading">Ecosystem lockups</h2>
         </div>
 
-        <figure class="parallax-frame parallax-stage proof-visual">
-          <picture class="parallax-layer">
-            <source srcset="../assets/art/art-ecosystem-constellation.webp" type="image/webp">
-            <img src="../assets/art/art-ecosystem-constellation.jpg" alt="Central Orbital Aegis shield connected to four machined satellite modules across concentric cyan orbital rings" width="1344" height="756" loading="lazy">
-          </picture>
-        </figure>
-
-        <div class="lockup-grid">
-          <article class="lockup-item">
+        <div class="lockup-rows">
+          <article class="lockup-row">
             <div class="lockup-mark">
-              <img src="../assets/logo.svg" alt="" width="24" height="24">
+              <img src="../assets/logo.svg" alt="" width="22" height="22">
               <h3 class="lockup-title">Agyis Harness</h3>
             </div>
-            <p>Deterministic lifecycle hooks, Cockpit Director routing, Trajectory HUD, and empirical telemetry for Google Antigravity.</p>
+            <p>Deterministic guardrails and HUD for Google Antigravity.</p>
             <a class="lockup-slug" href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">kuasha420/agyis-harness</a>
           </article>
 
-          <article class="lockup-item">
+          <article class="lockup-row">
             <div class="lockup-mark">
-              <img src="../assets/logo.svg" alt="" width="24" height="24">
+              <img src="../assets/logo.svg" alt="" width="22" height="22">
               <h3 class="lockup-title">Agyis Labs</h3>
             </div>
-            <p>Open-source research organization hosting connectors, skill libraries, and next-generation local agent substrates.</p>
+            <p>Open-source home for multi-runtime agent infrastructure.</p>
             <a class="lockup-slug" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer">github.com/agyis-labs</a>
           </article>
 
-          <article class="lockup-item">
+          <article class="lockup-row">
             <div class="lockup-mark">
-              <img src="../assets/logo.svg" alt="" width="24" height="24">
+              <img src="../assets/logo.svg" alt="" width="22" height="22">
               <h3 class="lockup-title">OpenCode Connector</h3>
             </div>
-            <p>Bridge package bringing Agyis deterministic hook enforcement and verification fences into OpenCode workflows.</p>
+            <p>Bidirectional Antigravity and OpenCode SQLite and MCP bridge.</p>
             <a class="lockup-slug" href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer">agyis-labs/opencode-connector</a>
           </article>
 
-          <article class="lockup-item">
+          <article class="lockup-row">
             <div class="lockup-mark">
-              <img src="../assets/logo.svg" alt="" width="24" height="24">
+              <img src="../assets/logo.svg" alt="" width="22" height="22">
               <h3 class="lockup-title">OpenCode Zero</h3>
             </div>
-            <p>Minimal-overhead local agent execution substrate tuned for reproducible verification and tight context budgets.</p>
+            <p>$0-first open-weight workspace across 35 providers.</p>
             <a class="lockup-slug" href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer">agyis-labs/opencode-zero</a>
           </article>
 
-          <article class="lockup-item">
+          <article class="lockup-row">
             <div class="lockup-mark">
-              <img src="../assets/logo.svg" alt="" width="24" height="24">
+              <img src="../assets/logo.svg" alt="" width="22" height="22">
               <h3 class="lockup-title">Agyis Skills</h3>
             </div>
-            <p>Modular <code>agentskills.io</code> v1.0 catalog for single-source workspace onboarding across stacks and operations.</p>
+            <p>Pure-POSIX gatekeeper skills for 75+ coding clients.</p>
             <a class="lockup-slug" href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer">agyis-labs/skills</a>
           </article>
 
-          <article class="lockup-item">
+          <article class="lockup-row">
             <div class="lockup-mark">
-              <img src="../assets/logo.svg" alt="" width="24" height="24">
+              <img src="../assets/logo.svg" alt="" width="22" height="22">
               <h3 class="lockup-title">Knot Mesh</h3>
             </div>
-            <p>Multi-node workstation hardware mesh coordinating desktops, laptops, and handheld controllers across parallel runs.</p>
+            <p>Arch/Wayland spatial KVM and hardware swarm fabric.</p>
             <a class="lockup-slug" href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer">kuasha420/knot-mesh</a>
           </article>
         </div>
@@ -263,106 +242,89 @@
 
     <section id="palette" class="brand-section" aria-labelledby="palette-heading">
       <div class="container">
-        <div class="section-header">
-          <h2 id="palette-heading">Orbital Aegis color architecture</h2>
-          <p>Select any swatch to copy its exact hex value. Surfaces avoid pure black and pure white so dark cockpits and light porcelain pages stay calm across extended engineering sessions.</p>
+        <div class="band-head-row">
+          <h2 id="palette-heading">Palette</h2>
         </div>
+      </div>
+      <div class="palette-strips">
+        <button type="button" class="palette-strip palette-strip--obsidian" data-copy="#070C17" data-copy-label="Copied" aria-label="Copy Obsidian Marine #070C17">
+          <span class="palette-strip-name">Obsidian Marine</span>
+          <span class="palette-strip-foot">
+            <span class="palette-strip-hex" data-copy-status>#070C17</span>
+            <span class="palette-strip-role">Dark canvas</span>
+          </span>
+        </button>
 
-        <div class="swatch-grid">
-          <button type="button" class="swatch-btn" data-copy="#070C17" data-copy-label="Copied #070C17" aria-label="Copy Obsidian Marine hex #070C17">
-            <span class="swatch-chip" style="background-color: #070c17;"></span>
-            <span class="swatch-meta">
-              <span class="swatch-name">Obsidian Marine</span>
-              <span class="swatch-hex" data-copy-status>#070C17</span>
-              <span class="swatch-role">Primary dark stage and terminal console well</span>
-            </span>
-          </button>
+        <button type="button" class="palette-strip palette-strip--porcelain" data-copy="#F2F5FB" data-copy-label="Copied" aria-label="Copy Porcelain #F2F5FB">
+          <span class="palette-strip-name">Porcelain</span>
+          <span class="palette-strip-foot">
+            <span class="palette-strip-hex" data-copy-status>#F2F5FB</span>
+            <span class="palette-strip-role">Light canvas</span>
+          </span>
+        </button>
 
-          <button type="button" class="swatch-btn" data-copy="#F2F5FB" data-copy-label="Copied #F2F5FB" aria-label="Copy Porcelain hex #F2F5FB">
-            <span class="swatch-chip" style="background-color: #f2f5fb;"></span>
-            <span class="swatch-meta">
-              <span class="swatch-name">Porcelain</span>
-              <span class="swatch-hex" data-copy-status>#F2F5FB</span>
-              <span class="swatch-role">Primary light canvas and dark-surface ink</span>
-            </span>
-          </button>
+        <button type="button" class="palette-strip palette-strip--cobalt" data-copy="#1B4DFF" data-copy-label="Copied" aria-label="Copy Signal Cobalt #1B4DFF">
+          <span class="palette-strip-name">Signal Cobalt</span>
+          <span class="palette-strip-foot">
+            <span class="palette-strip-hex" data-copy-status>#1B4DFF</span>
+            <span class="palette-strip-role">Primary accent</span>
+          </span>
+        </button>
 
-          <button type="button" class="swatch-btn" data-copy="#1B4DFF" data-copy-label="Copied #1B4DFF" aria-label="Copy Cobalt hex #1B4DFF">
-            <span class="swatch-chip" style="background-color: #1b4dff;"></span>
-            <span class="swatch-meta">
-              <span class="swatch-name">Cobalt</span>
-              <span class="swatch-hex" data-copy-status>#1B4DFF</span>
-              <span class="swatch-role">Primary interactive accent and active indicators</span>
-            </span>
-          </button>
+        <button type="button" class="palette-strip palette-strip--cyan" data-copy="#26D0CE" data-copy-label="Copied" aria-label="Copy Refraction Cyan #26D0CE">
+          <span class="palette-strip-name">Refraction Cyan</span>
+          <span class="palette-strip-foot">
+            <span class="palette-strip-hex" data-copy-status>#26D0CE</span>
+            <span class="palette-strip-role">Optical trace</span>
+          </span>
+        </button>
 
-          <button type="button" class="swatch-btn" data-copy="#26D0CE" data-copy-label="Copied #26D0CE" aria-label="Copy Cyan hex #26D0CE">
-            <span class="swatch-chip" style="background-color: #26d0ce;"></span>
-            <span class="swatch-meta">
-              <span class="swatch-name">Cyan</span>
-              <span class="swatch-hex" data-copy-status>#26D0CE</span>
-              <span class="swatch-role">Optical telemetry trace and active focus ring</span>
-            </span>
-          </button>
-
-          <button type="button" class="swatch-btn" data-copy="#F59E0B" data-copy-label="Copied #F59E0B" aria-label="Copy Signal Amber hex #F59E0B">
-            <span class="swatch-chip" style="background-color: #f59e0b;"></span>
-            <span class="swatch-meta">
-              <span class="swatch-name">Signal Amber</span>
-              <span class="swatch-hex" data-copy-status>#F59E0B</span>
-              <span class="swatch-role">70% context runway warning and pre-compact cue</span>
-            </span>
-          </button>
-        </div>
+        <button type="button" class="palette-strip palette-strip--amber" data-copy="#F59E0B" data-copy-label="Copied" aria-label="Copy Signal Amber #F59E0B">
+          <span class="palette-strip-name">Signal Amber</span>
+          <span class="palette-strip-foot">
+            <span class="palette-strip-hex" data-copy-status>#F59E0B</span>
+            <span class="palette-strip-role">Runway warning</span>
+          </span>
+        </button>
       </div>
     </section>
 
     <section id="typography" class="brand-section brand-section-dark" aria-labelledby="typography-heading">
-      <div class="container type-spec-grid">
-        <div>
-          <h2 id="typography-heading">Typography and scale rules</h2>
-          <p>The entire Agyis web and documentation surface uses two typefaces: Instrument Sans for display headlines and editorial copy, paired with JetBrains Mono for CLI commands, hook payloads, and tabular metrics.</p>
-          <div class="type-sample-block">
-            <p class="type-sample-display">Instrument Sans 700</p>
-            <p class="type-sample-mono">JetBrains Mono 500: agyis onboard . --verify</p>
+      <div class="container type-specimen">
+        <div class="band-head-row">
+          <h2 id="typography-heading">Typography</h2>
+          <div class="segmented segmented--dark segmented--compact" data-type-specimen-toggle role="group" aria-label="Type specimen style">
+            <span class="segmented-indicator" aria-hidden="true"></span>
+            <button type="button" class="segmented-opt" data-spec-val="display" aria-pressed="true">Display</button>
+            <button type="button" class="segmented-opt" data-spec-val="body" aria-pressed="false">Body</button>
+            <button type="button" class="segmented-opt" data-spec-val="mono" aria-pressed="false">Mono</button>
           </div>
         </div>
 
-        <ol class="spec-rules-list">
-          <li>
-            <h3>Three-step body hierarchy</h3>
-            <p>All content below the hero locks to three body sizes (heading, body, small) plus a single compact 13 px step reserved strictly for dense telemetry tables.</p>
-          </li>
-          <li>
-            <h3>Sentence case and tabular numerals</h3>
-            <p>Navigation links, table headers, and interactive controls use sentence case rather than tracked uppercase micro-labels, with <code>tabular-nums</code> on every counter.</p>
-          </li>
-          <li>
-            <h3>Polarity-adaptive charts</h3>
-            <p>SVG data visualizations bind directly to CSS <code>light-dark()</code> chart tokens so light and dark themes keep WCAG AA contrast without redrawing geometry.</p>
-          </li>
-        </ol>
+        <div class="type-specimen-stage" id="type-specimen-stage" data-spec="display">
+          <p class="type-specimen-sample" id="type-specimen-sample">Your agents build. You pilot.</p>
+          <div class="type-specimen-meta">
+            <span id="type-specimen-label">Instrument Sans 700 · -0.035em</span>
+            <span id="type-specimen-clock" aria-label="Tabular numerals sample">00:42:18.40</span>
+          </div>
+        </div>
       </div>
     </section>
 
     <section id="visuals" class="brand-section brand-section-tint" aria-labelledby="visuals-heading">
       <div class="container">
-        <div class="section-header">
-          <h2 id="visuals-heading">Editorial visual suite</h2>
-          <p>Aspect-matched 16:9 architectural visuals crafted on Obsidian Marine grounds with Cobalt and Cyan optical refractions and zero baked text.</p>
+        <div class="band-head-row">
+          <h2 id="visuals-heading">Visuals</h2>
         </div>
 
         <div class="art-gallery">
           <figure class="art-card">
             <picture>
               <source srcset="../assets/art/hero-v2-orbital.webp" type="image/webp">
-              <img src="../assets/art/hero-v2-orbital.jpg" alt="Sweeping titanium and sapphire optical arc across a deep obsidian-marine horizon" width="1344" height="756" loading="lazy">
+              <img src="../assets/art/hero-v2-orbital.jpg" alt="Orbital horizon arc" width="1344" height="756" loading="lazy">
             </picture>
             <figcaption>
-              <div>
-                <h3>Orbital horizon arc</h3>
-                <p>1344 x 756 (16:9) flagship hero backdrop.</p>
-              </div>
+              <h3>Orbital horizon</h3>
               <div class="asset-links">
                 <a href="../assets/art/hero-v2-orbital.webp" download="hero-v2-orbital.webp">WebP</a>
                 <a href="../assets/art/hero-v2-orbital.jpg" download="hero-v2-orbital.jpg">JPG</a>
@@ -373,13 +335,10 @@
           <figure class="art-card">
             <picture>
               <source srcset="../assets/art/art-cockpit-director.webp" type="image/webp">
-              <img src="../assets/art/art-cockpit-director.jpg" alt="Control tower deck overlooking cobalt and cyan optical approach lanes" width="1344" height="756" loading="lazy">
+              <img src="../assets/art/art-cockpit-director.jpg" alt="Cockpit deck" width="1344" height="756" loading="lazy">
             </picture>
             <figcaption>
-              <div>
-                <h3>Cockpit Director deck</h3>
-                <p>1344 x 756 (16:9) Air Traffic Control showcase visual.</p>
-              </div>
+              <h3>Cockpit deck</h3>
               <div class="asset-links">
                 <a href="../assets/art/art-cockpit-director.webp" download="art-cockpit-director.webp">WebP</a>
                 <a href="../assets/art/art-cockpit-director.jpg" download="art-cockpit-director.jpg">JPG</a>
@@ -390,13 +349,10 @@
           <figure class="art-card">
             <picture>
               <source srcset="../assets/art/art-rehab-prism.webp" type="image/webp">
-              <img src="../assets/art/art-rehab-prism.jpg" alt="Amber shards passing through a sapphire optical prism wall into aligned cyan glass beams" width="1344" height="756" loading="lazy">
+              <img src="../assets/art/art-rehab-prism.jpg" alt="Rehabilitation prism" width="1344" height="756" loading="lazy">
             </picture>
             <figcaption>
-              <div>
-                <h3>Rehabilitation prism</h3>
-                <p>1344 x 756 (16:9) codebase transformation centerpiece.</p>
-              </div>
+              <h3>Rehab prism</h3>
               <div class="asset-links">
                 <a href="../assets/art/art-rehab-prism.webp" download="art-rehab-prism.webp">WebP</a>
                 <a href="../assets/art/art-rehab-prism.jpg" download="art-rehab-prism.jpg">JPG</a>
@@ -407,13 +363,10 @@
           <figure class="art-card">
             <picture>
               <source srcset="../assets/art/art-trajectory-optics.webp" type="image/webp">
-              <img src="../assets/art/art-trajectory-optics.jpg" alt="Three proportional glass optical token tracks bisected by a cyan beam" width="1344" height="756" loading="lazy">
+              <img src="../assets/art/art-trajectory-optics.jpg" alt="Trajectory optics" width="1344" height="756" loading="lazy">
             </picture>
             <figcaption>
-              <div>
-                <h3>Trajectory optics</h3>
-                <p>1344 x 756 (16:9) context gauge and HUD showcase.</p>
-              </div>
+              <h3>Trajectory optics</h3>
               <div class="asset-links">
                 <a href="../assets/art/art-trajectory-optics.webp" download="art-trajectory-optics.webp">WebP</a>
                 <a href="../assets/art/art-trajectory-optics.jpg" download="art-trajectory-optics.jpg">JPG</a>
@@ -426,23 +379,12 @@
 
     <section id="stewardship" class="brand-section" aria-labelledby="stewardship-heading">
       <div class="container">
-        <div class="section-header">
-          <h2 id="stewardship-heading">Brand naming, stewardship, and trademark policy</h2>
-          <p>Synchronized with repository <code>LICENSE</code>, <code>NOTICE</code>, and public governance records.</p>
+        <div class="band-head-row">
+          <h2 id="stewardship-heading">Stewardship</h2>
         </div>
-
-        <div class="comparison-split">
-          <article class="comparison-col">
-            <h3>Agyis-first product voice</h3>
-            <p>Use <strong>Agyis</strong> as the umbrella brand and <strong>Agyis Harness</strong> for the CLI, hooks, skills, and HUD product line. Technical invariant identifiers (<code>PSL-INV-001</code> through <code>PSL-INV-008</code> and <code>PSL-RE-001</code>) remain stable machine-readable codes.</p>
-            <p>Copyright (c) 2026 Arafat Zahan (<code>@kuasha420</code>). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by the ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
-          </article>
-
-          <article class="comparison-col">
-            <h3>Trademark independence</h3>
-            <p>Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
-            <p>All third-party product names, runtime marks, and repository links referenced across documentation remain the property of their respective owners.</p>
-          </article>
+        <div class="stewardship-cols">
+          <p>Use Agyis for the ecosystem and Agyis Harness for the flagship runtime. Released under Apache-2.0 by Arafat Zahan with Purrfect Software Limited stewardship.</p>
+          <p>Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is independent and not affiliated with or endorsed by Google LLC.</p>
         </div>
       </div>
     </section>

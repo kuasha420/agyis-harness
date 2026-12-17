@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160" preserveAspectRatio="none" fill="none">
+  <defs>
+    <clipPath id="hn-outer-only">
+      <rect x="0" y="0" width="422" height="2160" />
+      <rect x="3418" y="0" width="422" height="2160" />
+    </clipPath>
+    <linearGradient id="hn-body" x1="0" y1="1080" x2="360" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#03060B" />
+      <stop offset="48%" stop-color="#070C14" />
+      <stop offset="84%" stop-color="#0E1522" />
+      <stop offset="100%" stop-color="#162030" />
+    </linearGradient>
+    <linearGradient id="hn-step" x1="120" y1="1080" x2="320" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#050910" />
+      <stop offset="68%" stop-color="#0B111C" />
+      <stop offset="100%" stop-color="#121C2B" />
+    </linearGradient>
+    <linearGradient id="hn-fin" x1="252" y1="0" x2="396" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#060A12" />
+      <stop offset="55%" stop-color="#111A29" />
+      <stop offset="100%" stop-color="#1A263A" />
+    </linearGradient>
+    <linearGradient id="hn-bevel" x1="208" y1="1080" x2="348" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#101826" />
+      <stop offset="55%" stop-color="#1A273B" />
+      <stop offset="100%" stop-color="#25364F" />
+    </linearGradient>
+    <linearGradient id="hn-rim" x1="280" y1="0" x2="280" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3C5272" stop-opacity="0.18" />
+      <stop offset="28%" stop-color="#6B8EC2" stop-opacity="0.48" />
+      <stop offset="55%" stop-color="#26D0CE" stop-opacity="0.56" />
+      <stop offset="82%" stop-color="#5372A3" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#2A3B54" stop-opacity="0.14" />
+    </linearGradient>
+    <linearGradient id="hn-rim-fin" x1="330" y1="0" x2="330" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2A3B54" stop-opacity="0.10" />
+      <stop offset="52%" stop-color="#76A4D6" stop-opacity="0.36" />
+      <stop offset="100%" stop-color="#26D0CE" stop-opacity="0.18" />
+    </linearGradient>
+    <filter id="hn-dof" x="-12%" y="-2%" width="136%" height="104%">
+      <feGaussianBlur stdDeviation="4.4" edgeMode="duplicate" />
+    </filter>
+    <filter id="hn-pip-blur" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="8" />
+    </filter>
+  </defs>
+
+  <g clip-path="url(#hn-outer-only)">
+  <g>
+    <!-- Subtle shallow-DOF outer titanium structural pillar -->
+    <g filter="url(#hn-dof)">
+      <!-- Sleek architectural canted outer control-tower pillar (strictly <= 388px) -->
+      <polygon points="-24,-24 348,-24 224,2184 -24,2184" fill="url(#hn-body)" />
+
+      <!-- Secondary inner recessed anodized-titanium structural step -->
+      <polygon points="158,-24 316,-24 196,2184 96,2184" fill="url(#hn-step)" />
+
+      <!-- Deep vertical weather-seal channel groove following pillar cant -->
+      <polygon points="122,-24 148,-24 62,2184 36,2184" fill="#03060C" />
+      <line x1="149" y1="0" x2="63" y2="2160" stroke="#223044" stroke-width="1.6" opacity="0.58" />
+
+      <!-- Sleek slender secondary glass-curtain aperture mullion fin -->
+      <polygon points="374,-24 396,-24 274,2184 252,2184" fill="url(#hn-fin)" opacity="0.88" />
+
+      <!-- Subtle tinted dark-glass corner pane strip between primary pillar and thin fin -->
+      <polygon points="348,-24 374,-24 252,2184 224,2184" fill="#060B14" opacity="0.32" />
+
+      <!-- Inner chamfered titanium glass-edge bezel -->
+      <polygon points="332,-24 348,-24 224,2184 208,2184" fill="url(#hn-bevel)" />
+
+      <!-- Subtle structural horizontal transom tie bars -->
+      <polygon points="0,340 326,340 324,362 0,362" fill="#0C121D" />
+      <polygon points="0,1802 246,1802 244,1824 0,1824" fill="#0C121D" />
+      <line x1="0" y1="340" x2="326" y2="340" stroke="#2A3A52" stroke-width="1.5" opacity="0.52" />
+      <line x1="0" y1="1824" x2="244" y2="1824" stroke="#2A3A52" stroke-width="1.5" opacity="0.52" />
+
+      <!-- Grazing brushed-steel / soft-cyan specular rim reflection on inward edges -->
+      <line x1="348" y1="0" x2="224" y2="2160" stroke="url(#hn-rim)" stroke-width="2.2" />
+      <line x1="396" y1="0" x2="274" y2="2160" stroke="url(#hn-rim-fin)" stroke-width="1.6" />
+
+      <!-- Whisper-subtle pinpoint telemetry LED reflection -->
+      <rect x="116" y="1604" width="4" height="22" rx="2" fill="#F59E0B" opacity="0.62" />
+    </g>
+    <ellipse cx="118" cy="1615" rx="14" ry="24" fill="#F59E0B" opacity="0.14" filter="url(#hn-pip-blur)" />
+  </g>
+  <g transform="translate(3840,0) scale(-1,1)">
+    <!-- Subtle shallow-DOF outer titanium structural pillar -->
+    <g filter="url(#hn-dof)">
+      <!-- Sleek architectural canted outer control-tower pillar (strictly <= 388px) -->
+      <polygon points="-24,-24 348,-24 224,2184 -24,2184" fill="url(#hn-body)" />
+
+      <!-- Secondary inner recessed anodized-titanium structural step -->
+      <polygon points="158,-24 316,-24 196,2184 96,2184" fill="url(#hn-step)" />
+
+      <!-- Deep vertical weather-seal channel groove following pillar cant -->
+      <polygon points="122,-24 148,-24 62,2184 36,2184" fill="#03060C" />
+      <line x1="149" y1="0" x2="63" y2="2160" stroke="#223044" stroke-width="1.6" opacity="0.58" />
+
+      <!-- Sleek slender secondary glass-curtain aperture mullion fin -->
+      <polygon points="374,-24 396,-24 274,2184 252,2184" fill="url(#hn-fin)" opacity="0.88" />
+
+      <!-- Subtle tinted dark-glass corner pane strip between primary pillar and thin fin -->
+      <polygon points="348,-24 374,-24 252,2184 224,2184" fill="#060B14" opacity="0.32" />
+
+      <!-- Inner chamfered titanium glass-edge bezel -->
+      <polygon points="332,-24 348,-24 224,2184 208,2184" fill="url(#hn-bevel)" />
+
+      <!-- Subtle structural horizontal transom tie bars -->
+      <polygon points="0,340 326,340 324,362 0,362" fill="#0C121D" />
+      <polygon points="0,1802 246,1802 244,1824 0,1824" fill="#0C121D" />
+      <line x1="0" y1="340" x2="326" y2="340" stroke="#2A3A52" stroke-width="1.5" opacity="0.52" />
+      <line x1="0" y1="1824" x2="244" y2="1824" stroke="#2A3A52" stroke-width="1.5" opacity="0.52" />
+
+      <!-- Grazing brushed-steel / soft-cyan specular rim reflection on inward edges -->
+      <line x1="348" y1="0" x2="224" y2="2160" stroke="url(#hn-rim)" stroke-width="2.2" />
+      <line x1="396" y1="0" x2="274" y2="2160" stroke="url(#hn-rim-fin)" stroke-width="1.6" />
+
+      <!-- Whisper-subtle pinpoint telemetry LED reflection -->
+      <rect x="116" y="1604" width="4" height="22" rx="2" fill="#26D0CE" opacity="0.62" />
+    </g>
+    <ellipse cx="118" cy="1615" rx="14" ry="24" fill="#26D0CE" opacity="0.14" filter="url(#hn-pip-blur)" />
+  </g>
+  </g>
+</svg>

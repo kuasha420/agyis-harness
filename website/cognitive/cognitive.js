@@ -3,29 +3,30 @@
 // Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 // Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-const LOCAL_BUNDLE_CACHE = new Map();
+const LOCAL_CACHE = new Map();
 
-function getSiteHelper(name) {
+function siteHelper(name) {
   return window.AgyisSite && typeof window.AgyisSite[name] === "function"
     ? window.AgyisSite[name]
     : null;
 }
 
 async function fetchBundle(filename) {
-  const sharedFetch = getSiteHelper("fetchBundle");
-  if (sharedFetch) return sharedFetch(filename);
-  if (LOCAL_BUNDLE_CACHE.has(filename)) return LOCAL_BUNDLE_CACHE.get(filename);
-  const dataRoot = document.body?.dataset?.dataRoot || "../data/";
-  const url = new URL(`${dataRoot}${filename}`, document.baseURI);
-  const resp = await fetch(url);
+  const shared = siteHelper("fetchBundle");
+  if (shared) return shared(filename);
+  if (LOCAL_CACHE.has(filename)) return LOCAL_CACHE.get(filename);
+  const rawRoot = document.body?.dataset?.dataRoot || "../data";
+  const dataRoot = rawRoot.endsWith("/") ? rawRoot : `${rawRoot}/`;
+  const url = new URL(filename, new URL(dataRoot, document.baseURI));
+  const resp = await fetch(url, { headers: { Accept: "application/json" } });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${filename}`);
   const payload = await resp.json();
-  LOCAL_BUNDLE_CACHE.set(filename, payload);
+  LOCAL_CACHE.set(filename, payload);
   return payload;
 }
 
 function escapeHtml(raw) {
-  const shared = getSiteHelper("escapeHtml");
+  const shared = siteHelper("escapeHtml");
   if (shared) return shared(raw);
   return String(raw ?? "").replace(/[&<>"']/g, (ch) => ({
     "&": "&amp;",
@@ -36,563 +37,691 @@ function escapeHtml(raw) {
   }[ch]));
 }
 
-// Ground-truth Agyis Codex (PSL-INV-001 to PSL-INV-008 + PSL-RE-001)
-const CODEX_INVARIANTS = [
-  {
-    id: "PSL-INV-001",
-    title: "Empirical verification and clean-room testing",
-    category: "verification",
-    layer: "Stop verification fence + Behavioral",
-    summary: "Execute the repository's native verification command and observe exit code 0 before declaring completion. Keep tests fast, hermetic (tempfile/in-memory), and purge stale build caches prior to verification gates.",
+function copyButtonHtml(text, label = "Copy", idAttr = "") {
+  const idPart = idAttr ? ` id="${escapeHtml(idAttr)}"` : "";
+  return `<button type="button"${idPart} class="copy-btn copy-btn-morph" data-copy-text="${escapeHtml(text)}">
+    <span class="copy-icon-wrap" aria-hidden="true">
+      <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+    </span>
+    <span data-copy-status>${escapeHtml(label)}</span>
+  </button>`;
+}
+
+function bindCopies(root) {
+  const shared = siteHelper("bindCopyButtons");
+  if (shared) {
+    shared(root);
+    return;
+  }
+  for (const btn of root.querySelectorAll("[data-copy-text]")) {
+    if (btn.dataset.copyBound === "1") continue;
+    btn.dataset.copyBound = "1";
+    btn.addEventListener("click", async () => {
+      const text = (btn.getAttribute("data-copy-text") || "").trim();
+      const target = btn.querySelector("[data-copy-status]") || btn;
+      const orig = target.textContent;
+      if (!text || !navigator.clipboard) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        target.textContent = "Copied";
+        btn.classList.add("is-copied");
+        setTimeout(() => {
+          target.textContent = orig;
+          btn.classList.remove("is-copied");
+        }, 1800);
+      } catch {
+        target.textContent = "Failed";
+      }
+    });
+  }
+}
+
+function refreshSegmented(root) {
+  const shared = siteHelper("initSegmented");
+  if (shared && root) shared(root);
+}
+
+function bindArrowNav(container, selector, vertical = false) {
+  container.addEventListener("keydown", (ev) => {
+    const prevKey = vertical ? "ArrowUp" : "ArrowLeft";
+    const nextKey = vertical ? "ArrowDown" : "ArrowRight";
+    if (![prevKey, nextKey, "Home", "End"].includes(ev.key)) return;
+    const items = Array.from(container.querySelectorAll(selector));
+    const idx = items.indexOf(document.activeElement);
+    if (idx < 0 || items.length === 0) return;
+    ev.preventDefault();
+    let next = idx;
+    if (ev.key === nextKey) next = (idx + 1) % items.length;
+    else if (ev.key === prevKey) next = (idx - 1 + items.length) % items.length;
+    else if (ev.key === "Home") next = 0;
+    else if (ev.key === "End") next = items.length - 1;
+    items[next].focus();
+    items[next].click();
+  });
+}
+
+const OFFLINE_NOTICE =
+  "Live catalog unavailable offline. Serve website/ over HTTP to inspect routes, roles, and skills.";
+
+const EXECUTION_MODES = {
+  LADDER: {
+    summary: "Sequential specialist gates separate authoring from independent review and audit.",
+    nodes: [
+      { text: "Plan", sep: "->" },
+      { text: "Build", sep: "->" },
+      { text: "Review", sep: "->" },
+      { text: "Custody", sep: "->" },
+      { text: "Audit", sep: "" },
+    ],
   },
-  {
-    id: "PSL-INV-002",
-    title: "Epistemic honesty and observed evidence",
-    category: "verification",
-    layer: "Behavioral + Obligation ledger",
-    summary: "State as fact only file paths, symbols, behavior, and command outputs directly observed in the active session. Mark inferences explicitly, report exact test scopes/skips, and track residual unknowns.",
+  PARALLEL_FANOUT: {
+    summary: "Isolated research tracks explore options concurrently before one clean synthesis.",
+    nodes: [
+      { text: "Coordinator", sep: "=>" },
+      { text: "Track A", sep: "||" },
+      { text: "Track B", sep: "||" },
+      { text: "Track C", sep: "=>" },
+      { text: "Synthesis", sep: "" },
+    ],
   },
-  {
-    id: "PSL-INV-003",
-    title: "Tool determinism, failure transparency, and minimal diffs",
-    category: "runtime",
-    layer: "Command safety hook + Behavioral",
-    summary: "Zero error swallowing or bare exit masking (append || [ $? -eq 1 ] on standalone grep/diff probes). Verify binaries before use, apply contiguous surgical edits, and auto-rebind DB port collisions.",
+  TEAMWORK_DAG: {
+    summary: "Coordinated swarm workers execute parallel task graphs in separate worktrees.",
+    nodes: [
+      { text: "Board", sep: "=>" },
+      { text: "Worker 1", sep: "||" },
+      { text: "Worker 2", sep: "->" },
+      { text: "Verifier", sep: "->" },
+      { text: "Merge", sep: "" },
+    ],
   },
-  {
-    id: "PSL-INV-004",
-    title: "Context signal hygiene and scaled runway discipline",
-    category: "runtime",
-    layer: "Compactor + Anti-loop + Token gauge + PreInvocation",
-    summary: "Scale checkpoints proportionally across 256k/512k/1M windows (70% amber, 90% red with agyis checkpoint prep before /compact) and honor the scaled 80/160/320 soft step horizon. Never poll manage_task in loops and keep single-source .agents/ symlinks.",
+  BOOST_TOURNAMENT: {
+    summary: "Competing specialist passes race before reviewers pick the best patch.",
+    nodes: [
+      { text: "Prompt", sep: "=>" },
+      { text: "Pass A", sep: "vs" },
+      { text: "Pass B", sep: "->" },
+      { text: "Review", sep: "->" },
+      { text: "Winner", sep: "" },
+    ],
   },
-  {
-    id: "PSL-INV-005",
-    title: "Risk-scaled planning and human steering",
-    category: "governance",
-    layer: "Anti-drift hook + Behavioral",
-    summary: "Create implementation_plan.md for high-blast-radius tasks; skip ceremony for localized fixes. Require explicit operator confirmation before destructive actions and escalate after two consecutive failures.",
-  },
-  {
-    id: "PSL-INV-006",
-    title: "Independent verification and subagent governance",
-    category: "governance",
-    layer: "Anti-drift + Gate 2 certification + spec.py",
-    summary: "Enforce Author != Verifier via Dual-Auditor Gate 2, zero coordinator code thrash, role-pinned built-in self/research dispatch (0 custom .md agents), and on-disk delegate liveness inspection.",
-  },
-  {
-    id: "PSL-INV-007",
-    title: "Live reality over static fakes",
-    category: "runtime",
-    layer: "Trajectory HUD + Verification suites",
-    summary: "Bind diagnostic HUDs to live query APIs or ConnectRPC streams rather than baked fixtures. Track SPA /c/:id routes dynamically and purge stale DOM nodes, stylesheets, and singletons on re-injection.",
-  },
-  {
-    id: "PSL-INV-008",
-    title: "Architectural fitness and sovereign boundaries",
-    category: "governance",
-    layer: "agyis audit aff (100.0/100)",
-    summary: "Continuously verify strict layer boundaries (harness/ vs pipeline/), acyclic import DAG, externalized assets via importlib.resources, and bounded LRU/TTL state caches.",
-  },
-  {
-    id: "PSL-RE-001",
-    title: "Cleanroom RE and pre-analyzed Ghidra cache",
-    category: "re",
-    layer: "On-demand re-ops skill + agyis verify",
-    summary: "Quarantine binary disassembly and Ghidra projects inside .dirtyroom/, run headless pre-analysis once, mount read-only with -noanalysis -readOnly, and validate 18-key typed obligation ledgers.",
-  },
+};
+
+const PIPELINE_STAGES = [
+  { key: "INVESTIGATION", label: "Investigator", role: "investigator", short: "RCA", note: "Reproduces failures in scratch before any code edit." },
+  { key: "PLANNING", label: "Planner", role: "planner", short: "Plan", note: "Maps boundaries, files, and checks without editing source." },
+  { key: "EXECUTION", label: "Builder", role: "builder", short: "Build", note: "Applies focused diffs and runs local tests to plan." },
+  { key: "CODE_REVIEW", label: "Reviewer", role: "reviewer", short: "Review", note: "Audits the exact diff read-only for regressions." },
+  { key: "GIT_CUSTODY", label: "Custodian", role: "custodian", short: "Custody", note: "Checks hygiene, fitness score, and atomic git commits." },
+  { key: "QA_AUDIT", label: "Auditor", role: "auditor", short: "Audit", note: "Certifies committed HEAD with tests and signed verdict." },
 ];
 
-// Ground-truth tool taxonomy from harness/subagents/tool_registry.py
-const TOOL_TAXONOMY = {
-  canonical: {
-    description: "CANONICAL_PLATFORM_TOOLS (19 tools): Standard Antigravity v2.40.0 built-in platform tools validated against MAX_AGENT_TOOLS = 20.",
-    items: [
-      "read_file", "write_file", "edit_file", "run_command", "manage_task",
-      "invoke_subagent", "manage_subagents", "send_message", "define_subagent",
-      "schedule", "generate_image", "search_web", "ask_question", "finish",
-      "run_workflow", "update_focus", "update_steps", "search_marketplace",
-      "list_plugin_accounts",
-    ].map((name) => ({ name, note: "Canonical v2.40.0" })),
+const CORE_TOOLS = ["read_file", "run_command", "manage_task", "send_message"];
+const WRITE_TOOLS = ["write_file", "edit_file"];
+const ORCH_TOOLS = ["invoke_subagent", "define_subagent", "ask_question"];
+
+const ROLE_META = {
+  architect: {
+    posture: "Read + write (full)",
+    subagents: true,
+    tools: [...CORE_TOOLS, ...WRITE_TOOLS, ...ORCH_TOOLS, "schedule", "generate_image", "search_web", "finish", "run_workflow", "search_marketplace"],
   },
-  swarm: {
-    description: "SWARM_RUNTIME_TOOLS (4 tools): Injected dynamically by Antigravity Swarm sessions. Listing these statically in agent frontmatter breaks invoke_subagent executor resolution.",
-    items: [
-      { name: "swarm", note: "Runtime-injected board initializer" },
-      { name: "post_message", note: "Runtime-injected blackboard post" },
-      { name: "read_board", note: "Runtime-injected blackboard reader" },
-      { name: "swarm_wait", note: "Runtime-injected reactive wait barrier" },
-    ],
+  auditor: {
+    posture: "Read-only (fenced)",
+    subagents: false,
+    tools: [...CORE_TOOLS, "schedule", "search_web"],
   },
-  plan: {
-    description: "ROOT_PLAN_MODE_TOOLS (2 tools): Root-session Antigravity plan-mode controls. Disallowed inside subagent frontmatter specifications.",
-    items: [
-      { name: "enter_plan_mode", note: "Root session only" },
-      { name: "exit_plan_mode", note: "Root session only" },
-    ],
+  builder: {
+    posture: "Read + write (scoped)",
+    subagents: false,
+    tools: [...CORE_TOOLS, ...WRITE_TOOLS, "search_web", "finish"],
   },
-  legacy: {
-    description: "LEGACY_PLATFORM_TOOL_ALIASES (9 aliases): Automatically flagged and normalized to canonical v2.40.0 equivalents across the 30 ANTIGRAVITY_PLATFORM_TOOLS registry.",
-    items: [
-      { name: "view_file", note: "Normalized -> read_file" },
-      { name: "write_to_file", note: "Normalized -> write_file" },
-      { name: "replace_file_content", note: "Normalized -> edit_file" },
-      { name: "multi_replace_file_content", note: "Normalized -> edit_file" },
-      { name: "list_dir", note: "Normalized -> run_command" },
-      { name: "grep_search", note: "Normalized -> run_command" },
-      { name: "find_by_name", note: "Normalized -> run_command" },
-      { name: "read_url_content", note: "Normalized -> search_web" },
-      { name: "list_permissions", note: "Normalized -> list_plugin_accounts" },
-    ],
+  coordinator: {
+    posture: "Artifact-only",
+    subagents: true,
+    tools: [...CORE_TOOLS, ...WRITE_TOOLS, ...ORCH_TOOLS, "schedule", "run_workflow"],
+  },
+  custodian: {
+    posture: "Read-only (git custody)",
+    subagents: false,
+    tools: [...CORE_TOOLS],
+  },
+  investigator: {
+    posture: "Scratch + RCA only",
+    subagents: false,
+    tools: [...CORE_TOOLS, ...WRITE_TOOLS, "search_web"],
+  },
+  planner: {
+    posture: "Artifact-only",
+    subagents: true,
+    tools: [...CORE_TOOLS, ...WRITE_TOOLS, ...ORCH_TOOLS, "search_web"],
+  },
+  reviewer: {
+    posture: "Read-only (diff)",
+    subagents: false,
+    tools: [...CORE_TOOLS, "search_web"],
+  },
+  swarm_orchestrator: {
+    posture: "Orchestrator + ledger",
+    subagents: true,
+    tools: [...CORE_TOOLS, ...WRITE_TOOLS, ...ORCH_TOOLS, "schedule", "run_workflow"],
   },
 };
 
-// Ground-truth 9 role playbooks (built-in role-pinned dispatch) verified from harness/skills/specialist-roles/references/*.md (0 custom .md agents shipped)
-const SPECIALIST_PERSONAS = [
-  {
-    name: "architect",
-    tag: "[AGYIS-ROLE: architect]",
-    builtin: "self",
-    ref: "harness/skills/specialist-roles/references/architect.md",
-    archetype: "main",
-    role: "Agyis Lead Architect & Deep Systems Implementer",
-    description: "Lead architect, systems engineer, master implementer, and cross-repo harmonizer running on built-in self with role-pinned guardrails.",
-    writePosture: "Read/Write (Full)",
-    execute: true,
-    subagents: true,
-    dispatchMode: "Built-in Role-Pinned",
-    tools: [
-      "read_file", "write_file", "edit_file", "run_command", "manage_task",
-      "invoke_subagent", "send_message", "define_subagent", "schedule",
-      "generate_image", "search_web", "ask_question", "finish",
-      "run_workflow", "search_marketplace",
-    ],
+const CODEX_RULES = {
+  "PSL-INV-001": {
+    title: "Empirical verification",
+    meta: "Stop hook",
+    rule: "Run the native test suite and observe exit 0 before declaring work complete. Keep tests fast, hermetic, and free of stale build caches.",
   },
-  {
-    name: "auditor",
-    tag: "[AGYIS-ROLE: auditor]",
-    builtin: "self",
-    ref: "harness/skills/specialist-roles/references/auditor.md",
-    archetype: "auditor",
-    role: "Agyis Victory Auditor & Benchmark Verifier",
-    description: "Hermetic verification, architectural fitness gate, doctor audit, sub-second component benchmarking, and Gate 2 certification (write-blocked by drift_guards.py).",
-    writePosture: "Read-only (Hook-fenced)",
-    execute: true,
-    subagents: false,
-    dispatchMode: "Built-in Role-Pinned",
-    tools: ["read_file", "run_command", "manage_task", "schedule", "send_message", "search_web"],
+  "PSL-INV-002": {
+    title: "Observed evidence",
+    meta: "Ledger gate",
+    rule: "State only paths, symbols, and outputs directly observed in the active session. Mark inferences clearly and report exact test scopes.",
   },
-  {
-    name: "builder",
-    tag: "[AGYIS-ROLE: builder]",
-    builtin: "self",
-    ref: "harness/skills/specialist-roles/references/builder.md",
-    archetype: "executioner",
-    role: "Agyis Executioner & Implementation Engineer",
-    description: "Surgical single-phase task execution following an approved implementation plan with zero speculative scope creep (`Workspace: share` when parallel).",
-    writePosture: "Read/Write (Plan-scoped)",
-    execute: true,
-    subagents: false,
-    dispatchMode: "Built-in Role-Pinned",
-    tools: ["read_file", "write_file", "edit_file", "run_command", "manage_task", "send_message", "search_web", "finish"],
+  "PSL-INV-003": {
+    title: "Tool determinism",
+    meta: "Safety hook",
+    rule: "Never swallow errors or mask exit codes on failing probes. Apply contiguous surgical edits and verify binaries before running them.",
   },
-  {
-    name: "coordinator",
-    tag: "[AGYIS-ROLE: coordinator]",
-    builtin: "self",
-    ref: "harness/skills/specialist-roles/references/coordinator.md",
-    archetype: "coordinator",
-    role: "Agyis Swarm Coordinator & Multi-Agent Lead",
-    description: "Multi-agent swarm orchestration, milestone decomposition, and project ledger governance across /swarm, /boost, run_workflow, and /crosstalk.",
-    writePosture: "Read/Write (Ledgers & Plans)",
-    execute: true,
-    subagents: true,
-    dispatchMode: "Built-in Role-Pinned",
-    tools: [
-      "read_file", "write_file", "edit_file", "run_command", "invoke_subagent",
-      "define_subagent", "send_message", "manage_task", "ask_question",
-      "schedule", "run_workflow",
-    ],
+  "PSL-INV-004": {
+    title: "Context hygiene",
+    meta: "Token gauge",
+    rule: "Scale checkpoints across 256k, 512k, and 1M windows at 70% amber and 90% red. Avoid polling loops and keep single-source skill links.",
   },
-  {
-    name: "custodian",
-    tag: "[AGYIS-ROLE: custodian]",
-    builtin: "self",
-    ref: "harness/skills/specialist-roles/references/custodian.md",
-    archetype: "custodian",
-    role: "Agyis Workspace Custodian & Git Commit Gate",
-    description: "Macro architectural review, 4-pillar architectural fitness gate, DRY deduplication audit, workspace hygiene, and atomic git commit gate.",
-    writePosture: "Read-only (Git custody)",
-    execute: true,
-    subagents: false,
-    dispatchMode: "Built-in Role-Pinned",
-    tools: ["read_file", "run_command", "manage_task", "send_message"],
+  "PSL-INV-005": {
+    title: "Risk-scaled planning",
+    meta: "Anti-drift hook",
+    rule: "Write a plan for high-blast-radius changes and skip ceremony for tiny fixes. Confirm destructive actions and escalate after two failures.",
   },
-  {
-    name: "investigator",
-    tag: "[AGYIS-ROLE: investigator]",
-    builtin: "research / self",
-    ref: "harness/skills/specialist-roles/references/investigator.md",
-    archetype: "investigator",
-    role: "Agyis Root Cause Analyst & Forensic Investigator",
-    description: "Hypothesis testing, minimal reproduction scripts in scratch, and root cause analysis. Strictly read-only on product code.",
-    writePosture: "Scratch & RCA only",
-    execute: true,
-    subagents: false,
-    dispatchMode: "Built-in Role-Pinned",
-    tools: ["read_file", "write_file", "edit_file", "run_command", "manage_task", "send_message", "search_web"],
+  "PSL-INV-006": {
+    title: "Independent verification",
+    meta: "Gate 2",
+    rule: "Keep Author != Verifier through independent review and clean-HEAD audits. Keep the coordinator out of edits and use built-in role markers.",
   },
-  {
-    name: "planner",
-    tag: "[AGYIS-ROLE: planner]",
-    builtin: "research",
-    ref: "harness/skills/specialist-roles/references/planner.md",
-    archetype: "planner",
-    role: "Agyis Solutions Architect & Plan Synthesizer",
-    description: "Architectural research, aperture 1 topology probes, dependency analysis, and artifact-first implementation plan synthesis.",
-    writePosture: "Artifact-only (Anti-drift)",
-    execute: true,
-    subagents: true,
-    dispatchMode: "Built-in Role-Pinned",
-    tools: [
-      "read_file", "write_file", "edit_file", "run_command", "search_web",
-      "manage_task", "ask_question", "invoke_subagent", "define_subagent",
-      "send_message",
-    ],
+  "PSL-INV-007": {
+    title: "Live reality",
+    meta: "HUD contract",
+    rule: "Bind diagnostic views to live runtime streams instead of static fakes. Track active routes cleanly and purge stale nodes on re-injection.",
   },
-  {
-    name: "reviewer",
-    tag: "[AGYIS-ROLE: reviewer]",
-    builtin: "self",
-    ref: "harness/skills/specialist-roles/references/reviewer.md",
-    archetype: "hammer",
-    role: "Agyis Code Reviewer & Empirical Standards Auditor",
-    description: "Delta-focused code review and architectural smell sensing against canonical empirical rules and stack invariants (write-blocked by drift_guards.py).",
-    writePosture: "Read-only (Delta diff)",
-    execute: true,
-    subagents: false,
-    dispatchMode: "Built-in Role-Pinned",
-    tools: ["read_file", "run_command", "manage_task", "send_message", "search_web"],
+  "PSL-INV-008": {
+    title: "Architectural fitness",
+    meta: "AFF 100.0/100",
+    rule: "Keep strict layer boundaries, an acyclic import graph, and externalized assets. Bound in-memory caches with explicit LRU or TTL limits.",
   },
-  {
-    name: "swarm_orchestrator",
-    tag: "[AGYIS-ROLE: swarm_orchestrator]",
-    builtin: "self",
-    ref: "harness/skills/specialist-roles/references/swarm-orchestrator.md",
-    archetype: "orchestrator",
-    role: "Multi-Node Swarm Conductor",
-    description: "Multi-node fleet orchestration enforcing Conductor Invariant, D2D/A2A separation, homogeneous cluster dispatch, and 10-min PR delay fences.",
-    writePosture: "Orchestrator (Worktrees/LEDGER)",
-    execute: true,
-    subagents: true,
-    dispatchMode: "Built-in Role-Pinned",
-    tools: [
-      "read_file", "write_file", "edit_file", "run_command", "invoke_subagent",
-      "define_subagent", "send_message", "manage_task", "ask_question",
-      "schedule", "run_workflow",
-    ],
+  "PSL-RE-001": {
+    title: "Cleanroom reverse engineering",
+    meta: "On-demand pack",
+    rule: "Quarantine binary disassembly inside .dirtyroom/ and mount cached analysis read-only. Validate outputs against typed obligation ledgers.",
   },
-];
-
-// Ground-truth 12 Canonical Routing Workflows verified against harness/subagents/routing.py (role-pinned built-in dispatch)
-const CANONICAL_ROUTES = [
-  {
-    letter: "A",
-    alias: "rca",
-    mnemonic_aliases: ["rca", "bugfix", "bug", "defect", "patch", "investigate", "fix"],
-    title: "Bug Report / Test Regression / Silent Failure",
-    starting_specialist: "[AGYIS-ROLE: investigator] (research)",
-    pipeline_route: "Investigator -> Planner -> Builder -> Reviewer -> Custodian -> Auditor",
-    mode: "LADDER",
-    critical_invariants: "Strict Read-Only on Code: Author scratch/reproduce_*.py before writing any fix.",
-    primary_deliverable: "rca_report.md + reproduce_bug.py",
-    empirical_precedent: "Live debugging of /compact interceptor bug (Steps 3580-3634)",
-    stage_sequence: ["INVESTIGATION", "PLANNING", "EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"],
-    default_artifacts: { plan_path: "implementation_plan.md", reproduction_script: "scratch/reproduce_bug.py", report_path: "rca_report.md" },
-  },
-  {
-    letter: "B",
-    alias: "feature",
-    mnemonic_aliases: ["feature", "plan", "spec", "milestone", "design"],
-    title: "New Feature / Multi-File Milestone",
-    starting_specialist: "[AGYIS-ROLE: planner] (research)",
-    pipeline_route: "Planner -> Coordinator Lock-In -> Builder -> Reviewer -> Custodian -> Auditor",
-    mode: "LADDER",
-    critical_invariants: "Zero Speculative Code: Evaluates contracts and imports without touching source code.",
-    primary_deliverable: "implementation_plan.md",
-    empirical_precedent: "Epic #51 Phase 3.1 & Phase 3.3 planning",
-    stage_sequence: ["PLANNING", "EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"],
-    default_artifacts: { plan_path: "implementation_plan.md", reproduction_script: null, report_path: "plan_summary.md" },
-  },
-  {
-    letter: "C",
-    alias: "laser",
-    mnemonic_aliases: ["laser", "builder", "single", "hotfix", "task"],
-    title: "Well-Defined Single-Phase Task",
-    starting_specialist: "[AGYIS-ROLE: builder] (self)",
-    pipeline_route: "Builder -> Reviewer -> Custodian -> Auditor",
-    mode: "LADDER",
-    critical_invariants: "Laser Executioner: Single contiguous replacements (edit_file). Zero scope creep.",
-    primary_deliverable: "In-flight diff + local test pass",
-    empirical_precedent: "Native slash command bypass patch (f13e63f)",
-    stage_sequence: ["EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"],
-    default_artifacts: { plan_path: null, reproduction_script: null, report_path: "diff_summary.md" },
-  },
-  {
-    letter: "D",
-    alias: "overhaul",
-    mnemonic_aliases: ["overhaul", "architect", "refactor", "macro", "cross-module"],
-    title: "Cross-Module Architectural Overhaul",
-    starting_specialist: "[AGYIS-ROLE: architect] (self)",
-    pipeline_route: "Architect (delegates sub-parts) -> Reviewer -> Custodian -> Auditor",
-    mode: "LADDER",
-    critical_invariants: "Deep Hybrid Orchestration: Combines implementation with delegation to prevent context bloating past 50k tokens.",
-    primary_deliverable: "Clean multi-module pull request / diff",
-    empirical_precedent: "Issue #87 Subagent Ladder domain decoupling (a71c104)",
-    stage_sequence: ["PLANNING", "EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"],
-    default_artifacts: { plan_path: "implementation_plan.md", reproduction_script: null, report_path: "architecture_overhaul.md" },
-  },
-  {
-    letter: "E",
-    alias: "heisenbug",
-    mnemonic_aliases: ["heisenbug", "flaky", "flake", "concurrency", "intermittent"],
-    title: "Heisenbug during Auditor QA Gate",
-    starting_specialist: "[AGYIS-ROLE: investigator] (research)",
-    pipeline_route: "Auditor (FAIL) -> Investigator (RCA) -> Builder (Fix) -> Reviewer -> Custodian -> Auditor",
-    mode: "LADDER",
-    critical_invariants: "Anti-Bypass Invariant: Remediations must re-traverse Hammer review and Custodian commit gate.",
-    primary_deliverable: "heisenbug_rca.md",
-    empirical_precedent: "SQLite WAL concurrency contention debugging",
-    stage_sequence: ["INVESTIGATION", "EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"],
-    default_artifacts: { plan_path: null, reproduction_script: "scratch/reproduce_heisenbug.py", report_path: "heisenbug_rca.md" },
-  },
-  {
-    letter: "F",
-    alias: "regression",
-    mnemonic_aliases: ["regression", "side-effect", "breakage"],
-    title: "Obscure Regression during Macro Build",
-    starting_specialist: "[AGYIS-ROLE: architect] (self)",
-    pipeline_route: "Architect -> Investigator (RCA) -> Architect -> Reviewer -> Custodian -> Auditor",
-    mode: "LADDER",
-    critical_invariants: "Architect-to-Investigator Delegation: On mysterious test breakages, pause and delegate RCA instead of guess-editing.",
-    primary_deliverable: "scratch/reproduce_*.py + rca_report.md",
-    empirical_precedent: "PreInvocation locked DB handling",
-    stage_sequence: ["INVESTIGATION", "EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"],
-    default_artifacts: { plan_path: "implementation_plan.md", reproduction_script: "scratch/reproduce_regression.py", report_path: "regression_rca.md" },
-  },
-  {
-    letter: "G",
-    alias: "research",
-    mnemonic_aliases: ["research", "fanout", "explore", "survey", "landscape", "discovery"],
-    title: "Multi-Track Parallel Research / Landscape Mapping",
-    starting_specialist: "[AGYIS-ROLE: coordinator] (self)",
-    pipeline_route: "Coordinator -> Fan-out parallel Planners / Investigators -> Coordinator Synthesis",
-    mode: "PARALLEL_FANOUT",
-    critical_invariants: "Context Preservation (ADR-025): Independent research tracks run in parallel contexts without cross-contamination.",
-    primary_deliverable: "research_synthesis.md / track_*.md",
-    empirical_precedent: "Epic Research Kickoff (Steps 5-17: 4 parallel research tracks)",
-    stage_sequence: ["PLANNING", "INVESTIGATION", "PROMOTION"],
-    default_artifacts: { plan_path: null, reproduction_script: null, report_path: "research_synthesis.md" },
-  },
-  {
-    letter: "H",
-    alias: "cleanroom",
-    mnemonic_aliases: ["cleanroom", "spec-audit", "gap-ledger", "reverse-engineer"],
-    title: "Cleanroom Specification Audit & Gap Ledger",
-    starting_specialist: "[AGYIS-ROLE: investigator] (research)",
-    pipeline_route: "Investigator (Cleanroom Auditor) -> Coordinator -> Builder / Swarm",
-    mode: "LADDER",
-    critical_invariants: "Zero Production Mutation: Evaluates baseline line-by-line against formal ACs. Documents gaps in COMPLETION_LEDGER.md.",
-    primary_deliverable: "COMPLETION_LEDGER.md",
-    empirical_precedent: "Issue #83 Route C Baseline Audit (Step 2488)",
-    stage_sequence: ["INVESTIGATION", "PLANNING", "PROMOTION"],
-    default_artifacts: { plan_path: null, reproduction_script: null, report_path: "COMPLETION_LEDGER.md" },
-  },
-  {
-    letter: "I",
-    alias: "merge",
-    mnemonic_aliases: ["merge", "reconcile", "golden-merge", "cross-branch"],
-    title: "Cross-Branch Golden Merge & Reconciliation",
-    starting_specialist: "[AGYIS-ROLE: architect] (self)",
-    pipeline_route: "Architect (Synthesizer) -> Reviewer -> Custodian -> Auditor",
-    mode: "LADDER",
-    critical_invariants: "Hermetic Worktree Isolation: Reconciles divergent branches in dedicated worktree. Runs cross-test matrix.",
-    primary_deliverable: "Golden commit on unified feature branch",
-    empirical_precedent: "Epic #51 Phase 3.1 Route A vs Route B Golden Merge (Steps 1505 & 1603)",
-    stage_sequence: ["EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"],
-    default_artifacts: { plan_path: "merge_plan.md", reproduction_script: null, report_path: "merge_reconciliation.md" },
-  },
-  {
-    letter: "J",
-    alias: "victory",
-    mnemonic_aliases: ["victory", "certification", "dual-audit", "release-gate"],
-    title: "Out-of-Band Victory Certification Council",
-    starting_specialist: "[AGYIS-ROLE: auditor] (self)",
-    pipeline_route: "Auditor (Hermetic Benchmarks) + Reviewer (8 Rules) -> Dual Sign-Off",
-    mode: "LADDER",
-    critical_invariants: "Dual-Auditor Gate: Never trust in-band self-certification. Independent auditors evaluate clean committed revision on HEAD.",
-    primary_deliverable: "victory_audit_report.md",
-    empirical_precedent: "Route A, B, and C Victory Audits (Steps 993, 2106, 3634, 3781)",
-    stage_sequence: ["CODE_REVIEW", "QA_AUDIT", "PROMOTION"],
-    default_artifacts: { plan_path: null, reproduction_script: null, report_path: "victory_audit_report.md" },
-  },
-  {
-    letter: "K",
-    alias: "governance",
-    mnemonic_aliases: ["governance", "issues", "curation", "epic", "github", "custodian"],
-    title: "Milestone Governance & GitHub Issue Curation",
-    starting_specialist: "[AGYIS-ROLE: custodian] (self)",
-    pipeline_route: "Flight Director / Coordinator -> Custodian (Issue Formulation & Epic Sync via gh CLI)",
-    mode: "LADDER",
-    critical_invariants: "Zero Repository Document Pollution (AC5): Strictly zero scratch notes in git tree; deterministic CLI execution via gh.",
-    primary_deliverable: "GitHub Issues + Parent Epic Tracking Comment",
-    empirical_precedent: "Phase 3.3 GitHub Issue Harmonizer (Step 2095: Created #83, #84, #85 and synced Epic #51)",
-    stage_sequence: ["PLANNING", "PROMOTION"],
-    default_artifacts: { plan_path: null, reproduction_script: null, report_path: "milestone_governance_report.md" },
-  },
-  {
-    letter: "L",
-    alias: "fuzz",
-    mnemonic_aliases: ["fuzz", "adversarial", "stress", "hardening"],
-    title: "Adversarial Fuzzing & Stress Hardening Battery",
-    starting_specialist: "[AGYIS-ROLE: builder] (self)",
-    pipeline_route: "Investigator (Fuzzing Vectors) -> Builder (Adversarial Tests) -> Reviewer -> Custodian -> Auditor",
-    mode: "LADDER",
-    critical_invariants: "Zero Error Swallowing & Sub-Second SLA: Concurrency lock timeout <=0.5s, schema corruption tests must fail-open cleanly.",
-    primary_deliverable: "tests/test_*_adversarial.py",
-    empirical_precedent: "Route C Carrier-Grade Hardening (Step 2990: 4 adversarial hardening vectors)",
-    stage_sequence: ["INVESTIGATION", "EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"],
-    default_artifacts: { plan_path: null, reproduction_script: "scratch/fuzz_vector.py", report_path: "hardening_report.md" },
-  },
-];
-
-// Ground-truth presets from harness/skills/presets.py
-const LANGUAGE_RUNTIME_PRESETS = {
-  typescript: ["agyis-stack-typescript", "agyis-test-node"],
-  node: ["agyis-stack-typescript", "agyis-test-node"],
-  javascript: ["agyis-stack-typescript", "agyis-test-node"],
-  python: ["agyis-stack-python", "agyis-test-python"],
-  rust: ["agyis-test-cargo", "agyis-stack-systems", "agyis-stack-shell"],
-  cargo: ["agyis-test-cargo", "agyis-stack-systems", "agyis-stack-shell"],
-  go: ["agyis-test-go"],
-  systems: ["agyis-stack-systems", "agyis-stack-shell"],
-  shell: ["agyis-stack-shell"],
 };
 
-const ARCHITECTURAL_ROLE_PRESETS = {
-  backend: ["agyis-stack-backend", "db-ops"],
-  frontend: [],
-  fullstack: ["agyis-stack-backend", "db-ops"],
-  mobile: [],
-  desktop_gui: ["display-ops"],
-  cli: [],
-  library: [],
-  media: ["media-ops"],
-  audio: ["audio-ops"],
-  infra: ["remote-ops", "sec-forensics", "storage-ops"],
-  re: ["re-ops"],
-  cleanroom: ["re-ops"],
+const RUNWAY_TIERS = {
+  "256k": { total: 256, label: "256k", amber: "179k", red: "230k", horizon: 80 },
+  "512k": { total: 512, label: "512k", amber: "358k", red: "461k", horizon: 160 },
+  "1M": { total: 1000, label: "1M", amber: "700k", red: "900k", horizon: 320 },
 };
 
-// Ground-truth 34 workspace skills verified against overview.json.workspace_inventory.skills.names
-const SKILL_CATALOG = {
-  "agent-builder": { category: "workflow", desc: "Guidance and deprecation guardrails for custom agents, pivoting workflows to built-in role-pinned specialist-roles playbooks plus legacy tool-ceiling validation." },
-  "agyis-audit-toolkit": { category: "telemetry", desc: "Empirical telemetry analysis toolkit for session performance, failure classification, loop detection, and harness tuning." },
-  "agyis-harmonize": { category: "workflow", desc: "Inspect, diagnose, and migrate legacy .agent/ directories and workflows into modular .agents/ single-source layouts." },
-  "agyis-stack-backend": { category: "stack", desc: "Backend architectural patterns, multi-tenant isolation, API contract discipline, and database migration safety." },
-  "agyis-stack-python": { category: "stack", desc: "Hermetic CPython >= 3.12 (3.14 recommended) development standards, runtime execution hygiene, and stdlib-first CLI engineering." },
-  "agyis-stack-shell": { category: "stack", desc: "Strict bash scripting standards, exit-code safety (grep/diff || [ $? -eq 1 ]), and non-interactive pipeline patterns." },
-  "agyis-stack-systems": { category: "stack", desc: "Systems engineering, Linux/Wayland automation, systemd user services, and network/workstation diagnostics." },
-  "agyis-stack-typescript": { category: "stack", desc: "Strict TypeScript contracts, bounded module boundaries, and zero-any architectural invariants." },
-  "agyis-test-cargo": { category: "testing", desc: "Modular Rust test runner contract with isolated targets, sub-second targeted cargo test, and clippy hygiene." },
-  "agyis-test-go": { category: "testing", desc: "Modular Go test runner contract with race detection (-race), hermetic package runs, and explicit error assertions." },
-  "agyis-test-harmonize": { category: "testing", desc: "Diff-aware test script harmonization (test:diff, test:affected, test:full) and anti-synthetic DOM/pixel test upgrades." },
-  "agyis-test-node": { category: "testing", desc: "Modular Node.js and TypeScript test runner contracts for vitest/jest with hermetic ESM/CJS isolation." },
-  "agyis-test-python": { category: "testing", desc: "Hermetic pytest and unittest discovery with TemporaryDirectory isolation and sub-second latency benchmarks." },
-  "audio-ops": { category: "ops", desc: "PipeWire, WirePlumber, Bluetooth audio codecs, wpctl sink diagnostics, and EBU R128 loudnorm normalization." },
-  "cockpit-director": { category: "workflow", desc: "Root flight deck pairing protocol, milestone decomposition, 12-route dispatch, and compaction runway governance." },
-  "code-review": { category: "workflow", desc: "Delta-focused code review and PR comment resolution protocol preventing full-repository re-reading loops." },
-  "computer-use-ops": { category: "ops", desc: "Desktop computer-use QA & GUI automation runbook for cua-driver (>= 0.35.2) via Antigravity MCP with non-focus-stealing rules." },
-  "crosstalk": { category: "workflow", desc: "Cross-conversation and cross-project sanitized baton handoff (/crosstalk), Desktop+CLI discovery, Generative UI widgets, and soft archiving." },
-  "db-ops": { category: "ops", desc: "PostgreSQL, SQLite, and Docker DB diagnostics, lock inspection, WAL maintenance, and port 5432 collision auto-rebind." },
-  "display-ops": { category: "ops", desc: "Wayland connector probing (kscreen-doctor), graceful XDG portal recovery, Electron Ozone flags, and Sunshine KMS." },
-  "git-worktree-ops": { category: "ops", desc: "Isolated multi-branch Git worktree creation, cleanup, orphan pruning, stash hygiene, and index.lock recovery." },
-  "media-ops": { category: "ops", desc: "Native stream acquisition (yt-dlp impersonation ladder) and lossless ffmpeg transforms with hardware acceleration probes." },
-  "milestone-handoff": { category: "workflow", desc: "Milestone completion protocol, ledger compaction (<50 lines), roadmap alignment, and fresh session reset criteria." },
-  "onboard": { category: "workflow", desc: "Guided 5-stage workspace onboarding (/onboard), visual preflight card (onboard_preflight.html), and fail-closed permissioned-github issue reporting." },
-  "pause": { category: "workflow", desc: "Zero-kill /pause execution suspension runbook enforcing pause_gate.json, subagent quiescence handshakes, PARKED_STATE.md, and checkpoints." },
-  "re-ops": { category: "re", desc: "Cleanroom reverse engineering (PSL-RE-001), quarantined .dirtyroom/ scaffolding, direct-mount Ghidra, and 18-key ledgers." },
-  "remote-ops": { category: "ops", desc: "OpenSSH ControlMaster multiplexing, zero-footprint stdin script streaming, and <2KB compact remote server triage." },
-  "resume": { category: "workflow", desc: "Live-first /resume runbook auditing live subagents and checkpoints before 3-branch triage (reattach, in-place revival, recovery) and gate removal." },
-  "sec-forensics": { category: "ops", desc: "Ephemeral read-only Docker container triage, cloud credential revocation, remote diagnostics, and forensics reports." },
-  "specialist-roles": { category: "workflow", desc: "9 built-in role-pinned playbooks dispatched on self, research, run_workflow, and /crosstalk with [AGYIS-ROLE: <role>] Turn-0 markers (0 custom .md agents)." },
-  "storage-ops": { category: "ops", desc: "Bounded disk triage (du -h -d 1), pacman cache hygiene, journal vacuuming, Docker pruning, Btrfs, and ntfs3 mounts." },
-  "subagent-router": { category: "workflow", desc: "Dynamic multi-agent SWE execution router across Ladder, Parallel Fan-Out, Teamwork DAG, and Tournament Boost." },
-  "summarize": { category: "workflow", desc: "Ranged streaming checkpoint and step summarizer (/summarize) across SQLite, .pb, or transcript.jsonl with redaction and adaptive UX." },
-  "telemetry-sync": { category: "telemetry", desc: "Cross-device telemetry delta replication, dry-run previews, systemd watch daemon setup, and self-hosted hub auth." },
-};
+let selectRoleExternal = null;
 
-function initCodex() {
-  const group = document.getElementById("codex-filter-group");
-  const grid = document.getElementById("codex-cards-grid");
-  if (!group || !grid) return;
+function jumpToRole(roleName) {
+  if (typeof selectRoleExternal === "function") {
+    selectRoleExternal(roleName);
+  }
+  const section = document.getElementById("personas");
+  if (section) {
+    section.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
 
-  let activeCat = "all";
+function initModeBar() {
+  const group = document.getElementById("mode-segmented");
+  const summaryEl = document.getElementById("mode-summary");
+  const stageEl = document.getElementById("mode-diagram-stage");
+  if (!group || !summaryEl || !stageEl) return;
+
+  let activeMode = "LADDER";
 
   function render() {
-    const items = activeCat === "all"
-      ? CODEX_INVARIANTS
-      : CODEX_INVARIANTS.filter((inv) => inv.category === activeCat);
+    const cfg = EXECUTION_MODES[activeMode] || EXECUTION_MODES.LADDER;
+    summaryEl.textContent = cfg.summary;
+    stageEl.dataset.mode = activeMode;
+    stageEl.innerHTML = cfg.nodes
+      .map((n, idx) => {
+        const node = `<span class="mode-node" style="--stagger: ${idx}">${escapeHtml(n.text)}</span>`;
+        const link = n.sep
+          ? `<span class="mode-link" aria-hidden="true">${escapeHtml(n.sep)}</span>`
+          : "";
+        return node + link;
+      })
+      .join("");
 
-    grid.innerHTML = items.map((inv) => `
-      <article class="codex-card">
-        <span class="codex-id">${escapeHtml(inv.id)}</span>
-        <h3>${escapeHtml(inv.title)}</h3>
-        <p>${escapeHtml(inv.summary)}</p>
-        <span class="codex-layer">Enforcement: ${escapeHtml(inv.layer)}</span>
-      </article>
-    `).join("");
-
-    for (const btn of group.querySelectorAll("button")) {
-      const selected = btn.dataset.codexCat === activeCat;
-      btn.setAttribute("aria-pressed", String(selected));
+    for (const btn of group.querySelectorAll("button[data-mode]")) {
+      const selected = btn.dataset.mode === activeMode;
       btn.classList.toggle("is-active", selected);
+      btn.setAttribute("aria-checked", String(selected));
     }
+    refreshSegmented(group);
   }
 
   group.addEventListener("click", (ev) => {
-    const btn = ev.target.closest("button[data-codex-cat]");
+    const btn = ev.target.closest("button[data-mode]");
     if (!btn) return;
-    activeCat = btn.dataset.codexCat;
+    activeMode = btn.dataset.mode;
     render();
   });
 
+  bindArrowNav(group, "button[data-mode]");
   render();
 }
 
-function initToolTaxonomy() {
+function initWorkflowRouter(routes) {
+  const stripEl = document.getElementById("route-selector-strip");
+  const searchInput = document.getElementById("route-search-input");
+  const modeSelect = document.getElementById("route-mode-select");
+  const panelEl = document.getElementById("route-detail-panel");
+  const jsonCodeEl = document.getElementById("route-json-code");
+  const jsonCopyBtn = document.getElementById("route-json-copy");
+  const jsonLabelEl = document.getElementById("route-json-label");
+  const theadEl = document.getElementById("routes-table-thead");
+  const tbodyEl = document.getElementById("routes-table-tbody");
+  if (!stripEl || !panelEl) return;
+
+  if (!Array.isArray(routes) || routes.length === 0) {
+    panelEl.innerHTML = `<p class="methodology-note">${escapeHtml(OFFLINE_NOTICE)}</p>`;
+    return;
+  }
+
+  if (theadEl) {
+    theadEl.innerHTML = `<tr>
+      <th scope="col">Route</th>
+      <th scope="col">Alias</th>
+      <th scope="col">Entry</th>
+      <th scope="col">Mode</th>
+      <th scope="col">Pipeline</th>
+      <th scope="col">Deliverable</th>
+    </tr>`;
+  }
+
+  let activeLetter = routes[0].letter;
+  let inspectedStageKey = null;
+
+  function getFiltered() {
+    const q = (searchInput?.value || "").trim().toLowerCase();
+    const mode = modeSelect?.value || "all";
+    return routes.filter((r) => {
+      if (mode !== "all" && r.mode !== mode) return false;
+      if (!q) return true;
+      const aliases = Array.isArray(r.mnemonic_aliases) ? r.mnemonic_aliases.join(" ") : "";
+      const hay = `${r.letter} ${r.alias} ${aliases} ${r.title} ${r.starting_specialist}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function renderStageReadout(route, activeSet) {
+    const readoutEl = panelEl.querySelector("#stage-node-readout");
+    if (!readoutEl) return;
+    const stage = PIPELINE_STAGES.find((s) => s.key === inspectedStageKey) || PIPELINE_STAGES[0];
+    const inRoute = activeSet.has(stage.key);
+    const statusText = inRoute ? "Active" : "Skipped";
+    readoutEl.innerHTML = `<span><strong>${escapeHtml(stage.label)}</strong> (${escapeHtml(statusText)}) &middot; ${escapeHtml(stage.note)}</span>
+      <button type="button" class="text-btn" data-jump-role="${escapeHtml(stage.role)}">Inspect role</button>`;
+  }
+
+  function buildPayload(route) {
+    const seq = Array.isArray(route.stage_sequence) && route.stage_sequence.length > 0
+      ? route.stage_sequence
+      : ["PLANNING"];
+    return JSON.stringify({
+      protocol_version: "2026.1",
+      task_id: `ROUTE-${route.letter}-001`,
+      stage: seq[0],
+      status: "PASS",
+      sender_role: "cockpit_director",
+      next_recommended_stage: seq[1] || seq[0],
+      git_commit_hash: "HEAD",
+      diff_summary: { modified_files: [], added_lines: 0, deleted_lines: 0 },
+      verification: { command: "./agyis test", exit_code: 0, passed_tests: 0, failed_tests: 0 },
+      artifacts: route.default_artifacts || {},
+      defect_ledger: [],
+    }, null, 2);
+  }
+
+  function buildPipelineSvg(activeSet) {
+    const xs = [50, 150, 250, 350, 450, 550];
+    const activeIndices = PIPELINE_STAGES
+      .map((s, i) => (activeSet.has(s.key) ? i : -1))
+      .filter((i) => i >= 0);
+
+    const activeSpans = [];
+    for (let k = 0; k < activeIndices.length - 1; k += 1) {
+      const a = activeIndices[k];
+      const b = activeIndices[k + 1];
+      activeSpans.push(
+        `<line x1="${xs[a]}" y1="20" x2="${xs[b]}" y2="20" stroke="var(--cyan)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round" opacity="0.9"/>`
+      );
+    }
+
+    return `<svg class="stage-graph-svg" viewBox="0 0 600 40" preserveAspectRatio="none" aria-hidden="true">
+      <line x1="50" y1="20" x2="550" y2="20" stroke="var(--border-strong)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round"/>
+      ${activeSpans.join("")}
+    </svg>`;
+  }
+
+  function renderDetail(route) {
+    if (!route) {
+      panelEl.innerHTML = `<p class="methodology-note">No route matches the active filter.</p>`;
+      return;
+    }
+
+    const activeSet = new Set(Array.isArray(route.stage_sequence) ? route.stage_sequence : []);
+    if (!inspectedStageKey || !PIPELINE_STAGES.some((s) => s.key === inspectedStageKey)) {
+      const firstActive = PIPELINE_STAGES.find((s) => activeSet.has(s.key));
+      inspectedStageKey = firstActive ? firstActive.key : PIPELINE_STAGES[0].key;
+    }
+
+    const cmd = `agyis cockpit route ${route.letter}`;
+    const nodesHtml = PIPELINE_STAGES.map((stage, idx) => {
+      const isActive = activeSet.has(stage.key);
+      const isCurrent = stage.key === inspectedStageKey;
+      const cls = [
+        "stage-node",
+        isActive ? "is-active" : "is-inactive",
+        isCurrent ? "is-current" : "",
+      ].filter(Boolean).join(" ");
+      const barrier = idx === 2
+        ? `<div class="stage-barrier" aria-label="Independent verification boundary"><span>Author != Verifier</span></div>`
+        : "";
+      return `<button type="button" class="${cls}" data-stage-key="${escapeHtml(stage.key)}" aria-pressed="${isCurrent ? "true" : "false"}"${isCurrent ? ' aria-current="step"' : ""}>
+        <span class="stage-node-dot" aria-hidden="true"></span>
+        <span class="stage-node-label">${escapeHtml(stage.label)}</span>
+        <span class="stage-node-role">${escapeHtml(stage.short)}</span>
+      </button>${barrier}`;
+    }).join("");
+
+    panelEl.innerHTML = `
+      <div class="flex-row-between">
+        <h3>Route ${escapeHtml(route.letter)}: ${escapeHtml(route.title)}</h3>
+        <div class="flex-row-between">
+          <code>${escapeHtml(cmd)}</code>
+          ${copyButtonHtml(cmd, "Copy")}
+        </div>
+      </div>
+
+      <div class="stage-graph" role="group" aria-label="6-stage pipeline graph">
+        ${buildPipelineSvg(activeSet)}
+        ${nodesHtml}
+      </div>
+
+      <div id="stage-node-readout" class="flex-row-between methodology-note" aria-live="polite"></div>
+
+      <dl class="stage-fields">
+        <div class="stage-field">
+          <dt class="stage-field-key">Entry role</dt>
+          <dd class="stage-field-val"><code>${escapeHtml(route.starting_specialist)}</code> &middot; ${escapeHtml(route.mode === "PARALLEL_FANOUT" ? "Parallel" : "Ladder")}</dd>
+        </div>
+        <div class="stage-field">
+          <dt class="stage-field-key">Deliverable</dt>
+          <dd class="stage-field-val">${escapeHtml(route.primary_deliverable)}</dd>
+        </div>
+        <div class="stage-field">
+          <dt class="stage-field-key">Guardrail</dt>
+          <dd class="stage-field-val">${escapeHtml(route.critical_invariants)}</dd>
+        </div>
+      </dl>
+    `;
+
+    renderStageReadout(route, activeSet);
+    bindCopies(panelEl);
+
+    const payload = buildPayload(route);
+    if (jsonCodeEl) jsonCodeEl.textContent = payload;
+    if (jsonCopyBtn) jsonCopyBtn.setAttribute("data-copy-text", payload);
+    if (jsonLabelEl) jsonLabelEl.textContent = `psl_stage_transition_payload.json (Route ${route.letter})`;
+  }
+
+  function render() {
+    const filtered = getFiltered();
+    if (filtered.length > 0 && !filtered.some((r) => r.letter === activeLetter)) {
+      activeLetter = filtered[0].letter;
+      inspectedStageKey = null;
+    }
+
+    const buttonsHtml = filtered.map((r) => {
+      const selected = r.letter === activeLetter;
+      return `<button type="button" class="segmented-opt${selected ? " is-active" : ""}" data-route-letter="${escapeHtml(r.letter)}" aria-pressed="${selected ? "true" : "false"}" aria-label="Route ${escapeHtml(r.letter)}: ${escapeHtml(r.alias)}" title="${escapeHtml(r.letter)}: ${escapeHtml(r.alias)}">${escapeHtml(r.letter)}</button>`;
+    }).join("");
+
+    stripEl.hidden = filtered.length === 0;
+    stripEl.innerHTML = `<span class="segmented-indicator" aria-hidden="true"></span>${buttonsHtml}`;
+    refreshSegmented(stripEl);
+
+    const selected = filtered.find((r) => r.letter === activeLetter) || filtered[0] || null;
+    renderDetail(selected);
+
+    if (tbodyEl) {
+      tbodyEl.innerHTML = filtered.map((r) => `
+        <tr class="${r.letter === activeLetter ? "is-selected" : ""}" data-route-row="${escapeHtml(r.letter)}">
+          <td data-label="Route"><button type="button" class="text-btn" data-route-letter="${escapeHtml(r.letter)}">${escapeHtml(r.letter)}</button></td>
+          <td data-label="Alias"><code>${escapeHtml(r.alias)}</code></td>
+          <td data-label="Entry"><code>${escapeHtml(r.starting_specialist)}</code></td>
+          <td data-label="Mode"><code>${escapeHtml(r.mode)}</code></td>
+          <td data-label="Pipeline">${escapeHtml(r.pipeline_route)}</td>
+          <td data-label="Deliverable">${escapeHtml(r.primary_deliverable)}</td>
+        </tr>
+      `).join("");
+    }
+  }
+
+  stripEl.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-route-letter]");
+    if (!btn) return;
+    activeLetter = btn.dataset.routeLetter;
+    inspectedStageKey = null;
+    render();
+  });
+
+  panelEl.addEventListener("click", (ev) => {
+    const node = ev.target.closest("button[data-stage-key]");
+    if (node) {
+      inspectedStageKey = node.dataset.stageKey;
+      const route = routes.find((r) => r.letter === activeLetter);
+      if (route) {
+        const activeSet = new Set(Array.isArray(route.stage_sequence) ? route.stage_sequence : []);
+        for (const btn of panelEl.querySelectorAll("button[data-stage-key]")) {
+          const isCurrent = btn.dataset.stageKey === inspectedStageKey;
+          btn.classList.toggle("is-current", isCurrent);
+          btn.setAttribute("aria-pressed", String(isCurrent));
+          if (isCurrent) btn.setAttribute("aria-current", "step");
+          else btn.removeAttribute("aria-current");
+        }
+        renderStageReadout(route, activeSet);
+      }
+      return;
+    }
+    const jump = ev.target.closest("[data-jump-role]");
+    if (jump) jumpToRole(jump.dataset.jumpRole);
+  });
+
+  bindArrowNav(panelEl, "button[data-stage-key]");
+
+  if (tbodyEl) {
+    tbodyEl.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-route-letter]");
+      const row = ev.target.closest("tr[data-route-row]");
+      const letter = btn?.dataset.routeLetter || row?.dataset.routeRow;
+      if (!letter) return;
+      activeLetter = letter;
+      inspectedStageKey = null;
+      render();
+      panelEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  bindArrowNav(stripEl, "button[data-route-letter]");
+  if (searchInput) searchInput.addEventListener("input", render);
+  if (modeSelect) modeSelect.addEventListener("change", render);
+  render();
+}
+
+function initPersonas(roles, maxTools = 20) {
+  const listEl = document.getElementById("persona-selector-list");
+  const panelEl = document.getElementById("persona-detail-panel");
+  const theadEl = document.getElementById("persona-table-thead");
+  const tbodyEl = document.getElementById("persona-summary-tbody");
+  if (!listEl || !panelEl) return;
+
+  if (!Array.isArray(roles) || roles.length === 0) {
+    panelEl.innerHTML = `<p class="methodology-note">${escapeHtml(OFFLINE_NOTICE)}</p>`;
+    return;
+  }
+
+  if (theadEl) {
+    theadEl.innerHTML = `<tr>
+      <th scope="col">Role</th>
+      <th scope="col">Dispatch</th>
+      <th scope="col">Tools</th>
+      <th scope="col">Write posture</th>
+      <th scope="col">Subagents</th>
+    </tr>`;
+  }
+
+  let selectedRole = roles[0].role;
+
+  function renderDetail() {
+    const spec = roles.find((r) => r.role === selectedRole) || roles[0];
+    const meta = ROLE_META[spec.role] || { posture: "Scoped", subagents: false, tools: [] };
+    const cmd = `agyis agents prompt ${spec.role}`;
+    const typename = spec.default_typename || "self";
+
+    for (const btn of listEl.querySelectorAll("button[data-persona]")) {
+      const isSelected = btn.dataset.persona === spec.role;
+      btn.classList.toggle("is-active", isSelected);
+      btn.setAttribute("aria-selected", String(isSelected));
+    }
+
+    panelEl.innerHTML = `
+      <div class="stack-sm">
+        <div class="flex-row-between">
+          <h3>${escapeHtml(spec.title)}</h3>
+          <code>[AGYIS-ROLE: ${escapeHtml(spec.role)}]</code>
+        </div>
+        <p class="methodology-note">${escapeHtml(spec.summary)}</p>
+      </div>
+
+      <dl class="stage-fields">
+        <div class="stage-field">
+          <dt class="stage-field-key">Built-in dispatch</dt>
+          <dd class="stage-field-val"><code>${escapeHtml(typename)}</code></dd>
+        </div>
+        <div class="stage-field">
+          <dt class="stage-field-key">Write posture</dt>
+          <dd class="stage-field-val">${escapeHtml(meta.posture)}</dd>
+        </div>
+        <div class="stage-field">
+          <dt class="stage-field-key">Prompt CLI</dt>
+          <dd class="stage-field-val flex-row-between">
+            <code>${escapeHtml(cmd)}</code>
+            ${copyButtonHtml(cmd, "Copy")}
+          </dd>
+        </div>
+      </dl>
+
+      <div class="stack-sm">
+        <span class="mono-status">Scoped tools (${meta.tools.length} / ${maxTools})</span>
+        <div class="inline-mono-list">${meta.tools.map((t) => escapeHtml(t)).join(", ")}</div>
+      </div>
+    `;
+
+    bindCopies(panelEl);
+  }
+
+  listEl.innerHTML = roles.map((r) => `
+    <button type="button" class="selector-item" role="option" aria-selected="false" data-persona="${escapeHtml(r.role)}">
+      <code>${escapeHtml(r.role)}</code>
+    </button>
+  `).join("");
+
+  listEl.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-persona]");
+    if (!btn) return;
+    selectedRole = btn.dataset.persona;
+    renderDetail();
+  });
+
+  bindArrowNav(listEl, "button[data-persona]", true);
+
+  if (tbodyEl) {
+    tbodyEl.innerHTML = roles.map((r) => {
+      const meta = ROLE_META[r.role] || { posture: "Scoped", subagents: false, tools: [] };
+      return `<tr>
+        <td data-label="Role"><code>${escapeHtml(r.role)}</code></td>
+        <td data-label="Dispatch"><code>${escapeHtml(r.default_typename || "self")}</code></td>
+        <td data-label="Tools">${meta.tools.length} / ${maxTools}</td>
+        <td data-label="Write posture">${escapeHtml(meta.posture)}</td>
+        <td data-label="Subagents">${meta.subagents ? "Allowed" : "Disabled"}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  selectRoleExternal = (roleName) => {
+    if (roles.some((r) => r.role === roleName)) {
+      selectedRole = roleName;
+      renderDetail();
+    }
+  };
+
+  renderDetail();
+}
+
+function initToolTaxonomy(tax) {
   const controls = document.getElementById("tool-group-controls");
   const descEl = document.getElementById("tool-group-description");
-  const gridEl = document.getElementById("tool-group-grid");
-  if (!controls || !descEl || !gridEl) return;
+  const listEl = document.getElementById("tool-group-list");
+  if (!controls || !descEl || !listEl || !tax) return;
+
+  const groups = {
+    canonical: {
+      label: "Canonical",
+      desc: `Standard built-in platform tools (ceiling: ${tax.max_agent_tools || 20}).`,
+      items: Array.isArray(tax.canonical_platform_tools) ? tax.canonical_platform_tools : [],
+    },
+    swarm: {
+      label: "Swarm",
+      desc: "Injected dynamically during active swarm sessions.",
+      items: Array.isArray(tax.swarm_runtime_tools) ? tax.swarm_runtime_tools : [],
+    },
+    plan: {
+      label: "Plan",
+      desc: "Root-session plan mode controls.",
+      items: Array.isArray(tax.root_plan_mode_tools) ? tax.root_plan_mode_tools : [],
+    },
+    legacy: {
+      label: "Legacy aliases",
+      desc: "Automatically normalized to canonical equivalents.",
+      items: tax.legacy_platform_tool_aliases && typeof tax.legacy_platform_tool_aliases === "object"
+        ? Object.entries(tax.legacy_platform_tool_aliases).map(([k, v]) => `${k} -> ${v}`)
+        : [],
+    },
+  };
 
   let activeGroup = "canonical";
 
-  function render() {
-    const bucket = TOOL_TAXONOMY[activeGroup] || TOOL_TAXONOMY.canonical;
-    descEl.textContent = bucket.description;
-    gridEl.innerHTML = bucket.items.map((item) => `
-      <div class="tool-cell">
-        <code>${escapeHtml(item.name)}</code>
-        <span class="tool-cell-sub">${escapeHtml(item.note)}</span>
-      </div>
+  controls.innerHTML = `<span class="segmented-indicator" aria-hidden="true"></span>` +
+    Object.entries(groups).map(([key, g]) => `
+      <button type="button" class="segmented-opt${key === activeGroup ? " is-active" : ""}" role="radio" aria-checked="${key === activeGroup ? "true" : "false"}" data-tool-group="${key}">${escapeHtml(g.label)} (${g.items.length})</button>
     `).join("");
 
-    for (const btn of controls.querySelectorAll("button")) {
+  function render() {
+    const bucket = groups[activeGroup] || groups.canonical;
+    descEl.textContent = bucket.desc;
+    listEl.textContent = bucket.items.join(", ");
+    for (const btn of controls.querySelectorAll("button[data-tool-group]")) {
       const selected = btn.dataset.toolGroup === activeGroup;
-      btn.setAttribute("aria-checked", String(selected));
       btn.classList.toggle("is-active", selected);
+      btn.setAttribute("aria-checked", String(selected));
     }
+    refreshSegmented(controls);
   }
 
   controls.addEventListener("click", (ev) => {
@@ -602,325 +731,220 @@ function initToolTaxonomy() {
     render();
   });
 
+  bindArrowNav(controls, "button[data-tool-group]");
   render();
 }
 
-function initPersonaInspector() {
-  const listEl = document.getElementById("persona-selector-list");
-  const panelEl = document.getElementById("persona-detail-panel");
-  const tbodyEl = document.getElementById("persona-summary-tbody");
-  if (!listEl || !panelEl) return;
+function initCodex(liveIds) {
+  const container = document.getElementById("codex-accordion");
+  if (!container) return;
 
-  let selectedName = SPECIALIST_PERSONAS[0].name;
+  const orderedIds = Array.isArray(liveIds) && liveIds.length > 0
+    ? liveIds.map((item) => item.id).filter(Boolean)
+    : Object.keys(CODEX_RULES);
 
-  function renderDetail() {
-    const spec = SPECIALIST_PERSONAS.find((p) => p.name === selectedName) || SPECIALIST_PERSONAS[0];
+  const liveTitleById = new Map(
+    (Array.isArray(liveIds) ? liveIds : []).map((item) => [item.id, item.title])
+  );
 
-    for (const btn of listEl.querySelectorAll("button")) {
-      const isSelected = btn.dataset.persona === spec.name;
-      btn.classList.toggle("is-active", isSelected);
-      btn.setAttribute("aria-selected", String(isSelected));
-    }
-
-    const invariantsHtml = Array.isArray(spec.invariants) && spec.invariants.length > 0
-      ? `<div>
-          <span class="detail-kv-label chart-sub-heading">Core playbook invariants</span>
-          <ul class="inspector-list">
-            ${spec.invariants.map((inv) => `<li>${escapeHtml(inv)}</li>`).join("")}
-          </ul>
-        </div>`
-      : "";
-
-    panelEl.innerHTML = `
-      <div class="stack-sm">
-        <h3><code>${escapeHtml(spec.tag)}</code> (${escapeHtml(spec.role)})</h3>
-        <p>${escapeHtml(spec.description)}</p>
+  container.innerHTML = orderedIds.map((id) => {
+    const entry = CODEX_RULES[id] || {
+      title: liveTitleById.get(id) || id,
+      meta: "Invariant",
+      rule: liveTitleById.get(id) || "",
+    };
+    return `<details>
+      <summary>
+        <span class="acc-id">${escapeHtml(id)}</span>
+        <span class="acc-title">${escapeHtml(entry.title)}</span>
+        <span class="acc-meta">${escapeHtml(entry.meta)}</span>
+      </summary>
+      <div class="drawer-body">
+        <p>${escapeHtml(entry.rule)}</p>
       </div>
-      <div class="detail-kv-grid">
-        <div class="detail-kv">
-          <span class="detail-kv-label">Built-in dispatch &amp; CLI</span>
-          <span class="detail-kv-val"><code>${escapeHtml(spec.builtin)}</code> | <code>agyis agents prompt ${escapeHtml(spec.name)}</code></span>
-        </div>
-        <div class="detail-kv">
-          <span class="detail-kv-label">Dispatch mode &amp; scoped tools</span>
-          <span class="detail-kv-val">${escapeHtml(spec.dispatchMode)} (${spec.tools.length} / 20 tools)</span>
-        </div>
-        <div class="detail-kv">
-          <span class="detail-kv-label">Write posture</span>
-          <span class="detail-kv-val">${escapeHtml(spec.writePosture)}</span>
-        </div>
-        <div class="detail-kv">
-          <span class="detail-kv-label">Subagents / Archetype</span>
-          <span class="detail-kv-val">${spec.subagents ? "yes" : "no"} / ${escapeHtml(spec.archetype)}</span>
-        </div>
-      </div>
-      ${invariantsHtml}
-      <div>
-        <span class="detail-kv-label chart-sub-heading">Capability scope &amp; playbook (<code>${escapeHtml(spec.ref)}</code>)</span>
-        <div class="tool-list-grid">
-          ${spec.tools.map((t) => `<div class="tool-cell"><code>${escapeHtml(t)}</code></div>`).join("")}
-        </div>
-      </div>
-    `;
-  }
-
-  listEl.innerHTML = SPECIALIST_PERSONAS.map((p) => `
-    <button type="button" class="selector-item" role="option" data-persona="${escapeHtml(p.name)}">
-      <code>${escapeHtml(p.name)}</code>
-      <span class="mono-status">${escapeHtml(p.builtin)}</span>
-    </button>
-  `).join("");
-
-  listEl.addEventListener("click", (ev) => {
-    const btn = ev.target.closest("button[data-persona]");
-    if (!btn) return;
-    selectedName = btn.dataset.persona;
-    renderDetail();
-  });
-
-  if (tbodyEl) {
-    tbodyEl.innerHTML = SPECIALIST_PERSONAS.map((p) => `
-      <tr>
-        <td data-label="Role playbook"><code>${escapeHtml(p.tag)}</code></td>
-        <td data-label="Built-in dispatch"><code>${escapeHtml(p.builtin)}</code></td>
-        <td data-label="Tool scope">${p.tools.length} / 20</td>
-        <td data-label="Write posture">${escapeHtml(p.writePosture)}</td>
-        <td data-label="Subagents">${p.subagents ? '<span class="status-pill status-pill--info">allowed</span>' : '<span class="status-pill status-pill--warn">disabled</span>'}</td>
-        <td data-label="Dispatch mode"><span class="status-pill status-pill--pass">${escapeHtml(p.dispatchMode)}</span></td>
-      </tr>
-    `).join("");
-  }
-
-  renderDetail();
+    </details>`;
+  }).join("");
 }
 
-function initWorkflowRouter() {
-  const searchInput = document.getElementById("route-search-input");
-  const modeSelect = document.getElementById("route-mode-select");
-  const gridEl = document.getElementById("route-selector-grid");
-  const panelEl = document.getElementById("route-detail-panel");
-  const tbodyEl = document.getElementById("routes-table-tbody");
-  if (!gridEl || !panelEl) return;
+function initRunwayLab() {
+  const lab = document.getElementById("runway-lab");
+  const toggle = document.getElementById("runway-window-toggle");
+  const slider = document.getElementById("runway-slider");
+  const pctEl = document.getElementById("runway-pct");
+  const tokensEl = document.getElementById("runway-tokens");
+  const stepsEl = document.getElementById("runway-steps");
+  const statusEl = document.getElementById("runway-status");
+  const alertEl = document.getElementById("runway-alert");
+  if (!lab || !toggle || !slider || !pctEl || !tokensEl || !stepsEl || !statusEl || !alertEl) return;
 
-  let activeLetter = "A";
+  let tierKey = "512k";
+  let lastAlertKey = "";
 
-  function getFiltered() {
-    const q = (searchInput?.value || "").trim().toLowerCase();
-    const mode = modeSelect?.value || "all";
-    return CANONICAL_ROUTES.filter((r) => {
-      if (mode !== "all" && r.mode !== mode) return false;
-      if (!q) return true;
-      const hay = `${r.letter} ${r.alias} ${r.mnemonic_aliases.join(" ")} ${r.title} ${r.starting_specialist}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }
+  function update() {
+    const pct = Math.max(0, Math.min(100, Number(slider.value) || 0));
+    const tier = RUNWAY_TIERS[tierKey] || RUNWAY_TIERS["512k"];
+    const usedK = Math.round((tier.total * pct) / 100);
+    const usedSteps = Math.round((tier.horizon * pct) / 100);
+    const usedLabel = usedK >= 1000 ? `${(usedK / 1000).toFixed(2).replace(/\.00$/, "")}M` : `${usedK}k`;
 
-  function renderDetail(route) {
-    if (!route) {
-      panelEl.innerHTML = "<p>No routing workflow matches the current search filter.</p>";
-      return;
-    }
+    const zone = pct >= 90 ? "danger" : pct >= 70 ? "warn" : "safe";
+    lab.classList.toggle("is-safe", zone === "safe");
+    lab.classList.toggle("is-warn", zone === "warn");
+    lab.classList.toggle("is-danger", zone === "danger");
+    lab.style.setProperty("--runway-pct", `${pct}%`);
 
-    const payloadTemplate = {
-      protocol_version: "2026.1",
-      task_id: `ROUTE-${route.letter}-001`,
-      phase: `Phase: ${route.title}`,
-      stage: route.stage_sequence[0],
-      status: "PASS",
-      sender_role: "cockpit_director",
-      next_recommended_stage: route.stage_sequence[1] || route.stage_sequence[0],
-      git_commit_hash: "HEAD",
-      diff_summary: {
-        modified_files: [],
-        added_lines: 0,
-        deleted_lines: 0,
-        contiguous_chunks_count: 0,
-      },
-      verification: {
-        command: "./agyis test",
-        exit_code: 0,
-        total_tests: 0,
-        passed_tests: 0,
-        failed_tests: 0,
-        benchmark_latency_s: 0.0,
-      },
-      artifacts: route.default_artifacts,
-      defect_ledger: [],
-    };
+    pctEl.textContent = `${pct}%`;
+    tokensEl.textContent = `${usedLabel} / ${tier.label} tokens`;
+    stepsEl.textContent = `${usedSteps} / ${tier.horizon} steps`;
+    slider.setAttribute(
+      "aria-valuetext",
+      `${pct} percent context pressure, ${usedLabel} of ${tier.label} tokens, ${zone === "danger" ? "red checkpoint zone" : zone === "warn" ? "amber convergence zone" : "safe runway"}`
+    );
 
-    const jsonPreview = JSON.stringify(payloadTemplate, null, 2);
-
-    panelEl.innerHTML = `
-      <div class="stack-sm">
-        <h3>Route ${escapeHtml(route.letter)}: ${escapeHtml(route.title)}</h3>
-        <p>CLI dispatch: <code>agyis cockpit route ${escapeHtml(route.letter)}</code> (or <code>${escapeHtml(route.alias)}</code>)</p>
-      </div>
-      <div class="detail-kv-grid">
-        <div class="detail-kv">
-          <span class="detail-kv-label">Mode</span>
-          <span class="detail-kv-val">${escapeHtml(route.mode)}</span>
-        </div>
-        <div class="detail-kv">
-          <span class="detail-kv-label">Starting role</span>
-          <span class="detail-kv-val">${escapeHtml(route.starting_specialist)}</span>
-        </div>
-        <div class="detail-kv">
-          <span class="detail-kv-label">Primary deliverable</span>
-          <span class="detail-kv-val">${escapeHtml(route.primary_deliverable)}</span>
-        </div>
-        <div class="detail-kv">
-          <span class="detail-kv-label">Mnemonic aliases</span>
-          <span class="detail-kv-val">${escapeHtml((route.mnemonic_aliases || []).join(", "))}</span>
-        </div>
-      </div>
-      <div class="detail-kv">
-        <span class="detail-kv-label">Pipeline sequence</span>
-        <span class="detail-kv-val">${escapeHtml(route.pipeline_route)}</span>
-      </div>
-      <div class="detail-kv">
-        <span class="detail-kv-label">Critical invariant boundary</span>
-        <span class="detail-kv-val">${escapeHtml(route.critical_invariants)}</span>
-      </div>
-      <div class="detail-kv">
-        <span class="detail-kv-label">Empirical precedent</span>
-        <span class="detail-kv-val">${escapeHtml(route.empirical_precedent || "Verified production cockpit run")}</span>
-      </div>
-      <div>
-        <div class="flex-row-between chart-sub-heading">
-          <span class="detail-kv-label">Stage transition template (<code>psl_stage_transition_payload.json</code>)</span>
-          <button type="button" class="copy-btn" data-copy-text="${escapeHtml(jsonPreview)}">Copy JSON</button>
-        </div>
-        <pre class="code-panel"><code>${escapeHtml(jsonPreview)}</code></pre>
-      </div>
-    `;
-
-    const bindCopy = getSiteHelper("bindCopyButtons");
-    if (bindCopy) {
-      bindCopy(panelEl);
-    } else {
-      const btn = panelEl.querySelector("[data-copy-text]");
-      if (btn && navigator.clipboard) {
-        btn.addEventListener("click", () => {
-          navigator.clipboard.writeText(jsonPreview).then(() => {
-            btn.textContent = "Copied";
-            setTimeout(() => { btn.textContent = "Copy JSON"; }, 1800);
-          }).catch(() => {});
-        });
+    const alertKey = `${zone}:${tierKey}`;
+    if (alertKey !== lastAlertKey) {
+      lastAlertKey = alertKey;
+      if (zone === "danger") {
+        statusEl.hidden = true;
+        alertEl.hidden = false;
+        alertEl.innerHTML = `<div class="flex-row-between">
+          <span>Checkpoint now: <code>agyis checkpoint prep (~45 ms)</code></span>
+          ${copyButtonHtml("agyis checkpoint prep", "Copy")}
+        </div>`;
+        bindCopies(alertEl);
+      } else {
+        alertEl.hidden = true;
+        statusEl.hidden = false;
+        statusEl.textContent = zone === "warn"
+          ? `Converge deliverables \u00b7 80/160/320 horizon (${tier.horizon} steps, red at ${tier.red})`
+          : `Safe cruise runway \u00b7 amber at ${tier.amber}, red at ${tier.red}.`;
       }
     }
+
+    for (const btn of toggle.querySelectorAll("button[data-window]")) {
+      const selected = btn.dataset.window === tierKey;
+      btn.classList.toggle("is-active", selected);
+      btn.setAttribute("aria-checked", String(selected));
+    }
+    refreshSegmented(toggle);
   }
 
-  function render() {
-    const filtered = getFiltered();
-    if (filtered.length > 0 && !filtered.some((r) => r.letter === activeLetter)) {
-      activeLetter = filtered[0].letter;
-    }
-
-    gridEl.innerHTML = filtered.map((r) => `
-      <button type="button" class="selector-item ${r.letter === activeLetter ? "is-active" : ""}" aria-pressed="${r.letter === activeLetter ? "true" : "false"}" data-route-letter="${escapeHtml(r.letter)}">
-        <span><strong>${escapeHtml(r.letter)}</strong>: ${escapeHtml(r.alias)}</span>
-      </button>
-    `).join("");
-
-    const selected = filtered.find((r) => r.letter === activeLetter) || filtered[0] || null;
-    renderDetail(selected);
-
-    if (tbodyEl) {
-      tbodyEl.innerHTML = filtered.map((r) => `
-        <tr>
-          <td data-label="Route"><code>${escapeHtml(r.letter)}</code></td>
-          <td data-label="Alias"><code>${escapeHtml(r.alias)}</code></td>
-          <td data-label="Entry role"><code>${escapeHtml(r.starting_specialist)}</code></td>
-          <td data-label="Mode"><span class="status-pill status-pill--info">${escapeHtml(r.mode)}</span></td>
-          <td data-label="Pipeline sequence">${escapeHtml(r.pipeline_route)}</td>
-          <td data-label="Primary deliverable">${escapeHtml(r.primary_deliverable)}</td>
-        </tr>
-      `).join("");
-    }
-  }
-
-  gridEl.addEventListener("click", (ev) => {
-    const btn = ev.target.closest("button[data-route-letter]");
+  slider.addEventListener("input", update);
+  toggle.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-window]");
     if (!btn) return;
-    activeLetter = btn.dataset.routeLetter;
-    render();
+    tierKey = btn.dataset.window;
+    update();
   });
 
-  if (searchInput) searchInput.addEventListener("input", render);
-  if (modeSelect) modeSelect.addEventListener("change", render);
-  render();
+  for (const gateBtn of document.querySelectorAll(".gate-chain [data-jump-role]")) {
+    gateBtn.addEventListener("click", () => jumpToRole(gateBtn.dataset.jumpRole));
+  }
+
+  bindArrowNav(toggle, "button[data-window]");
+  update();
 }
 
-function initSkillsAndPresets(liveSkillNames) {
+function initSkillsAndPresets(presets, skills) {
   const langSelect = document.getElementById("preset-lang-select");
   const roleSelect = document.getElementById("preset-role-select");
-  const presetOut = document.getElementById("preset-output-line");
+  const cmdEl = document.getElementById("preset-command");
+  const copyBtn = document.getElementById("preset-copy-btn");
+  const resolvedEl = document.getElementById("preset-resolved");
+
+  const langMap = presets?.language_runtime || {};
+  const roleMap = presets?.architectural_role || {};
+
+  if (langSelect && Object.keys(langMap).length > 0) {
+    langSelect.innerHTML = Object.keys(langMap)
+      .map((k) => `<option value="${escapeHtml(k)}"${k === "python" ? " selected" : ""}>${escapeHtml(k)}</option>`)
+      .join("");
+  }
+  if (roleSelect && Object.keys(roleMap).length > 0) {
+    roleSelect.innerHTML = Object.keys(roleMap)
+      .map((k) => `<option value="${escapeHtml(k)}"${k === "backend" ? " selected" : ""}>${escapeHtml(k)}</option>`)
+      .join("");
+  }
 
   function renderPreset() {
-    if (!langSelect || !roleSelect || !presetOut) return;
+    if (!langSelect || !roleSelect || !cmdEl) return;
     const lang = langSelect.value;
     const role = roleSelect.value;
-    const combined = Array.from(new Set([
-      ...(LANGUAGE_RUNTIME_PRESETS[lang] || []),
-      ...(ARCHITECTURAL_ROLE_PRESETS[role] || []),
-    ]));
-    const skillsList = combined.length > 0 ? combined.join(", ") : "none (base core skills only)";
-    presetOut.innerHTML = `Resolved skills: <strong>${escapeHtml(skillsList)}</strong><br>Command: <code>agyis init . -s ${escapeHtml(lang)} -r ${escapeHtml(role)}</code>`;
+    const cmd = `agyis init . -s ${lang} -r ${role}`;
+    cmdEl.textContent = cmd;
+    if (copyBtn) copyBtn.setAttribute("data-copy-text", cmd);
+    if (resolvedEl) {
+      const combined = Array.from(new Set([...(langMap[lang] || []), ...(roleMap[role] || [])]));
+      resolvedEl.textContent = combined.length > 0 ? combined.join(", ") : "base core skills";
+    }
   }
 
   if (langSelect) langSelect.addEventListener("change", renderPreset);
   if (roleSelect) roleSelect.addEventListener("change", renderPreset);
   renderPreset();
 
-  const searchInput = document.getElementById("skill-search-input");
   const catGroup = document.getElementById("skill-category-group");
+  const searchInput = document.getElementById("skill-search-input");
+  const showAllBtn = document.getElementById("skills-show-all-btn");
   const statusEl = document.getElementById("skills-count-status");
   const gridEl = document.getElementById("skills-grid");
   if (!gridEl) return;
 
-  const skillNames = Array.isArray(liveSkillNames) && liveSkillNames.length > 0
-    ? liveSkillNames
-    : Object.keys(SKILL_CATALOG).sort();
+  if (!Array.isArray(skills) || skills.length === 0) {
+    gridEl.innerHTML = `<p class="methodology-note">${escapeHtml(OFFLINE_NOTICE)}</p>`;
+    return;
+  }
 
-  const skills = skillNames.map((name) => {
-    const info = SKILL_CATALOG[name] || { category: "workflow", desc: "Verified workspace modular skill." };
-    return { name, category: info.category, desc: info.desc };
-  });
-
-  let activeCat = "all";
+  let activeCat = "stack";
+  let showAll = false;
+  const total = skills.length;
 
   function renderSkills() {
     const q = (searchInput?.value || "").trim().toLowerCase();
     const filtered = skills.filter((s) => {
-      if (activeCat !== "all" && s.category !== activeCat) return false;
-      if (!q) return true;
-      return `${s.name} ${s.category} ${s.desc}`.toLowerCase().includes(q);
+      if (q) {
+        return `${s.name} ${s.category} ${s.description || ""}`.toLowerCase().includes(q);
+      }
+      if (showAll) return true;
+      return s.category === activeCat;
     });
 
     if (statusEl) {
-      statusEl.textContent = `Showing ${filtered.length} of ${skills.length} verified workspace skills`;
+      statusEl.textContent = q
+        ? `${filtered.length} of ${total} matching skills`
+        : showAll
+          ? `Showing all ${total} skills`
+          : `Showing ${filtered.length} of ${total} skills`;
+    }
+
+    if (showAllBtn) {
+      showAllBtn.textContent = showAll && !q ? "Show Stack only" : `Show all ${total}`;
+      showAllBtn.setAttribute("aria-pressed", String(showAll && !q));
     }
 
     if (catGroup) {
-      for (const btn of catGroup.querySelectorAll("button")) {
-        const selected = btn.dataset.skillCat === activeCat;
-        btn.setAttribute("aria-pressed", String(selected));
+      for (const btn of catGroup.querySelectorAll("button[data-skill-cat]")) {
+        const selected = !q && !showAll && btn.dataset.skillCat === activeCat;
         btn.classList.toggle("is-active", selected);
+        btn.setAttribute("aria-pressed", String(selected));
       }
+      refreshSegmented(catGroup);
     }
 
     if (filtered.length === 0) {
-      gridEl.innerHTML = "<p>No skills match the active filter.</p>";
+      gridEl.innerHTML = `<p class="methodology-note">No skills match the active search.</p>`;
       return;
     }
 
     gridEl.innerHTML = filtered.map((s) => `
-      <article class="skill-card">
+      <article class="skill-card tilt-card" data-tilt="2.5">
         <code>${escapeHtml(s.name)}</code>
-        <p>${escapeHtml(s.desc)}</p>
-        <span class="skill-meta">Category: ${escapeHtml(s.category)}</span>
+        <p>${escapeHtml(s.description || "")}</p>
+        <span class="skill-meta">${escapeHtml(s.category || "workflow")}</span>
       </article>
     `).join("");
+
+    siteHelper("initTilt")?.(gridEl);
   }
 
   if (catGroup) {
@@ -928,143 +952,67 @@ function initSkillsAndPresets(liveSkillNames) {
       const btn = ev.target.closest("button[data-skill-cat]");
       if (!btn) return;
       activeCat = btn.dataset.skillCat;
+      showAll = false;
+      if (searchInput && searchInput.value) searchInput.value = "";
+      renderSkills();
+    });
+    bindArrowNav(catGroup, "button[data-skill-cat]");
+  }
+
+  if (showAllBtn) {
+    showAllBtn.addEventListener("click", () => {
+      showAll = !showAll;
+      if (showAll && searchInput && searchInput.value) searchInput.value = "";
+      if (!showAll) activeCat = "stack";
       renderSkills();
     });
   }
-  if (searchInput) searchInput.addEventListener("input", renderSkills);
+
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      if (searchInput.value.trim()) showAll = false;
+      renderSkills();
+    });
+  }
+
   renderSkills();
 }
 
-function hydrateFromSurfaces(surfaces) {
-  if (!surfaces || typeof surfaces !== "object") return;
-
-  const tax = surfaces.tool_taxonomy;
-  if (tax && typeof tax === "object") {
-    if (Array.isArray(tax.canonical_platform_tools)) {
-      TOOL_TAXONOMY.canonical.description =
-        `CANONICAL_PLATFORM_TOOLS (${tax.canonical_platform_tools.length} tools): Standard Antigravity v2.40.0 built-in platform tools validated against MAX_AGENT_TOOLS = ${tax.max_agent_tools || 20}.`;
-      TOOL_TAXONOMY.canonical.items = tax.canonical_platform_tools.map((name) => ({
-        name,
-        note: "Canonical v2.40.0",
-      }));
-    }
-    if (Array.isArray(tax.swarm_runtime_tools)) {
-      const noteByName = new Map(TOOL_TAXONOMY.swarm.items.map((i) => [i.name, i.note]));
-      TOOL_TAXONOMY.swarm.items = tax.swarm_runtime_tools.map((name) => ({
-        name,
-        note: noteByName.get(name) || "Runtime-injected",
-      }));
-    }
-    if (Array.isArray(tax.root_plan_mode_tools)) {
-      TOOL_TAXONOMY.plan.items = tax.root_plan_mode_tools.map((name) => ({
-        name,
-        note: "Root session only",
-      }));
-    }
-    if (tax.legacy_platform_tool_aliases && typeof tax.legacy_platform_tool_aliases === "object") {
-      TOOL_TAXONOMY.legacy.items = Object.entries(tax.legacy_platform_tool_aliases).map(([name, target]) => ({
-        name,
-        note: `Normalized -> ${target}`,
-      }));
-    }
-  }
-
-  if (Array.isArray(surfaces.canonical_routes) && surfaces.canonical_routes.length > 0) {
-    CANONICAL_ROUTES.length = 0;
-    for (const r of surfaces.canonical_routes) {
-      CANONICAL_ROUTES.push({
-        letter: r.letter,
-        alias: r.alias,
-        mnemonic_aliases: Array.isArray(r.mnemonic_aliases) ? r.mnemonic_aliases : [],
-        title: r.title,
-        starting_specialist: r.starting_specialist,
-        pipeline_route: r.pipeline_route,
-        mode: r.mode,
-        critical_invariants: r.critical_invariants,
-        primary_deliverable: r.primary_deliverable,
-        empirical_precedent: r.empirical_precedent || "",
-        stage_sequence: Array.isArray(r.stage_sequence) ? r.stage_sequence : ["PLANNING"],
-        default_artifacts: r.default_artifacts && typeof r.default_artifacts === "object"
-          ? r.default_artifacts
-          : {},
-      });
-    }
-  }
-
-  const presets = surfaces.presets;
-  if (presets && typeof presets === "object") {
-    if (presets.language_runtime && typeof presets.language_runtime === "object") {
-      for (const k of Object.keys(LANGUAGE_RUNTIME_PRESETS)) delete LANGUAGE_RUNTIME_PRESETS[k];
-      Object.assign(LANGUAGE_RUNTIME_PRESETS, presets.language_runtime);
-    }
-    if (presets.architectural_role && typeof presets.architectural_role === "object") {
-      for (const k of Object.keys(ARCHITECTURAL_ROLE_PRESETS)) delete ARCHITECTURAL_ROLE_PRESETS[k];
-      Object.assign(ARCHITECTURAL_ROLE_PRESETS, presets.architectural_role);
-    }
-  }
-
-  if (Array.isArray(surfaces.roles)) {
-    const byName = new Map(SPECIALIST_PERSONAS.map((p) => [p.name, p]));
-    for (const r of surfaces.roles) {
-      const existing = byName.get(r.role);
-      if (existing) {
-        existing.builtin = r.default_typename || existing.builtin;
-        existing.ref = r.skill_ref || existing.ref;
-        existing.role = r.title || existing.role;
-        existing.description = r.summary || existing.description;
-        if (Array.isArray(r.invariants) && r.invariants.length > 0) {
-          existing.invariants = r.invariants;
-        }
-      }
-    }
-  }
-
-  if (Array.isArray(surfaces.skills)) {
-    for (const k of Object.keys(SKILL_CATALOG)) delete SKILL_CATALOG[k];
-    for (const s of surfaces.skills) {
-      if (s && s.name) {
-        SKILL_CATALOG[s.name] = {
-          category: s.category || "workflow",
-          desc: s.description || "Verified workspace modular skill.",
-        };
-      }
-    }
-  }
-}
-
 async function bootCognitivePage() {
-  let liveSkillNames = null;
+  initModeBar();
+  initRunwayLab();
+
+  let surfaces = null;
+  let overview = null;
+
   try {
-    const [overviewRes, surfacesRes] = await Promise.allSettled([
-      fetchBundle("overview.json"),
+    const [surfacesRes, overviewRes] = await Promise.allSettled([
       fetchBundle("surfaces.json"),
+      fetchBundle("overview.json"),
     ]);
-    if (surfacesRes.status === "fulfilled" && surfacesRes.value) {
-      hydrateFromSurfaces(surfacesRes.value);
-    }
-    if (overviewRes.status === "fulfilled" && overviewRes.value) {
-      const inv = overviewRes.value?.workspace_inventory || {};
-      const rolesEl = document.getElementById("cog-kpi-roles");
-      const skillsEl = document.getElementById("cog-kpi-skills");
-      if (rolesEl && typeof inv.agents?.roles_count === "number") {
-        rolesEl.textContent = String(inv.agents.roles_count);
-      }
-      if (skillsEl && typeof inv.skills?.count === "number") {
-        skillsEl.textContent = String(inv.skills.count);
-      }
-      if (Array.isArray(inv.skills?.names)) {
-        liveSkillNames = inv.skills.names;
-      }
-    }
+    if (surfacesRes.status === "fulfilled") surfaces = surfacesRes.value;
+    if (overviewRes.status === "fulfilled") overview = overviewRes.value;
   } catch {
-    // Static verified fallback already rendered cleanly
+    surfaces = null;
   }
 
-  initCodex();
-  initToolTaxonomy();
-  initPersonaInspector();
-  initWorkflowRouter();
-  initSkillsAndPresets(liveSkillNames);
+  if (overview?.workspace_inventory) {
+    const inv = overview.workspace_inventory;
+    const rolesEl = document.getElementById("cog-kpi-roles");
+    const skillsEl = document.getElementById("cog-kpi-skills");
+    if (rolesEl && typeof inv.agents?.roles_count === "number") {
+      rolesEl.textContent = String(inv.agents.roles_count);
+    }
+    if (skillsEl && typeof inv.skills?.count === "number") {
+      skillsEl.textContent = String(inv.skills.count);
+    }
+  }
+
+  initCodex(surfaces?.codex_invariant_ids);
+  initWorkflowRouter(surfaces?.canonical_routes);
+  initPersonas(surfaces?.roles, surfaces?.tool_taxonomy?.max_agent_tools || 20);
+  initToolTaxonomy(surfaces?.tool_taxonomy);
+  initSkillsAndPresets(surfaces?.presets, surfaces?.skills);
 }
 
 if (document.readyState === "loading") {

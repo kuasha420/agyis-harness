@@ -364,6 +364,32 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         self.assertGreater(len(svg_assets), 0, "website/brand/svg/ must contain SVG assets")
         self.assertGreater(len(raster_assets), 0, "website/brand/raster/ must contain raster assets")
 
+        with self.subTest("no_orphaned_art_files"):
+            art_dir = WEBSITE_DIR / "assets" / "art"
+            # Consumed by harness/release/release_bump.py for OG card recomposition.
+            allowlisted_art = {"og-backdrop-1-0.png"}
+            site_sources = (
+                *sorted(WEBSITE_DIR.rglob("*.html")),
+                *sorted(WEBSITE_DIR.rglob("*.js")),
+                *sorted(WEBSITE_DIR.rglob("*.css")),
+            )
+            corpus = "\n".join(src.read_text(encoding="utf-8") for src in site_sources)
+            orphans = [
+                p.name
+                for p in sorted(art_dir.iterdir())
+                if p.is_file()
+                and p.name not in allowlisted_art
+                and not re.search(
+                    rf"(?<![A-Za-z0-9._-]){re.escape(p.name)}(?![A-Za-z0-9._-])",
+                    corpus,
+                )
+            ]
+            self.assertEqual(
+                orphans,
+                [],
+                f"Orphaned unreferenced files in website/assets/art/: {orphans}",
+            )
+
     def test_json_bundles_schema_and_manifest_integrity(self) -> None:
         manifest = json.loads((DATA_DIR / "manifest.json").read_text(encoding="utf-8"))
         self.assertIn("schema_version", manifest)

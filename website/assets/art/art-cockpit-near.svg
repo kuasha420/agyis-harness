@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="cn-canopy" x1="1920" y1="0" x2="1920" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#04070F" />
+      <stop offset="72%" stop-color="#0B1324" />
+      <stop offset="100%" stop-color="#172642" />
+    </linearGradient>
+    <linearGradient id="cn-mullion-l" x1="0" y1="1080" x2="290" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#04070F" />
+      <stop offset="56%" stop-color="#0A1222" />
+      <stop offset="88%" stop-color="#14223B" />
+      <stop offset="100%" stop-color="#1F345A" />
+    </linearGradient>
+    <linearGradient id="cn-mullion-r" x1="3840" y1="1080" x2="3550" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#04070F" />
+      <stop offset="56%" stop-color="#0A1222" />
+      <stop offset="88%" stop-color="#14223B" />
+      <stop offset="100%" stop-color="#1F345A" />
+    </linearGradient>
+    <linearGradient id="cn-glass-seam" x1="0" y1="0" x2="0" y2="1900" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B6EFF" stop-opacity="0.24" />
+      <stop offset="35%" stop-color="#26D0CE" stop-opacity="0.58" />
+      <stop offset="72%" stop-color="#6390FF" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0.34" />
+    </linearGradient>
+    <linearGradient id="cn-console-brow" x1="1920" y1="1728" x2="1920" y2="1845" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#253654" />
+      <stop offset="26%" stop-color="#141F34" />
+      <stop offset="70%" stop-color="#0B1322" />
+      <stop offset="100%" stop-color="#060A14" />
+    </linearGradient>
+    <linearGradient id="cn-console-deck" x1="1920" y1="1815" x2="1920" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0C1426" />
+      <stop offset="42%" stop-color="#070D19" />
+      <stop offset="100%" stop-color="#04070E" />
+    </linearGradient>
+    <linearGradient id="cn-brow-rim" x1="0" y1="1770" x2="3840" y2="1770" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6390FF" stop-opacity="0.28" />
+      <stop offset="22%" stop-color="#9BB8E8" stop-opacity="0.56" />
+      <stop offset="40%" stop-color="#E7C89E" stop-opacity="0.72" />
+      <stop offset="50%" stop-color="#FCE7C8" stop-opacity="0.84" />
+      <stop offset="60%" stop-color="#E7C89E" stop-opacity="0.72" />
+      <stop offset="78%" stop-color="#9BB8E8" stop-opacity="0.56" />
+      <stop offset="100%" stop-color="#6390FF" stop-opacity="0.28" />
+    </linearGradient>
+    <radialGradient id="cn-warm-bounce" cx="1920" cy="1860" r="1180" fx="1920" fy="1820" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.22" />
+      <stop offset="32%" stop-color="#D98A2B" stop-opacity="0.11" />
+      <stop offset="68%" stop-color="#1B4DFF" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#070C17" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="cn-bay-glass" x1="0" y1="1860" x2="0" y2="2090" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#13213A" stop-opacity="0.92" />
+      <stop offset="45%" stop-color="#080F1D" stop-opacity="0.96" />
+      <stop offset="100%" stop-color="#050912" />
+    </linearGradient>
+    <linearGradient id="cn-diag-strut" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#060B15" />
+      <stop offset="50%" stop-color="#121E36" />
+      <stop offset="100%" stop-color="#070C17" />
+    </linearGradient>
+    <filter id="cn-dof" x="-2%" y="-2%" width="104%" height="104%">
+      <feGaussianBlur stdDeviation="2.0" />
+    </filter>
+    <filter id="cn-warm-glow" x="-10%" y="-60%" width="120%" height="220%">
+      <feGaussianBlur stdDeviation="12" />
+    </filter>
+  </defs>
+
+  <!-- Subtle outer depth-of-field tower window frame -->
+  <g filter="url(#cn-dof)">
+    <!-- Slim angled inner dark-glass tower secondary mullions (true split-pane aperture feel) -->
+    <polygon points="486,0 536,0 326,1840 270,1840" fill="url(#cn-diag-strut)" opacity="0.92" />
+    <line x1="536" y1="0" x2="326" y2="1840" stroke="url(#cn-glass-seam)" stroke-width="2.4" />
+    <line x1="486" y1="0" x2="270" y2="1840" stroke="#223556" stroke-width="1.6" opacity="0.58" />
+
+    <polygon points="3354,0 3304,0 3514,1840 3570,1840" fill="url(#cn-diag-strut)" opacity="0.92" />
+    <line x1="3304" y1="0" x2="3514" y2="1840" stroke="url(#cn-glass-seam)" stroke-width="2.4" />
+    <line x1="3354" y1="0" x2="3570" y2="1840" stroke="#223556" stroke-width="1.6" opacity="0.58" />
+
+    <!-- Subtle tinted dark-glass corner pane veil strictly between outer pillar & secondary mullion -->
+    <polygon points="0,0 486,0 270,1840 0,1840" fill="#071020" opacity="0.34" />
+    <polygon points="3840,0 3354,0 3570,1840 3840,1840" fill="#071020" opacity="0.34" />
+
+    <!-- Outer primary left & right anodized-titanium pillars -->
+    <polygon points="-16,-16 196,-16 144,1820 -16,1820" fill="url(#cn-mullion-l)" />
+    <polygon points="3856,-16 3644,-16 3696,1820 3856,1820" fill="url(#cn-mullion-r)" />
+    <line x1="196" y1="0" x2="144" y2="1820" stroke="#2A4472" stroke-width="2.4" opacity="0.68" />
+    <line x1="3644" y1="0" x2="3696" y2="1820" stroke="#2A4472" stroke-width="2.4" opacity="0.68" />
+
+    <!-- Slim overhead canopy fascia header -->
+    <path d="M -16,-16 L 3856,-16 L 3856,64 L 2780,64 L 2660,96 L 1180,96 L 1060,64 L -16,64 Z" fill="url(#cn-canopy)" />
+    <polyline points="0,64 1060,64 1180,96 2660,96 2780,64 3840,64" stroke="#325082" stroke-width="2.2" opacity="0.72" />
+    <line x1="1520" y1="96" x2="2320" y2="96" stroke="#26D0CE" stroke-width="1.8" opacity="0.52" />
+    <!-- Subtle overhead sensor bay louver slots -->
+    <rect x="1720" y="28" width="110" height="6" rx="3" fill="#04070E" stroke="#1E3050" stroke-width="1" />
+    <rect x="1865" y="28" width="110" height="6" rx="3" fill="#04070E" stroke="#1E3050" stroke-width="1" />
+    <rect x="2010" y="28" width="110" height="6" rx="3" fill="#04070E" stroke="#1E3050" stroke-width="1" />
+  </g>
+
+  <!-- Sleek curved matte-titanium console lip strictly across bottom 20% (y >= 1728) -->
+  <g>
+    <!-- Primary curved glareshield brow -->
+    <path d="M -16,1818 Q 1920,1712 3856,1818 L 3856,2176 L -16,2176 Z" fill="url(#cn-console-brow)" />
+
+    <!-- Subtle warm ambient cabin reflection washing across the center titanium brow -->
+    <path d="M 640,1796 Q 1920,1718 3200,1796 L 3080,1920 Q 1920,1858 760,1920 Z" fill="url(#cn-warm-bounce)" filter="url(#cn-warm-glow)" />
+
+    <!-- Stepped lower recessed console deck -->
+    <path d="M -16,1886 Q 1920,1792 3856,1886 L 3856,2176 L -16,2176 Z" fill="url(#cn-console-deck)" />
+
+    <!-- Under-brow recessed shadow lip -->
+    <path d="M 0,1886 Q 1920,1792 3840,1886" stroke="#04070E" stroke-width="10" opacity="0.92" />
+    <path d="M 0,1890 Q 1920,1796 3840,1890" stroke="#F59E0B" stroke-width="1.6" opacity="0.28" />
+
+    <!-- Center sleek curved recessed dark-glass touch console bay -->
+    <path d="M 1020,1908 Q 1920,1846 2820,1908 L 2920,2160 L 920,2160 Z" fill="url(#cn-bay-glass)" />
+    <path d="M 1020,1908 Q 1920,1846 2820,1908" stroke="#2B4470" stroke-width="2.4" opacity="0.72" />
+    <path d="M 1420,1886 Q 1920,1862 2420,1886" stroke="#26D0CE" stroke-width="2" opacity="0.56" />
+
+    <!-- Flanking angled console instrument wings (minimal architectural grooves, zero text) -->
+    <polygon points="180,1942 910,1912 840,2160 80,2160" fill="#060A12" stroke="#1A263A" stroke-width="1.6" opacity="0.72" />
+    <polygon points="3660,1942 2930,1912 3000,2160 3760,2160" fill="#060A12" stroke="#1A263A" stroke-width="1.6" opacity="0.72" />
+
+    <!-- Subtle warm-amber & cyan minimalist illuminated status hairline strips -->
+    <rect x="1280" y="1968" width="220" height="4" rx="2" fill="#26D0CE" opacity="0.46" />
+    <rect x="1540" y="1960" width="96" height="4" rx="2" fill="#6390FF" opacity="0.42" />
+    <rect x="1800" y="1952" width="240" height="5" rx="2.5" fill="#F59E0B" opacity="0.44" />
+    <rect x="2204" y="1960" width="96" height="4" rx="2" fill="#6390FF" opacity="0.42" />
+    <rect x="2340" y="1968" width="220" height="4" rx="2" fill="#26D0CE" opacity="0.46" />
+
+    <!-- Left/right wing subtle indicator dots -->
+    <circle cx="380" cy="1992" r="4" fill="#26D0CE" opacity="0.62" />
+    <circle cx="412" cy="1990" r="4" fill="#26D0CE" opacity="0.42" />
+    <circle cx="444" cy="1988" r="4" fill="#F59E0B" opacity="0.58" />
+    <circle cx="3460" cy="1992" r="4" fill="#26D0CE" opacity="0.62" />
+    <circle cx="3428" cy="1990" r="4" fill="#26D0CE" opacity="0.42" />
+    <circle cx="3396" cy="1988" r="4" fill="#F59E0B" opacity="0.58" />
+
+    <!-- Recessed machined precision seam lines on brow -->
+    <line x1="1040" y1="1788" x2="1010" y2="1852" stroke="#050912" stroke-width="3" />
+    <line x1="1043" y1="1788" x2="1013" y2="1852" stroke="#2D4570" stroke-width="1.2" opacity="0.5" />
+    <line x1="2800" y1="1788" x2="2830" y2="1852" stroke="#050912" stroke-width="3" />
+    <line x1="2797" y1="1788" x2="2827" y2="1852" stroke="#2D4570" stroke-width="1.2" opacity="0.5" />
+
+    <!-- Crisp specular top edge highlight along curved console lip (cool-to-warm-to-cool) -->
+    <path d="M 0,1818 Q 1920,1712 3840,1818" stroke="url(#cn-brow-rim)" stroke-width="3.6" />
+    <path d="M 1220,1770 Q 1920,1744 2620,1770" stroke="#FDE8C8" stroke-width="1.5" opacity="0.55" />
+  </g>
+</svg>

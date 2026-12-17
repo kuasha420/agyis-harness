@@ -1,7 +1,24 @@
 const bundleCache = new Map();
 const intFormatter = new Intl.NumberFormat("en-US");
 const THEME_STORAGE_KEY = "color-scheme";
+const MAX_ACTIVE_DEPTH_STAGES = 6;
 let themeGlobalsBound = false;
+
+const urlParams = new URLSearchParams(window.location.search);
+const QA_SCREENSHOT = urlParams.get("screenshot") === "1";
+const QA_REDUCED_MOTION = urlParams.get("reducedMotion") === "1";
+const QA_PROGRESS_RAW = urlParams.get("p");
+const QA_PROGRESS =
+  QA_PROGRESS_RAW !== null && QA_PROGRESS_RAW !== "" && Number.isFinite(Number(QA_PROGRESS_RAW))
+    ? Math.max(0, Math.min(1, Number(QA_PROGRESS_RAW)))
+    : null;
+
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+const coarsePointerQuery = window.matchMedia("(pointer: coarse)");
+
+function prefersReducedMotion() {
+  return QA_REDUCED_MOTION || reducedMotionQuery.matches;
+}
 
 function getColorSchemeMeta() {
   return document.querySelector('meta[name="color-scheme"]');
@@ -61,11 +78,7 @@ function applyMetaColorScheme(contentValue) {
 }
 
 function dispatchThemeChange(theme) {
-  window.dispatchEvent(
-    new CustomEvent("agyis-theme-change", {
-      detail: { theme },
-    })
-  );
+  window.dispatchEvent(new CustomEvent("agyis-theme-change", { detail: { theme } }));
 }
 
 function initThemeToggle() {
@@ -205,6 +218,55 @@ function hasFocusableDescendant(element) {
   );
 }
 
+/* Sliding active-pill highlight for .segmented controls */
+function syncSegmentedGroup(group) {
+  if (!group) return;
+  const indicator = group.querySelector(":scope > .segmented-indicator");
+  if (!indicator) return;
+  const active = group.querySelector(
+    ':scope > :is(.segmented-opt, [role="tab"], .segmented-btn):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], .is-active)'
+  );
+  if (!active || active.offsetWidth === 0) {
+    indicator.style.inlineSize = "0px";
+    return;
+  }
+  indicator.style.inlineSize = `${active.offsetWidth}px`;
+  indicator.style.transform = `translateX(${active.offsetLeft}px)`;
+  group.dataset.segReady = "1";
+}
+
+function initSegmented(root = document) {
+  if (!root) return;
+  const groups = root.matches?.(".segmented")
+    ? [root]
+    : Array.from(root.querySelectorAll(".segmented"));
+
+  for (const group of groups) {
+    if (group.dataset.segBound !== "1") {
+      group.dataset.segBound = "1";
+
+      const update = () => requestAnimationFrame(() => syncSegmentedGroup(group));
+      group.addEventListener("click", update);
+      group.addEventListener("keydown", update);
+
+      if (typeof MutationObserver === "function") {
+        const mo = new MutationObserver(update);
+        mo.observe(group, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["aria-selected", "aria-pressed", "aria-checked", "class"],
+        });
+      }
+
+      if (typeof ResizeObserver === "function") {
+        const ro = new ResizeObserver(update);
+        ro.observe(group);
+      }
+    }
+    syncSegmentedGroup(group);
+  }
+}
+
 function initTabs(root) {
   if (!root || root.dataset.tabsBound === "1") {
     return root?._agyisTabs || null;
@@ -251,6 +313,10 @@ function initTabs(root) {
         panel.setAttribute("hidden", "until-found");
         panel.removeAttribute("tabindex");
       }
+    }
+
+    if (tablist.classList.contains("segmented")) {
+      requestAnimationFrame(() => syncSegmentedGroup(tablist));
     }
 
     if (scroll && typeof nextTab.scrollIntoView === "function") {
@@ -338,6 +404,144 @@ function initTabs(root) {
 
   root._agyisTabs = controller;
   return controller;
+}
+
+/* Native [popover] viewport positioning + lightweight fallback when unsupported */
+function positionPopoverNearTrigger(popover, trigger) {
+  if (!popover || !trigger) return;
+  const rect = trigger.getBoundingClientRect();
+  const margin = 12;
+  const popRect = popover.getBoundingClientRect();
+  const width = popRect.width || 320;
+  const height = popRect.height || 100;
+
+  let left = rect.left + rect.width / 2 - width / 2;
+  left = Math.max(margin, Math.min(window.innerWidth - width - margin, left));
+
+  let top = rect.bottom + 8;
+  if (top + height > window.innerHeight - margin && rect.top - height - 8 > margin) {
+    top = rect.top - height - 8;
+  }
+  top = Math.max(margin, top);
+
+  popover.style.insetInlineStart = `${Math.round(left)}px`;
+  popover.style.insetBlockStart = `${Math.round(top)}px`;
+}
+
+function initPopovers(root = document) {
+  if (!root) return;
+  const supportsPopover = Object.hasOwn(HTMLElement.prototype, "popover");
+  const triggers = root.querySelectorAll("[popovertarget]");
+
+  for (const trigger of triggers) {
+    if (trigger.dataset.popBound === "1") continue;
+    trigger.dataset.popBound = "1";
+
+    const targetId = trigger.getAttribute("popovertarget");
+    if (!targetId) continue;
+    const popover = document.getElementById(targetId);
+    if (!popover) continue;
+
+    if (supportsPopover) {
+      popover.addEventListener("toggle", (event) => {
+        if (event.newState === "open") {
+          positionPopoverNearTrigger(popover, trigger);
+        }
+      });
+    } else {
+      trigger.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const isOpen = popover.classList.contains(":popover-open");
+        document.querySelectorAll('[popover].\\:popover-open').forEach((el) => {
+          el.classList.remove(":popover-open");
+        });
+        if (!isOpen) {
+          popover.classList.add(":popover-open");
+          positionPopoverNearTrigger(popover, trigger);
+        }
+      });
+    }
+  }
+
+  if (!supportsPopover && !document.documentElement.dataset.popDocBound) {
+    document.documentElement.dataset.popDocBound = "1";
+    document.addEventListener("click", () => {
+      document.querySelectorAll('[popover].\\:popover-open').forEach((el) => {
+        el.classList.remove(":popover-open");
+      });
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        document.querySelectorAll('[popover].\\:popover-open').forEach((el) => {
+          el.classList.remove(":popover-open");
+        });
+      }
+    });
+  }
+}
+
+function positionTooltip(tooltipEl, clientX, clientY) {
+  if (!tooltipEl) return;
+  const offset = 14;
+  const margin = 10;
+  const width = tooltipEl.offsetWidth || 200;
+  const height = tooltipEl.offsetHeight || 64;
+  let x = clientX + offset;
+  let y = clientY - height - offset;
+
+  if (x + width > window.innerWidth - margin) {
+    x = clientX - width - offset;
+  }
+  if (x < margin) x = margin;
+  if (y < margin) {
+    y = clientY + offset;
+  }
+  if (y + height > window.innerHeight - margin) {
+    y = window.innerHeight - height - margin;
+  }
+  tooltipEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+}
+
+/* SVG stroke-dashoffset draw-in utility */
+function initChartDraw(root = document) {
+  if (!root) return;
+  const targets = root.matches?.(".chart-draw, .aff-gauge-arc")
+    ? [root]
+    : Array.from(root.querySelectorAll(".chart-draw, .aff-gauge-arc"));
+  if (targets.length === 0) return;
+
+  for (const el of targets) {
+    if (typeof el.getTotalLength === "function" && !el.style.getPropertyValue("--path-len") && el.classList.contains("chart-draw")) {
+      try {
+        el.style.setProperty("--path-len", String(Math.ceil(el.getTotalLength())));
+      } catch {
+        // Ignore unrendered SVG length queries.
+      }
+    }
+    if (prefersReducedMotion() || QA_SCREENSHOT || typeof IntersectionObserver !== "function") {
+      el.classList.add("is-drawn");
+    }
+  }
+
+  if (prefersReducedMotion() || QA_SCREENSHOT || typeof IntersectionObserver !== "function") return;
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-drawn");
+          observer.unobserve(entry.target);
+        }
+      }
+    },
+    { threshold: 0.15 }
+  );
+
+  for (const el of targets) {
+    if (!el.classList.contains("is-drawn")) {
+      observer.observe(el);
+    }
+  }
 }
 
 async function copyStringToClipboard(text) {
@@ -438,7 +642,7 @@ function initHeaderScroll() {
   if (!header) return;
 
   const updateHeader = () => {
-    header.classList.toggle("is-scrolled", window.scrollY > 8);
+    header.classList.toggle("is-scrolled", window.scrollY > 24);
   };
 
   updateHeader();
@@ -465,8 +669,7 @@ function initNavbar() {
   }
 
   toggle.addEventListener("click", () => {
-    const isOpen = links.classList.contains("is-open");
-    setMenuOpen(!isOpen);
+    setMenuOpen(!links.classList.contains("is-open"));
   });
 
   document.addEventListener("keydown", (event) => {
@@ -501,131 +704,782 @@ function initNavbar() {
   }
 }
 
-function initOnboardingStepper() {
-  const containers = document.querySelectorAll("[data-tabs]");
-  for (const container of containers) {
-    const controls = container.querySelector(".stepper-controls");
-    if (!controls) continue;
+/* 2.9D Depth Stage Parallax (--p fallback + opposing pointer parallax + GPU culling <= 6) */
+function initDepthStages() {
+  const stages = Array.from(document.querySelectorAll(".depth-stage"));
+  if (stages.length === 0) return;
 
-    const prevBtn = controls.querySelector("[data-step-prev]");
-    const nextBtn = controls.querySelector("[data-step-next]");
-    const statusEl = controls.querySelector(".stepper-status");
-    const controller = initTabs(container);
-    if (!controller || !prevBtn || !nextBtn || !statusEl) continue;
+  const supportsViewTimeline =
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    CSS.supports("(animation-timeline: view()) and (animation-range: entry)");
 
-    const updateStatus = (index, total) => {
-      statusEl.textContent = `Phase ${index + 1} / ${total}`;
-      prevBtn.disabled = index <= 0;
-      nextBtn.disabled = index >= total - 1;
+  const visibleStages = new Set();
+  let rafId = 0;
+
+  function enforceGpuBudget() {
+    const viewportCenter = (window.innerHeight || 900) / 2;
+    const ranked = stages.map((stage) => {
+      const rect = stage.getBoundingClientRect();
+      const center = rect.top + rect.height / 2;
+      return { stage, dist: Math.abs(center - viewportCenter), inRange: visibleStages.has(stage) };
+    });
+    ranked.sort((a, b) => a.dist - b.dist);
+
+    let activeCount = 0;
+    for (const item of ranked) {
+      const keep = item.inRange && activeCount < MAX_ACTIVE_DEPTH_STAGES;
+      item.stage.classList.toggle("is-culled", !keep);
+      if (keep) activeCount += 1;
+    }
+  }
+
+  function updateFallbackProgress() {
+    rafId = 0;
+    if (prefersReducedMotion()) {
+      for (const stage of stages) {
+        stage.style.setProperty("--p", stage.classList.contains("depth-stage--hero") ? "0" : "0.5");
+      }
+      return;
+    }
+
+    const vh = window.innerHeight || 1;
+    for (const stage of visibleStages) {
+      if (stage.classList.contains("rehab-wipe")) continue;
+      if (supportsViewTimeline && stage.dataset.parallax !== "js") continue;
+      if (stage.classList.contains("depth-stage--hero") || stage.classList.contains("subpage-banner")) {
+        const span = stage.classList.contains("depth-stage--hero") ? vh : vh * 0.7;
+        const p = Math.max(0, Math.min(1, window.scrollY / Math.max(1, span)));
+        stage.style.setProperty("--p", p.toFixed(4));
+      } else {
+        const rect = stage.getBoundingClientRect();
+        const span = rect.height + vh;
+        const p = span > 0 ? Math.max(0, Math.min(1, (vh - rect.top) / span)) : 0.5;
+        stage.style.setProperty("--p", p.toFixed(4));
+      }
+    }
+  }
+
+  function requestFallbackUpdate() {
+    if (rafId || (supportsViewTimeline && !stages.some((s) => s.dataset.parallax === "js"))) return;
+    rafId = requestAnimationFrame(updateFallbackProgress);
+  }
+
+  if (typeof IntersectionObserver === "function") {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            visibleStages.add(entry.target);
+          } else {
+            visibleStages.delete(entry.target);
+          }
+        }
+        enforceGpuBudget();
+        requestFallbackUpdate();
+      },
+      { rootMargin: "35% 0px" }
+    );
+    for (const stage of stages) {
+      observer.observe(stage);
+      visibleStages.add(stage);
+    }
+  } else {
+    for (const stage of stages) visibleStages.add(stage);
+  }
+
+  if (!supportsViewTimeline) {
+    for (const stage of stages) stage.dataset.parallax = "js";
+    window.addEventListener("scroll", requestFallbackUpdate, { passive: true });
+    window.addEventListener("resize", requestFallbackUpdate, { passive: true });
+  }
+  enforceGpuBudget();
+  updateFallbackProgress();
+
+  /* Damped opposing pointer parallax for desktop fine pointers */
+  if (!coarsePointerQuery.matches) {
+    for (const stage of stages) {
+      if (stage.classList.contains("rehab-wipe")) continue;
+      let tx = 0;
+      let ty = 0;
+      let cx = 0;
+      let cy = 0;
+      let ptrRaf = 0;
+
+      const tick = () => {
+        cx += (tx - cx) * 0.12;
+        cy += (ty - cy) * 0.12;
+        stage.style.setProperty("--px", cx.toFixed(3));
+        stage.style.setProperty("--py", cy.toFixed(3));
+        if (Math.abs(tx - cx) > 0.002 || Math.abs(ty - cy) > 0.002) {
+          ptrRaf = requestAnimationFrame(tick);
+        } else {
+          ptrRaf = 0;
+        }
+      };
+
+      stage.addEventListener("pointermove", (event) => {
+        if (prefersReducedMotion() || event.pointerType === "touch") return;
+        const rect = stage.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        tx = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
+        ty = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
+        if (!ptrRaf) ptrRaf = requestAnimationFrame(tick);
+      });
+
+      stage.addEventListener("pointerleave", () => {
+        tx = 0;
+        ty = 0;
+        if (!ptrRaf) ptrRaf = requestAnimationFrame(tick);
+      });
+    }
+  }
+}
+
+/* Damped rAF 3D pointer tilt for .tilt-card elements */
+function initTilt(root = document) {
+  if (!root || coarsePointerQuery.matches) return;
+  const cards = root.querySelectorAll(".tilt-card");
+  for (const card of cards) {
+    if (card.dataset.tiltBound === "1") continue;
+    card.dataset.tiltBound = "1";
+
+    const maxDeg = Number(card.dataset.tilt || "2.5");
+    let trx = 0;
+    let tryY = 0;
+    let crx = 0;
+    let cry = 0;
+    let raf = 0;
+
+    const step = () => {
+      crx += (trx - crx) * 0.14;
+      cry += (tryY - cry) * 0.14;
+      card.style.setProperty("--rx", `${crx.toFixed(2)}deg`);
+      card.style.setProperty("--ry", `${cry.toFixed(2)}deg`);
+      if (Math.abs(trx - crx) > 0.02 || Math.abs(tryY - cry) > 0.02) {
+        raf = requestAnimationFrame(step);
+      } else {
+        raf = 0;
+      }
     };
 
-    updateStatus(controller.getIndex(), controller.count);
-
-    container.addEventListener("agyis:tabchange", (event) => {
-      const { index, total } = event.detail;
-      updateStatus(index, total);
+    card.addEventListener("pointermove", (event) => {
+      if (prefersReducedMotion() || event.pointerType === "touch") return;
+      const rect = card.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+      trx = -ny * maxDeg;
+      tryY = nx * maxDeg;
+      if (!raf) raf = requestAnimationFrame(step);
     });
 
-    prevBtn.addEventListener("click", () => {
-      const next = controller.getIndex() - 1;
-      if (next >= 0) {
-        controller.selectIndex(next, { focus: false, scroll: true });
-      }
-    });
-
-    nextBtn.addEventListener("click", () => {
-      const next = controller.getIndex() + 1;
-      if (next < controller.count) {
-        controller.selectIndex(next, { focus: false, scroll: true });
-      }
+    card.addEventListener("pointerleave", () => {
+      trx = 0;
+      tryY = 0;
+      if (!raf) raf = requestAnimationFrame(step);
     });
   }
 }
 
-/* Progressive IntersectionObserver fallback for browsers without CSS scroll-driven view() timelines */
-function initParallaxFallback() {
-  if (
-    typeof CSS !== "undefined" &&
-    typeof CSS.supports === "function" &&
-    CSS.supports("(animation-timeline: view()) and (animation-range: entry)")
-  ) {
-    return;
+/* Home Hero: 5-Beat Interactive Live Agyis Session Stage + 2.9D tilt & scroll-flattening */
+function initHeroSessionStage() {
+  const stage = document.getElementById("session-stage");
+  if (!stage) return;
+
+  const BEAT_MS = 2800;
+  const panels = Array.from(stage.querySelectorAll("[data-beat]"));
+  const tabs = Array.from(stage.querySelectorAll("[data-beat-tab]"));
+  const playBtn = document.getElementById("stage-play-btn");
+  const playLabel = playBtn?.querySelector("[data-play-label]");
+  const modeButtons = Array.from(stage.querySelectorAll("[data-mode-val]"));
+  const modeGroup = stage.querySelector("[data-stage-mode]");
+  const interceptButtons = Array.from(stage.querySelectorAll("[data-intercept]"));
+  const interceptGroup = stage.querySelector("[data-intercepts]");
+  const barrierTrack = document.getElementById("aegis-barrier-track");
+  const blockedEl = document.getElementById("guardrail-blocked");
+  const patchedEl = document.getElementById("guardrail-patched");
+  const guardrailWireEl = document.getElementById("guardrail-wire");
+  const steerStatus = document.getElementById("steer-status");
+  const steerWire = document.getElementById("steer-wire");
+  const approveBtn = document.getElementById("steer-approve");
+  const pauseBtn = document.getElementById("steer-pause");
+  const injectBtn = document.getElementById("steer-inject");
+  const constraintEl = document.getElementById("fleet-constraint");
+
+  const INTERCEPTS = {
+    payment: {
+      blocked: "Blocked unverified webhook replay before merge.",
+      patched: "Signature check enforced. 20/20 mutants killed.",
+      wire: "PreCommit · reject · replay-check missing -> 20/20 mutants killed",
+    },
+    fake: {
+      blocked: "Rejected tautology assertion hiding broken refund.",
+      patched: "Replaced with real fixture. 20/20 mutants killed.",
+      wire: "Stop · decision: continue · tautology caught -> 20/20 mutants killed",
+    },
+    loop: {
+      blocked: "Stopped fourth identical file read immediately.",
+      patched: "Agent pivoted to line slice. 20/20 mutants killed.",
+      wire: "PreToolUse · decision: deny · repeat 4/3 -> pivoted",
+    },
+  };
+
+  const CONSTRAINTS = [
+    "Keep rate-limit strict on retries",
+    "Add idempotency key test for refunds",
+    "Keep webhook handler under 40 lines",
+  ];
+
+  let activeBeat = 0;
+  let playing = !prefersReducedMotion();
+  let userPaused = prefersReducedMotion();
+  let timerId = 0;
+  let fleetPaused = false;
+  let constraintIdx = 0;
+
+  stage.style.setProperty("--beat-ms", `${BEAT_MS}ms`);
+
+  function setMode(mode) {
+    stage.dataset.mode = mode;
+    for (const btn of modeButtons) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.modeVal === mode));
+    }
+    for (const el of stage.querySelectorAll(".view-wire")) {
+      el.hidden = mode !== "wire";
+    }
+    for (const el of stage.querySelectorAll(".view-plain")) {
+      el.hidden = mode === "wire";
+    }
+    syncSegmentedGroup(modeGroup);
   }
 
-  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const stages = Array.from(document.querySelectorAll(".parallax-stage"));
-  if (stages.length === 0) return;
-
-  const activeStages = new Set();
-  let rafId = 0;
-
-  function clearTransforms() {
-    for (const stage of stages) {
-      const layer = stage.querySelector(".parallax-layer");
-      if (layer) {
-        layer.style.removeProperty("transform");
-      }
+  function showBeat(index, { focus = false } = {}) {
+    activeBeat = ((index % panels.length) + panels.length) % panels.length;
+    for (let i = 0; i < panels.length; i += 1) {
+      const isCurrent = i === activeBeat;
+      panels[i].hidden = !isCurrent;
+      tabs[i]?.setAttribute("aria-selected", String(isCurrent));
+      if (tabs[i]) tabs[i].tabIndex = isCurrent ? 0 : -1;
+    }
+    if (focus && tabs[activeBeat]) {
+      tabs[activeBeat].focus();
+    }
+    if (activeBeat === 3 && interceptGroup) {
+      requestAnimationFrame(() => syncSegmentedGroup(interceptGroup));
     }
   }
 
-  function updateVisibleStages() {
-    rafId = 0;
-    if (motionQuery.matches) {
-      clearTransforms();
+  function stopTimer() {
+    clearInterval(timerId);
+    timerId = 0;
+    stage.classList.remove("is-playing");
+  }
+
+  function startTimer() {
+    stopTimer();
+    if (prefersReducedMotion() || userPaused || !playing) return;
+    stage.classList.add("is-playing");
+    timerId = setInterval(() => {
+      showBeat(activeBeat + 1);
+    }, BEAT_MS);
+  }
+
+  function syncPlayButton() {
+    if (!playBtn) return;
+    const isPaused = !playing || userPaused || prefersReducedMotion();
+    playBtn.setAttribute("aria-pressed", String(isPaused));
+    playBtn.setAttribute("aria-label", isPaused ? "Play session playback" : "Pause session playback");
+    if (playLabel) playLabel.textContent = isPaused ? "Play" : "Pause";
+  }
+
+  function pauseAuto(manual = false) {
+    playing = false;
+    if (manual) userPaused = true;
+    stopTimer();
+    syncPlayButton();
+  }
+
+  function resumeAuto() {
+    if (prefersReducedMotion()) return;
+    userPaused = false;
+    playing = true;
+    syncPlayButton();
+    startTimer();
+  }
+
+  for (const btn of modeButtons) {
+    btn.addEventListener("click", () => {
+      pauseAuto(false);
+      setMode(btn.dataset.modeVal || "plain");
+    });
+  }
+
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => {
+      pauseAuto(true);
+      showBeat(Number(tab.dataset.beatTab || 0));
+    });
+  }
+
+  if (playBtn) {
+    playBtn.addEventListener("click", () => {
+      if (playing && !userPaused) {
+        pauseAuto(true);
+      } else {
+        resumeAuto();
+      }
+    });
+  }
+
+  for (const btn of interceptButtons) {
+    btn.addEventListener("click", () => {
+      pauseAuto(true);
+      const key = btn.dataset.intercept || "payment";
+      const item = INTERCEPTS[key] || INTERCEPTS.payment;
+      for (const other of interceptButtons) {
+        other.setAttribute("aria-pressed", String(other === btn));
+      }
+      if (blockedEl) blockedEl.textContent = item.blocked;
+      if (patchedEl) patchedEl.textContent = item.patched;
+      if (guardrailWireEl) guardrailWireEl.textContent = item.wire;
+      const blade = barrierTrack?.querySelector(".aegis-barrier-blade");
+      if (blade && !prefersReducedMotion()) {
+        blade.style.animation = "none";
+        void blade.offsetHeight;
+        blade.style.removeProperty("animation");
+      }
+      syncSegmentedGroup(interceptGroup);
+    });
+  }
+
+  if (approveBtn) {
+    approveBtn.addEventListener("click", () => {
+      pauseAuto(true);
+      if (steerStatus) {
+        steerStatus.textContent = "Verified commit fcbecb8 · 3,061 tests passed.";
+        steerStatus.dataset.tone = "pass";
+      }
+      if (steerWire) steerWire.textContent = "gate: PASS · commit fcbecb8 · 3,061/3,061";
+      announce("Approved and verified commit fcbecb8 with 3,061 tests passed.");
+    });
+  }
+
+  if (pauseBtn) {
+    pauseBtn.addEventListener("click", () => {
+      pauseAuto(true);
+      fleetPaused = !fleetPaused;
+      pauseBtn.setAttribute("aria-pressed", String(fleetPaused));
+      pauseBtn.textContent = fleetPaused ? "Resume" : "Pause";
+      if (steerStatus) {
+        steerStatus.textContent = fleetPaused
+          ? "Fleet paused · 45 ms checkpoint saved."
+          : "Warm resume complete · four lanes restored.";
+        steerStatus.dataset.tone = fleetPaused ? "warn" : "cyan";
+      }
+      if (steerWire) {
+        steerWire.textContent = fleetPaused
+          ? "state: paused · checkpoint 45 ms · gate locked"
+          : "state: active · reattached 4 lanes";
+      }
+    });
+  }
+
+  if (injectBtn) {
+    injectBtn.addEventListener("click", () => {
+      pauseAuto(true);
+      const text = CONSTRAINTS[constraintIdx % CONSTRAINTS.length];
+      constraintIdx += 1;
+      if (constraintEl) {
+        constraintEl.textContent = `Constraint: ${text}`;
+        constraintEl.hidden = false;
+      }
+      if (steerStatus) {
+        steerStatus.textContent = `Steered: ${text}`;
+        steerStatus.dataset.tone = "cyan";
+      }
+      showBeat(2);
+      announce(`Replaying fleet with constraint: ${text}`);
+    });
+  }
+
+  stage.addEventListener("mouseenter", () => {
+    if (playing) stopTimer();
+  });
+
+  stage.addEventListener("mouseleave", () => {
+    if (!userPaused && !prefersReducedMotion()) {
+      playing = true;
+      startTimer();
+    }
+  });
+
+  stage.addEventListener("focusin", () => {
+    if (playing) stopTimer();
+  });
+
+  stage.addEventListener("focusout", (event) => {
+    if (!stage.contains(event.relatedTarget) && !userPaused && !prefersReducedMotion()) {
+      playing = true;
+      startTimer();
+    }
+  });
+
+  stage.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      pauseAuto(true);
+      showBeat(activeBeat + 1, { focus: true });
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      pauseAuto(true);
+      showBeat(activeBeat - 1, { focus: true });
+    } else if (event.key === " ") {
+      const target = event.target;
+      const isControl =
+        target instanceof HTMLElement &&
+        target.matches("button, a, input, select, textarea") &&
+        !target.matches("[data-beat-tab]");
+      if (!isControl) {
+        event.preventDefault();
+        if (playing && !userPaused) pauseAuto(true);
+        else resumeAuto();
+      }
+    }
+  });
+
+  /* Damped rAF pointer tilt + scroll-flattening */
+  const hero = document.getElementById("hero-stage");
+  if (hero && !coarsePointerQuery.matches) {
+    let targetRx = 0;
+    let targetRy = 0;
+    let curRx = 0;
+    let curRy = 0;
+    let flatten = 1;
+    let tiltRaf = 0;
+
+    const updateFlatten = () => {
+      const vh = window.innerHeight || 900;
+      flatten = Math.max(0, 1 - window.scrollY / (vh * 0.55));
+      if (!tiltRaf) tiltRaf = requestAnimationFrame(tickTilt);
+    };
+
+    const tickTilt = () => {
+      const rxGoal = prefersReducedMotion() ? 0 : targetRx * flatten;
+      const ryGoal = prefersReducedMotion() ? 0 : targetRy * flatten;
+      curRx += (rxGoal - curRx) * 0.1;
+      curRy += (ryGoal - curRy) * 0.1;
+      stage.style.setProperty("--stage-rx", `${curRx.toFixed(2)}deg`);
+      stage.style.setProperty("--stage-ry", `${curRy.toFixed(2)}deg`);
+      if (Math.abs(rxGoal - curRx) > 0.02 || Math.abs(ryGoal - curRy) > 0.02) {
+        tiltRaf = requestAnimationFrame(tickTilt);
+      } else {
+        tiltRaf = 0;
+      }
+    };
+
+    hero.addEventListener("pointermove", (event) => {
+      if (prefersReducedMotion() || event.pointerType === "touch") return;
+      const rect = hero.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+      targetRx = -ny * 2.8;
+      targetRy = nx * 3.6;
+      if (!tiltRaf) tiltRaf = requestAnimationFrame(tickTilt);
+    });
+
+    hero.addEventListener("pointerleave", () => {
+      targetRx = 0;
+      targetRy = 0;
+      if (!tiltRaf) tiltRaf = requestAnimationFrame(tickTilt);
+    });
+
+    window.addEventListener("scroll", updateFlatten, { passive: true });
+    updateFlatten();
+  }
+
+  setMode("plain");
+  if (prefersReducedMotion()) {
+    showBeat(3);
+    pauseAuto(true);
+  } else {
+    showBeat(0);
+    syncPlayButton();
+    startTimer();
+  }
+}
+
+/* Home Guardrails Workbench: simulation playhead + diff flash */
+function initGuardrailsWorkbench() {
+  const wb = document.getElementById("guardrails-workbench");
+  if (!wb) return;
+  const runBtn = document.getElementById("wb-run-sim");
+  let flashTimer = 0;
+  let simTimer = 0;
+
+  function triggerFlash() {
+    if (prefersReducedMotion()) return;
+    wb.classList.remove("is-flashing");
+    void wb.offsetHeight;
+    wb.classList.add("is-flashing");
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => wb.classList.remove("is-flashing"), 560);
+  }
+
+  function runSimulation() {
+    wb.classList.remove("is-simulating");
+    void wb.offsetHeight;
+    wb.classList.add("is-simulating");
+    clearTimeout(simTimer);
+    simTimer = setTimeout(() => {
+      wb.classList.remove("is-simulating");
+      triggerFlash();
+    }, prefersReducedMotion() ? 20 : 920);
+  }
+
+  wb.addEventListener("agyis:tabchange", () => {
+    triggerFlash();
+  });
+
+  if (runBtn) {
+    runBtn.addEventListener("click", () => {
+      runSimulation();
+      announce("Ran guardrail hook simulation.");
+    });
+  }
+}
+
+/* Home Proof: draggable + keyboard + scroll-scrubbed Rehab Prism Wipe */
+function initRehabWipe() {
+  const wipe = document.getElementById("rehab-wipe");
+  const handle = document.getElementById("rehab-wipe-handle");
+  if (!wipe || !handle) return;
+
+  let pct = 52;
+  let dragging = false;
+  let userInteracted = false;
+
+  function setPct(next) {
+    pct = Math.max(12, Math.min(88, next));
+    wipe.style.setProperty("--wipe", `${pct.toFixed(1)}%`);
+    handle.setAttribute("aria-valuenow", String(Math.round(pct)));
+  }
+
+  function updateFromClientX(clientX) {
+    const rect = wipe.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    setPct(((clientX - rect.left) / rect.width) * 100);
+  }
+
+  wipe.addEventListener("pointerdown", (event) => {
+    dragging = true;
+    userInteracted = true;
+    wipe.setPointerCapture?.(event.pointerId);
+    updateFromClientX(event.clientX);
+  });
+
+  wipe.addEventListener("pointermove", (event) => {
+    if (!dragging) return;
+    updateFromClientX(event.clientX);
+  });
+
+  const endDrag = () => {
+    dragging = false;
+  };
+  wipe.addEventListener("pointerup", endDrag);
+  wipe.addEventListener("pointercancel", endDrag);
+
+  handle.addEventListener("keydown", (event) => {
+    let delta = 0;
+    if (event.key === "ArrowLeft") delta = -4;
+    else if (event.key === "ArrowRight") delta = 4;
+    else if (event.key === "Home") {
+      event.preventDefault();
+      userInteracted = true;
+      setPct(12);
+      return;
+    } else if (event.key === "End") {
+      event.preventDefault();
+      userInteracted = true;
+      setPct(88);
+      return;
+    }
+    if (delta !== 0) {
+      event.preventDefault();
+      userInteracted = true;
+      setPct(pct + delta);
+    }
+  });
+
+  /* Subtle one-way scroll scrub before the visitor drags manually */
+  let scrollRaf = 0;
+  const onScroll = () => {
+    scrollRaf = 0;
+    if (userInteracted || prefersReducedMotion()) return;
+    const rect = wipe.getBoundingClientRect();
+    const vh = window.innerHeight || 1;
+    if (rect.bottom < 0 || rect.top > vh) return;
+    const progress = Math.max(0, Math.min(1, (vh - rect.top) / (vh + rect.height)));
+    setPct(32 + progress * 38);
+  };
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (!scrollRaf && !userInteracted && !prefersReducedMotion()) {
+        scrollRaf = requestAnimationFrame(onScroll);
+      }
+    },
+    { passive: true }
+  );
+
+  setPct(52);
+}
+
+/* Staggered below-the-fold reveals & animated numeric roll-ups */
+function initRevealsAndCounters() {
+  document.documentElement.classList.add("has-reveal");
+  const reveals = Array.from(document.querySelectorAll(".reveal-up"));
+  const counters = Array.from(document.querySelectorAll("[data-count-to]"));
+
+  function runCounter(el) {
+    if (el.dataset.counted === "1") return;
+    el.dataset.counted = "1";
+    const from = Number(el.dataset.countFrom ?? 0);
+    const to = Number(el.dataset.countTo ?? 0);
+    const decimals = Number(el.dataset.countDecimals ?? 0);
+    const prefix = el.dataset.countPrefix || "";
+    const suffix = el.dataset.countSuffix || "";
+
+    if (prefersReducedMotion() || QA_SCREENSHOT || !Number.isFinite(from) || !Number.isFinite(to)) {
+      el.textContent = `${prefix}${to.toFixed(decimals)}${suffix}`;
       return;
     }
 
-    const viewportHeight = window.innerHeight || 1;
-    for (const stage of activeStages) {
-      const layer = stage.querySelector(".parallax-layer");
-      if (!layer) continue;
-      const rect = stage.getBoundingClientRect();
-      const totalSpan = rect.height + viewportHeight;
-      if (totalSpan <= 0) continue;
-      const progress = Math.max(0, Math.min(1, (viewportHeight - rect.top) / totalSpan));
-      const shiftPct = (progress - 0.5) * 8;
-      layer.style.transform = `translateY(${shiftPct.toFixed(2)}%) scale(1.08)`;
-    }
+    const start = performance.now();
+    const duration = 680;
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const val = from + (to - from) * eased;
+      el.textContent = `${prefix}${decimals > 0 ? val.toFixed(decimals) : Math.round(val)}${suffix}`;
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }
 
-  function requestUpdate() {
-    if (rafId || activeStages.size === 0 || motionQuery.matches) return;
-    rafId = requestAnimationFrame(updateVisibleStages);
+  if (prefersReducedMotion() || QA_SCREENSHOT || typeof IntersectionObserver !== "function") {
+    for (const el of reveals) el.classList.add("is-visible");
+    for (const el of counters) runCounter(el);
+    return;
   }
 
-  if (motionQuery.matches) {
-    clearTransforms();
-  }
-
-  const observer = new IntersectionObserver(
+  const revealObs = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
         if (entry.isIntersecting) {
-          activeStages.add(entry.target);
-        } else {
-          activeStages.delete(entry.target);
+          entry.target.classList.add("is-visible");
+          revealObs.unobserve(entry.target);
         }
       }
-      requestUpdate();
     },
-    { threshold: 0 }
+    { threshold: 0.08, rootMargin: "0px 0px -40px 0px" }
   );
 
-  for (const stage of stages) {
-    observer.observe(stage);
+  for (const el of reveals) revealObs.observe(el);
+
+  const counterObs = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting && !entry.target.closest("[hidden]")) {
+          runCounter(entry.target);
+          counterObs.unobserve(entry.target);
+        }
+      }
+    },
+    { threshold: 0.25 }
+  );
+
+  for (const el of counters) counterObs.observe(el);
+
+  document.addEventListener("agyis:tabchange", (event) => {
+    const panel = event.detail?.panel;
+    if (!panel) return;
+    panel.querySelectorAll("[data-count-to]").forEach((el) => runCounter(el));
+  });
+}
+
+/* Brand route: live stage light/dark toggle + interactive Type Specimen */
+function initBrandSpecimen() {
+  const stageToggle = document.querySelector("[data-brand-stage-toggle]");
+  const markGrid = document.getElementById("brand-mark-grid");
+  if (stageToggle && markGrid) {
+    const buttons = Array.from(stageToggle.querySelectorAll("[data-tone]"));
+    const stages = Array.from(markGrid.querySelectorAll("[data-stage-tone]"));
+    for (const btn of buttons) {
+      btn.addEventListener("click", () => {
+        const tone = btn.dataset.tone === "dark" ? "dark" : "light";
+        for (const other of buttons) {
+          other.setAttribute("aria-pressed", String(other === btn));
+        }
+        for (const stage of stages) {
+          stage.dataset.stageTone = tone;
+        }
+        syncSegmentedGroup(stageToggle);
+      });
+    }
   }
 
-  window.addEventListener("scroll", requestUpdate, { passive: true });
-  window.addEventListener("resize", requestUpdate, { passive: true });
+  const typeToggle = document.querySelector("[data-type-specimen-toggle]");
+  const typeStage = document.getElementById("type-specimen-stage");
+  const sampleEl = document.getElementById("type-specimen-sample");
+  const labelEl = document.getElementById("type-specimen-label");
+  const clockEl = document.getElementById("type-specimen-clock");
 
-  if (typeof motionQuery.addEventListener === "function") {
-    motionQuery.addEventListener("change", () => {
-      if (motionQuery.matches) {
-        clearTransforms();
-      } else {
-        requestUpdate();
-      }
-    });
+  if (typeToggle && typeStage && sampleEl && labelEl) {
+    const SPECS = {
+      display: {
+        sample: "Your agents build. You pilot.",
+        label: "Instrument Sans 700 · -0.035em",
+      },
+      body: {
+        sample: "Deterministic hooks keep autonomous coding sessions fast, verifiable, and steerable across every repository.",
+        label: "Instrument Sans 400 · 17px / 1.58",
+      },
+      mono: {
+        sample: "agyis onboard . --verify  # 3,061 tests passed in 0.72s",
+        label: "JetBrains Mono 500 · tabular-nums",
+      },
+    };
+
+    const buttons = Array.from(typeToggle.querySelectorAll("[data-spec-val]"));
+    for (const btn of buttons) {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.specVal || "display";
+        const spec = SPECS[key] || SPECS.display;
+        typeStage.dataset.spec = key;
+        sampleEl.textContent = spec.sample;
+        labelEl.textContent = spec.label;
+        for (const other of buttons) {
+          other.setAttribute("aria-pressed", String(other === btn));
+        }
+        syncSegmentedGroup(typeToggle);
+      });
+    }
+  }
+
+  if (clockEl && !prefersReducedMotion() && !QA_SCREENSHOT) {
+    let ticks = 42 * 6000 + 1840;
+    const pad = (n) => String(n).padStart(2, "0");
+    setInterval(() => {
+      ticks += 10;
+      const hrs = Math.floor(ticks / 360000) % 24;
+      const mins = Math.floor((ticks % 360000) / 6000);
+      const secs = Math.floor((ticks % 6000) / 100);
+      const cs = ticks % 100;
+      clockEl.textContent = `${pad(hrs)}:${pad(mins)}:${pad(secs)}.${pad(cs)}`;
+    }, 100);
   }
 }
 
@@ -678,15 +1532,108 @@ async function initHomeMetrics() {
   }
 }
 
+/* Deterministic QA hooks (?p=<0..1>, ?screenshot=1, ?reducedMotion=1, window.__QA_TEXT_BOXES__) */
+function collectVisibleTextBoxes() {
+  const boxes = [];
+  const selectors = "h1, h2, h3, p, a, button, li, summary, .metric-figure, .proof-figure-lg";
+  const nodes = document.querySelectorAll(selectors);
+  for (const el of nodes) {
+    if (el.closest("[hidden], .sr-only, .visually-hidden, [aria-hidden='true']")) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) continue;
+    if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
+    const text = (el.textContent || "").trim().replace(/\s+/g, " ");
+    if (!text) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === "hidden" || cs.opacity === "0") continue;
+    boxes.push({
+      label: text.slice(0, 64),
+      color: cs.color,
+      fontSize: cs.fontSize,
+      fontWeight: cs.fontWeight,
+      x0: Math.round(rect.left),
+      y0: Math.round(rect.top),
+      x1: Math.round(rect.right),
+      y1: Math.round(rect.bottom),
+    });
+  }
+  return boxes;
+}
+
+async function initQaHooks() {
+  if (QA_REDUCED_MOTION) {
+    document.documentElement.classList.add("is-reduced-motion");
+  }
+  if (QA_SCREENSHOT) {
+    document.documentElement.classList.add("is-screenshot");
+    const loader = document.getElementById("stage-loader");
+    if (loader) loader.style.display = "none";
+  }
+
+  if (QA_PROGRESS !== null) {
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    window.scrollTo({ top: Math.round(maxScroll * QA_PROGRESS), behavior: "instant" });
+  }
+
+  if (QA_SCREENSHOT || QA_PROGRESS !== null) {
+    const imgs = Array.from(document.querySelectorAll("img")).filter(
+      (img) => !img.closest("[hidden]") && img.loading !== "lazy"
+    );
+    await Promise.race([
+      Promise.all(
+        imgs.map((img) =>
+          img.complete && img.naturalWidth > 0
+            ? Promise.resolve()
+            : new Promise((resolve) => {
+                img.addEventListener("load", resolve, { once: true });
+                img.addEventListener("error", resolve, { once: true });
+              })
+        )
+      ),
+      new Promise((resolve) => setTimeout(resolve, 2500)),
+    ]);
+    try {
+      await document.fonts?.ready;
+    } catch {
+      // Ignore font readiness rejection.
+    }
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (QA_PROGRESS !== null) {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      window.scrollTo({ top: Math.round(maxScroll * QA_PROGRESS), behavior: "instant" });
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    window.__QA_TEXT_BOXES__ = collectVisibleTextBoxes();
+    if (QA_SCREENSHOT && document.body) {
+      document.body.dataset.qaReady = "1";
+      document.body.id = "screenshot-ready";
+    }
+  } else {
+    window.__QA_TEXT_BOXES__ = collectVisibleTextBoxes();
+  }
+}
+
 function bootSharedShell() {
+  if (QA_REDUCED_MOTION) {
+    document.documentElement.classList.add("is-reduced-motion");
+  }
   initThemeToggle();
   document.querySelectorAll("[data-tabs]").forEach((el) => initTabs(el));
-  initOnboardingStepper();
+  initSegmented(document);
+  initPopovers(document);
   bindCopyButtons(document);
   initHeaderScroll();
   initNavbar();
-  initParallaxFallback();
+  initDepthStages();
+  initTilt(document);
+  initHeroSessionStage();
+  initGuardrailsWorkbench();
+  initRehabWipe();
+  initRevealsAndCounters();
+  initChartDraw(document);
+  initBrandSpecimen();
   void initHomeMetrics();
+  void initQaHooks();
 }
 
 window.AgyisSite = Object.freeze({
@@ -697,6 +1644,11 @@ window.AgyisSite = Object.freeze({
   escapeHtml,
   bindCopyButtons,
   initTabs,
+  initSegmented,
+  initPopovers,
+  positionTooltip,
+  initChartDraw,
+  initTilt,
   announce,
   getActiveTheme,
 });
