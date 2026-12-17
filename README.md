@@ -8,14 +8,14 @@
 ### **Build at the speed of thought. Stay in the pilot's seat.**
 
 [![Version](https://img.shields.io/badge/Version-v2.0.0-rc4-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0-rc4)
-[![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.40-4285F4.svg)](https://antigravity.google)
-[![Tests](https://img.shields.io/badge/Tests-3065_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.41.2-4285F4.svg)](https://antigravity.google)
+[![Tests](https://img.shields.io/badge/Tests-3069_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
 **Agyis Harness** is the deterministic runtime guardrail suite and **Cockpit Director** for **Google Antigravity™** — built for both seasoned programmers and fast-moving vibecoders who want autonomous coding agents to move at full speed without trashing repos, greenwashing tests, or spiraling into context cliffs. Instead of burning prompt tokens begging models to behave, Agyis enforces verification fences, loop breakers, output compaction, and clean multi-agent handoffs in zero-dependency Python.
 
-> **Supported Stack**: Antigravity Desktop `v2.40.0` (`v2.34+` compat) · `agy v1.5.30` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M` scaled runway)  
+> **Supported Stack**: Antigravity Desktop `v2.41.2` (`v2.34+` compat; certified multi-hour swarm baseline incl. `2.41.2` mid-session `"Authentication expired"` fix & `2.41.0–2.41.1` DB/restart fixes) · `agy v1.5.32` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M` scaled runway)  
 > 🌐 **[Website](https://kuasha420.github.io/agyis-harness/)** · 📖 **[Documentation Hub](docs/README.md)** · 🎨 **[Brand Kit](https://kuasha420.github.io/agyis-harness/brand/)**
 
 ---
@@ -66,9 +66,9 @@ You (Pilot) <──> Cockpit Coordinator (Zero-Code-Thrash, Root Window)
 - **Zero-Code-Thrash Coordinator**: The root conversation decomposes milestones, reviews options, and tracks ledgers — never drowning in raw diffs or 500-line error dumps.
 - **12 Canonical Workflow Routes (`A–L`)**: Classify work with `agyis cockpit route <alias>` — from forensic root-cause analysis and single-phase builds to cross-module overhauls, adversarial fuzzing, and dual-auditor sign-off.
 - **6-Stage Verification Ladder (`Author != Verifier`)**: `Planner -> Builder -> Reviewer -> Custodian -> Auditor -> Archival` guarantees no agent ever certifies its own diff.
-- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Progressive-disclosure manuals in `specialist-roles` (`agyis agents prompt <role>`) run on built-in `self` / `research` subagents — zero `.agents/agents/*.md` sync drift and full `v2.34+`–`v2.40+` tool compatibility.
+- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Progressive-disclosure manuals in `specialist-roles` (`agyis agents prompt <role>`) run on built-in `self` / `research` subagents — zero `.agents/agents/*.md` sync drift and full `v2.34+`–`v2.41+` tool compatibility.
 - **Unbroken Marathon Continuity**: Run zero-pause pre-compaction checkpoints (`agyis checkpoint prep --note "..."`), suspend/resume overnight fleets with `/pause` & `/resume`, and launch fresh cross-thread waves via `agyis crosstalk handoff --reset-custody`.
-- **Live Context Visibility (`agyis gui`)**: Always-on localhost **Trajectory Debug View** (`agyis gui`) for live token/step inspection, plus the Antigravity `v2.40.0` stdio MCP App sidebar preview (`agyis gui --mcp`, gated by `interactive_cockpit_mcp` — ON on `rc`/`dev`, OFF by default on `stable` GA).
+- **Live Context Visibility (`agyis gui`)**: Always-on localhost **Trajectory Debug View** (`agyis gui`) for live token/step inspection, plus the Antigravity `v2.40.0+` stdio MCP App sidebar preview (`agyis gui --mcp`, gated by `interactive_cockpit_mcp` — ON on `rc`/`dev`, OFF by default on `stable` GA).
 
 > Deep dive: **[Cockpit Flight Director Living Contract](docs/official-specs/cockpit-director.md)** · **[Built-In Role Playbooks](docs/official-specs/custom-agents.md)**
 
@@ -112,7 +112,7 @@ Whether you are hardening a zero-dependency library or rescuing a fast-moving vi
 | 4 | `agyis audit {aff,certify,sync-check}` | Enforce `100/100` architectural fitness (`--strict-no-baseline --tests`), Gate 2 verdicts & SSOT parity. |
 | 5 | `agyis cockpit {status,route,verify}` | Flight deck dashboard, `12`-route dispatch briefings (`A–L`), and coordinator invariant checks. |
 | 6 | `agyis checkpoint prep --note "..."` · `agyis crosstalk handoff --reset-custody` | Write zero-pause pre-compaction wake-up envelopes (`.wakeup_<cid>.json`) or launch fresh sanitized handoff waves. |
-| 7 | `agyis gui` · `agyis gui --mcp` | Launch always-on localhost **Trajectory Debug View** (`--install-launcher`, `--service install`) or `v2.40.0` MCP App sidebar (`interactive_cockpit_mcp`). |
+| 7 | `agyis gui` · `agyis gui --mcp` | Launch always-on localhost **Trajectory Debug View** (`--install-launcher`, `--service install`) or `v2.40.0+` MCP App sidebar (`interactive_cockpit_mcp`). |
 | 8 | `agyis flags [list\|enable\|disable\|reset]` | Inspect and toggle channel-gated runtime feature flags (`stable` / `rc` / `dev`, global or workspace scope). |
 | 9 | `agyis upgrade [--check\|--rollback\|--auto\|--service install]` | Verified `SHA256SUMS.txt` self-upgrade, instant prior-version `--rollback`, or opt-in daily timer. |
 | 10 | `agyis re <subcmd>` | Cleanroom reverse-engineering suite (`16` subcommands incl. `scan`, `pre-analyze`, `daemon`, `decompile`, `prime`). |
@@ -169,10 +169,10 @@ Global skills and rules stay in one place so your repositories never pay duplica
 </details>
 
 <details>
-<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,065 Hermetic Tests)</strong></summary>
+<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,069 Hermetic Tests)</strong></summary>
 
 - **Audited Corpus (`2026-05-24`–`2026-12-15`)**: **`4,815` sessions** (`4,509` IDE / `306` CLI) spanning **`15 eras`**, `865,799` steps, `462,965` deduplicated tool calls (`3.20%` raw / `2.88%` adjusted error rate), `62.31%` `>2KB` output compaction savings (`0` error-truncation violations), and **`92.11%`** prompt-cache hit rate across **`11.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
-- **Live Surface Inventory**: **`3,065` hermetic tests** across **`176` test modules** (`167` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`34` modular skills** (`12` `agyis-*` core/stack/test + `22` operational), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`7` `hooks.json` blocks** (`8` doctor runner checks), **`30` logical CLI commands** (`30` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`100.0/100` AFF** (`--strict-no-baseline`), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
+- **Live Surface Inventory**: **`3,069` hermetic tests** across **`176` test modules** (`167` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`34` modular skills** (`12` `agyis-*` core/stack/test + `22` operational), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`7` `hooks.json` blocks** (`8` doctor runner checks), **`30` logical CLI commands** (`30` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`100.0/100` AFF** (`--strict-no-baseline`), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
 - **Deep References**: [Empirical Baselines](docs/taxonomy/empirical-baselines.md) · [Project Ledger](docs/taxonomy/project-ledger.md) · [Roadmap](roadmap.md) · [Changelog](CHANGELOG.md) · [ADR Registry](docs/adr/README.md)
 
 </details>

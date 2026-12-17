@@ -8,7 +8,7 @@
 **Document Identifier**: `PSL-SPEC-2026-COCKPIT-DIRECTOR-001`  
 **Classification**: Authoritative System Living Contract & Track C Standard  
 **Governing ADRs**: ADR-012 (Artifact-First Planning), ADR-013 (Terminal Invariants), ADR-014 (Product vs. Project Bifurcation), ADR-015 (Clean-Room Testing & Verification), ADR-028 (Cleanroom Reconstruction), ADR-031A (Native Orchestration Alignment), ADR-032 (Tool-Native Primacy & Anti-Polling)  
-**System Target**: Google Antigravity (`Desktop v2.40.0` / `v2.34+` compat, `agy v1.5.30`, `IDE v2.10.0`, Gemini 4 `512k`/`1M`) & Agyis Harness (`agyis-harness v2.0.0-rc4`)  
+**System Target**: Google Antigravity (`Desktop v2.41.2` / `v2.34+` compat, `agy v1.5.32`, `IDE v2.10.0`, Gemini 4 `512k`/`1M`) & Agyis Harness (`agyis-harness v2.0.0-rc4`)  
 **Status**: APPROVED & LOCKED  
 **Date**: 2026-12-16  
 
@@ -86,7 +86,7 @@ The Cockpit Flight Director is bound by an absolute prohibition against continuo
 Root pairing context is preserved strictly for:
 1. **High-Level Strategic Direction**: Milestone decomposition, requirements clarification, domain modeling, and user journey synthesis.
 2. **Human-in-the-Loop Steering**: Reviewing architectural options with the human operator, evaluating trade-offs, and seeking explicit confirmation on irreversible operations.
-3. **Subagent Ladder Dispatch & Governance (Built-In Role-Pinned Standard)**: Invoking specialized role pipelines via built-in `research` / `self` carrying Turn-0 `[AGYIS-ROLE: <role>]` headers (`planner`, `investigator`, `builder`, `reviewer`, `custodian`, `auditor`, `architect`, `coordinator` from `specialist-roles` / `agyis agents prompt`), monitoring milestone progress via reactive wakeups, auditing fleet efficiency with `agyis audit fleet-tokens`, and enforcing the Dual-Auditor Gate while eliminating `.agents/agents/*.md` sync drift and preserving `v2.34+`–`v2.40+` tool compatibility.
+3. **Subagent Ladder Dispatch & Governance (Built-In Role-Pinned Standard)**: Invoking specialized role pipelines via built-in `research` / `self` carrying Turn-0 `[AGYIS-ROLE: <role>]` headers (`planner`, `investigator`, `builder`, `reviewer`, `custodian`, `auditor`, `architect`, `coordinator` from `specialist-roles` / `agyis agents prompt`), monitoring milestone progress via reactive wakeups, auditing fleet efficiency with `agyis audit fleet-tokens`, and enforcing the Dual-Auditor Gate while eliminating `.agents/agents/*.md` sync drift and preserving `v2.34+`–`v2.41+` tool compatibility.
 4. **Living Artifact Maintenance**: Updating `implementation_plan.md`, `project_ledger.md`, and `roadmap.md` (<50 lines retroactive compaction).
 
 ---
@@ -317,7 +317,7 @@ Scaled proportionally across `256k`, **Gemini 4 (`gemini-4-neon`, `gemini-4-hydr
    - The Flight Director prompts the operator for `/compact` or initiates clean horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new` — or operator-authorized `agyis crosstalk handoff --reset-custody` for a fresh wave preserving audit lineage), or dispatches a built-in child (`invoke_subagent` with `TypeName="self"`, `Workspace="inherit"`, and Turn-0 `[AGYIS-ROLE: coordinator]`, or `run_workflow(type_name="self")`, or `swarm` `fork`; never dispatch custom `.md` agents).
 
 ### 4.2 Compaction Mechanics in the Antigravity Engine
-Reverse engineering of the compiled binary (`/usr/bin/agy` `1.5.30` / `1.5.15+` and `/opt/Antigravity/resources/bin/language_server`, `v2.40.0` / `v2.34+` compat) confirmed that compaction operates as a two-phase pipeline:
+Reverse engineering of the compiled binary (`/usr/bin/agy` `1.5.32` / `1.5.15+` and `/opt/Antigravity/resources/bin/language_server`, `v2.41.2` / `v2.34+` compat) confirmed that compaction operates as a two-phase pipeline:
 
 1. **Phase 1: Model Cognitive Compression (Zero Tool Calls)**:
    - The language server executes `CheckpointHandler` using `CHECKPOINT_STRATEGY_SAME_MODEL`.
@@ -369,8 +369,8 @@ Agyis Flight Direction harmonizes deterministic Agyis Subagent Ladders with Anti
    - **Pattern D (`Document Review` / RSA)**: Recursive Self-Aggregation partitioning manuscripts into `3–8` areas (`ANALYSIS_PARTITION.md`) with `[4, 2, 1]` per-segment review trees.
    - **Succession Protocol**: Upon reaching `>= 16` spawns or context proximity, the native orchestrator writes `handoff.md`, `BRIEFING.md`, and `progress.md` before cleanly transferring parent pointers to a successor instance (`Workspace="inherit"`).
 
-### 4.6 Antigravity `v2.40.0` Cockpit & Live Telemetry Surfaces
-- **Native Swarm Pane & Mid-Flight Model Switching (`v2.40.0`)**: Antigravity `v2.40.0` introduces the dedicated `swarm_pane` UI and `swarm{action: "model"}` so waiting workers (or the coordinator) can switch models on capacity/quota pressure while keeping their full conversation state intact — never `kill` and respawn a worker solely to change models.
+### 4.6 Antigravity `v2.41.2` Cockpit & Live Telemetry Surfaces
+- **Native Swarm Pane & Multi-Hour Swarm Baseline (`v2.40.0`–`v2.41.2`)**: Antigravity `v2.40.0+` introduces the dedicated `swarm_pane` UI and `swarm{action: "model"}` so waiting workers (or the coordinator) can switch models on capacity/quota pressure while keeping their full conversation state intact — never `kill` and respawn a worker solely to change models. Certified on `v2.41.2` (`agy 1.5.32`), incorporating the `2.41.2` mid-session `"Authentication expired"` recovery fix, `2.41.0–2.41.1` DB/restart fixes (including `.system_generated/swarm/members.json` state tracking), and `step_type=15` model-invocation step counting.
 - **Dual-Mode Trajectory HUD (`agyis gui` & `agyis gui --mcp`)**:
   - **Localhost Trajectory Debug View (`agyis gui`, Always ON)**: Connects over CDP WebSocket (`--install-launcher`, `--service install`) to stream live token gauges, checkpoints, and subagent trees across all release channels.
   - **Stdio MCP App Sidebar Preview (`agyis gui --mcp`)**: Hosts `ui://agyis/hud.html` (`harness/gui/mcp_app.py`) directly inside Antigravity `v2.40.0+`; gated by runtime feature flag `interactive_cockpit_mcp` (`OFF` by default on `stable` GA, `ON` on `rc`/`dev`).

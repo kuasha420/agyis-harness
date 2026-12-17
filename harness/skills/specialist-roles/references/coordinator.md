@@ -59,5 +59,5 @@ Follow `harness/skills/specialist-roles/references/coordinator.md`:
 2. Dispatch specialists via `TypeName="research"` (pure read-only) or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `run_workflow(type_name="self")`, or `/crosstalk`.
 3. Verify on-disk transition payloads and `agyis subagents --liveness` before reporting progress; never poll `manage_task` in loops.
 4. Keep child delegates <40k tokens, honor 70%/90% runway + 80-step checkpoint horizon, and report status via `send_message(Recipient="<parent_id>")` when acting as a subagent.
-5. `v2.40.0` / `agy 1.5.30`: Use `swarm{action:"model"}` for quota switches (never `kill`+`add`); `run_workflow` handles expose `a.conversation_id`; `native_swarm_sizing` never overrides `PSL-INV-006` Zero-Code-Thrash.
+5. `v2.41.2` / `agy 1.5.32`: Multi-hour swarm baseline (`2.41.2` `"Authentication expired"` fix + `2.41.0–2.41.1` DB/restart fixes). Wake `stopped` workers via board `@mention` before `swarm{action:"model"}` (never `kill`+`add` or archive paused threads); `run_workflow` handles expose `a.conversation_id`; `native_swarm_sizing` never overrides `PSL-INV-006` Zero-Code-Thrash.
 ```

@@ -34,9 +34,10 @@ Safe continuation runbook for paused, rate-limited, compacted, or crash-interrup
 
 Execute all four discovery calls **before** spawning or removing any pause gate:
 1. `manage_subagents(Action='list')` — live child UUIDs and platform states (`running`, `idle`, `errored`).
-2. `manage_task(Action='list')` — surviving background shell tasks and daemons.
-3. `agyis subagents --liveness` — heartbeat freshness (`ACTIVE`, `STALE`, `PARKED`, `DEAD`).
-4. `agyis checkpoint status` — latest carrier-grade checkpoint and compaction state.
+2. `manage_task(Action='list')` — surviving background shell tasks and standing daemons (check `@monitor` cron).
+3. `swarm(action='status')` — live swarm member states (`working`, `waiting`, `stopped`, `killed`) from `2.41.2` `members.json`.
+4. `agyis subagents --liveness` — heartbeat freshness (`ACTIVE`, `STALE`, `PARKED`, `DEAD`).
+5. `agyis checkpoint status` — latest carrier-grade checkpoint and compaction state.
 
 Read `.agents/artifacts/pause_gate.json`, `PARKED_STATE.md`, `git status -s`, and active `handoff.md`/`progress.md` ledgers.
 
@@ -45,8 +46,9 @@ Read `.agents/artifacts/pause_gate.json`, `PARKED_STATE.md`, `git status -s`, an
 ### Branch 1: `running` / `ACTIVE` — Reattach and Monitor
 - Never double-spawn or kill. Reattach via lightweight `send_message` probe if needed, or await reactive wakeup (`swarm_wait` / turn completion) and let the worker finish its in-flight turn.
 
-### Branch 2: `idle` / `errored` (HTTP `429` or `/pause`) — Revive In-Place
-- Preserve warm context via `send_message` carrying `[DIRECTIVE: RESUME_EXECUTION]` anchored to `PARKED_STATE.md`, latest checkpoint ID, and worker `handoff.md` (full templates in [references/triage-and-templates.md](references/triage-and-templates.md)). On native swarm `429`, prefer `swarm{action:"model"}` over `kill` + `add`.
+### Branch 2: `idle` / `stopped` / `errored` (HTTP `429` or Restart / `/pause`) — Revive In-Place
+- **Post-Restart Swarm Revival Order (`v2.41.0`–`v2.41.2`)**: Run `swarm(action='status')` -> wake `stopped` workers via board `@mention` (`post_message`) **BEFORE** `swarm(action='model')` -> re-arm `@monitor` daemon cron (`schedule(CronExpression="*/4 * * * *", IsDaemon=true)` or `"*/3 * * * *"`) if missing from `manage_task(Action='list')`. Trigger manual quota refresh in `2.41.0+` after `429` windows (`2.41.2` fixes mid-session `"Authentication expired"` drops).
+- Preserve warm context via `send_message` carrying `[DIRECTIVE: RESUME_EXECUTION]` anchored to `PARKED_STATE.md`, latest checkpoint ID, and worker `handoff.md` (full templates in [references/triage-and-templates.md](references/triage-and-templates.md)). On native swarm `429`, prefer `swarm{action:"model"}` on `waiting` workers over `kill` + `add`.
 - **Output Safety Classifier Retry Exhaustion (`Retries remaining: 0`)**: If `agyis subagents --liveness --json` reports `safety_retry_streak >= 2` (or `safety_warning: true`), distinguish from `429` quota exhaustion and revive in-place via `send_message` using neutral engineering vocabulary (`Actor`, `Replication`, `Property`, `Gate`, `Patch`, `Device`, `Buffer`), structured tool summaries, and incremental `scratch/` flushes.
 
 ### Branch 3: `DEAD` / Crashed / Unreachable — Non-Destructive Crash Recovery

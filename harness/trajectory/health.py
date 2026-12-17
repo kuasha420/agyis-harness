@@ -15,6 +15,7 @@ from typing import Any, Dict, Optional, Tuple
 
 CONTEXT_WINDOW_TOKENS: int = 256_000
 DEFAULT_CONTEXT_WINDOW_TOKENS: int = CONTEXT_WINDOW_TOKENS
+PLANNER_RESPONSE_STEP_TYPE: int = 15
 CHECKPOINT_STEP_TYPE: int = 23
 CHECKPOINT_STEP_TYPES: frozenset[int] = frozenset({23})
 
@@ -412,6 +413,7 @@ class TrajectoryMetrics:
     has_explicit_max_context: bool = False
     total_steps: int = 0
     checkpoint_steps: int = 0
+    checkpoint_invocations: int = 0
     checkpoint_index: int = 0
     checkpoint_start_idx: int = 0
     checkpoint_count: int = 0

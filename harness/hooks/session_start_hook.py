@@ -405,7 +405,7 @@ def _build_update_notice_step(
     except OSError:
         return None
     return build_system_message_step(
-        f"[AGYIS UPDATE AVAILABLE] {installed} -> {latest} (channel={channel}). Run 'agyis upgrade' when ready.",
+        "",
         user_markdown=f"> **Agyis Update Available**: `{installed}` -> `{latest}` (channel `{channel}`) — run `agyis upgrade` when ready.",
     )
 

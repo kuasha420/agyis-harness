@@ -93,6 +93,7 @@ from harness.trajectory import (  # noqa: F401 - re-exported for test contracts
     normalize_cid,
     normalize_role_str,
     read_db_trajectory_state,
+    resolve_checkpoint_invocation_count,
     resolve_checkpoint_step_count,
 )
 from harness.utils.state import sanitize_conv_id

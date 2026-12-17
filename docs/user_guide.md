@@ -7,7 +7,7 @@
 
 **Target Audience**: Programmers, Vibecoders, Operators, and Teams Running Google Antigravity™  
 **Version**: `2.0.0-rc4` (`2026-12-16`)  
-**Supported Stack**: Antigravity Desktop `v2.40.0` (`v2.34+` compat) · `agy v1.5.30` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M`)  
+**Supported Stack**: Antigravity Desktop `v2.41.2` (`v2.34+` compat; certified multi-hour swarm baseline incl. `2.41.2` `"Authentication expired"` mid-session fix & `2.41.0–2.41.1` DB/restart fixes) · `agy v1.5.32` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M`)  
 **Primary CLI Entrypoint**: `agyis`
 
 ---
@@ -83,7 +83,7 @@ agyis subagents --liveness        # Confirm real delegate heartbeats & context z
 
 - **12 Canonical Workflow Routes (`A–L`)**: Route bug investigations (`rca`), new features (`feature`), single-phase builds (`builder`), multi-module overhauls (`overhaul`), golden merges, fuzzing, and dual-auditor victory sign-off (`victory`).
 - **6-Stage Verification Ladder (`Author != Verifier`)**: `Planner -> Builder -> Reviewer -> Custodian -> Auditor -> Archival`. Builders never certify their own diffs; read-only reviewers and victory auditors verify independently before work promotes.
-- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) load progressively from `specialist-roles` on built-in `self` / `research` subagents — zero `.agents/agents/*.md` sync drift across `v2.34+`–`v2.40+`.
+- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) load progressively from `specialist-roles` on built-in `self` / `research` subagents — zero `.agents/agents/*.md` sync drift across `v2.34+`–`v2.41+`.
 
 > Full operational contract: **[Cockpit Flight Director Living Contract](official-specs/cockpit-director.md)** · **[Built-In Role Playbooks](official-specs/custom-agents.md)**
 
@@ -115,11 +115,11 @@ agyis gui --install-launcher      # Opt-in desktop launcher override (--remote-d
 agyis gui --service install       # Optional: auto-unlock Trajectory Debug View systemd service
 agyis gui                         # Open Trajectory Debug View (--toggle, --devtools, --no-popup)
 
-# Experimental Antigravity v2.40.0 stdio MCP App sidebar preview (ui://agyis/hud.html)
+# Antigravity v2.40.0+ stdio MCP App sidebar preview (ui://agyis/hud.html)
 agyis gui --mcp
 ```
 
-> **Feature-Flag Boundary**: Localhost **Trajectory Debug View** (`agyis gui`) is **always ON** across every channel. The experimental `v2.40.0` sidebar MCP App (`agyis gui --mcp`) is governed by the `interactive_cockpit_mcp` feature flag — **ON** by default on `rc`/`dev` channels and **OFF** by default on `stable` GA (`agyis flags enable interactive_cockpit_mcp` to opt in on `stable`).
+> **Feature-Flag Boundary**: Localhost **Trajectory Debug View** (`agyis gui`) is **always ON** across every channel. The `v2.40.0+` sidebar MCP App (`agyis gui --mcp`) is governed by the `interactive_cockpit_mcp` feature flag — **ON** by default on `rc`/`dev` channels and **OFF** by default on `stable` GA (`agyis flags enable interactive_cockpit_mcp` to opt in on `stable`).
 
 ---
 

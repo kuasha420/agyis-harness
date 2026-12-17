@@ -38,7 +38,11 @@ from harness.trajectory.health import (
     get_scaled_step_horizon,
     normalize_role_str,
 )
-from harness.trajectory.sqlite_reader import read_db_trajectory_state, resolve_checkpoint_step_count
+from harness.trajectory.sqlite_reader import (
+    read_db_trajectory_state,
+    resolve_checkpoint_invocation_count,
+    resolve_checkpoint_step_count,
+)
 from harness.utils.state import get_state_dir, load_history, save_history
 
 EXPLORATORY_SWEEP_TOOLS: frozenset[str] = frozenset({
@@ -621,7 +625,7 @@ def check_anti_loop(
     2. Rolling frequency-window check (denies if identical signature appears >= 4 times within sliding window of 15 calls).
     3. N-gram cyclic pattern check (denies if repeating sequences of length P in [2, 5] repeat >= 2 consecutive cycles).
     """
-    effective_step = resolve_checkpoint_step_count(payload, conv_id=conv_id, explicit_step=step_count)
+    effective_step = resolve_checkpoint_invocation_count(payload, conv_id=conv_id, explicit_step=step_count)
     target_dir = state_dir or get_state_dir()
     try:
         target_dir.mkdir(parents=True, exist_ok=True)

@@ -490,29 +490,37 @@ class TestNotifierConsumersAndInstallUx(unittest.TestCase):
             print_cli_report(audit)
         self.assertIn("Harness Update:", doc_out.getvalue())
 
-        # 3. SessionStart & PreInvocation one-shot notice + child suppression
+        # 3. SessionStart & PreInvocation one-shot UI-only notice (0 model tokens) + child suppression
         self.assertIsNone(_build_update_notice_step("cid-direct", self.state_dir, is_child=True))
         direct_step = _build_update_notice_step("cid-direct", self.state_dir)
         self.assertIsNotNone(direct_step)
+        assert direct_step is not None
+        self.assertEqual(direct_step["systemMessage"]["systemMessage"], "")
+        self.assertIn("Agyis Update Available", direct_step["systemMessage"]["metadata"]["user_markdown"])
         self.assertIsNone(_build_update_notice_step("cid-direct", self.state_dir, is_child=False))
 
         child_res = evaluate_session_start(
             {"hookEventName": "SessionStart", "conversationId": "cid-child", "parentConversationId": "cid-root"},
             workspace_dir=self.root,
         )
-        self.assertFalse(any("AGYIS UPDATE AVAILABLE" in str(s) for s in child_res["injectSteps"]))
+        self.assertFalse(any("Agyis Update Available" in str(s) for s in child_res["injectSteps"]))
 
         root_res = evaluate_session_start(
             {"hookEventName": "SessionStart", "conversationId": "cid-root"},
             workspace_dir=self.root,
         )
-        self.assertTrue(any("AGYIS UPDATE AVAILABLE" in str(s) for s in root_res["injectSteps"]))
+        upd_steps = [
+            s for s in root_res["injectSteps"]
+            if "Agyis Update Available" in (s.get("systemMessage", {}).get("metadata", {}).get("user_markdown") or "")
+        ]
+        self.assertEqual(len(upd_steps), 1)
+        self.assertEqual(upd_steps[0]["systemMessage"]["systemMessage"], "")
         # Second invocation on same CID is suppressed by marker
         root_res_2 = evaluate_pre_invocation(
             {"conversationId": "cid-root", "prompt": "continue"},
             workspace_dir=self.root,
         )
-        self.assertFalse(any("AGYIS UPDATE AVAILABLE" in str(s) for s in root_res_2["injectSteps"]))
+        self.assertFalse(any("Agyis Update Available" in str(s) for s in root_res_2["injectSteps"]))
 
     def test_install_symlink_source_dir_and_cwd_autodetect(self) -> None:
         # 0. Parser --source-dir + test.py AGYIS_NO_UPDATE_CHECK default

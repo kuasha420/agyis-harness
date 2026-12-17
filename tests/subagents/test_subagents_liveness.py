@@ -1074,6 +1074,99 @@ class TestSubagentCompletedState(unittest.TestCase):
             inv4 = next(r for r in results if r["invariant"] == "Active Checkpoint Availability")
             self.assertTrue(inv4["passed"], f"Expected root checkpoint via child lineage to pass Invariant 4: {inv4}")
 
+    def test_swarm_members_json_survives_4h_window_and_excludes_killed(self) -> None:
+        """v2.41.2 members.json workers (killed=false) stay PARKED past 4h; killed=true are excluded."""
+        from harness.subagents.liveness import probe_subagent_liveness
+        from harness.subagents.truth import validate_transition_payload_truth
+
+        fake_home = self.root / "home_2412"
+        live_brain = fake_home / ".gemini" / "antigravity" / "brain"
+        parent_id = "coord-2412-0000"
+        cid_wait = "worker-wait-1111"
+        cid_idle = "worker-idle-2222"
+        cid_active = "worker-active-3333"
+        cid_killed = "worker-killed-4444"
+
+        def _make_logs_transcript(cid: str, lines: list[dict], age_sec: float) -> None:
+            logs_dir = live_brain / cid / ".system_generated" / "logs"
+            logs_dir.mkdir(parents=True, exist_ok=True)
+            tf = logs_dir / "transcript.jsonl"
+            tf.write_text("\n".join(json.dumps(item) for item in lines) + "\n", encoding="utf-8")
+            ts = time.time() - age_sec
+            os.utime(tf, (ts, ts))
+
+        _make_logs_transcript(parent_id, [{"step_index": 0, "type": "USER_INPUT", "content": "Coordinate"}], age_sec=10)
+        _make_logs_transcript(cid_wait, [{"step_index": 0, "type": "USER_INPUT", "content": "Wait task"}], age_sec=18000)
+        _make_logs_transcript(cid_idle, [{"step_index": 0, "type": "PLANNER_RESPONSE", "status": "DONE"}], age_sec=18000)
+        _make_logs_transcript(cid_active, [{"step_index": 0, "type": "USER_INPUT", "content": "Working"}], age_sec=10)
+        _make_logs_transcript(cid_killed, [{"step_index": 0, "type": "USER_INPUT", "content": "Killed"}], age_sec=10)
+
+        swarm_dir = live_brain / parent_id / ".system_generated" / "swarm"
+        swarm_dir.mkdir(parents=True, exist_ok=True)
+        (swarm_dir / "plan.json").write_text(json.dumps({"threads": [cid_killed]}), encoding="utf-8")
+        (swarm_dir / "members.json").write_text(
+            json.dumps({
+                "title": "Swarm 2.41.2",
+                "members": {
+                    "coordinator": {"conversation_id": parent_id, "role": "coordinator", "phase": "RUNNING", "killed": False},
+                    "waiter": {"conversation_id": cid_wait, "role": "worker", "phase": "STOPPED", "wake_mode": "mentions", "killed": False},
+                    "idler": {"conversation_id": cid_idle, "role": "worker", "phase": "RUNNING", "wake_mode": "working", "killed": False},
+                    "runner": {"conversation_id": cid_active, "role": "worker", "phase": "RUNNING", "wake_mode": "working", "killed": False},
+                    "gone": {"conversation_id": cid_killed, "role": "worker", "phase": "STOPPED", "killed": True},
+                },
+            }),
+            encoding="utf-8",
+        )
+
+        # Exercise is_custom_brain=False by clearing env overrides and patching Path.home()
+        clean_env = {
+            "HOME": str(fake_home),
+            "ANTIGRAVITY_BRAIN_DIR": "",
+            "ANTIGRAVITY_APP_DATA_DIR": "",
+            "GEMINI_BRAIN_DIR": "",
+            "AGYIS_BRAIN_DIR": "",
+            "AGYIS_APP_DATA_DIR": "",
+        }
+        with patch.dict(os.environ, clean_env, clear=False), \
+             patch("pathlib.Path.home", return_value=fake_home):
+            statuses = probe_subagent_liveness(workspace_dir=self.workspace, conv_id=parent_id)
+            by_id = {s.conversation_id: s for s in statuses}
+
+            self.assertIn(cid_wait, by_id)
+            self.assertEqual(by_id[cid_wait].liveness_state, "PARKED")
+            self.assertTrue(by_id[cid_wait].is_parked)
+            self.assertGreater(by_id[cid_wait].heartbeat_age_seconds, 14400)
+
+            self.assertIn(cid_idle, by_id)
+            self.assertEqual(by_id[cid_idle].liveness_state, "PARKED")
+            self.assertTrue(by_id[cid_idle].is_parked)
+
+            self.assertIn(cid_active, by_id)
+            self.assertEqual(by_id[cid_active].liveness_state, "ACTIVE")
+
+            self.assertNotIn(cid_killed, by_id)
+
+            # truth.py Gate 2 must pass with PARKED 5h-old swarm members
+            from harness.subagents.routing import build_stage_transition_payload
+
+            payload_file = self.workspace / "psl_stage_transition_payload.json"
+            payload_file.write_text(
+                json.dumps(
+                    build_stage_transition_payload(
+                        task_id="task-2412",
+                        phase="Track B2",
+                        stage="builder",
+                        total_tests=1,
+                        passed_tests=1,
+                    )
+                ),
+                encoding="utf-8",
+            )
+            ok, errs = validate_transition_payload_truth(
+                self.workspace, payload_path=payload_file, brain_dir=live_brain, conv_id=parent_id,
+            )
+            self.assertTrue(ok, f"Expected truth gate to pass with PARKED swarm members: {errs}")
+
 
 
 if __name__ == "__main__":

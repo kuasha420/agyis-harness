@@ -2608,7 +2608,7 @@ class TestIssue172ArtifactAndNonProjectCwdExemptions(unittest.TestCase):
         self.assertNotIn("Verification Required", res_home.get("reason", ""))
         self.assertIn("[AGYIS FENCE] Non-project CWD without test runner; allowing stop cleanly.", err_buf.getvalue())
         queued = drain_pending_advisories(conv_home, state_dir=self.state_dir)
-        self.assertTrue(any("Non-project CWD without test runner" in item for item in queued))
+        self.assertEqual(queued, [])
         st_home = load_state(conv_id=conv_home, state_dir=self.state_dir)
         self.assertFalse(st_home["code_dirty"])
         self.assertFalse(st_home["turn_mutated"])

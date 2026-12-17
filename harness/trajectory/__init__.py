@@ -22,6 +22,7 @@ from harness.trajectory.health import (
     CRITICAL_BURN_RATE_PER_MIN,
     DEFAULT_CONTEXT_WINDOW_TOKENS,
     MAX_SAFE_BURN_RATE_PER_MIN,
+    PLANNER_RESPONSE_STEP_TYPE,
     RED_THRESHOLD,
     ROLE_DEEP_EXECUTION,
     ROLE_FLIGHT_DIRECTOR,
@@ -65,6 +66,7 @@ from harness.trajectory.sqlite_reader import (
     parse_step_timestamp,
     read_db_trajectory_state,
     record_locked_conversation,
+    resolve_checkpoint_invocation_count,
     resolve_checkpoint_step_count,
     unlock_conversation,
 )
@@ -88,6 +90,7 @@ __all__ = [
     "CRITICAL_BURN_RATE_PER_MIN",
     "DEFAULT_CONTEXT_WINDOW_TOKENS",
     "MAX_SAFE_BURN_RATE_PER_MIN",
+    "PLANNER_RESPONSE_STEP_TYPE",
     "ProtobufUsageMetrics",
     "RED_THRESHOLD",
     "ROLE_DEEP_EXECUTION",
@@ -135,6 +138,7 @@ __all__ = [
     "read_conversation_lineage",
     "read_db_trajectory_state",
     "record_locked_conversation",
+    "resolve_checkpoint_invocation_count",
     "resolve_checkpoint_step_count",
     "unlock_conversation",
 ]

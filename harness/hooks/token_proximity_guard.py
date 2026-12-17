@@ -57,7 +57,10 @@ from harness.trajectory import (  # noqa: F401 - re-exported for CLI/test contra
     unlock_conversation,
 )
 from harness.trajectory.health import resolve_display_velocity_tier
-from harness.trajectory.sqlite_reader import read_active_workspace_cid
+from harness.trajectory.sqlite_reader import (
+    read_active_workspace_cid,
+    resolve_checkpoint_invocation_count,
+)
 from harness.utils.context import get_active_brain_dir, is_in_temp_dir
 from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
 
@@ -544,10 +547,16 @@ def check_token_proximity(
     tier = get_urgency_tier(tokens, max_context_tokens=max_ctx)
 
     eff_checkpoint_steps = metrics.checkpoint_steps if metrics.total_steps > 0 else step_count
+    eff_invocations = resolve_checkpoint_invocation_count(
+        {"step_count": step_count} if step_count is not None else None,
+        conv_id=conversation_id,
+        explicit_step=step_count,
+        db_metrics=metrics,
+    )
     warned = _evaluate_and_emit_gauge(
         metrics,
         vel,
-        step_count=eff_checkpoint_steps,
+        step_count=eff_invocations,
         role=role,
         emit_stderr=emit_stderr,
         conv_id=conversation_id,
@@ -630,7 +639,10 @@ def run_token_proximity_guard(
         metrics.compaction_threshold = red_t
     vel = _metrics_to_velocity_dict(metrics, conv_id)
     raw_step = _extract_payload_step(parsed)
-    if raw_step is not None and metrics.checkpoint_start_idx > 0:
+    has_planner_rows = bool(metrics.extras.get("has_planner_invocations")) or metrics.checkpoint_invocations > 0
+    if metrics.total_steps > 0 and has_planner_rows:
+        eff_checkpoint_steps = resolve_checkpoint_invocation_count(parsed, conv_id=conv_id, db_metrics=metrics)
+    elif raw_step is not None and metrics.checkpoint_start_idx > 0:
         eff_checkpoint_steps = (
             metrics.checkpoint_steps
             if raw_step < metrics.checkpoint_start_idx

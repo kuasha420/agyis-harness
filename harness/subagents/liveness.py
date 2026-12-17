@@ -26,6 +26,13 @@ import sqlite3
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from harness.subagents.swarm_members import (
+    SwarmMemberRecord,
+    collect_plan_item_tokens as _collect_plan_item_tokens,
+    extract_swarm_plan_tokens as _extract_swarm_plan_tokens,
+    is_swarm_member_parked,
+    load_swarm_members_state,
+)
 from harness.trajectory.lineage import read_conversation_lineage
 from harness.trajectory.safety_classifier import inspect_safety_retry_tail_text
 from harness.trajectory.transcript_reader import (
@@ -205,61 +212,6 @@ def _is_globally_parked(workspace: Path) -> Tuple[bool, Set[str]]:
             except (OSError, json.JSONDecodeError, ValueError, TypeError):
                 pass
     return is_paused, parked_ids
-
-
-def _collect_plan_item_tokens(item: Any, tokens: Set[str]) -> None:
-    if isinstance(item, str) and item.strip():
-        tokens.add(item.strip())
-    elif isinstance(item, dict):
-        for id_k in ("conversation_id", "conversationId", "id", "name", "agent_id", "worker_id"):
-            val = item.get(id_k)
-            if isinstance(val, str) and val.strip():
-                tokens.add(val.strip())
-
-
-def _extract_swarm_plan_tokens(b_dir: Path, active_conv_id: str) -> Set[str]:
-    """Extracts worker/channel tokens from .system_generated/swarm/plan.json and channels/."""
-    tokens: Set[str] = set()
-    swarm_dir = b_dir / active_conv_id / ".system_generated" / "swarm"
-    swarm_plan = swarm_dir / "plan.json"
-    if swarm_plan.is_file():
-        try:
-            plan_data = json.loads(swarm_plan.read_text(encoding="utf-8", errors="replace"))
-            if isinstance(plan_data, dict):
-                for key in ("workers", "members", "agents", "nodes", "tasks", "threads", "channels"):
-                    items = plan_data.get(key)
-                    if isinstance(items, list):
-                        for item in items:
-                            _collect_plan_item_tokens(item, tokens)
-                    elif isinstance(items, dict):
-                        for dict_k, dict_v in items.items():
-                            if isinstance(dict_k, str) and dict_k.strip():
-                                tokens.add(dict_k.strip())
-                            _collect_plan_item_tokens(dict_v, tokens)
-        except (OSError, json.JSONDecodeError, ValueError, TypeError):
-            pass
-
-    channels_dir = swarm_dir / "channels"
-    if channels_dir.is_dir():
-        try:
-            for entry in channels_dir.iterdir():
-                if entry.name.startswith("."):
-                    continue
-                if entry.stem.strip():
-                    tokens.add(entry.stem.strip())
-                if entry.is_file() and entry.suffix == ".json" and entry.stat().st_size <= 131_072:
-                    try:
-                        ch_data = json.loads(entry.read_text(encoding="utf-8", errors="replace"))
-                        if isinstance(ch_data, list):
-                            for item in ch_data:
-                                _collect_plan_item_tokens(item, tokens)
-                        else:
-                            _collect_plan_item_tokens(ch_data, tokens)
-                    except (OSError, json.JSONDecodeError, ValueError, TypeError):
-                        pass
-        except OSError:
-            pass
-    return tokens
 
 
 def _discover_active_session_subagents(
@@ -564,19 +516,30 @@ def _probe_single_brain_entry(
     stale_threshold: int,
     dead_threshold: int,
     seen_ids: Set[str],
+    live_swarm_members: Optional[Dict[str, SwarmMemberRecord]] = None,
+    killed_tokens: Optional[Set[str]] = None,
 ) -> Optional[SubagentLivenessStatus]:
     """Evaluates a single brain directory entry for child subagent liveness."""
     t_path, _ = find_transcript_path(item, brain_dir=b_dir)
     if t_path is None:
         return None
     conv_id_str, role, first_chunk = _parse_transcript_header(t_path, item.name)
+    if killed_tokens and (conv_id_str in killed_tokens or item.name in killed_tokens):
+        return None
+    swarm_rec = (
+        (live_swarm_members.get(conv_id_str) or live_swarm_members.get(item.name))
+        if live_swarm_members
+        else None
+    )
+    if role == "subagent" and swarm_rec is not None and swarm_rec.name:
+        role = swarm_rec.name
     last_ts = t_path.stat().st_mtime
     age = max(0.0, round(now - last_ts, 1))
 
     if active_conv_id and not show_all:
         if conv_id_str == active_conv_id or item.name == active_conv_id:
             return None
-        is_child = conv_id_str in active_child_tokens or item.name in active_child_tokens
+        is_child = conv_id_str in active_child_tokens or item.name in active_child_tokens or swarm_rec is not None
         if not is_child and first_chunk:
             m_parent = _PARENT_KEY_RE.search(first_chunk)
             if m_parent and m_parent.group(1) == active_conv_id:
@@ -584,9 +547,9 @@ def _probe_single_brain_entry(
                 active_child_tokens.update((conv_id_str, item.name))
         if not is_child:
             return None
-        if not is_custom_brain and age > max(14400, dead_threshold * 2):
+        if not is_custom_brain and swarm_rec is None and age > max(14400, dead_threshold * 2):
             return None
-    elif not show_all and not is_custom_brain and age > dead_threshold:
+    elif not show_all and not is_custom_brain and swarm_rec is None and age > dead_threshold:
         return None
 
     prog_path: Optional[str] = None
@@ -605,8 +568,14 @@ def _probe_single_brain_entry(
 
     age = max(0.0, round(now - last_ts, 1))
     tail_parked, tail_completed, safety_info = _inspect_tail_chunk_and_safety(t_path)
-    is_exp_parked = is_exp_parked or tail_parked
     is_comp = _is_transcript_completed(t_path) or is_tw_done or tail_completed
+    swarm_parked = (
+        swarm_rec is not None
+        and not tail_completed
+        and not is_tw_done
+        and is_swarm_member_parked(swarm_rec, age, stale_threshold)
+    )
+    is_exp_parked = is_exp_parked or tail_parked or swarm_parked
     state = _classify_liveness_state(is_exp_parked, is_comp, is_paused_global, age, stale_threshold, dead_threshold)
     seen_ids.update((conv_id_str, item.name))
     return SubagentLivenessStatus(
@@ -685,7 +654,9 @@ def probe_subagent_liveness(
         env_conv = resolve_active_root_conversation_id(brain_dir=b_dir)
         active_conv_id = env_conv if (env_conv and b_dir.is_dir() and (b_dir / env_conv).is_dir()) else None
 
+    live_swarm_members, _, killed_tokens = load_swarm_members_state(b_dir, active_conv_id)
     active_child_tokens = _discover_active_session_subagents(b_dir, active_conv_id) if (active_conv_id and not show_all) else set()
+    active_child_tokens.difference_update(killed_tokens)
     teamwork_map = _scan_teamwork_progress(ws, now, active_conv_id, active_child_tokens, parked_tokens, show_all, is_custom_brain, dead_threshold)
 
     statuses: List[SubagentLivenessStatus] = []
@@ -707,6 +678,8 @@ def probe_subagent_liveness(
             stale_threshold=stale_threshold,
             dead_threshold=dead_threshold,
             seen_ids=seen_ids,
+            live_swarm_members=live_swarm_members,
+            killed_tokens=killed_tokens,
         )
         if status is not None:
             statuses.append(status)

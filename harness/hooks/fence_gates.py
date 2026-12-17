@@ -47,7 +47,11 @@ from harness.trajectory.health import (
     extract_payload_context_window,
     get_scaled_step_horizon,
 )
-from harness.trajectory.sqlite_reader import read_db_trajectory_state, resolve_checkpoint_step_count
+from harness.trajectory.sqlite_reader import (
+    read_db_trajectory_state,
+    resolve_checkpoint_invocation_count,
+    resolve_checkpoint_step_count,
+)
 
 
 def check_pre_tool_use(
@@ -67,7 +71,7 @@ def check_pre_tool_use(
     without blocking execution or emitting phantom wire keys.
     Exempts non-executioner roles (flight_director, forensic_auditor).
     """
-    effective_step = resolve_checkpoint_step_count(payload, conv_id=conv_id, explicit_step=step_count)
+    effective_step = resolve_checkpoint_invocation_count(payload, conv_id=conv_id, explicit_step=step_count)
 
     resolved_role, exact_agent = resolve_hook_role_and_agent(
         payload,

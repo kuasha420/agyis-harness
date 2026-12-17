@@ -307,6 +307,64 @@ class TestRunnerAndUserMarkdownBadges(unittest.TestCase):
             ss_res = evaluate_session_start({"hookEventName": "SessionStart", "workspace": str(ws)}, workspace_dir=ws)
             self.assertTrue(any("Pause Gate Active" in (s.get("systemMessage", {}).get("metadata", {}).get("user_markdown") or "") for s in ss_res["injectSteps"]))
 
+    def test_ui_only_update_notice_emits_empty_system_message_while_steering_keeps_text(self) -> None:
+        from harness.hooks.compaction_advisory import evaluate_red_zone_advisory
+        from harness.hooks.pre_invocation_steps import _maybe_emit_reanchor
+        from harness.hooks.session_start_hook import _build_update_notice_step
+
+        with tempfile.TemporaryDirectory() as td:
+            state_dir = Path(td)
+            fake_notice = {
+                "update_available": True,
+                "installed_version": "2.0.0-rc4",
+                "latest_version": "2.0.0",
+                "channel": "rc",
+            }
+            with patch("harness.delivery.upgrade_notifier.is_update_check_disabled", return_value=False), \
+                 patch("harness.delivery.upgrade_notifier.read_cached_update_notice", return_value=fake_notice):
+                step = _build_update_notice_step("cid-ui-only", state_dir)
+
+            self.assertIsNotNone(step)
+            assert step is not None
+            self.assertEqual(step["systemMessage"]["systemMessage"], "")
+            self.assertIn("Agyis Update Available", step["systemMessage"]["metadata"]["user_markdown"])
+
+            # Steering nudges retain non-empty model-facing systemMessage alongside user_markdown
+            horizon_steps: list[dict] = []
+            _maybe_emit_reanchor(
+                inject_steps=horizon_steps,
+                prompt_state={"last_reanchor_step": 70},
+                role="deep_execution",
+                conv_id="default",
+                cp_idx=0,
+                max_ctx=256_000,
+                step_count=80,
+                cadence=10,
+                state_dir=None,
+            )
+            self.assertTrue(horizon_steps[0]["systemMessage"]["systemMessage"].strip())
+            self.assertTrue(horizon_steps[0]["systemMessage"]["metadata"]["user_markdown"].strip())
+
+            rz = evaluate_red_zone_advisory(
+                conv_id="cid-steer-rz",
+                cp_idx=0,
+                role="deep_execution",
+                tokens=235_000,
+                eff_thresh=230_000,
+                max_ctx=256_000,
+                cp_rel=".agents/artifacts/checkpoints/cid-steer-rz.md",
+                is_subagent=False,
+                suppress_red_gauge=False,
+                step_count=10,
+                state_dir=state_dir,
+                alert_file=state_dir / "alert.json",
+                existing_alert={},
+                eff_ws=None,
+                brain_path=None,
+            )
+            self.assertTrue(rz[0]["systemMessage"]["systemMessage"].strip())
+            self.assertTrue(rz[0]["systemMessage"]["metadata"]["user_markdown"].strip())
+
 
 class TestLivenessSwarmPaneAndTransport(unittest.TestCase):
     """Tests 2.40.0 swarm_pane plan.json/channels discovery and shared ConversationService transport."""

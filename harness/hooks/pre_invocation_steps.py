@@ -45,6 +45,7 @@ from harness.trajectory import (
     infer_model_context_window,
     normalize_cid,
     read_db_trajectory_state,
+    resolve_checkpoint_invocation_count,
     resolve_checkpoint_step_count,
 )
 
@@ -184,8 +185,8 @@ def _resolve_stage_and_step(
     eff_ws: Optional[Path],
     db_metrics: Optional[Any],
 ) -> Tuple[Optional[int], bool, Optional[Dict[str, Any]], int, str]:
-    """Resolves checkpoint step count and matching specialist stage-role metadata."""
-    step_count = resolve_checkpoint_step_count(payload, conv_id=conv_id, db_metrics=db_metrics)
+    """Resolves checkpoint invocation count and matching specialist stage-role metadata."""
+    step_count = resolve_checkpoint_invocation_count(payload, conv_id=conv_id, db_metrics=db_metrics)
     has_explicit_step = step_count is not None
 
     stage_role_data = None

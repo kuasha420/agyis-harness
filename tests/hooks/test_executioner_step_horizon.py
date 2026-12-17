@@ -355,6 +355,103 @@ class TestCheckpointStepHorizonSqliteResolution(unittest.TestCase):
             finally:
                 clear_locked_conversations()
 
+    def test_batched_non_planner_steps_do_not_inflate_invocation_horizon(self) -> None:
+        """P1: Parallel/batched step_type 132/101 rows do not inflate step_type=15 invocation horizon."""
+        import json
+        import sqlite3
+        from harness.trajectory.sqlite_reader import (
+            clear_locked_conversations,
+            read_db_trajectory_state,
+            resolve_checkpoint_invocation_count,
+            resolve_checkpoint_step_count,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_dir = Path(tmpdir)
+            conv_id = "test-batched-invocation-horizon"
+            db_path = db_dir / f"{conv_id}.db"
+            conn = sqlite3.connect(db_path)
+            try:
+                conn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_data TEXT)")
+                conn.execute("INSERT INTO steps VALUES (10, 23, ?)", (json.dumps({"step_type": 23}),))
+                idx = 11
+                for _ in range(15):
+                    conn.execute("INSERT INTO steps VALUES (?, 15, ?)", (idx, json.dumps({"step_type": 15, "token_count": 30_000})))
+                    idx += 1
+                for _ in range(90):
+                    conn.execute("INSERT INTO steps VALUES (?, 132, ?)", (idx, json.dumps({"step_type": 132})))
+                    idx += 1
+                for _ in range(40):
+                    conn.execute("INSERT INTO steps VALUES (?, 101, ?)", (idx, json.dumps({"step_type": 101})))
+                    idx += 1
+                conn.commit()
+            finally:
+                conn.close()
+
+            try:
+                metrics = read_db_trajectory_state(conv_id, db_dir=db_dir)
+                self.assertEqual(metrics.checkpoint_steps, 145)
+                self.assertEqual(metrics.checkpoint_invocations, 15)
+
+                payload = {
+                    "conversationId": conv_id,
+                    "stepIdx": 155,
+                    "maxContextTokens": 512_000,
+                    "role": "deep_execution",
+                }
+                self.assertEqual(resolve_checkpoint_step_count(payload, conv_id=conv_id, db_dir=db_dir), 145)
+                self.assertEqual(resolve_checkpoint_invocation_count(payload, conv_id=conv_id, db_dir=db_dir), 15)
+
+                with unittest.mock.patch(
+                    "harness.trajectory.sqlite_reader.get_conversations_dir", return_value=db_dir
+                ), unittest.mock.patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(db_dir)}):
+                    pre_res = evaluate_pre_invocation(payload, workspace_dir=db_dir, db_dir=db_dir)
+                    pre_msgs = [
+                        (s.get("systemMessage", {}).get("systemMessage", "") if isinstance(s.get("systemMessage"), dict) else "")
+                        for s in pre_res.get("injectSteps", [])
+                    ]
+                    self.assertFalse(any("CHECKPOINT HORIZON" in m for m in pre_msgs))
+                    self.assertEqual(
+                        check_anti_loop("list_dir", {"DirectoryPath": "/ws"}, conv_id=conv_id, state_dir=db_dir, payload=payload),
+                        {"decision": "allow"},
+                    )
+                    self.assertEqual(
+                        check_pre_tool_use("edit_file", {"TargetFile": "/ws/a.py"}, payload=payload, conv_id=conv_id, state_dir=db_dir),
+                        {"decision": "allow"},
+                    )
+
+                    # Add 145 more PLANNER_RESPONSE (step_type=15) rows -> 160 invocations total
+                    conn = sqlite3.connect(db_path)
+                    try:
+                        for _ in range(145):
+                            conn.execute("INSERT INTO steps VALUES (?, 15, ?)", (idx, json.dumps({"step_type": 15, "token_count": 30_000})))
+                            idx += 1
+                        conn.commit()
+                    finally:
+                        conn.close()
+
+                    self.assertEqual(resolve_checkpoint_invocation_count(payload, conv_id=conv_id, db_dir=db_dir), 160)
+                    pre_160 = evaluate_pre_invocation(payload, workspace_dir=db_dir, db_dir=db_dir)
+                    msgs_160 = [
+                        (s.get("systemMessage", {}).get("systemMessage", "") if isinstance(s.get("systemMessage"), dict) else "")
+                        for s in pre_160.get("injectSteps", [])
+                    ]
+                    self.assertTrue(any("[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step 160/160" in m for m in msgs_160))
+
+                    # Synthetic DB lacking step_type=15 falls back cleanly to resolve_checkpoint_step_count
+                    syn_cid = "test-synthetic-no-planner"
+                    syn_conn = sqlite3.connect(db_dir / f"{syn_cid}.db")
+                    try:
+                        syn_conn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_data TEXT)")
+                        for j in range(1, 20):
+                            syn_conn.execute("INSERT INTO steps VALUES (?, ?)", (j, json.dumps({"tool_name": "edit_file"})))
+                        syn_conn.commit()
+                    finally:
+                        syn_conn.close()
+                    self.assertEqual(resolve_checkpoint_invocation_count({}, conv_id=syn_cid, db_dir=db_dir), 19)
+            finally:
+                clear_locked_conversations()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -352,6 +352,55 @@ class TestTrajectorySSOT(unittest.TestCase):
         self.assertIs(workspace_matches_text("other", "/tmp/ws", "file:///tmp/ws"), False)
         self.assertIs(workspace_matches_text("path=/tmp/ws", "/tmp/ws", "file:///tmp/ws"), True)
 
+    def test_checkpoint_invocations_tracks_step_type_15_across_boundaries(self) -> None:
+        """checkpoint_invocations counts step_type=15 rows after latest checkpoint while preserving raw checkpoint_steps."""
+        from harness.trajectory import resolve_checkpoint_invocation_count
+
+        cid = "cid-cp-invocations"
+        db_path = self.db_dir / f"{cid}.db"
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB)")
+            # Pre-checkpoint: 3 planner invocations + 5 generic rows
+            for idx in range(1, 4):
+                conn.execute("INSERT INTO steps VALUES (?, 15, NULL)", (idx,))
+            for idx in range(4, 9):
+                conn.execute("INSERT INTO steps VALUES (?, 132, NULL)", (idx,))
+            # Checkpoint at idx=9 followed immediately by 1 USER_INPUT (14) + 1 SYSTEM_MESSAGE (101)
+            conn.execute("INSERT INTO steps VALUES (9, 23, NULL)")
+            conn.execute("INSERT INTO steps VALUES (10, 14, NULL)")
+            conn.execute("INSERT INTO steps VALUES (11, 101, NULL)")
+            conn.commit()
+        finally:
+            conn.close()
+
+        m0 = read_db_trajectory_state(cid, db_dir=self.db_dir)
+        self.assertEqual(m0.checkpoint_steps, 2)
+        self.assertEqual(m0.checkpoint_invocations, 0)
+        self.assertEqual(resolve_checkpoint_invocation_count({"stepIdx": 11}, conv_id=cid, db_dir=self.db_dir), 0)
+
+        # Add 15 PLANNER_RESPONSE (15) + 90 GENERIC (132) + 40 SYSTEM_MESSAGE (101)
+        conn = sqlite3.connect(db_path)
+        try:
+            idx = 12
+            for _ in range(15):
+                conn.execute("INSERT INTO steps VALUES (?, 15, NULL)", (idx,))
+                idx += 1
+            for _ in range(90):
+                conn.execute("INSERT INTO steps VALUES (?, 132, NULL)", (idx,))
+                idx += 1
+            for _ in range(40):
+                conn.execute("INSERT INTO steps VALUES (?, 101, NULL)", (idx,))
+                idx += 1
+            conn.commit()
+        finally:
+            conn.close()
+
+        m15 = read_db_trajectory_state(cid, db_dir=self.db_dir)
+        self.assertEqual(m15.checkpoint_steps, 147)
+        self.assertEqual(m15.checkpoint_invocations, 15)
+        self.assertEqual(resolve_checkpoint_invocation_count({"stepIdx": 157}, conv_id=cid, db_dir=self.db_dir), 15)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -24,6 +24,7 @@ Non-destructive suspension runbook for active sessions, multi-agent trees, and b
 ## 1. Zero-Kill Invariant and Pause Artifacts
 
 - **Zero-Kill Invariant**: Pausing is a quiescence handshake, NEVER a kill. Ban `swarm(action='kill')`, `manage_task(Action='kill')`, `kill -9`, `pkill -9`, and destructive git wipes (`git reset --hard`, `git clean -fd`).
+- **Never Archive Paused Swarm Threads (`2.41.0+`)**: NEVER run `agyis crosstalk archive` (or UI archive) on a paused swarm coordinator or worker conversation — `2.41.0+` clears background tasks on archived conversations across restarts.
 - **Zero-Phantom-Pause**: Never declare the tree paused until every active leaf worker flushes handoff state and returns `[PARK_ACK: <UUID>]`.
 - **Living Artifacts (`PAUSE_GATE_FILES`)**:
   - `.agents/artifacts/pause_gate.json` — machine-readable `<1ms` safety hook flag transitioning `"status": "pausing"` -> `"status": "paused"`.
@@ -45,7 +46,7 @@ Non-destructive suspension runbook for active sessions, multi-agent trees, and b
 
 ## 3. Quiescence Verification and Tiered Native UX
 
-Run `agyis subagents --liveness` to verify all tracked workers report `PARKED` (or recorded `idle`/`errored`) and hand off cleanly to `/resume` (or warm cross-thread handoff via `agyis crosstalk handoff --new --include-checkpoint --dry-run`). When `pause_gate.json` is `"paused"`/`"pausing"`, `SessionStart` (`v2.40.0`) automatically emits a compact `metadata.user_markdown` reminder banner.
+Run `agyis subagents --liveness` to verify all tracked workers report `PARKED` (or recorded `idle`/`errored`) and hand off cleanly to `/resume` (or warm cross-thread handoff via `agyis crosstalk handoff --new --include-checkpoint --dry-run`). When `pause_gate.json` is `"paused"`/`"pausing"`, `SessionStart` (`v2.40.0+`) automatically emits a compact `metadata.user_markdown` reminder banner.
 
 | Surface | Status / Roster Display | Deep-Link Pills / CLI Hints | Canonical Command |
 | :--- | :--- | :--- | :--- |

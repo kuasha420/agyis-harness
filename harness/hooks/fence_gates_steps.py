@@ -37,7 +37,7 @@ from harness.hooks.fence_state import clear_spec_dirty, load_repo_mutation_recei
 from harness.hooks.fence_tasks import _resolve_transcript_path, resolve_turn_id
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.role_pinning import has_parent_conversation
-from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_advisory
+from harness.hooks.wire_compat import emit_stderr_diagnostic
 from harness.trajectory.transcript_reader import load_transcript_steps
 from harness.utils.git import find_git_root, run_git_stdout
 from harness.utils.workspace import is_harness_workspace
@@ -463,7 +463,6 @@ def _evaluate_stop_dirty_gates(
         save_state(state, conv_id=conv_id, state_dir=state_dir)
         msg = "[AGYIS FENCE] Non-project CWD without test runner; allowing stop cleanly."
         emit_stderr_diagnostic(msg)
-        enqueue_pending_advisory(conv_id, msg, state_dir=state_dir)
         return {"decision": "allow"}
 
     block_count = state.get("block_count", 0)

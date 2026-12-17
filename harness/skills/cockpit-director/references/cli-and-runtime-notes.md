@@ -5,7 +5,7 @@
 
 # Cockpit Director Extended CLI, Succession & Runtime Notes
 
-Extended CLI recipes, post-compaction wake-up checklist, and Antigravity `v2.40.0` runtime alignment supporting `cockpit-director`.
+Extended CLI recipes, post-compaction wake-up checklist, and Antigravity `v2.41.2` (`agy 1.5.32`) runtime alignment supporting `cockpit-director`.
 
 ## 1. Autonomous Post-Compaction Continuation Checklist
 When waking up in a compacted session or successor context, **never** ask the operator *"What was I doing?"*:
@@ -34,7 +34,8 @@ agyis checkpoint [prep --note "..." --cid <id>|status|create|prune --keep 3]
 agyis clean [--all]
 ```
 
-## 4. Antigravity `v2.40.0` / `agy 1.5.30` Runtime Notes
-- **`swarm_pane` & `plan.json` / `channels/`**: `agyis subagents --liveness` inspects `.system_generated/swarm/plan.json` (`workers`, `members`, `agents`, `nodes`, `tasks`, `threads`, `channels`) and `.system_generated/swarm/channels/`.
-- **`swarm{action:"model"}` & `native_swarm_sizing`**: Switch a `waiting` worker's model via `swarm{action:"model"}` instead of `kill` + `add`; coordinators remain bound by `PSL-INV-006` Zero-Code-Thrash.
+## 4. Antigravity `v2.41.2` / `agy 1.5.32` Runtime Notes
+- **`swarm_pane` & `members.json` / `plan.json` / `channels/`**: `agyis subagents --liveness` inspects `.system_generated/swarm/members.json` (`v2.41.0+`, keeping `killed: false` workers `PARKED` past `4h`) alongside legacy `plan.json` (`workers`, `members`, `agents`, `nodes`, `tasks`, `threads`, `channels`) and `channels/`.
+- **Multi-Hour Swarm Baseline (`v2.41.0–v2.41.2`)**: Incorporates `2.41.2` mid-session `"Authentication expired"` recovery fix, `2.41.0–2.41.1` DB/restart fixes, and `step_type=15` model-invocation step horizon counting. Never archive paused swarm threads (`agyis crosstalk archive`).
+- **`swarm{action:"model"}` & `native_swarm_sizing`**: Wake `stopped` workers via board `@mention` before switching models via `swarm{action:"model"}` instead of `kill` + `add`; coordinators remain bound by `PSL-INV-006` Zero-Code-Thrash.
 - **`run_workflow` & `ANTIGRAVITY_SOURCE_METADATA`**: `run_workflow` exposes `a.conversation_id` on agent handles; `parse_antigravity_source_metadata()` provides SSOT extraction of `conversation_id`, `root_conversation_id`, `step_index`, and `tool_name`.

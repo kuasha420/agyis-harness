@@ -43,7 +43,7 @@ agyis [-h] [-v]
   ├── uninstall     Uninstall Agyis harness global plugin cleanly without collateral damage
   ├── upgrade       Self-upgrade Agyis harness from verified GitHub releases or clean dev checkouts
   ├── verify        Formally verify cleanroom specifications and REA reconstruction manifests (ADR-028)
-  ├── gui           Introspect Antigravity GUI via CDP WebSocket or v2.40.0 stdio MCP App (ADR-014)
+  ├── gui           Introspect Antigravity GUI via CDP WebSocket or v2.40.0+ stdio MCP App (ADR-014)
   ├── release       Unified atomic SemVer bump (`bump`), parity verifier (`check`), `notes` & `changelog`
   ├── checkpoint    Carrier-grade pre-compaction state capture & session succession (ADR-031A, ADR-033)
   ├── cockpit       Cockpit Flight Director pairing dashboard & 12-workflow router (ADR-031A)
@@ -93,7 +93,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **167** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `176` total, **3,065** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **167** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `176` total, **3,069** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -309,7 +309,7 @@ agyis [-h] [-v]
 
 ### 19. `gui`
 * **Syntax**: `agyis gui [--install-launcher] [--devtools] [--trajectory-debug] [--toggle] [--no-popup] [--wait <sec>] [--port-file <path>] [--timeout <sec>] [--hud] [--hud-remove] [--server] [--server-port <port>] [--mcp] [--brain-dir <path>] [--mcp-dev-html <path>] [--service {install,status,start,stop,restart,uninstall}] [--json] [-v]`
-* **Purpose**: Introspect and control Google Antigravity's Electron GUI via Chromium DevTools Protocol (CDP) WebSocket (always-on localhost **Trajectory Debug View**), or run the zero-dependency Antigravity `v2.40.0+` stdio MCP App HUD server (`--mcp`, `ui://agyis/hud.html`).
+* **Purpose**: Introspect and control Google Antigravity's Electron GUI via Chromium DevTools Protocol (CDP) WebSocket (always-on localhost **Trajectory Debug View**), or run the zero-dependency Antigravity `v2.40.0+` (`v2.41.2` / `agy 1.5.32` certified) stdio MCP App HUD server (`--mcp`, `ui://agyis/hud.html`).
 * **Flags**:
   - `--install-launcher`: Installs `~/.local/share/applications/antigravity.desktop` with `--remote-debugging-port=0 %U`; restart Antigravity completely from your desktop launcher so single-instance Electron binds CDP and emits `DevToolsActivePort`.
   - `--trajectory-debug`: Performs best-effort `jetski.developer.customFlagOverrides` `localStorage` injection and mounts the In-Situ Trajectory Debug HUD (`#agyis-trajectory-hud`) over CDP WebSocket (default action; always ON across all channels).
