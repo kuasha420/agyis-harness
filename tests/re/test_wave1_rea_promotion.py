@@ -301,14 +301,14 @@ class TestReBridgeAndDynamicPatcher(unittest.TestCase):
         (mcp_dir / "binary-abc.js").write_text('const bridgeDirectory = scriptPath.dirname(options.bridgeScriptPath);\nconst ghidraHeadlessArguments = [];\nexport const SUPPORTED_GHIDRA_VERSION = \'12.0\';\n', encoding="utf-8")
         (cli_dir / "KunaCommand-xyz.js").write_text('export const SUPPORTED_GHIDRA_VERSION = "12.2";\n', encoding="utf-8")
 
-        with patch("harness.re.patcher.detect_installed_ghidra_version", return_value="12.3.1"), \
+        with patch("harness.re.patcher.detect_installed_ghidra_version", side_effect=lambda *_a, **_kw: "12.3.1"), \
              patch("harness.re.patcher.is_ghidra_12_2_installed", return_value=True):
             res = apply_patch(rea_root)
             self.assertTrue(res["success"])
             chk = check_patch(rea_root)
             self.assertEqual(chk["status"], "applied")
             self.assertTrue(chk["policy_patched"])
-            self.assertEqual(chk["target_ghidra_version"].split(".")[:2], ["12", "3"])
+            self.assertEqual(chk["target_ghidra_version"], "12.3.1")
             self.assertIn('SUPPORTED_GHIDRA_VERSION = "12.3.1"', (gh_dir / "GhidraReleasePolicy.js").read_text(encoding="utf-8"))
             self.assertIn("SUPPORTED_GHIDRA_VERSION = '12.3.1'", (mcp_dir / "binary-abc.js").read_text(encoding="utf-8"))
             self.assertIn('SUPPORTED_GHIDRA_VERSION = "12.3.1"', (cli_dir / "KunaCommand-xyz.js").read_text(encoding="utf-8"))

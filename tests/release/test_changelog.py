@@ -17,6 +17,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+from typing import Optional
 import unittest
 from unittest.mock import patch
 
@@ -57,6 +58,50 @@ def _init_repo(repo: Path) -> None:
     _git(repo, "config", "user.name", "Tester")
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "remote", "add", "origin", "https://github.com/example-org/demo-repo.git")
+
+
+def _fast_import_history(
+    repo: Path,
+    entries: list[tuple[str, str, Optional[str], bool]],
+) -> None:
+    """Populate commits and optional tags in one `git fast-import` subprocess."""
+    from datetime import datetime
+
+    stream_parts: list[str] = []
+    for idx, (message, ts, tag, annotated) in enumerate(entries, start=1):
+        epoch = int(datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp())
+        msg_bytes = message.encode("utf-8")
+        stream_parts.append(
+            f"commit refs/heads/main\n"
+            f"mark :{idx}\n"
+            f"author Tester <tester@example.com> {epoch} +0000\n"
+            f"committer Tester <tester@example.com> {epoch} +0000\n"
+            f"data {len(msg_bytes)}\n"
+            f"{message}\n"
+        )
+        if tag:
+            if annotated:
+                tag_msg = f"Release {tag}"
+                tag_bytes = tag_msg.encode("utf-8")
+                stream_parts.append(
+                    f"tag {tag}\n"
+                    f"from :{idx}\n"
+                    f"tagger Tester <tester@example.com> {epoch} +0000\n"
+                    f"data {len(tag_bytes)}\n"
+                    f"{tag_msg}\n"
+                )
+            else:
+                stream_parts.append(f"reset refs/tags/{tag}\nfrom :{idx}\n")
+
+    subprocess.run(
+        ["git", "fast-import", "--quiet"],
+        cwd=repo,
+        input="".join(stream_parts),
+        text=True,
+        check=True,
+        capture_output=True,
+    )
+    _git(repo, "checkout", "-f", "main")
 
 
 def _commit(repo: Path, message: str, ts: str = "2026-10-15T12:00:00Z") -> None:
@@ -170,23 +215,23 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
             repo = Path(td)
             _init_repo(repo)
 
-            # Create rc0..rc9 tags mixing annotated and lightweight tags
-            for i in range(10):
-                day = 10 + i
-                ts = f"2026-10-{day:02d}T10:00:00Z"
-                _commit(repo, f"feat(core): milestone rc{i} (#{i + 1})", ts=ts)
-                tag = f"v1.0.0-rc{i}"
-                if i % 2 == 0:
-                    _git(repo, "tag", "-a", tag, "-m", f"Release {tag}", env_extra={"GIT_COMMITTER_DATE": ts})
-                else:
-                    _git(repo, "tag", tag)
-
-            # Add unreleased commits after rc9 (one with hyphen breaking footer)
-            _commit(
-                repo,
+            # Create rc0..rc9 tags mixing annotated and lightweight tags, plus unreleased commit
+            entries: list[tuple[str, str, Optional[str], bool]] = [
+                (
+                    f"feat(core): milestone rc{i} (#{i + 1})",
+                    f"2026-10-{10 + i:02d}T10:00:00Z",
+                    f"v1.0.0-rc{i}",
+                    i % 2 == 0,
+                )
+                for i in range(10)
+            ]
+            entries.append((
                 "feat(cli): add changelog engine\n\nBREAKING-CHANGE: dropped legacy flag",
-                ts="2026-10-25T10:00:00Z",
-            )
+                "2026-10-25T10:00:00Z",
+                None,
+                False,
+            ))
+            _fast_import_history(repo, entries)
 
             changelog_file = repo / "CHANGELOG.md"
             changelog_file.write_text(
@@ -240,9 +285,10 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
             _init_repo(repo)
-            _commit(repo, "feat: initial", ts="2026-10-01T10:00:00Z")
-            _git(repo, "tag", "v1.0.0-rc9")
-            _commit(repo, "fix(cli): repair parser (#99)", ts="2026-10-02T10:00:00Z")
+            _fast_import_history(repo, [
+                ("feat: initial", "2026-10-01T10:00:00Z", "v1.0.0-rc9", False),
+                ("fix(cli): repair parser (#99)", "2026-10-02T10:00:00Z", None, False),
+            ])
 
             custom_file = repo / "docs" / "HISTORY.md"
             with patch("sys.stdout", new_callable=io.StringIO) as out:
@@ -283,9 +329,10 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
             _init_repo(repo)
-            _commit(repo, "feat: baseline", ts="2026-10-01T10:00:00Z")
-            _git(repo, "tag", "v1.0.0")
-            _commit(repo, "docs: document api", ts="2026-10-02T10:00:00Z")
+            _fast_import_history(repo, [
+                ("feat: baseline", "2026-10-01T10:00:00Z", "v1.0.0", False),
+                ("docs: document api", "2026-10-02T10:00:00Z", None, False),
+            ])
 
             with patch("sys.stdout", new_callable=io.StringIO) as out:
                 code = main(["release", "changelog", "-w", str(repo)])
@@ -318,9 +365,10 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
             _init_repo(repo)
-            _commit(repo, "feat: baseline", ts="2026-10-01T10:00:00Z")
-            _git(repo, "tag", "v1.0.0")
-            _commit(repo, "fix(cli): preserve parent flags (#101)", ts="2026-10-02T10:00:00Z")
+            _fast_import_history(repo, [
+                ("feat: baseline", "2026-10-01T10:00:00Z", "v1.0.0", False),
+                ("fix(cli): preserve parent flags (#101)", "2026-10-02T10:00:00Z", None, False),
+            ])
 
             out_buf = io.StringIO()
             with contextlib.redirect_stdout(out_buf):

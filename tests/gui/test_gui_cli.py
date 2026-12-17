@@ -74,16 +74,19 @@ class TestGuiCommandCLI(unittest.TestCase):
 
     @patch("harness.commands.gui.get_cdp_targets")
     def test_cmd_gui_devtools_terminal(self, mock_targets: MagicMock) -> None:
-        mock_targets.return_value = [
-            {
-                "id": "PAGE1",
-                "type": "page",
-                "title": "Antigravity Workspace",
-                "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                "devtoolsFrontendUrl": "/devtools/inspector.html?ws=127.0.0.1:46391/devtools/page/PAGE1",
-            }
-        ]
+        def _fake_targets(*_a, **_kw):
+            return [
+                {
+                    "id": "PAGE1",
+                    "type": "page",
+                    "title": "Antigravity Workspace",
+                    "url": "https://127.0.0.1:37277/",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                    "devtoolsFrontendUrl": "/devtools/inspector.html?ws=127.0.0.1:46391/devtools/page/PAGE1",
+                }
+            ]
+
+        mock_targets.side_effect = _fake_targets
         args = argparse.Namespace(
             port_file=self.port_file,
             timeout=5.0,
@@ -101,16 +104,19 @@ class TestGuiCommandCLI(unittest.TestCase):
 
     @patch("harness.commands.gui.get_cdp_targets")
     def test_cmd_gui_devtools_json(self, mock_targets: MagicMock) -> None:
-        mock_targets.return_value = [
-            {
-                "id": "PAGE1",
-                "type": "page",
-                "title": "Antigravity Workspace",
-                "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                "devtoolsFrontendUrl": "/devtools/inspector.html?ws=127.0.0.1:46391/devtools/page/PAGE1",
-            }
-        ]
+        def _fake_targets(*_a, **_kw):
+            return [
+                {
+                    "id": "PAGE1",
+                    "type": "page",
+                    "title": "Antigravity Workspace",
+                    "url": "https://127.0.0.1:37277/",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                    "devtoolsFrontendUrl": "/devtools/inspector.html?ws=127.0.0.1:46391/devtools/page/PAGE1",
+                }
+            ]
+
+        mock_targets.side_effect = _fake_targets
         args = argparse.Namespace(
             port_file=self.port_file,
             timeout=5.0,
@@ -125,7 +131,7 @@ class TestGuiCommandCLI(unittest.TestCase):
         data = json.loads(buf.getvalue())
         self.assertEqual(data["status"], "success")
         self.assertEqual(data["port"], 46391)
-        self.assertGreater(len(data["urls"]["target_id"]), 0)
+        self.assertEqual(data["urls"]["target_id"], "PAGE1")
         self.assertIn("http://127.0.0.1:46391/devtools/inspector.html", data["urls"]["devtools_frontend_url"])
 
     @patch("harness.commands.gui.inject_trajectory_debug")
@@ -139,15 +145,18 @@ class TestGuiCommandCLI(unittest.TestCase):
         mock_connect: MagicMock,
         mock_inject: MagicMock,
     ) -> None:
-        mock_targets.return_value = [
-            {
-                "id": "PAGE1",
-                "type": "page",
-                "title": "Antigravity Workspace",
-                "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-            }
-        ]
+        def _fake_targets(*_a, **_kw):
+            return [
+                {
+                    "id": "PAGE1",
+                    "type": "page",
+                    "title": "Antigravity Workspace",
+                    "url": "https://127.0.0.1:37277/",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                }
+            ]
+
+        mock_targets.side_effect = _fake_targets
         mock_inject.return_value = {"success": True, "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true"}
 
         args = argparse.Namespace(
@@ -175,15 +184,18 @@ class TestGuiCommandCLI(unittest.TestCase):
         mock_connect: MagicMock,
         mock_inject: MagicMock,
     ) -> None:
-        mock_targets.return_value = [
-            {
-                "id": "PAGE1",
-                "type": "page",
-                "title": "Antigravity Workspace",
-                "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-            }
-        ]
+        def _fake_targets(*_a, **_kw):
+            return [
+                {
+                    "id": "PAGE1",
+                    "type": "page",
+                    "title": "Antigravity Workspace",
+                    "url": "https://127.0.0.1:37277/",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                }
+            ]
+
+        mock_targets.side_effect = _fake_targets
         mock_inject.return_value = {"success": True, "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true"}
 
         args = argparse.Namespace(
@@ -270,15 +282,18 @@ class TestGuiCommandCLI(unittest.TestCase):
         mock_connect: MagicMock,
         mock_inject: MagicMock,
     ) -> None:
-        mock_targets.return_value = [
-            {
-                "id": "PAGE1",
-                "type": "page",
-                "title": "Antigravity Workspace",
-                "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-            }
-        ]
+        def _fake_targets(*_a, **_kw):
+            return [
+                {
+                    "id": "PAGE1",
+                    "type": "page",
+                    "title": "Antigravity Workspace",
+                    "url": "https://127.0.0.1:37277/",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                }
+            ]
+
+        mock_targets.side_effect = _fake_targets
         mock_inject.side_effect = CDPError("Evaluation rejected")
 
         args = argparse.Namespace(
@@ -302,15 +317,18 @@ class TestGuiCommandCLI(unittest.TestCase):
         mock_ws_cls: MagicMock,
         mock_inject: MagicMock,
     ) -> None:
-        mock_targets.return_value = [
-            {
-                "id": "PAGE1",
-                "type": "page",
-                "title": "Antigravity Workspace",
-                "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-            }
-        ]
+        def _fake_targets(*_a, **_kw):
+            return [
+                {
+                    "id": "PAGE1",
+                    "type": "page",
+                    "title": "Antigravity Workspace",
+                    "url": "https://127.0.0.1:37277/",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                }
+            ]
+
+        mock_targets.side_effect = _fake_targets
         recorded = []
         def _fake_inject(client, **kwargs):
             recorded.append(kwargs)
@@ -348,15 +366,18 @@ class TestGuiCommandCLI(unittest.TestCase):
         mock_ws_cls: MagicMock,
         mock_inject: MagicMock,
     ) -> None:
-        mock_targets.return_value = [
-            {
-                "id": "PAGE1",
-                "type": "page",
-                "title": "Antigravity Workspace",
-                "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-            }
-        ]
+        def _fake_targets(*_a, **_kw):
+            return [
+                {
+                    "id": "PAGE1",
+                    "type": "page",
+                    "title": "Antigravity Workspace",
+                    "url": "https://127.0.0.1:37277/",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                }
+            ]
+
+        mock_targets.side_effect = _fake_targets
         recorded = []
         def _fake_inject(client, **kwargs):
             recorded.append(kwargs)
@@ -395,22 +416,28 @@ class TestGuiCommandCLI(unittest.TestCase):
         mock_connect: MagicMock,
         mock_inject: MagicMock,
     ) -> None:
-        mock_targets.return_value = [
-            {
-                "id": "PAGE1",
-                "type": "page",
-                "title": "Antigravity Workspace",
+        def _fake_targets(*_a, **_kw):
+            return [
+                {
+                    "id": "PAGE1",
+                    "type": "page",
+                    "title": "Antigravity Workspace",
+                    "url": "https://127.0.0.1:37277/",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                }
+            ]
+
+        mock_targets.side_effect = _fake_targets
+        def _fake_inject(*_a, **_kw):
+            return {
+                "success": True,
                 "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                "open": False,
+                "flags": {"enable-trajectory-debug-tools": True, "enable-developer-mode": True},
+                "hotkey_registered": True,
             }
-        ]
-        mock_inject.return_value = {
-            "success": True,
-            "url": "https://127.0.0.1:37277/",
-            "open": False,
-            "flags": {"enable-trajectory-debug-tools": True, "enable-developer-mode": True},
-            "hotkey_registered": True,
-        }
+
+        mock_inject.side_effect = _fake_inject
 
         args = argparse.Namespace(
             port_file=self.port_file,
@@ -443,22 +470,28 @@ class TestGuiCommandCLI(unittest.TestCase):
         mock_connect: MagicMock,
         mock_inject: MagicMock,
     ) -> None:
-        mock_targets.return_value = [
-            {
-                "id": "PAGE1",
-                "type": "page",
-                "title": "Antigravity Workspace",
+        def _fake_targets(*_a, **_kw):
+            return [
+                {
+                    "id": "PAGE1",
+                    "type": "page",
+                    "title": "Antigravity Workspace",
+                    "url": "https://127.0.0.1:37277/",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                }
+            ]
+
+        mock_targets.side_effect = _fake_targets
+        def _fake_inject(*_a, **_kw):
+            return {
+                "success": True,
                 "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                "open": False,
+                "flags": {"enable-trajectory-debug-tools": True, "enable-developer-mode": True},
+                "hotkey_registered": True,
             }
-        ]
-        mock_inject.return_value = {
-            "success": True,
-            "url": "https://127.0.0.1:37277/",
-            "open": False,
-            "flags": {"enable-trajectory-debug-tools": True, "enable-developer-mode": True},
-            "hotkey_registered": True,
-        }
+
+        mock_inject.side_effect = _fake_inject
 
         args = argparse.Namespace(
             port_file=self.port_file,
@@ -479,7 +512,7 @@ class TestGuiCommandCLI(unittest.TestCase):
         self.assertEqual(data["status"], "success")
         self.assertFalse(data["trajectory_debug"]["open"])
         self.assertIs(data["trajectory_debug"]["hotkey_registered"], True)
-        self.assertEqual(data["trajectory_debug"]["url"].split("://")[0], "https")
+        self.assertEqual(data["trajectory_debug"]["url"], "https://127.0.0.1:37277/")
 
     @patch("time.sleep")
     @patch("harness.commands.gui.inject_trajectory_debug")
@@ -495,15 +528,18 @@ class TestGuiCommandCLI(unittest.TestCase):
         # Remove port_file initially, then write it during the first sleep poll
         self.port_file.unlink(missing_ok=True)
         mock_sleep.side_effect = lambda _sec: self.port_file.write_text("46391\n/browser/path\n", encoding="utf-8")
-        mock_targets.return_value = [
-            {
-                "id": "PAGE1",
-                "type": "page",
-                "title": "Antigravity Workspace",
-                "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-            }
-        ]
+        def _fake_targets(*_a, **_kw):
+            return [
+                {
+                    "id": "PAGE1",
+                    "type": "page",
+                    "title": "Antigravity Workspace",
+                    "url": "https://127.0.0.1:37277/",
+                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
+                }
+            ]
+
+        mock_targets.side_effect = _fake_targets
         mock_inject.return_value = {
             "success": True,
             "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true",

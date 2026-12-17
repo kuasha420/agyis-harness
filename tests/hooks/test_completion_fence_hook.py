@@ -52,6 +52,41 @@ from harness.hooks.completion_fence_hook import (
 )
 
 
+
+_ISOL_TMP: tempfile.TemporaryDirectory | None = None
+_ORIG_ENV: dict[str, str | None] = {}
+_ISOL_KEYS = (
+    "ANTIGRAVITY_APP_DATA_DIR",
+    "ANTIGRAVITY_BRAIN_DIR",
+    "GEMINI_BRAIN_DIR",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "ANTIGRAVITY_ROOT_CONVERSATION_ID",
+    "ANTIGRAVITY_SOURCE_METADATA",
+)
+
+
+def setUpModule() -> None:
+    global _ISOL_TMP, _ORIG_ENV
+    _ISOL_TMP = tempfile.TemporaryDirectory()
+    _ORIG_ENV = {k: os.environ.get(k) for k in _ISOL_KEYS}
+    os.environ["ANTIGRAVITY_APP_DATA_DIR"] = str(Path(_ISOL_TMP.name) / "app")
+    for k in _ISOL_KEYS[1:]:
+        os.environ.pop(k, None)
+
+
+def tearDownModule() -> None:
+    global _ISOL_TMP, _ORIG_ENV
+    for k, prev in _ORIG_ENV.items():
+        if prev is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = prev
+    _ORIG_ENV.clear()
+    if _ISOL_TMP is not None:
+        _ISOL_TMP.cleanup()
+        _ISOL_TMP = None
+
+
 class TestCompletionFenceHookDRA(unittest.TestCase):
     """Test suite verifying Dynamic Repository Awareness in the stop hook fence."""
 
@@ -2754,17 +2789,17 @@ class TestIssue172ArtifactAndNonProjectCwdExemptions(unittest.TestCase):
         ev_repo.mkdir(parents=True, exist_ok=True)
         other_repo = self.root / "other_repo"
         other_repo.mkdir(parents=True, exist_ok=True)
-        for cmd_git in (
-            ["git", "init"],
-            ["git", "config", "user.email", "t@example.com"],
-            ["git", "config", "user.name", "Tester"],
-        ):
-            subprocess.run(cmd_git, cwd=str(ev_repo), capture_output=True, check=True)
+        subprocess.run(["git", "init"], cwd=str(ev_repo), capture_output=True, check=True)
         (ev_repo / "tests").mkdir(parents=True, exist_ok=True)
         test_ev = ev_repo / "tests" / "test_ev.py"
         test_ev.write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n", encoding="utf-8")
         subprocess.run(["git", "add", "tests/test_ev.py"], cwd=str(ev_repo), capture_output=True, check=True)
-        subprocess.run(["git", "commit", "-m", "init"], cwd=str(ev_repo), capture_output=True, check=True)
+        subprocess.run(
+            ["git", "-c", "user.email=t@example.com", "-c", "user.name=Tester", "commit", "-m", "init"],
+            cwd=str(ev_repo),
+            capture_output=True,
+            check=True,
+        )
         test_ev.write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n", encoding="utf-8")
 
         conv_ev1 = "issue172-ev-explicit-cwd"

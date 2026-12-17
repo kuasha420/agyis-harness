@@ -99,7 +99,15 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
 
     def test_install_cli_global_flag(self) -> None:
         """CLI `psl install --global` installs into bin_dir."""
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        import zipfile
+
+        fake_wheel = self.isolated_base / "agyis_harness-2.0.1-py3-none-any.whl"
+        with zipfile.ZipFile(fake_wheel, "w") as zf:
+            zf.writestr("harness/__init__.py", "__version__ = '2.0.1'\n")
+            zf.writestr("agyis_harness-2.0.1.dist-info/METADATA", "Name: agyis-harness\n")
+
+        with patch.object(PluginInstaller, "_build_frozen_wheel", return_value=fake_wheel), \
+             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = main([
                 "install",
                 "--target", str(self.target_dir),

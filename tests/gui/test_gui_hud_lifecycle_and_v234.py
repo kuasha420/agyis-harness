@@ -716,10 +716,10 @@ console.log("PASS");
             res = inject_trajectory_debug(client=_FakeClient())
 
         self.assertIs(res.get("success"), True)
-        self.assertEqual(res.get("convo_id", "").split("-")[0], "sub")
+        self.assertEqual(res.get("convo_id"), "sub-2222")
         self.assertEqual(len(recorded_loads), 1)
-        self.assertNotEqual(recorded_loads[0][0], "parent-1111")
-        self.assertEqual(recorded_loads[0][1].get("parent_id", "").split("-")[0], "parent")
+        self.assertEqual(recorded_loads[0][0], "sub-2222")
+        self.assertEqual(recorded_loads[0][1].get("parent_id"), "parent-1111")
         self.assertGreaterEqual(len(sent_commands), 1)
 
 

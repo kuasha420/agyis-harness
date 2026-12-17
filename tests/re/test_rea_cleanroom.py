@@ -547,22 +547,28 @@ class TestAutoHealingREANode(unittest.TestCase):
         mock_pnpm_proc.returncode = 0
         mock_pnpm_proc.stdout = "{}"
 
-        with patch("harness.runtime.tool_checks.check_node_toolchain", return_value=mock_node_check), \
-             patch("shutil.which", return_value="/usr/bin/pnpm"), \
-             patch("subprocess.run", return_value=mock_pnpm_proc) as mock_subp, \
-             patch("harness.runtime.tool_checks.find_jdk21_path", return_value=None), \
-             patch("harness.re.patcher.check_patch", return_value={"status": "applied"}), \
-             patch("harness.re.patcher.apply_patch", return_value={"success": True, "applied_files": []}), \
-             patch("harness.runtime.tool_checks.configure_rea_mcp_server", return_value=([], [])), \
-             patch("sys.stdout", new_callable=io.StringIO):
-            actions = heal_rea_tooling(mock_audit)
-            self.assertTrue(any("switched to Node 24 LTS" in a for a in actions))
-            mock_subp.assert_any_call(
-                ["/usr/bin/pnpm", "env", "use", "--global", "24"],
-                capture_output=True,
-                text=True,
-                timeout=120.0,
-            )
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            cfg_dir = td_path / "config"
+            cfg_dir.mkdir(parents=True, exist_ok=True)
+            with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(cfg_dir), "HOME": str(td_path)}), \
+                 patch("harness.runtime.tool_checks.check_node_toolchain", return_value=mock_node_check), \
+                 patch("shutil.which", return_value="/usr/bin/pnpm"), \
+                 patch("subprocess.run", return_value=mock_pnpm_proc) as mock_subp, \
+                 patch("harness.runtime.tool_checks.find_jdk21_path", return_value=None), \
+                 patch("harness.re.patcher.check_patch", return_value={"status": "applied"}), \
+                 patch("harness.re.patcher.apply_patch", return_value={"success": True, "applied_files": []}), \
+                 patch("harness.runtime.tool_checks.configure_rea_mcp_server", return_value=([], [])), \
+                 patch("harness.runtime.healing.provision_rea_skill", return_value=None), \
+                 patch("sys.stdout", new_callable=io.StringIO):
+                actions = heal_rea_tooling(mock_audit)
+                self.assertTrue(any("switched to Node 24 LTS" in a for a in actions))
+                mock_subp.assert_any_call(
+                    ["/usr/bin/pnpm", "env", "use", "--global", "24"],
+                    capture_output=True,
+                    text=True,
+                    timeout=120.0,
+                )
 
     def test_heal_rea_tooling_injects_java27_when_ghidra_12_2(self):
         """Verifies heal_rea_tooling selects highest discovered OpenJDK (27 > 21) cleanly."""
@@ -576,6 +582,8 @@ class TestAutoHealingREANode(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
+            cfg_dir = td_path / "config"
+            cfg_dir.mkdir(parents=True, exist_ok=True)
             fake_jvm = td_path / "jvm"
             fake_jdk21 = fake_jvm / "java-21-openjdk"
             fake_jdk21.mkdir(parents=True)
@@ -596,13 +604,14 @@ class TestAutoHealingREANode(unittest.TestCase):
             _fake_path.home = lambda: td_path
 
             with patch("harness.runtime.tool_checks.check_node_toolchain", return_value=mock_node_check), \
-                 patch.dict(os.environ, {"JAVA_HOME": "", "HOME": str(td_path)}), \
+                 patch.dict(os.environ, {"JAVA_HOME": "", "HOME": str(td_path), "AGYIS_CONFIG_DIR": str(cfg_dir)}), \
                  patch(
                      "harness.runtime.tool_checks_rea._tc_attr",
                      side_effect=lambda name, default=None: _fake_path if name == "Path" else default,
                  ), \
                  patch("harness.re.patcher.check_patch", return_value={"status": "applied"}), \
-                 patch("harness.runtime.tool_checks.configure_rea_mcp_server", return_value=([], [])) as mock_cfg:
+                 patch("harness.runtime.tool_checks.configure_rea_mcp_server", return_value=([], [])) as mock_cfg, \
+                 patch("harness.runtime.healing.provision_rea_skill", return_value=cfg_dir / "skills" / "reverse-engineer-anything"):
                 heal_rea_tooling(mock_audit)
                 call_kwargs = mock_cfg.call_args[1]
                 self.assertEqual(call_kwargs.get("jdk21_path"), fake_jdk27.resolve())

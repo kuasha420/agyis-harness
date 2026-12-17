@@ -107,15 +107,16 @@ class TestOnboardCliAndTopology(unittest.TestCase):
         target = self.ws / "db-warning-repo"
         self._init_git_repo(target)
 
-        mock_db_warning = {
-            "status": "WARNING",
-            "collision": True,
-            "port": 5432,
-            "owner": {"type": "docker", "name": "foreign_pg"},
-            "free_port": 5433,
-            "details": "Foreign container collision on port 5432",
-            "remediation": "Rebind port to 5433",
-        }
+        def _fake_db_conflict(*_a, **_kw):
+            return {
+                "status": "WARNING",
+                "collision": True,
+                "port": 5432,
+                "owner": {"type": "docker", "name": "foreign_pg"},
+                "free_port": 5433,
+                "details": "Foreign container collision on port 5432",
+                "remediation": "Rebind port to 5433",
+            }
 
         # Backend role with mocked warning in JSON output
         target_json = self.ws / "db-warning-json"
@@ -123,7 +124,7 @@ class TestOnboardCliAndTopology(unittest.TestCase):
         out_buf = io.StringIO()
         with patch(
             "harness.runtime.hygiene_checks.check_database_port_conflicts",
-            return_value=mock_db_warning,
+            side_effect=_fake_db_conflict,
         ) as mock_chk, contextlib.redirect_stdout(out_buf):
             code = cmd_onboard(
                 target_json,
@@ -134,16 +135,17 @@ class TestOnboardCliAndTopology(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIs(mock_chk.called, True)
             data = json.loads(out_buf.getvalue().strip())
+            self.assertEqual(data["database_port_check"]["status"], "WARNING")
+            self.assertEqual(data["database_port_check"]["port"], 5432)
             self.assertIn("Foreign container collision", data["database_port_check"]["details"])
             self.assertIn("Rebind port", data["database_port_check"]["remediation"])
-            self.assertGreater(data["database_port_check"]["port"], 0)
 
         # Backend role with mocked warning in console output
         target_console = self.ws / "db-warning-console"
         self._init_git_repo(target_console)
         with patch(
             "harness.runtime.hygiene_checks.check_database_port_conflicts",
-            return_value=mock_db_warning,
+            side_effect=_fake_db_conflict,
         ), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = cmd_onboard(
                 target_console,
@@ -159,7 +161,7 @@ class TestOnboardCliAndTopology(unittest.TestCase):
         self._init_git_repo(target_frontend)
         with patch(
             "harness.runtime.hygiene_checks.check_database_port_conflicts",
-            return_value=mock_db_warning,
+            side_effect=_fake_db_conflict,
         ) as mock_chk_frontend, patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = cmd_onboard(
                 target_frontend,

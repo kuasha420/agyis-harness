@@ -54,8 +54,6 @@ class OpaqueBoxTestCase(unittest.TestCase):
         os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
         os.environ["AGYIS_CONFIG_DIR"] = str(self.config_dir)
         os.environ["AGYIS_DATA_DIR"] = str(self.data_dir)
-        os.environ.pop("AGYIS_CONFIG_DIR", None)
-        os.environ.pop("AGYIS_DATA_DIR", None)
 
     def tearDown(self) -> None:
         os.environ.clear()

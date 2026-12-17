@@ -220,7 +220,8 @@ class TestAuditVerdict(unittest.TestCase):
             self.assertEqual(rc, 1)
 
         # 2. certify with skip-tests -> emits PROVISIONAL and returns rc 1; Gate 2 rejects PROVISIONAL
-        with patch("sys.stdout", new=io.StringIO()) as skip_out:
+        with patch("harness.runtime.doctor.audit_environment", return_value={"summary": {"ok": 5, "missing": 0, "outdated": 0}}), \
+             patch("sys.stdout", new=io.StringIO()) as skip_out:
             rc_skip = cmd_audit(
                 argparse.Namespace(
                     stage="certify",

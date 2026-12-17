@@ -57,15 +57,6 @@ class TestFrozenWheelPackaging(unittest.TestCase):
 
     def test_hatchling_sdist_and_wheel_completeness_and_importlib_resources(self) -> None:
         """Hatchling SdistBuilder -> WheelBuilder includes all tracked harness/ files, plugin.json, assets/logo.svg, zero .agents/."""
-        tracked_harness = set(
-            subprocess.check_output(
-                ["git", "ls-files", "harness/"],
-                cwd=REPO_ROOT,
-                text=True,
-            ).splitlines()
-        )
-        self.assertGreater(len(tracked_harness), 150)
-
         build_and_verify_script = r"""
 import importlib.resources as ir
 import subprocess
@@ -82,6 +73,7 @@ tracked = {
     p for p in subprocess.check_output(["git", "ls-files", "harness/"], cwd=repo, text=True).splitlines()
     if (repo / p).is_file()
 }
+assert len(tracked) > 150, len(tracked)
 on_disk_agent_mds = [p.name for p in (repo / "harness" / "agents").glob("*.md") if p.is_file()]
 assert len(on_disk_agent_mds) == 0, on_disk_agent_mds
 

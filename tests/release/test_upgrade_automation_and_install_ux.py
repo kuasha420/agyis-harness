@@ -262,6 +262,10 @@ class TestUpgradeHistoryAutoAndRollback(unittest.TestCase):
                 "AGYIS_PLUGINS_DIR": str(self.root / "plugins" / "agyis-harness"),
                 "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
                 "AGYIS_NO_UPDATE_CHECK": "",
+                "ANTIGRAVITY_APP_DATA_DIR": str(self.root / "app"),
+                "ANTIGRAVITY_BRAIN_DIR": str(self.root / "app" / "brain"),
+                "ANTIGRAVITY_CONVERSATION_ID": "",
+                "ANTIGRAVITY_ROOT_CONVERSATION_ID": "",
             },
             clear=False,
         )
@@ -438,6 +442,10 @@ class TestNotifierConsumersAndInstallUx(unittest.TestCase):
                 "AGYIS_PLUGINS_DIR": str(self.root / "plugins" / "agyis-harness"),
                 "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
                 "AGYIS_NO_UPDATE_CHECK": "",
+                "ANTIGRAVITY_APP_DATA_DIR": str(self.root / "app"),
+                "ANTIGRAVITY_BRAIN_DIR": str(self.root / "app" / "brain"),
+                "ANTIGRAVITY_CONVERSATION_ID": "",
+                "ANTIGRAVITY_ROOT_CONVERSATION_ID": "",
             },
             clear=False,
         )

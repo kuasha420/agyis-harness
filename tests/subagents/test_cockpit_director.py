@@ -154,8 +154,26 @@ class TestCockpitCliCommands(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.workspace = Path(self.temp_dir.name)
+        self._orig_env = {
+            k: os.environ.get(k)
+            for k in (
+                "ANTIGRAVITY_APP_DATA_DIR",
+                "ANTIGRAVITY_BRAIN_DIR",
+                "GEMINI_BRAIN_DIR",
+                "ANTIGRAVITY_CONVERSATION_ID",
+                "ANTIGRAVITY_ROOT_CONVERSATION_ID",
+            )
+        }
+        os.environ["ANTIGRAVITY_APP_DATA_DIR"] = str(self.workspace / ".antigravity")
+        for k in ("ANTIGRAVITY_BRAIN_DIR", "GEMINI_BRAIN_DIR", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID"):
+            os.environ.pop(k, None)
 
     def tearDown(self) -> None:
+        for k, prev in self._orig_env.items():
+            if prev is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = prev
         self.temp_dir.cleanup()
 
     def test_cockpit_status_plain_text(self) -> None:
@@ -427,8 +445,26 @@ class TestStalePlanExclusionIssue94(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.workspace = Path(self.temp_dir.name)
+        self._orig_env = {
+            k: os.environ.get(k)
+            for k in (
+                "ANTIGRAVITY_APP_DATA_DIR",
+                "ANTIGRAVITY_BRAIN_DIR",
+                "GEMINI_BRAIN_DIR",
+                "ANTIGRAVITY_CONVERSATION_ID",
+                "ANTIGRAVITY_ROOT_CONVERSATION_ID",
+            )
+        }
+        os.environ["ANTIGRAVITY_APP_DATA_DIR"] = str(self.workspace / ".antigravity")
+        for k in ("ANTIGRAVITY_BRAIN_DIR", "GEMINI_BRAIN_DIR", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID"):
+            os.environ.pop(k, None)
 
     def tearDown(self) -> None:
+        for k, prev in self._orig_env.items():
+            if prev is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = prev
         self.temp_dir.cleanup()
 
     def test_ignores_static_prose_plan_docs_without_active_markers(self) -> None:

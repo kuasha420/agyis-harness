@@ -75,19 +75,27 @@ _AMBIENT_ENV_KEYS = (
 _ENV_PATCHER: Optional[Any] = None
 
 
+_ISOL_TMP: Optional[tempfile.TemporaryDirectory] = None
+
+
 def setUpModule() -> None:
-    global _ENV_PATCHER
+    global _ENV_PATCHER, _ISOL_TMP
+    _ISOL_TMP = tempfile.TemporaryDirectory()
     _ENV_PATCHER = patch.dict(os.environ, {}, clear=False)
     _ENV_PATCHER.start()
     for key in _AMBIENT_ENV_KEYS:
         os.environ.pop(key, None)
+    os.environ["ANTIGRAVITY_APP_DATA_DIR"] = str(Path(_ISOL_TMP.name) / "app")
 
 
 def tearDownModule() -> None:
-    global _ENV_PATCHER
+    global _ENV_PATCHER, _ISOL_TMP
     if _ENV_PATCHER is not None:
         _ENV_PATCHER.stop()
         _ENV_PATCHER = None
+    if _ISOL_TMP is not None:
+        _ISOL_TMP.cleanup()
+        _ISOL_TMP = None
 
 
 class TestThresholdCalibrationAndTrigger(unittest.TestCase):

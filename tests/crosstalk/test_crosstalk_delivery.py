@@ -271,7 +271,6 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
             k: os.environ.get(k)
             for k in (
                 "AGYIS_CONFIG_DIR",
-                "AGYIS_CONFIG_DIR",
                 "ANTIGRAVITY_LS_ADDRESS",
                 "ANTIGRAVITY_CSRF_TOKEN",
                 "ANTIGRAVITY_CONVERSATION_ID",
@@ -280,7 +279,7 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
             )
         }
         os.environ["AGYIS_CONFIG_DIR"] = str(self.config_dir)
-        for k in ("AGYIS_CONFIG_DIR", "ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_AGENTAPI_EXE", "ANTIGRAVITY_APP_DATA_DIR"):
+        for k in ("ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_AGENTAPI_EXE", "ANTIGRAVITY_APP_DATA_DIR"):
             os.environ.pop(k, None)
 
         self.ls_state = _MockLsState()
