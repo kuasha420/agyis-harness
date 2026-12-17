@@ -1,10 +1,11 @@
 ---
 name: computer-use-ops
-description: >-
-  Standardized desktop computer-use QA and GUI automation runbook for cua-driver
-  (>= 0.35.2) via Antigravity MCP. Covers platform setup (Linux X11/XWayland + AT-SPI 2,
-  macOS TCC, Windows), MCP registration, focused 11+2 desktop QA toolset, background
-  non-focus-stealing rules, fresh-snapshot discipline, and Agyis hook guardrails.
+description: Desktop computer-use QA and GUI automation via cua-driver MCP with fresh-snapshot discipline and non-focus-stealing rules.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
@@ -39,6 +40,7 @@ agyis doctor --cua
   - Opt out of Wayland mode via `"CUA_DRIVER_RS_ENABLE_WAYLAND": "0"`, or opt out of the browser grant via `"AGYIS_CUA_EXISTING_PROFILE_GRANT": "0"` in `mcp_config.json` `env` (both preserved by `--heal`).
   - **Security Boundary**: `--grant existing-profile` permits loopback CDP access to live browser cookies/sessions on a trusted workstation; restart the MCP client/server after healing.
   - Note: KWin and compositors without `foreign-toplevel` refuse unsafe global foreground pointer dispatch on native Wayland; prefer AT-SPI semantic actions (`invoke_menu`, `set_value`, element-token `click`) or XWayland for foreground input.
+  - On KDE/KWin Wayland, run `cua-driver kwin-capture on` (installs `~/.local/share/applications/ai.cua.driver.desktop`) for exact KWin window discovery and Chrome `window_id` binding.
 - **macOS (14+)**: Grant Accessibility and Screen Recording TCC permissions (`cua-driver permissions grant` if prompts were dismissed).
 - **Windows**: Ensure background driver autostart is active (`cua-driver autostart kick`).
 

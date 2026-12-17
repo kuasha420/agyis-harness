@@ -139,6 +139,26 @@ def _resolve_user_icon_path(desktop_target: Path, explicit_desktop: Optional[Pat
     return data_root / "icons" / "hicolor" / "scalable" / "apps" / "agyis-trajectory.svg"
 
 
+def _parse_proc_cmdline(raw: bytes) -> List[str]:
+    """Splits NUL-delimited `/proc/<pid>/cmdline`, expanding Chromium space-joined argv."""
+    argv = [part for part in raw.decode("utf-8", errors="replace").split("\x00") if part]
+    if len(argv) == 1 and " " in argv[0]:
+        try:
+            argv = shlex.split(argv[0])
+        except ValueError:
+            argv = argv[0].split()
+    return argv
+
+
+def _is_electron_run_as_node(proc_entry: Path) -> bool:
+    """Returns True if `/proc/<pid>/environ` enables `ELECTRON_RUN_AS_NODE=1`."""
+    try:
+        raw_env = (proc_entry / "environ").read_bytes()
+    except OSError:
+        return False
+    return b"ELECTRON_RUN_AS_NODE=1" in raw_env.split(b"\x00")
+
+
 def _is_antigravity_main_process(argv: List[str], include_ide: bool = False) -> bool:
     """Returns True if argv represents an Antigravity Electron main process (not a child helper)."""
     if not argv:
@@ -147,17 +167,12 @@ def _is_antigravity_main_process(argv: List[str], include_ide: bool = False) -> 
     if not exe:
         return False
     base = Path(exe).name.lower()
-    lower_exe = exe.lower()
-    is_desktop = base == "antigravity" or "/antigravity/" in lower_exe
-    is_ide = include_ide and (
-        base == "antigravity-ide"
-        or "/antigravity-ide/" in lower_exe
-        or "/antigravity ide/" in lower_exe
-    )
+    is_desktop = base == "antigravity"
+    is_ide = include_ide and base == "antigravity-ide"
     if not (is_desktop or is_ide):
         return False
-    # Exclude Electron helper subprocesses (--type=renderer, --type=gpu-process, etc.)
-    if any(arg.startswith("--type=") for arg in argv[1:]):
+    # Exclude Electron helpers (--type=renderer, etc.) and v2.41+ plugin sidecars
+    if any(arg.startswith("--type=") or "sidecar_sdk/register_loader.js" in arg for arg in argv[1:]):
         return False
     return True
 
@@ -185,8 +200,8 @@ def detect_antigravity_without_cdp(
             continue
         if not raw:
             continue
-        argv = [part for part in raw.decode("utf-8", errors="replace").split("\x00") if part]
-        if not _is_antigravity_main_process(argv, include_ide=include_ide):
+        argv = _parse_proc_cmdline(raw)
+        if not _is_antigravity_main_process(argv, include_ide=include_ide) or _is_electron_run_as_node(entry):
             continue
         has_cdp = any(
             arg == "--remote-debugging-port" or arg.startswith("--remote-debugging-port=")

@@ -10,68 +10,161 @@ Decoupled into harness package core to allow standalone daemon execution without
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-import json
 from pathlib import Path
 import re
 import sqlite3
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from harness.telemetry.config import infer_client_surface, resolve_machine_id
-from harness.telemetry.models import normalize_model, normalize_utc_iso
+from harness.telemetry.extractor_steps import (
+    _extract_step_model,
+    _extract_step_usage_and_model,
+    _project_transcript_step,
+    extract_tool_call_from_step,
+    is_corrupted_parent,
+    read_projected_steps,
+    resolve_session_model_and_tokens,
+    update_richer_existing_metadata,
+    upsert_child_rows,
+)
+from harness.telemetry.models import (
+    calculate_duration,
+    normalize_session_row_timestamps,
+    normalize_utc_iso,
+    parse_iso_ts,
+)
 from harness.telemetry.schema import SCHEMA_SQL, ensure_sync_columns
 from harness.telemetry.sibling_db import find_sibling_conversation_db, read_sibling_gen_metadata
-from harness.trajectory.health import is_transcript_checkpoint_step
-from harness.trajectory.protobuf import extract_context_window_from_json
+from harness.trajectory.lineage import read_conversation_lineage
 
 
-def parse_iso_ts(ts_str: Optional[str]) -> Optional[datetime]:
-    """Parses ISO timestamp string to datetime object."""
-    if not ts_str:
-        return None
-    cleaned = ts_str.strip().replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(cleaned)
-    except (ValueError, TypeError):
-        return None
-
-
-def calculate_duration(start_str: Optional[str], end_str: Optional[str]) -> Optional[float]:
-    """Calculates elapsed seconds between two ISO timestamp strings."""
-    t1 = parse_iso_ts(start_str)
-    t2 = parse_iso_ts(end_str)
-    if t1 and t2:
-        if (t1.tzinfo is None) != (t2.tzinfo is None):
-            if t1.tzinfo is None:
-                t1 = t1.replace(tzinfo=timezone.utc)
-            if t2.tzinfo is None:
-                t2 = t2.replace(tzinfo=timezone.utc)
-        return abs((t2 - t1).total_seconds())
-    return None
-
-
-_INTERVENTION_RULES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
-    ("STEERING", ("stop", "don't", "dont", "wait", "no,", "no!", "wrong", "drifted", "cancel", "undo")),
-    ("CONFIRMATION", ("lgtm", "looks good", "proceed", "approved", "go ahead", "yes, please", "sure", "approved this document")),
-    ("CREDENTIALS", ("password", "token", "secret", "api_key", "credentials", "auth")),
-    ("CONTINUATION", ("continue", "next", "keep going", "proceed with next")),
+_RE_BOOST_CMD = re.compile(r"(?:^|\s)/boost(?:\s|$|:)", re.IGNORECASE)
+_RE_PLAN_CMD = re.compile(r"(?:^|\s)/plan(?:\s|$|:)", re.IGNORECASE)
+_RE_AGENT_BUILDER_CMD = re.compile(r"(?:^|\s)/agent-builder(?:\s|$|:)|\bagent-builder\b", re.IGNORECASE)
+_RE_LIFECYCLE_CMD = re.compile(
+    r"(?:^|\s)/(?:pause|resume|compact|crosstalk|summarize|swarm|goal)(?:\s|$|:)",
+    re.IGNORECASE,
+)
+_RE_QUOTA_ERR = re.compile(
+    r"\b(?:429|quota|rate[\s_-]?limit|too many requests|resource_exhausted|capacity|cooldown)\b",
+    re.IGNORECASE,
+)
+_RE_RETRY_CONTINUE = re.compile(
+    r"\b(?:continue|retry|try again|resume|proceed|go ahead|keep going|next|ok|okay|yes)\b|^1\.?$",
+    re.IGNORECASE,
+)
+_RE_CREDENTIAL_PATTERNS = re.compile(
+    r"(?:gh[pousr]_[A-Za-z0-9_]{8,}|(?:sk|pk)-(?:proj-|live-|test-)?[A-Za-z0-9_-]{12,}"
+    r"|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10,})"
+    r"|(?i:\bauthorization\s*:\s*(?:bearer|token)\b|--(?:token|password|api-key)\b"
+    r"|\b[a-z0-9_]*(?:api_key|auth_token|access_token|refresh_token|secret_key|password)\s*="
+    r"|\b(?:api[_-]?key|secret[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret"
+    r"|auth[_-]?token|access[_-]?token|refresh[_-]?token|bearer[_-]?token|github[_-]?token"
+    r"|session[_-]?token|oauth[_-]?token|password|passwd|credentials?)\b"
+    r"(?:\s*[:=]|\s+(?:is|are|in|at|from|into|for|to)\b)"
+    r"|\b(?:enter|provide|paste|use|set|add|update|rotate|export)\s+"
+    r"(?:the\s+|my\s+|your\s+|an?\s+)?(?:password|passwd|api[_-]?key|secret[_-]?key|credentials?"
+    r"|auth[_-]?token|access[_-]?token|bearer[_-]?token"
+    r"|token(?!\s*(?:limit|budget|count|usage|window|threshold|horizon|length|size|compaction|s\b)))\b"
+    r"|\btoken\s*[:=]\s*[\"']?[A-Za-z0-9_.-]{6,})"
+)
+_RE_STALL_NUDGE = re.compile(
+    r"\b(?:stuck|stalled|looping|in a loop|infinite loop|stop repeating|stop polling"
+    r"|keep repeating|keep calling|same tool|wake up|are you still there|why did you stop"
+    r"|did you stall|unstick|nudge)\b|^(?:hello\??|ping\??)$",
+    re.IGNORECASE,
+)
+_RE_DEFECT_CORRECTION = re.compile(
+    r"\b(?:wrong|incorrect|bug|regression|broke|broken|revert|undo|drifted|false claim"
+    r"|didn't actually|did not actually|not fixed|still broken|still failing|still fails"
+    r"|hallucinat\w*|corrupted|you missed|you forgot|don't|dont|do not|stop|cancel)\b|(?:^|\s)no[,!]",
+    re.IGNORECASE,
+)
+_RE_CONFIRMATION_STRONG = re.compile(
+    r"\b(?:lgtm|looks good|approved|approved this document|sounds good|ship it)\b",
+    re.IGNORECASE,
+)
+_RE_CONFIRMATION_SHORT = re.compile(
+    r"^(?:1|y|yes|ok|okay|sure|yep|yeah|proceed|go ahead|do it|yes,?\s*please|confirmed?)[.!]?$",
+    re.IGNORECASE,
+)
+_RE_CONFIRMATION_PHRASE = re.compile(
+    r"\b(?:lgtm|looks good|proceed|approved|go ahead|yes,?\s*please|sure|approved this document)\b",
+    re.IGNORECASE,
+)
+_RE_CONTINUATION = re.compile(r"\b(?:continue|next|keep going|proceed with next)\b", re.IGNORECASE)
+_RE_COLLABORATIVE_STEER = re.compile(
+    r"\b(?:let's|lets|prefer|instead|switch to|use|implement|refactor|extract|add|create|update"
+    r"|focus on|prioritize|make sure|design|architecture|approach|keep|also|please|could you"
+    r"|can you|how about|what if|option)\b",
+    re.IGNORECASE,
 )
 
+_CORRECTIVE_INTERVENTION_TYPES: FrozenSet[str] = frozenset({
+    "ERROR_RECOVERY",
+    "DEFECT_CORRECTION",
+    "STALL_NUDGE",
+    "STEERING",
+})
 
-def classify_intervention(text: str, preceding_failed: bool) -> str:
-    """Classifies user intervention prompt into behavioral category."""
-    lower = text.lower().strip()
-    if lower.startswith("/boost") or "/boost " in lower:
+
+def classify_intervention_category(intervention_type: Optional[str]) -> str:
+    """Maps an intervention_type label into 'collaborative' or 'corrective'."""
+    if intervention_type and intervention_type.strip().upper() in _CORRECTIVE_INTERVENTION_TYPES:
+        return "corrective"
+    return "collaborative"
+
+
+def classify_intervention(
+    text: str,
+    preceding_failed: bool,
+    preceding_error: str = "",
+    last_tool_failed: Optional[bool] = None,
+) -> str:
+    """Classifies user intervention prompt into collaborative HITL or corrective behavioral category."""
+    stripped = text.strip()
+    lower = stripped.lower()
+    if _RE_BOOST_CMD.search(lower):
         return "BOOST_ORCHESTRATION"
-    if lower.startswith("/plan") or "/plan " in lower:
+    if _RE_PLAN_CMD.search(lower):
         return "PLAN_INITIATION"
-    if lower.startswith("/agent-builder") or "/agent-builder " in lower or "agent-builder" in lower:
+    if _RE_AGENT_BUILDER_CMD.search(lower):
         return "AGENT_BUILDER_INVOCATION"
+    if _RE_LIFECYCLE_CMD.search(lower):
+        return "LIFECYCLE_CMD"
+
+    err_lower = (preceding_error or "").lower()
+    if (
+        (preceding_failed and _RE_QUOTA_ERR.search(err_lower) and _RE_RETRY_CONTINUE.search(lower))
+        or (_RE_QUOTA_ERR.search(lower) and _RE_RETRY_CONTINUE.search(lower))
+    ):
+        return "QUOTA_RECOVERY"
+
+    effective_last_failed = preceding_failed if last_tool_failed is None else last_tool_failed
+    has_corrective_cue = bool(_RE_DEFECT_CORRECTION.search(lower) or _RE_STALL_NUDGE.search(lower))
+    if not has_corrective_cue:
+        if _RE_CONFIRMATION_STRONG.search(lower) and len(lower) <= 160:
+            return "CONFIRMATION"
+        if not effective_last_failed and (
+            _RE_CONFIRMATION_SHORT.match(lower)
+            or (_RE_CONFIRMATION_PHRASE.search(lower) and len(lower) <= 120)
+        ):
+            return "CONFIRMATION"
+
     if preceding_failed:
         return "ERROR_RECOVERY"
-    for label, keywords in _INTERVENTION_RULES:
-        if any(k in lower for k in keywords):
-            return label
+    if _RE_CREDENTIAL_PATTERNS.search(stripped):
+        return "CREDENTIALS"
+    if _RE_STALL_NUDGE.search(lower):
+        return "STALL_NUDGE"
+    if _RE_DEFECT_CORRECTION.search(lower):
+        return "DEFECT_CORRECTION"
+    if _RE_CONFIRMATION_SHORT.match(lower) or _RE_CONFIRMATION_PHRASE.search(lower):
+        return "CONFIRMATION"
+    if _RE_CONTINUATION.search(lower) and len(lower) <= 80:
+        return "CONTINUATION"
+    if _RE_COLLABORATIVE_STEER.search(lower):
+        return "COLLABORATIVE_STEER"
     return "OPERATOR_GUIDANCE"
 
 
@@ -174,39 +267,98 @@ def _infer_source_kind_rank(source_kind: Optional[str], transcript_path: Optiona
     return 0
 
 
-def _normalize_session_row_timestamps(row: Dict[str, Any]) -> Dict[str, Any]:
-    out = dict(row)
-    for k in ("start_time", "end_time", "remote_synced_at"):
-        if out.get(k) is not None:
-            out[k] = normalize_utc_iso(out[k])
-    return out
+def _apply_existing_session_merge(
+    cur: sqlite3.Cursor,
+    conn: sqlite3.Connection,
+    s_id: str,
+    s_row: Dict[str, Any],
+    commit: bool,
+) -> Tuple[bool, bool]:
+    """Checks existing session row; returns (early_exit, overwrite_lineage)."""
+    cur.execute(
+        "SELECT remote_synced_at, origin_developer, total_steps, source_kind, "
+        "transcript_path, file_size_bytes, end_time, tool_call_count, local_dirty, "
+        "parent_conversation_id "
+        "FROM sessions WHERE session_id = ?",
+        (s_id,),
+    )
+    existing = cur.fetchone()
+    if not existing:
+        return False, False
+
+    (
+        existing_synced_at, existing_origin, existing_steps, existing_sk,
+        existing_tp, existing_file_size, existing_end_time,
+        existing_tool_calls, existing_local_dirty, existing_parent,
+    ) = existing
+    existing_rank = _infer_source_kind_rank(existing_sk, existing_tp)
+    incoming_rank = _infer_source_kind_rank(s_row.get("source_kind"), s_row.get("transcript_path"))
+    if incoming_rank < existing_rank:
+        update_richer_existing_metadata(cur, conn, s_id, s_row, commit)
+        return True, False
+
+    raw_inc_parent = s_row.get("parent_conversation_id")
+    inc_parent = str(raw_inc_parent).strip() if raw_inc_parent is not None and str(raw_inc_parent).strip() else None
+    if inc_parent == s_id:
+        inc_parent = None
+    s_row["parent_conversation_id"] = inc_parent
+
+    parent_corrupted = is_corrupted_parent(cur, s_id, existing_parent)
+    overwrite_lineage = parent_corrupted or (inc_parent is not None and inc_parent != existing_parent)
+
+    inc_steps = s_row.get("total_steps")
+    inc_size = s_row.get("file_size_bytes")
+    inc_tool_calls = s_row.get("tool_call_count")
+    inc_end_time = s_row.get("end_time")
+    norm_existing_end = normalize_utc_iso(existing_end_time) if existing_end_time else None
+
+    lineage_mutated = overwrite_lineage and (existing_parent != inc_parent)
+    grew_or_mutated = (
+        lineage_mutated
+        or (inc_steps is not None and (existing_steps is None or inc_steps > existing_steps))
+        or (inc_size is not None and (existing_file_size is None or inc_size > existing_file_size))
+        or (inc_tool_calls is not None and (existing_tool_calls is None or inc_tool_calls > existing_tool_calls))
+        or (inc_end_time is not None and (norm_existing_end is None or inc_end_time > norm_existing_end))
+    )
+    if grew_or_mutated:
+        s_row["remote_synced_at"] = None
+        s_row["local_dirty"] = 1
+    elif existing_synced_at and not s_row.get("remote_synced_at"):
+        s_row["remote_synced_at"] = existing_synced_at
+        if existing_local_dirty is not None:
+            s_row["local_dirty"] = existing_local_dirty
+    elif existing_local_dirty is not None:
+        s_row["local_dirty"] = existing_local_dirty
+
+    if existing_origin and existing_origin != "local":
+        s_row["origin_developer"] = existing_origin
+    return False, overwrite_lineage
 
 
-def _normalize_child_rows(
-    step_rows: List[Dict[str, Any]],
-    tool_rows: List[Dict[str, Any]],
-    interv_rows: List[Dict[str, Any]],
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
-    norm_steps = []
-    for r in step_rows:
-        nr = dict(r)
-        if nr.get("created_at") is not None:
-            nr["created_at"] = normalize_utc_iso(nr["created_at"])
-        norm_steps.append(nr)
-    norm_tools = []
-    for r in tool_rows:
-        nr = dict(r)
-        for k in ("started_at", "completed_at"):
-            if nr.get(k) is not None:
-                nr[k] = normalize_utc_iso(nr[k])
-        norm_tools.append(nr)
-    norm_intervs = []
-    for r in interv_rows:
-        nr = dict(r)
-        if nr.get("created_at") is not None:
-            nr["created_at"] = normalize_utc_iso(nr["created_at"])
-        norm_intervs.append(nr)
-    return norm_steps, norm_tools, norm_intervs
+_SESSION_COLS = (
+    "session_id", "start_time", "end_time", "duration_seconds", "total_steps",
+    "model", "workspace_path", "transcript_path", "file_size_bytes", "has_errors",
+    "tool_call_count", "tool_error_count", "intervention_count",
+    "origin_developer", "remote_synced_at",
+    "origin_machine", "client_surface", "source_kind",
+    "model_slug", "model_display_name", "max_context_tokens",
+    "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
+    "total_thought_tokens", "peak_context_tokens", "server_seq", "local_dirty",
+    "parent_conversation_id", "is_subagent", "nesting_depth",
+)
+_SESSION_DEFAULTS = {
+    "has_errors": 0, "tool_call_count": 0, "tool_error_count": 0,
+    "intervention_count": 0, "origin_developer": "local", "local_dirty": 1,
+    "is_subagent": 0, "nesting_depth": 0,
+}
+_COALESCE_COLS = {
+    "origin_machine", "client_surface", "source_kind",
+    "model_slug", "model_display_name", "max_context_tokens",
+    "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
+    "total_thought_tokens", "peak_context_tokens", "server_seq",
+    "parent_conversation_id",
+}
+_MAX_INT_COLS = {"is_subagent", "nesting_depth"}
 
 
 def upsert_session_telemetry(
@@ -219,378 +371,57 @@ def upsert_session_telemetry(
 ) -> None:
     """Atomically upserts session, steps, tool_calls, and user_interventions via schema.py."""
     cur = conn.cursor()
-    s_row = _normalize_session_row_timestamps(session_row)
+    s_row = normalize_session_row_timestamps(session_row)
     s_id = s_row["session_id"]
 
-    # Ensure additive columns exist before reading/writing expanded schema
     cur.execute("PRAGMA table_info(sessions)")
     existing_cols = {r[1] for r in cur.fetchall()}
-    if "source_kind" not in existing_cols:
+    if not {"local_dirty", "parent_conversation_id", "is_subagent", "nesting_depth"}.issubset(existing_cols):
         ensure_sync_columns(conn)
 
-    cur.execute(
-        "SELECT remote_synced_at, origin_developer, total_steps, source_kind, transcript_path "
-        "FROM sessions WHERE session_id = ?",
-        (s_id,),
-    )
-    existing = cur.fetchone()
-    if existing:
-        existing_synced_at, existing_origin, existing_steps, existing_sk, existing_tp = existing
-        existing_rank = _infer_source_kind_rank(existing_sk, existing_tp)
-        incoming_rank = _infer_source_kind_rank(s_row.get("source_kind"), s_row.get("transcript_path"))
-        if incoming_rank < existing_rank:
-            # Preserve richer transcript source and child rows; enrich only missing/superior metadata.
-            inc_model = s_row.get("model")
-            if inc_model in (None, "", "Unknown", "Gemini 3.5/Flash/Pro (Default)"):
-                inc_model = None
-            cur.execute(
-                """
-                UPDATE sessions
-                SET origin_machine = COALESCE(origin_machine, ?),
-                    client_surface = COALESCE(client_surface, ?),
-                    model = CASE
-                        WHEN model IS NULL OR model IN ('', 'Unknown', 'Gemini 3.5/Flash/Pro (Default)')
-                        THEN COALESCE(?, model)
-                        ELSE model END,
-                    model_slug = COALESCE(model_slug, ?),
-                    model_display_name = COALESCE(model_display_name, ?),
-                    max_context_tokens = COALESCE(max_context_tokens, ?),
-                    total_input_tokens = CASE
-                        WHEN ? IS NOT NULL AND (total_input_tokens IS NULL OR ? > total_input_tokens)
-                        THEN ? ELSE total_input_tokens END,
-                    total_cache_read_tokens = CASE
-                        WHEN ? IS NOT NULL AND (total_cache_read_tokens IS NULL OR ? > total_cache_read_tokens)
-                        THEN ? ELSE total_cache_read_tokens END,
-                    total_output_tokens = CASE
-                        WHEN ? IS NOT NULL AND (total_output_tokens IS NULL OR ? > total_output_tokens)
-                        THEN ? ELSE total_output_tokens END,
-                    total_thought_tokens = CASE
-                        WHEN ? IS NOT NULL AND (total_thought_tokens IS NULL OR ? > total_thought_tokens)
-                        THEN ? ELSE total_thought_tokens END,
-                    peak_context_tokens = CASE
-                        WHEN ? IS NOT NULL AND (peak_context_tokens IS NULL OR ? > peak_context_tokens)
-                        THEN ? ELSE peak_context_tokens END
-                WHERE session_id = ?
-                """,
-                (
-                    s_row.get("origin_machine"),
-                    s_row.get("client_surface"),
-                    inc_model,
-                    s_row.get("model_slug"),
-                    s_row.get("model_display_name"),
-                    s_row.get("max_context_tokens"),
-                    s_row.get("total_input_tokens"), s_row.get("total_input_tokens"), s_row.get("total_input_tokens"),
-                    s_row.get("total_cache_read_tokens"), s_row.get("total_cache_read_tokens"), s_row.get("total_cache_read_tokens"),
-                    s_row.get("total_output_tokens"), s_row.get("total_output_tokens"), s_row.get("total_output_tokens"),
-                    s_row.get("total_thought_tokens"), s_row.get("total_thought_tokens"), s_row.get("total_thought_tokens"),
-                    s_row.get("peak_context_tokens"), s_row.get("peak_context_tokens"), s_row.get("peak_context_tokens"),
-                    s_id,
-                ),
-            )
-            if commit:
-                conn.commit()
-            return
-
-        if existing_steps is not None and (s_row.get("total_steps") or 0) > existing_steps:
-            s_row["remote_synced_at"] = None
-        elif existing_synced_at and not s_row.get("remote_synced_at"):
-            s_row["remote_synced_at"] = existing_synced_at
-        if existing_origin and existing_origin != "local":
-            s_row["origin_developer"] = existing_origin
+    early_exit, overwrite_lineage = _apply_existing_session_merge(cur, conn, s_id, s_row, commit)
+    if early_exit:
+        return
 
     for tbl in ("tool_calls", "user_interventions", "steps"):
         cur.execute(f"DELETE FROM {tbl} WHERE session_id = ?", (s_id,))
 
-    sess_cols = (
-        "session_id", "start_time", "end_time", "duration_seconds", "total_steps",
-        "model", "workspace_path", "transcript_path", "file_size_bytes", "has_errors",
-        "tool_call_count", "tool_error_count", "intervention_count",
-        "origin_developer", "remote_synced_at",
-        "origin_machine", "client_surface", "source_kind",
-        "model_slug", "model_display_name", "max_context_tokens",
-        "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
-        "total_thought_tokens", "peak_context_tokens", "server_seq",
-    )
-    sess_defaults = {
-        "has_errors": 0, "tool_call_count": 0, "tool_error_count": 0,
-        "intervention_count": 0, "origin_developer": "local",
-    }
-    sess_vals = tuple(s_row.get(c, sess_defaults.get(c)) for c in sess_cols)
-    coalesce_cols = {
-        "origin_machine", "client_surface", "source_kind",
-        "model_slug", "model_display_name", "max_context_tokens",
-        "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
-        "total_thought_tokens", "peak_context_tokens", "server_seq",
-    }
+    sess_vals = tuple(s_row.get(c, _SESSION_DEFAULTS.get(c)) for c in _SESSION_COLS)
     update_parts = []
-    for c in sess_cols[1:]:
+    for c in _SESSION_COLS[1:]:
         if c == "model":
             update_parts.append(
                 "model=CASE WHEN excluded.model IS NOT NULL AND excluded.model != 'Unknown' "
                 "THEN excluded.model ELSE COALESCE(sessions.model, excluded.model) END"
             )
-        elif c in coalesce_cols:
+        elif overwrite_lineage and c in ("parent_conversation_id", "is_subagent", "nesting_depth"):
+            update_parts.append(f"{c}=excluded.{c}")
+        elif c in _COALESCE_COLS:
             update_parts.append(f"{c}=COALESCE(excluded.{c}, sessions.{c})")
+        elif c in _MAX_INT_COLS:
+            update_parts.append(f"{c}=MAX(COALESCE(sessions.{c}, 0), COALESCE(excluded.{c}, 0))")
         else:
             update_parts.append(f"{c}=excluded.{c}")
-    updates = ", ".join(update_parts)
     cur.execute(
-        f"INSERT INTO sessions ({', '.join(sess_cols)}) VALUES ({', '.join(['?'] * len(sess_cols))}) "
-        f"ON CONFLICT(session_id) DO UPDATE SET {updates}",
+        f"INSERT INTO sessions ({', '.join(_SESSION_COLS)}) VALUES ({', '.join(['?'] * len(_SESSION_COLS))}) "
+        f"ON CONFLICT(session_id) DO UPDATE SET {', '.join(update_parts)}",
         sess_vals,
     )
 
-    norm_steps, norm_tools, norm_intervs = _normalize_child_rows(step_rows, tool_rows, interv_rows)
-    child_specs = (
-        (
-            "steps",
-            ("session_id", "step_index", "step_type", "source", "status", "created_at",
-             "content_length", "content_snippet", "has_thinking", "thinking_length", "tool_count"),
-            {},
-            norm_steps,
-        ),
-        (
-            "tool_calls",
-            ("session_id", "step_index", "result_step_index", "tool_name", "arguments_json",
-             "arguments_snippet", "target_path", "command_line", "started_at", "completed_at",
-             "duration_seconds", "status", "exit_code", "error_snippet", "is_loop_candidate",
-             "output_length_chars", "output_lines", "arguments_length_chars", "command_category", "is_truncated"),
-            {"is_loop_candidate": 0, "output_length_chars": 0, "output_lines": 0, "arguments_length_chars": 0, "is_truncated": 0},
-            norm_tools,
-        ),
-        (
-            "user_interventions",
-            ("session_id", "step_index", "created_at", "prompt_text", "prompt_length",
-             "preceding_tool_failed", "preceding_tool_name", "preceding_error_snippet", "intervention_type"),
-            {"prompt_length": 0, "preceding_tool_failed": 0, "preceding_tool_name": "", "preceding_error_snippet": ""},
-            norm_intervs,
-        ),
-    )
-    for tbl, cols, defaults, rows in child_specs:
-        if rows:
-            cur.executemany(
-                f"INSERT OR IGNORE INTO {tbl} ({', '.join(cols)}) VALUES ({', '.join(['?'] * len(cols))})",
-                [tuple(r.get(c, defaults.get(c)) for c in cols) for r in rows],
-            )
-
+    upsert_child_rows(cur, step_rows, tool_rows, interv_rows)
     if commit:
         conn.commit()
 
 
-_MODEL_ID_PATTERN = re.compile(
-    r"\b(gemini-4-(?:neon|hydrogen|argon|carbon|1m)(?:-[a-z0-9._-]+)?|"
-    r"gemini-pro-(?:orchestrator|coordinator)(?:-[a-z0-9._-]+)?|"
-    r"gemini-3\.8-flash(?:-[a-z0-9._-]+)?|"
-    r"gemini-[234](?:\.\d+)?-(?:pro|flash|ultra)(?:-[a-z0-9._-]+)?|"
-    r"claude-(?:sonnet|opus|haiku)-[0-9a-z._-]+|"
-    r"claude-[0-9._-]+-(?:sonnet|opus|haiku)(?:-[a-z0-9._-]+)?|"
-    r"gpt-oss-120b(?:-[a-z0-9._-]+)?|"
-    r"gpt-[45](?:\.\d+)?(?:-[a-z0-9._-]+)?)\b",
-    re.IGNORECASE,
-)
-
-_WORKSPACE_PATTERNS: Tuple[re.Pattern[str], ...] = (
-    re.compile(r"Active Workspaces:\s*\n\s*-\s*(/[^\n\r]+)"),
-    re.compile(r"Command Working Directory:\s*(/[^\n\r]+)"),
-    re.compile(r"(/(?:home|Users|root|workspace|var|opt|srv)(?:/[a-zA-Z0-9_.\-]+)*/Dev/[a-zA-Z0-9_.\-]+)"),
-)
-
-
-def _extract_step_model(step: Dict[str, Any]) -> Optional[str]:
-    """Extracts explicit model identifier from step fields or nested metadata (incl. Gemini 4 Neon/Hydrogen)."""
-    for key in ("model", "response_model", "responseModel", "model_id", "modelId"):
-        val = step.get(key)
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-    meta = step.get("metadata")
-    if isinstance(meta, dict):
-        for sub_key in ("modelUsage", "model_usage", "generatorMetadata", "generator_metadata"):
-            sub = meta.get(sub_key)
-            if isinstance(sub, dict):
-                for m_key in ("model", "responseModel", "response_model", "modelId"):
-                    val = sub.get(m_key)
-                    if isinstance(val, str) and val.strip():
-                        return val.strip()
-        for m_key in ("model", "responseModel", "response_model"):
-            val = meta.get(m_key)
-            if isinstance(val, str) and val.strip():
-                return val.strip()
-    return None
-
-
-def _extract_step_usage_and_model(
-    step: Dict[str, Any],
-) -> Tuple[Optional[str], Optional[str], int, int, int, int, int, int]:
-    """Extracts (model_slug, model_display_name, in_tok, cache_tok, out_tok, thought_tok, est_tok, max_ctx)."""
-    meta = step.get("metadata") if isinstance(step.get("metadata"), dict) else {}
-    usage = meta.get("modelUsage") or meta.get("model_usage") or {}
-    if not isinstance(usage, dict):
-        usage = {}
-    slug = step.get("model_slug") or step.get("modelSlug") or meta.get("modelSlug") or meta.get("model_slug") or usage.get("modelSlug")
-    disp = step.get("model_display_name") or step.get("modelDisplayName") or meta.get("modelDisplayName") or meta.get("model_display_name")
-    slug_s = slug.strip() if isinstance(slug, str) and slug.strip() else None
-    disp_s = disp.strip() if isinstance(disp, str) and disp.strip() else None
-
-    def _int(val: Any) -> int:
-        return int(val) if isinstance(val, (int, float)) and int(val) > 0 else 0
-
-    in_tok = _int(step.get("input_tokens") or step.get("inputTokens") or usage.get("inputTokens") or usage.get("input_tokens") or usage.get("promptTokenCount"))
-    cache_tok = _int(step.get("cache_read_tokens") or step.get("cacheReadTokens") or usage.get("cacheReadTokens") or usage.get("cache_read_tokens") or usage.get("cachedContentTokenCount"))
-    out_tok = _int(step.get("output_tokens") or step.get("outputTokens") or usage.get("outputTokens") or usage.get("output_tokens") or usage.get("candidatesTokenCount"))
-    thought_tok = _int(step.get("thought_tokens") or step.get("thoughtTokens") or usage.get("thoughtTokens") or usage.get("thought_tokens") or usage.get("thoughtsTokenCount"))
-    est_tok, max_ctx = extract_context_window_from_json(step)
-    return slug_s, disp_s, in_tok, cache_tok, out_tok, thought_tok, est_tok, max_ctx
-
-
-_RE_MODEL_SELECTION = re.compile(r"Model Selection` from .*? to ([^\n\r`]+)")
-_RE_CLEAN_PROMPT = re.compile(
-    r"<USER_REQUEST>|\</USER_REQUEST\>|<ADDITIONAL_METADATA>[\s\S]*?</ADDITIONAL_METADATA>"
-)
-_RE_CREATED_AT = re.compile(r"Created At:\s*([^\n\r]+)")
-_RE_COMPLETED_AT = re.compile(r"Completed At:\s*([^\n\r]+)")
-_RE_EXIT_CODE = re.compile(r"(?:failed with exit code:|exited with code)\s*(\d+)", re.IGNORECASE)
-_PATH_ARG_KEYS = ("Path", "TargetFile", "AbsolutePath", "FilePath", "Target", "SearchPath", "DirectoryPath")
-
-
-def _project_transcript_step(s: Dict[str, Any]) -> Dict[str, Any]:
-    """Projects a raw JSONL transcript step to bounded fields, discarding multi-MB blobs."""
-    raw_idx = s.get("step_index")
-    has_int_idx = isinstance(raw_idx, int)
-    raw_step_index = raw_idx if "step_index" in s else 0
-    s_type, source, status = s.get("type", "UNKNOWN"), s.get("source", "UNKNOWN"), s.get("status", "DONE")
-    created_at_iso = normalize_utc_iso(s.get("created_at"))
-
-    raw_content = s.get("content", "")
-    content_str = str(raw_content)
-    content_length = len(content_str)
-    content_snippet = content_str[:200] if raw_content else None
-
-    s_model = _extract_step_model(s)
-    s_content_model: Optional[str] = None
-    if not s_model and s_type in ("SYSTEM_MESSAGE", "USER_INPUT", "PLANNER_RESPONSE"):
-        if "Model Selection" in content_str:
-            m_sel = _RE_MODEL_SELECTION.search(content_str)
-            if m_sel:
-                s_content_model = m_sel.group(1).strip().rstrip(".")
-        if s_content_model is None:
-            m_id = _MODEL_ID_PATTERN.search(content_str)
-            if m_id:
-                s_content_model = m_id.group(1).strip()
-
-    s_workspace: Optional[str] = None
-    if content_str:
-        for ws_pat in _WORKSPACE_PATTERNS:
-            m_ws = ws_pat.search(content_str)
-            if m_ws:
-                s_workspace = m_ws.group(1).strip()
-                break
-
-    clean_prompt: Optional[str] = None
-    if raw_idx != 0 and (s_type == "USER_INPUT" or source == "USER_EXPLICIT"):
-        clean_prompt = _RE_CLEAN_PROMPT.sub("", content_str).strip() or None
-
-    raw_tools = s.get("tool_calls", [])
-    tool_count = len(raw_tools) if isinstance(raw_tools, list) else 0
-    projected_tools: Optional[List[Tuple[Any, ...]]] = None
-    if raw_tools and isinstance(raw_tools, list):
-        projected_tools = []
-        for tc in raw_tools:
-            if not isinstance(tc, dict):
-                continue
-            t_name = tc.get("name", "unknown")
-            t_args = tc.get("modified_args") or tc.get("modifiedArgs") or tc.get("args", {})
-            if isinstance(t_args, str):
-                try:
-                    parsed_args = json.loads(t_args)
-                    if isinstance(parsed_args, dict):
-                        t_args = parsed_args
-                except (json.JSONDecodeError, ValueError):
-                    pass
-            is_dict_args = isinstance(t_args, dict)
-            target_path = next((t_args.get(k) for k in _PATH_ARG_KEYS if t_args.get(k)), None) if is_dict_args else None
-            cmd_line = t_args.get("CommandLine") if is_dict_args else None
-            args_json = json.dumps(t_args) if is_dict_args else str(t_args)
-            projected_tools.append((t_name, target_path, cmd_line, str(target_path or cmd_line or t_args), args_json, str(t_args)[:250]))
-
-    res_meta: Optional[Tuple[Any, ...]] = None
-    if has_int_idx:
-        step_err = s.get("error")
-        step_err_bool, step_err_800 = bool(step_err), (str(step_err)[:800] if step_err else "")
-        res_started_at = res_completed_at = res_duration = res_exit_code = None
-        res_has_exec_err = res_has_trunc_tag = False
-        res_output_lines, res_err_preview = 0, ""
-        if content_str:
-            res_output_lines = content_str.count("\n") + 1
-            m_created, m_completed = _RE_CREATED_AT.search(content_str), _RE_COMPLETED_AT.search(content_str)
-            if m_created and m_completed:
-                res_started_at = normalize_utc_iso(m_created.group(1).strip())
-                res_completed_at = normalize_utc_iso(m_completed.group(1).strip())
-                res_duration = calculate_duration(res_started_at, res_completed_at)
-            m_exit = _RE_EXIT_CODE.search(content_str)
-            if m_exit:
-                res_exit_code = int(m_exit.group(1))
-            res_has_exec_err = "Encountered error in tool execution:" in content_str
-            res_has_trunc_tag = "<truncated" in content_str
-            if (res_exit_code is not None and res_exit_code != 0) or (
-                res_exit_code is None and (step_err_bool or res_has_exec_err or status == "ERROR")
-            ):
-                res_err_preview = content_str[:800]
-        trunc_fields = s.get("truncated_fields")
-        res_meta = (
-            status, content_length, res_output_lines, res_started_at, res_completed_at, res_duration,
-            res_exit_code, step_err_bool, step_err_800, res_has_exec_err, res_has_trunc_tag,
-            bool(trunc_fields and "content" in trunc_fields), res_err_preview,
-        )
-
-    is_cp_step = (
-        s_type in ("CHECKPOINT", "CORTEX_STEP_TYPE_CHECKPOINT")
-        or isinstance(s.get("checkpoint"), dict)
-        or is_transcript_checkpoint_step(s)
-    )
-    return {
-        "int_idx": raw_idx if has_int_idx else None, "raw_step_index": raw_step_index,
-        "sort_key": raw_idx if has_int_idx else 0, "type": s_type, "source": source,
-        "status": status, "created_at_iso": created_at_iso, "content_length": content_length,
-        "content_snippet": content_snippet, "has_thinking": 1 if s.get("thinking") else 0,
-        "thinking_length": len(str(s.get("thinking", ""))), "tool_count": tool_count,
-        "usage": _extract_step_usage_and_model(s), "is_cp_step": is_cp_step,
-        "s_model": s_model, "s_content_model": s_content_model, "s_workspace": s_workspace,
-        "clean_prompt": clean_prompt, "tools": projected_tools, "res_meta": res_meta,
-    }
-
-
-def extract_session(
-    transcript_path: Path,
-) -> Optional[Tuple[Dict[str, Any], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]]:
-    """Extracts session, steps, tool calls, and user interventions from transcript JSONL."""
-    session_id = transcript_path.parts[-4] if len(transcript_path.parts) >= 4 else transcript_path.parent.name
-    try:
-        raw_size = transcript_path.stat().st_size
-    except OSError:
-        return None
-
-    steps: List[Dict[str, Any]] = []
-    try:
-        with open(transcript_path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if line.strip():
-                    try:
-                        obj = json.loads(line)
-                        if isinstance(obj, dict):
-                            steps.append(_project_transcript_step(obj))
-                    except (json.JSONDecodeError, ValueError):
-                        continue
-    except (FileNotFoundError, OSError):
-        return None
-
-    if not steps:
-        return None
-
-    steps.sort(key=lambda s: s["sort_key"])
-    start_time = steps[0]["created_at_iso"]
-    end_time = steps[-1]["created_at_iso"]
-    duration_s = calculate_duration(start_time, end_time)
-
+def _collect_steps_telemetry(
+    session_id: str,
+    steps: List[Dict[str, Any]],
+) -> Tuple[
+    str, Optional[str], Optional[str],
+    int, int, int, int, int, int, int,
+    str, List[Dict[str, Any]], List[Dict[str, Any]], bool, int,
+]:
+    """Iterates projected steps to accumulate model, token, tool_call, and intervention records."""
     model_detected = "Unknown"
     model_slug: Optional[str] = None
     model_display_name: Optional[str] = None
@@ -598,14 +429,17 @@ def extract_session(
     workspace_detected = ""
     tool_calls_extracted: List[Dict[str, Any]] = []
     interventions_extracted: List[Dict[str, Any]] = []
+    seen_intervention_steps: set[int] = set()
     has_errors, tool_error_count = False, 0
     res_by_idx = {
         s["int_idx"]: s["res_meta"]
         for s in steps
         if s["int_idx"] is not None and s["res_meta"] is not None
     }
-    recent_tool_failed, recent_tool_name, recent_error_snippet = False, "", ""
+    turn_tool_failed, turn_failed_tool_name, turn_failed_error_snippet = False, "", ""
+    last_tool_failed = False
     last_tool_sig, repeated_tool_count = None, 0
+    fail_tracker: Dict[Tuple[Any, Any], int] = {}
 
     for i, s in enumerate(steps):
         raw_idx = s["int_idx"]
@@ -613,10 +447,8 @@ def extract_session(
         s_type, source = s["type"], s["source"]
 
         s_slug, s_disp, s_in, s_cache, s_out, s_thought, s_est, s_mct = s["usage"]
-        if s_slug:
-            model_slug = s_slug
-        if s_disp:
-            model_display_name = s_disp
+        model_slug = s_slug or model_slug
+        model_display_name = s_disp or model_display_name
         step_in_tot += s_in
         step_cache_tot += s_cache
         step_out_tot += s_out
@@ -636,110 +468,89 @@ def extract_session(
         if not workspace_detected and s["s_workspace"]:
             workspace_detected = s["s_workspace"]
 
-        if s_idx > 0 and (s_type == "USER_INPUT" or source == "USER_EXPLICIT") and s["clean_prompt"]:
+        if s_idx > 0 and (s_type == "USER_INPUT" or source == "USER_EXPLICIT"):
             clean_prompt = s["clean_prompt"]
-            interventions_extracted.append({
-                "session_id": session_id, "step_index": s_idx,
-                "created_at": s["created_at_iso"],
-                "prompt_text": clean_prompt, "prompt_length": len(clean_prompt),
-                "preceding_tool_failed": 1 if recent_tool_failed else 0,
-                "preceding_tool_name": recent_tool_name,
-                "preceding_error_snippet": recent_error_snippet[:500],
-                "intervention_type": classify_intervention(clean_prompt, recent_tool_failed),
-            })
-
-        proj_tools = s["tools"]
-        if proj_tools:
-            for tool_offset, (t_name, target_path, cmd_line, sig_val, args_json, args_snippet) in enumerate(proj_tools):
-                tool_sig = (t_name, sig_val)
-                is_loop = 0
-                if tool_sig == last_tool_sig:
-                    repeated_tool_count += 1
-                    is_loop = 1 if repeated_tool_count >= 2 else 0
-                else:
-                    last_tool_sig, repeated_tool_count = tool_sig, 1
-
-                res_idx = (s_idx + 1 + tool_offset) if isinstance(s_idx, int) else None
-                res_meta = res_by_idx.get(res_idx) if res_idx is not None else None
-                t_status, exit_code, err_snippet = "SUCCESS", 0, ""
-                started_at = completed_at = tool_duration = None
-                res_content_len = res_output_lines = is_trunc = 0
-
-                if res_meta is not None:
-                    (
-                        res_status, res_content_len, res_output_lines,
-                        res_started_at, res_completed_at, res_duration,
-                        res_exit_code, step_err_bool, step_err_800,
-                        res_has_exec_err, res_has_trunc_tag, res_trunc_field, res_err_preview,
-                    ) = res_meta
-                    if res_content_len > 0:
-                        started_at, completed_at, tool_duration = res_started_at, res_completed_at, res_duration
-                        if res_exit_code is not None:
-                            exit_code = res_exit_code
-                            if exit_code != 0:
-                                t_status, has_errors = "FAILED", True
-                                tool_error_count += 1
-                                err_snippet = res_err_preview
-                        elif step_err_bool or res_has_exec_err or res_status == "ERROR":
-                            t_status = "ERROR"
-                            exit_code = -1
-                            has_errors = True
-                            tool_error_count += 1
-                            err_snippet = step_err_800 if step_err_bool else res_err_preview
-                        is_trunc = 1 if (res_has_trunc_tag or res_trunc_field) else 0
-                    else:
-                        res_output_lines = 0
-                        if step_err_bool or res_status == "ERROR":
-                            t_status = "ERROR"
-                            exit_code = -1
-                            has_errors = True
-                            tool_error_count += 1
-                            err_snippet = step_err_800 if step_err_bool else "ERROR"
-
-                if t_status in ("FAILED", "ERROR"):
-                    recent_tool_failed, recent_tool_name, recent_error_snippet = True, t_name, err_snippet
-                else:
-                    recent_tool_failed, recent_tool_name, recent_error_snippet = False, "", ""
-
-                tool_calls_extracted.append({
-                    "session_id": session_id, "step_index": s_idx, "result_step_index": res_idx if res_meta is not None else None,
-                    "tool_name": t_name, "arguments_json": args_json, "arguments_snippet": args_snippet,
-                    "target_path": str(target_path) if target_path else None,
-                    "command_line": str(cmd_line) if cmd_line else None,
-                    "started_at": started_at, "completed_at": completed_at, "duration_seconds": tool_duration,
-                    "status": t_status, "exit_code": exit_code, "error_snippet": err_snippet,
-                    "is_loop_candidate": is_loop, "output_length_chars": res_content_len,
-                    "output_lines": res_output_lines,
-                    "arguments_length_chars": len(args_json),
-                    "command_category": classify_command(cmd_line) if cmd_line else None, "is_truncated": is_trunc,
+            if clean_prompt and s_idx not in seen_intervention_steps:
+                seen_intervention_steps.add(s_idx)
+                interventions_extracted.append({
+                    "session_id": session_id, "step_index": s_idx,
+                    "created_at": s["created_at_iso"],
+                    "prompt_text": clean_prompt, "prompt_length": len(clean_prompt),
+                    "preceding_tool_failed": 1 if turn_tool_failed else 0,
+                    "preceding_tool_name": turn_failed_tool_name,
+                    "preceding_error_snippet": turn_failed_error_snippet[:500],
+                    "intervention_type": classify_intervention(
+                        clean_prompt,
+                        turn_tool_failed,
+                        preceding_error=turn_failed_error_snippet,
+                        last_tool_failed=last_tool_failed,
+                    ),
                 })
+            turn_tool_failed, turn_failed_tool_name, turn_failed_error_snippet = False, "", ""
+            last_tool_failed = False
+
+        for tool_offset, tool_tuple in enumerate(s["tools"] or ()):
+            row, last_tool_sig, repeated_tool_count, had_err, step_tool_failed, step_tool_name, step_err_snippet = (
+                extract_tool_call_from_step(
+                    session_id, s_idx, tool_offset, tool_tuple, res_by_idx,
+                    last_tool_sig, repeated_tool_count, classify_command,
+                    fail_tracker=fail_tracker,
+                )
+            )
+            last_tool_failed = step_tool_failed
+            if step_tool_failed:
+                turn_tool_failed = True
+                turn_failed_tool_name = step_tool_name
+                turn_failed_error_snippet = step_err_snippet
+            if had_err:
+                has_errors = True
+                tool_error_count += 1
+            tool_calls_extracted.append(row)
+
+    return (
+        model_detected, model_slug, model_display_name,
+        step_in_tot, step_cache_tot, step_out_tot, step_thought_tot,
+        step_max_ctx, step_peak_ctx, cp_peak_ctx,
+        workspace_detected, tool_calls_extracted, interventions_extracted,
+        has_errors, tool_error_count,
+    )
+
+
+def extract_session(
+    transcript_path: Path,
+) -> Optional[Tuple[Dict[str, Any], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]]:
+    """Extracts session, steps, tool calls, and user interventions from transcript JSONL."""
+    session_id = transcript_path.parts[-4] if len(transcript_path.parts) >= 4 else transcript_path.parent.name
+    try:
+        raw_size = transcript_path.stat().st_size
+    except OSError:
+        return None
+
+    steps = read_projected_steps(transcript_path)
+    if not steps:
+        return None
+
+    start_time = steps[0]["created_at_iso"]
+    end_time = steps[-1]["created_at_iso"]
+    duration_s = calculate_duration(start_time, end_time)
+
+    (
+        model_detected, model_slug, model_display_name,
+        step_in_tot, step_cache_tot, step_out_tot, step_thought_tot,
+        step_max_ctx, step_peak_ctx, cp_peak_ctx,
+        workspace_detected, tool_calls_extracted, interventions_extracted,
+        has_errors, tool_error_count,
+    ) = _collect_steps_telemetry(session_id, steps)
 
     gen_meta = read_sibling_gen_metadata(find_sibling_conversation_db(transcript_path, session_id))
-    model_slug = model_slug or gen_meta.get("model_slug")
-    model_display_name = model_display_name or gen_meta.get("model_display_name")
-    if model_detected == "Unknown":
-        model_detected = model_slug or model_display_name or "Unknown"
-
-    norm_model = normalize_model(model_detected, model_slug=model_slug, model_display_name=model_display_name)
-    if not model_slug and norm_model.attribution_status == "attributed":
-        if " " not in model_detected and "(" not in model_detected:
-            model_slug = model_detected
-        else:
-            model_slug = norm_model.canonical_model
-    if not model_display_name and model_detected != "Unknown" and (" " in model_detected or "(" in model_detected):
-        model_display_name = model_detected
-
-    resolved_max_ctx = step_max_ctx or gen_meta.get("max_context_tokens") or norm_model.context_window_tokens
-    total_in = max(step_in_tot, gen_meta.get("total_input_tokens") or 0) or None
-    total_cache = max(step_cache_tot, gen_meta.get("total_cache_read_tokens") or 0) or None
-    total_out = max(step_out_tot, gen_meta.get("total_output_tokens") or 0) or None
-    total_thought = max(step_thought_tot, gen_meta.get("total_thought_tokens") or 0) or None
-    effective_step_peak = (
-        step_peak_ctx
-        if step_peak_ctx > 0
-        else (min(resolved_max_ctx, cp_peak_ctx) if resolved_max_ctx > 0 else cp_peak_ctx)
+    (
+        model_detected, model_slug, model_display_name, resolved_max_ctx,
+        total_in, total_cache, total_out, total_thought, peak_ctx,
+    ) = resolve_session_model_and_tokens(
+        model_detected, model_slug, model_display_name, gen_meta,
+        step_in_tot, step_cache_tot, step_out_tot, step_thought_tot,
+        step_max_ctx, step_peak_ctx, cp_peak_ctx,
     )
-    peak_ctx = max(effective_step_peak, gen_meta.get("peak_context_tokens") or 0) or None
 
     step_rows = [
         {
@@ -753,6 +564,17 @@ def extract_session(
         }
         for s in steps
     ]
+
+    if (
+        len(transcript_path.parts) >= 4
+        and transcript_path.parent.name == "logs"
+        and transcript_path.parent.parent.name == ".system_generated"
+    ):
+        derived_brain_dir = transcript_path.parents[3]
+    else:
+        derived_brain_dir = transcript_path.parent.parent
+    parent_cid, _agent_name, depth = read_conversation_lineage(session_id, brain_dir=derived_brain_dir)
+    is_subagent = 1 if (parent_cid or depth > 0) else 0
 
     source_kind = "transcript_full" if transcript_path.name == "transcript_full.jsonl" else "transcript"
     session_row = {
@@ -773,12 +595,16 @@ def extract_session(
         "total_output_tokens": total_out,
         "total_thought_tokens": total_thought,
         "peak_context_tokens": peak_ctx,
+        "local_dirty": 1,
+        "parent_conversation_id": parent_cid,
+        "is_subagent": is_subagent,
+        "nesting_depth": depth,
     }
     return session_row, step_rows, tool_calls_extracted, interventions_extracted
 
 
 __all__ = [
     "SCHEMA_SQL", "calculate_duration", "classify_command", "classify_intervention",
-    "ensure_sync_columns", "ensure_telemetry_schema", "ensure_volume_columns",
-    "extract_session", "parse_iso_ts", "upsert_session_telemetry",
+    "classify_intervention_category", "ensure_sync_columns", "ensure_telemetry_schema",
+    "ensure_volume_columns", "extract_session", "parse_iso_ts", "upsert_session_telemetry",
 ]

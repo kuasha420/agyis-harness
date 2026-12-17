@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
+  <title>35-Hour Next.js + Prisma Production Rescue | Field Notes | Agyis Harness 2.0.0</title>
+  <meta name="description" content="How Agyis rehabilitated a 5-month, 97-commit vibecoded Next.js and Prisma platform from 0 tests to 43.0% test-to-code ratio, 284 Vitest, 91 Playwright checks, and 0 critical CVEs in 35 hours.">
+  <meta property="og:title" content="35-Hour Next.js + Prisma Production Rescue">
+  <meta property="og:description" content="From 0 tests to 284 Vitest + 91 Playwright checks, 17 pre-commit bug catches, and 100/100 AFF across 34 atomic commits in 35 hours.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/nextjs-production-rescue/">
+  <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="35-Hour Next.js + Prisma Production Rescue">
+  <meta name="twitter:description" content="35 hours to rehabilitate a 5-month vibecoded Next.js + Prisma app to 43.0% test coverage and staging-verified parity.">
+  <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta name="theme-color" content="#f2f5fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#070c17" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../../favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+  <link rel="manifest" href="../../site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css?v=2.0.0">
+  <script type="module" src="../../app.js?v=2.0.0"></script>
+  <script type="module" src="../blog.js?v=2.0.0"></script>
+</head>
+<body id="top" data-route="blog" data-data-root="../../data">
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div class="article-progress" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <nav id="site-nav" class="container nav-inner" aria-label="Primary">
+      <a href="../../" class="brand-link">
+        <img src="../../assets/logo.svg" alt="" width="30" height="30">
+        <span class="brand-name">Agyis</span>
+      </a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
+      <ul id="site-nav-links" class="nav-links">
+        <li><a href="../../" class="nav-link">Home</a></li>
+        <li><a href="../../telemetry/" class="nav-link">Proof</a></li>
+        <li><a href="../../cognitive/" class="nav-link">Pilot's Seat</a></li>
+        <li><a href="../../hud-re/" class="nav-link">HUD &amp; RE</a></li>
+        <li><a href="../" class="nav-link is-active" aria-current="page">Field Notes</a></li>
+        <li><a href="../../brand/" class="nav-link">Brand</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      </ul>
+      <div class="nav-actions">
+        <button type="button" class="theme-toggle" id="theme-toggle">
+          <span class="theme-toggle-opt theme-toggle-opt--to-light">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <span class="sr-only">Switch to light theme</span>
+          </span>
+          <span class="theme-toggle-opt theme-toggle-opt--to-dark">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span class="sr-only">Switch to dark theme</span>
+          </span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="article-hero" aria-labelledby="main-content">
+      <div class="container">
+        <div class="article-cover-stage">
+          <div class="article-cover-bg" aria-hidden="true">
+            <img src="../../assets/art/art-rescue-aligned.webp" alt="Aligned teal and cobalt glass channels representing a stabilized Next.js and Prisma architecture" width="1344" height="756" fetchpriority="high">
+          </div>
+          <div class="article-cover-scrim" aria-hidden="true"></div>
+          <div class="article-cover-inner">
+            <a href="../" class="article-back-link">Back to Field Notes</a>
+            <div class="blog-meta">
+              <span class="blog-tag">Rehabilitation</span>
+              <span>5 min read</span>
+              <span>By Arafat Zahan (@kuasha420)</span>
+            </div>
+            <h1 id="main-content" tabindex="-1">35-Hour Next.js + Prisma Production Rescue</h1>
+            <p class="story-lead">An anonymized post-mortem on turning a 5-month-old, 97-commit vibecoded e-commerce codebase with zero tests into a staging-verified release candidate in 35 hours.</p>
+            <div class="article-stat-strip" aria-label="Headline rescue metrics">
+              <div class="metric-cell">
+                <span class="metric-figure tabular-num">43.0%</span>
+                <span class="metric-label">Test-to-code ratio</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-figure tabular-num">375</span>
+                <span class="metric-label">Vitest + E2E checks</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-figure tabular-num">17</span>
+                <span class="metric-label">Pre-commit catches</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-figure tabular-num">35h</span>
+                <span class="metric-label">34 atomic commits</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="cog-band" aria-label="Article body">
+      <div class="container article-layout">
+        <aside class="article-toc" aria-label="Table of contents">
+          <h2>Contents</h2>
+          <ul>
+            <li><a href="#vibecoded-baseline">Five months of debt</a></li>
+            <li><a href="#payment-catches">Seventeen catches before commit</a></li>
+            <li><a href="#anti-greenwash">Gates that say no</a></li>
+            <li><a href="#human-steering">Steering without babysitting</a></li>
+            <li><a href="#visual-staging">Visual and WCAG audit</a></li>
+            <li><a href="#takeaways">Takeaways for any repo</a></li>
+          </ul>
+        </aside>
+
+        <article class="article-body">
+          <h2 id="vibecoded-baseline">Five months of unguarded shipping</h2>
+          <p>When we ran our first scan on this anonymized Next.js and Prisma e-commerce codebase, 136 days and 97 commits of fast AI-assisted iteration had shipped 20,529 lines across 93 source files with zero unit tests, zero end-to-end checks, zero ESLint gates, and zero Zod request validation.</p>
+          <p>Outdated packages carried high and critical vulnerabilities, 41 stale deployments sat idle, a pre-launch repository had been left public, and core flows suffered from broken domain compatibility logic and inventory corruption.</p>
+
+          <div class="article-compare-grid" aria-label="Without Agyis vs With Agyis comparison">
+            <div class="crew-duo-card">
+              <h3>Without Agyis (97 commits)</h3>
+              <p>0 unit tests, 0 E2E checks, high/critical CVEs, unvalidated API routes, and 20,529 LOC of unguarded checkout and inventory mutations.</p>
+            </div>
+            <div class="crew-duo-card">
+              <h3>With Agyis (+34 commits, 35h 05m)</h3>
+              <p>284 Vitest tests in 2.77s, 91 Playwright checks, Zod validation on all 45 API routes, 0 high/critical prod CVEs, 0 secrets in 127 commits, and 100.0/100 AFF.</p>
+            </div>
+          </div>
+
+          <h2 id="payment-catches">Seventeen catches that unit tests missed</h2>
+          <p>Over 35 hours and 5 minutes, Agyis dispatched 158 subagents at a 1.87x verification-to-build ratio (71 verification gates against 38 builds). Independent reviewers rejected 17 diffs before commit, even after Vitest and TypeScript passed cleanly.</p>
+          <p>In payment hardening alone, reviewers blocked six critical and high flaws before any line touched main: a gateway signature verification bug, an unauthenticated callback order cancellation path, a concurrent paid-state replay race, missing currency and cross-order bindings, an unsigned callback handler, and duplicate checkout orders consuming cash-on-delivery verification codes outside a transaction.</p>
+          <p>Earlier auth waves also caught shadowed TOTP rate-limit buckets hidden behind a tautological test assertion plus an integer overflow on pagination queries, despite 185 out of 185 Vitest cases reporting green.</p>
+
+          <figure class="article-hero-media">
+            <img src="../../assets/art/art-rescue-chaos.webp" alt="Tangled amber paths representing unvalidated checkout and inventory mutations before rehabilitation" width="1344" height="756" loading="lazy">
+          </figure>
+
+          <blockquote class="article-quote">
+            <p>Across 35 hours and 166 conversations totaling 13,541 agent steps, the human operator needed only 36 turns, averaging 376 to 393 steps per turn with 72% fewer interventions than the corpus baseline.</p>
+          </blockquote>
+
+          <h2 id="anti-greenwash">Deterministic gates that physically say no</h2>
+          <p>Behavioral hooks enforced discipline when tests looked deceptively green. Across 22 sessions, stop hooks blocked 41 completion attempts, including AST anti-synthetic rejections that flagged zero-state greenwashed tests and forced real behavioral assertions.</p>
+          <p>Staged mutation testing caught weak coverage too, halting one release phase at 13 of 20 mutants killed until the builder closed every gap to 20 of 20. By the end of the 34-commit campaign, test code stood at 16,886 lines alongside 39,228 lines of application and schema code, a 43.0% test-to-production ratio.</p>
+
+          <h2 id="human-steering">Steering product, never babysitting crashes</h2>
+          <p>Of 36 total human turns across the 35-hour marathon, only a single turn corrected an agent mistake. The remaining 35 turns directed security privatization, brand design taste, real regional client feedback (a 64-district delivery selector and accounting views) while returning from a walk under <code>/goal</code>, and credential-safe manual browser login.</p>
+          <p>Tool error rate held at 2.64% across synced telemetry, cache hit rate reached 93.25% across 428.01M prompt and cache tokens, four <code>/crosstalk</code> handoffs leaked zero secrets, 53.49 ms checkpoints persisted across HTTP-404 crash recovery and a 3-hour-20-minute pause, and friction during the build surfaced two upstream <code>agyis-harness v2.0.0</code> fixes.</p>
+
+          <h2 id="visual-staging">Separate-eye visual and accessibility proof</h2>
+          <p>Before declaring a staging-verified deployment candidate, an independent browser agent audited 41 live staging screenshots alongside 68 WCAG 2.1 AA axe accessibility checks across 17 routes and 13 visual baselines, catching mobile clipping, theme-transition desync, and crawl exposure before release.</p>
+          <p>Crucially, every design change followed the same discipline as backend security: separate reviewers inspected desktop and 390px mobile viewports in both light and dark polarity, verified keyboard focus order, and confirmed zero console errors before sign-off. Paired with Docker secret scanning across all 127 commits and zero-warning TypeScript and ESLint passes, the codebase graduated from fragile prototype to repeatable engineering pipeline.</p>
+
+          <h2 id="takeaways">What any solo or team repo can copy</h2>
+          <p>You do not need a rewrite to rescue an overgrown codebase. Start with one pinned verification command, lock schema validation around API boundaries, keep author and reviewer separate, and measure every release candidate with real browser checks before shipping.</p>
+
+          <div class="article-crosslinks" aria-label="Related links">
+            <a class="article-crosslink-card" href="../../telemetry/#rehab-proof">
+              <strong>Inspect Telemetry Ledger</strong>
+              <span>Compare the 35h Production Rescue side-by-side with the v2 self-rehab in Proof.</span>
+            </a>
+            <a class="article-crosslink-card" href="../../cognitive/#router">
+              <strong>Explore 12 Canonical Routes</strong>
+              <span>See how Cockpit Director separates planning, building, review, and Gate 2 audits.</span>
+            </a>
+            <a class="article-crosslink-card" href="../self-rehab-v1-to-v2/">
+              <strong>Previous Case Study: v1 to v2 Self-Rehab</strong>
+              <span>Read how Agyis burned down 86 god-functions in its own codebase in 7.5 days.</span>
+            </a>
+            <a class="article-crosslink-card" href="../">
+              <strong>All Field Notes</strong>
+              <span>Return to the full library of v2.0.0 releases and engineering notes.</span>
+            </a>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a href="../../" class="brand-link">
+          <img src="../../assets/logo.svg" alt="" width="24" height="24">
+          <span class="brand-name">Agyis</span>
+        </a>
+        <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
+        <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+        <div class="footer-pills" aria-label="Platform and stewardship links">
+          <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        </div>
+      </div>
+      <nav aria-label="Footer">
+        <div class="footer-columns">
+          <div class="footer-col">
+            <h3>Navigate</h3>
+            <ul class="footer-col-list">
+              <li><a href="../../">Home</a></li>
+              <li><a href="../../telemetry/">Proof</a></li>
+              <li><a href="../../cognitive/">Pilot's Seat</a></li>
+              <li><a href="../../hud-re/">HUD &amp; RE</a></li>
+              <li><a href="../" aria-current="page">Field Notes</a></li>
+              <li><a href="../../brand/">Brand</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Ecosystem</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6m-4-3 2 3-2 3"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 7-3 5h4l-3 5"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M10.7 7.1 7.3 15.9M13.3 7.1l3.4 8.8M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 4v4.5M12 15.5V20M4 12h4.5M15.5 12H20"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Resources</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="../self-rehab-v1-to-v2/">Case Studies</a></li>
+              <li><a href="../project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+            </ul>
+          </div>
+        </div>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

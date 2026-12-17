@@ -70,3 +70,10 @@ Detailed flow diagram and stage gate contracts for [SKILL.md](../SKILL.md).
 - **Anti-Bypass Formula**: $\text{Auditor FAIL} \longrightarrow \text{Builder (Remedy)} \longrightarrow \mathbf{Reviewer\ (The\ Hammer\ Re\text{-}Review)} \longrightarrow \mathbf{Custodian\ (Commit\ Gate)} \longrightarrow \text{Auditor (QA)}$
 - **Custodian Rejection Formula**: $\text{Custodian REJECT} \longrightarrow \mathbf{Builder\ (Remediation)} \longrightarrow \mathbf{Reviewer\ (The\ Hammer\ Re\text{-}Review)} \longrightarrow \mathbf{Custodian\ (Re\text{-}Audit)}$
 - Under no circumstances may an Executioner remedy or architectural remediation bypass Hammer review or Stage 4 Custodian commit sealing before Stage 5 Auditor verification.
+
+## 3. Cache-TTL Delta Re-Review & Pre-Orchestration Slimming (`#171`)
+
+- **Warm Reuse (`< 4 min` idle)**: Reuse an active `[AGYIS-ROLE: reviewer]` via `send_message` when idle `< 240s` (or recovering from a mid-sweep interruption) to retain cached KV state (`93.7%–99.1%` hit rate).
+- **Fresh Delta-Only Re-Review (`> 150k` ctx & `>= 4–5 min` idle)**: Once idle crosses the `240s–300s` KV cache TTL cliff and prior reviewer context exceeds `150k`, spawn a fresh `[AGYIS-ROLE: reviewer]` (`~55k`) seeded with the prior defect checklist and `git diff -U3`.
+- **Pre-Orchestration Slimming (`> 120k`, `#162`)**: If root context exceeds `120k` before dispatching a ladder, compact (`/compact`) or `/crosstalk` first so subagent Turn-0 inheritance stays lean, and avoid mid-session model toggles inside active subagents.
+- **Fleet Telemetry**: Audit token ROI across parent + child DBs via `agyis audit fleet-tokens` or `agyis summarize --tokens`.

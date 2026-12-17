@@ -484,75 +484,13 @@ def _parse_rea_providers(raw_json: str) -> Dict[str, Any]:
     return {"active": active, "unavailable": unavailable, "details": details}
 
 
-def check_rea_tooling(
-    timeout: float = 3.0,
-    mcp_config_path: Optional[Path] = None,
-    experimental_rea: bool = False,
-    rea: Optional[bool] = None,
-) -> Dict[str, Any]:
-    """Audit REA (Reverse Engineer Anything) tooling, version, providers, and MCP registration.
-
-    When REA deep audit is inactive (the default fast path):
-      Performs a fast-path binary presence check via shutil.which (<0.005s)
-      without launching subprocesses, ensuring sub-second doctor benchmarks.
-
-    When rea=True (or experimental_rea=True):
-      Performs comprehensive deep diagnostics: CLI version (>=6.0.0), MCP server registration,
-      dynamic OpenJDK 21+ discovery ladder, Ghidra, Hopper, IDA, JADX, and candidate providers.
-    """
-    deep_audit = bool(experimental_rea if rea is None else (rea or experimental_rea))
-    find_bin_fn = _tc_attr("find_rea_binary", find_rea_binary)
-    is_mcp_fn = _tc_attr("is_rea_mcp_configured", is_rea_mcp_configured)
-    parse_prov_fn = _tc_attr("_parse_rea_providers", _parse_rea_providers)
-    sub_mod = _tc_attr("subprocess", subprocess)
-    parse_ver_fn = _tc_attr("parse_version", parse_version)
-    ver_lt_fn = _tc_attr("version_less_than", version_less_than)
-    node_chk_fn = _tc_attr("check_node_toolchain", check_node_toolchain)
-
-    # 1. Fast-path optimization (when deep REA audit is disabled)
-    if not deep_audit:
-        rea_bin = find_bin_fn()
-        if rea_bin:
-            return {
-                "status": "ok",
-                "binary": str(rea_bin),
-                "version": None,
-                "min_version": "6.0.0",
-                "fast_path": True,
-                "mcp_configured": None,
-                "providers": {"active": [], "unavailable": [], "details": []},
-                "details": f"REA detected at {rea_bin} (run with --rea for deep audit).",
-                "remediation": None,
-            }
-        return {
-            "status": "optional_missing",
-            "binary": None,
-            "version": None,
-            "min_version": "6.0.0",
-            "fast_path": True,
-            "mcp_configured": False,
-            "providers": {"active": [], "unavailable": [], "details": []},
-            "details": "REA binary not found (optional reverse engineering toolchain).",
-            "remediation": "Install REA via: pnpm add -g rea-agents (run with --rea for full REA suite)",
-        }
-
-    # 2. Deep audit (when rea=True or experimental_rea=True)
-    mcp_configured = is_mcp_fn(mcp_config_path)
-    rea_bin = find_bin_fn()
-
-    if not rea_bin:
-        return {
-            "status": "warning",
-            "binary": None,
-            "version": None,
-            "min_version": "6.0.0",
-            "fast_path": False,
-            "providers": {"active": [], "unavailable": [], "details": []},
-            "mcp_configured": mcp_configured,
-            "remediation": "Install REA via: pnpm add -g rea-agents (or run 'agyis doctor --rea --heal')",
-            "details": "REA binary not found (--rea requested).",
-        }
-
+def _probe_rea_version_and_providers(
+    rea_bin: Path,
+    sub_mod: Any,
+    parse_prov_fn: Any,
+    timeout: float,
+) -> Tuple[Optional[str], Dict[str, Any]]:
+    """Probe REA CLI version and providers JSON with bounded retry and timeout."""
     version_timeout = max(float(timeout), 5.0)
     version_str: Optional[str] = None
     for _attempt in range(2):
@@ -568,9 +506,9 @@ def check_rea_tooling(
             stderr = proc.stderr if isinstance(proc.stderr, str) else ""
             if proc.returncode == 0:
                 combined = (stdout + " " + stderr).strip()
-                m = re.search(r"([0-9]+(?:\.[0-9]+)+)", combined)
-                if not m:
-                    m = re.search(r"([0-9]+\.[0-9]+(?:\.[0-9]+)?)", combined)
+                m = re.search(r"([0-9]+(?:\.[0-9]+)+)", combined) or re.search(
+                    r"([0-9]+\.[0-9]+(?:\.[0-9]+)?)", combined
+                )
                 if m:
                     version_str = m.group(1)
                     break
@@ -612,6 +550,81 @@ def check_rea_tooling(
             m_srv = re.search(r"([0-9]+(?:\.[0-9]+)+)", srv_ver.strip())
             if m_srv:
                 version_str = m_srv.group(1)
+
+    return version_str, providers
+
+
+def check_rea_tooling(
+    timeout: float = 3.0,
+    mcp_config_path: Optional[Path] = None,
+    rea: bool = False,  # agyis: no-mutant (covered by test_rea_doctor.py)
+) -> Dict[str, Any]:
+    """Audit REA (Reverse Engineer Anything) tooling, version, providers, and MCP registration.
+
+    When REA deep audit is inactive (the default fast path):
+      Performs a fast-path binary presence check via shutil.which (<0.005s)
+      without launching subprocesses, ensuring sub-second doctor benchmarks.
+
+    When rea=True:
+      Performs comprehensive deep diagnostics: CLI version (>=6.0.0), MCP server registration,
+      dynamic OpenJDK 21+ discovery ladder, Ghidra, Hopper, IDA, JADX, and candidate providers.
+    """
+    deep_audit = bool(rea)
+    find_bin_fn = _tc_attr("find_rea_binary", find_rea_binary)
+    is_mcp_fn = _tc_attr("is_rea_mcp_configured", is_rea_mcp_configured)
+    parse_prov_fn = _tc_attr("_parse_rea_providers", _parse_rea_providers)
+    sub_mod = _tc_attr("subprocess", subprocess)
+    parse_ver_fn = _tc_attr("parse_version", parse_version)
+    ver_lt_fn = _tc_attr("version_less_than", version_less_than)
+    node_chk_fn = _tc_attr("check_node_toolchain", check_node_toolchain)
+
+    # 1. Fast-path optimization (when deep REA audit is disabled)
+    if not deep_audit:
+        rea_bin = find_bin_fn()
+        if rea_bin:
+            return {
+                "status": "ok",
+                "binary": str(rea_bin),
+                "version": None,
+                "min_version": "6.0.0",
+                "fast_path": True,
+                "mcp_configured": None,
+                "providers": {"active": [], "unavailable": [], "details": []},
+                "details": f"REA detected at {rea_bin} (run with --rea for deep audit).",
+                "remediation": None,
+            }
+        return {
+            "status": "optional_missing",
+            "binary": None,
+            "version": None,
+            "min_version": "6.0.0",
+            "fast_path": True,
+            "mcp_configured": False,
+            "providers": {"active": [], "unavailable": [], "details": []},
+            "details": "REA binary not found (optional reverse engineering toolchain).",
+            "remediation": "Install REA via: pnpm add -g rea-agents (run with --rea for full REA suite)",
+        }
+
+    # 2. Deep audit (when rea=True)
+    mcp_configured = is_mcp_fn(mcp_config_path)
+    rea_bin = find_bin_fn()
+
+    if not rea_bin:
+        return {
+            "status": "warning",
+            "binary": None,
+            "version": None,
+            "min_version": "6.0.0",
+            "fast_path": False,
+            "providers": {"active": [], "unavailable": [], "details": []},
+            "mcp_configured": mcp_configured,
+            "remediation": "Install REA via: pnpm add -g rea-agents (or run 'agyis doctor --rea --heal')",
+            "details": "REA binary not found (--rea requested).",
+        }
+
+    version_str, providers = _probe_rea_version_and_providers(
+        rea_bin, sub_mod, parse_prov_fn, timeout
+    )
 
     min_version = "6.0.0"
     current_v = parse_ver_fn(version_str) if version_str else (0,)

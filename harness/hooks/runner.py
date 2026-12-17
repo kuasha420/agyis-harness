@@ -168,6 +168,10 @@ def is_post_tool_use_context(hook_name: str, payload_str: Optional[str] = None) 
                     data.get("action") == "evaluate_stop"
                     or "stopReason" in data
                     or "stop_reason" in data
+                    or "terminationReason" in data
+                    or "termination_reason" in data
+                    or "continuationActive" in data
+                    or "continuation_active" in data
                 ):
                     return False
                 has_tool_call = any(

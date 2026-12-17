@@ -1,31 +1,31 @@
 {
   "schema_version": "1.1.0",
-  "generated_at": "2026-12-08T19:09:49Z",
+  "generated_at": "2026-12-16T09:52:59Z",
   "source_db": "telemetry.db",
   "bundles": {
-    "deep_metrics.json": {
-      "bytes": 71641,
-      "sha256": "0c5a465f79c7f670649c14674527a113a152a5bf5a88891d30e18b24b6bae72d"
+    "overview.json": {
+      "bytes": 2795,
+      "sha256": "63fe8c91a2ff8b8174ec376ea6bf598fd8a1860d3eef9cf6ba41fe2e4d360e72"
     },
     "eras.json": {
-      "bytes": 79718,
-      "sha256": "c110b9657cc9b000fbda3d38ff7c39ec6fb5df63e384a65228b6c2785700a6f3"
-    },
-    "fleet_and_team.json": {
-      "bytes": 8205,
-      "sha256": "a492ca61856ca19c8ed1d54eff8c2efb5bf6f2c1233d2c9c9a468e4668892993"
+      "bytes": 99934,
+      "sha256": "9ddeeee8f6c1703b5a98a034d49ff21bf66054ef4f49e83a45c0bec9d7816918"
     },
     "models.json": {
-      "bytes": 33883,
-      "sha256": "07960e3b0fa43c668464a444b6f2efa3835cef0da9613a85f2969e5eeac70a26"
+      "bytes": 44333,
+      "sha256": "9513f3a8e85ffebdc477017cf3360667ac722c55f17ec80081d69b20c3facebe"
     },
-    "overview.json": {
-      "bytes": 2735,
-      "sha256": "7ab7cbdf31d6736d0640507ea12a95f3ee5b5a555aaa55af35f3ad45ffa79ab7"
+    "fleet_and_team.json": {
+      "bytes": 8219,
+      "sha256": "c5f44b58e7a8328396eecf4236037ff405ef617362ef0a3273ad830afcdb7227"
+    },
+    "deep_metrics.json": {
+      "bytes": 77558,
+      "sha256": "8203c754c35edba035753b68172a1200425b8792cfa563fc2a1ef78684356fa7"
     },
     "surfaces.json": {
-      "bytes": 45343,
-      "sha256": "995f01d4c78120ecf74c56e06807fbb529b867180828bf2f28bd2ec2196adfd5"
+      "bytes": 38376,
+      "sha256": "735b77003fcbc07174d12857b87223fe336f1d7a6cfc2f4e4d3d6809deb5c585"
     }
   },
   "privacy_audit": {

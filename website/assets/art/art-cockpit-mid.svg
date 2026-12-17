@@ -1,0 +1,300 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160" fill="none">
+  <defs>
+    <linearGradient id="cm-metal" x1="1920" y1="340" x2="1920" y2="1700" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1A2230" stop-opacity="0.90" />
+      <stop offset="28%" stop-color="#0E141E" stop-opacity="0.92" />
+      <stop offset="52%" stop-color="#141C28" stop-opacity="0.88" />
+      <stop offset="78%" stop-color="#090D16" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#161E2B" stop-opacity="0.88" />
+    </linearGradient>
+    <linearGradient id="cm-outer-rim" x1="580" y1="360" x2="3260" y2="1680" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B6EFF" stop-opacity="0.72" />
+      <stop offset="50%" stop-color="#2A4578" stop-opacity="0.48" />
+      <stop offset="100%" stop-color="#26D0CE" stop-opacity="0.68" />
+    </linearGradient>
+    <linearGradient id="cm-cyan-rim" x1="580" y1="360" x2="3260" y2="1680" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6390FF" />
+      <stop offset="32%" stop-color="#26D0CE" />
+      <stop offset="50%" stop-color="#DDF8F8" />
+      <stop offset="68%" stop-color="#26D0CE" />
+      <stop offset="100%" stop-color="#1B4DFF" />
+    </linearGradient>
+    <linearGradient id="cm-guide" x1="580" y1="360" x2="1920" y2="1020" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6390FF" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#26D0CE" stop-opacity="0.18" />
+    </linearGradient>
+    <filter id="cm-glow" x="-12%" y="-12%" width="124%" height="124%">
+      <feGaussianBlur stdDeviation="8" />
+    </filter>
+    <filter id="cm-led-glow" x="-140%" y="-140%" width="380%" height="380%">
+      <feGaussianBlur stdDeviation="7" />
+    </filter>
+  </defs>
+
+  <!-- Subtle perspective convergence guide hairlines -->
+  <g>
+    <line x1="943.9" y1="396.9" x2="1552.6" y2="776.7" stroke="url(#cm-guide)" stroke-width="1.6" stroke-dasharray="18 14" opacity="0.34" />
+    <line x1="2896.1" y1="396.9" x2="2287.4" y2="776.7" stroke="url(#cm-guide)" stroke-width="1.6" stroke-dasharray="18 14" opacity="0.34" />
+    <line x1="2896.1" y1="1619.1" x2="2287.4" y2="1239.3" stroke="url(#cm-guide)" stroke-width="1.6" stroke-dasharray="18 14" opacity="0.34" />
+    <line x1="943.9" y1="1619.1" x2="1552.6" y2="1239.3" stroke="url(#cm-guide)" stroke-width="1.6" stroke-dasharray="18 14" opacity="0.34" />
+  </g>
+
+  <!-- Faint delicate horizon axis brackets outside inner gate (center completely open) -->
+  <g opacity="0.38">
+    <line x1="1580" y1="1020" x2="1740" y2="1020" stroke="#26D0CE" stroke-width="1.6" />
+    <line x1="2100" y1="1020" x2="2260" y2="1020" stroke="#26D0CE" stroke-width="1.6" />
+    <polyline points="1842,968 1812,1020 1842,1072" stroke="#6390FF" stroke-width="1.6" />
+    <polyline points="1998,968 2028,1020 1998,1072" stroke="#6390FF" stroke-width="1.6" />
+    <circle cx="1920" cy="1020" r="3.5" fill="#7FF0EE" opacity="0.72" />
+  </g>
+
+  <!-- 3 nested hexagonal optical verification gates -->
+  <g>
+    <!-- Hexagonal verification gate: inner -->
+    <g opacity="0.68">
+      <!-- Soft inner aperture optical glow -->
+      <polygon points="1604.6,814 2235.4,814 2335,1008 2235.4,1202 1604.6,1202 1505,1008" stroke="url(#cm-cyan-rim)" stroke-width="4.3" opacity="0.34" filter="url(#cm-glow)" />
+      <!-- Machined matte-titanium ring body -->
+      <path d="M 1593.2,802 L 2246.8,802 L 2350,1008 L 2246.8,1214 L 1593.2,1214 L 1490,1008 Z M 1604.6,814 L 2235.4,814 L 2335,1008 L 2235.4,1202 L 1604.6,1202 L 1505,1008 Z" fill-rule="evenodd" fill="url(#cm-metal)" />
+      <!-- Recessed mid-ring waveguide groove -->
+      <polygon points="1598.7,807.8 2241.3,807.8 2342.8,1008 2241.3,1208.2 1598.7,1208.2 1497.2,1008" stroke="#060B16" stroke-width="3.8" opacity="0.82" />
+      <polygon points="1598.7,807.8 2241.3,807.8 2342.8,1008 2241.3,1208.2 1598.7,1208.2 1497.2,1008" stroke="#3B6EFF" stroke-width="1.2" stroke-dasharray="50.4 20.2" opacity="0.62" />
+      <!-- Outer beveled rim -->
+      <polygon points="1593.2,802 2246.8,802 2350,1008 2246.8,1214 1593.2,1214 1490,1008" stroke="url(#cm-outer-rim)" stroke-width="1.8" stroke-linejoin="miter" />
+      <!-- Inner crisp luminous refraction rim -->
+      <polygon points="1604.6,814 2235.4,814 2335,1008 2235.4,1202 1604.6,1202 1505,1008" stroke="url(#cm-cyan-rim)" stroke-width="1.7" stroke-linejoin="miter" />
+      <polyline points="1573.6,841.1 1593.2,802 1717.4,802" stroke="#6390FF" stroke-width="2.6" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="2122.6,802 2246.8,802 2266.4,841.1" stroke="#6390FF" stroke-width="2.6" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="2330.4,968.9 2350,1008 2330.4,1047.1" stroke="#6390FF" stroke-width="2.6" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="2266.4,1174.9 2246.8,1214 2122.6,1214" stroke="#6390FF" stroke-width="2.6" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="1717.4,1214 1593.2,1214 1573.6,1174.9" stroke="#6390FF" stroke-width="2.6" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="1509.6,1047.1 1490,1008 1509.6,968.9" stroke="#6390FF" stroke-width="2.6" stroke-linejoin="miter" opacity="0.88" />
+      <line x1="1662.7" y1="816" x2="1662.7" y2="822.2" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1662.7" y1="1200" x2="1662.7" y2="1193.8" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1705.6" y1="816" x2="1705.6" y2="819.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1705.6" y1="1200" x2="1705.6" y2="1196.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1748.5" y1="816" x2="1748.5" y2="822.2" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1748.5" y1="1200" x2="1748.5" y2="1193.8" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1791.3" y1="816" x2="1791.3" y2="819.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1791.3" y1="1200" x2="1791.3" y2="1196.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1834.2" y1="816" x2="1834.2" y2="822.2" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1834.2" y1="1200" x2="1834.2" y2="1193.8" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1877.1" y1="816" x2="1877.1" y2="819.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1877.1" y1="1200" x2="1877.1" y2="1196.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1962.9" y1="816" x2="1962.9" y2="819.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1962.9" y1="1200" x2="1962.9" y2="1196.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2005.8" y1="816" x2="2005.8" y2="822.2" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2005.8" y1="1200" x2="2005.8" y2="1193.8" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2048.7" y1="816" x2="2048.7" y2="819.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2048.7" y1="1200" x2="2048.7" y2="1196.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2091.5" y1="816" x2="2091.5" y2="822.2" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2091.5" y1="1200" x2="2091.5" y2="1193.8" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2134.4" y1="816" x2="2134.4" y2="819.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2134.4" y1="1200" x2="2134.4" y2="1196.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2177.3" y1="816" x2="2177.3" y2="822.2" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2177.3" y1="1200" x2="2177.3" y2="1193.8" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <polygon points="1905.4,812 1934.6,812 1920,820.2" fill="#26D0CE" opacity="0.88" />
+      <polygon points="1905.4,1204 1934.6,1204 1920,1195.8" fill="#6390FF" opacity="0.72" />
+      <polygon points="1503,999.7 1518.5,1008 1503,1016.3" fill="#14233F" stroke="#5EECE9" stroke-width="1.8" />
+      <polygon points="2337,999.7 2321.5,1008 2337,1016.3" fill="#14233F" stroke="#5EECE9" stroke-width="1.8" />
+      <circle cx="1598.7" cy="807.8" r="11.8" fill="#F59E0B" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="1598.7" cy="807.8" r="4.1" fill="#F59E0B" opacity="0.92" />
+      <circle cx="1598.7" cy="807.8" r="2" fill="#FDE68A" />
+      <circle cx="2241.3" cy="807.8" r="11.8" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="2241.3" cy="807.8" r="4.1" fill="#26D0CE" opacity="0.92" />
+      <circle cx="2241.3" cy="807.8" r="2" fill="#E0FAFA" />
+      <circle cx="2342.8" cy="1008" r="11.8" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="2342.8" cy="1008" r="4.1" fill="#26D0CE" opacity="0.92" />
+      <circle cx="2342.8" cy="1008" r="2" fill="#E0FAFA" />
+      <circle cx="2241.3" cy="1208.2" r="11.8" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="2241.3" cy="1208.2" r="4.1" fill="#26D0CE" opacity="0.92" />
+      <circle cx="2241.3" cy="1208.2" r="2" fill="#E0FAFA" />
+      <circle cx="1598.7" cy="1208.2" r="11.8" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="1598.7" cy="1208.2" r="4.1" fill="#26D0CE" opacity="0.92" />
+      <circle cx="1598.7" cy="1208.2" r="2" fill="#E0FAFA" />
+      <circle cx="1497.2" cy="1008" r="11.8" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="1497.2" cy="1008" r="4.1" fill="#26D0CE" opacity="0.92" />
+      <circle cx="1497.2" cy="1008" r="2" fill="#E0FAFA" />
+    </g>
+    <!-- Hexagonal verification gate: mid -->
+    <g opacity="0.80">
+      <!-- Soft inner aperture optical glow -->
+      <polygon points="1324.2,644 2515.8,644 2704,1008 2515.8,1372 1324.2,1372 1136,1008" stroke="url(#cm-cyan-rim)" stroke-width="5.8" opacity="0.34" filter="url(#cm-glow)" />
+      <!-- Machined matte-titanium ring body -->
+      <path d="M 1304.4,622 L 2535.6,622 L 2730,1008 L 2535.6,1394 L 1304.4,1394 L 1110,1008 Z M 1324.2,644 L 2515.8,644 L 2704,1008 L 2515.8,1372 L 1324.2,1372 L 1136,1008 Z" fill-rule="evenodd" fill="url(#cm-metal)" />
+      <!-- Recessed mid-ring waveguide groove -->
+      <polygon points="1313.9,632.6 2526.1,632.6 2717.5,1008 2526.1,1383.4 1313.9,1383.4 1122.5,1008" stroke="#060B16" stroke-width="5" opacity="0.82" />
+      <polygon points="1313.9,632.6 2526.1,632.6 2717.5,1008 2526.1,1383.4 1313.9,1383.4 1122.5,1008" stroke="#3B6EFF" stroke-width="1.6" stroke-dasharray="70.2 28.1" opacity="0.62" />
+      <!-- Outer beveled rim -->
+      <polygon points="1304.4,622 2535.6,622 2730,1008 2535.6,1394 1304.4,1394 1110,1008" stroke="url(#cm-outer-rim)" stroke-width="2.4" stroke-linejoin="miter" />
+      <!-- Inner crisp luminous refraction rim -->
+      <polygon points="1324.2,644 2515.8,644 2704,1008 2515.8,1372 1324.2,1372 1136,1008" stroke="url(#cm-cyan-rim)" stroke-width="2.2" stroke-linejoin="miter" />
+      <polyline points="1273.3,683.8 1304.4,622 1501.4,622" stroke="#6390FF" stroke-width="3.5" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="2338.6,622 2535.6,622 2566.7,683.8" stroke="#6390FF" stroke-width="3.5" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="2698.9,946.2 2730,1008 2698.9,1069.8" stroke="#6390FF" stroke-width="3.5" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="2566.7,1332.2 2535.6,1394 2338.6,1394" stroke="#6390FF" stroke-width="3.5" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="1501.4,1394 1304.4,1394 1273.3,1332.2" stroke="#6390FF" stroke-width="3.5" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="1141.1,1069.8 1110,1008 1141.1,946.2" stroke="#6390FF" stroke-width="3.5" stroke-linejoin="miter" opacity="0.88" />
+      <line x1="1433.9" y1="646" x2="1433.9" y2="654.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1433.9" y1="1370" x2="1433.9" y2="1361.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1482.5" y1="646" x2="1482.5" y2="650.7" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1482.5" y1="1370" x2="1482.5" y2="1365.3" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1531.1" y1="646" x2="1531.1" y2="654.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1531.1" y1="1370" x2="1531.1" y2="1361.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1579.7" y1="646" x2="1579.7" y2="650.7" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1579.7" y1="1370" x2="1579.7" y2="1365.3" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1628.4" y1="646" x2="1628.4" y2="654.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1628.4" y1="1370" x2="1628.4" y2="1361.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1677" y1="646" x2="1677" y2="650.7" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1677" y1="1370" x2="1677" y2="1365.3" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1725.6" y1="646" x2="1725.6" y2="654.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1725.6" y1="1370" x2="1725.6" y2="1361.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1774.2" y1="646" x2="1774.2" y2="650.7" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1774.2" y1="1370" x2="1774.2" y2="1365.3" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1822.8" y1="646" x2="1822.8" y2="654.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1822.8" y1="1370" x2="1822.8" y2="1361.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1871.4" y1="646" x2="1871.4" y2="650.7" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1871.4" y1="1370" x2="1871.4" y2="1365.3" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1968.6" y1="646" x2="1968.6" y2="650.7" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1968.6" y1="1370" x2="1968.6" y2="1365.3" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2017.2" y1="646" x2="2017.2" y2="654.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2017.2" y1="1370" x2="2017.2" y2="1361.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2065.8" y1="646" x2="2065.8" y2="650.7" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2065.8" y1="1370" x2="2065.8" y2="1365.3" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2114.4" y1="646" x2="2114.4" y2="654.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2114.4" y1="1370" x2="2114.4" y2="1361.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2163" y1="646" x2="2163" y2="650.7" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2163" y1="1370" x2="2163" y2="1365.3" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2211.6" y1="646" x2="2211.6" y2="654.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2211.6" y1="1370" x2="2211.6" y2="1361.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2260.3" y1="646" x2="2260.3" y2="650.7" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2260.3" y1="1370" x2="2260.3" y2="1365.3" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2308.9" y1="646" x2="2308.9" y2="654.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2308.9" y1="1370" x2="2308.9" y2="1361.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2357.5" y1="646" x2="2357.5" y2="650.7" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2357.5" y1="1370" x2="2357.5" y2="1365.3" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2406.1" y1="646" x2="2406.1" y2="654.6" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2406.1" y1="1370" x2="2406.1" y2="1361.4" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <polygon points="1898.7,642 1941.3,642 1920,653.1" fill="#26D0CE" opacity="0.88" />
+      <polygon points="1898.7,1374 1941.3,1374 1920,1362.9" fill="#6390FF" opacity="0.72" />
+      <polygon points="1134,995.8 1155.8,1008 1134,1020.2" fill="#14233F" stroke="#5EECE9" stroke-width="1.8" />
+      <polygon points="2706,995.8 2684.2,1008 2706,1020.2" fill="#14233F" stroke="#5EECE9" stroke-width="1.8" />
+      <circle cx="1313.9" cy="632.6" r="15.1" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="1313.9" cy="632.6" r="5.2" fill="#26D0CE" opacity="0.92" />
+      <circle cx="1313.9" cy="632.6" r="2.5" fill="#E0FAFA" />
+      <circle cx="2526.1" cy="632.6" r="15.1" fill="#F59E0B" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="2526.1" cy="632.6" r="5.2" fill="#F59E0B" opacity="0.92" />
+      <circle cx="2526.1" cy="632.6" r="2.5" fill="#FDE68A" />
+      <circle cx="2717.5" cy="1008" r="15.1" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="2717.5" cy="1008" r="5.2" fill="#26D0CE" opacity="0.92" />
+      <circle cx="2717.5" cy="1008" r="2.5" fill="#E0FAFA" />
+      <circle cx="2526.1" cy="1383.4" r="15.1" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="2526.1" cy="1383.4" r="5.2" fill="#26D0CE" opacity="0.92" />
+      <circle cx="2526.1" cy="1383.4" r="2.5" fill="#E0FAFA" />
+      <circle cx="1313.9" cy="1383.4" r="15.1" fill="#F59E0B" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="1313.9" cy="1383.4" r="5.2" fill="#F59E0B" opacity="0.92" />
+      <circle cx="1313.9" cy="1383.4" r="2.5" fill="#FDE68A" />
+      <circle cx="1122.5" cy="1008" r="15.1" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="1122.5" cy="1008" r="5.2" fill="#26D0CE" opacity="0.92" />
+      <circle cx="1122.5" cy="1008" r="2.5" fill="#E0FAFA" />
+    </g>
+    <!-- Hexagonal verification gate: outer -->
+    <g opacity="0.94">
+      <!-- Soft inner aperture optical glow -->
+      <polygon points="948.7,414 2891.3,414 3198,1008 2891.3,1602 948.7,1602 642,1008" stroke="url(#cm-cyan-rim)" stroke-width="7.7" opacity="0.34" filter="url(#cm-glow)" />
+      <!-- Machined matte-titanium ring body -->
+      <path d="M 916.8,380 L 2923.2,380 L 3240,1008 L 2923.2,1636 L 916.8,1636 L 600,1008 Z M 948.7,414 L 2891.3,414 L 3198,1008 L 2891.3,1602 L 948.7,1602 L 642,1008 Z" fill-rule="evenodd" fill="url(#cm-metal)" />
+      <!-- Recessed mid-ring waveguide groove -->
+      <polygon points="932.1,396.3 2907.9,396.3 3219.8,1008 2907.9,1619.7 932.1,1619.7 620.2,1008" stroke="#060B16" stroke-width="6.7" opacity="0.82" />
+      <polygon points="932.1,396.3 2907.9,396.3 3219.8,1008 2907.9,1619.7 932.1,1619.7 620.2,1008" stroke="#3B6EFF" stroke-width="2.1" stroke-dasharray="90 36" opacity="0.62" />
+      <!-- Outer beveled rim -->
+      <polygon points="916.8,380 2923.2,380 3240,1008 2923.2,1636 916.8,1636 600,1008" stroke="url(#cm-outer-rim)" stroke-width="3.2" stroke-linejoin="miter" />
+      <!-- Inner crisp luminous refraction rim -->
+      <polygon points="948.7,414 2891.3,414 3198,1008 2891.3,1602 948.7,1602 642,1008" stroke="url(#cm-cyan-rim)" stroke-width="2.9" stroke-linejoin="miter" />
+      <polyline points="872.4,467.9 916.8,380 1197.7,380" stroke="#6390FF" stroke-width="4.6" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="2642.3,380 2923.2,380 2967.6,467.9" stroke="#6390FF" stroke-width="4.6" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="3195.6,920.1 3240,1008 3195.6,1095.9" stroke="#6390FF" stroke-width="4.6" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="2967.6,1548.1 2923.2,1636 2642.3,1636" stroke="#6390FF" stroke-width="4.6" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="1197.7,1636 916.8,1636 872.4,1548.1" stroke="#6390FF" stroke-width="4.6" stroke-linejoin="miter" opacity="0.88" />
+      <polyline points="644.4,1095.9 600,1008 644.4,920.1" stroke="#6390FF" stroke-width="4.6" stroke-linejoin="miter" opacity="0.88" />
+      <line x1="1127.6" y1="416" x2="1127.6" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1127.6" y1="1600" x2="1127.6" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1184.2" y1="416" x2="1184.2" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1184.2" y1="1600" x2="1184.2" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1240.8" y1="416" x2="1240.8" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1240.8" y1="1600" x2="1240.8" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1297.4" y1="416" x2="1297.4" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1297.4" y1="1600" x2="1297.4" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1354" y1="416" x2="1354" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1354" y1="1600" x2="1354" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1410.6" y1="416" x2="1410.6" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1410.6" y1="1600" x2="1410.6" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1467.2" y1="416" x2="1467.2" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1467.2" y1="1600" x2="1467.2" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1523.8" y1="416" x2="1523.8" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1523.8" y1="1600" x2="1523.8" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1580.4" y1="416" x2="1580.4" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1580.4" y1="1600" x2="1580.4" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1637" y1="416" x2="1637" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1637" y1="1600" x2="1637" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1693.6" y1="416" x2="1693.6" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1693.6" y1="1600" x2="1693.6" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1750.2" y1="416" x2="1750.2" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1750.2" y1="1600" x2="1750.2" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1806.8" y1="416" x2="1806.8" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1806.8" y1="1600" x2="1806.8" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1863.4" y1="416" x2="1863.4" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1863.4" y1="1600" x2="1863.4" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="1976.6" y1="416" x2="1976.6" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="1976.6" y1="1600" x2="1976.6" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2033.2" y1="416" x2="2033.2" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2033.2" y1="1600" x2="2033.2" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2089.8" y1="416" x2="2089.8" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2089.8" y1="1600" x2="2089.8" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2146.4" y1="416" x2="2146.4" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2146.4" y1="1600" x2="2146.4" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2203" y1="416" x2="2203" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2203" y1="1600" x2="2203" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2259.6" y1="416" x2="2259.6" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2259.6" y1="1600" x2="2259.6" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2316.2" y1="416" x2="2316.2" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2316.2" y1="1600" x2="2316.2" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2372.8" y1="416" x2="2372.8" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2372.8" y1="1600" x2="2372.8" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2429.4" y1="416" x2="2429.4" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2429.4" y1="1600" x2="2429.4" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2486" y1="416" x2="2486" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2486" y1="1600" x2="2486" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2542.6" y1="416" x2="2542.6" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2542.6" y1="1600" x2="2542.6" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2599.2" y1="416" x2="2599.2" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2599.2" y1="1600" x2="2599.2" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2655.8" y1="416" x2="2655.8" y2="422" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2655.8" y1="1600" x2="2655.8" y2="1594" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <line x1="2712.4" y1="416" x2="2712.4" y2="427" stroke="#26D0CE" stroke-width="1.4" opacity="0.52" />
+      <line x1="2712.4" y1="1600" x2="2712.4" y2="1589" stroke="#26D0CE" stroke-width="1.4" opacity="0.42" />
+      <polygon points="1892,412 1948,412 1920,426" fill="#26D0CE" opacity="0.88" />
+      <polygon points="1892,1604 1948,1604 1920,1590" fill="#6390FF" opacity="0.72" />
+      <polygon points="640,992 668,1008 640,1024" fill="#14233F" stroke="#5EECE9" stroke-width="1.8" />
+      <polygon points="3200,992 3172,1008 3200,1024" fill="#14233F" stroke="#5EECE9" stroke-width="1.8" />
+      <circle cx="932.1" cy="396.3" r="19.3" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="932.1" cy="396.3" r="6.7" fill="#26D0CE" opacity="0.92" />
+      <circle cx="932.1" cy="396.3" r="3.2" fill="#E0FAFA" />
+      <circle cx="2907.9" cy="396.3" r="19.3" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="2907.9" cy="396.3" r="6.7" fill="#26D0CE" opacity="0.92" />
+      <circle cx="2907.9" cy="396.3" r="3.2" fill="#E0FAFA" />
+      <circle cx="3219.8" cy="1008" r="19.3" fill="#F59E0B" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="3219.8" cy="1008" r="6.7" fill="#F59E0B" opacity="0.92" />
+      <circle cx="3219.8" cy="1008" r="3.2" fill="#FDE68A" />
+      <circle cx="2907.9" cy="1619.7" r="19.3" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="2907.9" cy="1619.7" r="6.7" fill="#26D0CE" opacity="0.92" />
+      <circle cx="2907.9" cy="1619.7" r="3.2" fill="#E0FAFA" />
+      <circle cx="932.1" cy="1619.7" r="19.3" fill="#26D0CE" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="932.1" cy="1619.7" r="6.7" fill="#26D0CE" opacity="0.92" />
+      <circle cx="932.1" cy="1619.7" r="3.2" fill="#E0FAFA" />
+      <circle cx="620.2" cy="1008" r="19.3" fill="#F59E0B" opacity="0.28" filter="url(#cm-led-glow)" />
+      <circle cx="620.2" cy="1008" r="6.7" fill="#F59E0B" opacity="0.92" />
+      <circle cx="620.2" cy="1008" r="3.2" fill="#FDE68A" />
+    </g>
+  </g>
+</svg>

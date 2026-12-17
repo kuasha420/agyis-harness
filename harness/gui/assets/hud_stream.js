@@ -131,15 +131,17 @@
     function resolveRpcEndpoint(options = {}) {
         const loc = typeof window !== "undefined" ? window.location : null;
         const isLoopback = !!(loc && (loc.hostname === "127.0.0.1" || loc.hostname === "localhost" || (loc.origin && (loc.origin.includes("127.0.0.1") || loc.origin.includes("localhost")))));
-        const isHttps = !!(loc && loc.protocol === "https:");
-        const locPort = (isHttps && isLoopback && loc.port) ? parseInt(loc.port, 10) : (isHttps && isLoopback && loc.origin && loc.origin.match(/:(\d+)/) ? parseInt(loc.origin.match(/:(\d+)/)[1], 10) : null);
+        const isHttp = !!(loc && (loc.protocol === "http:" || loc.protocol === "https:"));
+        const originPortMatch = (isHttp && isLoopback && loc.origin) ? loc.origin.match(/:(\d+)/) : null;
+        const rawLocPort = (isHttp && isLoopback && loc.port) ? parseInt(loc.port, 10) : (originPortMatch ? parseInt(originPortMatch[1], 10) : null);
+        const locPort = (rawLocPort && rawLocPort !== 40624) ? rawLocPort : null;
         const appCfg = typeof window !== "undefined" && window.__APP_CONFIG__;
         const payload = typeof __PAYLOAD__ !== "undefined" ? __PAYLOAD__ : null;
         const port = options.port || (payload && payload.connectRpcPort) || (typeof window !== "undefined" && window.__AGYIS_CONNECT_PORT__) || (appCfg && appCfg.connectRpcPort) || locPort || 40623;
         const dynamicUrl = options.baseUrl || (payload && payload.connectRpcUrl) || (typeof window !== "undefined" && window.__AGYIS_CONNECT_URL__) || (appCfg && appCfg.connectRpcUrl);
         const proto = (loc && loc.protocol === "http:") ? "http:" : "https:";
-        const fallbackOrigin = (isHttps && isLoopback && loc && loc.origin && loc.origin.startsWith("http")) ? loc.origin : null;
-        const baseUrl = dynamicUrl || fallbackOrigin || (loc && loc.origin && loc.origin.startsWith("http") ? loc.origin : `${proto}//127.0.0.1:${port}`);
+        const fallbackOrigin = (isHttp && isLoopback && locPort && port === locPort && loc && loc.origin && loc.origin.startsWith("http")) ? loc.origin : null;
+        const baseUrl = dynamicUrl || fallbackOrigin || `${proto}//127.0.0.1:${port}`;
         const trajectoryServerUrl = options.trajectoryServerUrl
             || (payload && payload.trajectoryServerUrl)
             || (typeof window !== "undefined" && window.__AGYIS_TRAJECTORY_URL__)

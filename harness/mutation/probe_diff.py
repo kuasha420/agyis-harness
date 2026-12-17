@@ -27,7 +27,9 @@ from harness.mutation.probe_operators import (
     clear_backup,
     flip_bool_op,
     has_no_mutant_pragma,
+    inject_mutation_failfast,
     invert_compare_op,
+    is_ambient_declaration_file,
     is_arid_line,
     is_test_file,
     parse_diff_lines,
@@ -434,7 +436,7 @@ def generate_mutants_for_diff(
     mutant_counter = [0]
 
     for rel_path, line_set in diff_lines_map.items():
-        if not line_set or is_test_file(rel_path):
+        if not line_set or is_test_file(rel_path) or is_ambient_declaration_file(rel_path):
             continue
         file_path = resolve_repo_target(repo_root, rel_path)
         if file_path is None:
@@ -545,6 +547,7 @@ def run_micro_mutation_probe(
             continue
 
         clean_cmd, guarded_env = inject_non_interactive_guards(cmd_to_run, cwd=exec_cwd)
+        guarded_env["PYTHONDONTWRITEBYTECODE"] = "1"
         if "PYTHONPATH" not in guarded_env or str(repo_root) not in guarded_env.get("PYTHONPATH", ""):
             guarded_env["PYTHONPATH"] = f"{repo_root}:{guarded_env.get('PYTHONPATH', '')}".rstrip(":")
 
@@ -564,7 +567,8 @@ def run_micro_mutation_probe(
         register_backup(safe_path, original_content)
         try:
             safe_path.write_text(mutant.mutated_source, encoding="utf-8")
-            res = run_targeted_test_cmd(clean_cmd, guarded_env, exec_cwd, timeout=mutant_timeout)
+            mutant_cmd = inject_mutation_failfast(clean_cmd)
+            res = run_targeted_test_cmd(mutant_cmd, guarded_env, exec_cwd, timeout=mutant_timeout)
             if res.returncode in _RUNNER_ERROR_EXIT_CODES:
                 mutant.status = "error"
                 mutant.error_message = f"Test runner exited with command error code {res.returncode}"

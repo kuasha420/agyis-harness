@@ -10,6 +10,7 @@ Pure Classifiers, Predicates, and Constants for Completion Fence Hook (ADR-022).
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -175,11 +176,22 @@ def classify_test_tier(command: str) -> str:
     return "full"
 
 
+_AMBIENT_TS_DECLARATION_SUFFIXES: tuple[str, ...] = (".d.ts", ".d.mts", ".d.cts")
+_QUOTED_SHELL_ARG_RE = re.compile(r"\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"")
+
+
+def strip_quoted_shell_args(command: str) -> str:
+    """Replaces single, double, and ANSI-C quoted shell arguments with spaces."""
+    return _QUOTED_SHELL_ARG_RE.sub(" ", command)
+
+
 def is_commit_or_pr_command(command: str) -> bool:
     """Detects git commit, push, or gh PR creation commands."""
-    clean = command.strip()
-    if re.search(r"\b(?:git\s+commit|gh\s+pr\s+create|git\s+push)\b", clean):
-        if "--help" in clean or "--dry-run" in clean:
+    if not command:
+        return False
+    unquoted = strip_quoted_shell_args(command.strip())
+    if re.search(r"\b(?:git\s+commit|gh\s+pr\s+create|git\s+push)\b", unquoted):
+        if re.search(r"(?:^|\s)(?:--help|--dry-run)\b", unquoted):
             return False
         return True
     return False
@@ -223,7 +235,7 @@ def is_code_file(path_str: str) -> bool:
     name = p.name.lower()
     suffix = p.suffix.lower()
 
-    if name in EXEMPT_FILENAMES:
+    if name in EXEMPT_FILENAMES or name.endswith(_AMBIENT_TS_DECLARATION_SUFFIXES):
         return False
     if suffix in EXEMPT_EXTENSIONS or name.endswith(".lock"):
         return False
@@ -250,7 +262,81 @@ def is_cleanroom_contract_file(path_str: str) -> bool:
     return False
 
 
-def check_has_mutable_code(files: list[str], cwd: Path | str | None = None) -> bool:
+def resolve_artifact_dir(
+    payload: dict | None = None,
+    artifact_dir: Path | str | None = None,
+    brain_dir: Path | str | None = None,
+) -> Path | str | None:
+    """Resolves explicit artifact/brain directory with precedence: artifact_dir -> payload -> brain_dir."""
+    if artifact_dir:
+        return artifact_dir
+    if isinstance(payload, dict):
+        for key in ("artifactDirectoryPath", "artifact_dir"):
+            val = payload.get(key)
+            if val:
+                return val
+    if brain_dir:
+        return brain_dir
+    if isinstance(payload, dict):
+        for key in ("brain_dir", "brainDirectory", "brainPath"):
+            val = payload.get(key)
+            if val:
+                return val
+    return None
+
+
+def is_artifact_or_scratch_path(
+    file_path: str | Path,
+    cwd: Path | str | None = None,
+    artifact_dir: Path | str | None = None,
+) -> bool:
+    """
+    Determines whether a file path is an ephemeral scratch file or Generative UI / session
+    artifact (`brain/<cid>/*`, `.agents/artifacts/*`, or `artifact_dir`) that must not dirty
+    code verification state. Never exempts cleanroom contracts (`docs/specs/**`, `.agents/ledger/**`).
+    """
+    if not file_path:
+        return False
+    raw_str = str(file_path).strip()
+    if not raw_str or raw_str == "<shell-mutation>":
+        return False
+    if is_cleanroom_contract_file(raw_str):
+        return False
+    if is_ephemeral_scratch_path(raw_str, cwd=cwd):
+        return True
+
+    norm = raw_str.replace("\\", "/")
+    if (
+        ".gemini/antigravity/brain/" in norm
+        or ".gemini/antigravity-cli/brain/" in norm
+        or ".agents/artifacts/" in norm
+    ):
+        return True
+
+    eff_ad = str(artifact_dir).strip() if artifact_dir else os.environ.get("ANTIGRAVITY_ARTIFACT_DIR", "").strip()
+    if eff_ad:
+        try:
+            ad_resolved = Path(eff_ad).expanduser().resolve()
+            p = Path(raw_str).expanduser()
+            if p.is_absolute():
+                target_path = p.resolve()
+            elif cwd is not None:
+                target_path = (Path(cwd).expanduser().resolve() / p).resolve()
+            else:
+                target_path = p.resolve()
+            if target_path.is_relative_to(ad_resolved):
+                return True
+        except (ValueError, OSError):
+            pass
+
+    return False
+
+
+def check_has_mutable_code(
+    files: list[str],
+    cwd: Path | str | None = None,
+    artifact_dir: Path | str | None = None,
+) -> bool:
     """
     Checks whether modified code files contain any mutable functions or logic.
     If only comments, arid lines, or top-level constants were modified, returns False
@@ -261,7 +347,7 @@ def check_has_mutable_code(files: list[str], cwd: Path | str | None = None) -> b
     for f in files:
         if f == "<shell-mutation>":  # agyis: no-mutant shell mutation marker
             return True
-        if is_ephemeral_scratch_path(f, cwd=cwd):
+        if is_artifact_or_scratch_path(f, cwd=cwd, artifact_dir=artifact_dir) or str(f).lower().endswith(_AMBIENT_TS_DECLARATION_SUFFIXES):
             continue
         if is_code_file(f) and not is_test_file(f):  # agyis: no-mutant code filter check
             f_path = Path(f)

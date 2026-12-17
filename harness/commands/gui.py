@@ -89,6 +89,7 @@ def build_hotkey_script() -> str:
 def discover_language_server_endpoint(
     timeout: float = 0.25,
     candidate_ports: Optional[List[int]] = None,
+    preferred_proto: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Discovers the active ephemeral loopback port and protocol used by Antigravity's
@@ -123,8 +124,9 @@ def discover_language_server_endpoint(
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
 
-    # Prioritize HTTPS outer loop to match Electron HTTPS window and --https_server_port 0
-    for proto in ("https", "http"):
+    # Honor preferred_proto (when http/https) on candidate_ports first; default stays HTTPS-first
+    protos = ("http", "https") if (preferred_proto or "").strip().lower() == "http" else ("https", "http")
+    for proto in protos:
         ssl_ctx = ctx if proto == "https" else None
         for p in unique_ports:
             for method in ("Heartbeat", "GetCascadeTrajectory"):
@@ -190,6 +192,7 @@ def inject_trajectory_debug(
     convo_id = conversation_id
     parent_convo_id: Optional[str] = None
     page_url: Optional[str] = None
+    preferred_proto: Optional[str] = None
     candidate_ports: List[int] = []
     try:
         page_url = client.evaluate("window.location.href")
@@ -206,6 +209,8 @@ def inject_trajectory_debug(
                 convo_id = m_sub.group(1)
             elif route_id and not convo_id:
                 convo_id = route_id
+            if page_url.startswith(("http://", "https://")):
+                preferred_proto = page_url.split("://", 1)[0]
             m_port = re.search(r"https?://127\.0\.0\.1:(\d+)", page_url)
             if m_port:
                 candidate_ports.append(int(m_port.group(1)))
@@ -221,7 +226,10 @@ def inject_trajectory_debug(
     if ls_slot is not None and ls_slot.endpoint is not None:
         ls_endpoint = ls_slot.endpoint
     else:
-        ls_endpoint = discover_language_server_endpoint(candidate_ports=candidate_ports)
+        ls_endpoint = discover_language_server_endpoint(
+            candidate_ports=candidate_ports,
+            preferred_proto=preferred_proto,
+        )
         if ls_slot is not None and ls_endpoint is not None:
             ls_slot.endpoint = ls_endpoint
     connect_rpc_port = ls_endpoint["port"] if ls_endpoint else None
@@ -410,80 +418,86 @@ def handle_gui_service_command(
     )
 
 
-def cmd_gui(args: argparse.Namespace) -> int:
-    """Primary handler for 'agyis gui' subcommand.
-    
-    Note (D1-MIN-01): The --server option (port 40624) starts an HTTP API server
-    reserved for offline/headless playback and external browser inspection.
-    The in-situ Electron HUD operates via ConnectRPC port 40623 directly.
-    """
-    if getattr(args, "server", False):
-        from harness.gui.server import TrajectoryServer, TrajectoryRequestHandler, DEFAULT_TRAJECTORY_PORT, DEFAULT_HOST
-        server_port = getattr(args, "server_port", None) or DEFAULT_TRAJECTORY_PORT
-        server = TrajectoryServer((DEFAULT_HOST, server_port), RequestHandlerClass=TrajectoryRequestHandler)
-        if not getattr(args, "json", False):
-            print(theme.badge("PASS", f"Trajectory API server (offline/headless playback) listening on http://{DEFAULT_HOST}:{server_port}"))
-        else:
-            print(json.dumps({"status": "running", "host": DEFAULT_HOST, "port": server_port, "mode": "offline_playback"}))
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            server.server_close()
-        return 0
+def _run_gui_server_mode(args: argparse.Namespace) -> int:
+    """Starts the offline/headless Trajectory HTTP API server."""
+    from harness.gui.server import TrajectoryServer, TrajectoryRequestHandler, DEFAULT_TRAJECTORY_PORT, DEFAULT_HOST
 
-    service_action: Optional[str] = getattr(args, "service", None)
-    if service_action:
-        return handle_gui_service_command(
-            action=service_action,
-            json_output=getattr(args, "json", False),
+    server_port = getattr(args, "server_port", None) or DEFAULT_TRAJECTORY_PORT
+    server = TrajectoryServer((DEFAULT_HOST, server_port), RequestHandlerClass=TrajectoryRequestHandler)
+    if not getattr(args, "json", False):
+        print(theme.badge("PASS", f"Trajectory API server (offline/headless playback) listening on http://{DEFAULT_HOST}:{server_port}"))
+    else:
+        print(json.dumps({"status": "running", "host": DEFAULT_HOST, "port": server_port, "mode": "offline_playback"}))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+def _inject_hud_via_cdp(ws_url: str, timeout: float, do_hud_remove: bool) -> Dict[str, Any]:
+    """Connects to CDP target and injects or removes the real-time telemetry HUD badge."""
+    client = CDPWebSocketClient(timeout=timeout)
+    try:
+        client.connect(ws_url)
+        if do_hud_remove:
+            return inject_telemetry_hud(client, tokens=0, remove=True)
+        from harness.hooks.token_proximity_guard import (
+            get_active_conversation_token_velocity,
+            get_active_conversation_tokens,
+            get_conversations_dir,
         )
+        from harness.utils.context import get_active_conversation_id
 
-    if getattr(args, "install_launcher", False):
-        res = install_cdp_launcher()
-        if getattr(args, "json", False):
-            print(json.dumps({"status": "installed", **res}, indent=2))
-        else:
-            print(theme.badge("PASS", f"Installed CDP-enabled Antigravity launcher at {res['path']}"))
-            print(f"  Exec={res['exec']}")
-            print("  Restart Antigravity from your desktop launcher to enable DevToolsActivePort.")
-        return 0
+        c_id = get_active_conversation_id() or os.environ.get("CONVERSATION_ID")
+        if not c_id:
+            c_dir = get_conversations_dir()
+            if c_dir.is_dir():
+                dbs = sorted([f for f in c_dir.glob("*.db") if not f.name.endswith(".tmp")], key=lambda f: f.stat().st_mtime, reverse=True)
+                if dbs:
+                    c_id = dbs[0].stem
+        c_id = c_id or "default"
+        vel = get_active_conversation_token_velocity(c_id)
+        t_cnt = vel.get("tokens", 0)
+        if t_cnt <= 0:
+            t_cnt = get_active_conversation_tokens(c_id)
+        mins_left = vel.get("mins_to_compaction")
+        if mins_left is None:
+            mins_left = vel.get("mins_to_50k")
+        return inject_telemetry_hud(
+            client,
+            tokens=t_cnt,
+            burn_rate=vel.get("burn_rate_tokens_per_min", 0.0),
+            mins_to_compaction=mins_left,
+            velocity_tier=vel.get("velocity_tier"),
+            remove=False,
+        )
+    finally:
+        client.close()
 
-    port_file: Optional[Path] = getattr(args, "port_file", None)
-    timeout: float = getattr(args, "timeout", 5.0)
-    wait: Optional[float] = getattr(args, "wait", None)
-    as_json: bool = getattr(args, "json", False)
-    do_devtools: bool = getattr(args, "devtools", False)
-    do_trajectory: bool = getattr(args, "trajectory_debug", False)
-    do_toggle: bool = getattr(args, "toggle", False)
-    no_popup: bool = getattr(args, "no_popup", False)
-    verbose: bool = getattr(args, "verbose", False)
-    do_hud: bool = getattr(args, "hud", False)
-    do_hud_remove: bool = getattr(args, "hud_remove", False)
-    hud_result: Optional[Dict[str, Any]] = None
 
-    # Determine default trajectory action
-    hud_only = (do_hud or do_hud_remove) and not getattr(args, "trajectory_debug", False) and not getattr(args, "toggle", False)
-    if hud_only:
-        do_trajectory = False
-    elif no_popup and not do_devtools:
-        do_trajectory = True
-    elif not do_devtools and not do_trajectory and not do_toggle:
-        do_trajectory = True
-    elif do_toggle:
-        do_trajectory = True
-
-    # 1. Inspect Port File, Query Targets, and Connect/Inject with retry budget
+def _poll_cdp_and_inject(
+    port_file: Optional[Path],
+    timeout: float,
+    wait: Optional[float],
+    verbose: bool,
+    do_trajectory: bool,
+    do_toggle: bool,
+    no_popup: bool,
+    do_hud: bool,
+    do_hud_remove: bool,
+) -> Dict[str, Any]:
+    """Resolves CDP port/target and performs requested injections within retry budget."""
     deadline = (time.time() + wait) if (wait is not None and wait > 0) else 0.0
-
     port: int = 0
     browser_target: str = ""
     targets: List[Dict[str, Any]] = []
     target: Optional[Dict[str, Any]] = None
     trajectory_result: Optional[Dict[str, Any]] = None
-
-    last_phase = "port"  # "port", "connection", "page", "injection"
+    hud_result: Optional[Dict[str, Any]] = None
+    last_phase = "port"
     last_error: Optional[Exception] = None
     first_pass = True
     ls_slot_token = _WAIT_LS_ENDPOINT_SLOT.set(_LsEndpointSlot())
@@ -493,36 +507,27 @@ def cmd_gui(args: argparse.Namespace) -> int:
             try:
                 last_phase = "port"
                 port, browser_target = get_devtools_active_port(port_file)
-
                 last_phase = "connection"
                 targets = get_cdp_targets(port, timeout=min(timeout, 2.0))
-
                 last_phase = "page"
                 cur_target = find_page_target(targets)
                 if not cur_target or not cur_target.get("webSocketDebuggerUrl"):
                     raise CDPTargetNotFoundError(f"No active Antigravity page target found on 127.0.0.1:{port}")
-
                 if wait is not None and wait > 0:
                     target_url = cur_target.get("url", "")
                     if target_url.startswith("about:blank") or "127.0.0.1:" not in target_url:
                         raise CDPTargetNotFoundError(f"Page target not fully hydrated ({target_url})")
-
-                    # If waiting and page title is still empty (splash phase), await window hydration
                     target_title = (cur_target.get("title") or "").strip()
                     if not target_title and (deadline - time.time()) > 2.0:
                         raise CDPTargetNotFoundError(
                             f"Page target title not yet populated ({target_url}), awaiting window hydration"
                         )
-
                 target = cur_target
-
-                # 2. Trajectory Debug Injection inside retry loop
                 if do_trajectory:
                     last_phase = "injection"
-                    ws_url = target["webSocketDebuggerUrl"]
                     client = CDPWebSocketClient(timeout=timeout)
                     try:
-                        client.connect(ws_url)
+                        client.connect(target["webSocketDebuggerUrl"])
                         trajectory_result = inject_trajectory_debug(
                             client,
                             toggle=do_toggle,
@@ -530,51 +535,9 @@ def cmd_gui(args: argparse.Namespace) -> int:
                         )
                     finally:
                         client.close()
-
-                # 3. HUD Injection / Removal
                 if do_hud or do_hud_remove:
                     last_phase = "injection"
-                    ws_url = target["webSocketDebuggerUrl"]
-                    client = CDPWebSocketClient(timeout=timeout)
-                    try:
-                        client.connect(ws_url)
-                        if do_hud_remove:
-                            hud_result = inject_telemetry_hud(client, tokens=0, remove=True)
-                        else:
-                            from harness.hooks.token_proximity_guard import (
-                                get_active_conversation_token_velocity,
-                                get_active_conversation_tokens,
-                                get_conversations_dir,
-                            )
-                            from harness.utils.context import get_active_conversation_id
-
-                            c_id = get_active_conversation_id() or os.environ.get("CONVERSATION_ID")
-                            if not c_id:
-                                c_dir = get_conversations_dir()
-                                if c_dir.is_dir():
-                                    dbs = sorted([f for f in c_dir.glob("*.db") if not f.name.endswith(".tmp")], key=lambda f: f.stat().st_mtime, reverse=True)
-                                    if dbs:
-                                        c_id = dbs[0].stem
-                            c_id = c_id or "default"
-                            vel = get_active_conversation_token_velocity(c_id)
-                            t_cnt = vel.get("tokens", 0)
-                            if t_cnt <= 0:
-                                t_cnt = get_active_conversation_tokens(c_id)
-                            mins_left = vel.get("mins_to_compaction")
-                            if mins_left is None:
-                                mins_left = vel.get("mins_to_50k")
-                            hud_result = inject_telemetry_hud(
-                                client,
-                                tokens=t_cnt,
-                                burn_rate=vel.get("burn_rate_tokens_per_min", 0.0),
-                                mins_to_compaction=mins_left,
-                                velocity_tier=vel.get("velocity_tier"),
-                                remove=False,
-                            )
-                    finally:
-                        client.close()
-
-                # Successfully completed required actions
+                    hud_result = _inject_hud_via_cdp(target["webSocketDebuggerUrl"], timeout, do_hud_remove)
                 break
             except Exception as exc:
                 last_error = exc
@@ -588,73 +551,88 @@ def cmd_gui(args: argparse.Namespace) -> int:
     finally:
         _WAIT_LS_ENDPOINT_SLOT.reset(ls_slot_token)
 
-    success = (trajectory_result is not None) if do_trajectory else ((hud_result is not None) if (do_hud or do_hud_remove) else (target is not None and bool(target.get("webSocketDebuggerUrl"))))
+    return {
+        "port": port,
+        "browser_target": browser_target,
+        "targets": targets,
+        "target": target,
+        "trajectory_result": trajectory_result,
+        "hud_result": hud_result,
+        "last_phase": last_phase,
+        "last_error": last_error,
+    }
 
-    # Report failure if target not found or injection failed
-    if not success or target is None:
-        if last_phase == "port":
-            is_headless = not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
-            missing_cdp_procs = detect_antigravity_without_cdp()
-            instructions = format_cdp_restart_instructions(missing_cdp_procs) if missing_cdp_procs else []
-            if as_json:
-                err_payload: Dict[str, Any] = {
-                    "status": "error",
-                    "error": "port_file_not_found",
-                    "message": str(last_error or "DevTools port file not found"),
-                    "headless": is_headless,
-                }
-                if missing_cdp_procs:
-                    err_payload["missing_cdp_pids"] = [p["pid"] for p in missing_cdp_procs]
-                    err_payload["remediation"] = [line.strip() for line in instructions]
-                print(json.dumps(err_payload, indent=2))
-            else:
-                print(theme.badge("FAIL", f"Could not resolve Antigravity DevTools port: {last_error or 'DevTools port file not found'}"))
-                if is_headless:
-                    print("   (Host environment appears headless: neither DISPLAY nor WAYLAND_DISPLAY is set)")
-                if missing_cdp_procs:
-                    for line in instructions:
-                        print(line)
-                else:
-                    print("   Ensure Google Antigravity Desktop GUI is running with --remote-debugging-port=0.")
-            return 1
-        elif last_phase == "connection":
-            if as_json:
-                print(json.dumps({
-                    "status": "error",
-                    "error": "connection_failed",
-                    "port": port,
-                    "message": str(last_error or "CDP connection failed"),
-                }, indent=2))
-            else:
-                print(theme.badge("FAIL", f"Failed to connect to CDP endpoint on 127.0.0.1:{port}: {last_error}"))
-                print("   The DevToolsActivePort file may be stale from a terminated session.")
-            return 1
-        elif last_phase == "page":
-            if as_json:
-                print(json.dumps({
-                    "status": "error",
-                    "error": "no_page_target",
-                    "port": port,
-                    "target_count": len(targets),
-                }, indent=2))
-            else:
-                print(theme.badge("FAIL", f"No active Antigravity page target found on 127.0.0.1:{port}."))
-            return 1
-        else:  # last_phase == "injection"
-            if as_json:
-                print(json.dumps({
-                    "status": "error",
-                    "error": "injection_failed",
-                    "port": port,
-                    "message": str(last_error or "CDP injection failed"),
-                }, indent=2))
-            else:
-                print(theme.badge("FAIL", f"Failed to inject trajectory debug flags via CDP: {last_error}"))
-            return 1
 
+def _format_gui_error(
+    last_phase: str,
+    last_error: Optional[Exception],
+    port: int,
+    targets: List[Dict[str, Any]],
+    as_json: bool,
+) -> int:
+    """Formats CDP failure output for JSON or terminal output and returns exit code 1."""
+    if last_phase == "port":
+        is_headless = not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY")
+        missing_cdp_procs = detect_antigravity_without_cdp()
+        instructions = format_cdp_restart_instructions(missing_cdp_procs) if missing_cdp_procs else []
+        if as_json:
+            err_payload: Dict[str, Any] = {
+                "status": "error",
+                "error": "port_file_not_found",
+                "message": str(last_error or "DevTools port file not found"),
+                "headless": is_headless,
+            }
+            if missing_cdp_procs:
+                err_payload["missing_cdp_pids"] = [p["pid"] for p in missing_cdp_procs]
+                err_payload["remediation"] = [line.strip() for line in instructions]
+            print(json.dumps(err_payload, indent=2))
+        else:
+            print(theme.badge("FAIL", f"Could not resolve Antigravity DevTools port: {last_error or 'DevTools port file not found'}"))
+            if is_headless:
+                print("   (Host environment appears headless: neither DISPLAY nor WAYLAND_DISPLAY is set)")
+            if missing_cdp_procs:
+                for line in instructions:
+                    print(line)
+            else:
+                print("   Ensure Google Antigravity Desktop GUI is running with --remote-debugging-port=0.")
+        return 1
+
+    if last_phase == "connection":
+        if as_json:
+            print(json.dumps({"status": "error", "error": "connection_failed", "port": port, "message": str(last_error or "CDP connection failed")}, indent=2))
+        else:
+            print(theme.badge("FAIL", f"Failed to connect to CDP endpoint on 127.0.0.1:{port}: {last_error}"))
+            print("   The DevToolsActivePort file may be stale from a terminated session.")
+        return 1
+
+    if last_phase == "page":
+        if as_json:
+            print(json.dumps({"status": "error", "error": "no_page_target", "port": port, "target_count": len(targets)}, indent=2))
+        else:
+            print(theme.badge("FAIL", f"No active Antigravity page target found on 127.0.0.1:{port}."))
+        return 1
+
+    if as_json:
+        print(json.dumps({"status": "error", "error": "injection_failed", "port": port, "message": str(last_error or "CDP injection failed")}, indent=2))
+    else:
+        print(theme.badge("FAIL", f"Failed to inject trajectory debug flags via CDP: {last_error}"))
+    return 1
+
+
+def _format_gui_success(
+    port: int,
+    browser_target: str,
+    target: Dict[str, Any],
+    trajectory_result: Optional[Dict[str, Any]],
+    hud_result: Optional[Dict[str, Any]],
+    do_devtools: bool,
+    do_trajectory: bool,
+    no_popup: bool,
+    do_hud_remove: bool,
+    as_json: bool,
+) -> int:
+    """Formats successful CDP inspection/injection output and returns exit code 0."""
     urls = format_devtools_urls(port, target)
-
-    # 3. Output Formatting
     if as_json:
         payload: Dict[str, Any] = {
             "status": "success",
@@ -718,3 +696,97 @@ def cmd_gui(args: argparse.Namespace) -> int:
     print("   • agyis gui --devtools : Display DevTools inspector connection endpoints")
     print(theme.rule("━"))
     return 0
+
+
+def cmd_gui(args: argparse.Namespace) -> int:
+    """Primary handler for 'agyis gui' subcommand.
+
+    Note (D1-MIN-01): The --server option (port 40624) starts an HTTP API server
+    reserved for offline/headless playback and external browser inspection.
+    The in-situ Electron HUD operates via ConnectRPC port 40623 directly.
+    """
+    if getattr(args, "mcp", False):
+        from harness.gui.mcp_app import run_mcp_app_server
+
+        return run_mcp_app_server(
+            brain_dir=getattr(args, "brain_dir", None),
+            dev_html_path=getattr(args, "mcp_dev_html", None),
+        )
+
+    if getattr(args, "server", False):
+        return _run_gui_server_mode(args)
+
+    service_action: Optional[str] = getattr(args, "service", None)
+    if service_action:
+        return handle_gui_service_command(
+            action=service_action,
+            json_output=getattr(args, "json", False),
+        )
+
+    if getattr(args, "install_launcher", False):
+        res = install_cdp_launcher()
+        if getattr(args, "json", False):
+            print(json.dumps({"status": "installed", **res}, indent=2))
+        else:
+            print(theme.badge("PASS", f"Installed CDP-enabled Antigravity launcher at {res['path']}"))
+            print(f"  Exec={res['exec']}")
+            print("  Restart Antigravity from your desktop launcher to enable DevToolsActivePort.")
+        return 0
+
+    port_file: Optional[Path] = getattr(args, "port_file", None)
+    timeout: float = getattr(args, "timeout", 5.0)
+    wait: Optional[float] = getattr(args, "wait", None)
+    as_json: bool = getattr(args, "json", False)
+    do_devtools: bool = getattr(args, "devtools", False)
+    do_trajectory: bool = getattr(args, "trajectory_debug", False)
+    do_toggle: bool = getattr(args, "toggle", False)
+    no_popup: bool = getattr(args, "no_popup", False)
+    verbose: bool = getattr(args, "verbose", False)
+    do_hud: bool = getattr(args, "hud", False)
+    do_hud_remove: bool = getattr(args, "hud_remove", False)
+
+    hud_only = (do_hud or do_hud_remove) and not do_trajectory and not do_toggle
+    if hud_only:
+        do_trajectory = False
+    elif (no_popup and not do_devtools) or (not do_devtools and not do_trajectory and not do_toggle) or do_toggle:
+        do_trajectory = True
+
+    res = _poll_cdp_and_inject(
+        port_file=port_file,
+        timeout=timeout,
+        wait=wait,
+        verbose=verbose,
+        do_trajectory=do_trajectory,
+        do_toggle=do_toggle,
+        no_popup=no_popup,
+        do_hud=do_hud,
+        do_hud_remove=do_hud_remove,
+    )
+    target = res["target"]
+    trajectory_result = res["trajectory_result"]
+    hud_result = res["hud_result"]
+
+    success = (
+        (trajectory_result is not None)
+        if do_trajectory
+        else (
+            (hud_result is not None)
+            if (do_hud or do_hud_remove)
+            else (target is not None and bool(target.get("webSocketDebuggerUrl")))
+        )
+    )
+    if not success or target is None:
+        return _format_gui_error(res["last_phase"], res["last_error"], res["port"], res["targets"], as_json)
+
+    return _format_gui_success(
+        port=res["port"],
+        browser_target=res["browser_target"],
+        target=target,
+        trajectory_result=trajectory_result,
+        hud_result=hud_result,
+        do_devtools=do_devtools,
+        do_trajectory=do_trajectory,
+        no_popup=no_popup,
+        do_hud_remove=do_hud_remove,
+        as_json=as_json,
+    )

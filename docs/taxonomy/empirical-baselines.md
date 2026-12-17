@@ -18,8 +18,9 @@ Authoritative ground-truth metrics compiled strictly from `data/*.json`, read-on
 | Intervention Summary (`operator_interventions_summary.json`) | — | — | — | — | 3,275 | 26 (`0.79%`) |
 | Live DB Snapshot (`data/telemetry.db`, 2026-11-11) | 2,875 | 598,911 | 424,817 | 11,510 (`2.71%`) | 5,604 (`1.95/sess`) | 113 (`2.02%`) |
 | Gate 0 Canonical Corpus (`website/data/*.json`, 2026-11-25) | 3,856 | 742,273 | 405,666 | 13,128 (`3.24%`) | 7,056 (`1.83/sess`) | — |
+| Live Exported Corpus (`website/data/*.json`, 2026-12-15) | 4,815 | 865,799 | 462,965 | 14,830 (`3.20%`; `2.88%` adj.) | 7,777 (`1.62/sess`) | — |
 
-> **Gate 0 Full-Corpus Snapshot (`website/data/*.json`, `2026-05-24`–`2026-11-25`)**: Across **`3,856` sessions** (`3,552` IDE sessions / `736,124` steps / `403,096` calls vs `304` CLI sessions / `6,149` steps / `2,570` calls) spanning **12 eras** (`0_Pre-Harness` through `11_Post_v1.0.0_HEAD`) with **`256,841` duplicate rows repaired**, **`92` ultra-deep titan sessions** accounted for `236,861` steps (**`31.9%`** corpus share), while output compaction achieved **`58.3%`** `>2KB` savings and **`6.58%`** `>32KB` read savings (`0` failure-preservation violations; verified surface at Gate 0 2026-11-25 snapshot: `30` skills, `8` legacy agents, `7` hook blocks; expanded to `36` skills, `0` custom `.md` agents / `9` role playbooks by `v1.2.5`).
+> **Live Full-Corpus Snapshot (`website/data/*.json`, `2026-05-24`–`2026-12-15`)**: Across **`4,815` sessions** (`4,509` IDE sessions / `859,536` steps / `460,354` calls vs `306` CLI sessions / `6,263` steps / `2,636` calls; the `462,990` surface sum reflects session-header rollups vs `462,965` deduplicated tool-call rows in `overview.json`) spanning **15 eras** (`0_Pre-Harness` through `14_Post_v2.0.0-rc4_HEAD`), **`105` ultra-deep titan sessions** accounted for `263,475` steps (**`30.4%`** corpus share), while output compaction achieved **`62.31%`** `>2KB` savings (`158.9M` tokens) and **`6.63%`** `>32KB` read savings (`0` failure-preservation violations; verified live `v2.0.0-rc4` surface: `34` skills, `0` custom `.md` agents / `9` role playbooks, `7` hook blocks, `100.0/100` AFF across `263` files / `20` assets). Across `1,768` sessions with protobuf token telemetry, `11.89B` input+cache tokens achieved a **`92.11%`** prompt-cache hit rate. (Historical Gate 0 baseline `2026-11-25`: `3,856` sessions across `12 eras`, `742,273` steps, `405,666` deduplicated calls with `256,841` duplicate rows repaired, `92` titan sessions, `58.3%` `>2KB` savings.)
 
 ---
 
@@ -80,3 +81,21 @@ Earlier prose claiming `92%+` / `100%` reasoning accuracy (`3.63s` vs `9.26s`) a
 | Hook Latency / Residual Gaps / Cleanroom | `<0.05ms` / `4` edge gaps / Sealed | `<1.0ms` / bifurcated hook / Sealed | **`0.0078ms` / `0` gaps / `0/83` DB accesses** |
 
 > **Pink Elephant Cleanroom Verification**: Across `14` SQLite DBs / `3,416` swarm steps in Route C, `<exp-worktree-teamwork-83>` appeared in `83` passive context traces with **`0` active tool accesses** (`100.0%` cleanroom isolation).
+
+---
+
+## 6. Fleet Token-ROI & Prompt-Cache TTL Baseline (`v2.0.0-rc2`, Issue `#171`)
+
+Audited read-only (`?mode=ro`) via `harness.trajectory.protobuf` across **7 fleets / 178 conversation DBs** (`0.782s` total; `0.230s` for `f60ab0c4`'s 59 DBs):
+
+| Metric | `f60ab0c4` (`rc2`, 59 convs) | `e34ed423` (`skills`, 7 convs) | `3e0a0744` (`rc0/rc1`, 93 convs) |
+| :--- | ---: | ---: | ---: |
+| LLM Calls (`usage > 0`) | `1,452` (`350` root / `1,102` sub) | `232` | `2,594` |
+| Total Input (`uncached + cache`) | `185,958,285` (`92.1%` hit) | `45,406,138` (`92.1%` hit) | `385,415,259` (`88.6%` hit) |
+| Input Uncached | `14,674,427` | `3,582,741` | `43,904,189` |
+| Mid-Session Cold `cache=0` (`call > 0`) | `34` / `6,278,335` (`42.8%` uncached) | `10` / `2,197,442` (`61.3%` uncached) | `111` / `25,804,675` (`58.8%` uncached) |
+| Non-Cached Total (`uncached + out + think`) | `15,834,247` (`0.42x` think/out) | `4,068,714` (`0.73x` think/out) | `46,223,006` (`0.59x` think/out) |
+
+- **KV Cache Idle-Time TTL Cliff**: `<60s`: **`99.1%`** hit · `60s–240s`: **`93.7%`** hit · `240s–300s`: **`68.0%`** hit (`32.0%` miss) · `>=600s`: **`12.5%`** hit (`87.5%` miss, `9,076,842` tokens).
+- **Model-Switch Re-Prefill Cost (`f60ab0c4`)**: `16/34` mid-cold events (**`3,336,869` tokens = `53.1%`**) were mid-session model toggles (`10` at `<4m` `6s–52s` gaps), `29.8%` were `>=4m` idle TTL, and `17.1%` were `<4m` same-model.
+- **Role Fixed Overhead (`TokenBreakdown` matching units, `f60ab0c4`)**: `auditor` (`n=12`, `4–7` calls) = **`80.7%–92.8%`** (median `85.1%–85.8%`); `custodian` (`n=15`) = **`48.0%–90.6%`** (median `67.3%–74.1%`); `builder` median **`22.1%–22.7%`**. Lean built-ins: `image-generator` `5,259–5,268`, `browser` `13,255–13,679`, `research` `27,328–32,290`.

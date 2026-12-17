@@ -225,7 +225,7 @@
     };
     const __agyisLookupRegistry = (targetPath, targetBase, explicitProjectName) => {
         try {
-            const __stateDir = process.env.AGYIS_HARNESS_STATE_DIR || process.env.PSL_HARNESS_STATE_DIR;
+            const __stateDir = process.env.AGYIS_HARNESS_STATE_DIR;
             const __regPath = process.env.AGYIS_DIRTYROOM_REGISTRY || (
                 __stateDir
                     ? __agyisOsJoin(__stateDir, "agyis_dirtyrooms.json")

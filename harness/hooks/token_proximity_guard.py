@@ -57,7 +57,10 @@ from harness.trajectory import (  # noqa: F401 - re-exported for CLI/test contra
     unlock_conversation,
 )
 from harness.trajectory.health import resolve_display_velocity_tier
-from harness.trajectory.sqlite_reader import read_active_workspace_cid
+from harness.trajectory.sqlite_reader import (
+    read_active_workspace_cid,
+    resolve_checkpoint_invocation_count,
+)
 from harness.utils.context import get_active_brain_dir, is_in_temp_dir
 from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
 
@@ -329,7 +332,7 @@ def format_terminal_gauge(
         tier_key = "CRITICAL" if "CRITICAL" in v_upper else ("ELEVATED" if "ELEVATED" in v_upper else "SAFE")
         color, status = styles[tier_key], eff_vel_tier
     elif tokens >= eff_red:
-        color, status = styles["CRITICAL"], "CRITICAL (COMPACTION IMMINENT)"
+        color, status = styles["CRITICAL"], "CRITICAL (COMPACTION IMMINENT — run agyis checkpoint prep)"
     elif burn_rate is not None and burn_rate >= CRITICAL_BURN_RATE_PER_MIN:
         disp_tier = resolve_display_velocity_tier(tokens, denom, "CRITICAL", mins_to_compaction)
         color, status = styles[disp_tier], disp_tier
@@ -361,7 +364,7 @@ def _resolve_guard_state_dir(
     """Resolves isolated state directory for .token_gauge_{cid}.json cooldown locks."""
     if state_dir is not None:
         return Path(state_dir)
-    if any((os.environ.get(k) or "").strip() for k in ("AGYIS_HARNESS_STATE_DIR", "PSL_HARNESS_STATE_DIR", "PLUGIN_DATA")):
+    if any((os.environ.get(k) or "").strip() for k in ("AGYIS_HARNESS_STATE_DIR", "PLUGIN_DATA")):
         return get_state_dir()
     conv_dir = get_conversations_dir()
     if is_in_temp_dir(conv_dir):
@@ -544,10 +547,16 @@ def check_token_proximity(
     tier = get_urgency_tier(tokens, max_context_tokens=max_ctx)
 
     eff_checkpoint_steps = metrics.checkpoint_steps if metrics.total_steps > 0 else step_count
+    eff_invocations = resolve_checkpoint_invocation_count(
+        {"step_count": step_count} if step_count is not None else None,
+        conv_id=conversation_id,
+        explicit_step=step_count,
+        db_metrics=metrics,
+    )
     warned = _evaluate_and_emit_gauge(
         metrics,
         vel,
-        step_count=eff_checkpoint_steps,
+        step_count=eff_invocations,
         role=role,
         emit_stderr=emit_stderr,
         conv_id=conversation_id,
@@ -630,7 +639,10 @@ def run_token_proximity_guard(
         metrics.compaction_threshold = red_t
     vel = _metrics_to_velocity_dict(metrics, conv_id)
     raw_step = _extract_payload_step(parsed)
-    if raw_step is not None and metrics.checkpoint_start_idx > 0:
+    has_planner_rows = bool(metrics.extras.get("has_planner_invocations")) or metrics.checkpoint_invocations > 0
+    if metrics.total_steps > 0 and has_planner_rows:
+        eff_checkpoint_steps = resolve_checkpoint_invocation_count(parsed, conv_id=conv_id, db_metrics=metrics)
+    elif raw_step is not None and metrics.checkpoint_start_idx > 0:
         eff_checkpoint_steps = (
             metrics.checkpoint_steps
             if raw_step < metrics.checkpoint_start_idx
@@ -663,7 +675,6 @@ def run_token_proximity_guard(
         or exact_agent
         or explicit_role
         or os.environ.get("AGYIS_ROLE")
-        or os.environ.get("PSL_AGENT_ROLE")
     )
 
     _evaluate_and_emit_gauge(

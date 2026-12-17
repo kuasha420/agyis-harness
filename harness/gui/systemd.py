@@ -110,6 +110,267 @@ def _emit_gui_service_msg(json_output: bool, payload: dict[str, Any], text: str,
         print(text)
 
 
+def _gui_service_install(
+    udir: Path,
+    path_file: Path,
+    service_file: Path,
+    working_dir: Optional[Union[str, Path]],
+    systemctl_fn: Callable[..., subprocess.CompletedProcess],
+    json_output: bool,
+) -> int:
+    """Installs and enables the GUI trajectory systemd user units."""
+    try:
+        udir.mkdir(parents=True, exist_ok=True)
+        path_file.write_text(generate_gui_systemd_path_unit(), encoding="utf-8")
+        service_file.write_text(generate_gui_systemd_service_unit(working_dir=working_dir), encoding="utf-8")
+
+        for sc_args, label in (
+            (["daemon-reload"], "reload systemd daemon"),
+            (["enable", GUI_PATH_UNIT], f"enable {GUI_PATH_UNIT}"),
+            (["start", GUI_PATH_UNIT], f"start {GUI_PATH_UNIT}"),
+        ):
+            res = systemctl_fn(sc_args)
+            if res.returncode != 0:
+                err = res.stderr.strip() or f"{sc_args[0]} failed with exit code {res.returncode}"
+                _emit_gui_service_msg(
+                    json_output,
+                    {"service": "antigravity-trajectory", "action": "install", "success": False, "error": err},
+                    f"Failed to {label}: {err}",
+                    err=True,
+                )
+                return 1
+    except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
+        _emit_gui_service_msg(
+            json_output,
+            {"service": "antigravity-trajectory", "action": "install", "success": False, "error": str(exc)},
+            f"Failed to install systemd service: {exc}",
+            err=True,
+        )
+        return 1
+
+    if json_output:
+        print(json.dumps({
+            "service": "antigravity-trajectory",
+            "action": "install",
+            "success": True,
+            "path_unit": str(path_file),
+            "service_unit": str(service_file),
+        }, indent=2))
+    else:
+        print(f"● Installed systemd user path unit: {path_file}")
+        print(f"● Installed systemd user service unit: {service_file}")
+        print("● Enabled and started antigravity-trajectory.path monitor")
+    return 0
+
+
+def _gui_service_status(
+    udir: Path,
+    path_file: Path,
+    service_file: Path,
+    systemctl_fn: Callable[..., subprocess.CompletedProcess],
+    json_output: bool,
+) -> int:
+    """Queries systemd status for the GUI trajectory path unit."""
+    if not path_file.exists() and not service_file.exists():
+        _emit_gui_service_msg(
+            json_output,
+            {"service": "antigravity-trajectory", "installed": False, "active": False, "status": "not_installed"},
+            f"Antigravity GUI trajectory service is not installed in {udir}.",
+            err=True,
+        )
+        return 1
+
+    try:
+        res = systemctl_fn(["status", GUI_PATH_UNIT])
+        is_active = res.returncode == 0
+        out = res.stdout or res.stderr
+        if res.returncode not in (0, 3):
+            err = res.stderr.strip() or f"systemctl status returned code {res.returncode}"
+            _emit_gui_service_msg(
+                json_output,
+                {"service": "antigravity-trajectory", "installed": True, "active": False, "error": err},
+                f"Failed to get status: {err}",
+                err=True,
+            )
+            return 1
+    except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
+        _emit_gui_service_msg(
+            json_output,
+            {"service": "antigravity-trajectory", "installed": True, "active": False, "error": str(exc)},
+            f"Failed to query systemctl: {exc}",
+            err=True,
+        )
+        return 1
+
+    if json_output:
+        print(json.dumps({
+            "service": "antigravity-trajectory",
+            "installed": True,
+            "active": is_active,
+            "output": out.strip(),
+        }, indent=2))
+    else:
+        print(f"● antigravity-trajectory.path (active={is_active})")
+        if out:
+            print(out.strip())
+    return 0
+
+
+def _gui_service_start_stop(
+    action: str,
+    path_file: Path,
+    systemctl_fn: Callable[..., subprocess.CompletedProcess],
+    json_output: bool,
+) -> int:
+    """Starts or stops the GUI trajectory path unit."""
+    if action == "start" and not path_file.exists():
+        sys.stderr.write(f"✕ Service not installed at {path_file}. Run 'agyis gui --service install' first.\n")
+        return 1
+    try:
+        res = systemctl_fn([action, GUI_PATH_UNIT])
+        if res.returncode != 0:
+            err = res.stderr.strip() or f"{action} failed with exit code {res.returncode}"
+            _emit_gui_service_msg(
+                json_output,
+                {"service": "antigravity-trajectory", "action": action, "success": False, "error": err},
+                f"Failed to {action} service: {err}",
+                err=True,
+            )
+            return 1
+    except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
+        _emit_gui_service_msg(
+            json_output,
+            {"service": "antigravity-trajectory", "action": action, "success": False, "error": str(exc)},
+            f"Failed to {action} service: {exc}",
+            err=True,
+        )
+        return 1
+
+    verb = "Started" if action == "start" else "Stopped"
+    _emit_gui_service_msg(
+        json_output,
+        {"service": "antigravity-trajectory", "action": action, "success": True},
+        f"● {verb} antigravity-trajectory.path monitor",
+    )
+    return 0
+
+
+def _gui_service_restart(
+    path_file: Path,
+    systemctl_fn: Callable[..., subprocess.CompletedProcess],
+    json_output: bool,
+) -> int:
+    """Restarts the GUI trajectory path unit after daemon-reload."""
+    if not path_file.exists():
+        err_msg = f"Service not installed at {path_file}. Run 'agyis gui --service install' first."
+        _emit_gui_service_msg(
+            json_output,
+            {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": err_msg},
+            err_msg,
+            err=True,
+        )
+        return 1
+    try:
+        res_stop = systemctl_fn(["stop", GUI_PATH_UNIT])
+        if res_stop.returncode != 0:
+            err_txt = (res_stop.stderr or "").strip()
+            lower_err = err_txt.lower()
+            if not any(tok in lower_err for tok in ("not loaded", "does not exist", "not found", "no such file")):
+                err = err_txt or f"stop failed with exit code {res_stop.returncode}"
+                _emit_gui_service_msg(
+                    json_output,
+                    {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": err},
+                    f"Failed to stop service: {err}",
+                    err=True,
+                )
+                return 1
+        for sc_args, label in (
+            (["daemon-reload"], "reload systemd daemon"),
+            (["start", GUI_PATH_UNIT], f"start {GUI_PATH_UNIT}"),
+        ):
+            res = systemctl_fn(sc_args)
+            if res.returncode != 0:
+                err = res.stderr.strip() or f"{sc_args[0]} failed with exit code {res.returncode}"
+                _emit_gui_service_msg(
+                    json_output,
+                    {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": err},
+                    f"Failed to {label}: {err}",
+                    err=True,
+                )
+                return 1
+    except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
+        _emit_gui_service_msg(
+            json_output,
+            {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": str(exc)},
+            f"Failed to restart service: {exc}",
+            err=True,
+        )
+        return 1
+
+    _emit_gui_service_msg(
+        json_output,
+        {"service": "antigravity-trajectory", "action": "restart", "success": True},
+        "● Restarted antigravity-trajectory.path monitor",
+    )
+    return 0
+
+
+def _gui_service_uninstall(
+    path_file: Path,
+    service_file: Path,
+    systemctl_fn: Callable[..., subprocess.CompletedProcess],
+    json_output: bool,
+) -> int:
+    """Stops, disables, removes, and reloads the GUI trajectory systemd units."""
+    warnings: List[str] = []
+    for sc_args in (
+        ["stop", GUI_PATH_UNIT],
+        ["disable", GUI_PATH_UNIT],
+        ["stop", GUI_SERVICE_UNIT],
+        ["disable", GUI_SERVICE_UNIT],
+    ):
+        try:
+            res_unit = systemctl_fn(sc_args)
+            if res_unit.returncode != 0:
+                err_txt = (res_unit.stderr or "").strip()
+                lower_err = err_txt.lower()
+                if not any(tok in lower_err for tok in ("not loaded", "does not exist", "not found", "no such file")):
+                    warnings.append(f"{' '.join(sc_args)}: {err_txt or f'exit {res_unit.returncode}'}")
+        except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
+            warnings.append(f"{' '.join(sc_args)}: {exc}")
+
+    for fp in (path_file, service_file):
+        if fp.exists():
+            fp.unlink()
+
+    try:
+        res_reload = systemctl_fn(["daemon-reload"])
+        if res_reload.returncode != 0:
+            err = res_reload.stderr.strip() or f"daemon-reload failed with exit code {res_reload.returncode}"
+            _emit_gui_service_msg(
+                json_output,
+                {"service": "antigravity-trajectory", "action": "uninstall", "success": False, "error": err},
+                f"Failed to reload systemd daemon: {err}",
+                err=True,
+            )
+            return 1
+    except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
+        _emit_gui_service_msg(
+            json_output,
+            {"service": "antigravity-trajectory", "action": "uninstall", "success": False, "error": str(exc)},
+            f"Failed to reload systemd daemon: {exc}",
+            err=True,
+        )
+        return 1
+
+    _emit_gui_service_msg(
+        json_output,
+        {"service": "antigravity-trajectory", "action": "uninstall", "success": True, "warnings": warnings},
+        "● Uninstalled antigravity-trajectory systemd units" + (f" ({len(warnings)} warning(s))" if warnings else ""),
+    )
+    return 0
+
+
 def handle_gui_service_command(
     action: str,
     json_output: bool = False,
@@ -135,228 +396,15 @@ def handle_gui_service_command(
         return 1
 
     if action == "install":
-        try:
-            udir.mkdir(parents=True, exist_ok=True)
-            path_file.write_text(generate_gui_systemd_path_unit(), encoding="utf-8")
-            service_file.write_text(generate_gui_systemd_service_unit(working_dir=working_dir), encoding="utf-8")
-
-            for sc_args, label in (
-                (["daemon-reload"], "reload systemd daemon"),
-                (["enable", GUI_PATH_UNIT], f"enable {GUI_PATH_UNIT}"),
-                (["start", GUI_PATH_UNIT], f"start {GUI_PATH_UNIT}"),
-            ):
-                res = systemctl_fn(sc_args)
-                if res.returncode != 0:
-                    err = res.stderr.strip() or f"{sc_args[0]} failed with exit code {res.returncode}"
-                    _emit_gui_service_msg(
-                        json_output,
-                        {"service": "antigravity-trajectory", "action": "install", "success": False, "error": err},
-                        f"Failed to {label}: {err}",
-                        err=True,
-                    )
-                    return 1
-        except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
-            _emit_gui_service_msg(
-                json_output,
-                {"service": "antigravity-trajectory", "action": "install", "success": False, "error": str(exc)},
-                f"Failed to install systemd service: {exc}",
-                err=True,
-            )
-            return 1
-
-        if json_output:
-            print(json.dumps({
-                "service": "antigravity-trajectory",
-                "action": "install",
-                "success": True,
-                "path_unit": str(path_file),
-                "service_unit": str(service_file),
-            }, indent=2))
-        else:
-            print(f"● Installed systemd user path unit: {path_file}")
-            print(f"● Installed systemd user service unit: {service_file}")
-            print("● Enabled and started antigravity-trajectory.path monitor")
-        return 0
-
+        return _gui_service_install(udir, path_file, service_file, working_dir, systemctl_fn, json_output)
     if action == "status":
-        if not path_file.exists() and not service_file.exists():
-            _emit_gui_service_msg(
-                json_output,
-                {"service": "antigravity-trajectory", "installed": False, "active": False, "status": "not_installed"},
-                f"Antigravity GUI trajectory service is not installed in {udir}.",
-                err=True,
-            )
-            return 1
-
-        try:
-            res = systemctl_fn(["status", GUI_PATH_UNIT])
-            is_active = res.returncode == 0
-            out = res.stdout or res.stderr
-            if res.returncode not in (0, 3):
-                err = res.stderr.strip() or f"systemctl status returned code {res.returncode}"
-                _emit_gui_service_msg(
-                    json_output,
-                    {"service": "antigravity-trajectory", "installed": True, "active": False, "error": err},
-                    f"Failed to get status: {err}",
-                    err=True,
-                )
-                return 1
-        except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
-            _emit_gui_service_msg(
-                json_output,
-                {"service": "antigravity-trajectory", "installed": True, "active": False, "error": str(exc)},
-                f"Failed to query systemctl: {exc}",
-                err=True,
-            )
-            return 1
-
-        if json_output:
-            print(json.dumps({
-                "service": "antigravity-trajectory",
-                "installed": True,
-                "active": is_active,
-                "output": out.strip(),
-            }, indent=2))
-        else:
-            print(f"● antigravity-trajectory.path (active={is_active})")
-            if out:
-                print(out.strip())
-        return 0
-
+        return _gui_service_status(udir, path_file, service_file, systemctl_fn, json_output)
     if action in ("start", "stop"):
-        if action == "start" and not path_file.exists():
-            sys.stderr.write(f"✕ Service not installed at {path_file}. Run 'agyis gui --service install' first.\n")
-            return 1
-        try:
-            res = systemctl_fn([action, GUI_PATH_UNIT])
-            if res.returncode != 0:
-                err = res.stderr.strip() or f"{action} failed with exit code {res.returncode}"
-                _emit_gui_service_msg(
-                    json_output,
-                    {"service": "antigravity-trajectory", "action": action, "success": False, "error": err},
-                    f"Failed to {action} service: {err}",
-                    err=True,
-                )
-                return 1
-        except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
-            _emit_gui_service_msg(
-                json_output,
-                {"service": "antigravity-trajectory", "action": action, "success": False, "error": str(exc)},
-                f"Failed to {action} service: {exc}",
-                err=True,
-            )
-            return 1
-
-        verb = "Started" if action == "start" else "Stopped"
-        _emit_gui_service_msg(
-            json_output,
-            {"service": "antigravity-trajectory", "action": action, "success": True},
-            f"● {verb} antigravity-trajectory.path monitor",
-        )
-        return 0
-
+        return _gui_service_start_stop(action, path_file, systemctl_fn, json_output)
     if action == "restart":
-        if not path_file.exists():
-            err_msg = f"Service not installed at {path_file}. Run 'agyis gui --service install' first."
-            _emit_gui_service_msg(
-                json_output,
-                {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": err_msg},
-                err_msg,
-                err=True,
-            )
-            return 1
-        try:
-            res_stop = systemctl_fn(["stop", GUI_PATH_UNIT])
-            if res_stop.returncode != 0:
-                err_txt = (res_stop.stderr or "").strip()
-                lower_err = err_txt.lower()
-                if not any(tok in lower_err for tok in ("not loaded", "does not exist", "not found", "no such file")):
-                    err = err_txt or f"stop failed with exit code {res_stop.returncode}"
-                    _emit_gui_service_msg(
-                        json_output,
-                        {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": err},
-                        f"Failed to stop service: {err}",
-                        err=True,
-                    )
-                    return 1
-            for sc_args, label in (
-                (["daemon-reload"], "reload systemd daemon"),
-                (["start", GUI_PATH_UNIT], f"start {GUI_PATH_UNIT}"),
-            ):
-                res = systemctl_fn(sc_args)
-                if res.returncode != 0:
-                    err = res.stderr.strip() or f"{sc_args[0]} failed with exit code {res.returncode}"
-                    _emit_gui_service_msg(
-                        json_output,
-                        {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": err},
-                        f"Failed to {label}: {err}",
-                        err=True,
-                    )
-                    return 1
-        except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
-            _emit_gui_service_msg(
-                json_output,
-                {"service": "antigravity-trajectory", "action": "restart", "success": False, "error": str(exc)},
-                f"Failed to restart service: {exc}",
-                err=True,
-            )
-            return 1
-
-        _emit_gui_service_msg(
-            json_output,
-            {"service": "antigravity-trajectory", "action": "restart", "success": True},
-            "● Restarted antigravity-trajectory.path monitor",
-        )
-        return 0
-
+        return _gui_service_restart(path_file, systemctl_fn, json_output)
     if action == "uninstall":
-        warnings: List[str] = []
-        for sc_args in (
-            ["stop", GUI_PATH_UNIT],
-            ["disable", GUI_PATH_UNIT],
-            ["stop", GUI_SERVICE_UNIT],
-            ["disable", GUI_SERVICE_UNIT],
-        ):
-            try:
-                res_unit = systemctl_fn(sc_args)
-                if res_unit.returncode != 0:
-                    err_txt = (res_unit.stderr or "").strip()
-                    lower_err = err_txt.lower()
-                    if not any(tok in lower_err for tok in ("not loaded", "does not exist", "not found", "no such file")):
-                        warnings.append(f"{' '.join(sc_args)}: {err_txt or f'exit {res_unit.returncode}'}")
-            except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
-                warnings.append(f"{' '.join(sc_args)}: {exc}")
-
-        for fp in (path_file, service_file):
-            if fp.exists():
-                fp.unlink()
-
-        try:
-            res_reload = systemctl_fn(["daemon-reload"])
-            if res_reload.returncode != 0:
-                err = res_reload.stderr.strip() or f"daemon-reload failed with exit code {res_reload.returncode}"
-                _emit_gui_service_msg(
-                    json_output,
-                    {"service": "antigravity-trajectory", "action": "uninstall", "success": False, "error": err},
-                    f"Failed to reload systemd daemon: {err}",
-                    err=True,
-                )
-                return 1
-        except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
-            _emit_gui_service_msg(
-                json_output,
-                {"service": "antigravity-trajectory", "action": "uninstall", "success": False, "error": str(exc)},
-                f"Failed to reload systemd daemon: {exc}",
-                err=True,
-            )
-            return 1
-
-        _emit_gui_service_msg(
-            json_output,
-            {"service": "antigravity-trajectory", "action": "uninstall", "success": True, "warnings": warnings},
-            "● Uninstalled antigravity-trajectory systemd units" + (f" ({len(warnings)} warning(s))" if warnings else ""),
-        )
-        return 0
+        return _gui_service_uninstall(path_file, service_file, systemctl_fn, json_output)
 
     sys.stderr.write(f"✕ Unknown service action '{action}'. Choose from: install, status, start, stop, restart, uninstall.\n")
     return 1

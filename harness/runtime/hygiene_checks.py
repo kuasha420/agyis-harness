@@ -15,7 +15,8 @@ import os
 from pathlib import Path
 import re
 import shlex
-from typing import Any, Dict, List, Optional, Set
+import subprocess
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from harness.runtime.readiness_checks import (
     _detect_node_pm,
@@ -332,42 +333,13 @@ def _extract_direct_script_token(tokens: List[str]) -> Optional[str]:
     return None
 
 
-def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
-    """
-    Audits hooks.json targets (canonical, user config, plugin, and workspace),
-    verifies every registered hook module exposes callable main() or every
-    direct Python script target exists and compiles cleanly.
-    (Issue #31 / ADR-016 / Task 1.2C.5)
-    """
-    legacy_failures: List[str] = []
-    legacy_cli_hooks = Path.home() / ".gemini" / "antigravity-cli" / "hooks.json"
-    if hooks_path is None and legacy_cli_hooks.exists() and not legacy_cli_hooks.is_symlink():
-        legacy_failures.append(
-            f"Legacy non-symlinked {legacy_cli_hooks} conflicts with canonical ~/.gemini/config/hooks.json."
-        )
-
-    targets = _collect_hooks_targets(hooks_path)
-    if not targets:
-        missing_path = str(hooks_path) if hooks_path is not None else str(REPO_ROOT / "hooks.json")
-        all_failures = legacy_failures + [f"hooks.json not found at {missing_path}."]
-        return {
-            "status": "WARNING",
-            "hooks_path": missing_path,
-            "audited_paths": [],
-            "checked_hooks": [],
-            "failures": all_failures,
-            "remediation": (
-                "Run 'agyis doctor --heal' or symlink ~/.gemini/antigravity-cli/hooks.json to ~/.gemini/config/hooks.json, "
-                "and restore hooks.json at workspace root or harness/hooks/hooks.json."
-                if legacy_failures
-                else "Create hooks.json at workspace root or restore harness/hooks/hooks.json."
-            ),
-        }
-
+def _get_hook_module_resolver() -> Callable[[str], str]:
+    """Return resolve_hook_module callable from runner or leaf fallback."""
     try:
-        from harness.hooks.runner import resolve_hook_module, HOOK_MODULES
+        from harness.hooks.runner import resolve_hook_module
+        return resolve_hook_module
     except ImportError:
-        HOOK_MODULES = {
+        hook_modules = {
             "anti-drift": "harness.hooks.anti_drift_hook",
             "anti-loop": "harness.hooks.anti_loop_hook",
             "command-safety": "harness.hooks.command_safety_hook",
@@ -376,7 +348,7 @@ def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
             "token-proximity": "harness.hooks.token_proximity_guard",
             "pre-invocation": "harness.hooks.pre_invocation_hook",
         }
-        ALIASES = {
+        aliases = {
             "compaction-advisory": "pre-invocation",
             "compaction_advisory": "pre-invocation",
             "pre-invocation": "pre-invocation",
@@ -388,95 +360,86 @@ def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
             "token-proximity-guard": "token-proximity",
         }
 
-        def resolve_hook_module(name: str) -> str:
-            clean = (name or "").strip().lower().replace("_", "-")
-            clean = ALIASES.get(clean, clean)
-            if clean in HOOK_MODULES:
-                return HOOK_MODULES[clean]
-            raise ValueError(f"Unknown hook '{name}'. Supported hooks: {', '.join(sorted(HOOK_MODULES.keys()))}")
+        def _fallback_resolve(name: str) -> str:
+            clean = aliases.get((name or "").strip().lower().replace("_", "-"), (name or "").strip().lower().replace("_", "-"))
+            if clean in hook_modules:
+                return hook_modules[clean]
+            raise ValueError(f"Unknown hook '{name}'. Supported hooks: {', '.join(sorted(hook_modules.keys()))}")
 
-    failures: List[str] = list(legacy_failures)
-    hooks_to_verify: Dict[str, str] = {}
-    scripts_to_verify: Dict[str, Path] = {}
+        return _fallback_resolve
 
-    def _extract_commands(node: Any, out: List[str]) -> None:
-        if isinstance(node, dict):
-            cmd_val = node.get("command")
-            if isinstance(cmd_val, str) and cmd_val.strip():
-                out.append(cmd_val)
-            for val in node.values():
-                _extract_commands(val, out)
-        elif isinstance(node, list):
-            for elem in node:
-                _extract_commands(elem, out)
 
-    for target_path in targets:
+def _extract_hook_commands(node: Any, out: List[str]) -> None:
+    """Recursively collect non-empty hook command strings from hooks.json tree."""
+    if isinstance(node, dict):
+        cmd_val = node.get("command")
+        if isinstance(cmd_val, str) and cmd_val.strip():
+            out.append(cmd_val)
+        for val in node.values():
+            _extract_hook_commands(val, out)
+    elif isinstance(node, list):
+        for elem in node:
+            _extract_hook_commands(elem, out)
+
+
+def _classify_hook_command(
+    cmd: str,
+    target_path: Path,
+    resolve_hook_module: Callable[[str], str],
+    hooks_to_verify: Dict[str, str],
+    scripts_to_verify: Dict[str, Path],
+    failures: List[str],
+) -> None:
+    """Classify a single hooks.json command into module or script verification maps."""
+    tokens = shlex.split(cmd.strip())
+    if not tokens:
+        return
+
+    hook_name: Optional[str] = None
+    for i, tok in enumerate(tokens):
+        if tok in ("harness.hooks.runner", "runner") and i + 1 < len(tokens):
+            hook_name = tokens[i + 1]
+            break
+        if tok == "hook" and i > 0 and ("cli" in tokens[i - 1] or Path(tokens[i - 1]).name in ("agyis", "psl")) and i + 1 < len(tokens):
+            hook_name = tokens[i + 1]
+            break
+
+    if hook_name:
         try:
-            data = json.loads(target_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, ValueError) as exc:
-            failures.append(f"Malformed hooks.json at {target_path}: {exc}")
-            continue
+            hooks_to_verify[hook_name] = resolve_hook_module(hook_name)
+        except ValueError as ve:
+            failures.append(str(ve))
+        return
 
-        file_commands: List[str] = []
-        _extract_commands(data, file_commands)
-        if not file_commands:
-            failures.append(f"No hook commands found in hooks.json at {target_path}.")
-            continue
+    for i, tok in enumerate(tokens):
+        if tok == "-m" and i + 1 < len(tokens):
+            hooks_to_verify[tokens[i + 1]] = tokens[i + 1]
+            return
 
-        for cmd in file_commands:
-            tokens = shlex.split(cmd.strip())
-            if not tokens:
-                continue
-
-            hook_name: Optional[str] = None
-            module_to_load: Optional[str] = None
-
-            # Format A: python3 -m harness.hooks.runner <hook_name>
-            for i, tok in enumerate(tokens):
-                if tok in ("harness.hooks.runner", "runner") and i + 1 < len(tokens):
-                    hook_name = tokens[i + 1]
+    script_tok = _extract_direct_script_token(tokens)
+    if script_tok:
+        raw_script = Path(script_tok).expanduser()
+        resolved_script = raw_script
+        if not raw_script.is_absolute():
+            for base_dir in (target_path.parent, Path.cwd(), REPO_ROOT):
+                cand_script = base_dir / raw_script
+                if cand_script.is_file():
+                    resolved_script = cand_script
                     break
-                if tok == "hook" and i > 0 and ("cli" in tokens[i - 1] or Path(tokens[i - 1]).name in ("agyis", "psl")) and i + 1 < len(tokens):
-                    hook_name = tokens[i + 1]
-                    break
+            else:
+                resolved_script = target_path.parent / raw_script
+        scripts_to_verify[script_tok] = resolved_script
+        return
 
-            if hook_name:
-                try:
-                    module_to_load = resolve_hook_module(hook_name)
-                except ValueError as ve:
-                    failures.append(str(ve))
-                    continue
-                hooks_to_verify[hook_name] = module_to_load
-                continue
+    failures.append(f"Could not resolve hook module from command: '{cmd}'")
 
-            # Format B: python3 -m <direct_module>
-            for i, tok in enumerate(tokens):
-                if tok == "-m" and i + 1 < len(tokens):
-                    module_to_load = tokens[i + 1]
-                    hook_name = module_to_load
-                    break
-            if module_to_load and hook_name:
-                hooks_to_verify[hook_name] = module_to_load
-                continue
 
-            # Format C: python3 /path/to/script.py (or direct script.py)
-            script_tok = _extract_direct_script_token(tokens)
-            if script_tok:
-                raw_script = Path(script_tok).expanduser()
-                resolved_script = raw_script
-                if not raw_script.is_absolute():
-                    for base_dir in (target_path.parent, Path.cwd(), REPO_ROOT):
-                        cand_script = base_dir / raw_script
-                        if cand_script.is_file():
-                            resolved_script = cand_script
-                            break
-                    else:
-                        resolved_script = target_path.parent / raw_script
-                scripts_to_verify[script_tok] = resolved_script
-                continue
-
-            failures.append(f"Could not resolve hook module from command: '{cmd}'")
-
+def _verify_hooks_and_scripts(
+    hooks_to_verify: Dict[str, str],
+    scripts_to_verify: Dict[str, Path],
+    failures: List[str],
+) -> List[str]:
+    """Verify imported hook modules expose main() and Python hook scripts compile cleanly."""
     checked_hooks: List[str] = []
     for hook_name, module_path in sorted(hooks_to_verify.items()):
         try:
@@ -495,19 +458,71 @@ def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
             failures.append(f"Hook script not found: '{script_path}'")
             continue
         try:
-            source = script_path.read_text(encoding="utf-8")
-            compile(source, str(script_path), "exec")
+            compile(script_path.read_text(encoding="utf-8"), str(script_path), "exec")
             checked_hooks.append(script_label)
         except (OSError, SyntaxError, ValueError) as exc:
             failures.append(f"Invalid Python hook script '{script_path}': {exc}")
+    return checked_hooks
 
-    status = "OK" if not failures else "WARNING"
-    remediation = None
-    if failures:
-        remediation = "Fix hook module entrypoints or definitions in hooks.json:\n  - " + "\n  - ".join(failures)
 
+def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
+    """
+    Audits hooks.json targets (canonical, user config, plugin, and workspace),
+    verifies every registered hook module exposes callable main() or every
+    direct Python script target exists and compiles cleanly.
+    (Issue #31 / ADR-016 / Task 1.2C.5)
+    """
+    legacy_failures: List[str] = []
+    legacy_cli_hooks = Path.home() / ".gemini" / "antigravity-cli" / "hooks.json"
+    if hooks_path is None and legacy_cli_hooks.exists() and not legacy_cli_hooks.is_symlink():
+        legacy_failures.append(
+            f"Legacy non-symlinked {legacy_cli_hooks} conflicts with canonical ~/.gemini/config/hooks.json."
+        )
+
+    targets = _collect_hooks_targets(hooks_path)
+    if not targets:
+        missing_path = str(hooks_path) if hooks_path is not None else str(REPO_ROOT / "hooks.json")
+        return {
+            "status": "WARNING",
+            "hooks_path": missing_path,
+            "audited_paths": [],
+            "checked_hooks": [],
+            "failures": legacy_failures + [f"hooks.json not found at {missing_path}."],
+            "remediation": (
+                "Run 'agyis doctor --heal' or symlink ~/.gemini/antigravity-cli/hooks.json to ~/.gemini/config/hooks.json, "
+                "and restore hooks.json at workspace root or harness/hooks/hooks.json."
+                if legacy_failures
+                else "Create hooks.json at workspace root or restore harness/hooks/hooks.json."
+            ),
+        }
+
+    resolve_hook_module = _get_hook_module_resolver()
+    failures: List[str] = list(legacy_failures)
+    hooks_to_verify: Dict[str, str] = {}
+    scripts_to_verify: Dict[str, Path] = {}
+
+    for target_path in targets:
+        try:
+            data = json.loads(target_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            failures.append(f"Malformed hooks.json at {target_path}: {exc}")
+            continue
+        file_commands: List[str] = []
+        _extract_hook_commands(data, file_commands)
+        if not file_commands:
+            failures.append(f"No hook commands found in hooks.json at {target_path}.")
+            continue
+        for cmd in file_commands:
+            _classify_hook_command(cmd, target_path, resolve_hook_module, hooks_to_verify, scripts_to_verify, failures)
+
+    checked_hooks = _verify_hooks_and_scripts(hooks_to_verify, scripts_to_verify, failures)
+    remediation = (
+        "Fix hook module entrypoints or definitions in hooks.json:\n  - " + "\n  - ".join(failures)
+        if failures
+        else None
+    )
     return {
-        "status": status,
+        "status": "OK" if not failures else "WARNING",
         "hooks_path": str(targets[0]),
         "audited_paths": [str(p) for p in targets],
         "checked_hooks": sorted(set(checked_hooks)),
@@ -602,9 +617,110 @@ def check_in_tree_skills_symlinks(
     }
 
 
+def _inspect_cloned_plugin(plugin_dir: Path, *, fetch: bool = False) -> Dict[str, Any]:
+    """Inspect a single git-cloned plugin directory read-only."""
+    def _git(*args: str, timeout: float = 5.0) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(plugin_dir), *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+
+    dirty = False
+    branch = "unknown"
+    upstream: Optional[str] = None
+    ahead = 0
+    behind = 0
+    fetch_error: Optional[str] = None
+
+    try:
+        st_proc = _git("status", "--porcelain")
+        dirty = bool(st_proc.stdout.strip()) if st_proc.returncode == 0 else False
+        br_proc = _git("rev-parse", "--abbrev-ref", "HEAD")
+        if br_proc.returncode == 0 and br_proc.stdout.strip():
+            branch = br_proc.stdout.strip()
+        up_proc = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+        if up_proc.returncode == 0 and up_proc.stdout.strip():
+            upstream = up_proc.stdout.strip()
+        if fetch and upstream:
+            f_proc = _git("fetch", "--quiet", timeout=10.0)
+            if f_proc.returncode != 0:
+                fetch_error = (f_proc.stderr or f_proc.stdout or "git fetch failed").strip()
+        if upstream:
+            cnt_proc = _git("rev-list", "--left-right", "--count", f"HEAD...{upstream}")
+            if cnt_proc.returncode == 0:
+                parts = cnt_proc.stdout.strip().split()
+                if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                    ahead, behind = int(parts[0]), int(parts[1])
+    except (subprocess.SubprocessError, OSError) as exc:
+        fetch_error = str(exc)
+
+    state = "behind" if behind > 0 else ("dirty" if dirty else ("up_to_date" if upstream else "no_upstream"))
+    return {
+        "name": plugin_dir.name,
+        "path": str(plugin_dir),
+        "branch": branch,
+        "upstream": upstream,
+        "dirty": dirty,
+        "ahead": ahead,
+        "behind": behind,
+        "state": state,
+        "fetch_error": fetch_error,
+    }
+
+
+def check_cloned_plugins(
+    config_dir: Optional[Path | str] = None,
+    *,
+    fetch: bool = False,
+) -> Dict[str, Any]:
+    """Audit non-marketplace git-cloned plugins under <config_dir>/plugins/*."""
+    from harness.utils.context import get_config_dir
+
+    cfg_root = get_config_dir(config_dir)
+    plugins_dir = cfg_root / "plugins"
+    entries: List[Dict[str, Any]] = []
+    if plugins_dir.is_dir():
+        for cand in sorted(plugins_dir.iterdir()):
+            if cand.name.startswith(".") or cand.name in ("agyis-harness", "psl-agy-harness"):
+                continue
+            if cand.is_dir() and (cand / ".git").exists():
+                entries.append(_inspect_cloned_plugin(cand, fetch=fetch))
+
+    behind_names = [e["name"] for e in entries if e["behind"] > 0]
+    dirty_names = [e["name"] for e in entries if e["dirty"]]
+    if behind_names:
+        status = "WARNING"
+        details = f"{len(behind_names)} git-cloned plugin(s) behind upstream: {', '.join(behind_names)}"
+        remediation: Optional[str] = "Run 'agyis upgrade --plugins' to update clean git-cloned plugins."
+    elif entries:
+        status = "OK"
+        dirty_note = f" ({len(dirty_names)} dirty)" if dirty_names else ""
+        details = f"{len(entries)} git-cloned plugin(s) up to date{dirty_note}."
+        remediation = None
+    else:
+        status = "OK"
+        details = "No non-marketplace git-cloned plugins detected."
+        remediation = None
+
+    return {
+        "status": status,
+        "plugins_dir": str(plugins_dir),
+        "plugins": entries,
+        "cloned_count": len(entries),
+        "behind_count": len(behind_names),
+        "dirty_count": len(dirty_names),
+        "details": details,
+        "remediation": remediation,
+    }
+
+
 __all__ = [
     "_detect_node_pm",
     "_python_pkg_importable",
+    "check_cloned_plugins",
     "check_database_port_conflicts",
     "check_duplicate_agents",
     "check_duplicate_skills",

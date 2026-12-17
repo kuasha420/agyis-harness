@@ -7,7 +7,7 @@
 
 ## 1. `[CROSSTALK-V1]` Prompt Envelope
 
-Every dispatched `handoff_conversation` prepends a deterministic `[CROSSTALK-V1]` block (`harness/delivery/crosstalk.py`):
+Every dispatched `handoff_conversation` prepends a deterministic `[CROSSTALK-V1]` block (`harness/crosstalk/crosstalk.py`):
 
 ```text
 [CROSSTALK-V1] [CROSSTALK-HOP: 1/2] [CROSSTALK-ROLE: coordinator]
@@ -21,12 +21,13 @@ group_id: <conversationGroupId-or-none>
 lineage: <comma-separated-cids>
 project_lineage: <comma-separated-projects>
 artifacts: <comma-separated-safe-paths>
+custody_reset: true   # included only when --reset-custody / --reset-hop is authorized
 [/CROSSTALK-V1]
 ```
 
 ## 2. Tier-1 Baton Ledger (`crosstalk.baton.v1`)
 
-Written atomically to `<target_ws>/.agents/artifacts/crosstalk/inbound_<new_cid>.json` and `<source_ws>/.agents/artifacts/crosstalk/outbound_<new_cid>.json` (ignored via `.git/info/exclude`):
+Written atomically to `<target_ws>/.agents/artifacts/crosstalk/inbound_<new_cid>.json` and `<source_ws>/.agents/artifacts/crosstalk/outbound_<new_cid>.json` (ignored via `.git/info/exclude`). The default 2-hop budget (`MAX_CROSSTALK_HOPS = 2`, hard ceiling `3`) prevents autonomous cross-thread ping-pong and runaway loops; passing `--reset-custody` (`--reset-hop`) starts an operator-authorized fresh custody wave (`hop: 1`, resets active cross-project cycle check while preserving audit `lineage`/`project_lineage`, sets `"custody_reset": true`):
 
 ```json
 {
@@ -56,7 +57,8 @@ Written atomically to `<target_ws>/.agents/artifacts/crosstalk/inbound_<new_cid>
     "strict": false
   },
   "created_at": "2026-11-28T00:00:00Z",
-  "consumed": false
+  "consumed": false,
+  "custody_reset": true
 }
 ```
 
@@ -64,7 +66,7 @@ Written atomically to `<target_ws>/.agents/artifacts/crosstalk/inbound_<new_cid>
 
 When a target thread starts (`hookEventName == "SessionStart"`), `harness/hooks/pre_invocation_hook.py::evaluate_session_start()` inspects active workspaces for unconsumed `inbound_<cid>.json` (or fresh `inbound_latest.json` within 3600s), atomically marks `"consumed": true`, pins sticky role if `role_hint` is set, and returns `{"injectSteps": [build_system_message_step(...)]}` populating `injectSteps[0].systemMessage.metadata.user_markdown` with a baton banner alongside the compact `[AGYIS CROSSTALK SESSION BOOT]` instruction.
 
-## 4. Connect HTTP+JSON & CLI Transports (`harness/delivery/crosstalk_db.py`, `harness/delivery/crosstalk.py`)
+## 4. Connect HTTP+JSON & CLI Transports (`harness/crosstalk/crosstalk_db.py`, `harness/crosstalk/crosstalk.py`)
 
 - **Credentials**: `ANTIGRAVITY_LS_ADDRESS` (`host:port`) + `ANTIGRAVITY_CSRF_TOKEN` (`x-antigravity-csrf-token` header, `Connect-Protocol-Version: 1`). Never echoed or serialized into outbound payloads.
 - **`product.v1.ConversationService`** (lifecycle management):

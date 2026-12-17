@@ -41,7 +41,7 @@ from harness.trajectory import (
     normalize_role_str,
     read_conversation_lineage,
 )
-from harness.utils.state import atomic_write_json, sanitize_conv_id
+from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
 from harness.ux.pills import conversation_pill
 
 MAX_PAYLOAD_BYTES: int = 10_485_760
@@ -358,7 +358,7 @@ def _build_crosstalk_session_boot_step(baton: Dict[str, Any], baton_file: Path, 
 
 
 def _drain_cid_pending_steps(conv_id: str, state_dir: Optional[Path]) -> List[Dict[str, Any]]:
-    has_state_env = any((os.environ.get(k) or "").strip() for k in ("AGYIS_HARNESS_STATE_DIR", "PSL_HARNESS_STATE_DIR", "PLUGIN_DATA"))
+    has_state_env = any((os.environ.get(k) or "").strip() for k in ("AGYIS_HARNESS_STATE_DIR", "PLUGIN_DATA"))
     if conv_id == "default" and not has_state_env:
         return []
     steps = drain_pending_advisory_steps(conv_id)
@@ -367,6 +367,102 @@ def _drain_cid_pending_steps(conv_id: str, state_dir: Optional[Path]) -> List[Di
             if extra not in steps:
                 steps.append(extra)
     return steps
+
+
+def _build_update_notice_step(
+    conv_id: str,
+    state_dir: Optional[Path],
+    *,
+    is_child: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Zero-network one-shot update notice step per conversation ID."""
+    if is_child or not conv_id or conv_id == "default":
+        return None
+    from harness.delivery.upgrade_notifier import is_update_check_disabled, read_cached_update_notice
+
+    if is_update_check_disabled():
+        return None
+    eff_state = state_dir if state_dir is not None else get_state_dir()
+    marker = eff_state / f".update_notified_{sanitize_conv_id(conv_id)}.json"
+    if marker.is_file():
+        return None
+    notice = read_cached_update_notice()
+    if not notice or not notice.get("update_available"):
+        return None
+    installed = str(notice.get("installed_version") or "")
+    latest = str(notice.get("latest_version") or "")
+    channel = str(notice.get("channel") or "auto")
+    try:
+        atomic_write_json(
+            marker,
+            {
+                "notified_at": time.time(),
+                "installed_version": installed,
+                "latest_version": latest,
+                "channel": channel,
+            },
+        )
+    except OSError:
+        return None
+    return build_system_message_step(
+        "",
+        user_markdown=f"> **Agyis Update Available**: `{installed}` -> `{latest}` (channel `{channel}`) — run `agyis upgrade` when ready.",
+    )
+
+
+def _build_pause_gate_session_step(workspaces: List[Path], eff_ws: Optional[Path]) -> Optional[Dict[str, Any]]:
+    """Emits a SessionStart banner when an active pause_gate.json is present in workspace."""
+    cands = list(workspaces) if workspaces else ([eff_ws] if eff_ws is not None else [])
+    for ws in cands:
+        gate_path = ws / ".agents" / "artifacts" / "pause_gate.json"
+        if not gate_path.is_file():
+            continue
+        try:
+            data = json.loads(gate_path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, json.JSONDecodeError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        status = str(data.get("status", "")).strip().lower()
+        if status in ("paused", "pausing"):
+            return build_system_message_step(
+                f"[AGYIS PAUSE GATE ACTIVE: {gate_path}] Workspace is parked ({status}); run /resume or clear pause_gate.json before spawning or killing workers.",
+                user_markdown=f"> **Agyis Pause Gate Active** (`{status}`) — run `/resume` before mutating swarm state.",
+            )
+    return None
+
+
+def _build_wakeup_session_step(conv_id: str, *, is_child: bool = False) -> Optional[Dict[str, Any]]:
+    """Atomically consumes unconsumed `.wakeup_<cid>.json` for root SessionStart and formats restoration step."""
+    if is_child or not conv_id or conv_id == "default":
+        return None
+    try:
+        from harness.trajectory.wakeup_envelope import (
+            consume_wakeup_envelope,
+            format_wakeup_prompt_block,
+        )
+
+        envelope = consume_wakeup_envelope(conv_id, consumed_by=conv_id)
+        if not envelope:
+            return None
+        block = format_wakeup_prompt_block(envelope)
+        if not block:
+            return None
+        note = str(envelope.get("note") or "").strip()
+        cp_path = str(envelope.get("checkpoint_path") or "").strip()
+        live_count = len(envelope.get("live_subagents") or [])
+        parts = ["> **Agyis Wake-Up Envelope Restored**"]
+        if cp_path:
+            parts.append(f"checkpoint `{cp_path}`")
+        if live_count:
+            parts.append(f"`{live_count}` live subagent(s) preserved")
+        if note:
+            parts.append(f"note: {note[:120]}")
+        user_md = " — ".join(parts) if len(parts) > 1 else parts[0]
+        return build_system_message_step(block, user_markdown=user_md)
+    except Exception as exc:
+        sys.stderr.write(f"[AGYIS SESSION START] Warning: Failed consuming wake-up envelope: {exc}\n")
+        return None
 
 
 def evaluate_session_start(
@@ -416,6 +512,18 @@ def evaluate_session_start(
                     "pinned_at": time.time(),
                 })
                 save_sticky_role_state(state_dir, merged_sticky)
+
+        pause_step = _build_pause_gate_session_step(workspaces, eff_ws)
+        if pause_step is not None:
+            inject_steps.append(pause_step)
+
+        wakeup_step = _build_wakeup_session_step(conv_id, is_child=is_child)
+        if wakeup_step is not None:
+            inject_steps.append(wakeup_step)
+
+        upd_step = _build_update_notice_step(conv_id, state_dir, is_child=is_child)
+        if upd_step is not None:
+            inject_steps.append(upd_step)
 
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
         return {"injectSteps": inject_steps}

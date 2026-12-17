@@ -273,6 +273,10 @@ def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], Li
 
     live_hook_checks, live_hook_blocks = _load_live_hooks_summary()
 
+    from harness.delivery.upgrade_notifier import check_for_update_cached
+
+    update_notice = check_for_update_cached()
+
     report = {
         "version": harness.__version__,
         "repository_root": str(REPO_ROOT),
@@ -290,6 +294,7 @@ def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], Li
         "max_context_tokens": max_ctx,
         "active_subagents_count": len(active_subagents),
         "heartbeat": heartbeat,
+        "update_notice": update_notice,
     }
     return report, active_subagents
 
@@ -371,92 +376,69 @@ def _handle_status_widget(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_status(args: argparse.Namespace) -> int:
-    """Prints a high-level status summary of the Agyis Harness."""
-    if getattr(args, "widget", False):
-        return _handle_status_widget(args)
+def _print_telemetry_summary(sync_payload: Dict[str, Any]) -> None:
+    """Print Telemetry DB and Telemetry Sync header lines."""
+    if sync_payload.get("db_present"):
+        db_name = Path(str(sync_payload.get("db_path") or "telemetry.db")).name
+        if "sessions_count" in sync_payload:
+            sess_cnt = int(sync_payload.get("sessions_count") or 0)
+            step_cnt = int(sync_payload.get("steps_count") or 0)
+            tc_cnt = int(sync_payload.get("tool_calls_count") or 0)
+            last_end = sync_payload.get("last_session_end")
+            end_part = f", last={str(last_end)[:19]}" if last_end else ""
+            print(
+                f" {theme.pad_display('Telemetry DB:', 17)} {db_name} "
+                f"({sess_cnt:,} sessions, {step_cnt:,} steps, {tc_cnt:,} tools{end_part})"
+            )
+        else:
+            print(f" {theme.pad_display('Telemetry DB:', 17)} {db_name} (present)")
+    else:
+        print(f" {theme.pad_display('Telemetry DB:', 17)} Not initialized")
 
-    if getattr(args, "json", False):
-        report, _ = _collect_status_report(args)
-        print(json.dumps(report, indent=2))
-        return 0
+    lag_parts = []
+    if sync_payload.get("status") and sync_payload.get("status") != "not_initialized":
+        lag_parts.append(f"state={sync_payload['status']}")
+    if sync_payload.get("last_harvest_at"):
+        lag_parts.append(f"last_harvest={str(sync_payload['last_harvest_at'])[:19]}")
+    if sync_payload.get("consecutive_failures"):
+        lag_parts.append(f"failures={sync_payload['consecutive_failures']}")
+    unsynced = int(sync_payload.get("unsynced_local") or 0)
+    stale = int(sync_payload.get("stale_local") or 0)
+    if unsynced or stale:
+        lag_parts.append(f"lag={unsynced} unsynced / {stale} stale")
+    elif sync_payload.get("total_transcripts"):
+        lag_parts.append("lag=0 (up-to-date)")
+    if sync_payload.get("last_error"):
+        lag_parts.append(f"last_err={str(sync_payload['last_error'])[:60]}")
+    if lag_parts:
+        print(f" {theme.pad_display('Telemetry Sync:', 17)} {', '.join(lag_parts)}")
 
-    print(theme.banner(f"Agyis Harness for Google Antigravity™ (v{harness.__version__})"))
-    print(f" {theme.pad_display('Repository Root:', 17)} {REPO_ROOT}")
-    print(f" {theme.pad_display('Platform:', 17)} {sys.platform} (Python {sys.version.split()[0]})")
-    herm_py = doctor.find_hermetic_uv_python()
+
+def _print_status_header(report: Dict[str, Any]) -> None:
+    """Print status banner and aligned column-19 summary header rows."""
+    print(theme.banner(f"Agyis Harness for Google Antigravity™ (v{report.get('version', harness.__version__)})"))
+    print(f" {theme.pad_display('Repository Root:', 17)} {report.get('repository_root', REPO_ROOT)}")
+    print(f" {theme.pad_display('Platform:', 17)} {report.get('platform', '')}")
+    herm_py = report.get("hermetic_python")
     if herm_py:
         print(f" {theme.pad_display('Hermetic Python:', 17)} {herm_py} (Ready)")
     else:
         print(f" {theme.pad_display('Hermetic Python:', 17)} Not found in uv cache")
-
-    from harness.skills import list_skills
-    from harness.subagents import list_active_subagent_statuses, list_agent_specs, list_role_playbooks
-
-    skills = list_skills()
-    agents = list_agent_specs()
-    playbooks = list_role_playbooks()
-    active_subagents = list_active_subagent_statuses()
-    print(f" {theme.pad_display('Modular Skills:', 17)} {len(skills)} installed")
+    print(f" {theme.pad_display('Modular Skills:', 17)} {report.get('skills_count', 0)} installed")
     print(
-        f" {theme.pad_display('Subagents:', 17)} {len(playbooks)} role playbooks (built-in role-pinned dispatch; {len(agents)} custom .md files)"
+        f" {theme.pad_display('Subagents:', 17)} {report.get('subagents_count', 0)} role playbooks "
+        f"(built-in role-pinned dispatch; {report.get('custom_agent_files_count', 0)} custom .md files)"
     )
+    _print_telemetry_summary(report.get("telemetry_sync") or {})
+    notice = report.get("update_notice")
+    if isinstance(notice, dict) and notice.get("update_available"):
+        latest = notice.get("latest_version")
+        chan = notice.get("channel", "auto")
+        print(f" {theme.pad_display('Update:', 17)} v{latest} available (channel={chan}; run 'agyis upgrade')")
 
-    # Quick count of telemetry + daemon sync health/lag
-    from harness.telemetry.config import resolve_db_path
-    from harness.telemetry.sync.daemon import compute_telemetry_lag, read_sync_status
 
-    db_target = DEFAULT_DB if DEFAULT_DB.exists() else resolve_db_path(must_exist=False)
-    if db_target.exists():
-        from harness.telemetry.db import get_db_connection
-        import sqlite3
-
-        try:
-            conn = get_db_connection(db_target)
-            try:
-                c = conn.cursor()
-                c.execute("SELECT COUNT(*), MAX(end_time) FROM sessions")
-                sess_row = c.fetchone()
-                sess_cnt, last_end = (sess_row[0], sess_row[1]) if sess_row else (0, None)
-                c.execute("SELECT COUNT(*) FROM steps")
-                step_cnt = c.fetchone()[0]
-                try:
-                    c.execute("SELECT COUNT(*) FROM tool_calls")
-                    tc_cnt = c.fetchone()[0]
-                except sqlite3.Error:
-                    tc_cnt = 0
-            finally:
-                conn.close()
-            end_part = f", last={str(last_end)[:19]}" if last_end else ""
-            print(f" {theme.pad_display('Telemetry DB:', 17)} {db_target.name} ({sess_cnt:,} sessions, {step_cnt:,} steps, {tc_cnt:,} tools{end_part})")
-        except (sqlite3.Error, OSError):
-            print(f" {theme.pad_display('Telemetry DB:', 17)} {db_target.name} (present)")
-    else:
-        print(f" {theme.pad_display('Telemetry DB:', 17)} Not initialized")
-
-    try:
-        sync_st = read_sync_status()
-        lag = compute_telemetry_lag(db_path=db_target)
-        lag_parts = []
-        if sync_st.get("status"):
-            lag_parts.append(f"state={sync_st['status']}")
-        if sync_st.get("last_harvest_at"):
-            lag_parts.append(f"last_harvest={str(sync_st['last_harvest_at'])[:19]}")
-        if sync_st.get("consecutive_failures"):
-            lag_parts.append(f"failures={sync_st['consecutive_failures']}")
-        unsynced, stale = lag.get("unsynced_local", 0), lag.get("stale_local", 0)
-        if unsynced or stale:
-            lag_parts.append(f"lag={unsynced} unsynced / {stale} stale")
-        elif lag.get("total_transcripts"):
-            lag_parts.append("lag=0 (up-to-date)")
-        if sync_st.get("last_error"):
-            lag_parts.append(f"last_err={str(sync_st['last_error'])[:60]}")
-        if lag_parts:
-            print(f" {theme.pad_display('Telemetry Sync:', 17)} {', '.join(lag_parts)}")
-    except (OSError, ValueError, RuntimeError) as exc:
-        _logger.debug("Telemetry sync lag unavailable: %s", exc)
-
-    live_hook_checks, live_hook_blocks = _load_live_hooks_summary()
+def _print_hooks_section(live_hook_checks: List[str], live_hook_blocks: List[Dict[str, Any]]) -> None:
+    """Print active lifecycle hooks section."""
     print(theme.rule())
     print(f" Active Lifecycle Hooks ({len(live_hook_blocks)} blocks / {len(live_hook_checks)} checks from hooks.json):")
     if live_hook_blocks:
@@ -464,9 +446,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             43,
             max(
                 (
-                    theme.display_width(
-                        ", ".join(blk["checks"]) or "/".join(blk["events"]) or blk["name"]
-                    )
+                    theme.display_width(", ".join(blk["checks"]) or "/".join(blk["events"]) or blk["name"])
                     for blk in live_hook_blocks
                 ),
                 default=43,
@@ -475,13 +455,15 @@ def cmd_status(args: argparse.Namespace) -> int:
         for blk in live_hook_blocks:
             events_str = "/".join(blk["events"]) or "unknown"
             checks_str = ", ".join(blk["checks"]) or events_str or blk["name"]
-            desc = "; ".join(
-                _HOOK_DESCRIPTIONS[c] for c in blk["checks"] if c in _HOOK_DESCRIPTIONS
-            )
+            desc = "; ".join(_HOOK_DESCRIPTIONS[c] for c in blk["checks"] if c in _HOOK_DESCRIPTIONS)
             detail = f"{events_str}: {desc}" if desc else events_str
             print(f"   {theme.badge('PASS')} {theme.pad_display(checks_str, hook_check_w)} ({detail})")
     else:
         print(f"   {theme.badge('WARN', 'No hooks loaded from hooks.json')}")
+
+
+def _print_attention_gauge() -> None:
+    """Print cognitive attention horizon gauge and active session telemetry."""
     print(theme.rule())
     try:
         import os
@@ -507,12 +489,11 @@ def cmd_status(args: argparse.Namespace) -> int:
             if presence_cid and (conv_dir / f"{presence_cid}.db").is_file():
                 conv_id = presence_cid
                 conv_source = "presence"
-        if not conv_id:
-            if conv_dir.is_dir():
-                dbs = sorted([f for f in conv_dir.glob("*.db") if not f.name.endswith(".tmp")], key=lambda f: f.stat().st_mtime, reverse=True)
-                if dbs:
-                    conv_id = dbs[0].stem
-                    conv_source = "fallback: newest mtime"
+        if not conv_id and conv_dir.is_dir():
+            dbs = sorted([f for f in conv_dir.glob("*.db") if not f.name.endswith(".tmp")], key=lambda f: f.stat().st_mtime, reverse=True)
+            if dbs:
+                conv_id = dbs[0].stem
+                conv_source = "fallback: newest mtime"
         ctx_win = get_active_conversation_context_window(conv_id) if conv_id else {
             "tokens": 0,
             "max_context_tokens": CONTEXT_WINDOW_TOKENS,
@@ -539,105 +520,106 @@ def cmd_status(args: argparse.Namespace) -> int:
             if tokens <= 0:
                 tokens = get_active_conversation_tokens(conv_id)
             burn_rate = vel.get("burn_rate_tokens_per_min", 0.0)
-            mins_to_comp = (
-                vel.get("mins_to_compaction")
-                if vel.get("mins_to_compaction") is not None
-                else vel.get("mins_to_50k")
-            )
-            raw_vel_tier = vel.get("velocity_tier", "SAFE")
-            vel_tier = resolve_display_velocity_tier(tokens, max_ctx, raw_vel_tier, mins_to_comp)
+            mins_to_comp = vel.get("mins_to_compaction") if vel.get("mins_to_compaction") is not None else vel.get("mins_to_50k")
+            vel_tier = resolve_display_velocity_tier(tokens, max_ctx, vel.get("velocity_tier", "SAFE"), mins_to_comp)
             if tokens > 0 or burn_rate > 0:
                 gauge = format_terminal_gauge(
-                    tokens,
-                    threshold=max_ctx,
-                    burn_rate=burn_rate,
-                    mins_to_compaction=mins_to_comp,
+                    tokens, threshold=max_ctx, burn_rate=burn_rate, mins_to_compaction=mins_to_comp,
                     velocity_tier=vel_tier if burn_rate >= MAX_SAFE_BURN_RATE_PER_MIN else None,
-                    amber_threshold=amber_t,
-                    red_threshold=red_t,
-                    compaction_threshold=comp_t,
+                    amber_threshold=amber_t, red_threshold=red_t, compaction_threshold=comp_t,
                 )
                 conv_label = f"{conv_id} | {conv_source}" if conv_source == "fallback: newest mtime" else conv_id
                 print(f"   {theme.badge('BRAND')} Active Session ({conv_label}): {gauge}")
     except Exception:
         from harness.trajectory.health import AMBER_THRESHOLD, CONTEXT_WINDOW_TOKENS, RED_THRESHOLD
 
-        win_k = int(round(CONTEXT_WINDOW_TOKENS / 1000))
-        amber_k = int(round(AMBER_THRESHOLD / 1000))
-        red_k = int(round(RED_THRESHOLD / 1000))
+        win_k, amber_k, red_k = int(round(CONTEXT_WINDOW_TOKENS / 1000)), int(round(AMBER_THRESHOLD / 1000)), int(round(RED_THRESHOLD / 1000))
         print(f" Cognitive Attention Horizon Gauge ({win_k}k Default / 512k-1M Model-Scaled Context Window):")
         print(f"   {theme.badge('HEALTHY')} {theme.pad_display('Healthy Zone:', 13)} <{amber_k}k tokens (Nominal / High Attention Aperture)")
         print(f"   {theme.badge('AMBER')} {theme.pad_display('Amber Zone:', 13)} {amber_k}k–{red_k}k tokens (Attention Compaction Advised)")
         print(f"   {theme.badge('RED_ALERT')} {theme.pad_display('Red Alert:', 13)} >={red_k}k tokens (Compaction Imminent, {win_k}k Default Window)")
+
+
+def _print_subagents_and_skills(
+    playbooks: List[Any],
+    skills: List[Any],
+    active_subagents: List[Any],
+    heartbeat: Optional[Dict[str, Any]],
+) -> None:
+    """Print specialist subagent playbooks, modular skills, and live active subagents."""
     print(theme.rule())
     print(" Specialist Subagents:")
     stage_w = max((theme.display_width(f"({pb.stage})") for pb in playbooks), default=26)
     for pb in playbooks:
-        print(
-            f"   {theme.badge('PASS')} {theme.pad_display(pb.role, 18)} {theme.pad_display(f'({pb.stage})', stage_w)} [TypeName={pb.default_typename}]"
-        )
+        print(f"   {theme.badge('PASS')} {theme.pad_display(pb.role, 18)} {theme.pad_display(f'({pb.stage})', stage_w)} [TypeName={pb.default_typename}]")
     print(theme.rule())
     print(" Modular Skills:")
     for sk in skills:
         print(f"   {theme.badge('PASS')} {theme.pad_display(sk.name, 22)} - {sk.description[:42]}...")
-    try:
-        from harness.subagents.heartbeat import read_stage_heartbeat
-        workspace_dir = getattr(args, "workspace_dir", None)
-        heartbeat = read_stage_heartbeat(workspace_dir=workspace_dir)
-    except Exception:
-        heartbeat = None
-
     if active_subagents:
         print(theme.rule())
         print(f" Live Active Subagents ({len(active_subagents)} active):")
         for line in format_subagents_table(active_subagents, heartbeat=heartbeat).splitlines():
             print(f"   {line}")
 
-    if heartbeat and not heartbeat.get("is_stale", False) and heartbeat.get("status") in {"dispatched", "in_progress", "verifying"}:
-        print(theme.rule())
-        print(" Active Subagent Ladder Stage:")
-        stage_val = heartbeat.get("stage", "executioner")
-        active_id = heartbeat.get("active_agent_id", "")
-        subagent_role = heartbeat.get("subagent_role", "")
 
-        STAGE_DISPLAY_MAP = {
-            "coordinator": "Stage 0: Coordinator",
-            "executioner": "Stage 1: Executioner",
-            "hammer": "Stage 2: The Hammer",
-            "custodian": "Stage 3: Workspace Custodian",
-            "auditor": "Stage 4: Victory Auditor",
-        }
-        if subagent_role and "Stage " in subagent_role:
-            if active_id and active_id not in subagent_role:
-                stage_display = f"{subagent_role} ({active_id})"
-            else:
-                stage_display = subagent_role
-        else:
-            base_stage = STAGE_DISPLAY_MAP.get(stage_val.lower(), f"Stage: {stage_val.title()}")
-            stage_display = f"{base_stage} ({active_id})" if active_id else base_stage
+def _print_active_stage_heartbeat(heartbeat: Optional[Dict[str, Any]]) -> None:
+    """Print active subagent ladder stage heartbeat block when live."""
+    if not (heartbeat and not heartbeat.get("is_stale", False) and heartbeat.get("status") in {"dispatched", "in_progress", "verifying"}):
+        return
+    print(theme.rule())
+    print(" Active Subagent Ladder Stage:")
+    stage_val = heartbeat.get("stage", "executioner")
+    active_id = heartbeat.get("active_agent_id", "")
+    subagent_role = heartbeat.get("subagent_role", "")
+    stage_map = {
+        "coordinator": "Stage 0: Coordinator",
+        "executioner": "Stage 1: Executioner",
+        "hammer": "Stage 2: The Hammer",
+        "custodian": "Stage 3: Workspace Custodian",
+        "auditor": "Stage 4: Victory Auditor",
+    }
+    if subagent_role and "Stage " in subagent_role:
+        stage_display = f"{subagent_role} ({active_id})" if (active_id and active_id not in subagent_role) else subagent_role
+    else:
+        base_stage = stage_map.get(stage_val.lower(), f"Stage: {stage_val.title()}")
+        stage_display = f"{base_stage} ({active_id})" if active_id else base_stage
 
-        task_id = heartbeat.get("task_id", "N/A")
-        step_count = heartbeat.get("step_count", 0)
-        elapsed_s = float(heartbeat.get("elapsed_s", 0.0))
-        if elapsed_s >= 60:
-            m = int(elapsed_s // 60)
-            s = int(elapsed_s % 60)
-            elapsed_str = f"{elapsed_s:.1f}s ({m}m {s}s)"
-        else:
-            elapsed_str = f"{elapsed_s:.1f}s"
+    elapsed_s = float(heartbeat.get("elapsed_s", 0.0))
+    elapsed_str = f"{elapsed_s:.1f}s ({int(elapsed_s // 60)}m {int(elapsed_s % 60)}s)" if elapsed_s >= 60 else f"{elapsed_s:.1f}s"
+    status_name = heartbeat.get("status", "in_progress").upper()
+    age_s = int(round(heartbeat.get("heartbeat_age_s", 0.0)))
+    print(f"   Stage:         {stage_display}")
+    print(f"   Task ID:       {heartbeat.get('task_id', 'N/A')}")
+    print(f"   Step Count:    {heartbeat.get('step_count', 0)} steps")
+    print(f"   Elapsed Time:  {elapsed_str}")
+    print(f"   Last Action:   {heartbeat.get('last_action', 'N/A')}")
+    print(f"   Status:        {theme.badge('ACTIVE')} {status_name} (Heartbeat {age_s}s ago)")
+    print(theme.rule())
 
-        last_action = heartbeat.get("last_action", "N/A")
-        status_name = heartbeat.get("status", "in_progress").upper()
-        age_s = int(round(heartbeat.get("heartbeat_age_s", 0.0)))
-        status_line = f"{theme.badge('ACTIVE')} {status_name} (Heartbeat {age_s}s ago)"
 
-        print(f"   Stage:         {stage_display}")
-        print(f"   Task ID:       {task_id}")
-        print(f"   Step Count:    {step_count} steps")
-        print(f"   Elapsed Time:  {elapsed_str}")
-        print(f"   Last Action:   {last_action}")
-        print(f"   Status:        {status_line}")
-        print(theme.rule())
+def cmd_status(args: argparse.Namespace) -> int:
+    """Prints a high-level status summary of the Agyis Harness."""
+    if getattr(args, "widget", False):
+        return _handle_status_widget(args)
 
+    report, active_subagents = _collect_status_report(args)
+    if getattr(args, "json", False):
+        print(json.dumps(report, indent=2))
+        return 0
+
+    from harness.skills import list_skills
+    from harness.subagents import list_role_playbooks
+
+    _print_status_header(report)
+    _print_hooks_section(report.get("active_hooks") or [], report.get("hook_blocks") or [])
+    _print_attention_gauge()
+    _print_subagents_and_skills(
+        list_role_playbooks(),
+        list_skills(),
+        active_subagents,
+        report.get("heartbeat"),
+    )
+    _print_active_stage_heartbeat(report.get("heartbeat"))
     print(theme.rule("━"))
     return 0

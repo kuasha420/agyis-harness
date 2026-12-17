@@ -106,58 +106,38 @@ def _count_non_utc(cur: sqlite3.Cursor, table: str, cols: Tuple[str, ...]) -> in
     return bad
 
 
-def _audit_connection(conn: sqlite3.Connection) -> Dict[str, Any]:
-    cur = conn.cursor()
-    sess_cols = get_table_cols(cur, "sessions")
-    missing_cols = [c for c in _EXPECTED_G01_COLUMNS if c not in sess_cols]
-    has_watermarks = bool(get_table_cols(cur, "sync_watermarks"))
-
-    def _opt(col: str, default_sql: str = "NULL") -> str:
-        return col if col in sess_cols else f"{default_sql} AS {col}"
-
-    cur.execute(
-        f"""
-        SELECT session_id, total_steps, tool_call_count, tool_error_count, intervention_count,
-               has_errors, workspace_path, transcript_path, model,
-               {_opt('origin_developer', "'local'")},
-               {_opt('origin_machine')}, {_opt('client_surface')}, {_opt('source_kind')}
-        FROM sessions
-        """
-    )
-    sess_rows = cur.fetchall()
-    ws_map = {r[0]: (r[6] or "") for r in sess_rows if r[0]}
-
-    drop_ids, _, p1_dups, p2_dups, tc_total = scan_tool_call_duplicates(cur, ws_map)
-    drop_set = set(drop_ids)
-
+def _collect_clean_tool_call_stats(
+    cur: sqlite3.Cursor,
+    drop_set: set,
+) -> Tuple[Dict[str, int], Dict[str, int]]:
     tc_cols = get_table_cols(cur, "tool_calls")
     tc_clean_counts: Dict[str, int] = {}
     tc_clean_errs: Dict[str, int] = {}
-    if tc_cols:
-        ec_expr = "exit_code" if "exit_code" in tc_cols else "NULL"
-        st_expr = "status" if "status" in tc_cols else "'SUCCESS'"
-        cur.execute(f"SELECT id, session_id, {st_expr}, {ec_expr} FROM tool_calls")
-        while True:
-            batch = cur.fetchmany(5000)
-            if not batch:
-                break
-            for rid, sid, status, ec in batch:
-                if rid in drop_set:
-                    continue
-                tc_clean_counts[sid] = tc_clean_counts.get(sid, 0) + 1
-                if (status is not None and status != "SUCCESS") or (ec is not None and ec != 0):
-                    tc_clean_errs[sid] = tc_clean_errs.get(sid, 0) + 1
+    if not tc_cols:
+        return tc_clean_counts, tc_clean_errs
+    ec_expr = "exit_code" if "exit_code" in tc_cols else "NULL"
+    st_expr = "status" if "status" in tc_cols else "'SUCCESS'"
+    cur.execute(f"SELECT id, session_id, {st_expr}, {ec_expr} FROM tool_calls")
+    while True:
+        batch = cur.fetchmany(5000)
+        if not batch:
+            break
+        for rid, sid, status, ec in batch:
+            if rid in drop_set:
+                continue
+            tc_clean_counts[sid] = tc_clean_counts.get(sid, 0) + 1
+            if (status is not None and status != "SUCCESS") or (ec is not None and ec != 0):
+                tc_clean_errs[sid] = tc_clean_errs.get(sid, 0) + 1
+    return tc_clean_counts, tc_clean_errs
 
-    step_counts: Dict[str, int] = {}
-    if get_table_cols(cur, "steps"):
-        cur.execute("SELECT session_id, COUNT(*) FROM steps GROUP BY session_id")
-        step_counts = {r[0]: r[1] for r in cur.fetchall()}
 
-    interv_counts: Dict[str, int] = {}
-    if get_table_cols(cur, "user_interventions"):
-        cur.execute("SELECT session_id, COUNT(*) FROM user_interventions GROUP BY session_id")
-        interv_counts = {r[0]: r[1] for r in cur.fetchall()}
-
+def _compute_session_mismatches_and_meta(
+    sess_rows: List[Tuple[Any, ...]],
+    tc_clean_counts: Dict[str, int],
+    tc_clean_errs: Dict[str, int],
+    interv_counts: Dict[str, int],
+    step_counts: Dict[str, int],
+) -> Tuple[Dict[str, int], Dict[str, int]]:
     mismatches = {
         "tool_call_count": 0, "tool_error_count": 0, "intervention_count": 0,
         "total_steps": 0, "has_errors": 0, "zero_step_orphans": 0,
@@ -166,7 +146,6 @@ def _audit_connection(conn: sqlite3.Connection) -> Dict[str, Any]:
         "client_surface": 0, "source_kind": 0,
         "origin_machine_local": 0, "legacy_default_or_unknown_models": 0,
     }
-
     for sid, st_steps, st_tc, st_err, st_int, st_has_err, _, tpath, model, orig_dev, orig_mach, surf, sk in sess_rows:
         act_tc = tc_clean_counts.get(sid, 0)
         act_err = tc_clean_errs.get(sid, 0)
@@ -195,6 +174,46 @@ def _audit_connection(conn: sqlite3.Connection) -> Dict[str, Any]:
             missing_meta["origin_machine_local"] += 1
         if (model or "") in _LEGACY_MODEL_PLACEHOLDERS:
             missing_meta["legacy_default_or_unknown_models"] += 1
+    return mismatches, missing_meta
+
+
+def _audit_connection(conn: sqlite3.Connection) -> Dict[str, Any]:
+    cur = conn.cursor()
+    sess_cols = get_table_cols(cur, "sessions")
+    missing_cols = [c for c in _EXPECTED_G01_COLUMNS if c not in sess_cols]
+    has_watermarks = bool(get_table_cols(cur, "sync_watermarks"))
+
+    def _opt(col: str, default_sql: str = "NULL") -> str:
+        return col if col in sess_cols else f"{default_sql} AS {col}"
+
+    cur.execute(
+        f"""
+        SELECT session_id, total_steps, tool_call_count, tool_error_count, intervention_count,
+               has_errors, workspace_path, transcript_path, model,
+               {_opt('origin_developer', "'local'")},
+               {_opt('origin_machine')}, {_opt('client_surface')}, {_opt('source_kind')}
+        FROM sessions
+        """
+    )
+    sess_rows = cur.fetchall()
+    ws_map = {r[0]: (r[6] or "") for r in sess_rows if r[0]}
+
+    drop_ids, _, p1_dups, p2_dups, tc_total = scan_tool_call_duplicates(cur, ws_map)
+    tc_clean_counts, tc_clean_errs = _collect_clean_tool_call_stats(cur, set(drop_ids))
+
+    step_counts: Dict[str, int] = {}
+    if get_table_cols(cur, "steps"):
+        cur.execute("SELECT session_id, COUNT(*) FROM steps GROUP BY session_id")
+        step_counts = {r[0]: r[1] for r in cur.fetchall()}
+
+    interv_counts: Dict[str, int] = {}
+    if get_table_cols(cur, "user_interventions"):
+        cur.execute("SELECT session_id, COUNT(*) FROM user_interventions GROUP BY session_id")
+        interv_counts = {r[0]: r[1] for r in cur.fetchall()}
+
+    mismatches, missing_meta = _compute_session_mismatches_and_meta(
+        sess_rows, tc_clean_counts, tc_clean_errs, interv_counts, step_counts,
+    )
 
     non_utc = {
         "sessions": _count_non_utc(cur, "sessions", ("start_time", "end_time", "remote_synced_at")),

@@ -65,6 +65,9 @@ def ensure_sync_columns(conn: sqlite3.Connection) -> None:
         ("total_thought_tokens", "INTEGER"),
         ("peak_context_tokens", "INTEGER"),
         ("server_seq", "INTEGER"),
+        ("parent_conversation_id", "TEXT"),
+        ("is_subagent", "INTEGER DEFAULT 0"),
+        ("nesting_depth", "INTEGER DEFAULT 0"),
     ]
     for col_name, col_type in new_cols:
         if col_name not in existing_cols:
@@ -72,6 +75,16 @@ def ensure_sync_columns(conn: sqlite3.Connection) -> None:
                 cur.execute(f"ALTER TABLE sessions ADD COLUMN {col_name} {col_type}")
             except sqlite3.OperationalError:
                 pass
+
+    if "local_dirty" not in existing_cols:
+        try:
+            cur.execute("ALTER TABLE sessions ADD COLUMN local_dirty INTEGER DEFAULT 0")
+            cur.execute(
+                "UPDATE sessions SET local_dirty = 1 "
+                "WHERE remote_synced_at IS NULL OR remote_synced_at = ''"
+            )
+        except sqlite3.OperationalError:
+            pass
 
     cur.execute(
         """
@@ -86,8 +99,11 @@ def ensure_sync_columns(conn: sqlite3.Connection) -> None:
 
     cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_origin ON sessions(origin_developer)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_synced ON sessions(remote_synced_at)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_local_dirty ON sessions(local_dirty)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_machine ON sessions(origin_machine)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_server_seq ON sessions(server_seq)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_conversation_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_is_subagent ON sessions(is_subagent)")
 
     cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
     existing_tables = {row[0] for row in cur.fetchall()}

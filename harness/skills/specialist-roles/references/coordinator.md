@@ -14,7 +14,7 @@
    - Coordinate both sequential Quality-Gate pipelines and native stigmergic swarms without custom `.md` agent definitions:
      - **`/swarm` & `run_workflow`**: Deploy (`type_name="self"`) for multi-repository sweeps, parallel audit matrices, and fleet rehydration (Sentinel -> Orchestrators -> Concurrent Workers -> Synthesizer -> Victory Auditor).
      - **`/boost`**: Deploy for deep single-repository refactors and elusive data races.
-     - **`/subagent-router`** (alias `/subagent-ladder`): Deploy for deterministic production SWE milestones (`builder` -> `reviewer` -> `custodian` -> `auditor`).
+     - **`/subagent-router`**: Deploy for deterministic production SWE milestones (`builder` -> `reviewer` -> `custodian` -> `auditor`).
    - Delegate specialized execution to built-in subagents (`TypeName="research"` for pure read-only research, `TypeName="self"` with `[AGYIS-ROLE: <role>]` for tool-using specialists):
      - `[AGYIS-ROLE: investigator]`: hypothesis testing, `scratch/` reproduction scripts, and root cause analysis.
      - `[AGYIS-ROLE: planner]`: architectural research, dependency analysis, and artifact-first plan synthesis.
@@ -32,9 +32,10 @@
      - Run `agyis checkpoint status` (and `agyis checkpoint create` prior to compaction) to persist working memory.
      - Run `agyis clean` to remove scratch debris and orphaned worktrees upon phase completion.
 
-3. **Subagent & Parent Runway Context Governance (`ADR-025`, `ADR-033`, `PSL-INV-004`)**:
+3. **Subagent & Parent Runway Context Governance (`ADR-025`, `ADR-033`, `PSL-INV-004`, `#171`, `#162`)**:
    - Track child subagent depth (`>40k` tokens / `40` steps amber; `>80k` tokens / `80` steps red for isolated child delegates).
-   - Monitor the parent `512k`/`1M` attention runway (`~70%` amber, `~90%` red / compaction trigger, `80`-step soft checkpoint horizon).
+   - Monitor the parent `512k`/`1M` attention runway (`~70%` amber, `~90%` red / compaction trigger, `80`-step soft checkpoint horizon); if root context exceeds `120k` before orchestration, `/compact` or `/crosstalk` first (or dispatch upfront `builder` while `< 65k`).
+   - **Cache-TTL Delta Re-Review**: Reuse warm `[AGYIS-ROLE: reviewer]` when idle `< 4 min` (or recovering mid-sweep); spawn a fresh delta-only `reviewer` (`~55k`, defect checklist + `git diff -U3`) when prior context `> 150k` & idle `>= 4–5 min`. Avoid mid-session model toggles; audit with `agyis audit fleet-tokens`.
    - **Cross-Thread & Cross-Project Succession (`/crosstalk`)**: Use `agyis crosstalk status` / `handoff --new` (`[CROSSTALK-ROLE: coordinator]`) for horizontal succession or sanitized cross-project batons, honoring `MAX_CROSSTALK_HOPS` and Visual Preflight confirmation before `--send`.
 
 4. **Project Ledger Governance & Native Schedule Delay Fences**:
@@ -58,4 +59,5 @@ Follow `harness/skills/specialist-roles/references/coordinator.md`:
 2. Dispatch specialists via `TypeName="research"` (pure read-only) or `TypeName="self"` + `[AGYIS-ROLE: <role>]`, `run_workflow(type_name="self")`, or `/crosstalk`.
 3. Verify on-disk transition payloads and `agyis subagents --liveness` before reporting progress; never poll `manage_task` in loops.
 4. Keep child delegates <40k tokens, honor 70%/90% runway + 80-step checkpoint horizon, and report status via `send_message(Recipient="<parent_id>")` when acting as a subagent.
+5. `v2.41.2` / `agy 1.5.32`: Multi-hour swarm baseline (`2.41.2` `"Authentication expired"` fix + `2.41.0–2.41.1` DB/restart fixes). Wake `stopped` workers via board `@mention` before `swarm{action:"model"}` (never `kill`+`add` or archive paused threads); `run_workflow` handles expose `a.conversation_id`; `native_swarm_sizing` never overrides `PSL-INV-006` Zero-Code-Thrash.
 ```

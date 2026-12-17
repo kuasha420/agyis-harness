@@ -17,7 +17,12 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from harness.delivery import DeliveryMode, PluginInstaller
-from harness.delivery.constants import DEFAULT_PLUGIN_DIR, is_packaged_wheel_install
+from harness.delivery.constants import (
+    DEFAULT_PLUGIN_DIR,
+    detect_cwd_source_checkout,
+    is_agyis_source_checkout,
+    is_packaged_wheel_install,
+)
 
 
 from harness.commands.init import cmd_init
@@ -31,7 +36,22 @@ def cmd_install(args: argparse.Namespace) -> int:
         return cmd_init(args)
 
     bin_dir = Path(args.bin_dir) if getattr(args, "bin_dir", None) else None
-    installer = PluginInstaller(bin_dir=bin_dir)
+    explicit_src = getattr(args, "source_dir", None)
+    resolved_source_dir: Optional[Path] = None
+    if explicit_src is not None:
+        cand_src = Path(explicit_src).expanduser().resolve()
+        if not is_agyis_source_checkout(cand_src):
+            err_msg = f"Invalid --source-dir '{explicit_src}': not an agyis-harness source checkout."
+            if getattr(args, "json", False):
+                print(json.dumps({"success": False, "error": err_msg, "source_dir": str(cand_src)}, indent=2))
+            else:
+                sys.stderr.write(theme.badge("FAIL", err_msg, stream=sys.stderr) + "\n")
+            return 1
+        resolved_source_dir = cand_src
+    elif getattr(args, "symlink", False) and is_packaged_wheel_install():
+        resolved_source_dir = detect_cwd_source_checkout()
+
+    installer = PluginInstaller(source_dir=resolved_source_dir, bin_dir=bin_dir)
     is_wheel_pkg = is_packaged_wheel_install(installer.source_dir)
 
     if getattr(args, "wheel", False):
@@ -53,7 +73,7 @@ def cmd_install(args: argparse.Namespace) -> int:
         all_surfaces=all_surfaces,
     )
 
-    rea_enabled = bool(getattr(args, "rea", False) or getattr(args, "experimental_rea", False))
+    rea_enabled = bool(getattr(args, "rea", False))  # agyis: no-mutant (covered by test_rea_doctor.py)
     rea_mcp_configured = False
     rea_mcp_errors: List[str] = []
     rea_skill_provisioned = False
@@ -70,7 +90,7 @@ def cmd_install(args: argparse.Namespace) -> int:
         prov = provision_rea_skill(global_skills, link=True, allow_download=False)
         rea_skill_provisioned = bool(prov)
 
-    env_plugin_override = (os.environ.get("AGYIS_PLUGINS_DIR") or os.environ.get("PSL_PLUGINS_DIR") or "").strip()
+    env_plugin_override = (os.environ.get("AGYIS_PLUGINS_DIR") or "").strip()
     is_live_plugin_target = (
         (target_dir is None and not env_plugin_override)
         or (target_dir is not None and target_dir.expanduser().resolve() == DEFAULT_PLUGIN_DIR.resolve())
@@ -96,7 +116,6 @@ def cmd_install(args: argparse.Namespace) -> int:
             "items_installed": result.items_installed,
             "message": result.message,
             "rea": rea_enabled,
-            "experimental_rea": rea_enabled,
             "rea_mcp_configured": rea_mcp_configured,
         }
         if rea_enabled:

@@ -10,20 +10,23 @@ Verification State Lifecycle & Brain Directory Resolution for Completion Fence H
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
-from typing import Optional
+from typing import List, Optional
 
+from harness.discovery import is_git_repo
 from harness.hooks.fence_classifiers import (
     DECLARATIVE_SPEC_EXTENSIONS,
     TIER_RANKS,
+    is_artifact_or_scratch_path,
     is_cleanroom_contract_file,
     is_code_file,
-    is_ephemeral_scratch_path,
 )
+from harness.utils.git import run_git_stdout
 from harness.utils.state import get_state_dir
 
 _ORIG_GET_STATE_DIR = get_state_dir
@@ -41,6 +44,103 @@ def _resolve_state_dir(state_dir: Path | None) -> Path:
         if callable(facade_fn) and facade_fn is not _ORIG_GET_STATE_DIR:
             return Path(facade_fn())
     return Path(get_state_dir())
+
+
+def _has_explicit_state_override(state_dir: Path | None = None) -> bool:
+    """Return True when state_dir is explicitly pinned via arg, env var, or test monkeypatch."""
+    if state_dir is not None:
+        return True
+    if (os.environ.get("AGYIS_HARNESS_STATE_DIR") or "").strip():
+        return True
+    if get_state_dir is not _ORIG_GET_STATE_DIR:
+        return True
+    facade = sys.modules.get("harness.hooks.completion_fence_hook")
+    if facade is not None:
+        facade_fn = getattr(facade, "get_state_dir", None)
+        if callable(facade_fn) and facade_fn is not _ORIG_GET_STATE_DIR:
+            return True
+    return False
+
+
+def _repo_receipt_filename(repo_root: Path | str) -> str:
+    """Return the deterministic repo-scoped mutation receipt filename."""
+    digest = hashlib.sha256(str(Path(repo_root).resolve()).encode()).hexdigest()[:16]
+    return f"mutation_receipt_{digest}.json"
+
+
+def _iter_bridge_state_dirs(primary_dir: Path, explicit_override: bool) -> List[Path]:
+    """Return deduplicated state dirs to bridge repo-scoped receipts across PLUGIN_DATA / /tmp."""
+    if explicit_override:
+        return [primary_dir]
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    candidates = [
+        primary_dir,
+        Path.home() / ".gemini" / "antigravity" / "plugin_data" / "agyis-harness" / "state",
+        Path(f"/tmp/agyis_harness_state_{uid}"),
+    ]
+    result: List[Path] = []
+    seen: set[Path] = set()
+    for idx, cand in enumerate(candidates):
+        if idx > 0 and not cand.is_dir():
+            continue
+        try:
+            resolved = cand.resolve()
+        except OSError:
+            resolved = Path(os.path.abspath(str(cand)))
+        if resolved not in seen:
+            seen.add(resolved)
+            result.append(cand)
+    return result
+
+
+def save_repo_mutation_receipt(
+    repo_root: Path | str,
+    receipt: Optional[dict],
+    state_dir: Path | None = None,
+) -> None:
+    """Persist or clear a repo-scoped mutation receipt across bridged state directories."""
+    from harness.utils.state import atomic_write_json
+
+    primary_dir = _resolve_state_dir(state_dir)
+    explicit_override = _has_explicit_state_override(state_dir)
+    fname = _repo_receipt_filename(repo_root)
+    for target_dir in _iter_bridge_state_dirs(primary_dir, explicit_override):
+        receipt_path = target_dir / fname
+        if isinstance(receipt, dict):
+            try:
+                atomic_write_json(receipt_path, receipt, indent=2)
+            except OSError:
+                try:
+                    receipt_path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+                except OSError:
+                    pass
+        else:
+            try:
+                if receipt_path.exists():
+                    receipt_path.unlink()
+            except OSError:
+                pass
+
+
+def load_repo_mutation_receipt(
+    repo_root: Path | str,
+    state_dir: Path | None = None,
+) -> Optional[dict]:
+    """Load a repo-scoped mutation receipt from bridged state directories, if present."""
+    primary_dir = _resolve_state_dir(state_dir)
+    explicit_override = _has_explicit_state_override(state_dir)
+    fname = _repo_receipt_filename(repo_root)
+    for target_dir in _iter_bridge_state_dirs(primary_dir, explicit_override):
+        receipt_path = target_dir / fname
+        if not receipt_path.is_file():
+            continue
+        try:
+            data = json.loads(receipt_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except (OSError, json.JSONDecodeError, ValueError):
+            continue
+    return None
 
 
 def get_state_file(conv_id: str = "default", state_dir: Path | None = None) -> Path:
@@ -127,6 +227,7 @@ def record_edit(
     state_dir: Path | None = None,
     cwd: Path | str | None = None,
     turn_id: str | None = None,
+    artifact_dir: Path | str | None = None,
 ) -> dict:
     """
     Records a file edit. Phase-aware decoupling (ADR-028):
@@ -135,13 +236,13 @@ def record_edit(
     - Non-declarative code files in specs (.py, .ts, .rs, etc.) trigger code_dirty = True
       and spec_dirty = True (DEF-01 code-in-specs dual dirty guard).
     - Code files outside specs set code_dirty = True.
-    - Ephemeral scratch paths (.rea/**, decompiled/**, artifacts/rea/**, /scratch/)
-      are filtered out without modifying state.
+    - Ephemeral scratch paths and Generative UI / session artifacts (.rea/**, decompiled/**,
+      brain/<cid>/*, .agents/artifacts/*, artifact_dir/*, /scratch/) are filtered out.
     """
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     effective_cwd = cwd if cwd is not None else state.get("cwd")
 
-    if is_ephemeral_scratch_path(file_path, cwd=effective_cwd):
+    if is_artifact_or_scratch_path(file_path, cwd=effective_cwd, artifact_dir=artifact_dir):
         return state
 
     if turn_id is not None:
@@ -280,8 +381,9 @@ def record_verification(
                 state["verified_tier"] = "mutation"
         else:
             state["verified_tier"] = tier
-        if state.get("verified_tier") in ("pkg", "full") and state.get("mutation_verified", False):  # agyis: no-mutant mutation_verified requirement
-            state["session_modified_files"] = []
+        if state.get("verified_tier") in ("pkg", "full") and state.get("session_modified_files"):  # agyis: no-mutant pkg/full tier check
+            if state.get("mutation_verified", False) or _is_git_clean_on_head(state.get("cwd"))[0]:  # agyis: no-mutant mutation_verified or clean HEAD check
+                state["session_modified_files"] = []
         save_state(state, conv_id=conv_id, state_dir=state_dir)
     else:
         if tier == "spec":
@@ -362,6 +464,96 @@ def clear_spec_dirty(
     if not seen_target:
         target_state = _clear_single_spec_dirty(conv_id=conv_id, state_dir=target_dir)
     return target_state or load_state(conv_id=conv_id, state_dir=state_dir)
+
+
+def _is_git_clean_on_head(cwd: Path | str | None) -> tuple[bool, bool]:
+    """Returns (code_clean_on_head, spec_clean_on_head) via a single git status probe."""
+    if not cwd:
+        return False, False
+    target = Path(cwd)
+    if not is_git_repo(target):
+        return False, False
+    status_out = run_git_stdout(["status", "--porcelain=v1", "--branch", "-uall"], cwd=target, strip=False)
+    if status_out is None:
+        return False, False
+    lines = status_out.splitlines()
+    if not lines:
+        return False, False
+    branch_hdr = lines[0]
+    if branch_hdr.startswith("## No commits yet on ") or branch_hdr.startswith("## Initial commit on "):
+        return False, False
+
+    code_clean = True
+    spec_clean = True
+    for raw_line in lines[1:]:
+        if not raw_line.strip():
+            continue
+        path_part = raw_line[3:].strip().strip('"')
+        if "->" in path_part:
+            path_part = path_part.split("->")[-1].strip().strip('"')
+        if is_artifact_or_scratch_path(path_part, cwd=target):
+            continue
+        if is_cleanroom_contract_file(path_part):
+            spec_clean = False
+            if Path(path_part).suffix.lower() not in DECLARATIVE_SPEC_EXTENSIONS:
+                code_clean = False
+        elif is_code_file(path_part):
+            code_clean = False
+        if not code_clean and not spec_clean:
+            break
+    return code_clean, spec_clean
+
+
+def reconcile_clean_git_state(
+    state: dict,
+    cwd: Path | str | None,
+    *,
+    conv_id: Optional[str] = None,
+    state_dir: Path | None = None,
+) -> bool:
+    """Clears stale dirty flags and session_modified_files when git working tree is clean on HEAD."""
+    if not (state.get("code_dirty") or state.get("spec_dirty") or state.get("session_modified_files")):
+        return False
+    code_clean, spec_clean = _is_git_clean_on_head(cwd)
+    if not code_clean and not spec_clean:
+        return False
+
+    changed = False
+    if code_clean:
+        for flag in ("code_dirty",):
+            if state.get(flag):
+                state[flag] = False
+                changed = True
+        if state.get("session_modified_files"):
+            state["session_modified_files"] = []
+            changed = True
+        if not spec_clean:
+            for list_key in ("last_modified_files", "turn_modified_files"):
+                orig = state.get(list_key, [])
+                filtered = [f for f in orig if is_cleanroom_contract_file(f)]
+                if len(filtered) != len(orig):
+                    state[list_key] = filtered
+                    changed = True
+            if not state.get("turn_modified_files") and state.get("turn_mutated"):
+                state["turn_mutated"] = False
+                changed = True
+
+    if code_clean and spec_clean:
+        for flag in ("spec_dirty", "turn_mutated"):
+            if state.get(flag):
+                state[flag] = False
+                changed = True
+        for list_key in ("last_modified_files", "turn_modified_files"):
+            if state.get(list_key):
+                state[list_key] = []
+                changed = True
+        if state.get("block_count"):
+            state["block_count"] = 0
+            changed = True
+
+    if changed and conv_id:
+        save_state(state, conv_id=conv_id, state_dir=state_dir)
+    return changed
 
 
 def reset_state(

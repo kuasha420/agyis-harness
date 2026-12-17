@@ -1,10 +1,11 @@
 ---
 name: summarize
-description: >-
-  Ranged streaming checkpoint and step summarizer (/summarize). Use when summarizing
-  specific checkpoints, step ranges (start..end), or compacted sessions from SQLite,
-  .pb, or transcript.jsonl with selective transcript_full.jsonl hydration, secret/path
-  redaction, and surface-adaptive Desktop (<agent-embed> + pills) or CLI output.
+description: Ranged streaming checkpoint and step summarizer (/summarize) with selective full-log hydration, redaction, and adaptive UX.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
@@ -97,3 +98,4 @@ agyis summarize --cid <conversation_id> --widget --surface cli
 
 - Pass `--redact` whenever summaries cross threads, repositories, or external reports.
 - Redaction reuses `harness.telemetry.redaction` to scrub API keys, Bearer/CSRF tokens, private keys, home directories (`[USER_HOME]`), workspace roots (`[WORKSPACE_ROOT]`), `.env` references, and `.dirtyroom/` paths, reporting exact `secrets_redacted` and `paths_anonymized` counts.
+- **Live RPC Enrichment (`v2.40.0`)**: When Language Server credentials are active (without isolated test overrides), `summarize_conversation()` optionally enriches `title`, `run_state`, `tags`, and `parent_conversation_id` via `harness/utils/conversation_api.py` (`get_live_conversation_metadata`), failing open offline or on sandbox refusal.

@@ -230,6 +230,9 @@ def inject_path_shims(cmd: str) -> Tuple[str, bool]:
     cand_names = (".local/bin", ".cargo/bin", ".local/share/pnpm", ".npm-global/bin", ".pyenv/shims")
     if not shims or any(s in cmd for s in shims) or any(c in cmd for c in cand_names):
         return cmd, False
+    path_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    if path_parts[: len(shims)] == shims:
+        return cmd, False
     escaped = ":".join(shims).replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
     return f'export PATH="{escaped}:$PATH"; {cmd.strip()}', True
 
@@ -309,7 +312,35 @@ def inject_rea_dirtyroom_env(cmd: str, workspace_dir: Optional[Path] = None) -> 
         return cmd, False, []
 
 
-def sanitize_command(raw_cmd: str, check_preflight: bool = False, promote_scratch: bool = True, workspace_dir: Optional[Path] = None) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+def _inject_hermetic_python_path(modified_cmd: str, reasons: List[str]) -> str:
+    """Prepends hermetic CPython >= 3.12 bin dir when needed and not already first on PATH."""
+    if not is_python_command(modified_cmd):
+        return modified_cmd
+    hermetic_bin = find_hermetic_uv_python_bin()
+    if not hermetic_bin:
+        return modified_cmd
+    path_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    if path_parts and path_parts[0] == str(hermetic_bin):
+        return modified_cmd
+    hb_esc = str(hermetic_bin).replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
+    if hb_esc in modified_cmd:
+        return modified_cmd
+    if modified_cmd.startswith('export PATH="'):
+        reasons.append("injected hermetic CPython >= 3.12 for PEP 701 f-string safety")
+        return f'export PATH="{hb_esc}:' + modified_cmd[len('export PATH="'):]
+    if not _EXPLICIT_PATH_ASSIGN_RE.search(_QUOTED_STR_RE.sub("__Q__", modified_cmd)):
+        reasons.append("injected hermetic CPython >= 3.12 for PEP 701 f-string safety")
+        return f'export PATH="{hb_esc}:$PATH"; {modified_cmd}'
+    return modified_cmd
+
+
+def sanitize_command(
+    raw_cmd: str,
+    check_preflight: bool = False,
+    promote_scratch: bool = True,
+    workspace_dir: Optional[Path] = None,
+    artifact_dir: Optional[Any] = None,
+) -> Tuple[Optional[str], Optional[str], Optional[str]]:
     """Audits and transforms a shell command before execution."""
     cmd = raw_cmd.strip()
     if not cmd:
@@ -325,7 +356,12 @@ def sanitize_command(raw_cmd: str, check_preflight: bool = False, promote_scratc
     if hygiene_dec == "deny":
         if not promote_scratch:
             return ("deny", None, hygiene_reason)
-        promo_dec, promo_cmd, promo_reason = promote_inline_script_to_scratch(cmd, workspace_dir=workspace_dir)
+        if artifact_dir is not None:
+            promo_dec, promo_cmd, promo_reason = promote_inline_script_to_scratch(
+                cmd, workspace_dir=workspace_dir, artifact_dir=artifact_dir
+            )
+        else:
+            promo_dec, promo_cmd, promo_reason = promote_inline_script_to_scratch(cmd, workspace_dir=workspace_dir)
         if promo_dec != "allow" or promo_cmd is None:
             return ("deny", None, promo_reason or hygiene_reason)
         modified_cmd = cmd = promo_cmd
@@ -375,17 +411,7 @@ def sanitize_command(raw_cmd: str, check_preflight: bool = False, promote_scratc
     if path_injected:
         modified_cmd = mod_path; reasons.append("injected user-space toolchain PATH shims")
 
-    if is_python_command(modified_cmd):
-        hermetic_bin = find_hermetic_uv_python_bin()
-        if hermetic_bin:
-            hb_esc = str(hermetic_bin).replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
-            if hb_esc not in modified_cmd:
-                if modified_cmd.startswith('export PATH="'):
-                    modified_cmd = f'export PATH="{hb_esc}:' + modified_cmd[len('export PATH="'):]
-                    reasons.append("injected hermetic CPython >= 3.12 for PEP 701 f-string safety")
-                elif not _EXPLICIT_PATH_ASSIGN_RE.search(_QUOTED_STR_RE.sub("__Q__", modified_cmd)):
-                    modified_cmd = f'export PATH="{hb_esc}:$PATH"; {modified_cmd}'
-                    reasons.append("injected hermetic CPython >= 3.12 for PEP 701 f-string safety")
+    modified_cmd = _inject_hermetic_python_path(modified_cmd, reasons)
 
     xt_adv = evaluate_crosstalk_command_advisory(modified_cmd, conv_id=_ACTIVE_CONVO_ID, workspace_dir=workspace_dir)
     if xt_adv is not None:
@@ -475,19 +501,86 @@ def sanitize_run_command_args(tool_args: Dict[str, Any], fallback_cmd: str = "")
     return cleaned, modified, reasons
 
 
+def _resolve_workspace_dir(payload: Dict[str, Any], tool_args: Dict[str, Any]) -> Optional[Path]:
+    """Resolves the first existing workspace directory from hook payload or tool arguments."""
+    ws_list = payload.get("workspacePaths") or payload.get("workspace_paths") or []
+    cands = ([ws_list[0]] if isinstance(ws_list, list) and ws_list else []) + [
+        payload.get("workspace_dir"),
+        tool_args.get("Cwd"),
+        tool_args.get("cwd"),
+        payload.get("cwd"),
+    ]
+    return next((Path(c.strip()) for c in cands if isinstance(c, str) and c.strip() and Path(c.strip()).is_dir()), None)
+
+
+def _dispatch_non_shell_tool(
+    tool_name: str,
+    tool_args: Dict[str, Any],
+    payload: Dict[str, Any],
+    ws_dir: Optional[Path],
+    session_id: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """Handles orchestration, MCP, and write-clobber tools; returns None for shell/command tools."""
+    if tool_name in ("manage_subagents", "manage_task", "swarm", "run_workflow"):
+        return {"decision": "allow"}
+    if tool_name == "call_mcp_tool" or tool_name.startswith("mcp_"):
+        m_dec, m_ow, m_rsn = normalize_mcp_tool_call(
+            tool_name, tool_args, workspace_dir=ws_dir, session_id=session_id
+        )
+        return {
+            "decision": m_dec,
+            **({"overwrite": m_ow} if m_ow is not None else {}),
+            **({"reason": m_rsn} if m_rsn else {}),
+        }
+    if str(tool_name).strip().lower() in WRITE_CLOBBER_TOOLS:
+        return check_anti_clobber(payload, workspace_dir=ws_dir) or {"decision": "allow"}
+    return None
+
+
+def _format_safety_response(
+    tool_name: str,
+    sanitized_args: Dict[str, Any],
+    args_modified: bool,
+    args_reasons: List[str],
+    mod_cmd: Optional[str],
+    effective_cmd: str,
+    reason: Optional[str],
+) -> Dict[str, Any]:
+    """Formats PreToolUse decision/overwrite JSON, honoring strict permission passthrough."""
+    strict_passthrough = os.environ.get("AGYIS_STRICT_PERMISSION_PASSTHROUGH", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    all_reasons = list(args_reasons) + ([reason] if reason else [])
+    if tool_name == "run_command" and (args_modified or mod_cmd is not None):
+        resp: Dict[str, Any] = {"overwrite": {**sanitized_args, "CommandLine": effective_cmd}}
+        if not strict_passthrough:
+            resp["decision"] = "allow"
+        if all_reasons:
+            resp["reason"] = "; ".join(all_reasons)
+        return resp
+    if mod_cmd is not None:
+        resp = {"overwrite": {"CommandLine": mod_cmd}}
+        if not strict_passthrough:
+            resp["decision"] = "allow"
+        if reason:
+            resp["reason"] = reason
+        return resp
+    if all_reasons:
+        return {"decision": "allow", "reason": "; ".join(all_reasons)}
+    return {"decision": "allow"}
+
+
 def main() -> None:
     """Hook CLI entrypoint reading toolCall JSON from stdin and emitting allow/deny/overwrite."""
     global _ACTIVE_CONVO_ID
     try:
         raw_stdin = sys.stdin.read()
-        if not raw_stdin.strip():
-            print(json.dumps({"decision": "allow"}))
-            return
-        payload = json.loads(raw_stdin)
+        payload = json.loads(raw_stdin) if raw_stdin.strip() else None
     except Exception as exc:
         sys.stderr.write(f"[AGYIS COMMAND SAFETY] Warning: Error parsing stdin payload: {exc}\n")
-        print(json.dumps({"decision": "allow"}))
-        return
+        payload = None
 
     if not isinstance(payload, dict):
         print(json.dumps({"decision": "allow"}))
@@ -498,12 +591,7 @@ def main() -> None:
     tool_args = tool_call.get("args") or payload.get("tool_args") or {}
     _ACTIVE_CONVO_ID = str(payload.get("conversation_id") or payload.get("conversationId") or "").strip() or None
     try:
-        ws_list = payload.get("workspacePaths") or payload.get("workspace_paths") or []
-        cands = ([ws_list[0]] if isinstance(ws_list, list) and ws_list else []) + [
-            payload.get("workspace_dir"), tool_args.get("Cwd"), tool_args.get("cwd"), payload.get("cwd")
-        ]
-        ws_dir = next((Path(c.strip()) for c in cands if isinstance(c, str) and c.strip() and Path(c.strip()).is_dir()), None)
-
+        ws_dir = _resolve_workspace_dir(payload, tool_args)
         args_modified, args_reasons, sanitized_args = False, [], {}
         if tool_name == "run_command":
             fallback = str(payload.get("command") or payload.get("CommandLine") or "").strip()
@@ -522,21 +610,14 @@ def main() -> None:
         if pause_dec == "deny":
             print(json.dumps({"decision": "deny", "reason": pause_reason}))
             return
-        if tool_name in ("manage_subagents", "manage_task", "swarm", "run_workflow"):
-            print(json.dumps({"decision": "allow"}))
-            return
-        if tool_name == "call_mcp_tool" or tool_name.startswith("mcp_"):
-            m_dec, m_ow, m_rsn = normalize_mcp_tool_call(
-                tool_name, tool_args, workspace_dir=ws_dir, session_id=_ACTIVE_CONVO_ID
-            )
-            print(json.dumps({"decision": m_dec, **({"overwrite": m_ow} if m_ow is not None else {}), **({"reason": m_rsn} if m_rsn else {})}))
-            return
-        if str(tool_name).strip().lower() in WRITE_CLOBBER_TOOLS:
-            clobber = check_anti_clobber(payload, workspace_dir=ws_dir)
-            print(json.dumps(clobber or {"decision": "allow"}))
+
+        non_shell_resp = _dispatch_non_shell_tool(tool_name, tool_args, payload, ws_dir, _ACTIVE_CONVO_ID)
+        if non_shell_resp is not None:
+            print(json.dumps(non_shell_resp))
             return
 
-        decision, mod_cmd, reason = sanitize_command(raw_cmd, workspace_dir=ws_dir)
+        artifact_dir = payload.get("artifactDirectoryPath") or payload.get("artifact_dir")
+        decision, mod_cmd, reason = sanitize_command(raw_cmd, workspace_dir=ws_dir, artifact_dir=artifact_dir)
         if decision == "deny":
             print(json.dumps({"decision": "deny", "reason": reason}))
             return
@@ -559,15 +640,9 @@ def main() -> None:
             if not reason or xt_msg not in reason:
                 reason = "; ".join(p for p in (reason, xt_msg) if p)
 
-        all_reasons = list(args_reasons) + ([reason] if reason else [])
-        if tool_name == "run_command" and (args_modified or mod_cmd is not None):
-            print(json.dumps({"decision": "allow", "overwrite": {**sanitized_args, "CommandLine": effective_cmd}, **({"reason": "; ".join(all_reasons)} if all_reasons else {})}))
-        elif mod_cmd is not None:
-            print(json.dumps({"decision": "allow", "overwrite": {"CommandLine": mod_cmd}, **({"reason": reason} if reason else {})}))
-        elif all_reasons:
-            print(json.dumps({"decision": "allow", "reason": "; ".join(all_reasons)}))
-        else:
-            print(json.dumps({"decision": "allow"}))
+        print(json.dumps(_format_safety_response(
+            tool_name, sanitized_args, args_modified, args_reasons, mod_cmd, effective_cmd, reason
+        )))
     finally:
         _ACTIVE_CONVO_ID = None
 

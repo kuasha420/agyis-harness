@@ -11,14 +11,9 @@ Supports per-scope watermarks, keyset cursor pagination, and atomic child-row re
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 import sqlite3
-import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
-import urllib.error
-import urllib.parse
-import urllib.request
 
 from harness import __version__
 from harness.telemetry import config
@@ -28,6 +23,12 @@ from harness.telemetry.models import normalize_utc_iso
 from harness.telemetry.schema import ensure_sync_columns
 from harness.telemetry.sync.client import validate_sync_endpoint, verify_auth_token
 from harness.telemetry.sync.constants import _get_retry_backoff
+from harness.telemetry.sync.pull_helpers import (
+    advance_pull_cursor,
+    build_dry_run_summary,
+    build_pull_query_params,
+    fetch_pull_page,
+)
 
 
 def _compute_pull_scope_key(
@@ -160,8 +161,8 @@ def _upsert_pulled_session(
                 origin_machine, client_surface, source_kind,
                 model_slug, model_display_name, max_context_tokens,
                 total_input_tokens, total_cache_read_tokens, total_output_tokens,
-                total_thought_tokens, peak_context_tokens, server_seq
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                total_thought_tokens, peak_context_tokens, server_seq, local_dirty
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             """,
             (
                 s_id, s_start, s_end,
@@ -512,75 +513,26 @@ def pull_remote_sessions(
     headers = {
         "Authorization": f"Bearer {resolved_token}",
         "Accept": "application/json",
-        "User-Agent": f"psl-harness/{__version__}",
+        "User-Agent": f"agyis-harness/{__version__}",
     }
 
     def _fetch_page(query_str: str) -> Dict[str, Any]:
-        primary_url = f"{endpoint_clean}/api/v1/sync/pull?{query_str}"
-        req = urllib.request.Request(primary_url, headers=headers, method="GET")
-        max_attempts = 3
-        for attempt in range(max_attempts):
-            try:
-                try:
-                    with urllib.request.urlopen(req, timeout=30.0) as resp:
-                        body = resp.read().decode("utf-8")
-                    break
-                except urllib.error.HTTPError as err:
-                    if err.code == 404:
-                        fallback_url = f"{endpoint_clean}/api/v1/telemetry/delta?{query_str}"
-                        req_fb = urllib.request.Request(fallback_url, headers=headers, method="GET")
-                        with urllib.request.urlopen(req_fb, timeout=30.0) as resp:
-                            body = resp.read().decode("utf-8")
-                        break
-                    raise
-            except urllib.error.HTTPError as err:
-                if 400 <= err.code < 500:
-                    raise
-                if err.code in (502, 503, 504) and attempt < max_attempts - 1:
-                    if eff_backoff > 0:
-                        time.sleep(eff_backoff)
-                    continue
-                raise
-            except urllib.error.URLError:
-                if attempt < max_attempts - 1:
-                    if eff_backoff > 0:
-                        time.sleep(eff_backoff)
-                    continue
-                raise
-        return json.loads(body)
+        return fetch_pull_page(endpoint_clean, query_str, headers, eff_backoff)
 
     if dry_run:
         verify_auth_token(endpoint=resolved_endpoint, token=resolved_token)
-        params = [f"since={urllib.parse.quote(str(since))}", "limit=1", "offset=0"]
-        if after_seq is not None and after_seq >= 0:
-            params.append(f"after_seq={after_seq}")
-        if all_devs:
-            params.append("all_developers=true")
-        if include_self:
-            params.append("include_self=true")
-        if developer:
-            params.append(f"developer={urllib.parse.quote(str(developer))}")
-        if machine:
-            params.append(f"machine={urllib.parse.quote(str(machine))}")
-        data = _fetch_page("&".join(params))
-        total_matching = data.get("total_matching")
-        if total_matching is None:
-            total_matching = len(data.get("sessions", []))
-        return {
-            "status": "dry_run",
-            "sessions_pulled": total_matching,
-            "sessions_to_pull": total_matching,
-            "steps_pulled": 0,
-            "tool_calls_pulled": 0,
-            "user_interventions_pulled": 0,
-            "sessions_inserted": 0,
-            "steps_inserted": 0,
-            "tool_calls_inserted": 0,
-            "user_interventions_inserted": 0,
-            "since": since,
-            "scope_key": scope_key,
-            "dry_run": True,
-        }
+        return build_dry_run_summary(
+            endpoint_clean=endpoint_clean,
+            headers=headers,
+            eff_backoff=eff_backoff,
+            since=since,
+            after_seq=after_seq,
+            scope_key=scope_key,
+            all_devs=all_devs,
+            include_self=include_self,
+            developer=developer,
+            machine=machine,
+        )
 
     offset = 0
     cursor: Optional[str] = None
@@ -593,27 +545,19 @@ def pull_remote_sessions(
 
     while True:
         page_num += 1
-        params = [f"limit={batch_limit}"]
-        if started_with_after_seq and after_seq is not None:
-            params.append(f"after_seq={after_seq}")
-            params.append("offset=0")
-        elif cursor:
-            params.append(f"cursor={urllib.parse.quote(cursor)}")
-            params.append("offset=0")
-        else:
-            params.append(f"since={urllib.parse.quote(str(since))}")
-            params.append(f"offset={offset}")
-
-        if all_devs:
-            params.append("all_developers=true")
-        if include_self:
-            params.append("include_self=true")
-        if developer:
-            params.append(f"developer={urllib.parse.quote(str(developer))}")
-        if machine:
-            params.append(f"machine={urllib.parse.quote(str(machine))}")
-
-        data = _fetch_page("&".join(params))
+        query_str = build_pull_query_params(
+            limit=batch_limit,
+            since=since,
+            after_seq=after_seq,
+            cursor=cursor,
+            offset=offset,
+            started_with_after_seq=started_with_after_seq,
+            all_devs=all_devs,
+            include_self=include_self,
+            developer=developer,
+            machine=machine,
+        )
+        data = _fetch_page(query_str)
         pulled_sessions = data.get("sessions", [])
         pulled_steps = data.get("steps", [])
         pulled_tools = data.get("tool_calls", [])
@@ -677,20 +621,17 @@ def pull_remote_sessions(
 
         if not has_more:
             break
-        resp_next_seq = data.get("next_after_seq")
-        resp_next_cursor = data.get("next_cursor")
-        if started_with_after_seq:
-            if isinstance(resp_next_seq, int) and resp_next_seq > (after_seq or 0):
-                after_seq = resp_next_seq
-            elif max_seq > (after_seq or 0):
-                after_seq = max_seq
-            else:
-                break
-        elif isinstance(resp_next_cursor, str) and resp_next_cursor and resp_next_cursor != cursor:
-            cursor = resp_next_cursor
-        elif len(pulled_sessions) >= batch_limit and len(pulled_sessions) > 0:
-            offset += len(pulled_sessions)
-        else:
+        should_continue, after_seq, cursor, offset = advance_pull_cursor(
+            data,
+            started_with_after_seq,
+            after_seq,
+            cursor,
+            offset,
+            max_seq,
+            len(pulled_sessions),
+            batch_limit,
+        )
+        if not should_continue:
             break
 
     return {

@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Unified Single-Command Release CLI Handler (`agyis release bump|check`).
+Unified Single-Command Release CLI Handler (`agyis release {bump,check,notes,changelog}`).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict
 
-from harness.delivery.release_bump import (
+from harness.release.release_bump import (
     apply_release_bump,
     check_release_parity,
     format_release_bump_report,
@@ -31,7 +31,7 @@ def _emit_error(message: str, *, is_json: bool) -> int:
 
 
 def cmd_release(args: argparse.Namespace) -> int:
-    """Execute `agyis release bump` or `agyis release check`."""
+    """Execute `agyis release {bump,check,notes,changelog}`."""
     action = getattr(args, "release_action", None)
     is_json = bool(getattr(args, "json", False))
     workspace_val = getattr(args, "workspace", None)
@@ -85,7 +85,20 @@ def cmd_release(args: argparse.Namespace) -> int:
             print(format_release_check_report(report))
         return 0 if report.get("status") == "PASS" else 1
 
-    return _emit_error("Missing release subcommand. Expected: 'agyis release bump <version>' or 'agyis release check'.", is_json=is_json)
+    if action == "notes":
+        from harness.commands.release_notes import cmd_release_notes
+
+        return cmd_release_notes(args)
+
+    if action == "changelog":
+        from harness.commands.changelog import cmd_changelog
+
+        return cmd_changelog(args)
+
+    return _emit_error(
+        "Missing release subcommand. Expected: 'agyis release {bump,check,notes,changelog}'.",
+        is_json=is_json,
+    )
 
 
 __all__ = ["cmd_release"]

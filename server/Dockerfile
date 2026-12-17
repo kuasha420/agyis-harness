@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Hermetic Multi-Stage Python 3.12 Slim Container for PSL Telemetry Hub
+# Hermetic Multi-Stage Python 3.12 Slim Container for Agyis Telemetry Hub
 FROM python:3.12-slim AS builder
 
 WORKDIR /build
@@ -21,7 +21,7 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
-    PSL_GITHUB_ORG=""
+    AGYIS_GITHUB_ORG=""
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \

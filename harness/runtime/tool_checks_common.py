@@ -52,48 +52,16 @@ def find_hermetic_uv_python() -> Optional[Path]:
     candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
     return candidates[0][2]
 
-REA_DEPRECATION_WARNING = (
-    "DeprecationWarning: '--experimental-rea' is deprecated; "
-    "use '--rea' (or '--re' on doctor).\n"
-)
-
-
-class _DeprecatedReaAction(argparse.Action):
-    """Argparse action enabling --rea while warning to stderr when --experimental-rea is passed."""
-
-    def __init__(self, option_strings: Any, dest: str, **kwargs: Any) -> None:
-        kwargs.setdefault("nargs", 0)
-        kwargs.setdefault("default", False)
-        super().__init__(option_strings, dest, **kwargs)
-
-    def __call__(
-        self,
-        parser: argparse.ArgumentParser,
-        namespace: argparse.Namespace,
-        values: Any,
-        option_string: Optional[str] = None,
-    ) -> None:
-        sys.stderr.write(REA_DEPRECATION_WARNING)
-        setattr(namespace, self.dest, True)
-        setattr(namespace, "rea", True)
-
-
 def register_rea_flags(
     parser: argparse.ArgumentParser,
     help_text: str,
 ) -> None:
-    """Register primary --rea flag and deprecated --experimental-rea compatibility alias."""
+    """Register canonical --rea flag."""
     parser.add_argument(
         "--rea",
         dest="rea",
         action="store_true",
         help=help_text,
-    )
-    parser.add_argument(
-        "--experimental-rea",
-        dest="experimental_rea",
-        action=_DeprecatedReaAction,
-        help="Deprecated alias for --rea",
     )
 
 

@@ -14,8 +14,8 @@ Audits host workstation runtimes against harness/runtime/matrix.json across:
 - Tier 2: Core SWE CLI (git, gh, ripgrep, fd)
 - Tier 3: Remote/Host (ssh)
 
-Detects pyenv/conda shim hijacking, audits hermetic uv toolchains, probes agyis/psl
-CLI binaries, and provides zero-sudo auto-healing via `--heal`.
+Detects pyenv/conda shim hijacking, audits hermetic uv toolchains, probes agyis
+CLI binary and stale PSL shims, and provides zero-sudo auto-healing via `--heal`.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from harness.runtime.engine_checks import check_package_engines
 from harness.runtime.healing import heal_environment
 from harness.runtime.hygiene_checks import (
+    check_cloned_plugins,
     check_database_port_conflicts,
     check_duplicate_agents,
     check_duplicate_skills,
@@ -43,16 +44,17 @@ from harness.runtime.re_checks import audit_forensic_toolchain, is_re_workspace
 from harness.runtime.tool_checks import (
     REPO_ROOT,
     check_cli_binary,
-    check_psl_collision,
     check_rea_tooling,
+    check_stale_psl_shims,
     check_tool,
     detect_os_family,
     find_hermetic_uv_python,
     find_rea_binary,
     parse_version,
 )
+from harness.runtime.doctor_report import _format_status_row, print_cli_report
 from harness.runtime.tool_checks_common import register_cua_flags, register_rea_flags
-from harness.runtime.tool_checks_cua import check_cua_tooling, format_cua_doctor_lines
+from harness.runtime.tool_checks_cua import check_cua_tooling
 from harness.utils import theme
 
 DEFAULT_MATRIX = Path(__file__).resolve().parent / "matrix.json"
@@ -64,17 +66,18 @@ __all__ = [
     "audit_forensic_toolchain",
     "check_architectural_fitness",
     "check_cli_binary",
+    "check_cloned_plugins",
     "check_database_port_conflicts",
     "check_duplicate_agents",
     "check_duplicate_skills",
+    "check_feature_flags",
     "check_hooks_health",
     "check_node_script_hygiene",
     "check_package_engines",
-    "check_psl_collision",
     "check_rea_tooling",
+    "check_stale_psl_shims",
     "check_telemetry_daemon",
     "check_tool",
-    "deprecated_psl_doctor_main",
     "detect_os_family",
     "execute_doctor_cli",
     "find_hermetic_uv_python",
@@ -87,6 +90,39 @@ __all__ = [
     "run_doctor",
     "run_doctor_checks",
 ]
+
+
+def check_feature_flags(workspace_root: Optional[Path] = None) -> Dict[str, Any]:
+    """Audit global and workspace feature flag overrides for unknown keys or invalid types."""
+    from harness.runtime.feature_flags import audit_feature_flags
+
+    return audit_feature_flags(workspace_root=workspace_root)
+
+
+def check_harness_update() -> Dict[str, Any]:
+    """Read-only cached update check for doctor (zero network; strictly INFO or OK)."""
+    from harness import __version__
+    from harness.delivery.upgrade_notifier import read_cached_update_notice
+
+    notice = read_cached_update_notice(installed_version=__version__)
+    if notice and notice.get("update_available"):
+        latest = str(notice.get("latest_version") or "")
+        chan = str(notice.get("channel") or "auto")
+        return {
+            "status": "INFO",
+            "update_available": True,
+            "installed_version": __version__,
+            "latest_version": latest,
+            "channel": chan,
+            "details": f"Update available: v{__version__} -> v{latest} (channel={chan})",
+            "remediation": "Run 'agyis upgrade' to update.",
+        }
+    return {
+        "status": "OK",
+        "update_available": False,
+        "installed_version": __version__,
+        "details": f"v{__version__} (cached check)",
+    }
 
 
 def check_architectural_fitness(workspace_root: Optional[Path] = None) -> Optional[Dict[str, Any]]:
@@ -240,7 +276,7 @@ def _workspace_config_has_rea(workspace_root: Optional[Path] = None) -> bool:
             data = json.loads(cfg_file.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        if isinstance(data, dict) and bool(data.get("rea") or data.get("experimental_rea")):
+        if isinstance(data, dict) and bool(data.get("rea")):
             return True
     return False
 
@@ -250,6 +286,92 @@ def audit_environment(*args: Any, **kwargs: Any) -> Dict[str, Any]:
     return run_doctor(*args, **kwargs)
 
 
+def _summarize_subsystem_warnings(
+    results: Dict[str, Any],
+    rea_active: bool,
+    re_active: bool,
+) -> None:
+    """Tally warning and optional_missing counts from subsystem probes into results['summary']."""
+    summary = results["summary"]
+    cli_binary = results["cli_binary"]
+    if cli_binary.get("collision") or cli_binary.get("status") == "WARNING":
+        summary["warning"] += 1
+
+    for key in (
+        "stale_psl_shims",
+        "duplicate_agents",
+        "duplicate_skills",
+        "node_script_hygiene",
+        "database_port_conflicts",
+        "cloned_plugins",
+        "feature_flags",
+    ):
+        if (results.get(key) or {}).get("status") == "WARNING":
+            summary["warning"] += 1
+
+    pkg_eng = results["package_engines"]
+    if pkg_eng and pkg_eng.get("status") in ("WARNING", "ERROR"):
+        summary["warning"] += 1
+    if results["hooks_health"].get("status") != "OK":
+        summary["warning"] += 1
+    telem = results["telemetry_daemon"]
+    if telem and telem.get("status") == "WARNING":
+        summary["warning"] += 1
+    aff = results["architectural_fitness"]
+    if aff and aff.get("status") in ("WARNING", "FAIL"):
+        summary["warning"] += 1
+
+    rea_tooling = results["rea_tooling"]
+    if rea_active and rea_tooling.get("status") == "warning":
+        summary["warning"] += 1
+    elif rea_tooling.get("status") == "optional_missing":
+        summary["optional_missing"] += 1
+
+    cua_tooling = results["cua_tooling"]
+    if cua_tooling.get("status") == "warning":
+        summary["warning"] += 1
+    elif cua_tooling.get("status") == "optional_missing":
+        summary["optional_missing"] += 1
+
+    ft = results["forensic_toolchain"]
+    if ft:
+        ft_summ = ft.get("summary", {})
+        summary["forensic_pass"] = ft_summ.get("pass", 0)
+        summary["optional_missing"] += ft_summ.get("info", 0)
+        if re_active:
+            summary["warning"] += ft_summ.get("warn", 0)
+
+
+def _populate_tiers_summary(
+    results: Dict[str, Any],
+    matrix: Dict[str, Any],
+    checked_tools: Dict[Tuple[str, str], Any],
+) -> None:
+    """Populate results['tiers'] and tally tool status counts."""
+    status_bucket = {
+        "OK": "ok",
+        "WARNING": "warning",
+        "OUTDATED": "outdated",
+        "MISSING": "missing",
+        "OPTIONAL_MISSING": "optional_missing",
+    }
+    summary = results["summary"]
+    for tier_key, tier_data in matrix.get("tiers", {}).items():
+        tier_results = []
+        for tool_name, _ in tier_data.get("tools", {}).items():
+            check = checked_tools[(tier_key, tool_name)]
+            tier_results.append(check)
+            summary["total_tools"] += 1
+            bucket = status_bucket.get(check["status"])
+            if bucket:
+                summary[bucket] += 1
+
+        results["tiers"][tier_key] = {
+            "description": tier_data.get("description", ""),
+            "tools": tier_results,
+        }
+
+
 def run_doctor(
     matrix_path: Optional[Path] = None,
     workspace_root: Optional[Path] = None,
@@ -257,7 +379,6 @@ def run_doctor(
     hooks_path: Optional[Path] = None,
     mcp_config_path: Optional[Path] = None,
     repo_root: Optional[Path] = None,
-    experimental_rea: bool = False,
     re_toolchain: bool = False,
     rea: bool = False,
     cua: bool = False,
@@ -274,27 +395,28 @@ def run_doctor(
     os_family = detect_os_family()
     hermetic_python = find_hermetic_uv_python()
     cli_binary = check_cli_binary()
-    psl_collision = cli_binary.get("psl_details") or cli_binary.get("psl_collision") or check_psl_collision()
+    stale_psl_shims = check_stale_psl_shims()
     duplicate_agents = check_duplicate_agents(config_dir=config_dir)
     duplicate_skills = check_duplicate_skills(workspace_root=effective_workspace, config_dir=config_dir)
     node_script_hygiene = check_node_script_hygiene(workspace_root=effective_workspace)
     hooks_health = check_hooks_health(hooks_path=hooks_path)
+    feature_flags = check_feature_flags(workspace_root=effective_workspace)
     architectural_fitness = check_architectural_fitness(effective_workspace)
 
     is_re = is_re_workspace(effective_workspace)
     ws_cfg_rea = _workspace_config_has_rea(effective_workspace)
     re_active = bool(re_toolchain or is_re)
-    rea_active = bool(rea or experimental_rea or re_active or ws_cfg_rea)
+    rea_active = bool(rea or re_active or ws_cfg_rea)
 
     # Execute independent subprocess probes concurrently to keep fast-path doctor <1.0s.
     with ThreadPoolExecutor(max_workers=12) as pool:
         fut_db = pool.submit(check_database_port_conflicts, workspace_root=effective_workspace)
         fut_pkg_eng = pool.submit(check_package_engines, effective_workspace or Path.cwd())
         fut_daemon = pool.submit(check_telemetry_daemon)
+        fut_plugins = pool.submit(check_cloned_plugins, config_dir=config_dir)
         fut_rea = pool.submit(
             check_rea_tooling,
             mcp_config_path=mcp_config_path,
-            experimental_rea=rea_active,
             rea=rea_active,
         )
         fut_ft = pool.submit(audit_forensic_toolchain, workspace_dir=effective_workspace) if re_active else None
@@ -309,6 +431,7 @@ def run_doctor(
         database_port_conflicts = fut_db.result()
         package_engines = fut_pkg_eng.result()
         telemetry_daemon = fut_daemon.result()
+        cloned_plugins = fut_plugins.result()
         rea_tooling = fut_rea.result()
         cua_tooling = fut_cua.result()
         forensic_toolchain = fut_ft.result() if fut_ft else None
@@ -330,7 +453,7 @@ def run_doctor(
         "hermetic_python_available": str(hermetic_python) if hermetic_python else None,
         "path_environment": os.environ.get("PATH", ""),
         "cli_binary": cli_binary,
-        "psl_collision": psl_collision,
+        "stale_psl_shims": stale_psl_shims,
         "duplicate_agents": duplicate_agents,
         "duplicate_skills": duplicate_skills,
         "node_script_hygiene": node_script_hygiene,
@@ -338,13 +461,15 @@ def run_doctor(
         "hooks_health": hooks_health,
         "database_port_conflicts": database_port_conflicts,
         "telemetry_daemon": telemetry_daemon,
+        "cloned_plugins": cloned_plugins,
+        "feature_flags": feature_flags,
+        "harness_update": check_harness_update(),
         "rea_tooling": rea_tooling,
         "cua_tooling": cua_tooling,
         "architectural_fitness": architectural_fitness,
         "antigravity_surfaces": antigravity_surfaces,
         "rea": rea_active,
         "cua": cua,
-        "experimental_rea": rea_active,
         "re_toolchain": re_active,
         "forensic_toolchain": forensic_toolchain,
         "tiers": {},
@@ -358,292 +483,9 @@ def run_doctor(
         },
     }
 
-    if cli_binary.get("collision") or cli_binary.get("status") == "WARNING":
-        results["summary"]["warning"] += 1
-    elif psl_collision.get("collision") or psl_collision.get("status") == "WARNING":
-        results["summary"]["warning"] += 1
-    if duplicate_agents.get("status") == "WARNING":
-        results["summary"]["warning"] += 1
-    if duplicate_skills.get("status") == "WARNING":
-        results["summary"]["warning"] += 1
-    if node_script_hygiene.get("status") == "WARNING":
-        results["summary"]["warning"] += 1
-    if package_engines and package_engines.get("status") in ("WARNING", "ERROR"):
-        results["summary"]["warning"] += 1
-    if hooks_health.get("status") != "OK":
-        results["summary"]["warning"] += 1
-    if database_port_conflicts.get("status") == "WARNING":
-        results["summary"]["warning"] += 1
-    if telemetry_daemon and telemetry_daemon.get("status") == "WARNING":
-        results["summary"]["warning"] += 1
-    if architectural_fitness and architectural_fitness.get("status") in ("WARNING", "FAIL"):
-        results["summary"]["warning"] += 1
-
-    if rea_active:
-        if rea_tooling.get("status") == "warning":
-            results["summary"]["warning"] += 1
-        elif rea_tooling.get("status") == "optional_missing":
-            results["summary"]["optional_missing"] += 1
-    else:
-        # Fast path (rea_active=False): strictly 0 warnings added
-        if rea_tooling.get("status") == "optional_missing":
-            results["summary"]["optional_missing"] += 1
-
-    if cua_tooling.get("status") == "warning":
-        results["summary"]["warning"] += 1
-    elif cua_tooling.get("status") == "optional_missing":
-        results["summary"]["optional_missing"] += 1
-
-    if forensic_toolchain:
-        ft_summ = forensic_toolchain.get("summary", {})
-        results["summary"]["forensic_pass"] = ft_summ.get("pass", 0)
-        results["summary"]["optional_missing"] += ft_summ.get("info", 0)
-        if re_active:
-            results["summary"]["warning"] += ft_summ.get("warn", 0)
-
-    for tier_key, tier_data in matrix.get("tiers", {}).items():
-        tier_results = []
-        for tool_name, _ in tier_data.get("tools", {}).items():
-            check = checked_tools[(tier_key, tool_name)]
-            tier_results.append(check)
-
-            st = check["status"]
-            results["summary"]["total_tools"] += 1
-            if st == "OK":
-                results["summary"]["ok"] += 1
-            elif st == "WARNING":
-                results["summary"]["warning"] += 1
-            elif st == "OUTDATED":
-                results["summary"]["outdated"] += 1
-            elif st == "MISSING":
-                results["summary"]["missing"] += 1
-            elif st == "OPTIONAL_MISSING":
-                results["summary"]["optional_missing"] += 1
-
-        results["tiers"][tier_key] = {
-            "description": tier_data.get("description", ""),
-            "tools": tier_results,
-        }
-
+    _summarize_subsystem_warnings(results, rea_active=rea_active, re_active=re_active)
+    _populate_tiers_summary(results, matrix, checked_tools)
     return results
-
-
-def _format_status_row(label: str, kind: str, detail: str, remediation: Optional[str] = None, label_width: int = 21) -> None:
-    """Print an aligned status row with bracketed badge and optional remediation."""
-    badge_txt = theme.badge(kind, kind, bracketed=True)
-    print(f" {theme.pad_display(label, label_width)} {badge_txt} -> {detail}")
-    if remediation:
-        print(f"    Remediation:\n      {remediation}")
-
-
-def print_cli_report(audit: Dict[str, Any]) -> None:
-    """Print beautifully styled terminal report."""
-    print(
-        "\n"
-        + theme.banner(
-            "AGYIS WORKSTATION DOCTOR & RUNTIME GUARANTEE AUDIT",
-            subtitle="Antigravity Immune System (Autonomous Agent Runtime)",
-        )
-    )
-    print(f" OS Family: {audit['os_family'].upper()}")
-    herm_py = audit.get("hermetic_python_available")
-    if herm_py:
-        print(f" Hermetic uv Python: {herm_py} (CPython >= 3.12 Ready)")
-    else:
-        print(" Hermetic uv Python: Not found in ~/.local/share/uv/python")
-
-    cli_bin = audit.get("cli_binary")
-    if cli_bin:
-        if cli_bin.get("collision") or cli_bin.get("status") == "WARNING":
-            _format_status_row("Agyis Launcher:", "WARN", str(cli_bin.get("details", "")), cli_bin.get("remediation"), 21)
-        elif cli_bin.get("status") == "OK" or cli_bin.get("agyis_status") == "OK":
-            _format_status_row("Agyis Launcher:", "PASS", str(cli_bin.get("agyis_path") or cli_bin.get("path") or ""), None, 21)
-        else:
-            _format_status_row("Agyis Launcher:", "INFO", str(cli_bin.get("details", "")), None, 21)
-
-        psl_details = cli_bin.get("psl_details") or cli_bin.get("psl_collision") or audit.get("psl_collision")
-        if psl_details:
-            if psl_details.get("collision"):
-                _format_status_row("Legacy 'psl' Alias:", "WARN", str(psl_details.get("details", "")), psl_details.get("remediation"), 21)
-            elif psl_details.get("status") == "OK":
-                _format_status_row("Legacy 'psl' Alias:", "PASS", f"{psl_details.get('path')} (Deprecated shim)", None, 21)
-            else:
-                _format_status_row("Legacy 'psl' Alias:", "INFO", str(psl_details.get("details", "")), None, 21)
-    else:
-        psl_col = audit.get("psl_collision")
-        if psl_col:
-            if psl_col.get("collision"):
-                _format_status_row("Legacy 'psl' Alias:", "WARN", str(psl_col.get("details", "")), psl_col.get("remediation"), 21)
-            elif psl_col.get("status") == "OK":
-                _format_status_row("Legacy 'psl' Alias:", "PASS", str(psl_col.get("path", "")), None, 21)
-            else:
-                _format_status_row("Legacy 'psl' Alias:", "INFO", str(psl_col.get("details", "")), None, 21)
-
-    for key, label, lw in (
-        ("duplicate_agents", "Duplicate Agents:", 21),
-        ("duplicate_skills", "Duplicate Skills:", 21),
-        ("node_script_hygiene", "Node Script Hygiene:", 21),
-    ):
-        item = audit.get(key)
-        if not item:
-            continue
-        st = item.get("status")
-        if st == "WARNING":
-            _format_status_row(label, "WARN", str(item.get("details", "")), item.get("remediation"), lw)
-        elif st in ("OK", "PASS"):
-            _format_status_row(label, "PASS", str(item.get("details", "")), None, lw)
-        else:
-            _format_status_row(label, "INFO", str(item.get("details", "")), None, lw)
-
-    pkg_eng = audit.get("package_engines")
-    if pkg_eng and pkg_eng.get("status") != "SKIPPED":
-        pe_st = pkg_eng.get("status")
-        pe_rem = "; ".join(pkg_eng.get("fix_hints") or []) or pkg_eng.get("remediation")
-        if pe_st == "ERROR":
-            _format_status_row("Package Engines:", "FAIL", str(pkg_eng.get("details", "")), pe_rem, 21)
-        elif pe_st == "WARNING":
-            _format_status_row("Package Engines:", "WARN", str(pkg_eng.get("details", "")), pe_rem, 21)
-        elif pe_st in ("OK", "PASS"):
-            _format_status_row("Package Engines:", "PASS", str(pkg_eng.get("details", "")), None, 21)
-
-    hooks_h = audit.get("hooks_health")
-    if hooks_h:
-        if hooks_h.get("status") == "WARNING":
-            _format_status_row("Lifecycle Hooks:", "WARN", f"{len(hooks_h.get('failures', []))} failure(s) in {hooks_h.get('hooks_path')}")
-            for fail in hooks_h.get("failures", []):
-                print(f"    {theme.badge('WARN', str(fail))}")
-            if hooks_h.get("remediation"):
-                print(f"    Remediation:\n      {hooks_h['remediation']}")
-        elif hooks_h.get("status") == "OK":
-            hook_count = len(hooks_h.get("checked_hooks", []))
-            _format_status_row("Lifecycle Hooks:", "PASS", f"{hook_count} hooks verified ({hooks_h.get('hooks_path')})")
-        else:
-            _format_status_row("Lifecycle Hooks:", "INFO", str(hooks_h.get("status", "")))
-
-    db_conflict = audit.get("database_port_conflicts")
-    if db_conflict:
-        port = db_conflict.get("port", 5432)
-        db_st = db_conflict.get("status")
-        db_kind = "WARN" if db_st == "WARNING" else ("PASS" if db_st in ("OK", "PASS") else "INFO")
-        _format_status_row(f"Database Port ({port}):", db_kind, str(db_conflict.get("details", "")), db_conflict.get("remediation") if db_kind == "WARN" else None)
-
-    telem_d = audit.get("telemetry_daemon")
-    if telem_d:
-        st = telem_d.get("status")
-        msg = str(telem_d.get("message") or telem_d.get("details", ""))
-        td_kind = "PASS" if st in ("OK", "PASS") else ("WARN" if st == "WARNING" else "INFO")
-        _format_status_row("Telemetry Daemon:", td_kind, msg, telem_d.get("remediation") if td_kind == "WARN" else None)
-        lag = telem_d.get("telemetry_lag") or {}
-        sh = telem_d.get("sync_health") or {}
-        if sh.get("last_harvest_at") or lag.get("unsynced_local") or lag.get("stale_local"):
-            print(
-                f"    Sync Health:      state={sh.get('status', 'unknown')}, "
-                f"last_harvest={str(sh.get('last_harvest_at') or 'never')[:19]}, "
-                f"lag={lag.get('unsynced_local', 0)} unsynced / {lag.get('stale_local', 0)} stale"
-            )
-
-    aff_data = audit.get("architectural_fitness")
-    if aff_data:
-        st = aff_data.get("status", "PASS")
-        score = aff_data.get("score", 100.0)
-        scanned = aff_data.get("scanned_files_count", 0)
-        lat = aff_data.get("benchmark_latency_s", 0.0)
-        aff_kind = "PASS" if st in ("PASS", "OK") else ("WARN" if st == "WARNING" else "FAIL")
-        _format_status_row("Architectural Fitness (AFF):", aff_kind, f"Score: {score:.1f}/100 ({scanned} files in {lat:.3f}s)", label_width=28)
-
-    rea_t = audit.get("rea_tooling")
-    if rea_t:
-        st = rea_t.get("status")
-        fast_path = rea_t.get("fast_path", False)
-        if fast_path:
-            if st == "ok":
-                _format_status_row("REA Tooling:", "PASS", str(rea_t.get("details", "")))
-            else:
-                _format_status_row("REA Tooling:", "INFO", "REA not detected (optional reverse engineering toolchain)", rea_t.get("remediation"))
-        else:
-            if st == "ok":
-                v = rea_t.get("version") or "unknown"
-                bin_path = rea_t.get("binary") or "rea"
-                prov_active = len((rea_t.get("providers") or {}).get("active") or [])
-                mcp_str = "Configured" if rea_t.get("mcp_configured") else "Not configured"
-                _format_status_row("REA Tooling:", "PASS", f"rea {v} ({bin_path}) | Providers: {prov_active} active | MCP: {mcp_str}")
-            elif st == "optional_missing":
-                _format_status_row("REA Tooling:", "INFO", "REA not detected (optional reverse engineering toolchain)", rea_t.get("remediation"))
-            elif st == "warning":
-                _format_status_row("REA Tooling:", "WARN", str(rea_t.get("details", "")), rea_t.get("remediation"))
-            else:
-                _format_status_row("REA Tooling:", "INFO", str(rea_t.get("details", "")))
-
-            prov_data = rea_t.get("providers") or {}
-            for p in prov_data.get("details") or []:
-                name = str(p.get("name") or "Unknown")
-                if p.get("available"):
-                    sym = theme.badge("PASS", "PASS", bracketed=True)
-                    print(f"   • {theme.pad_display(name, 20)}: {sym} -> Active & verified")
-                else:
-                    sym = theme.badge("INFO", "INFO", bracketed=True)
-                    reason_str = f" ({p.get('reason')})" if p.get("reason") else ""
-                    print(f"   • {theme.pad_display(name, 20)}: {sym} -> Unavailable{reason_str}")
-    for line in format_cua_doctor_lines(audit.get("cua_tooling") or {}):
-        print(line)
-    print(theme.rule())
-
-    symbols = {
-        "OK": theme.badge("PASS", "PASS", bracketed=True),
-        "PASS": theme.badge("PASS", "PASS", bracketed=True),
-        "WARNING": theme.badge("WARN", "WARN", bracketed=True),
-        "WARN": theme.badge("WARN", "WARN", bracketed=True),
-        "OUTDATED": theme.badge("FAIL", "FAIL", bracketed=True),
-        "MISSING": theme.badge("MISS", "MISS", bracketed=True),
-        "OPTIONAL_MISSING": theme.badge("INFO", "INFO", bracketed=True),
-        "INFO": theme.badge("INFO", "INFO", bracketed=True),
-        "UNKNOWN_VERSION": theme.badge("UNKN", "UNKN", bracketed=True),
-    }
-
-    arrow = theme.style(theme.GLYPHS["ARROW"], "optical")
-    for tier_key, tier_data in audit["tiers"].items():
-        tier_title = tier_key.replace("_", " ").upper()
-        print(f"\n{arrow} {theme.style(tier_title, 'ink', bold=True)}: {tier_data['description']}")
-        for tool in tier_data["tools"]:
-            sym = symbols.get(tool["status"], "[????]")
-            v_info = tool["version"] or "N/A"
-            req_info = f"(min: {tool['min_version']})" if tool["min_version"] else ""
-            if tool.get("is_shim"):
-                shim_kind = "INFO" if tool.get("status") == "OK" else "WARN"
-                shim_note = f" {theme.badge(shim_kind, shim_kind, bracketed=True)} {tool['shim_details']}"
-            else:
-                shim_note = ""
-            print(
-                f"  {theme.pad_display(sym, 8)} {theme.pad_display(tool['name'], 10)} "
-                f"{theme.pad_display(v_info, 12)} {theme.pad_display(req_info, 14)} "
-                f"-> {tool['path'] or 'NOT FOUND'}{shim_note}"
-            )
-
-    ft = audit.get("forensic_toolchain")
-    if ft:
-        prof = ft.get("profile", "static-cleanroom")
-        print(f"\n{arrow} {theme.style(f'REVERSE ENGINEERING & DIRTYROOM TOOLCHAIN (Profile: {prof})', 'ink', bold=True)}")
-        for tool in ft.get("tools", []):
-            st = tool.get("status", "INFO")
-            sym = symbols.get(st, f"[{st:^4}]")
-            t_name = tool.get("name", "tool")
-            v_info = tool.get("version") or "N/A"
-            p_info = tool.get("path") or "NOT FOUND"
-            cat = f"[{tool.get('category', 'core')}]"
-            print(
-                f"  {theme.pad_display(sym, 8)} {theme.pad_display(t_name, 20)} "
-                f"{theme.pad_display(cat, 10)} {theme.pad_display(v_info, 14)} -> {p_info}"
-            )
-        if ft.get("remediation"):
-            print("    Remediation:")
-            for rem in ft.get("remediation"):
-                print(f"      • {rem}")
-
-    summ = audit["summary"]
-    print("\n" + theme.rule())
-    print(f" Summary: {summ['ok']} OK | {summ['warning']} Warnings | {summ['outdated']} Outdated | {summ['missing']} Missing")
-    print(theme.rule("━") + "\n")
-
 
 def execute_doctor_cli(
     matrix_path: Path,
@@ -660,7 +502,6 @@ def execute_doctor_cli(
         matrix_path,
         workspace_root=workspace_root,
         rea=rea,
-        experimental_rea=rea,
         re_toolchain=re_toolchain,
         cua=cua,
     )
@@ -673,7 +514,6 @@ def execute_doctor_cli(
             audit,
             matrix_path,
             rea=rea,
-            experimental_rea=rea,
             re_toolchain=re_toolchain,
             cua=cua,
             workspace_dir=workspace_root or Path.cwd().resolve(),
@@ -686,7 +526,6 @@ def execute_doctor_cli(
             matrix_path,
             workspace_root=workspace_root,
             rea=rea,
-            experimental_rea=rea,
             re_toolchain=re_toolchain,
             cua=cua,
         )
@@ -749,13 +588,13 @@ def main() -> int:
     args = parser.parse_args()
 
     if getattr(args, "anti_synthetic", False):
-        from harness.doctor.test_smells import run_anti_synthetic_doctor
+        from harness.test_smells.test_smells import run_anti_synthetic_doctor
         return run_anti_synthetic_doctor(
             target_path=getattr(args, "test_path", None),
             as_json=bool(getattr(args, "json", False)),
         )
 
-    rea_flag = bool(getattr(args, "rea", False) or getattr(args, "experimental_rea", False))
+    rea_flag = bool(getattr(args, "rea", False))  # agyis: no-mutant (argparse always sets args.rea)
     re_tool = bool(getattr(args, "re_toolchain", False) or getattr(args, "re", False))
     ws_root = Path(args.workspace).resolve() if getattr(args, "workspace", None) else Path.cwd().resolve()
     return execute_doctor_cli(
@@ -767,15 +606,6 @@ def main() -> int:
         heal=bool(getattr(args, "heal", False)),
         as_json=bool(getattr(args, "json", False)),
     )
-
-
-def deprecated_psl_doctor_main() -> int:
-    """Deprecated entrypoint for legacy 'psl-doctor'."""
-    sys.stderr.write(
-        "DeprecationWarning: 'psl-doctor' is deprecated and will be removed in 3 months. Use 'agyis doctor' instead.\n"
-    )
-    sys.stderr.flush()
-    return main()
 
 
 if __name__ == "__main__":

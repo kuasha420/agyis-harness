@@ -12,9 +12,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-import shutil
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from harness.subagents.roles import resolve_agent_name
 from harness.utils.frontmatter import parse_frontmatter
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -85,118 +85,6 @@ class AgentArchetype(str, Enum):
             elif check in ("investigator", "agyis_investigator", "detective", "forensic", "root_cause_analyst", "rca"):
                 return cls.INVESTIGATOR
         raise ValueError(f"Unknown AgentArchetype: {val}")
-
-
-MAX_AGENT_TOOLS: int = 20
-
-# Swarm board tools are injected at runtime by Antigravity Swarm sessions.
-# Listing them statically in agent frontmatter crashes `invoke_subagent` executor resolution.
-SWARM_RUNTIME_TOOLS: frozenset[str] = frozenset({
-    "swarm",
-    "post_message",
-    "read_board",
-    "swarm_wait",
-})
-
-CANONICAL_PLATFORM_TOOLS: frozenset[str] = frozenset({
-    "read_file",
-    "write_file",
-    "edit_file",
-    "run_command",
-    "manage_task",
-    "invoke_subagent",
-    "manage_subagents",
-    "send_message",
-    "define_subagent",
-    "schedule",
-    "generate_image",
-    "search_web",
-    "ask_question",
-    "finish",
-    "run_workflow",
-    "update_focus",
-    "update_steps",
-    "search_marketplace",
-    "list_plugin_accounts",
-})
-
-# Root-session plan mode tools (Antigravity 2.35.2): invalid in subagent frontmatter specs.
-ROOT_PLAN_MODE_TOOLS: frozenset[str] = frozenset({
-    "enter_plan_mode",
-    "exit_plan_mode",
-})
-
-LEGACY_PLATFORM_TOOL_ALIASES: Dict[str, str] = {
-    "view_file": "read_file",
-    "write_to_file": "write_file",
-    "replace_file_content": "edit_file",
-    "multi_replace_file_content": "edit_file",
-    "list_dir": "run_command",
-    "grep_search": "run_command",
-    "find_by_name": "run_command",
-    "read_url_content": "search_web",
-    "list_permissions": "list_plugin_accounts",
-}
-
-ANTIGRAVITY_PLATFORM_TOOLS: frozenset[str] = (
-    CANONICAL_PLATFORM_TOOLS
-    | ROOT_PLAN_MODE_TOOLS
-    | frozenset(LEGACY_PLATFORM_TOOL_ALIASES.keys())
-)
-
-CAPABILITY_BUNDLES: Dict[str, List[str]] = {
-    "read_only": [
-        "read_file",
-        "search_web",
-        "send_message",
-    ],
-    "verifier": [
-        "read_file",
-        "search_web",
-        "send_message",
-        "run_command",
-        "manage_task",
-    ],
-    "adversarial_verifier": [
-        "read_file",
-        "search_web",
-        "send_message",
-        "run_command",
-        "manage_task",
-        "write_file",
-        "edit_file",
-    ],
-    "builder": [
-        "read_file",
-        "search_web",
-        "send_message",
-        "run_command",
-        "manage_task",
-        "write_file",
-        "edit_file",
-    ],
-    "investigator": [
-        "read_file",
-        "search_web",
-        "send_message",
-        "run_command",
-        "manage_task",
-        "write_file",
-        "edit_file",
-    ],
-    "orchestrator": [
-        "read_file",
-        "search_web",
-        "send_message",
-        "run_command",
-        "invoke_subagent",
-        "manage_task",
-        "ask_question",
-        "run_workflow",
-        "schedule",
-    ],
-    "full": sorted(CANONICAL_PLATFORM_TOOLS),
-}
 
 
 @dataclass(frozen=True)
@@ -422,8 +310,6 @@ def get_agent_spec(
     name: str, agents_dir: Optional[Path] = None
 ) -> Optional[AgentSpec]:
     """Retrieve an agent specification by name, stem, or archetype alias."""
-    from harness.agents import resolve_agent_name
-
     norm = name.strip().lower().replace("-", "_")
     target_arch: Optional[AgentArchetype] = None
     try:
@@ -451,59 +337,4 @@ def get_agent_spec(
             return spec
     return None
 
-
-def sync_agent_definitions(
-    target_dir: Optional[Path] = None,
-    source_dir: Optional[Path] = None,
-    agent_names: Optional[List[str]] = None,
-    dedup: bool = True,
-    override: bool = False,
-) -> List[Path]:
-    """Synchronize agent definitions from harness/agents to .agents/agents."""
-    from harness.delivery import find_workspace_root
-
-    src = source_dir or DEFAULT_AGENTS_DIR
-    if target_dir is not None:
-        dst = Path(target_dir)
-    else:
-        ws_root = find_workspace_root()
-        if ws_root.resolve() == REPO_ROOT.resolve():
-            dst = DEFAULT_TARGET_DIR
-        else:
-            dst = ws_root / ".agents" / "agents"
-    dst.mkdir(parents=True, exist_ok=True)
-
-    synced: List[Path] = []
-    norm_filter = (
-        {a.strip().lower().replace("_", "-") for a in agent_names}
-        if agent_names is not None
-        else None
-    )
-
-    for spec in list_agent_specs(src):
-        if not (spec.source_file and spec.source_file.exists()):
-            continue
-
-        name_norm = spec.name.lower().replace("_", "-")
-        stem_norm = spec.source_file.stem.lower().replace("_", "-")
-        arch_norm = spec.archetype.value.lower().replace("_", "-")
-        if (
-            norm_filter is not None
-            and name_norm not in norm_filter
-            and stem_norm not in norm_filter
-            and arch_norm not in norm_filter
-        ):
-            continue
-
-        dest_file = dst / spec.source_file.name
-
-        if dest_file.exists() and not override:
-            continue
-
-        if dest_file.is_symlink():
-            dest_file.unlink()
-        shutil.copy2(spec.source_file, dest_file)
-        synced.append(dest_file)
-
-    return synced
 

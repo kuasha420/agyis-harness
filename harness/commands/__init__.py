@@ -40,6 +40,7 @@ _COMMAND_MAP: Dict[str, Tuple[str, str]] = {
     "cmd_clean": ("harness.commands.clean", "cmd_clean"),
     "cmd_crosstalk": ("harness.commands.crosstalk", "cmd_crosstalk"),
     "cmd_project": ("harness.commands.project", "cmd_project"),
+    "cmd_flags": ("harness.commands.flags", "cmd_flags"),
 }
 
 __all__ = list(_COMMAND_MAP.keys())

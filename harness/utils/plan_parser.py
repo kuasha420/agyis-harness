@@ -9,8 +9,10 @@ Implementation plan target file parser and extraction utility (ADR-014).
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import re
+import tempfile
 from typing import Dict, Optional, Set, Tuple
 
 COMMON_FILE_EXTENSIONS: frozenset[str] = frozenset({
@@ -196,66 +198,55 @@ def _should_accept_workspace_plan(
     return True
 
 
-def resolve_active_plan(
-    conv_id: Optional[str] = None,
-    workspace_root: Optional[Path | str] = None,
-    brain_dir: Optional[Path | str] = None,
-    ignore_completed: bool = True,
-    allow_unmarked_root_plans: bool = True,
-) -> Tuple[Optional[Path], str]:
-    """
-    Locates the active implementation plan and returns (path, source_type).
-    Source types: 'env_override', 'session_brain', 'workspace_artifact', 'workspace_active_plan', or 'none'.
-    """
-    import os
-    import tempfile
+def _safe_plan_mtime(p: Path) -> float:
+    """Returns file modification timestamp or 0.0 on OSError."""
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0.0
 
-    # Tier 1 (Override): Respect PSL_PLAN_PATH if file exists
-    env_plan = os.environ.get("PSL_PLAN_PATH")
-    if env_plan:
-        p = Path(env_plan)
-        if p.is_file():
-            return p, "env_override"
 
-    def _safe_mtime(p: Path) -> float:
-        try:
-            return p.stat().st_mtime
-        except OSError:
-            return 0.0
+def _safe_plan_read(p: Path) -> str:
+    """Reads UTF-8 plan file content or returns empty string on OSError."""
+    try:
+        return p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
-    def _safe_read(p: Path) -> str:
-        try:
-            return p.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return ""
 
-    def _is_plan_filename(name: str) -> bool:
-        mname = name.lower()
-        if mname.startswith(".") or mname.endswith(".metadata.json"):
-            return False
-        if "plan" not in mname:
-            return False
-        return mname.endswith(".md") or mname == "plan.json" or mname.endswith(".plan.json")
+def _is_plan_filename(name: str) -> bool:
+    """Returns True for valid plan markdown or JSON filenames."""
+    mname = name.lower()
+    if mname.startswith(".") or mname.endswith(".metadata.json"):
+        return False
+    if "plan" not in mname:
+        return False
+    return mname.endswith(".md") or mname == "plan.json" or mname.endswith(".plan.json")
 
-    def _is_isolated_temp_ws(ws_val: Optional[Path | str]) -> bool:
-        if not ws_val:
-            return False
-        try:
-            tmp_root = Path(tempfile.gettempdir()).resolve()
-            res = Path(ws_val).resolve()
-            return res == tmp_root or tmp_root in res.parents
-        except OSError:
-            return False
 
-    # Tier 2 (Active Brain Directory)
+def _is_isolated_temp_ws(ws_val: Optional[Path | str]) -> bool:
+    """Detects isolated temporary test workspaces so ambient live brain state is skipped."""
+    if not ws_val:
+        return False
+    try:
+        tmp_root = Path(tempfile.gettempdir()).resolve()
+        res = Path(ws_val).resolve()
+        return res == tmp_root or tmp_root in res.parents
+    except OSError:
+        return False
+
+
+def _collect_brain_roots(
+    conv_id: Optional[str],
+    workspace_root: Optional[Path | str],
+    brain_dir: Optional[Path | str],
+) -> list[Path]:
+    """Builds prioritized Tier 2 brain directories for active plan discovery."""
     from harness.utils.context import (
         detect_presence_conversation_id,
         get_active_brain_dir,
         get_active_conversation_id,
     )
-
-    tier2_candidates: list[Path] = []
-    tier2_seen: set[Path] = set()
 
     brain_roots: list[Path] = []
     if brain_dir:
@@ -300,7 +291,13 @@ def resolve_active_plan(
 
     for cid in cids:
         brain_roots.append(active_brain_base / cid)
+    return brain_roots
 
+
+def _scan_brain_candidates(brain_roots: list[Path]) -> Tuple[list[Path], Set[Path]]:
+    """Scans Tier 2 brain directories for plan files sorted newest-first."""
+    candidates: list[Path] = []
+    seen: Set[Path] = set()
     for b_root in brain_roots:
         if not b_root.is_dir():
             continue
@@ -308,37 +305,36 @@ def resolve_active_plan(
             for match in b_root.iterdir():
                 if match.is_file() and _is_plan_filename(match.name):
                     res = match.resolve()
-                    if res not in tier2_seen:
-                        tier2_seen.add(res)
-                        tier2_candidates.append(match)
+                    if res not in seen:
+                        seen.add(res)
+                        candidates.append(match)
         except OSError:
             pass
+    candidates.sort(key=_safe_plan_mtime, reverse=True)
+    return candidates, seen
 
-    tier2_candidates.sort(key=_safe_mtime, reverse=True)
 
-    if not ignore_completed:
-        if tier2_candidates:
-            return tier2_candidates[0], "session_brain"
-    else:
-        for cand in tier2_candidates:
-            content = _safe_read(cand)
-            if not is_plan_completed(content):
-                return cand, "session_brain"
-
-    # Tier 3 (Workspace Artifacts)
-    tier3_candidates: list[Path] = []
-    tier3_seen: set[Path] = set()
-    tier3_sources: Dict[Path, str] = {}
-
-    ws_roots: list[Path] = []
+def _collect_workspace_roots(workspace_root: Optional[Path | str]) -> list[Path]:
+    """Resolves Tier 3 workspace root directories to inspect for plan artifacts."""
     if workspace_root:
-        ws_roots.append(Path(workspace_root))
-    else:
-        ws_roots.append(Path.cwd())
-        cwd = Path.cwd().resolve()
-        for parent in cwd.parents:
-            if (parent / ".git").exists() or (parent / ".agents").exists():
-                ws_roots.append(parent)
+        return [Path(workspace_root)]
+    ws_roots = [Path.cwd()]
+    cwd = Path.cwd().resolve()
+    for parent in cwd.parents:
+        if (parent / ".git").exists() or (parent / ".agents").exists():
+            ws_roots.append(parent)
+    return ws_roots
+
+
+def _scan_workspace_candidates(
+    ws_roots: list[Path],
+    tier2_seen: Set[Path],
+    allow_unmarked_root_plans: bool,
+) -> Tuple[list[Path], Dict[Path, str]]:
+    """Scans Tier 3 workspace artifact, docs, and root directories for valid plan files."""
+    candidates: list[Path] = []
+    seen: Set[Path] = set()
+    sources: Dict[Path, str] = {}
 
     for ws_root in ws_roots:
         if not ws_root.is_dir():
@@ -356,37 +352,70 @@ def resolve_active_plan(
                 for match in s_dir.iterdir():
                     if match.is_file() and _is_plan_filename(match.name):
                         res = match.resolve()
-                        if res in tier3_seen or res in tier2_seen:
+                        if res in seen or res in tier2_seen:
                             continue
-                        content = _safe_read(match)
+                        content = _safe_plan_read(match)
                         if not _should_accept_workspace_plan(match, s_dir, ws_root, content, allow_unmarked_root_plans):
                             continue
-                        tier3_seen.add(res)
-                        tier3_candidates.append(match)
-                        tier3_sources[res] = (
+                        seen.add(res)
+                        candidates.append(match)
+                        sources[res] = (
                             "workspace_artifact"
                             if s_dir in (ws_root / ".agents" / "artifacts", ws_root / ".agents")
                             else "workspace_active_plan"
                         )
             except OSError:
                 pass
+    candidates.sort(key=_safe_plan_mtime, reverse=True)
+    return candidates, sources
 
-    tier3_candidates.sort(key=_safe_mtime, reverse=True)
 
+def _pick_tier_candidate(candidates: list[Path], ignore_completed: bool) -> Optional[Path]:
+    """Selects newest candidate, skipping completed plans when ignore_completed is True."""
+    if not candidates:
+        return None
     if not ignore_completed:
-        if tier3_candidates:
-            top = tier3_candidates[0]
-            return top, tier3_sources.get(top.resolve(), "workspace_active_plan")
-    else:
-        for cand in tier3_candidates:
-            content = _safe_read(cand)
-            if not is_plan_completed(content):
-                return cand, tier3_sources.get(cand.resolve(), "workspace_active_plan")
+        return candidates[0]
+    for cand in candidates:
+        if not is_plan_completed(_safe_plan_read(cand)):
+            return cand
+    return None
 
-    # Fallback: newest completed candidate overall across Tier 2 and Tier 3
+
+def resolve_active_plan(
+    conv_id: Optional[str] = None,
+    workspace_root: Optional[Path | str] = None,
+    brain_dir: Optional[Path | str] = None,
+    ignore_completed: bool = True,
+    allow_unmarked_root_plans: bool = True,
+) -> Tuple[Optional[Path], str]:
+    """
+    Locates the active implementation plan and returns (path, source_type).
+    Source types: 'env_override', 'session_brain', 'workspace_artifact', 'workspace_active_plan', or 'none'.
+    """
+    env_plan = os.environ.get("AGYIS_PLAN_PATH")
+    if env_plan:
+        p = Path(env_plan)
+        if p.is_file():
+            return p, "env_override"
+
+    brain_roots = _collect_brain_roots(conv_id, workspace_root, brain_dir)
+    tier2_candidates, tier2_seen = _scan_brain_candidates(brain_roots)
+    chosen_t2 = _pick_tier_candidate(tier2_candidates, ignore_completed)
+    if chosen_t2 is not None:
+        return chosen_t2, "session_brain"
+
+    ws_roots = _collect_workspace_roots(workspace_root)
+    tier3_candidates, tier3_sources = _scan_workspace_candidates(
+        ws_roots, tier2_seen, allow_unmarked_root_plans
+    )
+    chosen_t3 = _pick_tier_candidate(tier3_candidates, ignore_completed)
+    if chosen_t3 is not None:
+        return chosen_t3, tier3_sources.get(chosen_t3.resolve(), "workspace_active_plan")
+
     all_candidates = tier2_candidates + tier3_candidates
     if all_candidates:
-        all_candidates.sort(key=_safe_mtime, reverse=True)
+        all_candidates.sort(key=_safe_plan_mtime, reverse=True)
         chosen = all_candidates[0]
         src = "session_brain" if chosen.resolve() in tier2_seen else tier3_sources.get(chosen.resolve(), "workspace_active_plan")
         return chosen, src
@@ -404,7 +433,7 @@ def find_active_plan(
     """
     Locates the active implementation plan markdown file.
     Searches in priority order:
-    1. PSL_PLAN_PATH override
+    1. AGYIS_PLAN_PATH override
     2. Active Brain Directory (*plan*.md, *plan*.json, newest mtime first)
     3. Workspace Artifacts (.agents/artifacts/, .agents/, active docs/ or marked root plans)
     4. Fallback to newest completed plan overall if all eligible candidates completed.

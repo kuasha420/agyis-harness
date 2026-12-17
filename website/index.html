@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>Agyis Harness 1.2.13 | Deterministic guardrails for Google Antigravity</title>
-  <meta name="description" content="Deterministic lifecycle hooks, 32-subcommand developer CLI, and empirical telemetry harness for Google Antigravity and Gemini 4.">
-  <meta property="og:title" content="Agyis Harness 1.2.13">
-  <meta property="og:description" content="Deterministic lifecycle hooks, hermetic verification, and turnkey repository onboarding for Google Antigravity and Gemini 4.">
+  <title>Agyis Harness 2.0.0 | Build at the speed of thought. Stay in the pilot's seat.</title>
+  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat. Deterministic guardrails, independent verification, and clean handoffs for Google Antigravity.">
+  <meta property="og:title" content="Agyis Harness 2.0.0">
+  <meta property="og:description" content="Build at the speed of thought. Stay in the pilot's seat. Deterministic guardrails, Cockpit Director routing, and live telemetry for Google Antigravity.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/">
   <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Agyis Harness 1.2.13">
-  <meta name="twitter:description" content="Deterministic guardrails for Google Antigravity and Gemini 4.">
+  <meta name="twitter:title" content="Agyis Harness 2.0.0">
+  <meta name="twitter:description" content="Build at the speed of thought. Stay in the pilot's seat. Deterministic guardrails for Google Antigravity.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
-  <meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#080e1a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f2f5fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#070c17" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="./favicon.ico" sizes="any">
   <link rel="icon" href="./assets/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
@@ -27,31 +27,34 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=2.0.0">
+  <script type="module" src="./app.js?v=2.0.0"></script>
 </head>
 <body id="top" data-route="home" data-data-root="./data/">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
-  <header class="site-header">
+  <header class="site-header site-nav--light-hero">
     <nav id="site-nav" class="container nav-inner" aria-label="Primary">
       <a href="./" class="brand-link">
         <img src="./assets/logo.svg" alt="" width="30" height="30">
-        <span class="brand-name">Agyis Harness</span>
+        <span class="brand-name">Agyis</span>
       </a>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
       <ul id="site-nav-links" class="nav-links">
-        <li><a href="./" class="nav-link is-active" aria-current="page">Platform</a></li>
-        <li><a href="./telemetry/" class="nav-link">Telemetry</a></li>
-        <li><a href="./cognitive/" class="nav-link">Cognitive</a></li>
+        <li><a href="./" class="nav-link is-active" aria-current="page">Home</a></li>
+        <li><a href="./telemetry/" class="nav-link">Proof</a></li>
+        <li><a href="./cognitive/" class="nav-link">Pilot's Seat</a></li>
         <li><a href="./hud-re/" class="nav-link">HUD &amp; RE</a></li>
+        <li><a href="./blog/" class="nav-link">Field Notes</a></li>
         <li><a href="./brand/" class="nav-link">Brand</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
       </ul>
       <div class="nav-actions">
         <button type="button" class="theme-toggle" id="theme-toggle">
           <span class="theme-toggle-opt theme-toggle-opt--to-light">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
             <span class="sr-only">Switch to light theme</span>
           </span>
           <span class="theme-toggle-opt theme-toggle-opt--to-dark">
@@ -59,838 +62,604 @@
             <span class="sr-only">Switch to dark theme</span>
           </span>
         </button>
-        <a class="nav-cta" href="./#install">Install</a>
       </div>
     </nav>
   </header>
 
   <main>
-    <section class="hero" aria-labelledby="main-content">
-      <picture class="hero-backdrop" aria-hidden="true">
-        <source srcset="./assets/art/hero-aegis-prism.webp" type="image/webp">
-        <img src="./assets/art/hero-aegis-prism.png" alt="" width="1600" height="900" fetchpriority="high">
+    <section id="hero-stage" class="hero-stage depth-stage depth-stage--hero" aria-labelledby="main-content">
+      <picture class="hero-media depth-layer depth-layer--scene polarity-dark" aria-hidden="true">
+        <source srcset="./assets/art/hero-v2-orbital.webp" type="image/webp">
+        <img src="./assets/art/hero-v2-orbital.jpg" alt="" width="1344" height="756" fetchpriority="high">
       </picture>
+      <img class="hero-media depth-layer depth-layer--scene polarity-light" src="./assets/art/hero-v2-orbital-light.webp" alt="" width="1344" height="756" fetchpriority="high" aria-hidden="true">
+      <div class="hero-atmosphere" aria-hidden="true"></div>
+      <div class="depth-watermark" aria-hidden="true">AGYIS</div>
+      <img class="depth-layer depth-layer--mid depth-layer--plinth polarity-dark" src="./assets/art/hero-v2-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--mid depth-layer--plinth polarity-light" src="./assets/art/hero-v2-mid-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
 
-      <div class="container hero-inner">
-        <h1 id="main-content" tabindex="-1">Deterministic guardrails for Antigravity.</h1>
-        <p class="hero-copy">Agyis Harness 1.2.13 stops output floods, runaway loops, and premature completions in deterministic Python hooks across Google Antigravity and Gemini 4.</p>
-        <div class="hero-cta">
-          <a href="#install" class="btn-primary">Install v1.2.13</a>
-          <a href="./cognitive/" class="btn-secondary">Explore Cognitive Architecture</a>
+      <div class="hero-shell">
+        <div class="hero-content">
+          <p class="hero-typewriter-line" aria-label="Built for vibecoders, solo builders, mom-and-pop dev shops, staff engineers, reverse engineers, and multi-agent fleets">
+            <span class="hero-typewriter-text" id="hero-typewriter-text">For vibecoders,</span><span class="hero-typewriter-cursor" aria-hidden="true"></span>
+          </p>
+          <h1 id="main-content" tabindex="-1"><span class="hero-h1-lead">Build at the <span class="hero-speed-word">speed of thought.</span></span> <span class="hero-h1-sub">Stay in the <span class="hero-seat-accent">pilot's seat</span>.</span></h1>
+          <p class="hero-summary">Deterministic guardrails, independent verification, and clean handoffs for Google Antigravity.</p>
+          <div class="hero-actions">
+            <a href="#quickstart" class="btn-primary">Install in 30s</a>
+          </div>
         </div>
 
-        <aside class="hero-notice" aria-label="Role-Pinned Architecture Notice">
-          <div class="hero-notice-head">
-            <span class="status-pill status-pill--pass">Role-Pinned Architecture</span>
-            <p class="hero-notice-title"><strong>Role-pinned built-in dispatch</strong> &mdash; zero custom <code>.md</code> agents, deterministic <code>v1.2.x</code> guardrails</p>
-          </div>
-          <p class="hero-notice-body">
-            Zero custom <code>.md</code> agent definitions shipped: <code>9</code> progressive-disclosure <code>specialist-roles</code> playbooks execute cleanly on built-in <code>self</code> and <code>research</code> with Turn-0 <code>[AGYIS-ROLE: &lt;role&gt;]</code> enforcement &mdash; eliminating <code>.agents/agents/*.md</code> sync drift and upstream tool-allowlist churn while keeping context lean. Field-hardened <code>v1.2.x</code> runtime capabilities add Wayland-first <code>cua-driver</code> desktop QA (<code>agyis doctor --cua</code>), scoped <code>--staged</code>/<code>--timeout</code> polyglot mutation testing across Python, Rust, and JS sub-packages, safe output and HTTP 429 failure separation, and root-session Pillar-2 plus <code>/compact</code> checkpoint safeguards.
-          </p>
-        </aside>
-
-        <div class="workbench" data-tabs="hero-workbench">
-          <div class="workbench-header">
-            <div class="tablist console-tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Interactive runtime hook simulations">
-              <button type="button" role="tab" id="wb-tab-compactor" aria-selected="true" focusgroupstart>Output Compactor</button>
-              <button type="button" role="tab" id="wb-tab-loop" aria-selected="false">Anti-Loop Breaker</button>
-              <button type="button" role="tab" id="wb-tab-fence" aria-selected="false">Verification Stop Gate</button>
-              <button type="button" role="tab" id="wb-tab-runway" aria-selected="false">Context Token Gauge</button>
-            </div>
-          </div>
-
-          <div class="tab-panels workbench-panels">
-            <div role="tabpanel" aria-labelledby="wb-tab-compactor" tabindex="0">
-              <div class="tab-panel-inner workbench-grid">
-                <div class="trace-col">
-                  <h2 class="trace-label">Without Agyis</h2>
-                  <p class="trace-meta"><code>run_command</code> injects 16,320 characters verbatim into the active context window</p>
-                  <pre class="trace-code"><code>tests/test_healing.py::test_port_scan PASSED
-tests/test_healing.py::test_env_parse PASSED
-... 418 passing test lines omitted ...
-Total appended to context: 16,320 characters
-Read-only files and verbose logs saturate context runway</code></pre>
+        <div class="session-stage-wrap">
+          <div id="session-stage" class="session-stage" data-mode="plain" tabindex="0" aria-label="Interactive Agyis session cinema stage">
+            <div class="cinema-aperture">
+              <div class="cinema-plates" aria-hidden="true">
+                <div class="cinema-beat-plate is-active" data-beat-plate="0">
+                  <img src="./assets/art/hero-beat-1-dark.webp" alt="" width="1344" height="756">
                 </div>
-                <div class="trace-col trace-col-protected">
-                  <h2 class="trace-label trace-label-pass">With Agyis: psl-output-compactor</h2>
-                  <p class="trace-meta"><code>PostToolUse</code> caps <code>run_command</code> at 2,048 chars (500 head, 1,000 tail; <code>read_file</code> 32,768) and saves 58.3% tokens with 0 failure violations</p>
-                  <pre class="trace-code"><code>[... AGYIS Compactor: 14,820 characters truncated | 12 diagnostic lines preserved ...]
-Traceback (most recent call last):
-  File "tests/test_healing.py", line 84, in test_port_rebind
-AssertionError: expected free port != 5432
-[... End preserved diagnostics ...]
-// Exit-code heuristics run strictly on _COMMAND_TOOL_NAMES, never read_file</code></pre>
+                <div class="cinema-beat-plate" data-beat-plate="1">
+                  <img src="./assets/art/hero-beat-2-dark.webp" alt="" width="1344" height="756">
+                </div>
+                <div class="cinema-beat-plate" data-beat-plate="2">
+                  <img src="./assets/art/hero-beat-3-dark.webp" alt="" width="1344" height="756">
+                </div>
+                <div class="cinema-beat-plate" data-beat-plate="3">
+                  <img src="./assets/art/hero-beat-4-dark.webp" alt="" width="1344" height="756">
+                </div>
+                <div class="cinema-beat-plate" data-beat-plate="4">
+                  <img src="./assets/art/hero-beat-5-dark.webp" alt="" width="1344" height="756">
+                </div>
+              </div>
+
+              <canvas id="hero-optics-canvas" class="cinema-canvas" aria-hidden="true"></canvas>
+
+              <div class="cinema-wire-reticle" aria-hidden="true">
+                <svg viewBox="0 0 1200 500" preserveAspectRatio="none">
+                  <g fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.55">
+                    <path d="M20,44 L20,20 L44,20"/>
+                    <path d="M1156,20 L1180,20 L1180,44"/>
+                    <path d="M20,400 L20,424 L44,424"/>
+                    <path d="M1156,424 L1180,424 L1180,400"/>
+                  </g>
+                  <g stroke="currentColor" stroke-width="0.75" opacity="0.24" stroke-dasharray="4 8">
+                    <line x1="600" y1="24" x2="600" y2="420"/>
+                    <line x1="24" y1="220" x2="1176" y2="220"/>
+                  </g>
+                  <g stroke="currentColor" stroke-width="1" opacity="0.4">
+                    <line x1="200" y1="20" x2="200" y2="28"/>
+                    <line x1="400" y1="20" x2="400" y2="28"/>
+                    <line x1="800" y1="20" x2="800" y2="28"/>
+                    <line x1="1000" y1="20" x2="1000" y2="28"/>
+                    <line x1="20" y1="120" x2="28" y2="120"/>
+                    <line x1="20" y1="320" x2="28" y2="320"/>
+                    <line x1="1172" y1="120" x2="1180" y2="120"/>
+                    <line x1="1172" y1="320" x2="1180" y2="320"/>
+                  </g>
+                </svg>
+                <span class="cinema-wire-corner" id="wire-hud-readout">/c/9bbbcf1e · ctx 18k/512k (3.5%)</span>
+              </div>
+
+              <div class="cinema-vignette" aria-hidden="true"></div>
+
+              <div class="cinema-top-hud">
+                <div class="segmented segmented--cinema segmented--compact" data-stage-mode role="group" aria-label="Session view mode">
+                  <span class="segmented-indicator" aria-hidden="true"></span>
+                  <button type="button" class="segmented-opt" data-mode-val="plain" aria-pressed="true">Plain</button>
+                  <button type="button" class="segmented-opt" data-mode-val="wire" aria-pressed="false">Wire</button>
+                </div>
+                <button type="button" class="stage-play-btn" id="stage-play-btn" aria-pressed="false" aria-label="Pause session playback">
+                  <svg class="icon-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                  <svg class="icon-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+                  <span data-play-label>Pause</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="cinema-console-deck" id="cinema-console-deck">
+              <div class="cinema-tele-dock" aria-label="Live session telemetry">
+                <div class="cinema-tele-meter">
+                  <div class="cinema-mini-ribbon" id="cinema-mini-ribbon" aria-hidden="true">
+                    <span class="cinema-ribbon-seg cinema-ribbon-seg--cobalt" data-seg="cobalt"></span>
+                    <span class="cinema-ribbon-seg cinema-ribbon-seg--cyan" data-seg="cyan"></span>
+                    <span class="cinema-ribbon-seg cinema-ribbon-seg--emerald" data-seg="emerald"></span>
+                    <span class="cinema-ribbon-seg cinema-ribbon-seg--amber" data-seg="amber"></span>
+                    <span class="cinema-ribbon-seg cinema-ribbon-seg--coral" data-seg="coral"></span>
+                  </div>
+                  <span class="cinema-tele-scale" aria-hidden="true">128k</span>
+                </div>
+                <span class="cinema-tele-badge" id="cinema-tele-badge" data-tone="cobalt">PrePrompt &middot; route:auto</span>
+                <div class="cinema-tele-readout">
+                  <span class="cinema-tele-stat" id="cinema-tele-ctx">ctx 3.5%</span>
+                  <span class="cinema-tele-cache" id="cinema-tele-cache">Cache 14k</span>
+                  <span class="cinema-tele-rate" id="cinema-tele-rate">1.1k tok/m</span>
+                </div>
+              </div>
+
+              <div class="cinema-caption-band">
+                <div class="crossfade-stack crossfade-stack--center" id="cinema-caption-stack">
+                  <div class="crossfade-pane cinema-beat-row is-active" data-pane-active="true" data-beat="0" id="beat-panel-0" role="tabpanel" aria-labelledby="beat-tab-0">
+                    <div class="crossfade-stack crossfade-stack--center">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active" data-pane-active="true">
+                        <p class="cinema-caption-title" id="prompt-caption-title">"Add Stripe webhook verification and upgrade-safe checkout tests."</p>
+                        <p class="cinema-caption-sub cinema-caption-sub--pills">
+                          <span class="cinema-skill-pill">cockpit-director</span>
+                          <span class="cinema-skill-pill cinema-skill-pill--cyan">subagent-router</span>
+                          <span class="cinema-caption-sub-text" id="prompt-caption-sub">Scoped request enters the planner prism.</span>
+                        </p>
+                      </div>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" data-pane-active="false" inert aria-hidden="true">
+                        <p class="cinema-wire-text" id="prompt-wire-text">root /c/9bbbcf1e &middot; ctx 18k/512k (3.5%) &middot; route: auto</p>
+                        <p class="cinema-caption-sub" id="prompt-wire-sub">skills: cockpit-director, subagent-router &middot; PrePrompt scope classification</p>
+                      </div>
+                    </div>
+                    <div class="cinema-caption-controls" role="group" aria-label="Quick prompt presets">
+                      <button type="button" class="cinema-preset-chip" data-prompt-preset="grill" aria-pressed="false">/grill-me</button>
+                      <button type="button" class="cinema-preset-chip" data-prompt-preset="crosstalk" aria-pressed="false">/crosstalk</button>
+                      <button type="button" class="cinema-preset-chip" data-prompt-preset="reops" aria-pressed="false">/re-ops</button>
+                    </div>
+                  </div>
+
+                  <div class="crossfade-pane cinema-beat-row" data-pane-active="false" data-beat="1" id="beat-panel-1" role="tabpanel" aria-labelledby="beat-tab-1" inert aria-hidden="true">
+                    <div class="crossfade-stack crossfade-stack--center">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active" data-pane-active="true">
+                        <p class="cinema-caption-title">Route B splits work across four isolated lanes.</p>
+                        <p class="cinema-caption-sub">Cockpit Director assigns strict write boundaries before any edit runs.</p>
+                      </div>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" data-pane-active="false" inert aria-hidden="true">
+                        <p class="cinema-wire-text">Hook Json PreInvocation &gt; &middot; Worked for 14s &middot; route: B (4 lanes)</p>
+                        <p class="cinema-caption-sub">cockpit-director -&gt; dispatch builder, reviewer:ro, custodian, auditor</p>
+                      </div>
+                    </div>
+                    <ul class="cinema-caption-controls cinema-checklist-pills" aria-label="Cockpit routing checklist">
+                      <li class="is-done"><span class="cinema-check-glyph" aria-hidden="true">&#10003;</span>Scope</li>
+                      <li class="is-done"><span class="cinema-check-glyph" aria-hidden="true">&#10003;</span>4 lanes</li>
+                      <li class="is-active"><span class="cinema-check-glyph" aria-hidden="true">&#8759;</span>Dispatch</li>
+                      <li class="is-pending"><span class="cinema-check-glyph" aria-hidden="true">&#9675;</span>Gate 2</li>
+                    </ul>
+                  </div>
+
+                  <div class="crossfade-pane cinema-beat-row" data-pane-active="false" data-beat="2" id="beat-panel-2" role="tabpanel" aria-labelledby="beat-tab-2" inert aria-hidden="true">
+                    <div class="crossfade-stack crossfade-stack--center">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active" data-pane-active="true">
+                        <p class="cinema-caption-title" id="fleet-caption-title">Builder, read-only Reviewer, Custodian, Auditor.</p>
+                        <p class="cinema-caption-sub" id="fleet-constraint">Builder edits in an isolated worktree with zero self-approval.</p>
+                      </div>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" data-pane-active="false" inert aria-hidden="true">
+                        <p class="cinema-wire-text">[AGYIS-ROLE: builder] -&gt; [reviewer:ro] -&gt; [custodian] -&gt; [auditor]</p>
+                        <p class="cinema-caption-sub" id="fleet-wire-constraint">fence: Author != Verifier &middot; share worktree &middot; 30 Child Subagents</p>
+                      </div>
+                    </div>
+                    <div class="cinema-caption-controls" role="group" aria-label="Active fleet lanes">
+                      <button type="button" class="cinema-lane-pill is-active" data-fleet-lane="builder" aria-pressed="true"><span class="cinema-live-dot" aria-hidden="true"></span>Builder</button>
+                      <button type="button" class="cinema-lane-pill" data-fleet-lane="reviewer" aria-pressed="false"><span class="cinema-live-dot" aria-hidden="true"></span>Reviewer RO</button>
+                      <button type="button" class="cinema-lane-pill" data-fleet-lane="custodian" aria-pressed="false"><span class="cinema-live-dot" aria-hidden="true"></span>Custodian</button>
+                      <button type="button" class="cinema-lane-pill" data-fleet-lane="auditor" aria-pressed="false"><span class="cinema-live-dot" aria-hidden="true"></span>Auditor</button>
+                    </div>
+                  </div>
+
+                  <div class="crossfade-pane cinema-beat-row" data-pane-active="false" data-beat="3" id="beat-panel-3" role="tabpanel" aria-labelledby="beat-tab-3" inert aria-hidden="true">
+                    <div class="crossfade-stack crossfade-stack--center">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active" data-pane-active="true">
+                        <p class="cinema-caption-title" id="guardrail-blocked">Blocked unverified webhook replay before merge.</p>
+                        <p class="cinema-caption-sub" id="guardrail-patched">BLOCKED 12 surviving mutants -&gt; 20/20 KILLED &middot; APPROVED.</p>
+                      </div>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" data-pane-active="false" inert aria-hidden="true">
+                        <p class="cinema-wire-text" id="guardrail-wire">PreCommit &middot; ./agyis test --mutation --staged -&gt; 20/20 killed</p>
+                        <p class="cinema-caption-sub" id="guardrail-wire-sub">aegis barrier deflected anomaly at gate before merge</p>
+                      </div>
+                    </div>
+                    <div class="cinema-caption-controls">
+                      <div class="segmented segmented--dark segmented--compact" data-intercepts role="group" aria-label="Real guardrail intercepts">
+                        <span class="segmented-indicator" aria-hidden="true"></span>
+                        <button type="button" class="segmented-opt" data-intercept="payment" aria-pressed="true">Payment Bug</button>
+                        <button type="button" class="segmented-opt" data-intercept="fake" aria-pressed="false">Fake Test</button>
+                        <button type="button" class="segmented-opt" data-intercept="loop" aria-pressed="false">Loop Trap</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="crossfade-pane cinema-beat-row" data-pane-active="false" data-beat="4" id="beat-panel-4" role="tabpanel" aria-labelledby="beat-tab-4" inert aria-hidden="true">
+                    <div class="crossfade-stack crossfade-stack--center">
+                      <div class="crossfade-pane mode-plain cinema-caption-copy is-active" data-pane-active="true">
+                        <p class="cinema-caption-title" id="steer-status">Ready for your decision.</p>
+                        <p class="cinema-caption-sub" id="steer-sub">0 workers killed &middot; verified commit fcbecb8 awaits your signal.</p>
+                      </div>
+                      <div class="crossfade-pane mode-wire cinema-caption-copy" data-pane-active="false" inert aria-hidden="true">
+                        <p class="cinema-wire-text" id="steer-wire">gate: ready &middot; commit fcbecb8 &middot; checkpoint #2 (45 ms)</p>
+                        <p class="cinema-caption-sub" id="steer-wire-sub">human-in-command &middot; [CROSSTALK-V1] ready</p>
+                      </div>
+                    </div>
+                    <div class="cinema-caption-controls">
+                      <button type="button" class="cinema-review-pill" id="hero-review-btn" aria-pressed="false">[Review] +84 -12</button>
+                      <button type="button" class="steer-btn steer-btn--approve" id="steer-approve">Approve &amp; Ship</button>
+                      <button type="button" class="steer-btn steer-btn--pause" id="steer-pause" aria-pressed="false"><span class="steer-pause-glyph" aria-hidden="true">&#9632;</span><span data-pause-label>Pause</span></button>
+                      <button type="button" class="steer-btn" id="steer-inject">Steer</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div role="tabpanel" aria-labelledby="wb-tab-loop" hidden="until-found">
-              <div class="tab-panel-inner workbench-grid">
+            <div class="session-scrubber" role="tablist" aria-label="Session beats">
+              <button type="button" class="scrubber-node" role="tab" id="beat-tab-0" aria-controls="beat-panel-0" aria-selected="true" data-beat-tab="0"><span class="scrubber-dot" aria-hidden="true"></span>Prompt</button>
+              <button type="button" class="scrubber-node" role="tab" id="beat-tab-1" aria-controls="beat-panel-1" aria-selected="false" data-beat-tab="1"><span class="scrubber-dot" aria-hidden="true"></span>Cockpit</button>
+              <button type="button" class="scrubber-node" role="tab" id="beat-tab-2" aria-controls="beat-panel-2" aria-selected="false" data-beat-tab="2"><span class="scrubber-dot" aria-hidden="true"></span>Fleet</button>
+              <button type="button" class="scrubber-node" role="tab" id="beat-tab-3" aria-controls="beat-panel-3" aria-selected="false" data-beat-tab="3"><span class="scrubber-dot" aria-hidden="true"></span>Guardrail</button>
+              <button type="button" class="scrubber-node" role="tab" id="beat-tab-4" aria-controls="beat-panel-4" aria-selected="false" data-beat-tab="4"><span class="scrubber-dot" aria-hidden="true"></span>Steer</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <img class="depth-layer depth-layer--near polarity-dark" src="./assets/art/hero-v2-near.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--near polarity-light" src="./assets/art/hero-v2-near-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
+    </section>
+
+    <section id="quickstart" class="quickstart-ribbon-band" aria-labelledby="quickstart-heading">
+      <div class="container">
+        <div class="quickstart-ribbon" id="install">
+          <div class="quickstart-ribbon-main">
+            <pre class="quickstart-ribbon-code"><code>uv tool install git+https://github.com/kuasha420/agyis-harness.git
+agyis install --global --wheel --all-surfaces
+agyis onboard . --verify</code></pre>
+            <button
+              type="button"
+              class="copy-btn copy-btn-morph"
+              data-copy="uv tool install git+https://github.com/kuasha420/agyis-harness.git&#10;agyis install --global --wheel --all-surfaces&#10;agyis onboard . --verify"
+              aria-label="Copy install commands"
+            >
+              <span class="copy-icon-wrap" aria-hidden="true">
+                <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              </span>
+              <span data-copy-status>Copy</span>
+            </button>
+          </div>
+          <div class="quickstart-ribbon-foot">
+            <h2 id="quickstart-heading" class="sr-only">Quickstart installation</h2>
+            <span>Python 3.12+ · zero dependencies · Apache-2.0 · <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0" target="_blank" rel="noopener noreferrer">v2.0.0</a></span>
+            <a href="./blog/agyis-v2-0-ga/" class="quickstart-notes-link">v2.0.0 GA Field Notes &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="cockpit" class="cockpit-portal depth-stage" aria-labelledby="cockpit-heading">
+      <picture class="depth-layer depth-layer--scene polarity-dark" aria-hidden="true">
+        <source srcset="./assets/art/art-cockpit-director.webp" type="image/webp">
+        <img src="./assets/art/art-cockpit-director.jpg" alt="" width="1344" height="756">
+      </picture>
+      <img class="depth-layer depth-layer--scene polarity-light" src="./assets/art/art-cockpit-director-light.webp" alt="" width="1344" height="756" aria-hidden="true">
+      <img class="depth-layer depth-layer--mid polarity-dark" src="./assets/art/art-cockpit-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--mid polarity-light" src="./assets/art/art-cockpit-mid-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--near polarity-dark" src="./assets/art/art-cockpit-near.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <img class="depth-layer depth-layer--near polarity-light" src="./assets/art/art-cockpit-near-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
+      <div class="cockpit-pulse-ring" aria-hidden="true"></div>
+      <div class="depth-scrim" aria-hidden="true"></div>
+
+      <div class="container cockpit-portal-inner depth-content">
+        <div class="cockpit-pocket reveal-up">
+          <h2 id="cockpit-heading">Steer fleets like Air Traffic Control</h2>
+          <p>The Cockpit Director routes execution across nine roles while you decide.</p>
+          <a href="./cognitive/" class="text-link">Pilot's Seat</a>
+        </div>
+
+        <div class="cockpit-vdock reveal-up" style="--stagger: 1" data-tabs="cockpit-strip">
+          <div class="cockpit-vdock-list" focusgroup="tablist nomemory" role="tablist" aria-orientation="vertical" aria-label="Cockpit continuity controls">
+            <button type="button" class="cockpit-vdock-btn" role="tab" id="ck-tab-cp" aria-selected="true" focusgroupstart>45 ms checkpoints</button>
+            <button type="button" class="cockpit-vdock-btn" role="tab" id="ck-tab-pause" aria-selected="false">Overnight /pause</button>
+            <button type="button" class="cockpit-vdock-btn" role="tab" id="ck-tab-cross" aria-selected="false">Clean /crosstalk</button>
+          </div>
+          <div class="cockpit-vdock-detail">
+            <div class="crossfade-stack crossfade-stack--center">
+              <div class="crossfade-pane is-active" role="tabpanel" aria-labelledby="ck-tab-cp">Persist delegates and wake state before compacting.</div>
+              <div class="crossfade-pane" role="tabpanel" aria-labelledby="ck-tab-pause" inert aria-hidden="true">Suspend fleets overnight and reattach with working trees intact.</div>
+              <div class="crossfade-pane" role="tabpanel" aria-labelledby="ck-tab-cross" inert aria-hidden="true">Pass sanitized batons across threads with author-verifier separation.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="guardrails" class="guardrails-band" aria-labelledby="guardrails-heading">
+      <div class="container guardrails-split workbench-scope" data-tabs="guardrails-workbench" id="guardrails-workbench-root">
+        <div class="guardrails-rail-col reveal-up">
+          <h2 id="guardrails-heading">Stop mistakes before they land</h2>
+          <p><span data-metric="hooks_count">7</span> Python hooks inspect calls, outputs, and stops.</p>
+          <div class="guardrails-vrail" focusgroup="tablist nomemory" role="tablist" aria-orientation="vertical" aria-label="Runtime hook simulations">
+            <button type="button" class="vrail-tab" role="tab" id="wb-tab-loop" aria-selected="true" focusgroupstart>
+              <span class="vrail-tab-title"><span class="vrail-shield-dot" aria-hidden="true"></span>Anti-Loop</span>
+              <span class="vrail-tab-hook">PreToolUse</span>
+            </button>
+            <button type="button" class="vrail-tab" role="tab" id="wb-tab-compactor" aria-selected="false">
+              <span class="vrail-tab-title"><span class="vrail-shield-dot" aria-hidden="true"></span>Compactor</span>
+              <span class="vrail-tab-hook">PostToolUse</span>
+            </button>
+            <button type="button" class="vrail-tab" role="tab" id="wb-tab-safety" aria-selected="false">
+              <span class="vrail-tab-title"><span class="vrail-shield-dot" aria-hidden="true"></span>Safety</span>
+              <span class="vrail-tab-hook">PreToolUse</span>
+            </button>
+            <button type="button" class="vrail-tab" role="tab" id="wb-tab-fence" aria-selected="false">
+              <span class="vrail-tab-title"><span class="vrail-shield-dot" aria-hidden="true"></span>Stop Fence</span>
+              <span class="vrail-tab-hook">Stop</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="workbench guardrails-console reveal-up" style="--stagger: 1" id="guardrails-workbench">
+          <div class="workbench-head">
+            <span class="workbench-status" id="wb-status" data-state="pass">Ready</span>
+            <button type="button" class="sim-btn" id="wb-run-sim">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+              <span>Run simulation</span>
+            </button>
+          </div>
+          <div class="workbench-playhead" aria-hidden="true"><div class="workbench-playhead-bar"></div></div>
+
+          <div class="tab-panels">
+            <div role="tabpanel" aria-labelledby="wb-tab-loop" tabindex="0">
+              <div class="wb-panel-inner workbench-grid">
                 <div class="trace-col">
-                  <h2 class="trace-label">Without Agyis</h2>
-                  <p class="trace-meta">Agent repeats identical calls beyond <code>MAX_REPEATS = 3</code> or polls <code>manage_task</code> past 2 consecutive checks</p>
-                  <pre class="trace-code"><code>[call 1] read_file("harness/hooks/output_compactor_hook.py", 1, 200) -> allowed
-[call 2] read_file("harness/hooks/output_compactor_hook.py", 1, 200) -> allowed
-[call 3] read_file("harness/hooks/output_compactor_hook.py", 1, 200) -> allowed
-[call 4] read_file("harness/hooks/output_compactor_hook.py", 1, 200) -> loop stall
-Window guard: FREQUENCY_WINDOW=15, MAX_FREQUENCY_REPEATS=4, manage_task max=2</code></pre>
+                  <h3 class="trace-label">Without Agyis</h3>
+                  <pre class="trace-code"><code>[call 1] read_file("compactor.py", 1, 200) -&gt; allowed
+[call 2] read_file("compactor.py", 1, 200) -&gt; allowed
+[call 3] read_file("compactor.py", 1, 200) -&gt; allowed
+[call 4] read_file("compactor.py", 1, 200) -&gt; context burned
+frequency_window = 15 | max_repeats = 3 | status = stalled</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
-                  <h2 class="trace-label trace-label-pass">With Agyis: psl-anti-loop-guard</h2>
-                  <p class="trace-meta"><code>PreToolUse</code> denies the 4th identical call using strict <code>PRE_TOOL_WIRE_KEYS</code> (<code>decision</code>, <code>reason</code>)</p>
+                  <h3 class="trace-label trace-label-pass">With Agyis</h3>
                   <pre class="trace-code"><code>{
   "decision": "deny",
-  "reason": "[AGYIS ANTI-LOOP] Intercepted 4 identical consecutive executions of 'read_file' (limit: 3). Pivot strategy or read a targeted line slice instead of repeating identical parameters."
+  "reason": "[AGYIS ANTI-LOOP] Blocked 4th identical read_file execution (limit 3) during PreToolUse. Pivot strategy."
 }</code></pre>
+                </div>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="wb-tab-compactor" hidden="until-found">
+              <div class="wb-panel-inner workbench-grid">
+                <div class="trace-col">
+                  <h3 class="trace-label">Without Agyis</h3>
+                  <pre class="trace-code"><code>test_port_scan PASSED
+test_env_parse PASSED
+... 418 passing lines (16,320 chars) ...</code></pre>
+                </div>
+                <div class="trace-col trace-col-protected">
+                  <h3 class="trace-label trace-label-pass">With Agyis</h3>
+                  <pre class="trace-code"><code>[... AGYIS Compactor: 14,820 characters truncated | 12 diagnostic lines preserved ...]
+AssertionError: expected free port != 5432</code></pre>
+                </div>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="wb-tab-safety" hidden="until-found">
+              <div class="wb-panel-inner workbench-grid">
+                <div class="trace-col">
+                  <h3 class="trace-label">Without Agyis</h3>
+                  <pre class="trace-code"><code>$ git log -p -n 20
+[pager hangs waiting for TTY]
+$ rg "legacy_token" src/ -&gt; exit 1</code></pre>
+                </div>
+                <div class="trace-col trace-col-protected">
+                  <h3 class="trace-label trace-label-pass">With Agyis</h3>
+                  <pre class="trace-code"><code>PAGER=cat GIT_PAGER=cat git log -p -n 20
+rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
                 </div>
               </div>
             </div>
 
             <div role="tabpanel" aria-labelledby="wb-tab-fence" hidden="until-found">
-              <div class="tab-panel-inner workbench-grid">
+              <div class="wb-panel-inner workbench-grid">
                 <div class="trace-col">
-                  <h2 class="trace-label">Without Agyis</h2>
-                  <p class="trace-meta">Agent declares completion while <code>code_dirty</code> or <code>spec_dirty</code> state remains unverified</p>
-                  <pre class="trace-code"><code>edit_file("harness/runtime/healing.py") -> OK
-Agent response: "Fix is complete and verified."
-Actual state: native verification suite skipped after final edit
-Dirty flags: code_dirty=true (clears via agyis test), spec_dirty=false</code></pre>
+                  <h3 class="trace-label">Without Agyis</h3>
+                  <pre class="trace-code"><code>edit_file("healing.py") -&gt; OK
+"Fix is complete." (tests skipped)</code></pre>
                 </div>
                 <div class="trace-col trace-col-protected">
-                  <h2 class="trace-label trace-label-pass">With Agyis: psl-stop-verification-fence</h2>
-                  <p class="trace-meta"><code>Stop</code> gate emits <code>"decision": "continue"</code> with 2-block anti-deadlock protection until tests or specs pass</p>
+                  <h3 class="trace-label trace-label-pass">With Agyis</h3>
                   <pre class="trace-code"><code>{
   "decision": "continue",
-  "reason": "Verification Required: Unverified code edits detected in: harness/runtime/healing.py. Execute 'agyis test' (or 'python3 -m harness.cli test') before stopping."
+  "reason": "Run agyis test and clear mutation gates before stopping."
 }</code></pre>
                 </div>
               </div>
             </div>
-
-            <div role="tabpanel" aria-labelledby="wb-tab-runway" hidden="until-found">
-              <div class="tab-panel-inner workbench-grid">
-                <div class="trace-col">
-                  <h2 class="trace-label">Without Agyis</h2>
-                  <p class="trace-meta">Long runs cross 512k, 840k, or 1M windows without saving a CID succession checkpoint</p>
-                  <pre class="trace-code"><code>Step 84: context fills unmonitored across multi-phase execution
-No amber warning at 70% or red succession checkpoint at 90%
-Compaction triggers without .agents/artifacts/checkpoints/ handoff</code></pre>
-                </div>
-                <div class="trace-col trace-col-protected">
-                  <h2 class="trace-label trace-label-pass">With Agyis: psl-token-proximity-guard</h2>
-                  <p class="trace-meta">Proportional scaling (256k base, 512k Gemini 4, 840k Claude Sonnet 5.5, 1M explicit) with zero <code>\a</code> BEL alarm</p>
-                  <pre class="trace-code"><code>[AGYIS TOKEN GAUGE] 71.4% of 512k window (amber >= 70%, red >= 90%)
-[AGYIS CHECKPOINT HORIZON ADVISORY] Window-scaled soft checkpoint reached (80/160/320).
-Write CID checkpoint: agyis checkpoint create -> .agents/artifacts/checkpoints/
-ANSI TrueColor / 256-color / NO_COLOR safe, zero terminal BEL</code></pre>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="hooks" class="section-hooks">
-      <div class="container hooks-layout">
-        <div class="hooks-intro">
-          <h2>Every tool call checked before and after execution</h2>
-          <p>Prompt instructions drift as context grows. Agyis enforces runtime invariants in deterministic Python hooks registered across seven blocks in <code>hooks.json</code>, backed by <code>specialist-roles</code> (9 progressive-disclosure role playbooks on built-in <code>self</code>/<code>research</code>, 0 shipped custom <code>.md</code> agents), 19 canonical platform tools, and 4 swarm runtime tools (<code>MAX_AGENT_TOOLS = 20</code> legacy validator ceiling across 30 platform tools).</p>
-          <p>All runtime state isolates cleanly under <code>AGYIS_HARNESS_STATE_DIR</code>, targeting Antigravity Desktop v2.34.0+, <code>agy</code> v1.5.15, IDE v2.8.0, and Gemini 4.</p>
-          <figure class="hooks-art" data-tilt>
-            <picture>
-              <source srcset="./assets/art/art-deterministic-gate.webp" type="image/webp">
-              <img src="./assets/art/art-deterministic-gate.png" alt="Brushed aerospace titanium hexagonal optical aperture blades locking a sapphire-cobalt prism on a stone plinth" width="1200" height="900">
+    <section id="proof" class="proof-stage-band" aria-labelledby="proof-heading">
+      <div data-tabs="proof-cases">
+        <div class="proof-centered-head reveal-up">
+          <h2 id="proof-heading">Proven on real codebases</h2>
+          <p><span data-metric="total_sessions">4,815</span> sessions, <span data-metric="protobuf_total_tokens_b">11.89B</span> tokens, two rehabilitations.</p>
+          <div class="segmented" focusgroup="tablist nomemory" role="tablist" aria-label="Rehabilitation case studies">
+            <span class="segmented-indicator" aria-hidden="true"></span>
+            <button type="button" class="segmented-opt" role="tab" id="proof-tab-self" aria-selected="true" focusgroupstart>Self-rehab · Python · 7.5 days</button>
+            <button type="button" class="segmented-opt" role="tab" id="proof-tab-prod" aria-selected="false">Production rescue · Next.js · 35 hours</button>
+          </div>
+          <div class="proof-case-links" id="proof-case-links" aria-label="Full case study field notes">
+            <a href="./blog/self-rehab-v1-to-v2/" class="proof-case-link is-active" data-study-link="self">Read the full case study: Self-rehab &rarr;</a>
+            <a href="./blog/nextjs-production-rescue/" class="proof-case-link" data-study-link="prod">Read the full case study: Production rescue &rarr;</a>
+          </div>
+        </div>
+
+        <div class="rehab-wipe-frame scroll-scale-in">
+          <figure class="rehab-wipe depth-stage" id="rehab-wipe" data-study="self">
+            <img class="depth-layer depth-layer--before" data-wipe-study="self" src="./assets/art/art-rehab-chaos.webp" alt="Fractured amber shards representing baseline Python codebase without Agyis" width="1344" height="756">
+            <picture class="depth-layer depth-layer--after" data-wipe-study="self">
+              <source srcset="./assets/art/art-rehab-prism.webp" type="image/webp">
+              <img src="./assets/art/art-rehab-prism.jpg" alt="Aligned cyan optical beams representing Python codebase with Agyis" width="1344" height="756">
             </picture>
+            <img class="depth-layer depth-layer--before" data-wipe-study="prod" src="./assets/art/art-rescue-chaos.webp" alt="Tangled amber traces representing an untested Next.js and Prisma app without Agyis" width="1344" height="756" aria-hidden="true">
+            <img class="depth-layer depth-layer--after" data-wipe-study="prod" src="./assets/art/art-rescue-aligned.webp" alt="Aligned cyan optical channels representing the verified Next.js and Prisma app with Agyis" width="1344" height="756" aria-hidden="true">
+            <img class="depth-layer depth-layer--spine" src="./assets/art/art-rehab-spine.svg" alt="" width="1200" height="2160" aria-hidden="true">
+            <span class="rehab-wipe-tag rehab-wipe-tag--before" id="rehab-tag-before" aria-hidden="true">Without Agyis</span>
+            <span class="rehab-wipe-tag rehab-wipe-tag--after" id="rehab-tag-after" aria-hidden="true">With Agyis</span>
+            <button type="button" class="rehab-wipe-handle" id="rehab-wipe-handle" role="slider" aria-label="Compare codebase without Agyis and with Agyis" aria-valuemin="12" aria-valuemax="88" aria-valuenow="52" aria-valuetext="52% Without Agyis, 48% With Agyis">
+              <span class="rehab-wipe-grip" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 3 12 9 6"/><polyline points="15 6 21 12 15 18"/></svg>
+              </span>
+            </button>
           </figure>
-          <div class="inline-links">
-            <a class="text-link" href="./cognitive/">Explore Cognitive Architecture &amp; 9 Role Playbooks</a>
-            <a class="text-link" href="./hud-re/">Inspect Trajectory HUD &amp; Cleanroom RE</a>
-          </div>
         </div>
 
-        <ol class="hooks-ledger">
-          <li class="hook-entry">
-            <p class="hook-meta"><code>PreToolUse</code> / <code>psl-command-safety-guard</code></p>
-            <h3>Sanitize shell execution and MCP tool calls</h3>
-            <p>Injects certified CPython 3.12+ (3.14 recommended) via <code>uv</code>, enforces <code>PAGER=cat</code> and <code>SYSTEMD_PAGER=cat</code>, normalizes eager and lazy MCP tool arguments, promotes inline scripts safely, guards <code>swarm</code> kill actions during pauses, and shields benign Exit 1 probes.</p>
-          </li>
-          <li class="hook-entry">
-            <p class="hook-meta"><code>PreToolUse</code> / <code>psl-anti-loop-guard</code></p>
-            <h3>Break repeated reads and status polling loops</h3>
-            <p>Tracks canonical v2.34 tools including <code>read_file</code>, <code>write_file</code>, <code>edit_file</code>, <code>swarm</code>, and <code>run_workflow</code>, allowing 3 identical calls and denying the 4th (<code>MAX_REPEATS = 3</code>) while blocking the 3rd consecutive <code>manage_task</code> status poll.</p>
-          </li>
-          <li class="hook-entry">
-            <p class="hook-meta"><code>PostToolUse</code> / <code>psl-output-compactor</code></p>
-            <h3>Compact verbose passes while keeping diagnostics intact</h3>
-            <p>Compacts succeeding <code>run_command</code> outputs above 2 KB (500 + 1,000 chars) and proportionately preserves <code>read_file</code> outputs above 32 KB with <code>16k + 16k</code> head/tail windows (<code>[... AGYIS Compactor: ...]</code>), retaining up to 50 diagnostic lines and scoping exit-code heuristics strictly to <code>_COMMAND_TOOL_NAMES</code>.</p>
-          </li>
-          <li class="hook-entry">
-            <p class="hook-meta"><code>PreToolUse</code>, <code>PostToolUse</code>, <code>Stop</code> / <code>psl-stop-verification-fence</code></p>
-            <h3>Block done declarations until tests or specs pass</h3>
-            <p>Tracks decoupled <code>code_dirty</code> (cleared by <code>agyis test</code>) and <code>spec_dirty</code> (cleared by <code>agyis verify --spec</code>) states, returns <code>"decision": "continue"</code> on unverified stops, and applies 2-block anti-deadlock protection.</p>
-          </li>
-          <li class="hook-entry">
-            <p class="hook-meta"><code>PreToolUse</code> / <code>psl-anti-drift-guard</code></p>
-            <h3>Keep read-only roles and plan locks enforced</h3>
-            <p>Guards plan boundaries, native plan-mode locks, root-session Pillar-2 stability, code-only auditor write fences (exempting <code>docs/</code>, <code>.agents/artifacts/</code>, and <code>scratch/</code> while keeping <code>custodian</code> strict), and the Q5 read-only shell mutation fence across Turn-0 pinned <code>[AGYIS-ROLE: reviewer|planner|coordinator|auditor|investigator]</code> sessions.</p>
-          </li>
-          <li class="hook-entry">
-            <p class="hook-meta"><code>PreToolUse</code> / <code>psl-token-proximity-guard</code></p>
-            <h3>Monitor scaled 512k, 840k, and 1M context budgets</h3>
-            <p>Reads active-checkpoint token accumulation in read-only SQLite URI mode (honoring <code>ANTIGRAVITY_APP_DATA_DIR</code>) and renders <code>[AGYIS TOKEN GAUGE]</code> on <code>stderr</code> with zero <code>\a</code> BEL alerts across Gemini 4 and Claude Sonnet 5.5 windows.</p>
-          </li>
-          <li class="hook-entry">
-            <p class="hook-meta"><code>PreInvocation</code>, <code>SessionStart</code> / <code>psl-compaction-advisory</code></p>
-            <h3>Pin roles and save checkpoints before compaction</h3>
-            <p>Locks Turn-0 role pins without flipping root sessions under Pillar-2, auto-refreshes CID checkpoints on <code>/compact</code>, warns on stale or missing checkpoints post-compaction, separates HTTP 429 capacity retries from tool failures, tracks the scaled checkpoint horizon (<code>80</code>/<code>160</code>/<code>320</code> steps), and writes checkpoints to <code>.agents/artifacts/checkpoints/</code> at 70%/90% thresholds.</p>
-          </li>
-        </ol>
-      </div>
-    </section>
+        <div class="proof-metrics-wrap">
+          <div class="crossfade-stack">
+            <div class="crossfade-pane is-active" role="tabpanel" aria-labelledby="proof-tab-self">
+              <div class="metric-hairline">
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="86" data-count-to="0" data-count-prefix="86&rarr;">86&rarr;0</span>
+                  <span class="metric-label">God-functions</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="93" data-count-to="0" data-count-prefix="93&rarr;">93&rarr;0</span>
+                  <span class="metric-label">Synthetic warnings</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="86.88" data-count-to="94.57" data-count-decimals="2" data-count-suffix="%">94.57%</span>
+                  <span class="metric-label">Cache hit rate</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-metric="aff_score_short">100.0</span>
+                  <span class="metric-label">Fitness score (of 100)</span>
+                </div>
+              </div>
+            </div>
 
-    <section id="onboarding" class="section-onboarding">
-      <div class="container">
-        <div class="section-header">
-          <h2>Onboard any repository in one command</h2>
-          <p><code>agyis onboard .</code> executes an atomic 10-phase pipeline supporting <code>--create-branch</code>, <code>--allow-dirty</code>, <code>purge_build_caches()</code>, <code>--verify</code>, <code>--no-verify</code>, <code>--commit</code>, <code>--rea</code>, and <code>--pr</code> while maintaining single-source <code>.agents/</code> skills.</p>
-        </div>
-
-        <div class="onboarding-stage" data-tabs="onboarding-phases">
-          <div class="stepper-controls" aria-label="Onboarding phase stepper">
-            <button type="button" class="stepper-btn" data-step-prev>Prev</button>
-            <span class="stepper-status" aria-live="polite">Phase 1 / 10</span>
-            <button type="button" class="stepper-btn" data-step-next>Next</button>
-          </div>
-          <div class="tablist pipeline-tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Ten-phase onboarding pipeline">
-            <button type="button" role="tab" id="ob-tab-1" aria-selected="true" focusgroupstart>1. Remote topology probe</button>
-            <button type="button" role="tab" id="ob-tab-2" aria-selected="false">2. Dirty-tree safety patch</button>
-            <button type="button" role="tab" id="ob-tab-3" aria-selected="false">3. Feature branch isolation</button>
-            <button type="button" role="tab" id="ob-tab-4" aria-selected="false">4. Build cache invalidation</button>
-            <button type="button" role="tab" id="ob-tab-5" aria-selected="false">5. Legacy .agent pruning</button>
-            <button type="button" role="tab" id="ob-tab-6" aria-selected="false">6. Skill provisioning</button>
-            <button type="button" role="tab" id="ob-tab-7" aria-selected="false">7. Database port audit</button>
-            <button type="button" role="tab" id="ob-tab-8" aria-selected="false">8. Skill deduplication</button>
-            <button type="button" role="tab" id="ob-tab-9" aria-selected="false">9. Native test verification</button>
-            <button type="button" role="tab" id="ob-tab-10" aria-selected="false">10. Resilient PR delivery</button>
+            <div class="crossfade-pane" role="tabpanel" aria-labelledby="proof-tab-prod" inert aria-hidden="true">
+              <div class="metric-hairline">
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="0" data-count-to="43" data-count-prefix="0&rarr;" data-count-suffix="%">0&rarr;43%</span>
+                  <span class="metric-label">Test-to-prod ratio</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="0" data-count-to="376">376</span>
+                  <span class="metric-label">Steps per turn</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="0" data-count-to="72" data-count-suffix="%">72%</span>
+                  <span class="metric-label">Fewer interventions</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="proof-figure-lg" data-count-from="0" data-count-to="6">6</span>
+                  <span class="metric-label">Payment flaws caught</span>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div class="tab-panels pipeline-panels">
-            <div role="tabpanel" aria-labelledby="ob-tab-1">
-              <div class="tab-panel-inner pipeline-panel-grid">
-                <div>
-                  <h3>1. Remote topology probe</h3>
-                  <p>Inspects git remotes before touching files to determine whether the repository is a direct collaborator checkout or an external fork, routing push and PR targets safely.</p>
-                </div>
-                <div class="cmd-card">
-                  <div class="cmd-row">
-                    <code>agyis onboard . --dry-run --json</code>
-                    <button type="button" class="copy-btn" data-copy="agyis onboard . --dry-run --json" aria-label="Copy agyis onboard dry-run command">Copy</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="ob-tab-2" hidden="until-found">
-              <div class="tab-panel-inner pipeline-panel-grid">
-                <div>
-                  <h3>2. Dirty-tree safety patch</h3>
-                  <p>Prevents silent loss of local changes on uncommitted repositories by exporting a recovery patch to <code>.agents/artifacts/pre_onboard_safety.patch</code> when <code>--allow-dirty</code> is enabled.</p>
-                </div>
-                <div class="cmd-card">
-                  <div class="cmd-row">
-                    <code>agyis onboard . --allow-dirty --create-branch</code>
-                    <button type="button" class="copy-btn" data-copy="agyis onboard . --allow-dirty --create-branch" aria-label="Copy agyis onboard allow-dirty command">Copy</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="ob-tab-3" hidden="until-found">
-              <div class="tab-panel-inner pipeline-panel-grid">
-                <div>
-                  <h3>3. Feature branch isolation</h3>
-                  <p>Checks out an isolated onboarding branch such as <code>chore/agyis-harness-onboarding</code> so baseline commits on <code>main</code> remain untouched during setup.</p>
-                </div>
-                <div class="cmd-card">
-                  <div class="cmd-row">
-                    <code>agyis onboard . --create-branch chore/onboard-harness</code>
-                    <button type="button" class="copy-btn" data-copy="agyis onboard . --create-branch chore/onboard-harness" aria-label="Copy agyis onboard create-branch command">Copy</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="ob-tab-4" hidden="until-found">
-              <div class="tab-panel-inner pipeline-panel-grid">
-                <div>
-                  <h3>4. Build cache invalidation</h3>
-                  <p>Invokes <code>purge_build_caches()</code> to clear stale <code>.next/</code>, <code>.turbo/</code>, and <code>node_modules/.cache</code> directories before verification gates run so phantom artifacts cannot mask regressions.</p>
-                </div>
-                <div class="cmd-card">
-                  <div class="cmd-row">
-                    <code>agyis clean --caches</code>
-                    <button type="button" class="copy-btn" data-copy="agyis clean --caches" aria-label="Copy agyis clean caches command">Copy</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="ob-tab-5" hidden="until-found">
-              <div class="tab-panel-inner pipeline-panel-grid">
-                <div>
-                  <h3>5. Legacy .agent pruning</h3>
-                  <p>Migrates legacy <code>.agent/</code> directories and workflow files into modern <code>.agents/</code> structure with checksum verification so rules and skills load cleanly.</p>
-                </div>
-                <div class="cmd-card">
-                  <div class="cmd-row">
-                    <code>agyis harmonize . --apply</code>
-                    <button type="button" class="copy-btn" data-copy="agyis harmonize . --apply" aria-label="Copy agyis harmonize apply command">Copy</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="ob-tab-6" hidden="until-found">
-              <div class="tab-panel-inner pipeline-panel-grid">
-                <div>
-                  <h3>6. Skill provisioning</h3>
-                  <p>Detects the project language runtime and architectural role, or accepts explicit flags including <code>--lang typescript --role frontend</code>, <code>--rea</code>, and monorepo <code>--subproject</code> paths.</p>
-                </div>
-                <div class="cmd-card">
-                  <div class="cmd-row">
-                    <code>agyis onboard . --lang typescript --role frontend</code>
-                    <button type="button" class="copy-btn" data-copy="agyis onboard . --lang typescript --role frontend" aria-label="Copy agyis onboard lang and role command">Copy</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="ob-tab-7" hidden="until-found">
-              <div class="tab-panel-inner pipeline-panel-grid">
-                <div>
-                  <h3>7. Database port audit</h3>
-                  <p>Inspects host port <code>5432</code> collisions on backend and fullstack repositories and rebinds <code>.env</code> cleanly without terminating unrelated host database services.</p>
-                </div>
-                <div class="cmd-card">
-                  <div class="cmd-row">
-                    <code>agyis doctor</code>
-                    <button type="button" class="copy-btn" data-copy="agyis doctor" aria-label="Copy agyis doctor command">Copy</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="ob-tab-8" hidden="until-found">
-              <div class="tab-panel-inner pipeline-panel-grid">
-                <div>
-                  <h3>8. Skill deduplication</h3>
-                  <p>Prunes workspace skills in <code>.agents/skills/</code> that shadow global plugin skills, keeping single-source skill definitions and recovering prompt token headroom on every turn.</p>
-                </div>
-                <div class="cmd-card">
-                  <div class="cmd-row">
-                    <code>agyis skills --prune-duplicates</code>
-                    <button type="button" class="copy-btn" data-copy="agyis skills --prune-duplicates" aria-label="Copy agyis skills prune-duplicates command">Copy</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="ob-tab-9" hidden="until-found">
-              <div class="tab-panel-inner pipeline-panel-grid">
-                <div>
-                  <h3>9. Native test verification</h3>
-                  <p>Executes the target repository native test runner in a clean-room pass (controlled by <code>--verify</code> / <code>--no-verify</code>) and confirms exit code 0 before branch delivery.</p>
-                </div>
-                <div class="cmd-card">
-                  <div class="cmd-row">
-                    <code>agyis onboard . --verify --commit</code>
-                    <button type="button" class="copy-btn" data-copy="agyis onboard . --verify --commit" aria-label="Copy agyis onboard verify commit command">Copy</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="ob-tab-10" hidden="until-found">
-              <div class="tab-panel-inner pipeline-panel-grid">
-                <div>
-                  <h3>10. Resilient PR delivery</h3>
-                  <p>Optionally commits staged onboarding changes (<code>--commit</code>), pushes the isolated branch, and opens a pull request via <code>gh pr create</code> with fork-aware upstream resolution.</p>
-                </div>
-                <div class="cmd-card">
-                  <div class="cmd-row">
-                    <code>agyis onboard . --create-branch --verify --commit --pr</code>
-                    <button type="button" class="copy-btn" data-copy="agyis onboard . --create-branch --verify --commit --pr" aria-label="Copy agyis onboard PR command">Copy</button>
-                  </div>
-                </div>
-              </div>
-            </div>
+          <div class="proof-footer-bar">
+            <p class="proof-ledger-line">Verified locally by <strong>3,069 hermetic tests</strong> across 176 modules.</p>
+            <a href="./telemetry/" class="text-link">Telemetry proof</a>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="cli" class="section-cli">
-      <div class="container">
-        <div class="section-header">
-          <h2>One CLI for diagnostics, routing, and cleanroom audits</h2>
-          <p>The unified <code>agyis</code> binary exposes 32 logical top-level subcommands (33 registered keys across 32 handlers), including <code>agyis summarize</code>, <code>agyis crosstalk</code>, 15 <code>agyis re</code> subcommands, <code>agyis project</code> registry management, unified <code>agyis release</code> automation, automatic <code>.venv/bin/python</code> promotion, and structured JSON output.</p>
-        </div>
-
-        <div class="cli-explorer" data-tabs="cli-groups">
-          <div class="tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Agyis CLI command groups">
-            <button type="button" role="tab" id="cli-tab-onboard" aria-selected="true" focusgroupstart>Onboarding &amp; hygiene</button>
-            <button type="button" role="tab" id="cli-tab-diag" aria-selected="false">Diagnostics &amp; tests</button>
-            <button type="button" role="tab" id="cli-tab-skills" aria-selected="false">Skills &amp; agents</button>
-            <button type="button" role="tab" id="cli-tab-cockpit" aria-selected="false">Flight deck</button>
-            <button type="button" role="tab" id="cli-tab-re" aria-selected="false">Cleanroom RE</button>
-            <button type="button" role="tab" id="cli-tab-remote" aria-selected="false">Remote, sync &amp; GUI</button>
-          </div>
-
-          <div class="tab-panels cli-panels">
-            <div role="tabpanel" aria-labelledby="cli-tab-onboard">
-              <div class="tab-panel-inner table-card-container">
-                <table class="cli-table">
-                  <caption>Onboarding and workspace hygiene commands</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Command</th>
-                      <th scope="col">Purpose</th>
-                      <th scope="col">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td data-label="Command"><code>agyis onboard [path] [--verify|--commit|--ensure-project|--rea]</code></td>
-                      <td data-label="Purpose">Run the atomic 10-phase onboarding pipeline with <code>.agyis/test_manifest.json</code> generation, slim <code>AGENTS.md</code> injection, cache purge, verification, and optional PR creation.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis onboard . --verify --commit" aria-label="Copy agyis onboard command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis project {list,ensure} [path]</code></td>
-                      <td data-label="Purpose">Inspect or idempotently register workspaces in Antigravity's desktop <code>projects/*.json</code> registry.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis project list" aria-label="Copy agyis project list command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis init [path] [-s stack]</code></td>
-                      <td data-label="Purpose">Initialize workspace rules, language skills, and cleanroom obligation ledgers.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis init ." aria-label="Copy agyis init command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis harmonize [path]</code></td>
-                      <td data-label="Purpose">Audit and migrate legacy <code>.agent/</code> configs into <code>.agents/</code> with checksum verification.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis harmonize . --dry-run" aria-label="Copy agyis harmonize command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis clean [--caches|--all]</code></td>
-                      <td data-label="Purpose">Purge stale build caches (<code>purge_build_caches()</code>), checkpoints, orphan worktrees, and scratchpads.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis clean --caches" aria-label="Copy agyis clean caches command">Copy</button></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="cli-tab-diag" hidden="until-found">
-              <div class="tab-panel-inner table-card-container">
-                <table class="cli-table">
-                  <caption>Diagnostics, status, and verification commands</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Command</th>
-                      <th scope="col">Purpose</th>
-                      <th scope="col">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td data-label="Command"><code>agyis doctor [--heal] [--cua]</code></td>
-                      <td data-label="Purpose">Audit Python 3.12+ (3.14 recommended), Node 20+, <code>engines</code>/<code>packageManager</code>, git, gh, ripgrep, hook runner checks, port 5432 collisions, and Wayland-first <code>cua-driver</code> desktop QA (<code>--cua</code>).</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis doctor" aria-label="Copy agyis doctor command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis status</code></td>
-                      <td data-label="Purpose">Print active hooks, scaled attention horizon, installed skills, and live subagents.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis status" aria-label="Copy agyis status command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis test [-v|--mutation]</code></td>
-                      <td data-label="Purpose">Execute the full 2,893 hermetic tests suite (156 modules) or scoped <code>--mutation</code> (<code>--staged</code>, <code>--timeout</code>, polyglot Python/Rust/JS sub-packages) and clear <code>code_dirty</code>.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis test" aria-label="Copy agyis test command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis verify [--spec|--anti-synthetic]</code></td>
-                      <td data-label="Purpose">Validate cleanroom specifications in <code>docs/specs/</code>, anti-synthetic test smells (<code>SM001</code>–<code>SM006</code>), and typed <code>rea@6.9.0</code> obligation ledgers.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis verify --spec" aria-label="Copy agyis verify command">Copy</button></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="cli-tab-skills" hidden="until-found">
-              <div class="tab-panel-inner table-card-container">
-                <table class="cli-table">
-                  <caption>Modular skills, rules, and role-pinned prompt commands</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Command</th>
-                      <th scope="col">Purpose</th>
-                      <th scope="col">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td data-label="Command"><code>agyis skills [--prune-duplicates]</code></td>
-                      <td data-label="Purpose">Inspect the 37 modular skills (incl. <code>summarize</code>, <code>onboard</code>, <code>specialist-roles</code>, <code>computer-use-ops</code>) and prune duplicate workspace copies shadowing global plugins.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis skills --prune-duplicates" aria-label="Copy agyis skills command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis rules [--lint] [--dedup]</code></td>
-                      <td data-label="Purpose">Lint global and workspace rule files for duplicate declarations and rule echoes.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis rules --lint" aria-label="Copy agyis rules lint command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis agents prompt &lt;role&gt;</code></td>
-                      <td data-label="Purpose">Render built-in <code>[AGYIS-ROLE: &lt;role&gt;]</code> playbooks (0 custom <code>.md</code> agents shipped); <code>validate --json</code> audits legacy specs against the 20-tool ceiling.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis agents prompt reviewer" aria-label="Copy agyis agents prompt command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis subagents --liveness</code></td>
-                      <td data-label="Purpose">Inspect live subagent context health gauges and delegate heartbeat liveness on disk.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis subagents --liveness" aria-label="Copy agyis subagents liveness command">Copy</button></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="cli-tab-cockpit" hidden="until-found">
-              <div class="tab-panel-inner table-card-container">
-                <table class="cli-table">
-                  <caption>Cockpit flight director, routing, and checkpoint commands</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Command</th>
-                      <th scope="col">Purpose</th>
-                      <th scope="col">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td data-label="Command"><code>agyis cockpit status</code></td>
-                      <td data-label="Purpose">Show flight deck health, scaled 512k/840k/1M token budgets, active subagents, and git state.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis cockpit status" aria-label="Copy agyis cockpit status command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis cockpit route &lt;A-L|alias&gt;</code></td>
-                      <td data-label="Purpose">Generate a structured dispatch briefing across the 12 canonical engineering workflows.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis cockpit route A" aria-label="Copy agyis cockpit route command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis router / agyis ladder</code></td>
-                      <td data-label="Purpose">Dynamic subagent routing across Ladder, Fan-Out, Teamwork, and Boost modes.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis router victory" aria-label="Copy agyis router command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis checkpoint [status|create|verify]</code></td>
-                      <td data-label="Purpose">Capture and verify CID-scoped pre-compaction succession state under <code>.agents/artifacts/checkpoints/</code>.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis checkpoint status" aria-label="Copy agyis checkpoint status command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis crosstalk {list,status,handoff,send,archive}</code></td>
-                      <td data-label="Purpose">Discover Desktop/CLI threads, dispatch sanitized cross-project batons, render preflight widgets, and steer peer sessions.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis crosstalk status" aria-label="Copy agyis crosstalk status command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis summarize [--checkpoint latest]</code></td>
-                      <td data-label="Purpose">Summarize checkpoint and ranged trajectory steps with selective <code>transcript_full.jsonl</code> hydration and redaction.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis summarize --checkpoint latest" aria-label="Copy agyis summarize command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis ext {list,run,init}</code></td>
-                      <td data-label="Purpose">Discover and execute project-local extension commands from <code>.agents/commands/</code>.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis ext list" aria-label="Copy agyis ext list command">Copy</button></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="cli-tab-re" hidden="until-found">
-              <div class="tab-panel-inner table-card-container">
-                <table class="cli-table">
-                  <caption>Cleanroom reverse engineering and Ghidra cache commands (15 subcommands)</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Command</th>
-                      <th scope="col">Purpose</th>
-                      <th scope="col">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td data-label="Command"><code>agyis re {status,init,clean}</code></td>
-                      <td data-label="Purpose">Scaffold and manage quarantined <code>.dirtyroom</code> workspaces enforcing PSL-RE-001 boundaries.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis re status" aria-label="Copy agyis re status command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis re patch-rea [--check|--apply]</code></td>
-                      <td data-label="Purpose">Manage direct-mount Ghidra acceleration (<code>-noanalysis -readOnly</code>) and zero-copy bypass.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis re patch-rea --check" aria-label="Copy agyis re patch-rea command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis re addr &lt;address&gt;</code></td>
-                      <td data-label="Purpose">Translate VA, RVA, and file offsets with symbol resolution and JSON output.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis re addr 0x1000 --json" aria-label="Copy agyis re addr command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis re {decompile,xrefs,disasm}</code></td>
-                      <td data-label="Purpose">Run dual-mode cross-reference scans and auto-resolved procedure decompilation.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis re cache status" aria-label="Copy agyis re cache status command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis re daemon [status|start|stop]</code></td>
-                      <td data-label="Purpose">Manage the persistent REA bridge supervisor daemon and sub-5ms decompiler cache.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis re daemon status" aria-label="Copy agyis re daemon status command">Copy</button></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div role="tabpanel" aria-labelledby="cli-tab-remote" hidden="until-found">
-              <div class="tab-panel-inner table-card-container">
-                <table class="cli-table">
-                  <caption>Remote operations, telemetry sync, GUI HUD, and release commands</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Command</th>
-                      <th scope="col">Purpose</th>
-                      <th scope="col">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td data-label="Command"><code>agyis remote {exec,script,triage}</code></td>
-                      <td data-label="Purpose">Run multiplexed SSH commands, stdin-streamed scripts, and compact sub-2 KB host triage.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis remote socket status" aria-label="Copy agyis remote socket status command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis sync [--service status]</code></td>
-                      <td data-label="Purpose">Synchronize session transcripts into telemetry storage and manage the systemd user daemon.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis sync" aria-label="Copy agyis sync command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis audit {all,aff --tests,certify}</code></td>
-                      <td data-label="Purpose">Mine empirical telemetry, enforce the 100.0/100 Architectural Fitness Gate (including tests), and issue signed verdicts.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis audit aff" aria-label="Copy agyis audit aff command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis gui [--install-launcher]</code></td>
-                      <td data-label="Purpose">Enable the opt-in CDP launcher and unlock the live ConnectRPC Trajectory Debug HUD.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis gui --install-launcher" aria-label="Copy agyis gui command">Copy</button></td>
-                    </tr>
-                    <tr>
-                      <td data-label="Command"><code>agyis install / agyis uninstall</code></td>
-                      <td data-label="Purpose">Deploy frozen wheels across Antigravity surfaces or cleanly remove plugin registrations.</td>
-                      <td data-label="Action"><button type="button" class="copy-btn" data-copy="agyis install --global --wheel --all-surfaces" aria-label="Copy agyis install command">Copy</button></td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="benchmarks" class="section-benchmarks">
-      <div class="container">
-        <div class="section-header section-header-dark">
-          <h2>Grounded in 3,856 audited agent sessions</h2>
-          <p>Every guardrail in Agyis 1.2.13 traces to empirical measurements from the 2026-05-24 to 2026-11-25 audited corpus across 742,273 steps and 405,666 tool calls.</p>
-        </div>
-
-        <div class="telemetry-grid">
-          <figure class="telemetry-figure">
-            <svg role="img" aria-label="Empirical telemetry impact bars comparing 2 KB compaction savings, benign grep and diff exit isolation, and controlled gemini-3.8-flash error reduction" viewBox="0 0 560 320" width="560" height="320" class="telemetry-svg">
-              <title>Empirical telemetry measurements from 3,856 agent sessions</title>
-              <g font-family="Instrument Sans, sans-serif" font-size="14" fill="var(--chart-ink)">
-                <text x="0" y="28">Architectural Fitness Gate (0 boundary or DAG defects)</text>
-                <rect x="0" y="40" width="460" height="16" rx="2" fill="var(--chart-grid)"></rect>
-                <rect x="0" y="40" width="460" height="16" rx="2" fill="var(--semantic-pass)"></rect>
-                <text x="472" y="53" fill="var(--semantic-pass)" font-weight="600">100.0%</text>
-
-                <text x="0" y="98">Same-model error drop: gemini-3.8-flash (37.86 to 11.85 / 1k)</text>
-                <rect x="0" y="110" width="460" height="16" rx="2" fill="var(--chart-grid)"></rect>
-                <rect x="0" y="110" width="316" height="16" rx="2" fill="var(--accent)"></rect>
-                <text x="472" y="123" fill="var(--accent)" font-weight="600">-68.7%</text>
-
-                <text x="0" y="168">Output tokens saved at 2 KB cap (111,175,732 saved tokens)</text>
-                <rect x="0" y="180" width="460" height="16" rx="2" fill="var(--chart-grid)"></rect>
-                <rect x="0" y="180" width="268.2" height="16" rx="2" fill="var(--cyan)"></rect>
-                <text x="472" y="193" fill="var(--chart-ink)" font-weight="600">58.3%</text>
-
-                <text x="0" y="238">Benign grep/diff empty matches in exit_code == 1 (1,277 / 6,351)</text>
-                <rect x="0" y="250" width="460" height="16" rx="2" fill="var(--chart-grid)"></rect>
-                <rect x="0" y="250" width="92.5" height="16" rx="2" fill="var(--accent)"></rect>
-                <text x="472" y="263" fill="var(--chart-ink)" font-weight="600">20.11%</text>
-
-                <text x="0" y="304" fill="var(--chart-axis)" font-size="13">gemini-3.8-flash interventions dropped 1.45 -> 0.78 -> 0.26 per 100 steps (0 failure truncations).</text>
-              </g>
-            </svg>
-            <figcaption>Exported from live sanitized bundles in <code>website/data/overview.json</code>, <code>eras.json</code>, and <code>deep_metrics.json</code>.</figcaption>
+    <section id="optics" class="optics-bleed-band" aria-labelledby="optics-heading">
+      <div class="optics-bleed-grid">
+        <div class="optics-visual-col">
+          <figure class="optics-bleed-stage depth-stage" id="optics-stage">
+            <picture class="depth-layer depth-layer--scene polarity-dark">
+              <source srcset="./assets/art/art-trajectory-optics.webp" type="image/webp">
+              <img src="./assets/art/art-trajectory-optics.jpg" alt="Optical bench supporting translucent glass token allocation bars" width="1344" height="756">
+            </picture>
+            <img class="depth-layer depth-layer--scene polarity-light" src="./assets/art/art-trajectory-optics-light.webp" alt="" width="1344" height="756" aria-hidden="true">
+            <img class="depth-layer depth-layer--mid polarity-dark" src="./assets/art/art-trajectory-mid.svg" alt="" width="3840" height="2160" aria-hidden="true">
+            <img class="depth-layer depth-layer--mid polarity-light" src="./assets/art/art-trajectory-mid-light.svg" alt="" width="3840" height="2160" aria-hidden="true">
+            <img class="depth-layer depth-layer--beam" src="./assets/art/art-trajectory-beam.svg" alt="" width="1000" height="2160" aria-hidden="true">
           </figure>
-
-          <div class="table-card-container">
-            <table class="data-table">
-              <caption>Version 1.2.13 verification ledger &amp; empirical corpus baseline</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Metric</th>
-                  <th scope="col">Observed figure</th>
-                  <th scope="col">Scope</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td data-label="Metric">Audited corpus</td>
-                  <td data-label="Observed figure" class="num">3,856 sessions</td>
-                  <td data-label="Scope">742,273 steps and 405,666 tool calls (2026-05-24 to 2026-11-25)</td>
-                </tr>
-                <tr>
-                  <td data-label="Metric">2 KB compaction savings</td>
-                  <td data-label="Observed figure" class="num">58.3%</td>
-                  <td data-label="Scope">111,175,732 saved tokens with 0 failure-preservation violations</td>
-                </tr>
-                <tr>
-                  <td data-label="Metric">Controlled model delta</td>
-                  <td data-label="Observed figure" class="num">37.86 -&gt; 15.67 -&gt; 11.85</td>
-                  <td data-label="Scope">gemini-3.8-flash errors/1k; interventions 1.45 -&gt; 0.78 -&gt; 0.26 / 100 steps</td>
-                </tr>
-                <tr>
-                  <td data-label="Metric">Benign Exit 1 probes</td>
-                  <td data-label="Observed figure" class="num">20.11%</td>
-                  <td data-label="Scope">1,277 / 6,351 exit_code == 1 calls traced to empty grep/diff matches</td>
-                </tr>
-                <tr>
-                  <td data-label="Metric">Hermetic verification</td>
-                  <td data-label="Observed figure" class="num">2,893 hermetic tests</td>
-                  <td data-label="Scope">156 test modules, 100.0 / 100 AFF score, 19 canonical + 4 swarm tools (max 20), 37 skills, 0 custom .md agents (9 role-pinned playbooks)</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <figure class="optics-hud-plate reveal-up">
+            <a class="optics-hud-plate-link" href="./hud-re/#trajectory-hud" aria-label="Open full Trajectory Debug View capture">
+              <img src="./assets/art/hud-real-overview.webp" alt="Sanitized Trajectory Debug View showing multi-row proportional context bars, step table, and Step Inspector" width="1920" height="1086" loading="lazy">
+            </a>
+            <figcaption class="optics-hud-plate-cap">
+              <span>Trajectory Debug View &middot; <code>agyis gui</code></span>
+              <a href="./hud-re/#trajectory-hud">Open capture</a>
+            </figcaption>
+          </figure>
         </div>
 
-        <aside class="provenance-callout" aria-labelledby="provenance-summary-heading">
-          <div class="provenance-callout-head">
-            <svg class="provenance-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <rect x="4" y="11" width="16" height="10" rx="2"></rect>
-              <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
-            </svg>
-            <h3 id="provenance-summary-heading">Telemetry Source and Privacy Provenance</h3>
+        <div class="optics-editorial reveal-up">
+          <h2 id="optics-heading">Inspect every token and binary</h2>
+          <p>Track context pressure and isolate untrusted binaries.</p>
+          <div class="optics-stagger-list" id="optics-callouts">
+            <button type="button" class="optics-stagger-item is-active" style="--indent: 0rem" data-beam-pos="38%">
+              <span class="optics-stagger-title">Trajectory Debug View</span>
+              <span class="optics-stagger-sub">Live 3-row token map inside your editor.</span>
+            </button>
+            <button type="button" class="optics-stagger-item" style="--indent: 1.25rem" data-beam-pos="60%">
+              <span class="optics-stagger-title"><span data-metric="skills_count">34</span> modular skills</span>
+              <span class="optics-stagger-sub">16 cleanroom commands alongside stack runbooks.</span>
+            </button>
+            <button type="button" class="optics-stagger-item" style="--indent: 2.5rem" data-beam-pos="82%">
+              <span class="optics-stagger-title">Flags and rollbacks</span>
+              <span class="optics-stagger-sub">Channel-gated rollouts with instant recovery.</span>
+            </button>
           </div>
-          <p>Empirical corpus (3,856 sessions): combines Founder multi-device personal captures (<code>@kuasha420</code> + <code>local</code>: 3,460 sessions) and voluntary, anonymized Purrfect Software Limited (PSL) team submissions (396 sessions) routed via PSL's internal hub running the open-source <code>server/</code> code in this repository. Client-side redaction strips secrets, emails, home paths, and all prompt bodies prior to upload.</p>
-          <div>
-            <a href="./telemetry/" class="text-link text-link--dark">Inspect Telemetry Observatory &amp; Provenance</a>
+          <p class="optics-immortal-note"><a href="./hud-re/#cleanroom-re">Project Immortal</a>: 355 Agyis sessions &middot; 14,122/14,131 decoded oracle packets &middot; 249 Rust tests.</p>
+          <div class="optics-editorial-links">
+            <a href="./hud-re/" class="text-link">HUD and RE</a>
+            <a href="./blog/project-immortal-cleanroom-re/" class="text-link">Read the Project Immortal case study</a>
           </div>
-        </aside>
-
-        <div class="precedence-block">
-          <h3>Three-tier customization precedence</h3>
-          <p class="precedence-sub">Workspaces override machine defaults without duplicating global skills or mutating plugin bundles.</p>
-          <ol class="precedence-stack">
-            <li>
-              <span class="tier-name">Layer 3: Workspace local (<code>.agents/</code>)</span>
-              <span class="tier-desc">Highest precedence. Project-specific rules, bespoke skills, and local commands.</span>
-            </li>
-            <li>
-              <span class="tier-name">Layer 2: Workstation user (<code>~/.gemini/config/</code>)</span>
-              <span class="tier-desc">Developer preferences, credentials, and personal overrides across workspaces.</span>
-            </li>
-            <li>
-              <span class="tier-name">Layer 1: Global plugin (<code>agyis-harness</code>)</span>
-              <span class="tier-desc">Default baseline providing 7 hook blocks, 37 modular skills (incl. summarize, onboard, computer-use-ops &amp; 9 role-pinned playbooks), and 0 shipped custom .md agents.</span>
-            </li>
-          </ol>
         </div>
       </div>
     </section>
 
-    <section id="install" class="section-install">
-      <div class="container">
-        <div class="section-header">
-          <h2>Install Agyis Harness 1.2.13</h2>
-          <p>Deploy the workstation plugin and <code>agyis</code> CLI in under five minutes, then run <code>agyis doctor</code> to verify your host matrix.</p>
-        </div>
+    <section id="ecosystem" class="ecosystem-finale depth-stage" aria-labelledby="ecosystem-heading">
+      <picture class="depth-layer depth-layer--scene polarity-dark" aria-hidden="true">
+        <source srcset="./assets/art/art-ecosystem-constellation.webp" type="image/webp">
+        <img src="./assets/art/art-ecosystem-constellation.jpg" alt="" width="1344" height="756">
+      </picture>
+      <img class="depth-layer depth-layer--scene polarity-light" src="./assets/art/art-ecosystem-constellation-light.webp" alt="" width="1344" height="756" aria-hidden="true">
+      <div class="depth-scrim" aria-hidden="true"></div>
 
-        <div class="install-workbench" data-tabs="install-methods">
-          <div class="tablist install-tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Installation methods">
-            <button type="button" role="tab" id="inst-tab-plugin" aria-selected="true" focusgroupstart>Plugin</button>
-            <button type="button" role="tab" id="inst-tab-git" aria-selected="false">Git Clone</button>
-            <button type="button" role="tab" id="inst-tab-pip" aria-selected="false">Pip / Editable</button>
-            <button type="button" role="tab" id="inst-tab-cli" aria-selected="false">CLI</button>
-          </div>
+      <div class="container ecosystem-finale-head depth-content reveal-up">
+        <h2 id="ecosystem-heading">The Agyis ecosystem</h2>
+        <p>Open tools extending guardrails, portable skills, and shared hardware.</p>
+      </div>
 
-          <div class="tab-panels install-panels">
-            <div role="tabpanel" aria-labelledby="inst-tab-plugin">
-              <div class="tab-panel-inner install-box">
-                <div class="install-box-top">
-                  <p>Recommended: build and install the frozen v1.2.13 wheel across all Antigravity surfaces, then enable the optional Trajectory HUD launcher.</p>
-                  <button type="button" class="copy-btn" data-copy="git clone https://github.com/kuasha420/agyis-harness.git&#10;cd agyis-harness&#10;./agyis install --global --wheel --all-surfaces&#10;agyis doctor" aria-label="Copy plugin wheel install commands">Copy</button>
-                </div>
-                <pre class="install-code"><code>git clone https://github.com/kuasha420/agyis-harness.git
-cd agyis-harness
-./agyis install --global --wheel --all-surfaces
-agyis doctor</code></pre>
-              </div>
-            </div>
+      <div class="orbital-ring-wrap depth-content" id="orbital-constellation">
+        <svg class="orbital-svg" viewBox="0 0 1200 560" preserveAspectRatio="none" aria-hidden="true">
+          <ellipse class="orbital-ring-circle" cx="600" cy="280" rx="220" ry="155"/>
+          <ellipse class="orbital-ring-circle" cx="600" cy="280" rx="390" ry="225"/>
+          <path class="orbital-spline" data-orbit-spline="0" d="M600,280 C490,210 380,150 240,120"/>
+          <path class="orbital-spline" data-orbit-spline="1" d="M600,280 C710,210 820,150 960,120"/>
+          <path class="orbital-spline" data-orbit-spline="2" d="M600,280 C490,350 380,410 240,440"/>
+          <path class="orbital-spline" data-orbit-spline="3" d="M600,280 C710,350 820,410 960,440"/>
+        </svg>
 
-            <div role="tabpanel" aria-labelledby="inst-tab-git" hidden="until-found">
-              <div class="tab-panel-inner install-box">
-                <div class="install-box-top">
-                  <p>Run directly from a source checkout and onboard any target workspace on an isolated branch.</p>
-                  <button type="button" class="copy-btn" data-copy="git clone https://github.com/kuasha420/agyis-harness.git&#10;cd agyis-harness&#10;./agyis test&#10;./agyis onboard /path/to/repo --create-branch --verify" aria-label="Copy git clone install commands">Copy</button>
-                </div>
-                <pre class="install-code"><code>git clone https://github.com/kuasha420/agyis-harness.git
-cd agyis-harness
-./agyis test
-./agyis onboard /path/to/repo --create-branch --verify</code></pre>
-              </div>
-            </div>
+        <a class="orbital-node orbital-node--nw tilt-card" data-tilt="2.5" data-orbit-node="0" href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer">
+          <h3>OpenCode Connector</h3>
+          <p>Bidirectional Antigravity and OpenCode bridge over read-only SQLite, [CROSSTALK-V1], and MCP.</p>
+          <span class="ecosystem-repo">agyis-labs/opencode-connector</span>
+        </a>
 
-            <div role="tabpanel" aria-labelledby="inst-tab-pip" hidden="until-found">
-              <div class="tab-panel-inner install-box">
-                <div class="install-box-top">
-                  <p>Install in editable mode inside a Python 3.12+ (3.14 recommended) virtual environment for contributor development and local hook testing.</p>
-                  <button type="button" class="copy-btn" data-copy="python3 -m venv .venv&#10;.venv/bin/pip install -e .&#10;.venv/bin/agyis doctor&#10;.venv/bin/agyis audit aff" aria-label="Copy pip editable install commands">Copy</button>
-                </div>
-                <pre class="install-code"><code>python3 -m venv .venv
-.venv/bin/pip install -e .
-.venv/bin/agyis doctor
-.venv/bin/agyis audit aff</code></pre>
-              </div>
-            </div>
+        <a class="orbital-node orbital-node--ne tilt-card" data-tilt="2.5" data-orbit-node="1" href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer">
+          <h3>OpenCode Zero</h3>
+          <p>$0-first open-weight workspace: 35 providers, 53 model families, automatic 429 failover.</p>
+          <span class="ecosystem-repo">agyis-labs/opencode-zero</span>
+        </a>
 
-            <div role="tabpanel" aria-labelledby="inst-tab-cli" hidden="until-found">
-              <div class="tab-panel-inner install-box">
-                <div class="install-box-top">
-                  <p>Install the standalone <code>agyis</code> CLI via <code>uv</code> without maintaining a local checkout, plus optional ConnectRPC Trajectory HUD setup.</p>
-                  <button type="button" class="copy-btn" data-copy="uv tool install git+https://github.com/kuasha420/agyis-harness.git&#10;agyis install --copy --all-surfaces&#10;agyis gui --install-launcher&#10;agyis doctor" aria-label="Copy uv CLI install commands">Copy</button>
-                </div>
-                <pre class="install-code"><code>uv tool install git+https://github.com/kuasha420/agyis-harness.git
-agyis install --copy --all-surfaces
-agyis gui --install-launcher
-agyis doctor</code></pre>
-              </div>
-            </div>
-          </div>
-        </div>
+        <a class="orbital-hub tilt-card" data-tilt="8" href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">
+          <img src="./assets/art/brand-emblem-3d.webp" alt="Agyis seven-sided Orbital Aegis shield emblem" width="256" height="256">
+          <span class="orbital-hub-slug">kuasha420/agyis-harness</span>
+        </a>
 
-        <div class="install-cta">
-          <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.13" class="btn-primary" target="_blank" rel="noopener noreferrer">View v1.2.13 release on GitHub</a>
-        </div>
+        <a class="orbital-node orbital-node--sw tilt-card" data-tilt="2.5" data-orbit-node="2" href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer">
+          <h3>Agyis Skills</h3>
+          <p>Pure-POSIX gatekeepers like do-the-git-thing with rescue refs, built for 75+ coding clients.</p>
+          <span class="ecosystem-repo">agyis-labs/skills</span>
+        </a>
+
+        <a class="orbital-node orbital-node--se tilt-card" data-tilt="2.5" data-orbit-node="3" href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer">
+          <h3>Knot Mesh</h3>
+          <p>Arch/Wayland spatial KVM and multi-node hardware swarm fabric powered by knot-stripd.</p>
+          <span class="ecosystem-repo">kuasha420/knot-mesh</span>
+        </a>
       </div>
     </section>
   </main>
@@ -900,21 +669,52 @@ agyis doctor</code></pre>
       <div class="footer-brand">
         <a href="./" class="brand-link">
           <img src="./assets/logo.svg" alt="" width="24" height="24">
-          <span class="brand-name">Agyis Harness</span>
+          <span class="brand-name">Agyis</span>
         </a>
         <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
         <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+        <div class="footer-pills" aria-label="Platform and stewardship links">
+          <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        </div>
       </div>
       <nav aria-label="Footer">
-        <ul class="footer-links">
-          <li><a href="./" aria-current="page">Platform</a></li>
-          <li><a href="./telemetry/">Telemetry</a></li>
-          <li><a href="./cognitive/">Cognitive</a></li>
-          <li><a href="./hud-re/">HUD &amp; RE</a></li>
-          <li><a href="./brand/">Brand</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">Repository</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.13" target="_blank" rel="noopener noreferrer">Releases</a></li>
-        </ul>
+        <div class="footer-columns">
+          <div class="footer-col">
+            <h3>Navigate</h3>
+            <ul class="footer-col-list">
+              <li><a href="./" aria-current="page">Home</a></li>
+              <li><a href="./telemetry/">Proof</a></li>
+              <li><a href="./cognitive/">Pilot's Seat</a></li>
+              <li><a href="./hud-re/">HUD &amp; RE</a></li>
+              <li><a href="./blog/">Field Notes</a></li>
+              <li><a href="./brand/">Brand</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Ecosystem</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6M12 7v10"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="6" ry="9"/><path d="m7 17 10-10"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5.5" cy="18" r="2.5"/><circle cx="18.5" cy="18" r="2.5"/><path d="M10.8 7.2 6.7 15.8m6.5-8.6 4.1 8.6M8 18h8"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7v6c0 4.5 3.4 7.7 8 9 4.6-1.3 8-4.5 8-9V7z"/><path d="M12 8v8m-3-4h6"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Resources</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="./blog/self-rehab-v1-to-v2/">Case Studies</a></li>
+              <li><a href="./blog/project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+            </ul>
+          </div>
+        </div>
       </nav>
     </div>
   </footer>

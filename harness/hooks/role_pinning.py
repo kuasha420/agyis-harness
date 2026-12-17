@@ -96,7 +96,7 @@ def _resolve_isolated_brain_root(
     payload: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Optional[Path], str]:
     """Resolves brain root while ignoring host ~/.gemini ambient env under temp isolation."""
-    state_root = (os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR") or "").strip()
+    state_root = (os.environ.get("AGYIS_HARNESS_STATE_DIR") or "").strip()
     state_is_temp = is_in_temp_dir(Path(os.path.expanduser(state_root))) if state_root else False
     cwd_is_temp = is_in_temp_dir(Path.cwd())
     ws_is_temp = is_in_temp_dir(workspace_dir) if workspace_dir is not None else False
@@ -254,7 +254,7 @@ def check_pillar_3_explicit_role(
     except Exception as exc:
         sys.stderr.write(f"[AGYIS ROLE PINNING] Failed inspecting active plan role: {exc}\n")
 
-    env_role = os.environ.get("AGYIS_ROLE") or os.environ.get("PSL_AGENT_ROLE") or os.environ.get("ANTIGRAVITY_AGENT_ROLE")
+    env_role = os.environ.get("AGYIS_ROLE") or os.environ.get("ANTIGRAVITY_AGENT_ROLE")
     return normalize_role_str(env_role) if env_role else None
 
 
@@ -339,17 +339,31 @@ def extract_crosstalk_role_from_payload(
     return _find_transcript_crosstalk_role(t_path)
 
 
+def _has_child_message_marker(snippets: List[str]) -> bool:
+    """Returns True when prompt snippets carry parent-to-child delegation message markers."""
+    for s in snippets:
+        if "Message from Parent Agent:" in s or ("[Message]" in s and "sender=" in s):
+            return True
+    return False
+
+
 def check_pillar_1_intent(
     payload: Dict[str, Any],
     conversation_id: str = "",
     db_dir: Optional[Path] = None,
     timeout: Optional[float] = None,
     db_metrics: Optional[TrajectoryMetrics] = None,
+    *,
+    is_child: Optional[bool] = None,
 ) -> Optional[str]:
     """Pillar 1: Early-turn intent classification using prompt + SSOT Turn-0 SQLite/transcript."""
     snippets = _iter_payload_prompt_snippets(payload)
 
     eff_cid, art_brain = resolve_conv_and_brain(payload, conversation_id)
+    eff_brain_dir = (
+        art_brain.parent if (art_brain is not None and art_brain.name == eff_cid)
+        else (get_active_brain_dir() if get_active_brain_dir is not _ORIG_GET_ACTIVE_BRAIN_DIR else None)
+    )
     metrics = db_metrics
     if metrics is None and eff_cid and eff_cid != "default":
         metrics = read_db_trajectory_state(eff_cid, db_dir=db_dir, timeout=timeout)
@@ -369,11 +383,7 @@ def check_pillar_1_intent(
                 return matched
 
     if not snippets and eff_cid and eff_cid != "default":
-        b_dir = (
-            art_brain.parent if (art_brain is not None and art_brain.name == eff_cid)
-            else (get_active_brain_dir() if get_active_brain_dir is not _ORIG_GET_ACTIVE_BRAIN_DIR else None)
-        )
-        t_path, _ = find_transcript_path(eff_cid, brain_dir=b_dir)
+        t_path, _ = find_transcript_path(eff_cid, brain_dir=eff_brain_dir)
         if t_path is not None:
             t_steps, _, _ = load_transcript_steps(t_path)
             for ts in t_steps[:5]:
@@ -396,7 +406,20 @@ def check_pillar_1_intent(
                         if matched:
                             return matched
 
-    return _score_pillar_1_combined(snippets)
+    scored = _score_pillar_1_combined(snippets)
+    if scored == ROLE_FORENSIC_AUDITOR:
+        eff_child = (
+            is_child
+            if is_child is not None
+            else (
+                has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir)
+                or _has_child_message_marker(snippets)
+            )
+        )
+        if not eff_child:
+            combined = " ".join(snippets).lower()
+            return ROLE_DEEP_EXECUTION if any(kw in combined for kw in CODING_KEYWORDS) else None
+    return scored
 
 
 def check_pillar_2_behavior(
@@ -454,6 +477,188 @@ def check_pillar_2_behavior(
     return None
 
 
+def _resolve_sticky_pin_match(
+    sticky: Dict[str, Any],
+    *,
+    is_child: bool,
+    has_delegated: bool,
+    is_post_compaction: bool,
+    db_metrics: Optional[TrajectoryMetrics],
+) -> Optional[Tuple[str, Optional[str], Optional[str], str]]:
+    """Returns (pinned_role, agent_name, crosstalk_role, origin) if sticky pin is valid, else None."""
+    cp_idx = db_metrics.checkpoint_index if db_metrics is not None else 0
+    sticky_cp = int(sticky.get("checkpoint", sticky.get("epoch", 0)))
+    pinned = normalize_role_str(sticky.get("pinned_role") or sticky.get("role"))
+    sticky_agent = sticky.get("agent_name")
+    sticky_agent_role = normalize_role_str(sticky_agent) if isinstance(sticky_agent, str) else None
+    sticky_origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
+    coordinator_carry = bool(
+        not is_child
+        and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR)
+        and (is_post_compaction or has_delegated)
+    )
+    stale_root_auditor = bool(
+        not is_child
+        and pinned == ROLE_FORENSIC_AUDITOR
+        and (is_post_compaction or has_delegated or sticky_origin not in ("crosstalk_role", "crosstalk_baton"))
+    )
+    invalidated = bool(
+        stale_root_auditor
+        or (is_child and pinned == ROLE_FLIGHT_DIRECTOR and sticky_agent_role != ROLE_FLIGHT_DIRECTOR)
+        or (sticky_agent_role is not None and pinned != sticky_agent_role)
+        or (sticky.get("is_fallback") and not coordinator_carry)
+    )
+    same_cp = (not is_post_compaction) and (sticky_cp == cp_idx)
+    carry_across_compaction = (
+        not invalidated
+        and (
+            (not is_child and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR))
+            or sticky_origin in ("explicit", "crosstalk_role", "crosstalk_baton", "pillar_3", "lineage")
+        )
+    )
+    if pinned and not invalidated and (same_cp or carry_across_compaction):
+        xt_saved = sticky.get("crosstalk_role") or (
+            sticky_agent if sticky_origin in ("crosstalk_role", "crosstalk_baton") else None
+        )
+        return pinned, (sticky_agent if isinstance(sticky_agent, str) else None), xt_saved, (sticky_origin or "sticky")
+    return None
+
+
+_EXPLICIT_ROLE_KEYS = (
+    "agentName", "agent_name", "subagentType", "subagent_role", "subagentRole",
+    "typeName", "agentType", "agent_type", "archetype", "role",
+)
+
+
+def _match_explicit_role_in_payload(
+    payload: Dict[str, Any],
+    eff_cid: str,
+    eff_brain_dir: Optional[Path],
+    db_dir: Optional[Path],
+    has_delegated: bool,
+    sticky: Optional[Dict[str, Any]],
+) -> Tuple[Optional[Tuple[str, Dict[str, Any]]], Optional[Tuple[str, Dict[str, Any]]]]:
+    """Scans payload and nested holder dicts for explicit role markers."""
+    holders = [payload, *(pd for pk in ("agent", "subagent", "metadata", "context") if isinstance((pd := payload.get(pk)), dict))]
+    wrapper_explicit: Optional[Tuple[str, Dict[str, Any]]] = None
+    for holder in holders:
+        for key in _EXPLICIT_ROLE_KEYS:
+            raw_v = holder.get(key)
+            if isinstance(raw_v, str) and (matched := normalize_role_str(raw_v)):
+                ag = raw_v.strip() if raw_v.strip().lower() not in _CANONICAL_ROLE_BUCKETS else None
+                pid = holder.get("parentConversationId") or holder.get("parent_conversation_id")
+                exp_child = bool(pid) or has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir)
+                entry = (matched, _build_role_meta(
+                    matched, agent_name=ag, parent_cid=pid, source="explicit",
+                    is_fallback=False, is_child=exp_child,
+                    has_delegated=(has_delegated and not exp_child), sticky=sticky,
+                ))
+                if raw_v.strip().lower() in _WRAPPER_AGENT_NAMES:
+                    if wrapper_explicit is None:
+                        wrapper_explicit = entry
+                else:
+                    return entry, wrapper_explicit
+    return None, wrapper_explicit
+
+
+def _resolve_delegation_flag(
+    payload: Dict[str, Any],
+    eff_cid: str,
+    db_dir: Optional[Path],
+    timeout: Optional[float],
+    db_metrics: Optional[TrajectoryMetrics],
+    is_child: bool,
+    has_delegated: bool,
+) -> bool:
+    """Computes whether the root conversation has delegated work to subagents."""
+    if is_child:
+        return False
+    if has_delegated:
+        return True
+    if db_metrics and db_metrics.recent_tools and has_delegation_tool_calls(db_metrics.recent_tools)[0]:
+        return True
+    if payload.get("tool_calls") or payload.get("tools"):
+        return has_delegation_tool_calls(_collect_tool_pairs(payload, eff_cid, db_dir, timeout, db_metrics))[0]
+    return False
+
+
+def _classify_by_fallback_tiers(
+    payload: Dict[str, Any],
+    eff_cid: str,
+    eff_brain_dir: Optional[Path],
+    db_dir: Optional[Path],
+    workspace_dir: Optional[Path],
+    tokens: int,
+    timeout: Optional[float],
+    db_metrics: Optional[TrajectoryMetrics],
+    is_post_compaction: bool,
+    parent_cid: Optional[str],
+    native_agent_name: Optional[str],
+    is_child: bool,
+    has_delegated: bool,
+    sticky: Optional[Dict[str, Any]],
+    wrapper_explicit: Optional[Tuple[str, Dict[str, Any]]],
+) -> Tuple[str, Dict[str, Any]]:
+    """Evaluates crosstalk, wrapper, pillar, lineage, sticky, workspace, and fallback tiers."""
+    def _mk(role: str, source: str, *, agent: Any = native_agent_name, pid: Any = parent_cid,
+            fb: bool = False, child: bool = is_child, delegated: bool = has_delegated,
+            xt: Optional[str] = None, origin: Optional[str] = None) -> Tuple[str, Dict[str, Any]]:
+        return role, _build_role_meta(
+            role, agent_name=agent, parent_cid=pid, source=source, is_fallback=fb,
+            is_child=child, has_delegated=delegated, sticky=sticky, crosstalk_role=xt, sticky_origin=origin,
+        )
+
+    xt_role, xt_raw = extract_crosstalk_role_from_payload(
+        payload, conversation_id=eff_cid, db_dir=db_dir, timeout=timeout,
+        db_metrics=db_metrics, brain_dir=eff_brain_dir, workspace_dir=workspace_dir,
+    )
+    if xt_role:
+        ag = (
+            xt_raw if (xt_raw and xt_raw.lower() not in _CANONICAL_ROLE_BUCKETS)
+            else (None if (native_agent_name or "").strip().lower() in _WRAPPER_AGENT_NAMES else native_agent_name)
+        )
+        return _mk(xt_role, "crosstalk_role", agent=ag, xt=xt_raw or xt_role)
+
+    if wrapper_explicit is not None:
+        return wrapper_explicit
+
+    if p3 := check_pillar_3_explicit_role(payload, workspace_dir=workspace_dir, conversation_id=eff_cid, is_child=is_child):
+        return _mk(p3, "pillar_3")
+
+    if native_agent_name and (native_role := normalize_role_str(native_agent_name)):
+        return _mk(native_role, "lineage")
+
+    if eff_cid not in _EPHEMERAL_CIDS and sticky:
+        if sticky_match := _resolve_sticky_pin_match(
+            sticky, is_child=is_child, has_delegated=has_delegated,
+            is_post_compaction=is_post_compaction, db_metrics=db_metrics,
+        ):
+            pinned, st_agent, xt_saved, st_origin = sticky_match
+            return _mk(
+                pinned, "sticky", agent=(st_agent or native_agent_name),
+                pid=(parent_cid or sticky.get("parent_conversation_id")), xt=xt_saved, origin=st_origin,
+            )
+
+    if p1 := check_pillar_1_intent(
+        payload, conversation_id=eff_cid, db_dir=db_dir, timeout=timeout, db_metrics=db_metrics, is_child=is_child,
+    ):
+        return _mk(p1, "pillar_1")
+
+    if p2 := check_pillar_2_behavior(
+        payload, conversation_id=eff_cid, tokens=tokens, db_dir=db_dir,
+        timeout=timeout, db_metrics=db_metrics, is_post_compaction=is_post_compaction,
+    ):
+        return _mk(p2, "pillar_2")
+
+    for root in _collect_search_paths(payload, workspace_dir, include_cwd=False):
+        if (matched := normalize_role_str(str(root))) and not (is_child and matched == ROLE_FLIGHT_DIRECTOR):
+            return _mk(matched, "workspace")
+
+    if is_child:
+        return _mk(ROLE_DEEP_EXECUTION, "child_fallback", fb=True, child=True, delegated=False)
+    return _mk(ROLE_FLIGHT_DIRECTOR, "root_fallback", fb=True)
+
+
 def classify_agent_role_details(
     payload: Dict[str, Any],
     conversation_id: str = "",
@@ -470,37 +675,6 @@ def classify_agent_role_details(
     is_child = False
     sticky: Optional[Dict[str, Any]] = None
     has_delegated = bool(payload.get("has_delegated"))
-    explicit_keys = (
-        "agentName", "agent_name", "subagentType", "subagent_role", "subagentRole",
-        "typeName", "agentType", "agent_type", "archetype", "role",
-    )
-
-    _UNSET = object()
-
-    def _ret(
-        role: str,
-        source: str,
-        *,
-        agent: Any = _UNSET,
-        pid: Any = _UNSET,
-        fb: bool = False,
-        child: Optional[bool] = None,
-        delegated: Optional[bool] = None,
-        xt: Optional[str] = None,
-        origin: Optional[str] = None,
-    ) -> Tuple[str, Dict[str, Any]]:
-        return role, _build_role_meta(
-            role,
-            agent_name=native_agent_name if agent is _UNSET else agent,
-            parent_cid=parent_cid if pid is _UNSET else pid,
-            source=source,
-            is_fallback=fb,
-            is_child=is_child if child is None else child,
-            has_delegated=has_delegated if delegated is None else delegated,
-            sticky=sticky,
-            crosstalk_role=xt,
-            sticky_origin=origin,
-        )
 
     try:
         eff_cid, art_brain_dir = resolve_conv_and_brain(payload, conversation_id)
@@ -513,112 +687,32 @@ def classify_agent_role_details(
             if sticky and sticky.get("has_delegated"):
                 has_delegated = True
 
-        holders = [payload, *(pd for pk in ("agent", "subagent", "metadata", "context") if isinstance((pd := payload.get(pk)), dict))]
-        wrapper_explicit: Optional[Tuple[str, Dict[str, Any]]] = None
-        for holder in holders:
-            for key in explicit_keys:
-                raw_v = holder.get(key)
-                if isinstance(raw_v, str) and (matched := normalize_role_str(raw_v)):
-                    ag = raw_v.strip() if raw_v.strip().lower() not in _CANONICAL_ROLE_BUCKETS else None
-                    pid = holder.get("parentConversationId") or holder.get("parent_conversation_id")
-                    exp_child = bool(pid) or has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir)
-                    entry = _ret(
-                        matched, "explicit", agent=ag, pid=pid, child=exp_child,
-                        delegated=(has_delegated and not exp_child),
-                    )
-                    if raw_v.strip().lower() in _WRAPPER_AGENT_NAMES:
-                        if wrapper_explicit is None:
-                            wrapper_explicit = entry
-                    else:
-                        return entry
+        direct_entry, wrapper_explicit = _match_explicit_role_in_payload(
+            payload, eff_cid, eff_brain_dir, db_dir, has_delegated, sticky,
+        )
+        if direct_entry is not None:
+            return direct_entry
 
         parent_cid, native_agent_name, depth = read_conversation_lineage(
             eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir, timeout=timeout or 0.5,
         )
         is_child = bool(parent_cid or depth > 0 or has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir))
-        if is_child:
-            has_delegated = False
-        elif not has_delegated:
-            if db_metrics and db_metrics.recent_tools and has_delegation_tool_calls(db_metrics.recent_tools)[0]:
-                has_delegated = True
-            elif payload.get("tool_calls") or payload.get("tools"):
-                has_delegated = has_delegation_tool_calls(_collect_tool_pairs(payload, eff_cid, db_dir, timeout, db_metrics))[0]
-
-        xt_role, xt_raw = extract_crosstalk_role_from_payload(
-            payload, conversation_id=eff_cid, db_dir=db_dir, timeout=timeout,
-            db_metrics=db_metrics, brain_dir=eff_brain_dir, workspace_dir=workspace_dir,
+        has_delegated = _resolve_delegation_flag(
+            payload, eff_cid, db_dir, timeout, db_metrics, is_child, has_delegated,
         )
-        if xt_role:
-            ag = (
-                xt_raw if (xt_raw and xt_raw.lower() not in _CANONICAL_ROLE_BUCKETS)
-                else (None if (native_agent_name or "").strip().lower() in _WRAPPER_AGENT_NAMES else native_agent_name)
-            )
-            return _ret(xt_role, "crosstalk_role", agent=ag, xt=xt_raw or xt_role)
 
-        if wrapper_explicit is not None:
-            return wrapper_explicit
-
-        if p3 := check_pillar_3_explicit_role(payload, workspace_dir=workspace_dir, conversation_id=eff_cid, is_child=is_child):
-            return _ret(p3, "pillar_3")
-
-        if native_agent_name and (native_role := normalize_role_str(native_agent_name)):
-            return _ret(native_role, "lineage")
-
-        if eff_cid not in _EPHEMERAL_CIDS and sticky:
-            cp_idx = db_metrics.checkpoint_index if db_metrics is not None else 0
-            sticky_cp = int(sticky.get("checkpoint", sticky.get("epoch", 0)))
-            pinned = normalize_role_str(sticky.get("pinned_role") or sticky.get("role"))
-            sticky_agent = sticky.get("agent_name")
-            sticky_agent_role = normalize_role_str(sticky_agent) if isinstance(sticky_agent, str) else None
-            sticky_origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
-            coordinator_carry = bool(
-                not is_child
-                and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR)
-                and (is_post_compaction or has_delegated)
-            )
-            invalidated = bool(
-                (is_child and pinned == ROLE_FLIGHT_DIRECTOR and sticky_agent_role != ROLE_FLIGHT_DIRECTOR)
-                or (sticky_agent_role is not None and pinned != sticky_agent_role)
-                or (sticky.get("is_fallback") and not coordinator_carry)
-            )
-            same_cp = (not is_post_compaction) and (sticky_cp == cp_idx)
-            carry_across_compaction = (
-                not invalidated
-                and (
-                    (not is_child and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR))
-                    or sticky_origin in ("explicit", "crosstalk_role", "crosstalk_baton", "pillar_3", "lineage")
-                )
-            )
-            if pinned and not invalidated and (same_cp or carry_across_compaction):
-                xt_saved = sticky.get("crosstalk_role") or (
-                    sticky_agent if sticky_origin in ("crosstalk_role", "crosstalk_baton") else None
-                )
-                return _ret(
-                    pinned, "sticky",
-                    agent=(sticky_agent or native_agent_name),
-                    pid=(parent_cid or sticky.get("parent_conversation_id")),
-                    xt=xt_saved,
-                    origin=(sticky_origin or "sticky"),
-                )
-
-        if p1 := check_pillar_1_intent(payload, conversation_id=eff_cid, db_dir=db_dir, timeout=timeout, db_metrics=db_metrics):
-            return _ret(p1, "pillar_1")
-
-        if p2 := check_pillar_2_behavior(
-            payload, conversation_id=eff_cid, tokens=tokens, db_dir=db_dir,
-            timeout=timeout, db_metrics=db_metrics, is_post_compaction=is_post_compaction,
-        ):
-            return _ret(p2, "pillar_2")
-
-        for root in _collect_search_paths(payload, workspace_dir, include_cwd=False):
-            if (matched := normalize_role_str(str(root))) and not (is_child and matched == ROLE_FLIGHT_DIRECTOR):
-                return _ret(matched, "workspace")
-
-        if is_child:
-            return _ret(ROLE_DEEP_EXECUTION, "child_fallback", fb=True, child=True, delegated=False)
+        return _classify_by_fallback_tiers(
+            payload, eff_cid, eff_brain_dir, db_dir, workspace_dir,
+            tokens, timeout, db_metrics, is_post_compaction,
+            parent_cid, native_agent_name, is_child, has_delegated, sticky, wrapper_explicit,
+        )
     except Exception as exc:
         sys.stderr.write(f"[AGYIS ROLE PINNING] Role classification fallback error: {exc}\n")
-    return _ret(ROLE_FLIGHT_DIRECTOR, "root_fallback", fb=True)
+    return ROLE_FLIGHT_DIRECTOR, _build_role_meta(
+        ROLE_FLIGHT_DIRECTOR, agent_name=native_agent_name, parent_cid=parent_cid,
+        source="root_fallback", is_fallback=True, is_child=is_child,
+        has_delegated=has_delegated, sticky=sticky,
+    )
 
 
 def classify_agent_role(

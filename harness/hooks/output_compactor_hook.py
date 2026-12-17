@@ -33,9 +33,12 @@ from harness.utils.state import atomic_write_json, atomic_write_text, get_state_
 
 # Configuration Constants
 MAX_OUTPUT_CHARS = 2048
+DIFF_MAX_OUTPUT_CHARS = 8192
 READ_FILE_MAX_OUTPUT_CHARS = 32768
 HEAD_CHARS = 500
 TAIL_CHARS = 1000
+DIFF_HEAD_CHARS = 2500
+DIFF_TAIL_CHARS = 2500
 READ_FILE_HEAD_CHARS = 16000
 READ_FILE_TAIL_CHARS = 16000
 PRESLICE_THRESHOLD = 200_000
@@ -43,6 +46,18 @@ PRESLICE_CHUNK_SIZE = 100_000
 MAX_PRESERVED_DIAGNOSTIC_LINES = 50
 MAX_DIAGNOSTICS_LOG_BYTES = 262_144
 ERROR_KEYWORDS = ("exit code", "exit_code", "fatal", "error", "failure", "failed")
+
+_UNIFIED_DIFF_START_RE = re.compile(
+    r"(?m)^(?:diff --git |Index: |@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)"
+)
+_UNIFIED_DIFF_PAIR_RE = re.compile(r"(?m)^---\s+\S+.*\n\+\+\+\s+\S+")
+_STATIC_MARKDOWN_OR_BULLET_RE = re.compile(r"^\s*(?:[-*+]\s|#{1,6}\s|>\s?)")
+_STATIC_DIFF_LINE_RE = re.compile(r"^[+-](?:\s{2,}|[A-Za-z_#\"'{(\[])")
+_STATIC_YAML_LITERAL_RE = re.compile(
+    r"^\s*[a-zA-Z_][a-zA-Z0-9_-]*:\s+(?:['\"`|\[]|true\b|false\b|null\b)"
+)
+_STATIC_YAML_WORKFLOW_KEY_RE = re.compile(r"^\s*(?:if|run|uses|on|jobs|steps):\s+")
+_STATIC_GHA_ANNOTATION_RE = re.compile(r"""(?:echo|printf)\s+.*['"]::(?:error|warning|notice)::""")
 
 _NESTED_RESPONSE_KEYS = (
     "toolResponse",
@@ -67,6 +82,55 @@ _OUTPUT_KEYS = (
     "result",
     "stdout",
 )
+
+
+def _is_unified_diff_output(output: str) -> bool:
+    """Returns True when output begins with or resembles unified / git diff output."""
+    sample = output[:8192]
+    return bool(_UNIFIED_DIFF_START_RE.search(sample) or _UNIFIED_DIFF_PAIR_RE.search(sample))
+
+
+def _slice_head_lines(output: str, head_chars: int) -> str:
+    """Slices head up to head_chars, snapping backward to a newline boundary when possible."""
+    if head_chars <= 0:
+        return ""
+    if len(output) <= head_chars:
+        return output
+    if output[head_chars] == "\n":
+        return output[:head_chars]
+    raw_head = output[:head_chars]
+    last_nl = raw_head.rfind("\n")
+    return raw_head[:last_nl] if last_nl > 0 else raw_head
+
+
+def _slice_tail_lines(output: str, tail_chars: int) -> str:
+    """Slices tail up to tail_chars, snapping forward to a newline boundary when possible."""
+    if tail_chars <= 0:
+        return ""
+    if len(output) <= tail_chars:
+        return output
+    if output[-tail_chars - 1] == "\n":
+        return output[-tail_chars:]
+    raw_tail = output[-tail_chars:]
+    first_nl = raw_tail.find("\n")
+    if 0 <= first_nl < len(raw_tail) - 1:
+        return raw_tail[first_nl + 1:]
+    return raw_tail
+
+
+def _is_static_diagnostic_line(raw_line: str, *, is_diff: bool = False) -> bool:
+    """Skips static diff/YAML/markdown lines so source snippets aren't re-emitted as runtime errors."""
+    if not raw_line or not raw_line.strip():
+        return True
+    if is_diff and raw_line.startswith(("+", "-", "@@ ", "diff --git ", "index ")):
+        return True
+    if raw_line.startswith(("+++ ", "--- ", "@@ ", "diff --git ")):
+        return True
+    if _STATIC_MARKDOWN_OR_BULLET_RE.match(raw_line) or _STATIC_DIFF_LINE_RE.match(raw_line):
+        return True
+    if _STATIC_YAML_LITERAL_RE.match(raw_line) or _STATIC_YAML_WORKFLOW_KEY_RE.match(raw_line):
+        return True
+    return bool(_STATIC_GHA_ANNOTATION_RE.search(raw_line))
 
 
 def compact_output(
@@ -95,17 +159,27 @@ def compact_output(
     if exit_code != 0 or is_error:
         return output
 
-    # Small output (<2KB) -> passed unmodified
-    if len(output) <= max_chars:
+    is_diff = _is_unified_diff_output(output)
+    eff_max_chars = max_chars
+    eff_head_chars = head_chars
+    eff_tail_chars = tail_chars
+    if is_diff and max_chars == MAX_OUTPUT_CHARS:
+        eff_max_chars = DIFF_MAX_OUTPUT_CHARS
+        if head_chars == HEAD_CHARS and tail_chars == TAIL_CHARS:
+            eff_head_chars = DIFF_HEAD_CHARS
+            eff_tail_chars = DIFF_TAIL_CHARS
+
+    # Small output (<2KB, or <8KB for diffs) -> passed unmodified
+    if len(output) <= eff_max_chars:
         return output
 
     # If output is too short for head + tail separation, return unmodified
-    if len(output) <= (head_chars + tail_chars):
+    if len(output) <= (eff_head_chars + eff_tail_chars):
         return output
 
-    head = output[:head_chars]
-    tail = output[-tail_chars:]
-    middle = output[head_chars:-tail_chars]
+    head = _slice_head_lines(output, eff_head_chars)
+    tail = _slice_tail_lines(output, eff_tail_chars)
+    middle = output[len(head):len(output) - len(tail)]
 
     # Pre-slice character chunks before splitlines if middle exceeds threshold (DEFECT-001 / DEF-04)
     if len(middle) > PRESLICE_THRESHOLD:
@@ -119,7 +193,8 @@ def compact_output(
     preserved_diagnostic_lines: List[str] = [
         line.strip()
         for line in candidate_lines
-        if line.strip() and any(kw in line.lower() for kw in ERROR_KEYWORDS)
+        if not _is_static_diagnostic_line(line, is_diff=is_diff)
+        and any(kw in line.lower() for kw in ERROR_KEYWORDS)
     ][:MAX_PRESERVED_DIAGNOSTIC_LINES]
 
     omitted_chars = len(middle)
@@ -201,6 +276,123 @@ _COMMAND_TOOL_NAMES: frozenset[str] = frozenset({
 })
 
 
+def _extract_raw_output(payload: Dict[str, Any]) -> str:
+    """Extracts raw tool output text from direct payload keys or transcriptPath fallback."""
+    for key in _OUTPUT_KEYS:
+        val = payload.get(key)
+        if val is None:
+            continue
+        if isinstance(val, dict):
+            text = (
+                val.get("content")
+                or val.get("output")
+                or val.get("stdout")
+                or val.get("stderr")
+                or (val.get("result") if isinstance(val.get("result"), str) else None)
+                or val.get("text")
+            )
+            raw_output = str(text) if text is not None else json.dumps(val)
+        else:
+            raw_output = str(val)
+        if raw_output:
+            return raw_output
+
+    if not payload.get("transcriptPath"):
+        return ""
+    t_path = Path(payload["transcriptPath"])
+    raw_step_idx = payload.get("stepIdx")
+    if raw_step_idx is None:
+        raw_step_idx = payload.get("step_index")
+    step_idx = _coerce_int(raw_step_idx)
+    if not t_path.exists() or step_idx is None:
+        return ""
+    try:
+        with open(t_path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                step_data = json.loads(line)
+                s_idx = _coerce_int(step_data.get("step_index"))
+                if s_idx in (step_idx, step_idx + 1) and step_data.get("content"):
+                    return str(step_data["content"])
+    except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+        sys.stderr.write(f"[AGYIS COMPACTOR] Warning: Failed reading transcript '{t_path}': {exc}\n")
+    return ""
+
+
+def _scan_container_status(
+    container: Dict[str, Any],
+    exit_code: int,
+    is_error: bool,
+) -> Tuple[int, bool]:
+    """Updates (exit_code, is_error) from a single payload or nested response container."""
+    if container.get("isError") is True or container.get("is_error") is True:
+        is_error = True
+        exit_code = exit_code or 1
+
+    for code_key in ("exitCode", "exit_code", "returncode", "return_code"):
+        parsed_code = _coerce_int(container.get(code_key))
+        if parsed_code is not None and parsed_code != 0:
+            exit_code = parsed_code
+            is_error = True
+
+    error_val = container.get("error")
+    if error_val:
+        is_error = True
+        if isinstance(error_val, dict):
+            raw_sub = next(
+                (error_val.get(k) for k in ("exitCode", "exit_code", "code") if error_val.get(k) is not None),
+                None,
+            )
+            sub_code = _coerce_int(raw_sub)
+            if sub_code is not None and sub_code != 0:
+                exit_code = sub_code
+            else:
+                exit_code = exit_code or 1
+        else:
+            m = re.search(r"(?:exit status|exit code|code)\s*[:=]?\s*(\d+)", str(error_val), re.I)
+            if m:
+                exit_code = int(m.group(1))
+            else:
+                exit_code = exit_code or 1
+
+    status = str(container.get("status", "")).strip().upper()
+    if status in ("ERROR", "FAILED", "FAIL", "FAILURE"):
+        is_error = True
+        exit_code = exit_code or 1
+    return exit_code, is_error
+
+
+def _detect_command_tool_failure(
+    payload: Dict[str, Any],
+    raw_output: str,
+    tool_name: Optional[str],
+    exit_code: int,
+    is_error: bool,
+) -> Tuple[int, bool]:
+    """Detects command-execution failures encoded inside raw_output."""
+    if not raw_output:
+        return exit_code, is_error
+    tc_obj = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+    eff_tool = tool_name if tool_name is not None else (tc_obj.get("name") or payload.get("tool_name") or "")
+    tc_args = tc_obj.get("args") if isinstance(tc_obj.get("args"), dict) else {}
+    has_cmd_args = any(
+        d.get(k) for d in (tc_args, payload) for k in ("CommandLine", "command")
+    )
+    eff_tool_lower = str(eff_tool or "").strip().lower()
+    if eff_tool_lower not in _COMMAND_TOOL_NAMES and not (eff_tool_lower in ("", "unknown") and has_cmd_args):
+        return exit_code, is_error
+
+    m_exit = re.search(r"(?:failed with exit code|exited with code)\s*[:=]?\s*(\d+)", raw_output, re.I)
+    if m_exit:
+        code = int(m_exit.group(1))
+        if code != 0:
+            return code, True
+    elif "Encountered error in tool execution:" in raw_output:
+        return (exit_code or 1), True
+    return exit_code, is_error
+
+
 def extract_output_and_status(payload: Dict[str, Any], tool_name: Optional[str] = None) -> Tuple[str, int, bool]:
     """
     Extracts output string, exit code, and error status from a PostToolUse payload.
@@ -211,121 +403,12 @@ def extract_output_and_status(payload: Dict[str, Any], tool_name: Optional[str] 
       - exitCode, exit_code, returncode, return_code
       - transcriptPath fallback
     """
-    raw_output = ""
-    for key in _OUTPUT_KEYS:
-        val = payload.get(key)
-        if val is not None:
-            if isinstance(val, dict):
-                text = (
-                    val.get("content")
-                    or val.get("output")
-                    or val.get("stdout")
-                    or val.get("stderr")
-                    or (val.get("result") if isinstance(val.get("result"), str) else None)
-                    or val.get("text")
-                )
-                raw_output = str(text) if text is not None else json.dumps(val)
-            else:
-                raw_output = str(val)
-            if raw_output:
-                break
-
-    # If output not directly in payload, attempt transcript lookup
-    if not raw_output and payload.get("transcriptPath"):
-        t_path = Path(payload["transcriptPath"])
-        raw_step_idx = payload.get("stepIdx")
-        if raw_step_idx is None:
-            raw_step_idx = payload.get("step_index")
-        step_idx = _coerce_int(raw_step_idx)
-        if t_path.exists() and step_idx is not None:
-            try:
-                with open(t_path, encoding="utf-8", errors="replace") as f:
-                    for line in f:
-                        if not line.strip():
-                            continue
-                        step_data = json.loads(line)
-                        s_idx = _coerce_int(step_data.get("step_index"))
-                        # Tool output is either at step_idx or step_idx + 1
-                        if s_idx in (step_idx, step_idx + 1) and step_data.get("content"):
-                            raw_output = str(step_data["content"])
-                            break
-            except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
-                sys.stderr.write(f"[AGYIS COMPACTOR] Warning: Failed reading transcript '{t_path}': {exc}\n")
-
-    # Status and exit code detection across top-level and nested response containers
+    raw_output = _extract_raw_output(payload)
     exit_code = 0
     is_error = False
     for container in _collect_status_containers(payload):
-        if container.get("isError") is True or container.get("is_error") is True:
-            is_error = True
-            if exit_code == 0:
-                exit_code = 1
-
-        for code_key in ("exitCode", "exit_code", "returncode", "return_code"):
-            parsed_code = _coerce_int(container.get(code_key))
-            if parsed_code is not None and parsed_code != 0:
-                exit_code = parsed_code
-                is_error = True
-
-        error_val = container.get("error")
-        if error_val:
-            is_error = True
-            if isinstance(error_val, dict):
-                sub_code = _coerce_int(
-                    error_val.get("exitCode")
-                    if error_val.get("exitCode") is not None
-                    else (
-                        error_val.get("exit_code")
-                        if error_val.get("exit_code") is not None
-                        else error_val.get("code")
-                    )
-                )
-                if sub_code is not None and sub_code != 0:
-                    exit_code = sub_code
-                elif exit_code == 0:
-                    exit_code = 1
-            else:
-                m = re.search(r"(?:exit status|exit code|code)\s*[:=]?\s*(\d+)", str(error_val), re.I)
-                if m:
-                    exit_code = int(m.group(1))
-                elif exit_code == 0:
-                    exit_code = 1
-
-        status = str(container.get("status", "")).strip().upper()
-        if status in ("ERROR", "FAILED", "FAIL", "FAILURE"):
-            is_error = True
-            if exit_code == 0:
-                exit_code = 1
-
-    # 4. Content-based exit code detection (strictly gated to command-execution tools)
-    eff_tool = tool_name
-    tc_obj = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
-    if eff_tool is None:
-        eff_tool = tc_obj.get("name") or payload.get("tool_name") or ""
-    tc_args = tc_obj.get("args") if isinstance(tc_obj.get("args"), dict) else {}
-    has_cmd_args = bool(
-        tc_args.get("CommandLine")
-        or tc_args.get("command")
-        or payload.get("CommandLine")
-        or payload.get("command")
-    )
-    eff_tool_lower = str(eff_tool or "").strip().lower()
-    is_command_tool = eff_tool_lower in _COMMAND_TOOL_NAMES or (
-        eff_tool_lower in ("", "unknown") and has_cmd_args
-    )
-
-    if raw_output and is_command_tool:
-        m_exit = re.search(r"(?:failed with exit code|exited with code)\s*[:=]?\s*(\d+)", raw_output, re.I)
-        if m_exit:
-            code = int(m_exit.group(1))
-            if code != 0:
-                exit_code = code
-                is_error = True
-        elif "Encountered error in tool execution:" in raw_output:
-            is_error = True
-            if exit_code == 0:
-                exit_code = 1
-
+        exit_code, is_error = _scan_container_status(container, exit_code, is_error)
+    exit_code, is_error = _detect_command_tool_failure(payload, raw_output, tool_name, exit_code, is_error)
     return raw_output, exit_code, is_error
 
 

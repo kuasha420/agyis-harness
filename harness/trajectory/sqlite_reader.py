@@ -26,6 +26,7 @@ from harness.trajectory.health import (
     CRITICAL_BURN_RATE_PER_MIN,
     DEFAULT_CONTEXT_WINDOW_TOKENS,
     MAX_SAFE_BURN_RATE_PER_MIN,
+    PLANNER_RESPONSE_STEP_TYPE,
     TrajectoryMetrics,
     get_scaled_thresholds,
     infer_model_context_window,
@@ -40,11 +41,14 @@ from harness.trajectory.sqlite_step_parser import (
     _read_gen_metadata,
     parse_step_timestamp,
 )
-from harness.utils.context import (
-    get_app_data_dir_candidates,
-    is_in_live_home_gemini,
-    is_in_temp_dir,
+from harness.trajectory.workspace_cid import (
+    query_summaries_cid_for_workspace,
+    resolve_workspace_dirs,
+    scan_brain_dirs_for_workspace,
+    scan_checkpoints_cid,
+    workspace_matches_text as _workspace_matches_text,
 )
+from harness.utils.context import get_app_data_dir_candidates, parse_antigravity_source_metadata
 from harness.utils.tokens import estimate_tokens
 
 MAX_LOCKED_CIDS: int = 256
@@ -195,12 +199,24 @@ def _resolve_db_path(conversation_id: str, norm_cid: str, db_dir: Optional[Path]
         return None
 
 
+def _is_planner_response_step(step_type: Any) -> bool:
+    """Returns True if step_type denotes an actual model PLANNER_RESPONSE invocation (15)."""
+    if isinstance(step_type, bool) or step_type is None:
+        return False
+    if isinstance(step_type, int):
+        return step_type == PLANNER_RESPONSE_STEP_TYPE
+    try:
+        return int(str(step_type).strip()) == PLANNER_RESPONSE_STEP_TYPE
+    except (ValueError, TypeError):
+        return False
+
+
 def _load_checkpoint_steps_from_db(
     cursor: sqlite3.Cursor,
     step_cols: Set[str],
     transcript_timestamps: Optional[Dict[int, float]],
-) -> Tuple[str, str, Dict[str, int], bool, int, int, Optional[Dict[str, Any]], int, List[Dict[str, Any]]]:
-    """Loads total step count, latest checkpoint row, and active-checkpoint parsed step rows."""
+) -> Tuple[str, str, Dict[str, int], bool, int, int, Optional[Dict[str, Any]], int, int, bool, List[Dict[str, Any]]]:
+    """Loads total step count, latest checkpoint row, active-checkpoint steps/invocations, and parsed rows."""
     order_col = "idx" if "idx" in step_cols else ("step_index" if "step_index" in step_cols else ("id" if "id" in step_cols else "rowid"))
     select_cols = [order_col]
     for col in ("step_type", "created_at", "timestamp", "time", "ts", "token_count", "tokens", "num_tokens", "numTokens", "step_data", "step_payload", "metadata"):
@@ -216,6 +232,8 @@ def _load_checkpoint_steps_from_db(
     checkpoint_count = 0
     latest_cp_row: Optional[Dict[str, Any]] = None
     checkpoint_step_count = total_steps
+    checkpoint_invocations = 0
+    has_planner_invocations = False
     if has_step_type:
         cursor.execute("SELECT COUNT(*) FROM steps WHERE step_type = 23")
         checkpoint_count = int(cursor.fetchone()[0] or 0)
@@ -225,11 +243,28 @@ def _load_checkpoint_steps_from_db(
             latest_cp_row = _extract_step_fields(raw_cp, col_map, transcript_timestamps)
             cursor.execute(f"SELECT COUNT(*) FROM steps WHERE {order_col} > ?", (latest_cp_row["idx"],))
             checkpoint_step_count = int(cursor.fetchone()[0] or 0)
+            cursor.execute(
+                f"SELECT COUNT(*) FROM steps WHERE {order_col} > ? AND step_type = {PLANNER_RESPONSE_STEP_TYPE}",
+                (latest_cp_row["idx"],),
+            )
+            checkpoint_invocations = int(cursor.fetchone()[0] or 0)
             cursor.execute(f"SELECT {cols_sql} FROM steps WHERE {order_col} > ? ORDER BY {order_col} DESC LIMIT 500", (latest_cp_row["idx"],))
         else:
+            cursor.execute(f"SELECT COUNT(*) FROM steps WHERE step_type = {PLANNER_RESPONSE_STEP_TYPE}")
+            checkpoint_invocations = int(cursor.fetchone()[0] or 0)
             cursor.execute(f"SELECT {cols_sql} FROM steps ORDER BY {order_col} DESC LIMIT 500")
         raw_checkpoint_rows = list(reversed(cursor.fetchall()))
         checkpoint_parsed = [_extract_step_fields(r, col_map, transcript_timestamps) for r in raw_checkpoint_rows]
+        if checkpoint_invocations > 0:
+            has_planner_invocations = True
+        else:
+            cursor.execute(f"SELECT 1 FROM steps WHERE step_type = {PLANNER_RESPONSE_STEP_TYPE} LIMIT 1")
+            has_planner_invocations = cursor.fetchone() is not None
+            if not has_planner_invocations:
+                parsed_inv = sum(1 for item in checkpoint_parsed if _is_planner_response_step(item.get("step_type")))
+                if parsed_inv > 0:
+                    checkpoint_invocations = parsed_inv
+                    has_planner_invocations = True
     else:
         cursor.execute(f"SELECT {cols_sql} FROM steps ORDER BY {order_col} DESC LIMIT 500")
         all_recent = [_extract_step_fields(r, col_map, transcript_timestamps) for r in reversed(cursor.fetchall())]
@@ -241,8 +276,15 @@ def _load_checkpoint_steps_from_db(
             checkpoint_step_count = len(checkpoint_parsed)
         else:
             checkpoint_parsed = all_recent
+        checkpoint_invocations = sum(1 for item in checkpoint_parsed if _is_planner_response_step(item.get("step_type")))
+        has_planner_invocations = checkpoint_invocations > 0 or any(
+            _is_planner_response_step(item.get("step_type")) for item in all_recent
+        )
 
-    return order_col, cols_sql, col_map, has_step_type, total_steps, checkpoint_count, latest_cp_row, checkpoint_step_count, checkpoint_parsed
+    return (
+        order_col, cols_sql, col_map, has_step_type, total_steps, checkpoint_count,
+        latest_cp_row, checkpoint_step_count, checkpoint_invocations, has_planner_invocations, checkpoint_parsed,
+    )
 
 
 def _extract_prompts_from_steps(
@@ -445,7 +487,8 @@ def read_db_trajectory_state(
         step_cols = {r[1] for r in cursor.fetchall()}
         (
             order_col, cols_sql, col_map, has_step_type,
-            total_steps, checkpoint_count, latest_cp_row, checkpoint_step_count, checkpoint_parsed,
+            total_steps, checkpoint_count, latest_cp_row,
+            checkpoint_step_count, checkpoint_invocations, has_planner_invocations, checkpoint_parsed,
         ) = _load_checkpoint_steps_from_db(cursor, step_cols, transcript_timestamps)
 
         turn0_prompt, latest_user_prompt = _extract_prompts_from_steps(
@@ -473,6 +516,7 @@ def read_db_trajectory_state(
             has_explicit_max_context=has_explicit_max,
             total_steps=total_steps,
             checkpoint_steps=checkpoint_step_count,
+            checkpoint_invocations=checkpoint_invocations,
             checkpoint_index=checkpoint_count,
             checkpoint_start_idx=(latest_cp_idx + 1) if latest_cp_row is not None else 0,
             checkpoint_count=checkpoint_count,
@@ -488,7 +532,11 @@ def read_db_trajectory_state(
             red_threshold=red_t,
             compaction_threshold=red_t,
             recent_tools=tuple(recent_tools_list),
-            extras=dict(tb_extras, has_token_breakdown=1 if tb_extras else 0),
+            extras=dict(
+                tb_extras,
+                has_token_breakdown=1 if tb_extras else 0,
+                has_planner_invocations=1 if has_planner_invocations else 0,
+            ),
         )
     except sqlite3.OperationalError:
         record_locked_conversation(norm_cid)
@@ -510,6 +558,18 @@ _CUMULATIVE_STEP_KEYS = (
 )
 
 
+def _extract_payload_int(payload: Any, keys: Tuple[str, ...]) -> Optional[int]:
+    if not isinstance(payload, dict):
+        return None
+    for k in keys:
+        val = payload.get(k)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+        if isinstance(val, str) and val.strip().isdigit():
+            return int(val.strip())
+    return None
+
+
 def resolve_checkpoint_step_count(
     payload: Optional[Dict[str, Any]] = None,
     conv_id: str = "default",
@@ -521,25 +581,8 @@ def resolve_checkpoint_step_count(
     """Resolves active-checkpoint step depth, replacing raw cumulative step counts across checkpoints."""
     if explicit_step is not None:
         return int(explicit_step)
-    checkpoint_step: Optional[int] = None
-    cum_step: Optional[int] = None
-    if isinstance(payload, dict):
-        for ck in ("checkpoint_steps", "checkpointSteps", "epoch_steps", "epochSteps"):
-            val = payload.get(ck)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                checkpoint_step = int(val)
-                break
-            if isinstance(val, str) and val.strip().isdigit():
-                checkpoint_step = int(val.strip())
-                break
-        for k in _CUMULATIVE_STEP_KEYS:
-            val = payload.get(k)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                cum_step = int(val)
-                break
-            if isinstance(val, str) and val.strip().isdigit():
-                cum_step = int(val.strip())
-                break
+    checkpoint_step = _extract_payload_int(payload, ("checkpoint_steps", "checkpointSteps", "epoch_steps", "epochSteps"))
+    cum_step = _extract_payload_int(payload, _CUMULATIVE_STEP_KEYS)
     if checkpoint_step is not None:
         return checkpoint_step
     norm_cid = normalize_cid(conv_id)
@@ -549,14 +592,51 @@ def resolve_checkpoint_step_count(
             return metrics.checkpoint_steps
         if cum_step is None and metrics.total_steps > 0:
             return metrics.checkpoint_steps
+    if cum_step is None and norm_cid and norm_cid != "default":
+        meta = parse_antigravity_source_metadata()
+        meta_step = meta.get("step_index")
+        meta_cid = normalize_cid(str(meta.get("conversation_id") or ""))
+        if meta_step is not None and meta_cid == norm_cid:
+            return int(meta_step)
     return cum_step
 
 
-def _workspace_matches_text(raw_text: str, ws_str: str, ws_uri: str) -> bool:
-    if not raw_text:
-        return False
-    low = raw_text.lower()
-    return ws_uri.lower() in low or ws_str.lower() in low
+def resolve_checkpoint_invocation_count(
+    payload: Optional[Dict[str, Any]] = None,
+    conv_id: str = "default",
+    explicit_step: Optional[int] = None,
+    db_metrics: Optional[TrajectoryMetrics] = None,
+    db_dir: Optional[Path] = None,
+    timeout: Optional[float] = None,
+) -> Optional[int]:
+    """Resolves active-checkpoint model invocation depth (`step_type=15`), falling back to step count for synthetic fixtures."""
+    if explicit_step is not None:
+        return int(explicit_step)
+    explicit_cp_val = _extract_payload_int(
+        payload,
+        ("checkpoint_invocations", "checkpointInvocations", "checkpoint_steps", "checkpointSteps", "epoch_steps", "epochSteps"),
+    )
+    if explicit_cp_val is not None:
+        return explicit_cp_val
+
+    norm_cid = normalize_cid(conv_id)
+    metrics = db_metrics
+    if metrics is None and norm_cid and norm_cid != "default":
+        metrics = read_db_trajectory_state(norm_cid, db_dir=db_dir, timeout=timeout)
+
+    if metrics is not None and metrics.total_steps > 0:
+        has_planner_rows = bool(metrics.extras.get("has_planner_invocations")) or metrics.checkpoint_invocations > 0
+        if has_planner_rows:
+            return metrics.checkpoint_invocations
+
+    return resolve_checkpoint_step_count(
+        payload,
+        conv_id=conv_id,
+        explicit_step=explicit_step,
+        db_metrics=metrics,
+        db_dir=db_dir,
+        timeout=timeout,
+    )
 
 
 def read_active_workspace_cid(
@@ -574,123 +654,11 @@ def read_active_workspace_cid(
     except OSError:
         return None
     ws_str, ws_uri = str(ws_resolved), ws_resolved.as_uri()
-
-    has_explicit = any(v is not None and str(v).strip() for v in (app_data_dir, brain_dir))
-    app_dirs: List[Path] = []
-    brain_dirs: List[Path] = []
-
-    def _add_app(p: Path) -> None:
-        if p not in app_dirs:
-            app_dirs.append(p)
-        if (b := p / "brain") not in brain_dirs:
-            brain_dirs.append(b)
-
-    if has_explicit:
-        if app_data_dir is not None and str(app_data_dir).strip():
-            _add_app(Path(os.path.expanduser(str(app_data_dir).strip())))
-        if brain_dir is not None and str(brain_dir).strip():
-            bp = Path(os.path.expanduser(str(brain_dir).strip()))
-            if bp not in brain_dirs:
-                brain_dirs.append(bp)
-            if bp.parent not in app_dirs:
-                app_dirs.append(bp.parent)
-    else:
-        agyis_app = (os.environ.get("AGYIS_APP_DATA_DIR") or "").strip()
-        agyis_brain = (os.environ.get("AGYIS_BRAIN_DIR") or "").strip()
-        if agyis_app or agyis_brain:
-            if agyis_app:
-                _add_app(Path(os.path.expanduser(agyis_app)))
-            if agyis_brain and (bp := Path(os.path.expanduser(agyis_brain))) not in brain_dirs:
-                brain_dirs.append(bp)
-        else:
-            state_env = (os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR") or "").strip()
-            isolated = (
-                (is_in_temp_dir(Path(os.path.expanduser(state_env))) if state_env else False)
-                or is_in_temp_dir(Path.cwd())
-                or is_in_temp_dir(ws_resolved)
-            )
-            if val := (os.environ.get("ANTIGRAVITY_APP_DATA_DIR") or "").strip():
-                p = Path(os.path.expanduser(val))
-                if not (isolated and is_in_live_home_gemini(p)):
-                    _add_app(p)
-            if val := (os.environ.get("ANTIGRAVITY_BRAIN_DIR") or "").strip():
-                p = Path(os.path.expanduser(val))
-                if not (isolated and is_in_live_home_gemini(p)) and p not in brain_dirs:
-                    brain_dirs.append(p)
-            if not app_dirs and not brain_dirs and not isolated:
-                for cand in get_app_data_dir_candidates():
-                    _add_app(cand)
-
+    app_dirs, brain_dirs = resolve_workspace_dirs(ws_resolved, app_data_dir=app_data_dir, brain_dir=brain_dir)
     eff_timeout = min(max(float(timeout), 0.05), 0.5)
-    for app_dir in app_dirs:
-        db_path = app_dir / "conversation_summaries.db"
-        if not db_path.is_file():
-            continue
-        conn: Optional[sqlite3.Connection] = None
-        try:
-            from harness.utils.sqlite import open_readonly_sqlite
 
-            conn = open_readonly_sqlite(db_path, timeout=eff_timeout)
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(conversation_summaries)").fetchall()}
-            if "conversation_id" not in cols or "workspace_uris" not in cols:
-                continue
-            order_col = "last_modified_time DESC" if "last_modified_time" in cols else "rowid DESC"
-            killed_clause = "WHERE COALESCE(killed, 0) = 0" if "killed" in cols else ""
-            rows = conn.execute(
-                f"SELECT conversation_id, workspace_uris FROM conversation_summaries {killed_clause} ORDER BY {order_col} LIMIT 50"
-            ).fetchall()
-            for cid_raw, ws_uris_raw in rows:
-                cid = normalize_cid(str(cid_raw or ""))
-                if cid and cid != "default" and _workspace_matches_text(str(ws_uris_raw or ""), ws_str, ws_uri):
-                    return cid
-        except (sqlite3.Error, OSError, ValueError, TypeError):
-            pass
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except sqlite3.Error:
-                    pass
-
-    cp_dir = ws_resolved / ".agents" / "artifacts" / "checkpoints"
-    if cp_dir.is_dir():
-        try:
-            cp_cands = [
-                (d.stat().st_mtime, d.name)
-                for d in cp_dir.iterdir()
-                if d.is_dir() and d.name not in ("session", "default", "test") and not d.name.startswith(".")
-            ]
-            if cp_cands:
-                cp_cands.sort(reverse=True)
-                return normalize_cid(cp_cands[0][1])
-        except OSError:
-            pass
-
-    for bdir in brain_dirs:
-        if not bdir.is_dir():
-            continue
-        try:
-            entries: List[Tuple[float, Path]] = []
-            for d in bdir.iterdir():
-                if d.is_dir() and not d.name.startswith(".") and d.name not in ("default", "test"):
-                    try:
-                        entries.append((d.stat().st_mtime, d))
-                    except OSError:
-                        pass
-            entries.sort(key=lambda item: item[0], reverse=True)
-            for _, d in entries[:32]:
-                cid = normalize_cid(d.name)
-                for probe in (
-                    d / ".metadata",
-                    d / ".agyis" / f"role_state_{cid}.json",
-                    d / ".system_generated" / "logs" / "transcript.jsonl",
-                ):
-                    if probe.is_file():
-                        try:
-                            if _workspace_matches_text(probe.read_text(encoding="utf-8", errors="ignore")[:8192], ws_str, ws_uri):
-                                return cid
-                        except OSError:
-                            pass
-        except OSError:
-            pass
-    return None
+    return (
+        query_summaries_cid_for_workspace(app_dirs, ws_str, ws_uri, eff_timeout, normalize_cid)
+        or scan_checkpoints_cid(ws_resolved, normalize_cid)
+        or scan_brain_dirs_for_workspace(brain_dirs, ws_str, ws_uri, normalize_cid)
+    )

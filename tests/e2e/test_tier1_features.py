@@ -200,6 +200,7 @@ class TestTier1Features(OpaqueBoxTestCase):
 
     def test_f2_02_post_tool_use_test_command_exit_nonzero_retains_dirty(self) -> None:
         """Assures PostToolUse of a failing test command (exit 1) retains code_dirty state."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         conv_id = "c_f2_02"
         ws_file = str(self.ws / "src" / "lib.py")
 
@@ -285,15 +286,15 @@ class TestTier1Features(OpaqueBoxTestCase):
         self.assertIsNotNone(state.get("last_verified_at"))
 
     def test_f2_05_post_tool_use_hooks_json_registration(self) -> None:
-        """Assures hooks.json registers psl-stop-verification-fence under PostToolUse for run_command."""
+        """Assures hooks.json registers agyis-stop-verification-fence under PostToolUse for run_command."""
         hooks_path = REPO_ROOT / "hooks.json"
         self.assertTrue(hooks_path.exists(), "hooks.json does not exist in repository root")
 
         with open(hooks_path, "r", encoding="utf-8") as f:
             hooks_cfg = json.load(f)
 
-        fence = hooks_cfg.get("psl-stop-verification-fence", {})
-        self.assertIn("PostToolUse", fence, "psl-stop-verification-fence lacks PostToolUse registration")
+        fence = hooks_cfg.get("agyis-stop-verification-fence", {})
+        self.assertIn("PostToolUse", fence, "agyis-stop-verification-fence lacks PostToolUse registration")
 
         post_hooks = fence["PostToolUse"]
         matcher_found = any(
@@ -347,6 +348,7 @@ class TestTier1Features(OpaqueBoxTestCase):
 
     def test_f3_03_workspace_code_edit_sets_dirty_true(self) -> None:
         """Assures editing code inside workspace correctly marks code_dirty = True."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         conv_id = "c_f3_03"
         ws_file = str(self.ws / "src" / "index.ts")
 
@@ -453,8 +455,8 @@ class TestTier1Features(OpaqueBoxTestCase):
     # R6: REA Cleanroom Architecture & Opt-In Diagnostics (Requirement R6)
     # =========================================================================
 
-    def test_r6_cli_doctor_experimental_rea(self) -> None:
-        """Assures 'agyis doctor --experimental-rea' performs deep REA audit and reports diagnostics."""
+    def test_r6_cli_doctor_rea(self) -> None:
+        """Assures 'agyis doctor --rea' performs deep REA audit and reports diagnostics."""
         mock_candidates = json.dumps({
             "analysis_provider_candidates": [
                 {"provider": {"name": "Ghidra"}, "availability": {"available": True}},
@@ -483,8 +485,6 @@ class TestTier1Features(OpaqueBoxTestCase):
             "collision": False,
             "agyis_status": "OK",
             "agyis_path": "/usr/local/bin/agyis",
-            "psl_details": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
-            "psl_collision": {"status": "OK", "collision": False, "path": "/usr/local/bin/psl"},
             "details": "Agyis launcher OK",
             "remediation": None,
         }
@@ -511,17 +511,8 @@ class TestTier1Features(OpaqueBoxTestCase):
             self.assertEqual(err_rea, "")
             data_rea = self.parse_json_stdout(out_rea)
             self.assertTrue(data_rea.get("rea"))
-            self.assertTrue(data_rea.get("experimental_rea"))
-
-            # Backward-compatible --experimental-rea warns to stderr while keeping JSON stdout clean
-            code, out, err = self.run_cli(["doctor", "-w", str(self.ws), "--experimental-rea", "--json"])
-            self.assertEqual(code, 0)
-            self.assertIn("DeprecationWarning", err)
-            data = self.parse_json_stdout(out)
-            self.assertTrue(data.get("rea"))
-            self.assertTrue(data.get("experimental_rea"))
-            self.assertIn("rea_tooling", data)
-            rea_tooling = data["rea_tooling"]
+            self.assertIn("rea_tooling", data_rea)
+            rea_tooling = data_rea["rea_tooling"]
             self.assertFalse(rea_tooling.get("fast_path"))
             self.assertIn("status", rea_tooling)
             self.assertIn("mcp_configured", rea_tooling)
@@ -531,8 +522,8 @@ class TestTier1Features(OpaqueBoxTestCase):
             self.assertEqual(code_txt, 0)
             self.assertIn("REA Tooling", out_txt)
 
-    def test_r6_cli_init_experimental_rea(self) -> None:
-        """Assures 'agyis init --rea' (and compat '--experimental-rea') scaffolds .agents/ledger/ and sets canonical config."""
+    def test_r6_cli_init_rea(self) -> None:
+        """Assures 'agyis init --rea' scaffolds .agents/ledger/ and sets canonical config."""
         target_ws = self.ws / "rea_proj"
         target_ws.mkdir()
 
@@ -544,7 +535,6 @@ class TestTier1Features(OpaqueBoxTestCase):
             data = self.parse_json_stdout(out)
             self.assertTrue(data.get("success"))
             self.assertTrue(data.get("rea"))
-            self.assertTrue(data.get("experimental_rea"))
 
             # Verify side effects: .agents/ledger directory scaffolded and canonical 'rea' config set
             ledger_dir = target_ws / ".agents" / "ledger"
@@ -554,16 +544,15 @@ class TestTier1Features(OpaqueBoxTestCase):
             cfg_data = json.loads(cfg_file.read_text(encoding="utf-8"))
             self.assertTrue(cfg_data.get("rea"))
 
-            # Step 2: Dry-run execution with deprecated alias
+            # Step 2: Dry-run execution with --rea
             dry_ws = self.ws / "rea_dry_proj"
             dry_ws.mkdir()
-            code_d, out_d, err_d = self.run_cli(["init", "--experimental-rea", "--dry-run", "--json", str(dry_ws)])
+            code_d, out_d, err_d = self.run_cli(["init", "--rea", "--dry-run", "--json", str(dry_ws)])
             self.assertEqual(code_d, 0)
-            self.assertIn("DeprecationWarning", err_d)
+            self.assertEqual(err_d, "")
             data_d = self.parse_json_stdout(out_d)
             self.assertTrue(data_d.get("dry_run"))
             self.assertTrue(data_d.get("rea"))
-            self.assertTrue(data_d.get("experimental_rea"))
             self.assertFalse((dry_ws / ".agents" / "ledger").exists())
 
 

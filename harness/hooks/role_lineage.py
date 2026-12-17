@@ -93,7 +93,7 @@ def _extract_explicit_role_tokens(
             if norm_role is not None and exact_agent is not None:
                 return norm_role, exact_agent
 
-    for env_key in ("AGYIS_AGENT_NAME", "AGYIS_ROLE", "PSL_AGENT_ROLE", "ANTIGRAVITY_AGENT_ROLE"):
+    for env_key in ("AGYIS_AGENT_NAME", "AGYIS_ROLE", "ANTIGRAVITY_AGENT_ROLE"):
         env_val = (os.environ.get(env_key) or "").strip()
         if not env_val or (not allow_wrappers and env_val.lower() in _WRAPPER_AGENT_NAMES):
             continue
@@ -144,6 +144,115 @@ def _load_cid_sticky_state(
     return fallback_match
 
 
+def _resolve_sticky_state_role(
+    eff_cid: str,
+    eff_payload: Dict[str, Any],
+    state_dir: Optional[Path],
+    is_child: bool,
+    norm_role: Optional[str],
+    exact_agent: Optional[str],
+) -> Tuple[Optional[str], Optional[str]]:
+    """Consults CID-scoped sticky role state while guarding against poisoned or stale fallback entries."""
+    sticky = _load_cid_sticky_state(eff_cid, eff_payload, state_dir)
+    if not sticky:
+        return norm_role, exact_agent
+
+    sticky_role = normalize_role_str(sticky.get("pinned_role") or sticky.get("role"))
+    sticky_agent = sticky.get("agent_name") if isinstance(sticky.get("agent_name"), str) else None
+    sticky_agent_role = normalize_role_str(sticky_agent) if sticky_agent else None
+    sticky_origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
+    has_delegated = bool(sticky.get("has_delegated"))
+    allow_coordinator_fallback = bool(
+        not is_child
+        and sticky_role in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR)
+        and (has_delegated or sticky_origin in ("explicit", "crosstalk_role", "crosstalk_baton", "pillar_3", "pillar_1", "pillar_2"))
+    )
+    poisoned = bool(
+        (is_child and sticky_role == ROLE_FLIGHT_DIRECTOR and sticky_agent_role != ROLE_FLIGHT_DIRECTOR)
+        or (sticky_agent_role is not None and sticky_role != sticky_agent_role)
+        or (bool(sticky.get("is_fallback")) and not allow_coordinator_fallback)
+    )
+    if poisoned:
+        return norm_role, exact_agent
+
+    if norm_role is None and sticky_role:
+        norm_role = sticky_role
+    if exact_agent is None and sticky_agent and (normalize_role_str(sticky_agent) == norm_role or norm_role is None):
+        exact_agent = sticky_agent
+    return norm_role, exact_agent
+
+
+def _apply_wrapper_tokens(
+    eff_payload: Dict[str, Any],
+    role: Optional[str],
+    norm_role: Optional[str],
+    exact_agent: Optional[str],
+) -> Tuple[Optional[str], Optional[str]]:
+    """Applies wrapper-tolerant explicit role extraction when norm_role is still unresolved."""
+    if norm_role is not None:
+        return norm_role, exact_agent
+    w_role, w_agent = _extract_explicit_role_tokens(eff_payload, role, allow_wrappers=True)
+    if w_role is not None:
+        norm_role = w_role
+        if exact_agent is None:
+            exact_agent = w_agent
+    return norm_role, exact_agent
+
+
+def _resolve_with_lineage(
+    eff_payload: Dict[str, Any],
+    eff_cid: str,
+    eff_brain: Optional[Path],
+    has_cid: bool,
+    role: Optional[str],
+    state_dir: Optional[Path],
+    db_dir: Optional[Path],
+    norm_role: Optional[str],
+    exact_agent: Optional[str],
+) -> Tuple[Optional[str], Optional[str]]:
+    """Resolves role and agent name using DB lineage, sticky state, Pillar 3, and child defaults."""
+    parent_cid, db_agent_name, depth = (
+        read_conversation_lineage(eff_cid, brain_dir=eff_brain, db_dir=db_dir)
+        if has_cid
+        else (None, None, 0)
+    )
+    is_child = bool(
+        parent_cid
+        or depth > 0
+        or has_parent_conversation(eff_payload, eff_cid, brain_dir=eff_brain, db_dir=db_dir)
+    )
+
+    wrapper_db_role: Optional[str] = None
+    wrapper_db_agent: Optional[str] = None
+    if db_agent_name:
+        db_role = normalize_role_str(db_agent_name)
+        if db_agent_name.strip().lower() in _WRAPPER_AGENT_NAMES:
+            wrapper_db_role = db_role
+            wrapper_db_agent = db_agent_name
+        else:
+            if norm_role is None and db_role:
+                norm_role = db_role
+            if exact_agent is None:
+                exact_agent = db_agent_name
+
+    if has_cid and (norm_role is None or exact_agent is None):
+        norm_role, exact_agent = _resolve_sticky_state_role(
+            eff_cid, eff_payload, state_dir, is_child, norm_role, exact_agent
+        )
+
+    norm_role, exact_agent = _apply_wrapper_tokens(eff_payload, role, norm_role, exact_agent)
+
+    if norm_role is None:
+        norm_role = check_pillar_3_explicit_role(eff_payload, conversation_id=eff_cid, is_child=is_child)
+    if norm_role is None and wrapper_db_role:
+        norm_role = wrapper_db_role
+    if norm_role is None and is_child:
+        norm_role = ROLE_DEEP_EXECUTION
+    if exact_agent is None and wrapper_db_agent and (wrapper_db_role is None or wrapper_db_role == norm_role):
+        exact_agent = wrapper_db_agent
+    return norm_role, exact_agent
+
+
 def resolve_hook_role_and_agent(
     payload: Optional[Dict[str, Any]],
     *,
@@ -176,81 +285,10 @@ def resolve_hook_role_and_agent(
                 exact_agent = xt_raw
 
     if has_cid or brain_dir is not None or db_dir is not None or has_parent_conversation(eff_payload, eff_cid, brain_dir=eff_brain, db_dir=db_dir):
-        parent_cid, db_agent_name, depth = (
-            read_conversation_lineage(eff_cid, brain_dir=eff_brain, db_dir=db_dir)
-            if has_cid
-            else (None, None, 0)
+        return _resolve_with_lineage(
+            eff_payload, eff_cid, eff_brain, has_cid, role, state_dir, db_dir, norm_role, exact_agent
         )
-        is_child = bool(
-            parent_cid
-            or depth > 0
-            or has_parent_conversation(eff_payload, eff_cid, brain_dir=eff_brain, db_dir=db_dir)
-        )
-
-        wrapper_db_role: Optional[str] = None
-        wrapper_db_agent: Optional[str] = None
-        if db_agent_name:
-            db_role = normalize_role_str(db_agent_name)
-            is_wrapper_db = db_agent_name.strip().lower() in _WRAPPER_AGENT_NAMES
-            if is_wrapper_db:
-                wrapper_db_role = db_role
-                wrapper_db_agent = db_agent_name
-            else:
-                if norm_role is None and db_role:
-                    norm_role = db_role
-                if exact_agent is None:
-                    exact_agent = db_agent_name
-
-        if has_cid and (norm_role is None or exact_agent is None):
-            sticky = _load_cid_sticky_state(eff_cid, eff_payload, state_dir)
-            if sticky:
-                sticky_role = normalize_role_str(sticky.get("pinned_role") or sticky.get("role"))
-                sticky_agent = sticky.get("agent_name") if isinstance(sticky.get("agent_name"), str) else None
-                sticky_agent_role = normalize_role_str(sticky_agent) if sticky_agent else None
-                sticky_origin = str(sticky.get("sticky_origin") or sticky.get("source") or "").strip().lower()
-                has_delegated = bool(sticky.get("has_delegated"))
-                allow_coordinator_fallback = bool(
-                    not is_child
-                    and sticky_role in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR)
-                    and (has_delegated or sticky_origin in ("explicit", "crosstalk_role", "crosstalk_baton", "pillar_3", "pillar_1", "pillar_2"))
-                )
-                poisoned = bool(
-                    (is_child and sticky_role == ROLE_FLIGHT_DIRECTOR and sticky_agent_role != ROLE_FLIGHT_DIRECTOR)
-                    or (sticky_agent_role is not None and sticky_role != sticky_agent_role)
-                    or (bool(sticky.get("is_fallback")) and not allow_coordinator_fallback)
-                )
-                if not poisoned:
-                    if norm_role is None and sticky_role:
-                        norm_role = sticky_role
-                    if exact_agent is None and sticky_agent and (normalize_role_str(sticky_agent) == norm_role or norm_role is None):
-                        exact_agent = sticky_agent
-
-        if norm_role is None:
-            w_role, w_agent = _extract_explicit_role_tokens(eff_payload, role, allow_wrappers=True)
-            if w_role is not None:
-                norm_role = w_role
-                if exact_agent is None:
-                    exact_agent = w_agent
-
-        if norm_role is None:
-            norm_role = check_pillar_3_explicit_role(eff_payload, conversation_id=eff_cid, is_child=is_child)
-
-        if norm_role is None and wrapper_db_role:
-            norm_role = wrapper_db_role
-
-        if norm_role is None and is_child:
-            norm_role = ROLE_DEEP_EXECUTION
-
-        if exact_agent is None and wrapper_db_agent and (wrapper_db_role is None or wrapper_db_role == norm_role):
-            exact_agent = wrapper_db_agent
-    elif norm_role is None:
-        w_role, w_agent = _extract_explicit_role_tokens(eff_payload, role, allow_wrappers=True)
-        if w_role is not None:
-            norm_role = w_role
-            if exact_agent is None:
-                exact_agent = w_agent
-
-    return norm_role, exact_agent
+    return _apply_wrapper_tokens(eff_payload, role, norm_role, exact_agent)
 
 
 __all__ = ["resolve_hook_role_and_agent"]

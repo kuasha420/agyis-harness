@@ -2,7 +2,7 @@
 title: Telemetry Setup, Background Daemon & Fleet Sync Runbook
 description: Human operator runbook for installing agyis-harness globally, optional self-hosted telemetry hub authentication, background sync daemon management, and multi-device SSH/fleet verification.
 version: 2.1.0
-last_updated: 2026-11-27
+last_updated: 2026-12-16
 target_audience: [developer, operator]
 related_adrs: [ADR-014, ADR-015, ADR-027, ADR-030]
 ---
@@ -37,7 +37,7 @@ If your optional team telemetry hub requires GitHub org verification, refresh sc
 gh auth refresh -h github.com -s read:org
 ```
 
-Clone the repository and register the global plugin and standalone launchers (`~/.local/bin/agyis` and legacy alias `~/.local/bin/psl`):
+Clone the repository and register the global plugin and standalone launcher (`~/.local/bin/agyis`):
 
 ```bash
 git clone https://github.com/kuasha420/agyis-harness.git /path/to/agyis-harness
@@ -46,7 +46,7 @@ cd /path/to/agyis-harness
 which agyis
 ```
 
-*(If `agyis` is missing from `$PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` or `~/.zshrc`.)*
+*(If `agyis` is missing from `$PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` or `~/.zshrc`. Upgrading from a legacy `psl` install? Run `agyis doctor --heal` to migrate `~/.config/psl` to `~/.config/agyis` and clean up stale `~/.local/bin/psl` / `psl-*` shims. Once installed, run `agyis upgrade` — with `--check`, `--channel auto|stable|rc|dev`, `--plugins`, `--auto`, `--rollback`, or `--service {install,status,start,stop,restart,uninstall}` — to pull clean dev checkouts, install verified `SHA256SUMS.txt` GitHub releases, roll back to a prior known-good version, or enable the daily background timer while automatically restarting `agyis-sync.service`.)*
 
 ---
 
@@ -120,6 +120,7 @@ On Linux workstations with systemd user sessions, enable automated background sy
 agyis sync --service install    # Writes ~/.config/systemd/user/agyis-sync.service and enables it
 agyis sync --service start      # Starts the background sync unit
 agyis sync --service status     # Shows service health and recent logs (--json supported)
+agyis sync --service restart    # Restarts the background sync unit cleanly
 agyis sync --service stop       # Stops the daemon
 agyis sync --service uninstall  # Stops, disables, and removes the unit file
 ```
@@ -141,12 +142,12 @@ When syncing across multiple workstations, update each node and verify its telem
 
 ```bash
 # Check and sync a specific remote workstation via ControlMaster SSH (ADR-027)
-agyis remote exec <target-node> "cd /path/to/agyis-harness && git pull origin main && ./agyis install --global --wheel && agyis sync"
+agyis remote exec <target-node> "agyis upgrade && agyis sync"
 agyis remote exec <target-node> "agyis status"
 agyis remote triage <target-node>
 
 # Optional: if using external knot-mesh (gh:kuasha420/knot-mesh), broadcast across nodes:
-# knot exec --all "cd /path/to/agyis-harness && git pull origin main && ./agyis install --global --wheel && agyis sync"
+# knot exec --all "agyis upgrade && agyis sync"
 ```
 
 Confirm workstation readiness locally after syncing:
@@ -162,14 +163,14 @@ agyis status   # Displays harness readiness, active hooks, attention horizon & t
 
 Settings resolve in strict 5-tier order (CLI flags override environment variables, which override workspace `.agyis/config.json`, user `~/.config/agyis/config.json`, and production defaults):
 
-| Environment Variable | Legacy Fallback | Purpose |
-| :--- | :--- | :--- |
-| `AGYIS_SYNC_ENDPOINT` | `PSL_SYNC_ENDPOINT` | Self-hosted telemetry hub HTTPS URL (`https://<your-telemetry-hub>`) |
-| `AGYIS_TELEMETRY_DB` | `PSL_TELEMETRY_DB` | Explicit SQLite database path (zero-CWD probing per ADR-030) |
-| `AGYIS_DATA_DIR` | `PSL_DATA_DIR` | XDG data directory override (default `~/.local/share/agyis`) |
-| `AGYIS_CONFIG_DIR` | `PSL_CONFIG_DIR` | XDG configuration directory (default `~/.config/agyis`) |
-| `AGYIS_HARNESS_STATE_DIR` | `PSL_HARNESS_STATE_DIR` | Runtime hook state override (default `/tmp/agyis_harness_state_{uid}`) |
-| `PSL_RETRY_BACKOFF` | — | Initial backoff seconds for transient 502/503/504 retries (`1.0`) |
+| Environment Variable | Purpose |
+| :--- | :--- |
+| `AGYIS_SYNC_ENDPOINT` | Self-hosted telemetry hub HTTPS URL (`https://<your-telemetry-hub>`) |
+| `AGYIS_TELEMETRY_DB` | Explicit SQLite database path (zero-CWD probing per ADR-030) |
+| `AGYIS_DATA_DIR` | XDG data directory override (default `~/.local/share/agyis`) |
+| `AGYIS_CONFIG_DIR` | XDG configuration directory (default `~/.config/agyis`) |
+| `AGYIS_HARNESS_STATE_DIR` | Runtime hook state override (default `/tmp/agyis_harness_state_{uid}`; lower-priority `PLUGIN_DATA` fallback) |
+| `AGYIS_RETRY_BACKOFF` | Initial backoff seconds for transient 502/503/504 retries (`1.0`) |
 
 ---
 

@@ -1,0 +1,301 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""
+Opt-in systemd user service and daily timer for background self-upgrade (`agyis upgrade --service`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from typing import Any, Dict, Optional, Union
+
+from harness.utils import theme
+
+SERVICE_NAME = "agyis-upgrade.service"
+TIMER_NAME = "agyis-upgrade.timer"
+
+
+def get_upgrade_systemd_dir(systemd_dir: Optional[Union[str, Path]] = None) -> Path:
+    """Return the destination directory for user systemd unit and timer files."""
+    if systemd_dir is not None:
+        return Path(systemd_dir)
+    xdg_config = os.environ.get("XDG_CONFIG_HOME")
+    base_dir = Path(xdg_config) if xdg_config else Path.home() / ".config"
+    return base_dir / "systemd" / "user"
+
+
+def _quote_systemd_token(value: str) -> str:
+    """Quote a systemd path/argument if it contains whitespace or metacharacters."""
+    if not value:
+        return '""'
+    if any(ch.isspace() or ch in ('"', "'", "\\", ";") for ch in value):
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    return value
+
+
+def _is_transient_dir(path: Path) -> bool:
+    """Return True if path resides inside a transient worktree, site-packages, plugin, or /tmp dir."""
+    parts = {p.lower() for p in path.parts}
+    norm = path.as_posix().lower()
+    return (
+        bool(parts.intersection({"worktrees", "site-packages", "dist-packages", "plugins"}))
+        or "/.gemini/config/plugins" in norm
+        or norm.startswith("/tmp/")
+    )
+
+
+def _resolve_working_dir(working_dir: Optional[Union[str, Path]] = None) -> Path:
+    """Resolve a stable non-transient WorkingDirectory for systemd unit execution."""
+    if working_dir:
+        return Path(working_dir).resolve()
+    cand = Path(__file__).resolve().parents[2]
+    if (cand / "harness").is_dir() and not _is_transient_dir(cand):
+        return cand
+    try:
+        cwd_resolved = Path.cwd().resolve()
+    except OSError:
+        cwd_resolved = None
+    if cwd_resolved is not None and (cwd_resolved / "harness").is_dir() and not _is_transient_dir(cwd_resolved):
+        return cwd_resolved
+    return Path.home()
+
+
+def generate_upgrade_service(
+    agyis_bin: Optional[str] = None,
+    working_dir: Optional[Union[str, Path]] = None,
+) -> str:
+    """Generate the systemd user oneshot service unit for agyis-upgrade.service."""
+    work_dir = _quote_systemd_token(str(_resolve_working_dir(working_dir)))
+    if agyis_bin:
+        exec_cmd = f"{_quote_systemd_token(agyis_bin)} upgrade --auto --plugins"
+    else:
+        discovered_agyis = shutil.which("agyis")
+        if discovered_agyis:
+            exec_cmd = f"{_quote_systemd_token(discovered_agyis)} upgrade --auto --plugins"
+        else:
+            py_path = sys.executable or "/usr/bin/python3"
+            exec_cmd = f"{_quote_systemd_token(py_path)} -m harness.cli upgrade --auto --plugins"
+
+    return f"""[Unit]
+Description=Agyis Harness Automatic Self-Upgrade Service
+Documentation=https://github.com/kuasha420/agyis-harness
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory={work_dir}
+ExecStart={exec_cmd}
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target
+"""
+
+
+def generate_upgrade_timer() -> str:
+    """Generate the daily systemd user timer unit for agyis-upgrade.timer."""
+    return f"""[Unit]
+Description=Daily Agyis Harness Self-Upgrade Timer
+Documentation=https://github.com/kuasha420/agyis-harness
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+Unit={SERVICE_NAME}
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def _run_systemctl(args: list[str], timeout: float = 15.0) -> subprocess.CompletedProcess:
+    """Invoke systemctl --user with standard timeout and output capture."""
+    if not shutil.which("systemctl"):
+        raise FileNotFoundError("systemctl executable not found in PATH")
+    return subprocess.run(["systemctl", "--user"] + args, capture_output=True, text=True, timeout=timeout)
+
+
+def _handle_systemctl_error(err_str: str) -> None:
+    """Print formatted diagnostics for systemd user session failures."""
+    if "Failed to connect to bus" in err_str or "not been booted with systemd" in err_str:
+        sys.stderr.write(
+            theme.badge("FAIL", "Unable to communicate with systemd user session bus.", stream=sys.stderr) + "\n"
+            f"  • Verbatim error: {err_str.strip()}\n"
+            "  • Diagnosis: Systemd user session is inactive or XDG_RUNTIME_DIR is not set.\n"
+        )
+    else:
+        sys.stderr.write(theme.badge("FAIL", f"systemctl command failed: {err_str.strip()}", stream=sys.stderr) + "\n")
+
+
+def _missing_systemctl_error(json_output: bool, action: str) -> int:
+    if json_output:
+        print(json.dumps({"success": False, "action": action, "error": "systemctl not found"}, indent=2))
+    else:
+        sys.stderr.write(theme.badge("FAIL", "systemctl command not found.", stream=sys.stderr) + "\n")
+    return 1
+
+
+def _install_upgrade_units(target_dir: Path, json_output: bool) -> int:
+    service_path = target_dir / SERVICE_NAME
+    timer_path = target_dir / TIMER_NAME
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        service_path.write_text(generate_upgrade_service(), encoding="utf-8")
+        timer_path.write_text(generate_upgrade_timer(), encoding="utf-8")
+        res_reload = _run_systemctl(["daemon-reload"])
+        if res_reload.returncode != 0:
+            _handle_systemctl_error(res_reload.stderr)
+            return 1
+        res_enable = _run_systemctl(["enable", TIMER_NAME])
+        if res_enable.returncode != 0:
+            _handle_systemctl_error(res_enable.stderr)
+            return 1
+    except subprocess.TimeoutExpired:
+        sys.stderr.write(theme.badge("FAIL", "Timed out communicating with systemd daemon.", stream=sys.stderr) + "\n")
+        return 1
+    except Exception as exc:
+        sys.stderr.write(theme.badge("FAIL", f"Failed to install upgrade timer: {exc}", stream=sys.stderr) + "\n")
+        return 1
+
+    if json_output:
+        print(json.dumps({
+            "success": True,
+            "action": "install",
+            "service": SERVICE_NAME,
+            "timer": TIMER_NAME,
+            "service_path": str(service_path),
+            "timer_path": str(timer_path),
+        }, indent=2))
+    else:
+        print(theme.badge("PASS", f"Installed {service_path} and {timer_path}"))
+        print(theme.badge("PASS", f"Enabled {TIMER_NAME}"))
+    return 0
+
+
+def _status_upgrade_units(target_dir: Path, json_output: bool) -> int:
+    service_path = target_dir / SERVICE_NAME
+    timer_path = target_dir / TIMER_NAME
+    if not timer_path.exists() or not service_path.exists():
+        if json_output:
+            print(json.dumps({"service": SERVICE_NAME, "timer": TIMER_NAME, "installed": False, "active": False, "status": "not_installed"}, indent=2))
+        else:
+            sys.stderr.write(theme.badge("FAIL", f"Timer '{TIMER_NAME}' is not installed at {target_dir}.", stream=sys.stderr) + "\n")
+        return 1
+    try:
+        res = _run_systemctl(["status", TIMER_NAME])
+        if "Failed to connect to bus" in res.stderr:
+            _handle_systemctl_error(res.stderr)
+            return 1
+        is_active = res.returncode == 0
+        if json_output:
+            print(json.dumps({
+                "service": SERVICE_NAME,
+                "timer": TIMER_NAME,
+                "installed": True,
+                "active": is_active,
+                "exit_code": res.returncode,
+                "output": res.stdout,
+            }, indent=2))
+        else:
+            print((res.stdout or res.stderr).rstrip())
+        return 0 if res.returncode in (0, 3) else 1
+    except subprocess.TimeoutExpired:
+        sys.stderr.write(theme.badge("FAIL", "Timed out querying systemd timer status.", stream=sys.stderr) + "\n")
+        return 1
+
+
+def _control_upgrade_timer(action: str, target_dir: Path, json_output: bool) -> int:
+    timer_path = target_dir / TIMER_NAME
+    if action in ("start", "restart") and not timer_path.exists():
+        msg = f"Timer '{TIMER_NAME}' is not installed. Run 'agyis upgrade --service install' first."
+        if json_output:
+            print(json.dumps({"success": False, "action": action, "error": msg}, indent=2))
+        else:
+            sys.stderr.write(theme.badge("FAIL", msg, stream=sys.stderr) + "\n")
+        return 1
+    try:
+        res = _run_systemctl([action, TIMER_NAME])
+        if res.returncode != 0:
+            _handle_systemctl_error(res.stderr)
+            return 1
+    except subprocess.TimeoutExpired:
+        sys.stderr.write(theme.badge("FAIL", f"Timed out running systemctl {action} {TIMER_NAME}.", stream=sys.stderr) + "\n")
+        return 1
+    if json_output:
+        print(json.dumps({"success": True, "action": action, "timer": TIMER_NAME}, indent=2))
+    else:
+        print(theme.badge("PASS", f"{action.title()}ed {TIMER_NAME}"))
+    return 0
+
+
+def _uninstall_upgrade_units(target_dir: Path, json_output: bool) -> int:
+    service_path = target_dir / SERVICE_NAME
+    timer_path = target_dir / TIMER_NAME
+    try:
+        _run_systemctl(["stop", TIMER_NAME])
+        _run_systemctl(["stop", SERVICE_NAME])
+        _run_systemctl(["disable", TIMER_NAME])
+        for p in (timer_path, service_path):
+            if p.exists():
+                p.unlink()
+        _run_systemctl(["daemon-reload"])
+    except subprocess.TimeoutExpired:
+        sys.stderr.write(theme.badge("FAIL", "Timed out uninstalling upgrade timer.", stream=sys.stderr) + "\n")
+        return 1
+    if json_output:
+        print(json.dumps({"success": True, "action": "uninstall", "service": SERVICE_NAME, "timer": TIMER_NAME}, indent=2))
+    else:
+        print(theme.badge("PASS", f"Uninstalled {SERVICE_NAME} and {TIMER_NAME}"))
+    return 0
+
+
+def manage_upgrade_service(
+    action: str,
+    *,
+    systemd_dir: Optional[Union[str, Path]] = None,
+    json_output: bool = False,
+) -> int:
+    """Manage opt-in agyis-upgrade.service + agyis-upgrade.timer systemd user units."""
+    if not shutil.which("systemctl"):
+        return _missing_systemctl_error(json_output, action)
+    target_dir = get_upgrade_systemd_dir(systemd_dir)
+    dispatch = {
+        "install": lambda: _install_upgrade_units(target_dir, json_output),
+        "status": lambda: _status_upgrade_units(target_dir, json_output),
+        "start": lambda: _control_upgrade_timer("start", target_dir, json_output),
+        "stop": lambda: _control_upgrade_timer("stop", target_dir, json_output),
+        "restart": lambda: _control_upgrade_timer("restart", target_dir, json_output),
+        "uninstall": lambda: _uninstall_upgrade_units(target_dir, json_output),
+    }
+    handler = dispatch.get(action)
+    if not handler:
+        sys.stderr.write(
+            theme.badge(
+                "FAIL",
+                f"Unknown service action '{action}'. Choose from: install, status, start, stop, restart, uninstall.",
+                stream=sys.stderr,
+            ) + "\n"
+        )
+        return 2
+    return handler()
+
+
+__all__ = [
+    "SERVICE_NAME",
+    "TIMER_NAME",
+    "generate_upgrade_service",
+    "generate_upgrade_timer",
+    "get_upgrade_systemd_dir",
+    "manage_upgrade_service",
+]

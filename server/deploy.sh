@@ -17,7 +17,7 @@ COMPOSE_FILE="server/docker-compose.yml"
 HUB_PORT="8000"
 
 echo "======================================================================"
-echo " 🛰️ Deploying PSL Telemetry Hub to ${TARGET_HOST}"
+echo " 🛰️ Deploying Agyis Telemetry Hub to ${TARGET_HOST}"
 echo "======================================================================"
 
 # 1. Pre-flight verification of required binaries locally
@@ -55,10 +55,10 @@ if [ ! -f .env ]; then
   echo "Generating fresh production .env configuration..."
   PG_PASSWORD=\$(openssl rand -hex 24)
   cat <<ENV_EOF > .env
-POSTGRES_DB=psl_telemetry
-POSTGRES_USER=psl_admin
+POSTGRES_DB=agyis_telemetry
+POSTGRES_USER=agyis_admin
 POSTGRES_PASSWORD=\${PG_PASSWORD}
-PSL_GITHUB_ORG=${PSL_GITHUB_ORG:-}
+AGYIS_GITHUB_ORG=${AGYIS_GITHUB_ORG:-}
 PORT=${HUB_PORT}
 ENV_EOF
   chmod 600 .env
@@ -68,7 +68,7 @@ fi
 docker compose up -d --build --remove-orphans
 
 # Health probe check on localhost:8000 (CloudPanel reverse-proxy target)
-echo "▶ Waiting for PSL Hub health probe..."
+echo "▶ Waiting for Agyis Hub health probe..."
 MAX_ATTEMPTS=20
 COUNT=0
 HEALTHY=0
@@ -83,7 +83,7 @@ while [ \$COUNT -lt \$MAX_ATTEMPTS ]; do
 done
 
 if [ \$HEALTHY -eq 1 ]; then
-  echo "✔ PSL Telemetry Hub container is running and healthy on 127.0.0.1:${HUB_PORT}!"
+  echo "✔ Agyis Telemetry Hub container is running and healthy on 127.0.0.1:${HUB_PORT}!"
   curl -s "http://127.0.0.1:${HUB_PORT}/api/v1/health" | head -n 1
 else
   echo "✘ Container healthcheck failed after \$MAX_ATTEMPTS attempts." >&2
@@ -94,7 +94,7 @@ REMOTE_SCRIPT
 
 echo ""
 echo "======================================================================"
-echo " ✔ PSL Telemetry Hub deployed successfully to ${TARGET_HOST}"
+echo " ✔ Agyis Telemetry Hub deployed successfully to ${TARGET_HOST}"
 echo "======================================================================"
 echo " CloudPanel NGINX Configuration Checklist:"
 echo " 1. Site: ${TARGET_HOST} (Type: Reverse Proxy)"

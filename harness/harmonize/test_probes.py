@@ -79,7 +79,7 @@ def format_json_with_style(
 
 
 def discover_node_manifests(workspace_path: Path) -> List[Path]:
-    """Discover root `package.json` and depth <= 2 nested manifests safely."""
+    """Discover root `package.json` and depth <= 4 nested manifests safely."""
     ws = Path(workspace_path)
     if not ws.is_dir():
         return []
@@ -96,7 +96,7 @@ def discover_node_manifests(workspace_path: Path) -> List[Path]:
             d for d in dirnames
             if d not in _SKIP_NODE_DIRS and not d.startswith(".")
         )
-        if len(rel_parts) >= 2:
+        if len(rel_parts) >= 4:
             dirnames[:] = []
         if rel_parts and "package.json" in filenames:
             nested.append(Path(dirpath) / "package.json")
@@ -360,7 +360,7 @@ def inspect_nested_node_manifests(
     root_pkg_manager: Optional[str] = None,
     root_deps: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[str], List[Dict[str, Any]], Optional[str]]:
-    """Inspect depth <= 2 nested package.json files for secondary/delegated runners."""
+    """Inspect depth <= 4 nested package.json files for secondary/delegated runners."""
     ws = Path(workspace_path)
     root_pkg = ws / "package.json"
     nested_rel: List[str] = []
@@ -400,7 +400,10 @@ def inspect_nested_node_manifests(
         ):
             delegated_framework = nfrm
 
-        has_tests = "test" in nscripts or any(k.startswith("test:") or k == "e2e" for k in nscripts) or nfrm != "node--test"
+        has_tests = any(
+            k == "e2e" or ((k == "test" or str(k).startswith("test:")) and str(v or "").strip() and "no test specified" not in str(v).lower())
+            for k, v in nscripts.items()
+        ) or nfrm != "node--test"
         if has_tests:
             nested_runners.append({
                 "manifest_type": rel,

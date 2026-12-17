@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>Trajectory HUD, Cleanroom RE &amp; Operations | Agyis Harness 1.2.13</title>
-  <meta name="description" content="Orbital Aegis Trajectory HUD (:40624 playback / :40623 ConnectRPC), Cleanroom Reverse Engineering (PSL-RE-001, 15 agyis re subcommands, 18-key obligation ledger), Remote Ops, Sync, and AFF 100.0/100.">
-  <meta property="og:title" content="Trajectory HUD, Cleanroom RE &amp; Operations | Agyis Harness 1.2.13">
-  <meta property="og:description" content="In-situ Trajectory HUD anatomy, Cleanroom RE toolchain, 18-key obligation ledger schema, and operational runbooks.">
+  <title>Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.0.0</title>
+  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat with live Trajectory HUD (agyis gui), opt-in interactive_cockpit_mcp preview, 16 cleanroom RE commands, 18-key ledger, and 100.0/100 AFF.">
+  <meta property="og:title" content="Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.0.0">
+  <meta property="og:description" content="See every token. Sandbox every binary. Live context inspection, 16 cleanroom RE commands, 18-key ledger, and 100.0/100 architectural fitness.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/hud-re/">
   <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Trajectory HUD &amp; Cleanroom RE | Agyis Harness 1.2.13">
-  <meta name="twitter:description" content="Orbital Aegis Trajectory HUD schematic, 15 agyis re subcommands, 18-key ledger, and AFF 100.0/100.">
+  <meta name="twitter:title" content="Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.0.0">
+  <meta name="twitter:description" content="Live context inspection (agyis gui), 16 cleanroom RE commands, 18-key obligation ledger, and 100.0/100 AFF.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
-  <meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#080e1a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f2f5fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#070c17" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="../favicon.ico" sizes="any">
   <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
@@ -27,447 +27,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css">
-  <style>
-    @layer components {
-      .ops-band {
-        padding-block: clamp(2.5rem, 5vw, 4rem);
-        border-block-end: 1px solid var(--border);
-        background-color: var(--bg);
-        color: var(--ink);
-      }
-
-      .ops-band--tint {
-        background-color: var(--surface);
-      }
-
-      .ops-band p {
-        color: var(--ink-muted);
-      }
-
-      .ops-band h2,
-      .ops-band h3 {
-        color: var(--ink);
-      }
-
-      .tabular-num,
-      .kpi-value,
-      .data-table td,
-      .data-table th {
-        font-variant-numeric: tabular-nums;
-      }
-
-      /* Orbital Aegis HUD Anatomical Schematic (Genuine Recessed Dark Console) */
-      .hud-schematic {
-        color-scheme: only dark;
-        background-color: var(--console-bg);
-        color: var(--console-ink);
-        accent-color: var(--console-accent);
-      }
-
-      .hud-schematic h3 {
-        color: var(--console-ink);
-      }
-
-      .hud-schematic p {
-        color: var(--console-muted);
-      }
-
-      .hud-schematic code {
-        color: var(--console-ink);
-        background-color: var(--console-surface);
-        border: 1px solid var(--console-border);
-        padding: 0.1rem 0.375rem;
-        border-radius: 0.25rem;
-      }
-
-      .hud-titlebar-inset {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem;
-        padding: 0.5rem 1rem;
-        background-color: var(--console-surface);
-        border-block-end: 1px dashed var(--console-border-ui);
-        font-family: var(--font-mono);
-        font-size: 0.8125rem;
-        color: var(--console-muted);
-        flex-wrap: wrap;
-      }
-
-      .hud-bar-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem;
-        padding: 0.75rem 1rem;
-        background-color: var(--console-surface);
-        border-block-end: 1px solid var(--console-border);
-        flex-wrap: wrap;
-      }
-
-      .hud-brand-group {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.625rem;
-        font-size: var(--text-sm);
-        font-weight: 600;
-        color: var(--console-ink);
-        flex-wrap: wrap;
-      }
-
-      .hud-wtc-pill {
-        font-family: var(--font-mono);
-        font-size: 0.8125rem;
-        padding: 0.1875rem 0.625rem;
-        border-radius: 9999px;
-        background-color: rgba(27, 77, 255, 0.18);
-        border: 1px solid rgba(99, 144, 255, 0.38);
-        color: #93b4ff;
-      }
-
-      .hud-body {
-        padding: 1.25rem 1rem;
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 1.125rem;
-        min-inline-size: 0;
-      }
-
-      .hud-controls-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.875rem;
-      }
-
-      .hud-wtc-track-wrap {
-        background-color: var(--console-bg);
-        border: 1px solid var(--console-border);
-        box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
-        border-radius: var(--radius-sm);
-        padding: 0.875rem;
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 0.625rem;
-        min-inline-size: 0;
-      }
-
-      .hud-wtc-meta {
-        display: flex;
-        justify-content: space-between;
-        gap: 0.75rem;
-        flex-wrap: wrap;
-        font-family: var(--font-mono);
-        font-size: 0.8125rem;
-        color: var(--console-muted);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .hud-wtc-rows {
-        display: grid;
-        gap: 0.375rem;
-      }
-
-      .hud-wtc-row {
-        display: flex;
-        block-size: 1.25rem;
-        border-radius: 4px;
-        overflow: hidden;
-        background-color: var(--console-surface);
-        border: 1px solid var(--console-border);
-      }
-
-      .hud-wtc-seg {
-        block-size: 100%;
-        min-inline-size: 2px;
-        transition-property: opacity;
-        transition-duration: 140ms;
-        transition-timing-function: var(--ease-out);
-      }
-
-      .hud-wtc-legend {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem 1.125rem;
-        font-family: var(--font-mono);
-        font-size: 0.8125rem;
-        color: var(--console-muted);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .hud-wtc-legend-item {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.375rem;
-      }
-
-      .hud-swatch {
-        inline-size: 0.625rem;
-        block-size: 0.625rem;
-        border-radius: 2px;
-        display: inline-block;
-      }
-
-      .hud-math-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-        gap: 0.75rem;
-      }
-
-      .hud-math-card {
-        padding: 0.875rem;
-        border-radius: var(--radius-sm);
-        background-color: var(--console-surface);
-        border: 1px solid var(--console-border);
-        display: grid;
-        gap: 0.3rem;
-        min-width: 0;
-      }
-
-      .hud-math-card code {
-        color: var(--console-cyan);
-        font-weight: 600;
-        background-color: transparent;
-        border: 0;
-        padding: 0;
-      }
-
-      .hud-math-card p {
-        font-size: var(--text-sm);
-        color: var(--console-muted);
-      }
-
-      .segmented-group {
-        display: inline-flex;
-        flex-wrap: wrap;
-        border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
-        overflow: hidden;
-        background-color: var(--surface-well);
-        box-shadow: var(--shadow-inset);
-      }
-
-      .segmented-btn {
-        appearance: none;
-        border: 0;
-        border-inline-end: 1px solid var(--border);
-        background: transparent;
-        color: var(--ink-muted);
-        padding: 0.5rem 0.875rem;
-        font-size: var(--text-sm);
-        font-weight: 500;
-        cursor: pointer;
-        min-block-size: 2.75rem;
-        transition-property: background-color, color;
-        transition-duration: 160ms;
-        transition-timing-function: var(--ease-out);
-      }
-
-      .segmented-btn:last-child {
-        border-inline-end: 0;
-      }
-
-      .segmented-btn:hover {
-        color: var(--ink);
-        background-color: var(--surface-elevated);
-      }
-
-      .segmented-btn[aria-checked="true"],
-      .segmented-btn[aria-pressed="true"],
-      .segmented-btn.is-active {
-        background-color: var(--accent-solid);
-        color: var(--accent-solid-ink);
-      }
-
-      .hud-schematic .segmented-group {
-        border-color: var(--console-border);
-        background-color: var(--console-bg);
-      }
-
-      .hud-schematic .segmented-btn {
-        border-inline-end-color: var(--console-border);
-        color: var(--console-muted);
-      }
-
-      .hud-schematic .segmented-btn:hover {
-        color: var(--console-ink);
-        background-color: var(--console-surface);
-      }
-
-      .hud-schematic .segmented-btn[aria-checked="true"],
-      .hud-schematic .segmented-btn[aria-pressed="true"],
-      .hud-schematic .segmented-btn.is-active {
-        background-color: var(--accent-solid);
-        color: var(--accent-solid-ink);
-      }
-
-      .control-field {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        font-size: var(--text-sm);
-        color: var(--ink);
-        min-width: 0;
-      }
-
-      .control-field select,
-      .control-field input[type="search"] {
-        background-color: var(--surface-card);
-        color: var(--ink);
-        border: 1px solid var(--border-strong);
-        border-radius: var(--radius-sm);
-        padding: 0.5rem 0.75rem;
-        font-size: var(--text-sm);
-        min-block-size: 2.75rem;
-        max-inline-size: 100%;
-        box-shadow: var(--shadow-inset);
-      }
-
-      .hud-schematic .control-field {
-        color: var(--console-muted);
-      }
-
-      .hud-schematic .control-field select {
-        color-scheme: only dark;
-        background-color: var(--console-bg);
-        color: var(--console-ink);
-        border-color: var(--console-border-ui);
-        accent-color: var(--console-accent);
-      }
-
-      .re-panel {
-        padding: 1.5rem;
-        border-radius: var(--radius-md);
-        background: linear-gradient(180deg, var(--sheen-top), var(--sheen-bot)), var(--surface-card);
-        border: 1px solid var(--border);
-        box-shadow: var(--shadow-deck);
-        color: var(--ink);
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 0.875rem;
-        min-width: 0;
-        max-inline-size: 100%;
-      }
-
-      .re-panel > * {
-        min-inline-size: 0;
-      }
-
-      .re-panel p {
-        color: var(--ink-muted);
-      }
-
-      .code-panel,
-      .re-cmd-well {
-        color-scheme: only dark;
-        max-inline-size: 100%;
-        min-inline-size: 0;
-        background-color: var(--console-bg);
-        border: 1px solid var(--console-border);
-        box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
-        border-radius: var(--radius-sm);
-        padding: 1rem;
-        overflow-x: auto;
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-        font-family: var(--font-mono);
-        font-size: 0.8125rem;
-        line-height: 1.55;
-        color: var(--console-ink);
-        accent-color: var(--console-accent);
-        scrollbar-color: var(--raw-scrollbar-thumb-dark) var(--console-surface);
-        margin: 0;
-      }
-
-      .code-panel pre,
-      .code-panel code,
-      .re-cmd-well pre,
-      .re-cmd-well code {
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-        background-color: transparent;
-        border: 0;
-        color: inherit;
-        padding: 0;
-      }
-
-      .re-cmd-select-btn {
-        appearance: none;
-        border: 0;
-        background: transparent;
-        padding: 0;
-        color: inherit;
-        font: inherit;
-        text-align: start;
-        cursor: pointer;
-        min-block-size: 2.25rem;
-        display: inline-flex;
-        align-items: center;
-      }
-
-      .data-table tr.is-selected {
-        background-color: var(--accent-soft);
-      }
-
-      .key-chip-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
-        gap: 0.5rem;
-        margin-block: 1rem;
-      }
-
-      .key-selector-btn {
-        appearance: none;
-        text-align: start;
-        padding: 0.625rem 0.875rem;
-        border-radius: var(--radius-sm);
-        border: 1px solid var(--border);
-        background: linear-gradient(180deg, var(--sheen-top), var(--sheen-bot)), var(--surface-card);
-        box-shadow: var(--shadow-card);
-        color: var(--ink-muted);
-        font-family: var(--font-mono);
-        font-size: 0.8125rem;
-        cursor: pointer;
-        min-block-size: 2.75rem;
-        overflow-wrap: anywhere;
-        transition-property: background-color, border-color, color, transform, box-shadow;
-        transition-duration: 140ms;
-        transition-timing-function: var(--ease-out);
-      }
-
-      .key-selector-btn:hover {
-        color: var(--ink);
-        border-color: var(--border-strong);
-        background: var(--surface-elevated);
-        box-shadow: var(--shadow-card-hover);
-        transform: translateY(-1px);
-      }
-
-      .key-selector-btn.is-active {
-        background: var(--accent-solid);
-        border-color: var(--accent-solid);
-        color: var(--accent-solid-ink);
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .segmented-btn,
-        .key-selector-btn,
-        .hud-wtc-seg {
-          transition: none;
-        }
-
-        .key-selector-btn:hover {
-          transform: none;
-        }
-      }
-    }
-  </style>
-  <script type="module" defer src="../app.js"></script>
-  <script type="module" defer src="./hud-re.js"></script>
+  <link rel="stylesheet" href="../styles.css?v=2.0.0">
+  <script type="module" src="../app.js?v=2.0.0"></script>
+  <script type="module" src="./hud-re.js?v=2.0.0"></script>
 </head>
-<body id="top" data-route="hud-re" data-data-root="../data/">
+<body id="top" data-route="hud-re" data-data-root="../data">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
@@ -475,15 +39,18 @@
     <nav id="site-nav" class="container nav-inner" aria-label="Primary">
       <a href="../" class="brand-link">
         <img src="../assets/logo.svg" alt="" width="30" height="30">
-        <span class="brand-name">Agyis Harness</span>
+        <span class="brand-name">Agyis</span>
       </a>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
       <ul id="site-nav-links" class="nav-links">
-        <li><a href="../" class="nav-link">Platform</a></li>
-        <li><a href="../telemetry/" class="nav-link">Telemetry</a></li>
-        <li><a href="../cognitive/" class="nav-link">Cognitive</a></li>
-        <li><a href="../hud-re/" class="nav-link is-active" aria-current="page">HUD &amp; RE</a></li>
+        <li><a href="../" class="nav-link">Home</a></li>
+        <li><a href="../telemetry/" class="nav-link">Proof</a></li>
+        <li><a href="../cognitive/" class="nav-link">Pilot's Seat</a></li>
+        <li><a href="./" class="nav-link is-active" aria-current="page">HUD &amp; RE</a></li>
+        <li><a href="../blog/" class="nav-link">Field Notes</a></li>
         <li><a href="../brand/" class="nav-link">Brand</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
       </ul>
       <div class="nav-actions">
         <button type="button" class="theme-toggle" id="theme-toggle">
@@ -496,307 +63,464 @@
             <span class="sr-only">Switch to dark theme</span>
           </span>
         </button>
-        <a class="nav-cta" href="../#install">Install</a>
       </div>
     </nav>
   </header>
 
   <main>
-    <section class="page-hero" aria-labelledby="main-content">
-      <div class="container">
-        <h1 id="main-content" tabindex="-1">Trajectory HUD, cleanroom RE, and operations</h1>
-        <p>Live Electron trajectory inspection (:40623 ConnectRPC and :40624 playback), quarantined cleanroom reverse engineering (PSL-RE-001 with 15 <code>agyis re</code> subcommands and an 18-key obligation ledger), and zero-defect architectural fitness operations.</p>
+    <section class="subpage-banner subpage-banner--dual depth-stage depth-stage--banner" aria-labelledby="main-content">
+      <picture class="depth-layer depth-layer--scene polarity-dark">
+        <source srcset="../assets/art/art-trajectory-optics.webp" type="image/webp">
+        <img src="../assets/art/art-trajectory-optics.jpg" alt="Dark optical bench framing three proportional glass context bars in cobalt, cyan, emerald, and amber" width="1344" height="756" fetchpriority="high">
+      </picture>
+      <img class="depth-layer depth-layer--scene polarity-light" src="../assets/art/art-trajectory-optics-light.webp" alt="Sunlit porcelain optical bench framing three proportional glass context bars in sapphire, teal, emerald, and amber" width="1344" height="756">
+      <img class="depth-layer depth-layer--mid polarity-dark" src="../assets/art/art-trajectory-mid.svg" alt="" aria-hidden="true" width="3840" height="2160">
+      <img class="depth-layer depth-layer--mid polarity-light" src="../assets/art/art-trajectory-mid-light.svg" alt="" aria-hidden="true" width="3840" height="2160">
+      <img class="depth-layer depth-layer--beam" src="../assets/art/art-trajectory-beam.svg" alt="" aria-hidden="true" width="1000" height="2160">
+      <div class="depth-scrim" aria-hidden="true"></div>
+      <div class="subpage-banner-inner container depth-content">
+        <h1 id="main-content" tabindex="-1">See every token. Sandbox every binary.</h1>
+        <p>Live context inspection, quarantined cleanroom reverse engineering, and instant fitness checks.</p>
       </div>
     </section>
+
+    <div class="container">
+      <div class="metric-hairline" aria-label="HUD, cleanroom, and fitness summary">
+        <div class="metric-cell">
+          <span class="metric-figure tabular-num">3-row</span>
+          <span class="metric-label">Context map</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-figure tabular-num">16</span>
+          <span class="metric-label">RE commands</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-figure tabular-num">18</span>
+          <span class="metric-label">Ledger keys</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-figure tabular-num" id="hud-kpi-aff" data-metric="aff_score">100.0/100</span>
+          <span class="metric-label">AFF score</span>
+        </div>
+      </div>
+    </div>
 
     <nav class="subnav" aria-label="HUD, RE, and operations sections">
       <div class="container subnav-inner">
         <ul class="subnav-links">
           <li><a href="#trajectory-hud">Trajectory HUD</a></li>
+          <li><a href="#mcp-hud-preview">MCP preview</a></li>
           <li><a href="#cleanroom-re">Cleanroom RE</a></li>
-          <li><a href="#obligation-ledger">18-key ledger</a></li>
-          <li><a href="#operations">Operations &amp; AFF</a></li>
+          <li><a href="#obligation-ledger">Ledger</a></li>
+          <li><a href="#operations">Operations</a></li>
         </ul>
       </div>
     </nav>
 
-    <section id="trajectory-hud" class="page-section page-section--tint ops-band ops-band--tint" aria-labelledby="hud-heading">
+    <section id="trajectory-hud" class="ops-band ops-band--tint" aria-labelledby="hud-heading">
       <div class="container">
-        <h2 id="hud-heading">Orbital Aegis Trajectory HUD anatomy (PSL-INV-007)</h2>
-        <p>Built from externalized browser assets under <code>harness/gui/assets/</code> (<code>playback_shell.html</code>, <code>hud_styles.css</code>, <code>hud_context_bar.js</code>, <code>hud_header.js</code>). Live overlays query ConnectRPC (port <code>40623</code>) directly while headless offline playback runs on <code>http://127.0.0.1:40624/</code> with a bounded 32-entry / 64 MB LRU cache.</p>
-
-        <div class="methodology-note">
-          <strong>Illustrative architectural schematic (PSL-INV-007):</strong> The interactive panel below models the HUD layout and proportional <code>xtc</code> / <code>ytc</code> / <code>ztc</code> / <code>Atc</code> math for documentation. Production HUD sessions never bake static snapshots and always query live RPC or local playback state.
+        <div class="section-header">
+          <h2 id="hud-heading">Inspect live context pressure</h2>
+          <p>View a real sanitized <code>agyis gui</code> capture or switch to the interactive context packer.</p>
         </div>
 
-        <div class="hud-schematic" aria-label="Illustrative Orbital Aegis Trajectory HUD schematic">
-          <div class="hud-titlebar-inset">
-            <span>Titlebar safe inset guard: <code>top: var(--pane-titlebar-height, 40px)</code> (38-40px macOS/Linux chrome clearance)</span>
-            <span>Stale DOM purge: <code>#agyis-trajectory-hud</code> &amp; <code>#agyis-trajectory-hud-styles</code> via <code>element.remove()</code></span>
+        <div class="control-bar">
+          <div id="hud-view-controls" class="segmented" role="tablist" aria-label="Trajectory HUD display mode">
+            <span class="segmented-indicator" aria-hidden="true"></span>
+            <button type="button" class="segmented-opt is-active" role="tab" id="hud-tab-capture" aria-selected="true" aria-controls="hud-panel-capture">Real UI Capture</button>
+            <button type="button" class="segmented-opt" role="tab" id="hud-tab-inspector" aria-selected="false" aria-controls="hud-panel-inspector" tabindex="-1">Interactive Inspector</button>
+          </div>
+        </div>
+
+        <div id="hud-view-stack" class="crossfade-stack">
+          <div class="crossfade-pane is-active" data-pane-active="true" role="tabpanel" id="hud-panel-capture" aria-labelledby="hud-tab-capture">
+            <div class="hud-capture-frame">
+              <button
+                type="button"
+                class="hud-capture-btn"
+                id="hud-capture-overview-btn"
+                data-lightbox-src="../assets/art/hud-real-overview.webp"
+                data-lightbox-alt="Trajectory Debug View full overview showing live context window pressure, multi-row proportional allocation bars, step table, and Step Inspector"
+                aria-label="Zoom Trajectory Debug View overview capture"
+              >
+                <img
+                  class="hud-capture-img"
+                  src="../assets/art/hud-real-overview.webp"
+                  alt="Trajectory Debug View full overview showing live context window pressure, multi-row proportional allocation bars, step table, and Step Inspector"
+                  width="1920"
+                  height="1086"
+                  loading="lazy"
+                >
+              </button>
+            </div>
+            <div class="hud-bars-strip">
+              <button
+                type="button"
+                class="hud-capture-btn"
+                id="hud-capture-bars-btn"
+                data-lightbox-src="../assets/art/hud-real-bars.webp"
+                data-lightbox-alt="Proportional 3-row token allocation bars (0k / 128k / 256k), Active Context, Cache, and tok/m chips, and 8-color legend"
+                aria-label="Zoom 3-row proportional context bars capture"
+              >
+                <img
+                  class="hud-capture-img"
+                  src="../assets/art/hud-real-bars.webp"
+                  alt="Proportional 3-row token allocation bars (0k / 128k / 256k), Active Context, Cache, and tok/m chips, and 8-color legend"
+                  width="1296"
+                  height="304"
+                  loading="lazy"
+                >
+              </button>
+            </div>
+            <p class="mono-status section-block-gap">Rendered directly from <code>agyis gui</code>. Click either capture to zoom.</p>
           </div>
 
-          <div class="hud-bar-header">
-            <div class="hud-brand-group">
-              <img src="../assets/logo.svg" alt="" width="20" height="20">
-              <span>Agyis Trajectory Playback</span>
-              <span class="hud-wtc-pill">HTTP :40624</span>
-              <span class="hud-wtc-pill">2.35.2 RPC parity</span>
-              <span class="hud-wtc-pill" id="hud-wtc-workspace-pill">Wtc: agyis-harness (512k)</span>
-            </div>
-            <label class="control-field" for="hud-route-select">
-              <span>SPA route / split focus</span>
-              <select id="hud-route-select">
-                <option value="root">/c/9bbbcf1e (Root coordinator)</option>
-                <option value="child">/c/ffa96935 (Split pane: self [AGYIS-ROLE: builder] child)</option>
-                <option value="auditor">/c/4285221e (Split pane: self [AGYIS-ROLE: auditor] verifier)</option>
-              </select>
-            </label>
-          </div>
+          <div class="crossfade-pane" data-pane-active="false" role="tabpanel" id="hud-panel-inspector" aria-labelledby="hud-tab-inspector" aria-hidden="true" inert>
+            <div class="hud-schematic" aria-label="Interactive Trajectory HUD context packing workbench">
+              <div class="hud-bar-header">
+                <div class="hud-brand-group">
+                  <img src="../assets/logo.svg" alt="" width="20" height="20">
+                  <span>Trajectory HUD</span>
+                  <span class="hud-meta-readout" id="hud-ctx-workspace-meta">Local :40624 &middot; agyis-harness &middot; 512k</span>
+                </div>
+                <label class="control-field" for="hud-route-select">
+                  <span>Route</span>
+                  <select id="hud-route-select">
+                    <option value="root">/c/9bbbcf1e (Coordinator)</option>
+                    <option value="child">/c/ffa96935 (Builder)</option>
+                    <option value="auditor">/c/4285221e (Auditor)</option>
+                  </select>
+                </label>
+              </div>
 
-          <div class="hud-body">
-            <div class="hud-controls-row">
-              <div>
-                <strong style="font-size: var(--text-sm);">Option B disjoint checkpoint switcher</strong>
-                <p id="hud-route-status" style="font-size: var(--text-sm); margin-block-start: 0.2rem;">Active route: /c/9bbbcf1e (Root session, 2 child subagents attached)</p>
-              </div>
-              <div id="hud-checkpoint-controls" class="segmented-group" role="radiogroup" aria-label="Disjoint checkpoint scope">
-                <button type="button" class="segmented-btn is-active" role="radio" aria-checked="true" data-cp="cp1">Checkpoint 1 (Pre-compaction)</button>
-                <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-cp="cp2">Checkpoint 2 (Post-compaction)</button>
-                <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-cp="all">Combined view</button>
+              <div class="hud-body">
+                <div class="hud-controls-row">
+                  <p id="hud-route-status" class="hud-status-line">Active: /c/9bbbcf1e &middot; Coordinator &middot; 2 panes</p>
+                  <div id="hud-checkpoint-controls" class="segmented segmented--dark" role="radiogroup" aria-label="Checkpoint scope">
+                    <span class="segmented-indicator" aria-hidden="true"></span>
+                    <button type="button" class="segmented-opt is-active" role="radio" aria-checked="true" data-cp="cp1">Checkpoint 1</button>
+                    <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-cp="cp2">Checkpoint 2</button>
+                    <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-cp="all">Combined view</button>
+                  </div>
+                </div>
+
+                <div class="hud-ctx-track-wrap">
+                  <div class="hud-ctx-meta">
+                    <span id="hud-ctx-capacity">512,000 window &middot; 342,400 used (66.9%) &middot; 14.2k tok/min</span>
+                    <span class="hud-brand-group">
+                      <span id="hud-ctx-packing">3 rows &middot; 3.4% overhead</span>
+                      <button type="button" class="info-popover-btn" popovertarget="hud-packing-info" aria-label="About proportional packing and 2 px width floor">?</button>
+                    </span>
+                  </div>
+                  <div id="hud-ctx-rows" class="hud-ctx-rows" aria-label="Proportional context allocation bars"></div>
+                  <div id="hud-ctx-legend" class="hud-ctx-legend"></div>
+                </div>
               </div>
             </div>
 
-            <div class="hud-wtc-track-wrap">
-              <div class="hud-wtc-meta">
-                <span id="hud-wtc-capacity">Window: 512,000 tokens | Used: 342,400 (66.9%)</span>
-                <span id="hud-wtc-packing">Atc layout: 2 rows | ztc inflation: 4.1% (&lt;= 10% gate)</span>
-              </div>
-              <div id="hud-wtc-rows" class="hud-wtc-rows" aria-live="polite"></div>
-              <div id="hud-wtc-legend" class="hud-wtc-legend"></div>
-            </div>
-
-            <div class="hud-math-grid">
-              <div class="hud-math-card">
-                <code>xtc(segment, pxPerToken, 2px)</code>
-                <p>Sub-pixel clamping enforcing a minimum 2px clickable width for every non-zero token segment.</p>
-              </div>
-              <div class="hud-math-card">
-                <code>ytc(segments, capacity, width, rows)</code>
-                <p>Evaluates visual pixel budget and clamping inflation across candidate row counts.</p>
-              </div>
-              <div class="hud-math-card">
-                <code>ztc(segments, ..., maxRows=8)</code>
-                <p>Two-gate optimizer terminating when inflation &lt;= 10% or marginal row gain &lt; 2% width.</p>
-              </div>
-              <div class="hud-math-card">
-                <code>Atc(segments, capacity, width)</code>
-                <p>Multi-row continuous slice packer scaling overflow cleanly across proportional tracks.</p>
-              </div>
-            </div>
+            <p class="mono-status section-block-gap">Simulated layout. Live sessions stream directly from <code>agyis gui</code>.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="cleanroom-re" class="page-section ops-band" aria-labelledby="re-heading">
+    <section id="mcp-hud-preview" class="ops-band" aria-labelledby="mcp-hud-heading">
       <div class="container">
-        <div class="split-grid" style="align-items: center;">
-          <div>
-            <h2 id="re-heading">Cleanroom reverse engineering (PSL-RE-001 &amp; rea@6.9.0)</h2>
-            <p>Enforces a hard physical quarantine between binary inspection inside <code>.dirtyroom/</code> and verified cleanroom specifications under <code>docs/specs/**</code>. Integrates <code>rea@6.9.0</code> (255 MCP tools), headless Ghidra pre-analysis, direct-mount read-only acceleration (<code>-noanalysis -readOnly</code>), a persistent bridge supervisor daemon, and a sub-5ms SQLite decompiler query cache.</p>
-            <div class="kpi-strip" style="margin-block-start: 1.25rem;">
-              <div class="kpi-card" data-tilt>
-                <span class="kpi-value">15</span>
-                <span class="kpi-label"><code>agyis re</code> subcommands</span>
+        <div class="split-grid reveal-up">
+          <div class="stack-md">
+            <h2 id="mcp-hud-heading">Stable HUD today, sidebar MCP on opt-in</h2>
+            <ul class="hairline-list">
+              <li>
+                <span class="hairline-title"><code>agyis gui</code></span>
+                <span class="hairline-desc">Stable GA, always on. Local zero-PII trajectory playback.</span>
+              </li>
+              <li>
+                <span class="hairline-title"><code>interactive_cockpit_mcp</code></span>
+                <span class="hairline-desc">v2.1 opt-in preview. Embedded sidebar HUD over stdio MCP.</span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="terminal-block">
+            <div class="terminal-bar">
+              <span class="terminal-title">Launch or opt in</span>
+              <button
+                type="button"
+                class="copy-btn copy-btn-morph"
+                data-copy="agyis gui&#10;agyis flags enable interactive_cockpit_mcp"
+                aria-label="Copy HUD launch and preview commands"
+              >
+                <span class="copy-icon-wrap" aria-hidden="true">
+                  <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+                <span data-copy-status>Copy</span>
+              </button>
+            </div>
+            <pre class="terminal-code"><code>agyis gui
+agyis flags enable interactive_cockpit_mcp</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="cleanroom-re" class="ops-band ops-band--tint backdrop-band backdrop-band--dual" aria-labelledby="re-heading">
+      <img class="backdrop-band-img" src="../assets/art/cleanroom-vault-bg.webp" alt="" aria-hidden="true" width="1344" height="756" loading="lazy">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="re-heading">Quarantine every untrusted binary</h2>
+          <p>Isolate raw binaries from git while keeping indexed decompilation under 5 ms.</p>
+        </div>
+
+        <div class="quarantine-flow reveal-up" aria-label="Cleanroom quarantine boundary">
+          <div class="quarantine-box quarantine-box--locked">
+            <strong><code>.dirtyroom/</code></strong>
+            <span>Locked sandbox outside git</span>
+          </div>
+          <span class="quarantine-arrow" aria-hidden="true">&rarr;</span>
+          <div class="quarantine-bridge">
+            <strong>&lt;5 ms</strong>
+            <span>SQLite Ghidra cache</span>
+          </div>
+          <span class="quarantine-arrow" aria-hidden="true">&rarr;</span>
+          <div class="quarantine-box quarantine-box--clean">
+            <strong><code>docs/specs/</code></strong>
+            <span>Cleanroom output only</span>
+          </div>
+        </div>
+
+        <article class="immortal-banner section-block-gap reveal-up" aria-labelledby="immortal-heading">
+          <div class="flex-row-between">
+            <h3 id="immortal-heading">Flagship cleanroom proof: Project Immortal</h3>
+            <a class="immortal-link" href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer">project-immortal/immortal<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          </div>
+          <p>Quarantined a 66.9 MB 64-bit Unreal Engine 3 binary (~357k Ghidra functions, 817k strings, 848 RTTI classes) and reconstructed an acyclic 5-crate Rust DAG (<code>immortal-core</code>, <code>immortal-entities</code>, <code>immortal-extract</code>, <code>immortal-net</code>, <code>immortal-server</code>; 181 commits) replicating input, 12 device channels, combat/damage, shield, mount, and ultimate flows. <a href="../blog/project-immortal-cleanroom-re/" class="text-link">Read the full Project Immortal case study</a></p>
+          <div class="immortal-stats" aria-label="Project Immortal verified telemetry and cleanroom outputs">
+            <div class="metric-cell">
+              <span class="metric-figure tabular-num">355</span>
+              <span class="metric-label">Agyis sessions</span>
+              <span class="metric-sub">91,481 steps &middot; 55,513 tool calls &middot; 3.22% error rate</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-figure tabular-num">2.74B</span>
+              <span class="metric-label">Tokens across 171 metered runs</span>
+              <span class="metric-sub">91.50% cache hit &middot; 596 subagents &middot; 93 swarms</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-figure tabular-num">14,122 / 14,131</span>
+              <span class="metric-label">Decoded oracle packets</span>
+              <span class="metric-sub">0 leftover bytes &middot; 106 actor channels &middot; 413 world-space SAT convex hulls across 6 UPKs</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-figure tabular-num">249</span>
+              <span class="metric-label">Rust tests on HEAD</span>
+              <span class="metric-sub">clippy -D warnings clean &middot; 1,986 rea MCP &middot; 1,094 cargo test runs</span>
+            </div>
+          </div>
+          <div class="immortal-sla-grid" aria-label="3-tier Ghidra cache latency SLA">
+            <div class="immortal-sla-tier">
+              <strong>Tier 1 &middot; &lt;5 ms</strong>
+              <span>Local SQLite and disk cache</span>
+            </div>
+            <div class="immortal-sla-tier">
+              <strong>Tier 2 &middot; &lt;0.8 s</strong>
+              <span>Persistent <code>rea</code> daemon</span>
+            </div>
+            <div class="immortal-sla-tier">
+              <strong>Tier 3 &middot; &lt;6 s</strong>
+              <span>Cold direct-mount via <code>agyis re patch-rea --apply</code> (<code>-noanalysis -readOnly</code>, replacing &gt;1.5 GB <code>.rep/</code> clones and 8-15 s stalls)</span>
+            </div>
+          </div>
+        </article>
+
+        <div class="re-palette section-block-gap reveal-up" aria-label="Searchable agyis re command palette">
+          <div class="re-palette-bar">
+            <label for="re-search-input" class="sr-only">Search agyis re commands</label>
+            <input type="search" id="re-search-input" placeholder="Search 16 commands (scan, decompile, xrefs)">
+            <div id="re-category-group" class="segmented segmented--compact" role="group" aria-label="Filter agyis re commands">
+              <span class="segmented-indicator" aria-hidden="true"></span>
+              <button type="button" class="segmented-opt is-active" data-re-cat="all" aria-pressed="true">All</button>
+              <button type="button" class="segmented-opt" data-re-cat="workspace" aria-pressed="false">Workspace</button>
+              <button type="button" class="segmented-opt" data-re-cat="query" aria-pressed="false">Query</button>
+              <button type="button" class="segmented-opt" data-re-cat="decompile" aria-pressed="false">Decompile</button>
+              <button type="button" class="segmented-opt" data-re-cat="maintenance" aria-pressed="false">Hygiene</button>
+            </div>
+          </div>
+          <div id="re-palette-list" class="re-palette-list" role="group" aria-label="Matching agyis re commands"></div>
+          <article id="re-selected-card" class="re-palette-detail" aria-live="polite"></article>
+        </div>
+
+        <details class="drawer-details section-block-gap">
+          <summary>Browse all 16 agyis re commands</summary>
+          <div class="drawer-body">
+            <div tabindex="0" role="region" aria-labelledby="re-table-caption" class="table-wrapper">
+              <table class="data-table">
+                <caption id="re-table-caption" class="sr-only">All 16 agyis re cleanroom reverse engineering commands</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Subcommand</th>
+                    <th scope="col">Category</th>
+                    <th scope="col">Key flags</th>
+                    <th scope="col">Purpose</th>
+                  </tr>
+                </thead>
+                <tbody id="re-commands-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="obligation-ledger" class="ops-band" aria-labelledby="ledger-heading">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="ledger-heading">Verified cleanroom obligation ledger</h2>
+          <p>Every reconstructed behavior binds to cryptographic evidence and strict REA 6.9.0 schema validation before certification passes.</p>
+          <div class="flex-row-between">
+            <a href="https://github.com/kuasha420/agyis-harness/blob/develop/docs/official-specs/rea-antigravity-architecture.md" class="text-link" target="_blank" rel="noopener noreferrer">Read schema spec</a>
+            <a class="immortal-link" href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer">Project Immortal ledger<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          </div>
+        </div>
+
+        <div class="immortal-stats section-block-gap reveal-up" aria-label="Project Immortal obligation ledger summary">
+          <div class="metric-cell">
+            <span class="metric-figure tabular-num">31</span>
+            <span class="metric-label">Typed obligations</span>
+            <span class="metric-sub">20 satisfied &middot; 2 partial &middot; 2 in progress &middot; 0 open &middot; 6 planned &middot; 1 archived</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-figure tabular-num">18</span>
+            <span class="metric-label">REA 6.9.0 schema keys</span>
+            <span class="metric-sub">Strict validation across every reviewed obligation</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-figure tabular-num">22</span>
+            <span class="metric-label">Immutable SHA-256 evidence records</span>
+            <span class="metric-sub">EV-BIN &middot; EV-NET &middot; EV-LOG &middot; EV-UPK &middot; EV-PCAP &middot; EV-ORACLE</span>
+          </div>
+        </div>
+
+        <details class="drawer-details section-block-gap" id="ledger-details">
+          <summary>Inspect 18-key obligation ledger schema</summary>
+          <div class="drawer-body stack-md">
+            <div id="ledger-group-controls" class="segmented segmented--compact" role="group" aria-label="Filter obligation schema keys">
+              <span class="segmented-indicator" aria-hidden="true"></span>
+              <button type="button" class="segmented-opt is-active" data-ledger-cat="all" aria-pressed="true">All 18</button>
+              <button type="button" class="segmented-opt" data-ledger-cat="identity" aria-pressed="false">Identity (5)</button>
+              <button type="button" class="segmented-opt" data-ledger-cat="authority" aria-pressed="false">Authority (7)</button>
+              <button type="button" class="segmented-opt" data-ledger-cat="gaps" aria-pressed="false">Gaps (4)</button>
+              <button type="button" class="segmented-opt" data-ledger-cat="proof" aria-pressed="false">Proof (2)</button>
+            </div>
+            <div id="ledger-key-buttons" class="key-chip-grid" aria-label="18 reviewed obligation keys"></div>
+            <article id="ledger-key-detail" class="re-panel" aria-live="polite"></article>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="operations" class="ops-band ops-band--tint" aria-labelledby="ops-heading">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="ops-heading">Architectural fitness on every run</h2>
+          <p>Enforce module boundaries, cycle checks, and safe rollbacks locally.</p>
+        </div>
+
+        <div class="split-grid reveal-up">
+          <div class="stack-md">
+            <div class="aff-gauge" id="aff-gauge" role="img" aria-label="Architectural fitness score 100.0 out of 100, PASS">
+              <svg class="aff-gauge-svg" viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+                <circle class="aff-gauge-track" cx="60" cy="60" r="50"></circle>
+                <circle class="aff-gauge-arc" id="aff-gauge-arc" cx="60" cy="60" r="50" style="--gauge-circ: 314.16"></circle>
+              </svg>
+              <div class="aff-gauge-center">
+                <span class="aff-gauge-score" id="aff-score" data-metric="aff_score">100.0/100</span>
+                <span class="aff-gauge-sub" id="aff-status">PASS</span>
               </div>
-              <div class="kpi-card" data-tilt>
-                <span class="kpi-value">&lt;5ms</span>
-                <span class="kpi-label">SQLite decompiler cache</span>
-              </div>
-              <div class="kpi-card" data-tilt>
-                <span class="kpi-value">255</span>
-                <span class="kpi-label"><code>rea@6.9.0</code> MCP tools</span>
-              </div>
+            </div>
+            <p class="mono-status" id="aff-summary"><span id="aff-files" data-metric="aff_files">263</span> files &middot; <span id="aff-assets">20</span> assets &middot; <span id="aff-defects">0</span> defects &middot; &lt;0.25s</p>
+
+            <div class="drawer-stack" role="group" aria-label="Architectural fitness guarantees">
+              <details class="drawer-details">
+                <summary>Separate core from experiments</summary>
+                <div class="drawer-body">Distributable harness modules never import from research pipelines, local scratchpads, or workspace drivers.</div>
+              </details>
+              <details class="drawer-details">
+                <summary>Prevent circular dependencies</summary>
+                <div class="drawer-body">Every internal import forms a strict acyclic graph checked automatically on every fitness audit.</div>
+              </details>
+              <details class="drawer-details">
+                <summary>Externalize browser and SQL assets</summary>
+                <div class="drawer-body">HTML, CSS, JavaScript, and SQL stay in dedicated resource files instead of inline string monoliths.</div>
+              </details>
+              <details class="drawer-details">
+                <summary>Bound memory and function size</summary>
+                <div class="drawer-body">Runtime caches cap entries, bytes, or lifetimes, and functions clear strict complexity ceilings with zero debt.</div>
+              </details>
             </div>
           </div>
 
-          <figure class="art-card art-card--4x3" data-tilt>
-            <picture>
-              <source srcset="../assets/art/art-telemetry-optics.webp" type="image/webp">
-              <img src="../assets/art/art-telemetry-optics.png" alt="Dual-chamber 3D studio cleanroom optical quarantine lens separating smoked-glass binary pulses on the left across a cyan laser membrane into emerald and cobalt crystalline specifications on the right" width="1200" height="900">
-            </picture>
-            <figcaption>Dirtyroom Quarantine Membrane (<code>.dirtyroom/</code>) separated by a deterministic verification plane from cleanroom specifications (<code>docs/specs/**</code>).</figcaption>
-          </figure>
-        </div>
-
-        <h3 style="margin-block-start: 2.25rem;">Interactive <code>agyis re</code> command palette (all 15 subcommands from <code>harness/commands/re.py</code>)</h3>
-
-        <div class="control-bar" style="margin-block: 1rem;">
-          <label class="control-field" for="re-search-input">
-            <span>Search</span>
-            <input type="search" id="re-search-input" placeholder="Command or flag (e.g. decompile, xrefs, cache)">
-          </label>
-          <div id="re-category-group" class="segmented-group" role="group" aria-label="Filter agyis re subcommands">
-            <button type="button" class="segmented-btn is-active" data-re-cat="all" aria-pressed="true">All (15)</button>
-            <button type="button" class="segmented-btn" data-re-cat="workspace" aria-pressed="false">Workspace &amp; Ghidra (4)</button>
-            <button type="button" class="segmented-btn" data-re-cat="query" aria-pressed="false">Static &amp; symbol query (4)</button>
-            <button type="button" class="segmented-btn" data-re-cat="decompile" aria-pressed="false">Decompile &amp; cache (4)</button>
-            <button type="button" class="segmented-btn" data-re-cat="maintenance" aria-pressed="false">PCAP &amp; hygiene (3)</button>
+          <div class="stack-md">
+            <div class="mini-cli" id="ops-mini-cli">
+              <div class="mini-cli-head">
+                <div class="segmented segmented--compact" role="tablist" aria-label="Operational CLI domains">
+                  <span class="segmented-indicator" aria-hidden="true"></span>
+                  <button type="button" class="segmented-opt" role="tab" id="cli-tab-flags" aria-selected="true" aria-controls="cli-panel-flags">Flags</button>
+                  <button type="button" class="segmented-opt" role="tab" id="cli-tab-upgrade" aria-selected="false" aria-controls="cli-panel-upgrade" tabindex="-1">Upgrade</button>
+                  <button type="button" class="segmented-opt" role="tab" id="cli-tab-audit" aria-selected="false" aria-controls="cli-panel-audit" tabindex="-1">Audit</button>
+                  <button type="button" class="segmented-opt" role="tab" id="cli-tab-remote" aria-selected="false" aria-controls="cli-panel-remote" tabindex="-1">Remote</button>
+                </div>
+                <button
+                  type="button"
+                  class="copy-btn copy-btn-morph"
+                  id="ops-mini-cli-copy"
+                  data-copy="agyis flags status&#10;agyis flags enable interactive_cockpit_mcp&#10;agyis flags disable watchtower_v2"
+                  aria-label="Copy active CLI snippet"
+                >
+                  <span class="copy-icon-wrap" aria-hidden="true">
+                    <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <svg class="icon-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                  </span>
+                  <span data-copy-status>Copy</span>
+                </button>
+              </div>
+              <div class="mini-cli-body crossfade-stack" id="ops-mini-cli-body">
+                <div class="crossfade-pane is-active" role="tabpanel" id="cli-panel-flags" aria-labelledby="cli-tab-flags" tabindex="0">
+                  <pre class="terminal-code"><code>agyis flags status
+agyis flags enable interactive_cockpit_mcp
+agyis flags disable watchtower_v2</code></pre>
+                </div>
+                <div class="crossfade-pane" role="tabpanel" id="cli-panel-upgrade" aria-labelledby="cli-tab-upgrade" aria-hidden="true" inert>
+                  <pre class="terminal-code"><code>agyis upgrade --check
+agyis upgrade
+agyis upgrade --rollback</code></pre>
+                </div>
+                <div class="crossfade-pane" role="tabpanel" id="cli-panel-audit" aria-labelledby="cli-tab-audit" aria-hidden="true" inert>
+                  <pre class="terminal-code"><code>agyis audit aff --strict-no-baseline --tests
+agyis checkpoint status
+agyis clean --caches</code></pre>
+                </div>
+                <div class="crossfade-pane" role="tabpanel" id="cli-panel-remote" aria-labelledby="cli-tab-remote" aria-hidden="true" inert>
+                  <pre class="terminal-code"><code>agyis remote triage &lt;host&gt;
+agyis remote exec &lt;host&gt; "&lt;cmd&gt;"
+agyis sync --service install</code></pre>
+                </div>
+              </div>
+            </div>
+            <p><a href="https://github.com/kuasha420/agyis-harness/blob/develop/docs/official-specs/cli-palette.md" class="text-link" target="_blank" rel="noopener noreferrer">Full CLI palette</a></p>
           </div>
-        </div>
-
-        <article id="re-selected-card" class="re-panel" style="margin-block-end: 1.25rem;" aria-live="polite"></article>
-
-        <div class="table-card-container">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Subcommand</th>
-                <th scope="col">Category</th>
-                <th scope="col">Key flags</th>
-                <th scope="col">Purpose</th>
-              </tr>
-            </thead>
-            <tbody id="re-commands-tbody"></tbody>
-          </table>
         </div>
       </div>
     </section>
 
-    <section id="obligation-ledger" class="page-section page-section--tint ops-band ops-band--tint" aria-labelledby="ledger-heading">
-      <div class="container">
-        <h2 id="ledger-heading">Typed cleanroom obligation ledger (18 strictObject keys)</h2>
-        <p>Verified verbatim against <code>_REVIEWED_OBLIGATION_KEYS</code> in <code>harness/cleanroom/obligation.py</code>. Validated by <code>agyis verify</code> and <code>agyis verify --spec</code>. Top-level ledgers require exactly <code>evidence_bundle</code> (7 arrays: <code>artifacts</code>, <code>captures</code>, <code>environments</code>, <code>providers</code>, <code>records</code>, <code>scenarios</code>, <code>unknowns</code>), <code>reviewed_obligations</code>, and <code>manifest</code> (<code>bindings</code>, <code>contradictions</code>), with zero top-level <code>$schema</code> key permitted.</p>
-
-        <div class="control-bar" style="margin-block: 1rem;">
-          <div id="ledger-group-controls" class="segmented-group" role="group" aria-label="Filter obligation schema keys">
-            <button type="button" class="segmented-btn is-active" data-ledger-cat="all" aria-pressed="true">All 18 keys</button>
-            <button type="button" class="segmented-btn" data-ledger-cat="identity" aria-pressed="false">Identity &amp; scope (5)</button>
-            <button type="button" class="segmented-btn" data-ledger-cat="authority" aria-pressed="false">Target &amp; authority (7)</button>
-            <button type="button" class="segmented-btn" data-ledger-cat="gaps" aria-pressed="false">Dependencies &amp; gaps (4)</button>
-            <button type="button" class="segmented-btn" data-ledger-cat="proof" aria-pressed="false">Disposition &amp; proof (2)</button>
-          </div>
-        </div>
-
-        <div id="ledger-key-buttons" class="key-chip-grid" aria-label="18 reviewed obligation keys"></div>
-        <article id="ledger-key-detail" class="re-panel" aria-live="polite"></article>
-      </div>
-    </section>
-
-    <section id="operations" class="page-section ops-band" aria-labelledby="ops-heading">
-      <div class="container">
-        <h2 id="ops-heading">Operations, remote triage, sync, and architectural fitness</h2>
-        <p>Continuous structural verification paired with zero-footprint SSH operations, opt-in delta synchronization, and deterministic workspace lifecycle hygiene.</p>
-
-        <div class="kpi-strip" style="margin-block: 1.25rem;" aria-label="Live Architectural Fitness Function metrics">
-          <div class="kpi-card" data-tilt>
-            <span class="kpi-value" id="aff-score">100.0/100</span>
-            <span class="kpi-label" id="aff-status">AFF status: PASS</span>
-          </div>
-          <div class="kpi-card" data-tilt>
-            <span class="kpi-value" id="aff-files">164</span>
-            <span class="kpi-label">Python source files scanned</span>
-          </div>
-          <div class="kpi-card" data-tilt>
-            <span class="kpi-value" id="aff-assets">16</span>
-            <span class="kpi-label">Externalized assets verified</span>
-          </div>
-          <div class="kpi-card" data-tilt>
-            <span class="kpi-value" id="aff-defects">0</span>
-            <span class="kpi-label">Boundary / DAG / cache defects (&lt;0.25s)</span>
-          </div>
-        </div>
-
-        <div class="card-grid-2" style="margin-block-end: 1.75rem;">
-          <article class="pillar-card">
-            <h3>Pillar 1: Product vs project layer bifurcation</h3>
-            <p>Distributable core libraries under <code>harness/</code> never import from experimental pipelines (<code>pipeline/</code>), local scratchpads, or workspace drivers (ADR-014).</p>
-          </article>
-          <article class="pillar-card">
-            <h3>Pillar 2: Acyclic import graph (DAG)</h3>
-            <p>Every internal module dependency forms a strict directed acyclic graph verified automatically on every <code>agyis audit aff</code> run.</p>
-          </article>
-          <article class="pillar-card">
-            <h3>Pillar 3: Externalized non-native assets</h3>
-            <p>HTML, CSS, JavaScript, and SQL schemas live under dedicated <code>assets/</code> directories loaded via <code>importlib.resources</code> rather than multiline string monoliths.</p>
-          </article>
-          <article class="pillar-card">
-            <h3>Pillar 4: Bounded state and LRU caches</h3>
-            <p>Persistent runtime caches enforce explicit max-entry, byte, or TTL capacity limits (e.g., 32 entries / 64 MB trajectory cache, 300s auth cache).</p>
-          </article>
-        </div>
-
-        <h3 style="margin-block-end: 0.75rem;">Operational command reference</h3>
-        <div class="table-card-container">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Domain</th>
-                <th scope="col">Command</th>
-                <th scope="col">Operational contract</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td data-label="Domain">Remote Ops</td>
-                <td data-label="Command"><code>agyis remote exec &lt;target&gt; "&lt;cmd&gt;"</code></td>
-                <td data-label="Operational contract">Multiplexed OpenSSH ControlMaster execution with login-shell promotion</td>
-              </tr>
-              <tr>
-                <td data-label="Domain">Remote Ops</td>
-                <td data-label="Command"><code>agyis remote script &lt;target&gt; &lt;file&gt; [--stage]</code></td>
-                <td data-label="Operational contract">Zero-footprint stdin script streaming (or trap-cleaned staged run)</td>
-              </tr>
-              <tr>
-                <td data-label="Domain">Remote Ops</td>
-                <td data-label="Command"><code>agyis remote triage &lt;target&gt;</code></td>
-                <td data-label="Operational contract">Compact (&lt;2KB) multi-component cloud, Coolify, PM2, and mesh health report</td>
-              </tr>
-              <tr>
-                <td data-label="Domain">Remote Ops</td>
-                <td data-label="Command"><code>agyis remote socket status|cleanup</code></td>
-                <td data-label="Operational contract">Inspect or cleanly prune active OpenSSH ControlMaster sockets</td>
-              </tr>
-              <tr>
-                <td data-label="Domain">Sync &amp; Auth</td>
-                <td data-label="Command"><code>agyis auth</code> / <code>agyis sync</code></td>
-                <td data-label="Operational contract">GitHub PAT org check (300s cache) and opt-in delta push/pull with self-hosted OSS <code>server/</code></td>
-              </tr>
-              <tr>
-                <td data-label="Domain">Sync Daemon</td>
-                <td data-label="Command"><code>agyis sync --service install|status|start|stop</code></td>
-                <td data-label="Operational contract">Zero-sudo systemd user background telemetry replication service (ADR-030)</td>
-              </tr>
-              <tr>
-                <td data-label="Domain">Fitness Gate</td>
-                <td data-label="Command"><code>agyis audit aff</code></td>
-                <td data-label="Operational contract">Sub-0.25s structural fitness audit scoring 100.0/100 across all 4 pillars</td>
-              </tr>
-              <tr>
-                <td data-label="Domain">Cache Hygiene</td>
-                <td data-label="Command"><code>agyis clean --caches</code></td>
-                <td data-label="Operational contract">Invokes <code>purge_build_caches()</code> (.next, .turbo, node_modules/.cache) alongside checkpoint/worktree cleanup</td>
-              </tr>
-              <tr>
-                <td data-label="Domain">Onboarding</td>
-                <td data-label="Command"><code>agyis onboard --verify --commit [--rea|--no-verify|--pr]</code></td>
-                <td data-label="Operational contract">Branch-isolated repository onboarding, cache purge, verification gate, and atomic commit or PR delivery</td>
-              </tr>
-              <tr>
-                <td data-label="Domain">Checkpoints</td>
-                <td data-label="Command"><code>agyis checkpoint status|create|verify|prune</code></td>
-                <td data-label="Operational contract">Carrier-grade pre-compaction CID checkpoint capture and succession</td>
-              </tr>
-              <tr>
-                <td data-label="Domain">Release &amp; Ext</td>
-                <td data-label="Command"><code>agyis ext</code> / <code>agyis changelog</code> / <code>agyis release-notes</code></td>
-                <td data-label="Operational contract">Antigravity extension diagnostics, changelog generation, and release notes synthesis</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
+    <div id="hud-packing-info" popover class="info-popover">
+      <p>Proportional multi-row packing enforces a 2 px minimum clickable width floor and isolates checkpoints so resets never double-count.</p>
+    </div>
+    <div id="hud-bar-tooltip" class="bar-tooltip" role="tooltip" aria-hidden="true"></div>
+    <dialog id="hud-lightbox" class="hud-lightbox" aria-label="Trajectory Debug View full-resolution capture">
+      <button type="button" class="hud-lightbox-close" id="hud-lightbox-close" aria-label="Close zoomed capture">Close</button>
+      <img class="hud-lightbox-img" id="hud-lightbox-img" src="../assets/art/hud-real-overview.webp" alt="">
+    </dialog>
   </main>
 
   <footer class="site-footer">
@@ -804,21 +528,120 @@
       <div class="footer-brand">
         <a href="../" class="brand-link">
           <img src="../assets/logo.svg" alt="" width="24" height="24">
-          <span class="brand-name">Agyis Harness</span>
+          <span class="brand-name">Agyis</span>
         </a>
         <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
         <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+        <div class="footer-pills" aria-label="Platform and stewardship links">
+          <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer">
+            <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg>
+            <span>Google Antigravity</span>
+            <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+          </a>
+          <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer">
+            <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg>
+            <span>Google DeepMind</span>
+            <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+          </a>
+          <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer">
+            <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg>
+            <span>PurrfectSoft</span>
+            <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+          </a>
+          <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer">
+            <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg>
+            <span>Agyis Labs</span>
+            <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+          </a>
+          <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer">
+            <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg>
+            <span>@kuasha420</span>
+            <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+          </a>
+        </div>
       </div>
       <nav aria-label="Footer">
-        <ul class="footer-links">
-          <li><a href="../">Platform</a></li>
-          <li><a href="../telemetry/">Telemetry</a></li>
-          <li><a href="../cognitive/">Cognitive</a></li>
-          <li><a href="./" aria-current="page">HUD &amp; RE</a></li>
-          <li><a href="../brand/">Brand</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">Repository</a></li>
-          <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v1.2.13" target="_blank" rel="noopener noreferrer">Releases</a></li>
-        </ul>
+        <div class="footer-columns">
+          <div class="footer-col">
+            <h3>Navigate</h3>
+            <ul class="footer-col-list">
+              <li><a href="../">Home</a></li>
+              <li><a href="../telemetry/">Proof</a></li>
+              <li><a href="../cognitive/">Pilot's Seat</a></li>
+              <li><a href="./" aria-current="page">HUD &amp; RE</a></li>
+              <li><a href="../blog/">Field Notes</a></li>
+              <li><a href="../brand/">Brand</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Ecosystem</h3>
+            <ul class="footer-col-list">
+              <li>
+                <a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer">
+                  <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg>
+                  <span>OpenCode Connector</span>
+                  <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </a>
+              </li>
+              <li>
+                <a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer">
+                  <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M9 15 15 9"/></svg>
+                  <span>OpenCode Zero</span>
+                  <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </a>
+              </li>
+              <li>
+                <a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer">
+                  <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5Z"/><path d="m4 12 8 4.5 8-4.5"/><path d="m4 16.5 8 4.5 8-4.5"/></svg>
+                  <span>Agyis Skills</span>
+                  <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </a>
+              </li>
+              <li>
+                <a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer">
+                  <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10.5 7 6.5 15.8M13.5 7l4 8.8M7.5 18h9"/></svg>
+                  <span>Knot Mesh</span>
+                  <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </a>
+              </li>
+              <li>
+                <a href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer">
+                  <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V6M12 18v-2.5M8.5 12H6M18 12h-2.5"/></svg>
+                  <span>Project Immortal</span>
+                  <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </a>
+              </li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Resources</h3>
+            <ul class="footer-col-list">
+              <li>
+                <a href="https://github.com/kuasha420/agyis-harness/tree/develop/docs" target="_blank" rel="noopener noreferrer">
+                  <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5Z"/><path d="M8 7h8M8 11h8"/></svg>
+                  <span>Docs</span>
+                  <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </a>
+              </li>
+              <li>
+                <a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">
+                  <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 9-3 3 3 3M16 9l3 3-3 3M13 6l-2 12"/></svg>
+                  <span>GitHub</span>
+                  <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </a>
+              </li>
+              <li>
+                <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.0" target="_blank" rel="noopener noreferrer">
+                  <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v7l9 9 9-9-9-9Z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg>
+                  <span>Releases</span>
+                  <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                </a>
+              </li>
+              <li><a href="../blog/self-rehab-v1-to-v2/">Case Studies</a></li>
+              <li><a href="../blog/project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+            </ul>
+          </div>
+        </div>
       </nav>
     </div>
   </footer>

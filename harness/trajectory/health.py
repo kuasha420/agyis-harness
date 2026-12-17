@@ -15,6 +15,7 @@ from typing import Any, Dict, Optional, Tuple
 
 CONTEXT_WINDOW_TOKENS: int = 256_000
 DEFAULT_CONTEXT_WINDOW_TOKENS: int = CONTEXT_WINDOW_TOKENS
+PLANNER_RESPONSE_STEP_TYPE: int = 15
 CHECKPOINT_STEP_TYPE: int = 23
 CHECKPOINT_STEP_TYPES: frozenset[int] = frozenset({23})
 
@@ -247,6 +248,9 @@ MODEL_CONTEXT_WINDOW_RULES: Tuple[Tuple[int, Tuple[str, ...]], ...] = (
             "gemini-4-neon",
             "gemini-4-argon",
             "gemini-4-carbon",
+            "gemini-4-pro",
+            "gemini-4-flash",
+            "gemini-4-ultra",
             "gemini 4 hydrogen",
             "gemini 4 neon",
             "gemini 4 argon",
@@ -258,6 +262,10 @@ MODEL_CONTEXT_WINDOW_RULES: Tuple[Tuple[int, Tuple[str, ...]], ...] = (
             "orchestrator (",
             "gemini-3.8-flash-s",
             "gemini-3.8-flash-h",
+            "gemini-3.8-flash-tiered",
+            "gemini-3.8-flash-high",
+            "gemini-3.8-flash-n",
+            "gemini-3.8-flash-k",
             "gemini-3.8-flash-medium",
             "gemini-3.8-flash-low",
             "gemini 3.8 flash",
@@ -405,6 +413,7 @@ class TrajectoryMetrics:
     has_explicit_max_context: bool = False
     total_steps: int = 0
     checkpoint_steps: int = 0
+    checkpoint_invocations: int = 0
     checkpoint_index: int = 0
     checkpoint_start_idx: int = 0
     checkpoint_count: int = 0

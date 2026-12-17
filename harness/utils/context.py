@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-from typing import List, Optional, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
 
 def get_config_dir(
@@ -29,11 +29,11 @@ def get_config_dir(
     """Resolves canonical config directory (~/.gemini/config) with env overrides."""
     if config_dir is not None and str(config_dir).strip():
         return Path(str(config_dir).strip()).expanduser().resolve()
-    env_cfg = os.environ.get("AGYIS_CONFIG_DIR") or os.environ.get("PSL_CONFIG_DIR")
+    env_cfg = os.environ.get("AGYIS_CONFIG_DIR")
     if env_cfg and env_cfg.strip():
         return Path(env_cfg.strip()).expanduser().resolve()
     if respect_plugins_env:
-        env_plugins = os.environ.get("AGYIS_PLUGINS_DIR") or os.environ.get("PSL_PLUGINS_DIR")
+        env_plugins = os.environ.get("AGYIS_PLUGINS_DIR")
         if env_plugins and env_plugins.strip():
             pdir = Path(env_plugins.strip()).expanduser()
             if pdir.parent.name == "plugins":
@@ -143,6 +143,82 @@ def detect_presence_conversation_id(
     return locked[0][1]
 
 
+def _extract_nonempty_str(mapping: Mapping[str, Any], *keys: str) -> Optional[str]:
+    for key in keys:
+        val = mapping.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return None
+
+
+def _extract_optional_int(mapping: Mapping[str, Any], *keys: str) -> Optional[int]:
+    for key in keys:
+        val = mapping.get(key)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+        if isinstance(val, str) and val.strip().isdigit():
+            return int(val.strip())
+    return None
+
+
+def parse_antigravity_source_metadata(
+    env: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
+    """
+    Single-source parser for ANTIGRAVITY_SOURCE_METADATA JSON.
+    Extracts conversation_id, root_conversation_id, step_index, and tool_name.
+    Returns {} when missing or malformed.
+    """
+    source = os.environ if env is None else env
+    raw = source.get("ANTIGRAVITY_SOURCE_METADATA")
+    if not raw or not str(raw).strip():
+        return {}
+    try:
+        meta = json.loads(raw)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return {}
+    if not isinstance(meta, dict):
+        return {}
+
+    tool_dict = meta.get("tool")
+    tool_map: Mapping[str, Any] = tool_dict if isinstance(tool_dict, dict) else {}
+    tool_call = tool_map.get("toolCall")
+    tc_map: Mapping[str, Any] = tool_call if isinstance(tool_call, dict) else {}
+
+    conversation_id = (
+        _extract_nonempty_str(tool_map, "conversationId", "conversation_id")
+        or _extract_nonempty_str(meta, "conversationId", "conversation_id")
+    )
+    root_conversation_id = (
+        _extract_nonempty_str(
+            tool_map,
+            "rootConversationId",
+            "root_conversation_id",
+            "antigravity.google/root_conversation_id",
+        )
+        or _extract_nonempty_str(
+            meta,
+            "rootConversationId",
+            "root_conversation_id",
+            "antigravity.google/root_conversation_id",
+        )
+    )
+    step_index = _extract_optional_int(tool_map, "stepIndex", "step_index")
+    if step_index is None:
+        step_index = _extract_optional_int(meta, "stepIndex", "step_index")
+    tool_name = (
+        _extract_nonempty_str(tc_map, "name", "toolName", "tool_name")
+        or _extract_nonempty_str(tool_map, "toolName", "tool_name", "name")
+        or _extract_nonempty_str(meta, "toolName", "tool_name")
+    )
+    return {
+        "conversation_id": conversation_id,
+        "root_conversation_id": root_conversation_id,
+        "step_index": step_index,
+        "tool_name": tool_name,
+    }
+
+
 def get_active_conversation_id(
     explicit_id: Optional[str] = None,
     *,
@@ -165,21 +241,9 @@ def get_active_conversation_id(
     if env_ag and env_ag.strip():
         return env_ag.strip()
 
-    meta_raw = os.environ.get("ANTIGRAVITY_SOURCE_METADATA")
-    if meta_raw and meta_raw.strip():
-        try:
-            meta = json.loads(meta_raw)
-            if isinstance(meta, dict):
-                tool_dict = meta.get("tool")
-                cid = None
-                if isinstance(tool_dict, dict):
-                    cid = tool_dict.get("conversationId")
-                if not cid:
-                    cid = meta.get("conversationId") or meta.get("conversation_id")
-                if cid and isinstance(cid, str) and cid.strip():
-                    return cid.strip()
-        except (json.JSONDecodeError, TypeError, ValueError):
-            pass
+    meta_cid = parse_antigravity_source_metadata().get("conversation_id")
+    if meta_cid:
+        return meta_cid
 
     env_agyis = os.environ.get("AGYIS_CONVERSATION_ID")
     if env_agyis and env_agyis.strip():

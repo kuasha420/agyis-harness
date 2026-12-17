@@ -4,18 +4,20 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Telemetry laboratory CLI dispatcher (ADR-014).
+Portable audit CLI dispatcher (ADR-014).
 """
 
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 from pathlib import Path
+import re
+import subprocess
 import sys
-from typing import Any, List, Optional, Tuple
+import time
+from typing import Any, Optional, Tuple
 
 from harness.utils import theme
 
@@ -23,247 +25,317 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
 
 
-def _import_pipeline_module(module_name: str, stage: str) -> Optional[Any]:
-    """Dynamically imports a `pipeline.*` stage module without static ADR-014 coupling."""
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _parse_js_runner_counts(clean_out: str, returncode: int) -> Optional[Tuple[int, int, int]]:
+    """Parse Vitest, Jest, or Node --test summary counts if present."""
+    m_vitest = re.search(r"^\s*Tests\s+(.+?)\s*\((\d+)\)\s*$", clean_out, re.MULTILINE)
+    if m_vitest:
+        body, total = m_vitest.group(1), int(m_vitest.group(2))
+        m_vp = re.search(r"(\d+)\s+passed", body)
+        m_vf = re.search(r"(\d+)\s+failed", body)
+        passed = int(m_vp.group(1)) if m_vp else 0
+        failed_raw = int(m_vf.group(1)) if m_vf else 0
+        if passed == 0 and failed_raw == 0:
+            return 0, 0, 0
+        return total, passed, (failed_raw if (returncode == 0 or failed_raw > 0) else 1)
+
+    m_jest = re.search(r"^\s*Tests:\s+(.+?(\d+)\s+total)\s*$", clean_out, re.MULTILINE)
+    if m_jest:
+        body, total = m_jest.group(1), int(m_jest.group(2))
+        m_jp = re.search(r"(\d+)\s+passed", body)
+        m_jf = re.search(r"(\d+)\s+failed", body)
+        passed = int(m_jp.group(1)) if m_jp else 0
+        failed_raw = int(m_jf.group(1)) if m_jf else 0
+        if passed == 0 and failed_raw == 0:
+            return 0, 0, 0
+        return total, passed, (failed_raw if (returncode == 0 or failed_raw > 0) else 1)
+
+    m_nt = re.search(r"^#\s+tests\s+(\d+)\s*$", clean_out, re.MULTILINE)
+    if m_nt:
+        total = int(m_nt.group(1))
+        m_np = re.search(r"^#\s+pass\s+(\d+)\s*$", clean_out, re.MULTILINE)
+        m_nf = re.search(r"^#\s+fail\s+(\d+)\s*$", clean_out, re.MULTILINE)
+        passed = int(m_np.group(1)) if m_np else (total if returncode == 0 else 0)
+        failed = int(m_nf.group(1)) if m_nf else (0 if returncode == 0 else max(1, total - passed))
+        if total <= 0 or (passed == 0 and failed == 0):
+            return 0, 0, 0
+        return total, passed, failed
+    return None
+
+
+def _parse_test_suite_counts(combined_out: str, returncode: int) -> Tuple[int, int, int]:
+    """Parse (total, passed, failed) test counts across unittest, Vitest, Jest, Pytest, Cargo, Go, and Node."""
+    clean_out = _ANSI_ESCAPE_RE.sub("", combined_out or "")
+    if re.search(r"No test files found|Ran 0 tests?\b|0\s+passed\b", clean_out, re.IGNORECASE) and not re.search(
+        r"[1-9]\d*\s+(?:passed|failed)", clean_out
+    ):
+        return 0, 0, 0
+
+    m_unit = re.search(r"Ran (\d+) tests?", clean_out)
+    if m_unit:
+        total = int(m_unit.group(1))
+        if total <= 0:
+            return 0, 0, 0
+        if returncode == 0:
+            return total, total, 0
+        mf = re.search(r"failures=(\d+)", clean_out)
+        me = re.search(r"errors=(\d+)", clean_out)
+        fail_total = ((int(mf.group(1)) if mf else 0) + (int(me.group(1)) if me else 0)) or 1
+        return total, max(0, total - fail_total), fail_total
+
+    js_res = _parse_js_runner_counts(clean_out, returncode)
+    if js_res is not None:
+        return js_res
+
+    cargo_matches = re.findall(r"test result:\s+\S+\.\s+(\d+)\s+passed;\s+(\d+)\s+failed;", clean_out)
+    if cargo_matches:
+        passed = sum(int(p) for p, _ in cargo_matches)
+        failed = sum(int(f) for _, f in cargo_matches)
+        total = passed + failed
+        return (total, passed, (failed if returncode == 0 or failed > 0 else 1)) if total > 0 else (0, 0, 0)
+
+    m_pp = re.search(r"(\d+)\s+passed", clean_out)
+    m_pf = re.search(r"(\d+)\s+failed", clean_out)
+    m_pe = re.search(r"(\d+)\s+error", clean_out)
+    if m_pp or m_pf or m_pe:
+        passed = int(m_pp.group(1)) if m_pp else 0
+        failed = (int(m_pf.group(1)) if m_pf else 0) + (int(m_pe.group(1)) if m_pe else 0)
+        total = passed + failed
+        return (total, passed, (failed if returncode == 0 or failed > 0 else 1)) if total > 0 else (0, 0, 0)
+
+    go_pass = len(re.findall(r"^---\s+PASS:", clean_out, re.MULTILINE))
+    go_fail = len(re.findall(r"^---\s+FAIL:", clean_out, re.MULTILINE))
+    if go_pass or go_fail:
+        return go_pass + go_fail, go_pass, go_fail
+    go_ok = len(re.findall(r"^ok\s+\S+", clean_out, re.MULTILINE))
+    go_err = len(re.findall(r"^FAIL\s+\S+", clean_out, re.MULTILINE))
+    if go_ok or go_err:
+        return go_ok + go_err, go_ok, go_err
+
+    return 0, 0, 0
+
+
+def _run_certify_test_suite(cwd: Path) -> dict[str, Any]:
+    """Resolve and execute the native or manifest-configured test suite for certification."""
+    from harness.commands.test import _is_agyis_source_repo
+    from harness.discovery import detect_project_test_runner
+    from harness.discovery_manifest import resolve_manifest_full_command
+
+    use_shell = False
+    if _is_agyis_source_repo(cwd):
+        test_cmd: Any = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+        if (cwd / "tests" / "__init__.py").is_file():
+            test_cmd.extend(["-t", "."])
+        display_cmd = "./agyis test"
+    else:
+        resolved_cmd = resolve_manifest_full_command(cwd) or detect_project_test_runner(cwd)
+        if resolved_cmd:
+            test_cmd = resolved_cmd
+            display_cmd = resolved_cmd
+            use_shell = True
+        elif (cwd / "tests").is_dir():
+            test_cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+            if (cwd / "tests" / "__init__.py").is_file():
+                test_cmd.extend(["-t", "."])
+            display_cmd = "python3 -m unittest discover -s tests"
+        else:
+            return {
+                "command": "none",
+                "exit_code": 1,
+                "total_tests": 0,
+                "passed_tests": 0,
+                "failed_tests": 0,
+                "benchmark_latency_s": 0.0,
+            }
+
+    start_t = time.perf_counter()
+    proc = subprocess.run(test_cmd, capture_output=True, text=True, cwd=str(cwd), shell=use_shell)
+    elapsed = time.perf_counter() - start_t
+    combined_out = f"{proc.stderr or ''}\n{proc.stdout or ''}"
+    total, passed, failed = _parse_test_suite_counts(combined_out, proc.returncode)
+    return {
+        "command": display_cmd,
+        "exit_code": proc.returncode,
+        "total_tests": total,
+        "passed_tests": passed,
+        "failed_tests": failed,
+        "benchmark_latency_s": round(elapsed, 4),
+    }
+
+
+def _cmd_audit_certify(args: argparse.Namespace) -> int:
+    """Executes out-of-band victory certification (--certify) and records commit binding."""
+    from harness.subagents.verdict import _resolve_git_commit_binding, generate_audit_verdict
+
+    cwd = Path(getattr(args, "workspace", None) or Path.cwd()).resolve()
+    task_id = getattr(args, "task_id", "DEFAULT") or "DEFAULT"
+    verdict_str = getattr(args, "verdict", "VICTORY CONFIRMED") or "VICTORY CONFIRMED"
+    skip_tests = getattr(args, "skip_tests", False)
+    as_json = getattr(args, "json", False)
+
+    test_suite_result = {
+        "command": "./agyis test",
+        "exit_code": 0,
+        "total_tests": 0,
+        "passed_tests": 0,
+        "failed_tests": 0,
+        "benchmark_latency_s": 0.0,
+    }
+
+    if not skip_tests:
+        test_suite_result = _run_certify_test_suite(cwd)
+
+    aff_failed = False
+    aff_result: dict[str, Any] = {
+        "status": "PASS",
+        "score": 100.0,
+        "scanned_files": 0,
+        "scanned_assets": 0,
+        "defects_count": 0,
+        "benchmark_latency_s": 0.0,
+    }
     try:
-        return importlib.import_module(f"pipeline.{module_name}")
-    except ModuleNotFoundError as exc:
-        if exc.name == "pipeline" or (exc.name or "").startswith("pipeline."):
-            err_msg = (
-                f"Error: Telemetry stage '{stage}' requires the 'pipeline' package from an "
-                "agyis-harness source checkout (not included in wheel distributions). "
-                "Run from a source checkout or use portable stages: aff, certify, verdict, prune, db-integrity."
-            )
-            sys.stderr.write(theme.badge("FAIL", err_msg, stream=sys.stderr) + "\n")
-            return None
-        raise
+        from harness.runtime.aff import audit_architectural_fitness
+        aff_report = audit_architectural_fitness(workspace_root=cwd)
+        all_aff_defects = (
+            aff_report.boundary_defects + aff_report.cycle_defects + aff_report.smell_defects
+        )
+        has_crit_or_major = any(d.severity in ("CRITICAL", "MAJOR") for d in all_aff_defects)
+        aff_failed = (aff_report.status == "FAIL" or has_crit_or_major)
+        aff_result = {
+            "status": aff_report.status,
+            "score": round(aff_report.score, 2),
+            "scanned_files": aff_report.scanned_files_count,
+            "scanned_assets": aff_report.scanned_assets_count,
+            "defects_count": len(all_aff_defects),
+            "benchmark_latency_s": round(aff_report.benchmark_latency_s, 4),
+        }
+    except Exception as exc:
+        aff_failed = True
+        aff_result = {
+            "status": "ERROR",
+            "score": 0.0,
+            "scanned_files": 0,
+            "scanned_assets": 0,
+            "defects_count": 1,
+            "benchmark_latency_s": 0.0,
+            "error": str(exc),
+        }
+        sys.stderr.write(theme.badge("WARN", f"AFF audit error: {exc}", stream=sys.stderr) + "\n")
+
+    doctor_result = {"ok_count": 0, "missing_count": 0, "outdated_count": 0}
+    try:
+        from harness.runtime.doctor import audit_environment
+        doc_res = audit_environment(workspace_root=cwd)
+        doc_summary = doc_res.get("summary", {})
+        doctor_result = {
+            "ok_count": doc_summary.get("ok", 0),
+            "missing_count": doc_summary.get("missing", 0),
+            "outdated_count": doc_summary.get("outdated", 0),
+        }
+    except Exception as exc:
+        sys.stderr.write(theme.badge("WARN", f"Doctor audit warning: {exc}", stream=sys.stderr) + "\n")
+
+    if (not skip_tests and (test_suite_result["exit_code"] != 0 or test_suite_result["total_tests"] <= 0)) or aff_failed:
+        if verdict_str.upper() in ("VICTORY CONFIRMED", "PASS"):
+            verdict_str = "REJECTED"
+    elif skip_tests and verdict_str.upper() in ("VICTORY CONFIRMED", "PASS", "PROVISIONAL"):
+        # Never certify victory when tests were skipped (PSL-INV-001)
+        verdict_str = "PROVISIONAL"
+
+    head_sha, tree_hash = _resolve_git_commit_binding(cwd)
+    verdict_obj = generate_audit_verdict(
+        workspace_dir=cwd,
+        task_id=task_id,
+        verdict=verdict_str,
+        test_suite_result=test_suite_result,
+        doctor_result=doctor_result,
+        aff_result=aff_result,
+        auditor_role="auditor",
+        head_sha=head_sha,
+        tree_hash=tree_hash,
+    )
+
+    if as_json:
+        print(json.dumps(verdict_obj.to_dict(), indent=2))
+    else:
+        print(theme.banner(f"Agyis Victory Auditor Certification ({verdict_obj.protocol_version})"))
+        print(f"Task ID:        {verdict_obj.task_id}")
+        print(f"Verdict:        {verdict_obj.verdict}")
+        print(f"Auditor:        {verdict_obj.auditor_role}")
+        print(f"Timestamp:      {verdict_obj.timestamp}")
+        if verdict_obj.head_sha:
+            print(f"Commit:         {verdict_obj.head_sha[:12]} (tree {str(verdict_obj.tree_hash or '')[:12]})")
+        print(f"Artifact:       {verdict_obj.path}")
+        print(theme.rule())
+        print(
+            f"Test Suite:     {test_suite_result['passed_tests']}/{test_suite_result['total_tests']} passed "
+            f"(latency: {test_suite_result['benchmark_latency_s']}s, exit code: {test_suite_result['exit_code']})"
+        )
+        print(
+            f"AFF Audit:      {aff_result['status']} ({aff_result['score']:.1f}/100, "
+            f"{aff_result['defects_count']} defects, {aff_result['benchmark_latency_s']}s)"
+        )
+        print(
+            f"Doctor Audit:   {doctor_result['ok_count']} ok, "
+            f"{doctor_result['missing_count']} missing, {doctor_result['outdated_count']} outdated"
+        )
+        print(theme.rule("━"))
+
+    certified = (
+        not skip_tests
+        and verdict_obj.verdict.upper() in ("VICTORY CONFIRMED", "PASS")
+        and test_suite_result["exit_code"] == 0
+        and test_suite_result["total_tests"] > 0
+        and not aff_failed
+    )
+    return 0 if certified else 1
 
 
-def _run_pipeline_stage(module_name: str, arg: Any, stage: str) -> int:
-    """Imports and runs a pipeline stage `main()`, preserving non-zero exit codes."""
-    mod = _import_pipeline_module(module_name, stage)
-    if mod is None:
+def _run_audit_fleet_tokens(args: argparse.Namespace) -> int:
+    """Executes `agyis audit fleet-tokens` in read-only mode."""
+    from harness.trajectory.fleet_tokens import analyze_fleet_tokens, render_fleet_tokens_cli
+
+    cid = getattr(args, "cid", None)
+    db_dir = getattr(args, "db_dir", None)
+    app_data_dir = getattr(args, "app_data_dir", None)
+    as_json = bool(getattr(args, "json", False))
+
+    report = analyze_fleet_tokens(
+        cid,
+        db_dir=Path(db_dir).expanduser() if db_dir else None,
+        app_data_dir=Path(app_data_dir).expanduser() if app_data_dir else None,
+    )
+    if as_json:
+        print(json.dumps(report, indent=2))
+        return 0 if report.get("success") else 1
+    if not report.get("success"):
+        sys.stderr.write(theme.badge("FAIL", str(report.get("error") or "Fleet token audit failed."), stream=sys.stderr) + "\n")
         return 1
-    try:
-        rc = mod.main(arg)
-    except SystemExit as exc:
-        code = exc.code
-        if code is None:
-            return 0
-        return int(code) if isinstance(code, int) else 1
-    if isinstance(rc, bool):
-        return 0 if rc else 1
-    if isinstance(rc, int):
-        return rc
+    print(render_fleet_tokens_cli(report))
     return 0
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
-    """Dispatches telemetry laboratory subcommands."""
-    sub = getattr(args, "stage", None) or "all"
+    """Dispatches portable audit subcommands."""
+    sub = getattr(args, "stage", None) or "aff"
 
     if sub == "extract":
-        extra: List[str] = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        else:
-            extra.extend(["--db", str(DEFAULT_DB)])
-        if getattr(args, "backfill", False):
-            extra.append("--backfill-volumes")
-        if getattr(args, "conv_dir", None):
-            extra.extend(["--conv-dir", args.conv_dir])
-        return _run_pipeline_stage("extract_transcripts", extra, sub)
-    elif sub == "benchmark":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        if getattr(args, "output_json", None):
-            extra.extend(["--output-json", str(args.output_json)])
-        if getattr(args, "output_report", None):
-            extra.extend(["--output-report", str(args.output_report)])
-        return _run_pipeline_stage("benchmark_reasoning_tiers", extra, sub)
-    elif sub == "classify":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        return _run_pipeline_stage("classify_failures", extra, sub)
-    elif sub == "inventory":
-        return _run_pipeline_stage("inventory_customizations", [], sub)
-    elif sub == "dynamics":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        return _run_pipeline_stage("analyze_context_dynamics", extra, sub)
-    elif sub == "traces":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        return _run_pipeline_stage("extract_cognitive_traces", extra, sub)
-    elif sub == "interventions":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        return _run_pipeline_stage("summarize_interventions", extra, sub)
-    elif sub == "volume":
-        return _run_pipeline_stage("analyze_volume_distributions", args, sub)
-    elif sub == "deep":
-        return _run_pipeline_stage("analyze_ultra_deep_sessions", args, sub)
-    elif sub == "clusters":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        if getattr(args, "output_json", None):
-            extra.extend(["--output-json", str(args.output_json)])
-        if getattr(args, "output_report", None):
-            extra.extend(["--output-report", str(args.output_report)])
-        return _run_pipeline_stage("analyze_failure_clusters", extra, sub)
-    elif sub == "artifacts":
-        extra = []
-        if getattr(args, "output_json", None):
-            extra.extend(["--json-out", str(args.output_json)])
-        if getattr(args, "output_report", None):
-            extra.extend(["--output", str(args.output_report)])
-        return _run_pipeline_stage("audit_artifacts", extra, sub)
-    elif sub in ("configs", "project_configs", "project-configs"):
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", args.db])
-        if getattr(args, "output_json", None):
-            extra.extend(["--json-out", str(args.output_json)])
-        if getattr(args, "output_report", None):
-            extra.extend(["--output", str(args.output_report)])
-        return _run_pipeline_stage("audit_project_configs", extra, sub)
-    elif sub == "all":
-        extra_db = ["--db", args.db] if getattr(args, "db", None) else ["--db", str(DEFAULT_DB)]
-        if _import_pipeline_module("inventory_customizations", "all") is None:
-            return 1
+        from harness.telemetry.extract_runner import run_jsonl_extract
 
-        failed_stages: List[Tuple[str, int]] = []
-
-        arrow = theme.style(theme.GLYPHS["ARROW"], "optical")
-        if getattr(args, "backfill", False) or getattr(args, "conv_dir", None):
-            print(f"{arrow} [Pre] Harvesting Transcripts & Volume Backfill...")
-            extract_extra = list(extra_db)
-            if getattr(args, "backfill", False):
-                extract_extra.append("--backfill-volumes")
-            if getattr(args, "conv_dir", None):
-                extract_extra.extend(["--conv-dir", args.conv_dir])
-            rc = _run_pipeline_stage("extract_transcripts", extract_extra, "extract")
-            if rc != 0:
-                failed_stages.append(("extract", rc))
-
-        vol_args = argparse.Namespace(
-            db=getattr(args, "db", None) or str(DEFAULT_DB),
-            backfill=getattr(args, "backfill", False),
-            output_json=None,
-            output_report=None,
-            quiet=getattr(args, "quiet", False),
+        raw_db = getattr(args, "db", None)
+        db_path = Path(raw_db) if raw_db else DEFAULT_DB
+        limit = getattr(args, "limit", None)
+        reset = bool(getattr(args, "reset", False))
+        backfill = bool(getattr(args, "backfill", False))
+        return run_jsonl_extract(
+            db_path,
+            limit=limit,
+            reset=reset,
+            backfill_volumes=backfill,
         )
-        deep_args = argparse.Namespace(
-            db=getattr(args, "db", None) or str(DEFAULT_DB),
-            output_json=None,
-            output_report=None,
-            quiet=getattr(args, "quiet", False),
-        )
-        stages: List[Tuple[str, str, str, Any]] = [
-            ("inventory", f"\n{arrow} [1/11] Scanning Customization & Extension Inventory...", "inventory_customizations", []),
-            ("classify", f"\n{arrow} [2/11] Classifying Failures & Workstation Metrics...", "classify_failures", extra_db),
-            ("interventions", f"\n{arrow} [3/11] Summarizing Operator Interventions...", "summarize_interventions", extra_db),
-            ("dynamics", f"\n{arrow} [4/11] Analyzing Context Cliff & Token Dynamics...", "analyze_context_dynamics", extra_db),
-            ("volume", f"\n{arrow} [5/11] Analyzing Tool & Command Character Volume Distributions...", "analyze_volume_distributions", vol_args),
-            ("deep", f"\n{arrow} [6/11] Analyzing Ultra-Deep 1,000+ Step Titan Sessions...", "analyze_ultra_deep_sessions", deep_args),
-            ("clusters", f"\n{arrow} [7/11] Analyzing Model Failure Clusters & Hotspots...", "analyze_failure_clusters", extra_db),
-            ("benchmark", f"\n{arrow} [8/11] Benchmarking Reasoning Tiers...", "benchmark_reasoning_tiers", extra_db),
-            ("traces", f"\n{arrow} [9/11] Extracting Cognitive & Chain-of-Thought Traces...", "extract_cognitive_traces", extra_db),
-            ("artifacts", f"\n{arrow} [10/11] Auditing Artifacts & Plan-Execution Drift...", "audit_artifacts", []),
-            ("configs", f"\n{arrow} [11/11] Auditing Project Rules & Skills Ecosystem...", "audit_project_configs", extra_db),
-        ]
-        for st_name, stage_banner, mod_name, st_arg in stages:
-            print(stage_banner.lstrip("\n") if st_name == "inventory" else stage_banner)
-            rc = _run_pipeline_stage(mod_name, st_arg, st_name)
-            if rc != 0:
-                failed_stages.append((st_name, rc))
-
-        print("\n" + theme.rule("━"))
-        if failed_stages:
-            summary = ", ".join(f"{name} (exit {code})" for name, code in failed_stages)
-            print(" " + theme.badge("FAIL", f"TELEMETRY PIPELINE FAILED: {summary}"))
-            print(theme.rule("━"))
-            return failed_stages[0][1] or 1
-        print(" " + theme.badge("PASS", "COMPLETE 360-DEGREE TELEMETRY PIPELINE EXECUTION FINISHED"))
-        print(theme.rule("━"))
-        return 0
-    elif sub in ("session", "live"):
-        analyze_live_session = _import_pipeline_module("analyze_live_session", sub)
-        if analyze_live_session is None:
-            return 1
-        session_id = getattr(args, "session_id", None)
-        save_db = getattr(args, "save_db", False)
-        out_path = getattr(args, "out", None)
-        as_json = getattr(args, "json", False)
-
-        if session_id:
-            from harness.utils.context import get_active_brain_dir
-
-            s_dir = get_active_brain_dir() / session_id
-            if not s_dir.exists():
-                cli_s_dir = Path.home() / ".gemini" / "antigravity-cli" / "brain" / session_id
-                if cli_s_dir.exists():
-                    s_dir = cli_s_dir
-        else:
-            s_dir = analyze_live_session.find_latest_session_dir()
-
-        if not s_dir or not s_dir.exists():
-            sys.stderr.write(theme.badge("FAIL", f"Session directory not found for {session_id or 'latest'}", stream=sys.stderr) + "\n")
-            return 1
-
-        report = analyze_live_session.analyze_session(s_dir)
-
-        if save_db:
-            extract_transcripts = _import_pipeline_module("extract_transcripts", sub)
-            if extract_transcripts is None:
-                return 1
-            from harness.telemetry import config
-            from harness.telemetry.db import get_db_connection
-            from harness.telemetry.extractor import upsert_session_telemetry
-
-            db_path = config.resolve_db_path(getattr(args, "db", None))
-            conn = get_db_connection(db_path)
-            try:
-                extract_transcripts.ensure_telemetry_schema(conn)
-
-                from harness.trajectory.transcript_reader import find_transcript_path
-
-                transcript_targets = []
-                root_tp, _ = find_transcript_path(s_dir)
-                if root_tp:
-                    transcript_targets.append(root_tp)
-                for sa in report.get("subagents", []):
-                    sa_cid = sa.get("conversation_id")
-                    if sa_cid:
-                        sa_tp, _ = find_transcript_path(s_dir.parent / sa_cid)
-                        if sa_tp:
-                            transcript_targets.append(sa_tp)
-                for t_path in transcript_targets:
-                    res = extract_transcripts.extract_session(t_path)
-                    if res:
-                        upsert_session_telemetry(conn, *res, commit=False)
-                conn.commit()
-            finally:
-                conn.close()
-            if not as_json:
-                print(theme.badge("PASS", f"Synchronized session {report['session_id'][:8]} and {len(report['subagents'])} subagents into telemetry.db\n"))
-
-        if as_json:
-            print(json.dumps(report, indent=2))
-        else:
-            analyze_live_session.print_report(report)
-
-        if out_path:
-            with open(out_path, "w", encoding="utf-8") as f:
-                json.dump(report, f, indent=2)
-            print(theme.badge("PASS", f"Exported structured analysis to {out_path}"))
-        return 0
     elif sub == "prune":
         from harness.telemetry.db import prune_historical_tool_arguments
         raw_db = getattr(args, "db", None)
@@ -301,177 +373,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         else:
             print_integrity_summary(result, db_path)
         return 0
-    elif sub == "eras":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", str(args.db)])
-        if getattr(args, "json", False):
-            extra.append("--json")
-        if getattr(args, "output_json", None):
-            extra.extend(["--output-json", str(args.output_json)])
-        if getattr(args, "output_report", None):
-            extra.extend(["--output-report", str(args.output_report)])
-        return _run_pipeline_stage("analyze_eras", extra, sub)
-    elif sub == "export-site":
-        extra = []
-        if getattr(args, "db", None):
-            extra.extend(["--db", str(args.db)])
-        if getattr(args, "out", None):
-            extra.extend(["--out", str(args.out)])
-        if getattr(args, "json", False):
-            extra.append("--json")
-        return _run_pipeline_stage("export_website_metrics", extra, sub)
     elif sub == "certify":
-        from harness.subagents.verdict import generate_audit_verdict
-        import re
-        import subprocess
-        import time
-
-        cwd = Path(getattr(args, "workspace", None) or Path.cwd()).resolve()
-        task_id = getattr(args, "task_id", "DEFAULT") or "DEFAULT"
-        verdict_str = getattr(args, "verdict", "VICTORY CONFIRMED") or "VICTORY CONFIRMED"
-        skip_tests = getattr(args, "skip_tests", False)
-        as_json = getattr(args, "json", False)
-
-        test_suite_result = {
-            "command": "./agyis test",
-            "exit_code": 0,
-            "total_tests": 0,
-            "passed_tests": 0,
-            "failed_tests": 0,
-            "benchmark_latency_s": 0.0,
-        }
-
-        if not skip_tests:
-            start_t = time.perf_counter()
-            test_cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
-            proc = subprocess.run(test_cmd, capture_output=True, text=True, cwd=str(cwd))
-            elapsed = time.perf_counter() - start_t
-            test_suite_result["command"] = "./agyis test"
-            test_suite_result["exit_code"] = proc.returncode
-            test_suite_result["benchmark_latency_s"] = round(elapsed, 4)
-
-            combined_out = proc.stderr + "\n" + proc.stdout
-            m = re.search(r"Ran (\d+) tests", combined_out)
-            total = int(m.group(1)) if m else 0
-            test_suite_result["total_tests"] = total
-
-            if proc.returncode == 0:
-                test_suite_result["passed_tests"] = total
-                test_suite_result["failed_tests"] = 0
-            else:
-                mf = re.search(r"failures=(\d+)", combined_out)
-                me = re.search(r"errors=(\d+)", combined_out)
-                f_count = int(mf.group(1)) if mf else 0
-                e_count = int(me.group(1)) if me else 0
-                fail_total = f_count + e_count
-                if fail_total == 0:
-                    fail_total = 1
-                test_suite_result["failed_tests"] = fail_total
-                test_suite_result["passed_tests"] = max(0, total - fail_total)
-
-        # Architectural Fitness Function (AFF) audit
-        aff_failed = False
-        aff_result = {
-            "status": "PASS",
-            "score": 100.0,
-            "scanned_files": 0,
-            "scanned_assets": 0,
-            "defects_count": 0,
-            "benchmark_latency_s": 0.0,
-        }
-        try:
-            from harness.runtime.aff import audit_architectural_fitness
-            aff_report = audit_architectural_fitness(workspace_root=cwd)
-            all_aff_defects = (
-                aff_report.boundary_defects + aff_report.cycle_defects + aff_report.smell_defects
-            )
-            has_crit_or_major = any(d.severity in ("CRITICAL", "MAJOR") for d in all_aff_defects)
-            aff_failed = (aff_report.status == "FAIL" or has_crit_or_major)
-            aff_result = {
-                "status": aff_report.status,
-                "score": round(aff_report.score, 2),
-                "scanned_files": aff_report.scanned_files_count,
-                "scanned_assets": aff_report.scanned_assets_count,
-                "defects_count": len(all_aff_defects),
-                "benchmark_latency_s": round(aff_report.benchmark_latency_s, 4),
-            }
-        except Exception as exc:
-            aff_failed = True
-            aff_result = {
-                "status": "ERROR",
-                "score": 0.0,
-                "scanned_files": 0,
-                "scanned_assets": 0,
-                "defects_count": 1,
-                "benchmark_latency_s": 0.0,
-                "error": str(exc),
-            }
-            sys.stderr.write(theme.badge("WARN", f"AFF audit error: {exc}", stream=sys.stderr) + "\n")
-
-        # Doctor audit
-        doctor_result = {"ok_count": 0, "missing_count": 0, "outdated_count": 0}
-        try:
-            from harness.runtime.doctor import audit_environment
-            doc_res = audit_environment(workspace_root=cwd)
-            doc_summary = doc_res.get("summary", {})
-            doctor_result = {
-                "ok_count": doc_summary.get("ok", 0),
-                "missing_count": doc_summary.get("missing", 0),
-                "outdated_count": doc_summary.get("outdated", 0),
-            }
-        except Exception as exc:
-            sys.stderr.write(theme.badge("WARN", f"Doctor audit warning: {exc}", stream=sys.stderr) + "\n")
-
-        if (not skip_tests and (test_suite_result["exit_code"] != 0 or test_suite_result["total_tests"] <= 0)) or aff_failed:
-            if verdict_str.upper() in ("VICTORY CONFIRMED", "PASS"):
-                verdict_str = "REJECTED"
-        elif skip_tests and verdict_str.upper() in ("VICTORY CONFIRMED", "PASS", "PROVISIONAL"):
-            # Never certify victory when tests were skipped (PSL-INV-001)
-            verdict_str = "PROVISIONAL"
-
-        verdict_obj = generate_audit_verdict(
-            workspace_dir=cwd,
-            task_id=task_id,
-            verdict=verdict_str,
-            test_suite_result=test_suite_result,
-            doctor_result=doctor_result,
-            aff_result=aff_result,
-            auditor_role="auditor",
-        )
-
-        if as_json:
-            print(json.dumps(verdict_obj.to_dict(), indent=2))
-        else:
-            print(theme.banner(f"Agyis Victory Auditor Certification ({verdict_obj.protocol_version})"))
-            print(f"Task ID:        {verdict_obj.task_id}")
-            print(f"Verdict:        {verdict_obj.verdict}")
-            print(f"Auditor:        {verdict_obj.auditor_role}")
-            print(f"Timestamp:      {verdict_obj.timestamp}")
-            print(f"Artifact:       {verdict_obj.path}")
-            print(theme.rule())
-            print(
-                f"Test Suite:     {test_suite_result['passed_tests']}/{test_suite_result['total_tests']} passed "
-                f"(latency: {test_suite_result['benchmark_latency_s']}s, exit code: {test_suite_result['exit_code']})"
-            )
-            print(
-                f"AFF Audit:      {aff_result['status']} ({aff_result['score']:.1f}/100, "
-                f"{aff_result['defects_count']} defects, {aff_result['benchmark_latency_s']}s)"
-            )
-            print(
-                f"Doctor Audit:   {doctor_result['ok_count']} ok, "
-                f"{doctor_result['missing_count']} missing, {doctor_result['outdated_count']} outdated"
-            )
-            print(theme.rule("━"))
-
-        certified = (
-            not skip_tests
-            and verdict_obj.verdict.upper() in ("VICTORY CONFIRMED", "PASS")
-            and test_suite_result["exit_code"] == 0
-            and test_suite_result["total_tests"] > 0
-            and not aff_failed
-        )
-        return 0 if certified else 1
+        return _cmd_audit_certify(args)
 
     elif sub == "verdict":
         from harness.subagents.verdict import validate_audit_verdict
@@ -510,13 +413,47 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
         return 0 if valid else 1
     elif sub in ("aff", "macro", "fitness"):
-        from harness.runtime.aff import audit_architectural_fitness, audit_test_fitness
+        from harness.runtime.aff import (
+            DEFAULT_AFF_BASELINE_REL_PATH,
+            _collect_pkg_facts,
+            _discover_workspace_files,
+            audit_architectural_fitness,
+            audit_test_fitness,
+        )
+        from harness.runtime.aff_baseline import update_aff_baseline
 
         cwd = Path(getattr(args, "workspace", None) or Path.cwd()).resolve()
         as_json = getattr(args, "json", False)
         include_tests = bool(getattr(args, "tests", False))
+        strict_no_baseline = bool(getattr(args, "strict_no_baseline", False))
+        do_update_baseline = bool(getattr(args, "update_baseline", False))
 
-        report = audit_architectural_fitness(workspace_root=cwd)
+        if do_update_baseline:
+            pkg_dir = cwd / "harness" if (cwd / "harness").is_dir() else cwd
+            py_files, _ = _discover_workspace_files(pkg_dir)
+            facts_by_file = _collect_pkg_facts(py_files, workspace_root=cwd)
+            res = update_aff_baseline(cwd, py_files, facts_by_file, cwd / DEFAULT_AFF_BASELINE_REL_PATH)
+            if as_json:
+                print(json.dumps(res, indent=2))
+            elif res.get("ok"):
+                print(
+                    theme.badge(
+                        "PASS",
+                        f"AFF baseline {res['mode']}: {res['after']} entries (removed={res['removed']}, tightened={res['tightened']}) -> {res['path']}",
+                    )
+                )
+            else:
+                print(
+                    theme.badge(
+                        "FAIL",
+                        f"AFF baseline update rejected: {len(res.get('regressions', []))} regression(s)/new violation(s).",
+                    )
+                )
+                for reg in res.get("regressions", [])[:15]:
+                    print(f"  - {reg['key']} ({reg['reason']}): LOC={reg['loc']}, CC={reg['cc']}")
+            return 0 if res.get("ok") else 1
+
+        report = audit_architectural_fitness(workspace_root=cwd, strict_no_baseline=strict_no_baseline)
         test_fitness = audit_test_fitness(workspace_root=cwd) if include_tests else None
 
         if as_json:
@@ -534,7 +471,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         tests_failed = bool(test_fitness and test_fitness.get("hard_rejections_count", 0) > 0)
         return 1 if (report.status == "FAIL" or has_critical_or_major or tests_failed) else 0
     elif sub == "sync-check":
-        from harness.delivery.sync_check import format_sync_check_report, run_sync_check
+        from harness.release.sync_check import format_sync_check_report, run_sync_check
 
         cwd = Path(getattr(args, "workspace", None) or Path.cwd()).resolve()
         as_json = getattr(args, "json", False)
@@ -546,6 +483,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         else:
             print(format_sync_check_report(report))
         return 0 if report.get("status") == "PASS" else 1
+    elif sub == "fleet-tokens":
+        return _run_audit_fleet_tokens(args)
     else:
         sys.stderr.write(theme.badge("FAIL", f"Unknown audit stage '{sub}'.", stream=sys.stderr) + "\n")
         return 1
@@ -568,6 +507,10 @@ def print_aff_report(report: Any, cwd: Path, test_fitness: Optional[dict[str, An
     print(f" Status:          {report.status}")
     print(f" Fitness Score:   {report.score:.1f}/100")
     print(f" Scanned Files:   {report.scanned_files_count} Python files, {report.scanned_assets_count} JS assets")
+    grandfathered = getattr(report, "grandfathered_count", 0)
+    stale_baseline = getattr(report, "stale_baseline_count", 0)
+    if grandfathered or stale_baseline:
+        print(f" Baseline:        {grandfathered} Grandfathered, {stale_baseline} Shrinkable")
     print(f" Latency:         {report.benchmark_latency_s:.4f}s (<0.25s benchmark)")
     print(f" Workspace Root:  {cwd}")
     print(theme.rule())

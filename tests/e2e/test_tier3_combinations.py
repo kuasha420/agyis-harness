@@ -166,6 +166,7 @@ class TestTier3Combinations(OpaqueBoxTestCase):
 
     def test_c8_anti_deadlock_valve_trips_on_attempt_three(self) -> None:
         """Assures anti-deadlock safety valve blocks first 2 attempts, then allows exit on attempt 3."""
+        (self.ws / ".git").mkdir(exist_ok=True)
         conv_id = "c_c8"
         code_file = str(self.ws / "src" / "stuck.py")
 

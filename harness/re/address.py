@@ -21,12 +21,12 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 from harness.utils import theme
 
+from harness.re.address_symbols import correlate_address_symbol, parse_int_address
 from harness.re.scaffold import resolve_binary_path
 
 _MAX_HEADER_READ_BYTES = 16 * 1024 * 1024
 _MAX_ELF_TABLE_BYTES = 4 * 1024 * 1024
 _MAX_SHSTRTAB_BYTES = 16 * 1024 * 1024
-_HEX_LETTER_CHARS = frozenset("abcdefABCDEF")
 
 _PE_MACHINE_MAP = {
     0x014C: "x86",
@@ -54,33 +54,6 @@ _MACHO_CPU_MAP = {
     12: "arm",
     0x0100000C: "arm64",
 }
-
-
-def parse_int_address(val: Any, default: Optional[int] = None) -> Optional[int]:
-    """Parses an integer, hex string ('0x...' or unprefixed hex), or NULL safely."""
-    if val is None or isinstance(val, bool):
-        return default
-    if isinstance(val, int):
-        return val
-    if isinstance(val, str):
-        cleaned = val.strip()
-        if not cleaned:
-            return default
-        try:
-            low = cleaned.lower()
-            if low.startswith(("0x", "-0x", "+0x")):
-                return int(cleaned, 16)
-            if any(ch in _HEX_LETTER_CHARS for ch in cleaned):
-                return int(cleaned, 16)
-            if len(cleaned) >= 8 and cleaned.startswith("0") and all(ch in "0123456789" for ch in cleaned):
-                return int(cleaned, 16)
-            return int(cleaned, 10)
-        except ValueError:
-            return default
-    try:
-        return int(val)
-    except (TypeError, ValueError):
-        return default
 
 
 class PESectionInfo(tuple):
@@ -340,6 +313,54 @@ def parse_binary_sections(binary_path: Path) -> PESectionInfo:
     raise ValueError(f"File '{binary_path}' is neither a PE (MZ) nor an ELF (\\x7fELF) executable")
 
 
+def _classify_address(
+    addr_int: int,
+    image_base: int,
+    sections: List[Dict[str, Any]],
+) -> Tuple[str, int, int, Optional[Dict[str, Any]], Optional[int]]:
+    """Classifies addr_int as VA/RVA/FileOffset and resolves containing section and file offset."""
+    matching_rva_sec = next(
+        (s for s in sections if s["rva"] <= addr_int < s["rva"] + max(s["virtual_size"], s["raw_size"])),
+        None,
+    )
+    matching_fo_sec = next(
+        (s for s in sections if s["raw_offset"] <= addr_int < s["raw_offset"] + s["raw_size"] and s["raw_size"] > 0),
+        None,
+    )
+
+    if image_base > 0 and addr_int >= image_base:
+        input_type = "VA"
+        va = addr_int
+        rva = va - image_base
+    elif matching_fo_sec and not matching_rva_sec:
+        input_type = "FileOffset"
+        rva = matching_fo_sec["rva"] + (addr_int - matching_fo_sec["raw_offset"])
+        va = image_base + rva
+    elif matching_rva_sec and not matching_fo_sec:
+        input_type = "VA" if image_base == 0 else "RVA"
+        rva = addr_int
+        va = image_base + rva
+    elif image_base == 0:
+        input_type = "VA"
+        rva = addr_int
+        va = addr_int
+    else:
+        input_type = "RVA"
+        rva = addr_int
+        va = image_base + rva
+
+    sec = next(
+        (s for s in sections if s["rva"] <= rva < s["rva"] + max(s["virtual_size"], s["raw_size"])),
+        None,
+    )
+    file_offset: Optional[int] = None
+    if sec:
+        sec_delta = rva - sec["rva"]
+        if sec["raw_size"] > 0 and sec_delta < sec["raw_size"]:
+            file_offset = sec["raw_offset"] + sec_delta
+    return input_type, va, rva, sec, file_offset
+
+
 def inspect_address(
     binary_path: Path,
     addr_input: Union[int, str],
@@ -371,233 +392,8 @@ def inspect_address(
     is_64bit = getattr(pe_info, "is_64bit", True)
     architecture = getattr(pe_info, "architecture", "unknown")
 
-    matching_rva_sec = next(
-        (s for s in sections if s["rva"] <= addr_int < s["rva"] + max(s["virtual_size"], s["raw_size"])),
-        None,
-    )
-    matching_fo_sec = next(
-        (s for s in sections if s["raw_offset"] <= addr_int < s["raw_offset"] + s["raw_size"] and s["raw_size"] > 0),
-        None,
-    )
-
-    # Classify input address type (handling PIE/SO ELF where image_base == 0)
-    if image_base > 0 and addr_int >= image_base:
-        input_type = "VA"
-        va = addr_int
-        rva = va - image_base
-    elif matching_fo_sec and not matching_rva_sec:
-        input_type = "FileOffset"
-        delta = addr_int - matching_fo_sec["raw_offset"]
-        rva = matching_fo_sec["rva"] + delta
-        va = image_base + rva
-    elif matching_rva_sec and not matching_fo_sec:
-        input_type = "VA" if image_base == 0 else "RVA"
-        rva = addr_int
-        va = image_base + rva
-    elif image_base == 0:
-        input_type = "VA"
-        rva = addr_int
-        va = addr_int
-    else:
-        input_type = "RVA"
-        rva = addr_int
-        va = image_base + rva
-
-    sec = next(
-        (s for s in sections if s["rva"] <= rva < s["rva"] + max(s["virtual_size"], s["raw_size"])),
-        None,
-    )
-
-    file_offset: Optional[int] = None
-    if sec:
-        sec_delta = rva - sec["rva"]
-        if sec["raw_size"] > 0 and sec_delta < sec["raw_size"]:
-            file_offset = sec["raw_offset"] + sec_delta
-
-    # Query Symbol Database
-    symbol_info: Optional[Dict[str, Any]] = None
-    own_conn = False
-    conn = db_conn
-    if conn is None:
-        try:
-            from harness.re.scaffold import get_dirtyroom_db
-            conn = get_dirtyroom_db()
-            own_conn = conn is not None
-        except (sqlite3.Error, OSError, ImportError) as exc:
-            sys.stderr.write(theme.badge("WARN", f"Warning: Could not open dirtyroom symbol database: {exc}", stream=sys.stderr) + "\n")
-            conn = None
-
-    if conn is not None:
-        try:
-            cur = conn.cursor()
-            binary_id: Optional[int] = None
-            try:
-                cur.execute("SELECT id FROM binaries WHERE name = ? LIMIT 1", (bin_path.name,))
-                brow = cur.fetchone()
-                if brow:
-                    binary_id = brow[0]
-            except sqlite3.Error:
-                binary_id = None
-
-            # 1. Containing function: handle positive size ranges and exact zero-size entries
-            if binary_id is not None:
-                cur.execute(
-                    "SELECT name, address, COALESCE(size, 0) FROM functions "
-                    "WHERE binary_id = ? AND ((COALESCE(size, 0) > 0 AND address <= ? AND address + COALESCE(size, 0) > ?) OR address = ?) "
-                    "ORDER BY address DESC LIMIT 1",
-                    (binary_id, va, va, va),
-                )
-            else:
-                cur.execute(
-                    "SELECT name, address, COALESCE(size, 0) FROM functions "
-                    "WHERE ((COALESCE(size, 0) > 0 AND address <= ? AND address + COALESCE(size, 0) > ?) OR address = ?) "
-                    "ORDER BY address DESC LIMIT 1",
-                    (va, va, va),
-                )
-            fn_row = cur.fetchone()
-            if fn_row:
-                fn_name = fn_row[0]
-                fn_addr = parse_int_address(fn_row[1], default=0) or 0
-                fn_size = parse_int_address(fn_row[2], default=0) or 0
-                delta = va - fn_addr
-                symbol_info = {
-                    "type": "function",
-                    "name": fn_name,
-                    "base_address": fn_addr,
-                    "base_address_hex": f"0x{fn_addr:x}",
-                    "size": fn_size,
-                    "offset": delta,
-                    "delta_str": f"+0x{delta:x}" if delta > 0 else "+0x0",
-                }
-            else:
-                # 2. String matches
-                try:
-                    str_cols = [col[1] for col in cur.execute("PRAGMA table_info(strings)").fetchall()]
-                    st_col = "string_type" if "string_type" in str_cols else ("encoding" if "encoding" in str_cols else "'ascii'")
-                    if binary_id is not None and "binary_id" in str_cols:
-                        cur.execute(
-                            f"SELECT address, value, {st_col}, COALESCE(length, 0) FROM strings "
-                            "WHERE binary_id = ? AND (address = ? OR (COALESCE(length, 0) > 0 AND address <= ? AND address + COALESCE(length, 0) > ?)) LIMIT 1",
-                            (binary_id, va, va, va),
-                        )
-                    else:
-                        cur.execute(
-                            f"SELECT address, value, {st_col}, COALESCE(length, 0) FROM strings "
-                            "WHERE address = ? OR (COALESCE(length, 0) > 0 AND address <= ? AND address + COALESCE(length, 0) > ?) LIMIT 1",
-                            (va, va, va),
-                        )
-                    s_row = cur.fetchone()
-                    if s_row:
-                        s_addr = parse_int_address(s_row[0], default=0) or 0
-                        s_len = parse_int_address(s_row[3], default=0) or 0
-                        symbol_info = {
-                            "type": "string",
-                            "address": s_addr,
-                            "address_hex": f"0x{s_addr:x}",
-                            "value": s_row[1],
-                            "string_type": s_row[2],
-                            "length": s_len,
-                            "offset": va - s_addr,
-                            "delta_str": f"+0x{va - s_addr:x}" if (va - s_addr) > 0 else "+0x0",
-                        }
-                except sqlite3.Error:
-                    pass
-
-                # 3. RTTI class / vtable references (Schema A & B)
-                if not symbol_info:
-                    try:
-                        rtti_cols = [col[1] for col in cur.execute("PRAGMA table_info(rtti_classes)").fetchall()]
-                        if "class_name" in rtti_cols:
-                            vt_col = "vtable_addr" if "vtable_addr" in rtti_cols else "vtable_address"
-                            td_col = "type_descriptor_addr" if "type_descriptor_addr" in rtti_cols else None
-                            td_expr = td_col if td_col else "NULL"
-                            if td_col:
-                                cond = f"({vt_col} = ? OR {td_col} = ? OR ({vt_col} <= ? AND {vt_col} + 1024 > ?))"
-                                params: List[Any] = [va, va, va, va]
-                            else:
-                                cond = f"({vt_col} = ? OR ({vt_col} <= ? AND {vt_col} + 1024 > ?))"
-                                params = [va, va, va]
-                            if binary_id is not None and "binary_id" in rtti_cols:
-                                cond = f"binary_id = ? AND {cond}"
-                                params.insert(0, binary_id)
-                            cur.execute(
-                                f"SELECT class_name, demangled_name, {vt_col}, {td_expr} FROM rtti_classes WHERE {cond} LIMIT 1",
-                                tuple(params),
-                            )
-                            r_row = cur.fetchone()
-                            if r_row:
-                                vt_addr = parse_int_address(r_row[2], default=0) or 0
-                                td_addr = parse_int_address(r_row[3], default=None)
-                                symbol_info = {
-                                    "type": "rtti",
-                                    "class_name": r_row[0],
-                                    "demangled_name": r_row[1] or r_row[0],
-                                    "vtable_addr": vt_addr,
-                                    "vtable_addr_hex": f"0x{vt_addr:x}" if vt_addr else None,
-                                    "type_descriptor_addr": td_addr,
-                                    "offset": (va - vt_addr) if vt_addr else 0,
-                                    "delta_str": f"+0x{(va - vt_addr):x}" if vt_addr and (va - vt_addr) > 0 else "+0x0",
-                                }
-                        elif "name" in rtti_cols:
-                            vt_col = "vtable_address" if "vtable_address" in rtti_cols else "vtable_addr"
-                            cond = f"({vt_col} = ? OR ({vt_col} <= ? AND {vt_col} + 1024 > ?))"
-                            params = [va, va, va]
-                            if binary_id is not None and "binary_id" in rtti_cols:
-                                cond = f"binary_id = ? AND {cond}"
-                                params.insert(0, binary_id)
-                            cur.execute(
-                                f"SELECT name, {vt_col} FROM rtti_classes WHERE {cond} LIMIT 1",
-                                tuple(params),
-                            )
-                            r_row = cur.fetchone()
-                            if r_row:
-                                vt_addr = parse_int_address(r_row[1], default=0) or 0
-                                symbol_info = {
-                                    "type": "rtti",
-                                    "class_name": r_row[0],
-                                    "demangled_name": r_row[0],
-                                    "vtable_addr": vt_addr,
-                                    "vtable_addr_hex": f"0x{vt_addr:x}" if vt_addr else None,
-                                    "type_descriptor_addr": None,
-                                    "offset": (va - vt_addr) if vt_addr else 0,
-                                    "delta_str": f"+0x{(va - vt_addr):x}" if vt_addr and (va - vt_addr) > 0 else "+0x0",
-                                }
-                    except sqlite3.Error:
-                        pass
-
-                # 4. Nearest preceding function inside code section
-                if not symbol_info and sec and sec.get("is_code"):
-                    try:
-                        if binary_id is not None:
-                            cur.execute(
-                                "SELECT name, address, COALESCE(size, 0) FROM functions WHERE binary_id = ? AND address <= ? ORDER BY address DESC LIMIT 1",
-                                (binary_id, va),
-                            )
-                        else:
-                            cur.execute(
-                                "SELECT name, address, COALESCE(size, 0) FROM functions WHERE address <= ? ORDER BY address DESC LIMIT 1",
-                                (va,),
-                            )
-                        near_row = cur.fetchone()
-                        if near_row:
-                            fn_name = near_row[0]
-                            fn_addr = parse_int_address(near_row[1], default=0) or 0
-                            fn_size = parse_int_address(near_row[2], default=0) or 0
-                            delta = va - fn_addr
-                            symbol_info = {
-                                "type": "nearest_function",
-                                "name": fn_name,
-                                "base_address": fn_addr,
-                                "base_address_hex": f"0x{fn_addr:x}",
-                                "size": fn_size,
-                                "offset": delta,
-                                "delta_str": f"+0x{delta:x}" if delta > 0 else "+0x0",
-                            }
-                    except sqlite3.Error:
-                        pass
-        finally:
-            if own_conn:
-                conn.close()
+    input_type, va, rva, sec, file_offset = _classify_address(addr_int, image_base, sections)
+    symbol_info = correlate_address_symbol(bin_path.name, va, sec, db_conn=db_conn)
 
     return {
         "input": str(addr_input),

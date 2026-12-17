@@ -22,9 +22,10 @@ import re
 import shlex
 import sys
 import tempfile
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from harness.utils.context import get_active_brain_dir, get_active_conversation_id
+from harness.utils.state import get_state_dir
 
 _CMD_BOUNDARY = r"(?:^|[;&|(\n]\s*)(?:(?:sudo|xargs|nohup|exec|env|time|command)(?:\s+-[^\s]+)*\s+)*(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)*"
 INLINE_INTERPRETER_CONFIGS: List[Tuple[str, Any, str, str]] = [
@@ -399,7 +400,7 @@ def _is_promotable_body(interp: str, body: str) -> bool:
 
 def _find_promotable_inline_matches(cmd: str) -> List[_InlineMatch]:
     """Returns genuine complex/multi-line inline script matches requiring scratch promotion."""
-    if not cmd or not cmd.strip() or os.environ.get("PSL_ALLOW_INLINE_SCRIPTS") == "1":
+    if not cmd or not cmd.strip() or os.environ.get("AGYIS_ALLOW_INLINE_SCRIPTS") == "1":
         return []
     cmd_lower = cmd.lower()
     if "# agyis: allow-inline-script" in cmd_lower or "# allow-inline" in cmd_lower:
@@ -443,8 +444,45 @@ def is_python_command(cmd: str) -> bool:
     return bool(bin_name and bin_name.endswith(".py"))
 
 
-def resolve_scratch_target_path(ext: str, script_hash: str, workspace_dir: Optional[Path] = None) -> Tuple[Path, str]:
-    """Resolves verified absolute scratch path (workspacePaths/cwd -> brain scratch -> tempdir)."""
+def _has_gitignore_scratch_rule(base: Path) -> bool:
+    """Returns True when .gitignore or .git/info/exclude explicitly ignores .agents/scratch or scratch."""
+    patterns = {".agents/scratch", ".agents/scratch/", "/.agents/scratch", "/.agents/scratch/", ".agents/", ".agents", "scratch/", "/scratch/", "scratch"}
+    for ignore_file in (base / ".gitignore", base / ".git" / "info" / "exclude"):
+        if not ignore_file.is_file():
+            continue
+        try:
+            for line in ignore_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if stripped in patterns:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def _is_workspace_scratch_safe(base: Path) -> bool:
+    """Returns True only when workspace has an existing scratch dir or onboarded/git-excluded scratch rules."""
+    base_str = str(base)
+    if "/.gemini/config/plugins/" in base_str or "/site-packages/" in base_str or "/dist-packages/" in base_str:
+        return False
+    if (base / "scratch").is_dir() or (base / ".agents" / "scratch").is_dir():
+        return True
+    if _has_gitignore_scratch_rule(base):
+        return True
+    if (base / ".agents").is_dir() and (base / ".agyis" / "test_manifest.json").is_file():
+        return True
+    return False
+
+
+def resolve_scratch_target_path(
+    ext: str,
+    script_hash: str,
+    workspace_dir: Optional[Path] = None,
+    artifact_dir: Optional[Union[Path, str]] = None,
+) -> Tuple[Path, str]:
+    """Resolves verified absolute scratch path (safe workspace -> artifact_dir -> brain -> state -> tempdir)."""
     csh = sys.modules.get("harness.hooks.command_safety_hook")
     active_cid = getattr(csh, "_ACTIVE_CONVO_ID", None) if csh is not None else None
     get_cid_fn = getattr(csh, "get_active_conversation_id", get_active_conversation_id) if csh is not None else get_active_conversation_id
@@ -453,8 +491,22 @@ def resolve_scratch_target_path(ext: str, script_hash: str, workspace_dir: Optio
     cid = active_cid or os.environ.get("AGYIS_CONVERSATION_ID") or get_cid_fn() or "default"
     candidates: List[Path] = []
     base = workspace_dir or Path.cwd()
-    if "/.gemini/config/plugins/" not in str(base) and "/site-packages/" not in str(base):
+    if _is_workspace_scratch_safe(base):
         candidates.append(base / "scratch" if (base / "scratch").is_dir() else base / ".agents" / "scratch")
+    else:
+        eff_artifact = artifact_dir or os.environ.get("ANTIGRAVITY_ARTIFACT_DIR")
+        if eff_artifact and str(eff_artifact).strip():
+            candidates.append(Path(str(eff_artifact).strip()).expanduser() / "scratch")
+        if cid != "default":
+            try:
+                candidates.append(get_brain_fn() / cid / "scratch")
+            except (OSError, ValueError):
+                pass
+        try:
+            candidates.append(get_state_dir() / "scratch" / cid)
+        except (OSError, ValueError):
+            pass
+
     try:
         candidates.append(get_brain_fn() / cid / "scratch")
     except (OSError, ValueError):
@@ -472,7 +524,11 @@ def resolve_scratch_target_path(ext: str, script_hash: str, workspace_dir: Optio
     raise OSError("Unable to resolve writable scratch target directory")
 
 
-def promote_inline_script_to_scratch(cmd: str, workspace_dir: Optional[Path] = None) -> Tuple[str, Optional[str], Optional[str]]:
+def promote_inline_script_to_scratch(
+    cmd: str,
+    workspace_dir: Optional[Path] = None,
+    artifact_dir: Optional[Union[Path, str]] = None,
+) -> Tuple[str, Optional[str], Optional[str]]:
     """Promotes complex/multi-line inline scripts into verified absolute scratch files."""
     matches = _find_promotable_inline_matches(cmd)
     if not matches:
@@ -486,7 +542,10 @@ def promote_inline_script_to_scratch(cmd: str, workspace_dir: Optional[Path] = N
             if "\n" not in script_body and r"\n" in script_body:
                 script_body = _unescape_outer_newlines(script_body)
             script_hash = hashlib.sha256(script_body.encode("utf-8")).hexdigest()[:8]
-            target_file, exec_path = resolver_fn(item.ext, script_hash, workspace_dir)
+            if artifact_dir is not None:
+                target_file, exec_path = resolver_fn(item.ext, script_hash, workspace_dir, artifact_dir=artifact_dir)
+            else:
+                target_file, exec_path = resolver_fn(item.ext, script_hash, workspace_dir)
             header = "//" if item.ext == ".js" else "#"
             target_file.write_text(f"{header} Transparently promoted by PSL command_safety_hook (PSL-INV-003)\n{script_body}\n", encoding="utf-8")
             if item.ext == ".sh":
@@ -505,12 +564,15 @@ def promote_inline_script_to_scratch(cmd: str, workspace_dir: Optional[Path] = N
 
 
 def check_inline_script_hygiene(
-    cmd: str, route_to_promotion: bool = False, workspace_dir: Optional[Path] = None,
+    cmd: str,
+    route_to_promotion: bool = False,
+    workspace_dir: Optional[Path] = None,
+    artifact_dir: Optional[Union[Path, str]] = None,
 ) -> Tuple[str, Optional[str]] | Tuple[str, Optional[str], Optional[str]]:
     """Validates inline script hygiene; allows short single-line commands and routes complex ones."""
     if not _find_promotable_inline_matches(cmd):
         return ("allow", None) if not route_to_promotion else ("allow", None, None)
-    return promote_inline_script_to_scratch(cmd, workspace_dir=workspace_dir) if route_to_promotion else ("deny", INLINE_SCRIPT_DENY_REASON)
+    return promote_inline_script_to_scratch(cmd, workspace_dir=workspace_dir, artifact_dir=artifact_dir) if route_to_promotion else ("deny", INLINE_SCRIPT_DENY_REASON)
 
 
 def split_shell_pipes(cmd: str, split_compound: bool = False) -> Tuple[List[str], bool]:

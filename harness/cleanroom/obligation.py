@@ -15,6 +15,8 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
+from harness.cleanroom.obligation_validation import validate_binding_item as _validate_binding_item
+
 _SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 _EVIDENCE_ID_RE = re.compile(r"^ev_[a-f0-9]{64}$")
 _UNKNOWN_ID_RE = re.compile(r"^unk_[a-f0-9]{64}$")
@@ -174,87 +176,84 @@ def _validate_subject_obj(subject: Any, label: str, errors: List[str]) -> None:
         errors.append(f"{label}.architecture must be null or a non-empty string.")
 
 
-def _validate_unknowns(
-    unknowns: Any,
-    retained_ids: Set[str],
-    errors: List[str],
-) -> Dict[str, Dict[str, Any]]:
-    if not isinstance(unknowns, list):
-        errors.append("'evidence_bundle.unknowns' must be a list.")
-        return {}
+def _validate_unknown_evidence_and_resolution(
+    unk: Dict[str, Any], label: str, status: Any, retained_ids: Set[str], errors: List[str],
+) -> None:
+    sup_ids = unk.get("supporting_evidence_ids", [])
+    con_ids = unk.get("contradicting_evidence_ids", [])
+    mut_ids = unk.get("mutation_evidence_ids")
+    if not isinstance(sup_ids, list) or not isinstance(con_ids, list) or not isinstance(mut_ids, list) or len(mut_ids) == 0:
+        errors.append(f"{label} must have list evidence IDs and non-empty 'mutation_evidence_ids'.")
+    else:
+        for ev_id in sup_ids + con_ids + mut_ids:
+            if not isinstance(ev_id, str) or not _EVIDENCE_ID_RE.match(ev_id):
+                errors.append(f"{label} references invalid evidence ID '{ev_id}'.")
+            elif ev_id not in retained_ids:
+                errors.append(f"{label} references missing retained evidence '{ev_id}'.")
+        overlap = set(sup_ids) & set(con_ids)
+        if overlap:
+            errors.append(f"{label} has evidence simultaneously supporting and contradicting: {sorted(overlap)}.")
+        if status == "contradicted" and len(con_ids) == 0:
+            errors.append(f"{label} has status 'contradicted' without contradicting_evidence_ids.")
 
-    histories: Dict[str, List[Dict[str, Any]]] = {}
-    for idx, unk in enumerate(unknowns):
-        label = f"evidence_bundle.unknowns[{idx}]"
-        if not isinstance(unk, dict):
-            errors.append(f"{label} must be an object.")
-            continue
-        unk_id = unk.get("unknown_id")
-        if not isinstance(unk_id, str) or not _UNKNOWN_ID_RE.match(unk_id):
-            errors.append(f"{label}.unknown_id must match 'unk_<64-hex>'.")
-            continue
-        rev = unk.get("revision")
-        if not _is_non_bool_int(rev) or rev < 1:
-            errors.append(f"{label}.revision must be an integer >= 1.")
-        prev_digest = unk.get("previous_revision_digest")
-        if rev == 1:
-            if prev_digest is not None:
-                errors.append(f"{label}.previous_revision_digest must be null for revision 1.")
-        elif not isinstance(prev_digest, str) or not _SHA256_RE.match(prev_digest):
-            errors.append(f"{label}.previous_revision_digest must be a 64-hex digest for revision > 1.")
-        rev_digest = unk.get("revision_digest")
-        if not isinstance(rev_digest, str) or not _SHA256_RE.match(rev_digest):
-            errors.append(f"{label}.revision_digest must be a 64-hex digest.")
-        scope_digest = unk.get("scope_digest")
-        if scope_digest is not None and (not isinstance(scope_digest, str) or not _SHA256_RE.match(scope_digest)):
-            errors.append(f"{label}.scope_digest must be null or a 64-hex digest.")
-        if not _is_non_empty_text(unk.get("question")):
-            errors.append(f"{label}.question must be a non-empty string.")
-        if not _is_non_empty_text(unk.get("domain")):
-            errors.append(f"{label}.domain must be a non-empty string.")
-        status = unk.get("status")
-        if status not in _VALID_UNKNOWN_STATUSES:
-            errors.append(f"{label}.status '{status}' must be one of {sorted(_VALID_UNKNOWN_STATUSES)}.")
-        sev = unk.get("severity")
-        if sev not in _VALID_UNKNOWN_SEVERITIES:
-            errors.append(f"{label}.severity '{sev}' must be one of {sorted(_VALID_UNKNOWN_SEVERITIES)}.")
+    resolution = unk.get("resolution")
+    if (status == "resolved") != (resolution is not None):
+        errors.append(f"{label} must set 'resolution' iff status is 'resolved'.")
+    elif isinstance(resolution, dict):
+        disp = resolution.get("disposition")
+        res_evs = resolution.get("evidence_ids")
+        if disp not in {"verified", "withdrawn", "out-of-scope"} or not _is_non_empty_text(resolution.get("rationale")):
+            errors.append(f"{label}.resolution must have valid disposition and rationale.")
+        if not isinstance(res_evs, list) or (disp == "verified" and len(res_evs) == 0):
+            errors.append(f"{label}.resolution.evidence_ids must be non-empty for verified disposition.")
+        elif disp == "verified":
+            if isinstance(con_ids, list) and len(con_ids) > 0:
+                errors.append(f"{label} cannot be resolved as 'verified' with contradicting evidence.")
+            for ev_id in res_evs:
+                if ev_id not in retained_ids:
+                    errors.append(f"{label}.resolution references missing evidence '{ev_id}'.")
 
-        sup_ids = unk.get("supporting_evidence_ids", [])
-        con_ids = unk.get("contradicting_evidence_ids", [])
-        mut_ids = unk.get("mutation_evidence_ids")
-        if not isinstance(sup_ids, list) or not isinstance(con_ids, list) or not isinstance(mut_ids, list) or len(mut_ids) == 0:
-            errors.append(f"{label} must have list evidence IDs and non-empty 'mutation_evidence_ids'.")
-        else:
-            for ev_id in sup_ids + con_ids + mut_ids:
-                if not isinstance(ev_id, str) or not _EVIDENCE_ID_RE.match(ev_id):
-                    errors.append(f"{label} references invalid evidence ID '{ev_id}'.")
-                elif ev_id not in retained_ids:
-                    errors.append(f"{label} references missing retained evidence '{ev_id}'.")
-            overlap = set(sup_ids) & set(con_ids)
-            if overlap:
-                errors.append(f"{label} has evidence simultaneously supporting and contradicting: {sorted(overlap)}.")
-            if status == "contradicted" and len(con_ids) == 0:
-                errors.append(f"{label} has status 'contradicted' without contradicting_evidence_ids.")
 
-        resolution = unk.get("resolution")
-        if (status == "resolved") != (resolution is not None):
-            errors.append(f"{label} must set 'resolution' iff status is 'resolved'.")
-        elif isinstance(resolution, dict):
-            disp = resolution.get("disposition")
-            res_evs = resolution.get("evidence_ids")
-            if disp not in {"verified", "withdrawn", "out-of-scope"} or not _is_non_empty_text(resolution.get("rationale")):
-                errors.append(f"{label}.resolution must have valid disposition and rationale.")
-            if not isinstance(res_evs, list) or (disp == "verified" and len(res_evs) == 0):
-                errors.append(f"{label}.resolution.evidence_ids must be non-empty for verified disposition.")
-            elif disp == "verified":
-                if isinstance(con_ids, list) and len(con_ids) > 0:
-                    errors.append(f"{label} cannot be resolved as 'verified' with contradicting evidence.")
-                for ev_id in res_evs:
-                    if ev_id not in retained_ids:
-                        errors.append(f"{label}.resolution references missing evidence '{ev_id}'.")
+def _validate_single_unknown_item(
+    idx: int, unk: Any, retained_ids: Set[str], errors: List[str],
+) -> Optional[Tuple[str, Dict[str, Any]]]:
+    label = f"evidence_bundle.unknowns[{idx}]"
+    if not isinstance(unk, dict):
+        errors.append(f"{label} must be an object.")
+        return None
+    unk_id = unk.get("unknown_id")
+    if not isinstance(unk_id, str) or not _UNKNOWN_ID_RE.match(unk_id):
+        errors.append(f"{label}.unknown_id must match 'unk_<64-hex>'.")
+        return None
+    rev = unk.get("revision")
+    if not _is_non_bool_int(rev) or rev < 1:
+        errors.append(f"{label}.revision must be an integer >= 1.")
+    prev_digest = unk.get("previous_revision_digest")
+    if rev == 1:
+        if prev_digest is not None:
+            errors.append(f"{label}.previous_revision_digest must be null for revision 1.")
+    elif not isinstance(prev_digest, str) or not _SHA256_RE.match(prev_digest):
+        errors.append(f"{label}.previous_revision_digest must be a 64-hex digest for revision > 1.")
+    rev_digest = unk.get("revision_digest")
+    if not isinstance(rev_digest, str) or not _SHA256_RE.match(rev_digest):
+        errors.append(f"{label}.revision_digest must be a 64-hex digest.")
+    scope_digest = unk.get("scope_digest")
+    if scope_digest is not None and (not isinstance(scope_digest, str) or not _SHA256_RE.match(scope_digest)):
+        errors.append(f"{label}.scope_digest must be null or a 64-hex digest.")
+    for tf in ("question", "domain"):
+        if not _is_non_empty_text(unk.get(tf)):
+            errors.append(f"{label}.{tf} must be a non-empty string.")
+    status = unk.get("status")
+    for ef, allowed in (("status", _VALID_UNKNOWN_STATUSES), ("severity", _VALID_UNKNOWN_SEVERITIES)):
+        val = unk.get(ef)
+        if val not in allowed:
+            errors.append(f"{label}.{ef} '{val}' must be one of {sorted(allowed)}.")
 
-        histories.setdefault(unk_id, []).append(unk)
+    _validate_unknown_evidence_and_resolution(unk, label, status, retained_ids, errors)
+    return unk_id, unk
 
+
+def _validate_unknown_histories(histories: Dict[str, List[Dict[str, Any]]], errors: List[str]) -> Dict[str, Dict[str, Any]]:
     latest_unknowns: Dict[str, Dict[str, Any]] = {}
     for unk_id, items in sorted(histories.items()):
         ordered = sorted(items, key=lambda u: u.get("revision", 0) if _is_non_bool_int(u.get("revision")) else 0)
@@ -271,8 +270,22 @@ def _validate_unknowns(
                 f"PSL-RE-001 / PSL-INV-002: Unresolved residual unknown '{unk_id}' "
                 f"(status='{head.get('status')}', question='{head.get('question', '')}')."
             )
-
     return latest_unknowns
+
+
+def _validate_unknowns(unknowns: Any, retained_ids: Set[str], errors: List[str]) -> Dict[str, Dict[str, Any]]:
+    if not isinstance(unknowns, list):
+        errors.append("'evidence_bundle.unknowns' must be a list.")
+        return {}
+
+    histories: Dict[str, List[Dict[str, Any]]] = {}
+    for idx, unk in enumerate(unknowns):
+        parsed = _validate_single_unknown_item(idx, unk, retained_ids, errors)
+        if parsed is not None:
+            unk_id, item = parsed
+            histories.setdefault(unk_id, []).append(item)
+
+    return _validate_unknown_histories(histories, errors)
 
 
 def _validate_evidence_bundle(
@@ -407,11 +420,96 @@ def _validate_target_obj(target: Any, label: str, errors: List[str]) -> None:
         errors.append(f"{label}.location must be a non-empty string.")
 
 
+def _validate_reviewed_obligation_evidence_and_deps(
+    ob: Dict[str, Any], label: str, ob_id: Any, disposition: Any,
+    retained_ids: Set[str], latest_unknowns: Dict[str, Dict[str, Any]], errors: List[str],
+) -> None:
+    rev_evs = ob.get("review_evidence_ids")
+    if not isinstance(rev_evs, list) or len(rev_evs) == 0:
+        errors.append(f"{label}.review_evidence_ids must contain at least 1 retained evidence ID.")
+    else:
+        for ev_id in rev_evs:
+            if not isinstance(ev_id, str) or not _EVIDENCE_ID_RE.match(ev_id):
+                errors.append(f"{label}.review_evidence_ids contains invalid ID '{ev_id}'.")
+            elif ev_id not in retained_ids:
+                errors.append(f"{label}.review_evidence_ids references missing retained evidence '{ev_id}'.")
+
+    dep_ids = ob.get("dependency_obligation_ids")
+    if not isinstance(dep_ids, list) or any(not isinstance(d, str) or not _STABLE_ID_RE.match(d) for d in dep_ids):
+        errors.append(f"{label}.dependency_obligation_ids must be a list of stable obligation IDs.")
+    res_unks = ob.get("residual_unknown_ids")
+    if not isinstance(res_unks, list) or any(not isinstance(u, str) or not _STABLE_ID_RE.match(u) for u in res_unks):
+        errors.append(f"{label}.residual_unknown_ids must be a list of stable unknown IDs.")
+    else:
+        for unk_id in res_unks:
+            if unk_id not in latest_unknowns:
+                errors.append(f"{label}.residual_unknown_ids references missing unknown '{unk_id}' not in evidence_bundle.unknowns.")
+
+    for list_f in ("unavailable_authority", "required_next_evidence"):
+        vals = ob.get(list_f)
+        if not isinstance(vals, list) or any(not _is_non_empty_text(item) for item in vals):
+            errors.append(f"{label}.{list_f} must be a list of non-empty strings.")
+    if disposition == "active" and ob.get("required") is True:
+        for fval, reason in (
+            (res_unks, "retains unresolved residual_unknown_ids"),
+            (ob.get("unavailable_authority"), "reports unavailable_authority"),
+            (ob.get("required_next_evidence"), "still requires next evidence"),
+        ):
+            if isinstance(fval, list) and len(fval) > 0:
+                errors.append(f"PSL-RE-001: Active required obligation '{ob_id}' {reason}.")
+
+
+def _validate_single_reviewed_obligation(
+    idx: int, ob: Any, retained_ids: Set[str], latest_unknowns: Dict[str, Dict[str, Any]],
+    reviewed_by_id: Dict[str, Dict[str, Any]], errors: List[str],
+) -> None:
+    label = f"reviewed_obligations[{idx}]"
+    if not isinstance(ob, dict):
+        errors.append(f"{label} must be an object.")
+        return
+
+    _validate_strict_keys(ob, _REVIEWED_OBLIGATION_KEYS, label, errors)
+    ob_id = ob.get("obligation_id")
+    if not isinstance(ob_id, str) or not _STABLE_ID_RE.match(ob_id):
+        errors.append(f"{label} is missing or has invalid 'obligation_id' (must match stable identifier pattern).")
+    elif ob_id in reviewed_by_id:
+        errors.append(f"Duplicate obligation_id '{ob_id}' in reviewed_obligations.")
+    else:
+        reviewed_by_id[ob_id] = ob
+    ob_ver = ob.get("obligation_version")
+    if not _is_non_bool_int(ob_ver) or ob_ver < 1:
+        errors.append(f"{label}.obligation_version must be an integer >= 1 (REA 6.9.0).")
+    for text_field in ("title", "family"):
+        if not _is_non_empty_text(ob.get(text_field)):
+            errors.append(f"{label}.{text_field} must be a non-empty string.")
+    if ob.get("application_layer") not in _VALID_LAYERS:
+        errors.append(f"{label}.application_layer must be one of {sorted(_VALID_LAYERS)}.")
+    _validate_target_obj(ob.get("target"), f"{label}.target", errors)
+    for bool_field in ("required", "requires_parser_type"):
+        if not isinstance(ob.get(bool_field), bool):
+            errors.append(f"{label}.{bool_field} must be a boolean.")
+
+    case_kinds = ob.get("required_case_kinds")
+    if not isinstance(case_kinds, list) or len(case_kinds) == 0 or any(k not in _VALID_CASE_KINDS for k in case_kinds):
+        errors.append(f"{label}.required_case_kinds must be a non-empty list of {sorted(_VALID_CASE_KINDS)}.")
+
+    for auth_f, allowed in (
+        ("required_original_authority", _VALID_ORIGINAL_AUTHORITIES),
+        ("required_fixture_authority", _VALID_PROOF_AUTHORITIES),
+        ("required_verifier_authority", _VALID_PROOF_AUTHORITIES),
+    ):
+        if ob.get(auth_f) not in allowed:
+            errors.append(f"{label}.{auth_f} must be one of {sorted(allowed)}.")
+    disposition = ob.get("disposition")
+    if not disposition:
+        errors.append(f"{label} is missing required 'disposition'.")
+    elif disposition not in _VALID_DISPOSITIONS:
+        errors.append(f"{label} has invalid disposition '{disposition}' (expected one of {sorted(_VALID_DISPOSITIONS)}).")
+    _validate_reviewed_obligation_evidence_and_deps(ob, label, ob_id, disposition, retained_ids, latest_unknowns, errors)
+
+
 def _validate_reviewed_obligations(
-    reviewed: Any,
-    retained_ids: Set[str],
-    latest_unknowns: Dict[str, Dict[str, Any]],
-    errors: List[str],
+    reviewed: Any, retained_ids: Set[str], latest_unknowns: Dict[str, Dict[str, Any]], errors: List[str],
 ) -> Dict[str, Dict[str, Any]]:
     if not isinstance(reviewed, list):
         errors.append("'reviewed_obligations' must be a list of obligations.")
@@ -425,95 +523,7 @@ def _validate_reviewed_obligations(
 
     reviewed_by_id: Dict[str, Dict[str, Any]] = {}
     for idx, ob in enumerate(reviewed):
-        label = f"reviewed_obligations[{idx}]"
-        if not isinstance(ob, dict):
-            errors.append(f"{label} must be an object.")
-            continue
-
-        _validate_strict_keys(ob, _REVIEWED_OBLIGATION_KEYS, label, errors)
-
-        ob_id = ob.get("obligation_id")
-        if not isinstance(ob_id, str) or not _STABLE_ID_RE.match(ob_id):
-            errors.append(f"{label} is missing or has invalid 'obligation_id' (must match stable identifier pattern).")
-        elif ob_id in reviewed_by_id:
-            errors.append(f"Duplicate obligation_id '{ob_id}' in reviewed_obligations.")
-        else:
-            reviewed_by_id[ob_id] = ob
-
-        ob_ver = ob.get("obligation_version")
-        if not _is_non_bool_int(ob_ver) or ob_ver < 1:
-            errors.append(f"{label}.obligation_version must be an integer >= 1 (REA 6.9.0).")
-
-        for text_field in ("title", "family"):
-            if not _is_non_empty_text(ob.get(text_field)):
-                errors.append(f"{label}.{text_field} must be a non-empty string.")
-
-        if ob.get("application_layer") not in _VALID_LAYERS:
-            errors.append(f"{label}.application_layer must be one of {sorted(_VALID_LAYERS)}.")
-
-        _validate_target_obj(ob.get("target"), f"{label}.target", errors)
-
-        for bool_field in ("required", "requires_parser_type"):
-            if not isinstance(ob.get(bool_field), bool):
-                errors.append(f"{label}.{bool_field} must be a boolean.")
-
-        case_kinds = ob.get("required_case_kinds")
-        if not isinstance(case_kinds, list) or len(case_kinds) == 0 or any(k not in _VALID_CASE_KINDS for k in case_kinds):
-            errors.append(f"{label}.required_case_kinds must be a non-empty list of {sorted(_VALID_CASE_KINDS)}.")
-
-        if ob.get("required_original_authority") not in _VALID_ORIGINAL_AUTHORITIES:
-            errors.append(f"{label}.required_original_authority must be one of {sorted(_VALID_ORIGINAL_AUTHORITIES)}.")
-        if ob.get("required_fixture_authority") not in _VALID_PROOF_AUTHORITIES:
-            errors.append(f"{label}.required_fixture_authority must be one of {sorted(_VALID_PROOF_AUTHORITIES)}.")
-        if ob.get("required_verifier_authority") not in _VALID_PROOF_AUTHORITIES:
-            errors.append(f"{label}.required_verifier_authority must be one of {sorted(_VALID_PROOF_AUTHORITIES)}.")
-
-        disposition = ob.get("disposition")
-        if not disposition:
-            errors.append(f"{label} is missing required 'disposition'.")
-        elif disposition not in _VALID_DISPOSITIONS:
-            errors.append(
-                f"{label} has invalid disposition '{disposition}' "
-                f"(expected one of {sorted(_VALID_DISPOSITIONS)})."
-            )
-
-        rev_evs = ob.get("review_evidence_ids")
-        if not isinstance(rev_evs, list) or len(rev_evs) == 0:
-            errors.append(f"{label}.review_evidence_ids must contain at least 1 retained evidence ID.")
-        else:
-            for ev_id in rev_evs:
-                if not isinstance(ev_id, str) or not _EVIDENCE_ID_RE.match(ev_id):
-                    errors.append(f"{label}.review_evidence_ids contains invalid ID '{ev_id}'.")
-                elif ev_id not in retained_ids:
-                    errors.append(f"{label}.review_evidence_ids references missing retained evidence '{ev_id}'.")
-
-        dep_ids = ob.get("dependency_obligation_ids")
-        if not isinstance(dep_ids, list) or any(not isinstance(d, str) or not _STABLE_ID_RE.match(d) for d in dep_ids):
-            errors.append(f"{label}.dependency_obligation_ids must be a list of stable obligation IDs.")
-
-        res_unks = ob.get("residual_unknown_ids")
-        if not isinstance(res_unks, list) or any(not isinstance(u, str) or not _STABLE_ID_RE.match(u) for u in res_unks):
-            errors.append(f"{label}.residual_unknown_ids must be a list of stable unknown IDs.")
-        else:
-            for unk_id in res_unks:
-                if unk_id not in latest_unknowns:
-                    errors.append(f"{label}.residual_unknown_ids references missing unknown '{unk_id}' not in evidence_bundle.unknowns.")
-
-        unavail = ob.get("unavailable_authority")
-        if not isinstance(unavail, list) or any(not _is_non_empty_text(item) for item in unavail):
-            errors.append(f"{label}.unavailable_authority must be a list of non-empty strings.")
-
-        next_ev = ob.get("required_next_evidence")
-        if not isinstance(next_ev, list) or any(not _is_non_empty_text(item) for item in next_ev):
-            errors.append(f"{label}.required_next_evidence must be a list of non-empty strings.")
-
-        if disposition == "active" and ob.get("required") is True:
-            if isinstance(res_unks, list) and len(res_unks) > 0:
-                errors.append(f"PSL-RE-001: Active required obligation '{ob_id}' retains unresolved residual_unknown_ids.")
-            if isinstance(unavail, list) and len(unavail) > 0:
-                errors.append(f"PSL-RE-001: Active required obligation '{ob_id}' reports unavailable_authority.")
-            if isinstance(next_ev, list) and len(next_ev) > 0:
-                errors.append(f"PSL-RE-001: Active required obligation '{ob_id}' still requires next evidence.")
+        _validate_single_reviewed_obligation(idx, ob, retained_ids, latest_unknowns, reviewed_by_id, errors)
 
     for ob_id, ob in reviewed_by_id.items():
         deps = ob.get("dependency_obligation_ids")
@@ -525,155 +535,6 @@ def _validate_reviewed_obligations(
                     errors.append(f"Obligation '{ob_id}' depends on missing obligation '{dep_id}'.")
 
     return reviewed_by_id
-
-
-def _validate_binding_item(
-    binding: Any,
-    idx: int,
-    retained_ids: Set[str],
-    reviewed_by_id: Dict[str, Dict[str, Any]],
-    bound_ids: Set[str],
-    errors: List[str],
-) -> None:
-    label = f"manifest.bindings[{idx}]"
-    if not isinstance(binding, dict):
-        errors.append(f"{label} must be an object.")
-        return
-    _validate_strict_keys(binding, _BINDING_KEYS, label, errors)
-
-    ob_id = binding.get("obligation_id")
-    if not isinstance(ob_id, str) or not _STABLE_ID_RE.match(ob_id):
-        errors.append(f"{label}.obligation_id must be a valid stable identifier.")
-    elif ob_id in bound_ids:
-        errors.append(f"Duplicate manifest binding for obligation '{ob_id}'.")
-    else:
-        bound_ids.add(ob_id)
-        if reviewed_by_id and ob_id not in reviewed_by_id:
-            errors.append(f"{label}.obligation_id '{ob_id}' is not present in reviewed_obligations.")
-
-    owner = binding.get("owner")
-    if not isinstance(owner, dict):
-        errors.append(f"{label}.owner must be an object.")
-    else:
-        _validate_strict_keys(owner, {"module_path", "symbol", "owner_sha256"}, f"{label}.owner", errors)
-        if not _is_non_empty_text(owner.get("module_path")):
-            errors.append(f"{label}.owner.module_path must be a non-empty string.")
-        if not _is_non_empty_text(owner.get("symbol")):
-            errors.append(f"{label}.owner.symbol must be a non-empty string.")
-        if not isinstance(owner.get("owner_sha256"), str) or not _SHA256_RE.match(owner["owner_sha256"]):
-            errors.append(f"{label}.owner.owner_sha256 must be a valid 64-hex SHA-256 digest.")
-
-    parser_type = binding.get("parser_type")
-    if parser_type is not None:
-        if not isinstance(parser_type, dict):
-            errors.append(f"{label}.parser_type must be null or an object.")
-        else:
-            _validate_strict_keys(parser_type, {"parser", "schema", "domain_type"}, f"{label}.parser_type", errors)
-            for pf in ("parser", "schema", "domain_type"):
-                if not _is_non_empty_text(parser_type.get(pf)):
-                    errors.append(f"{label}.parser_type.{pf} must be a non-empty string.")
-
-    orig_cases = binding.get("original_cases")
-    if not isinstance(orig_cases, list):
-        errors.append(f"{label}.original_cases must be a list.")
-    else:
-        for c_idx, case in enumerate(orig_cases):
-            c_lbl = f"{label}.original_cases[{c_idx}]"
-            if not isinstance(case, dict):
-                errors.append(f"{c_lbl} must be an object.")
-                continue
-            _validate_strict_keys(case, {"kind", "evidence_id", "location"}, c_lbl, errors)
-            if case.get("kind") not in _VALID_CASE_KINDS:
-                errors.append(f"{c_lbl}.kind must be one of {sorted(_VALID_CASE_KINDS)}.")
-            ev_id = case.get("evidence_id")
-            if not isinstance(ev_id, str) or not _EVIDENCE_ID_RE.match(ev_id) or ev_id not in retained_ids:
-                errors.append(f"{c_lbl}.evidence_id '{ev_id}' must reference a retained record.")
-            if not _is_non_empty_text(case.get("location")):
-                errors.append(f"{c_lbl}.location must be a non-empty string.")
-
-    fixtures = binding.get("fixtures")
-    fixture_case_kinds: Set[str] = set()
-    if not isinstance(fixtures, list):
-        errors.append(f"{label}.fixtures must be a list.")
-    else:
-        for f_idx, fix in enumerate(fixtures):
-            f_lbl = f"{label}.fixtures[{f_idx}]"
-            if not isinstance(fix, dict):
-                errors.append(f"{f_lbl} must be an object.")
-                continue
-            _validate_strict_keys(fix, {"fixture_id", "case_kind", "authority", "evidence_ids"}, f_lbl, errors)
-            if not isinstance(fix.get("fixture_id"), str) or not _STABLE_ID_RE.match(fix["fixture_id"]):
-                errors.append(f"{f_lbl}.fixture_id must be a valid stable identifier.")
-            ck = fix.get("case_kind")
-            if ck not in _VALID_CASE_KINDS:
-                errors.append(f"{f_lbl}.case_kind must be one of {sorted(_VALID_CASE_KINDS)}.")
-            else:
-                fixture_case_kinds.add(ck)
-            if fix.get("authority") not in _VALID_PROOF_AUTHORITIES:
-                errors.append(f"{f_lbl}.authority must be one of {sorted(_VALID_PROOF_AUTHORITIES)}.")
-            ev_ids = fix.get("evidence_ids")
-            if not isinstance(ev_ids, list) or len(ev_ids) == 0:
-                errors.append(f"{f_lbl}.evidence_ids must be a non-empty list.")
-            else:
-                for ev_id in ev_ids:
-                    if not isinstance(ev_id, str) or not _EVIDENCE_ID_RE.match(ev_id) or ev_id not in retained_ids:
-                        errors.append(f"{f_lbl}.evidence_ids references missing retained evidence '{ev_id}'.")
-
-    verifier = binding.get("verifier")
-    if verifier is not None:
-        v_lbl = f"{label}.verifier"
-        if not isinstance(verifier, dict):
-            errors.append(f"{v_lbl} must be null or an object.")
-        else:
-            _validate_strict_keys(
-                verifier,
-                {
-                    "verifier_id", "claim_id", "command", "authority",
-                    "status", "result_evidence_id", "enumerated_obligation_ids", "nondeterminism",
-                },
-                v_lbl,
-                errors,
-            )
-            for id_f in ("verifier_id", "claim_id"):
-                if not isinstance(verifier.get(id_f), str) or not _STABLE_ID_RE.match(verifier[id_f]):
-                    errors.append(f"{v_lbl}.{id_f} must be a valid stable identifier.")
-            if not _is_non_empty_text(verifier.get("command")):
-                errors.append(f"{v_lbl}.command must be a non-empty string.")
-            if verifier.get("authority") not in _VALID_PROOF_AUTHORITIES:
-                errors.append(f"{v_lbl}.authority must be one of {sorted(_VALID_PROOF_AUTHORITIES)}.")
-            if verifier.get("status") not in _VALID_VERIFIER_STATUSES:
-                errors.append(f"{v_lbl}.status must be one of {sorted(_VALID_VERIFIER_STATUSES)}.")
-            res_ev = verifier.get("result_evidence_id")
-            if not isinstance(res_ev, str) or not _EVIDENCE_ID_RE.match(res_ev) or res_ev not in retained_ids:
-                errors.append(f"{v_lbl}.result_evidence_id '{res_ev}' must reference a retained record.")
-            enum_ids = verifier.get("enumerated_obligation_ids")
-            if not isinstance(enum_ids, list) or len(enum_ids) == 0 or any(not isinstance(e, str) or not _STABLE_ID_RE.match(e) for e in enum_ids):
-                errors.append(f"{v_lbl}.enumerated_obligation_ids must be a non-empty list of stable IDs.")
-            elif isinstance(ob_id, str) and ob_id not in enum_ids:
-                errors.append(f"{v_lbl} does not enumerate obligation '{ob_id}'.")
-            nd = verifier.get("nondeterminism")
-            if not isinstance(nd, dict):
-                errors.append(f"{v_lbl}.nondeterminism must be an object.")
-            else:
-                _validate_strict_keys(nd, {"mode", "specification"}, f"{v_lbl}.nondeterminism", errors)
-                if nd.get("mode") not in _VALID_NONDETERMINISM_MODES:
-                    errors.append(f"{v_lbl}.nondeterminism.mode must be one of {sorted(_VALID_NONDETERMINISM_MODES)}.")
-                if not _is_non_empty_text(nd.get("specification")):
-                    errors.append(f"{v_lbl}.nondeterminism.specification must be a non-empty string.")
-
-    ob = reviewed_by_id.get(ob_id) if isinstance(ob_id, str) else None
-    if ob and ob.get("disposition") == "active" and ob.get("required") is True:
-        if ob.get("requires_parser_type") and parser_type is None:
-            errors.append(f"Active obligation '{ob_id}' requires parser_type binding.")
-        req_kinds = ob.get("required_case_kinds")
-        if isinstance(req_kinds, list):
-            missing_kinds = [k for k in req_kinds if k not in fixture_case_kinds]
-            if missing_kinds:
-                errors.append(f"Active obligation '{ob_id}' is missing required fixture case kind(s): {', '.join(missing_kinds)}.")
-        if verifier is None:
-            errors.append(f"Active obligation '{ob_id}' is missing a verifier binding.")
-        elif isinstance(verifier, dict) and verifier.get("status") != "pass":
-            errors.append(f"Active obligation '{ob_id}' verifier status is '{verifier.get('status')}', expected 'pass'.")
 
 
 def _validate_manifest(

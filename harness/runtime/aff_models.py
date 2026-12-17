@@ -8,7 +8,9 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List
+from pathlib import Path
+import subprocess
+from typing import Any, Dict, List, Optional, Set
 
 
 def aff_exempt(obj: Any = None) -> Any:
@@ -88,6 +90,8 @@ class ArchitecturalFitnessReport:
     benchmark_latency_s: float
     scanned_files_count: int
     scanned_assets_count: int = 0
+    grandfathered_count: int = 0
+    stale_baseline_count: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -99,6 +103,8 @@ class ArchitecturalFitnessReport:
             "benchmark_latency_s": round(self.benchmark_latency_s, 4),
             "scanned_files_count": self.scanned_files_count,
             "scanned_assets_count": self.scanned_assets_count,
+            "grandfathered_count": self.grandfathered_count,
+            "stale_baseline_count": self.stale_baseline_count,
         }
 
 
@@ -149,3 +155,67 @@ IGNORED_DIRS = {
 
 MAX_MODULE_LINES = 800
 MAX_TOP_LEVEL_DEFS = 25
+MAX_FUNCTION_LINES = 200
+MAX_FUNCTION_CC = 50
+MAX_AFF_DISK_CACHE = 1024
+MAX_SCANNED_FILES = 10_000
+MAX_JS_ASSETS = 2_000
+_AFF_CACHE_VERSION = 2
+_EXTRA_IGNORED_DIRS = {"public", "dist-scripts", "out", ".out", "coverage"}
+
+
+def _find_git_root(resolved_base: Path) -> Optional[Path]:
+    """Return nearest ancestor directory containing .git, else None."""
+    from harness.utils.git import find_git_root
+
+    return find_git_root(resolved_base)
+
+
+def filter_gitignored_paths(base_dir: Path, paths: List[Path]) -> List[Path]:
+    """Filter out gitignored paths using one batched `git check-ignore --stdin -z` call."""
+    if not paths:
+        return paths
+    resolved_base = base_dir.resolve()
+    git_root = _find_git_root(resolved_base)
+    if git_root is None:
+        return paths
+
+    rel_by_path: Dict[Path, str] = {}
+    rel_inputs: List[str] = []
+    seen_rels: Set[str] = set()
+    for p in paths:
+        try:
+            rel = (resolved_base / p.relative_to(base_dir)).relative_to(git_root).as_posix()
+        except (ValueError, OSError):
+            try:
+                rel = p.resolve().relative_to(git_root).as_posix()
+            except (ValueError, OSError):
+                continue
+        rel_by_path[p] = rel
+        if rel not in seen_rels:
+            seen_rels.add(rel)
+            rel_inputs.append(rel)
+
+    if not rel_inputs:
+        return paths
+
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(git_root), "check-ignore", "--stdin", "-z"],
+            input="\0".join(rel_inputs) + "\0",
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return paths
+
+    if proc.returncode not in (0, 1):
+        return paths
+
+    ignored = {item for item in proc.stdout.split("\0") if item}
+    if not ignored:
+        return paths
+    return [p for p in paths if rel_by_path.get(p) not in ignored]

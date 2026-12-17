@@ -15,12 +15,20 @@ from harness.harmonize.test_runner import (
     TestScriptSpec,
     harmonize_test_runners,
 )
+from harness.harmonize.workspace import (
+    HarmonizeResult,
+    harmonize_workspace,
+    sanitize_workspace_links,
+)
 
 __all__ = [
     "FileMutation",
+    "HarmonizeResult",
     "HarmonizeTestResult",
     "TestAuditReport",
     "TestHarmonizer",
     "TestScriptSpec",
     "harmonize_test_runners",
+    "harmonize_workspace",
+    "sanitize_workspace_links",
 ]

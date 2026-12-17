@@ -1,10 +1,11 @@
 ---
 name: specialist-roles
-description: >-
-  Role playbooks and built-in role-pinned delegation templates for running specialist software engineering,
-  review, audit, investigation, planning, custody, and multi-node swarm workflows using built-in
-  agents (self, research, run_workflow, /crosstalk) with [AGYIS-ROLE: <role>] Turn-0 pinning
-  instead of custom agent definitions.
+description: Nine built-in role-pinned specialist playbooks using [AGYIS-ROLE: <role>] Turn-0 markers on self, research, and run_workflow.
+license: Apache-2.0
+compatibility: Antigravity >=2.34, agyis-harness >=2.0
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.0.0"
 ---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
@@ -59,8 +60,10 @@ Built-in `self` inherits full parent tools on the platform surface, so **determi
    - `check_auditor_write_block()` blocks file mutation tools (`write_file`, `edit_file`) on product code for `reviewer`, `auditor`, `custodian`, `planner`, `coordinator`, and `investigator` (allowing Tier-1 artifacts / `scratch/*` exemptions for `investigator`, `planner`, and `coordinator`, and git-only custody for `custodian`).
    - `_is_mutating_shell_command()` (Q5 shell guard) blocks destructive or mutating `run_command` pipelines (including nested `bash -c`, `python3 -c` file writes, `sed -i`, `git commit`/`reset`, unexempted redirects) for read-only roles (`reviewer`, `auditor`, `planner`, `coordinator`, `investigator` outside `scratch/`).
    - `check_flight_director_write_guard()` flags root cockpit code thrash (>3 direct product file mutations without downstream delegation).
-3. **Subagent Privacy & Reactive Wait (`PSL-INV-004`, `ADR-032`)**:
+3. **Subagent Privacy, Cache-TTL & Slim Overhead (`PSL-INV-004`, `#171`, `#162`)**:
    - All child subagents report deliverables explicitly via `send_message(Recipient="<parent_cid>")`; orchestrators stop calling tools after dispatch and never poll `manage_task` status or `.system_generated/tasks/*.log` in loops.
+   - **Cache-TTL Delta Re-Review**: Reuse warm `[AGYIS-ROLE: reviewer]` when idle `< 4 min` (or mid-sweep recovery); when prior reviewer context `> 150k` and idle `>= 4–5 min`, dispatch a fresh delta-only `reviewer` (`~55k`) seeded with the defect checklist + `git diff -U3`, and avoid mid-session model toggles.
+   - **Pre-Orchestration Slimming (`> 120k`)**: Dispatch upfront `builder` while root `< 65k` or `/compact` / `/crosstalk` before orchestrating above `120k`; audit fleet ROI with `agyis audit fleet-tokens`.
 
 ---
 

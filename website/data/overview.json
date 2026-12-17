@@ -1,31 +1,46 @@
 {
-  "generated_at": "2026-12-08T19:09:49Z",
+  "generated_at": "2026-12-16T09:52:59Z",
   "totals": {
-    "total_sessions": 3856,
-    "total_steps": 742273,
-    "total_tool_calls": 405666,
-    "total_tool_errors": 13128,
-    "total_interventions": 7056,
-    "overall_tool_error_rate_pct": 3.24,
-    "overall_session_intervention_rate": 1.83,
-    "titan_sessions": 92,
-    "titan_steps": 236861,
-    "titan_steps_share_pct": 31.9
+    "total_sessions": 4815,
+    "total_steps": 865799,
+    "total_tool_calls": 462965,
+    "total_tool_errors": 14830,
+    "benign_exit_1_count": 1490,
+    "adjusted_tool_errors": 13340,
+    "adjusted_fail_rate_pct": 2.88,
+    "total_interventions": 7777,
+    "overall_tool_error_rate_pct": 3.2,
+    "overall_session_intervention_rate": 1.62,
+    "titan_sessions": 105,
+    "titan_steps": 263475,
+    "titan_steps_share_pct": 30.4
   },
   "date_range": {
     "min_utc": "2026-05-24T20:06:25Z",
-    "max_utc": "2026-11-25T23:14:25Z"
+    "max_utc": "2026-12-15T14:29:07Z"
   },
   "compaction_highlights": {
-    "2kb_savings_pct": 58.3,
-    "32kb_savings_pct": 6.58,
+    "2kb_savings_pct": 62.31,
+    "32kb_savings_pct": 6.63,
     "failure_preservation_violations": 0
   },
   "workspace_inventory": {
     "skills": {
-      "count": 37,
+      "count": 34,
       "names": [
         "agent-builder",
+        "agyis-audit-toolkit",
+        "agyis-harmonize",
+        "agyis-stack-backend",
+        "agyis-stack-python",
+        "agyis-stack-shell",
+        "agyis-stack-systems",
+        "agyis-stack-typescript",
+        "agyis-test-cargo",
+        "agyis-test-go",
+        "agyis-test-harmonize",
+        "agyis-test-node",
+        "agyis-test-python",
         "audio-ops",
         "cockpit-director",
         "code-review",
@@ -34,31 +49,16 @@
         "db-ops",
         "display-ops",
         "git-worktree-ops",
-        "graceful-parking",
         "media-ops",
         "milestone-handoff",
         "onboard",
         "pause",
-        "powerloss-resume",
-        "psl-audit-toolkit",
-        "psl-harmonize",
-        "psl-stack-backend",
-        "psl-stack-python",
-        "psl-stack-shell",
-        "psl-stack-systems",
-        "psl-stack-typescript",
-        "psl-test-cargo",
-        "psl-test-go",
-        "psl-test-harmonize",
-        "psl-test-node",
-        "psl-test-python",
         "re-ops",
         "remote-ops",
         "resume",
         "sec-forensics",
         "specialist-roles",
         "storage-ops",
-        "subagent-ladder",
         "subagent-router",
         "summarize",
         "telemetry-sync"
@@ -83,27 +83,27 @@
     "hooks": {
       "count": 7,
       "events_by_hook": {
-        "psl-anti-drift-guard": [
+        "agyis-anti-drift-guard": [
           "PreToolUse"
         ],
-        "psl-anti-loop-guard": [
+        "agyis-anti-loop-guard": [
           "PreToolUse"
         ],
-        "psl-command-safety-guard": [
+        "agyis-command-safety-guard": [
           "PreToolUse"
         ],
-        "psl-output-compactor": [
+        "agyis-output-compactor": [
           "PostToolUse"
         ],
-        "psl-stop-verification-fence": [
+        "agyis-stop-verification-fence": [
           "PreToolUse",
           "PostToolUse",
           "Stop"
         ],
-        "psl-token-proximity-guard": [
+        "agyis-token-proximity-guard": [
           "PreToolUse"
         ],
-        "psl-compaction-advisory": [
+        "agyis-compaction-advisory": [
           "PreInvocation",
           "SessionStart"
         ]
@@ -112,7 +112,7 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 220,
+      "scanned_files": 263,
       "scanned_assets": 20,
       "defects_count": 0
     }

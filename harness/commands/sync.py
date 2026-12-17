@@ -17,6 +17,122 @@ from typing import Any, Dict
 from harness.utils import theme
 
 
+def _sync_watch(args: argparse.Namespace, db_path: Any) -> int:
+    """Runs the foreground watch-and-sync loop."""
+    from harness.telemetry.sync import watch_and_sync
+
+    interval = getattr(args, "interval", 5.0) or 5.0
+    endpoint = getattr(args, "remote", None)
+    if not getattr(args, "json", False):
+        print(theme.badge("BRAND", f"Starting background telemetry watch & sync daemon (interval={interval}s)..."))
+    watch_kwargs: Dict[str, Any] = {"interval_sec": interval, "db_path": db_path, "endpoint": endpoint}
+    if getattr(args, "pull", False):
+        watch_kwargs["pull_in_watch"] = True
+    if getattr(args, "include_self", False):
+        watch_kwargs["include_self"] = True
+    if getattr(args, "developer", None):
+        watch_kwargs["developer"] = args.developer
+    if getattr(args, "machine", None):
+        watch_kwargs["machine"] = args.machine
+    res = watch_and_sync(**watch_kwargs)
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+    else:
+        print(theme.badge("PASS", f"Watch daemon stopped: {res.get('iterations', 0)} iterations, {res.get('total_sessions_pushed', 0)} sessions pushed."))
+    return 0
+
+
+def _ingest_single_session(session_id: str, db_path: Any) -> None:
+    """Extracts and upserts a single session transcript prior to sync."""
+    try:
+        from harness.telemetry import config
+        from harness.telemetry.db import get_db_connection
+        from harness.telemetry.extractor import (
+            ensure_telemetry_schema,
+            extract_session,
+            upsert_session_telemetry,
+        )
+        from harness.trajectory.transcript_reader import find_transcript_path
+
+        t_file, _ = find_transcript_path(session_id)
+        if t_file is None or not t_file.is_file():
+            from pathlib import Path
+            cli_brain = Path.home() / ".gemini" / "antigravity-cli" / "brain"
+            if cli_brain.is_dir():
+                t_file, _ = find_transcript_path(session_id, brain_dir=cli_brain)
+        if t_file and t_file.is_file():
+            resolved_db = config.resolve_db_path(db_path)
+            conn = get_db_connection(resolved_db)
+            try:
+                ensure_telemetry_schema(conn)
+                res = extract_session(t_file)
+                if res:
+                    upsert_session_telemetry(conn, *res, commit=True)
+            finally:
+                conn.close()
+    except Exception as exc:
+        sys.stderr.write(f"Warning: Session ingestion failed: {exc}\n")
+
+
+def _emit_sync_error(exc: Exception, endpoint: Any) -> None:
+    """Formats and prints actionable telemetry sync error diagnostics to stderr."""
+    err_msg = str(exc)
+    if "403" in err_msg or "Forbidden" in err_msg:
+        sys.stderr.write(
+            theme.badge("FAIL", "Telemetry sync authorization failed (HTTP 403: Forbidden).", stream=sys.stderr) + "\n"
+            "  • Your GitHub account is not an authorized member of the configured GitHub organization.\n"
+            "  • Action: Verify organization membership or contact your team administrator.\n"
+        )
+    elif "401" in err_msg or "Unauthorized" in err_msg or "Token verification failed" in err_msg:
+        sys.stderr.write(
+            theme.badge("FAIL", "Telemetry sync authentication failed (HTTP 401: Unauthorized).", stream=sys.stderr) + "\n"
+            "  • The telemetry hub rejected the provided authentication credentials.\n"
+            "  • Action: Run 'agyis auth login --gh' to refresh your GitHub token or verify org membership in the configured GitHub organization.\n"
+        )
+    elif isinstance(exc, ConnectionError) or "Failed to connect" in err_msg or "urlopen error" in err_msg:
+        resolved_ep = endpoint or "configured endpoint"
+        sys.stderr.write(
+            theme.badge("FAIL", f"Failed to connect to telemetry hub ({resolved_ep}).", stream=sys.stderr) + "\n"
+            "  • Network or DNS resolution failure.\n"
+            "  • Action: Check internet connection or verify AGYIS_SYNC_ENDPOINT.\n"
+        )
+    elif "database is locked" in err_msg or "OperationalError" in err_msg:
+        sys.stderr.write(
+            theme.badge("FAIL", f"SQLite database error: {exc}", stream=sys.stderr) + "\n"
+            "  • The local telemetry database is locked or busy.\n"
+            "  • Action: Wait for active background operations to complete or check database file permissions.\n"
+        )
+    else:
+        sys.stderr.write(theme.badge("FAIL", f"Telemetry sync error: {exc}", stream=sys.stderr) + "\n")
+
+
+def _emit_sync_result(res: Dict[str, Any], dry_run: bool, is_json: bool) -> None:
+    """Emits telemetry sync result in JSON or human-readable format."""
+    if is_json:
+        print(json.dumps(res, indent=2))
+        return
+
+    if res.get("status") == "aborted":
+        print(theme.badge("FAIL", "Sync aborted by user."))
+        return
+
+    mode_str = " (dry run)" if dry_run else ""
+    print(theme.badge("PASS", f"Telemetry sync completed successfully{mode_str}:"))
+    if res.get("push"):
+        p = res["push"]
+        if dry_run:
+            print(f"  • Pending to push: {p.get('sessions_pushed', 0)} sessions, {p.get('steps_pushed', 0)} steps, {p.get('tool_calls_pushed', 0)} tools")
+        else:
+            print(f"  • Pushed: {p.get('sessions_pushed', 0)} sessions, {p.get('steps_pushed', 0)} steps, {p.get('tool_calls_pushed', 0)} tools")
+    if res.get("pull"):
+        pl = res["pull"]
+        if dry_run:
+            to_pull = pl.get("sessions_to_pull", pl.get("sessions_pulled", 0))
+            print(f"  • Pending to pull: {to_pull} sessions")
+        else:
+            print(f"  • Pulled: {pl.get('sessions_inserted', pl.get('sessions_pulled', 0))} new sessions, {pl.get('steps_inserted', pl.get('steps_pulled', 0))} steps")
+
+
 def cmd_sync(args: argparse.Namespace) -> int:
     """Synchronizes telemetry with the central hub (push, pull, or bi-directional)."""
     db_path = getattr(args, "db", None)
@@ -40,56 +156,10 @@ def cmd_sync(args: argparse.Namespace) -> int:
         )
 
     if getattr(args, "watch", False):
-        from harness.telemetry.sync import watch_and_sync
-        interval = getattr(args, "interval", 5.0) or 5.0
-        endpoint = getattr(args, "remote", None)
-        if not getattr(args, "json", False):
-            print(theme.badge("BRAND", f"Starting background telemetry watch & sync daemon (interval={interval}s)..."))
-        watch_kwargs: Dict[str, Any] = {"interval_sec": interval, "db_path": db_path, "endpoint": endpoint}
-        if getattr(args, "pull", False):
-            watch_kwargs["pull_in_watch"] = True
-        if getattr(args, "include_self", False):
-            watch_kwargs["include_self"] = True
-        if getattr(args, "developer", None):
-            watch_kwargs["developer"] = args.developer
-        if getattr(args, "machine", None):
-            watch_kwargs["machine"] = args.machine
-        res = watch_and_sync(**watch_kwargs)
-        if getattr(args, "json", False):
-            print(json.dumps(res, indent=2))
-        else:
-            print(theme.badge("PASS", f"Watch daemon stopped: {res.get('iterations', 0)} iterations, {res.get('total_sessions_pushed', 0)} sessions pushed."))
-        return 0
+        return _sync_watch(args, db_path)
 
     if getattr(args, "session_id", None):
-        try:
-            from harness.telemetry import config
-            from harness.telemetry.db import get_db_connection
-            from harness.telemetry.extractor import (
-                ensure_telemetry_schema,
-                extract_session,
-                upsert_session_telemetry,
-            )
-            from harness.trajectory.transcript_reader import find_transcript_path
-
-            t_file, _ = find_transcript_path(args.session_id)
-            if t_file is None or not t_file.is_file():
-                from pathlib import Path
-                cli_brain = Path.home() / ".gemini" / "antigravity-cli" / "brain"
-                if cli_brain.is_dir():
-                    t_file, _ = find_transcript_path(args.session_id, brain_dir=cli_brain)
-            if t_file and t_file.is_file():
-                resolved_db = config.resolve_db_path(db_path)
-                conn = get_db_connection(resolved_db)
-                try:
-                    ensure_telemetry_schema(conn)
-                    res = extract_session(t_file)
-                    if res:
-                        upsert_session_telemetry(conn, *res, commit=True)
-                finally:
-                    conn.close()
-        except Exception as exc:
-            sys.stderr.write(f"Warning: Session ingestion failed: {exc}\n")
+        _ingest_single_session(args.session_id, db_path)
 
     push_flag = getattr(args, "push", False)
     pull_flag = getattr(args, "pull", False)
@@ -123,75 +193,20 @@ def cmd_sync(args: argparse.Namespace) -> int:
         "dry_run": dry_run,
         "on_progress": on_progress,
     }
-    if getattr(args, "all_developers", False):
-        sync_kwargs["all_developers"] = True
-    if getattr(args, "include_self", False):
-        sync_kwargs["include_self"] = True
-    if getattr(args, "developer", None):
-        sync_kwargs["developer"] = args.developer
-    if getattr(args, "machine", None):
-        sync_kwargs["machine"] = args.machine
+    for attr in ("all_developers", "include_self", "developer", "machine", "since"):
+        val = getattr(args, attr, None)
+        if val:
+            sync_kwargs[attr] = val
     if getattr(args, "batch_limit", None) is not None:
         sync_kwargs["batch_limit"] = args.batch_limit
-    if getattr(args, "since", None):
-        sync_kwargs["since"] = args.since
     if review:
         sync_kwargs["review"] = review
 
     try:
         res = sync_telemetry(**sync_kwargs)
     except Exception as exc:
-        err_msg = str(exc)
-        if "403" in err_msg or "Forbidden" in err_msg:
-            sys.stderr.write(
-                theme.badge("FAIL", "Telemetry sync authorization failed (HTTP 403: Forbidden).", stream=sys.stderr) + "\n"
-                "  • Your GitHub account is not an authorized member of the configured GitHub organization.\n"
-                "  • Action: Verify organization membership or contact your team administrator.\n"
-            )
-        elif "401" in err_msg or "Unauthorized" in err_msg or "Token verification failed" in err_msg:
-            sys.stderr.write(
-                theme.badge("FAIL", "Telemetry sync authentication failed (HTTP 401: Unauthorized).", stream=sys.stderr) + "\n"
-                "  • The telemetry hub rejected the provided authentication credentials.\n"
-                "  • Action: Run 'agyis auth login --gh' to refresh your GitHub token or verify org membership in the configured GitHub organization.\n"
-            )
-        elif isinstance(exc, ConnectionError) or "Failed to connect" in err_msg or "urlopen error" in err_msg:
-            resolved_ep = endpoint or "configured endpoint"
-            sys.stderr.write(
-                theme.badge("FAIL", f"Failed to connect to telemetry hub ({resolved_ep}).", stream=sys.stderr) + "\n"
-                "  • Network or DNS resolution failure.\n"
-                "  • Action: Check internet connection or verify AGYIS_SYNC_ENDPOINT.\n"
-            )
-        elif "database is locked" in err_msg or "OperationalError" in err_msg:
-            sys.stderr.write(
-                theme.badge("FAIL", f"SQLite database error: {exc}", stream=sys.stderr) + "\n"
-                "  • The local telemetry database is locked or busy.\n"
-                "  • Action: Wait for active background operations to complete or check database file permissions.\n"
-            )
-        else:
-            sys.stderr.write(theme.badge("FAIL", f"Telemetry sync error: {exc}", stream=sys.stderr) + "\n")
+        _emit_sync_error(exc, endpoint)
         return 1
 
-    if getattr(args, "json", False):
-        print(json.dumps(res, indent=2))
-        return 0
-
-    if res.get("status") == "aborted":
-        print(theme.badge("FAIL", "Sync aborted by user."))
-        return 0
-
-    mode_str = " (dry run)" if dry_run else ""
-    print(theme.badge("PASS", f"Telemetry sync completed successfully{mode_str}:"))
-    if res.get("push"):
-        p = res["push"]
-        if dry_run:
-            print(f"  • Pending to push: {p.get('sessions_pushed', 0)} sessions, {p.get('steps_pushed', 0)} steps, {p.get('tool_calls_pushed', 0)} tools")
-        else:
-            print(f"  • Pushed: {p.get('sessions_pushed', 0)} sessions, {p.get('steps_pushed', 0)} steps, {p.get('tool_calls_pushed', 0)} tools")
-    if res.get("pull"):
-        pl = res["pull"]
-        if dry_run:
-            to_pull = pl.get("sessions_to_pull", pl.get("sessions_pulled", 0))
-            print(f"  • Pending to pull: {to_pull} sessions")
-        else:
-            print(f"  • Pulled: {pl.get('sessions_inserted', pl.get('sessions_pulled', 0))} new sessions, {pl.get('steps_inserted', pl.get('steps_pulled', 0))} steps")
+    _emit_sync_result(res, dry_run, bool(getattr(args, "json", False)))
     return 0

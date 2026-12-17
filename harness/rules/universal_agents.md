@@ -32,7 +32,7 @@ agyis agents                                   # List 9 built-in role-pinned pla
 agyis agents prompt <role>                     # Print [AGYIS-ROLE: <role>] Turn-0 prompt for built-in self/research
 agyis subagents --liveness                     # Inspect active subagents & heartbeat liveness
 agyis cockpit status                           # Print flight deck status, runway tokens & git state
-agyis router <workflow>                        # Display dynamic subagent router briefing & payload
+agyis cockpit route <workflow>                 # Display dynamic subagent router briefing & payload
 agyis checkpoint status                        # Check pre-compaction state capture & horizon status
 agyis summarize --checkpoint latest            # Summarize checkpoint & ranged trajectory steps
 agyis crosstalk status                         # Check inbound crosstalk baton, active hops & surface

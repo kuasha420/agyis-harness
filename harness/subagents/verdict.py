@@ -18,7 +18,50 @@ import os
 from pathlib import Path
 from typing import Optional, Tuple
 
+from harness.utils.git import find_git_root, run_git_stdout
+
 _logger = logging.getLogger(__name__)
+
+
+def _resolve_git_commit_binding(workspace_dir: Path) -> Tuple[Optional[str], Optional[str]]:
+    """Returns (head_sha, tree_hash) for workspace_dir when inside a git repo with HEAD."""
+    if find_git_root(workspace_dir) is None:
+        return None, None
+    head_sha = run_git_stdout(["rev-parse", "--verify", "HEAD"], cwd=workspace_dir)
+    tree_hash = run_git_stdout(["rev-parse", "--verify", "HEAD^{tree}"], cwd=workspace_dir)
+    return (head_sha or None), (tree_hash or None)
+
+
+def _is_clean_matching_certified_commit(workspace_dir: Path, verdict_obj: AuditVerdict) -> bool:
+    """Returns True when git working tree is clean and HEAD/tree_hash match the certified verdict."""
+    if not verdict_obj.head_sha or not verdict_obj.tree_hash:
+        return False
+    git_root = find_git_root(workspace_dir)
+    if git_root is None:
+        return False
+    cur_head, cur_tree = _resolve_git_commit_binding(workspace_dir)
+    if cur_head != verdict_obj.head_sha or cur_tree != verdict_obj.tree_hash:
+        return False
+    status_out = run_git_stdout(["status", "--porcelain", "-uall"], cwd=git_root, strip=False)
+    if status_out is None:
+        return False
+    rel_verdict: Optional[str] = None
+    if verdict_obj.path is not None:
+        try:
+            rel_verdict = verdict_obj.path.resolve().relative_to(git_root.resolve()).as_posix()
+        except (ValueError, OSError):
+            rel_verdict = None
+    for raw_line in status_out.splitlines():
+        if not raw_line.strip():
+            continue
+        code = raw_line[:2]
+        path_part = raw_line[3:].strip().strip('"')
+        if "->" in path_part:
+            path_part = path_part.split("->")[-1].strip().strip('"')
+        if code == "??" and rel_verdict and Path(path_part).as_posix() == rel_verdict:
+            continue
+        return False
+    return True
 
 
 @dataclass
@@ -48,6 +91,8 @@ class AuditVerdict:
         }
     )
     aff_audit: Optional[dict] = None
+    head_sha: Optional[str] = None
+    tree_hash: Optional[str] = None
     path: Optional[Path] = None
 
     def to_dict(self) -> dict:
@@ -62,11 +107,17 @@ class AuditVerdict:
         }
         if self.aff_audit is not None:
             d["aff_audit"] = dict(self.aff_audit)
+        if self.head_sha is not None:
+            d["head_sha"] = self.head_sha
+        if self.tree_hash is not None:
+            d["tree_hash"] = self.tree_hash
         return d
 
     @classmethod
     def from_dict(cls, d: dict, path: Optional[Path] = None) -> AuditVerdict:
         raw_aff = d.get("aff_audit")
+        raw_head = d.get("head_sha")
+        raw_tree = d.get("tree_hash")
         return cls(
             protocol_version=str(d.get("protocol_version", "2026.1")),
             verdict=str(d.get("verdict", "VICTORY CONFIRMED")),
@@ -76,6 +127,8 @@ class AuditVerdict:
             test_suite=dict(d.get("test_suite") or {}),
             doctor_audit=dict(d.get("doctor_audit") or {}),
             aff_audit=dict(raw_aff) if isinstance(raw_aff, dict) else None,
+            head_sha=str(raw_head).strip() if isinstance(raw_head, str) and raw_head.strip() else None,
+            tree_hash=str(raw_tree).strip() if isinstance(raw_tree, str) and raw_tree.strip() else None,
             path=path,
         )
 
@@ -206,7 +259,7 @@ def validate_audit_verdict(
                 dt = dt.replace(tzinfo=timezone.utc)
             now_utc = datetime.now(timezone.utc)
             age_s = (now_utc - dt).total_seconds()
-            if age_s > max_age_seconds:
+            if age_s > max_age_seconds and not _is_clean_matching_certified_commit(workspace_dir, verdict_obj):
                 return (
                     False,
                     f"Audit verdict is stale ({int(age_s)}s > {max_age_seconds}s limit)",
@@ -243,6 +296,8 @@ def generate_audit_verdict(
     output_path: Optional[Path] = None,
     auditor_role: str = "auditor",
     aff_result: Optional[dict] = None,
+    head_sha: Optional[str] = None,
+    tree_hash: Optional[str] = None,
 ) -> AuditVerdict:
     """
     Generates and persists an AuditVerdict JSON artifact.
@@ -270,6 +325,14 @@ def generate_audit_verdict(
     if doctor_result:
         default_doctor.update(doctor_result)
 
+    resolved_head, resolved_tree = (
+        (head_sha, tree_hash)
+        if (head_sha is not None and tree_hash is not None)
+        else _resolve_git_commit_binding(workspace_dir)
+    )
+    eff_head = head_sha if head_sha is not None else resolved_head
+    eff_tree = tree_hash if tree_hash is not None else resolved_tree
+
     verdict_obj = AuditVerdict(
         task_id=task_id,
         verdict=verdict,
@@ -279,6 +342,8 @@ def generate_audit_verdict(
         test_suite=default_suite,
         doctor_audit=default_doctor,
         aff_audit=dict(aff_result) if aff_result is not None else None,
+        head_sha=eff_head,
+        tree_hash=eff_tree,
         path=dest,
     )
 

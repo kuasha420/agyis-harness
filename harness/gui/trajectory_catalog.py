@@ -15,6 +15,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from harness.trajectory.health import (
+    DEFAULT_CONTEXT_WINDOW_TOKENS,
+    MODEL_CONTEXT_WINDOW_RULES,
+)
 from harness.utils.tokens import estimate_tokens as _ssot_estimate_tokens
 
 _SYS_TAG_DEFS: Tuple[Tuple[str, str, str], ...] = (
@@ -166,3 +170,19 @@ def atc_context_layout(
         place_cell(None, unused_px, "unused", False)
 
     return {"rows": rows, "inflation_px": layout["inflation_px"] * scale_factor}
+
+
+def build_hud_runtime_payload() -> Dict[str, Any]:
+    """Return shared HUD runtime constants (context windows + v2.34+ tool map) for both CDP and :40624."""
+    return {
+        "defaultContextWindowTokens": DEFAULT_CONTEXT_WINDOW_TOKENS,
+        "modelContextWindowRules": [
+            {"tokens": window_tokens, "tags": list(tags)}
+            for window_tokens, tags in MODEL_CONTEXT_WINDOW_RULES
+        ],
+        "v234ToolMap": {
+            needle: ctype
+            for needle, ctype in _TC_TYPE_NEEDLES
+            if needle != "subagent"
+        },
+    }

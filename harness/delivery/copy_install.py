@@ -123,6 +123,14 @@ def copy_distributable_tree(
         shutil.copy2(hooks_src, hooks_dst)
         installed_items.append("hooks.json")
 
+    # 4b. mcp_config.json
+    mcp_src = find_distributable_item("mcp_config.json")
+    if mcp_src and mcp_src.is_file():
+        mcp_dst = target / "mcp_config.json"
+        _remove_existing_path(mcp_dst)
+        shutil.copy2(mcp_src, mcp_dst)
+        installed_items.append("mcp_config.json")
+
     # 5. skills/
     skills_src = find_distributable_item("skills")
     if skills_src and skills_src.is_dir():

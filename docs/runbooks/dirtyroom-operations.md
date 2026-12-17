@@ -1,3 +1,11 @@
+---
+title: Dirty-Room Operations Runbook — Preparation, Seeding, Priming & Maintenance
+doc_type: runbook
+status: active
+last_updated: 2026-12-16
+target_audience: [developer, operator, re-analyst]
+related_adrs: [ADR-014, ADR-028, ADR-034]
+---
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
@@ -206,19 +214,36 @@ agyis re decompile 0x140001050 --binary target.exe
 # [*] Auto-resolved interior address 0x140001050 to procedure FUN_140001000 (+0x50).
 ```
 
+### 3.5 Step 5: Bounded Binary Pattern, Displacement & Vtable Scanning (`agyis re scan`)
+
+The 16th `agyis re` subcommand (`agyis re scan`, `PSL-RE-001`) executes bounded scans directly over target binaries without launching Ghidra or dumping unbounded disassembly:
+
+```bash
+# Wildcard hex byte-pattern scan within a specific section
+agyis re scan --bytes "48 8B ?? 00" --binary target.exe --section .text --limit 25
+
+# ModRM displacement scan (e.g. struct field offset 0x188) scoped to a function
+agyis re scan --disp 0x188 --binary target.exe --func HandleHandshake
+
+# Vtable / RTTI class reference scan with JSON output
+agyis re scan --vtable NetworkHandler --binary target.exe --json
+```
+
 ---
 
 ## 4. Priming & Acceleration
 
-To satisfy **PSL-RE-001 §2** (sub-2-second benchmark invariant), the RE pipeline separates the **CLI Path** (Tier 1 disk cache + Tier 3 direct-mount CLI fallback) from the **Interactive MCP Path** (Tier 2 persistent REA MCP bridge daemon):
+To satisfy **PSL-RE-001 §2** (sub-2-second benchmark invariant), both `agyis re decompile` and `agyis re prime` follow a 3-tier waterfall — checking **Tier 1** disk cache first, routing uncached queries through an active **Tier 2** persistent REA MCP bridge daemon (`rea_mcp.sock`) when running, and falling back to **Tier 3** direct-mount CLI when the daemon is stopped:
 
 ```
 +-----------------------------------------------------------------------------+
-| CLI Path: agyis re decompile <function> / agyis re prime                    |
+| CLI Path: agyis re decompile <function> / agyis re prime                      |
 |   -> Tier 1: Disk Cache (.dirtyroom/cache/decompile/*.c) -- Hit (<5ms)      |
-|   -> Miss (or `agyis re decompile --no-cache`) -> Tier 3: Direct-Mount CLI  |
-|      (patched `rea decompile` via `agyis re patch-rea --apply` with         |
-|      `REA_GHIDRA_DIRECT_MOUNT=1`; Ghidra `-noanalysis -readOnly`)           |
+|   -> Tier 2: Active REA MCP Bridge Daemon (rea_mcp.sock via                 |
+|              `agyis re daemon start`) -- Warm JSON-RPC (<0.8s)              |
+|   -> Tier 3: Direct-Mount CLI fallback (patched `rea decompile` via         |
+|              `agyis re patch-rea --apply`, `REA_GHIDRA_DIRECT_MOUNT=1`,     |
+|              Ghidra `-noanalysis -readOnly`)                                |
 +-----------------------------------------------------------------------------+
 | Interactive MCP Path: REA MCP tools (procedure_pseudo_code / assembly)      |
 |   -> Tier 2: Persistent REA MCP Bridge (`agyis re daemon start`) (<0.8s)    |
@@ -228,12 +253,12 @@ To satisfy **PSL-RE-001 §2** (sub-2-second benchmark invariant), the RE pipelin
 | Tier | Mechanism | Query Path / Command | Latency Target |
 | :--- | :--- | :--- | :--- |
 | **Tier 1 (Cache)** | Deterministic disk cache | `agyis re decompile` hit (pre-warm via `agyis re prime`, inspect via `agyis re cache status`) | `<5 ms` |
-| **Tier 2 (Daemon)** | Persistent REA MCP bridge | Warm `rea mcp` managed by `agyis re daemon start` (serves interactive REA MCP tools) | `<0.8 s` |
-| **Tier 3 (Direct Mount)** | Zero-copy in-place Ghidra mount | `agyis re decompile` cache miss / `--no-cache` and `agyis re prime` via patched `rea decompile` (`agyis re patch-rea --apply`, `REA_GHIDRA_DIRECT_MOUNT=1`, Ghidra `-noanalysis -readOnly`) | `<10 s` (cold CLI) |
+| **Tier 2 (Daemon)** | Persistent REA MCP bridge | Warm `rea mcp` (`rea_mcp.sock`) managed by `agyis re daemon start` (serves `agyis re decompile`, `agyis re prime`, and interactive REA MCP tools) | `<0.8 s` |
+| **Tier 3 (Direct Mount)** | Zero-copy in-place Ghidra mount | Fallback for `agyis re decompile` / `agyis re prime` when daemon is stopped (`agyis re patch-rea --apply`, `REA_GHIDRA_DIRECT_MOUNT=1`, Ghidra `-noanalysis -readOnly`) | `<10 s` (cold CLI) |
 
-### 4.1 Step 1: Launch Persistent REA MCP Bridge Daemon (Tier 2 Interactive MCP Path)
+### 4.1 Step 1: Launch Persistent REA MCP Bridge Daemon (Tier 2 CLI & Interactive MCP Path)
 
-Cold JVM launches incur an 8–10s startup penalty during interactive analysis. Launch the background REA bridge supervisor daemon to maintain a warm `rea mcp` process serving interactive REA MCP tool queries at `<0.8s`:
+Cold JVM launches incur an 8–10s startup penalty when querying Ghidra. Launch the background REA bridge supervisor daemon to maintain a warm `rea mcp` process (`rea_mcp.sock`) serving **both** CLI (`agyis re decompile` / `agyis re prime`) and interactive REA MCP tool queries at `<0.8s` (falling back to Tier 3 direct-mount CLI only when the daemon is stopped):
 
 ```bash
 # Start background supervisor daemon
@@ -264,7 +289,7 @@ agyis re prime --top 50 --dry-run
 The priming engine:
 1. Sorts functions by export status and size.
 2. Checks `.dirtyroom/cache/decompile/{cache_key}.c` and skips already-cached procedures.
-3. Issues sequential Tier 3 direct-mount CLI calls (`rea decompile <binary> --procedure <proc>` with `REA_GHIDRA_DIRECT_MOUNT=1`, relying on the `agyis re patch-rea --apply` direct-mount patch to pass `-noanalysis -readOnly` to Ghidra) for uncached targets.
+3. Routes uncached targets through the active **Tier 2** warm REA MCP bridge daemon (`rea_mcp.sock`, `<0.8s`) when running, falling back to **Tier 3** direct-mount CLI (`rea decompile <binary> --procedure <proc>` with `REA_GHIDRA_DIRECT_MOUNT=1`, passing `-noanalysis -readOnly` to Ghidra) if the daemon is stopped.
 4. Atomically writes resulting C pseudo-code to `.dirtyroom/cache/decompile/` while preserving authentic client hit/miss telemetry in `stats.json`.
 
 ### 4.3 Step 3: Benchmark Verification
@@ -279,7 +304,7 @@ time agyis re decompile HandleHandshake
 time agyis re decompile HandleHandshake --no-cache
 ```
 
-> **Note**: `agyis re decompile --no-cache` intentionally bypasses Tier 1 and runs Tier 3 direct-mount CLI (`rea decompile`). For `<0.8s` uncached interactive queries, invoke REA MCP tools (e.g. `procedure_pseudo_code`) against the warm Tier 2 daemon started by `agyis re daemon start`.
+> **Note**: `agyis re decompile --no-cache` bypasses Tier 1 and queries the active **Tier 2** warm daemon (`agyis re daemon start`, `<0.8s`) when running, falling back to **Tier 3** direct-mount CLI (`rea decompile`) only when the daemon is stopped.
 
 ---
 
@@ -375,6 +400,6 @@ agyis verify
 | `Ghidra project locked / Read-only error` | Stale orphan `*.lock` from crashed process | Run `agyis re clean --locks` to clear stale locks safely. |
 | `PSL-RE-001 §2 Violation: Target binary exceeds 10MB` | Binary $>10\text{MB}$ invoked without pre-analysis | Run `agyis re pre-analyze <binary>` before decompiling. |
 | `Decompilation SLA timeout (>180s)` | Direct mount patch not applied; REA cloning `.rep/` | Run `agyis re patch-rea --apply` to enable direct mount. |
-| `Cold JVM startup latency (8-10s per query)` | REA MCP bridge daemon not running (interactive MCP) or Tier 1 cache cold (CLI) | Run `agyis re daemon start` for `<0.8s` interactive REA MCP queries, or pre-warm the Tier 1 CLI cache via `agyis re prime` (`<5ms` hits). |
+| `Cold JVM startup latency (8-10s per query)` | REA MCP bridge daemon (`rea_mcp.sock`) not running (CLI/MCP falling back to Tier 3 direct-mount) and Tier 1 cache cold | Run `agyis re daemon start` so both CLI (`decompile`/`prime`) and interactive REA MCP queries run at `<0.8s`, and pre-warm Tier 1 cache via `agyis re prime` (`<5ms` hits). |
 | `Dirtyroom database missing or locked` | SQLite database locked or fragmented | Run `agyis re clean --vacuum` to reindex and optimize pages. |
 | `PCAP ingestion fails on .pcapng` | Pure-Python parser requires libpcap format | Ensure `tshark` / `wireshark-cli` is installed via your OS package manager. |

@@ -9,10 +9,24 @@ Specialist subagent management and Ladder protocol coordination (ADR-014, ADR-02
 
 from __future__ import annotations
 
+from harness.subagents.roles import (
+    CANONICAL_AGENTS,
+    CANONICAL_ROLES,
+    LEGACY_AGENT_ALIASES,
+    resolve_agent_name,
+)
 from harness.subagents.spec import (
     DEFAULT_AGENTS_DIR,
     DEFAULT_TARGET_DIR,
     REPO_ROOT,
+    AgentArchetype,
+    AgentSpec,
+    ToolPermissions,
+    get_agent_spec,
+    list_agent_specs,
+    load_agent_spec,
+)
+from harness.subagents.tool_registry import (
     ANTIGRAVITY_PLATFORM_TOOLS,
     CANONICAL_PLATFORM_TOOLS,
     CAPABILITY_BUNDLES,
@@ -20,17 +34,6 @@ from harness.subagents.spec import (
     MAX_AGENT_TOOLS,
     ROOT_PLAN_MODE_TOOLS,
     SWARM_RUNTIME_TOOLS,
-    AgentArchetype,
-    AgentSpec,
-    ToolPermissions,
-    get_agent_spec,
-    list_agent_specs,
-    load_agent_spec,
-    sync_agent_definitions,
-)
-from harness.subagents.scaffold import (
-    inspect_workspace_context,
-    scaffold_agent_markdown,
 )
 from harness.subagents.validator import validate_agent_spec
 from harness.subagents.context import (
@@ -101,6 +104,10 @@ from harness.subagents.verdict import (
 )
 
 __all__ = [
+    "CANONICAL_AGENTS",
+    "CANONICAL_ROLES",
+    "LEGACY_AGENT_ALIASES",
+    "resolve_agent_name",
     "DEFAULT_AGENTS_DIR",
     "DEFAULT_TARGET_DIR",
     "REPO_ROOT",
@@ -117,9 +124,6 @@ __all__ = [
     "get_agent_spec",
     "list_agent_specs",
     "load_agent_spec",
-    "sync_agent_definitions",
-    "inspect_workspace_context",
-    "scaffold_agent_markdown",
     "validate_agent_spec",
     "SubagentContextStatus",
     "classify_context_health",

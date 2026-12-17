@@ -21,6 +21,8 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
+from harness.discovery_subpkg import is_ambient_declaration_file
+
 # Active file backups for crash safety: maps absolute Path -> original file text
 MAX_ACTIVE_BACKUPS = 128
 MAX_SIGNAL_HANDLERS = 32
@@ -53,15 +55,47 @@ class MutationCandidate:
     content: str
 
 
+_TEST_DIR_NAMES = frozenset({"tests", "test", "__tests__", "spec", "specs"})
+_SOURCE_ROOT_NAMES = frozenset({"harness", "pipeline", "server", "src", "lib", "app", "pkg"})
+
+
 def is_test_file(path_str: str) -> bool:
     """Checks whether a relative or absolute path represents a test file."""
     p = Path(path_str)
-    if any(part in ("tests", "test", "__tests__") for part in p.parts):
+    parent_parts = p.parts[:-1]
+    if any(part in _TEST_DIR_NAMES for part in parent_parts):
         return True
     name = p.name
-    return name.startswith("test_") or name.endswith(
+    if name.startswith("test_"):
+        return not any(part in _SOURCE_ROOT_NAMES for part in parent_parts)
+    return name.endswith(
         ("_test.py", "_test.rs", "_test.go", ".test.ts", ".spec.ts", ".test.tsx", ".spec.tsx", ".test.js", ".spec.js")
     )
+
+
+def is_merge_in_progress(repo_root: Path) -> bool:
+    """Return True if a git merge commit is currently in progress (`MERGE_HEAD` exists)."""
+    root = Path(repo_root)
+    git_dir = root / ".git"
+    if git_dir.is_dir() and (git_dir / "MERGE_HEAD").is_file():
+        return True
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--git-path", "MERGE_HEAD"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if proc.returncode == 0:
+            raw = proc.stdout.strip()
+            if raw:
+                cand = Path(raw)
+                merge_head = cand if cand.is_absolute() else (root / cand)
+                return merge_head.is_file()
+    except (subprocess.SubprocessError, OSError):
+        pass
+    return False
 
 
 def has_no_mutant_pragma(line: str) -> bool:
@@ -370,12 +404,16 @@ def parse_diff_lines(diff_text: str) -> Dict[str, Set[int]]:
 
 
 def extract_diff_mutation_candidates(diff_text: str) -> List[MutationCandidate]:
-    """Extracts candidate modified lines from a unified git diff, filtering arid/test/pragma lines."""
+    """Extracts candidate modified lines from a unified git diff, filtering arid/test/declaration/pragma lines."""
     candidates: List[MutationCandidate] = []
     for file_path, line_no, content in _iter_diff_added_lines(diff_text):
         if line_no is None:
             continue
-        if Path(file_path).suffix not in MUTATABLE_EXTENSIONS or is_test_file(file_path):
+        if (
+            Path(file_path).suffix not in MUTATABLE_EXTENSIONS
+            or is_test_file(file_path)
+            or is_ambient_declaration_file(file_path)
+        ):
             continue
         if not is_arid_line(content) and not has_no_mutant_pragma(content):
             candidates.append(MutationCandidate(file_path=file_path, line_number=line_no, content=content))

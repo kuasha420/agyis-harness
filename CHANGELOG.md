@@ -17,10 +17,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [1.2.13] - 2026-12-09
+## [2.0.0] - 2026-12-17
 
-### Fixed (#168)
-- fix(cua-ops): preserve existing user `args` in `mcp_config.json` with zero-clobber merging (`configure_cua_mcp_server`), add Posture B `--grant existing-profile` auto-heal with `AGYIS_CUA_EXISTING_PROFILE_GRANT=0` opt-out in `harness/runtime/tool_checks_cua.py`, and document Arch/Linux browser shell-wrapper `isolated_new` `browser_endpoint_owner_mismatch` diagnostics & recovery ladder in `harness/skills/computer-use-ops/SKILL.md` (`tests/test_cua_computer_use_v128.py`)
+### Highlights (v2.0.0 GA — Built atop `v2.0.0-rc0..rc4` and `v1.2.13`)
+- **GA Quality & Security Architecture**: `3,069/3,069` hermetic tests (`176` recursive `tests/<domain>/test_*.py` modules), `100.0/100` AFF `--strict-no-baseline` (`264` Python files / `20` JS assets, `0` cycles, `0` grandfathered baseline entries), `0/0` anti-synthetic warnings/rejections, `0` shipped custom `.md` agents / `-65.3%` rules token diet / `34` single-source skills (`<= 130` lines, `agentskills.io` v1.0) / `9` built-in role-pinned playbooks, `30` logical CLI subcommands including `agyis flags` channel gates (`interactive_cockpit_mcp` OFF on `stable` GA / ON on `rc` & `dev`), `agyis checkpoint prep` + atomic `.wakeup_<cid>.json` envelopes, and `agyis crosstalk handoff --reset-custody`.
+- **Antigravity `2.41.2` (`agy 1.5.32`) Runtime & Hook Hardening**: Chromium space-joined `setproctitle` argv / `sidecar_sdk/register_loader.js` / `ELECTRON_RUN_AS_NODE=1` CDP process detection (`0` false positives), same-origin HTTP LanguageServer endpoint discovery & `:40624` `hud_stream.js` `baseUrl` isolation, cyclic `parent_id` guard in Trajectory HUD lineage resolution, `PLANNER_RESPONSE` (`step_type=15`) invocation-based checkpoint horizon (`checkpoint_invocations`), `0`-token UI-only notices (`systemMessage=""` with `user_markdown`), `swarm_members.py` `members.json` `>4h` / `stopped` worker liveness, and `/pause`+`/resume` `2.41.0–2.41.2` guardrails.
+- **Human-First Orbital Aegis `v2.0` Website & Documentation Revamp**: `4,815`-session empirical telemetry (`11.89B` input+cache tokens, `92.11%` prompt-cache hit rate), Clear-View Hero Cinema Windshield + Docked 2-Row Cockpit Console + Antigravity-inspired dual-polarity Orbital Cursor ring, real sanitized `Trajectory Debug View` captures (`agyis gui`), Project Immortal cleanroom RE proof, Pilot's Seat `"Meet your flight crew"` (`#crew`), `Field Notes` (`/blog/`) with 4 dispatches (GA launch dispatch + 3 empirical case studies), Orbital Aegis themed footer, Obsidian & Porcelain dual polarity, and revamped `README.md` / `docs/`.
+
+---
+
+## [2.0.0-rc4] - 2026-12-16
+
+### Highlights (v2.0.0 Release Candidate 4)
+- **CI-Deterministic `default`-CID Safe Scratch Replay Fix**: Updated `test_historical_fstring_failures_replay` in `tests/hooks/test_command_safety.py` to match safe workspace or state-scoped `scratch/(?:[^/\s]+/)?exec_<hash>.py` promotion targets, verify extracted scripts exist on disk, explicitly exercise the CI `cid == "default"` (`<state_dir>/scratch/default/exec_<hash>.py`) fallback path across both CI and local workstations, and isolate `TestCommandSafety` with a hermetic `HOME` fixture (`3,059` tests across `176` modules).
+- **Clean Pre-Release Verification Cut**: Cut `v2.0.0-rc4` atop `v2.0.0-rc3` (`236bc41`) with `uv.lock`, manifests, OG cards, docs, and static site synchronized and passing all strict release, AFF (`100.0/100`, `0` baseline), anti-synthetic (`0` rejections, `0` warnings), and plugin validation gates.
+
+---
+
+## [2.0.0-rc3] - 2026-12-16
+
+### Highlights (v2.0.0 Release Candidate 3)
+- **Fleet Token-ROI Audit & Cache-TTL Routing (`#171`, `250850c`)**: Added `agyis audit fleet-tokens`, `summarize --tokens`, Cache-TTL delta routing, and safe external-repo scratch extraction.
+- **Stop-Hook Generative UI & Non-Project CWD Exemption (`#172`, `ae5a57d`)**: Exempted Generative UI `brain/*.html` (`artifactDirectoryPath`) artifacts and non-project `$HOME` CWDs from the stop-hook test gate.
+- **Stage 4D Rules/Skills Token Diet & CLI Surface Consolidation (`4e5350e`, `68c6420`, `9685139`, `ade7029`)**: Applied `-65.3%` rules token diet, consolidated `37 -> 34` skills all `<= 130L` with `agentskills.io` v1.0 metadata, renamed `12` `psl-* -> agyis-*` skills with legacy duplicate pruning, retired the `harness/agents/` shim in favor of `harness/subagents/roles.py`, pruned CLI surface `32 -> 29` (`+1` `flags` -> `30`), and cleaned residual `#137` mocks.
+- **Telemetry Sync Daemon Hardening (`5da7a78`)**: Pinned `HOME` `WorkingDirectory` and `AGYIS_TELEMETRY_DB` in `agyis-sync.service`.
+- **Pre-Compaction Housekeeping & One-Shot Wake-Up Envelope (`#162`, `b550bd6`)**: Added `agyis checkpoint prep` and atomic `.wakeup_<cid>.json` envelopes preserving live subagents across `/compact`.
+- **Channel-Aware Feature Flag System & `agyis flags` CLI (`8d0e626`)**: Added leaf `harness/runtime/feature_flags.py`, `agyis flags` (`30` CLI commands), and `agyis doctor` feature-flag audit.
+- **Spotless GA Gate (Waves 4A–4C — `#173`, `f30e23f`, `d5b8a1c`, `5ed3ccc`)**: Fixed `parent_conversation_id` 2-cycles & repaired `16 -> 0` DB cycle pairs, burned AFF complexity baseline `19 -> 0` (`--strict-no-baseline`, `100.0/100`), and burned anti-synthetic warnings `11 -> 0` (`0` hard rejections, `0` warnings).
+- **External Audit & Crosstalk Hardening (Wave 4D — `#175`, `#176`, `fcbecb8`)**: Added manifest/stack-aware test execution & multi-framework count parsing in `agyis audit certify`, JS/TS source discovery in `agyis audit aff`, and `agyis crosstalk handoff --reset-custody` / `--hops >= 1` validation UX.
+
+---
+
+## [2.0.0-rc2] - 2026-12-13
+
+### Highlights (v2.0.0 Release Candidate 2)
+- **Audit Pipeline v2 & Gemini 4 Telemetry (`8cb724f`)**: Added Gemini 4 (`pro`/`flash`/`ultra`) & `3.8-flash` `512k` context-window rules, parent/subagent lineage schema & backfill, 6-tier step buckets, canonical model clustering, and benign exit-1 separation.
+- **Dual-Mode Trajectory HUD & Antigravity `2.40.0` MCP App (`5cab835`)**: Added pure-stdlib JSON-RPC 2.0 stdio MCP App server (`agyis gui --mcp`), `ui://agyis/hud.html` (`aux_pane` `hideFloatingComposer` + `global`, `default-src 'none'`), and `mcp_config.json` `0600` provisioning alongside the `Ctrl+Shift+T` CDP HUD.
+- **Native `2.40.0` / `agy 1.5.30` Hook & Transport Upgrades (`ad36c91`)**: Added conditional `PATH` / omitted-`decision` `overwrite` safety normalization, tightened `edit_file`/`read_file` anti-loop detection, Stop `terminationReason`/`continuationActive` + `metadata.user_markdown` badges, `swarm_pane` `plan.json` & `channels` liveness, and shared `ConversationService` HTTP+JSON transport in `crosstalk` & `summarize`.
+- **Auto-Upgrade Automation & `install --symlink` UX (`a62c648`)**: Added passive `24h`-cached update notifier (`AGYIS_NO_UPDATE_CHECK`), opt-in `agyis-upgrade.timer` (`agyis upgrade --service`) with active-session safety guards, bounded `10`-entry upgrade history + `--rollback`, and `install --symlink --source-dir` with checkout auto-detection.
+- **Test Suite Reckoning (Stage 4A–C) (`131a652`, `21972ef`)**: Reorganized tests into recursive `tests/<domain>/test_*.py` subpackages (`165` modules) with `tests/helpers/`, eliminated `sys.path.insert` / broad `except Exception` / mesh host fixtures, and burned anti-synthetic warnings from `93 -> 11` (`0` hard rejections, `0` new pragmas).
+- **AFF Ratchet Burn-Down (`8d0cffa`, `3ffea2e`)**: Decomposed `25` functions (`44 -> 19` grandfathered, `<= 20` target, `0` shrinkable, `100.0/100`).
+
+---
+
+## [2.0.0-rc1] - 2026-12-12
+
+### Highlights (v2.0.0 Release Candidate 1)
+- **Zero-Deadlock Staged Mutation Gate (`#170`)**: Excluded `*.d.ts`, `MERGE_HEAD`, `vitest.config.*`, and `tsconfig.json` from ambient/mutation scoping, added depth-4 nested manifest discovery, set `PYTHONDONTWRITEBYTECODE=1` with a live mutation progress bar, and isolated `test_*` source modules.
+- **Hook, Role Pinning & Output Compactor Hardening**: Prevented root `ROLE_FORENSIC_AUDITOR` hijacking on parent sessions, hardened quote/brace/redirect-safe shell guards, added `\n` line-snapping and an `8 KB` diff compactor threshold, and enforced clean-tree commit-bound `AuditVerdict` & orchestrator Gate 2 reconciliation (preserving non-orchestrator stop fence dirty state on clean git trees).
+- **Auto-Upgrade Foundation**: Added `SHA256SUMS.txt` release manifests, channel-aware `agyis upgrade` (`--check`, `--channel`, `--version`, `--plugins`, `--dry-run`, `--no-restart`, `--json`) wheel installer & cloned plugin updater, `agyis doctor --heal` daemon/legacy `psl` config migration & Oct-5 shim cleanup, and `daemon.py` config reload + empty-transcript lag accounting.
+- **Antigravity `2.39.0` Core Alignment**: Aligned `plan.json` `"tasks"`/`"threads"` parsing, `LAZY_MCP_TOOLS`, `BUILTIN_SUBAGENT_TYPES` (including `image-generator`), `client_surface='ide'` plan-mode lock exemption, and the in-place `v2.39.0` compatibility inventory (`32` logical CLI subcommands).
+- **Live Telemetry Extractor v2 & AFF Ratchet Burn-Down**: Added `classify_intervention` Collaborative HITL vs Corrective separation and arg/hunk-aware loop detection, and burned down the `.agyis/aff_baseline.json` complexity ratchet from `59 -> 50` at `100.0/100` architectural fitness (`2,943` hermetic tests across `162` modules).
+
+---
+
+## [2.0.0-rc0] - 2026-12-09
+
+### Highlights (v2.0.0 Release Candidate 0 — Stage 3A–3D)
+- **Stage 3A — Brand Cut, ADR-014 & Legacy Purge (`#137`, `#138`)**: Enforced strict ADR-014 `agyis audit` separation (`harness/telemetry/` portable JSONL `extract_runner` graduated from `pipeline/`), completed the `AGYIS_*` brand cut (renaming `hooks.json` `psl-*` blocks to `agyis-*`, dropping `PSL_*` env/dir fallbacks and legacy `psl`/`psl-doctor`/`experimental-rea`/`scaffold.py` shims with stale `psl*` shim cleanup), and added `local_dirty` sync tracking (`#138`).
+- **Stage 3B — Clean v2 Package Topology**: Extracted `harness/release/`, `harness/crosstalk/`, `harness/test_smells/`, `harness/trajectory/`, `harness/harmonize/`, and `harness/subagents/` with zero backward-compatibility shims.
+- **Stage 3C — God-Function & Ceiling Module Decompositions**: Decomposed remaining god-functions and module-line ceiling modules across `hooks`, `runtime`, `re`, `test_smells`, `delivery`, `gui`, `commands`, `telemetry`, `mutation`, `harmonize`, `skills`, `cli`, and `trajectory`.
+- **Stage 3D — AFF v2 One-Way Complexity Ratchet**: Activated AFF v2 strict complexity/maintainability ratchet with `.agyis/aff_baseline.json` (`100.0/100` architectural fitness score) alongside PEP 440 pre-release normalization in `harness/release/sync_check.py`.
+
+### Bug Fixes & Hardening
+- fix(server,hooks,delivery): bound auth denial cache, fail-closed CUA gate parsing & expose `LEGACY_CUSTOM_AGENT_FILES`
+- fix(telemetry): add `local_dirty` sync flag, shared `PENDING_PUSH_WHERE_SQL` & extractor dirty tracking (Closes `#138`)
+- perf(mutation,discovery,hooks): Python import-graph test resolution, fail-fast probes & cross-agent repo mutation receipt
+- fix(aff,gui,cua-ops): worktree-scoped AFF cache, co-located JS/TS discovery, playback payload parity & KDE `kwin-capture` hint (Closes `#136`)
+
+### Maintenance & Release
+- refactor(hooks,runtime,re,test_smells,delivery): decompose Wave 3C-3 ceiling modules and top remaining god-functions
+- refactor(gui,delivery,commands,telemetry,mutation): decompose Wave 3C-2 god-functions and ceiling modules
+- refactor(harmonize,delivery,skills,cli,trajectory): decompose Wave 3C-1 god-functions and ceiling modules
+- refactor(trajectory,harmonize,subagents,test_smells): complete Stage 3B clean v2 package topology with zero shims
+- refactor(release,crosstalk): extract `harness/release` and `harness/crosstalk` packages with zero shims
+- refactor(hooks,env,server): rename `hooks.json` `psl-*` to `agyis-*`, drop `PSL_*` env & legacy dir fallbacks, rename hub service
+- refactor(cli,doctor,subagents): close `#137`, drop legacy `psl`/`psl-doctor`/`experimental-rea`/`scaffold.py` & add stale `psl*` shim cleanup
+- refactor(audit,telemetry): graduate portable JSONL `extract_runner` and enforce strict ADR-014 `agyis audit` separation
 
 ---
 
@@ -807,7 +880,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v1.2.13...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc4...v2.0.0
+[2.0.0-rc4]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc3...v2.0.0-rc4
+[2.0.0-rc3]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc2...v2.0.0-rc3
+[2.0.0-rc2]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc1...v2.0.0-rc2
+[2.0.0-rc1]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc0...v2.0.0-rc1
+[2.0.0-rc0]: https://github.com/kuasha420/agyis-harness/compare/v1.2.13...v2.0.0-rc0
 [1.2.13]: https://github.com/kuasha420/agyis-harness/compare/v1.2.12...v1.2.13
 [1.2.12]: https://github.com/kuasha420/agyis-harness/compare/v1.2.11...v1.2.12
 [1.2.11]: https://github.com/kuasha420/agyis-harness/compare/v1.2.10...v1.2.11

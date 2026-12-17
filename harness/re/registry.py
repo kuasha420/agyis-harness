@@ -60,7 +60,7 @@ def get_registry_path(registry_path: Optional[Path] = None) -> Path:
         return Path(registry_path)
     if env_reg := os.environ.get("AGYIS_DIRTYROOM_REGISTRY"):
         return Path(env_reg)
-    if state_dir := (os.environ.get("AGYIS_HARNESS_STATE_DIR") or os.environ.get("PSL_HARNESS_STATE_DIR")):
+    if state_dir := os.environ.get("AGYIS_HARNESS_STATE_DIR"):
         return Path(state_dir) / "agyis_dirtyrooms.json"
     return Path.home() / ".gemini" / "config" / "agyis_dirtyrooms.json"
 

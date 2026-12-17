@@ -178,7 +178,7 @@ def evaluate_red_zone_advisory(
         )
         if eff_ws is not None:
             try:
-                from harness.delivery.compaction_checkpoint import generate_compaction_checkpoint
+                from harness.trajectory.compaction_checkpoint import generate_compaction_checkpoint
                 cp_target = eff_ws / ".agents" / "artifacts" / "checkpoints" / (f"{conv_id}.md" if conv_id != "default" else "session.md")
                 if not cp_target.is_file() or (time.time() - cp_target.stat().st_mtime) >= 5.0:
                     generate_compaction_checkpoint(
@@ -193,8 +193,11 @@ def evaluate_red_zone_advisory(
                 sys.stderr.flush()
 
         if not already_alerted:
+            pct = int(round(100 * tokens / max_ctx)) if max_ctx > 0 else 0
+            prep_hint = "" if is_subagent else " — run `agyis checkpoint prep` before `/compact`"
             steps.append(build_system_message_step(
-                build_compaction_advisory(role, tokens, eff_thresh, max_context_tokens=max_ctx, checkpoint_path=cp_rel, is_subagent=is_subagent)
+                build_compaction_advisory(role, tokens, eff_thresh, max_context_tokens=max_ctx, checkpoint_path=cp_rel, is_subagent=is_subagent),
+                user_markdown=f"> **Agyis Red-Zone**: `{tokens:,} / {max_ctx:,}` tokens (`{pct}%`) — checkpoint `{cp_rel}` active{prep_hint}.",
             ))
             if alert_file and state_dir:
                 alerted_checkpoints = sorted(hist_cps | {cp_idx})
@@ -241,7 +244,8 @@ def evaluate_red_zone_advisory(
                     emit_gauge = bool(step_ok or tok_ok)
             if emit_gauge:
                 gauge_tag = "Subagent Auto-Compaction Ready" if is_subagent else "Compaction Checkpoint Active"
-                steps.append(build_system_message_step(f"[AGYIS TOKEN GAUGE: ~{tokens:,} / {max_ctx:,} TOKENS | {gauge_tag}]"))
+                prep_cue = "" if is_subagent else " Run `agyis checkpoint prep` before `/compact`."
+                steps.append(build_system_message_step(f"[AGYIS TOKEN GAUGE: ~{tokens:,} / {max_ctx:,} TOKENS | {gauge_tag}]{prep_cue}"))
                 if alert_file and state_dir:
                     updated_alert = dict(existing_alert)
                     if "alerted_checkpoints" not in updated_alert and hist_cps:
@@ -339,4 +343,7 @@ def evaluate_safety_retry_advisory(
         "use structured REA views/helper summaries instead of raw hex/opcode dumps, "
         "and materialize verified findings immediately into a durable scratch/ artifact.]"
     )
-    return [build_system_message_step(msg)]
+    return [build_system_message_step(
+        msg,
+        user_markdown=f"> **Agyis Safety Retry Warning**: `{streak}` consecutive classifier retries ({rem_str}).",
+    )]

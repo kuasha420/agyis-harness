@@ -29,7 +29,7 @@
    - **`/swarm` & `run_workflow`**: Deploy (`type_name="self"`) for multi-repository sweeps, parallel audit matrices, and fleet rehydration.
    - **`/boost`**: Deploy for deep single-repository refactors and complex data races.
    - **`/plan`** (and `/plan /grill-me`): Deploy for multi-file architectural proposals and interactive requirement discovery.
-   - **`/subagent-router`** (alias `/subagent-ladder`): Deploy for deterministic sequential milestones (`builder` -> `reviewer` -> `custodian` -> `auditor`).
+   - **`/subagent-router`**: Deploy for deterministic sequential milestones (`builder` -> `reviewer` -> `custodian` -> `auditor`).
    - **`/crosstalk`**: Deploy for cross-repository sanitized baton handoffs (`agyis crosstalk handoff --to <repo>`) and horizontal succession (`--new`), confirming preflight redaction before `--send`.
 
 4. **Zero-Exploration & Communication Invariants**:

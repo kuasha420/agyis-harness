@@ -11,7 +11,8 @@ Extracted leaf module from `role_pinning.py` for AFF compliance and shared impor
 
 from __future__ import annotations
 
-from typing import Dict, Optional
+import sys
+from typing import Any, Dict, Optional
 
 from harness.trajectory import (
     DEFAULT_CONTEXT_WINDOW_TOKENS,
@@ -119,11 +120,22 @@ def build_post_compaction_persona_prompt(
     checkpoint_path: Optional[str] = None,
     re_workspace_active: bool = False,
     checkpoint_stale: bool = False,
+    wakeup_envelope: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Returns post-compaction re-anchor prompt referencing per-conversation checkpoint artifact."""
     cp_hint = checkpoint_path or ".agents/artifacts/checkpoints/<session_id>.md"
     re_suffix = _RE_WORKSPACE_REMINDER if re_workspace_active else ""
     stale_suffix = _STALE_CHECKPOINT_WARNING if checkpoint_stale else ""
+    wakeup_suffix = ""
+    if wakeup_envelope:
+        try:
+            from harness.trajectory.wakeup_envelope import format_wakeup_prompt_block
+
+            wakeup_block = format_wakeup_prompt_block(wakeup_envelope)
+            if wakeup_block:
+                wakeup_suffix = f"\n\n{wakeup_block}"
+        except Exception as exc:
+            sys.stderr.write(f"[AGYIS ROLE PROMPTS] Failed formatting wake-up envelope: {exc}\n")
     if role == ROLE_FLIGHT_DIRECTOR:
         return (
             f"{build_role_persona_prompt(role)}\n\n"
@@ -138,7 +150,7 @@ def build_post_compaction_persona_prompt(
             "   - Zero direct product code edits or defect remediation: delegate all code changes, reviews, and audits to role-pinned subagents (`self` / `research` with `[AGYIS-ROLE: ...]` via `specialist-roles`).\n\n"
             "4. AUTONOMOUS CONTINUATION:\n"
             "   - Resume orchestration directly from the checkpoint roster without asking the operator re-orientation questions."
-            f"{re_suffix}{stale_suffix}"
+            f"{re_suffix}{stale_suffix}{wakeup_suffix}"
         )
     return (
         f"{build_role_persona_prompt(role)}\n\n"
@@ -151,7 +163,7 @@ def build_post_compaction_persona_prompt(
         "   - Strictly prohibit destructive git resets: NEVER execute 'git reset --hard', 'git checkout -- .', or 'git clean -fd'.\n\n"
         "3. AUTONOMOUS CONTINUATION:\n"
         "   - Proceed directly with the next actionable task without asking the operator re-orientation questions."
-        f"{re_suffix}{stale_suffix}"
+        f"{re_suffix}{stale_suffix}{wakeup_suffix}"
     )
 
 
@@ -203,7 +215,10 @@ def build_compaction_advisory(
     tok_per_turn = max(3500, int(round(3500 * win / DEFAULT_CONTEXT_WINDOW_TOKENS)))
     est_turns = max(1, (runway_cap - tokens) // tok_per_turn) if tokens < runway_cap else 1
     header = f"[AGYIS SYSTEM DIRECTIVE: COMPACTION IMMINENT (~{tokens:,} / {threshold:,} TOKENS | ~{est_turns} TURNS REMAINING)]\n"
-    xtalk = f"4. CLEAN GENERATION SUCCESSION (/crosstalk): Optionally trigger `/crosstalk` handover (`agyis crosstalk handoff`) alongside checkpoint `{cp_hint}` to launch a clean continuation thread."
+    xtalk = (
+        f"4. PRE-COMPACTION WAKE-UP & SUCCESSION: Run `agyis checkpoint prep --note \"...\"` to seal checkpoint `{cp_hint}` + wake-up envelope "
+        "(preserving live subagents with zero `/pause`) before `/compact`, or trigger `/crosstalk` handover (`agyis crosstalk handoff`) to launch a clean continuation thread."
+    )
 
     if role == ROLE_DEEP_EXECUTION:
         return (

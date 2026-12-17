@@ -24,7 +24,17 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from harness.telemetry.extractor import classify_intervention_category
+from harness.telemetry.models import normalize_model
+from harness.trajectory.health import get_scaled_step_horizon
+from pipeline.audit_v2_helpers import (
+    build_benign_exit_1_predicate,
+    compute_lineage_split,
+    get_table_columns,
+    render_lineage_markdown_table,
+)
 
 
 def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
@@ -118,10 +128,162 @@ def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
     }
 
 
+def _compute_v2_breakdowns(
+    c: sqlite3.Cursor,
+    sess_cols: Set[str],
+    interventions_breakdown: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any], Dict[str, Dict[str, Any]]]:
+    """Computes scaled_horizon_stats, model_breakdown, intervention_breakdown, and lineage_split."""
+    slug_expr = "COALESCE(s.model_slug, '')" if "model_slug" in sess_cols else "''"
+    disp_expr = "COALESCE(s.model_display_name, '')" if "model_display_name" in sess_cols else "''"
+    max_ctx_expr = "COALESCE(s.max_context_tokens, 256000)" if "max_context_tokens" in sess_cols else "256000"
+
+    c.execute(f"""
+        WITH sess_tc AS (
+            SELECT session_id,
+                   COUNT(*) as tc_total,
+                   SUM(CASE WHEN status != 'SUCCESS' OR (exit_code IS NOT NULL AND exit_code != 0) THEN 1 ELSE 0 END) as tc_errors
+            FROM tool_calls
+            GROUP BY session_id
+        ),
+        sess_int AS (
+            SELECT session_id, COUNT(*) as ui_cnt
+            FROM user_interventions
+            GROUP BY session_id
+        )
+        SELECT COALESCE(s.model, 'Unknown'), {slug_expr}, {disp_expr},
+               COALESCE(s.total_steps, 0), {max_ctx_expr},
+               COALESCE(st.tc_total, COALESCE(s.tool_call_count, 0)),
+               COALESCE(st.tc_errors, 0),
+               COALESCE(si.ui_cnt, 0)
+        FROM sessions s
+        LEFT JOIN sess_tc st ON s.session_id = st.session_id
+        LEFT JOIN sess_int si ON s.session_id = si.session_id
+    """)
+    horizon_agg: Dict[str, Dict[str, Any]] = {}
+    model_agg: Dict[str, Dict[str, Any]] = {}
+
+    for raw_m, m_slug, m_disp, steps, max_ctx, tc_tot, tc_err, ui_cnt in c.fetchall():
+        info = normalize_model(raw_m, model_slug=m_slug or None, model_display_name=m_disp or None)
+        eff_ctx = int(max_ctx or 0) or info.context_window_tokens or 256_000
+        tier = "1M" if eff_ctx >= 1_000_000 else ("512k" if eff_ctx == 512_000 else "256k")
+        horizon = get_scaled_step_horizon(eff_ctx)
+
+        hb = horizon_agg.setdefault(tier, {
+            "tier": tier, "horizon": horizon, "sessions": 0,
+            "exceeding_horizon_sessions": 0, "total_steps": 0,
+            "total_errors": 0, "total_interventions": 0,
+        })
+        hb["sessions"] += 1
+        if steps >= horizon:
+            hb["exceeding_horizon_sessions"] += 1
+        hb["total_steps"] += steps
+        hb["total_errors"] += tc_err
+        hb["total_interventions"] += ui_cnt
+
+        mb = model_agg.setdefault(info.canonical_model, {
+            "canonical_model": info.canonical_model,
+            "family": info.family,
+            "attribution_status": info.attribution_status,
+            "context_window_tokens": info.context_window_tokens,
+            "sessions": 0, "total_steps": 0, "total_tool_calls": 0,
+            "total_errors": 0, "total_interventions": 0,
+        })
+        mb["sessions"] += 1
+        mb["total_steps"] += steps
+        mb["total_tool_calls"] += tc_tot
+        mb["total_errors"] += tc_err
+        mb["total_interventions"] += ui_cnt
+
+    scaled_horizon_stats: List[Dict[str, Any]] = []
+    for tier in ("256k", "512k", "1M"):
+        if tier in horizon_agg:
+            hb = horizon_agg[tier]
+            sc = hb["sessions"] or 1
+            scaled_horizon_stats.append({
+                "tier": tier, "horizon": hb["horizon"], "sessions": hb["sessions"],
+                "exceeding_horizon_sessions": hb["exceeding_horizon_sessions"],
+                "exceeding_horizon_pct": round(hb["exceeding_horizon_sessions"] * 100.0 / sc, 2),
+                "avg_steps": round(hb["total_steps"] / sc, 1),
+                "avg_errors": round(hb["total_errors"] / sc, 2),
+                "avg_interventions": round(hb["total_interventions"] / sc, 2),
+            })
+
+    model_breakdown: List[Dict[str, Any]] = []
+    for mb in sorted(model_agg.values(), key=lambda x: x["sessions"], reverse=True):
+        mb["error_rate_pct"] = round((mb["total_errors"] / (mb["total_tool_calls"] or 1)) * 100.0, 2)
+        mb["intervention_rate_pct"] = round((mb["total_interventions"] / (mb["total_steps"] or 1)) * 100.0, 2)
+        model_breakdown.append(mb)
+
+    collab_cnt = sum(x["count"] for x in interventions_breakdown if classify_intervention_category(x["type"]) == "collaborative")
+    corr_cnt = sum(x["count"] for x in interventions_breakdown if classify_intervention_category(x["type"]) == "corrective")
+    tot_int = collab_cnt + corr_cnt
+    intervention_breakdown = {
+        "total": tot_int,
+        "collaborative_count": collab_cnt,
+        "collaborative_pct": round(collab_cnt * 100.0 / tot_int, 2) if tot_int else 0.0,
+        "corrective_count": corr_cnt,
+        "corrective_pct": round(corr_cnt * 100.0 / tot_int, 2) if tot_int else 0.0,
+        "by_type": interventions_breakdown,
+    }
+    lineage_split = compute_lineage_split(c, sess_cols, include_median=True)
+    return scaled_horizon_stats, model_breakdown, intervention_breakdown, lineage_split
+
+
+def _compute_exit_code_1_breakdown(c: sqlite3.Cursor, has_cmd_cat: bool) -> Dict[str, Any]:
+    """Computes forensic breakdown of run_command exit code 1 failures."""
+    c.execute("SELECT COUNT(*) FROM tool_calls WHERE tool_name = 'run_command' AND exit_code = 1")
+    total_ec1 = c.fetchone()[0] or 0
+
+    benign_pred = build_benign_exit_1_predicate(has_cmd_cat)
+    c.execute(f"SELECT COUNT(*) FROM tool_calls WHERE tool_name = 'run_command' AND exit_code = 1 AND {benign_pred}")
+    ec1_grep_diff = c.fetchone()[0] or 0
+
+    c.execute("""
+        SELECT COUNT(*) FROM tool_calls
+        WHERE tool_name = 'run_command' AND exit_code = 1
+          AND error_snippet LIKE '%f-string expression part cannot include a backslash%'
+    """)
+    ec1_fstring_bs = c.fetchone()[0] or 0
+
+    c.execute("""
+        SELECT COUNT(*) FROM tool_calls
+        WHERE tool_name = 'run_command' AND exit_code = 1
+          AND error_snippet LIKE '%SyntaxError%'
+    """)
+    ec1_syntax_total = c.fetchone()[0] or 0
+
+    c.execute("""
+        SELECT COUNT(*) FROM tool_calls
+        WHERE tool_name = 'run_command' AND exit_code = 1
+          AND (error_snippet LIKE '%Traceback%' AND error_snippet NOT LIKE '%SyntaxError%')
+    """)
+    ec1_traceback = c.fetchone()[0] or 0
+
+    ec1_other = max(0, total_ec1 - (ec1_grep_diff + ec1_syntax_total + ec1_traceback))
+    return {
+        "total": total_ec1,
+        "grep_diff_benign": ec1_grep_diff,
+        "benign_exit_1_count": ec1_grep_diff,
+        "grep_diff_pct": round(ec1_grep_diff * 100.0 / total_ec1, 2) if total_ec1 else 0,
+        "python_syntax_total": ec1_syntax_total,
+        "python_syntax_pct": round(ec1_syntax_total * 100.0 / total_ec1, 2) if total_ec1 else 0,
+        "fstring_backslash": ec1_fstring_bs,
+        "fstring_backslash_pct": round(ec1_fstring_bs * 100.0 / total_ec1, 2) if total_ec1 else 0,
+        "python_traceback": ec1_traceback,
+        "python_traceback_pct": round(ec1_traceback * 100.0 / total_ec1, 2) if total_ec1 else 0,
+        "other_cli": ec1_other,
+        "other_cli_pct": round(ec1_other * 100.0 / total_ec1, 2) if total_ec1 else 0,
+    }
+
+
 def run_classification_audit(db_path: Path) -> Dict[str, Any]:
     conn = sqlite3.connect(db_path)
     try:
         c = conn.cursor()
+        sess_cols = get_table_columns(c, "sessions")
+        tc_cols = get_table_columns(c, "tool_calls")
+        has_cmd_cat = "command_category" in tc_cols
 
         # Reconciled high-level stats (compute tool counts/errors directly from tool_calls)
         c.execute("SELECT COUNT(*), COALESCE(SUM(total_steps), 0) FROM sessions")
@@ -157,52 +319,8 @@ def run_classification_audit(db_path: Path) -> Dict[str, Any]:
         exit_codes = [{"exit_code": r[0], "count": r[1]} for r in c.fetchall()]
 
         # Forensic breakdown of Exit Code 1
-        c.execute("SELECT COUNT(*) FROM tool_calls WHERE tool_name = 'run_command' AND exit_code = 1")
-        total_ec1 = c.fetchone()[0] or 0
-
-        c.execute("""
-            SELECT COUNT(*) FROM tool_calls
-            WHERE tool_name = 'run_command' AND exit_code = 1
-              AND (command_line LIKE '%grep%' OR command_line LIKE '%diff%' OR command_line LIKE '%rg %')
-        """)
-        ec1_grep_diff = c.fetchone()[0] or 0
-
-        c.execute("""
-            SELECT COUNT(*) FROM tool_calls
-            WHERE tool_name = 'run_command' AND exit_code = 1
-              AND error_snippet LIKE '%f-string expression part cannot include a backslash%'
-        """)
-        ec1_fstring_bs = c.fetchone()[0] or 0
-
-        c.execute("""
-            SELECT COUNT(*) FROM tool_calls
-            WHERE tool_name = 'run_command' AND exit_code = 1
-              AND error_snippet LIKE '%SyntaxError%'
-        """)
-        ec1_syntax_total = c.fetchone()[0] or 0
-
-        c.execute("""
-            SELECT COUNT(*) FROM tool_calls
-            WHERE tool_name = 'run_command' AND exit_code = 1
-              AND (error_snippet LIKE '%Traceback%' AND error_snippet NOT LIKE '%SyntaxError%')
-        """)
-        ec1_traceback = c.fetchone()[0] or 0
-
-        ec1_other = max(0, total_ec1 - (ec1_grep_diff + ec1_syntax_total + ec1_traceback))
-
-        exit_code_1_breakdown = {
-            "total": total_ec1,
-            "grep_diff_benign": ec1_grep_diff,
-            "grep_diff_pct": round(ec1_grep_diff * 100.0 / total_ec1, 2) if total_ec1 else 0,
-            "python_syntax_total": ec1_syntax_total,
-            "python_syntax_pct": round(ec1_syntax_total * 100.0 / total_ec1, 2) if total_ec1 else 0,
-            "fstring_backslash": ec1_fstring_bs,
-            "fstring_backslash_pct": round(ec1_fstring_bs * 100.0 / total_ec1, 2) if total_ec1 else 0,
-            "python_traceback": ec1_traceback,
-            "python_traceback_pct": round(ec1_traceback * 100.0 / total_ec1, 2) if total_ec1 else 0,
-            "other_cli": ec1_other,
-            "other_cli_pct": round(ec1_other * 100.0 / total_ec1, 2) if total_ec1 else 0,
-        }
+        exit_code_1_breakdown = _compute_exit_code_1_breakdown(c, has_cmd_cat)
+        ec1_grep_diff = exit_code_1_breakdown["benign_exit_1_count"]
 
         # Loop candidates by tool
         c.execute("""
@@ -232,7 +350,9 @@ def run_classification_audit(db_path: Path) -> Dict[str, Any]:
                     WHEN COALESCE(s.total_steps, 0) BETWEEN 0 AND 10 THEN '1-10 steps'
                     WHEN s.total_steps BETWEEN 11 AND 50 THEN '11-50 steps'
                     WHEN s.total_steps BETWEEN 51 AND 200 THEN '51-200 steps'
-                    ELSE '200+ steps'
+                    WHEN s.total_steps BETWEEN 201 AND 499 THEN '201-499 steps'
+                    WHEN s.total_steps BETWEEN 500 AND 999 THEN '500-999 steps'
+                    ELSE '1000+ steps'
                 END as step_bucket,
                 COUNT(*) as session_count,
                 ROUND(AVG(COALESCE(s.total_steps, 0)), 1) as avg_steps,
@@ -289,15 +409,22 @@ def run_classification_audit(db_path: Path) -> Dict[str, Any]:
         """)
         failing_cmds = [{"command": r[0], "exit_code": r[1], "occurrences": r[2]} for r in c.fetchall()]
         error_classification = _compute_db_error_classification(c)
+        scaled_horizon_stats, model_breakdown, intervention_breakdown, lineage_split = _compute_v2_breakdowns(
+            c, sess_cols, interventions_breakdown,
+        )
     finally:
         conn.close()
 
+    adjusted_errors = max(0, total_errors - ec1_grep_diff)
     return {
         "overview": {
             "total_sessions": sess_cnt,
             "total_steps": total_steps,
             "total_tool_calls": total_tools,
             "total_tool_errors": total_errors,
+            "benign_exit_1_count": ec1_grep_diff,
+            "adjusted_tool_errors": adjusted_errors,
+            "adjusted_fail_rate_pct": round((adjusted_errors / total_tools) * 100, 2) if total_tools else 0,
             "total_interventions": total_interventions,
             "overall_tool_error_rate_pct": round((total_errors / total_tools) * 100, 2) if total_tools else 0,
             "overall_session_intervention_rate": round(total_interventions / sess_cnt, 2) if sess_cnt else 0,
@@ -306,12 +433,56 @@ def run_classification_audit(db_path: Path) -> Dict[str, Any]:
         "exit_codes": exit_codes,
         "loops_by_tool": loops_by_tool,
         "depth_stats": depth_stats,
+        "scaled_horizon_stats": scaled_horizon_stats,
+        "model_breakdown": model_breakdown,
+        "intervention_breakdown": intervention_breakdown,
+        "lineage_split": lineage_split,
         "clean_sessions": clean_sessions,
         "interventions": interventions_breakdown,
         "failing_commands": failing_cmds,
         "exit_code_1_breakdown": exit_code_1_breakdown,
         "error_classification": error_classification,
     }
+
+
+def _render_v2_markdown_sections(audit: Dict[str, Any]) -> str:
+    """Renders v2 intervention, scaled horizon, canonical model, and lineage sections."""
+    md = ""
+    ib = audit.get("intervention_breakdown") or {}
+    if ib:
+        md += (
+            f"\n- **Collaborative HITL**: **{ib.get('collaborative_count', 0):,}** ({ib.get('collaborative_pct', 0)}%)"
+            f" | **Corrective Interventions**: **{ib.get('corrective_count', 0):,}** ({ib.get('corrective_pct', 0)}%)\n"
+        )
+
+    sh_stats = audit.get("scaled_horizon_stats") or []
+    if sh_stats:
+        md += "\n#### Scaled Context Horizon (`256k` / `512k` / `1M`)\n"
+        md += "| Window Tier | Step Horizon | Sessions | Exceeding Horizon | Avg Steps | Avg Errors | Avg Interventions |\n"
+        md += "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+        for sh in sh_stats:
+            md += (
+                f"| `{sh['tier']}` | {sh['horizon']} | {sh['sessions']:,} | "
+                f"{sh['exceeding_horizon_sessions']:,} ({sh['exceeding_horizon_pct']}%) | "
+                f"{sh['avg_steps']} | {sh['avg_errors']} | {sh['avg_interventions']} |\n"
+            )
+
+    m_bd = audit.get("model_breakdown") or []
+    if m_bd:
+        md += "\n#### Canonical Model Breakdown\n"
+        md += "| Canonical Model | Family | Sessions | Steps | Tool Calls | Errors | Error % | Interventions |\n"
+        md += "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+        for mb in m_bd[:15]:
+            md += (
+                f"| `{mb['canonical_model']}` | `{mb['family']}` | {mb['sessions']:,} | {mb['total_steps']:,} | "
+                f"{mb['total_tool_calls']:,} | {mb['total_errors']:,} | {mb['error_rate_pct']}% | {mb['total_interventions']:,} |\n"
+            )
+
+    lin = audit.get("lineage_split") or {}
+    if lin:
+        md += "\n#### Root vs. Subagent Lineage Split\n"
+        md += "\n".join(render_lineage_markdown_table(lin, include_median=True)) + "\n"
+    return md
 
 
 def generate_markdown_report(audit: Dict[str, Any], output_path: Path) -> None:
@@ -329,7 +500,16 @@ def generate_markdown_report(audit: Dict[str, Any], output_path: Path) -> None:
     run_cmd_share = round(run_cmd_fails * 100.0 / total_err, 1) if total_err else 0.0
     by_bucket = {d["bucket"]: d for d in depth_stats}
     b_low = by_bucket.get("1-10 steps", {})
-    b_high = by_bucket.get("200+ steps", {})
+    high_buckets = [by_bucket[b] for b in ("201-499 steps", "500-999 steps", "1000+ steps") if b in by_bucket]
+    if high_buckets:
+        tot_hi_sess = sum(b.get("sessions", 0) for b in high_buckets)
+        b_high = {
+            "sessions": tot_hi_sess,
+            "avg_errors": round(sum(b.get("avg_errors", 0) * b.get("sessions", 0) for b in high_buckets) / max(tot_hi_sess, 1), 2),
+            "avg_interventions": round(sum(b.get("avg_interventions", 0) * b.get("sessions", 0) for b in high_buckets) / max(tot_hi_sess, 1), 2),
+        }
+    else:
+        b_high = by_bucket.get("200+ steps", {})
 
     md = f"""<!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
@@ -354,7 +534,7 @@ An empirical audit of **{overview['total_sessions']:,} developer sessions** was 
 | **Total Sessions Audited** | **{overview['total_sessions']:,}** | Reconciled empirical baseline across IDE and CLI surfaces. |
 | **Total Trajectory Steps** | **{overview['total_steps']:,}** | Deep step-by-step telemetry covering planning, coding, and debugging. |
 | **Total Tool Executions** | **{overview['total_tool_calls']:,}** | Deduplicated tool executions across file systems, terminals, and MCP. |
-| **Tool Failures Encountered** | **{total_err:,}** ({overview['overall_tool_error_rate_pct']}%) | Reconciled directly from `tool_calls` failure and exit-code status. |
+| **Tool Failures Encountered** | **{total_err:,}** ({overview['overall_tool_error_rate_pct']}%) | Reconciled directly from `tool_calls` failure and exit-code status (Adjusted excluding {overview.get('benign_exit_1_count', 0):,} benign exit-1: **{overview.get('adjusted_tool_errors', total_err):,}** / {overview.get('adjusted_fail_rate_pct', overview['overall_tool_error_rate_pct'])}%). |
 | **Human Operator Interventions** | **{total_int:,}** ({overview['overall_session_intervention_rate']} / session) | Direct steering, confirmations, corrections, or rescue prompts. |
 | **Repeated Tool Loop Calls** | **{sum(l['loop_calls'] for l in loops):,}** | Redundant consecutive identical tool calls consuming context. |
 
@@ -450,6 +630,8 @@ Across **{overview['total_sessions']:,} sessions**, human operators intervened *
     for it in interventions:
         pct = round(it['count'] * 100.0 / total_int, 1) if total_int else 0.0
         md += f"- **`{it['type']}`**: **{it['count']:,}** occurrences ({pct}%)\n"
+
+    md += _render_v2_markdown_sections(audit)
 
     md += """
 ---

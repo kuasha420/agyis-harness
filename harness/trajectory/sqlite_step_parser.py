@@ -156,6 +156,142 @@ def parse_step_timestamp(val: Any) -> Optional[float]:
     return None
 
 
+def _parse_step_json_dict(raw: Any) -> Dict[str, Any]:
+    """Parses a JSON string into a dict, returning {} on non-dict or invalid JSON."""
+    if not isinstance(raw, str):
+        return {}
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return {}
+
+
+def _extract_step_metadata(
+    meta_raw: Any,
+) -> Tuple[Dict[str, Any], int, int, int, int, str, Optional[float]]:
+    """Extracts JSON or protobuf metrics from a SQLite `metadata` cell."""
+    if isinstance(meta_raw, str):
+        return _parse_step_json_dict(meta_raw), 0, 0, 0, 0, "", None
+    if isinstance(meta_raw, (bytes, bytearray)):
+        meta_bytes = bytes(meta_raw)
+        pb_metrics = extract_usage_from_protobuf(meta_bytes)
+        return (
+            {},
+            pb_metrics.input_tokens,
+            pb_metrics.cache_read_tokens,
+            pb_metrics.estimated_tokens,
+            pb_metrics.max_context_tokens,
+            pb_metrics.model_name,
+            extract_timestamp_from_protobuf(meta_bytes),
+        )
+    return {}, 0, 0, 0, 0, "", None
+
+
+def _first_positive_int(mapping: Dict[str, Any], keys: Tuple[str, ...]) -> int:
+    for k in keys:
+        val = mapping.get(k)
+        if isinstance(val, (int, float)) and int(val) > 0:
+            return int(val)
+    return 0
+
+
+def _extract_tokens_from_data(data: Dict[str, Any], max_ctx: int) -> Tuple[int, int]:
+    cwm_est, cwm_mct = extract_context_window_from_json(data)
+    max_ctx = max_ctx or cwm_mct
+    gen_meta = data.get("generator_metadata")
+    prompts = (
+        gen_meta.get("metadata", {}).get("value", {}).get("message_prompts", [])
+        if isinstance(gen_meta, dict)
+        else []
+    )
+    auth_tokens = 0
+    if prompts and isinstance(prompts, list) and isinstance(prompts[0], dict):
+        nt = prompts[0].get("num_tokens") or prompts[0].get("numTokens") or 0
+        if isinstance(nt, (int, float)) and int(nt) > 0:
+            auth_tokens = int(nt)
+    auth_tokens = auth_tokens or _first_positive_int(data, ("token_count", "tokens", "num_tokens", "numTokens"))
+    if auth_tokens == 0 and cwm_est > 0:
+        auth_tokens = cwm_est
+    return auth_tokens, max_ctx
+
+
+def _extract_tokens_from_columns(row: Tuple[Any, ...], col_map: Dict[str, int]) -> int:
+    for tk_col in ("token_count", "tokens", "num_tokens", "numTokens"):
+        if tk_col in col_map and row[col_map[tk_col]] is not None:
+            try:
+                t = int(row[col_map[tk_col]])
+                if t > 0:
+                    return t
+            except (ValueError, TypeError):
+                pass
+    return 0
+
+
+def _extract_auth_tokens(
+    row: Tuple[Any, ...],
+    col_map: Dict[str, int],
+    data: Dict[str, Any],
+    meta_json: Dict[str, Any],
+    pb_input: int,
+    pb_cache: int,
+    pb_est: int,
+    pb_mct: int,
+) -> Tuple[int, int, int]:
+    """Resolves (auth_tokens, cache_read, max_ctx) across step_data, columns, metadata, and protobuf."""
+    auth_tokens = 0
+    cache_read = pb_cache
+    max_ctx = pb_mct
+    if data:
+        auth_tokens, max_ctx = _extract_tokens_from_data(data, max_ctx)
+    if auth_tokens == 0:
+        auth_tokens = _extract_tokens_from_columns(row, col_map)
+    if auth_tokens == 0 and meta_json:
+        cwm_est, cwm_mct = extract_context_window_from_json(meta_json)
+        max_ctx = max_ctx or cwm_mct
+        in_tok = int(meta_json.get("input_tokens") or meta_json.get("inputTokens") or 0)
+        ca_tok = int(meta_json.get("cache_read_tokens") or meta_json.get("cacheReadTokens") or 0)
+        if in_tok + ca_tok > 0:
+            auth_tokens = in_tok + ca_tok
+            cache_read = cache_read or ca_tok
+        else:
+            auth_tokens = _first_positive_int(meta_json, ("num_tokens", "numTokens", "tokens", "token_count"))
+            if auth_tokens == 0 and cwm_est > 0:
+                auth_tokens = cwm_est
+    if auth_tokens == 0 and pb_input + pb_cache > 0:
+        auth_tokens = pb_input + pb_cache
+    if auth_tokens == 0 and pb_est > 0:
+        auth_tokens = pb_est
+    return auth_tokens, cache_read, max_ctx
+
+
+def _extract_step_ts(
+    row: Tuple[Any, ...],
+    col_map: Dict[str, int],
+    data: Dict[str, Any],
+    meta_json: Dict[str, Any],
+    pb_ts: Optional[float],
+    transcript_timestamps: Optional[Dict[int, float]],
+    idx_val: int,
+) -> Optional[float]:
+    """Resolves step timestamp across SQLite columns, JSON payloads, protobuf, and transcript."""
+    for ts_col in ("created_at", "timestamp", "time", "ts"):
+        if ts_col in col_map and row[col_map[ts_col]] is not None:
+            ts = parse_step_timestamp(row[col_map[ts_col]])
+            if ts is not None:
+                return ts
+    for holder in (data, meta_json):
+        if holder:
+            ts = parse_step_timestamp(
+                holder.get("timestamp") or holder.get("created_at") or holder.get("time") or holder.get("createdAt")
+            )
+            if ts is not None:
+                return ts
+    if pb_ts is not None:
+        return pb_ts
+    return transcript_timestamps.get(idx_val) if transcript_timestamps else None
+
+
 def extract_step_fields(
     row: Tuple[Any, ...],
     col_map: Dict[str, int],
@@ -166,114 +302,19 @@ def extract_step_fields(
     idx_val = int(row[col_map[order_col]])
     st_val = row[col_map["step_type"]] if "step_type" in col_map else None
 
-    data: Dict[str, Any] = {}
-    if "step_data" in col_map and isinstance(row[col_map["step_data"]], str):
-        try:
-            parsed = json.loads(row[col_map["step_data"]])
-            if isinstance(parsed, dict):
-                data = parsed
-                if st_val is None:
-                    st_val = data.get("step_type")
-        except (json.JSONDecodeError, ValueError, TypeError):
-            pass
+    data = _parse_step_json_dict(row[col_map["step_data"]]) if "step_data" in col_map else {}
+    if st_val is None and data:
+        st_val = data.get("step_type")
 
     meta_raw = row[col_map["metadata"]] if "metadata" in col_map else None
-    meta_json: Dict[str, Any] = {}
-    pb_ts: Optional[float] = None
-    pb_input = pb_cache = pb_est = pb_mct = 0
-    pb_model = ""
+    meta_json, pb_input, pb_cache, pb_est, pb_mct, pb_model, pb_ts = _extract_step_metadata(meta_raw)
+    if st_val is None and meta_json:
+        st_val = meta_json.get("step_type")
 
-    if isinstance(meta_raw, str):
-        try:
-            parsed = json.loads(meta_raw)
-            if isinstance(parsed, dict):
-                meta_json = parsed
-                if st_val is None:
-                    st_val = meta_json.get("step_type")
-        except (json.JSONDecodeError, ValueError, TypeError):
-            pass
-    elif isinstance(meta_raw, (bytes, bytearray)):
-        meta_bytes = bytes(meta_raw)
-        pb_metrics = extract_usage_from_protobuf(meta_bytes)
-        pb_input = pb_metrics.input_tokens
-        pb_cache = pb_metrics.cache_read_tokens
-        pb_est = pb_metrics.estimated_tokens
-        pb_mct = pb_metrics.max_context_tokens
-        pb_model = pb_metrics.model_name
-        pb_ts = extract_timestamp_from_protobuf(meta_bytes)
-
-    auth_tokens = 0
-    cache_read = pb_cache
-    max_ctx = pb_mct
-
-    if data:
-        cwm_est, cwm_mct = extract_context_window_from_json(data)
-        max_ctx = max_ctx or cwm_mct
-        prompts = (
-            data.get("generator_metadata", {}).get("metadata", {}).get("value", {}).get("message_prompts", [])
-            if isinstance(data.get("generator_metadata"), dict)
-            else []
-        )
-        if prompts and isinstance(prompts, list) and isinstance(prompts[0], dict):
-            nt = prompts[0].get("num_tokens") or prompts[0].get("numTokens") or 0
-            if isinstance(nt, (int, float)) and int(nt) > 0:
-                auth_tokens = int(nt)
-        if auth_tokens == 0:
-            for k in ("token_count", "tokens", "num_tokens", "numTokens"):
-                val = data.get(k)
-                if isinstance(val, (int, float)) and int(val) > 0:
-                    auth_tokens = int(val)
-                    break
-        if auth_tokens == 0 and cwm_est > 0:
-            auth_tokens = cwm_est
-
-    if auth_tokens == 0:
-        for tk_col in ("token_count", "tokens", "num_tokens", "numTokens"):
-            if tk_col in col_map and row[col_map[tk_col]] is not None:
-                try:
-                    t = int(row[col_map[tk_col]])
-                    if t > 0:
-                        auth_tokens = t
-                        break
-                except (ValueError, TypeError):
-                    pass
-
-    if auth_tokens == 0 and meta_json:
-        cwm_est, cwm_mct = extract_context_window_from_json(meta_json)
-        max_ctx = max_ctx or cwm_mct
-        in_tok = int(meta_json.get("input_tokens") or meta_json.get("inputTokens") or 0)
-        ca_tok = int(meta_json.get("cache_read_tokens") or meta_json.get("cacheReadTokens") or 0)
-        if in_tok + ca_tok > 0:
-            auth_tokens = in_tok + ca_tok
-            cache_read = cache_read or ca_tok
-        else:
-            for k in ("num_tokens", "numTokens", "tokens", "token_count"):
-                val = meta_json.get(k)
-                if isinstance(val, (int, float)) and int(val) > 0:
-                    auth_tokens = int(val)
-                    break
-            if auth_tokens == 0 and cwm_est > 0:
-                auth_tokens = cwm_est
-
-    if auth_tokens == 0 and pb_input + pb_cache > 0:
-        auth_tokens = pb_input + pb_cache
-    if auth_tokens == 0 and pb_est > 0:
-        auth_tokens = pb_est
-
-    ts: Optional[float] = None
-    for ts_col in ("created_at", "timestamp", "time", "ts"):
-        if ts_col in col_map and row[col_map[ts_col]] is not None:
-            ts = parse_step_timestamp(row[col_map[ts_col]])
-            if ts is not None:
-                break
-    if ts is None and data:
-        ts = parse_step_timestamp(data.get("timestamp") or data.get("created_at") or data.get("time") or data.get("createdAt"))
-    if ts is None and meta_json:
-        ts = parse_step_timestamp(meta_json.get("timestamp") or meta_json.get("created_at") or meta_json.get("time"))
-    if ts is None:
-        ts = pb_ts
-    if ts is None and transcript_timestamps:
-        ts = transcript_timestamps.get(idx_val)
+    auth_tokens, cache_read, max_ctx = _extract_auth_tokens(
+        row, col_map, data, meta_json, pb_input, pb_cache, pb_est, pb_mct,
+    )
+    ts = _extract_step_ts(row, col_map, data, meta_json, pb_ts, transcript_timestamps, idx_val)
 
     return {
         "idx": idx_val,

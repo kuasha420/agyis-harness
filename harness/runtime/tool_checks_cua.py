@@ -399,6 +399,55 @@ def check_cua_display_prerequisites(os_family: Optional[str] = None) -> Dict[str
     }
 
 
+def check_kde_kwin_capture(
+    os_family: Optional[str] = None,
+    is_wayland: Optional[bool] = None,
+    desktop_entry_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Zero-subprocess check for KDE/KWin Wayland kwin-capture desktop registration."""
+    fam = (os_family or platform.system()).strip().lower()
+    if fam != "linux":
+        return {
+            "applicable": False,
+            "is_kde": False,
+            "is_wayland": False,
+            "desktop_entry_present": False,
+            "desktop_entry_path": None,
+            "hint": None,
+        }
+
+    if is_wayland is None:
+        wayland_display = os.environ.get("WAYLAND_DISPLAY", "").strip()
+        session_type = os.environ.get("XDG_SESSION_TYPE", "").strip().lower()
+        wayland_active = bool(wayland_display or session_type == "wayland")
+    else:
+        wayland_active = bool(is_wayland)
+
+    desktop_env = " ".join(
+        part.strip().lower()
+        for part in (os.environ.get("XDG_CURRENT_DESKTOP", ""), os.environ.get("DESKTOP_SESSION", ""))
+        if part.strip()
+    )
+    is_kde = ("kde" in desktop_env) or ("plasma" in desktop_env)
+    entry_path = desktop_entry_path or (Path.home() / ".local" / "share" / "applications" / "ai.cua.driver.desktop")
+    entry_present = entry_path.is_file()
+    applicable = wayland_active and is_kde
+    hint: Optional[str] = None
+    if applicable and not entry_present:
+        hint = (
+            "KDE/KWin Wayland detected without ai.cua.driver.desktop; run "
+            "'cua-driver kwin-capture on' for exact KWin window discovery & Chrome window_id binding."
+        )
+    return {
+        "applicable": applicable,
+        "is_kde": is_kde,
+        "is_wayland": wayland_active,
+        "desktop_entry_present": entry_present,
+        "desktop_entry_path": str(entry_path),
+        "hint": hint,
+    }
+
+
 def check_cua_tooling(
     cua: bool = False,
     mcp_config_path: Optional[Path] = None,
@@ -428,6 +477,9 @@ def check_cua_tooling(
     wrapper_info = check_linux_browser_wrapper()
     if wrapper_info.get("wrapper_detected") and wrapper_info.get("hint"):
         prereqs["hints"].append(wrapper_info["hint"])
+    kwin_info = check_kde_kwin_capture(is_wayland=bool(prereqs.get("is_wayland")))
+    if kwin_info.get("hint"):
+        prereqs["hints"].append(kwin_info["hint"])
     if not bin_path:
         return {
             "status": "warning",
@@ -439,6 +491,7 @@ def check_cua_tooling(
             "existing_profile_grant": None,
             "mcp_args": [],
             "linux_browser_wrapper": wrapper_info,
+            "kde_kwin_capture": kwin_info,
             "prerequisites": prereqs,
             "details": "cua-driver binary not found.",
             "remediation": (
@@ -519,6 +572,7 @@ def check_cua_tooling(
         "existing_profile_grant": grant_setting,
         "mcp_args": mcp_args,
         "linux_browser_wrapper": wrapper_info,
+        "kde_kwin_capture": kwin_info,
         "prerequisites": prereqs,
         "details": details,
         "remediation": " ".join(remediations) if remediations else None,
@@ -588,5 +642,10 @@ def format_cua_doctor_lines(cua_info: Dict[str, Any]) -> List[str]:
         wrappers_str = ", ".join(str(w) for w in wrapper_info.get("wrappers", []))
         lines.append(
             f"  [INFO] CUA Browser Wrapper : {wrappers_str} (shell wrapper; pass live ELF pid on isolated_new or use existing_profile)"
+        )
+    kwin_info = cua_info.get("kde_kwin_capture")
+    if isinstance(kwin_info, dict) and kwin_info.get("applicable") and not kwin_info.get("desktop_entry_present"):
+        lines.append(
+            "  [INFO] CUA KWin Capture   : KDE/KWin Wayland without ai.cua.driver.desktop; run 'cua-driver kwin-capture on' for exact KWin window discovery & Chrome window_id binding"
         )
     return lines

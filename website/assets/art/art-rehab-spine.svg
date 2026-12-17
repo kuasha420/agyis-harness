@@ -1,0 +1,273 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 2160" width="1200" height="2160" preserveAspectRatio="none" fill="none">
+  <defs>
+    <!-- Guaranteed 100% opaque core backing gradient (all stop-opacity=1) -->
+    <linearGradient id="rs-core-opaque" x1="420" y1="0" x2="780" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1322" />
+      <stop offset="18%" stop-color="#132038" />
+      <stop offset="32%" stop-color="#081228" />
+      <stop offset="50%" stop-color="#112961" />
+      <stop offset="68%" stop-color="#0A1B40" />
+      <stop offset="84%" stop-color="#14294A" />
+      <stop offset="100%" stop-color="#0C1C34" />
+    </linearGradient>
+    <linearGradient id="rs-cheek-l" x1="420" y1="0" x2="508" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E283A" />
+      <stop offset="22%" stop-color="#0F182A" />
+      <stop offset="72%" stop-color="#080F1D" />
+      <stop offset="100%" stop-color="#182A4A" />
+    </linearGradient>
+    <linearGradient id="rs-cheek-r" x1="692" y1="0" x2="780" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#163059" />
+      <stop offset="28%" stop-color="#0A172E" />
+      <stop offset="78%" stop-color="#112746" />
+      <stop offset="100%" stop-color="#224C70" />
+    </linearGradient>
+    <linearGradient id="rs-crystal-col" x1="508" y1="0" x2="692" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1E4D" />
+      <stop offset="24%" stop-color="#1B4DFF" />
+      <stop offset="48%" stop-color="#0F2D7A" />
+      <stop offset="52%" stop-color="#2268CC" />
+      <stop offset="78%" stop-color="#26D0CE" />
+      <stop offset="100%" stop-color="#0D3654" />
+    </linearGradient>
+    <linearGradient id="rs-crystal-vert" x1="600" y1="0" x2="600" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#050911" stop-opacity="0.90" />
+      <stop offset="16%" stop-color="#070D18" stop-opacity="0.78" />
+      <stop offset="28%" stop-color="#0D2052" stop-opacity="0.22" />
+      <stop offset="50%" stop-color="#5EECE9" stop-opacity="0.10" />
+      <stop offset="72%" stop-color="#0D2052" stop-opacity="0.22" />
+      <stop offset="84%" stop-color="#070D18" stop-opacity="0.78" />
+      <stop offset="100%" stop-color="#050911" stop-opacity="0.90" />
+    </linearGradient>
+    <linearGradient id="rs-wing-l" x1="348" y1="0" x2="420" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.06" />
+      <stop offset="55%" stop-color="#1B2840" stop-opacity="0.76" />
+      <stop offset="100%" stop-color="#0E182B" stop-opacity="0.98" />
+    </linearGradient>
+    <linearGradient id="rs-wing-r" x1="780" y1="0" x2="852" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E2642" stop-opacity="0.98" />
+      <stop offset="45%" stop-color="#194B73" stop-opacity="0.78" />
+      <stop offset="100%" stop-color="#26D0CE" stop-opacity="0.10" />
+    </linearGradient>
+    <linearGradient id="rs-amber-aura" x1="160" y1="1080" x2="420" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0" />
+      <stop offset="68%" stop-color="#F59E0B" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#FBBF24" stop-opacity="0.34" />
+    </linearGradient>
+    <linearGradient id="rs-cyan-aura" x1="780" y1="1080" x2="1040" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EECE9" stop-opacity="0.38" />
+      <stop offset="32%" stop-color="#26D0CE" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#1B4DFF" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="rs-edge-l" x1="0" y1="0" x2="0" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6390FF" stop-opacity="0.32" />
+      <stop offset="24%" stop-color="#F59E0B" stop-opacity="0.82" />
+      <stop offset="50%" stop-color="#FDE68A" stop-opacity="0.95" />
+      <stop offset="76%" stop-color="#F59E0B" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#6390FF" stop-opacity="0.32" />
+    </linearGradient>
+    <linearGradient id="rs-edge-r" x1="0" y1="0" x2="0" y2="2160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B4DFF" stop-opacity="0.38" />
+      <stop offset="22%" stop-color="#26D0CE" />
+      <stop offset="50%" stop-color="#E6FAFA" />
+      <stop offset="78%" stop-color="#26D0CE" />
+      <stop offset="100%" stop-color="#1B4DFF" stop-opacity="0.38" />
+    </linearGradient>
+    <linearGradient id="rs-rod-bridge" x1="514" y1="0" x2="686" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.55" />
+      <stop offset="45%" stop-color="#3B6EFF" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#5EECE9" stop-opacity="0.95" />
+    </linearGradient>
+    <linearGradient id="rs-collar" x1="360" y1="0" x2="840" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1322" />
+      <stop offset="26%" stop-color="#1B2E4E" />
+      <stop offset="50%" stop-color="#0F1C33" />
+      <stop offset="74%" stop-color="#1F365B" />
+      <stop offset="100%" stop-color="#0B1322" />
+    </linearGradient>
+    <filter id="rs-blur-lg" x="-40%" y="-8%" width="180%" height="116%">
+      <feGaussianBlur stdDeviation="28" />
+    </filter>
+    <filter id="rs-blur-sm" x="-80%" y="-120%" width="260%" height="340%">
+      <feGaussianBlur stdDeviation="10" />
+    </filter>
+    <filter id="rs-edge-glow" x="-60%" y="-2%" width="220%" height="104%">
+      <feGaussianBlur stdDeviation="6" result="b" />
+      <feMerge>
+        <feMergeNode in="b" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Soft outer refraction auras (warm amber intake left, bright cyan collimated exit right) -->
+  <rect x="160" y="340" width="260" height="1480" fill="url(#rs-amber-aura)" filter="url(#rs-blur-lg)" />
+  <rect x="780" y="340" width="260" height="1480" fill="url(#rs-cyan-aura)" filter="url(#rs-blur-lg)" />
+
+  <!-- Outer drop shadow backing for crisp 3D depth separation -->
+  <rect x="366" y="0" width="54" height="2160" fill="#04070F" opacity="0.58" filter="url(#rs-blur-sm)" />
+  <rect x="780" y="0" width="54" height="2160" fill="#04070F" opacity="0.58" filter="url(#rs-blur-sm)" />
+
+  <!-- Outer beveled glass prism wings (extending gently past x=420 and x=780) -->
+  <polygon points="354,432 420,382 420,1778 354,1728" fill="url(#rs-wing-l)" />
+  <polygon points="846,432 780,382 780,1778 846,1728" fill="url(#rs-wing-r)" />
+  <polyline points="420,382 354,432 354,1728 420,1778" stroke="url(#rs-edge-l)" stroke-width="2.4" opacity="0.72" />
+  <polyline points="780,382 846,432 846,1728 780,1778" stroke="url(#rs-edge-r)" stroke-width="2.8" opacity="0.88" />
+
+  <!-- SOLID 100% OPAQUE SPINE CORE (x=420..780, y=0..2160) -->
+  <rect x="420" y="0" width="360" height="2160" fill="url(#rs-core-opaque)" />
+
+  <!-- Machined matte-titanium armored side cheeks -->
+  <rect x="420" y="0" width="88" height="2160" fill="url(#rs-cheek-l)" />
+  <rect x="692" y="0" width="88" height="2160" fill="url(#rs-cheek-r)" />
+  <rect x="442" y="0" width="8" height="2160" fill="#050912" />
+  <rect x="750" y="0" width="8" height="2160" fill="#050912" />
+
+  <!-- Central faceted sapphire optical prism crystal column -->
+  <rect x="508" y="0" width="184" height="2160" fill="url(#rs-crystal-col)" />
+
+  <!-- Internal angular refractive prism facets -->
+  <polygon points="508,0 600,260 600,1080 508,820" fill="#1B4DFF" opacity="0.28" />
+  <polygon points="692,0 600,260 600,1080 692,820" fill="#26D0CE" opacity="0.34" />
+  <polygon points="508,1080 600,1340 600,2160 508,1900" fill="#0C1E4D" opacity="0.48" />
+  <polygon points="692,1080 600,1340 600,2160 692,1900" fill="#1B6CA8" opacity="0.32" />
+  <polygon points="508,820 600,1080 692,820 600,560" fill="#6390FF" opacity="0.18" />
+  <polygon points="508,1340 600,1080 692,1340 600,1600" fill="#26D0CE" opacity="0.16" />
+
+  <!-- Vertical dark-to-luminous crystal vignette -->
+  <rect x="508" y="0" width="184" height="2160" fill="url(#rs-crystal-vert)" />
+
+  <!-- Crisp optical channel horizontal caustic knots synced to rehab rods -->
+  <g>
+    <ellipse cx="424" cy="648" rx="42" ry="18" fill="#F59E0B" opacity="0.34" filter="url(#rs-blur-sm)" />
+    <ellipse cx="778" cy="648" rx="64" ry="22" fill="#26D0CE" opacity="0.46" filter="url(#rs-blur-sm)" />
+    <rect x="514" y="645" width="172" height="6" rx="3" fill="url(#rs-rod-bridge)" opacity="0.52" />
+    <rect x="742" y="646" width="92" height="4" rx="2" fill="#9FF5F3" opacity="0.72" />
+    <rect x="372" y="646" width="74" height="4" rx="2" fill="#FCD34D" opacity="0.58" />
+    <ellipse cx="424" cy="804" rx="42" ry="18" fill="#F59E0B" opacity="0.34" filter="url(#rs-blur-sm)" />
+    <ellipse cx="778" cy="804" rx="64" ry="22" fill="#26D0CE" opacity="0.46" filter="url(#rs-blur-sm)" />
+    <rect x="514" y="801" width="172" height="6" rx="3" fill="url(#rs-rod-bridge)" opacity="0.52" />
+    <rect x="742" y="802" width="92" height="4" rx="2" fill="#9FF5F3" opacity="0.72" />
+    <rect x="372" y="802" width="74" height="4" rx="2" fill="#FCD34D" opacity="0.58" />
+    <ellipse cx="424" cy="926" rx="42" ry="18" fill="#F59E0B" opacity="0.34" filter="url(#rs-blur-sm)" />
+    <ellipse cx="778" cy="926" rx="64" ry="22" fill="#26D0CE" opacity="0.46" filter="url(#rs-blur-sm)" />
+    <rect x="514" y="923" width="172" height="6" rx="3" fill="url(#rs-rod-bridge)" opacity="0.52" />
+    <rect x="742" y="924" width="92" height="4" rx="2" fill="#9FF5F3" opacity="0.72" />
+    <rect x="372" y="924" width="74" height="4" rx="2" fill="#FCD34D" opacity="0.58" />
+    <ellipse cx="424" cy="1022" rx="42" ry="18" fill="#F59E0B" opacity="0.34" filter="url(#rs-blur-sm)" />
+    <ellipse cx="778" cy="1022" rx="64" ry="22" fill="#26D0CE" opacity="0.46" filter="url(#rs-blur-sm)" />
+    <rect x="514" y="1019" width="172" height="6" rx="3" fill="url(#rs-rod-bridge)" opacity="0.52" />
+    <rect x="742" y="1020" width="92" height="4" rx="2" fill="#9FF5F3" opacity="0.72" />
+    <rect x="372" y="1020" width="74" height="4" rx="2" fill="#FCD34D" opacity="0.58" />
+    <ellipse cx="424" cy="1118" rx="42" ry="18" fill="#F59E0B" opacity="0.34" filter="url(#rs-blur-sm)" />
+    <ellipse cx="778" cy="1118" rx="64" ry="22" fill="#26D0CE" opacity="0.46" filter="url(#rs-blur-sm)" />
+    <rect x="514" y="1115" width="172" height="6" rx="3" fill="url(#rs-rod-bridge)" opacity="0.52" />
+    <rect x="742" y="1116" width="92" height="4" rx="2" fill="#9FF5F3" opacity="0.72" />
+    <rect x="372" y="1116" width="74" height="4" rx="2" fill="#FCD34D" opacity="0.58" />
+    <ellipse cx="424" cy="1216" rx="42" ry="18" fill="#F59E0B" opacity="0.34" filter="url(#rs-blur-sm)" />
+    <ellipse cx="778" cy="1216" rx="64" ry="22" fill="#26D0CE" opacity="0.46" filter="url(#rs-blur-sm)" />
+    <rect x="514" y="1213" width="172" height="6" rx="3" fill="url(#rs-rod-bridge)" opacity="0.52" />
+    <rect x="742" y="1214" width="92" height="4" rx="2" fill="#9FF5F3" opacity="0.72" />
+    <rect x="372" y="1214" width="74" height="4" rx="2" fill="#FCD34D" opacity="0.58" />
+    <ellipse cx="424" cy="1344" rx="42" ry="18" fill="#F59E0B" opacity="0.34" filter="url(#rs-blur-sm)" />
+    <ellipse cx="778" cy="1344" rx="64" ry="22" fill="#26D0CE" opacity="0.46" filter="url(#rs-blur-sm)" />
+    <rect x="514" y="1341" width="172" height="6" rx="3" fill="url(#rs-rod-bridge)" opacity="0.52" />
+    <rect x="742" y="1342" width="92" height="4" rx="2" fill="#9FF5F3" opacity="0.72" />
+    <rect x="372" y="1342" width="74" height="4" rx="2" fill="#FCD34D" opacity="0.58" />
+    <ellipse cx="424" cy="1502" rx="42" ry="18" fill="#F59E0B" opacity="0.34" filter="url(#rs-blur-sm)" />
+    <ellipse cx="778" cy="1502" rx="64" ry="22" fill="#26D0CE" opacity="0.46" filter="url(#rs-blur-sm)" />
+    <rect x="514" y="1499" width="172" height="6" rx="3" fill="url(#rs-rod-bridge)" opacity="0.52" />
+    <rect x="742" y="1500" width="92" height="4" rx="2" fill="#9FF5F3" opacity="0.72" />
+    <rect x="372" y="1500" width="74" height="4" rx="2" fill="#FCD34D" opacity="0.58" />
+  </g>
+
+  <!-- Central vertical specular prism crest ridge -->
+  <line x1="600" y1="0" x2="600" y2="2160" stroke="#7FF0EE" stroke-width="5" opacity="0.36" filter="url(#rs-edge-glow)" />
+  <line x1="600" y1="0" x2="600" y2="2160" stroke="#E8F9FF" stroke-width="2" opacity="0.92" />
+
+  <!-- Precision side-cheek micro-ticks -->
+  <g>
+    <line x1="448" y1="470" x2="468" y2="470" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="470" x2="752" y2="470" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="518" x2="468" y2="518" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="518" x2="752" y2="518" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="566" x2="468" y2="566" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="566" x2="752" y2="566" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="614" x2="468" y2="614" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="614" x2="752" y2="614" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="662" x2="468" y2="662" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="662" x2="752" y2="662" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="710" x2="468" y2="710" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="710" x2="752" y2="710" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="758" x2="468" y2="758" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="758" x2="752" y2="758" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="806" x2="468" y2="806" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="806" x2="752" y2="806" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="854" x2="468" y2="854" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="854" x2="752" y2="854" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="902" x2="468" y2="902" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="902" x2="752" y2="902" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="950" x2="468" y2="950" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="950" x2="752" y2="950" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1190" x2="468" y2="1190" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1190" x2="752" y2="1190" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1238" x2="468" y2="1238" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1238" x2="752" y2="1238" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1286" x2="468" y2="1286" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1286" x2="752" y2="1286" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1334" x2="468" y2="1334" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1334" x2="752" y2="1334" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1382" x2="468" y2="1382" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1382" x2="752" y2="1382" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1430" x2="468" y2="1430" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1430" x2="752" y2="1430" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1478" x2="468" y2="1478" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1478" x2="752" y2="1478" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1526" x2="468" y2="1526" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1526" x2="752" y2="1526" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1574" x2="468" y2="1574" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1574" x2="752" y2="1574" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1622" x2="468" y2="1622" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1622" x2="752" y2="1622" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+    <line x1="448" y1="1670" x2="468" y2="1670" stroke="#314B7A" stroke-width="1.8" opacity="0.65" />
+    <line x1="732" y1="1670" x2="752" y2="1670" stroke="#26D0CE" stroke-width="1.8" opacity="0.58" />
+  </g>
+
+  <!-- Top & bottom precision clamping collar brackets (aligned with exact measured channel rails y~330..524, y~1636..1830) -->
+  <g>
+    <polygon points="366,326 834,326 856,374 856,474 812,522 388,522 344,474 344,374" fill="url(#rs-collar)" stroke="#2E4A7A" stroke-width="2.4" />
+    <line x1="348" y1="398" x2="852" y2="398" stroke="#050912" stroke-width="5" />
+    <line x1="348" y1="454" x2="852" y2="454" stroke="#050912" stroke-width="3" />
+    <line x1="388" y1="522" x2="812" y2="522" stroke="#26D0CE" stroke-width="2.4" opacity="0.78" />
+    <rect x="424" y="356" width="34" height="14" rx="2" fill="#060B16" stroke="#3B6EFF" stroke-width="1.2" />
+    <rect x="742" y="356" width="34" height="14" rx="2" fill="#060B16" stroke="#26D0CE" stroke-width="1.2" />
+    <rect x="556" y="416" width="88" height="10" rx="3" fill="#060B16" stroke="#26D0CE" stroke-width="1.2" opacity="0.72" />
+
+    <polygon points="388,1638 812,1638 856,1686 856,1786 834,1834 366,1834 344,1786 344,1686" fill="url(#rs-collar)" stroke="#2E4A7A" stroke-width="2.4" />
+    <line x1="348" y1="1706" x2="852" y2="1706" stroke="#050912" stroke-width="3" />
+    <line x1="348" y1="1762" x2="852" y2="1762" stroke="#050912" stroke-width="5" />
+    <line x1="388" y1="1638" x2="812" y2="1638" stroke="#26D0CE" stroke-width="2.4" opacity="0.78" />
+    <rect x="424" y="1790" width="34" height="14" rx="2" fill="#060B16" stroke="#3B6EFF" stroke-width="1.2" />
+    <rect x="742" y="1790" width="34" height="14" rx="2" fill="#060B16" stroke="#26D0CE" stroke-width="1.2" />
+    <rect x="556" y="1734" width="88" height="10" rx="3" fill="#060B16" stroke="#26D0CE" stroke-width="1.2" opacity="0.72" />
+  </g>
+
+  <!-- Central 4-facet cobalt-cyan diamond keystone (echoing logo.svg, tactile drag-handle cue) -->
+  <g>
+    <polygon points="600,992 678,1080 600,1168 522,1080" fill="#08101E" stroke="#3B6EFF" stroke-width="2.6" />
+    <polygon points="600,1012 600,1080 546,1080" fill="#A8C5FF" />
+    <polygon points="600,1012 654,1080 600,1080" fill="#5C8AFF" />
+    <polygon points="546,1080 600,1080 600,1148" fill="#1B4DFF" />
+    <polygon points="600,1080 654,1080 600,1148" fill="#26D0CE" />
+    <polygon points="600,1012 654,1080 600,1148 546,1080" stroke="#E8F6FF" stroke-width="1.8" opacity="0.88" />
+    <!-- Subtle left/right chevron drag indicators -->
+    <polyline points="484,1060 462,1080 484,1100" stroke="#FCD34D" stroke-width="3.6" stroke-linecap="square" opacity="0.88" />
+    <polyline points="716,1060 738,1080 716,1100" stroke="#7FF0EE" stroke-width="3.6" stroke-linecap="square" opacity="0.94" />
+  </g>
+
+  <!-- Razor-sharp inner & outer vertical bevel specular rims -->
+  <line x1="508" y1="0" x2="508" y2="2160" stroke="#6390FF" stroke-width="2.4" opacity="0.86" />
+  <line x1="692" y1="0" x2="692" y2="2160" stroke="#5EECE9" stroke-width="2.8" opacity="0.94" />
+  <line x1="421" y1="0" x2="421" y2="2160" stroke="url(#rs-edge-l)" stroke-width="3.8" filter="url(#rs-edge-glow)" />
+  <line x1="779" y1="0" x2="779" y2="2160" stroke="url(#rs-edge-r)" stroke-width="4.4" filter="url(#rs-edge-glow)" />
+</svg>

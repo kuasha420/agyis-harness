@@ -22,7 +22,7 @@ DEFAULT_MATRIX = Path(__file__).resolve().parent.parent / "runtime" / "matrix.js
 def cmd_doctor(args: argparse.Namespace) -> int:
     """Executes the workstation runtime audit, anti-synthetic test smell audit, and optional auto-healing."""
     if getattr(args, "anti_synthetic", False):
-        from harness.doctor.test_smells import run_anti_synthetic_doctor
+        from harness.test_smells.test_smells import run_anti_synthetic_doctor
         test_path = getattr(args, "test_path", None)
         as_json = getattr(args, "json", False)
         return run_anti_synthetic_doctor(
@@ -39,7 +39,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             sys.stderr.write(theme.badge("FAIL", f"matrix.json not found at {matrix_path}", stream=sys.stderr) + "\n")
             return 1
 
-    rea_flag = bool(getattr(args, "rea", False) or getattr(args, "experimental_rea", False))
+    rea_flag = bool(getattr(args, "rea", False))
     re_tool = bool(getattr(args, "re_toolchain", False) or getattr(args, "re", False))
     ws_root = Path(args.workspace).resolve() if getattr(args, "workspace", None) else None
     return doctor.execute_doctor_cli(

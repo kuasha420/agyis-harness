@@ -26,6 +26,9 @@ _ADDITIVE_COLUMNS: Tuple[Tuple[str, str, str], ...] = (
     ("total_thought_tokens", "INTEGER", "BIGINT"),
     ("peak_context_tokens", "INTEGER", "INTEGER"),
     ("server_seq", "INTEGER", "BIGINT"),
+    ("parent_conversation_id", "TEXT", "TEXT"),
+    ("is_subagent", "INTEGER DEFAULT 0", "INTEGER DEFAULT 0"),
+    ("nesting_depth", "INTEGER DEFAULT 0", "INTEGER DEFAULT 0"),
 )
 
 _SESSION_COLS: Tuple[str, ...] = (
@@ -37,6 +40,7 @@ _SESSION_COLS: Tuple[str, ...] = (
     "model_slug", "model_display_name", "max_context_tokens",
     "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
     "total_thought_tokens", "peak_context_tokens", "server_seq",
+    "parent_conversation_id", "is_subagent", "nesting_depth",
 )
 
 _STEP_COLS: Tuple[str, ...] = (

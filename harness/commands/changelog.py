@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Native Keep-a-Changelog CLI command handler (`agyis changelog` / `changelogs`).
+Native Keep-a-Changelog CLI command handler (`agyis release changelog`).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict
 
-from harness.delivery.changelog import backfill_changelog, generate_changelog
+from harness.release.changelog import backfill_changelog, generate_changelog
 from harness.utils import theme
 
 

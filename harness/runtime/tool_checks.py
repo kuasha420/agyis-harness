@@ -31,10 +31,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 __all__ = [
     "REPO_ROOT",
+    "STALE_PSL_SHIM_NAMES",
     "check_cli_binary",
     "check_node_toolchain",
-    "check_psl_collision",
     "check_rea_tooling",
+    "check_stale_psl_shims",
     "check_tool",
     "configure_rea_mcp_server",
     "detect_installed_ghidra_version",
@@ -68,66 +69,148 @@ def detect_os_family() -> str:
     return "linux"
 
 
-def check_psl_collision() -> Dict[str, Any]:
-    """Audit host 'psl' binary to detect collisions with system libpsl or non-harness binaries."""
-    psl_path = shutil.which("psl")
-    if not psl_path:
-        return {
-            "status": "NOT_FOUND",
-            "path": None,
-            "collision": False,
-            "details": "psl binary not found on PATH.",
-            "remediation": "Deploy the Agyis launcher via 'python3 -m harness.cli install' or ensure ~/.local/bin is on PATH.",
-        }
+STALE_PSL_SHIM_NAMES = (
+    "psl",
+    "psl-doctor",
+    "psl-audit",
+    "psl-classify",
+    "psl-inventory",
+)
 
-    is_harness = False
+_SYSTEM_BIN_DIRS = frozenset({
+    "/bin",
+    "/sbin",
+    "/usr/bin",
+    "/usr/sbin",
+    "/usr/local/bin",
+    "/usr/local/sbin",
+})
+
+_AGYIS_SHIM_MARKERS = (
+    "harness.cli",
+    "harness.runtime.doctor",
+    "deprecated_psl_main",
+    "deprecated_psl_doctor_main",
+    "agyis-harness",
+    "psl-agy-harness",
+    "psl_doctor",
+    "pipeline.extract_transcripts",
+    "pipeline.classify_failures",
+    "pipeline.inventory_customizations",
+)
+
+
+def _is_agyis_psl_shim(path: Path) -> bool:
+    """Return True only if *path* is an Agyis/PSL-generated shim or symlink, never a system binary."""
     try:
-        with open(psl_path, "r", encoding="utf-8", errors="ignore") as f:
-            content = f.read(2048)
-            if "harness" in content or "agyis" in content:
-                is_harness = True
+        if path.is_symlink():
+            try:
+                target_str = os.readlink(path)
+                if any(marker in target_str for marker in _AGYIS_SHIM_MARKERS):
+                    return True
+            except OSError:
+                pass
+            if not path.exists():
+                return False
+
+        if not path.is_file():
+            return False
+
+        raw = path.read_bytes()[:4096]
+        # Reject ELF / Mach-O / binary executables immediately
+        if raw.startswith(b"\x7fELF") or raw[:4] in (
+            b"\xfe\xed\xfa\xce",
+            b"\xce\xfa\xed\xfe",
+            b"\xfe\xed\xfa\xcf",
+            b"\xcf\xfa\xed\xfe",
+            b"\xca\xfe\xba\xbe",
+        ) or b"\x00" in raw:
+            return False
+
+        text = raw.decode("utf-8", errors="ignore")
+        return any(marker in text for marker in _AGYIS_SHIM_MARKERS)
     except OSError:
-        pass
+        return False
 
-    if psl_path in ("/usr/bin/psl", "/bin/psl"):
+
+def _default_user_bin_dirs() -> List[Path]:
+    """Return user-owned bin directories to inspect for stale PSL shims."""
+    dirs: List[Path] = []
+    if "AGYIS_BIN_DIR" in os.environ:
+        dirs.append(Path(os.environ["AGYIS_BIN_DIR"]).expanduser())
+    else:
+        dirs.append(Path.home() / ".local" / "bin")
+
+    if "AGYIS_AUX_BIN_DIRS" in os.environ:
+        for raw_dir in os.environ["AGYIS_AUX_BIN_DIRS"].split(":"):
+            if raw_dir.strip():
+                dirs.append(Path(raw_dir).expanduser())
+    else:
+        dirs.extend([
+            Path.home() / ".gemini" / "antigravity" / "bin",
+            Path.home() / ".gemini" / "antigravity-cli" / "bin",
+            Path.home() / ".gemini" / "antigravity-ide" / "bin",
+        ])
+
+    deduped: List[Path] = []
+    seen: set[str] = set()
+    for d in dirs:
+        try:
+            resolved = str(d.resolve())
+        except OSError:
+            resolved = str(d)
+        if resolved in _SYSTEM_BIN_DIRS or resolved in seen:
+            continue
+        seen.add(resolved)
+        deduped.append(d)
+    return deduped
+
+
+def check_stale_psl_shims(bin_dirs: Optional[List[Path]] = None) -> Dict[str, Any]:
+    """Inspect user-owned bin directories for stale Agyis/PSL shims."""
+    candidate_dirs = _default_user_bin_dirs() if bin_dirs is None else list(bin_dirs)
+    stale_shims: List[str] = []
+    seen_paths: set[str] = set()
+
+    for bdir in candidate_dirs:
+        try:
+            resolved_dir = str(bdir.resolve())
+        except OSError:
+            resolved_dir = str(bdir)
+        if resolved_dir in _SYSTEM_BIN_DIRS or not bdir.is_dir():
+            continue
+        for name in STALE_PSL_SHIM_NAMES:
+            cand = bdir / name
+            if not (cand.is_symlink() or cand.exists()):
+                continue
+            cand_key = str(cand)
+            if cand_key in seen_paths:
+                continue
+            if _is_agyis_psl_shim(cand):
+                seen_paths.add(cand_key)
+                stale_shims.append(cand_key)
+
+    if stale_shims:
         return {
             "status": "WARNING",
-            "path": psl_path,
-            "collision": True,
-            "details": f"Collision detected: 'psl' resolves to system libpsl ({psl_path}).",
-            "remediation": (
-                "Prepend user bin directory (~/.local/bin) to PATH before /usr/bin:\n"
-                "    export PATH=\"$HOME/.local/bin:$PATH\"\n"
-                "And ensure the launcher is installed via: python3 -m harness.cli install"
-            ),
-        }
-
-    if not is_harness:
-        return {
-            "status": "WARNING",
-            "path": psl_path,
-            "collision": True,
-            "details": f"Collision detected: 'psl' resolves to non-harness binary ({psl_path}).",
-            "remediation": (
-                "Ensure Agyis Harness bin directory is prioritized in PATH:\n"
-                "    export PATH=\"$HOME/.local/bin:$PATH\"\n"
-                "And ensure the launcher is installed via: python3 -m harness.cli install"
-            ),
+            "stale_shims": stale_shims,
+            "count": len(stale_shims),
+            "details": f"Found {len(stale_shims)} stale PSL shim(s): {', '.join(stale_shims)}",
+            "remediation": "Run 'agyis doctor --heal' to safely unlink stale PSL shims from user bin directories.",
         }
 
     return {
         "status": "OK",
-        "path": psl_path,
-        "collision": False,
-        "details": f"psl binary correctly resolves to Agyis Harness launcher ({psl_path}).",
+        "stale_shims": [],
+        "count": 0,
+        "details": "No stale PSL shims found in user bin directories.",
         "remediation": None,
     }
 
 
 def check_cli_binary() -> Dict[str, Any]:
-    """Audit host CLI binaries: probes 'agyis' as primary binary and checks 'psl' availability/collision."""
+    """Audit host CLI binary: probes 'agyis' as primary binary."""
     agyis_path = shutil.which("agyis")
-    psl_info = check_psl_collision()
 
     is_agyis_harness = False
     if agyis_path:
@@ -139,24 +222,14 @@ def check_cli_binary() -> Dict[str, Any]:
         except OSError:
             pass
 
-    psl_collision_flag = psl_info.get("collision", False)
-
     if not agyis_path:
         agyis_status = "WARNING"
-        if psl_info.get("status") == "OK":
-            agyis_details = (
-                f"'agyis' primary binary not found on PATH (legacy 'psl' detected at {psl_info.get('path')})."
-            )
-            remediation = (
-                "Deploy the primary 'agyis' launcher via 'python3 -m harness.cli install' or ensure ~/.local/bin is on PATH."
-            )
-        else:
-            agyis_details = "'agyis' binary not found on PATH."
-            remediation = (
-                "Deploy the Agyis launcher via 'python3 -m harness.cli install' or ensure ~/.local/bin is on PATH."
-            )
+        agyis_details = "'agyis' binary not found on PATH."
+        remediation = (
+            "Deploy the Agyis launcher via 'python3 -m harness.cli install' or ensure ~/.local/bin is on PATH."
+        )
         status = "WARNING"
-        collision = psl_collision_flag
+        collision = False
         details = agyis_details
     elif not is_agyis_harness:
         agyis_status = "WARNING"
@@ -169,15 +242,6 @@ def check_cli_binary() -> Dict[str, Any]:
             "    export PATH=\"$HOME/.local/bin:$PATH\"\n"
             "And ensure the launcher is installed via: python3 -m harness.cli install"
         )
-    elif psl_collision_flag:
-        agyis_status = "OK"
-        collision = True
-        status = "WARNING"
-        agyis_details = f"'agyis' binary correctly resolves to Agyis Harness launcher ({agyis_path})."
-        details = (
-            f"'agyis' launcher verified ({agyis_path}), but legacy 'psl' collision detected: {psl_info.get('details')}"
-        )
-        remediation = psl_info.get("remediation")
     else:
         agyis_status = "OK"
         collision = False
@@ -193,41 +257,32 @@ def check_cli_binary() -> Dict[str, Any]:
         "agyis_path": agyis_path,
         "agyis_status": agyis_status,
         "agyis_details": agyis_details,
-        "psl_path": psl_info.get("path"),
         "collision": collision,
         "details": details,
         "remediation": remediation,
-        "psl_details": psl_info,
-        "psl_collision": psl_info,
     }
 
 
-def check_tool(
+def _resolve_tool_binary(
     name: str,
     spec: Dict[str, Any],
-    hermetic_python_path: Optional[Path] = None
-) -> Dict[str, Any]:
-    """Audit an individual tool against its matrix specification."""
+    hermetic_python_path: Optional[Path],
+) -> Tuple[str, Optional[str], Optional[str]]:
+    """Resolve binary path on PATH, uv candidate dirs, or hermetic uv Python."""
     binary = spec.get("binary", name)
     fallback = spec.get("fallback_binary")
-    min_version_str = spec.get("min_version")
-    optional = spec.get("optional", False)
-
-    # 1. Resolve binary in PATH
     resolved_path = shutil.which(binary)
     if not resolved_path and fallback:
         resolved_path = shutil.which(fallback)
         if resolved_path:
             binary = fallback
 
-    # For "uv", probe candidate user paths (~/.local/bin/uv, ~/.cargo/bin/uv) if not found on PATH
     if not resolved_path and (name == "uv" or binary == "uv"):
         for cand in (Path.home() / ".local/bin/uv", Path.home() / ".cargo/bin/uv"):
             if cand.exists() and os.access(cand, os.X_OK):
                 resolved_path = str(cand)
                 break
 
-    # For "python", honor hermetic_python_path if host python is missing
     hermetic_str: Optional[str] = None
     if hermetic_python_path is not None and (name == "python" or binary in ("python3", "python")):
         hp = Path(hermetic_python_path)
@@ -236,7 +291,16 @@ def check_tool(
             if not resolved_path:
                 resolved_path = hermetic_str
 
-    # Check for pyenv/conda shim hijacking
+    return binary, resolved_path, hermetic_str
+
+
+def _detect_tool_shim_and_collision(
+    name: str,
+    binary: str,
+    resolved_path: Optional[str],
+    hermetic_str: Optional[str],
+) -> Tuple[bool, Optional[str], bool, Optional[str]]:
+    """Detect pyenv/conda PATH hijacking shims and non-harness binary collisions."""
     is_shim = False
     shim_details = None
     if resolved_path:
@@ -250,7 +314,6 @@ def check_tool(
         if is_shim and hermetic_str:
             shim_details = f"{shim_details} (hermetic uv Python ready at {hermetic_str})"
 
-    # Check for libpsl / non-harness collision if auditing psl or agyis
     is_collision = False
     collision_details = None
     if (name in ("psl", "agyis") or binary in ("psl", "agyis")) and resolved_path:
@@ -265,6 +328,71 @@ def check_tool(
         if (binary == "psl" and resolved_path in ("/usr/bin/psl", "/bin/psl")) or not is_harness:
             is_collision = True
             collision_details = f"Collision detected: '{binary}' resolves to non-harness binary ({resolved_path})"
+
+    return is_shim, shim_details, is_collision, collision_details
+
+
+def _probe_tool_version(binary: str, resolved_path: str, spec: Dict[str, Any]) -> Optional[str]:
+    """Extract tool version string via argv or shell pipeline command."""
+    raw_cmd = spec.get("version_command", f"{binary} --version")
+    needs_shell = any(tok in raw_cmd for tok in ("|", "&&", "||", ";", ">", "<", "`", "$("))
+    regex = spec.get("version_regex", r"([0-9]+\.[0-9]+(?:\.[0-9]+)?)")
+    try:
+        if needs_shell:
+            quoted_bin = shlex.quote(resolved_path)
+            if raw_cmd.startswith(f"{binary} "):
+                shell_cmd = f"{quoted_bin} " + raw_cmd[len(binary) + 1:]
+            elif raw_cmd == binary:
+                shell_cmd = quoted_bin
+            else:
+                shell_cmd = raw_cmd
+            proc = subprocess.run(shell_cmd, shell=True, capture_output=True, text=True, timeout=3)
+        else:
+            argv = shlex.split(raw_cmd)
+            if argv and argv[0] == binary:
+                argv[0] = resolved_path
+            elif not argv:
+                argv = [resolved_path, "--version"]
+            proc = subprocess.run(argv, shell=False, capture_output=True, text=True, timeout=3)
+        stdout_s = proc.stdout if isinstance(proc.stdout, str) else ""
+        stderr_s = proc.stderr if isinstance(proc.stderr, str) else ""
+        m = re.search(regex, (stdout_s + " " + stderr_s).strip())
+        return m.group(1) if m else None
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
+
+
+def _evaluate_tool_status(
+    version_str: Optional[str],
+    min_version_str: Optional[str],
+    is_collision: bool,
+    is_shim: bool,
+    hermetic_str: Optional[str],
+) -> Tuple[str, bool]:
+    """Compute final status string and whether a shim was mitigated by hermetic Python."""
+    if not version_str:
+        return "UNKNOWN_VERSION", False
+    if min_version_str and version_less_than(parse_version(version_str), parse_version(min_version_str)):
+        return "OUTDATED", False
+    if is_collision:
+        return "WARNING", False
+    if is_shim:
+        return ("OK", True) if hermetic_str else ("WARNING", False)
+    return "OK", False
+
+
+def check_tool(
+    name: str,
+    spec: Dict[str, Any],
+    hermetic_python_path: Optional[Path] = None
+) -> Dict[str, Any]:
+    """Audit an individual tool against its matrix specification."""
+    min_version_str = spec.get("min_version")
+    optional = spec.get("optional", False)
+    binary, resolved_path, hermetic_str = _resolve_tool_binary(name, spec, hermetic_python_path)
+    is_shim, shim_details, is_collision, collision_details = _detect_tool_shim_and_collision(
+        name, binary, resolved_path, hermetic_str
+    )
 
     if not resolved_path:
         return {
@@ -281,79 +409,11 @@ def check_tool(
             "spec": spec,
         }
 
-    # 2. Extract version (prefer argv list / shell=False; shlex.quote if shell pipeline required)
-    version_str = None
-    raw_cmd = spec.get("version_command", f"{binary} --version")
-    needs_shell = any(tok in raw_cmd for tok in ("|", "&&", "||", ";", ">", "<", "`", "$("))
-    regex = spec.get("version_regex", r"([0-9]+\.[0-9]+(?:\.[0-9]+)?)")
-    try:
-        if needs_shell:
-            quoted_bin = shlex.quote(resolved_path)
-            if raw_cmd.startswith(f"{binary} "):
-                shell_cmd = f"{quoted_bin} " + raw_cmd[len(binary) + 1:]
-            elif raw_cmd == binary:
-                shell_cmd = quoted_bin
-            else:
-                shell_cmd = raw_cmd
-            proc = subprocess.run(
-                shell_cmd,
-                shell=True,
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
-        else:
-            argv = shlex.split(raw_cmd)
-            if argv and argv[0] == binary:
-                argv[0] = resolved_path
-            elif not argv:
-                argv = [resolved_path, "--version"]
-            proc = subprocess.run(
-                argv,
-                shell=False,
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
-        stdout_s = proc.stdout if isinstance(proc.stdout, str) else ""
-        stderr_s = proc.stderr if isinstance(proc.stderr, str) else ""
-        combined_out = (stdout_s + " " + stderr_s).strip()
-        m = re.search(regex, combined_out)
-        if m:
-            version_str = m.group(1)
-    except (subprocess.SubprocessError, OSError, ValueError):
-        version_str = None
-
-    # 3. Version comparison
-    status = "OK"
-    shim_mitigated = False
-    if not version_str:
-        status = "UNKNOWN_VERSION"
-    elif min_version_str:
-        current_v = parse_version(version_str)
-        required_v = parse_version(min_version_str)
-        if version_less_than(current_v, required_v):
-            status = "OUTDATED"
-        elif is_collision:
-            status = "WARNING"
-        elif is_shim:
-            if hermetic_str:
-                status = "OK"
-                shim_mitigated = True
-            else:
-                status = "WARNING"
-        else:
-            status = "OK"
-    elif is_collision:
-        status = "WARNING"
-    elif is_shim:
-        if hermetic_str:
-            status = "OK"
-            shim_mitigated = True
-        else:
-            status = "WARNING"
-
-    result_dict = {
+    version_str = _probe_tool_version(binary, resolved_path, spec)
+    status, shim_mitigated = _evaluate_tool_status(
+        version_str, min_version_str, is_collision, is_shim, hermetic_str
+    )
+    result_dict: Dict[str, Any] = {
         "name": name,
         "binary": binary,
         "status": status,

@@ -36,7 +36,7 @@ def find_workspace_root(start_dir: Optional[Path] = None) -> Path:
     return curr
 
 
-_LEGACY_QUOTA_AGENT_FILES: frozenset[str] = frozenset({
+LEGACY_CUSTOM_AGENT_FILES: frozenset[str] = frozenset({
     "agyis_architect.md",
     "agyis_auditor.md",
     "agyis_builder.md",
@@ -109,7 +109,7 @@ def enforce_single_source_agents_impl(
     Prunes legacy custom `.md` agent definitions and obsolete `agents`
     surface symlinks across global config, plugin targets, workspaces, and surfaces.
     """
-    legacy_names: Set[str] = set(_LEGACY_QUOTA_AGENT_FILES)
+    legacy_names: Set[str] = set(LEGACY_CUSTOM_AGENT_FILES)
     if plugin_agents_dir and plugin_agents_dir.is_dir():
         legacy_names.update(f.name for f in plugin_agents_dir.glob("*.md"))
 
@@ -198,6 +198,22 @@ def enforce_single_source_agents_impl(
     return removed
 
 
+LEGACY_RENAMED_SKILL_MAP: Dict[str, str] = {
+    "psl-audit-toolkit": "agyis-audit-toolkit",
+    "psl-harmonize": "agyis-harmonize",
+    "psl-stack-backend": "agyis-stack-backend",
+    "psl-stack-python": "agyis-stack-python",
+    "psl-stack-shell": "agyis-stack-shell",
+    "psl-stack-systems": "agyis-stack-systems",
+    "psl-stack-typescript": "agyis-stack-typescript",
+    "psl-test-cargo": "agyis-test-cargo",
+    "psl-test-go": "agyis-test-go",
+    "psl-test-harmonize": "agyis-test-harmonize",
+    "psl-test-node": "agyis-test-node",
+    "psl-test-python": "agyis-test-python",
+}
+
+
 def get_plugin_provided_skills(
     config_dir: Path | str,
     plugin_skills_dir: Optional[Path | str] = None,
@@ -245,6 +261,11 @@ def enforce_single_source_skills(
     removed: List[str] = []
 
     plugin_skill_names = get_plugin_provided_skills(cfg, plugin_skills_dir=plugin_skills_dir)
+    legacy_prunable: Set[str] = {
+        old_name
+        for old_name, new_name in LEGACY_RENAMED_SKILL_MAP.items()
+        if new_name in plugin_skill_names
+    }
 
     standalone_skills_dir = cfg / "skills"
     standalone_skill_names: Set[str] = set()
@@ -278,9 +299,9 @@ def enforce_single_source_skills(
             except (ValueError, OSError):
                 pass
 
-        for sname in plugin_skill_names:
+        for sname in sorted(plugin_skill_names | legacy_prunable):
             dup_dir = cand_dir / sname
-            if dup_dir.exists():
+            if dup_dir.exists() or dup_dir.is_symlink():
                 if not dry_run:
                     try:
                         if dup_dir.is_symlink():
@@ -297,11 +318,11 @@ def enforce_single_source_skills(
         if not is_harness_workspace(ws_root):
             ws_skills = ws_root / ".agents" / "skills"
             if ws_skills.is_dir():
-                global_skill_names = plugin_skill_names | standalone_skill_names
+                global_skill_names = plugin_skill_names | standalone_skill_names | legacy_prunable
                 for sname in sorted(global_skill_names):
                     dup_ws_dir = ws_skills / sname
                     if dup_ws_dir.exists() or dup_ws_dir.is_symlink():
-                        if not dup_ws_dir.is_symlink():
+                        if not dup_ws_dir.is_symlink() and sname not in legacy_prunable:
                             standalone_cand = standalone_skills_dir / sname
                             try:
                                 if standalone_cand.is_symlink() and standalone_cand.resolve() == dup_ws_dir.resolve():
@@ -348,6 +369,15 @@ def sync_surfaces_impl(
     canonical_mcp = cfg_root / "mcp_config.json"
     if not canonical_mcp.exists() and not dry_run:
         canonical_mcp.write_text("{\n  \"mcpServers\": {}\n}\n", encoding="utf-8")
+        try:
+            os.chmod(canonical_mcp, 0o600)
+        except OSError:
+            pass
+    elif canonical_mcp.exists() and not canonical_mcp.is_symlink() and not dry_run:
+        try:
+            os.chmod(canonical_mcp, 0o600)
+        except OSError:
+            pass
 
     canonical_agents_md = cfg_root / "AGENTS.md"
     if not canonical_agents_md.exists() and not dry_run:
@@ -422,7 +452,7 @@ def sync_surfaces_impl(
 
 
 def resolve_canonical_config_dir(config_dir: Optional[Path] = None) -> Path:
-    """Resolves canonical config directory respecting AGYIS_CONFIG_DIR/PSL_CONFIG_DIR."""
+    """Resolves canonical config directory respecting AGYIS_CONFIG_DIR."""
     from harness.utils.context import get_config_dir
 
     return get_config_dir(config_dir, respect_plugins_env=True)

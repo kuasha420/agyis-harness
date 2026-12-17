@@ -75,6 +75,7 @@ def cmd_summarize(args: argparse.Namespace) -> int:
 
     redact = bool(getattr(args, "redact", False))
     strict_redact = bool(getattr(args, "strict", False))
+    include_tokens = bool(getattr(args, "tokens", False))
 
     res = summarize_conversation(
         cid,
@@ -89,6 +90,7 @@ def cmd_summarize(args: argparse.Namespace) -> int:
         config_dir=cfg,
         db_dir=db_dir,
         brain_dir=brain_dir,
+        include_tokens=include_tokens,
     )
     if not res.get("success"):
         return _emit_error(

@@ -10,7 +10,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Status**: Canonical First-Principle Surface & Protocol Reference  
-**Empirical Baseline**: Grounded in [`../taxonomy/empirical-baselines.md`](../taxonomy/empirical-baselines.md) (`1,734` classified sessions / `2,875` live sessions)
+**Empirical Baseline**: Grounded in [`../taxonomy/empirical-baselines.md`](../taxonomy/empirical-baselines.md) (`4,815` sessions / `15` eras live corpus; historical cohorts: `1,734` classified / `2,875` pre-GA DB)
 
 ---
 
@@ -18,8 +18,8 @@
 
 Google Antigravity provides an extensible multi-tier agent execution runtime across three primary developer surfaces:
 
-1. **The Antigravity CLI (`agy v1.5.15`)**: Interactive TUI, non-interactive batch/print execution, structured streaming via NDJSON (`stream-json`), and terminal daemon management.
-2. **The Antigravity Desktop Platform (`v2.34.0+`)**: Electron-based orchestrator, Language Server Connect RPC introspection, HTML auxiliary generative UI, background task supervision (`manage_task`), terminal multiplexer, reactive scheduling (`schedule`), 9 system slash commands, and 4 hidden invokable subagent `TypeName`s.
+1. **The Antigravity CLI (`agy v1.5.32`, `v1.5.15+` compat)**: Interactive TUI, non-interactive batch/print execution, structured streaming via NDJSON (`stream-json`), and terminal daemon management.
+2. **The Antigravity Desktop Platform (`v2.41.2`, `v2.34+` compat; `IDE v2.10.0`)**: Electron-based orchestrator, Language Server Connect RPC introspection, HTML auxiliary generative UI, `v2.40.0+` stdio MCP App hosting (`ui://agyis/hud.html`), `swarm_pane` (`members.json` / multi-hour swarm baseline with `2.41.2` `"Authentication expired"` mid-session fix & `2.41.0–2.41.1` DB/restart fixes), background task supervision (`manage_task`), terminal multiplexer, reactive scheduling (`schedule`), 9 system slash commands, and 4 hidden invokable subagent `TypeName`s.
 3. **The Official Python SDK (`google-antigravity`)**: The three-pillar architecture (`Agent`, `Conversation`, `Connection` / `AgentClient`), capability configurations, 9-level declarative safety policies, and session leasing.
 4. **The Lifecycle Hooks Engine (`hooks.json` & SDK Hooks)**: Deterministic `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, `SessionStart`, and `Stop` interception outside the token context window (detailed contracts in [`lifecycle-hooks.md`](lifecycle-hooks.md)).
 5. **Model Context Protocol (MCP) Boundaries & Extension Packaging**: Stdio vs. Streamable HTTP/SSE transports, tool filtering allowlists/denylists, official plugin manifests (`plugin.json`), 5-tier discovery precedence, and context budget caps.
@@ -35,7 +35,7 @@ The empirical gap analysis in §7 matches these platform capabilities against au
 |                                    Antigravity Platform Runtime                                    |
 |                                                                                                    |
 |  +-----------------------------+  +-------------------------------+  +--------------------------+  |
-|  |     Antigravity CLI (agy)   |  |  Antigravity Desktop (v2.34+) |  |   Official Python SDK    |  |
+|  |     Antigravity CLI (agy)   |  |  Antigravity Desktop (v2.41)  |  |   Official Python SDK    |  |
 |  |                             |  |   (Electron / IDE Host)       |  |  (google-antigravity)    |  |
 |  |  * Interactive TUI          |  |  * Chat Canvas & Slash Cmds   |  |  * Agent / AgentClient   |  |
 |  |  * Batch Print (-p)         |  |  * Connect RPC & Aux GenUI    |  |  * Conversation State    |  |
@@ -92,7 +92,7 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
 {
   "name": "agyis-harness",
   "displayName": "Agyis Harness for Google Antigravity™",
-  "version": "1.2.13",
+  "version": "2.0.0",
   "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
   "logo": "assets/logo.svg",
   "author": {
@@ -120,7 +120,7 @@ Antigravity evaluates extensions across **5 native discovery tiers** (highest to
 | Component | Global Plugin / User Tier | Workspace Local Tier (`<project>/.agents/`) | Precedence & Resolution Semantics |
 | :--- | :--- | :--- | :--- |
 | **Modular Skills** | `~/.gemini/config/skills/` or plugin `skills/` | `<project>/.agents/skills/<skill>/SKILL.md` | **Workspace > User > Plugin**: Local skills shadow global names; workspace skills matching plugin skills should be pruned or symlinked (`agyis skills --prune-duplicates`). |
-| **Custom Agents (Deprecated)** | `~/.gemini/config/agents/<name>.md` or legacy plugin `agents/` | `<project>/.agents/agents/<name>.md` | **Disabled in Product (`0` shipped; architectural role-pinning)**: Agyis delivers `9` progressive-disclosure role playbooks via `specialist-roles` + built-in `self`/`research` (zero sync drift, `v2.34+`–`v2.38+` tool compatibility); `agyis agents validate` remains available for opt-in workspace files. |
+| **Custom Agents (Deprecated)** | `~/.gemini/config/agents/<name>.md` or legacy plugin `agents/` | `<project>/.agents/agents/<name>.md` | **Disabled in Product (`0` shipped; architectural role-pinning)**: Agyis delivers `9` progressive-disclosure role playbooks via `specialist-roles` + built-in `self`/`research` (zero sync drift, `v2.34+`–`v2.41+` tool compatibility); `agyis agents validate` remains available for opt-in workspace files. |
 | **Agent Rules** | `~/.gemini/config/AGENTS.md` & `rules/*.md` | `<project>/AGENTS.md` & `.agents/rules/*.md` | **Workspace > User > Plugin**: Additive rule composition bounded by platform size and token budgets. |
 | **Tooling & Runtimes** | System `$PATH`, `uv` user Python | Project `.venv`, `node_modules` | `agyis` and lifecycle hooks auto-promote project `.venv/bin/python` or `uv` CPython >= 3.12. |
 | **Lifecycle Hooks** | Plugin/global `hooks.json` | Project-level `hooks.json` | Deterministic fail-safe stdio subprocesses (`timeout=5s` default in harness). |
@@ -220,9 +220,9 @@ The desktop Language Server exposes an authenticated local Connect RPC endpoint 
 
 ---
 
-## 3. Surface Deconstruction: Antigravity Desktop Platform (`v2.34.0+`)
+## 3. Surface Deconstruction: Antigravity Desktop Platform (`v2.41.2` / `v2.34+` compat)
 
-Antigravity Desktop (`v2.34.0+`) is an Electron-based workstation environment that hosts the Language Server runtime, orchestrating agent execution across multiple rich visual and asynchronous surfaces.
+Antigravity Desktop (`v2.41.2`, backward-compatible with `v2.34+`) is an Electron-based workstation environment that hosts the Language Server runtime, orchestrating agent execution across multiple rich visual, MCP App, and asynchronous surfaces.
 
 ```
 +----------------------------------------------------------------------------------------------------+
@@ -444,7 +444,7 @@ async with Agent(config) as agent:
 
 ## 5. Surface Deconstruction: Lifecycle Hooks Engine
 
-The Lifecycle Hooks engine executes **deterministic code outside the model context window** via `hooks.json` or Python SDK callbacks (see [`lifecycle-hooks.md`](lifecycle-hooks.md) for wire schemas, layout duality, and the complete reference specification). `agyis-harness` registers **7 hook blocks** in `hooks.json` covering **8 verified hook runner checks** (`psl-stop-verification-fence` dispatches both `verification-fence` and `post-verification-fence`).
+The Lifecycle Hooks engine executes **deterministic code outside the model context window** via `hooks.json` or Python SDK callbacks (see [`lifecycle-hooks.md`](lifecycle-hooks.md) for wire schemas, layout duality, and the complete reference specification). `agyis-harness` registers **7 hook blocks** in `hooks.json` covering **8 verified hook runner checks** (`agyis-stop-verification-fence` dispatches both `verification-fence` and `post-verification-fence`).
 
 ### 5.1 The Core Lifecycle Events (`hooks.json`)
 
@@ -453,7 +453,7 @@ The Lifecycle Hooks engine executes **deterministic code outside the model conte
 | **`PreToolUse`** | Matcher-grouped regex (`write_file\|edit_file`, `run_command`, `swarm`, `mcp_.*`) | Before tool dispatch | `{"decision": "allow"\|"deny"\|"ask"\|"force_ask", "overwrite": {...}, "reason": "..."}` |
 | **`PostToolUse`** | Matcher-grouped regex on tool name (`run_command\|read_file\|view_file`) | Immediately after tool completion | **`{}`** or **`{"overwriteResult": "<compacted>"}`** (`>2KB` cmd / `>32KB` `read_file`; errors preserved `{}` verbatim, Exit `0`) |
 | **`PreInvocation`** | Flat list (no matcher) | Before inference dispatch | `{"injectSteps": [...]}` (nested `systemMessage` envelope required by harness hooks; `userMessage` string supported) |
-| **`SessionStart`** | Flat list (no matcher) | On session initialization | `{"injectSteps": [...]}` (`psl-compaction-advisory` role pinning & runway check) |
+| **`SessionStart`** | Flat list (no matcher) | On session initialization | `{"injectSteps": [...]}` (`agyis-compaction-advisory` role pinning & runway check) |
 | **`PostInvocation`** | Flat list (no matcher) | After inference generates tool calls | `{"injectSteps": [...], "terminationBehavior": "force_continue"\|"terminate"\|""}` |
 | **`Stop`** | Flat list (no matcher) | Trajectory termination boundary | `{"decision": "continue", "reason": "..."}` or allow exit (9 `terminationReason` values; 2-block valve) |
 
@@ -492,11 +492,16 @@ stdio_server = types.McpStdioServer(
 - **Synchronous Blocking Boundary**: MCP tool calls execute synchronously from the agent loop's perspective; long-running remote work should offload cleanly.
 - **Safety Policy Binding**: Under strict deny-by-default policies (`policy.deny_all()`), explicitly permit required servers via `policy.allow(mcp_server)`.
 
+### 6.4 Antigravity `v2.40.0+` Stdio MCP App Surface (`ui://agyis/hud.html`)
+Antigravity `v2.40.0+` supports interactive MCP Apps rendered over newline-delimited JSON-RPC 2.0 stdio (`text/html;profile=mcp-app`):
+- **Agyis Implementation**: `agyis gui --mcp` (`harness/gui/mcp_app.py`) serves the `ui://agyis/hud.html` resource and paginated trajectory inspection tools (`open_trajectory_hud`, `app_list_conversations`, `app_load_trajectory`) bounded strictly under the `1 MiB` MCP Apps payload ceiling (`MAX_TOOL_RESULT_BYTES = 950 KiB`).
+- **Channel Gating (`interactive_cockpit_mcp`)**: Gated OFF by default on `stable` GA and ON on `rc`/`dev` via `harness/runtime/feature_flags.py` (`agyis flags enable interactive_cockpit_mcp`). Localhost **Trajectory Debug View** (`agyis gui`) remains **always ON** across all channels.
+
 ---
 
 ## 7. Empirical Gap Analysis: Workstation Failures vs. Platform Capabilities
 
-Audited telemetry baselines in [`../taxonomy/empirical-baselines.md`](../taxonomy/empirical-baselines.md) (`1,734` classified sessions / `389,329` steps / `178,747` tool calls / `4,132` (`2.31%`) tool errors / `3,008` (`1.73/sess`) interventions; live `2026-11-11` corpus: `2,875` sessions / `598,911` steps / `424,817` calls / `11,510` (`2.71%`) errors / `5,604` interventions) establish four foundational empirical dynamics (historical cohort breakdowns are frozen at `0069329:docs/archive/taxonomy/workstation-audit-report.md` — indexed in [`../archive/README.md#taxonomy`](../archive/README.md#taxonomy)):
+Audited telemetry baselines in [`../taxonomy/empirical-baselines.md`](../taxonomy/empirical-baselines.md) — expanding to the live `2026-12-15` corpus (**`4,815` sessions (`4,509` IDE / `306` CLI) across `15` eras, `865,799` steps, `462,965` deduplicated tool calls, `14,830` tool errors (`3.20%`, `2.88%` adjusted), `62.31%` `>2KB` output compaction savings, and `92.11%` prompt-cache hit across `11.89B` tokens**; alongside deep historical cohorts: `1,734` classified sessions / `389,329` steps / `178,747` tool calls / `4,132` (`2.31%`) tool errors / `3,008` (`1.73/sess`) interventions and the `2026-11-11` `2,875`-session snapshot) — establish four foundational empirical dynamics (historical cohort breakdowns are frozen at `0069329:docs/archive/taxonomy/workstation-audit-report.md` — indexed in [`../archive/README.md#taxonomy`](../archive/README.md#taxonomy)):
 
 1. **Tool Execution Succeeds Yet Sessions Still Stall**: Across `3,275` audited interventions (`operator_interventions_summary.json`), only `26` (`0.79%`) followed a failed tool call; `99.21%` followed technically succeeding tools due to drift, context bloat, polling inflation, or verification gaps.
 2. **Session Burden Surges with Depth While Per-Call Precision Remains Flat**:
@@ -531,14 +536,14 @@ Audited telemetry baselines in [`../taxonomy/empirical-baselines.md`](../taxonom
    - `anti_drift_hook.py` & `completion_fence_hook.py`: Plan adherence, read-only auditor write fence, Q5 read-only shell mutation guard, and decoupled `code_dirty` / `spec_dirty` stop gating.
    - `token_proximity_guard.py` & `pre_invocation_hook.py`: Scaled **`256k` / Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`) / `1M`** runway gauges (`70%`/`90%`, window-scaled `80`/`160`/`320` step checkpoint horizon), role pinning, nested `systemMessage` advisories, and `.agents/artifacts/compaction_checkpoint_latest.md` / `cockpit_checkpoint.md` succession.
 3. **Tier 3 — Modular Skills, Role Playbooks & Remote CLI**:
-   - Package **37** progressive-disclosure skills (`<24,576 B` cap, `>100 L` ToC; including `summarize`, `onboard`, `computer-use-ops`, and `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research`) and **0** shipped custom `.md` agents (zero sync drift, `v2.34+`–`v2.38+` tool compatibility).
+   - Package **34** progressive-disclosure skills (`<=130 L`, `<24,576 B` cap, `>100 L` ToC; including `summarize`, `onboard`, `computer-use-ops`, and `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research`) and **0** shipped custom `.md` agents (zero sync drift, `v2.34+`–`v2.41+` tool compatibility).
    - Standardize remote execution through OpenSSH ControlMaster multiplexing via **`agyis remote`** (`ADR-027`) and the `remote-ops` skill, isolating network timeouts from context windows.
 
 ---
 
 ## 9. Definitive Platform Surface Comparison
 
-| Feature / Dimension | Antigravity CLI (`agy v1.5.15`) | Antigravity Desktop (`v2.34.0+`) | Official Python SDK | Lifecycle Hooks (`hooks.json`) |
+| Feature / Dimension | Antigravity CLI (`agy v1.5.32`) | Antigravity Desktop (`v2.41.2` / `v2.34+`) | Official Python SDK | Lifecycle Hooks (`hooks.json`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Primary Consumer** | Terminal developer, CI/CD, batch runners | GUI developer, pair programming | Services, custom agent harnesses, evaluators | Safety guards, linters, policy enforcement |
 | **Execution Modality** | Interactive TUI, Batch `-p`, NDJSON stream | Visual Electron app, Connect RPC, Canvas | Programmatic async context manager | Synchronous hook subprocesses (stdio) |

@@ -38,12 +38,13 @@ from harness.skills import (
 from harness.utils import theme
 
 
-def cmd_init(args: argparse.Namespace) -> int:
-    """Initializes workspace with stack-tailored skills, architectural roles, and tagged rules."""
-    raw_path = Path(args.path) if getattr(args, "path", None) else Path.cwd()
-    subproject = getattr(args, "subproject", None)
-    target_ws = (raw_path / subproject).resolve() if subproject else raw_path.resolve()
-
+def _resolve_init_stack_role_skills(
+    args: argparse.Namespace,
+    raw_path: Path,
+    target_ws: Path,
+    subproject: Optional[str],
+) -> tuple[Optional[str], Optional[str], str, Optional[str], Optional[str], Optional[List[str]]]:
+    """Resolves explicit/persisted stack, role, and skill list for `agyis init`."""
     role = getattr(args, "role", None)
     stack = getattr(args, "stack", None)
     skills_arg = getattr(args, "skills", None)
@@ -73,7 +74,6 @@ def cmd_init(args: argparse.Namespace) -> int:
     effective_stack = effective_override_stack or detect_workspace_stack(target_ws) or "generic"
     effective_role = None if role_suppressed else (effective_override_role or detect_workspace_role(target_ws))
 
-    # Determine skills via language+role resolver (supports all/audit/auto parity with onboard)
     skills_list: Optional[List[str]] = None
     if skills_arg:
         skills_list = [s.strip() for s in skills_arg.split(",") if s.strip()]
@@ -81,13 +81,13 @@ def cmd_init(args: argparse.Namespace) -> int:
         if is_monorepo(raw_path) and not subproject and not effective_override_stack and not effective_override_role:
             mono_langs, mono_roles = detect_monorepo_stack(raw_path)
             skills_set: set[str] = set()
-            for l in mono_langs:
-                if l in LANGUAGE_RUNTIME_PRESETS:
-                    skills_set.update(LANGUAGE_RUNTIME_PRESETS[l])
+            for lang in mono_langs:
+                if lang in LANGUAGE_RUNTIME_PRESETS:
+                    skills_set.update(LANGUAGE_RUNTIME_PRESETS[lang])
             if not role_suppressed:
-                for r in mono_roles:
-                    if r in ARCHITECTURAL_ROLE_PRESETS:
-                        skills_set.update(ARCHITECTURAL_ROLE_PRESETS[r])
+                for mr in mono_roles:
+                    if mr in ARCHITECTURAL_ROLE_PRESETS:
+                        skills_set.update(ARCHITECTURAL_ROLE_PRESETS[mr])
             if skills_set:
                 skills_list = sorted(skills_set)
 
@@ -100,6 +100,110 @@ def cmd_init(args: argparse.Namespace) -> int:
                 stack=skills_stack,
                 role=effective_override_role,
             )
+
+    return explicit_stack, explicit_role, effective_stack, effective_role, effective_override_role, skills_list
+
+
+def _filter_plugin_shadowed_skills(
+    skills_list: Optional[List[str]],
+    config_dir_path: Path,
+    override: bool,
+) -> tuple[Optional[List[str]], List[str]]:
+    """Filters out skills already provided by global plugins unless override=True."""
+    plugin_shadowed = {
+        s.strip().lower().replace("_", "-")
+        for s in get_plugin_provided_skills(config_dir_path)
+    }
+    filtered_skills: Optional[List[str]] = skills_list
+    skipped_shadowed: List[str] = []
+    if skills_list is not None and plugin_shadowed and not override:
+        filtered_skills = []
+        for s in skills_list:
+            if s.strip().lower().replace("_", "-") in plugin_shadowed:
+                skipped_shadowed.append(s)
+            else:
+                filtered_skills.append(s)
+    return filtered_skills, skipped_shadowed
+
+
+def _emit_init_result(
+    res: Any,
+    args: argparse.Namespace,
+    effective_role: Optional[str],
+    subproject: Optional[str],
+    rea_enabled: bool,
+) -> int:
+    """Emits `agyis init` result in JSON or human-readable format."""
+    if getattr(args, "json", False):
+        data = {
+            "success": res.success,
+            "workspace_dir": str(res.workspace_dir),
+            "stack": res.stack,
+            "role": effective_role,
+            "subproject": subproject,
+            "dry_run": res.dry_run,
+            "skills_installed": res.skills_installed,
+            "skills_skipped": res.skills_skipped,
+            "agents_installed": res.agents_installed,
+            "agents_skipped": res.agents_skipped,
+            "rules_updated": res.rules_updated,
+            "command_dictionary": res.command_dictionary,
+            "legacy_notice": res.legacy_notice,
+            "message": res.message,
+            "rea": rea_enabled,
+        }
+        print(json.dumps(data, indent=2))
+        return 0 if res.success else 1
+
+    if not res.success:
+        sys.stderr.write(theme.badge("FAIL", f"Error: {res.message}", stream=sys.stderr) + "\n")
+        return 1
+
+    print(theme.badge("PASS", res.message))
+    print(f"  • Stack: {res.stack}")
+    if rea_enabled:
+        label = "Would scaffold" if res.dry_run else "Enabled"
+        print(f"  • REA: {label} Reverse Engineer Anything support (.agents/ledger/)")
+    if effective_role:
+        print(f"  • Role: {effective_role}")
+    if subproject:
+        print(f"  • Subproject: {subproject}")
+    if res.skills_installed:
+        label = "Planned skills" if res.dry_run else "Installed skills"
+        print(f"  • {label}: {', '.join(res.skills_installed)}")
+    if res.skills_skipped:
+        print(f"  • Skipped skills: {', '.join(res.skills_skipped)}")
+    if res.agents_installed:
+        label = "Planned agents" if res.dry_run else "Installed agents"
+        print(f"  • {label}: {', '.join(res.agents_installed)}")
+    if res.rules_updated:
+        action = "Would update" if res.dry_run else "Updated"
+        print(f"  • Rules: {action} AGENTS.md with tagged AGYIS invariants block")
+    else:
+        print("  • Rules: AGENTS.md tagged block is up-to-date")
+    if res.command_dictionary:
+        print("  • Command Dictionary:")
+        for verb, cmd in res.command_dictionary.items():
+            print(f"    - {verb}: {cmd}")
+    if res.legacy_notice:
+        print(f"\n{theme.badge('WARN', f'Notice: {res.legacy_notice}')}")
+    return 0
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    """Initializes workspace with stack-tailored skills, architectural roles, and tagged rules."""
+    raw_path = Path(args.path) if getattr(args, "path", None) else Path.cwd()
+    subproject = getattr(args, "subproject", None)
+    target_ws = (raw_path / subproject).resolve() if subproject else raw_path.resolve()
+
+    (
+        explicit_stack,
+        explicit_role,
+        effective_stack,
+        effective_role,
+        effective_override_role,
+        skills_list,
+    ) = _resolve_init_stack_role_skills(args, raw_path, target_ws, subproject)
 
     include_agents = bool(getattr(args, "agents", False))
     agents_list = None
@@ -114,21 +218,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     from harness.utils.context import get_config_dir
 
     config_dir_path = get_config_dir(getattr(args, "config_dir", None))
-
-    # Avoid installing skills already provided by global plugins (PSL-INV-004)
-    plugin_shadowed = {
-        s.strip().lower().replace("_", "-")
-        for s in get_plugin_provided_skills(config_dir_path)
-    }
-    filtered_skills: Optional[List[str]] = skills_list
-    skipped_shadowed: List[str] = []
-    if skills_list is not None and plugin_shadowed and not override:
-        filtered_skills = []
-        for s in skills_list:
-            if s.strip().lower().replace("_", "-") in plugin_shadowed:
-                skipped_shadowed.append(s)
-            else:
-                filtered_skills.append(s)
+    filtered_skills, skipped_shadowed = _filter_plugin_shadowed_skills(skills_list, config_dir_path, override)
 
     res = install_workspace(
         workspace_dir=target_ws,
@@ -147,7 +237,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             if sk not in res.skills_skipped:
                 res.skills_skipped.append(sk)
 
-    pruned_skills = enforce_single_source_skills(
+    enforce_single_source_skills(
         config_dir=config_dir_path,
         workspace_dir=target_ws,
         dry_run=dry_run,
@@ -166,64 +256,10 @@ def cmd_init(args: argparse.Namespace) -> int:
             dry_run=dry_run,
         )
 
-    rea_enabled = bool(getattr(args, "rea", False) or getattr(args, "experimental_rea", False))
+    rea_enabled = bool(getattr(args, "rea", False))
     if rea_enabled and res.success:
         from harness.runtime.healing import provision_workspace_rea
 
         provision_workspace_rea(target_ws, dry_run=dry_run, config_dir=config_dir_path)
 
-    if getattr(args, "json", False):
-        data = {
-            "success": res.success,
-            "workspace_dir": str(res.workspace_dir),
-            "stack": res.stack,
-            "role": effective_role,
-            "subproject": subproject,
-            "dry_run": res.dry_run,
-            "skills_installed": res.skills_installed,
-            "skills_skipped": res.skills_skipped,
-            "agents_installed": res.agents_installed,
-            "agents_skipped": res.agents_skipped,
-            "rules_updated": res.rules_updated,
-            "command_dictionary": res.command_dictionary,
-            "legacy_notice": res.legacy_notice,
-            "message": res.message,
-            "rea": rea_enabled,
-            "experimental_rea": rea_enabled,
-        }
-        print(json.dumps(data, indent=2))
-        return 0 if res.success else 1
-
-    if res.success:
-        print(theme.badge("PASS", res.message))
-        print(f"  • Stack: {res.stack}")
-        if rea_enabled:
-            label = "Would scaffold" if res.dry_run else "Enabled"
-            print(f"  • REA: {label} Reverse Engineer Anything support (.agents/ledger/)")
-        if effective_role:
-            print(f"  • Role: {effective_role}")
-        if subproject:
-            print(f"  • Subproject: {subproject}")
-        if res.skills_installed:
-            label = "Planned skills" if res.dry_run else "Installed skills"
-            print(f"  • {label}: {', '.join(res.skills_installed)}")
-        if res.skills_skipped:
-            print(f"  • Skipped skills: {', '.join(res.skills_skipped)}")
-        if res.agents_installed:
-            label = "Planned agents" if res.dry_run else "Installed agents"
-            print(f"  • {label}: {', '.join(res.agents_installed)}")
-        if res.rules_updated:
-            action = "Would update" if res.dry_run else "Updated"
-            print(f"  • Rules: {action} AGENTS.md with tagged AGYIS invariants block")
-        else:
-            print("  • Rules: AGENTS.md tagged block is up-to-date")
-        if res.command_dictionary:
-            print("  • Command Dictionary:")
-            for verb, cmd in res.command_dictionary.items():
-                print(f"    - {verb}: {cmd}")
-        if res.legacy_notice:
-            print(f"\n{theme.badge('WARN', f'Notice: {res.legacy_notice}')}")
-        return 0
-    else:
-        sys.stderr.write(theme.badge("FAIL", f"Error: {res.message}", stream=sys.stderr) + "\n")
-        return 1
+    return _emit_init_result(res, args, effective_role, subproject, rea_enabled)

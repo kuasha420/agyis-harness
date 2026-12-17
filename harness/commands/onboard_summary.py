@@ -157,6 +157,136 @@ def handle_diagnose_or_report(
     return 0
 
 
+def _print_onboard_refresh_summary(
+    *,
+    ws: Path,
+    prefix: str,
+    topology: Any,
+    effective_stack: str,
+    effective_role: Optional[str],
+    verification_res: Optional[Dict[str, Any]],
+    project_registry_res: Optional[Dict[str, Any]],
+    open_pr: bool,
+    pr_msg: Optional[str],
+) -> None:
+    """Prints compact `--refresh` no-op summary."""
+    print(theme.badge("PASS", f"{prefix}Onboarding up-to-date (no changes): {ws}"))
+    print(f"  • Branch: {topology.current_branch} (base: {topology.active_base_branch}) | Stack: {effective_stack} (role: {effective_role or 'none'})")
+    if verification_res:
+        label = f"skipped ({verification_res.get('reason')})" if verification_res.get("skipped") else f"passed ({verification_res.get('command')})"
+        print(f"  • Verification: {label}")
+    if project_registry_res:
+        print(f"  • Project Registry: {project_registry_res.get('action')} ({project_registry_res.get('project_id') or '-'})")
+    if open_pr:
+        print(f"  • Pull Request: {pr_msg}")
+
+
+def _print_onboard_env_lines(
+    *,
+    dry_run: bool,
+    topology: Any,
+    created_branch_name: Optional[str],
+    planned_branch_name: Optional[str],
+    switched_branch: bool,
+    subproject: Optional[str],
+    effective_stack: str,
+    effective_role: Optional[str],
+    rea_enabled: bool,
+    skills_list: List[str],
+    global_skill_count: int,
+    pruned_skills: List[str],
+    untracked_warning: Optional[str],
+    safety_patch_path: Optional[str],
+    purged_caches: List[str],
+    skipped_caches: List[str],
+    legacy_agent_dir_found: bool,
+    effective_prune: bool,
+) -> None:
+    """Prints branch, topology, stack, skills, and workspace hygiene summary lines."""
+    print(f"  • Current branch: {topology.current_branch} (base: {topology.active_base_branch})")
+    if created_branch_name:
+        if dry_run and planned_branch_name:
+            print(f"  • [dry-run] Would checkout onboarding branch: {planned_branch_name}")
+        elif switched_branch:
+            print(f"  • Switched to onboarding branch: {created_branch_name}")
+    print(f"  • Remote target: {topology.push_target_remote} -> {topology.pr_target_repo or 'origin'}")
+    if topology.requires_fork:
+        print(f"  • Fork required: yes (viewer permission: {topology.viewer_permission or 'read-only'})")
+    if subproject:
+        print(f"  • Subproject: {subproject}")
+    print(f"  • Stack: {effective_stack} (role: {effective_role or 'none'})")
+    if rea_enabled:
+        print(f"  • REA: {'Would scaffold' if dry_run else 'Enabled'} Reverse Engineer Anything support (.agents/ledger/)")
+    if skills_list:
+        print(f"  • Skills: {', '.join(skills_list)}")
+    elif global_skill_count > 0:
+        print(f"  • Skills: 0 workspace overrides ({global_skill_count} inherited from global plugin)")
+    else:
+        print("  • Skills: 0 workspace overrides (inherited from global plugin)")
+    if pruned_skills:
+        print(f"  • {'[dry-run] Would prune' if dry_run else 'Pruned'} {len(pruned_skills)} duplicate skill(s) shadowing global plugin: {', '.join(Path(p).name for p in pruned_skills)}")
+    if untracked_warning:
+        print(f"  • Warning: {untracked_warning}")
+    if safety_patch_path:
+        print(f"  • {'[dry-run] Would record' if dry_run else 'Recorded'} pre-onboard safety patch: .agents/artifacts/pre_onboard_safety.patch")
+    if purged_caches:
+        print(f"  • {'[dry-run] Would purge' if dry_run else 'Purged'} {len(purged_caches)} build cache directory(ies): {', '.join(Path(p).name for p in purged_caches)}")
+    if skipped_caches:
+        print(f"  • Preserved {len(skipped_caches)} git-tracked cache directory(ies): {', '.join(Path(p).name for p in skipped_caches)}")
+    if legacy_agent_dir_found:
+        print(f"  • Harmonized legacy .agent/: yes (pruned: {'yes' if effective_prune else 'no'})")
+
+
+def _print_onboard_check_lines(
+    *,
+    dry_run: bool,
+    engine_check: Dict[str, Any],
+    test_manifest_info: Optional[Dict[str, Any]],
+    project_registry_res: Optional[Dict[str, Any]],
+    db_check: Optional[Dict[str, Any]],
+    verification_res: Optional[Dict[str, Any]],
+    commit_created: bool,
+    commit_sha: Optional[str],
+    commit: bool,
+    open_pr: bool,
+    pr_msg: Optional[str],
+    polluting_files: List[str],
+) -> None:
+    """Prints engine, test manifest, registry, verification, commit, and PR summary lines."""
+    if engine_check and engine_check.get("status") in ("WARNING", "ERROR"):
+        print(f"  • Engine Check ({engine_check['status']}): {engine_check.get('details')}")
+        if engine_check.get("fix_hints"):
+            print(f"    Fix hints: {' | '.join(engine_check['fix_hints'])}")
+    if test_manifest_info:
+        print(f"  • Test Manifest: {'[dry-run] Would write' if dry_run else 'Generated'} .agyis/test_manifest.json ({test_manifest_info['framework']} / {test_manifest_info['package_manager']})")
+    if project_registry_res:
+        proj_action = project_registry_res.get("action")
+        proj_id = project_registry_res.get("project_id") or "-"
+        proj_labels = {
+            "would_create": "[dry-run] Would register project",
+            "would_update": "[dry-run] Would update project",
+            "already_registered": "already registered",
+            "created": "registered",
+            "updated": "updated",
+        }
+        label = proj_labels.get(str(proj_action), str(proj_action))
+        detail = project_registry_res.get("error") or proj_id if proj_action not in proj_labels else proj_id
+        print(f"  • Project Registry: {label} ({detail})")
+    if db_check and db_check.get("status") == "WARNING":
+        print(f"  • Warning: Database port conflict detected on port {db_check.get('port')}: {db_check.get('details')}")
+    if verification_res:
+        label = f"skipped ({verification_res.get('reason')})" if verification_res.get("skipped") else f"passed ({verification_res.get('command')})"
+        print(f"  • Verification: {label}")
+    if commit_created:
+        print(f"  • Commit: {commit_sha or 'created'} (atomic onboarding commit)")
+    elif commit and dry_run:
+        print("  • [dry-run] Would commit onboarded files atomically")
+    if open_pr:
+        print(f"  • Pull Request: {pr_msg}")
+    if polluting_files:
+        print(f"  • Warning: {len(polluting_files)} polluting files detected: {', '.join(polluting_files[:3])}")
+
+
 def print_onboard_summary(
     *,
     ws: Path,
@@ -195,82 +325,54 @@ def print_onboard_summary(
     """Print human-readable or compact `--refresh` onboarding summary to stdout."""
     prefix = "[DRY-RUN] " if dry_run else ""
     if refresh and not refresh_changed:
-        print(theme.badge("PASS", f"{prefix}Onboarding up-to-date (no changes): {ws}"))
-        print(f"  • Branch: {topology.current_branch} (base: {topology.active_base_branch}) | Stack: {effective_stack} (role: {effective_role or 'none'})")
-        if verification_res:
-            label = f"skipped ({verification_res.get('reason')})" if verification_res.get("skipped") else f"passed ({verification_res.get('command')})"
-            print(f"  • Verification: {label}")
-        if project_registry_res:
-            print(f"  • Project Registry: {project_registry_res.get('action')} ({project_registry_res.get('project_id') or '-'})")
-        if open_pr:
-            print(f"  • Pull Request: {pr_msg}")
+        _print_onboard_refresh_summary(
+            ws=ws,
+            prefix=prefix,
+            topology=topology,
+            effective_stack=effective_stack,
+            effective_role=effective_role,
+            verification_res=verification_res,
+            project_registry_res=project_registry_res,
+            open_pr=open_pr,
+            pr_msg=pr_msg,
+        )
         return
 
     print(theme.badge("PASS", f"{prefix}Workspace onboarded: {ws}"))
-    print(f"  • Current branch: {topology.current_branch} (base: {topology.active_base_branch})")
-    if created_branch_name:
-        if dry_run and planned_branch_name:
-            print(f"  • [dry-run] Would checkout onboarding branch: {planned_branch_name}")
-        elif switched_branch:
-            print(f"  • Switched to onboarding branch: {created_branch_name}")
-    print(f"  • Remote target: {topology.push_target_remote} -> {topology.pr_target_repo or 'origin'}")
-    if topology.requires_fork:
-        print(f"  • Fork required: yes (viewer permission: {topology.viewer_permission or 'read-only'})")
-    if subproject:
-        print(f"  • Subproject: {subproject}")
-    print(f"  • Stack: {effective_stack} (role: {effective_role or 'none'})")
-    if rea_enabled:
-        print(f"  • REA: {'Would scaffold' if dry_run else 'Enabled'} Reverse Engineer Anything support (.agents/ledger/)")
-    if skills_list:
-        print(f"  • Skills: {', '.join(skills_list)}")
-    elif global_skill_count > 0:
-        print(f"  • Skills: 0 workspace overrides ({global_skill_count} inherited from global plugin)")
-    else:
-        print("  • Skills: 0 workspace overrides (inherited from global plugin)")
-    if pruned_skills:
-        print(f"  • {'[dry-run] Would prune' if dry_run else 'Pruned'} {len(pruned_skills)} duplicate skill(s) shadowing global plugin: {', '.join(Path(p).name for p in pruned_skills)}")
-    if untracked_warning:
-        print(f"  • Warning: {untracked_warning}")
-    if safety_patch_path:
-        print(f"  • {'[dry-run] Would record' if dry_run else 'Recorded'} pre-onboard safety patch: .agents/artifacts/pre_onboard_safety.patch")
-    if purged_caches:
-        print(f"  • {'[dry-run] Would purge' if dry_run else 'Purged'} {len(purged_caches)} build cache directory(ies): {', '.join(Path(p).name for p in purged_caches)}")
-    if skipped_caches:
-        print(f"  • Preserved {len(skipped_caches)} git-tracked cache directory(ies): {', '.join(Path(p).name for p in skipped_caches)}")
-    if legacy_agent_dir_found:
-        print(f"  • Harmonized legacy .agent/: yes (pruned: {'yes' if effective_prune else 'no'})")
-    if engine_check and engine_check.get("status") in ("WARNING", "ERROR"):
-        print(f"  • Engine Check ({engine_check['status']}): {engine_check.get('details')}")
-        if engine_check.get("fix_hints"):
-            print(f"    Fix hints: {' | '.join(engine_check['fix_hints'])}")
-    if test_manifest_info:
-        print(f"  • Test Manifest: {'[dry-run] Would write' if dry_run else 'Generated'} .agyis/test_manifest.json ({test_manifest_info['framework']} / {test_manifest_info['package_manager']})")
-    if project_registry_res:
-        proj_action = project_registry_res.get("action")
-        proj_id = project_registry_res.get("project_id") or "-"
-        proj_labels = {
-            "would_create": "[dry-run] Would register project",
-            "would_update": "[dry-run] Would update project",
-            "already_registered": "already registered",
-            "created": "registered",
-            "updated": "updated",
-        }
-        label = proj_labels.get(str(proj_action), str(proj_action))
-        detail = project_registry_res.get("error") or proj_id if proj_action not in proj_labels else proj_id
-        print(f"  • Project Registry: {label} ({detail})")
-    if db_check and db_check.get("status") == "WARNING":
-        print(f"  • Warning: Database port conflict detected on port {db_check.get('port')}: {db_check.get('details')}")
-    if verification_res:
-        label = f"skipped ({verification_res.get('reason')})" if verification_res.get("skipped") else f"passed ({verification_res.get('command')})"
-        print(f"  • Verification: {label}")
-    if commit_created:
-        print(f"  • Commit: {commit_sha or 'created'} (atomic onboarding commit)")
-    elif commit and dry_run:
-        print("  • [dry-run] Would commit onboarded files atomically")
-    if open_pr:
-        print(f"  • Pull Request: {pr_msg}")
-    if polluting_files:
-        print(f"  • Warning: {len(polluting_files)} polluting files detected: {', '.join(polluting_files[:3])}")
+    _print_onboard_env_lines(
+        dry_run=dry_run,
+        topology=topology,
+        created_branch_name=created_branch_name,
+        planned_branch_name=planned_branch_name,
+        switched_branch=switched_branch,
+        subproject=subproject,
+        effective_stack=effective_stack,
+        effective_role=effective_role,
+        rea_enabled=rea_enabled,
+        skills_list=skills_list,
+        global_skill_count=global_skill_count,
+        pruned_skills=pruned_skills,
+        untracked_warning=untracked_warning,
+        safety_patch_path=safety_patch_path,
+        purged_caches=purged_caches,
+        skipped_caches=skipped_caches,
+        legacy_agent_dir_found=legacy_agent_dir_found,
+        effective_prune=effective_prune,
+    )
+    _print_onboard_check_lines(
+        dry_run=dry_run,
+        engine_check=engine_check,
+        test_manifest_info=test_manifest_info,
+        project_registry_res=project_registry_res,
+        db_check=db_check,
+        verification_res=verification_res,
+        commit_created=commit_created,
+        commit_sha=commit_sha,
+        commit=commit,
+        open_pr=open_pr,
+        pr_msg=pr_msg,
+        polluting_files=polluting_files,
+    )
 
 
 def emit_onboard_result(
@@ -324,7 +426,7 @@ def emit_onboard_result(
             "success": True, "workspace": str(ws), "target_workspace": str(subproject_path),
             "subproject": subproject, "dry_run": dry_run, "refresh": refresh,
             "unchanged": not refresh_changed, "stack": effective_stack,
-            "role": effective_role, "rea": rea_enabled, "experimental_rea": rea_enabled,
+            "role": effective_role, "rea": rea_enabled,
             "topology": topology.to_dict(), "harmonize": harm_res.to_dict(),
             "skills_provisioned": skills_list, "skills_deduplicated": pruned_skills,
             "global_skills_count": global_skill_count,

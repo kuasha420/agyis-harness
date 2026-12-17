@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "agyis": {
+      "command": "python3",
+      "args": ["-m", "harness.cli", "gui", "--mcp"],
+      "env": {
+        "PYTHONPATH": "${PLUGIN_ROOT}"
+      }
+    }
+  }
+}

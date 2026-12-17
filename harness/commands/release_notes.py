@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Release notes generation CLI command handler (Milestone M1).
+Release notes generation CLI command handler (`agyis release notes`).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 from typing import Any, Dict
 
-from harness.delivery.release_notes import (
+from harness.release.release_notes import (
     collect_release_notes,
     sync_github_release,
 )

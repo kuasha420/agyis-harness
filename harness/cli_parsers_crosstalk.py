@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from harness.delivery.crosstalk import MAX_CROSSTALK_HOPS
+from harness.crosstalk.crosstalk import MAX_CROSSTALK_HOPS
 
 
 def _add_common_query_flags(subparser: argparse.ArgumentParser) -> None:
@@ -86,6 +86,14 @@ def _add_handoff_subparser(xt_subparsers: argparse._SubParsersAction) -> None:
         type=int,
         default=MAX_CROSSTALK_HOPS,
         help=f"Maximum hop budget (default: {MAX_CROSSTALK_HOPS}, hard ceiling: 3)",
+    )
+    p_handoff.add_argument(
+        "--reset-custody",
+        "--reset-hop",
+        action="store_true",
+        dest="reset_custody",
+        default=False,
+        help="Start an operator-authorized fresh custody wave (resets hop counter to 1 and active cross-project cycle check while preserving audit lineage)",
     )
     p_handoff.add_argument(
         "--source-visibility",
