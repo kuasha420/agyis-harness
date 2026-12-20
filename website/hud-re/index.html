@@ -220,7 +220,7 @@
               </div>
             </div>
 
-            <p class="mono-status section-block-gap">Simulated layout. Live sessions stream directly from <code>agyis gui</code>.</p>
+            <p class="mono-status section-block-gap">Simulated layout. Live sessions load directly from <code>agyis gui</code>.</p>
           </div>
         </div>
       </div>
@@ -230,11 +230,11 @@
       <div class="container">
         <div class="split-grid reveal-up">
           <div class="stack-md">
-            <h2 id="mcp-hud-heading">Stable HUD today, sidebar MCP on opt-in</h2>
+            <h2 id="mcp-hud-heading">Regent Cockpit and Watchtower v2 ship default-on</h2>
             <ul class="hairline-list">
               <li>
                 <span class="hairline-title"><code>agyis gui</code></span>
-                <span class="hairline-desc">Stable GA, always on. Local zero-PII trajectory playback.</span>
+                <span class="hairline-desc">Stable GA, always on. Local zero-PII trajectory playback and Watchtower v2 (:40624).</span>
               </li>
               <li>
                 <span class="hairline-title"><code>interactive_cockpit_mcp</code></span>
@@ -245,12 +245,12 @@
 
           <div class="terminal-block">
             <div class="terminal-bar">
-              <span class="terminal-title">Launch or opt in</span>
+              <span class="terminal-title">Launch or manage</span>
               <button
                 type="button"
                 class="copy-btn copy-btn-morph"
-                data-copy="agyis gui&#10;agyis flags enable interactive_cockpit_mcp"
-                aria-label="Copy HUD launch and preview commands"
+                data-copy="agyis gui&#10;agyis gui --mcp&#10;agyis flags list"
+                aria-label="Copy HUD launch and flag commands"
               >
                 <span class="copy-icon-wrap" aria-hidden="true">
                   <svg class="icon-copy" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
@@ -260,7 +260,8 @@
               </button>
             </div>
             <pre class="terminal-code"><code>agyis gui
-agyis flags enable interactive_cockpit_mcp</code></pre>
+agyis gui --mcp
+# opt out anytime: agyis flags disable interactive_cockpit_mcp</code></pre>
           </div>
         </div>
       </div>
@@ -440,7 +441,7 @@ agyis flags enable interactive_cockpit_mcp</code></pre>
                 <span class="aff-gauge-sub" id="aff-status">PASS</span>
               </div>
             </div>
-            <p class="mono-status" id="aff-summary"><span id="aff-files" data-metric="aff_files">265</span> files &middot; <span id="aff-assets">20</span> assets &middot; <span id="aff-defects">0</span> defects &middot; &lt;0.25s</p>
+            <p class="mono-status" id="aff-summary"><span id="aff-files" data-metric="aff_files">304</span> files &middot; <span id="aff-assets">17</span> assets &middot; <span id="aff-defects">0</span> defects &middot; &lt;0.25s</p>
 
             <div class="drawer-stack" role="group" aria-label="Architectural fitness guarantees">
               <details class="drawer-details">

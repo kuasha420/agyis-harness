@@ -13,10 +13,10 @@
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-**Agyis Harness** is the deterministic runtime guardrail suite and **Cockpit Director** for **Google Antigravity™** — built for both seasoned programmers and fast-moving vibecoders who want autonomous coding agents to move at full speed without trashing repos, greenwashing tests, or spiraling into context cliffs. Instead of burning prompt tokens begging models to behave, Agyis enforces verification fences, lossless MCP pruning, loop breakers, output compaction, and clean multi-agent handoffs in zero-dependency Python.
+**Agyis Harness** is a deterministic runtime guardrail suite and **Cockpit Director** for **Google Antigravity™**, built for both seasoned engineers and fast-moving builders who want coding agents to move quickly without trashing repos, greenwashing tests, or hitting context cliffs. Instead of burning prompt tokens begging models to behave, Agyis enforces verification fences, lossless MCP pruning, loop breakers, output compaction, and clean multi-agent handoffs in zero-dependency Python.
 
 > **Supported Stack**: Antigravity Desktop `v2.42.0` (`v2.34+` compat; certified multi-hour swarm baseline incl. `2.41.2` mid-session `"Authentication expired"` fix & `2.41.0–2.41.1` DB/restart fixes) · `agy v1.6.1` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M` scaled runway)  
-> 🌐 **[Website](https://kuasha420.github.io/agyis-harness/)** · 🔴 **[v2.1 Regent Showcase](https://kuasha420.github.io/agyis-harness/regent/)** · 📖 **[Documentation Hub](docs/README.md)** · 🎨 **[Brand Kit](https://kuasha420.github.io/agyis-harness/brand/)**
+> **[Website](https://kuasha420.github.io/agyis-harness/)** · **[v2.1 Regent Showcase](https://kuasha420.github.io/agyis-harness/regent/)** · **[Documentation Hub](docs/README.md)** · **[Brand Kit](https://kuasha420.github.io/agyis-harness/brand/)**
 
 ---
 
@@ -48,9 +48,9 @@ agyis gui                # Open the localhost Trajectory Debug View
 
 ---
 
-## Cockpit Director — Air Traffic Control for Agent Fleets
+## Cockpit Director: Keep the Main Window Clean
 
-Long coding sessions fail when one chat window tries to plan, edit 20 files, debug stack traces, and self-certify its own tests. **Agyis Cockpit** keeps your primary conversation clean as an Air Traffic Control Tower so you steer product, architecture, and taste while specialist delegates execute in fresh contexts:
+Long coding sessions fail when one chat window tries to plan, edit 20 files, debug stack traces, and certify its own tests. **Agyis Cockpit** keeps your primary conversation as a lightweight coordinator so you steer product, architecture, and taste while specialist delegates work in fresh contexts:
 
 ```text
 You (Pilot) <──> Cockpit Coordinator (Zero-Code-Thrash, Root Window)
@@ -63,11 +63,11 @@ You (Pilot) <──> Cockpit Coordinator (Zero-Code-Thrash, Root Window)
                       └──> Archival     [root]      ──> <50-line ledger + clean handoff
 ```
 
-- **Zero-Code-Thrash Coordinator**: The root conversation decomposes milestones, reviews options, and tracks ledgers — never drowning in raw diffs or 500-line error dumps.
-- **12 Canonical Workflow Routes (`A–L`)**: Classify work with `agyis cockpit route <alias>` — from forensic root-cause analysis and single-phase builds to cross-module overhauls, adversarial fuzzing, and dual-auditor sign-off.
+- **Zero-Code-Thrash Coordinator**: The root conversation decomposes milestones, reviews options, and tracks ledgers without drowning in raw diffs or 500-line error dumps.
+- **12 Canonical Workflow Routes (`A–L`)**: Classify work with `agyis cockpit route <alias>`, from forensic root-cause analysis and single-phase builds to cross-module overhauls, adversarial fuzzing, and dual-auditor sign-off.
 - **6-Stage Verification Ladder (`Author != Verifier`)**: `Planner -> Builder -> Reviewer -> Custodian -> Auditor -> Archival` guarantees no agent ever certifies its own diff.
-- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Progressive-disclosure manuals in `specialist-roles` (`agyis agents prompt <role>`) run on built-in `self` / `research` subagents — zero `.agents/agents/*.md` sync drift and full `v2.34+`–`v2.41+` tool compatibility.
-- **Unbroken Marathon Continuity**: Run zero-pause pre-compaction checkpoints (`agyis checkpoint prep --note "..."`), suspend/resume overnight fleets with `/pause` & `/resume`, and launch fresh cross-thread waves via `agyis crosstalk handoff --reset-custody`.
+- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Progressive-disclosure manuals in `specialist-roles` (`agyis agents prompt <role>`) run on built-in `self` / `research` subagents with zero `.agents/agents/*.md` sync drift and full `v2.34+` to `v2.42+` tool compatibility.
+- **Marathon Continuity**: Run zero-pause pre-compaction checkpoints (`agyis checkpoint prep --note "..."`), suspend and resume overnight fleets with `/pause` and `/resume`, and launch fresh cross-thread waves via `agyis crosstalk handoff --reset-custody`.
 - **Live Context Visibility (`agyis gui`)**: Graduated **Crimson Regent Cockpit** stdio MCP App (`agyis gui --mcp`, `ui://agyis/hud.html` & inline cards, GA default-ON via `interactive_cockpit_mcp`) plus read-only standalone **Watchtower v2** (`http://127.0.0.1:40624`, GA default-ON via `watchtower_v2`). Legacy Electron CDP injection was removed in `v2.1.0`.
 
 > Deep dive: **[Cockpit Flight Director Living Contract](docs/official-specs/cockpit-director.md)** · **[Built-In Role Playbooks](docs/official-specs/custom-agents.md)**
@@ -112,12 +112,12 @@ Whether you are hardening a zero-dependency library or rescuing a fast-moving vi
 | 4 | `agyis audit {aff,certify,sync-check}` | Enforce `100/100` architectural fitness (`--strict-no-baseline --tests`), Gate 2 verdicts & SSOT parity. |
 | 5 | `agyis cockpit {status,route,verify}` | Flight deck dashboard, `12`-route dispatch briefings (`A–L`), and coordinator invariant checks. |
 | 6 | `agyis checkpoint prep --note "..."` · `agyis crosstalk handoff --reset-custody` | Write zero-pause pre-compaction wake-up envelopes (`.wakeup_<cid>.json`) or launch fresh sanitized handoff waves. |
-| 7 | `agyis gui` · `agyis gui --mcp` | Launch always-on localhost **Trajectory Debug View** (`--install-launcher`, `--service install`) or `v2.40.0+` MCP App sidebar (`interactive_cockpit_mcp`). |
+| 7 | `agyis gui` · `agyis gui --mcp` | Launch the localhost Trajectory Playback & Watchtower v2 server (:40624) or stdio MCP App (`interactive_cockpit_mcp`, default-ON). |
 | 8 | `agyis flags [list\|enable\|disable\|reset]` | Inspect and toggle channel-gated runtime feature flags (`stable` / `rc` / `dev`, global or workspace scope). |
 | 9 | `agyis upgrade [--check\|--rollback\|--auto\|--service install]` | Verified `SHA256SUMS.txt` self-upgrade, instant prior-version `--rollback`, or opt-in daily timer. |
 | 10 | `agyis re <subcmd>` | Cleanroom reverse-engineering suite (`16` subcommands incl. `scan`, `pre-analyze`, `daemon`, `decompile`, `prime`). |
 
-👉 Explore the **[Documentation Hub](docs/README.md)** or the complete **[32-Command CLI Palette](docs/official-specs/cli-palette.md)**.
+Explore the **[Documentation Hub](docs/README.md)** or the complete **[32-Command CLI Palette](docs/official-specs/cli-palette.md)**.
 
 ---
 
@@ -134,7 +134,7 @@ Whether you are hardening a zero-dependency library or rescuing a fast-moving vi
 Global skills and rules stay in one place so your repositories never pay duplicate token overhead (`~4,500` tokens/turn saved via single-source symlinks and `agyis skills --prune-duplicates`). All runtime hook state lives cleanly outside your repo (`/tmp/agyis_harness_state_{uid}`, overridable via `AGYIS_HARNESS_STATE_DIR` or `PLUGIN_DATA`).
 
 ### Privacy, Security & Zero-Dependency Guarantees
-- **Zero External Dependencies**: Core `harness/` runs strictly on Python `>=3.12` (`3.14` recommended) standard library (`dependencies = []`) — fast, offline, and auditable.
+- **Zero External Dependencies**: Core `harness/` runs strictly on Python `>=3.12` (`3.14` recommended) standard library (`dependencies = []`): fast, offline, and auditable.
 - **Zero Silent Telemetry**: Local audits (`agyis audit extract`, `agyis audit fleet-tokens`) stay 100% on your workstation; remote hub sync (`agyis sync`) requires explicit opt-in, GitHub authentication, and client-side secret/path redaction.
 - **Verified Releases & Safe Rollbacks**: `agyis upgrade` enforces `SHA256SUMS.txt` verification on GitHub releases and supports instant `--rollback` to prior known-good versions.
 

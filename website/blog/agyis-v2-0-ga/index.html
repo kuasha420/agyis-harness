@@ -76,7 +76,7 @@
         <div class="container">
           <div class="article-cover-stage article-cover-stage--dual">
             <div class="article-cover-bg" aria-hidden="true">
-              <img class="polarity-dark" src="../../assets/art/hero-v2-orbital.webp" alt="Orbital Aegis architectural horizon representing Agyis Harness v2.0" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-dark" src="../../assets/art/hero-v2-orbital.webp" alt="Crimson Regent architectural horizon representing Agyis Harness v2.0" width="1344" height="756" fetchpriority="high">
               <img class="polarity-light" src="../../assets/art/hero-v2-orbital-light.webp" alt="Porcelain daylight horizon representing Agyis Harness v2.0" width="1344" height="756" fetchpriority="high">
             </div>
             <div class="article-cover-scrim" aria-hidden="true"></div>
@@ -100,7 +100,7 @@
                   <span class="metric-label">cache hit</span>
                 </div>
                 <div class="metric-cell">
-                  <span class="metric-figure">3,125</span>
+                  <span class="metric-figure">3,222</span>
                   <span class="metric-label">hermetic tests</span>
                 </div>
                 <div class="metric-cell">
@@ -139,7 +139,7 @@
             <h2 id="four-pillars-heading">Four pillars that held under load</h2>
             <ul>
               <li><strong>Deterministic guardrails:</strong> PreToolUse, PostToolUse, and Stop hooks block shell hazards, infinite retry loops, and fake greenwash tests before commit, while 2KB output compaction cuts 62.31% of terminal noise without losing a single traceback.</li>
-              <li><strong>Independent verification:</strong> Nine canonical role playbooks enforce strict separation between author and verifier. Staged mutation gates catch surviving bugs after unit tests pass, backed by 3,222 hermetic tests across 204 modules and a 100.0/100 AFF score.</li>
+              <li><strong>Independent verification:</strong> Nine canonical role playbooks enforce strict separation between author and verifier. Staged mutation gates catch surviving bugs after unit tests pass, backed by 3,222 hermetic tests across 208 modules and a 100.0/100 AFF score.</li>
               <li><strong>Human-in-command steering:</strong> Overnight <code>/pause</code> checkpoints save in ~45 ms with zero killed workers, and <code>/crosstalk</code> passes clean sanitized context across sessions before saturation sets in.</li>
               <li><strong>Zero external dependencies:</strong> The core CLI and hook runtime run cleanly on pure standard-library Python 3.12+ with zero third-party telemetry lock-in.</li>
             </ul>
@@ -147,7 +147,7 @@
 
           <section id="live-optics" aria-labelledby="live-optics-heading">
             <h2 id="live-optics-heading">Real Trajectory Debug View optics</h2>
-            <p>You cannot steer context you cannot inspect. The built-in <a href="../../hud-re/#trajectory-hud">Trajectory Debug View</a> (<code>agyis gui</code>) streams live 0k/128k/256k token allocation bars, prompt-cache hit ratios, and per-step invocation payloads so operators spot bloat immediately.</p>
+            <p>You cannot steer context you cannot inspect. The built-in <a href="../../hud-re/#trajectory-hud">Trajectory Debug View</a> (<code>agyis gui</code>) serves live-refreshing 0k/128k/256k token allocation bars from local transcripts and SQLite so operators spot bloat immediately.</p>
             <figure class="article-hero-media">
               <img src="../../assets/art/hud-real-overview.webp" alt="Sanitized Trajectory Debug View HUD capture showing 0k to 256k proportional context bars and live step inspector" width="1920" height="1086">
               <figcaption>Live Trajectory Debug View rendered from <code>harness/gui/trajectory_hud.py</code>.</figcaption>
@@ -158,6 +158,11 @@
             <h2 id="case-studies-heading">Read the three empirical case studies</h2>
             <p>Explore the full telemetry in the <a href="../../telemetry/">Proof observatory</a>, meet the nine roles in <a href="../../cognitive/">Pilot's Seat</a>, or return <a href="../../">home</a> to install in 30 seconds.</p>
             <div class="article-crosslinks">
+              <a href="../regent-v2-1-field-note/" class="article-crosslink-card">
+                <span class="blog-tag">Release</span>
+                <strong>v2.1.0 Regent Field Note</strong>
+                <span>Lossless MCP pruning, RE overlay hydration, and Crimson Regent Cockpit.</span>
+              </a>
               <a href="../self-rehab-v1-to-v2/" class="article-crosslink-card">
                 <span class="blog-tag">Rehabilitation</span>
                 <strong>Self-Rehab: v1 to v2 in 7.5 Days</strong>

@@ -8784,7 +8784,18 @@
 
   /* Wave 7 Crimson Regent Showcase (/regent/): Shared Dual-Polarity Lab Contract */
   .regent-hero {
-    padding-block: clamp(1.5rem, 3vw, 2.75rem);
+    background-color: var(--bg);
+    color: var(--ink);
+    padding-block-start: clamp(6.25rem, 9vw, 8rem);
+    padding-block-end: clamp(1.5rem, 3vw, 2.75rem);
+  }
+
+  .regent-hero h1 {
+    color: var(--ink);
+  }
+
+  .regent-hero p {
+    color: var(--ink-muted);
   }
 
   .regent-hero-inner {
@@ -8827,10 +8838,14 @@
     aspect-ratio: 16 / 9;
   }
 
-  .regent-hero-art picture {
+  .regent-hero-art > picture,
+  .regent-hero-art > img {
+    position: absolute;
+    inset: 0;
     display: block;
     inline-size: 100%;
     block-size: 100%;
+    margin: 0;
   }
 
   .regent-hero-art img {
@@ -8853,7 +8868,8 @@
     padding: 1.05rem 1.15rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border);
-    background: linear-gradient(180deg, var(--sheen-top), var(--sheen-bot));
+    background-color: var(--surface-card);
+    color: var(--ink);
     box-shadow: var(--shadow-card);
     min-inline-size: 0;
   }
@@ -9156,12 +9172,15 @@
   .regent-proof-node {
     display: grid;
     gap: 0.3rem;
+    min-inline-size: 0;
     text-align: start;
     padding: 0.85rem 0.9rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     background: var(--surface-elevated);
     color: var(--ink);
+    font-size: 0.76rem;
+    overflow-wrap: anywhere;
     cursor: pointer;
     transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), transform 140ms var(--ease-out);
   }
@@ -9281,6 +9300,55 @@
   .regent-routing-table tr.is-avoid td:first-child {
     color: var(--semantic-fail);
     font-weight: 700;
+  }
+
+  /* Restore multi-column table layout on desktop (>720px), overriding narrow container-query stacking */
+  @media (min-width: 721px) {
+    .regent-tool-table.data-table,
+    .regent-routing-table.data-table {
+      display: table;
+      inline-size: 100%;
+      border-collapse: collapse;
+    }
+
+    .regent-tool-table.data-table thead,
+    .regent-routing-table.data-table thead {
+      display: table-header-group;
+    }
+
+    .regent-tool-table.data-table tbody,
+    .regent-routing-table.data-table tbody {
+      display: table-row-group;
+    }
+
+    .regent-tool-table.data-table tr,
+    .regent-routing-table.data-table tr {
+      display: table-row;
+    }
+
+    .regent-tool-table.data-table th,
+    .regent-tool-table.data-table td,
+    .regent-routing-table.data-table th,
+    .regent-routing-table.data-table td {
+      display: table-cell;
+      text-align: start;
+      vertical-align: middle;
+      padding: 0.55rem 0.7rem;
+      border-block-end: 1px solid var(--border);
+    }
+
+    .regent-tool-table.data-table td::before,
+    .regent-routing-table.data-table td::before {
+      content: none;
+    }
+
+    .regent-tool-table.data-table td.tabular-num,
+    .regent-tool-table.data-table th:nth-child(n+2),
+    .regent-tool-table.data-table td:nth-child(n+2),
+    .regent-routing-table.data-table td.tabular-num {
+      text-align: end;
+      white-space: nowrap;
+    }
   }
 
   @media (max-width: 960px) {
@@ -9599,7 +9667,12 @@
     inline-size: 100%;
     block-size: 100%;
     pointer-events: none;
-    z-index: 45;
+    z-index: 0;
+  }
+
+  main {
+    position: relative;
+    z-index: 1;
   }
 
   .hero-content {
