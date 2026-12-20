@@ -58,6 +58,7 @@ class TestFrozenWheelPackaging(unittest.TestCase):
     def test_hatchling_sdist_and_wheel_completeness_and_importlib_resources(self) -> None:
         """Hatchling SdistBuilder -> WheelBuilder includes all tracked harness/ files, plugin.json, assets/logo.svg, zero .agents/."""
         build_and_verify_script = r"""
+import gzip
 import importlib.resources as ir
 import subprocess
 import sys
@@ -67,6 +68,15 @@ import zipfile
 from pathlib import Path
 from hatchling.builders.sdist import SdistBuilder
 from hatchling.builders.wheel import WheelBuilder
+
+# Speed up hermetic sdist gzip compression without altering tar contents or gzip validity.
+_orig_gzip_file = gzip.GzipFile
+class _FastGzipFile(_orig_gzip_file):
+    def __init__(self, filename=None, mode=None, compresslevel=9, *args, **kwargs):
+        if mode and ("w" in mode or "a" in mode or "x" in mode):
+            compresslevel = 1
+        super().__init__(filename, mode, compresslevel, *args, **kwargs)
+gzip.GzipFile = _FastGzipFile
 
 repo = Path(sys.argv[1])
 tracked = {

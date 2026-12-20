@@ -29,8 +29,7 @@ class TestHookRunner(unittest.TestCase):
         self.maxDiff = None
         self.temp_dir = tempfile.TemporaryDirectory()
         self.old_psl_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
-        self.old_agyis_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
-        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
+        self.old_agyis_dir = self.old_psl_dir
         os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
 
     def tearDown(self):

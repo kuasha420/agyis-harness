@@ -58,8 +58,7 @@ def _varint(val: int) -> bytes:
     return bytes(out)
 
 
-def _pb_varint(fn: int, val: int) -> bytes:
-    return _varint((fn << 3) | 0) + _varint(val)
+from tests.helpers.protobuf import pb_varint as _pb_varint
 
 
 def _pb_bytes(fn: int, payload: bytes) -> bytes:

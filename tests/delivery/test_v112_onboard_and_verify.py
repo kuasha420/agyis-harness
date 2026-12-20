@@ -293,7 +293,7 @@ class TestV112OnboardAndVerify(unittest.TestCase):
         self._init_git_repo(repo, branch="main")
 
         # 1. Dry-run preview via CLI parser (--ensure-project) must not create project file
-        with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(self.cfg_dir), "AGYIS_CONFIG_DIR": str(self.cfg_dir)}), \
+        with patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(self.cfg_dir)}), \
              patch("sys.stdout", new_callable=io.StringIO) as out_dry:
             code_dry = cli_main(
                 ["onboard", str(repo), "--ensure-project", "--dry-run", "--json"],

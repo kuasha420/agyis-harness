@@ -36,19 +36,7 @@ from pipeline.harvest_conversations import harvest_conversation_db
 from server.storage import Storage
 
 
-def _pb_varint(field_num: int, val: int) -> bytes:
-    tag = (field_num << 3) | 0
-    out = bytearray()
-    for num in (tag, val):
-        while True:
-            b = num & 0x7F
-            num >>= 7
-            if num:
-                out.append(b | 0x80)
-            else:
-                out.append(b)
-                break
-    return bytes(out)
+from tests.helpers.protobuf import pb_varint as _pb_varint
 
 
 def _pb_bytes(field_num: int, payload: bytes) -> bytes:

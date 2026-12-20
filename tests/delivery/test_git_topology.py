@@ -38,10 +38,8 @@ class TestGitTopologyProbe(unittest.TestCase):
 
     def _init_git_repo(self, repo_path: Path, branch: str = "main") -> None:
         """Helper to create a local hermetic git repository without network."""
-        repo_path.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init", "-b", branch], cwd=repo_path, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run(["git", "config", "user.name", "TestUser"], cwd=repo_path, check=True)
-        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo_path, check=True)
+        from tests.helpers.git import init_git_repo
+        init_git_repo(repo_path, branch=branch, user_name="TestUser", user_email="test@example.com")
         dummy = repo_path / "README.md"
         dummy.write_text("# Test Repo\n", encoding="utf-8")
         subprocess.run(["git", "add", "README.md"], cwd=repo_path, check=True)

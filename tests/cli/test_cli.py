@@ -36,7 +36,6 @@ class TestPslCli(unittest.TestCase):
         self.orig_brain_dir = os.environ.get("ANTIGRAVITY_BRAIN_DIR")
         self.orig_gemini_brain_dir = os.environ.get("GEMINI_BRAIN_DIR")
         os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
-        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
         default_brain = Path(self.temp_dir.name) / "default_brain"
         default_brain.mkdir(parents=True, exist_ok=True)
         os.environ["ANTIGRAVITY_BRAIN_DIR"] = str(default_brain)
@@ -629,7 +628,6 @@ class TestPslCli(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "AGYIS_CONFIG_DIR": str(cfg_dir),
                 "AGYIS_CONFIG_DIR": str(cfg_dir),
                 "ANTIGRAVITY_APP_DATA_DIR": str(app_dir),
                 "ANTIGRAVITY_LS_ADDRESS": "",

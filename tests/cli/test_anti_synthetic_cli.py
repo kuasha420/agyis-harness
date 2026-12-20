@@ -19,16 +19,18 @@ from harness.cli import build_parser
 from harness.commands.doctor import cmd_doctor
 from harness.commands.test import cmd_test
 from harness.hooks import completion_fence_hook
+from tests.helpers.env import isolated_state_dir
 
 
 class TestAntiSyntheticCLI(unittest.TestCase):
     def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp_dir.name)
-        self.state_dir = self.root / ".agyis" / "state"
-        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self._state_ctx = isolated_state_dir(prefix="agyis-anti-synth-")
+        self.state_dir = self._state_ctx.__enter__()
 
     def tearDown(self):
+        self._state_ctx.__exit__(None, None, None)
         self.tmp_dir.cleanup()
 
     def _write_file(self, filename: str, content: str) -> Path:

@@ -101,19 +101,19 @@ class TestDockerAttribution(unittest.TestCase):
             "Image": "postgres:16-alpine",
             "Status": "Up 2 hours",
             "Ports": "0.0.0.0:5432->5432/tcp",
-            "Labels": "com.docker.compose.project=jasper-hosted,com.docker.compose.project.working_dir=/home/kuasha/Dev/jasper-hosted,com.docker.compose.service=postgres",
+            "Labels": "com.docker.compose.project=jasper-hosted,com.docker.compose.project.working_dir=/home/dev/Dev/jasper-hosted,com.docker.compose.service=postgres",
         })
         mock_run.return_value = MagicMock(returncode=0, stdout=docker_json)
 
         owner = detect_port_collision.probe_docker_port_owner(
             5432,
-            workspace_root="/home/kuasha/Dev/my-service",
+            workspace_root="/home/dev/Dev/my-service",
         )
         self.assertIsNotNone(owner)
         self.assertEqual(owner["id"], "abc123456789")
         self.assertEqual(owner["name"], "foreign_postgres_1")
         self.assertEqual(owner["project"], "jasper-hosted")
-        self.assertEqual(owner["working_dir"], "/home/kuasha/Dev/jasper-hosted")
+        self.assertEqual(owner["working_dir"], "/home/dev/Dev/jasper-hosted")
         self.assertFalse(owner["is_self"])
 
     @patch("subprocess.run")
@@ -125,13 +125,13 @@ class TestDockerAttribution(unittest.TestCase):
             "Image": "postgres:16-alpine",
             "Status": "Up 10 minutes",
             "Ports": "0.0.0.0:5432->5432/tcp",
-            "Labels": "com.docker.compose.project=my-service,com.docker.compose.project.working_dir=/home/kuasha/Dev/my-service,com.docker.compose.service=db",
+            "Labels": "com.docker.compose.project=my-service,com.docker.compose.project.working_dir=/home/dev/Dev/my-service,com.docker.compose.service=db",
         })
         mock_run.return_value = MagicMock(returncode=0, stdout=docker_json)
 
         owner = detect_port_collision.probe_docker_port_owner(
             5432,
-            workspace_root="/home/kuasha/Dev/my-service",
+            workspace_root="/home/dev/Dev/my-service",
         )
         self.assertIsNotNone(owner)
         self.assertTrue(owner["is_self"])
@@ -151,7 +151,7 @@ class TestDockerAttribution(unittest.TestCase):
 
         owner = detect_port_collision.probe_docker_port_owner(
             5432,
-            workspace_root="/home/kuasha/Dev/billing-api",
+            workspace_root="/home/dev/Dev/billing-api",
         )
         self.assertIsNotNone(owner)
         self.assertTrue(owner["is_self"])

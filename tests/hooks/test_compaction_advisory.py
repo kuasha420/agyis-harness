@@ -211,7 +211,7 @@ class TestRoleClassification(unittest.TestCase):
         """Classifies roles from worktree paths or workspace names."""
         # Deep execution worktree pattern
         payload_exec = {
-            "workspace": "/home/kuasha/.gemini/antigravity/worktrees/6deb7452/subagent-subagent-1-executioner-harness-builder-8f776b9f"
+            "workspace": "/home/dev/.gemini/antigravity/worktrees/6deb7452/subagent-subagent-1-executioner-harness-builder-8f776b9f"
         }
         self.assertEqual(classify_agent_role(payload_exec), ROLE_DEEP_EXECUTION)
 
@@ -223,13 +223,13 @@ class TestRoleClassification(unittest.TestCase):
 
         # Swarm orchestrator path pattern
         payload_orch = {
-            "cwd": "/home/kuasha/Dev/mesh-orchestrator"
+            "cwd": "/home/dev/Dev/mesh-orchestrator"
         }
         self.assertEqual(classify_agent_role(payload_orch), ROLE_SWARM_ORCHESTRATOR)
 
         # activeWorkspaces list
         payload_active_ws = {
-            "activeWorkspaces": ["/home/kuasha/worktrees/subagent-subagent-1-executioner-harness-builder-8f776b9f"]
+            "activeWorkspaces": ["/home/dev/worktrees/subagent-subagent-1-executioner-harness-builder-8f776b9f"]
         }
         self.assertEqual(classify_agent_role(payload_active_ws), ROLE_DEEP_EXECUTION)
 
@@ -252,12 +252,12 @@ class TestRoleClassification(unittest.TestCase):
     def test_classify_from_workspace_paths_official_schema(self):
         """AC3: Classifies roles using official Antigravity camelCase 'workspacePaths' key."""
         payload_str_list = {
-            "workspacePaths": ["/home/kuasha/worktrees/subagent-subagent-1-executioner-builder-8f776b9f"]
+            "workspacePaths": ["/home/dev/worktrees/subagent-subagent-1-executioner-builder-8f776b9f"]
         }
         self.assertEqual(classify_agent_role(payload_str_list), ROLE_DEEP_EXECUTION)
 
         payload_dict_list = {
-            "workspacePaths": [{"path": "/home/kuasha/worktrees/subagent-subagent-2-hammer-auditor-123"}]
+            "workspacePaths": [{"path": "/home/dev/worktrees/subagent-subagent-2-hammer-auditor-123"}]
         }
         self.assertEqual(classify_agent_role(payload_dict_list), ROLE_FORENSIC_AUDITOR)
 
@@ -1129,7 +1129,7 @@ class TestClassifierEdgeCases(unittest.TestCase):
     def test_pillar_2_takes_precedence_over_generic_cwd(self):
         """At Step 100 or 200k tokens, Pillar 2 behavioral verification takes precedence over generic cwd name."""
         payload = {
-            "cwd": "/home/kuasha/Dev/mesh-orchestrator",
+            "cwd": "/home/dev/Dev/mesh-orchestrator",
             "tokens": 205_000,
             "tool_calls": ["edit_file", "write_file", "view_file"],
         }
@@ -1139,8 +1139,8 @@ class TestClassifierEdgeCases(unittest.TestCase):
         """Multi-worktree session with stale subagent worktree does not override subagent tool confirmation."""
         payload = {
             "workspacePaths": [
-                "/home/kuasha/Dev/psl-agy-harness",
-                "/home/kuasha/.gemini/antigravity/worktrees/6deb7452/subagent-subagent-1-executioner-8f776b9f",
+                "/home/dev/Dev/psl-agy-harness",
+                "/home/dev/.gemini/antigravity/worktrees/6deb7452/subagent-subagent-1-executioner-8f776b9f",
             ],
             "tokens": 210_000,
             "tool_calls": ["invoke_subagent", "send_message", "view_file"],

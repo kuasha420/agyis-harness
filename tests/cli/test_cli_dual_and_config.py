@@ -121,7 +121,6 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
         self.orig_brain_dir = os.environ.get("ANTIGRAVITY_BRAIN_DIR")
         self.orig_gemini_brain_dir = os.environ.get("GEMINI_BRAIN_DIR")
         os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
-        os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
         default_brain = Path(self.temp_dir.name) / "default_brain"
         default_brain.mkdir(parents=True, exist_ok=True)
         os.environ["ANTIGRAVITY_BRAIN_DIR"] = str(default_brain)

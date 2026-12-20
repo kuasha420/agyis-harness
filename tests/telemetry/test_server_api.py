@@ -497,7 +497,7 @@ class TestServerApi(unittest.TestCase):
 
     def test_cors_fail_closed_and_allowlist(self):
         """CORS middleware is omitted by default and restricted to explicit allowlist when set."""
-        with patch.dict(os.environ, {"AGYIS_CORS_ORIGINS": "", "AGYIS_CORS_ORIGINS": ""}, clear=False):
+        with patch.dict(os.environ, {"AGYIS_CORS_ORIGINS": ""}, clear=False):
             app_closed = create_app("sqlite:///:memory:")
             try:
                 client_closed = TestClient(app_closed)
@@ -626,7 +626,7 @@ class TestServerHardeningUnit(unittest.TestCase):
             db_file = Path(tmp) / "hub.db"
             with patch.dict(
                 os.environ,
-                {"DATABASE_URL": "", "AGYIS_HUB_DB_PATH": str(db_file), "AGYIS_CORS_ORIGINS": "", "AGYIS_CORS_ORIGINS": ""},
+                {"DATABASE_URL": "", "AGYIS_HUB_DB_PATH": str(db_file), "AGYIS_CORS_ORIGINS": ""},
                 clear=False,
             ), patch.dict(sys.modules, fake_mods):
                 sys.modules.pop("server.app", None)

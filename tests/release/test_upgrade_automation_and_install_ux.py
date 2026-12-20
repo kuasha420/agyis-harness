@@ -39,21 +39,7 @@ from harness.runtime.doctor import DEFAULT_MATRIX, run_doctor
 from harness.runtime.doctor_report import _render_services_and_toolchains, print_cli_report
 
 
-class _FakeHttpResponse:
-    """Minimal HTTP response context manager for mocked urllib.request.urlopen."""
-
-    def __init__(self, body: bytes, status: int = 200) -> None:
-        self._body = body
-        self.status = status
-
-    def __enter__(self) -> "_FakeHttpResponse":
-        return self
-
-    def __exit__(self, *args: object) -> bool:
-        return False
-
-    def read(self, n: int = -1) -> bytes:
-        return self._body if n < 0 else self._body[:n]
+from tests.helpers.http import FakeHttpResponse as _FakeHttpResponse
 
 
 def _run_git(repo: Path, *args: str) -> str:

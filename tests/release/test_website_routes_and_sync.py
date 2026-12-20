@@ -248,12 +248,24 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.parsed_routes: Dict[str, _RouteDocumentParser] = {}
         cls.ids_by_resolved_html: Dict[Path, Set[str]] = {}
+        cls.text_cache: Dict[Path, str] = {}
         for rel_route in EXPECTED_ROUTES:
             html_path = (WEBSITE_DIR / rel_route).resolve()
             if html_path.is_file():
-                parsed = _parse_route(rel_route)
-                cls.parsed_routes[rel_route] = parsed
-                cls.ids_by_resolved_html[html_path] = parsed.ids
+                text = html_path.read_text(encoding="utf-8")
+                cls.text_cache[html_path] = text
+                parser = _RouteDocumentParser()
+                parser.feed(text)
+                parser.close()
+                cls.parsed_routes[rel_route] = parser
+                cls.ids_by_resolved_html[html_path] = parser.ids
+
+    @classmethod
+    def _read_cached(cls, path: Path) -> str:
+        resolved = path.resolve()
+        if resolved not in cls.text_cache:
+            cls.text_cache[resolved] = resolved.read_text(encoding="utf-8")
+        return cls.text_cache[resolved]
 
     def test_five_routes_exist_and_parse_with_required_head_metadata(self) -> None:
         for rel_route in EXPECTED_ROUTES:
@@ -383,7 +395,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
                 *sorted(WEBSITE_DIR.rglob("*.js")),
                 *sorted(WEBSITE_DIR.rglob("*.css")),
             )
-            corpus = "\n".join(src.read_text(encoding="utf-8") for src in site_sources)
+            corpus = "\n".join(self._read_cached(src) for src in site_sources)
             orphans = [
                 p.name
                 for p in sorted(art_dir.iterdir())
@@ -504,7 +516,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         js_files = sorted(WEBSITE_DIR.rglob("*.js"))
         self.assertEqual(len(js_files), 5)
         for asset_path in (*html_files, *js_files):
-            content = asset_path.read_text(encoding="utf-8")
+            content = self._read_cached(asset_path)
             rel = asset_path.relative_to(WEBSITE_DIR)
             self.assertIsNone(
                 _HOME_PATH_RE.search(content),
@@ -520,7 +532,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             )
 
     def test_landing_page_wave13_and_wave14_ground_truth(self) -> None:
-        index_text = (WEBSITE_DIR / "index.html").read_text(encoding="utf-8")
+        index_text = self._read_cached(WEBSITE_DIR / "index.html")
         self.assertIn("[... AGYIS Compactor:", index_text)
         self.assertIn('"decision": "continue"', index_text)
         self.assertNotIn("[... PSL Compactor:", index_text)
@@ -702,7 +714,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         live_tests = int(report["tests"]["live_tests"])
         self.assertGreaterEqual(live_tests, 2548)
 
-        index_text = (WEBSITE_DIR / "index.html").read_text(encoding="utf-8")
+        index_text = self._read_cached(WEBSITE_DIR / "index.html")
         matched_counts: List[int] = []
         for match in sync_check._TOTAL_TEST_RE.finditer(index_text):
             raw = (match.group("badge") or match.group("bold") or match.group("count") or "").replace(",", "")
@@ -721,9 +733,9 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             )
 
     def test_hero_architecture_notice_and_cta_links(self) -> None:
-        index_text = (WEBSITE_DIR / "index.html").read_text(encoding="utf-8")
-        hud_re_text = (WEBSITE_DIR / "hud-re" / "index.html").read_text(encoding="utf-8")
-        hud_re_js = (WEBSITE_DIR / "hud-re" / "hud-re.js").read_text(encoding="utf-8")
+        index_text = self._read_cached(WEBSITE_DIR / "index.html")
+        hud_re_text = self._read_cached(WEBSITE_DIR / "hud-re" / "index.html")
+        hud_re_js = self._read_cached(WEBSITE_DIR / "hud-re" / "hud-re.js")
 
         for required_home in (
             "Cockpit Director",
@@ -760,7 +772,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             WEBSITE_DIR / "blog" / "blog.js",
         )
         for hpath in html_files:
-            content = hpath.read_text(encoding="utf-8")
+            content = self._read_cached(hpath)
             self.assertTrue(
                 content.startswith("<!DOCTYPE html>"),
                 f"{hpath.relative_to(REPO_ROOT)} must begin cleanly with <!DOCTYPE html> on line 1",
@@ -785,7 +797,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         )
         stale_markers = ("1x Quota", "1x Standard", "2.6\u20134x", "2.6-4x")
         for fpath in html_files + js_files:
-            content = fpath.read_text(encoding="utf-8")
+            content = self._read_cached(fpath)
             rel = fpath.relative_to(REPO_ROOT)
             for token in forbidden_editorial:
                 self.assertNotIn(
@@ -821,7 +833,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         allowed_hex_placeholders = {"0x140042a10"}
 
         for fpath in html_files + js_files:
-            content = fpath.read_text(encoding="utf-8")
+            content = self._read_cached(fpath)
             rel = fpath.relative_to(REPO_ROOT)
 
             for match in re.finditer(r'https?://[^\s"\'<>`]+', content):

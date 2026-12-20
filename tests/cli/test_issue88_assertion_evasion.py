@@ -42,10 +42,7 @@ def _run_cli(argv: list[str]) -> tuple[int, str, str]:
     return rc, out_buf.getvalue(), err_buf.getvalue()
 
 
-def _init_git_repo(repo: Path) -> None:
-    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=repo, check=True)
+from tests.helpers.git import init_git_repo as _init_git_repo
 
 
 class TestAssertionEvasionDetection(unittest.TestCase):

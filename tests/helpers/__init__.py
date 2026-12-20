@@ -9,8 +9,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.helpers.env import clean_harness_env, isolated_state_dir
+from tests.helpers.env import clean_harness_env, isolated_feature_env, isolated_state_dir
+from tests.helpers.git import init_git_repo
+from tests.helpers.http import FakeHttpResponse
+from tests.helpers.protobuf import encode_varint, pb_varint
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 
-__all__ = ["REPO_ROOT", "clean_harness_env", "isolated_state_dir"]
+__all__ = [
+    "FakeHttpResponse",
+    "REPO_ROOT",
+    "clean_harness_env",
+    "encode_varint",
+    "init_git_repo",
+    "isolated_feature_env",
+    "isolated_state_dir",
+    "pb_varint",
+]

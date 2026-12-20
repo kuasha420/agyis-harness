@@ -167,7 +167,7 @@ class TestUltraDeepAnalyzer(unittest.TestCase):
             INSERT INTO sessions (
                 session_id, total_steps, tool_call_count, tool_error_count, intervention_count,
                 duration_seconds, start_time, workspace_path
-            ) VALUES (?, 3357, 1616, 80, 36, 78120.0, '2026-09-04 12:00:00', '/home/kuasha/Dev/8-Ball-Pool-Guide-Line')
+            ) VALUES (?, 3357, 1616, 80, 36, 78120.0, '2026-09-04 12:00:00', '/home/dev/Dev/8-Ball-Pool-Guide-Line')
         """, (inception_id,))
         cur.execute("INSERT INTO tool_calls (session_id, step_index, tool_name, status) VALUES (?, 1, 'search_web', 'SUCCESS')", (inception_id,))
         cur.execute("INSERT INTO user_interventions (session_id, step_index, prompt_text) VALUES (?, 0, 'Is it possible to use KDE connect...')", (inception_id,))
@@ -190,14 +190,14 @@ class TestUltraDeepAnalyzer(unittest.TestCase):
             INSERT INTO sessions (
                 session_id, total_steps, tool_call_count, tool_error_count, intervention_count,
                 duration_seconds, start_time, workspace_path
-            ) VALUES ('titan-1', 1500, 700, 20, 5, 7200.0, '2026-09-10 10:00:00', '/home/kuasha/Dev/sunshine-physio')
+            ) VALUES ('titan-1', 1500, 700, 20, 5, 7200.0, '2026-09-10 10:00:00', '/home/dev/Dev/sunshine-physio')
         """)
         # Insert a 200-step standard session (not titan)
         cur.execute("""
             INSERT INTO sessions (
                 session_id, total_steps, tool_call_count, tool_error_count, intervention_count,
                 duration_seconds, start_time, workspace_path
-            ) VALUES ('small-1', 200, 80, 5, 2, 900.0, '2026-09-11 10:00:00', '/home/kuasha/Dev/test-app')
+            ) VALUES ('small-1', 200, 80, 5, 2, 900.0, '2026-09-11 10:00:00', '/home/dev/Dev/test-app')
         """)
         self.conn.commit()
 
@@ -224,7 +224,7 @@ class TestUltraDeepAnalyzer(unittest.TestCase):
             INSERT INTO sessions (
                 session_id, total_steps, tool_call_count, tool_error_count, intervention_count,
                 duration_seconds, start_time, workspace_path
-            ) VALUES ('titan-cli', 1200, 600, 10, 3, 3600.0, '2026-09-12 12:00:00', '/home/kuasha/Dev/remote-node-a')
+            ) VALUES ('titan-cli', 1200, 600, 10, 3, 3600.0, '2026-09-12 12:00:00', '/home/dev/Dev/remote-node-a')
         """)
         self.conn.commit()
 

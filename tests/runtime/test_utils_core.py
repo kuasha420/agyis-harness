@@ -55,7 +55,6 @@ class TestUtilsContext(unittest.TestCase):
                 os.environ,
                 {
                     "AGYIS_CONFIG_DIR": "",
-                    "AGYIS_CONFIG_DIR": "",
                     "AGYIS_PLUGINS_DIR": str(plugins_nested),
                 },
                 clear=False,
@@ -73,8 +72,6 @@ class TestUtilsContext(unittest.TestCase):
                 os.environ,
                 {
                     "AGYIS_CONFIG_DIR": "",
-                    "AGYIS_CONFIG_DIR": "",
-                    "AGYIS_PLUGINS_DIR": "",
                     "AGYIS_PLUGINS_DIR": str(plugins_flat),
                 },
                 clear=False,

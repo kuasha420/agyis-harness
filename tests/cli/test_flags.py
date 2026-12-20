@@ -22,41 +22,12 @@ from harness.cli_parsers_core import register_core_parsers
 from harness.commands import cmd_flags as exported_cmd_flags
 
 
-class _IsolatedCliEnv:
+from tests.helpers.env import isolated_feature_env
+
+
+def _IsolatedCliEnv(config_dir: Path, extra_env: dict[str, str] | None = None):
     """Isolate AGYIS_CONFIG_DIR and feature flag env vars for deterministic CLI tests."""
-
-    def __init__(self, config_dir: Path, extra_env: dict[str, str] | None = None) -> None:
-        self._config_dir = config_dir
-        self._extra = extra_env or {}
-        self._saved: dict[str, str | None] = {}
-
-    def __enter__(self) -> _IsolatedCliEnv:
-        keys = {
-            "AGYIS_CONFIG_DIR",
-            "AGYIS_HARNESS_STATE_DIR",
-            "AGYIS_RELEASE_CHANNEL",
-            "AGYIS_FEATURES",
-            "NO_COLOR",
-            *self._extra.keys(),
-        }
-        for k in list(os.environ):
-            if k.startswith("AGYIS_FEATURE_"):
-                keys.add(k)
-        for k in keys:
-            self._saved[k] = os.environ.get(k)
-            os.environ.pop(k, None)
-        os.environ["AGYIS_CONFIG_DIR"] = str(self._config_dir)
-        os.environ["NO_COLOR"] = "1"
-        for k, v in self._extra.items():
-            os.environ[k] = v
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> None:
-        for k, orig in self._saved.items():
-            if orig is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = orig
+    return isolated_feature_env(config_dir, extra_env, no_color=True)
 
 
 class TestFlagsCli(unittest.TestCase):

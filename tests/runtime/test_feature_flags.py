@@ -31,39 +31,7 @@ from harness.runtime.feature_flags import (
 )
 
 
-class _IsolatedFeatureEnv:
-    """Context manager isolating AGYIS_CONFIG_DIR and feature/channel env vars."""
-
-    def __init__(self, config_dir: Path, extra_env: dict[str, str] | None = None) -> None:
-        self._config_dir = config_dir
-        self._extra = extra_env or {}
-        self._saved: dict[str, str | None] = {}
-
-    def __enter__(self) -> _IsolatedFeatureEnv:
-        keys = {
-            "AGYIS_CONFIG_DIR",
-            "AGYIS_HARNESS_STATE_DIR",
-            "AGYIS_RELEASE_CHANNEL",
-            "AGYIS_FEATURES",
-            *self._extra.keys(),
-        }
-        for k in list(os.environ):
-            if k.startswith("AGYIS_FEATURE_"):
-                keys.add(k)
-        for k in keys:
-            self._saved[k] = os.environ.get(k)
-            os.environ.pop(k, None)
-        os.environ["AGYIS_CONFIG_DIR"] = str(self._config_dir)
-        for k, v in self._extra.items():
-            os.environ[k] = v
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> None:
-        for k, orig in self._saved.items():
-            if orig is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = orig
+from tests.helpers.env import isolated_feature_env as _IsolatedFeatureEnv
 
 
 class TestFeatureFlagsRegistryAndChannels(unittest.TestCase):

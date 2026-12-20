@@ -49,3 +49,42 @@ def clean_harness_env(overrides: Optional[Dict[str, Optional[str]]] = None) -> I
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = old_val
+
+
+@contextmanager
+def isolated_feature_env(
+    config_dir: Path,
+    extra_env: Optional[Dict[str, str]] = None,
+    *,
+    no_color: bool = False,
+) -> Iterator[None]:
+    """Isolate AGYIS_CONFIG_DIR and feature/channel env vars for deterministic tests."""
+    extra = extra_env or {}
+    keys = {
+        "AGYIS_CONFIG_DIR",
+        "AGYIS_HARNESS_STATE_DIR",
+        "AGYIS_RELEASE_CHANNEL",
+        "AGYIS_FEATURES",
+        *extra.keys(),
+    }
+    if no_color:
+        keys.add("NO_COLOR")
+    for k in list(os.environ):
+        if k.startswith("AGYIS_FEATURE_"):
+            keys.add(k)
+    saved: Dict[str, Optional[str]] = {k: os.environ.get(k) for k in keys}
+    for k in keys:
+        os.environ.pop(k, None)
+    os.environ["AGYIS_CONFIG_DIR"] = str(config_dir)
+    if no_color:
+        os.environ["NO_COLOR"] = "1"
+    for k, v in extra.items():
+        os.environ[k] = v
+    try:
+        yield
+    finally:
+        for k, orig in saved.items():
+            if orig is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = orig

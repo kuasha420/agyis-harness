@@ -602,8 +602,7 @@ class TestCompletionFenceDualRunners(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.state_dir = Path(self.temp_dir.name)
         self.orig_env = os.environ.get("AGYIS_HARNESS_STATE_DIR")
-        self.orig_agyis_env = os.environ.get("AGYIS_HARNESS_STATE_DIR")
-        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
+        self.orig_agyis_env = self.orig_env
         os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
 
     def tearDown(self):

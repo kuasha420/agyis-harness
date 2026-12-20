@@ -535,7 +535,7 @@ class TestCoordinationExemptionIssue41(unittest.TestCase):
 
         # Ensure repo name 'psl-agy-harness' is NOT matched as 'harness/'
         conv_id = "test-issue41-repo-name-not-harness"
-        repo_coord_file = "/home/kuasha/Dev/psl-agy-harness/progress.md"
+        repo_coord_file = "/home/dev/Dev/psl-agy-harness/progress.md"
         tool_args = {"AbsolutePath": repo_coord_file}
         for i in range(10):
             res = check_anti_loop("view_file", tool_args, conv_id=conv_id, state_dir=self.state_dir)

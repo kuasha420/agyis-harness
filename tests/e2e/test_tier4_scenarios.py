@@ -84,7 +84,7 @@ class TestTier4Scenarios(OpaqueBoxTestCase):
     def test_s2_diagnostic_scratch_investigation_journey(self) -> None:
         """Simulates an investigation where agent authors scratch scripts without dirtying repo."""
         conv_id = "journey_scratch_diag"
-        brain_scratch = "/home/kuasha/.gemini/antigravity/brain/session_diag/scratch/repro.py"
+        brain_scratch = "/home/dev/.gemini/antigravity/brain/session_diag/scratch/repro.py"
         tmp_scratch = "/tmp/probe_output.py"
 
         # Step 1: Agent creates a scratch reproduction script

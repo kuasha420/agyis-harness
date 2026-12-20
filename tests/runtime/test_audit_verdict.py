@@ -335,7 +335,6 @@ class TestAuditVerdict(unittest.TestCase):
             # Real subprocess via .agyis/test_manifest.json emitting Vitest summary -> VICTORY CONFIRMED
             (ws / ".agyis").mkdir(parents=True, exist_ok=True)
             manifest_path = ws / ".agyis" / "test_manifest.json"
-            py_exe = json.dumps(sys.executable)
             manifest_path.write_text(
                 json.dumps({"tier_3_full": f'{sys.executable} -c "print(\'Tests  75 passed (75)\')"'}),
                 encoding="utf-8",
@@ -369,7 +368,6 @@ class TestAuditVerdict(unittest.TestCase):
             zero_data = json.loads(zero_out.getvalue().strip())
             self.assertEqual(zero_data["verdict"], "REJECTED")
             self.assertEqual(zero_data["test_suite"]["total_tests"], 0)
-            _ = py_exe
 
 
 if __name__ == "__main__":

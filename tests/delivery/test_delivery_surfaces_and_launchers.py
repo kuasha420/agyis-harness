@@ -77,8 +77,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         os.environ["AGYIS_AUX_BIN_DIRS"] = f"{self.aux_bin_1}:{self.aux_bin_2}"
         self.orig_agyis_config_dir = os.environ.get("AGYIS_CONFIG_DIR")
         os.environ["AGYIS_CONFIG_DIR"] = str(self.config_dir)
-        self.orig_psl_config_dir = os.environ.get("AGYIS_CONFIG_DIR")
-        os.environ["AGYIS_CONFIG_DIR"] = str(self.config_dir)
+        self.orig_psl_config_dir = self.orig_agyis_config_dir
         self.orig_agyis_surfaces = os.environ.get("AGYIS_SURFACES")
         os.environ["AGYIS_SURFACES"] = os.pathsep.join(str(s) for s in self.surfaces)
 
@@ -643,9 +642,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         custom_target_2 = self.isolated_base / "custom_2" / "agyis-harness"
         env_clear = {
             "AGYIS_CONFIG_DIR": "",
-            "AGYIS_CONFIG_DIR": "",
             "AGYIS_SURFACES": "",
-            "AGYIS_PLUGINS_DIR": "",
             "AGYIS_PLUGINS_DIR": "",
         }
         with patch.dict(os.environ, env_clear, clear=False):

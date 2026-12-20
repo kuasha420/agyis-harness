@@ -243,7 +243,7 @@ class TestAntiLoopHook(unittest.TestCase):
     def test_task_log_single_inspection_allowed(self):
         """Single or up to 2 task log inspections are permitted (e.g. for diagnosing failure)."""
         conv_id = "test-task-inspect-allow"
-        cmd = "cat /home/kuasha/.gemini/antigravity/brain/123/.system_generated/tasks/task-1.log"
+        cmd = "cat /home/dev/.gemini/antigravity/brain/123/.system_generated/tasks/task-1.log"
 
         res1 = check_anti_loop("run_command", {"CommandLine": cmd}, conv_id=conv_id, state_dir=self.state_dir)
         self.assertEqual(res1["decision"], "allow")

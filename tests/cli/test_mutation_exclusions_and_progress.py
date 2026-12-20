@@ -45,11 +45,11 @@ from harness.mutation.micro_probe_steps import (
 )
 
 
+from tests.helpers.git import init_git_repo
+
+
 def _init_git_repo(root: Path) -> None:
-    subprocess.run(["git", "init", "-b", "main"], cwd=str(root), check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=str(root), check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "Test User"], cwd=str(root), check=True, capture_output=True)
-    subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=str(root), check=True, capture_output=True)
+    init_git_repo(root, user_name="Test User", user_email="test@example.com", disable_gpgsign=True)
 
 
 class TestAmbientDeclarationExclusions(unittest.TestCase):

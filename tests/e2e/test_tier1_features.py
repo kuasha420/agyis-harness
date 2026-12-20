@@ -319,7 +319,7 @@ class TestTier1Features(OpaqueBoxTestCase):
     def test_f3_01_brain_scratch_path_does_not_dirty_state(self) -> None:
         """Assures editing code in brain scratch paths does not set code_dirty = True."""
         conv_id = "c_f3_01"
-        scratch_file = "/home/kuasha/.gemini/antigravity/brain/session_abc123/scratch/helper.py"
+        scratch_file = "/home/dev/.gemini/antigravity/brain/session_abc123/scratch/helper.py"
 
         self.run_hook("verification-fence", {
             "conversationId": conv_id,

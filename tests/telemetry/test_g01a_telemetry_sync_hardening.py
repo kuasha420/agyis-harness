@@ -53,8 +53,7 @@ def _varint(val: int) -> bytes:
     return bytes(out)
 
 
-def _pb_varint(fn: int, val: int) -> bytes:
-    return _varint((fn << 3) | 0) + _varint(val)
+from tests.helpers.protobuf import pb_varint as _pb_varint
 
 
 def _pb_bytes(fn: int, payload: bytes) -> bytes:
@@ -233,7 +232,6 @@ class TestClientSyncHardening(unittest.TestCase):
         self.cfg_dir = self.tmp / "cfg"
         self.cfg_dir.mkdir(parents=True)
         self.env_patch = patch.dict(os.environ, {
-            "AGYIS_CONFIG_DIR": str(self.cfg_dir),
             "AGYIS_CONFIG_DIR": str(self.cfg_dir),
             "AGYIS_AUTH_TOKEN": "tok-test",
             "AGYIS_SYNC_ENDPOINT": "https://hub.example.test",

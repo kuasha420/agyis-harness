@@ -44,10 +44,8 @@ class TestGitProbing(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def _init_git_repo(self) -> None:
-        subprocess.run(["git", "init", "-b", "main"], cwd=self.ws, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run(["git", "config", "user.name", "Test User"], cwd=self.ws, check=True)
-        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.ws, check=True)
-        subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=self.ws, check=True)
+        from tests.helpers.git import init_git_repo
+        init_git_repo(self.ws, user_name="Test User", user_email="test@example.com", disable_gpgsign=True)
 
     def test_is_git_repo_true_and_false(self):
         self.assertFalse(is_git_repo(self.ws))

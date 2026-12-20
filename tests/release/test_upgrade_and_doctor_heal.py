@@ -46,23 +46,7 @@ from harness.telemetry.schema import SCHEMA_SQL
 from harness.telemetry.sync import daemon as sync_daemon
 
 
-class _FakeHttpResponse:
-    """Minimal HTTP response context manager for mocked urllib.request.urlopen."""
-
-    def __init__(self, body: bytes, status: int = 200) -> None:
-        self._body = body
-        self.status = status
-
-    def __enter__(self) -> "_FakeHttpResponse":
-        return self
-
-    def __exit__(self, *args: object) -> bool:
-        return False
-
-    def read(self, n: int = -1) -> bytes:
-        if n < 0:
-            return self._body
-        return self._body[:n]
+from tests.helpers.http import FakeHttpResponse as _FakeHttpResponse
 
 
 def _run_git(repo: Path, *args: str) -> str:

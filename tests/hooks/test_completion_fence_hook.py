@@ -537,13 +537,13 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
     def test_is_ephemeral_scratch_path_unit(self):
         """is_ephemeral_scratch_path accurately identifies scratch paths and workspace boundaries."""
         # 1. Antigravity brain scratch path
-        brain_scratch = "/home/kuasha/.gemini/antigravity/brain/session-123/scratch/tool.py"
+        brain_scratch = "/home/dev/.gemini/antigravity/brain/session-123/scratch/tool.py"
         self.assertTrue(is_ephemeral_scratch_path(brain_scratch, cwd=self.client_dir))
         self.assertTrue(is_ephemeral_scratch_path(brain_scratch, cwd=None))
 
         # 2. Outside cwd when cwd is provided
         outside_path = "/tmp/scratch_test.py"
-        workspace = Path("/home/kuasha/Dev/my-project")
+        workspace = Path("/home/dev/Dev/my-project")
         self.assertTrue(is_ephemeral_scratch_path(outside_path, cwd=workspace))
 
         # 3. Inside cwd when cwd is provided
@@ -583,7 +583,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
     def test_brain_scratch_edit_does_not_mark_dirty(self):
         """Editing a file in .gemini/antigravity/brain/.../scratch/... does not mark state dirty."""
         conv_id = "test-brain-scratch"
-        brain_file = "/home/kuasha/.gemini/antigravity/brain/0e149e12-222e-4731-a96b-34d5026abdca/scratch/script.py"
+        brain_file = "/home/dev/.gemini/antigravity/brain/0e149e12-222e-4731-a96b-34d5026abdca/scratch/script.py"
         record_edit(brain_file, conv_id=conv_id, state_dir=self.state_dir, cwd=self.harness_root)
 
         state = load_state(conv_id=conv_id, state_dir=self.state_dir)
@@ -895,7 +895,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
                 "/tmp/test_dir/script.sh",
                 "/var/tmp/temp_runner.py",
                 os.path.join(tempfile.gettempdir(), "test_scratch.py"),
-                "/home/kuasha/.gemini/antigravity/brain/session-123/scratch/tool.py",
+                "/home/dev/.gemini/antigravity/brain/session-123/scratch/tool.py",
             ]
             for abs_path in absolute_scratch_paths:
                 with self.subTest(abs_path=abs_path):

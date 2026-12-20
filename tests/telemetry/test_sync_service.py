@@ -49,9 +49,9 @@ class TestSyncServiceGenerator(unittest.TestCase):
             self.assertIn(f"{sys.executable} -m harness.cli sync --watch --interval 10.0", unit)
 
     def test_generate_systemd_service_with_agyis_binary(self):
-        with patch("shutil.which", return_value="/home/kuasha/.local/bin/agyis"):
+        with patch("shutil.which", return_value="/home/dev/.local/bin/agyis"):
             unit = systemd.generate_systemd_service(interval_sec=5.0)
-            self.assertIn("ExecStart=/home/kuasha/.local/bin/agyis sync --watch --interval 5.0", unit)
+            self.assertIn("ExecStart=/home/dev/.local/bin/agyis sync --watch --interval 5.0", unit)
 
     def test_generate_systemd_service_python_bin_override(self):
         unit = systemd.generate_systemd_service(

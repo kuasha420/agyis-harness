@@ -32,10 +32,11 @@ from harness.mutation.sampling import (
 )
 
 
+from tests.helpers.git import init_git_repo
+
+
 def _init_git_repo(root: Path) -> None:
-    subprocess.run(["git", "init"], cwd=str(root), check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=str(root), check=True, capture_output=True)
-    subprocess.run(["git", "config", "user.name", "Test User"], cwd=str(root), check=True, capture_output=True)
+    init_git_repo(root, branch=None, user_name="Test User", user_email="test@example.com")
 
 
 class TestMutationScopingV1210(unittest.TestCase):
