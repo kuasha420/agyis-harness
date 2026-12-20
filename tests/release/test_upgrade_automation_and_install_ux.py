@@ -191,9 +191,20 @@ class TestUpgradeSystemdTimer(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmpdir = tempfile.TemporaryDirectory()
+        self.fake_home = Path(self.tmpdir.name) / "home"
         self.systemd_dir = Path(self.tmpdir.name) / "systemd" / "user"
+        self._env_patch = patch.dict(
+            os.environ,
+            {
+                "HOME": str(self.fake_home),
+                "XDG_CONFIG_HOME": str(self.systemd_dir.parent.parent),
+            },
+            clear=False,
+        )
+        self._env_patch.start()
 
     def tearDown(self) -> None:
+        self._env_patch.stop()
         self.tmpdir.cleanup()
 
     def test_unit_generation_and_lifecycle_actions(self) -> None:

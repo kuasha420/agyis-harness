@@ -41,6 +41,75 @@ MAX_FLEET_DEPTH: int = 6
 COLD_REPREFILL_FLAG_PCT: float = 30.0
 FIXED_OVERHEAD_FLAG_PCT: float = 50.0
 IDLE_TTL_THRESHOLD_SECONDS: float = 240.0
+MCP_EAGER_FALLBACK_THRESHOLD: int = 5000
+SHORT_GAP_SUB_BUCKETS: Tuple[str, ...] = (
+    "short_gap_swarm_message",
+    "short_gap_hook",
+    "short_gap_pure_tool",
+)
+_SWARM_STEP101_MARKERS: Tuple[str, ...] = ("[Message]", "swarm_wait")
+_HOOK_STEP101_MARKERS: Tuple[str, ...] = (
+    "[AGYIS ",
+    "AGYIS ROLE",
+    "AGYIS PAUSE GATE",
+    "AGYIS COMPACTION",
+)
+
+
+def _empty_short_gap_map() -> Dict[str, int]:
+    return {k: 0 for k in SHORT_GAP_SUB_BUCKETS}
+
+
+def _decode_step_text(val: Any) -> str:
+    if isinstance(val, (bytes, bytearray, memoryview)):
+        return bytes(val).decode("utf-8", errors="ignore")
+    if isinstance(val, str):
+        return val
+    return ""
+
+
+def _read_step_101_rows(
+    conn: sqlite3.Connection,
+    scols: Set[str],
+    s_order: str,
+) -> List[Tuple[int, str]]:
+    if "step_type" not in scols:
+        return []
+    pay_cols = [c for c in ("step_payload", "step_data", "metadata") if c in scols]
+    if not pay_cols:
+        return []
+    sql = f"SELECT {s_order}, {', '.join(pay_cols)} FROM steps WHERE step_type = 101 ORDER BY {s_order} ASC"
+    out: List[Tuple[int, str]] = []
+    for row in conn.execute(sql).fetchall():
+        if row[0] is None:
+            continue
+        idx_val = int(row[0])
+        parts = [_decode_step_text(cell) for cell in row[1:] if cell is not None]
+        combined = "\n".join(p for p in parts if p)
+        if combined:
+            out.append((idx_val, combined))
+    return out
+
+
+def _classify_short_gap_subcause(
+    step_101_rows: List[Tuple[int, str]],
+    prev_step_idx: Optional[int],
+    cur_step_idx: Optional[int],
+) -> str:
+    """Attributes a `<240s` same-model cold miss across swarm wakeups, hooks, and pure tool loops."""
+    if prev_step_idx is None or cur_step_idx is None or not step_101_rows:
+        return "short_gap_pure_tool"
+    saw_hook = False
+    for idx_val, text in step_101_rows:
+        if idx_val <= prev_step_idx:
+            continue
+        if idx_val >= cur_step_idx:
+            break
+        if any(m in text for m in _SWARM_STEP101_MARKERS) or "swarm message board" in text.lower():
+            return "short_gap_swarm_message"
+        if any(m in text for m in _HOOK_STEP101_MARKERS):
+            saw_hook = True
+    return "short_gap_hook" if saw_hook else "short_gap_pure_tool"
 
 
 def _resolve_db_dir(
@@ -212,9 +281,11 @@ def discover_fleet_conversations(
 def _read_gen_and_step_rows(
     db_path: Path,
     timeout: float,
-) -> Tuple[List[Any], List[float]]:
+) -> Tuple[List[Any], List[float], List[int], List[Tuple[int, str]]]:
     gen_rows: List[Any] = []
     step_timestamps: List[float] = []
+    step_indices: List[int] = []
+    step_101_rows: List[Tuple[int, str]] = []
     conn: Optional[sqlite3.Connection] = None
     try:
         conn = open_readonly_sqlite(db_path, timeout=timeout)
@@ -226,23 +297,27 @@ def _read_gen_and_step_rows(
                 gen_rows = [r[0] for r in conn.execute(f"SELECT data FROM gen_metadata ORDER BY {order_col} ASC").fetchall()]
         if "steps" in tables:
             scols = {r[1] for r in conn.execute("PRAGMA table_info(steps)").fetchall()}
+            s_order = "idx" if "idx" in scols else "rowid"
             if "metadata" in scols:
-                s_order = "idx" if "idx" in scols else "rowid"
                 where = "WHERE step_type = 15 AND metadata IS NOT NULL" if "step_type" in scols else "WHERE metadata IS NOT NULL"
-                for (meta,) in conn.execute(f"SELECT metadata FROM steps {where} ORDER BY {s_order} ASC").fetchall():
+                for idx_val, meta in conn.execute(f"SELECT {s_order}, metadata FROM steps {where} ORDER BY {s_order} ASC").fetchall():
+                    if idx_val is None:
+                        continue
                     if isinstance(meta, (bytes, bytearray, memoryview)):
                         ts = extract_timestamp_from_protobuf(bytes(meta))
                         if ts is not None:
                             step_timestamps.append(ts)
+                            step_indices.append(int(idx_val))
+            step_101_rows = _read_step_101_rows(conn, scols, s_order)
     except (sqlite3.Error, OSError):
-        return [], []
+        return [], [], [], []
     finally:
         if conn is not None:
             try:
                 conn.close()
             except sqlite3.Error:
                 pass
-    return gen_rows, step_timestamps
+    return gen_rows, step_timestamps, step_indices, step_101_rows
 
 
 def _empty_token_report(
@@ -277,12 +352,16 @@ def _empty_token_report(
         "cold_cache_zero_pct": 0.0,
         "cold_causes": {"model_switch": 0, "idle_ttl": 0, "short_gap": 0},
         "cold_cause_tokens": {"model_switch": 0, "idle_ttl": 0, "short_gap": 0},
+        "short_gap_breakdown": _empty_short_gap_map(),
+        "short_gap_token_breakdown": _empty_short_gap_map(),
         "output": 0,
         "thinking": 0,
         "non_cached_total": 0,
         "thinking_to_output_ratio": 0.0,
         "peak_context_tokens": 0,
         "fixed_overhead_tokens": 0,
+        "mcp_tool_tokens": 0,
+        "mcp_eager_fallback_warning": False,
         "chat_message_tokens": 0,
         "tb_total_tokens": 0,
         "fixed_overhead_pct": 0.0,
@@ -320,7 +399,7 @@ def analyze_conversation_tokens(
     if not db_path.is_file():
         return _empty_token_report(cid, parent_cid, depth, role_hint, agent_name, db_found=False)
 
-    gen_rows, step_timestamps = _read_gen_and_step_rows(db_path, timeout=timeout)
+    gen_rows, step_timestamps, step_indices, step_101_rows = _read_gen_and_step_rows(db_path, timeout=timeout)
     usage_rows: List[Tuple[int, int, int, int, str]] = []
     latest_tb = None
 
@@ -341,10 +420,13 @@ def analyze_conversation_tokens(
         return report
 
     aligned_ts: Optional[List[float]] = step_timestamps if len(step_timestamps) == len(usage_rows) and usage_rows else None
+    aligned_idx: Optional[List[int]] = step_indices if len(step_indices) == len(usage_rows) and usage_rows else None
     input_uncached = cache_read = output = thinking = peak_ctx = 0
     cold_events = cold_reprefill = 0
     cold_causes = {"model_switch": 0, "idle_ttl": 0, "short_gap": 0}
     cold_cause_tokens = {"model_switch": 0, "idle_ttl": 0, "short_gap": 0}
+    short_gap_breakdown = _empty_short_gap_map()
+    short_gap_token_breakdown = _empty_short_gap_map()
     prev_model = ""
     last_model = ""
 
@@ -372,6 +454,12 @@ def analyze_conversation_tokens(
             cause = _classify_cold_cause(prev_model, model, prev_ts, cur_ts)
             cold_causes[cause] += 1
             cold_cause_tokens[cause] += inp
+            if cause == "short_gap":
+                prev_sidx = aligned_idx[idx - 1] if aligned_idx is not None else None
+                cur_sidx = aligned_idx[idx] if aligned_idx is not None else None
+                subcause = _classify_short_gap_subcause(step_101_rows, prev_sidx, cur_sidx)
+                short_gap_breakdown[subcause] += 1
+                short_gap_token_breakdown[subcause] += inp
         if model:
             prev_model = model
 
@@ -391,6 +479,8 @@ def analyze_conversation_tokens(
         "cold_cache_zero_pct": cold_pct,
         "cold_causes": cold_causes,
         "cold_cause_tokens": cold_cause_tokens,
+        "short_gap_breakdown": short_gap_breakdown,
+        "short_gap_token_breakdown": short_gap_token_breakdown,
         "output": output,
         "thinking": thinking,
         "non_cached_total": non_cached_total,
@@ -399,10 +489,11 @@ def analyze_conversation_tokens(
     })
 
     if latest_tb is not None:
+        mcp_tok = int(latest_tb.mcp_tool_tokens or 0)
         fixed_bd = {
             "system": latest_tb.system_tokens,
             "tool": latest_tb.tool_tokens,
-            "mcp_tool": latest_tb.mcp_tool_tokens,
+            "mcp_tool": mcp_tok,
             "rules": latest_tb.rules_tokens,
             "skills": latest_tb.skills_tokens,
             "subagents": latest_tb.subagents_tokens,
@@ -415,6 +506,8 @@ def analyze_conversation_tokens(
         fixed_pct = round((fixed_sum / tb_total) * 100.0, 2) if tb_total > 0 else 0.0
         report.update({
             "fixed_overhead_tokens": fixed_sum,
+            "mcp_tool_tokens": mcp_tok,
+            "mcp_eager_fallback_warning": mcp_tok > MCP_EAGER_FALLBACK_THRESHOLD,
             "chat_message_tokens": latest_tb.chat_message_tokens,
             "tb_total_tokens": tb_total,
             "fixed_overhead_pct": fixed_pct,
@@ -426,6 +519,8 @@ def analyze_conversation_tokens(
         flags.append("COLD_REPREFILL_HIGH")
     if report["fixed_overhead_pct"] > FIXED_OVERHEAD_FLAG_PCT:
         flags.append("FIXED_OVERHEAD_HIGH")
+    if report["mcp_eager_fallback_warning"]:
+        flags.append("MCP_EAGER_FALLBACK")
     report["flags"] = flags
     return report
 
@@ -461,10 +556,19 @@ def _resolve_root_cid(
 def _aggregate_fleet_totals(agents: List[Dict[str, Any]]) -> Dict[str, Any]:
     causes = {"model_switch": 0, "idle_ttl": 0, "short_gap": 0}
     cause_tokens = {"model_switch": 0, "idle_ttl": 0, "short_gap": 0}
+    short_gap_bd = _empty_short_gap_map()
+    short_gap_tok_bd = _empty_short_gap_map()
+    max_mcp_tool_tokens = 0
     for a in agents:
         for k in causes:
             causes[k] += int((a.get("cold_causes") or {}).get(k, 0))
             cause_tokens[k] += int((a.get("cold_cause_tokens") or {}).get(k, 0))
+        for sk in SHORT_GAP_SUB_BUCKETS:
+            short_gap_bd[sk] += int((a.get("short_gap_breakdown") or {}).get(sk, 0))
+            short_gap_tok_bd[sk] += int((a.get("short_gap_token_breakdown") or {}).get(sk, 0))
+        mcp_tok = int(a.get("mcp_tool_tokens") or 0)
+        if mcp_tok > max_mcp_tool_tokens:
+            max_mcp_tool_tokens = mcp_tok
 
     calls = sum(int(a["calls"]) for a in agents)
     input_total = sum(int(a["input_total"]) for a in agents)
@@ -496,6 +600,40 @@ def _aggregate_fleet_totals(agents: List[Dict[str, Any]]) -> Dict[str, Any]:
         "turn0_cache_read_tokens": sum(int(a["turn0_cache_read_tokens"]) for a in agents),
         "cold_causes": causes,
         "cold_cause_tokens": cause_tokens,
+        "short_gap_breakdown": short_gap_bd,
+        "short_gap_token_breakdown": short_gap_tok_bd,
+        "max_mcp_tool_tokens": max_mcp_tool_tokens,
+        "mcp_eager_fallback_warning": max_mcp_tool_tokens > MCP_EAGER_FALLBACK_THRESHOLD,
+    }
+
+
+def collect_cache_health_summary(
+    conv_id: Optional[str],
+    *,
+    db_dir: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    """Collects lightweight single-session cache-health & MCP eager-fallback metrics for `agyis status`."""
+    norm_cid = str(conv_id or "").strip()
+    if not norm_cid:
+        return None
+    rep = analyze_conversation_tokens(norm_cid, db_dir=db_dir, timeout=0.3)
+    if not rep.get("db_found"):
+        return None
+    mcp_tok = int(rep.get("mcp_tool_tokens") or 0)
+    warn = bool(rep.get("mcp_eager_fallback_warning"))
+    return {
+        "conversation_id": norm_cid,
+        "mcp_tool_tokens": mcp_tok,
+        "max_mcp_tool_tokens": mcp_tok,
+        "mcp_eager_fallback_threshold": MCP_EAGER_FALLBACK_THRESHOLD,
+        "mcp_eager_fallback_warning": warn,
+        "mcp_eager_fallback_sessions": [norm_cid] if warn else [],
+        "cache_hit_pct": float(rep.get("cache_hit_pct") or 0.0),
+        "cold_causes": dict(rep.get("cold_causes") or {}),
+        "cold_cause_tokens": dict(rep.get("cold_cause_tokens") or {}),
+        "short_gap_breakdown": dict(rep.get("short_gap_breakdown") or _empty_short_gap_map()),
+        "short_gap_token_breakdown": dict(rep.get("short_gap_token_breakdown") or _empty_short_gap_map()),
+        "flags": list(rep.get("flags") or []),
     }
 
 
@@ -535,13 +673,18 @@ def analyze_fleet_tokens(
     agents.sort(key=lambda item: (item["non_cached_total"], item["input_total"]), reverse=True)
 
     totals = _aggregate_fleet_totals(agents)
+    mcp_eager_sessions = [a["conversation_id"] for a in agents if a.get("mcp_eager_fallback_warning")]
+    mcp_eager_warning = bool(mcp_eager_sessions)
     fleet_flags: List[str] = []
     if totals["cold_cache_zero_pct"] > COLD_REPREFILL_FLAG_PCT:
         fleet_flags.append("COLD_REPREFILL_HIGH")
+    if mcp_eager_warning:
+        fleet_flags.append("MCP_EAGER_FALLBACK")
 
     flagged_agents = {
         "cold_reprefill": [a["conversation_id"] for a in agents if "COLD_REPREFILL_HIGH" in a["flags"]],
         "fixed_overhead": [a["conversation_id"] for a in agents if "FIXED_OVERHEAD_HIGH" in a["flags"]],
+        "mcp_eager_fallback": mcp_eager_sessions,
     }
 
     return {
@@ -550,12 +693,16 @@ def analyze_fleet_tokens(
         "db_dir": str(eff_db_dir),
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         "totals": totals,
+        "mcp_eager_fallback_warning": mcp_eager_warning,
+        "mcp_eager_fallback_sessions": mcp_eager_sessions,
+        "max_mcp_tool_tokens": totals["max_mcp_tool_tokens"],
         "flags": fleet_flags,
         "flagged_agents": flagged_agents,
         "thresholds": {
             "cold_reprefill_flag_pct": COLD_REPREFILL_FLAG_PCT,
             "fixed_overhead_flag_pct": FIXED_OVERHEAD_FLAG_PCT,
             "idle_ttl_threshold_seconds": IDLE_TTL_THRESHOLD_SECONDS,
+            "mcp_eager_fallback_threshold": MCP_EAGER_FALLBACK_THRESHOLD,
             "max_fleet_conversations": MAX_FLEET_CONVERSATIONS,
             "max_fleet_depth": MAX_FLEET_DEPTH,
         },
@@ -570,8 +717,17 @@ def render_fleet_tokens_cli(report: Dict[str, Any], *, max_agents: int = 25) -> 
 
     totals = report.get("totals") or {}
     causes = totals.get("cold_causes") or {}
+    sg_bd = totals.get("short_gap_breakdown") or {}
     flags = report.get("flags") or []
     flagged = report.get("flagged_agents") or {}
+    short_gap_count = int(causes.get("short_gap", 0) or 0)
+    short_gap_detail = f"short_gap={short_gap_count}"
+    if short_gap_count > 0:
+        short_gap_detail += (
+            f" (swarm_message={int(sg_bd.get('short_gap_swarm_message', 0))}, "
+            f"hook={int(sg_bd.get('short_gap_hook', 0))}, "
+            f"pure_tool={int(sg_bd.get('short_gap_pure_tool', 0))})"
+        )
 
     lines = [
         f"── Fleet Token-ROI Audit ({report.get('root_cid', '')[:12]}) ──",
@@ -585,12 +741,22 @@ def render_fleet_tokens_cli(report: Dict[str, Any], *, max_agents: int = 25) -> 
         f"think/out={totals.get('thinking_to_output_ratio', 0.0):.2f}x)",
         f"Mid-Cold c=0:  {totals.get('cold_cache_zero_events', 0)} events / "
         f"{totals.get('cold_cache_zero_reprefill', 0):,} tok ({totals.get('cold_cache_zero_pct', 0.0):.1f}% uncached) "
-        f"[model_switch={causes.get('model_switch', 0)}, idle_ttl={causes.get('idle_ttl', 0)}, short_gap={causes.get('short_gap', 0)}]",
+        f"[model_switch={causes.get('model_switch', 0)}, idle_ttl={causes.get('idle_ttl', 0)}, {short_gap_detail}]",
     ]
-    if flagged.get("cold_reprefill") or flagged.get("fixed_overhead"):
+    if report.get("mcp_eager_fallback_warning"):
+        thr = int((report.get("thresholds") or {}).get("mcp_eager_fallback_threshold", MCP_EAGER_FALLBACK_THRESHOLD))
+        mx = int(report.get("max_mcp_tool_tokens") or totals.get("max_mcp_tool_tokens") or 0)
+        sessions = list(report.get("mcp_eager_fallback_sessions") or flagged.get("mcp_eager_fallback") or [])
+        cids_preview = ", ".join(str(s)[:10] for s in sessions[:5])
+        lines.append(
+            f"WARNING:       MCP eager-fallback detected (max_mcp_tool_tokens={mx:,} > {thr:,}) "
+            f"in {len(sessions)} session(s)" + (f": {cids_preview}" if cids_preview else "")
+        )
+    if flagged.get("cold_reprefill") or flagged.get("fixed_overhead") or flagged.get("mcp_eager_fallback"):
         lines.append(
             f"Flagged:       cold_reprefill={len(flagged.get('cold_reprefill') or [])} · "
-            f"fixed_overhead={len(flagged.get('fixed_overhead') or [])}"
+            f"fixed_overhead={len(flagged.get('fixed_overhead') or [])} · "
+            f"mcp_eager_fallback={len(flagged.get('mcp_eager_fallback') or [])}"
         )
 
     agents = list(report.get("agents") or [])[: max(1, int(max_agents))]
@@ -614,8 +780,11 @@ __all__ = [
     "IDLE_TTL_THRESHOLD_SECONDS",
     "MAX_FLEET_CONVERSATIONS",
     "MAX_FLEET_DEPTH",
+    "MCP_EAGER_FALLBACK_THRESHOLD",
+    "SHORT_GAP_SUB_BUCKETS",
     "analyze_conversation_tokens",
     "analyze_fleet_tokens",
+    "collect_cache_health_summary",
     "discover_fleet_conversations",
     "render_fleet_tokens_cli",
 ]

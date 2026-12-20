@@ -264,6 +264,14 @@ def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], Li
     }
 
     try:
+        from harness.trajectory.fleet_tokens import collect_cache_health_summary
+
+        cache_health = collect_cache_health_summary(conv_id, db_dir=get_conversations_dir())
+    except (OSError, ValueError, RuntimeError) as exc:
+        _logger.debug("Cache-health summary unavailable: %s", exc)
+        cache_health = None
+
+    try:
         from harness.subagents.heartbeat import read_stage_heartbeat
         workspace_dir = getattr(args, "workspace_dir", None)
         heartbeat = read_stage_heartbeat(workspace_dir=workspace_dir)
@@ -290,6 +298,7 @@ def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], Li
         "active_hooks": live_hook_checks,
         "hook_blocks": live_hook_blocks,
         "token_metrics": token_metrics,
+        "cache_health": cache_health,
         "tokens": tokens,
         "max_context_tokens": max_ctx,
         "active_subagents_count": len(active_subagents),
@@ -462,7 +471,30 @@ def _print_hooks_section(live_hook_checks: List[str], live_hook_blocks: List[Dic
         print(f"   {theme.badge('WARN', 'No hooks loaded from hooks.json')}")
 
 
-def _print_attention_gauge() -> None:
+def _print_cache_health_diagnostics(cache_health: Optional[Dict[str, Any]]) -> None:
+    """Print MCP eager-fallback warning and short_gap attribution split when present."""
+    if not isinstance(cache_health, dict):
+        return
+    if cache_health.get("mcp_eager_fallback_warning"):
+        mx = int(cache_health.get("max_mcp_tool_tokens") or cache_health.get("mcp_tool_tokens") or 0)
+        thr = int(cache_health.get("mcp_eager_fallback_threshold") or 5000)
+        print(
+            f"   {theme.badge('WARN')} MCP Eager Fallback: mcp_tool_tokens={mx:,} (>{thr:,}) "
+            "— verify lazy MCP schema caching in mcp_config.json"
+        )
+    sg_total = int((cache_health.get("cold_causes") or {}).get("short_gap") or 0)
+    if sg_total > 0:
+        sg_bd = cache_health.get("short_gap_breakdown") or {}
+        print(
+            f"   {theme.badge('BRAND')} Cache Health: hit={float(cache_health.get('cache_hit_pct') or 0.0):.1f}% · "
+            f"short_gap={sg_total} "
+            f"(swarm_message={int(sg_bd.get('short_gap_swarm_message', 0))}, "
+            f"hook={int(sg_bd.get('short_gap_hook', 0))}, "
+            f"pure_tool={int(sg_bd.get('short_gap_pure_tool', 0))})"
+        )
+
+
+def _print_attention_gauge(cache_health: Optional[Dict[str, Any]] = None) -> None:
     """Print cognitive attention horizon gauge and active session telemetry."""
     print(theme.rule())
     try:
@@ -538,6 +570,7 @@ def _print_attention_gauge() -> None:
         print(f"   {theme.badge('HEALTHY')} {theme.pad_display('Healthy Zone:', 13)} <{amber_k}k tokens (Nominal / High Attention Aperture)")
         print(f"   {theme.badge('AMBER')} {theme.pad_display('Amber Zone:', 13)} {amber_k}k–{red_k}k tokens (Attention Compaction Advised)")
         print(f"   {theme.badge('RED_ALERT')} {theme.pad_display('Red Alert:', 13)} >={red_k}k tokens (Compaction Imminent, {win_k}k Default Window)")
+    _print_cache_health_diagnostics(cache_health)
 
 
 def _print_subagents_and_skills(
@@ -613,7 +646,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     _print_status_header(report)
     _print_hooks_section(report.get("active_hooks") or [], report.get("hook_blocks") or [])
-    _print_attention_gauge()
+    _print_attention_gauge(report.get("cache_health"))
     _print_subagents_and_skills(
         list_role_playbooks(),
         list_skills(),

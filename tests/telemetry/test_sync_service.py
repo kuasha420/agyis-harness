@@ -254,9 +254,21 @@ class TestSyncServiceLifecycle(unittest.TestCase):
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.unit_path = Path(self.temp_dir.name) / "systemd" / "user" / "agyis-sync.service"
+        self.fake_home = Path(self.temp_dir.name) / "home"
+        self.fake_xdg = self.fake_home / ".config"
+        self.unit_path = self.fake_xdg / "systemd" / "user" / "agyis-sync.service"
+        self._env_patch = patch.dict(
+            os.environ,
+            {
+                "HOME": str(self.fake_home),
+                "XDG_CONFIG_HOME": str(self.fake_xdg),
+            },
+            clear=False,
+        )
+        self._env_patch.start()
 
     def tearDown(self):
+        self._env_patch.stop()
         self.temp_dir.cleanup()
 
     @patch("shutil.which")
@@ -539,7 +551,7 @@ class TestSyncServiceLifecycle(unittest.TestCase):
         self.unit_path.write_text(legacy_unit, encoding="utf-8")
         with patch("shutil.which", return_value="/usr/bin/systemctl"), \
              patch("subprocess.run", return_value=subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")) as mock_run, \
-             patch.dict(os.environ, {"XDG_CONFIG_HOME": self.temp_dir.name, "AGYIS_TELEMETRY_DB": str(Path(self.temp_dir.name) / "pinned.db")}), \
+             patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.fake_xdg), "AGYIS_TELEMETRY_DB": str(Path(self.temp_dir.name) / "pinned.db")}), \
              patch("sys.stdout", new_callable=io.StringIO):
             rc = systemd.restart_service(unit_path=self.unit_path)
             self.assertEqual(rc, 0)
@@ -565,6 +577,37 @@ class TestSyncServiceLifecycle(unittest.TestCase):
                  patch("sys.stderr", new_callable=io.StringIO) as mock_err:
                 self.assertFalse(systemd.ensure_unit_pins_telemetry_db(unit_path=self.unit_path))
                 self.assertIn("read-only fs", mock_err.getvalue())
+
+    def test_hermetic_regression_never_touches_sentinel_host_systemd_user(self):
+        """A2 regression: isolated HOME/XDG prevents sync & upgrade systemd paths from touching a sentinel host dir."""
+        from harness.delivery import upgrade_systemd
+
+        sentinel_home = Path(self.temp_dir.name) / "sentinel_host"
+        sentinel_unit_dir = sentinel_home / ".config" / "systemd" / "user"
+        sentinel_unit_dir.mkdir(parents=True, exist_ok=True)
+        sentinel_unit = sentinel_unit_dir / "agyis-sync.service"
+        legacy_content = "[Unit]\nDescription=Sentinel Legacy\n[Service]\nExecStart=/usr/bin/agyis sync --watch --interval 9.0\n"
+        sentinel_unit.write_text(legacy_content, encoding="utf-8")
+
+        iso_home = Path(self.temp_dir.name) / "iso_home"
+        iso_env = dict(os.environ)
+        iso_env["HOME"] = str(iso_home)
+        iso_env.pop("XDG_CONFIG_HOME", None)
+
+        with patch.dict(os.environ, iso_env, clear=True), \
+             patch("shutil.which", return_value="/usr/bin/systemctl"), \
+             patch("subprocess.run", return_value=subprocess.CompletedProcess(args=[], returncode=0, stdout="active\n", stderr="")):
+            res = systemd.try_restart_service()
+            self.assertTrue(res["restarted"])
+            self.assertFalse(systemd.ensure_unit_pins_telemetry_db())
+            with patch("sys.stdout", new_callable=io.StringIO):
+                rc_up = upgrade_systemd.manage_upgrade_service("install", json_output=True)
+            self.assertEqual(rc_up, 0)
+
+        self.assertEqual(sentinel_unit.read_text(encoding="utf-8"), legacy_content)
+        self.assertFalse((sentinel_unit_dir / "agyis-upgrade.service").exists())
+        self.assertFalse((sentinel_unit_dir / "agyis-upgrade.timer").exists())
+        self.assertTrue((iso_home / ".config" / "systemd" / "user" / "agyis-upgrade.service").is_file())
 
 
 class TestSyncServiceCliIntegration(unittest.TestCase):
@@ -606,7 +649,7 @@ class TestSyncServiceCliIntegration(unittest.TestCase):
             unit = Path(tmp_xdg) / "systemd" / "user" / "agyis-sync.service"
             unit.parent.mkdir(parents=True, exist_ok=True)
             unit.write_text("[Unit]\n", encoding="utf-8")
-            with patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp_xdg}, clear=False), \
+            with patch.dict(os.environ, {"HOME": tmp_xdg, "XDG_CONFIG_HOME": tmp_xdg}, clear=False), \
                  patch("sys.stdout", new_callable=io.StringIO) as mock_out:
                 code = main(["sync", "--service", "restart", "--json"])
                 self.assertEqual(code, 0)

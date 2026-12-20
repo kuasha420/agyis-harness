@@ -432,6 +432,107 @@ class TestStatusCliAndNoColorAlignment(unittest.TestCase):
             self.assertIn("json_payload", payload)
             self.assertIn("fallback_markdown", payload)
 
+    def test_status_cache_health_mcp_eager_fallback_and_short_gap(self) -> None:
+        """A3: agyis status surfaces mcp_tool_tokens >5K warning and 3-way short_gap split in JSON + text."""
+        def _varint(n: int) -> bytes:
+            out = bytearray()
+            while True:
+                b = n & 0x7F
+                n >>= 7
+                out.append((b | 0x80) if n else b)
+                if not n:
+                    break
+            return bytes(out)
+
+        def _vf(fn: int, val: int) -> bytes:
+            return _varint(fn << 3) + _varint(val)
+
+        def _ld(fn: int, data: bytes) -> bytes:
+            return _varint((fn << 3) | 2) + _varint(len(data)) + data
+
+        def _gen_blob(inp: int, mcp_tok: int = 0) -> bytes:
+            usage = _vf(2, inp) + _vf(10, 50)
+            blob = _ld(1, _ld(4, usage) + _ld(19, b"gemini-4-neon"))
+            if mcp_tok > 0:
+                tb = _vf(2, mcp_tok + 10_000) + _ld(1, _vf(2, 4) + _vf(4, mcp_tok)) + _ld(1, _vf(2, 7) + _vf(4, 10_000))
+                blob += _ld(10, _ld(3, tb))
+            return blob
+
+        def _write_pb_db(cid: str, mcp_tok: int) -> None:
+            dbp = self.conv_dir / f"{cid}.db"
+            conn = sqlite3.connect(dbp)
+            conn.execute("CREATE TABLE gen_metadata (idx INTEGER, data BLOB)")
+            conn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB, step_payload BLOB)")
+            blobs = [_gen_blob(10_000), _gen_blob(5_000), _gen_blob(4_000), _gen_blob(3_000, mcp_tok=mcp_tok)]
+            for i, b in enumerate(blobs):
+                conn.execute("INSERT INTO gen_metadata VALUES (?, ?)", (i, b))
+            for sidx, ep in ((10, 1_700_000_000), (20, 1_700_000_015), (30, 1_700_000_030), (40, 1_700_000_045)):
+                conn.execute("INSERT INTO steps VALUES (?, 15, ?, NULL)", (sidx, _ld(1, _vf(1, ep))))
+            conn.execute("INSERT INTO steps VALUES (15, 101, NULL, ?)", (b"[Message] swarm_wait wakeup",))
+            conn.execute("INSERT INTO steps VALUES (25, 101, NULL, ?)", (b"[AGYIS ROLE RE-ANCHOR: builder]",))
+            conn.commit()
+            conn.close()
+
+        # 1. Exactly 5,000 -> NO warning
+        ok_cid = "status-mcp-5000"
+        _write_pb_db(ok_cid, mcp_tok=5_000)
+        ok_env = {
+            "AGYIS_CONVERSATIONS_DIR": str(self.conv_dir),
+            "AGYIS_CONVERSATION_ID": ok_cid,
+            "ANTIGRAVITY_CONVERSATION_ID": ok_cid,
+            "NO_COLOR": "1",
+        }
+        with patch.dict(os.environ, ok_env, clear=False), \
+             patch("harness.commands.status.DEFAULT_DB", self.root / "missing_telem.db"), \
+             patch("harness.telemetry.config.resolve_db_path", return_value=self.root / "missing_telem.db"), \
+             patch("harness.subagents.list_active_subagent_statuses", return_value=[]):
+            buf_ok_j = io.StringIO()
+            with patch("sys.stdout", buf_ok_j):
+                self.assertEqual(cmd_status(argparse.Namespace(json=True, widget=False, workspace_dir=self.root)), 0)
+            ch_ok = json.loads(buf_ok_j.getvalue())["cache_health"]
+            self.assertFalse(ch_ok["mcp_eager_fallback_warning"])
+            self.assertEqual(ch_ok["max_mcp_tool_tokens"], 5_000)
+
+            buf_ok_t = io.StringIO()
+            with patch("sys.stdout", buf_ok_t):
+                self.assertEqual(cmd_status(argparse.Namespace(json=False, widget=False, workspace_dir=self.root)), 0)
+            self.assertNotIn("MCP Eager Fallback", buf_ok_t.getvalue())
+
+        # 2. 7,500 (>5,000) -> warning + 3-way short_gap split in JSON and text
+        warn_cid = "status-mcp-7500"
+        _write_pb_db(warn_cid, mcp_tok=7_500)
+        warn_env = {
+            "AGYIS_CONVERSATIONS_DIR": str(self.conv_dir),
+            "AGYIS_CONVERSATION_ID": warn_cid,
+            "ANTIGRAVITY_CONVERSATION_ID": warn_cid,
+            "NO_COLOR": "1",
+        }
+        with patch.dict(os.environ, warn_env, clear=False), \
+             patch("harness.commands.status.DEFAULT_DB", self.root / "missing_telem.db"), \
+             patch("harness.telemetry.config.resolve_db_path", return_value=self.root / "missing_telem.db"), \
+             patch("harness.subagents.list_active_subagent_statuses", return_value=[]):
+            buf_j = io.StringIO()
+            with patch("sys.stdout", buf_j):
+                self.assertEqual(cmd_status(argparse.Namespace(json=True, widget=False, workspace_dir=self.root)), 0)
+            ch = json.loads(buf_j.getvalue())["cache_health"]
+            self.assertTrue(ch["mcp_eager_fallback_warning"])
+            self.assertEqual(ch["mcp_eager_fallback_sessions"], [warn_cid])
+            self.assertEqual(ch["max_mcp_tool_tokens"], 7_500)
+            self.assertEqual(ch["cold_causes"]["short_gap"], 3)
+            self.assertEqual(
+                ch["short_gap_breakdown"],
+                {"short_gap_swarm_message": 1, "short_gap_hook": 1, "short_gap_pure_tool": 1},
+            )
+            self.assertEqual(sum(ch["short_gap_breakdown"].values()), ch["cold_causes"]["short_gap"])
+            self.assertEqual(sum(ch["short_gap_token_breakdown"].values()), ch["cold_cause_tokens"]["short_gap"])
+
+            buf_t = io.StringIO()
+            with patch("sys.stdout", buf_t):
+                self.assertEqual(cmd_status(argparse.Namespace(json=False, widget=False, workspace_dir=self.root)), 0)
+            txt = buf_t.getvalue()
+            self.assertIn("MCP Eager Fallback: mcp_tool_tokens=7,500 (>5,000)", txt)
+            self.assertIn("swarm_message=1, hook=1, pure_tool=1", txt)
+
 
 class TestWave2ContinuitySkillsUX(unittest.TestCase):
     """Validates Wave 2 continuity skills: byte cap <24KB, ToC integrity, and Tiered Native UX."""

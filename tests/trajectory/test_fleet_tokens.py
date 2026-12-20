@@ -17,8 +17,11 @@ import unittest
 
 from harness import cli as harness_cli
 from harness.trajectory.fleet_tokens import (
+    MCP_EAGER_FALLBACK_THRESHOLD,
+    SHORT_GAP_SUB_BUCKETS,
     analyze_conversation_tokens,
     analyze_fleet_tokens,
+    collect_cache_health_summary,
     discover_fleet_conversations,
     render_fleet_tokens_cli,
 )
@@ -81,15 +84,23 @@ def _create_conv_db(
     db_path: Path,
     gen_blobs: list[bytes],
     step_epochs: list[int],
+    *,
+    step_indices: list[int] | None = None,
+    extra_steps: list[tuple[int, int, bytes]] | None = None,
 ) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(db_path)) as conn:
         conn.execute("CREATE TABLE gen_metadata (idx INTEGER, data BLOB)")
         for idx, blob in enumerate(gen_blobs):
             conn.execute("INSERT INTO gen_metadata VALUES (?, ?)", (idx, blob))
-        conn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB)")
-        for idx, sec in enumerate(step_epochs):
-            conn.execute("INSERT INTO steps VALUES (?, 15, ?)", (idx, _build_step_ts_blob(sec)))
+        conn.execute(
+            "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB, step_payload BLOB)"
+        )
+        for pos, sec in enumerate(step_epochs):
+            sidx = step_indices[pos] if step_indices is not None else pos
+            conn.execute("INSERT INTO steps VALUES (?, 15, ?, NULL)", (sidx, _build_step_ts_blob(sec)))
+        for sidx, stype, payload in (extra_steps or ()):
+            conn.execute("INSERT INTO steps VALUES (?, ?, NULL, ?)", (sidx, stype, payload))
         conn.commit()
 
 
@@ -281,6 +292,176 @@ class TestFleetTokens(unittest.TestCase):
             )
             cids = [d["conversation_id"] for d in discovered]
             self.assertEqual(cids, [root_id, sub_id])
+
+    def test_mcp_eager_fallback_threshold_boundary_and_audit_output(self) -> None:
+        """A3: mcp_tool_tokens == 5000 stays clean; >5000 emits structured warning in JSON and text."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp) / "antigravity"
+            db_dir = app_dir / "conversations"
+            ok_cid = "mcp-ok-5000"
+            warn_cid = "mcp-warn-5001"
+
+            # TokenBreakdown group type 4 = mcp_tool_tokens
+            _create_conv_db(
+                db_dir / f"{ok_cid}.db",
+                [
+                    _build_gen_blob(
+                        inp=10_000,
+                        cache=0,
+                        out=100,
+                        thought=50,
+                        tb_groups=((4, MCP_EAGER_FALLBACK_THRESHOLD), (7, 15_000)),
+                        tb_total=20_000,
+                    )
+                ],
+                [1_700_000_000],
+            )
+            _create_conv_db(
+                db_dir / f"{warn_cid}.db",
+                [
+                    _build_gen_blob(
+                        inp=10_000,
+                        cache=0,
+                        out=100,
+                        thought=50,
+                        tb_groups=((4, MCP_EAGER_FALLBACK_THRESHOLD + 1), (7, 15_000)),
+                        tb_total=20_001,
+                    )
+                ],
+                [1_700_000_010],
+            )
+
+            ok_report = analyze_fleet_tokens(ok_cid, db_dir=db_dir, app_data_dir=app_dir)
+            self.assertTrue(ok_report["success"])
+            self.assertFalse(ok_report["mcp_eager_fallback_warning"])
+            self.assertEqual(ok_report["mcp_eager_fallback_sessions"], [])
+            self.assertEqual(ok_report["max_mcp_tool_tokens"], MCP_EAGER_FALLBACK_THRESHOLD)
+            self.assertNotIn("MCP_EAGER_FALLBACK", ok_report["flags"])
+            self.assertNotIn("MCP eager-fallback", render_fleet_tokens_cli(ok_report))
+
+            warn_report = analyze_fleet_tokens(warn_cid, db_dir=db_dir, app_data_dir=app_dir)
+            self.assertTrue(warn_report["success"])
+            self.assertTrue(warn_report["mcp_eager_fallback_warning"])
+            self.assertEqual(warn_report["mcp_eager_fallback_sessions"], [warn_cid])
+            self.assertEqual(warn_report["max_mcp_tool_tokens"], MCP_EAGER_FALLBACK_THRESHOLD + 1)
+            self.assertIn("MCP_EAGER_FALLBACK", warn_report["flags"])
+            self.assertEqual(warn_report["flagged_agents"]["mcp_eager_fallback"], [warn_cid])
+
+            out_json = io.StringIO()
+            with redirect_stdout(out_json):
+                rc_json = harness_cli.main(
+                    ["audit", "fleet-tokens", "--cid", warn_cid, "--db-dir", str(db_dir), "--app-data-dir", str(app_dir), "--json"]
+                )
+            self.assertEqual(rc_json, 0)
+            payload = json.loads(out_json.getvalue())
+            self.assertTrue(payload["mcp_eager_fallback_warning"])
+            self.assertEqual(payload["mcp_eager_fallback_sessions"], [warn_cid])
+            self.assertEqual(payload["max_mcp_tool_tokens"], 5001)
+
+            out_txt = io.StringIO()
+            with redirect_stdout(out_txt):
+                rc_txt = harness_cli.main(
+                    ["audit", "fleet-tokens", "--cid", warn_cid, "--db-dir", str(db_dir), "--app-data-dir", str(app_dir)]
+                )
+            self.assertEqual(rc_txt, 0)
+            txt = out_txt.getvalue()
+            self.assertIn("MCP eager-fallback detected", txt)
+            self.assertIn("5,001", txt)
+
+    def test_short_gap_three_way_attribution_split_and_sum_invariant(self) -> None:
+        """A3: short_gap splits into swarm_message, hook, and pure_tool with exact count & token sum invariants."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp) / "antigravity"
+            db_dir = app_dir / "conversations"
+            cid = "sg-split-0001"
+
+            blobs = [
+                _build_gen_blob(inp=10_000, cache=0, out=100, thought=50, model_slug="gemini-4-neon"),
+                _build_gen_blob(inp=6_000, cache=0, out=100, thought=50, model_slug="gemini-4-neon"),
+                _build_gen_blob(inp=4_000, cache=0, out=100, thought=50, model_slug="gemini-4-neon"),
+                _build_gen_blob(inp=2_000, cache=0, out=100, thought=50, model_slug="gemini-4-neon"),
+                _build_gen_blob(inp=3_000, cache=0, out=100, thought=50, model_slug="gemini-4-neon"),
+            ]
+            # All consecutive gaps are <240s, same model -> 4 short_gap events
+            step_indices = [10, 20, 30, 40, 50]
+            epochs = [1_700_000_000, 1_700_000_020, 1_700_000_040, 1_700_000_060, 1_700_000_080]
+            extra_steps = [
+                # Between 10 and 20: swarm wakeup (even quoting [AGYIS ] must classify as swarm_message)
+                (15, 101, b"[Message] sender=coord swarm_wait wakeup quoting [AGYIS ROLE]"),
+                # Between 20 and 30: real agyis-harness PreInvocation hook injection
+                (25, 101, b"[AGYIS ROLE RE-ANCHOR: builder] stay scoped"),
+                # Between 30 and 40: NO step 101 -> pure tool loop eviction
+                # Between 40 and 50: pause gate hook injection
+                (45, 101, b"AGYIS PAUSE GATE active"),
+            ]
+            _create_conv_db(
+                db_dir / f"{cid}.db",
+                blobs,
+                epochs,
+                step_indices=step_indices,
+                extra_steps=extra_steps,
+            )
+
+            conv = analyze_conversation_tokens(cid, db_dir=db_dir)
+            self.assertEqual(conv["cold_causes"]["short_gap"], 4)
+            self.assertEqual(conv["cold_cause_tokens"]["short_gap"], 15_000)
+            self.assertEqual(
+                conv["short_gap_breakdown"],
+                {
+                    "short_gap_swarm_message": 1,
+                    "short_gap_hook": 2,
+                    "short_gap_pure_tool": 1,
+                },
+            )
+            self.assertEqual(
+                conv["short_gap_token_breakdown"],
+                {
+                    "short_gap_swarm_message": 6_000,
+                    "short_gap_hook": 7_000,
+                    "short_gap_pure_tool": 2_000,
+                },
+            )
+            self.assertEqual(
+                sum(conv["short_gap_breakdown"][k] for k in SHORT_GAP_SUB_BUCKETS),
+                conv["cold_causes"]["short_gap"],
+            )
+            self.assertEqual(
+                sum(conv["short_gap_token_breakdown"][k] for k in SHORT_GAP_SUB_BUCKETS),
+                conv["cold_cause_tokens"]["short_gap"],
+            )
+
+            fleet = analyze_fleet_tokens(cid, db_dir=db_dir, app_data_dir=app_dir)
+            totals = fleet["totals"]
+            self.assertEqual(
+                sum(totals["short_gap_breakdown"].values()),
+                totals["cold_causes"]["short_gap"],
+            )
+            self.assertEqual(
+                sum(totals["short_gap_token_breakdown"].values()),
+                totals["cold_cause_tokens"]["short_gap"],
+            )
+            rendered = render_fleet_tokens_cli(fleet)
+            self.assertIn("swarm_message=1, hook=2, pure_tool=1", rendered)
+
+            summary = collect_cache_health_summary(cid, db_dir=db_dir)
+            self.assertIsNotNone(summary)
+            assert summary is not None
+            self.assertEqual(summary["short_gap_breakdown"], conv["short_gap_breakdown"])
+            self.assertIsNone(collect_cache_health_summary("does-not-exist", db_dir=db_dir))
+
+            # Nullable non-PK steps.idx rows must be skipped without TypeError
+            null_cid = "sg-null-idx"
+            null_db = db_dir / f"{null_cid}.db"
+            with closing(sqlite3.connect(null_db)) as conn:
+                conn.execute("CREATE TABLE gen_metadata (idx INTEGER, data BLOB)")
+                conn.execute("INSERT INTO gen_metadata VALUES (0, ?)", (blobs[0],))
+                conn.execute("CREATE TABLE steps (idx INTEGER, step_type INTEGER, metadata BLOB, step_payload BLOB)")
+                conn.execute("INSERT INTO steps VALUES (NULL, 15, ?, NULL)", (_build_step_ts_blob(epochs[0]),))
+                conn.execute("INSERT INTO steps VALUES (NULL, 101, NULL, ?)", (b"[Message] ignored",))
+                conn.commit()
+            null_res = analyze_conversation_tokens(null_cid, db_dir=db_dir)
+            self.assertTrue(null_res["db_found"])
+            self.assertEqual(null_res["calls"], 1)
 
 
 if __name__ == "__main__":

@@ -575,7 +575,15 @@ class TestCliSyncAuthRemote(unittest.TestCase):
             items_installed=["harness"],
             message="Installed",
         )
-        clean_env = {k: v for k, v in os.environ.items() if k not in ("AGYIS_PLUGINS_DIR", "AGYIS_PLUGINS_DIR")}
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("AGYIS_PLUGINS_DIR", "AGYIS_TELEMETRY_DB")
+        }
+        iso_home = Path(self.temp_dir.name) / "install_home"
+        clean_env["HOME"] = str(iso_home)
+        clean_env["XDG_CONFIG_HOME"] = str(iso_home / ".config")
+        clean_env["AGYIS_DATA_DIR"] = str(iso_home / ".local" / "share" / "agyis")
         ok_proc = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
 
         with patch("harness.commands.install.sys.platform", "linux"), \

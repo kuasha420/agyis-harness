@@ -70,9 +70,15 @@ class TestOnboardReport(unittest.TestCase):
                 lambda cmd, *a, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="offline")
             ),
         )
+        self._systemd_patcher = patch(
+            "harness.delivery.onboard_report._probe_systemd_summary",
+            return_value={"available": False, "version": None},
+        )
         self._gh_patcher.start()
+        self._systemd_patcher.start()
 
     def tearDown(self) -> None:
+        self._systemd_patcher.stop()
         self._gh_patcher.stop()
         self._td.cleanup()
 
