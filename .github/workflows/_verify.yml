@@ -140,7 +140,8 @@ jobs:
           "$TMP_SMOKE/venv/bin/agyis" audit aff
           "$TMP_SMOKE/venv/bin/agyis" init --yes --stack python
           "$TMP_SMOKE/venv/bin/agyis" test
-          if "$TMP_SMOKE/venv/bin/agyis" audit inventory 2>"$TMP_SMOKE/audit_err.log"; then
+          "$TMP_SMOKE/venv/bin/agyis" audit inventory --json >/dev/null
+          if "$TMP_SMOKE/venv/bin/agyis" audit pipeline-only-stage 2>"$TMP_SMOKE/audit_err.log"; then
             echo "::error::Expected pipeline-only audit stage to exit non-zero in wheel distribution"
             exit 1
           fi
