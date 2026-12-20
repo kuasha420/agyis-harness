@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+#
+# run_workflow template: boost_tournament (Issue #91)
+# Inputs (Args):
+#   task (str): Engineering task description for competing candidate implementations.
+#   approaches (list[str], optional): Candidate approach labels.
+#   verify_cmd (str, optional): Verification command (default: './agyis test').
+
+import json
+
+task = args.get("task", "")
+approaches = args.get("approaches", ["approach_a", "approach_b"])
+verify_cmd = args.get("verify_cmd", "./agyis test")
+
+if not task:
+    log("No task provided for boost_tournament.")
+    print(json.dumps({"workflow": "boost_tournament", "winner": None, "error": "missing task"}, indent=2))
+else:
+    candidate_schema = {
+        "type": "object",
+        "properties": {
+            "approach": {"type": "string"},
+            "summary": {"type": "string"},
+            "files_changed": {"type": "array", "items": {"type": "string"}},
+            "test_exit_code": {"type": "integer"},
+            "unified_diff": {"type": "string"},
+        },
+        "required": ["approach", "test_exit_code", "unified_diff"],
+    }
+
+    phase("Tournament Candidates")
+    log(f"Launching {len(approaches)} isolated candidate(s) in workspace='share'")
+    candidates = await parallel(
+        approaches,
+        lambda a: agent(
+            (
+                f"[AGYIS-ROLE: builder]\n"
+                f"Implement the following task using approach '{a}':\n"
+                f"{task}\n\n"
+                f"After editing, run verification: {verify_cmd}\n"
+                f"CRITICAL: workspace='share' is ephemeral and deleted on exit. "
+                f"Capture and return the full unified git diff (`git diff`) and "
+                f"exact numeric test_exit_code via finish() before exiting."
+            ),
+            schema=candidate_schema,
+            role=f"Candidate {a}",
+            type_name="self",
+            workspace="share",
+            model="flash",
+        ),
+    )
+
+    adjudication_schema = {
+        "type": "object",
+        "properties": {
+            "winner": {"type": "string"},
+            "rationale": {"type": "string"},
+            "ranking": {"type": "array", "items": {"type": "string"}},
+            "selected_diff": {"type": "string"},
+        },
+        "required": ["winner", "rationale", "selected_diff"],
+    }
+
+    phase("Adjudicate Winner")
+    passing = [c for c in candidates if c.get("test_exit_code") == 0]
+    log(f"{len(passing)}/{len(candidates)} candidate(s) passed '{verify_cmd}'")
+    verdict = await agent(
+        (
+            f"[AGYIS-ROLE: reviewer]\n"
+            f"Adjudicate the winning candidate for task:\n{task}\n\n"
+            f"Candidates (diffs and test exit codes):\n"
+            f"{json.dumps(candidates, indent=2)}\n\n"
+            f"Prefer candidates with test_exit_code == 0, minimal diff footprint, "
+            f"strict correctness, and clean modularity. Return the winning approach, "
+            f"concise rationale, ranking, and selected_diff via finish()."
+        ),
+        schema=adjudication_schema,
+        role="Tournament Adjudicator",
+        type_name="self",
+        workspace="inherit",
+        model="inherit",
+    )
+
+    report = {
+        "workflow": "boost_tournament",
+        "verify_cmd": verify_cmd,
+        "candidate_count": len(candidates),
+        "passing_count": len(passing),
+        "winner": verdict.get("winner"),
+        "rationale": verdict.get("rationale"),
+        "ranking": verdict.get("ranking", []),
+        "selected_diff": verdict.get("selected_diff", ""),
+    }
+    log(f"Winner selected: {report['winner']}")
+    print(json.dumps(report, indent=2))

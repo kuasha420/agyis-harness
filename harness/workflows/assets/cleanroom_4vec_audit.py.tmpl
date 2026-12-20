@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+#
+# run_workflow template: cleanroom_4vec_audit (Issue #91)
+# Inputs (Args):
+#   spec_paths (list[str]): Spec files to audit against.
+#   impl_paths (list[str]): Implementation files to audit.
+#   obligations_path (str, optional): Obligation ledger path.
+#   workspace (str, optional): Target workspace root (defaults to WORKSPACES[0]).
+
+import json
+
+spec_paths = args.get("spec_paths", [])
+impl_paths = args.get("impl_paths", [])
+obligations_path = args.get("obligations_path", ".agents/ledger/obligation_ledger.json")
+workspace = args.get("workspace") or (WORKSPACES[0] if WORKSPACES else ".")
+
+vectors = [
+    {
+        "id": "spec_fidelity",
+        "focus": "Verify every specification requirement maps to implemented behavior with no silent omissions.",
+    },
+    {
+        "id": "behavior_parity",
+        "focus": "Verify edge cases, error semantics, and data contracts match the behavioral specification.",
+    },
+    {
+        "id": "cleanroom_membrane",
+        "focus": "Verify zero .dirtyroom/, raw disassembly, or private absolute paths leak into cleanroom specs or product code.",
+    },
+    {
+        "id": "anti_synthetic_tests",
+        "focus": "Verify tests exercise real code paths without mocking the system under test or asserting tautologies.",
+    },
+]
+
+audit_schema = {
+    "type": "object",
+    "properties": {
+        "vector": {"type": "string"},
+        "verdict": {"type": "string", "enum": ["PASS", "FAIL"]},
+        "defects": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["vector", "verdict", "defects"],
+}
+
+phase("4-Vector Cleanroom Audit")
+log(f"Running 4-vector cleanroom audit across {len(spec_paths)} spec(s) and {len(impl_paths)} impl file(s)")
+results = await parallel(
+    vectors,
+    lambda v: agent(
+        (
+            f"[AGYIS-ROLE: auditor]\n"
+            f"Workspace: {workspace}\n"
+            f"Audit vector: {v['id']}\n"
+            f"Focus: {v['focus']}\n"
+            f"Specs: {json.dumps(spec_paths)}\n"
+            f"Implementations: {json.dumps(impl_paths)}\n"
+            f"Obligations ledger: {obligations_path}\n"
+            f"Remain strictly read-only. Return verdict PASS or FAIL and a "
+            f"list of concrete file:line defects via finish()."
+        ),
+        schema=audit_schema,
+        role=f"Audit {v['id']}",
+        type_name="self",
+        workspace="inherit",
+        model="inherit",
+    ),
+)
+
+phase("Gate Aggregation")
+failed_vectors = [r.get("vector") for r in results if r.get("verdict") != "PASS"]
+overall_verdict = "PASS" if not failed_vectors else "FAIL"
+report = {
+    "workflow": "cleanroom_4vec_audit",
+    "workspace": workspace,
+    "verdict": overall_verdict,
+    "failed_vectors": failed_vectors,
+    "vectors": results,
+}
+log(f"Cleanroom 4-vector verdict: {overall_verdict} (failed: {failed_vectors})")
+print(json.dumps(report, indent=2))

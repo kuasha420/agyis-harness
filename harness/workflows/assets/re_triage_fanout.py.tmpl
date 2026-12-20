@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+#
+# run_workflow template: re_triage_fanout (Issue #91)
+# Inputs (Args):
+#   targets (list[str]): Functions, symbols, or addresses to triage in parallel.
+#   binary (str): Binary name or path scoped for agyis re commands.
+#   workspace (str, optional): Target workspace root (defaults to WORKSPACES[0]).
+
+import json
+
+targets = args.get("targets", [])
+binary = args.get("binary", "")
+workspace = args.get("workspace") or (WORKSPACES[0] if WORKSPACES else ".")
+
+if not targets:
+    empty_report = {
+        "workflow": "re_triage_fanout",
+        "binary": binary,
+        "workspace": workspace,
+        "findings": [],
+        "synthesis": {"ranked_targets": [], "summary": "No targets supplied."},
+    }
+    log("No triage targets provided; skipping fan-out.")
+    print(json.dumps(empty_report, indent=2))
+else:
+    finding_schema = {
+        "type": "object",
+        "properties": {
+            "target": {"type": "string"},
+            "summary": {"type": "string"},
+            "xrefs": {"type": "array", "items": {"type": "string"}},
+            "confidence": {"type": "number"},
+        },
+        "required": ["target", "summary"],
+    }
+
+    phase("RE Triage Fan-Out")
+    log(f"Triaging {len(targets)} target(s) in binary '{binary or 'default'}'")
+    findings = await parallel(
+        targets,
+        lambda t: agent(
+            (
+                f"[AGYIS-ROLE: investigator]\n"
+                f"Workspace: {workspace}\n"
+                f"Inspect target '{t}' in binary '{binary}' using agyis re read, "
+                f"agyis re xrefs, and agyis re disasm. Keep inspection bounded and "
+                f"read-only. Return structured JSON findings via finish()."
+            ),
+            schema=finding_schema,
+            role=f"RE Triage {t}",
+            type_name="self",
+            workspace="inherit",
+            model="flash",
+        ),
+    )
+
+    synthesis_schema = {
+        "type": "object",
+        "properties": {
+            "ranked_targets": {"type": "array", "items": {"type": "string"}},
+            "summary": {"type": "string"},
+            "next_steps": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["ranked_targets", "summary"],
+    }
+
+    phase("Synthesis & Barrier Update")
+    synthesis = await agent(
+        (
+            f"[AGYIS-ROLE: investigator]\n"
+            f"Workspace: {workspace}\n"
+            f"Synthesize these parallel RE triage findings for binary '{binary}':\n"
+            f"{json.dumps(findings, indent=2)}\n"
+            f"Rank targets by investigative signal, summarize key xrefs, and "
+            f"propose concise next steps. Return JSON via finish()."
+        ),
+        schema=synthesis_schema,
+        role="RE Triage Synthesizer",
+        type_name="self",
+        workspace="inherit",
+        model="inherit",
+    )
+
+    report = {
+        "workflow": "re_triage_fanout",
+        "binary": binary,
+        "workspace": workspace,
+        "count": len(findings),
+        "findings": findings,
+        "synthesis": synthesis,
+    }
+    log(f"Synthesized {len(findings)} target(s): {synthesis.get('summary', '')}")
+    print(json.dumps(report, indent=2))
