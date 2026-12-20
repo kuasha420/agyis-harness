@@ -312,6 +312,67 @@ class TestCompactorV21Fixes(unittest.TestCase):
         self.assertIn("2 consecutive output safety classifier retries", msg2)
         self.assertIn("Retries remaining: 3", msg2)
 
+    def test_spilled_mcp_file_emits_overwrite_result_end_to_end(self) -> None:
+        from harness.hooks.composite_dispatch import run_post_tool_use
+
+        # Build a >17 KiB REA binary_session JSON envelope on disk inside an allowed spill root
+        steps_dir = self.state_dir / ".system_generated" / "steps" / "42"
+        steps_dir.mkdir(parents=True)
+        spill_file = steps_dir / "output.txt"
+        big_session = {
+            "evidence_id": "ev_0123456789abcdef",
+            "analysis_profile": {"name": "default"},
+            "provider": {"name": "ghidra", "version": "11.3"},
+            "predicate_type": "rea.binary_session",
+            "authority": "ghidra",
+            "confidence": "observed",
+            "environment": {"os": "linux"},
+            "limitations": ["This session uses Ghidra 11.3"],
+            "normalized_result": {
+                "open": True,
+                "path": "/tmp/app_target.exe",
+                "format": "pe",
+                "arch": "x86_64",
+                "provider": {"name": "ghidra", "version": "11.3"},
+                "investigation": {"evidence_records": 14, "unknown_heads": 0, "persistence": "memory"},
+                "activity": "idle",
+                "cleanup_pending": False,
+                "tool_availability": [{"name": f"tool_{i}", "desc": "x" * 200} for i in range(80)],
+            },
+        }
+        spill_text = json.dumps(big_session)
+        self.assertGreater(len(spill_text), 17_000)
+        spill_file.write_text(spill_text, encoding="utf-8")
+
+        stub_output = f"The output was large and was saved to: {spill_file.as_uri()}"
+        self.assertLess(len(stub_output), 200)
+
+        payload = {
+            "conversationId": "c-spill-e2e",
+            "stepIdx": 42,
+            "artifactDirectoryPath": str(self.state_dir),
+            "toolCall": {
+                "name": "call_mcp_tool",
+                "args": {"ServerName": "rea", "ToolName": "binary_session"},
+            },
+            "output": stub_output,
+            "exitCode": 0,
+        }
+
+        rec = process_payload(payload, state_dir=self.state_dir)
+        self.assertTrue(rec["wasCompacted"])
+        self.assertEqual(rec["originalChars"], len(spill_text))
+        self.assertGreater(rec["savedChars"], 15_000)
+        self.assertIn("[rea:binary_session", rec["compactedOutput"])
+
+        # Verify composite_dispatch.run_post_tool_use emits overwriteResult even though
+        # len(compacted) > len(short_stub_output)
+        with patch.dict("os.environ", {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
+            res = run_post_tool_use(json.dumps(payload))
+        self.assertIn("overwriteResult", res)
+        self.assertIn("[rea:binary_session", res["overwriteResult"])
+        self.assertLess(len(res["overwriteResult"]), 1_000)
+
 
 if __name__ == "__main__":
     unittest.main()

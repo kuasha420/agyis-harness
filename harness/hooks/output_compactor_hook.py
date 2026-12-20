@@ -518,6 +518,7 @@ def process_payload(payload: Dict[str, Any], state_dir: Optional[Path] = None) -
 
     raw_output, exit_code, is_error = extract_output_and_status(payload, tool_name=tool_name)
     cmd_line = _extract_command_line(payload)
+    mcp_metrics: Optional[Tuple[bool, int, int]] = None
     if tool_name == "call_mcp_tool" or tool_name.startswith("mcp_"):
         try:
             from harness.hooks.mcp_pruner import prune_mcp_payload
@@ -529,6 +530,10 @@ def process_payload(payload: Dict[str, Any], state_dir: Optional[Path] = None) -
                 state_dir=target_state_dir,
             )
             compacted = str(pruned.get("output", raw_output))
+            orig_chars = int(pruned.get("orig_chars", len(raw_output)))
+            was_p = bool(pruned.get("was_pruned"))
+            saved_p = int(pruned.get("saved_chars", max(0, orig_chars - len(compacted))))
+            mcp_metrics = (was_p, orig_chars, saved_p)
         except ImportError:
             compacted = raw_output
     elif tool_name in ("read_file", "view_file"):
@@ -562,15 +567,19 @@ def process_payload(payload: Dict[str, Any], state_dir: Optional[Path] = None) -
             max_chars=MAX_OUTPUT_CHARS,
         )
 
-    was_compacted = len(compacted) < len(raw_output)
-    saved_chars = max(0, len(raw_output) - len(compacted))
+    if mcp_metrics is not None:
+        was_compacted, orig_chars, saved_chars = mcp_metrics
+    else:
+        orig_chars = len(raw_output)
+        was_compacted = len(compacted) < orig_chars
+        saved_chars = max(0, orig_chars - len(compacted))
 
     record = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "conversationId": conv_id,
         "stepIdx": step_idx,
         "toolName": tool_name,
-        "originalChars": len(raw_output),
+        "originalChars": orig_chars,
         "compactedChars": len(compacted),
         "savedChars": saved_chars,
         "wasCompacted": was_compacted,

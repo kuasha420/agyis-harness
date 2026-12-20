@@ -329,9 +329,10 @@ class TestReaMcpSchemaNormalizerHook(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_normalize_pascal_case_arguments(self):
+        # read_bytes accepts both address and length under strict REA schema
         tool_args = {
             "ServerName": "rea",
-            "ToolName": "procedure_assembly",
+            "ToolName": "read_bytes",
             "Arguments": {
                 "Address": "0x140001000",
                 "Length": 64,
@@ -340,12 +341,30 @@ class TestReaMcpSchemaNormalizerHook(unittest.TestCase):
         dec, mod_args, reason = normalize_mcp_tool_call("call_mcp_tool", tool_args)
         self.assertEqual(dec, "allow")
         self.assertIsNotNone(mod_args)
-        self.assertEqual(mod_args["Arguments"]["procedure"], "0x140001000")
+        self.assertEqual(mod_args["Arguments"]["address"], "0x140001000")
         self.assertEqual(mod_args["Arguments"]["length"], 64)
         self.assertNotIn("Address", mod_args["Arguments"])
+        self.assertNotIn("Length", mod_args["Arguments"])
         self.assertIn("normalized argument 'Address'", reason)
 
+        # procedure_assembly strips unsupported 'length' key per additionalProperties: false
+        pa_args = {
+            "ServerName": "rea",
+            "ToolName": "procedure_assembly",
+            "Arguments": {
+                "Address": "0x140001000",
+                "Length": 64,
+            },
+        }
+        dec_pa, mod_pa, _ = normalize_mcp_tool_call("call_mcp_tool", pa_args)
+        self.assertEqual(dec_pa, "allow")
+        self.assertIsNotNone(mod_pa)
+        self.assertEqual(mod_pa["Arguments"]["procedure"], "0x140001000")
+        self.assertNotIn("length", mod_pa["Arguments"])
+        self.assertNotIn("Length", mod_pa["Arguments"])
+
     def test_normalize_alias_arguments(self):
+        # search_strings maps query->pattern and strips unsupported 'path' key
         tool_args = {
             "ServerName": "rea",
             "ToolName": "search_strings",
@@ -357,8 +376,24 @@ class TestReaMcpSchemaNormalizerHook(unittest.TestCase):
         dec, mod_args, reason = normalize_mcp_tool_call("call_mcp_tool", tool_args)
         self.assertEqual(dec, "allow")
         self.assertIsNotNone(mod_args)
-        self.assertEqual(mod_args["Arguments"]["path"], "/path/to/binary")
         self.assertEqual(mod_args["Arguments"]["pattern"], "password")
+        self.assertNotIn("path", mod_args["Arguments"])
+        self.assertNotIn("file_path", mod_args["Arguments"])
+        self.assertIn("pattern", reason)
+
+        # open_binary maps file_path->path under strict REA schema
+        ob_args = {
+            "ServerName": "rea",
+            "ToolName": "open_binary",
+            "Arguments": {
+                "file_path": "/path/to/binary",
+            },
+        }
+        dec_ob, mod_ob, _ = normalize_mcp_tool_call("call_mcp_tool", ob_args)
+        self.assertEqual(dec_ob, "allow")
+        self.assertIsNotNone(mod_ob)
+        self.assertEqual(mod_ob["Arguments"]["path"], "/path/to/binary")
+        self.assertNotIn("file_path", mod_ob["Arguments"])
 
     def test_psl_inv_009_large_binary_denial_without_cache(self):
         # Create a mock 15MB binary without Ghidra project
