@@ -9,7 +9,7 @@
 **Target Platform**: Antigravity Desktop `v2.42.0` (`v2.34+` compat) · `agy v1.6.1` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`)  
 **Parent Roadmap**: [`../../roadmap.md`](../../roadmap.md) · **ADRs**: [`../adr/README.md`](../adr/README.md) · **CLI Spec**: [`../official-specs/cli-palette.md`](../official-specs/cli-palette.md)
 
-> **Empirical Model Routing (`cc5e97c2`)**: Pin **`Gemini Helium Medium`** as the primary quota-efficiency workhorse across `v2.1.0` build waves. Reserve **`Gemini 4 Carbon`** (`3x` Antigravity surcharge) for deep architectural/verification escalation, and track Paid Pro **`3P`** usage against the shared `$2.50/$5.00` pool.
+> **Empirical Model Routing (`cc5e97c2`)**: Pin **`Gemini Helium Medium`** as the primary quota-efficiency workhorse across `v2.1.0` build waves. Skip **`Gemini 4 Carbon`** entirely (undisclosed `3x` Antigravity surcharge — `4x` Neon / `8x` Helium) and rely on **`Gemini 4 Neon (High / XHigh)`** for hard architectural, debugging, and verification problems. Track Paid Pro **`3P`** usage against the shared `$2.50/$5.00` pool.
 
 ---
 
