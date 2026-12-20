@@ -29,6 +29,8 @@ DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
 _logger = logging.getLogger(__name__)
 
 _HOOK_DESCRIPTIONS: Dict[str, str] = {
+    "pre-tool-use": "composite PreToolUse dispatch (command-safety, anti-drift, anti-loop, verification-fence, token-proximity)",
+    "post-tool-use": "composite PostToolUse dispatch (compactor, post-verification-fence)",
     "command-safety": "CPython 3.12, pager, grep/diff sanitization",
     "anti-loop": "repetitive tool call & polling breaker",
     "compactor": "deterministic 2KB command / 32KB file compaction",

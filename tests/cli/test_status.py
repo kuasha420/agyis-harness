@@ -312,9 +312,9 @@ class TestStatusCliAndNoColorAlignment(unittest.TestCase):
             ln.index("(")
             for ln in lines
             if ln.startswith("   ● ") and (": " in ln) and ("hooks.json" not in ln)
-            and any(tok in ln for tok in ("anti-drift", "verification-fence", "pre-invocation"))
+            and any(tok in ln for tok in ("pre-tool-use", "post-tool-use", "verification-fence", "pre-invocation"))
         ]
-        self.assertEqual(len(hook_paren_cols), 3, f"Expected 3 matched hook lines, got {hook_paren_cols}")
+        self.assertEqual(len(hook_paren_cols), 4, f"Expected 4 matched hook lines, got {hook_paren_cols}")
         self.assertEqual(len(set(hook_paren_cols)), 1, f"Hook check columns misaligned: {hook_paren_cols}")
 
         # 3. Zone labels alignment

@@ -125,7 +125,8 @@ class TestPslCli(unittest.TestCase):
             self.assertIn("telemetry_sync", data)
             self.assertIn("active_hooks", data)
             self.assertIn("token_metrics", data)
-            self.assertIn("command-safety", data["active_hooks"])
+            self.assertIn("pre-tool-use", data["active_hooks"])
+            self.assertIn("post-tool-use", data["active_hooks"])
             self.assertIsInstance(data["skills_count"], int)
             self.assertIsInstance(data["subagents_count"], int)
 
