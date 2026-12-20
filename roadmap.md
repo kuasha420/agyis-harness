@@ -8,7 +8,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Repository**: `kuasha420/agyis-harness`  
-**Last Updated**: 2026-12-20 (`v2.0.2`) — Wave A1–A5 & Cluster B1–B2 hardening/cache optimization atop `v2.0.1` (`f761d61`)  
+**Last Updated**: 2026-12-20 (`v2.0.3`) — `cc5e97c2` telemetry calibration (`T1–T4`), Cluster B3 test hygiene, `v2.42.0`/`agy 1.6.1` target refresh & [`v2.1.0` plan](docs/plans/v2_1_0_plan.md) atop `v2.0.2` (`873cc53`)  
 
 ---
 
@@ -38,18 +38,18 @@ Dynamically scaled across **`256k`**, **Gemini 4 (`gemini-4-neon`, `gemini-4-hyd
 
 ---
 
-## 3. Completed Baseline (`v2.0.2` — Hardening Release)
+## 3. Completed Baseline (`v2.0.3` — Hardening Release)
 
-Phases 0.5 through **`v1.0.0` GA**, **`v1.1.x`–`v1.2.13`**, **`v2.0.0-rc0`–`rc4`**, **`v2.0.0` GA**, **`v2.0.1` Hardening**, and **`v2.0.2` Hardening & Cache Optimization** (Wave A1–A5 + Cluster B1–B2) are complete:
+Phases 0.5 through **`v1.0.0` GA**, **`v1.1.x`–`v1.2.13`**, **`v2.0.0-rc0`–`rc4`**, **`v2.0.0` GA**, **`v2.0.1` Hardening**, **`v2.0.2` Hardening & Cache Optimization**, and **`v2.0.3` Telemetry Calibration & Test Hygiene** (`T1–T4`, Cluster B3, `v2.1.0` plan) are complete:
 - **Verified Surface**: **30** logical CLI subcommands (`30` CLI subparsers including `flags`, `upgrade`, `summarize`, `crosstalk`, `project`, and unified `release`), **34** modular skills (including `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, and `computer-use-ops`; `<=130` L, `>100` L ToC, `<24,576` B cap, `agentskills.io` v1.0 frontmatter), **0** shipped custom `.md` agents / **9** skill-backed built-in role-pinned playbooks (`19` canonical tools `<=20` ceiling), **4** `hooks.json` blocks (**8** member hook modules via `pre-tool-use`/`post-tool-use` composite dispatch), `mcpServers: 1` (`agyis gui --mcp`), Antigravity `v2.42.0` (`v2.34+` compat) / `agy 1.6.1` / `IDE v2.10.0` parity (empirical `cc5e97c2` routing: `Gemini Helium Medium` top quota-efficiency workhorse, `Gemini 4 Carbon` `3x` surcharge, Paid Pro `3P` `$2.50/$5.00` pool), **4** cleanroom RE specifications (including the `v2.34.0`–`v2.40.0` drift inventory), **7** official specs, and **4** human runbooks.
-- **Verified Quality Gate**: **3,118** hermetic tests (`181` recursive `tests/<domain>/test_*.py` modules), **AFF** architectural fitness gate (`agyis audit aff --strict-no-baseline`, `100.0/100`, `0` baseline entries, `PSL-INV-008`), `agyis verify --anti-synthetic` (`0` warnings, `0` hard rejections), **4** cleanroom RE specifications (`agyis verify --spec`), SSOT parity audit (`agyis audit sync-check`), continuous CI (`.github/workflows/ci.yml`), and zero live `config.json` mutation.
+- **Verified Quality Gate**: **3,125** hermetic tests (`183` recursive `tests/<domain>/test_*.py` modules), **AFF** architectural fitness gate (`agyis audit aff --strict-no-baseline`, `100.0/100`, `0` baseline entries, `PSL-INV-008`), `agyis verify --anti-synthetic` (`0` warnings, `0` hard rejections), **4** cleanroom RE specifications (`agyis verify --spec`), SSOT parity audit (`agyis audit sync-check`), continuous CI (`.github/workflows/ci.yml`), and zero live `config.json` mutation.
 - **Release History**: [`CHANGELOG.md`](CHANGELOG.md)
 - **Full Historical Ledger (Phases 1–35)**: [`0069329:docs/archive/ledger/project-ledger-rc10-historical.md`](docs/archive/README.md#ledger)
 - **Active Post-RC10 Summary & ADRs**: [`docs/taxonomy/project-ledger.md`](docs/taxonomy/project-ledger.md) · [`docs/adr/README.md`](docs/adr/README.md) (`ADR-001`–`ADR-035`)
 
 ---
 
-## 4. Post-`v2.0.2` Horizon 2 Priorities
+## 4. Post-`v2.0.3` Horizon 2 Priorities
 
 | Priority Track | Scope & Target Deliverables | Acceptance Gate |
 | :--- | :--- | :--- |

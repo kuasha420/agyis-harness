@@ -1862,18 +1862,18 @@ function initHeroSessionStage() {
       syncPauseControl();
       setReviewState(false);
       if (steerStatus) {
-        steerStatus.textContent = "Verified commit db0a4e5 · 3,118 tests passed.";
+        steerStatus.textContent = "Verified commit db0a4e5 · 3,125 tests passed.";
         steerStatus.dataset.tone = "pass";
       }
       if (steerSub) steerSub.textContent = "0 workers killed · Compaction Checkpoint #2 archived cleanly.";
-      if (steerWire) steerWire.textContent = "gate: PASS · commit db0a4e5 · 3,118/3,118";
+      if (steerWire) steerWire.textContent = "gate: PASS · commit db0a4e5 · 3,125/3,125";
       if (steerWireSub) steerWireSub.textContent = "[GATE-2] PASS · verified commit db0a4e5";
       if (teleBadge) {
         teleBadge.textContent = "[GATE-2] PASS · commit db0a4e5";
         teleBadge.dataset.tone = "emerald";
       }
       optics.setState({ approveFlash: 1, fleetPaused: false });
-      announce("Approved and verified commit db0a4e5 with 3,118 tests passed.");
+      announce("Approved and verified commit db0a4e5 with 3,125 tests passed.");
     });
   }
 
@@ -2404,7 +2404,7 @@ function initBrandSpecimen() {
         label: "Instrument Sans 400 · 17px / 1.58",
       },
       mono: {
-        sample: "agyis onboard . --verify  # 3,118 tests passed in 0.72s",
+        sample: "agyis onboard . --verify  # 3,125 tests passed in 0.72s",
         label: "JetBrains Mono 500 · tabular-nums",
       },
     };

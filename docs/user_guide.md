@@ -6,7 +6,7 @@
 # Agyis Harness — Canonical User & Operator Guide
 
 **Target Audience**: Programmers, Vibecoders, Operators, and Teams Running Google Antigravity™  
-**Version**: `2.0.2` (`2026-12-20`)  
+**Version**: `2.0.3` (`2026-12-20`)  
 **Supported Stack**: Antigravity Desktop `v2.42.0` (`v2.34+` compat; certified multi-hour swarm baseline incl. `2.41.2` `"Authentication expired"` mid-session fix & `2.41.0–2.41.1` DB/restart fixes) · `agy v1.6.1` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M`)  
 **Empirical Model Routing (`cc5e97c2`)**: **`Gemini Helium Medium`** is the top quota-efficiency workhorse; **`Gemini 4 Carbon`** carries a `3x` Antigravity surcharge; Paid Pro **`3P`** shares a `$2.50/$5.00` pool.  
 **Primary CLI Entrypoint**: `agyis`

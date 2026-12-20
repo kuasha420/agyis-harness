@@ -288,7 +288,7 @@
             const isLlmTurn = cortexType === "PLANNER_RESPONSE" || cortexType === "MODEL_OUTPUT" || hasAuthUsage;
             const gapFromPrevLlmMs = (isLlmTurn && prevLlmTsMs > 0 && tsMs > prevLlmTsMs) ? (tsMs - prevLlmTsMs) : 0;
             const idleTtlExpired = Boolean(gapFromPrevLlmMs >= IDLE_TTL_THRESHOLD_MS && cacheTok === 0 && inTok > 0);
-            if (isLlmTurn && tsMs > 0) prevLlmTsMs = tsMs;
+            if (isLlmTurn && tsMs > 0 && (inTok > 0 || cacheTok > 0 || hasAuthUsage)) prevLlmTsMs = tsMs;
 
             return Object.assign({
                 step_index: stepIdx, type: cortexType, status: normalizeStepStatus(rs.status),

@@ -17,6 +17,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.3] - 2026-12-20
+
+### Highlights (v2.0.3 Telemetry Calibration, Test Hygiene & v2.1.0 Plan)
+- **Scope**: Ships empirical `cc5e97c2` telemetry calibration (`T1–T4`), Cluster B3 test hygiene (`P2-T-2..4` + `<1.0s` ADR-015 benchmarks), `truth.py`/`audit_v2_helpers.py` polish, Antigravity `v2.42.0` / `agy 1.6.1` target refresh, and the `v2.1.0` roadmap plan across **`3,125` hermetic tests** (`183` recursive `tests/<domain>/test_*.py` modules: `174` + `9` E2E), **`100.0/100` AFF `--strict-no-baseline`** (`269` Python files / `20` JS assets, `0` cycles, `0` baseline entries), and **`0/0` anti-synthetic warnings/rejections**.
+
+### Telemetry, Quota Pricing & HUD (`T1–T4`)
+- **Post-Compaction Cold-Cause Bucket (`T1`)**: Added `short_gap_post_compaction` attribution aligned to `step_type=23` boundaries (`harness/telemetry/extractor_steps.py`, `harness/trajectory/fleet_tokens.py`, `harness/trajectory/fleet_tokens_helpers.py`) while preserving exact `short_gap` sum invariants.
+- **Empirical Quota Pricing & Inventory Audit (`T2`, `T3`)**: Added `harness/trajectory/quota_pricing.py` (empirical `cc5e97c2` model/tier rates, `CARBON_3X_SURCHARGE`, Paid Pro pool math, and `compute_est_to_actual_ratio`) and `harness/trajectory/customization_inventory.py` (`agyis audit inventory` offline Turn-0 customization token estimator with symlink dedup and `eager: true` MCP warnings). Surfaced quota estimates in `agyis status` (`harness/commands/status.py`, `harness/commands/audit.py`).
+- **HUD `idle_ttl` Badge (`T4`)**: Added `>=240s` idle TTL gap detection and `cache_miss_reason: "cache_ttl_expired"` surfacing in `harness/gui/assets/{hud,hud_inspector,hud_rpc}.js`. Guarded `prevLlmTsMs` updates with `(inTok > 0 || cacheTok > 0 || hasAuthUsage)` so 0-token stub `PLANNER_RESPONSE` rows never mask a real TTL gap.
+
+### Test Hygiene & Benchmarks (Cluster B3)
+- **Helper Dedup & Guard Cleanup**: Extracted shared hermetic helpers under `tests/helpers/{env,git,http,protobuf}.py`, removed redundant assertions/guards across `47` test files, and optimized `test_website_routes_and_sync.py` and `test_frozen_wheel_packaging.py` for `<1.0s` ADR-015 compliance.
+
+### Polish, Target Refresh & v2.1.0 Roadmap
+- **Subagent Pause & Exit-1 Predicate Polish**: Aligned `harness/subagents/truth.py` (`status in ("pausing", "paused")`) with `command_safety_hook.py` and tightened `pipeline/audit_v2_helpers.py` `';pager=cat '` normalization.
+- **Platform Targets & `v2.1.0` Plan**: Refreshed target references to Antigravity `v2.42.0` / `agy 1.6.1` across docs, updated `docs/official-specs/cli-palette.md` (`audit inventory`), and added `docs/plans/v2_1_0_plan.md`.
+- **GUI & Site Version Parity**: Bumped `harness/gui/assets/mcp_app_hud.html` `appInfo.version` and `website/index.html` hero release anchor to `2.0.3`.
+
+---
+
 ## [2.0.2] - 2026-12-20
 
 ### Highlights (v2.0.2 Hardening & Cache Optimization Release)
@@ -930,7 +950,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.2...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.3...HEAD
+[2.0.3]: https://github.com/kuasha420/agyis-harness/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/kuasha420/agyis-harness/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc4...v2.0.0
