@@ -691,13 +691,14 @@ class TestMCPConfigDeliveryAndPermissions(unittest.TestCase):
             self.assertTrue(sym_target.is_symlink())
 
     def test_mcp_app_hud_html_inspector_clear_ttl_and_version(self) -> None:
-        """P1-RT-5 & P2-RT-1: Clears inspectorDetail on 0-step switch, evicts expired RPCs, and uses 2.0.1."""
+        """P1-RT-5 & P2-RT-1: Clears inspectorDetail on 0-step switch, evicts expired RPCs, and tracks __version__."""
         import importlib.resources
         import shutil
         import subprocess
+        import harness
 
         html = importlib.resources.files("harness.gui.assets").joinpath("mcp_app_hud.html").read_text(encoding="utf-8")
-        self.assertIn('version: "2.0.1"', html)
+        self.assertIn(f'version: "{harness.__version__}"', html)
         self.assertNotIn("2.0.0-rc1", html)
         self.assertIn("REQUEST_TTL_MS", html)
         self.assertIn("evictExpiredRequests", html)
@@ -740,7 +741,7 @@ global.window.postMessage = (msg) => {};
 (async () => {
   const onMsg = listeners["win:message"][0];
   const initMsg = posted.find((m) => m.method === "ui/initialize");
-  if (!initMsg || initMsg.params.appInfo.version !== "2.0.1") {
+  if (!initMsg || initMsg.params.appInfo.version !== """ + json.dumps(harness.__version__) + r""") {
     throw new Error("Bad appInfo version: " + JSON.stringify(initMsg));
   }
   onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: { hostCapabilities: {} } } });

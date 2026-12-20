@@ -6,7 +6,7 @@
 # Agyis Harness — Developer & Architecture Guide
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
-**Version**: `2.0.1` (`2026-12-17`)  
+**Version**: `2.0.2` (`2026-12-20`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---
@@ -20,7 +20,7 @@ agyis-harness/
 ├── pyproject.toml            # Zero-dependency standard-library Python package (dependencies = [])
 ├── plugin.json               # Google Antigravity plugin manifest ("agyis-harness")
 ├── matrix.json               # 3-Tier Runtime Dependency Matrix (Languages, SWE CLI, Mesh)
-├── hooks.json                # Declarative lifecycle hook registrations (7 blocks -> 8 runner targets)
+├── hooks.json                # Declarative lifecycle hook registrations (4 blocks -> 8 member guards via composite dispatch)
 │
 ├── harness/                  # [THE PRODUCT] Distributable core package
 │   ├── cli.py                # Unified 30-command `agyis` CLI dispatcher (`30` CLI subparsers incl. `flags`, `upgrade`, `summarize`, `crosstalk`, and unified `release`)
@@ -31,7 +31,7 @@ agyis-harness/
 │   ├── doctor/               # Modular diagnostics & health check runners (incl. `SM002` comment/string masking & Qt/PySide6 exclusions)
 │   ├── gui/                  # Electron CDP Trajectory Debug View & v2.40.0+ stdio MCP App HUD (`mcp_app.py`, `assets/` via importlib.resources)
 │   ├── harmonize/            # Legacy `.agent/` -> `.agents/` harmonization & `.agyis/test_manifest.json` probes (`test_runner.py`, `test_probes.py`)
-│   ├── hooks/                # 7 hooks.json blocks (8 doctor hook checks; fail-safe runner, `#101` `inline_script_guard.py`, `#93` anti-clobber & `#67` semaphore)
+│   ├── hooks/                # 4 hooks.json blocks (8 member hook modules; in-process composite PreToolUse/PostToolUse, fail-safe runner, `#101` `inline_script_guard.py`, `#93` anti-clobber & `#67` semaphore)
 │   ├── mutation/             # Atomic file mutation & backup/patch helpers
 │   ├── re/                   # Cleanroom reverse-engineering & REA integration modules
 │   ├── remote/               # ControlMaster SSH multiplexing & compact triage (<2KB)
@@ -46,7 +46,7 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–035`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 167 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (176 total)
+└── tests/                    # [THE PROJECT] 172 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (181 total)
 ```
 
 ### Key Non-Negotiable Architecture Rules

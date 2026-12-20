@@ -17,6 +17,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.2] - 2026-12-20
+
+### Highlights (v2.0.2 Hardening & Cache Optimization Release)
+- **Wave Summary & Scope**: Ships Wave A1–A5 runtime/hook/telemetry/test hardening, Hammer P2 polishes, Cluster B1 (`P2-CI-2,3,5,7`) CLI/pipeline/branding cleanup, and Cluster B2 (`P2-W-4,5`) website CSS/asset pruning across **`3,118` hermetic tests** (`181` recursive `tests/<domain>/test_*.py` modules: `172` + `9` E2E), **`100.0/100` AFF `--strict-no-baseline`** (`266` Python files / `20` JS assets, `0` cycles, `0` baseline entries), **`0/0` anti-synthetic warnings/rejections**, and **`4` composite `hooks.json` blocks** (consolidating `PreToolUse` `5 -> 1` and `PostToolUse` `2 -> 1` subprocesses while keeping all `8` member hook modules verified).
+
+### Performance & Hook Hardening (Wave A1, A4, A5)
+- **Authoritative `pause_gate.json` Zero-Kill Fix (A1)**: Updated `is_pause_gate_active()` in `harness/hooks/command_safety_hook.py` and `_is_globally_parked()` in `harness/subagents/liveness.py` so an explicit non-paused `pause_gate.json` `status` (e.g. `"resumed"`) returns `False` immediately without falling through to `PARKED_STATE.md`, and restricted `PARKED_STATE.md` fallback matching to line-anchored status fields (`_PARKED_STATUS_LINE_RE`). Added `.strip()` normalization in `mcp_normalizer.py`.
+- **Role-Pinning Cadence & Step-0 Cache Stability (A4)**: Relaxed `DEFAULT_ROLE_PINNING_CADENCE` from `10 -> 20` in `harness/hooks/role_state_store.py` (preserving `AGYIS_ROLE_PINNING_CADENCE` override) and narrowed `defer_fallback_step0` to `child_fallback` only so root sessions pin immediately at Step 0 instead of deferring to Turn 1.
+- **In-Process Composite Tool Hook Dispatch (A5)**: Added `harness/hooks/composite_dispatch.py` to execute `PreToolUse` (`5 -> 1` subprocess: `command-safety -> anti-drift -> anti-loop -> verification-fence -> token-proximity`) and `PostToolUse` (`2 -> 1` subprocess: `compactor -> post-verification-fence`) in a single Python process with exact regex matcher parity, per-hook fail-open isolation, deterministic `deny` short-circuiting, stripped-arg `overwrite` sync, `AGYIS_STRICT_PERMISSION_PASSTHROUGH` preservation, and uncompacted `PostToolUse` input forwarding. Kept all legacy individual runner aliases intact and expanded composite members in `harness/runtime/hygiene_checks.py` (`(ValueError, ImportError, SyntaxError, OSError)` guard).
+
+### Telemetry Diagnostics & Hermetic Tests (Wave A2, A3)
+- **Hermetic `systemd` Test Isolation (A2)**: Audited all `18` `systemd`-referencing test suites; fixed live `~/.config/systemd/user` leaks in `tests/telemetry/test_sync_service.py` (with sentinel regression test) and `tests/cli/test_cli_sync_auth_remote.py`, and hardened `tests/release/test_upgrade_automation_and_install_ux.py` and `tests/delivery/test_onboard_report.py` (`_probe_systemd_summary` mocked).
+- **MCP Eager-Fallback Guard & 3-Way `short_gap` Split (A3)**: Added `MCP_EAGER_FALLBACK_THRESHOLD = 5000` detection and 3-way `short_gap` attribution (`short_gap_swarm_message`, `short_gap_hook`, `short_gap_pure_tool`, preserving exact `cold_causes["short_gap"]` sum invariants and guarding nullable `steps.idx`) in `harness/trajectory/fleet_tokens.py`, surfaced in both `agyis status` (`--json` + text) and `agyis audit fleet-tokens`.
+- **Status A5 Parity**: Added `pre-tool-use` and `post-tool-use` descriptions in `harness/commands/status.py` and aligned `tests/cli/test_cli.py` and `tests/cli/test_status.py` with the `4` live `hooks.json` targets.
+
+### CLI, Pipeline, Branding & Website Cleanup (Cluster B1 & B2)
+- **CLI & Spec Hygiene (`P2-CI-2`, `P2-CI-3`, `P2-CI-7`)**: Pruned dead `agyis agents` flags (`--override`, `--no-dedup`, `--bundle`, `--scope`, `--model`; also dropped stale `--bundle` ref in `docs/official-specs/custom-agents.md`), wired `verify --test-path` on `harness/cli_parsers_core_ext.py`, and swept residual `PSL` product branding across `harness/remote/`, `server/{auth,storage}.py` (preserving fail-fast `P1-CI-5` legacy env validation), `harness/rules/AGENTS.md`, and 5 skills.
+- **Pipeline Exit-1 Predicate Accuracy (`P2-CI-5`)**: Tightened `build_benign_exit_1_predicate` in `pipeline/audit_v2_helpers.py` (separator normalization, `--exit-code` exclusion, `git grep`, `PAGER=cat `, quoted leading tokens, `/git diff`/`/git grep`) and fixed `SyntaxError`/`Traceback` double-subtraction in `pipeline/classify_failures.py`.
+- **Website CSS & Asset Pruning (`P2-W-4`, `P2-W-5`)**: Pruned `94` strictly unused CSS classes (`137` dead rules, `27` dead selectors, `11` empty `@media` blocks; `website/styles.css` `-939` lines / `-19,875` bytes) plus `3` duplicate rule blocks, and deleted `5` unreferenced raster marks under `website/brand/raster/`.
+- **GUI Version Parity**: Bumped `harness/gui/assets/mcp_app_hud.html` `appInfo.version` to `2.0.2`.
+
+---
+
 ## [2.0.1] - 2026-12-17
 
 ### Breaking Changes
@@ -907,7 +930,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/kuasha420/agyis-harness/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc4...v2.0.0
 [2.0.0-rc4]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0-rc3...v2.0.0-rc4

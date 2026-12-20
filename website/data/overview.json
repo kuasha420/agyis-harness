@@ -81,27 +81,16 @@
       ]
     },
     "hooks": {
-      "count": 7,
+      "count": 4,
       "events_by_hook": {
-        "agyis-anti-drift-guard": [
+        "agyis-pre-tool-use": [
           "PreToolUse"
         ],
-        "agyis-anti-loop-guard": [
-          "PreToolUse"
-        ],
-        "agyis-command-safety-guard": [
-          "PreToolUse"
-        ],
-        "agyis-output-compactor": [
+        "agyis-post-tool-use": [
           "PostToolUse"
         ],
         "agyis-stop-verification-fence": [
-          "PreToolUse",
-          "PostToolUse",
           "Stop"
-        ],
-        "agyis-token-proximity-guard": [
-          "PreToolUse"
         ],
         "agyis-compaction-advisory": [
           "PreInvocation",
@@ -112,7 +101,7 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 265,
+      "scanned_files": 266,
       "scanned_assets": 20,
       "defects_count": 0
     }

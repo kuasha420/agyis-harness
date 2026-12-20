@@ -92,7 +92,7 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
 {
   "name": "agyis-harness",
   "displayName": "Agyis Harness for Google Antigravity™",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
   "logo": "assets/logo.svg",
   "author": {
@@ -444,7 +444,7 @@ async with Agent(config) as agent:
 
 ## 5. Surface Deconstruction: Lifecycle Hooks Engine
 
-The Lifecycle Hooks engine executes **deterministic code outside the model context window** via `hooks.json` or Python SDK callbacks (see [`lifecycle-hooks.md`](lifecycle-hooks.md) for wire schemas, layout duality, and the complete reference specification). `agyis-harness` registers **7 hook blocks** in `hooks.json` covering **8 verified hook runner checks** (`agyis-stop-verification-fence` dispatches both `verification-fence` and `post-verification-fence`).
+The Lifecycle Hooks engine executes **deterministic code outside the model context window** via `hooks.json` or Python SDK callbacks (see [`lifecycle-hooks.md`](lifecycle-hooks.md) for wire schemas, layout duality, and the complete reference specification). `agyis-harness` registers **4 hook blocks** in `hooks.json` covering **8 verified member hook modules** (`agyis-pre-tool-use` dispatches `command-safety`, `anti-drift`, `anti-loop`, `verification-fence`, and `token-proximity` in-process; `agyis-post-tool-use` dispatches `compactor` and `post-verification-fence` in-process).
 
 ### 5.1 The Core Lifecycle Events (`hooks.json`)
 
