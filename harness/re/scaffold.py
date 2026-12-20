@@ -276,7 +276,7 @@ def scaffold_dirtyroom(
     dirty_dir = target / ".dirtyroom"
 
     # 1. Directory Structure
-    subdirs = ["ghidra", "symbols", "logs", "pcaps", "cache/decompile"]
+    subdirs = ["ghidra", "symbols", "logs", "pcaps", "pcaps/vault", "cache/decompile"]
     created_dirs: List[str] = []
     for s in subdirs:
         d = dirty_dir / s

@@ -434,39 +434,9 @@ def _safe_close_conn(conn: Optional[sqlite3.Connection]) -> None:
             pass
 
 
-def execute_cmd_addr(args: argparse.Namespace, conn: Optional[sqlite3.Connection] = None) -> int:
-    """CLI execution handler for 'agyis re addr'."""
-    addr_input = args.address
-    binary = getattr(args, "binary", None)
-    bin_path = resolve_binary_path(binary)
-    if not bin_path:
-        target_name = binary or "target binary"
-        print(theme.badge("FAIL", f"Error: Binary '{target_name}' not found. Specify --binary or place in .dirtyroom/binaries/.", stream=sys.stderr), file=sys.stderr)
-        _safe_close_conn(conn)
-        return 1
-
-    if conn is None:
-        try:
-            from harness.re.scaffold import get_dirtyroom_db
-            conn = get_dirtyroom_db()
-        except (sqlite3.Error, OSError, ImportError) as exc:
-            sys.stderr.write(theme.badge("WARN", f"Warning: Could not open dirtyroom database: {exc}", stream=sys.stderr) + "\n")
-            conn = None
-
-    try:
-        info = inspect_address(bin_path, addr_input, db_conn=conn)
-    except Exception as e:
-        print(theme.badge("FAIL", f"Error inspecting address '{addr_input}': {e}", stream=sys.stderr), file=sys.stderr)
-        return 1
-    finally:
-        _safe_close_conn(conn)
-
-    if getattr(args, "json", False):
-        print(json.dumps(info, indent=2))
-        return 0
-
+def _print_addr_info(info: Dict[str, Any], binary_name: str) -> None:
     print(theme.style(f"=== Address Inspection: {info['input']} ({info['input_type']}) ===", "ink", bold=True))
-    print(f"  Binary:      {bin_path.name}")
+    print(f"  Binary:      {binary_name}")
     print(f"  VA:          {info['va_hex']} ({info['va']})")
     print(f"  RVA:         {info['rva_hex']} (+{info['rva']})")
     fo_str = f"{info['file_offset_hex']} ({info['file_offset']})" if info["file_offset"] is not None else "N/A (unmapped/virtual-only)"
@@ -494,4 +464,63 @@ def execute_cmd_addr(args: argparse.Namespace, conn: Optional[sqlite3.Connection
     else:
         print("  Procedure:   (no symbol matched in dirtyroom symbol database)")
 
-    return 0
+
+def execute_cmd_addr(args: argparse.Namespace, conn: Optional[sqlite3.Connection] = None) -> int:
+    """CLI execution handler for 'agyis re addr' (supports single VA or multi-VA batch)."""
+    raw_addr = args.address
+    targets = [raw_addr] if isinstance(raw_addr, str) else list(raw_addr)
+    if not targets:
+        print(theme.badge("FAIL", "Error: At least one address is required.", stream=sys.stderr), file=sys.stderr)
+        _safe_close_conn(conn)
+        return 1
+    binary = getattr(args, "binary", None)
+    bin_path = resolve_binary_path(binary)
+    if not bin_path:
+        target_name = binary or "target binary"
+        print(theme.badge("FAIL", f"Error: Binary '{target_name}' not found. Specify --binary or place in .dirtyroom/binaries/.", stream=sys.stderr), file=sys.stderr)
+        _safe_close_conn(conn)
+        return 1
+
+    if conn is None:
+        try:
+            from harness.re.scaffold import get_dirtyroom_db
+            conn = get_dirtyroom_db()
+        except (sqlite3.Error, OSError, ImportError) as exc:
+            sys.stderr.write(theme.badge("WARN", f"Warning: Could not open dirtyroom database: {exc}", stream=sys.stderr) + "\n")
+            conn = None
+
+    as_json = getattr(args, "json", False)
+    if len(targets) == 1:
+        try:
+            info = inspect_address(bin_path, targets[0], db_conn=conn)
+        except Exception as e:
+            print(theme.badge("FAIL", f"Error inspecting address '{targets[0]}': {e}", stream=sys.stderr), file=sys.stderr)
+            return 1
+        finally:
+            _safe_close_conn(conn)
+        if as_json:
+            print(json.dumps(info, indent=2))
+        else:
+            _print_addr_info(info, bin_path.name)
+        return 0
+
+    results: List[Dict[str, Any]] = []
+    try:
+        for t in targets:
+            try:
+                results.append(inspect_address(bin_path, t, db_conn=conn))
+            except Exception as e:
+                results.append({"input": str(t), "error": str(e)})
+    finally:
+        _safe_close_conn(conn)
+    if as_json:
+        print(json.dumps({"batch": True, "binary": bin_path.name, "count": len(results), "results": results}, indent=2))
+    else:
+        for idx, item in enumerate(results):
+            if idx > 0:
+                print()
+            if "error" in item:
+                print(theme.badge("FAIL", f"Error inspecting address '{item['input']}': {item['error']}", stream=sys.stderr))
+            else:
+                _print_addr_info(item, bin_path.name)
+    return 0 if any("error" not in r for r in results) else 1

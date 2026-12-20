@@ -93,7 +93,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **179** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `188` total, **3,133** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **189** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `198` total, **3,161** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).

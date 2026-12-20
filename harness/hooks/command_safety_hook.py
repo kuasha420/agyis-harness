@@ -374,6 +374,10 @@ def sanitize_command(
     for pattern in DANGEROUS_PATTERNS:
         if re.search(pattern, cmd):
             return ("deny", None, f"[AGYIS COMMAND SAFETY] Command matches prohibited destructive pattern: {pattern}")
+    from harness.re.vault import check_vault_mutation_guard
+    v_deny = check_vault_mutation_guard("run_command", {}, cmd=cmd)
+    if v_deny is not None:
+        return ("deny", None, f"[AGYIS COMMAND SAFETY] {v_deny['reason']}")
     first_token = cmd.split()[0].split("/")[-1]
     if first_token in INTERACTIVE_COMMANDS:
         return ("deny", None, f"[AGYIS COMMAND SAFETY] Interactive command '{first_token}' blocked. Agent execution must be strictly non-interactive. Use batch or script alternatives.")
@@ -528,8 +532,13 @@ def _dispatch_non_shell_tool(
             **({"overwrite": m_ow} if m_ow is not None else {}),
             **({"reason": m_rsn} if m_rsn else {}),
         }
-    if str(tool_name).strip().lower() in WRITE_CLOBBER_TOOLS:
-        return check_anti_clobber(payload, workspace_dir=ws_dir) or {"decision": "allow"}
+    t_low = str(tool_name).strip().lower()
+    if t_low in WRITE_CLOBBER_TOOLS or t_low in ("edit_file", "create_file"):
+        from harness.re.vault import check_vault_mutation_guard
+        v_deny = check_vault_mutation_guard(t_low, tool_args)
+        if v_deny is not None:
+            return v_deny
+        return (check_anti_clobber(payload, workspace_dir=ws_dir) or {"decision": "allow"}) if t_low in WRITE_CLOBBER_TOOLS else {"decision": "allow"}
     return None
 
 

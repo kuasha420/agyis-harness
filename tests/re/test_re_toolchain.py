@@ -1142,7 +1142,8 @@ class TestDirtyroomSeeding(unittest.TestCase):
 
         # Remove all pcaps
         for p in (self.dr / "pcaps").glob("*"):
-            p.unlink()
+            if p.is_file():
+                p.unlink()
 
         res = seed_packets(pcap_path=self.dr / "pcaps" / "nonexistent.pcap", dirtyroom_root=self.dr)
         self.assertFalse(res["success"])
