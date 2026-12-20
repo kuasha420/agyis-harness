@@ -3,20 +3,21 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Agyis Trajectory HUD</title>
+<title>Agyis Regent Cockpit</title>
 <style>
   :root {
-    --color-background-primary: #0b111e;
-    --color-background-secondary: #111a2e;
-    --color-background-tertiary: #17233b;
-    --color-text-primary: #e6edf7;
-    --color-text-secondary: #94a3b8;
-    --color-border-primary: #253452;
-    --color-ring-primary: #5c8aff;
-    --accent-cyan: #26d0ce;
+    --color-background-primary: #0b0709;
+    --color-background-secondary: #130c10;
+    --color-background-tertiary: #1c1218;
+    --color-text-primary: #f6eef0;
+    --color-text-secondary: #b59aa4;
+    --color-border-primary: #3a1f2b;
+    --color-ring-primary: #dc143c;
+    --accent-rose: #fb7185;
+    --accent-quartz: #fda4af;
     --accent-green: #2ad089;
-    --accent-orange: #f97316;
-    --accent-rose: #e11d48;
+    --accent-amber: #f5b74f;
+    --accent-danger: #ff6b6b;
     --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
@@ -30,7 +31,7 @@
     background: var(--color-background-primary);
     color: var(--color-text-primary);
     font-family: var(--font-sans);
-    font-size: 13px;
+    font-size: 12.5px;
     line-height: 1.45;
   }
 
@@ -45,17 +46,18 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    padding: 10px 12px;
+    gap: 6px;
+    padding: 8px 10px;
     background: var(--color-background-secondary);
     border-bottom: 1px solid var(--color-border-primary);
   }
 
   .hud-title {
     font-weight: 700;
-    font-size: 13px;
-    letter-spacing: 0.02em;
-    color: var(--accent-cyan);
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--accent-rose);
     margin-right: 4px;
   }
 
@@ -64,53 +66,98 @@
     color: var(--color-text-primary);
     border: 1px solid var(--color-border-primary);
     border-radius: 6px;
-    padding: 5px 8px;
+    padding: 4px 8px;
     font-family: var(--font-sans);
-    font-size: 12px;
+    font-size: 11.5px;
   }
 
-  .hud-input { min-width: 120px; flex: 1 1 130px; }
-  .hud-select { min-width: 180px; flex: 2 1 220px; }
+  .hud-input { min-width: 110px; flex: 1 1 120px; }
+  .hud-select { min-width: 160px; flex: 2 1 190px; }
 
   .hud-btn {
     cursor: pointer;
     font-weight: 600;
     transition: background-color 0.15s ease, border-color 0.15s ease;
   }
-
-  .hud-btn:hover:not(:disabled) {
-    border-color: var(--color-ring-primary);
-  }
-
-  .hud-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
+  .hud-btn:hover:not(:disabled) { border-color: var(--accent-rose); }
+  .hud-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .hud-btn.active {
     background: var(--color-ring-primary);
-    color: #0b111e;
+    color: #fff7f8;
     border-color: var(--color-ring-primary);
   }
+  .hud-btn.btn-sm { padding: 2px 6px; font-size: 10.5px; }
 
-  .hud-metrics {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 8px;
-    padding: 10px 12px;
+  .hud-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 0 10px;
     background: var(--color-background-secondary);
     border-bottom: 1px solid var(--color-border-primary);
   }
 
-  .metric-card {
+  .tab-btn {
+    padding: 6px 10px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    border: none;
+    border-bottom: 2px solid transparent;
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease;
+  }
+  .tab-btn:hover { color: var(--color-text-primary); }
+  .tab-btn.active {
+    color: var(--accent-rose);
+    border-bottom-color: var(--color-ring-primary);
+  }
+
+  .tab-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .tab-scroll {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .hud-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 6px;
+    padding: 8px 10px;
+    background: var(--color-background-secondary);
+    border-bottom: 1px solid var(--color-border-primary);
+  }
+
+  .metric-card, .obs-card {
     background: var(--color-background-tertiary);
     border: 1px solid var(--color-border-primary);
-    border-radius: 8px;
-    padding: 8px 10px;
+    border-radius: 7px;
+    padding: 7px 9px;
+  }
+
+  .obs-card h3 {
+    margin: 0 0 6px 0;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--accent-rose);
   }
 
   .metric-label {
-    font-size: 11px;
+    font-size: 10px;
     color: var(--color-text-secondary);
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -118,33 +165,39 @@
 
   .metric-value {
     font-family: var(--font-mono);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
     margin-top: 2px;
   }
 
+  .gauge-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 5px;
+  }
   .gauge-track {
     width: 100%;
-    height: 6px;
+    height: 5px;
     background: var(--color-background-primary);
     border-radius: 999px;
     overflow: hidden;
-    margin-top: 6px;
   }
-
   .gauge-fill {
     height: 100%;
     width: 0%;
     background: var(--accent-green);
     transition: width 0.2s ease, background-color 0.2s ease;
   }
+  .gauge-fill.rose { background: var(--accent-rose); }
+  .gauge-fill.amber { background: var(--accent-amber); }
 
   .hud-pills {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    padding: 8px 12px;
+    gap: 5px;
+    padding: 6px 10px;
     border-bottom: 1px solid var(--color-border-primary);
     background: var(--color-background-primary);
   }
@@ -153,63 +206,54 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 8px;
+    padding: 2px 7px;
     border-radius: 999px;
-    font-size: 11px;
+    font-size: 10.5px;
     font-family: var(--font-mono);
     background: var(--color-background-tertiary);
     border: 1px solid var(--color-border-primary);
     color: var(--color-text-primary);
   }
-
   .pill-btn { cursor: pointer; }
-  .pill-btn:hover { border-color: var(--accent-cyan); }
-  .pill.warn { border-color: var(--accent-orange); color: var(--accent-orange); }
-  .pill.crit { border-color: var(--accent-rose); color: var(--accent-rose); }
+  .pill-btn:hover { border-color: var(--accent-rose); }
+  .pill.warn { border-color: var(--accent-amber); color: var(--accent-amber); }
+  .pill.crit { border-color: var(--accent-danger); color: var(--accent-danger); }
   .pill.safe { border-color: var(--accent-green); color: var(--accent-green); }
+  .pill.rose { border-color: var(--accent-rose); color: var(--accent-quartz); }
 
   .hud-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding: 8px 12px;
+    gap: 6px;
+    padding: 6px 10px;
     border-bottom: 1px solid var(--color-border-primary);
     background: var(--color-background-secondary);
   }
-
-  .filter-group {
-    display: flex;
-    gap: 6px;
-  }
+  .filter-group { display: flex; gap: 5px; }
 
   .hud-body {
     display: grid;
-    grid-template-columns: minmax(240px, 1fr) minmax(260px, 1.2fr);
+    grid-template-columns: minmax(220px, 1fr) minmax(240px, 1.2fr);
     flex: 1 1 auto;
     min-height: 0;
   }
-
-  @media (max-width: 680px) {
-    .hud-body {
-      grid-template-columns: 1fr;
-      grid-template-rows: 1fr 1fr;
-    }
+  @media (max-width: 640px) {
+    .hud-body { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   }
 
   .timeline-pane {
     border-right: 1px solid var(--color-border-primary);
     overflow-y: auto;
-    padding: 8px;
+    padding: 7px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
   }
-
   .inspector-pane {
     overflow-y: auto;
-    padding: 12px;
+    padding: 10px;
     background: var(--color-background-primary);
   }
 
@@ -219,36 +263,29 @@
     background: var(--color-background-secondary);
     border: 1px solid var(--color-border-primary);
     border-radius: 6px;
-    padding: 8px 10px;
+    padding: 6px 8px;
     color: var(--color-text-primary);
     cursor: pointer;
     font-family: var(--font-sans);
   }
-
-  .step-card:hover { border-color: var(--color-ring-primary); }
+  .step-card:hover { border-color: var(--accent-rose); }
   .step-card.selected {
-    border-color: var(--accent-cyan);
+    border-color: var(--color-ring-primary);
     background: var(--color-background-tertiary);
   }
-  .step-card.has-error { border-left: 3px solid var(--accent-rose); }
-
+  .step-card.has-error { border-left: 3px solid var(--accent-danger); }
   .step-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--color-text-secondary);
-    margin-bottom: 3px;
+    margin-bottom: 2px;
   }
-
-  .step-type {
-    color: var(--accent-cyan);
-    font-weight: 700;
-  }
-
+  .step-type { color: var(--accent-quartz); font-weight: 700; }
   .step-preview {
-    font-size: 12px;
+    font-size: 11.5px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -258,18 +295,66 @@
     background: var(--color-background-secondary);
     border: 1px solid var(--color-border-primary);
     border-radius: 6px;
-    padding: 10px;
+    padding: 8px;
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: 11px;
     white-space: pre-wrap;
     word-break: break-word;
     overflow-x: auto;
   }
 
-  .status-line {
-    font-size: 11px;
+  .obs-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+  .obs-table th, .obs-table td {
+    text-align: left;
+    padding: 5px 6px;
+    border-bottom: 1px solid var(--color-border-primary);
+    vertical-align: top;
+  }
+  .obs-table th {
+    font-size: 10px;
+    text-transform: uppercase;
     color: var(--color-text-secondary);
-    padding: 4px 12px;
+  }
+  .mono { font-family: var(--font-mono); }
+
+  .bar-row {
+    display: grid;
+    grid-template-columns: minmax(100px, 150px) 1fr 56px;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 5px;
+    font-size: 11px;
+  }
+  .bar-track {
+    height: 7px;
+    border-radius: 999px;
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-border-primary);
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--color-ring-primary), var(--accent-rose));
+  }
+
+  .inline-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .inline-form input { min-width: 90px; }
+
+  .empty-note { color: var(--color-text-secondary); font-size: 11.5px; }
+
+  .status-line {
+    font-size: 10.5px;
+    color: var(--color-text-secondary);
+    padding: 4px 10px;
     background: var(--color-background-secondary);
     border-top: 1px solid var(--color-border-primary);
   }
@@ -280,71 +365,119 @@
 <body>
 <div class="hud-shell">
   <header class="hud-header">
-    <span class="hud-title">AGYIS HUD</span>
+    <span class="hud-title">Regent Cockpit</span>
     <input id="convo-filter" class="hud-input" type="search" placeholder="Filter conversations..." aria-label="Filter conversations" />
     <select id="convo-select" class="hud-select" aria-label="Select conversation"></select>
     <button id="btn-refresh" class="hud-btn" type="button">Refresh</button>
     <button id="btn-open-transcript" class="hud-btn hidden" type="button">Open Transcript</button>
   </header>
 
-  <section class="hud-metrics">
-    <div class="metric-card">
-      <div class="metric-label">Context Utilization</div>
-      <div id="metric-util" class="metric-value">0.0%</div>
-      <div class="gauge-track"><div id="gauge-fill" class="gauge-fill"></div></div>
+  <nav class="hud-tabs" role="tablist" aria-label="Regent Cockpit Tabs">
+    <button type="button" role="tab" class="tab-btn active" data-tab="trajectory" aria-selected="true">Trajectory</button>
+    <button type="button" role="tab" class="tab-btn" data-tab="re" aria-selected="false">RE Overlay</button>
+    <button type="button" role="tab" class="tab-btn" data-tab="mcp" aria-selected="false">MCP Pruning</button>
+    <button type="button" role="tab" class="tab-btn" data-tab="fleet" aria-selected="false">Fleet &amp; DAG</button>
+    <button type="button" role="tab" class="tab-btn" data-tab="obligations" aria-selected="false">Obligations</button>
+    <button type="button" role="tab" class="tab-btn" data-tab="policy" aria-selected="false">Policy &amp; Cron</button>
+  </nav>
+
+  <section id="panel-trajectory" class="tab-panel" role="tabpanel">
+    <div class="hud-metrics">
+      <div class="metric-card">
+        <div class="metric-label">Context Utilization (3-Row)</div>
+        <div id="metric-util" class="metric-value">0.0%</div>
+        <div class="gauge-rows">
+          <div class="gauge-track"><div id="gauge-fill" class="gauge-fill"></div></div>
+          <div class="gauge-track"><div id="gauge-fill-tools" class="gauge-fill rose"></div></div>
+          <div class="gauge-track"><div id="gauge-fill-cache" class="gauge-fill amber"></div></div>
+        </div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Tokens</div>
+        <div id="metric-tokens" class="metric-value">0 / 0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Burn Velocity</div>
+        <div id="metric-velocity" class="metric-value">0 tok/min</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Model &amp; Steps</div>
+        <div id="metric-model" class="metric-value">-</div>
+      </div>
     </div>
-    <div class="metric-card">
-      <div class="metric-label">Tokens</div>
-      <div id="metric-tokens" class="metric-value">0 / 0</div>
+
+    <div id="pills-bar" class="hud-pills">
+      <span id="tier-pill" class="pill safe">SAFE</span>
+      <span id="cp-pill" class="pill">CP: 0</span>
+      <span id="idle-ttl-pill" class="pill">idle_ttl: 0</span>
+      <span id="quota-pill" class="pill rose">Quota: -</span>
+      <span id="subagent-pills"></span>
     </div>
-    <div class="metric-card">
-      <div class="metric-label">Burn Velocity</div>
-      <div id="metric-velocity" class="metric-value">0 tok/min</div>
+
+    <div class="hud-toolbar">
+      <div class="filter-group">
+        <button class="hud-btn active" data-filter="all" type="button">All</button>
+        <button class="hud-btn" data-filter="tools" type="button">Tools</button>
+        <button class="hud-btn" data-filter="errors" type="button">Errors</button>
+      </div>
+      <div id="step-summary" class="metric-label">0 steps</div>
     </div>
-    <div class="metric-card">
-      <div class="metric-label">Model &amp; Steps</div>
-      <div id="metric-model" class="metric-value">-</div>
-    </div>
+
+    <main class="hud-body">
+      <div id="timeline-pane" class="timeline-pane">
+        <div id="timeline-list"></div>
+        <button id="btn-load-more" class="hud-btn hidden" type="button">Load more</button>
+      </div>
+      <div id="inspector-pane" class="inspector-pane">
+        <div class="metric-label">Step Inspector</div>
+        <pre id="inspector-detail" class="inspector-pre">Select a step to inspect details.</pre>
+      </div>
+    </main>
   </section>
 
-  <section id="pills-bar" class="hud-pills">
-    <span id="tier-pill" class="pill safe">SAFE</span>
-    <span id="cp-pill" class="pill">CP: 0</span>
-    <span id="subagent-pills"></span>
+  <section id="panel-re" class="tab-panel hidden" role="tabpanel">
+    <div class="tab-scroll" id="re-content"></div>
   </section>
 
-  <section class="hud-toolbar">
-    <div class="filter-group">
-      <button class="hud-btn active" data-filter="all" type="button">All</button>
-      <button class="hud-btn" data-filter="tools" type="button">Tools</button>
-      <button class="hud-btn" data-filter="errors" type="button">Errors</button>
-    </div>
-    <div id="step-summary" class="metric-label">0 steps</div>
+  <section id="panel-mcp" class="tab-panel hidden" role="tabpanel">
+    <div class="tab-scroll" id="mcp-content"></div>
   </section>
 
-  <main class="hud-body">
-    <div id="timeline-pane" class="timeline-pane">
-      <div id="timeline-list"></div>
-      <button id="btn-load-more" class="hud-btn hidden" type="button">Load more</button>
-    </div>
-    <div id="inspector-pane" class="inspector-pane">
-      <div class="metric-label">Step Inspector</div>
-      <pre id="inspector-detail" class="inspector-pre">Select a step to inspect details.</pre>
-    </div>
-  </main>
+  <section id="panel-fleet" class="tab-panel hidden" role="tabpanel">
+    <div class="tab-scroll" id="fleet-content"></div>
+  </section>
 
-  <footer id="status-line" class="status-line">Initializing MCP App bridge...</footer>
+  <section id="panel-obligations" class="tab-panel hidden" role="tabpanel">
+    <div class="tab-scroll" id="obligations-content"></div>
+  </section>
+
+  <section id="panel-policy" class="tab-panel hidden" role="tabpanel">
+    <div class="tab-scroll" id="policy-content"></div>
+  </section>
+
+  <section id="panel-re-artifact" class="tab-panel hidden" role="tabpanel">
+    <div class="tab-scroll" id="re-artifact-content"></div>
+  </section>
+
+  <footer id="status-line" class="status-line">Initializing Regent Cockpit bridge...</footer>
 </div>
 
 <script>
 (function () {
   "use strict";
 
-  var MAX_IN_FLIGHT = 24;
+  var MAX_IN_FLIGHT = 4;
+  var MAX_QUEUE_SIZE = 16;
   var REQUEST_TTL_MS = 30000;
+  var PREF_DEBOUNCE_MS = 250;
   var nextRpcId = 1;
   var pendingRequests = new Map();
+  var pendingQueue = [];
+  var prefTimer = null;
+
   var state = {
+    handshakeDone: false,
+    activeTab: "trajectory",
     conversations: [],
     activeCid: null,
     parentId: null,
@@ -357,7 +490,8 @@
     convoFilter: "",
     selectedIndex: -1,
     hostCapabilities: {},
-    transcriptPath: ""
+    transcriptPath: "",
+    reArtifact: null
   };
 
   var el = {
@@ -367,17 +501,37 @@
     btnOpenTranscript: document.getElementById("btn-open-transcript"),
     metricUtil: document.getElementById("metric-util"),
     gaugeFill: document.getElementById("gauge-fill"),
+    gaugeFillTools: document.getElementById("gauge-fill-tools"),
+    gaugeFillCache: document.getElementById("gauge-fill-cache"),
     metricTokens: document.getElementById("metric-tokens"),
     metricVelocity: document.getElementById("metric-velocity"),
     metricModel: document.getElementById("metric-model"),
     tierPill: document.getElementById("tier-pill"),
     cpPill: document.getElementById("cp-pill"),
+    idleTtlPill: document.getElementById("idle-ttl-pill"),
+    quotaPill: document.getElementById("quota-pill"),
     subagentPills: document.getElementById("subagent-pills"),
     stepSummary: document.getElementById("step-summary"),
     timelineList: document.getElementById("timeline-list"),
     btnLoadMore: document.getElementById("btn-load-more"),
     inspectorDetail: document.getElementById("inspector-detail"),
-    statusLine: document.getElementById("status-line")
+    statusLine: document.getElementById("status-line"),
+    reContent: document.getElementById("re-content"),
+    mcpContent: document.getElementById("mcp-content"),
+    fleetContent: document.getElementById("fleet-content"),
+    obligationsContent: document.getElementById("obligations-content"),
+    policyContent: document.getElementById("policy-content"),
+    reArtifactContent: document.getElementById("re-artifact-content")
+  };
+
+  var TAB_PANELS = {
+    trajectory: document.getElementById("panel-trajectory"),
+    re: document.getElementById("panel-re"),
+    mcp: document.getElementById("panel-mcp"),
+    fleet: document.getElementById("panel-fleet"),
+    obligations: document.getElementById("panel-obligations"),
+    policy: document.getElementById("panel-policy"),
+    re_artifact: document.getElementById("panel-re-artifact")
   };
 
   function setStatus(msg) {
@@ -394,6 +548,17 @@
     postToHost({ jsonrpc: "2.0", method: method, params: params || {} });
   }
 
+  function makeEl(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function clearNode(node) {
+    if (node) node.innerHTML = "";
+  }
+
   function evictExpiredRequests(now) {
     var cutoff = (typeof now === "number" ? now : Date.now()) - REQUEST_TTL_MS;
     pendingRequests.forEach(function (entry, reqId) {
@@ -405,23 +570,32 @@
     });
   }
 
-  function callHostMethod(method, params) {
-    var now = Date.now();
-    evictExpiredRequests(now);
-    if (pendingRequests.size >= MAX_IN_FLIGHT) {
-      setStatus("Request throttled: max " + MAX_IN_FLIGHT + " in-flight calls.");
-      return Promise.reject(new Error("Too many in-flight requests"));
-    }
-    var id = nextRpcId++;
-    return new Promise(function (resolve, reject) {
+  function dispatchQueued() {
+    while (pendingRequests.size < MAX_IN_FLIGHT && pendingQueue.length > 0) {
+      var item = pendingQueue.shift();
+      var now = Date.now();
+      var id = nextRpcId++;
       var timer = setTimeout(function () {
         var entry = pendingRequests.get(id);
         if (!entry) return;
         pendingRequests.delete(id);
         entry.reject(new Error("Request timed out"));
+        dispatchQueued();
       }, REQUEST_TTL_MS);
-      pendingRequests.set(id, { resolve: resolve, reject: reject, createdAt: now, timer: timer });
-      postToHost({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
+      pendingRequests.set(id, { resolve: item.resolve, reject: item.reject, createdAt: now, timer: timer });
+      postToHost({ jsonrpc: "2.0", id: id, method: item.method, params: item.params });
+    }
+  }
+
+  function callHostMethod(method, params) {
+    evictExpiredRequests(Date.now());
+    if (pendingRequests.size >= MAX_IN_FLIGHT && pendingQueue.length >= MAX_QUEUE_SIZE) {
+      setStatus("Request queue full (" + MAX_QUEUE_SIZE + "); throttled.");
+      return Promise.reject(new Error("Request queue full"));
+    }
+    return new Promise(function (resolve, reject) {
+      pendingQueue.push({ method: method, params: params || {}, resolve: resolve, reject: reject });
+      dispatchQueued();
     });
   }
 
@@ -429,10 +603,31 @@
     return callHostMethod("tools/call", { name: name, arguments: args || {} });
   }
 
+  function scheduleSavePrefs() {
+    if (prefTimer) clearTimeout(prefTimer);
+    prefTimer = setTimeout(function () {
+      prefTimer = null;
+      var payload = {
+        active_tab: state.activeTab === "re_artifact" ? "re" : state.activeTab,
+        filter_mode: state.filterMode
+      };
+      if (state.activeCid) payload.selected_cid = state.activeCid;
+      callTool("app_save_cockpit_prefs", payload).catch(function () {});
+    }, PREF_DEBOUNCE_MS);
+  }
+
+  function isGlobalSurface() {
+    var caps = state.hostCapabilities || {};
+    return Boolean(state.handshakeDone && !caps.message && !caps.updateModelContext);
+  }
+
   function applyHostContext(params) {
     if (!params || typeof params !== "object") return;
     if (params.hostCapabilities && typeof params.hostCapabilities === "object") {
       state.hostCapabilities = params.hostCapabilities;
+    }
+    if (params.theme) {
+      document.documentElement.dataset.theme = String(params.theme);
     }
     if (params.styles && params.styles.variables && typeof params.styles.variables === "object") {
       var vars = params.styles.variables;
@@ -448,17 +643,61 @@
 
   function updateCapabilityControls() {
     var caps = state.hostCapabilities || {};
-    var agyCaps = caps["com.google.antigravity/ui"] || caps.antigravity || {};
-    var supportsAux = Boolean(
-      caps["com.google.antigravity/toggle-aux-pane"] ||
-      agyCaps.toggleAuxPane ||
-      agyCaps.auxPane
-    );
-    if (supportsAux && state.transcriptPath) {
-      el.btnOpenTranscript.classList.remove("hidden");
-    } else {
-      el.btnOpenTranscript.classList.add("hidden");
-    }
+    var hasFileTarget = Boolean(state.transcriptPath);
+    el.btnOpenTranscript.classList.toggle("hidden", !(hasFileTarget && !isGlobalSurface()));
+    var canAttach = Boolean(caps.updateModelContext);
+    var canMessage = Boolean(caps.message);
+    document.querySelectorAll("[data-cap='updateModelContext']").forEach(function (n) {
+      n.classList.toggle("hidden", !canAttach);
+    });
+    document.querySelectorAll("[data-cap='message']").forEach(function (n) {
+      n.classList.toggle("hidden", !canMessage);
+    });
+  }
+
+  function openWorkspaceFile(pathOrUri) {
+    if (!pathOrUri) return;
+    var uri = pathOrUri.indexOf("file://") === 0 ? pathOrUri : "file://" + pathOrUri;
+    callHostMethod("com.google.antigravity/toggle-aux-pane", { tabType: "fileView", uri: uri })
+      .then(function (res) {
+        if (res && res.isError) {
+          setStatus("Side pane file view unavailable on this surface.");
+        } else {
+          setStatus("Opened in side pane: " + pathOrUri.split("/").pop());
+        }
+      })
+      .catch(function (err) {
+        if (err && err.code === -32601) {
+          setStatus("Host does not implement toggle-aux-pane (-32601).");
+        } else {
+          setStatus("Open file failed: " + (err ? err.message : "unknown"));
+        }
+      });
+  }
+
+  function attachToContext(label, text) {
+    callHostMethod("ui/update-model-context", {
+      content: [{
+        type: "text",
+        text: text,
+        _meta: { "com.google.antigravity/ui": { label: label } }
+      }]
+    })
+      .then(function () { setStatus("Attached to context: " + label); })
+      .catch(function (err) { setStatus("Attach failed: " + (err ? err.message : "unavailable")); });
+  }
+
+  function investigateUnknown(u) {
+    callHostMethod("ui/message", {
+      role: "user",
+      content: [{
+        type: "text",
+        text: "Investigate RE unknown #" + (u.id || "?") + " at " + (u.va || "?") + ": " + (u.question || u.summary || "") + ". Update dirtyroom.db via agyis re note/unknown resolve."
+      }],
+      _meta: { "com.google.antigravity/message": { target: "new" } }
+    })
+      .then(function () { setStatus("Spawned investigation for unknown " + (u.id || "")); })
+      .catch(function (err) { setStatus("Spawn failed: " + (err ? err.message : "unavailable")); });
   }
 
   function renderConversations() {
@@ -468,15 +707,12 @@
       var hay = ((c.id || "") + " " + (c.summary || "")).toLowerCase();
       return hay.indexOf(q) !== -1;
     });
-    el.convoSelect.innerHTML = "";
+    clearNode(el.convoSelect);
     filtered.forEach(function (c) {
       var opt = document.createElement("option");
       opt.value = c.id || "";
-      var label = (c.id || "").slice(0, 8) + (c.summary ? " — " + String(c.summary).slice(0, 48) : "");
-      opt.textContent = label;
-      if (state.activeCid && c.id === state.activeCid) {
-        opt.selected = true;
-      }
+      opt.textContent = (c.id || "").slice(0, 8) + (c.summary ? " — " + String(c.summary).slice(0, 48) : "");
+      if (state.activeCid && c.id === state.activeCid) opt.selected = true;
       el.convoSelect.appendChild(opt);
     });
   }
@@ -486,36 +722,43 @@
     var util = Number(t.utilization_pct || 0);
     el.metricUtil.textContent = util.toFixed(1) + "%";
     el.gaugeFill.style.width = Math.max(0, Math.min(100, util)) + "%";
-    el.gaugeFill.style.background = util >= 90 ? "var(--accent-rose)" : (util >= 70 ? "var(--accent-orange)" : "var(--accent-green)");
+    el.gaugeFill.style.background = util >= 90 ? "var(--accent-danger)" : (util >= 70 ? "var(--accent-amber)" : "var(--accent-green)");
 
-    var totalTok = Number(t.total_tokens || 0).toLocaleString();
-    var maxTok = Number(t.max_context_tokens || 0).toLocaleString();
-    el.metricTokens.textContent = totalTok + " / " + maxTok;
+    var bd = t.token_breakdown || {};
+    var maxTokNum = Number(t.max_context_tokens || 1) || 1;
+    var toolPct = Math.max(0, Math.min(100, (Number(bd.tool_tokens || bd.output_tokens || 0) / maxTokNum) * 100));
+    var cachePct = Math.max(0, Math.min(100, (Number(bd.cache_read_tokens || bd.cached_tokens || 0) / maxTokNum) * 100));
+    el.gaugeFillTools.style.width = toolPct.toFixed(1) + "%";
+    el.gaugeFillCache.style.width = cachePct.toFixed(1) + "%";
 
-    var burn = Number(t.burn_rate_tokens_per_min || 0).toFixed(0);
-    el.metricVelocity.textContent = burn + " tok/min";
-
-    var model = t.model || "unknown";
-    el.metricModel.textContent = model + " (" + state.totalSteps + ")";
+    el.metricTokens.textContent = Number(t.total_tokens || 0).toLocaleString() + " / " + Number(t.max_context_tokens || 0).toLocaleString();
+    el.metricVelocity.textContent = Number(t.burn_rate_tokens_per_min || 0).toFixed(0) + " tok/min";
+    el.metricModel.textContent = (t.model || "unknown") + " (" + state.totalSteps + ")";
 
     var tier = String(t.velocity_tier || "SAFE").toUpperCase();
     el.tierPill.textContent = tier;
     el.tierPill.className = "pill " + (tier === "CRITICAL" ? "crit" : (tier === "WARN" || tier === "WARNING" ? "warn" : "safe"));
-
     el.cpPill.textContent = "CP: " + Number(t.checkpoint_count || 0);
 
-    el.subagentPills.innerHTML = "";
+    var misses = Number(t.idle_ttl_misses || 0);
+    el.idleTtlPill.textContent = "idle_ttl: " + misses;
+    el.idleTtlPill.className = "pill " + (misses > 0 ? "warn" : "");
+
+    var qe = t.quota_estimate || {};
+    if (qe.est_usd !== undefined || qe.tier) {
+      var surcharge = qe.carbon_surcharge ? " 3x" : "";
+      el.quotaPill.textContent = (qe.tier || qe.family || "Quota") + ": $" + Number(qe.est_usd || 0).toFixed(3) + surcharge;
+    } else {
+      el.quotaPill.textContent = "Quota: -";
+    }
+
+    clearNode(el.subagentPills);
     var subs = Array.isArray(t.subagents) ? t.subagents : [];
     var infos = t.subagent_infos || {};
     subs.forEach(function (sid) {
-      var btn = document.createElement("button");
+      var btn = makeEl("button", "pill pill-btn", ((infos[sid] && infos[sid].role) || "sub") + ":" + String(sid).slice(0, 6));
       btn.type = "button";
-      btn.className = "pill pill-btn";
-      var info = infos[sid] || {};
-      btn.textContent = (info.role || "sub") + ":" + String(sid).slice(0, 6);
-      btn.addEventListener("click", function () {
-        loadTrajectory(sid, state.activeCid, 0, false);
-      });
+      btn.addEventListener("click", function () { loadTrajectory(sid, state.activeCid, 0, false); });
       el.subagentPills.appendChild(btn);
     });
   }
@@ -524,9 +767,7 @@
     if (!step) return false;
     if (step.error || step.status === "error") return true;
     var tcs = Array.isArray(step.tool_calls) ? step.tool_calls : [];
-    return tcs.some(function (tc) {
-      return Boolean(tc && (tc.error || tc.is_error || tc.status === "error"));
-    });
+    return tcs.some(function (tc) { return Boolean(tc && (tc.error || tc.is_error || tc.status === "error")); });
   }
 
   function stepHasTools(step) {
@@ -542,29 +783,17 @@
     });
 
     el.stepSummary.textContent = visible.length + " shown / " + state.totalSteps + " total";
-    el.timelineList.innerHTML = "";
+    clearNode(el.timelineList);
 
     visible.forEach(function (entry) {
       var s = entry.step;
-      var btn = document.createElement("button");
+      var btn = makeEl("button", "step-card" + (entry.idx === state.selectedIndex ? " selected" : "") + (stepHasError(s) ? " has-error" : ""));
       btn.type = "button";
-      btn.className = "step-card" + (entry.idx === state.selectedIndex ? " selected" : "") + (stepHasError(s) ? " has-error" : "");
-
-      var head = document.createElement("div");
-      head.className = "step-head";
-      var typeSpan = document.createElement("span");
-      typeSpan.className = "step-type";
-      typeSpan.textContent = "#" + (s.step_index != null ? s.step_index : entry.idx) + " " + (s.type || "STEP");
-      var tokSpan = document.createElement("span");
-      tokSpan.textContent = (s.cumulative_tokens || s.input_tokens || 0) + " tok";
-      head.appendChild(typeSpan);
-      head.appendChild(tokSpan);
-
-      var prev = document.createElement("div");
-      prev.className = "step-preview";
+      var head = makeEl("div", "step-head");
+      head.appendChild(makeEl("span", "step-type", "#" + (s.step_index != null ? s.step_index : entry.idx) + " " + (s.type || "STEP")));
+      head.appendChild(makeEl("span", "", (s.cumulative_tokens || s.input_tokens || 0) + " tok"));
       var tcs = Array.isArray(s.tool_calls) ? s.tool_calls.map(function (tc) { return tc.name; }).join(", ") : "";
-      prev.textContent = tcs || s.summary || s.text || s.content || "-";
-
+      var prev = makeEl("div", "step-preview", tcs || s.summary || s.text || s.content || "-");
       btn.appendChild(head);
       btn.appendChild(prev);
       btn.addEventListener("click", function () {
@@ -575,11 +804,290 @@
       el.timelineList.appendChild(btn);
     });
 
-    if (state.hasMore) {
-      el.btnLoadMore.classList.remove("hidden");
-    } else {
-      el.btnLoadMore.classList.add("hidden");
+    el.btnLoadMore.classList.toggle("hidden", !state.hasMore);
+  }
+
+  function renderReOverlay(sc) {
+    clearNode(el.reContent);
+    var formCard = makeEl("div", "obs-card");
+    formCard.appendChild(makeEl("h3", "", "Quick RE Note (dirtyroom.db v2)"));
+    var form = makeEl("form", "inline-form");
+    var vaIn = makeEl("input", "hud-input");
+    vaIn.placeholder = "0x1000";
+    var symIn = makeEl("input", "hud-input");
+    symIn.placeholder = "symbol_name";
+    var sumIn = makeEl("input", "hud-input");
+    sumIn.placeholder = "summary";
+    var saveBtn = makeEl("button", "hud-btn", "Save Note");
+    saveBtn.type = "submit";
+    form.appendChild(vaIn);
+    form.appendChild(symIn);
+    form.appendChild(sumIn);
+    form.appendChild(saveBtn);
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      if (!vaIn.value.trim()) return;
+      callTool("app_re_overlay_mutate", {
+        action: "upsert_annotation",
+        va: vaIn.value.trim(),
+        symbol_name: symIn.value.trim(),
+        summary: sumIn.value.trim()
+      }).then(function () {
+        setStatus("Saved RE annotation at " + vaIn.value.trim());
+        loadReOverlay();
+      }).catch(function (err) { setStatus("Save note failed: " + err.message); });
+    });
+    formCard.appendChild(form);
+    el.reContent.appendChild(formCard);
+
+    if (!sc || !sc.available) {
+      var emp = makeEl("div", "obs-card");
+      emp.appendChild(makeEl("div", "empty-note", "No .dirtyroom/dirtyroom.db found in workspace."));
+      el.reContent.appendChild(emp);
+      return;
     }
+
+    var annCard = makeEl("div", "obs-card");
+    annCard.appendChild(makeEl("h3", "", "Named Annotations (" + (sc.annotations || []).length + ")"));
+    var tbl = makeEl("table", "obs-table");
+    var tbody = makeEl("tbody");
+    (sc.annotations || []).forEach(function (a) {
+      var tr = makeEl("tr");
+      tr.appendChild(makeEl("td", "mono", a.va || "-"));
+      tr.appendChild(makeEl("td", "", a.symbol_name || "-"));
+      tr.appendChild(makeEl("td", "", a.summary || ""));
+      var act = makeEl("td");
+      var btnAttach = makeEl("button", "hud-btn btn-sm", "Attach");
+      btnAttach.type = "button";
+      btnAttach.setAttribute("data-cap", "updateModelContext");
+      btnAttach.addEventListener("click", function () {
+        attachToContext(
+          "RE: " + (a.symbol_name || a.va) + " (" + (a.va || "") + ")",
+          "[Regent RE Overlay] " + (a.va || "") + " " + (a.symbol_name || "") + ": " + (a.summary || "")
+        );
+      });
+      act.appendChild(btnAttach);
+      if (a.cache_path) {
+        var btnFile = makeEl("button", "hud-btn btn-sm", "Open");
+        btnFile.type = "button";
+        btnFile.addEventListener("click", function () { openWorkspaceFile(a.cache_path); });
+        act.appendChild(btnFile);
+      }
+      tr.appendChild(act);
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    annCard.appendChild((sc.annotations || []).length ? tbl : makeEl("div", "empty-note", "No annotations yet."));
+    el.reContent.appendChild(annCard);
+
+    var unkCard = makeEl("div", "obs-card");
+    unkCard.appendChild(makeEl("h3", "", "Unknowns (" + (sc.unknowns || []).length + ")"));
+    var uTbl = makeEl("table", "obs-table");
+    var uBody = makeEl("tbody");
+    (sc.unknowns || []).forEach(function (u) {
+      var tr = makeEl("tr");
+      tr.appendChild(makeEl("td", "mono", u.id || "-"));
+      tr.appendChild(makeEl("td", "mono", u.va || "-"));
+      tr.appendChild(makeEl("td", "", u.question || u.summary || ""));
+      var act = makeEl("td");
+      var btnInv = makeEl("button", "hud-btn btn-sm", "Investigate Unknown");
+      btnInv.type = "button";
+      btnInv.setAttribute("data-cap", "message");
+      btnInv.addEventListener("click", function () { investigateUnknown(u); });
+      act.appendChild(btnInv);
+      tr.appendChild(act);
+      uBody.appendChild(tr);
+    });
+    uTbl.appendChild(uBody);
+    unkCard.appendChild((sc.unknowns || []).length ? uTbl : makeEl("div", "empty-note", "No open unknowns."));
+    el.reContent.appendChild(unkCard);
+    updateCapabilityControls();
+  }
+
+  function renderMcpTelemetry(sc) {
+    clearNode(el.mcpContent);
+    var card = makeEl("div", "obs-card");
+    card.appendChild(makeEl("h3", "", "MCP Output Pruning & Quota"));
+    if (!sc || !sc.available) {
+      card.appendChild(makeEl("div", "empty-note", "No MCP pruning telemetry yet."));
+      el.mcpContent.appendChild(card);
+      return;
+    }
+    card.appendChild(makeEl("div", "mono",
+      "Saved " + Number(sc.saved_bytes || 0).toLocaleString() + " B (" + Number(sc.saved_pct || 0).toFixed(1) + "%) · "
+      + Number(sc.est_tokens_saved || 0).toLocaleString() + " tok · "
+      + Number(sc.spills_prevented || 0) + " spill(s) prevented"
+    ));
+    (sc.by_tool || []).slice(0, 10).forEach(function (t) {
+      var pct = Math.max(0, Math.min(100, Number(t.saved_pct || 0)));
+      var row = makeEl("div", "bar-row");
+      row.appendChild(makeEl("span", "mono", t.tool || t.name || "tool"));
+      var track = makeEl("div", "bar-track");
+      var fill = makeEl("div", "bar-fill");
+      fill.style.width = pct.toFixed(1) + "%";
+      track.appendChild(fill);
+      row.appendChild(track);
+      row.appendChild(makeEl("span", "mono", pct.toFixed(0) + "%"));
+      card.appendChild(row);
+    });
+    var qCard = makeEl("div", "obs-card");
+    qCard.appendChild(makeEl("h3", "", "Empirical Quota Tiers (Helium / Neon / Carbon 3x)"));
+    qCard.appendChild(makeEl("pre", "inspector-pre", JSON.stringify(sc.pricing_ref || {}, null, 2)));
+    el.mcpContent.appendChild(card);
+    el.mcpContent.appendChild(qCard);
+  }
+
+  function renderFleet(sc) {
+    clearNode(el.fleetContent);
+    var dagCard = makeEl("div", "obs-card");
+    dagCard.appendChild(makeEl("h3", "", "Teamwork Barrier DAG"));
+    var nodes = (sc && sc.dag && Array.isArray(sc.dag.nodes)) ? sc.dag.nodes : [];
+    if (!nodes.length) {
+      dagCard.appendChild(makeEl("div", "empty-note", "No active teamwork manifest DAG."));
+    } else {
+      var tbl = makeEl("table", "obs-table");
+      var tbody = makeEl("tbody");
+      nodes.forEach(function (n) {
+        var tr = makeEl("tr");
+        tr.appendChild(makeEl("td", "mono", n.id || n.name || "-"));
+        tr.appendChild(makeEl("td", "", n.status || "pending"));
+        tr.appendChild(makeEl("td", "mono", Array.isArray(n.deps) ? n.deps.join(", ") : "-"));
+        tr.appendChild(makeEl("td", "", n.barrier_group || "-"));
+        tbody.appendChild(tr);
+      });
+      tbl.appendChild(tbody);
+      dagCard.appendChild(tbl);
+    }
+    el.fleetContent.appendChild(dagCard);
+  }
+
+  function renderObligations(sc) {
+    clearNode(el.obligationsContent);
+    var card = makeEl("div", "obs-card");
+    card.appendChild(makeEl("h3", "", "REA 6.9.0 Cleanroom Obligations"));
+    if (!sc || !sc.available) {
+      card.appendChild(makeEl("div", "empty-note", "No obligation ledger found."));
+      el.obligationsContent.appendChild(card);
+      return;
+    }
+    var vec = sc.vectors || {};
+    card.appendChild(makeEl("div", "mono",
+      Number(sc.verified || 0) + "/" + Number(sc.total_obligations || 0)
+      + " (" + Number(sc.coverage_pct || 0).toFixed(1) + "%) · "
+      + "V1=" + Number(vec.v1_static || 0) + " V2=" + Number(vec.v2_golden || 0)
+      + " V3=" + Number(vec.v3_runtime || 0) + " V4=" + Number(vec.v4_cleanroom || 0)
+    ));
+    (sc.items || []).slice(0, 50).forEach(function (item) {
+      var row = makeEl("div", "hud-pills");
+      row.appendChild(makeEl("span", "pill", (item.id || "-") + " · " + (item.status || "open")));
+      row.appendChild(makeEl("span", "", item.title || item.summary || ""));
+      if (item.spec_path) {
+        var btn = makeEl("button", "hud-btn btn-sm", "Spec");
+        btn.type = "button";
+        btn.addEventListener("click", function () { openWorkspaceFile(item.spec_path); });
+        row.appendChild(btn);
+      }
+      card.appendChild(row);
+    });
+    el.obligationsContent.appendChild(card);
+  }
+
+  function renderPolicy(sc) {
+    clearNode(el.policyContent);
+    var polCard = makeEl("div", "obs-card");
+    polCard.appendChild(makeEl("h3", "", "Policy (.agyis/policy.toml)"));
+    polCard.appendChild(sc && sc.policy_available
+      ? makeEl("pre", "inspector-pre", JSON.stringify(sc.policy || {}, null, 2))
+      : makeEl("div", "empty-note", "Using default policy settings."));
+    el.policyContent.appendChild(polCard);
+
+    var cronCard = makeEl("div", "obs-card");
+    cronCard.appendChild(makeEl("h3", "", "Sidecar Automations"));
+    var autos = (sc && Array.isArray(sc.automations)) ? sc.automations : [];
+    if (!autos.length) {
+      cronCard.appendChild(makeEl("div", "empty-note", "No sidecar automations registered."));
+    } else {
+      autos.forEach(function (a) {
+        var row = makeEl("div", "hud-pills");
+        row.appendChild(makeEl("span", "pill", a.id || "-"));
+        row.appendChild(makeEl("span", "mono", a.schedule || "-"));
+        row.appendChild(makeEl("span", "pill " + (a.disabled ? "warn" : "safe"), a.disabled ? "disabled" : "enabled"));
+        cronCard.appendChild(row);
+      });
+    }
+    el.policyContent.appendChild(cronCard);
+  }
+
+  function renderReArtifact(art) {
+    clearNode(el.reArtifactContent);
+    var card = makeEl("div", "obs-card");
+    card.appendChild(makeEl("h3", "", "RE Artifact Viewer (" + ((art && art.format) || "map") + ")"));
+    if (!art) {
+      card.appendChild(makeEl("div", "empty-note", "No .rekb / .ghidramap loaded."));
+      el.reArtifactContent.appendChild(card);
+      return;
+    }
+    card.appendChild(makeEl("div", "mono", (art.path || "") + " · " + Number(art.symbol_count || 0) + " symbols"));
+    var tbl = makeEl("table", "obs-table");
+    var tbody = makeEl("tbody");
+    (art.symbols || []).slice(0, 200).forEach(function (s) {
+      var tr = makeEl("tr");
+      tr.appendChild(makeEl("td", "mono", s.va || s.address || "-"));
+      tr.appendChild(makeEl("td", "", s.name || s.symbol_name || "-"));
+      var act = makeEl("td");
+      var btn = makeEl("button", "hud-btn btn-sm", "Attach");
+      btn.type = "button";
+      btn.setAttribute("data-cap", "updateModelContext");
+      btn.addEventListener("click", function () {
+        attachToContext("RE: " + (s.name || s.va), JSON.stringify(s));
+      });
+      act.appendChild(btn);
+      tr.appendChild(act);
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    card.appendChild(tbl);
+    el.reArtifactContent.appendChild(card);
+    updateCapabilityControls();
+  }
+
+  function loadReOverlay() {
+    return callTool("app_load_re_overlay", { limit: 100 })
+      .then(function (res) { if (res && res.structuredContent) renderReOverlay(res.structuredContent); })
+      .catch(function (err) { setStatus("RE overlay error: " + err.message); });
+  }
+
+  function loadMcpTelemetry() {
+    var args = state.activeCid ? { cid: state.activeCid } : {};
+    return callTool("app_load_mcp_telemetry", args)
+      .then(function (res) { if (res && res.structuredContent) renderMcpTelemetry(res.structuredContent); })
+      .catch(function (err) { setStatus("MCP telemetry error: " + err.message); });
+  }
+
+  function loadObservatory(section, renderer) {
+    var args = { section: section };
+    if (state.activeCid) args.cid = state.activeCid;
+    return callTool("app_load_observatory", args)
+      .then(function (res) { if (res && res.structuredContent) renderer(res.structuredContent); })
+      .catch(function (err) { setStatus(section + " error: " + err.message); });
+  }
+
+  function switchTab(tab, persist) {
+    state.activeTab = TAB_PANELS[tab] ? tab : "trajectory";
+    document.querySelectorAll(".tab-btn").forEach(function (b) {
+      var active = b.getAttribute("data-tab") === state.activeTab;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    Object.keys(TAB_PANELS).forEach(function (k) {
+      if (TAB_PANELS[k]) TAB_PANELS[k].classList.toggle("hidden", k !== state.activeTab);
+    });
+    if (state.activeTab === "re") loadReOverlay();
+    else if (state.activeTab === "mcp") loadMcpTelemetry();
+    else if (state.activeTab === "fleet") loadObservatory("fleet", renderFleet);
+    else if (state.activeTab === "obligations") loadObservatory("obligations", renderObligations);
+    else if (state.activeTab === "policy") loadObservatory("policy", renderPolicy);
+    if (persist) scheduleSavePrefs();
   }
 
   function applyStructuredTrajectory(sc, append) {
@@ -588,11 +1096,7 @@
       state.trajectory = sc;
       state.steps = Array.isArray(sc.steps) ? sc.steps.slice() : [];
       state.selectedIndex = state.steps.length > 0 ? 0 : -1;
-      if (state.selectedIndex >= 0) {
-        el.inspectorDetail.textContent = JSON.stringify(state.steps[0], null, 2);
-      } else {
-        el.inspectorDetail.textContent = "";
-      }
+      el.inspectorDetail.textContent = state.selectedIndex >= 0 ? JSON.stringify(state.steps[0], null, 2) : "";
     } else if (Array.isArray(sc.steps)) {
       state.steps = state.steps.concat(sc.steps);
     }
@@ -616,8 +1120,7 @@
     callTool("app_load_trajectory", args)
       .then(function (res) {
         if (res && res.isError) {
-          var errMsg = (res.content && res.content[0] && res.content[0].text) || "Failed to load trajectory";
-          setStatus(errMsg);
+          setStatus((res.content && res.content[0] && res.content[0].text) || "Failed to load trajectory");
           return;
         }
         if (res && res.structuredContent) {
@@ -625,9 +1128,7 @@
           setStatus("Loaded " + state.steps.length + " / " + state.totalSteps + " steps.");
         }
       })
-      .catch(function (err) {
-        setStatus("Error: " + err.message);
-      });
+      .catch(function (err) { setStatus("Error: " + err.message); });
   }
 
   function refreshConversations() {
@@ -639,30 +1140,26 @@
           setStatus("Refreshed " + state.conversations.length + " conversations.");
         }
       })
-      .catch(function (err) {
-        setStatus("Refresh failed: " + err.message);
-      });
+      .catch(function (err) { setStatus("Refresh failed: " + err.message); });
   }
 
   function handleToolResult(params) {
     var sc = params && params.structuredContent;
     if (!sc || typeof sc !== "object") return;
-    if (Array.isArray(sc.conversations)) {
-      state.conversations = sc.conversations;
+    if (sc.active_tab === "re_artifact") {
+      state.reArtifact = sc.artifact || null;
+      renderReArtifact(state.reArtifact);
+      switchTab("re_artifact", false);
+      return;
     }
-    if (sc.active_cid) {
-      state.activeCid = sc.active_cid;
-    }
+    if (Array.isArray(sc.conversations)) state.conversations = sc.conversations;
+    if (sc.active_cid) state.activeCid = sc.active_cid;
     renderConversations();
-    if (sc.trajectory) {
-      applyStructuredTrajectory(sc.trajectory, false);
-    }
-    if (state.activeCid && state.steps.length === 0) {
-      loadTrajectory(state.activeCid, null, 0, false);
-    }
+    if (sc.trajectory) applyStructuredTrajectory(sc.trajectory, false);
+    if (sc.active_tab && TAB_PANELS[sc.active_tab]) switchTab(sc.active_tab, false);
+    if (state.activeCid && state.steps.length === 0) loadTrajectory(state.activeCid, null, 0, false);
   }
 
-  // Register message listener BEFORE sending ui/initialize
   window.addEventListener("message", function (event) {
     var msg = event.data;
     if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
@@ -678,14 +1175,13 @@
       } else {
         entry.resolve(msg.result);
       }
+      dispatchQueued();
       return;
     }
 
     if (msg.method === "ui/notifications/tool-input") {
       var args = (msg.params && msg.params.arguments) || {};
-      if (args.cid) {
-        loadTrajectory(args.cid, null, 0, false);
-      }
+      if (args.cid) loadTrajectory(args.cid, null, 0, false);
     } else if (msg.method === "ui/notifications/tool-result") {
       handleToolResult(msg.params || {});
     } else if (msg.method === "ui/notifications/host-context-changed") {
@@ -701,32 +1197,20 @@
   el.convoSelect.addEventListener("change", function () {
     if (el.convoSelect.value) {
       loadTrajectory(el.convoSelect.value, null, 0, false);
+      scheduleSavePrefs();
     }
   });
 
   el.btnRefresh.addEventListener("click", refreshConversations);
-
   el.btnLoadMore.addEventListener("click", function () {
-    if (state.activeCid && state.hasMore) {
-      loadTrajectory(state.activeCid, state.parentId, state.nextOffset, true);
-    }
+    if (state.activeCid && state.hasMore) loadTrajectory(state.activeCid, state.parentId, state.nextOffset, true);
   });
+  el.btnOpenTranscript.addEventListener("click", function () { openWorkspaceFile(state.transcriptPath); });
 
-  el.btnOpenTranscript.addEventListener("click", function () {
-    if (!state.transcriptPath) return;
-    var uri = state.transcriptPath.indexOf("file://") === 0 ? state.transcriptPath : "file://" + state.transcriptPath;
-    callHostMethod("com.google.antigravity/toggle-aux-pane", {
-      tabType: "fileView",
-      uri: uri
-    })
-      .then(function (res) {
-        if (res && res.isError) {
-          setStatus("Aux pane unavailable for transcript.");
-        }
-      })
-      .catch(function () {
-        setStatus("Aux pane open not supported by host.");
-      });
+  document.querySelectorAll(".tab-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      switchTab(btn.getAttribute("data-tab") || "trajectory", true);
+    });
   });
 
   document.querySelectorAll("[data-filter]").forEach(function (btn) {
@@ -736,19 +1220,21 @@
         b.classList.toggle("active", b === btn);
       });
       renderTimeline();
+      scheduleSavePrefs();
     });
   });
 
   // Handshake: ui/initialize -> ui/notifications/initialized
   callHostMethod("ui/initialize", {
     protocolVersion: "2025-06-18",
-    appInfo: { name: "agyis-hud", version: "2.0.3" },
+    appInfo: { name: "agyis-hud", version: "2.1.0" },
     capabilities: {}
   })
     .then(function (res) {
+      state.handshakeDone = true;
       applyHostContext(res || {});
       sendNotification("ui/notifications/initialized", {});
-      setStatus("Connected to MCP App host.");
+      setStatus("Connected to Regent Cockpit host.");
       refreshConversations();
     })
     .catch(function (err) {

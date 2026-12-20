@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agyis Watchtower v2</title>
+  <link rel="stylesheet" href="/assets/watchtower_v2.css" />
+</head>
+<body>
+  <div class="wt-shell">
+    <header class="wt-header">
+      <div class="wt-brand">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="22" height="22" aria-hidden="true">
+          <defs>
+            <linearGradient id="wt-edge" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#dc143c" />
+              <stop offset="52%" stop-color="#fb7185" />
+              <stop offset="100%" stop-color="#fda4af" />
+            </linearGradient>
+            <linearGradient id="wt-body" x1="64" y1="12" x2="64" y2="116" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#1c1218" />
+              <stop offset="100%" stop-color="#0b0709" />
+            </linearGradient>
+          </defs>
+          <path d="M40 12 L88 12 L112 32 L112 74 L64 116 L16 74 L16 32 Z" fill="url(#wt-body)" stroke="url(#wt-edge)" stroke-width="4" stroke-linejoin="miter" />
+          <polygon points="31,83 52,31 61,31 42,83" fill="#f6eef0" />
+          <polygon points="97,83 76,31 67,31 86,83" fill="#f6eef0" />
+          <polygon points="64,47 64,63 53,63" fill="#fecdd3" />
+          <polygon points="64,47 75,63 64,63" fill="#fb7185" />
+          <polygon points="53,63 64,63 64,79" fill="#dc143c" />
+          <polygon points="64,63 75,63 64,79" fill="#fda4af" />
+        </svg>
+        <span class="wt-title">Agyis Watchtower v2</span>
+        <span class="wt-badge">RO :40624</span>
+        <span id="wt-version" class="wt-badge wt-badge-dim">v2.1.0</span>
+      </div>
+      <div class="wt-controls">
+        <a href="/" class="wt-link">Trajectory Playback</a>
+        <button id="wt-refresh" type="button" class="wt-btn">Refresh</button>
+        <label class="wt-toggle">
+          <input id="wt-auto" type="checkbox" />
+          <span>Auto 15s</span>
+        </label>
+        <span id="wt-status" class="wt-status">Initializing...</span>
+      </div>
+    </header>
+
+    <section class="wt-kpis" id="wt-kpis" aria-label="Observatory Summary">
+      <div class="wt-kpi"><div class="wt-kpi-label">Conversations</div><div id="kpi-convos" class="wt-kpi-val">-</div></div>
+      <div class="wt-kpi"><div class="wt-kpi-label">RE Named</div><div id="kpi-re-named" class="wt-kpi-val">-</div></div>
+      <div class="wt-kpi"><div class="wt-kpi-label">Open Unknowns</div><div id="kpi-re-unknowns" class="wt-kpi-val">-</div></div>
+      <div class="wt-kpi"><div class="wt-kpi-label">MCP Saved</div><div id="kpi-mcp-saved" class="wt-kpi-val">-</div></div>
+      <div class="wt-kpi"><div class="wt-kpi-label">Obligations</div><div id="kpi-obligations" class="wt-kpi-val">-</div></div>
+      <div class="wt-kpi"><div class="wt-kpi-label">Active Fleet</div><div id="kpi-fleet" class="wt-kpi-val">-</div></div>
+    </section>
+
+    <nav class="wt-tabs" role="tablist" aria-label="Watchtower Sections">
+      <button type="button" role="tab" class="wt-tab active" data-tab="re" aria-selected="true">RE Overlay</button>
+      <button type="button" role="tab" class="wt-tab" data-tab="mcp" aria-selected="false">MCP Pruning</button>
+      <button type="button" role="tab" class="wt-tab" data-tab="fleet" aria-selected="false">Fleet &amp; DAG</button>
+      <button type="button" role="tab" class="wt-tab" data-tab="obligations" aria-selected="false">Obligations</button>
+      <button type="button" role="tab" class="wt-tab" data-tab="policy" aria-selected="false">Policy &amp; Cron</button>
+    </nav>
+
+    <main class="wt-main">
+      <section id="panel-re" class="wt-panel" role="tabpanel"></section>
+      <section id="panel-mcp" class="wt-panel hidden" role="tabpanel"></section>
+      <section id="panel-fleet" class="wt-panel hidden" role="tabpanel"></section>
+      <section id="panel-obligations" class="wt-panel hidden" role="tabpanel"></section>
+      <section id="panel-policy" class="wt-panel hidden" role="tabpanel"></section>
+    </main>
+
+    <footer class="wt-footer">
+      <span>Crimson Regent Obsidian · Read-Only Loopback Observatory</span>
+      <span id="wt-updated">-</span>
+    </footer>
+  </div>
+  <script src="/assets/watchtower_v2.js"></script>
+</body>
+</html>

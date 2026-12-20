@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agyis Regent Card</title>
+<style>
+  :root {
+    --color-background-primary: #0b0709;
+    --color-background-secondary: #130c10;
+    --color-background-tertiary: #1c1218;
+    --color-text-primary: #f6eef0;
+    --color-text-secondary: #b59aa4;
+    --color-border-primary: #3a1f2b;
+    --color-ring-primary: #dc143c;
+    --accent-rose: #fb7185;
+    --accent-quartz: #fda4af;
+    --accent-pass: #2ad089;
+    --accent-warn: #f5b74f;
+    --accent-fail: #ff6b6b;
+    --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: transparent;
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .card {
+    background: var(--color-background-secondary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .card-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent-rose);
+  }
+
+  .badge {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-tertiary);
+    color: var(--accent-quartz);
+  }
+  .badge.pass { border-color: var(--accent-pass); color: var(--accent-pass); }
+  .badge.warn { border-color: var(--accent-warn); color: var(--accent-warn); }
+  .badge.fail { border-color: var(--accent-fail); color: var(--accent-fail); }
+
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .kpi {
+    background: var(--color-background-tertiary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 7px;
+    padding: 6px 8px;
+  }
+
+  .kpi-label {
+    font-size: 10px;
+    color: var(--color-text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .kpi-val {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--color-text-primary);
+    margin-top: 2px;
+  }
+
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .chip {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-border-primary);
+    color: var(--color-text-secondary);
+  }
+
+  .chip strong { color: var(--color-text-primary); }
+
+  .empty {
+    font-size: 11px;
+    color: var(--color-text-secondary);
+  }
+</style>
+</head>
+<body>
+<div id="card-root" class="card">
+  <div class="card-head">
+    <span id="card-title" class="card-title">Agyis Regent</span>
+    <span id="card-badge" class="badge">v2.1.0</span>
+  </div>
+  <div id="card-kpis" class="kpi-row"></div>
+  <div id="card-chips" class="chip-row"></div>
+  <div id="card-empty" class="empty">Waiting for Regent card payload...</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var nextRpcId = 1;
+  var elTitle = document.getElementById("card-title");
+  var elBadge = document.getElementById("card-badge");
+  var elKpis = document.getElementById("card-kpis");
+  var elChips = document.getElementById("card-chips");
+  var elEmpty = document.getElementById("card-empty");
+
+  function postToHost(payload) {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(payload, "*");
+    }
+  }
+
+  function applyHostContext(ctx) {
+    if (!ctx || typeof ctx !== "object") return;
+    if (ctx.theme) {
+      document.documentElement.dataset.theme = String(ctx.theme);
+    }
+    var vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === "object") {
+      Object.keys(vars).forEach(function (k) {
+        if (typeof vars[k] === "string" && k.indexOf("--") === 0) {
+          document.documentElement.style.setProperty(k, vars[k]);
+        }
+      });
+    }
+  }
+
+  function clearEl(node) {
+    if (node) node.innerHTML = "";
+  }
+
+  function addKpi(label, value) {
+    var box = document.createElement("div");
+    box.className = "kpi";
+    var l = document.createElement("div");
+    l.className = "kpi-label";
+    l.textContent = label;
+    var v = document.createElement("div");
+    v.className = "kpi-val";
+    v.textContent = value;
+    box.appendChild(l);
+    box.appendChild(v);
+    elKpis.appendChild(box);
+  }
+
+  function addChip(prefix, text) {
+    var chip = document.createElement("span");
+    chip.className = "chip";
+    if (prefix) {
+      var b = document.createElement("strong");
+      b.textContent = prefix + " ";
+      chip.appendChild(b);
+    }
+    chip.appendChild(document.createTextNode(text));
+    elChips.appendChild(chip);
+  }
+
+  function renderMcpSavings(sc) {
+    elTitle.textContent = "MCP Pruning Savings";
+    var pct = Number(sc.saved_pct || 0);
+    elBadge.textContent = "-" + pct.toFixed(1) + "%";
+    elBadge.className = "badge " + (pct >= 30 ? "pass" : (pct > 0 ? "warn" : ""));
+    clearEl(elKpis);
+    addKpi("Saved", pct.toFixed(1) + "%");
+    addKpi("Tokens Saved", Number(sc.est_tokens_saved || 0).toLocaleString());
+    addKpi("Spills Stopped", String(Number(sc.spills_prevented || 0)));
+    clearEl(elChips);
+    var tools = Array.isArray(sc.top_tools) ? sc.top_tools.slice(0, 4) : [];
+    tools.forEach(function (t) {
+      var name = String(t.tool || t.name || "tool");
+      var saved = Number(t.saved_pct || 0).toFixed(0) + "%";
+      addChip(name, saved);
+    });
+    elEmpty.textContent = "";
+  }
+
+  function renderObligationVerdict(sc) {
+    elTitle.textContent = "Cleanroom Obligations";
+    var pct = Number(sc.coverage_pct || 0);
+    var openCount = Number(sc.open || 0);
+    elBadge.textContent = openCount === 0 && Number(sc.total_obligations || 0) > 0 ? "VERIFIED" : pct.toFixed(0) + "%";
+    elBadge.className = "badge " + (pct >= 90 ? "pass" : (pct >= 50 ? "warn" : "fail"));
+    clearEl(elKpis);
+    addKpi("Coverage", pct.toFixed(1) + "%");
+    addKpi("Verified", String(Number(sc.verified || 0)) + "/" + String(Number(sc.total_obligations || 0)));
+    addKpi("Open Gaps", String(openCount));
+    clearEl(elChips);
+    var vec = sc.vectors || {};
+    addChip("V1", String(Number(vec.v1_static || 0)));
+    addChip("V2", String(Number(vec.v2_golden || 0)));
+    addChip("V3", String(Number(vec.v3_runtime || 0)));
+    addChip("V4", String(Number(vec.v4_cleanroom || 0)));
+    elEmpty.textContent = "";
+  }
+
+  function renderCard(sc) {
+    if (!sc || typeof sc !== "object") return;
+    if (sc.card_type === "obligation_verdict") {
+      renderObligationVerdict(sc);
+    } else if (sc.card_type === "mcp_savings") {
+      renderMcpSavings(sc);
+    } else if (sc.coverage_pct !== undefined) {
+      renderObligationVerdict(sc);
+    } else {
+      renderMcpSavings(sc);
+    }
+  }
+
+  window.addEventListener("message", function (event) {
+    var msg = event.data;
+    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
+    if (msg.result && typeof msg.result === "object" && msg.result.hostCapabilities !== undefined) {
+      applyHostContext(msg.result);
+      postToHost({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
+      return;
+    }
+    if (msg.method === "ui/notifications/host-context-changed") {
+      applyHostContext(msg.params || {});
+    } else if (msg.method === "ui/notifications/tool-result") {
+      var sc = msg.params && msg.params.structuredContent;
+      renderCard(sc);
+    }
+  });
+
+  postToHost({
+    jsonrpc: "2.0",
+    id: nextRpcId++,
+    method: "ui/initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      appInfo: { name: "agyis-regent-card", version: "2.1.0" },
+      capabilities: {}
+    }
+  });
+})();
+</script>
+</body>
+</html>
