@@ -11,10 +11,11 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import time
 import tomllib
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from harness.gui.trajectory_hud import get_recent_conversations
+from harness.gui.trajectory_hud import get_active_brain_dir, get_recent_conversations
 from harness.re.knowledge import VALID_CONFIDENCES, VALID_UNKNOWN_STATUSES, add_unknown, resolve_unknown, upsert_annotation
 from harness.re.scaffold import discover_dirtyroom_dbs, get_dirtyroom_root
 from harness.trajectory.quota_pricing import CARBON_SURCHARGE_FLAG, PAID_PRO_3P_5H_USD, PAID_PRO_GEMINI_5H_USD, resolve_model_pricing
@@ -38,10 +39,36 @@ _METRICS_FILENAME = "mcp_pruner_metrics.jsonl"
 def _resolve_state_dir(state_dir: Optional[Union[str, Path]] = None) -> Path:
     if state_dir is not None and str(state_dir).strip():
         return Path(state_dir)
-    if (os.environ.get("AGYIS_HARNESS_STATE_DIR") or "").strip():
-        return get_state_dir()
+    return get_state_dir()
+
+
+def _candidate_metrics_dirs(state_dir: Optional[Union[str, Path]] = None) -> List[Path]:
+    """Returns explicit state_dir only when provided; otherwise all live plugin/state candidates."""
+    if state_dir is not None and str(state_dir).strip():
+        return [Path(state_dir)]
+    raw_dirs: List[Path] = [get_state_dir()]
     plugin_data = (os.environ.get("PLUGIN_DATA") or "").strip()
-    return Path(os.path.expanduser(plugin_data)) if plugin_data else get_state_dir()
+    if plugin_data:
+        pd_path = Path(os.path.expanduser(plugin_data))
+        raw_dirs.extend([pd_path / "state", pd_path])
+    home = Path.home()
+    raw_dirs.extend([
+        home / ".gemini" / "antigravity" / "plugin_data" / "agyis-harness" / "state",
+        home / ".gemini" / "antigravity" / "plugin_data" / "agyis-harness",
+        home / ".gemini" / "antigravity-cli" / "plugin_data" / "agyis-harness" / "state",
+        home / ".gemini" / "antigravity-cli" / "plugin_data" / "agyis-harness",
+    ])
+    out: List[Path] = []
+    seen: set[Path] = set()
+    for cand in raw_dirs:
+        try:
+            key = cand.resolve()
+        except OSError:
+            key = cand
+        if key not in seen:
+            seen.add(key)
+            out.append(cand)
+    return out
 
 
 def _find_dirtyroom_db(workspace_root: Optional[Union[str, Path]]) -> Tuple[Optional[Path], Optional[Path]]:
@@ -267,11 +294,33 @@ def mutate_re_overlay(workspace_root: Optional[Union[str, Path]], action: str, p
 
 def load_mcp_pruning_telemetry(state_dir: Optional[Union[str, Path]] = None, cid: Optional[str] = None) -> Dict[str, Any]:
     """Aggregates `mcp_pruner_metrics.jsonl` (and `.jsonl.1`) with empirical quota pricing refs."""
-    eff_state = _resolve_state_dir(state_dir)
-    metrics_path = eff_state / _METRICS_FILENAME
+    cand_dirs = _candidate_metrics_dirs(state_dir)
+    metrics_path = cand_dirs[0] / _METRICS_FILENAME
     cid_filter = (cid or "").strip() or None
-    records = _read_tail_jsonl(eff_state / f"{_METRICS_FILENAME}.1", MAX_METRICS_READ_BYTES // 2)
-    records.extend(_read_tail_jsonl(metrics_path, MAX_METRICS_READ_BYTES))
+    records: List[Dict[str, Any]] = []
+    seen_rows: set[Tuple[str, ...]] = set()
+    any_file = False
+    for cand_dir in cand_dirs:
+        for fname, max_b in ((f"{_METRICS_FILENAME}.1", MAX_METRICS_READ_BYTES // 2), (_METRICS_FILENAME, MAX_METRICS_READ_BYTES)):
+            fpath = cand_dir / fname
+            if not fpath.is_file():
+                continue
+            any_file = True
+            if not metrics_path.is_file():
+                metrics_path = fpath
+            for rec in _read_tail_jsonl(fpath, max_b):
+                row_key = (
+                    str(rec.get("ts") or ""),
+                    str(rec.get("cid") or ""),
+                    str(rec.get("step") if rec.get("step") is not None else 0),
+                    str(rec.get("server") or ""),
+                    str(rec.get("tool") or ""),
+                    str(rec.get("orig_chars") if rec.get("orig_chars") is not None else 0),
+                    str(rec.get("pruned_chars") if rec.get("pruned_chars") is not None else 0),
+                )
+                if row_key not in seen_rows:
+                    seen_rows.add(row_key)
+                    records.append(rec)
 
     total_calls = pruned_calls = raw_bytes = pruned_bytes = saved_bytes = est_tokens_saved = spills_prevented = 0
     by_tool_map: Dict[str, Dict[str, Any]] = {}
@@ -297,7 +346,7 @@ def load_mcp_pruning_telemetry(state_dir: Optional[Union[str, Path]] = None, cid
         item["saved_pct"] = round((item["saved_bytes"] / item["raw_bytes"]) * 100.0, 1) if item["raw_bytes"] > 0 else 0.0
     models = [resolve_model_pricing(m) for m in ("gemini-helium", "gemini-4-neon", "gemini-4-carbon")]
     return {
-        "available": total_calls > 0 or metrics_path.is_file(), "metrics_path": str(metrics_path), "cid": cid_filter,
+        "available": total_calls > 0 or any_file, "metrics_path": str(metrics_path), "cid": cid_filter,
         "total_calls": total_calls, "pruned_calls": pruned_calls, "raw_bytes": raw_bytes, "pruned_bytes": pruned_bytes,
         "saved_bytes": saved_bytes, "saved_pct": round((saved_bytes / raw_bytes) * 100.0, 1) if raw_bytes > 0 else 0.0,
         "est_tokens_saved": est_tokens_saved, "spills_prevented": spills_prevented, "by_tool": by_tool,
@@ -307,6 +356,39 @@ def load_mcp_pruning_telemetry(state_dir: Optional[Union[str, Path]] = None, cid
             "models": [{"family": m.family, "input_per_m": m.input_per_m, "output_per_m": m.output_per_m, "surcharge_flag": m.surcharge_flag} for m in models],
         },
     }
+
+
+def _infer_subagent_role_status(eff_brain: Path, conv: Dict[str, Any], now_ts: float) -> Tuple[str, str]:
+    """Reads pinned role_state_<cid>.json if present, else infers role and mtime-based status."""
+    conv_id = str(conv.get("id") or "")
+    role = ""
+    if conv_id and "/" not in conv_id and "\\" not in conv_id and ".." not in conv_id:
+        role_file = eff_brain / conv_id / ".agyis" / f"role_state_{conv_id}.json"
+        if role_file.is_file() and not role_file.is_symlink():
+            try:
+                rdata = json.loads(role_file.read_text(encoding="utf-8"))
+                if isinstance(rdata, dict):
+                    raw_role = rdata.get("pinned_role") or rdata.get("role")
+                    if isinstance(raw_role, str) and raw_role.strip():
+                        role = raw_role.strip()
+            except (OSError, json.JSONDecodeError, ValueError):
+                pass
+    if not role:
+        is_sub = bool(conv.get("parent_id"))
+        summ_low = str(conv.get("summary") or "").lower()
+        if is_sub:
+            role = "subagent"
+        elif any(tok in summ_low for tok in ("coordinator", "swarm", "orchestrat")):
+            role = "coordinator"
+        else:
+            role = "session"
+    mtime = conv.get("mtime")
+    if isinstance(mtime, (int, float)):
+        age = max(0.0, now_ts - float(mtime))
+        status = "active" if age <= 900.0 else ("idle" if age <= 3600.0 else "done")
+    else:
+        status = "idle"
+    return role, status
 
 
 def load_fleet_and_dag_snapshot(
@@ -342,12 +424,19 @@ def load_fleet_and_dag_snapshot(
             pass
     subagents: List[Dict[str, Any]] = []
     try:
-        for c in get_recent_conversations(brain_dir=Path(brain_dir) if brain_dir is not None else None, limit=30):
+        eff_brain = get_active_brain_dir(Path(brain_dir) if brain_dir is not None else None)
+        now_ts = time.time()
+        for c in get_recent_conversations(brain_dir=eff_brain, limit=30):
             if not isinstance(c, dict):
                 continue
             if cid and str(c.get("id") or "") != cid and str(c.get("parent_id") or "") != cid:
                 continue
-            subagents.append({"id": str(c.get("id") or ""), "summary": str(c.get("summary") or ""), "parent_id": c.get("parent_id"), "step_count": int(c.get("step_count") or 0), "is_subagent": bool(c.get("parent_id"))})
+            role, status = _infer_subagent_role_status(eff_brain, c, now_ts)
+            subagents.append({
+                "id": str(c.get("id") or ""), "summary": str(c.get("summary") or ""),
+                "parent_id": c.get("parent_id"), "step_count": int(c.get("step_count") or 0),
+                "is_subagent": bool(c.get("parent_id")), "role": role, "status": status,
+            })
     except (OSError, ValueError):
         pass
     return {"available": dag["available"] or bool(subagents), "manifest_path": str(m_path), "dag": dag, "subagents": subagents[:30], "active_count": len(subagents)}

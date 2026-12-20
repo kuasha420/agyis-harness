@@ -402,12 +402,20 @@ class MCPAppServer:
         has_more = next_offset < total_steps
         idle_misses = sum(1 for s in all_steps if isinstance(s, dict) and s.get("idle_ttl_expired"))
         pricing = resolve_model_pricing(str(traj.get("model") or ""))
+        inp_tok = sum(max(0, int(s.get("input_tokens") or 0)) for s in all_steps if isinstance(s, dict))
+        out_tok = sum(max(0, int(s.get("output_tokens") or 0)) for s in all_steps if isinstance(s, dict))
+        total_tok = max(0, int(traj.get("total_tokens") or 0))
+        if inp_tok == 0 and out_tok == 0 and total_tok > 0:
+            est_usd = (total_tok * pricing.input_per_m) / 1_000_000.0
+        else:
+            est_usd = (inp_tok * pricing.input_per_m + out_tok * pricing.output_per_m) / 1_000_000.0
         quota_est = {
             "family": pricing.family,
             "pool": pricing.pool,
             "input_per_m": pricing.input_per_m,
             "output_per_m": pricing.output_per_m,
             "carbon_3x_surcharge": pricing.surcharge_flag == CARBON_SURCHARGE_FLAG,
+            "est_usd": round(est_usd, 4),
         }
         structured: Dict[str, Any] = {
             "conversation_id": traj.get("conversation_id", raw_cid),

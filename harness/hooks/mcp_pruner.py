@@ -203,10 +203,24 @@ def _prune_generic_mcp(body: str) -> Tuple[str, bool]:
         return body, False
     if not isinstance(parsed, (dict, list)):
         return body, False
-    if isinstance(parsed, dict) and (
-        bool(parsed.get("error")) or parsed.get("isError") is True or parsed.get("ok") is False
-    ):
-        return body, False
+    if isinstance(parsed, dict):
+        res_obj = parsed.get("result")
+        if (
+            bool(parsed.get("error"))
+            or parsed.get("isError") is True
+            or parsed.get("ok") is False
+            or str(parsed.get("status") or "").upper() == "ERROR"
+            or (
+                isinstance(res_obj, dict)
+                and (
+                    bool(res_obj.get("error"))
+                    or res_obj.get("isError") is True
+                    or res_obj.get("ok") is False
+                    or str(res_obj.get("status") or "").upper() == "ERROR"
+                )
+            )
+        ):
+            return body, False
     pruned_obj = _prune_generic_value(parsed, is_top_level=True)
     out = json.dumps(pruned_obj, separators=(",", ":"), ensure_ascii=False)
     if len(out) < len(body) * 0.90:
@@ -331,6 +345,8 @@ def prune_mcp_payload(
         was_pruned = bool(rea_res["was_pruned"])
         cache_written = bool(rea_res["cache_written"])
         safety_neutralized = int(rea_res["safety_neutralized"])
+        if not was_pruned and profile != "off":
+            candidate_out, was_pruned = _prune_generic_mcp(body)
         if was_pruned and not spilled_in and len(candidate_out) >= len(orig_raw) * 0.90:
             candidate_out = orig_raw
             was_pruned = False

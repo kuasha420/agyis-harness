@@ -274,6 +274,10 @@ class TestMCPAppServer(unittest.TestCase):
                 self.assertEqual(sc1["next_offset"], 4)
                 self.assertIn("token_breakdown", sc1)
                 self.assertIn("transcript_path", sc1)
+                qe = sc1["quota_estimate"]
+                for qk in ("family", "pool", "input_per_m", "output_per_m", "carbon_3x_surcharge", "est_usd"):
+                    self.assertIn(qk, qe)
+                self.assertEqual(qe["est_usd"], 0.0041)
 
                 page2 = server.handle_message({
                     "jsonrpc": "2.0",

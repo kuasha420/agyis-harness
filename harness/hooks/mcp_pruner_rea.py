@@ -315,6 +315,7 @@ def _pack_search_or_xrefs(
             "format": norm_result.get("format") or subj.get("format") or tgt.get("format"),
             "arch": norm_result.get("arch") or norm_result.get("architecture") or subj.get("architecture") or tgt.get("architecture"),
             "provider": prov_str,
+            "providers": len(caps) if isinstance(caps := norm_result.get("capabilities"), (list, dict)) else None,
             "investigation": norm_result.get("investigation"),
             "activity": norm_result.get("activity"),
             "cleanup_pending": norm_result.get("cleanup_pending"),
@@ -561,6 +562,32 @@ def _decorate_pruned_output(
         return text
 
 
+_REA_WRAPPED_RESULT_KEYS = ("open", "capabilities", "investigation", "normalized_result", "providers", "documents", "procedures")
+_REA_ENVELOPE_KEYS = ("normalized_result", "evidence_id", "analysis_profile", "limitations", "predicate_type")
+
+
+def _unwrap_rea_envelope(envelope: Dict[str, Any], subtool: str) -> Optional[Tuple[str, Dict[str, Any], Any]]:
+    """Extracts (op, meta_envelope, payload_target) for standard and {"result": {...}} REA envelopes."""
+    op = str(envelope.get("operation") or subtool or "unknown")
+    if any(k in envelope for k in _REA_ENVELOPE_KEYS):
+        nr = envelope.get("normalized_result")
+        return op, envelope, (nr if nr is not None else envelope.get("raw_result"))
+    wrapped = envelope.get("result")
+    if not isinstance(wrapped, dict):
+        return None
+    if op != "binary_session" and not any(k in wrapped for k in _REA_WRAPPED_RESULT_KEYS):
+        return None
+    if (
+        wrapped.get("error") or wrapped.get("isError") is True
+        or wrapped.get("ok") is False or str(wrapped.get("status") or "").upper() == "ERROR"
+    ):
+        return None
+    if any(k in wrapped for k in _REA_ENVELOPE_KEYS):
+        nr = wrapped.get("normalized_result")
+        return str(wrapped.get("operation") or op), wrapped, (nr if nr is not None else wrapped.get("raw_result", wrapped))
+    return op, envelope, wrapped
+
+
 def prune_rea_envelope(
     envelope: Dict[str, Any], *, subtool: str, conv_id: str = "default", profile: str = "lossless",
     workspace_dir: Optional[Path] = None, state_dir: Optional[Path] = None,
@@ -572,22 +599,20 @@ def prune_rea_envelope(
         or envelope.get("ok") is False or str(envelope.get("status") or "").upper() == "ERROR"
     ):
         return noop
-    if not any(k in envelope for k in ("normalized_result", "evidence_id", "analysis_profile", "limitations", "predicate_type")):
+    unwrapped = _unwrap_rea_envelope(envelope, subtool)
+    if unwrapped is None:
         return noop
-
-    norm_result = envelope.get("normalized_result")
-    payload_target = norm_result if norm_result is not None else envelope.get("raw_result")
-    op = str(envelope.get("operation") or subtool or "unknown")
-    params = envelope.get("parameters") if isinstance(envelope.get("parameters"), dict) else {}
+    op, meta_env, payload_target = unwrapped
+    params = meta_env.get("parameters") if isinstance(meta_env.get("parameters"), dict) else {}
     dirtyroom_root = _resolve_dirtyroom_root(workspace_dir)
     _update_session_open_binary(conv_id, op, payload_target, dirtyroom_root=dirtyroom_root, state_dir=state_dir)
-    if op == "binary_session" and isinstance(payload_target, dict) and "provider" not in payload_target and isinstance(envelope.get("provider"), dict):
-        payload_target = {**payload_target, "provider": envelope["provider"]}
+    if op == "binary_session" and isinstance(payload_target, dict) and "provider" not in payload_target and isinstance(meta_env.get("provider"), dict):
+        payload_target = {**payload_target, "provider": meta_env["provider"]}
 
     body, extra_hdr, neutralized, cached = _pack_tool_body(op, payload_target, params, profile=profile, dirtyroom_root=dirtyroom_root, state_dir=state_dir)
-    if _tee_cache_and_working_set(op, envelope, params, payload_target, body, conv_id=conv_id, dirtyroom_root=dirtyroom_root):
+    if _tee_cache_and_working_set(op, meta_env, params, payload_target, body, conv_id=conv_id, dirtyroom_root=dirtyroom_root):
         cached = True
-    caveats, lim_neutralized = _filter_limitations(envelope.get("limitations"))
+    caveats, lim_neutralized = _filter_limitations(meta_env.get("limitations"))
     neutralized += lim_neutralized
 
     hdr_parts: List[str] = [f"rea:{op}"]
@@ -595,9 +620,9 @@ def prune_rea_envelope(
         if params.get(pk) is not None:
             pv = params[pk]
             hdr_parts.append(f"{pk}={str(pv).lower() if isinstance(pv, bool) else pv}")
-    if isinstance(ev_id := envelope.get("evidence_id"), str) and ev_id:
+    if isinstance(ev_id := meta_env.get("evidence_id"), str) and ev_id:
         hdr_parts.append(f"ev={ev_id if os.environ.get('AGYIS_RE_FULL_EVIDENCE_ID') == '1' else ev_id[:15]}")
-    subj = envelope.get("subject")
+    subj = meta_env.get("subject")
     subj_name: Optional[str] = None
     if isinstance(subj, dict):
         subj_name = Path(str(subj.get("name") or subj.get("local_path") or "bin").replace("\\", "/")).name
@@ -609,7 +634,7 @@ def prune_rea_envelope(
     hdr_parts.extend(f"{hk}={hv}" for hk, hv in extra_hdr.items())
 
     lines: List[str] = ["[" + " ".join(hdr_parts) + "]", body]
-    if isinstance(rc := envelope.get("relationship_coverage"), dict):
+    if isinstance(rc := meta_env.get("relationship_coverage"), dict):
         rc_out: Dict[str, Any] = {"status": rc.get("status"), "reason": rc.get("reason")}
         if rc.get("limited_directions"):
             rc_out["limited_directions"] = rc["limited_directions"]
@@ -617,7 +642,7 @@ def prune_rea_envelope(
     if caveats:
         lines.append("caveats: " + " | ".join(caveats))
     for list_key in ("locations", "evidence_links"):
-        if isinstance(lv := envelope.get(list_key), list) and lv:
+        if isinstance(lv := meta_env.get(list_key), list) and lv:
             scrubbed, l_cnt = neutralize_safety_triggers(json.dumps(lv, separators=(",", ":"), ensure_ascii=False))
             neutralized += l_cnt
             lines.append(f"{list_key}: {scrubbed}")

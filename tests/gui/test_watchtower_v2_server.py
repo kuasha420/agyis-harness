@@ -13,12 +13,16 @@ import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
+from unittest.mock import patch
 
 from harness.gui.server import _ALLOWED_PLAYBACK_ASSETS, TrajectoryServer
 from harness.gui.watchtower_data import (
     MAX_RE_ARTIFACT_BYTES,
     load_cockpit_prefs,
+    load_fleet_and_dag_snapshot,
+    load_mcp_pruning_telemetry,
     load_re_overlay_snapshot,
     mutate_re_overlay,
     parse_re_artifact_file,
@@ -90,6 +94,12 @@ def _seed_workspace(ws: Path, state_dir: Path, brain_dir: Path) -> None:
     logs.mkdir(parents=True, exist_ok=True)
     (logs / "transcript.jsonl").write_text(
         json.dumps({"step_index": 0, "type": "ASSISTANT", "text": "hello"}) + "\n",
+        encoding="utf-8",
+    )
+    role_dir = brain_dir / "convo-1" / ".agyis"
+    role_dir.mkdir(parents=True, exist_ok=True)
+    (role_dir / "role_state_convo-1.json").write_text(
+        json.dumps({"conversation_id": "convo-1", "pinned_role": "builder"}),
         encoding="utf-8",
     )
 
@@ -200,6 +210,8 @@ class TestWatchtowerV2Server(unittest.TestCase):
                     self.assertTrue(fleet["dag"]["available"])
                     self.assertEqual(len(fleet["dag"]["nodes"]), 2)
                     self.assertEqual(len(fleet["dag"]["edges"]), 1)
+                    self.assertEqual(fleet["subagents"][0]["role"], "builder")
+                    self.assertEqual(fleet["subagents"][0]["status"], "active")
 
                     code, _, body = self._request(port, "GET", "/api/watchtower/obligations")
                     self.assertEqual(code, 200)
@@ -231,6 +243,61 @@ class TestWatchtowerV2Server(unittest.TestCase):
             empty_snap = load_re_overlay_snapshot(Path(empty_tmp))
             self.assertFalse(empty_snap["available"])
             self.assertEqual(empty_snap["annotations"], [])
+
+        # Multi-surface PLUGIN_DATA metrics aggregation, deduplication, and explicit state_dir hermiticity
+        with tempfile.TemporaryDirectory() as ms_tmp:
+            ms_root = Path(ms_tmp)
+            fake_home = ms_root / "home"
+            pd_dir = ms_root / "plugin_data"
+            pd_state = pd_dir / "state"
+            ag_state = fake_home / ".gemini" / "antigravity" / "plugin_data" / "agyis-harness" / "state"
+            cli_state = fake_home / ".gemini" / "antigravity-cli" / "plugin_data" / "agyis-harness" / "state"
+            explicit_state = ms_root / "explicit"
+            for d in (pd_state, pd_dir, ag_state, cli_state, explicit_state):
+                d.mkdir(parents=True, exist_ok=True)
+            row_dup = {"ts": "2026-12-20T19:00:00Z", "cid": "c1", "step": 1, "server": "rea", "tool": "binary_session", "orig_chars": 17000, "pruned_chars": 200, "saved_chars": 16800, "est_tokens_saved": 4200, "spill_avoided": True}
+            row_pd = {"ts": "2026-12-20T19:01:00Z", "cid": "c1", "step": 2, "server": "rea", "tool": "xrefs", "orig_chars": 1000, "pruned_chars": 400, "saved_chars": 600, "est_tokens_saved": 150, "spill_avoided": False}
+            row_cli = {"ts": "2026-12-20T19:02:00Z", "cid": "c2", "step": 3, "server": "rea", "tool": "read_bytes", "orig_chars": 2000, "pruned_chars": 1000, "saved_chars": 1000, "est_tokens_saved": 250, "spill_avoided": False}
+            (pd_state / "mcp_pruner_metrics.jsonl").write_text(json.dumps(row_dup) + "\n", encoding="utf-8")
+            (pd_dir / "mcp_pruner_metrics.jsonl").write_text(json.dumps(row_dup) + "\n" + json.dumps(row_pd) + "\n", encoding="utf-8")
+            (ag_state / "mcp_pruner_metrics.jsonl").write_text(json.dumps(row_dup) + "\n", encoding="utf-8")
+            (cli_state / "mcp_pruner_metrics.jsonl").write_text(json.dumps(row_cli) + "\n", encoding="utf-8")
+            (explicit_state / "mcp_pruner_metrics.jsonl").write_text(json.dumps(row_pd) + "\n", encoding="utf-8")
+
+            with patch("harness.gui.watchtower_data.Path.home", return_value=fake_home):
+                with patch.dict(os.environ, {"PLUGIN_DATA": str(pd_dir)}, clear=False):
+                    os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
+                    agg = load_mcp_pruning_telemetry(state_dir=None)
+                    self.assertTrue(agg["available"])
+                    self.assertEqual(agg["total_calls"], 3)
+                    self.assertEqual(agg["saved_bytes"], 18400)
+                    self.assertEqual(agg["spills_prevented"], 1)
+
+                    herm = load_mcp_pruning_telemetry(state_dir=explicit_state)
+                    self.assertEqual(herm["total_calls"], 1)
+                    self.assertEqual(herm["saved_bytes"], 600)
+
+            # Fleet role inference & mtime-based status (active/idle/done)
+            fb_brain = ms_root / "brain"
+            now = time.time()
+            for cid_name, text, parent_id, age_s in (
+                ("coord-1", "Swarm coordinator plan", None, 60.0),
+                ("sub-1", "Helper task", "coord-1", 1800.0),
+                ("sess-1", "Plain chat", None, 7200.0),
+            ):
+                ld = fb_brain / cid_name / ".system_generated" / "logs"
+                ld.mkdir(parents=True, exist_ok=True)
+                rec = {"step_index": 0, "type": "USER_INPUT", "content": text}
+                if parent_id:
+                    rec["parentConversationId"] = parent_id
+                tf = ld / "transcript.jsonl"
+                tf.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+                os.utime(tf, (now - age_s, now - age_s))
+            snap_f = load_fleet_and_dag_snapshot(workspace_root=ms_root, brain_dir=fb_brain)
+            by_id = {s["id"]: s for s in snap_f["subagents"]}
+            self.assertEqual((by_id["coord-1"]["role"], by_id["coord-1"]["status"]), ("coordinator", "active"))
+            self.assertEqual((by_id["sub-1"]["role"], by_id["sub-1"]["status"]), ("subagent", "idle"))
+            self.assertEqual((by_id["sess-1"]["role"], by_id["sess-1"]["status"]), ("session", "done"))
 
     def test_re_artifact_parser_and_prefs_security(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

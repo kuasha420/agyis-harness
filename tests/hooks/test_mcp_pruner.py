@@ -200,9 +200,62 @@ class TestMcpPrunerReaShapes(unittest.TestCase):
         sess_body = json.loads(res_sess["output"].splitlines()[1])
         self.assertEqual(sess_body["path"], "app_target.exe")
         self.assertEqual(sess_body["provider"], "ghidra:11.3")
+        self.assertEqual(sess_body["providers"], 1)
+        self.assertNotIn("capabilities", sess_body)
         self.assertNotIn("tool_availability", sess_body)
         sess_state = json.loads((self.state_dir / "rea_session_sess-1.json").read_text(encoding="utf-8"))
         self.assertEqual(sess_state["last_open_binary"], "/mnt/data/dirtyroom/binaries/app_target.exe")
+
+        # 1b. Live rea:binary_session {"result": {...}} wrapper (~17 KiB) compacts inline & avoids spill
+        live_caps = [{"provider": f"prov_{i}", "detail": "x" * 1000} for i in range(16)]
+        live_wrapped = {
+            "result": {
+                "open": False,
+                "investigation": {"evidence_records": 0, "unknown_heads": 0, "persistence": "memory"},
+                "cleanup_pending": False,
+                "capabilities": live_caps,
+            }
+        }
+        raw_live = json.dumps(live_wrapped)
+        self.assertGreater(len(raw_live), 15_000)
+        res_live = prune_mcp_payload(_mcp_payload("rea", "binary_session", cid="sess-live"), raw_output=raw_live, state_dir=self.state_dir)
+        self.assertTrue(res_live["was_pruned"])
+        self.assertLess(len(res_live["output"]), 500)
+        live_body = json.loads(res_live["output"].splitlines()[1])
+        self.assertIs(live_body["open"], False)
+        self.assertIs(live_body["cleanup_pending"], False)
+        self.assertEqual(live_body["providers"], 16)
+        self.assertNotIn("capabilities", live_body)
+
+        # 1c. Nested {"result": {"normalized_result": ...}} unwraps cleanly
+        nested_wrapped = {"result": _make_rea_envelope("xrefs", ["0x140001000"], parameters={"address": "0x140002000"})}
+        res_nested = prune_mcp_payload(_mcp_payload("rea", "xrefs"), raw_output=json.dumps(nested_wrapped), state_dir=self.state_dir)
+        self.assertTrue(res_nested["was_pruned"])
+        self.assertEqual(json.loads(res_nested["output"].splitlines()[1]), ["0x140001000"])
+
+        # 1d. Unrecognized large non-error REA JSON falls back to generic compaction; wrapped errors stay immutable
+        unrec_rea = json.dumps(
+            {
+                "custom_blob": "v" * 200,
+                "empty_a": "",
+                "empty_b": None,
+                "empty_obj": {},
+                "empty_list": [],
+                "rows": [{"id": i, "blank": "", "none": None} for i in range(40)],
+            },
+            indent=2,
+        )
+        res_unrec = prune_mcp_payload(_mcp_payload("rea", "future_unrecognized_tool"), raw_output=unrec_rea, state_dir=self.state_dir)
+        self.assertTrue(res_unrec["was_pruned"])
+        self.assertNotIn("empty_a", json.loads(res_unrec["output"]))
+        wrapped_err = json.dumps({"result": {"error": "boom", "open": False, "capabilities": live_caps}})
+        res_werr = prune_mcp_payload(_mcp_payload("rea", "binary_session"), raw_output=wrapped_err, state_dir=self.state_dir)
+        self.assertFalse(res_werr["was_pruned"])
+        self.assertEqual(res_werr["output"], wrapped_err)
+        status_err = json.dumps({"status": "ERROR", "detail": "x" * 1500, "empty": ""}, indent=2)
+        res_serr = prune_mcp_payload(_mcp_payload("rea", "future_unrecognized_tool"), raw_output=status_err, state_dir=self.state_dir)
+        self.assertFalse(res_serr["was_pruned"])
+        self.assertEqual(res_serr["output"], status_err)
 
         # 2. xrefs (small + paginated >100)
         small_xr = ["0x140042a10", "0x140048c20"]
