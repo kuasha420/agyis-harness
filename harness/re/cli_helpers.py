@@ -8,11 +8,12 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 from pathlib import Path
 import shlex
 import sqlite3
-from typing import Dict, Optional, Tuple
+from typing import Dict, Iterator, Optional, Tuple
 
 from harness.re.address_symbols import parse_int_address
 
@@ -94,6 +95,23 @@ def load_dirtyroom_env(root: Optional[Path] = None) -> Dict[str, str]:
                 loaded[key] = value
         return loaded
     return loaded
+
+
+@contextlib.contextmanager
+def dirtyroom_env_scope(root: Optional[Path] = None) -> Iterator[Dict[str, str]]:
+    """Temporarily apply allowlisted dirtyroom.env keys for the duration of a block.
+
+    Restores os.environ in finally by popping only keys newly added by load_dirtyroom_env,
+    never clobbering pre-existing caller environment variables.
+    """
+    preexisting = set(os.environ.keys())
+    loaded = load_dirtyroom_env(root=root)
+    added_keys = [k for k in _ALLOWED_DIRTYROOM_ENV_KEYS if k in os.environ and k not in preexisting]
+    try:
+        yield loaded
+    finally:
+        for key in added_keys:
+            os.environ.pop(key, None)
 
 
 def parse_va_or_range(token: str, *, max_span: int = 4096) -> Tuple[int, Optional[int]]:
@@ -202,6 +220,7 @@ def add_limit_flag(parser: argparse.ArgumentParser, default: Optional[int] = 50)
 __all__ = [
     "add_binary_flag",
     "add_limit_flag",
+    "dirtyroom_env_scope",
     "load_dirtyroom_env",
     "parse_va_or_range",
     "resolve_binary_id_by_name",

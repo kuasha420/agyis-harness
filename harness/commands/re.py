@@ -15,7 +15,7 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional
 
-from harness.re.cli_helpers import load_dirtyroom_env, parse_va_or_range, resolve_binary_id_by_name
+from harness.re.cli_helpers import dirtyroom_env_scope, parse_va_or_range, resolve_binary_id_by_name
 from harness.re.cli_parsers import build_re_parser
 from harness.re.patcher import apply_patch, check_patch, revert_patch
 from harness.re.preanalyze import find_ghidra_headless, preanalyze_binary
@@ -374,44 +374,44 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
 def main(argv: Optional[List[str]] = None) -> int:
     """CLI dispatcher for 'agyis re'."""
-    load_dirtyroom_env()
-    parser = build_re_parser()
-    args = parser.parse_args(argv)
-    handlers = {
-        None: cmd_status, "status": cmd_status, "init": cmd_init,
-        "patch-rea": cmd_patch_rea, "pre-analyze": cmd_preanalyze, "preanalyze": cmd_preanalyze,
-        "find": cmd_find, "decompile": cmd_decompile, "pcap": cmd_pcap,
-        "disasm": cmd_disasm, "xrefs": cmd_xrefs, "addr": cmd_addr, "scan": cmd_scan,
-    }
-    if args.re_cmd in handlers:
-        return handlers[args.re_cmd](args)
-    lazy = {
-        "read": ("harness.re.reader", "execute_cmd_read"),
-        "vtable": ("harness.re.scanner", "execute_cmd_vtable"),
-        "sync-db": ("harness.re.sync_db", "execute_cmd_sync_db"),
-        "capture": ("harness.re.vault", "execute_cmd_capture"),
-        "cache": ("harness.re.cache", "cmd_cache"),
-        "daemon": ("harness.re.daemon", "cmd_daemon"),
-        "seed": ("harness.re.seeding", "cmd_seed"),
-        "prime": ("harness.re.priming", "cmd_prime"),
-        "clean": ("harness.re.hygiene", "cmd_clean"),
-    }
-    if args.re_cmd in lazy:
-        mod_name, fn_name = lazy[args.re_cmd]
-        fn = getattr(importlib.import_module(mod_name), fn_name)
-        if args.re_cmd in ("read", "vtable"):
-            conn = get_dirtyroom_db()
-            try:
-                return fn(args, conn=conn)
-            finally:
-                _close_conn(conn)
-        return fn(args)
-    from harness.commands import re_knowledge
-    k_rc = re_knowledge.dispatch_knowledge_cmd(args)
-    if k_rc is not None:
-        return k_rc
-    parser.print_help()
-    return 1
+    with dirtyroom_env_scope():
+        parser = build_re_parser()
+        args = parser.parse_args(argv)
+        handlers = {
+            None: cmd_status, "status": cmd_status, "init": cmd_init,
+            "patch-rea": cmd_patch_rea, "pre-analyze": cmd_preanalyze, "preanalyze": cmd_preanalyze,
+            "find": cmd_find, "decompile": cmd_decompile, "pcap": cmd_pcap,
+            "disasm": cmd_disasm, "xrefs": cmd_xrefs, "addr": cmd_addr, "scan": cmd_scan,
+        }
+        if args.re_cmd in handlers:
+            return handlers[args.re_cmd](args)
+        lazy = {
+            "read": ("harness.re.reader", "execute_cmd_read"),
+            "vtable": ("harness.re.scanner", "execute_cmd_vtable"),
+            "sync-db": ("harness.re.sync_db", "execute_cmd_sync_db"),
+            "capture": ("harness.re.vault", "execute_cmd_capture"),
+            "cache": ("harness.re.cache", "cmd_cache"),
+            "daemon": ("harness.re.daemon", "cmd_daemon"),
+            "seed": ("harness.re.seeding", "cmd_seed"),
+            "prime": ("harness.re.priming", "cmd_prime"),
+            "clean": ("harness.re.hygiene", "cmd_clean"),
+        }
+        if args.re_cmd in lazy:
+            mod_name, fn_name = lazy[args.re_cmd]
+            fn = getattr(importlib.import_module(mod_name), fn_name)
+            if args.re_cmd in ("read", "vtable"):
+                conn = get_dirtyroom_db()
+                try:
+                    return fn(args, conn=conn)
+                finally:
+                    _close_conn(conn)
+            return fn(args)
+        from harness.commands import re_knowledge
+        k_rc = re_knowledge.dispatch_knowledge_cmd(args)
+        if k_rc is not None:
+            return k_rc
+        parser.print_help()
+        return 1
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ from unittest.mock import patch
 
 from harness.commands import re as re_cli
 from harness.hooks.command_safety_hook import main as run_command_safety_hook, sanitize_command
+from harness.re.cli_helpers import dirtyroom_env_scope
 from harness.re.scaffold import scaffold_dirtyroom
 
 
@@ -93,11 +94,18 @@ class TestReCliErgonomicsAndVaultHook(unittest.TestCase):
             dr, _, _ = self._setup_workspace(ws)
             prev_cwd = Path.cwd()
             os.chdir(ws)
-            env_clean = {k: v for k, v in os.environ.items() if k not in ("AGYIS_DIRTYROOM", "REA_DIRTYROOM")}
+            env_clean = {k: v for k, v in os.environ.items() if k not in ("AGYIS_DIRTYROOM", "REA_DIRTYROOM", "REA_GHIDRA_PROJECT_DIR")}
             try:
                 with patch.dict(os.environ, env_clean, clear=True):
+                    seen_inside: dict[str, str | None] = {}
+                    orig_find = re_cli.cmd_find
+
+                    def _spy_find(args: object) -> int:
+                        seen_inside["AGYIS_DIRTYROOM"] = os.environ.get("AGYIS_DIRTYROOM")
+                        return orig_find(args)  # type: ignore[arg-type]
+
                     buf = io.StringIO()
-                    with patch("sys.stdout", buf):
+                    with patch("sys.stdout", buf), patch.object(re_cli, "cmd_find", side_effect=_spy_find):
                         rc = re_cli.main(["find", "fn_shared", "--bin", "app.elf", "-n", "5"])
                     self.assertEqual(rc, 0)
                     txt = buf.getvalue()
@@ -105,7 +113,18 @@ class TestReCliErgonomicsAndVaultHook(unittest.TestCase):
                     self.assertIn("find 'fn_shared': 1 match(es)", txt)
                     self.assertIn("0x0000000000401000", txt)
                     self.assertNotIn("0x0000000000501000", txt)
-                    self.assertEqual(os.environ.get("AGYIS_DIRTYROOM"), str(dr))
+                    # Loaded inside main(), restored cleanly on return (zero cross-call pollution)
+                    self.assertEqual(seen_inside["AGYIS_DIRTYROOM"], str(dr))
+                    self.assertNotIn("AGYIS_DIRTYROOM", os.environ)
+                    self.assertNotIn("REA_GHIDRA_PROJECT_DIR", os.environ)
+
+                    # Pre-existing caller env vars must be preserved untouched
+                    os.environ["REA_GHIDRA_PROJECT_DIR"] = "/caller/override"
+                    with dirtyroom_env_scope(ws):
+                        self.assertEqual(os.environ.get("AGYIS_DIRTYROOM"), str(dr))
+                        self.assertEqual(os.environ.get("REA_GHIDRA_PROJECT_DIR"), "/caller/override")
+                    self.assertNotIn("AGYIS_DIRTYROOM", os.environ)
+                    self.assertEqual(os.environ.get("REA_GHIDRA_PROJECT_DIR"), "/caller/override")
             finally:
                 os.chdir(prev_cwd)
 
