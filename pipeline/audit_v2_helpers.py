@@ -22,12 +22,27 @@ def build_benign_exit_1_predicate(has_cmd_cat: bool, table_alias: str = "") -> s
     """Builds the SQL predicate matching benign grep/rg/diff/sanitized exit-1 commands."""
     p = f"{table_alias}." if table_alias else ""
     cat_clause = f"{p}command_category = 'grep_search' OR " if has_cmd_cat else ""
+    cmd_raw = f"COALESCE({p}command_line, '')"
+    # Normalize command boundaries to ';' so grep/rg/diff never match substrings
+    # inside words (e.g., 'arg ', 'org ') or filenames (e.g., 'test_diff.py').
+    cmd_norm = (
+        "REPLACE(REPLACE(REPLACE("
+        "';' || LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE("
+        "REPLACE(REPLACE(REPLACE("
+        f"{cmd_raw}, char(13), ' '), char(10), ';'), char(9), ' '), "
+        "'&&', ';'), '||', ';'), '|', ';'), ';  ', ';'), '; ', ';'), '; ', ';')) || ';', "
+        "';\"', ';'), \";'\", ';'), ';pager=cat ', ';')"
+    )
     return (
-        f"({cat_clause}"
-        f"LOWER(COALESCE({p}command_line, '')) LIKE '%grep%' "
-        f"OR LOWER(COALESCE({p}command_line, '')) LIKE '%diff%' "
-        f"OR LOWER(COALESCE({p}command_line, '')) LIKE '%rg %' "
-        f"OR COALESCE({p}command_line, '') LIKE '%|| [ $? -eq 1 ]%')"
+        f"(({cat_clause}"
+        f"{cmd_raw} LIKE '%|| [ $? -eq 1 ]%' "
+        f"OR {cmd_norm} LIKE '%;grep %' OR {cmd_norm} LIKE '%;grep;%' OR {cmd_norm} LIKE '%/grep %' "
+        f"OR {cmd_norm} LIKE '%;egrep %' OR {cmd_norm} LIKE '%;fgrep %' "
+        f"OR {cmd_norm} LIKE '%;rg %' OR {cmd_norm} LIKE '%;rg;%' OR {cmd_norm} LIKE '%/rg %' "
+        f"OR {cmd_norm} LIKE '%;diff %' OR {cmd_norm} LIKE '%/diff %' "
+        f"OR {cmd_norm} LIKE '%;git diff %' OR {cmd_norm} LIKE '%/git diff %' "
+        f"OR {cmd_norm} LIKE '%;git grep %' OR {cmd_norm} LIKE '%/git grep %') "
+        f"AND LOWER({cmd_raw}) NOT LIKE '%--exit-code%')"
     )
 
 

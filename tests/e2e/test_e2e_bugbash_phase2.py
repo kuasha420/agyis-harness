@@ -186,7 +186,7 @@ class TestTier1FeatureCoverage(BaseBugBashPhase2TestCase):
 
     # --- F11: Staged Script Execution with Trap Cleanup ---
     def test_t1_f11_01_staged_script_temporary_dir(self) -> None:
-        """F11.01: Staged script wrapper stages into /tmp/.psl_remote_*."""
+        """F11.01: Staged script wrapper stages into /tmp/.agyis_remote_*."""
         runner = RemoteRunner()
         script_file = self.ws / "staged.sh"
         script_file.write_text("echo staged", encoding="utf-8")
@@ -196,7 +196,7 @@ class TestTier1FeatureCoverage(BaseBugBashPhase2TestCase):
             ScriptStreamer.stage_script(runner, "desktop", script_file)
             call_args = mock_run.call_args
             remote_cmd = call_args.kwargs.get("remote_cmd") or call_args.args[1]
-            self.assertIn("/tmp/.psl_remote_", remote_cmd)
+            self.assertIn("/tmp/.agyis_remote_", remote_cmd)
 
     def test_t1_f11_02_staged_script_exit_trap(self) -> None:
         """F11.02: Staged script wrapper contains EXIT trap cleanup."""

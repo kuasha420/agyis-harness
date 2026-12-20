@@ -251,16 +251,11 @@ def _register_agents_parser(subparsers: argparse._SubParsersAction) -> None:
     p_agents.add_argument("--dry-run", action="store_true", help="Simulate wipe/prune cleanup without mutating disk")
     p_agents.add_argument("--config-dir", type=Path, default=None, help="Target configuration directory (default: ~/.gemini/config)")
     p_agents.add_argument("--workspace", "-w", nargs="?", const=True, default=None, help="Workspace path for --wipe")  # agyis: no-mutant (covered by test_cli.py, outside test_wave1_2_compat_and_guards)
-    p_agents.add_argument("--override", action="store_true", help="Force overwrite existing custom files when explicitly opted in")
-    p_agents.add_argument("--no-dedup", action="store_true", help="Disable deduplication")
     p_agents.add_argument("--json", action="store_true", help="Output agents/roles in JSON format")
     p_agents.add_argument("--id", type=str, default=None, help="Conversation ID to rehydrate")
     p_agents.add_argument("--recent-hours", type=int, default=4, help="Recent hours window for subagent discovery")
     p_agents.add_argument("--brain-dir", type=Path, default=None, help="Custom brain directory path")
     p_agents.add_argument("--archetype", "-a", type=str, default=None, help="Role/archetype (architect, auditor, builder, coordinator, custodian, investigator, planner, reviewer, swarm_orchestrator)")
-    p_agents.add_argument("--bundle", "-b", type=str, default=None, help="Capability bundle (read_only, verifier, builder, orchestrator, full)")
-    p_agents.add_argument("--scope", type=str, choices=["project", "global"], default="project", help="Target scope (project or global)")
-    p_agents.add_argument("--model", "-m", type=str, default="inherit", help="Model specification (default: inherit)")
 
 
 def _register_subagents_parser(subparsers: argparse._SubParsersAction) -> None:

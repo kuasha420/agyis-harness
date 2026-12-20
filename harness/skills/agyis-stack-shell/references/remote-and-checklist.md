@@ -21,7 +21,7 @@ ssh host "python3 -s -" < local_script.py
 ssh host "bash -l -s -- arg1 arg2" < local_script.sh
 
 # Staged execution with guaranteed EXIT trap cleanup
-ssh host "mkdir -p /tmp/.psl_remote_xyz && trap 'rm -rf /tmp/.psl_remote_xyz' EXIT; ..."
+ssh host "mkdir -p /tmp/.agyis_remote_xyz && trap 'rm -rf /tmp/.agyis_remote_xyz' EXIT; ..."
 ```
 
 ## 2. Operational Verification Checklist

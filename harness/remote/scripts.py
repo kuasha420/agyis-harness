@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-PSL Harness: Remote Script Streaming & Staging Engine (ADR-027).
+Agyis Harness: Remote Script Streaming & Staging Engine (ADR-027).
 
 Enforces zero remote disk footprint by streaming scripts via stdin into
 language interpreters (python3 -s -, node -, bash -l -s), with an optional
@@ -117,7 +117,7 @@ class ScriptStreamer:
         timeout: Optional[int] = None,
     ) -> subprocess.CompletedProcess:
         """
-        Stages local script in /tmp/.psl_remote_<id>/ on the remote target,
+        Stages local script in /tmp/.agyis_remote_<id>/ on the remote target,
         executes it, and guarantees cleanup via trap 'rm -rf ...' EXIT.
         """
         if not script_path.exists():
@@ -125,13 +125,13 @@ class ScriptStreamer:
 
         content = script_path.read_text(encoding="utf-8", errors="replace")
         stage_id = uuid.uuid4().hex[:8]
-        stage_dir = f"/tmp/.psl_remote_{stage_id}"
+        stage_dir = f"/tmp/.agyis_remote_{stage_id}"
         dest_filename = script_path.name
         dest_file = f"{stage_dir}/{dest_filename}"
 
         stage_dir_q = shlex.quote(stage_dir)
         dest_file_q = shlex.quote(dest_file)
-        sentinel = f"EOF_PSL_STAGE_{stage_id}"
+        sentinel = f"EOF_AGYIS_STAGE_{stage_id}"
 
         has_shebang = content.startswith("#!")
         args_str = " ".join(shlex.quote(a) for a in args) if args else ""

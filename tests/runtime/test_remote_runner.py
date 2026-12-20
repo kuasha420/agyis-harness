@@ -282,11 +282,11 @@ class TestScriptStreamer(unittest.TestCase):
         call_args, _ = mock_subproc.call_args
         ssh_cmd = call_args[0]
         cmd_str = ssh_cmd[-1]
-        self.assertIn("mkdir -p /tmp/.psl_remote_", cmd_str)
+        self.assertIn("mkdir -p /tmp/.agyis_remote_", cmd_str)
         self.assertIn("trap", cmd_str)
-        self.assertIn("rm -rf /tmp/.psl_remote_", cmd_str)
-        self.assertIn("EOF_PSL_STAGE_", cmd_str)
-        self.assertIn("bash -l /tmp/.psl_remote_", cmd_str)
+        self.assertIn("rm -rf /tmp/.agyis_remote_", cmd_str)
+        self.assertIn("EOF_AGYIS_STAGE_", cmd_str)
+        self.assertIn("bash -l /tmp/.agyis_remote_", cmd_str)
         self.assertIn("deploy.sh prod", cmd_str)
 
         # 2. Script with shebang -> direct execution without extra interpreter
@@ -300,9 +300,9 @@ class TestScriptStreamer(unittest.TestCase):
         mock_subproc.assert_called_once()
         call_args2, _ = mock_subproc.call_args
         cmd_str2 = call_args2[0][-1]
-        self.assertIn("chmod +x /tmp/.psl_remote_", cmd_str2)
-        self.assertIn("&& /tmp/.psl_remote_", cmd_str2)
-        self.assertIn("cd /tmp/.psl_remote_", cmd_str2)
+        self.assertIn("chmod +x /tmp/.agyis_remote_", cmd_str2)
+        self.assertIn("&& /tmp/.agyis_remote_", cmd_str2)
+        self.assertIn("cd /tmp/.agyis_remote_", cmd_str2)
 
     def test_stage_script_cd_to_staged_dir(self):
         """DEF-BB-057: Verifies stage_script changes directory into temporary staged dir."""
@@ -316,7 +316,7 @@ class TestScriptStreamer(unittest.TestCase):
             ScriptStreamer.stage_script(runner, "laptop", script_file)
             mock_subproc.assert_called_once()
             cmd_str = mock_subproc.call_args[0][0][-1]
-            self.assertIn("cd /tmp/.psl_remote_", cmd_str)
+            self.assertIn("cd /tmp/.agyis_remote_", cmd_str)
 
     def test_remote_scripts_missing_file_and_shebangs(self):
         """

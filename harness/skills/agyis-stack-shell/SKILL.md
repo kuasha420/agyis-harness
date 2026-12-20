@@ -12,7 +12,7 @@ metadata:
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# PSL Stack Skill: Shell Scripting & Terminal Command Hygiene
+# Agyis Stack Skill: Shell Scripting & Terminal Command Hygiene
 
 Empirical bash/POSIX scripting invariants and safe terminal patterns for Agyis Harness. See [Remote Execution & Verification Checklist](references/remote-and-checklist.md) for SSH recipes and pre-flight audit checks.
 

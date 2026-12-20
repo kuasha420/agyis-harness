@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Storage Abstraction Layer for PSL Telemetry Hub (ADR-030).
+Storage Abstraction Layer for Agyis Telemetry Hub (ADR-030).
 
 Provides a dual-engine database abstraction supporting SQLite (for hermetic testing
 and local workstation development) and PostgreSQL (for production VPS deployment).

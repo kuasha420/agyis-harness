@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-PSL Harness: Remote Execution Engine & OpenSSH Multiplexer (ADR-027).
+Agyis Harness: Remote Execution Engine & OpenSSH Multiplexer (ADR-027).
 
 Provides hermetic, multiplexed SSH connection management, zero-reconnect latency,
 and non-login PATH safety for remote agent operations.

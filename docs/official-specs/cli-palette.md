@@ -148,7 +148,7 @@ agyis [-h] [-v]
   - `--json`: Emits complete skill catalog and metadata in JSON format.
 
 ### 6. `agents`
-* **Syntax**: `agyis agents [name|action] [target_name] [--task <text>] [--scope-desc <text>] [--deliverables <text>] [--pure-readonly] [--wipe|--prune] [--dry-run] [--config-dir <path>] [-w|--workspace [path]] [--override] [--no-dedup] [--json] [--id <conv_id>] [--recent-hours <h>] [--brain-dir <path>] [-a|--archetype <arch>] [-b|--bundle <bnd>] [--scope {project,global}] [-m|--model <model>]`
+* **Syntax**: `agyis agents [name|action] [target_name] [--task <text>] [--scope-desc <text>] [--deliverables <text>] [--pure-readonly] [--wipe|--prune] [--dry-run] [--config-dir <path>] [-w|--workspace [path]] [--json] [--id <conv_id>] [--recent-hours <h>] [--brain-dir <path>] [-a|--archetype <arch>]`
 * **Purpose**: Reports `0` shipped custom `.md` agents, renders `9` built-in role-pinned specialist prompts (`specialist-roles`), wipes stale custom `.md` artifacts (`--wipe`), and validates/rehydrates any legacy workspace agent definitions.
 * **Sub-Actions**:
   - `agyis agents [--json]`: Lists the `9` built-in role playbooks (`0` shipped custom `.md` agents) and audits any stale custom `.md` artifacts across workspace, global config, and plugin caches.
@@ -157,7 +157,7 @@ agyis [-h] [-v]
   - `agyis agents <name>`: Inspects a role playbook or legacy agent specification.
   - `agyis agents validate [target_name]`: Validates YAML frontmatter, `<=20` canonical `v2.34+` tool ceiling (`CANONICAL_PLATFORM_TOOLS`), and hanging-bug defenses (`PSL-INV-006`) on legacy workspace `.md` files.
   - `agyis agents rehydrate [target_name] [--id <conv_id>]`: Reconstructs agent conversation context from disk.
-* **Key Flags**: `--task`, `--scope-desc`, `--deliverables`, `--pure-readonly`, `--wipe|--prune`, `--dry-run`, `--config-dir <path>`, `-a|--archetype {architect,auditor,builder,coordinator,custodian,investigator,planner,reviewer,swarm_orchestrator}`, `-b|--bundle {read_only,verifier,builder,orchestrator,full}`, `--scope {project,global}`, `-m|--model <model>`, `-w|--workspace [path]`, `--override`, `--no-dedup`, `--id`, `--recent-hours`, `--brain-dir`, `--json`.
+* **Key Flags**: `--task`, `--scope-desc`, `--deliverables`, `--pure-readonly`, `--wipe|--prune`, `--dry-run`, `--config-dir <path>`, `-a|--archetype {architect,auditor,builder,coordinator,custodian,investigator,planner,reviewer,swarm_orchestrator}`, `-w|--workspace [path]`, `--id`, `--recent-hours`, `--brain-dir`, `--json`.
 
 ### 7. `subagents`
 * **Syntax**: `agyis subagents [--json] [--liveness] [--stale-threshold <sec>] [--dead-threshold <sec>] [-w|--workspace <path>] [--brain-dir <path>] [-a|--all] [--session|--conversation-id <id>]`
@@ -296,7 +296,7 @@ agyis [-h] [-v]
 * **Exit Codes**: `0` on up-to-date, check pass, or verified upgrade; `1` on dirty dev checkout, checksum verification failure, or download/install error.
 
 ### 18. `verify`
-* **Syntax**: `agyis verify [--spec] [--anti-synthetic] [--scaffold] [-w|--workspace <path>] [--json]`
+* **Syntax**: `agyis verify [--spec] [--anti-synthetic] [--test-path <path>] [--scaffold] [-w|--workspace <path>] [--json]`
 * **Purpose**: Cleanroom specification, anti-synthetic test audit, and reconstruction verification engine (ADR-028, Issue #88).
 * **Flags**:
   - `--spec`: Verifies cleanroom specifications in `docs/specs/**`. Asserts zero executable code files exist inside specification directories and resets `spec_dirty = False` in the completion fence.

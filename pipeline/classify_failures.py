@@ -236,7 +236,13 @@ def _compute_exit_code_1_breakdown(c: sqlite3.Cursor, has_cmd_cat: bool) -> Dict
     total_ec1 = c.fetchone()[0] or 0
 
     benign_pred = build_benign_exit_1_predicate(has_cmd_cat)
-    c.execute(f"SELECT COUNT(*) FROM tool_calls WHERE tool_name = 'run_command' AND exit_code = 1 AND {benign_pred}")
+    c.execute(f"""
+        SELECT COUNT(*) FROM tool_calls
+        WHERE tool_name = 'run_command' AND exit_code = 1
+          AND COALESCE(error_snippet, '') NOT LIKE '%SyntaxError%'
+          AND COALESCE(error_snippet, '') NOT LIKE '%Traceback%'
+          AND {benign_pred}
+    """)
     ec1_grep_diff = c.fetchone()[0] or 0
 
     c.execute("""

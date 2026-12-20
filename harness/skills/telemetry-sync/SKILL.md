@@ -12,7 +12,7 @@ metadata:
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# PSL Telemetry Sync: Hub Replication, Multi-Device Federation & Daemon Runbook
+# Agyis Telemetry Sync: Hub Replication, Multi-Device Federation & Daemon Runbook
 
 Standardized workflows for bi-directional telemetry SQLite replication, cross-device developer pulls, authenticated dry-runs, watch daemons, and systemd services against the central telemetry hub (`<telemetry-hub-url>`). See [Daemon, Invariants & Troubleshooting](references/daemon-and-troubleshooting.md).
 

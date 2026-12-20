@@ -16,7 +16,7 @@ Repository-specific rules for **agyis-harness**. Universal invariants (`PSL-INV-
 | **Fitness & SSOT** | `agyis audit aff --tests`, `agyis audit sync-check --include-site`, `agyis release check --include-site` |
 | **Health & Hygiene** | `agyis doctor [--heal\|--rea\|--cua]`, `agyis status [--widget]`, `agyis rules --lint`, `agyis clean --all` |
 | **Onboarding & Sync** | `agyis onboard [path]`, `agyis project ensure .`, `agyis sync`, `agyis skills --prune-duplicates` |
-| **Orchestration** | `agyis agents prompt <role>`, `agyis cockpit status`, `agyis cockpit route <alias>`, `agyis checkpoint [status\|create]` |
+| **Orchestration** | `agyis agents prompt <role>`, `agyis cockpit status`, `agyis cockpit route <alias>`, `agyis checkpoint [status\|prep\|prune]` |
 | **Cross-Thread & RE** | `agyis summarize`, `agyis crosstalk {list,handoff,send}`, `agyis remote triage <host>`, `agyis re <subcmd>` |
 
 Runtime target: CPython `>=3.12` (`3.14` pinned in `.python-version` via `uv`).

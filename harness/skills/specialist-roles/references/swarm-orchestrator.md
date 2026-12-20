@@ -79,7 +79,7 @@ When worker nodes submit pull requests:
 
 ---
 
-## 3. The 5 Ground Rules of PSL Gold Standard
+## 3. The 5 Ground Rules of Agyis Gold Standard
 
 1. **Rule 1 (Zero Error Swallowing)**: Ban suppressed redirections (`2>/dev/null`, `&>/dev/null`, `> /dev/null 2>&1`) and bare exit masking (`|| true` / `|| :` — except `|| [ $? -eq 1 ]` on standalone `grep`/`rg`/`diff` probes).
 2. **Rule 2 (No Product Homework in Tests)**: Never manufacture synthetic mocks or test bypasses; validate live contracts.

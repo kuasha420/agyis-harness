@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-PSL Harness: Remote Diagnostic & Cloud/Mesh Triage Engine (ADR-027).
+Agyis Harness: Remote Diagnostic & Cloud/Mesh Triage Engine (ADR-027).
 
 Gathers multi-component health diagnostics (ports, services, resources, logs)
 and renders deterministic, compact (<2KB) Markdown reports.

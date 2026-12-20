@@ -409,6 +409,13 @@ def register_verify_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Verify test suites against anti-synthetic AST smells (SM001-SM005) and diff assertion evasion (SM006)",
     )
     p_verify.add_argument(
+        "--test-path",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="Target directory or specific test file to audit with --anti-synthetic",
+    )
+    p_verify.add_argument(
         "--workspace",
         "-w",
         type=Path,

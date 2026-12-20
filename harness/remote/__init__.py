@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-PSL Harness: Remote Subsystem Package (ADR-027).
+Agyis Harness: Remote Subsystem Package (ADR-027).
 
 Exports:
 - RemoteRunner: OpenSSH multiplexed execution manager.

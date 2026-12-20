@@ -12,7 +12,7 @@ metadata:
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# PSL Skill: Remote Operations, SSH Multiplexing & Cloud/Mesh Troubleshooting (ADR-027)
+# Agyis Skill: Remote Operations, SSH Multiplexing & Cloud/Mesh Troubleshooting (ADR-027)
 
 Deterministic SOP for remote commands, zero-disk script streaming, and compact (`<2KB`) cloud/fleet triage without SSH handshake latency or non-login `$PATH` failures. See [5-Phase SOP & Extended Commands](references/sop-and-commands.md).
 
@@ -32,7 +32,7 @@ Deterministic SOP for remote commands, zero-disk script streaming, and compact (
 | Command | Purpose |
 | :--- | :--- |
 | `agyis remote exec <target> "<cmd>"` | Multiplexed SSH command with automatic login-shell promotion |
-| `agyis remote script <target> <file> [--stage]` | Stream local script via stdin (or `--stage` `/tmp/.psl_remote_*` with `trap` cleanup) |
+| `agyis remote script <target> <file> [--stage]` | Stream local script via stdin (or `--stage` `/tmp/.agyis_remote_*` with `trap` cleanup) |
 | `agyis remote triage <target> [--profile <p>]` | Compact `<2KB` triage (`ports`, `services`, `resources`, `logs --lines 50`) |
 | `agyis remote socket {status,cleanup}` | List or remove cached user-space ControlMaster sockets |
 
