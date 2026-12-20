@@ -46,6 +46,7 @@ from pipeline.analyze_volume_distributions import analyze_volumes
 from pipeline.audit_project_configs import analyze_all_workspaces
 from pipeline.benchmark_reasoning_tiers import evaluate_reasoning_tiers
 from pipeline.classify_failures import run_classification_audit
+from pipeline.export_regent_metrics import build_regent_metrics_payload
 from pipeline.inventory_customizations import scan_skills_directory
 from pipeline.summarize_interventions import summarize_interventions
 
@@ -57,6 +58,11 @@ _FORBIDDEN_SECRET_RE = re.compile(
     r"sk-(?:proj-|admin-)[A-Za-z0-9_\-]{20,}|xox[baprs]-[0-9A-Za-z\-]{10,}|"
     r"-----BEGIN [A-Z0-9_ -]*PRIVATE KEY-----|Bearer\s+(?!\[REDACTED)[A-Za-z0-9_\-\.=~+/]{8,})"
 )
+_FORBIDDEN_BINARY_RE = re.compile(r"\b[A-Za-z0-9_.-]+\.(?:exe|dll|so|dylib|pdb)\b", re.I)
+_FORBIDDEN_IPV4_RE = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b")
+_LONG_HEX_ADDR_RE = re.compile(r"\b0x[0-9a-f]{7,}\b", re.I)
+_ALLOWED_HEX_PLACEHOLDERS = frozenset({"0x140042a10"})
+_FORBIDDEN_DASHES = ("\u2014", "&mdash;", " \u2013 ", "&ndash;")
 _BLOCKED_KEYS = frozenset({
     "prompt_text", "prompt_snippet", "key_prompts", "sample_clusters",
     "sample_steering_corrections", "interventions_after_tool_failures",
@@ -157,6 +163,19 @@ def _assert_no_leaks(serialized: str, bundle_name: str) -> None:
         raise ValueError(f"Privacy leak detected in {bundle_name}: email address present")
     if _FORBIDDEN_SECRET_RE.search(serialized):
         raise ValueError(f"Privacy leak detected in {bundle_name}: secret credential token present")
+    bin_match = _FORBIDDEN_BINARY_RE.search(serialized)
+    if bin_match:
+        raise ValueError(f"Cleanroom leak detected in {bundle_name}: binary artifact {bin_match.group(0)!r}")
+    ip_match = _FORBIDDEN_IPV4_RE.search(serialized)
+    if ip_match:
+        raise ValueError(f"Privacy leak detected in {bundle_name}: raw IPv4 address {ip_match.group(0)!r}")
+    for hex_match in _LONG_HEX_ADDR_RE.finditer(serialized):
+        addr = hex_match.group(0).lower()
+        if addr not in _ALLOWED_HEX_PLACEHOLDERS:
+            raise ValueError(f"Cleanroom leak detected in {bundle_name}: unauthorized hex address {addr!r}")
+    for dash in _FORBIDDEN_DASHES:
+        if dash in serialized:
+            raise ValueError(f"Editorial leak detected in {bundle_name}: forbidden dash token {dash!r}")
 
 
 def _collect_workspace_inventory(repo_root: Path) -> Dict[str, Any]:
@@ -450,6 +469,7 @@ def export_website_metrics(
         "fleet_and_team.json": {"generated_at": generated_at, **fleet_data},
         "deep_metrics.json": deep_bundle,
         "surfaces.json": build_website_surfaces_payload(root),
+        "regent.json": build_regent_metrics_payload(root),
     }
 
     sanitized_serialized: Dict[str, str] = {}
@@ -501,28 +521,33 @@ def export_website_metrics(
 def export_website_surfaces_only(
     out_dir: Path,
     repo_root: Optional[Path] = None,
+    *,
+    preserve_overview: bool = False,
 ) -> Dict[str, Any]:
-    """Refresh surfaces.json, overview.json.workspace_inventory, and manifest.json without telemetry.db."""
+    """Refresh surfaces.json, regent.json, manifest.json (and overview inventory unless preserved)."""
     root = Path(repo_root).resolve() if repo_root else REPO_ROOT
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    inventory = _collect_workspace_inventory(root)
     surfaces_payload = build_website_surfaces_payload(root)
-
-    overview_path = out_path / "overview.json"
-    if overview_path.is_file():
-        overview_obj = json.loads(overview_path.read_text(encoding="utf-8"))
-    else:
-        overview_obj = {}
-    if not isinstance(overview_obj, dict):
-        overview_obj = {}
-    overview_obj["generated_at"] = generated_at
-    overview_obj["workspace_inventory"] = inventory
+    regent_payload = build_regent_metrics_payload(root)
+    targets: List[tuple[str, Any]] = [
+        ("surfaces.json", surfaces_payload),
+        ("regent.json", regent_payload),
+    ]
+    if not preserve_overview:
+        inventory = _collect_workspace_inventory(root)
+        overview_path = out_path / "overview.json"
+        overview_obj = json.loads(overview_path.read_text(encoding="utf-8")) if overview_path.is_file() else {}
+        if not isinstance(overview_obj, dict):
+            overview_obj = {}
+        overview_obj["generated_at"] = generated_at
+        overview_obj["workspace_inventory"] = inventory
+        targets.insert(0, ("overview.json", overview_obj))
 
     written_files: List[str] = []
-    for fname, payload in (("overview.json", overview_obj), ("surfaces.json", surfaces_payload)):
+    for fname, payload in targets:
         clean_obj = _sanitize_payload(payload, workspace_root=root)
         text = json.dumps(clean_obj, indent=2) + "\n"
         _assert_no_leaks(text, fname)
@@ -589,13 +614,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--surfaces-only",
         action="store_true",
-        help="Refresh surfaces.json, overview.json.workspace_inventory, and manifest.json without telemetry.db",
+        help="Refresh surfaces.json, regent.json, overview.json.workspace_inventory, and manifest.json without telemetry.db",
+    )
+    parser.add_argument(
+        "--preserve-overview",
+        action="store_true",
+        help="With --surfaces-only, leave overview.json untouched on disk while locking its hash in manifest.json",
     )
     parser.add_argument("--json", action="store_true", help="Emit export summary as JSON")
     args = parser.parse_args(argv)
 
     if args.surfaces_only:
-        res = export_website_surfaces_only(out_dir=Path(args.out))
+        res = export_website_surfaces_only(
+            out_dir=Path(args.out),
+            preserve_overview=args.preserve_overview,
+        )
     else:
         db_path = Path(args.db)
         if not db_path.is_file():
