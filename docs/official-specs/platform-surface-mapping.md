@@ -92,7 +92,7 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
 {
   "name": "agyis-harness",
   "displayName": "Agyis Harness for Google Antigravity™",
-  "version": "2.0.3",
+  "version": "2.1.0",
   "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
   "logo": "assets/logo.svg",
   "author": {

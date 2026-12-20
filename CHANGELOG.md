@@ -17,6 +17,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.0] - 2026-12-21
+
+### Highlights (v2.1.0 "Regent" — Waves 0–7)
+- **Scope**: Ships the full **Regent** milestone across **Waves 0–7**: universal lossless `PostToolUse` MCP pruning, active `PreToolUse` REA autopilot with read-only `auto_approve`, quarantined `.dirtyroom/dirtyroom.db` v2 overlay with `<=1.5 KiB` compaction auto-hydration, Tier-1 `re` acceleration (`read`, `scan v2`, `vtable`, x64 RIP-relative `xrefs`, `sync-db`, streaming `pcap v2`/`diff`, `chmod 444` vault), `.agyis/policy.toml` + bounded `PostInvocation` hook + `automation`/`workflow` CLIs + dual-role Gemma 4 26B local-LLM scorer, graduated **Crimson Regent Cockpit** MCP App & read-only `:40624` Watchtower v2, zero-token `metadata.user_markdown` strips, opt-in Crimson Regent Desktop/CLI themes, and the Obsidian-Crimson / Porcelain-Carmine website redesign with the `/regent/` 4-interactive-showcase route.
+- **Verification Baseline**: **`3,222` hermetic tests** across **`208`** recursive `tests/<domain>/test_*.py` modules (`199` + `9` E2E), **`100.0/100` AFF `--strict-no-baseline`** (`304` Python files / `17` JS assets, `0` cycles, `0` baseline entries), **`0/0` anti-synthetic rejections/warnings**, **`5` `hooks.json` blocks** (`8` Python modules / `9` member checks), **`32` logical CLI subcommands**, **`34` modular skills**, **`2` opt-in Desktop themes**, and **`agy plugin validate . --strict --json` clean (`findings: []`)**.
+
+### Breaking Changes & Migration Notes
+- **Electron CDP Injection Removed (Wave 1)**: Legacy Electron CDP injection (`harness/gui/cdp.py`) is removed in favor of the graduated stdio MCP App (`agyis gui --mcp`, `ui://agyis/hud.html`) and standalone read-only Watchtower v2 (`http://127.0.0.1:40624`).
+- **Stage Transition Payload Rename (`P2-W-6`, Wave 1)**: `psl_stage_transition_payload.json` is renamed to `agyis_stage_transition_payload.json`. `harness/subagents/truth.py` retains a **1-release read-only fallback** with a deprecation warning in `v2.1.0` (scheduled for removal in `v2.2.0`).
+- **SSH `ControlPath` Namespace Rename (Wave 1)**: OpenSSH ControlMaster sockets moved from `~/.cache/psl/ssh/cm_%C` to `~/.cache/agyis/ssh/cm_%C` (`0700`). Existing idle sockets expire naturally via `ControlPersist=10m`; `agyis doctor --heal` reports stale legacy directories.
+- **Withdrawn Tracks**: Issue `#135` / `ADR-029` (Spatial Terminal Multiplexing & Swarm Council) and the cross-node mesh / `opencode_audit_v2_ingestor` stub flag are withdrawn/removed in `v2.1.0`, superseded by Antigravity native `/swarm`, `#91` `run_workflow` templates, and single-hub `agyis sync`.
+
+### Waves 0–7 Summary
+- **Wave 0 — Telemetry Dedup & `v2.42` Drift Fixes**: Coalesce-safe `tool_calls` dedup, error snippet cleanup, `agyis audit deduplicate`, hub SQLite/PG dedup upgrade (`storage_dedup.py`), `v2.42` runtime drift fixes, Helium routing rules, `auto_approve` decision ranking, nested `rootCid` handling, and `plugin validate` gate integration.
+- **Wave 1 — CDP Removal, Contract Cleanups & Refactoring**: Removed legacy Electron CDP injection while preserving Watchtower `:40624` and MCP App; renamed `psl_*` payloads/SSH `ControlPath`; withdrew `ADR-029`/mesh and pruned v1 shims; unified `gate_state`/`wire_compat`, `re` guards/env, and systemd helpers; split `anti_loop_classifiers` and `discovery_git`.
+- **Wave 2 — Universal Lossless MCP Pruner & Active `PreToolUse` REA Autopilot**: Added universal `PostToolUse` MCP pruner with lossless-default REA sanitizer and `was_pruned` accounting for spilled outputs; repaired **5** output compactor bugs with an RE `8 KiB` budget and 1-strike safety breaker; added active `PreToolUse` REA autopilot, VA resolver, and read-only `auto_approve` wired through `composite_dispatch.py`.
+- **Wave 3 — Quarantined RE Overlay, Unified Cache & Compaction Hydration**: Added quarantined `.dirtyroom/dirtyroom.db` v2 knowledge overlay (`annotations`, `structs`, `struct_fields`, `unknowns`, `working_set`) and CLI; unified Tier-1 atomic LRU cache with daemon handle caching and priming timeout; added `<=1.5 KiB` Regent RE working-set `.wakeup` auto-hydration across compaction; added `agyis verify --sync` declarative `REA 6.9.0` obligation ledger promotion and overlay auto-decoration.
+- **Wave 4 — Tier-1 RE Acceleration & Immutable Capture Vault**: Added sub-millisecond `agyis re read` with shared RE CLI helpers; `scan v2` (`--access`/`--imm`/`--intersect`), `vtable`, and x64 RIP-relative `xrefs`; headless Ghidra `export_symbols.py` and `agyis re sync-db`; differential streaming `pcap v2` / `diff` and `chmod 444` immutable capture vault; multi-VA/aliases/vault guard with scoped `dirtyroom.env` auto-loading.
+- **Wave 5 — Policy, Bounded `PostInvocation`, Automations, Workflows & Local-LLM Scorer**: Added stdlib `tomllib` `.agyis/policy.toml` loader and strict schema validation; active bounded `PostInvocation` hook (`hooks.json` block `5`) with a **2-attempt anti-deadlock valve**; disabled-by-default Antigravity `sidecar.json` cron templates and `agyis automation` CLI (`31`); `#91` `run_workflow` `.py.tmpl` library, atomic barrier ledger, and `agyis workflow` CLI (`32`); dual-role stdlib **Gemma 4 26B** local-LLM client (`agyis audit score`, `agyis re summarize`, and `pipeline/` `LiteRTAgentConfig` adapter); graduated `#91`/`#134` flags.
+- **Wave 6 — Crimson Regent Cockpit, Watchtower v2, Zero-Token UX & Desktop Theme**: Graduated `interactive_cockpit_mcp` and `watchtower_v2` to GA default-ON; introduced shared read-only `harness/gui/watchtower_data.py` backing both the 11-tool stdio MCP App (`ui://agyis/hud.html` + non-scrolling `ui://agyis/card.html`, `io.modelcontextprotocol/ui` filtering, MCP `annotations`, fixed `toggle-aux-pane`) and hardened RO `:40624` Watchtower v2 (`Sec-Fetch-Site`/Referer CSRF guard, CSP, `405` on mutations); added zero-token `metadata.user_markdown` (`systemMessage: ""`) Regent session & 50 KiB MCP milestone strips; bundled opt-in WCAG-AA **Crimson Regent** Dark/Light Desktop themes (`themes/crimson-regent-{dark,light}.json` + ambient SVG wallpapers), CLI theme template, and enriched `plugin.json`.
+- **Wave 7 — Obsidian-Crimson Website Redesign & `/regent/` Showcase**: Migrated CSS tokens, optics JS, manifest, SVGs, and bespoke hero/showcase/OG art plates to **Obsidian-Crimson** (dark) / **Porcelain-Carmine** (light); added sanitized `pipeline/export_regent_metrics.py` (`website/data/regent.json`, `8` bundles locked in `manifest.json`) and the 4-interactive-showcase `/regent/` route across a 7-route primary nav (`11` total HTML routes) with Pages CI and test lockstep while preserving the `4,815`-session empirical corpus.
+
+---
+
 ## [2.0.3] - 2026-12-20
 
 ### Highlights (v2.0.3 Telemetry Calibration, Test Hygiene & v2.1.0 Plan)
@@ -950,7 +974,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.0.3...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/kuasha420/agyis-harness/compare/v2.0.3...v2.1.0
 [2.0.3]: https://github.com/kuasha420/agyis-harness/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/kuasha420/agyis-harness/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/kuasha420/agyis-harness/compare/v2.0.0...v2.0.1

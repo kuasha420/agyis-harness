@@ -1,6 +1,6 @@
 {
   "schema_version": "1.1.0",
-  "generated_at": "2026-12-20T19:04:31Z",
+  "generated_at": "2026-12-20T19:09:22Z",
   "source_db": "telemetry.db",
   "bundles": {
     "deep_metrics.json": {

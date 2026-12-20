@@ -3,9 +3,9 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Agyis Harness `v2.1.0` Implementation Plan
+# Agyis Harness `v2.1.0` "Regent" Implementation Plan
 
-**Status**: Proposed (`v2.0.3` baseline -> `v2.1.0` Horizon 3)  
+**Status**: Completed (`v2.1.0` "Regent" — 2026-12-21, Waves 0–7 shipped)  
 **Target Platform**: Antigravity Desktop `v2.42.0` (`v2.34+` compat) · `agy v1.6.1` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`)  
 **Parent Roadmap**: [`../../roadmap.md`](../../roadmap.md) · **ADRs**: [`../adr/README.md`](../adr/README.md) · **CLI Spec**: [`../official-specs/cli-palette.md`](../official-specs/cli-palette.md)
 
@@ -13,21 +13,26 @@
 
 ---
 
-## Wave Sequencing Overview
+## Wave Sequencing Overview (Waves 0–7 Completed)
 
 ```mermaid
 flowchart LR
-    W1["Wave 1: Breaking Contract Cleanups (P2-W-6, SSH ControlPath)"] --> W2["Wave 2: Observatory, Cockpit & Onboarding (#174, #132)"]
-    W2 --> W3["Wave 3: Task Graphs & Local Scorer (#91, #133, #134; #135 Withdrawn)"]
+    W0["Wave 0: Dedup & v2.42 Fixes (Done)"] --> W1["Wave 1: CDP Removal & Renames (Done)"]
+    W1 --> W2["Wave 2: Lossless MCP Pruner & REA Autopilot (Done)"]
+    W2 --> W3["Wave 3: RE Overlay & <=1.5KB Hydration (Done)"]
+    W3 --> W4["Wave 4: Tier-1 RE Accel & Vault (Done)"]
+    W4 --> W5["Wave 5: Policy, PostInvocation, #91/#133/#134 (Done)"]
+    W5 --> W6["Wave 6: Regent Cockpit #132, Watchtower v2 & Theme (Done)"]
+    W6 --> W7["Wave 7: Crimson Site, /regent/ & v2.1.0 Cut (Done)"]
 ```
 
-Each wave lands with its own hermetic contract tests, migration note, and clean `agyis audit aff --strict-no-baseline --tests` (`100.0/100`) pass before advancing.
+All **Waves 0–7** landed cleanly on `feat/v2.1-regent` with hermetic contract tests, migration notes, `agyis audit aff --strict-no-baseline --tests` (`100.0/100`), `agy plugin validate . --strict --json` (`findings: []`, `themes: 2`), and **`3,222` passing tests** across **`208` modules**. Cross-node mesh / `opencode_audit_v2_ingestor` and `#135` / `ADR-029` were withdrawn/removed in `v2.1.0`.
 
 ---
 
-## Wave 1 — Breaking Contract Cleanups
+## Wave 1 — Breaking Contract Cleanups & CDP Removal (Completed)
 
-Ship breaking filename/path renames together at the `v2.1.0` minor boundary so operators migrate once.
+Ship breaking filename/path renames and legacy Electron CDP removal together at the `v2.1.0` minor boundary so operators migrate once. (Legacy `harness/gui/cdp.py` was removed in `380e23e`, preserving Watchtower `:40624` and the stdio MCP App.)
 
 ### 1.1 `P2-W-6`: Rename `psl_stage_transition_payload.json`
 Replace the legacy `psl_` stage-transition payload filename with `agyis_stage_transition_payload.json` (or finalize removal where `audit_verdict.json` supersedes it).
@@ -50,40 +55,38 @@ Move OpenSSH ControlMaster sockets from the legacy PSL namespace to `~/.cache/ag
 
 ---
 
-## Wave 2 — Observatory, Cockpit & Onboarding Graduation
+## Wave 2 — Observatory, Cockpit & Onboarding Graduation (Completed)
 
-Graduate proven `v2.0.x` RC capabilities to stable defaults and expand portfolio adoption.
+Graduated proven `v2.0.x` RC capabilities to stable defaults (plus Wave 2–4 MCP pruner, RE overlay, and Tier-1 RE acceleration).
 
 ### 2.1 Issue `#174` — Wave 2 Portfolio Onboarding Rollout
 - Run `agyis onboard` across target portfolio repositories (keeping `agyis-labs/*` repos strictly untouched per ADR-014 watchlist boundary).
 - Verify each onboarded workspace passes `agyis doctor`, `agyis rules --lint`, and `agyis skills --prune-duplicates --dry-run` with zero shadow duplicates.
 - **Done Gate**: Zero uncommitted drift across target repos, onboarding summary table recorded, and no legacy `.agents/agents/*.md` files recreated.
 
-### 2.2 Issue `#132` — Watchtower v2 Observatory & Interactive Cockpit App Controls
-- Build Watchtower v2 views and interactive Cockpit App controls atop the existing stdio MCP App HUD ([`harness/gui/mcp_app.py`](../../harness/gui/mcp_app.py), `ui://agyis/hud.html`).
-- **Feature-Flag Graduation Gates**:
-  - `interactive_cockpit_mcp`: Promote from RC/dev-only (`OFF` on `stable` in `v2.0.x`) to `ON` on `stable` once multi-hour Antigravity `v2.42.0` session stability, pagination bounds, and error-recovery tests pass.
-  - `watchtower_v2`: Keep gated `OFF` on `stable` until read-only observatory polling, CSRF/origin isolation (`:40624`), and `<1.0s` hermetic unit/contract coverage are green.
+### 2.2 Issue `#132` — Watchtower v2 Observatory & Interactive Cockpit App Controls (Completed)
+- Built Watchtower v2 views and interactive **Crimson Regent Cockpit** controls atop the stdio MCP App HUD ([`harness/gui/mcp_app.py`](../../harness/gui/mcp_app.py), `ui://agyis/hud.html` + `ui://agyis/card.html`) and hardened read-only HTTP `:40624` Watchtower v2 (`harness/gui/watchtower_data.py`).
+- **Feature-Flag Graduation (Completed)**:
+  - `interactive_cockpit_mcp`: Promoted to `stage="ga"`, default `ON` on `stable`/`rc`/`dev`.
+  - `watchtower_v2`: Promoted to `stage="ga"`, default `ON` on `stable`/`rc`/`dev` with `Sec-Fetch-Site`/Referer CSRF guard, CSP, and `405` on mutations.
 
 ---
 
-## Wave 3 — Multi-Agent Task Graphs & Local Scoring
+## Wave 3 — Multi-Agent Task Graphs & Local Scoring (Completed in Wave 5)
 
-Extend single-host orchestration into structured task graphs, local LLM scoring, and scheduled policy automation.
+Extended single-host orchestration into structured `run_workflow` task graphs, dual-role local LLM scoring, and bounded policy automation.
 
-### 3.1 Issue `#91` — Teamwork Task Graphs & Boost Tournament Adapter
-- Build structured task-graph scheduling and boost tournament dispatch atop Antigravity `swarm_pane` (`plan.json` / `channels`).
-- **Feature Flag**: Gate behind `swarm_task_graphs` (`OFF` by default until DAG validation, cycle rejection, and partial-failure rollback tests pass).
-- **Done Gate**: Hermetic graph-scheduler tests (`<1.0s`) + zero orphan worker leaves on abort.
+### 3.1 Issue `#91` — Teamwork Task Graphs & `run_workflow` Library (Completed)
+- Shipped `run_workflow` `.py.tmpl` template library, atomic barrier ledger, and `agyis workflow` CLI (`swarm_task_graphs` graduated).
+- **Done Gate**: Hermetic graph-scheduler tests (`<1.0s`) green.
 
-### 3.2 Issue `#133` — Dual-Role Local-LLM (`Gemma 4 26B`) Scorer
-- Implement Dual-Role Local-LLM (`Gemma 4 26B` localhost OpenAI-compatible HTTP client + `pipeline/` `LiteRTAgentConfig` scorer).
+### 3.2 Issue `#133` — Dual-Role Local-LLM (`Gemma 4 26B`) Scorer (Completed)
+- Implemented Dual-Role Local-LLM (`Gemma 4 26B` localhost OpenAI-compatible HTTP client + `agyis audit score` / `agyis re summarize` + `pipeline/` `LiteRTAgentConfig` scorer).
 - Cross-node mesh / fleet sync and the `opencode_audit_v2_ingestor` stub flag were removed in `v2.1.0` (superseded by native `/swarm` and single-hub `agyis sync`).
 - **Done Gate**: Hermetic local-LLM client & scorer contract tests (`<1.0s`) with zero `harness/ -> pipeline/` imports (`ADR-014`).
 
-### 3.3 Issue `#134` — Automation Cron Templates, `PostInvocation` `force_continue` & TOML Policy
-- Add reusable cron templates, opt-in `PostInvocation` `force_continue` policy hooks, and declarative TOML policy definitions.
-- **Feature Flag**: Gate behind `cron_policy_automation` (`OFF` by default until bounded retry caps and anti-deadlock valves mirror `Stop` hook 2-block limits).
+### 3.3 Issue `#134` — Automation Cron Templates, `PostInvocation` Hook & TOML Policy (Completed)
+- Shipped disabled-by-default Antigravity `sidecar.json` cron templates + `agyis automation` CLI, bounded active `PostInvocation` hook (`5` `hooks.json` blocks, 2-attempt anti-deadlock valve), and stdlib `tomllib` `.agyis/policy.toml` loader (`cron_policy_automation` graduated).
 - **Done Gate**: Hermetic policy-parser and anti-loop tests passing under `<1.0s`.
 
 ### 3.4 Issue `#135` / `ADR-029` — Spatial Terminal Multiplexing & Swarm Council
@@ -98,11 +101,12 @@ Extend single-host orchestration into structured task graphs, local LLM scoring,
 
 ---
 
-## Release & Graduation Verification Gates (`v2.1.0`)
+## Release & Graduation Verification Gates (`v2.1.0` — Passed)
 
-Before flipping any Wave 2/3 flag to `ON` on `stable` or cutting `v2.1.0`:
-1. `./agyis audit aff --strict-no-baseline --tests` -> `100.0/100` (`0` baseline entries, acyclic DAG, zero `harness/ -> pipeline/` imports).
+Verified on `v2.1.0` "Regent" release cut:
+1. `./agyis audit aff --strict-no-baseline --tests` -> `100.0/100` (`304` Py / `17` JS, `0` baseline entries, acyclic DAG, zero `harness/ -> pipeline/` imports).
 2. `./agyis verify --anti-synthetic` -> `0` hard rejections, `0` warnings.
 3. `./agyis verify --spec` & `./agyis rules --lint` -> exit `0`, `0` echoes.
-4. `./agyis audit sync-check --include-site` & `./agyis release check --include-site` -> exit `0`.
-5. `./agyis test` -> full hermetic suite exit `0` (`<1.0s` per unit module).
+4. `agy plugin validate . --strict --json` -> exit `0`, `findings: []`, `hooks: 5`, `themes: 2`.
+5. `./agyis audit sync-check --include-site` & `./agyis release check --include-site` -> exit `0`.
+6. `./agyis test` -> full hermetic suite exit `0` (**`3,222`** tests across **`208`** modules, `<1.0s` per unit module).

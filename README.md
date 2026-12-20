@@ -7,16 +7,16 @@
 
 ### **Build at the speed of thought. Stay in the pilot's seat.**
 
-[![Version](https://img.shields.io/badge/Version-v2.0.3-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.3)
-[![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.41.2-4285F4.svg)](https://antigravity.google)
+[![Version](https://img.shields.io/badge/Version-v2.1.0-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.1.0)
+[![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.42.0-4285F4.svg)](https://antigravity.google)
 [![Tests](https://img.shields.io/badge/Tests-3222_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-**Agyis Harness** is the deterministic runtime guardrail suite and **Cockpit Director** for **Google Antigravity™** — built for both seasoned programmers and fast-moving vibecoders who want autonomous coding agents to move at full speed without trashing repos, greenwashing tests, or spiraling into context cliffs. Instead of burning prompt tokens begging models to behave, Agyis enforces verification fences, loop breakers, output compaction, and clean multi-agent handoffs in zero-dependency Python.
+**Agyis Harness** is the deterministic runtime guardrail suite and **Cockpit Director** for **Google Antigravity™** — built for both seasoned programmers and fast-moving vibecoders who want autonomous coding agents to move at full speed without trashing repos, greenwashing tests, or spiraling into context cliffs. Instead of burning prompt tokens begging models to behave, Agyis enforces verification fences, lossless MCP pruning, loop breakers, output compaction, and clean multi-agent handoffs in zero-dependency Python.
 
-> **Supported Stack**: Antigravity Desktop `v2.41.2` (`v2.34+` compat; certified multi-hour swarm baseline incl. `2.41.2` mid-session `"Authentication expired"` fix & `2.41.0–2.41.1` DB/restart fixes) · `agy v1.5.32` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M` scaled runway)  
-> 🌐 **[Website](https://kuasha420.github.io/agyis-harness/)** · 📖 **[Documentation Hub](docs/README.md)** · 🎨 **[Brand Kit](https://kuasha420.github.io/agyis-harness/brand/)**
+> **Supported Stack**: Antigravity Desktop `v2.42.0` (`v2.34+` compat; certified multi-hour swarm baseline incl. `2.41.2` mid-session `"Authentication expired"` fix & `2.41.0–2.41.1` DB/restart fixes) · `agy v1.6.1` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M` scaled runway)  
+> 🌐 **[Website](https://kuasha420.github.io/agyis-harness/)** · 🔴 **[v2.1 Regent Showcase](https://kuasha420.github.io/agyis-harness/regent/)** · 📖 **[Documentation Hub](docs/README.md)** · 🎨 **[Brand Kit](https://kuasha420.github.io/agyis-harness/brand/)**
 
 ---
 
@@ -68,7 +68,7 @@ You (Pilot) <──> Cockpit Coordinator (Zero-Code-Thrash, Root Window)
 - **6-Stage Verification Ladder (`Author != Verifier`)**: `Planner -> Builder -> Reviewer -> Custodian -> Auditor -> Archival` guarantees no agent ever certifies its own diff.
 - **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Progressive-disclosure manuals in `specialist-roles` (`agyis agents prompt <role>`) run on built-in `self` / `research` subagents — zero `.agents/agents/*.md` sync drift and full `v2.34+`–`v2.41+` tool compatibility.
 - **Unbroken Marathon Continuity**: Run zero-pause pre-compaction checkpoints (`agyis checkpoint prep --note "..."`), suspend/resume overnight fleets with `/pause` & `/resume`, and launch fresh cross-thread waves via `agyis crosstalk handoff --reset-custody`.
-- **Live Context Visibility (`agyis gui`)**: Always-on localhost **Trajectory Debug View** (`agyis gui`) for live token/step inspection, plus the Antigravity `v2.40.0+` stdio MCP App sidebar preview (`agyis gui --mcp`, gated by `interactive_cockpit_mcp` — ON on `rc`/`dev`, OFF by default on `stable` GA).
+- **Live Context Visibility (`agyis gui`)**: Graduated **Crimson Regent Cockpit** stdio MCP App (`agyis gui --mcp`, `ui://agyis/hud.html` & inline cards, GA default-ON via `interactive_cockpit_mcp`) plus read-only standalone **Watchtower v2** (`http://127.0.0.1:40624`, GA default-ON via `watchtower_v2`). Legacy Electron CDP injection was removed in `v2.1.0`.
 
 > Deep dive: **[Cockpit Flight Director Living Contract](docs/official-specs/cockpit-director.md)** · **[Built-In Role Playbooks](docs/official-specs/custom-agents.md)**
 
@@ -117,7 +117,7 @@ Whether you are hardening a zero-dependency library or rescuing a fast-moving vi
 | 9 | `agyis upgrade [--check\|--rollback\|--auto\|--service install]` | Verified `SHA256SUMS.txt` self-upgrade, instant prior-version `--rollback`, or opt-in daily timer. |
 | 10 | `agyis re <subcmd>` | Cleanroom reverse-engineering suite (`16` subcommands incl. `scan`, `pre-analyze`, `daemon`, `decompile`, `prime`). |
 
-👉 Explore the **[Documentation Hub](docs/README.md)** or the complete **[30-Command CLI Palette](docs/official-specs/cli-palette.md)**.
+👉 Explore the **[Documentation Hub](docs/README.md)** or the complete **[32-Command CLI Palette](docs/official-specs/cli-palette.md)**.
 
 ---
 
@@ -144,7 +144,7 @@ Global skills and rules stay in one place so your repositories never pay duplica
 
 - **Start Here**: **[Documentation Hub](docs/README.md)** · **[User & Operator Guide](docs/user_guide.md)** · **[Developer & Architecture Guide](docs/developer_guide.md)**
 - **Daily Runbooks**: **[Repo Onboarding](docs/runbooks/repo-onboarding.md)** · **[Git & Worktree Hygiene](docs/runbooks/git-and-worktree-hygiene.md)** · **[Telemetry & Fleet Sync](docs/runbooks/telemetry-and-fleet.md)** · **[Dirty-Room RE Ops](docs/runbooks/dirtyroom-operations.md)**
-- **Contracts & Specs**: **[30-Command CLI Palette](docs/official-specs/cli-palette.md)** · **[Lifecycle Hooks](docs/official-specs/lifecycle-hooks.md)** · **[Platform Surfaces](docs/official-specs/platform-surface-mapping.md)** · **[Testing Contracts](docs/official-specs/testing-contracts.md)** · **[ADRs (`001–035`)](docs/adr/README.md)**
+- **Contracts & Specs**: **[32-Command CLI Palette](docs/official-specs/cli-palette.md)** · **[Lifecycle Hooks](docs/official-specs/lifecycle-hooks.md)** · **[Platform Surfaces](docs/official-specs/platform-surface-mapping.md)** · **[Testing Contracts](docs/official-specs/testing-contracts.md)** · **[ADRs (`001–035`)](docs/adr/README.md)**
 
 ---
 
@@ -164,7 +164,7 @@ Global skills and rules stay in one place so your repositories never pay duplica
 
 - **Canonical CLI & Env Vars**: `agyis` is the sole CLI executable (`psl` was retired in `v2.0.0-rc0`). Run `agyis doctor --heal` to clean legacy `~/.local/bin/psl` shims and migrate `~/.config/psl` -> `~/.config/agyis`. Replace legacy `PSL_*` environment variables with `AGYIS_*` (e.g. `AGYIS_HARNESS_STATE_DIR`, `AGYIS_CONFIG_DIR`, `AGYIS_PLAN_PATH`, `AGYIS_STRICT_ANTI_DRIFT`; optional `PLUGIN_DATA` fallback).
 - **Skills & Roles Cut**: The `12` legacy `psl-*` skills are renamed to `agyis-*`, all `34` skills are trimmed to `<=130` lines, and shipped custom `.md` agents are `0` (replaced by `9` progressive-disclosure role playbooks in `specialist-roles` via `agyis agents prompt <role>`; run `agyis agents --wipe` to prune stale workspace `.md` personas).
-- **Safe Rollbacks & Feature Flags**: `agyis upgrade --rollback` restores the prior known-good version from `upgrade_history.json`. Post-2.0 tracks (including `interactive_cockpit_mcp`) default OFF on `stable` GA and ON on `rc`/`dev` (`agyis flags list`).
+- **Safe Rollbacks & Feature Flags**: `agyis upgrade --rollback` restores the prior known-good version from `upgrade_history.json`. In `v2.1.0` "Regent", `interactive_cockpit_mcp`, `watchtower_v2`, `swarm_task_graphs`, and `cron_policy_automation` are graduated to GA default-ON (`agyis flags list`).
 
 </details>
 
@@ -172,7 +172,7 @@ Global skills and rules stay in one place so your repositories never pay duplica
 <summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,222 Hermetic Tests)</strong></summary>
 
 - **Audited Corpus (`2026-05-24`–`2026-12-15`)**: **`4,815` sessions** (`4,509` IDE / `306` CLI) spanning **`15 eras`**, `865,799` steps, `462,965` deduplicated tool calls (`3.20%` raw / `2.88%` adjusted error rate), `62.31%` `>2KB` output compaction savings (`0` error-truncation violations), and **`92.11%`** prompt-cache hit rate across **`11.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
-- **Live Surface Inventory**: **`3,161` hermetic tests** across **`198` test modules** (`189` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`34` modular skills** (`12` `agyis-*` core/stack/test + `22` operational), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`4` `hooks.json` blocks** (`8` member hook modules), **`30` logical CLI commands** (`30` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`100.0/100` AFF** (`--strict-no-baseline`), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
+- **Live Surface Inventory**: **`3,222` hermetic tests** across **`208` test modules** (`199` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`34` modular skills** (`12` `agyis-*` core/stack/test + `22` operational), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`5` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`32` logical CLI commands** (`32` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`2` opt-in Desktop themes** (`Crimson Regent`), **`100.0/100` AFF** (`--strict-no-baseline`, `304` Py / `17` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
 - **Deep References**: [Empirical Baselines](docs/taxonomy/empirical-baselines.md) · [Project Ledger](docs/taxonomy/project-ledger.md) · [Roadmap](roadmap.md) · [Changelog](CHANGELOG.md) · [ADR Registry](docs/adr/README.md)
 
 </details>

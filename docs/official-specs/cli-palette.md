@@ -3,20 +3,20 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Official Specification: Consolidated 30-Command CLI Palette
+# Official Specification: Consolidated 32-Command CLI Palette
 
 **Document**: Canonical CLI Subcommand Palette & Reference Guide  
 **Project**: Agyis Harness for Google Antigravity™ (`agyis-harness`)  
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Binary Entrypoint**: `agyis` / `python3 -m harness.cli`  
-**Last Updated**: 2026-12-20 (`v2.0.3`)  
+**Last Updated**: 2026-12-21 (`v2.1.0`)  
 
 ---
 
 ## 1. Executive Overview
 
-The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **30 logical top-level subcommands** (`30` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
+The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **32 logical top-level subcommands** (`32` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
 
 > [!NOTE]
 > **CLI Nomenclature**: `agyis` is the canonical executable (`psl` was retired in `v2.0.0-rc0`). Run `agyis doctor --heal` to detect and clean up legacy `~/.local/bin/psl` shims or migrate `~/.config/psl` configuration.
@@ -31,7 +31,7 @@ agyis [-h] [-v]
   ├── skills        List, inspect, synchronize, and deduplicate modular product skills (34)
   ├── agents        Catalog 0 custom .md agents, render 9 built-in role prompts, validate legacy specs
   ├── subagents     List active subagents, liveness status, and live context health gauges
-  ├── status        Print harness health, active hooks (7 blocks / 8 checks), horizon & telemetry
+  ├── status        Print harness health, active hooks (5 blocks / 9 checks), horizon & telemetry
   ├── remote        Remote agentic execution, SSH multiplexing & cloud/mesh triage (ADR-027)
   ├── auth          Manage GitHub organization authentication for central hub sync
   ├── sync          Bi-directional telemetry sync and native background systemd daemon (ADR-030)
@@ -52,6 +52,8 @@ agyis [-h] [-v]
   ├── crosstalk     Discover Desktop/CLI threads, sanitize cross-project batons & render widgets
   ├── summarize     Ranged streaming checkpoint & step summarizer with adaptive Desktop/CLI UX
   ├── re            Cleanroom reverse engineering toolsuite & Ghidra acceleration (ADR-028, ADR-034)
+  ├── automation    Manage disabled-by-default Antigravity sidecar.json cron automations
+  ├── workflow      Render and validate run_workflow .py.tmpl orchestration templates (#91)
   └── ext           Extensible workspace CLI command runner & scaffolding suite (ADR-034)
 ```
 
@@ -93,7 +95,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **195** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `204` total, **3,222** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **199** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `208` total, **3,222** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).

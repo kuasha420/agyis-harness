@@ -6,7 +6,7 @@
 # Agyis Harness — Developer & Architecture Guide
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
-**Version**: `2.0.3` (`2026-12-20`)  
+**Version**: `2.1.0` (`2026-12-21`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---
@@ -20,13 +20,13 @@ agyis-harness/
 ├── pyproject.toml            # Zero-dependency standard-library Python package (dependencies = [])
 ├── plugin.json               # Google Antigravity plugin manifest ("agyis-harness")
 ├── matrix.json               # 3-Tier Runtime Dependency Matrix (Languages, SWE CLI, Mesh)
-├── hooks.json                # Declarative lifecycle hook registrations (4 blocks -> 8 member guards via composite dispatch)
+├── hooks.json                # Declarative lifecycle hook registrations (5 blocks -> 8 Python modules / 9 member checks)
 │
 ├── harness/                  # [THE PRODUCT] Distributable core package
-│   ├── cli.py                # Unified 30-command `agyis` CLI dispatcher (`30` CLI subparsers incl. `flags`, `upgrade`, `summarize`, `crosstalk`, and unified `release`)
+│   ├── cli.py                # Unified 32-command `agyis` CLI dispatcher (`32` CLI subparsers incl. `automation`, `workflow`, `flags`, `upgrade`, `summarize`, `crosstalk`, and unified `release`)
 │   ├── discovery.py          # Global/workspace resource discovery, `.agyis/test_manifest.json` (`discovery_manifest.py`) & root path resolution
 │   ├── cleanroom/            # Specification, obligation ledger (rea@6.9.0), and reconstruction verifiers
-│   ├── commands/             # 36 handler/helper modules + __init__.py backing 30 logical top-level subcommands
+│   ├── commands/             # Handler/helper modules + __init__.py backing 32 logical top-level subcommands
 │   ├── delivery/             # Installer, harmonizer, `rules_inject.py`, `projects.py`, onboarder, release bumper, git topology, checkpoints
 │   ├── doctor/               # Modular diagnostics & health check runners (incl. `SM002` comment/string masking & Qt/PySide6 exclusions)
 │   ├── gui/                  # Electron CDP Trajectory Debug View & v2.40.0+ stdio MCP App HUD (`mcp_app.py`, `assets/` via importlib.resources)
@@ -46,7 +46,7 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–035`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 172 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (181 total)
+└── tests/                    # [THE PROJECT] 199 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (208 total)
 ```
 
 ### Key Non-Negotiable Architecture Rules
@@ -57,9 +57,9 @@ agyis-harness/
 
 ---
 
-## 2. Unified 30-Command CLI Architecture (`harness/cli.py`)
+## 2. Unified 32-Command CLI Architecture (`harness/cli.py`)
 
-`harness/cli.py` registers **30** logical top-level subcommands (`30` CLI subparsers incl. `flags`, `upgrade`, `summarize`, `crosstalk`, and unified `release`) backed by handler/helper modules in `harness/commands/`:
+`harness/cli.py` registers **32** logical top-level subcommands (`32` CLI subparsers incl. `automation`, `workflow`, `flags`, `upgrade`, `summarize`, `crosstalk`, and unified `release`) backed by handler/helper modules in `harness/commands/`:
 
 | Domain | Top-Level Subcommands (`30`) | Primary Backing Modules |
 | :--- | :--- | :--- |

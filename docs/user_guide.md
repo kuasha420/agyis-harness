@@ -6,7 +6,7 @@
 # Agyis Harness — Canonical User & Operator Guide
 
 **Target Audience**: Programmers, Vibecoders, Operators, and Teams Running Google Antigravity™  
-**Version**: `2.0.3` (`2026-12-20`)  
+**Version**: `2.1.0` (`2026-12-21`)  
 **Supported Stack**: Antigravity Desktop `v2.42.0` (`v2.34+` compat; certified multi-hour swarm baseline incl. `2.41.2` `"Authentication expired"` mid-session fix & `2.41.0–2.41.1` DB/restart fixes) · `agy v1.6.1` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M`)  
 **Empirical Model Routing (`cc5e97c2`)**: **`Gemini Helium Medium`** is the top quota-efficiency workhorse; skip **`Gemini 4 Carbon`** (undisclosed `3x` Antigravity surcharge — `4x` Neon / `8x` Helium) and rely on **`Gemini 4 Neon (High / XHigh)`** for hard problems; Paid Pro **`3P`** shares a `$2.50/$5.00` pool.  
 **Primary CLI Entrypoint**: `agyis`
@@ -36,7 +36,7 @@ agyis status --widget        # Live readiness, runway gauge, skills & active del
 ### How Agyis Layers Stay Clean (3-Tier Precedence)
 1. **Workspace Local (`.agents/`)** — Highest precedence: project-specific stack rules (`AGENTS.md`), project-only skills, and local workspace CLI extensions (`agyis ext`).
 2. **Workstation User (`~/.gemini/config/`, `~/.gemini/antigravity/`)** — Personal preferences, credentials, and standalone user skills.
-3. **Global Agyis Plugin (`~/.gemini/config/plugins/agyis-harness/`)** — Ships **7** `hooks.json` blocks (**8** `doctor` runner checks), **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`), **34** modular skills (`12` `agyis-*` core/stack/test + `22` operational, all `<=130` lines), **0** custom `.md` agents, and **9** built-in role-pinned playbooks, backed by **30** logical CLI commands (**30** CLI subparsers).
+3. **Global Agyis Plugin (`~/.gemini/config/plugins/agyis-harness/`)** — Ships **5** `hooks.json` blocks (**8** Python modules / **9** member checks), **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`), **34** modular skills (`12` `agyis-*` core/stack/test + `22` operational, all `<=130` lines), **0** custom `.md` agents, **9** built-in role-pinned playbooks, and **2** opt-in Desktop themes, backed by **32** logical CLI commands (**32** CLI subparsers).
 
 ---
 
@@ -200,4 +200,4 @@ Local transcript extraction (`agyis audit extract`) and fleet token-ROI audits (
 | **Stale worktrees or checkpoints** | Run `agyis clean --checkpoints --worktrees` ([git hygiene runbook](runbooks/git-and-worktree-hygiene.md)). |
 | **MCP sidebar HUD says disabled** | Use always-on `agyis gui` for localhost Trajectory Debug View, or run `agyis flags enable interactive_cockpit_mcp`. |
 
-**Explore More**: **[Documentation Hub](README.md)** · **[Consolidated 30-Command CLI Palette](official-specs/cli-palette.md)** · **[Developer Guide](developer_guide.md)** · **[Lifecycle Hooks](official-specs/lifecycle-hooks.md)** · **[Platform Surfaces](official-specs/platform-surface-mapping.md)** · **[Testing Contracts](official-specs/testing-contracts.md)** · **[Empirical Baselines](taxonomy/empirical-baselines.md)** · **[ADR Registry](adr/README.md)**
+**Explore More**: **[Documentation Hub](README.md)** · **[Consolidated 32-Command CLI Palette](official-specs/cli-palette.md)** · **[Developer Guide](developer_guide.md)** · **[Lifecycle Hooks](official-specs/lifecycle-hooks.md)** · **[Platform Surfaces](official-specs/platform-surface-mapping.md)** · **[Testing Contracts](official-specs/testing-contracts.md)** · **[Empirical Baselines](taxonomy/empirical-baselines.md)** · **[ADR Registry](adr/README.md)**
