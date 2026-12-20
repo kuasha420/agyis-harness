@@ -326,7 +326,7 @@ class TestCognitiveResilienceManifest(unittest.TestCase):
             "tests/test_cli.py": "tests/cli/test_cli.py",
             "tests/test_command_safety_hook.py": "tests/hooks/test_command_safety_hook.py",
             "tests/test_completion_fence_hook.py": "tests/hooks/test_completion_fence_hook.py",
-            "tests/test_gui.py": "tests/gui/test_gui_cdp.py",
+            "tests/test_gui.py": "tests/gui/test_gui_cli.py",
             "tests/test_rule_bifurcation_and_packaging.py": "tests/release/test_rule_bifurcation_and_packaging.py",
             "tests/test_skills.py": "tests/delivery/test_skills.py",
             "tests/test_subagents.py": "tests/subagents/test_subagents.py",
