@@ -66,6 +66,46 @@ def _verify_anti_synthetic(args: argparse.Namespace, workspace: Path, is_json: b
     return 0 if report.passed else 1
 
 
+def _verify_sync(args: argparse.Namespace, workspace: Path, is_json: bool) -> int:
+    """Promotes declarative cleanroom specs and fixtures into a validated REA 6.9.0 ledger."""
+    from harness.cleanroom.ledger_sync import sync_obligation_ledger
+
+    fixtures_dir = getattr(args, "fixtures_dir", None)
+    out_path = getattr(args, "out", None)
+    dry_run = bool(getattr(args, "dry_run", False))
+    result = sync_obligation_ledger(
+        workspace,
+        fixtures_dir=Path(fixtures_dir) if fixtures_dir is not None else None,
+        out_path=Path(out_path) if out_path is not None else None,
+        dry_run=dry_run,
+    )
+    if is_json:
+        print(json.dumps(result, indent=2))
+    elif result["success"]:
+        verb = "Dry-run validated" if dry_run else "Synced"
+        print(
+            theme.badge(
+                "PASS",
+                (
+                    f"{verb} obligation ledger at {result['out_path']} "
+                    f"({result['specs_count']} specs, {result['fixtures_count']} fixtures, "
+                    f"{result['resolved_unknowns_count']} resolved unknowns)."
+                ),
+            )
+        )
+    else:
+        print(
+            theme.badge("FAIL", f"Ledger sync failed: {result.get('reason', 'unknown error')}", stream=sys.stderr),
+            file=sys.stderr,
+        )
+    if result["success"] and not dry_run:
+        try:
+            clear_spec_dirty(clear_all=True)
+        except OSError:
+            pass
+    return 0 if result["success"] else 1
+
+
 def _verify_scaffold(workspace: Path, is_json: bool) -> int:
     """Scaffolds a typed obligation ledger adhering to REA 6.9.0."""
     ledger_path = workspace / ".agents" / "ledger" / "obligation_ledger.json"
@@ -324,10 +364,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
     is_spec = getattr(args, "spec", False)
     is_json = getattr(args, "json", False)
     is_scaffold = getattr(args, "scaffold", False)
+    is_sync = getattr(args, "sync", False)
     is_anti_synthetic = getattr(args, "anti_synthetic", False)
 
     if is_anti_synthetic:
         return _verify_anti_synthetic(args, workspace, is_json)
+    if is_sync:
+        return _verify_sync(args, workspace, is_json)
     if is_scaffold:
         return _verify_scaffold(workspace, is_json)
     if is_spec:

@@ -399,6 +399,28 @@ def register_verify_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Verify cleanroom specifications in docs/specs/**",
     )
     p_verify.add_argument(
+        "--sync",
+        action="store_true",
+        help="Promote cleanroom docs/specs/** and fixtures into a validated REA 6.9.0 obligation ledger",
+    )
+    p_verify.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview --sync ledger promotion without writing to disk",
+    )
+    p_verify.add_argument(
+        "--fixtures-dir",
+        type=Path,
+        default=None,
+        help="Optional golden fixtures directory for --sync (default: <workspace>/tests/fixtures if present)",
+    )
+    p_verify.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Optional output path for --sync (default: <workspace>/.agents/ledger/obligation_ledger.json)",
+    )
+    p_verify.add_argument(
         "--scaffold",
         action="store_true",
         help="Scaffold a typed .agents/ledger/obligation_ledger.json adhering to REA 6.9.0 schema",
