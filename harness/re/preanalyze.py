@@ -11,7 +11,7 @@ can decompile targeted procedures in <2s with -noanalysis -readOnly.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -256,6 +256,7 @@ def preanalyze_binary(
     project_name: Optional[str] = None,
     overwrite: bool = False,
     timeout_seconds: int = 600,
+    export_symbols: bool = True,
 ) -> Dict[str, Any]:
     """
     Runs headless Ghidra to pre-analyze a target binary and saves the
@@ -324,9 +325,11 @@ def preanalyze_binary(
 
     log_path = root / "logs" / f"ghidra_preanalyze_{b_path.name}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    ghidra_export_res: Optional[Dict[str, Any]] = None
 
     try:
-        with _nondot_ghidra_location(root, ghidra_dir) as ghidra_project_location:
+        with ExitStack() as stack:
+            ghidra_project_location = stack.enter_context(_nondot_ghidra_location(root, ghidra_dir))
             cmd = [
                 str(headless),
                 str(ghidra_project_location),
@@ -338,6 +341,17 @@ def preanalyze_binary(
             else:
                 cmd.extend(["-process", b_path.name])
 
+            out_json: Optional[Path] = None
+            if export_symbols:
+                from harness.re.sync_db import load_export_script_source
+
+                script_td = stack.enter_context(tempfile.TemporaryDirectory(prefix="agyis_ghidra_script_"))
+                out_td = stack.enter_context(tempfile.TemporaryDirectory(prefix="agyis_ghidra_export_"))
+                script_file = Path(script_td) / "export_symbols.py"
+                script_file.write_text(load_export_script_source(), encoding="utf-8")
+                out_json = Path(out_td) / "export.json"
+                cmd.extend(["-scriptPath", str(script_td), "-postScript", "export_symbols.py", str(out_json)])
+
             with open(log_path, "w", encoding="utf-8") as log_f:
                 proc = subprocess.run(
                     cmd,
@@ -346,6 +360,18 @@ def preanalyze_binary(
                     timeout=timeout_seconds,
                     check=False,
                 )
+
+            if export_symbols and proc.returncode == 0 and out_json is not None and out_json.is_file():
+                from harness.re.sync_db import import_ghidra_export_json
+
+                exp_conn = get_dirtyroom_db(root)
+                if exp_conn is not None:
+                    try:
+                        ghidra_export_res = import_ghidra_export_json(out_json, exp_conn, binary_name=b_path.name)
+                    except (sqlite3.Error, ValueError, OSError) as exc:
+                        sys.stderr.write(f"[!] Warning: Ghidra export import failed for {b_path.name}: {exc}\n")
+                    finally:
+                        exp_conn.close()
     except subprocess.TimeoutExpired:
         return {
             "success": False,
@@ -384,6 +410,8 @@ def preanalyze_binary(
         "log_path": str(log_path),
         "indexed_symbols": counts,
     }
+    if ghidra_export_res is not None:
+        result["ghidra_export"] = ghidra_export_res
     if reg_warn:
         result["registry_warning"] = reg_warn
     return result
