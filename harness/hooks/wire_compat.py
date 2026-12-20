@@ -59,6 +59,90 @@ def build_system_message_step(
     }
 
 
+def build_user_only_strip_step(
+    user_markdown: str,
+    *,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Builds a zero-token UI-only injectStep (systemMessage='') with metadata.user_markdown."""
+    cleaned = str(user_markdown or "").strip()
+    if not cleaned:
+        return None
+    return build_system_message_step("", user_markdown=cleaned, metadata=metadata)
+
+
+def format_regent_status_strip(
+    *,
+    mcp_saved_bytes: int = 0,
+    mcp_saved_pct: float = 0.0,
+    spills_prevented: int = 0,
+    re_named_count: int = 0,
+    re_open_unknowns: int = 0,
+    automation_id: Optional[str] = None,
+    surface: Optional[str] = None,
+) -> str:
+    """Formats a concise zero-token Markdown status strip with Desktop pills and CLI fallback."""
+    from harness.ux.pills import customization_pill, is_desktop_surface
+
+    parts: List[str] = []
+    if mcp_saved_bytes > 0:
+        kb = mcp_saved_bytes / 1024.0
+        spill_txt = f" · `{spills_prevented}` spill(s) prevented" if spills_prevented > 0 else ""
+        parts.append(f"MCP pruned **`{kb:.1f} KiB`** (`-{mcp_saved_pct:.0f}%`){spill_txt}")
+    if re_named_count > 0 or re_open_unknowns > 0:
+        parts.append(f"RE Overlay: `{re_named_count}` named · `{re_open_unknowns}` open unknown(s)")
+    if not parts:
+        return ""
+    cockpit_pill = customization_pill("agyis-harness", "Regent Cockpit", surface=surface)
+    strip = "> **Agyis Regent** · " + " · ".join(parts) + f" · {cockpit_pill}"
+    if automation_id and is_desktop_surface(surface):
+        safe_id = "".join(ch for ch in str(automation_id) if ch.isalnum() or ch in ("-", "_"))
+        if safe_id:
+            strip += f'\n\n<automation-card sidecar-id="{safe_id}"></automation-card>'
+    return strip
+
+
+def read_mcp_pruner_totals(state_dir: Optional[Path] = None, *, max_bytes: int = 262_144) -> tuple[int, int, int]:
+    """Reads cumulative (saved_chars, orig_chars, spills_avoided) from mcp_pruner_metrics.jsonl."""
+    base = Path(state_dir) if state_dir is not None else get_state_dir()
+    metrics_path = base / "mcp_pruner_metrics.jsonl"
+    if not metrics_path.is_file():
+        return (0, 0, 0)
+    try:
+        size = metrics_path.stat().st_size
+        if size <= 0:
+            return (0, 0, 0)
+        with metrics_path.open("rb") as fh:
+            if size > max_bytes:
+                fh.seek(size - max_bytes)
+                fh.readline()
+            raw_lines = fh.read().decode("utf-8", errors="ignore").splitlines()
+    except OSError:
+        return (0, 0, 0)
+    saved_total = orig_total = spills_total = 0
+    for line in raw_lines:
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except (json.JSONDecodeError, ValueError, TypeError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        try:
+            saved = int(rec.get("saved_chars") or 0)
+            orig = int(rec.get("orig_chars") or 0)
+        except (ValueError, TypeError):
+            continue
+        if saved > 0:
+            saved_total += saved
+        if orig > 0:
+            orig_total += orig
+        if rec.get("spill_avoided"):
+            spills_total += 1
+    return (saved_total, orig_total, spills_total)
+
+
 def _parse_pending_entry(raw: Any) -> Optional[tuple[str, str]]:
     if isinstance(raw, str):
         text = raw.strip()
@@ -242,12 +326,15 @@ __all__ = [
     "PRE_TOOL_WIRE_KEYS",
     "STOP_WIRE_KEYS",
     "build_system_message_step",
+    "build_user_only_strip_step",
     "drain_pending_advisories",
     "drain_pending_advisory_steps",
     "emit_stderr_diagnostic",
     "enqueue_pending_advisory",
     "extract_hook_event_name",
+    "format_regent_status_strip",
     "parse_hook_payload",
     "read_hook_stdin",
+    "read_mcp_pruner_totals",
     "strip_wire_keys",
 ]

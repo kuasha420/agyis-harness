@@ -18,9 +18,11 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
+from urllib.parse import quote
 
 from harness.hooks.gate_state import read_pause_gate_status
 from harness.hooks.role_pinning import (
@@ -33,9 +35,12 @@ from harness.hooks.role_pinning import (
 from harness.hooks.wire_compat import (
     MAX_HOOK_PAYLOAD_BYTES,
     build_system_message_step,
+    build_user_only_strip_step,
     drain_pending_advisory_steps,
     extract_hook_event_name,
+    format_regent_status_strip,
     parse_hook_payload,
+    read_mcp_pruner_totals,
 )
 from harness.trajectory import (
     ROLE_DEEP_EXECUTION,
@@ -400,6 +405,77 @@ def _build_update_notice_step(
     )
 
 
+def _read_re_overlay_counts(eff_ws: Optional[Path]) -> Tuple[int, int]:
+    """Reads (named_annotations, open_unknowns) from .dirtyroom/dirtyroom.db read-only, fail-open."""
+    if eff_ws is None:
+        return (0, 0)
+    db_path = eff_ws / ".dirtyroom" / "dirtyroom.db"
+    if not db_path.is_file():
+        return (0, 0)
+    conn: Optional[sqlite3.Connection] = None
+    named = open_unk = 0
+    try:
+        uri = f"file:{quote(str(db_path.resolve()), safe='/')}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=0.2)
+        for idx, sql in enumerate((
+            "SELECT COUNT(*) FROM annotations WHERE symbol_name IS NOT NULL AND TRIM(symbol_name) != ''",
+            "SELECT COUNT(*) FROM unknowns WHERE status != 'resolved'",
+        )):
+            try:
+                row = conn.execute(sql).fetchone()
+                val = int(row[0]) if row and row[0] is not None else 0
+                if idx == 0:
+                    named = val
+                else:
+                    open_unk = val
+            except (sqlite3.Error, ValueError, TypeError):
+                continue
+    except (sqlite3.Error, OSError):
+        return (0, 0)
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+    return (named, open_unk)
+
+
+def _build_regent_session_strip(
+    conv_id: str,
+    eff_ws: Optional[Path],
+    state_dir: Optional[Path],
+    *,
+    is_child: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Emits a one-shot zero-token Regent status strip on root SessionStart (fail-open, zero network)."""
+    if is_child or not conv_id or conv_id == "default":
+        return None
+    eff_state = state_dir if state_dir is not None else get_state_dir()
+    marker = eff_state / f".regent_strip_{sanitize_conv_id(conv_id)}.json"
+    if marker.is_file():
+        return None
+    re_named, re_open = _read_re_overlay_counts(eff_ws)
+    saved_chars, orig_chars, spills = read_mcp_pruner_totals(state_dir=eff_state)
+    global_state = get_state_dir()
+    if saved_chars == 0 and global_state != eff_state:
+        saved_chars, orig_chars, spills = read_mcp_pruner_totals(state_dir=global_state)
+    if re_named == 0 and re_open == 0 and saved_chars == 0:
+        return None
+    pct = (saved_chars / orig_chars * 100.0) if orig_chars > 0 else 0.0
+    strip = format_regent_status_strip(
+        mcp_saved_bytes=saved_chars, mcp_saved_pct=pct, spills_prevented=spills,
+        re_named_count=re_named, re_open_unknowns=re_open,
+    )
+    if not strip:
+        return None
+    try:
+        atomic_write_json(marker, {"emitted_at": time.time(), "re_named": re_named, "re_open": re_open, "saved_chars": saved_chars})
+    except OSError:
+        return None
+    return build_user_only_strip_step(strip)
+
+
 def _build_pause_gate_session_step(workspaces: List[Path], eff_ws: Optional[Path]) -> Optional[Dict[str, Any]]:
     """Emits a SessionStart banner when an active pause_gate.json is present in workspace."""
     cands = list(workspaces) if workspaces else ([eff_ws] if eff_ws is not None else [])
@@ -505,6 +581,10 @@ def evaluate_session_start(
         upd_step = _build_update_notice_step(conv_id, state_dir, is_child=is_child)
         if upd_step is not None:
             inject_steps.append(upd_step)
+
+        regent_step = _build_regent_session_strip(conv_id, eff_ws, state_dir, is_child=is_child)
+        if regent_step is not None:
+            inject_steps.append(regent_step)
 
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
         return {"injectSteps": inject_steps}

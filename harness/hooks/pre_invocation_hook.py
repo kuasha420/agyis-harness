@@ -79,7 +79,13 @@ from harness.hooks.session_start_hook import (
     evaluate_session_start,
     is_session_start_event,
 )
-from harness.hooks.wire_compat import build_system_message_step, read_hook_stdin
+from harness.hooks.wire_compat import (
+    build_system_message_step,
+    build_user_only_strip_step,
+    format_regent_status_strip,
+    read_hook_stdin,
+    read_mcp_pruner_totals,
+)
 from harness.trajectory import (  # noqa: F401 - re-exported for test contracts
     CONTEXT_WINDOW_TOKENS,
     ROLE_DEEP_EXECUTION,
@@ -97,7 +103,9 @@ from harness.trajectory import (  # noqa: F401 - re-exported for test contracts
     resolve_checkpoint_step_count,
 )
 from harness.utils.context import extract_payload_root_conversation_id, is_child_from_root_conversation_id
-from harness.utils.state import sanitize_conv_id
+from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
+
+MCP_MILESTONE_BUCKET_BYTES: int = 51_200
 
 EXECUTIONER_HORIZON_STEPS: int = SOFT_CHECKPOINT_STEP_ADVISORY
 
@@ -113,6 +121,53 @@ CALIBRATION_METADATA: Dict[str, Any] = {
 
 _ORIG_CLASSIFY_AGENT_ROLE = classify_agent_role
 _normalize_role_str = normalize_role_str
+
+
+def _build_mcp_savings_milestone_strip(
+    conv_id: str,
+    state_dir: Optional[Path],
+    *,
+    is_subagent: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Emits a zero-token strip whenever cumulative saved_chars crosses a 50 KiB bucket."""
+    if is_subagent or not conv_id or conv_id == "default":
+        return None
+    eff_state = state_dir if state_dir is not None else get_state_dir()
+    saved_chars, orig_chars, spills = read_mcp_pruner_totals(state_dir=eff_state)
+    global_state = get_state_dir()
+    if saved_chars == 0 and global_state != eff_state:
+        saved_chars, orig_chars, spills = read_mcp_pruner_totals(state_dir=global_state)
+    bucket = saved_chars // MCP_MILESTONE_BUCKET_BYTES
+    if bucket <= 0:
+        return None
+    marker = eff_state / f".regent_mcp_milestone_{sanitize_conv_id(conv_id)}.json"
+    last_bucket = 0
+    if marker.is_file():
+        try:
+            raw = json.loads(marker.read_text(encoding="utf-8", errors="ignore"))
+            if isinstance(raw, dict):
+                last_bucket = int(raw.get("bucket") or 0)
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
+            last_bucket = 0
+    if bucket <= last_bucket:
+        return None
+    pct = (saved_chars / orig_chars * 100.0) if orig_chars > 0 else 0.0
+    strip = format_regent_status_strip(
+        mcp_saved_bytes=saved_chars,
+        mcp_saved_pct=pct,
+        spills_prevented=spills,
+    )
+    if not strip:
+        return None
+    try:
+        atomic_write_json(marker, {
+            "bucket": bucket,
+            "saved_chars": saved_chars,
+            "updated_at": time.time(),
+        })
+    except OSError:
+        return None
+    return build_user_only_strip_step(strip)
 
 
 def _classify_and_persist_role(
@@ -330,6 +385,9 @@ def evaluate_pre_invocation(
         upd_step = _build_update_notice_step(conv_id, state_dir, is_child=is_subagent)
         if upd_step is not None:
             inject_steps.append(upd_step)
+        milestone_step = _build_mcp_savings_milestone_strip(conv_id, state_dir, is_subagent=is_subagent)
+        if milestone_step is not None:
+            inject_steps.append(milestone_step)
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
         return {"injectSteps": inject_steps}
     except Exception as exc:
