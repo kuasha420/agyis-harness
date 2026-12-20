@@ -494,6 +494,14 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         self.assertIn("sessions", deep["titan_sessions"])
 
         regent = json.loads((DATA_DIR / "regent.json").read_text(encoding="utf-8"))
+        llm_roles = regent["cockpit_and_governance"]["local_llm_roles"]
+        self.assertIsInstance(llm_roles, list)
+        self.assertGreater(len(llm_roles), 0)
+        for role_item in llm_roles:
+            self.assertIsInstance(role_item.get("cli"), str)
+            self.assertTrue(role_item["cli"].strip(), f"Empty cli field in local_llm_roles: {role_item}")
+
+        regent = json.loads((DATA_DIR / "regent.json").read_text(encoding="utf-8"))
         for key in (
             "mcp_pruning",
             "re_tiers",

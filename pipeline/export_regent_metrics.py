@@ -140,8 +140,8 @@ def build_regent_metrics_payload(repo_root: Optional[Path] = None) -> Dict[str, 
             "post_invocation_max_retries": 2,
             "workflow_templates": ["re_triage_fanout", "cleanroom_4vec_audit", "boost_tournament"],
             "local_llm_roles": [
-                {"role": "Trajectory & Quality Scorer", "command": "agyis audit score --recent 10", "cost": "$0 local (Gemma 4 26B)"},
-                {"role": "Large Decompilation Summarizer", "command": "agyis re summarize 0x140042a10", "cost": "$0 local (writes dirtyroom.db summary)"},
+                {"role": "Trajectory & Quality Scorer", "cli": "agyis audit score --recent 10", "cost": "$0 local (Gemma 4 26B)"},
+                {"role": "Large Decompilation Summarizer", "cli": "agyis re summarize 0x140042a10", "cost": "$0 local (writes dirtyroom.db summary)"},
             ],
             "model_routing": [
                 {"model": "Gemini Helium Medium", "tier": "Primary Workhorse", "relative_cost": "1x baseline", "note": "Best quota-efficiency for surgical build waves"},

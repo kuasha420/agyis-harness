@@ -1192,19 +1192,32 @@
   .hero-actions {
     position: relative;
     z-index: 9;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.85rem;
     margin-block-start: clamp(0.6rem, 1.2dvh, 0.95rem);
     margin-block-end: -1.15rem;
   }
 
-  .hero-actions .btn-primary {
+  .hero-actions .btn-primary,
+  .hero-actions .btn-secondary {
     position: relative;
     z-index: 9;
     min-block-size: 2.65rem;
     padding: 0.52rem 1.45rem;
     font-size: var(--text-sm);
+  }
+
+  .hero-actions .btn-primary {
     box-shadow:
       0 0 0 4px var(--cinema-bg),
       0 14px 30px -8px rgba(185, 16, 50, 0.52);
+  }
+
+  .hero-actions .btn-secondary {
+    box-shadow: 0 0 0 4px var(--cinema-bg);
   }
 
   /* Ultra-Wide Optical Cinema Viewport (#session-stage, locked block-size for 0px CLS) */
@@ -2882,6 +2895,40 @@
     background-color: var(--accent-solid-hover);
     color: var(--accent-solid-ink);
     transform: translateY(-1px);
+  }
+
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-block-size: 3rem;
+    padding: 0.75rem 1.5rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background-color: color-mix(in srgb, var(--surface-card) 86%, transparent);
+    color: var(--ink);
+    font-size: var(--text-body);
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    transition-property: background-color, border-color, color, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  .btn-secondary:hover {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+    color: var(--ink);
+    transform: translateY(-1px);
+  }
+
+  .btn-secondary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .text-link {
@@ -8737,11 +8784,14 @@
 
   /* Wave 7 Crimson Regent Showcase (/regent/): Shared Dual-Polarity Lab Contract */
   .regent-hero {
+    padding-block: clamp(1.5rem, 3vw, 2.75rem);
+  }
+
+  .regent-hero-inner {
     display: grid;
     grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
     gap: clamp(1.5rem, 3vw, 2.75rem);
     align-items: center;
-    padding-block: clamp(1.5rem, 3vw, 2.75rem);
   }
 
   .regent-hero-copy {
@@ -8775,6 +8825,12 @@
     background: var(--surface-well);
     box-shadow: var(--shadow-deck);
     aspect-ratio: 16 / 9;
+  }
+
+  .regent-hero-art picture {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
   }
 
   .regent-hero-art img {
@@ -8923,6 +8979,10 @@
     transition: inline-size 220ms var(--ease-out);
   }
 
+  .regent-meter-fill.is-spill {
+    background: linear-gradient(90deg, var(--semantic-fail), var(--accent-solid));
+  }
+
   .regent-meter-threshold {
     position: absolute;
     inset-block: 0;
@@ -9006,6 +9066,16 @@
     color: var(--ink-muted);
     text-transform: uppercase;
     letter-spacing: 0.03em;
+  }
+
+  .regent-tool-table tbody tr.is-active {
+    background: var(--accent-soft);
+  }
+
+  .regent-tool-table tbody tr.is-active td:first-child {
+    color: var(--accent);
+    font-weight: 700;
+    box-shadow: inset 3px 0 0 var(--accent-solid);
   }
 
   /* Showcase 2: 4-Tier RE Latency Ladder & Cleanroom Membrane */
@@ -9214,7 +9284,7 @@
   }
 
   @media (max-width: 960px) {
-    .regent-hero,
+    .regent-hero-inner,
     .regent-lab-grid {
       grid-template-columns: 1fr;
     }

@@ -323,7 +323,7 @@ function renderCockpitLab() {
   if (llmEl) {
     llmEl.innerHTML = (gov.local_llm_roles || []).map((item) => (
       `<li><span class="hairline-title">${escapeHtml(item.role)}</span>`
-      + `<span class="hairline-desc"><code>${escapeHtml(item.command)}</code> &middot; ${escapeHtml(item.cost)}</span></li>`
+      + `<span class="hairline-desc"><code>${escapeHtml(item.cli)}</code> &middot; ${escapeHtml(item.cost)}</span></li>`
     )).join("");
   }
 
