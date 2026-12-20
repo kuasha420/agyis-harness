@@ -4,8 +4,8 @@
   "description": "Deterministic guardrails and developer CLI for Google Antigravity and Gemini 4.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#F4F6FA",
-  "theme_color": "#080E1A",
+  "background_color": "#FAF5F6",
+  "theme_color": "#0B0709",
   "icons": [
     {
       "src": "./assets/android-chrome-192x192.png",

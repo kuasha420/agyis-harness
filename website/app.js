@@ -997,7 +997,7 @@ function createHeroOpticsEngine(canvas) {
   function drawGlowDot(x, y, r, color, alpha) {
     const grad = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
     grad.addColorStop(0, color);
-    grad.addColorStop(1, "rgba(7, 12, 23, 0)");
+    grad.addColorStop(1, "rgba(11, 7, 9, 0)");
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.fillStyle = grad;
@@ -1020,7 +1020,7 @@ function createHeroOpticsEngine(canvas) {
       const p = (t * 0.42 + i / 3) % 1;
       const radius = 14 + (1 - p) * Math.min(width, height) * 0.24;
       ctx.save();
-      ctx.strokeStyle = i % 2 === 0 ? "#26d0ce" : "#6390ff";
+      ctx.strokeStyle = i % 2 === 0 ? "#dc143c" : "#fb7185";
       ctx.globalAlpha = p * (1 - p) * 1.65;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -1029,24 +1029,24 @@ function createHeroOpticsEngine(canvas) {
       ctx.restore();
     }
 
-    /* Flowing sapphire/cyan particle ribbon */
+    /* Flowing crimson/rose particle ribbon */
     for (const s of ribbonSeeds) {
       const u = (t * s.speed + s.phase) % 1;
       const x = entry.x + (prism.x - entry.x) * u;
       const taper = 1 - u * 0.85;
       const y = entry.y + (prism.y - entry.y) * u + Math.sin(u * 10 - t * 3.2) * s.amp * taper * s.lane;
       const alpha = Math.sin(u * Math.PI) * 0.85;
-      drawGlowDot(x, y, s.size, s.lane > 0 ? "#26d0ce" : "#6390ff", alpha);
+      drawGlowDot(x, y, s.size, s.lane > 0 ? "#dc143c" : "#fb7185", alpha);
     }
 
-    drawGlowDot(prism.x, prism.y, 4.5, "#d8e6ff", 0.55 + Math.sin(t * 2.8) * 0.2);
+    drawGlowDot(prism.x, prism.y, 4.5, "#fff1f2", 0.55 + Math.sin(t * 2.8) * 0.2);
   }
 
   function drawBeat1(t) {
     const entry = mapPlate(0, 0.23);
     const hub = mapPlate(0.36, 0.36);
     const exits = [0.12, 0.3, 0.5, 0.73].map((ny) => mapPlate(1.0, ny));
-    const colors = ["#6390ff", "#26d0ce", "#38bdf8", "#2ad089"];
+    const colors = ["#fb7185", "#dc143c", "#fda4af", "#2ad089"];
 
     /* Rotating double-hexagonal optical reticle */
     const r = Math.min(width, height) * 0.14;
@@ -1055,7 +1055,7 @@ function createHeroOpticsEngine(canvas) {
     for (let ring = 0; ring < 2; ring += 1) {
       ctx.save();
       ctx.rotate(t * (ring === 0 ? 0.35 : -0.5) + ring * 0.52);
-      ctx.strokeStyle = ring === 0 ? "#26d0ce" : "#6390ff";
+      ctx.strokeStyle = ring === 0 ? "#dc143c" : "#fb7185";
       ctx.globalAlpha = ring === 0 ? 0.65 : 0.45;
       ctx.lineWidth = ring === 0 ? 2 : 1.25;
       ctx.beginPath();
@@ -1075,7 +1075,7 @@ function createHeroOpticsEngine(canvas) {
 
     /* Incoming beam */
     ctx.save();
-    ctx.strokeStyle = "#6390ff";
+    ctx.strokeStyle = "#fb7185";
     ctx.globalAlpha = 0.55;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1120,8 +1120,8 @@ function createHeroOpticsEngine(canvas) {
     for (const ny of ys) {
       const y = mapPlate(0.5, ny).y;
       const grad = ctx.createLinearGradient(left, y, right, y);
-      grad.addColorStop(0, "rgba(99, 144, 255, 0.12)");
-      grad.addColorStop(0.5, "rgba(38, 208, 206, 0.45)");
+      grad.addColorStop(0, "rgba(251, 113, 133, 0.12)");
+      grad.addColorStop(0.5, "rgba(220, 20, 60, 0.45)");
       grad.addColorStop(1, "rgba(42, 208, 137, 0.18)");
       ctx.save();
       ctx.strokeStyle = grad;
@@ -1138,15 +1138,15 @@ function createHeroOpticsEngine(canvas) {
       const x = left + (right - left) * u;
       const y = mapPlate(0.5, ys[s.lane]).y;
       const verified = x > fence;
-      drawGlowDot(x, y, 2.5, verified ? "#2ad089" : "#26d0ce", Math.sin(u * Math.PI) * 0.85);
+      drawGlowDot(x, y, 2.5, verified ? "#2ad089" : "#fda4af", Math.sin(u * Math.PI) * 0.85);
     }
 
-    /* Shimmering vertical sapphire verification plane at x~57% */
+    /* Shimmering vertical crimson verification plane at x~57% */
     const pulse = 0.45 + Math.sin(t * 2.4) * 0.2;
     const vGrad = ctx.createLinearGradient(fence, 0, fence, height);
-    vGrad.addColorStop(0, "rgba(38, 208, 206, 0)");
-    vGrad.addColorStop(0.5, `rgba(99, 144, 255, ${pulse.toFixed(2)})`);
-    vGrad.addColorStop(1, "rgba(38, 208, 206, 0)");
+    vGrad.addColorStop(0, "rgba(220, 20, 60, 0)");
+    vGrad.addColorStop(0.5, `rgba(251, 113, 133, ${pulse.toFixed(2)})`);
+    vGrad.addColorStop(1, "rgba(220, 20, 60, 0)");
     ctx.save();
     ctx.strokeStyle = vGrad;
     ctx.lineWidth = 3;
@@ -1197,9 +1197,9 @@ function createHeroOpticsEngine(canvas) {
       ctx.restore();
     }
 
-    /* Calm verified cyan packets gliding right */
+    /* Calm verified emerald/rose packets gliding right */
     ctx.save();
-    ctx.strokeStyle = "rgba(38, 208, 206, 0.4)";
+    ctx.strokeStyle = "rgba(220, 20, 60, 0.4)";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(conduitStart.x, conduitStart.y);
@@ -1231,7 +1231,7 @@ function createHeroOpticsEngine(canvas) {
     ctx.ellipse(0, 0, rx, ry, 0, spin, spin + Math.PI * (state.holdAlpha > 0.5 ? 1.9 : 1.15));
     ctx.stroke();
 
-    ctx.strokeStyle = "#26d0ce";
+    ctx.strokeStyle = "#dc143c";
     ctx.globalAlpha = 0.38;
     ctx.lineWidth = 1.25;
     ctx.setLineDash([3, 9]);
@@ -1268,7 +1268,7 @@ function createHeroOpticsEngine(canvas) {
 
     ctx.save();
     ctx.globalAlpha = state.wireAlpha * (0.65 + Math.sin(t * 4) * 0.2);
-    ctx.strokeStyle = "#26d0ce";
+    ctx.strokeStyle = "#fda4af";
     ctx.lineWidth = 1.2;
     for (const pt of anchors) {
       ctx.beginPath();
@@ -2620,19 +2620,19 @@ function initOrbitalCursor() {
   }
 
   const DARK_PALETTE = [
-    [99, 144, 255],  /* Electric Cobalt #6390ff */
-    [38, 208, 206],  /* Refraction Cyan #26d0ce */
+    [251, 113, 133], /* Regent Rose #fb7185 */
+    [220, 20, 60],   /* Crimson Regent #dc143c */
     [42, 208, 137],  /* Emerald Check #2ad089 */
-    [148, 184, 255], /* Ice Sapphire #94b8ff */
-    [129, 140, 248], /* Prism Violet #818cf8 */
+    [254, 205, 211], /* Rose Quartz #fecdd3 */
+    [244, 114, 182], /* Prism Orchid #f472b6 */
   ];
 
   const LIGHT_PALETTE = [
-    [27, 77, 255],   /* Signal Cobalt #1b4dff */
-    [9, 111, 103],   /* Deep Teal #096f67 */
-    [8, 145, 178],   /* Refraction Cyan #0891b2 */
-    [79, 70, 229],   /* Prism Indigo #4f46e5 */
-    [15, 118, 110],  /* Emerald #0f766e */
+    [185, 16, 50],   /* Signal Carmine #b91032 */
+    [159, 18, 57],   /* Rose Garnet #9f1239 */
+    [225, 29, 72],   /* Refraction Rose #e11d48 */
+    [136, 19, 55],   /* Deep Wine #881337 */
+    [14, 117, 74],   /* Emerald #0e754a */
   ];
 
   const SPACING = 30;
@@ -2703,7 +2703,7 @@ function initOrbitalCursor() {
     const activeItems = [];
     let ringCapsules = 0;
 
-    ctx.fillStyle = isDark ? "rgba(186, 206, 245, 0.085)" : "rgba(30, 52, 92, 0.085)";
+    ctx.fillStyle = isDark ? "rgba(244, 186, 198, 0.085)" : "rgba(74, 25, 40, 0.085)";
     ctx.beginPath();
     for (let i = 0; i < dots.length; i += 1) {
       const d = dots[i];
@@ -2739,8 +2739,8 @@ function initOrbitalCursor() {
       if (energy < 0.04) {
         const dotAlpha = 0.085 * (0.25 + 0.75 * coreFade);
         ctx.fillStyle = isDark
-          ? `rgba(186, 206, 245, ${dotAlpha.toFixed(3)})`
-          : `rgba(30, 52, 92, ${dotAlpha.toFixed(3)})`;
+          ? `rgba(244, 186, 198, ${dotAlpha.toFixed(3)})`
+          : `rgba(74, 25, 40, ${dotAlpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(d.x, d.y, baseRadius, 0, Math.PI * 2);
         ctx.fill();

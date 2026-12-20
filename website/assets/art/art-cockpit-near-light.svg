@@ -1,63 +1,63 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160" preserveAspectRatio="none" fill="none">
   <defs>
     <linearGradient id="cnl-canopy" x1="1920" y1="0" x2="1920" y2="112" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#A8B9D1" />
-      <stop offset="68%" stop-color="#CFD9E8" />
-      <stop offset="100%" stop-color="#E5ECF6" />
+      <stop offset="0%" stop-color="#c8b1b6" />
+      <stop offset="68%" stop-color="#e7d0d5" />
+      <stop offset="100%" stop-color="#f5e6e9" />
     </linearGradient>
     <linearGradient id="cnl-mullion-l" x1="0" y1="1080" x2="290" y2="1080" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#A8B9D1" />
-      <stop offset="56%" stop-color="#C8D4E5" />
-      <stop offset="88%" stop-color="#DCE4F0" />
-      <stop offset="100%" stop-color="#EEF2F9" />
+      <stop offset="0%" stop-color="#c8b1b6" />
+      <stop offset="56%" stop-color="#e4c9cf" />
+      <stop offset="88%" stop-color="#efdde1" />
+      <stop offset="100%" stop-color="#f6edf0" />
     </linearGradient>
     <linearGradient id="cnl-mullion-r" x1="3840" y1="1080" x2="3550" y2="1080" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#A8B9D1" />
-      <stop offset="56%" stop-color="#C8D4E5" />
-      <stop offset="88%" stop-color="#DCE4F0" />
-      <stop offset="100%" stop-color="#EEF2F9" />
+      <stop offset="0%" stop-color="#c8b1b6" />
+      <stop offset="56%" stop-color="#e4c9cf" />
+      <stop offset="88%" stop-color="#efdde1" />
+      <stop offset="100%" stop-color="#f6edf0" />
     </linearGradient>
     <linearGradient id="cnl-glass-seam" x1="0" y1="0" x2="0" y2="1900" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#475569" stop-opacity="0.45" />
-      <stop offset="35%" stop-color="#1B4DFF" stop-opacity="0.62" />
-      <stop offset="72%" stop-color="#0D9488" stop-opacity="0.54" />
-      <stop offset="100%" stop-color="#D97706" stop-opacity="0.48" />
+      <stop offset="0%" stop-color="#614f53" stop-opacity="0.45" />
+      <stop offset="35%" stop-color="#dc143c" stop-opacity="0.62" />
+      <stop offset="72%" stop-color="#9f1239" stop-opacity="0.54" />
+      <stop offset="100%" stop-color="#d97706" stop-opacity="0.48" />
     </linearGradient>
     <linearGradient id="cnl-console-brow" x1="1920" y1="1728" x2="1920" y2="1845" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#EEF2F9" />
-      <stop offset="28%" stop-color="#D4DFEE" />
-      <stop offset="74%" stop-color="#B8C7DC" />
-      <stop offset="100%" stop-color="#9FB2CC" />
+      <stop offset="0%" stop-color="#f6edf0" />
+      <stop offset="28%" stop-color="#edd5db" />
+      <stop offset="74%" stop-color="#d4c0c5" />
+      <stop offset="100%" stop-color="#c2a9af" />
     </linearGradient>
     <linearGradient id="cnl-console-deck" x1="1920" y1="1815" x2="1920" y2="2160" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#C7D4E6" />
-      <stop offset="44%" stop-color="#DCE4F0" />
-      <stop offset="100%" stop-color="#EBF0F8" />
+      <stop offset="0%" stop-color="#e5c8cf" />
+      <stop offset="44%" stop-color="#efdde1" />
+      <stop offset="100%" stop-color="#f3e8ec" />
     </linearGradient>
     <linearGradient id="cnl-brow-rim" x1="0" y1="1770" x2="3840" y2="1770" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#475569" stop-opacity="0.52" />
-      <stop offset="22%" stop-color="#334155" stop-opacity="0.72" />
-      <stop offset="42%" stop-color="#1B4DFF" stop-opacity="0.78" />
-      <stop offset="50%" stop-color="#0D9488" stop-opacity="0.86" />
-      <stop offset="58%" stop-color="#1B4DFF" stop-opacity="0.78" />
-      <stop offset="78%" stop-color="#334155" stop-opacity="0.72" />
-      <stop offset="100%" stop-color="#475569" stop-opacity="0.52" />
+      <stop offset="0%" stop-color="#614f53" stop-opacity="0.52" />
+      <stop offset="22%" stop-color="#4d3b3f" stop-opacity="0.72" />
+      <stop offset="42%" stop-color="#dc143c" stop-opacity="0.78" />
+      <stop offset="50%" stop-color="#9f1239" stop-opacity="0.86" />
+      <stop offset="58%" stop-color="#dc143c" stop-opacity="0.78" />
+      <stop offset="78%" stop-color="#4d3b3f" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#614f53" stop-opacity="0.52" />
     </linearGradient>
     <radialGradient id="cnl-warm-bounce" cx="1920" cy="1840" r="1180" fx="1920" fy="1800" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FDE6C4" stop-opacity="0.52" />
-      <stop offset="34%" stop-color="#F4F7FC" stop-opacity="0.30" />
-      <stop offset="70%" stop-color="#1B4DFF" stop-opacity="0.06" />
-      <stop offset="100%" stop-color="#D9E2EF" stop-opacity="0" />
+      <stop offset="0%" stop-color="#fde6c4" stop-opacity="0.52" />
+      <stop offset="34%" stop-color="#fff9fa" stop-opacity="0.30" />
+      <stop offset="70%" stop-color="#dc143c" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#eedadf" stop-opacity="0" />
     </radialGradient>
     <linearGradient id="cnl-bay-glass" x1="0" y1="1860" x2="0" y2="2090" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#E9EFF8" stop-opacity="0.96" />
-      <stop offset="45%" stop-color="#F2F5FB" stop-opacity="0.98" />
-      <stop offset="100%" stop-color="#DFE7F4" />
+      <stop offset="0%" stop-color="#f7eaed" stop-opacity="0.96" />
+      <stop offset="45%" stop-color="#faf5f6" stop-opacity="0.98" />
+      <stop offset="100%" stop-color="#f3e0e4" />
     </linearGradient>
     <linearGradient id="cnl-diag-strut" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#8FA3BF" />
-      <stop offset="50%" stop-color="#D9E2EF" />
-      <stop offset="100%" stop-color="#A8B9D1" />
+      <stop offset="0%" stop-color="#b49aa0" />
+      <stop offset="50%" stop-color="#eedadf" />
+      <stop offset="100%" stop-color="#c8b1b6" />
     </linearGradient>
     <filter id="cnl-dof" x="-2%" y="-2%" width="104%" height="104%">
       <feGaussianBlur stdDeviation="2.0" edgeMode="duplicate" />
@@ -71,29 +71,29 @@
     <!-- Slim angled inner brushed-silver secondary mullions -->
     <polygon points="486,0 536,0 326,1840 270,1840" fill="url(#cnl-diag-strut)" opacity="0.95" />
     <line x1="536" y1="0" x2="326" y2="1840" stroke="url(#cnl-glass-seam)" stroke-width="2.6" />
-    <line x1="486" y1="0" x2="270" y2="1840" stroke="#475569" stroke-width="1.8" opacity="0.62" />
+    <line x1="486" y1="0" x2="270" y2="1840" stroke="#614f53" stroke-width="1.8" opacity="0.62" />
 
     <polygon points="3354,0 3304,0 3514,1840 3570,1840" fill="url(#cnl-diag-strut)" opacity="0.95" />
     <line x1="3304" y1="0" x2="3514" y2="1840" stroke="url(#cnl-glass-seam)" stroke-width="2.6" />
-    <line x1="3354" y1="0" x2="3570" y2="1840" stroke="#475569" stroke-width="1.8" opacity="0.62" />
+    <line x1="3354" y1="0" x2="3570" y2="1840" stroke="#614f53" stroke-width="1.8" opacity="0.62" />
 
     <!-- Subtle pale frosted-quartz corner pane veil between outer pillar & secondary mullion -->
-    <polygon points="0,0 486,0 270,1840 0,1840" fill="#DCE6F4" opacity="0.30" />
-    <polygon points="3840,0 3354,0 3570,1840 3840,1840" fill="#DCE6F4" opacity="0.30" />
+    <polygon points="0,0 486,0 270,1840 0,1840" fill="#f3dde2" opacity="0.30" />
+    <polygon points="3840,0 3354,0 3570,1840 3840,1840" fill="#f3dde2" opacity="0.30" />
 
     <!-- Outer primary left & right anodized-silver pillars -->
     <polygon points="-16,-16 196,-16 144,1820 -16,1820" fill="url(#cnl-mullion-l)" />
     <polygon points="3856,-16 3644,-16 3696,1820 3856,1820" fill="url(#cnl-mullion-r)" />
-    <line x1="196" y1="0" x2="144" y2="1820" stroke="#475569" stroke-width="2.4" opacity="0.68" />
-    <line x1="3644" y1="0" x2="3696" y2="1820" stroke="#475569" stroke-width="2.4" opacity="0.68" />
+    <line x1="196" y1="0" x2="144" y2="1820" stroke="#614f53" stroke-width="2.4" opacity="0.68" />
+    <line x1="3644" y1="0" x2="3696" y2="1820" stroke="#614f53" stroke-width="2.4" opacity="0.68" />
 
     <!-- Slim overhead sunlit canopy fascia header -->
     <path d="M -16,-16 L 3856,-16 L 3856,64 L 2780,64 L 2660,96 L 1180,96 L 1060,64 L -16,64 Z" fill="url(#cnl-canopy)" />
-    <polyline points="0,64 1060,64 1180,96 2660,96 2780,64 3840,64" stroke="#475569" stroke-width="2.4" opacity="0.72" />
-    <line x1="1520" y1="96" x2="2320" y2="96" stroke="#1B4DFF" stroke-width="2.0" opacity="0.66" />
-    <rect x="1720" y="28" width="110" height="6" rx="3" fill="#475569" stroke="#F4F7FC" stroke-width="1" />
-    <rect x="1865" y="28" width="110" height="6" rx="3" fill="#475569" stroke="#F4F7FC" stroke-width="1" />
-    <rect x="2010" y="28" width="110" height="6" rx="3" fill="#475569" stroke="#F4F7FC" stroke-width="1" />
+    <polyline points="0,64 1060,64 1180,96 2660,96 2780,64 3840,64" stroke="#614f53" stroke-width="2.4" opacity="0.72" />
+    <line x1="1520" y1="96" x2="2320" y2="96" stroke="#dc143c" stroke-width="2.0" opacity="0.66" />
+    <rect x="1720" y="28" width="110" height="6" rx="3" fill="#614f53" stroke="#fff9fa" stroke-width="1" />
+    <rect x="1865" y="28" width="110" height="6" rx="3" fill="#614f53" stroke="#fff9fa" stroke-width="1" />
+    <rect x="2010" y="28" width="110" height="6" rx="3" fill="#614f53" stroke="#fff9fa" stroke-width="1" />
   </g>
 
   <!-- Sleek curved pale frosted-quartz console lip across bottom 20% (y >= 1728) -->
@@ -108,41 +108,41 @@
     <path d="M -16,1886 Q 1920,1792 3856,1886 L 3856,2176 L -16,2176 Z" fill="url(#cnl-console-deck)" />
 
     <!-- Under-brow crisp architectural slate shadow reveal -->
-    <path d="M 0,1886 Q 1920,1792 3840,1886" stroke="#64748B" stroke-width="8" opacity="0.58" />
-    <path d="M 0,1890 Q 1920,1796 3840,1890" stroke="#F4F7FC" stroke-width="2" opacity="0.88" />
+    <path d="M 0,1886 Q 1920,1792 3840,1886" stroke="#826d72" stroke-width="8" opacity="0.58" />
+    <path d="M 0,1890 Q 1920,1796 3840,1890" stroke="#fff9fa" stroke-width="2" opacity="0.88" />
 
     <!-- Center sleek curved recessed frosted-quartz touch console bay -->
     <path d="M 1020,1908 Q 1920,1846 2820,1908 L 2920,2160 L 920,2160 Z" fill="url(#cnl-bay-glass)" />
-    <path d="M 1020,1908 Q 1920,1846 2820,1908" stroke="#64748B" stroke-width="2.4" opacity="0.72" />
-    <path d="M 1420,1886 Q 1920,1862 2420,1886" stroke="#1B4DFF" stroke-width="2.2" opacity="0.72" />
+    <path d="M 1020,1908 Q 1920,1846 2820,1908" stroke="#826d72" stroke-width="2.4" opacity="0.72" />
+    <path d="M 1420,1886 Q 1920,1862 2420,1886" stroke="#dc143c" stroke-width="2.2" opacity="0.72" />
 
     <!-- Flanking angled console instrument wings (soft porcelain/slate) -->
-    <polygon points="180,1942 910,1912 840,2160 80,2160" fill="#E6EDF7" stroke="#8FA3BF" stroke-width="1.8" opacity="0.82" />
-    <polygon points="3660,1942 2930,1912 3000,2160 3760,2160" fill="#E6EDF7" stroke="#8FA3BF" stroke-width="1.8" opacity="0.82" />
+    <polygon points="180,1942 910,1912 840,2160 80,2160" fill="#f6e7ea" stroke="#b49aa0" stroke-width="1.8" opacity="0.82" />
+    <polygon points="3660,1942 2930,1912 3000,2160 3760,2160" fill="#f6e7ea" stroke="#b49aa0" stroke-width="1.8" opacity="0.82" />
 
     <!-- Crisp minimalist hairline status strips -->
-    <rect x="1280" y="1968" width="220" height="4" rx="2" fill="#0D9488" opacity="0.72" />
-    <rect x="1540" y="1960" width="96" height="4" rx="2" fill="#1B4DFF" opacity="0.68" />
-    <rect x="1800" y="1952" width="240" height="5" rx="2.5" fill="#D97706" opacity="0.74" />
-    <rect x="2204" y="1960" width="96" height="4" rx="2" fill="#1B4DFF" opacity="0.68" />
-    <rect x="2340" y="1968" width="220" height="4" rx="2" fill="#0D9488" opacity="0.72" />
+    <rect x="1280" y="1968" width="220" height="4" rx="2" fill="#9f1239" opacity="0.72" />
+    <rect x="1540" y="1960" width="96" height="4" rx="2" fill="#dc143c" opacity="0.68" />
+    <rect x="1800" y="1952" width="240" height="5" rx="2.5" fill="#d97706" opacity="0.74" />
+    <rect x="2204" y="1960" width="96" height="4" rx="2" fill="#dc143c" opacity="0.68" />
+    <rect x="2340" y="1968" width="220" height="4" rx="2" fill="#9f1239" opacity="0.72" />
 
     <!-- Left/right wing indicator dots -->
-    <circle cx="380" cy="1992" r="4.5" fill="#0D9488" opacity="0.82" />
-    <circle cx="412" cy="1990" r="4.5" fill="#1B4DFF" opacity="0.64" />
-    <circle cx="444" cy="1988" r="4.5" fill="#D97706" opacity="0.82" />
-    <circle cx="3460" cy="1992" r="4.5" fill="#0D9488" opacity="0.82" />
-    <circle cx="3428" cy="1990" r="4.5" fill="#1B4DFF" opacity="0.64" />
-    <circle cx="3396" cy="1988" r="4.5" fill="#D97706" opacity="0.82" />
+    <circle cx="380" cy="1992" r="4.5" fill="#9f1239" opacity="0.82" />
+    <circle cx="412" cy="1990" r="4.5" fill="#dc143c" opacity="0.64" />
+    <circle cx="444" cy="1988" r="4.5" fill="#d97706" opacity="0.82" />
+    <circle cx="3460" cy="1992" r="4.5" fill="#9f1239" opacity="0.82" />
+    <circle cx="3428" cy="1990" r="4.5" fill="#dc143c" opacity="0.64" />
+    <circle cx="3396" cy="1988" r="4.5" fill="#d97706" opacity="0.82" />
 
     <!-- Recessed machined precision seam lines on brow -->
-    <line x1="1040" y1="1788" x2="1010" y2="1852" stroke="#64748B" stroke-width="2.6" opacity="0.72" />
-    <line x1="1043" y1="1788" x2="1013" y2="1852" stroke="#F4F7FC" stroke-width="1.6" />
-    <line x1="2800" y1="1788" x2="2830" y2="1852" stroke="#64748B" stroke-width="2.6" opacity="0.72" />
-    <line x1="2797" y1="1788" x2="2827" y2="1852" stroke="#F4F7FC" stroke-width="1.6" />
+    <line x1="1040" y1="1788" x2="1010" y2="1852" stroke="#826d72" stroke-width="2.6" opacity="0.72" />
+    <line x1="1043" y1="1788" x2="1013" y2="1852" stroke="#fff9fa" stroke-width="1.6" />
+    <line x1="2800" y1="1788" x2="2830" y2="1852" stroke="#826d72" stroke-width="2.6" opacity="0.72" />
+    <line x1="2797" y1="1788" x2="2827" y2="1852" stroke="#fff9fa" stroke-width="1.6" />
 
     <!-- Crisp top edge inlay + sunlit porcelain specular highlight along curved console lip -->
     <path d="M 0,1818 Q 1920,1712 3840,1818" stroke="url(#cnl-brow-rim)" stroke-width="3.6" />
-    <path d="M 0,1822 Q 1920,1716 3840,1822" stroke="#F4F7FC" stroke-width="2.0" opacity="0.92" />
+    <path d="M 0,1822 Q 1920,1716 3840,1822" stroke="#fff9fa" stroke-width="2.0" opacity="0.92" />
   </g>
 </svg>

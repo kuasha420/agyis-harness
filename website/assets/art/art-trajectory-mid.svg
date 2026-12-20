@@ -1,89 +1,89 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160" fill="none">
   <defs>
     <linearGradient id="tm-rail-top" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#1D2F4F" />
-      <stop offset="45%" stop-color="#132038" />
-      <stop offset="100%" stop-color="#0D1628" />
+      <stop offset="0%" stop-color="#4d1f2a" />
+      <stop offset="45%" stop-color="#37141c" />
+      <stop offset="100%" stop-color="#270e14" />
     </linearGradient>
     <linearGradient id="tm-rail-front" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#283F69" />
-      <stop offset="40%" stop-color="#0E182B" />
-      <stop offset="100%" stop-color="#060B15" />
+      <stop offset="0%" stop-color="#662b39" />
+      <stop offset="40%" stop-color="#2a0f15" />
+      <stop offset="100%" stop-color="#070406" />
     </linearGradient>
     <linearGradient id="tm-top-cobalt" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#6390FF" stop-opacity="0.76" />
-      <stop offset="55%" stop-color="#2B5BFF" stop-opacity="0.58" />
-      <stop offset="100%" stop-color="#1B4DFF" stop-opacity="0.66" />
+      <stop offset="0%" stop-color="#fb7185" stop-opacity="0.76" />
+      <stop offset="55%" stop-color="#dc143c" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#dc143c" stop-opacity="0.66" />
     </linearGradient>
     <linearGradient id="tm-front-cobalt" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#6390FF" stop-opacity="0.68" />
-      <stop offset="28%" stop-color="#1B4DFF" stop-opacity="0.72" />
-      <stop offset="78%" stop-color="#0B247A" stop-opacity="0.82" />
-      <stop offset="100%" stop-color="#2B5BFF" stop-opacity="0.78" />
+      <stop offset="0%" stop-color="#fb7185" stop-opacity="0.68" />
+      <stop offset="28%" stop-color="#dc143c" stop-opacity="0.72" />
+      <stop offset="78%" stop-color="#760f27" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#dc143c" stop-opacity="0.78" />
     </linearGradient>
     <linearGradient id="tm-side-cobalt" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#2B5BFF" stop-opacity="0.82" />
-      <stop offset="100%" stop-color="#0B247A" stop-opacity="0.90" />
+      <stop offset="0%" stop-color="#dc143c" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#760f27" stop-opacity="0.90" />
     </linearGradient>
     <linearGradient id="tm-top-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#8CF5F3" stop-opacity="0.76" />
-      <stop offset="55%" stop-color="#26D0CE" stop-opacity="0.58" />
-      <stop offset="100%" stop-color="#1EBEC0" stop-opacity="0.66" />
+      <stop offset="0%" stop-color="#fecdd3" stop-opacity="0.76" />
+      <stop offset="55%" stop-color="#fda4af" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#ba2447" stop-opacity="0.66" />
     </linearGradient>
     <linearGradient id="tm-front-cyan" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#8CF5F3" stop-opacity="0.68" />
-      <stop offset="28%" stop-color="#1EBEC0" stop-opacity="0.72" />
-      <stop offset="78%" stop-color="#0A5E68" stop-opacity="0.82" />
-      <stop offset="100%" stop-color="#26D0CE" stop-opacity="0.78" />
+      <stop offset="0%" stop-color="#fecdd3" stop-opacity="0.68" />
+      <stop offset="28%" stop-color="#ba2447" stop-opacity="0.72" />
+      <stop offset="78%" stop-color="#640e22" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#fda4af" stop-opacity="0.78" />
     </linearGradient>
     <linearGradient id="tm-side-cyan" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#26D0CE" stop-opacity="0.82" />
-      <stop offset="100%" stop-color="#0A5E68" stop-opacity="0.90" />
+      <stop offset="0%" stop-color="#fda4af" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#640e22" stop-opacity="0.90" />
     </linearGradient>
     <linearGradient id="tm-top-crystal" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#EBF2FC" stop-opacity="0.76" />
-      <stop offset="55%" stop-color="#A9C0E2" stop-opacity="0.58" />
-      <stop offset="100%" stop-color="#9CB4D8" stop-opacity="0.66" />
+      <stop offset="0%" stop-color="#f3e8ec" stop-opacity="0.76" />
+      <stop offset="55%" stop-color="#e0abb8" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#d69eab" stop-opacity="0.66" />
     </linearGradient>
     <linearGradient id="tm-front-crystal" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#EBF2FC" stop-opacity="0.68" />
-      <stop offset="28%" stop-color="#9CB4D8" stop-opacity="0.72" />
-      <stop offset="78%" stop-color="#4D668E" stop-opacity="0.82" />
-      <stop offset="100%" stop-color="#A9C0E2" stop-opacity="0.78" />
+      <stop offset="0%" stop-color="#f3e8ec" stop-opacity="0.68" />
+      <stop offset="28%" stop-color="#d69eab" stop-opacity="0.72" />
+      <stop offset="78%" stop-color="#7f5c64" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#e0abb8" stop-opacity="0.78" />
     </linearGradient>
     <linearGradient id="tm-side-crystal" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#A9C0E2" stop-opacity="0.82" />
-      <stop offset="100%" stop-color="#4D668E" stop-opacity="0.90" />
+      <stop offset="0%" stop-color="#e0abb8" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#7f5c64" stop-opacity="0.90" />
     </linearGradient>
     <linearGradient id="tm-top-emerald" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#8DF2C8" stop-opacity="0.76" />
-      <stop offset="55%" stop-color="#2AD089" stop-opacity="0.58" />
-      <stop offset="100%" stop-color="#1FB878" stop-opacity="0.66" />
+      <stop offset="0%" stop-color="#8df2c8" stop-opacity="0.76" />
+      <stop offset="55%" stop-color="#2ad089" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#1fb878" stop-opacity="0.66" />
     </linearGradient>
     <linearGradient id="tm-front-emerald" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#8DF2C8" stop-opacity="0.68" />
-      <stop offset="28%" stop-color="#1FB878" stop-opacity="0.72" />
-      <stop offset="78%" stop-color="#0A5C3B" stop-opacity="0.82" />
-      <stop offset="100%" stop-color="#2AD089" stop-opacity="0.78" />
+      <stop offset="0%" stop-color="#8df2c8" stop-opacity="0.68" />
+      <stop offset="28%" stop-color="#1fb878" stop-opacity="0.72" />
+      <stop offset="78%" stop-color="#0a5c3b" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#2ad089" stop-opacity="0.78" />
     </linearGradient>
     <linearGradient id="tm-side-emerald" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#2AD089" stop-opacity="0.82" />
-      <stop offset="100%" stop-color="#0A5C3B" stop-opacity="0.90" />
+      <stop offset="0%" stop-color="#2ad089" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#0a5c3b" stop-opacity="0.90" />
     </linearGradient>
     <linearGradient id="tm-top-amber" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FDE07A" stop-opacity="0.76" />
-      <stop offset="55%" stop-color="#F59E0B" stop-opacity="0.58" />
-      <stop offset="100%" stop-color="#E68A06" stop-opacity="0.66" />
+      <stop offset="0%" stop-color="#fde07a" stop-opacity="0.76" />
+      <stop offset="55%" stop-color="#f59e0b" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#e68a06" stop-opacity="0.66" />
     </linearGradient>
     <linearGradient id="tm-front-amber" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FDE07A" stop-opacity="0.68" />
-      <stop offset="28%" stop-color="#E68A06" stop-opacity="0.72" />
-      <stop offset="78%" stop-color="#7C4204" stop-opacity="0.82" />
-      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0.78" />
+      <stop offset="0%" stop-color="#fde07a" stop-opacity="0.68" />
+      <stop offset="28%" stop-color="#e68a06" stop-opacity="0.72" />
+      <stop offset="78%" stop-color="#7c4204" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.78" />
     </linearGradient>
     <linearGradient id="tm-side-amber" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.82" />
-      <stop offset="100%" stop-color="#7C4204" stop-opacity="0.90" />
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#7c4204" stop-opacity="0.90" />
     </linearGradient>
     <filter id="tm-shad" x="-8%" y="-60%" width="116%" height="260%">
       <feGaussianBlur stdDeviation="16" />
@@ -95,377 +95,377 @@
 
   <!-- Allocation track row 1 (fill 88%, 6 segments) -->
   <g>
-    <polygon points="1907.6,1348.4 3273,927.3 2862.6,828.7 1369.2,1240.7" fill="#04070F" opacity="0.68" filter="url(#tm-shad)" />
+    <polygon points="1907.6,1348.4 3273,927.3 2862.6,828.7 1369.2,1240.7" fill="#0f0407" opacity="0.68" filter="url(#tm-shad)" />
     <polygon points="1853,1303.7 3208.8,896.1 2879.2,816.7 1422.7,1216.9" fill="url(#tm-rail-top)" />
     <polygon points="1853,1303.7 3208.8,896.1 3208.8,917.6 1853,1329.7" fill="url(#tm-rail-front)" />
-    <polygon points="1422.7,1216.9 1853,1303.7 1853,1329.7 1422.7,1243.4" fill="#070D19" />
-    <line x1="1778.4" y1="1272.1" x2="3106" y2="881.9" stroke="#040811" stroke-width="3.6" opacity="0.88" />
-    <line x1="1564.5" y1="1228.8" x2="2940.5" y2="842.2" stroke="#040811" stroke-width="3.6" opacity="0.88" />
-    <line x1="1896.1" y1="1286.8" x2="1852.5" y2="1277.9" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="1939.3" y1="1273.8" x2="1919.1" y2="1269.7" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="1982" y1="1261" x2="1962" y2="1256.9" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2024.2" y1="1248.3" x2="2004.4" y2="1244.2" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2066" y1="1235.8" x2="2046.3" y2="1231.7" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2107.4" y1="1223.4" x2="2065.5" y2="1214.6" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2148.3" y1="1211.1" x2="2128.9" y2="1207" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2188.8" y1="1198.9" x2="2169.5" y2="1194.9" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2228.8" y1="1186.9" x2="2209.7" y2="1182.9" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2268.4" y1="1175" x2="2249.5" y2="1171" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2307.6" y1="1163.2" x2="2267.3" y2="1154.6" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2346.5" y1="1151.6" x2="2327.8" y2="1147.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2384.9" y1="1140.1" x2="2366.3" y2="1136" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2422.9" y1="1128.7" x2="2404.5" y2="1124.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2460.5" y1="1117.4" x2="2442.2" y2="1113.4" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2497.7" y1="1106.2" x2="2458.8" y2="1097.6" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2534.6" y1="1095.1" x2="2516.6" y2="1091.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2571.1" y1="1084.2" x2="2553.2" y2="1080.2" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2607.2" y1="1073.3" x2="2589.5" y2="1069.4" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2643" y1="1062.6" x2="2625.3" y2="1058.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2678.4" y1="1052" x2="2640.8" y2="1043.5" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2713.5" y1="1041.4" x2="2696.1" y2="1037.5" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2748.2" y1="1031" x2="2730.9" y2="1027.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2782.5" y1="1020.7" x2="2765.4" y2="1016.8" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2816.6" y1="1010.5" x2="2799.5" y2="1006.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2850.3" y1="1000.4" x2="2814" y2="992" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2883.7" y1="990.3" x2="2866.9" y2="986.5" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2916.8" y1="980.4" x2="2900.1" y2="976.5" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2949.5" y1="970.6" x2="2932.9" y2="966.7" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2982" y1="960.9" x2="2965.5" y2="957" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3014.1" y1="951.2" x2="2979" y2="942.9" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="3045.9" y1="941.7" x2="3029.6" y2="937.8" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3077.4" y1="932.2" x2="3061.3" y2="928.4" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3108.7" y1="922.8" x2="3092.6" y2="919" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3139.6" y1="913.5" x2="3123.7" y2="909.7" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3170.3" y1="904.3" x2="3136.3" y2="896.2" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <polyline points="1422.7,1216.9 1853,1303.7 3208.8,896.1" stroke="#6C90C7" stroke-width="2.2" opacity="0.78" />
-    <polygon points="3183.4,860.7 3213,852 2883.8,771.8 2852,780.3" fill="#1E3050" stroke="#4D6E9E" stroke-width="1.4" />
-    <polygon points="3183.4,860.7 3213,852 3213,894.8 3183.4,903.7" fill="#0E182B" stroke="#2D4670" stroke-width="1.4" />
-    <polygon points="2852,780.3 3183.4,860.7 3183.4,903.7 2852,824.2" fill="#14223B" />
-    <polygon points="2968.3,1018.1 3097.5,978.3 2695.8,884 2555.6,922.8" fill="#D97706" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2617.5" y1="914.3" x2="2756" y2="875.7" stroke="#FEF3C7" stroke-width="1.0" opacity="0.24" />
+    <polygon points="1422.7,1216.9 1853,1303.7 1853,1329.7 1422.7,1243.4" fill="#18080c" />
+    <line x1="1778.4" y1="1272.1" x2="3106" y2="881.9" stroke="#100507" stroke-width="3.6" opacity="0.88" />
+    <line x1="1564.5" y1="1228.8" x2="2940.5" y2="842.2" stroke="#100507" stroke-width="3.6" opacity="0.88" />
+    <line x1="1896.1" y1="1286.8" x2="1852.5" y2="1277.9" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="1939.3" y1="1273.8" x2="1919.1" y2="1269.7" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="1982" y1="1261" x2="1962" y2="1256.9" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2024.2" y1="1248.3" x2="2004.4" y2="1244.2" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2066" y1="1235.8" x2="2046.3" y2="1231.7" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2107.4" y1="1223.4" x2="2065.5" y2="1214.6" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2148.3" y1="1211.1" x2="2128.9" y2="1207" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2188.8" y1="1198.9" x2="2169.5" y2="1194.9" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2228.8" y1="1186.9" x2="2209.7" y2="1182.9" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2268.4" y1="1175" x2="2249.5" y2="1171" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2307.6" y1="1163.2" x2="2267.3" y2="1154.6" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2346.5" y1="1151.6" x2="2327.8" y2="1147.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2384.9" y1="1140.1" x2="2366.3" y2="1136" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2422.9" y1="1128.7" x2="2404.5" y2="1124.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2460.5" y1="1117.4" x2="2442.2" y2="1113.4" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2497.7" y1="1106.2" x2="2458.8" y2="1097.6" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2534.6" y1="1095.1" x2="2516.6" y2="1091.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2571.1" y1="1084.2" x2="2553.2" y2="1080.2" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2607.2" y1="1073.3" x2="2589.5" y2="1069.4" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2643" y1="1062.6" x2="2625.3" y2="1058.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2678.4" y1="1052" x2="2640.8" y2="1043.5" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2713.5" y1="1041.4" x2="2696.1" y2="1037.5" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2748.2" y1="1031" x2="2730.9" y2="1027.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2782.5" y1="1020.7" x2="2765.4" y2="1016.8" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2816.6" y1="1010.5" x2="2799.5" y2="1006.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2850.3" y1="1000.4" x2="2814" y2="992" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2883.7" y1="990.3" x2="2866.9" y2="986.5" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2916.8" y1="980.4" x2="2900.1" y2="976.5" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2949.5" y1="970.6" x2="2932.9" y2="966.7" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2982" y1="960.9" x2="2965.5" y2="957" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3014.1" y1="951.2" x2="2979" y2="942.9" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="3045.9" y1="941.7" x2="3029.6" y2="937.8" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3077.4" y1="932.2" x2="3061.3" y2="928.4" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3108.7" y1="922.8" x2="3092.6" y2="919" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3139.6" y1="913.5" x2="3123.7" y2="909.7" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3170.3" y1="904.3" x2="3136.3" y2="896.2" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <polyline points="1422.7,1216.9 1853,1303.7 3208.8,896.1" stroke="#c37083" stroke-width="2.2" opacity="0.78" />
+    <polygon points="3183.4,860.7 3213,852 2883.8,771.8 2852,780.3" fill="#4e202b" stroke="#8c5f6a" stroke-width="1.4" />
+    <polygon points="3183.4,860.7 3213,852 3213,894.8 3183.4,903.7" fill="#2a0f15" stroke="#6d303e" stroke-width="1.4" />
+    <polygon points="2852,780.3 3183.4,860.7 3183.4,903.7 2852,824.2" fill="#39161e" />
+    <polygon points="2968.3,1018.1 3097.5,978.3 2695.8,884 2555.6,922.8" fill="#d97706" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2617.5" y1="914.3" x2="2756" y2="875.7" stroke="#fef3c7" stroke-width="1.0" opacity="0.24" />
     <polygon points="2617.5,828.6 2860.9,886.2 2860.9,970.8 2617.5,914.3" fill="url(#tm-side-amber)" />
     <polygon points="2860.9,886.2 2992.9,848.7 2992.9,931.6 2860.9,970.8" fill="url(#tm-front-amber)" />
     <polygon points="2860.9,886.2 2992.9,848.7 2756,791.7 2617.5,828.6" fill="url(#tm-top-amber)" />
-    <polygon points="2841.6,881.7 2974.2,844.2 2908.4,828.4 2774,865.7" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2863.2" y1="965.4" x2="2990.7" y2="927.7" stroke="#FEF3C7" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2617.5,828.6 2860.9,886.2 2992.9,848.7 2756,791.7" stroke="#FEF3C7" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2860.9" y1="886.2" x2="2860.9" y2="970.8" stroke="#FEF3C7" stroke-width="2.4" opacity="0.92" />
-    <line x1="2992.9" y1="848.7" x2="2992.9" y2="931.6" stroke="#FEF3C7" stroke-width="1.4" opacity="0.52" />
-    <line x1="2617.5" y1="828.6" x2="2756" y2="791.7" stroke="#FEF3C7" stroke-width="1.4" opacity="0.50" />
-    <line x1="2617.5" y1="828.6" x2="2617.5" y2="914.3" stroke="#FEF3C7" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2850.2,1054.5 2955.7,1022 2541.9,926.6 2427.3,958.4" fill="#1B4DFF" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2490.8" y1="949.5" x2="2604" y2="918" stroke="#B8D0FF" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2841.6,881.7 2974.2,844.2 2908.4,828.4 2774,865.7" fill="#fff7f8" opacity="0.22" />
+    <line x1="2863.2" y1="965.4" x2="2990.7" y2="927.7" stroke="#fef3c7" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2617.5,828.6 2860.9,886.2 2992.9,848.7 2756,791.7" stroke="#fef3c7" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2860.9" y1="886.2" x2="2860.9" y2="970.8" stroke="#fef3c7" stroke-width="2.4" opacity="0.92" />
+    <line x1="2992.9" y1="848.7" x2="2992.9" y2="931.6" stroke="#fef3c7" stroke-width="1.4" opacity="0.52" />
+    <line x1="2617.5" y1="828.6" x2="2756" y2="791.7" stroke="#fef3c7" stroke-width="1.4" opacity="0.50" />
+    <line x1="2617.5" y1="828.6" x2="2617.5" y2="914.3" stroke="#fef3c7" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2850.2,1054.5 2955.7,1022 2541.9,926.6 2427.3,958.4" fill="#dc143c" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2490.8" y1="949.5" x2="2604" y2="918" stroke="#ffe4e6" stroke-width="1.0" opacity="0.24" />
     <polygon points="2490.8,862.4 2740.2,920.5 2740.2,1006.5 2490.8,949.5" fill="url(#tm-side-cobalt)" />
     <polygon points="2740.2,920.5 2848,889.9 2848,974.6 2740.2,1006.5" fill="url(#tm-front-cobalt)" />
     <polygon points="2740.2,920.5 2848,889.9 2604,832.2 2490.8,862.4" fill="url(#tm-top-cobalt)" />
-    <polygon points="2720.5,915.9 2828.7,885.3 2760.9,869.3 2651.2,899.8" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2742.6" y1="1001" x2="2845.7" y2="970.6" stroke="#B8D0FF" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2490.8,862.4 2740.2,920.5 2848,889.9 2604,832.2" stroke="#B8D0FF" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2740.2" y1="920.5" x2="2740.2" y2="1006.5" stroke="#B8D0FF" stroke-width="2.4" opacity="0.92" />
-    <line x1="2848" y1="889.9" x2="2848" y2="974.6" stroke="#B8D0FF" stroke-width="1.4" opacity="0.52" />
-    <line x1="2490.8" y1="862.4" x2="2604" y2="832.2" stroke="#B8D0FF" stroke-width="1.4" opacity="0.50" />
-    <line x1="2490.8" y1="862.4" x2="2490.8" y2="949.5" stroke="#B8D0FF" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2758.1,1082.8 2837.2,1058.5 2413.2,962.3 2327.3,986.1" fill="#1FB878" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2391.9" y1="977.1" x2="2476.8" y2="953.4" stroke="#D8FBEA" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2720.5,915.9 2828.7,885.3 2760.9,869.3 2651.2,899.8" fill="#fff7f8" opacity="0.22" />
+    <line x1="2742.6" y1="1001" x2="2845.7" y2="970.6" stroke="#ffe4e6" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2490.8,862.4 2740.2,920.5 2848,889.9 2604,832.2" stroke="#ffe4e6" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2740.2" y1="920.5" x2="2740.2" y2="1006.5" stroke="#ffe4e6" stroke-width="2.4" opacity="0.92" />
+    <line x1="2848" y1="889.9" x2="2848" y2="974.6" stroke="#ffe4e6" stroke-width="1.4" opacity="0.52" />
+    <line x1="2490.8" y1="862.4" x2="2604" y2="832.2" stroke="#ffe4e6" stroke-width="1.4" opacity="0.50" />
+    <line x1="2490.8" y1="862.4" x2="2490.8" y2="949.5" stroke="#ffe4e6" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2758.1,1082.8 2837.2,1058.5 2413.2,962.3 2327.3,986.1" fill="#1fb878" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2391.9" y1="977.1" x2="2476.8" y2="953.4" stroke="#d8fbea" stroke-width="1.0" opacity="0.24" />
     <polygon points="2391.9,888.7 2646,947.3 2646,1034.4 2391.9,977.1" fill="url(#tm-side-emerald)" />
     <polygon points="2646,947.3 2726.9,924.3 2726.9,1010.5 2646,1034.4" fill="url(#tm-front-emerald)" />
     <polygon points="2646,947.3 2726.9,924.3 2476.8,866.1 2391.9,888.7" fill="url(#tm-top-emerald)" />
-    <polygon points="2626,942.7 2707.1,919.7 2637.7,903.5 2555.4,926.4" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2648.5" y1="1028.9" x2="2724.5" y2="1006.4" stroke="#D8FBEA" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2391.9,888.7 2646,947.3 2726.9,924.3 2476.8,866.1" stroke="#D8FBEA" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2646" y1="947.3" x2="2646" y2="1034.4" stroke="#D8FBEA" stroke-width="2.4" opacity="0.92" />
-    <line x1="2726.9" y1="924.3" x2="2726.9" y2="1010.5" stroke="#D8FBEA" stroke-width="1.4" opacity="0.52" />
-    <line x1="2391.9" y1="888.7" x2="2476.8" y2="866.1" stroke="#D8FBEA" stroke-width="1.4" opacity="0.50" />
-    <line x1="2391.9" y1="888.7" x2="2391.9" y2="977.1" stroke="#D8FBEA" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2548.7,1147.3 2744.7,1086.9 2312.7,990.2 2099.5,1049.3" fill="#89A5CF" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2166.9" y1="1039.7" x2="2377.6" y2="981.1" stroke="#F4F8FF" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2626,942.7 2707.1,919.7 2637.7,903.5 2555.4,926.4" fill="#fff7f8" opacity="0.22" />
+    <line x1="2648.5" y1="1028.9" x2="2724.5" y2="1006.4" stroke="#d8fbea" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2391.9,888.7 2646,947.3 2726.9,924.3 2476.8,866.1" stroke="#d8fbea" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2646" y1="947.3" x2="2646" y2="1034.4" stroke="#d8fbea" stroke-width="2.4" opacity="0.92" />
+    <line x1="2726.9" y1="924.3" x2="2726.9" y2="1010.5" stroke="#d8fbea" stroke-width="1.4" opacity="0.52" />
+    <line x1="2391.9" y1="888.7" x2="2476.8" y2="866.1" stroke="#d8fbea" stroke-width="1.4" opacity="0.50" />
+    <line x1="2391.9" y1="888.7" x2="2391.9" y2="977.1" stroke="#d8fbea" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2548.7,1147.3 2744.7,1086.9 2312.7,990.2 2099.5,1049.3" fill="#cc8c9b" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2166.9" y1="1039.7" x2="2377.6" y2="981.1" stroke="#fff9fa" stroke-width="1.0" opacity="0.24" />
     <polygon points="2166.9,948.6 2431.9,1008.1 2431.9,1097.9 2166.9,1039.7" fill="url(#tm-side-crystal)" />
     <polygon points="2431.9,1008.1 2632.4,951.2 2632.4,1038.5 2431.9,1097.9" fill="url(#tm-front-crystal)" />
     <polygon points="2431.9,1008.1 2632.4,951.2 2377.6,892.5 2166.9,948.6" fill="url(#tm-top-crystal)" />
-    <polygon points="2411,1003.4 2612.3,946.5 2541.5,930.2 2337.4,986.9" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2434.5" y1="1092.1" x2="2629.9" y2="1034.4" stroke="#F4F8FF" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2166.9,948.6 2431.9,1008.1 2632.4,951.2 2377.6,892.5" stroke="#F4F8FF" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2431.9" y1="1008.1" x2="2431.9" y2="1097.9" stroke="#F4F8FF" stroke-width="2.4" opacity="0.92" />
-    <line x1="2632.4" y1="951.2" x2="2632.4" y2="1038.5" stroke="#F4F8FF" stroke-width="1.4" opacity="0.52" />
-    <line x1="2166.9" y1="948.6" x2="2377.6" y2="892.5" stroke="#F4F8FF" stroke-width="1.4" opacity="0.50" />
-    <line x1="2166.9" y1="948.6" x2="2166.9" y2="1039.7" stroke="#F4F8FF" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2382.3,1198.5 2534.5,1151.7 2084,1053.5 1918.3,1099.5" fill="#26D0CE" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="1988" y1="1089.5" x2="2151.7" y2="1043.9" stroke="#DCFBFB" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2411,1003.4 2612.3,946.5 2541.5,930.2 2337.4,986.9" fill="#fff7f8" opacity="0.22" />
+    <line x1="2434.5" y1="1092.1" x2="2629.9" y2="1034.4" stroke="#fff9fa" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2166.9,948.6 2431.9,1008.1 2632.4,951.2 2377.6,892.5" stroke="#fff9fa" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2431.9" y1="1008.1" x2="2431.9" y2="1097.9" stroke="#fff9fa" stroke-width="2.4" opacity="0.92" />
+    <line x1="2632.4" y1="951.2" x2="2632.4" y2="1038.5" stroke="#fff9fa" stroke-width="1.4" opacity="0.52" />
+    <line x1="2166.9" y1="948.6" x2="2377.6" y2="892.5" stroke="#fff9fa" stroke-width="1.4" opacity="0.50" />
+    <line x1="2166.9" y1="948.6" x2="2166.9" y2="1039.7" stroke="#fff9fa" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2382.3,1198.5 2534.5,1151.7 2084,1053.5 1918.3,1099.5" fill="#fda4af" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="1988" y1="1089.5" x2="2151.7" y2="1043.9" stroke="#fff1f2" stroke-width="1.0" opacity="0.24" />
     <polygon points="1988,996.3 2261.8,1056.5 2261.8,1148.3 1988,1089.5" fill="url(#tm-side-cyan)" />
     <polygon points="2261.8,1056.5 2417.4,1012.2 2417.4,1102.2 2261.8,1148.3" fill="url(#tm-front-cyan)" />
     <polygon points="2261.8,1056.5 2417.4,1012.2 2151.7,952.7 1988,996.3" fill="url(#tm-top-cyan)" />
-    <polygon points="2240.2,1051.7 2396.5,1007.5 2322.7,991 2164.1,1035" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2264.5" y1="1142.4" x2="2414.8" y2="1098" stroke="#DCFBFB" stroke-width="2.6" opacity="0.62" />
-    <polyline points="1988,996.3 2261.8,1056.5 2417.4,1012.2 2151.7,952.7" stroke="#DCFBFB" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2261.8" y1="1056.5" x2="2261.8" y2="1148.3" stroke="#DCFBFB" stroke-width="2.4" opacity="0.92" />
-    <line x1="2417.4" y1="1012.2" x2="2417.4" y2="1102.2" stroke="#DCFBFB" stroke-width="1.4" opacity="0.52" />
-    <line x1="1988" y1="996.3" x2="2151.7" y2="952.7" stroke="#DCFBFB" stroke-width="1.4" opacity="0.50" />
-    <line x1="1988" y1="996.3" x2="1988" y2="1089.5" stroke="#DCFBFB" stroke-width="1.6" opacity="0.62" />
-    <polygon points="1968.2,1326.1 2367.5,1203.1 1902.1,1104 1466.3,1224.8" fill="#1B4DFF" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="1541.8" y1="1213.7" x2="1972" y2="1093.9" stroke="#B8D0FF" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2240.2,1051.7 2396.5,1007.5 2322.7,991 2164.1,1035" fill="#fff7f8" opacity="0.22" />
+    <line x1="2264.5" y1="1142.4" x2="2414.8" y2="1098" stroke="#fff1f2" stroke-width="2.6" opacity="0.62" />
+    <polyline points="1988,996.3 2261.8,1056.5 2417.4,1012.2 2151.7,952.7" stroke="#fff1f2" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2261.8" y1="1056.5" x2="2261.8" y2="1148.3" stroke="#fff1f2" stroke-width="2.4" opacity="0.92" />
+    <line x1="2417.4" y1="1012.2" x2="2417.4" y2="1102.2" stroke="#fff1f2" stroke-width="1.4" opacity="0.52" />
+    <line x1="1988" y1="996.3" x2="2151.7" y2="952.7" stroke="#fff1f2" stroke-width="1.4" opacity="0.50" />
+    <line x1="1988" y1="996.3" x2="1988" y2="1089.5" stroke="#fff1f2" stroke-width="1.6" opacity="0.62" />
+    <polygon points="1968.2,1326.1 2367.5,1203.1 1902.1,1104 1466.3,1224.8" fill="#dc143c" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="1541.8" y1="1213.7" x2="1972" y2="1093.9" stroke="#ffe4e6" stroke-width="1.0" opacity="0.24" />
     <polygon points="1541.8,1115.2 1837.9,1176.9 1837.9,1273.9 1541.8,1213.7" fill="url(#tm-side-cobalt)" />
     <polygon points="1837.9,1176.9 2246.6,1060.8 2246.6,1152.8 1837.9,1273.9" fill="url(#tm-front-cobalt)" />
     <polygon points="1837.9,1176.9 2246.6,1060.8 1972,1000.5 1541.8,1115.2" fill="url(#tm-top-cobalt)" />
-    <polygon points="1814.6,1172 2224.9,1056 2148.7,1039.3 1732.4,1154.9" fill="#F2F7FF" opacity="0.22" />
-    <line x1="1841" y1="1267.6" x2="2243.8" y2="1148.5" stroke="#B8D0FF" stroke-width="2.6" opacity="0.62" />
-    <polyline points="1541.8,1115.2 1837.9,1176.9 2246.6,1060.8 1972,1000.5" stroke="#B8D0FF" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="1837.9" y1="1176.9" x2="1837.9" y2="1273.9" stroke="#B8D0FF" stroke-width="2.4" opacity="0.92" />
-    <line x1="2246.6" y1="1060.8" x2="2246.6" y2="1152.8" stroke="#B8D0FF" stroke-width="1.4" opacity="0.52" />
-    <line x1="1541.8" y1="1115.2" x2="1972" y2="1000.5" stroke="#B8D0FF" stroke-width="1.4" opacity="0.50" />
-    <line x1="1541.8" y1="1115.2" x2="1541.8" y2="1213.7" stroke="#B8D0FF" stroke-width="1.6" opacity="0.62" />
-    <polygon points="1846.8,1253.8 1889.7,1241.2 1462.3,1153.4 1416,1165.8" fill="#23385D" stroke="#6387BD" stroke-width="1.6" />
-    <polygon points="1846.8,1253.8 1889.7,1241.2 1889.7,1292.7 1846.8,1305.6" fill="#101C33" stroke="#314C7A" stroke-width="1.4" />
-    <polygon points="1416,1165.8 1846.8,1253.8 1846.8,1305.6 1416,1218.7" fill="#0A1222" stroke="#223556" stroke-width="1.4" />
-    <circle cx="1633.9" cy="1236.5" r="5" fill="#6390FF" opacity="0.95" />
+    <polygon points="1814.6,1172 2224.9,1056 2148.7,1039.3 1732.4,1154.9" fill="#fff7f8" opacity="0.22" />
+    <line x1="1841" y1="1267.6" x2="2243.8" y2="1148.5" stroke="#ffe4e6" stroke-width="2.6" opacity="0.62" />
+    <polyline points="1541.8,1115.2 1837.9,1176.9 2246.6,1060.8 1972,1000.5" stroke="#ffe4e6" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="1837.9" y1="1176.9" x2="1837.9" y2="1273.9" stroke="#ffe4e6" stroke-width="2.4" opacity="0.92" />
+    <line x1="2246.6" y1="1060.8" x2="2246.6" y2="1152.8" stroke="#ffe4e6" stroke-width="1.4" opacity="0.52" />
+    <line x1="1541.8" y1="1115.2" x2="1972" y2="1000.5" stroke="#ffe4e6" stroke-width="1.4" opacity="0.50" />
+    <line x1="1541.8" y1="1115.2" x2="1541.8" y2="1213.7" stroke="#ffe4e6" stroke-width="1.6" opacity="0.62" />
+    <polygon points="1846.8,1253.8 1889.7,1241.2 1462.3,1153.4 1416,1165.8" fill="#5b2532" stroke="#b9677a" stroke-width="1.6" />
+    <polygon points="1846.8,1253.8 1889.7,1241.2 1889.7,1292.7 1846.8,1305.6" fill="#1c0e14" stroke="#773444" stroke-width="1.4" />
+    <polygon points="1416,1165.8 1846.8,1253.8 1846.8,1305.6 1416,1218.7" fill="#210b10" stroke="#54242f" stroke-width="1.4" />
+    <circle cx="1633.9" cy="1236.5" r="5" fill="#fb7185" opacity="0.95" />
   </g>
   <!-- Allocation track row 2 (fill 98%, 7 segments) -->
   <g>
-    <polygon points="2335,1543 3457.1,1147.7 3013.7,1045.8 1776.1,1434.6" fill="#04070F" opacity="0.68" filter="url(#tm-shad)" />
+    <polygon points="2335,1543 3457.1,1147.7 3013.7,1045.8 1776.1,1434.6" fill="#0f0407" opacity="0.68" filter="url(#tm-shad)" />
     <polygon points="2274.7,1498.9 3390.4,1115.6 3034.4,1033.4 1827.8,1411.4" fill="url(#tm-rail-top)" />
     <polygon points="2274.7,1498.9 3390.4,1115.6 3390.4,1137.5 2274.7,1524.6" fill="url(#tm-rail-front)" />
-    <polygon points="1827.8,1411.4 2274.7,1498.9 2274.7,1524.6 1827.8,1437.8" fill="#070D19" />
-    <line x1="2190.1" y1="1467.9" x2="3284.5" y2="1100.6" stroke="#040811" stroke-width="3.6" opacity="0.88" />
-    <line x1="1967.7" y1="1424.2" x2="3105.8" y2="1059.4" stroke="#040811" stroke-width="3.6" opacity="0.88" />
-    <line x1="2307.9" y1="1483.1" x2="2262.7" y2="1474.2" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2342.6" y1="1471.2" x2="2321.7" y2="1467.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2377" y1="1459.5" x2="2356.2" y2="1455.3" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2411.1" y1="1447.8" x2="2390.4" y2="1443.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2444.8" y1="1436.2" x2="2424.3" y2="1432.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2478.3" y1="1424.7" x2="2434.5" y2="1415.9" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2511.4" y1="1413.4" x2="2491.1" y2="1409.2" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2544.2" y1="1402.1" x2="2524.1" y2="1398" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2576.8" y1="1390.9" x2="2556.8" y2="1386.8" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2609" y1="1379.9" x2="2589.1" y2="1375.8" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2641" y1="1368.9" x2="2598.6" y2="1360.1" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2672.7" y1="1358" x2="2653" y2="1353.9" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2704.1" y1="1347.3" x2="2684.6" y2="1343.2" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2735.2" y1="1336.6" x2="2715.8" y2="1332.5" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2766.1" y1="1326" x2="2746.8" y2="1321.9" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2796.7" y1="1315.5" x2="2755.5" y2="1306.8" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2827" y1="1305.1" x2="2807.9" y2="1301.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2857" y1="1294.8" x2="2838.1" y2="1290.8" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2886.8" y1="1284.6" x2="2868" y2="1280.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2916.4" y1="1274.5" x2="2897.6" y2="1270.4" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2945.7" y1="1264.4" x2="2905.7" y2="1255.8" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2974.7" y1="1254.5" x2="2956.2" y2="1250.4" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3003.5" y1="1244.6" x2="2985.1" y2="1240.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3032.1" y1="1234.8" x2="3013.8" y2="1230.8" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3060.4" y1="1225.1" x2="3042.2" y2="1221.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3088.4" y1="1215.4" x2="3049.7" y2="1206.9" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="3116.3" y1="1205.9" x2="3098.3" y2="1201.9" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3143.9" y1="1196.4" x2="3126" y2="1192.4" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3171.3" y1="1187" x2="3153.5" y2="1183.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3198.4" y1="1177.7" x2="3180.8" y2="1173.8" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3225.4" y1="1168.5" x2="3187.7" y2="1160" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="3252.1" y1="1159.3" x2="3234.6" y2="1155.4" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3278.6" y1="1150.2" x2="3261.2" y2="1146.3" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3304.9" y1="1141.2" x2="3287.6" y2="1137.3" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3331" y1="1132.3" x2="3313.8" y2="1128.3" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3356.8" y1="1123.4" x2="3320.2" y2="1115" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <polyline points="1827.8,1411.4 2274.7,1498.9 3390.4,1115.6" stroke="#6C90C7" stroke-width="2.2" opacity="0.78" />
-    <polygon points="3368.9,1073.4 3394,1064.9 3038.2,981.8 3011.2,990" fill="#1E3050" stroke="#4D6E9E" stroke-width="1.4" />
-    <polygon points="3368.9,1073.4 3394,1064.9 3394,1114.4 3368.9,1123" fill="#0E182B" stroke="#2D4670" stroke-width="1.4" />
-    <polygon points="3011.2,990 3368.9,1073.4 3368.9,1123 3011.2,1040.7" fill="#14223B" />
-    <polygon points="3346.2,1183.5 3404.2,1163.1 2981.2,1066.6 2917.8,1086.6" fill="#1FB878" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2982.1" y1="1078.5" x2="3044.7" y2="1058.6" stroke="#D8FBEA" stroke-width="1.0" opacity="0.24" />
+    <polygon points="1827.8,1411.4 2274.7,1498.9 2274.7,1524.6 1827.8,1437.8" fill="#18080c" />
+    <line x1="2190.1" y1="1467.9" x2="3284.5" y2="1100.6" stroke="#100507" stroke-width="3.6" opacity="0.88" />
+    <line x1="1967.7" y1="1424.2" x2="3105.8" y2="1059.4" stroke="#100507" stroke-width="3.6" opacity="0.88" />
+    <line x1="2307.9" y1="1483.1" x2="2262.7" y2="1474.2" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2342.6" y1="1471.2" x2="2321.7" y2="1467.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2377" y1="1459.5" x2="2356.2" y2="1455.3" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2411.1" y1="1447.8" x2="2390.4" y2="1443.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2444.8" y1="1436.2" x2="2424.3" y2="1432.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2478.3" y1="1424.7" x2="2434.5" y2="1415.9" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2511.4" y1="1413.4" x2="2491.1" y2="1409.2" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2544.2" y1="1402.1" x2="2524.1" y2="1398" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2576.8" y1="1390.9" x2="2556.8" y2="1386.8" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2609" y1="1379.9" x2="2589.1" y2="1375.8" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2641" y1="1368.9" x2="2598.6" y2="1360.1" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2672.7" y1="1358" x2="2653" y2="1353.9" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2704.1" y1="1347.3" x2="2684.6" y2="1343.2" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2735.2" y1="1336.6" x2="2715.8" y2="1332.5" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2766.1" y1="1326" x2="2746.8" y2="1321.9" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2796.7" y1="1315.5" x2="2755.5" y2="1306.8" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2827" y1="1305.1" x2="2807.9" y2="1301.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2857" y1="1294.8" x2="2838.1" y2="1290.8" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2886.8" y1="1284.6" x2="2868" y2="1280.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2916.4" y1="1274.5" x2="2897.6" y2="1270.4" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2945.7" y1="1264.4" x2="2905.7" y2="1255.8" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2974.7" y1="1254.5" x2="2956.2" y2="1250.4" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3003.5" y1="1244.6" x2="2985.1" y2="1240.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3032.1" y1="1234.8" x2="3013.8" y2="1230.8" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3060.4" y1="1225.1" x2="3042.2" y2="1221.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3088.4" y1="1215.4" x2="3049.7" y2="1206.9" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="3116.3" y1="1205.9" x2="3098.3" y2="1201.9" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3143.9" y1="1196.4" x2="3126" y2="1192.4" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3171.3" y1="1187" x2="3153.5" y2="1183.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3198.4" y1="1177.7" x2="3180.8" y2="1173.8" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3225.4" y1="1168.5" x2="3187.7" y2="1160" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="3252.1" y1="1159.3" x2="3234.6" y2="1155.4" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3278.6" y1="1150.2" x2="3261.2" y2="1146.3" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3304.9" y1="1141.2" x2="3287.6" y2="1137.3" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3331" y1="1132.3" x2="3313.8" y2="1128.3" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3356.8" y1="1123.4" x2="3320.2" y2="1115" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <polyline points="1827.8,1411.4 2274.7,1498.9 3390.4,1115.6" stroke="#c37083" stroke-width="2.2" opacity="0.78" />
+    <polygon points="3368.9,1073.4 3394,1064.9 3038.2,981.8 3011.2,990" fill="#4e202b" stroke="#8c5f6a" stroke-width="1.4" />
+    <polygon points="3368.9,1073.4 3394,1064.9 3394,1114.4 3368.9,1123" fill="#2a0f15" stroke="#6d303e" stroke-width="1.4" />
+    <polygon points="3011.2,990 3368.9,1073.4 3368.9,1123 3011.2,1040.7" fill="#39161e" />
+    <polygon points="3346.2,1183.5 3404.2,1163.1 2981.2,1066.6 2917.8,1086.6" fill="#1fb878" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2982.1" y1="1078.5" x2="3044.7" y2="1058.6" stroke="#d8fbea" stroke-width="1.0" opacity="0.24" />
     <polygon points="2982.1,982.1 3234.8,1041 3234.8,1136 2982.1,1078.5" fill="url(#tm-side-emerald)" />
     <polygon points="3234.8,1041 3294.2,1021.7 3294.2,1115.9 3234.8,1136" fill="url(#tm-front-emerald)" />
     <polygon points="3234.8,1041 3294.2,1021.7 3044.7,963.1 2982.1,982.1" fill="url(#tm-top-emerald)" />
-    <polygon points="3214.9,1036.3 3274.5,1017.1 3205.2,1000.8 3144.7,1020" fill="#F2F7FF" opacity="0.22" />
-    <line x1="3236.7" y1="1130.7" x2="3292.4" y2="1111.9" stroke="#D8FBEA" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2982.1,982.1 3234.8,1041 3294.2,1021.7 3044.7,963.1" stroke="#D8FBEA" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="3234.8" y1="1041" x2="3234.8" y2="1136" stroke="#D8FBEA" stroke-width="2.4" opacity="0.92" />
-    <line x1="3294.2" y1="1021.7" x2="3294.2" y2="1115.9" stroke="#D8FBEA" stroke-width="1.4" opacity="0.52" />
-    <line x1="2982.1" y1="982.1" x2="3044.7" y2="963.1" stroke="#D8FBEA" stroke-width="1.4" opacity="0.50" />
-    <line x1="2982.1" y1="982.1" x2="2982.1" y2="1078.5" stroke="#D8FBEA" stroke-width="1.6" opacity="0.62" />
-    <polygon points="3233.9,1223 3336.2,1187.1 2906.8,1090.1 2795,1125.4" fill="#89A5CF" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2860.9" y1="1117" x2="2971.3" y2="1081.9" stroke="#F4F8FF" stroke-width="1.0" opacity="0.24" />
+    <polygon points="3214.9,1036.3 3274.5,1017.1 3205.2,1000.8 3144.7,1020" fill="#fff7f8" opacity="0.22" />
+    <line x1="3236.7" y1="1130.7" x2="3292.4" y2="1111.9" stroke="#d8fbea" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2982.1,982.1 3234.8,1041 3294.2,1021.7 3044.7,963.1" stroke="#d8fbea" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="3234.8" y1="1041" x2="3234.8" y2="1136" stroke="#d8fbea" stroke-width="2.4" opacity="0.92" />
+    <line x1="3294.2" y1="1021.7" x2="3294.2" y2="1115.9" stroke="#d8fbea" stroke-width="1.4" opacity="0.52" />
+    <line x1="2982.1" y1="982.1" x2="3044.7" y2="963.1" stroke="#d8fbea" stroke-width="1.4" opacity="0.50" />
+    <line x1="2982.1" y1="982.1" x2="2982.1" y2="1078.5" stroke="#d8fbea" stroke-width="1.6" opacity="0.62" />
+    <polygon points="3233.9,1223 3336.2,1187.1 2906.8,1090.1 2795,1125.4" fill="#cc8c9b" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2860.9" y1="1117" x2="2971.3" y2="1081.9" stroke="#fff9fa" stroke-width="1.0" opacity="0.24" />
     <polygon points="2860.9,1018.8 3119.8,1078.2 3119.8,1174.9 2860.9,1117" fill="url(#tm-side-crystal)" />
     <polygon points="3119.8,1078.2 3224.6,1044.3 3224.6,1139.5 3119.8,1174.9" fill="url(#tm-front-crystal)" />
     <polygon points="3119.8,1078.2 3224.6,1044.3 2971.3,985.4 2860.9,1018.8" fill="url(#tm-top-crystal)" />
-    <polygon points="3099.4,1073.5 3204.6,1039.6 3134.2,1023.3 3027.5,1057" fill="#F2F7FF" opacity="0.22" />
-    <line x1="3121.8" y1="1169.5" x2="3222.7" y2="1135.4" stroke="#F4F8FF" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2860.9,1018.8 3119.8,1078.2 3224.6,1044.3 2971.3,985.4" stroke="#F4F8FF" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="3119.8" y1="1078.2" x2="3119.8" y2="1174.9" stroke="#F4F8FF" stroke-width="2.4" opacity="0.92" />
-    <line x1="3224.6" y1="1044.3" x2="3224.6" y2="1139.5" stroke="#F4F8FF" stroke-width="1.4" opacity="0.52" />
-    <line x1="2860.9" y1="1018.8" x2="2971.3" y2="985.4" stroke="#F4F8FF" stroke-width="1.4" opacity="0.50" />
-    <line x1="2860.9" y1="1018.8" x2="2860.9" y2="1117" stroke="#F4F8FF" stroke-width="1.6" opacity="0.62" />
-    <polygon points="3090.6,1273.4 3223.5,1226.7 2783.6,1129 2638.1,1174.9" fill="#1B4DFF" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2706.1" y1="1166.1" x2="2849.7" y2="1120.5" stroke="#B8D0FF" stroke-width="1.0" opacity="0.24" />
+    <polygon points="3099.4,1073.5 3204.6,1039.6 3134.2,1023.3 3027.5,1057" fill="#fff7f8" opacity="0.22" />
+    <line x1="3121.8" y1="1169.5" x2="3222.7" y2="1135.4" stroke="#fff9fa" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2860.9,1018.8 3119.8,1078.2 3224.6,1044.3 2971.3,985.4" stroke="#fff9fa" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="3119.8" y1="1078.2" x2="3119.8" y2="1174.9" stroke="#fff9fa" stroke-width="2.4" opacity="0.92" />
+    <line x1="3224.6" y1="1044.3" x2="3224.6" y2="1139.5" stroke="#fff9fa" stroke-width="1.4" opacity="0.52" />
+    <line x1="2860.9" y1="1018.8" x2="2971.3" y2="985.4" stroke="#fff9fa" stroke-width="1.4" opacity="0.50" />
+    <line x1="2860.9" y1="1018.8" x2="2860.9" y2="1117" stroke="#fff9fa" stroke-width="1.6" opacity="0.62" />
+    <polygon points="3090.6,1273.4 3223.5,1226.7 2783.6,1129 2638.1,1174.9" fill="#dc143c" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2706.1" y1="1166.1" x2="2849.7" y2="1120.5" stroke="#ffe4e6" stroke-width="1.0" opacity="0.24" />
     <polygon points="2706.1,1065.8 2973.1,1125.8 2973.1,1224.6 2706.1,1166.1" fill="url(#tm-side-cobalt)" />
     <polygon points="2973.1,1125.8 3109.2,1081.7 3109.2,1178.5 2973.1,1224.6" fill="url(#tm-front-cobalt)" />
     <polygon points="2973.1,1125.8 3109.2,1081.7 2849.7,1022.2 2706.1,1065.8" fill="url(#tm-top-cobalt)" />
-    <polygon points="2952,1121 3088.7,1077 3016.7,1060.5 2877.9,1104.4" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2975.1" y1="1219.1" x2="3107.3" y2="1174.4" stroke="#B8D0FF" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2706.1,1065.8 2973.1,1125.8 3109.2,1081.7 2849.7,1022.2" stroke="#B8D0FF" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2973.1" y1="1125.8" x2="2973.1" y2="1224.6" stroke="#B8D0FF" stroke-width="2.4" opacity="0.92" />
-    <line x1="3109.2" y1="1081.7" x2="3109.2" y2="1178.5" stroke="#B8D0FF" stroke-width="1.4" opacity="0.52" />
-    <line x1="2706.1" y1="1065.8" x2="2849.7" y2="1022.2" stroke="#B8D0FF" stroke-width="1.4" opacity="0.50" />
-    <line x1="2706.1" y1="1065.8" x2="2706.1" y2="1166.1" stroke="#B8D0FF" stroke-width="1.6" opacity="0.62" />
-    <polygon points="3024.9,1296.6 3079.7,1277.3 2626.3,1178.6 2566.1,1197.6" fill="#D97706" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2635.1" y1="1188.7" x2="2694.4" y2="1169.8" stroke="#FEF3C7" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2952,1121 3088.7,1077 3016.7,1060.5 2877.9,1104.4" fill="#fff7f8" opacity="0.22" />
+    <line x1="2975.1" y1="1219.1" x2="3107.3" y2="1174.4" stroke="#ffe4e6" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2706.1,1065.8 2973.1,1125.8 3109.2,1081.7 2849.7,1022.2" stroke="#ffe4e6" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2973.1" y1="1125.8" x2="2973.1" y2="1224.6" stroke="#ffe4e6" stroke-width="2.4" opacity="0.92" />
+    <line x1="3109.2" y1="1081.7" x2="3109.2" y2="1178.5" stroke="#ffe4e6" stroke-width="1.4" opacity="0.52" />
+    <line x1="2706.1" y1="1065.8" x2="2849.7" y2="1022.2" stroke="#ffe4e6" stroke-width="1.4" opacity="0.50" />
+    <line x1="2706.1" y1="1065.8" x2="2706.1" y2="1166.1" stroke="#ffe4e6" stroke-width="1.6" opacity="0.62" />
+    <polygon points="3024.9,1296.6 3079.7,1277.3 2626.3,1178.6 2566.1,1197.6" fill="#d97706" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2635.1" y1="1188.7" x2="2694.4" y2="1169.8" stroke="#fef3c7" stroke-width="1.0" opacity="0.24" />
     <polygon points="2635.1,1087.3 2905.7,1147.6 2905.7,1247.4 2635.1,1188.7" fill="url(#tm-side-amber)" />
     <polygon points="2905.7,1147.6 2961.9,1129.4 2961.9,1228.3 2905.7,1247.4" fill="url(#tm-front-amber)" />
     <polygon points="2905.7,1147.6 2961.9,1129.4 2694.4,1069.3 2635.1,1087.3" fill="url(#tm-top-amber)" />
-    <polygon points="2884.4,1142.8 2940.8,1124.6 2866.6,1108 2809.3,1126.1" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2907.8" y1="1241.8" x2="2959.9" y2="1224.2" stroke="#FEF3C7" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2635.1,1087.3 2905.7,1147.6 2961.9,1129.4 2694.4,1069.3" stroke="#FEF3C7" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2905.7" y1="1147.6" x2="2905.7" y2="1247.4" stroke="#FEF3C7" stroke-width="2.4" opacity="0.92" />
-    <line x1="2961.9" y1="1129.4" x2="2961.9" y2="1228.3" stroke="#FEF3C7" stroke-width="1.4" opacity="0.52" />
-    <line x1="2635.1" y1="1087.3" x2="2694.4" y2="1069.3" stroke="#FEF3C7" stroke-width="1.4" opacity="0.50" />
-    <line x1="2635.1" y1="1087.3" x2="2635.1" y2="1188.7" stroke="#FEF3C7" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2804,1374.2 3013.8,1300.4 2554,1201.4 2323.9,1274.1" fill="#26D0CE" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2396.1" y1="1264.5" x2="2623.2" y2="1192.4" stroke="#DCFBFB" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2884.4,1142.8 2940.8,1124.6 2866.6,1108 2809.3,1126.1" fill="#fff7f8" opacity="0.22" />
+    <line x1="2907.8" y1="1241.8" x2="2959.9" y2="1224.2" stroke="#fef3c7" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2635.1,1087.3 2905.7,1147.6 2961.9,1129.4 2694.4,1069.3" stroke="#fef3c7" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2905.7" y1="1147.6" x2="2905.7" y2="1247.4" stroke="#fef3c7" stroke-width="2.4" opacity="0.92" />
+    <line x1="2961.9" y1="1129.4" x2="2961.9" y2="1228.3" stroke="#fef3c7" stroke-width="1.4" opacity="0.52" />
+    <line x1="2635.1" y1="1087.3" x2="2694.4" y2="1069.3" stroke="#fef3c7" stroke-width="1.4" opacity="0.50" />
+    <line x1="2635.1" y1="1087.3" x2="2635.1" y2="1188.7" stroke="#fef3c7" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2804,1374.2 3013.8,1300.4 2554,1201.4 2323.9,1274.1" fill="#fda4af" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2396.1" y1="1264.5" x2="2623.2" y2="1192.4" stroke="#fff1f2" stroke-width="1.0" opacity="0.24" />
     <polygon points="2396.1,1159.8 2679.4,1220.9 2679.4,1324 2396.1,1264.5" fill="url(#tm-side-cyan)" />
     <polygon points="2679.4,1220.9 2894.4,1151.2 2894.4,1251.2 2679.4,1324" fill="url(#tm-front-cyan)" />
     <polygon points="2679.4,1220.9 2894.4,1151.2 2623.2,1090.9 2396.1,1159.8" fill="url(#tm-top-cyan)" />
-    <polygon points="2657.1,1216.1 2873,1146.5 2797.7,1129.7 2578.4,1199.1" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2681.6" y1="1318.2" x2="2892.3" y2="1247" stroke="#DCFBFB" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2396.1,1159.8 2679.4,1220.9 2894.4,1151.2 2623.2,1090.9" stroke="#DCFBFB" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2679.4" y1="1220.9" x2="2679.4" y2="1324" stroke="#DCFBFB" stroke-width="2.4" opacity="0.92" />
-    <line x1="2894.4" y1="1151.2" x2="2894.4" y2="1251.2" stroke="#DCFBFB" stroke-width="1.4" opacity="0.52" />
-    <line x1="2396.1" y1="1159.8" x2="2623.2" y2="1090.9" stroke="#DCFBFB" stroke-width="1.4" opacity="0.50" />
-    <line x1="2396.1" y1="1159.8" x2="2396.1" y2="1264.5" stroke="#DCFBFB" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2515.3,1475.8 2792.2,1378.4 2311,1278.2 2006.6,1374.2" fill="#1FB878" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2083.2" y1="1363.8" x2="2383.4" y2="1268.6" stroke="#D8FBEA" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2657.1,1216.1 2873,1146.5 2797.7,1129.7 2578.4,1199.1" fill="#fff7f8" opacity="0.22" />
+    <line x1="2681.6" y1="1318.2" x2="2892.3" y2="1247" stroke="#fff1f2" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2396.1,1159.8 2679.4,1220.9 2894.4,1151.2 2623.2,1090.9" stroke="#fff1f2" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2679.4" y1="1220.9" x2="2679.4" y2="1324" stroke="#fff1f2" stroke-width="2.4" opacity="0.92" />
+    <line x1="2894.4" y1="1151.2" x2="2894.4" y2="1251.2" stroke="#fff1f2" stroke-width="1.4" opacity="0.52" />
+    <line x1="2396.1" y1="1159.8" x2="2623.2" y2="1090.9" stroke="#fff1f2" stroke-width="1.4" opacity="0.50" />
+    <line x1="2396.1" y1="1159.8" x2="2396.1" y2="1264.5" stroke="#fff1f2" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2515.3,1475.8 2792.2,1378.4 2311,1278.2 2006.6,1374.2" fill="#1fb878" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2083.2" y1="1363.8" x2="2383.4" y2="1268.6" stroke="#d8fbea" stroke-width="1.0" opacity="0.24" />
     <polygon points="2083.2,1254.7 2383.4,1316.8 2383.4,1424.2 2083.2,1363.8" fill="url(#tm-side-emerald)" />
     <polygon points="2383.4,1316.8 2667.3,1224.8 2667.3,1328.1 2383.4,1424.2" fill="url(#tm-front-emerald)" />
     <polygon points="2383.4,1316.8 2667.3,1224.8 2383.4,1163.7 2083.2,1254.7" fill="url(#tm-top-emerald)" />
-    <polygon points="2359.7,1311.9 2644.9,1220 2566.1,1203 2276.4,1294.7" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2385.7" y1="1418.1" x2="2665.1" y2="1323.8" stroke="#D8FBEA" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2083.2,1254.7 2383.4,1316.8 2667.3,1224.8 2383.4,1163.7" stroke="#D8FBEA" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2383.4" y1="1316.8" x2="2383.4" y2="1424.2" stroke="#D8FBEA" stroke-width="2.4" opacity="0.92" />
-    <line x1="2667.3" y1="1224.8" x2="2667.3" y2="1328.1" stroke="#D8FBEA" stroke-width="1.4" opacity="0.52" />
-    <line x1="2083.2" y1="1254.7" x2="2383.4" y2="1163.7" stroke="#D8FBEA" stroke-width="1.4" opacity="0.50" />
-    <line x1="2083.2" y1="1254.7" x2="2083.2" y2="1363.8" stroke="#D8FBEA" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2382.9,1522.4 2502.5,1480.3 1992.6,1378.7 1860.9,1420.3" fill="#89A5CF" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="1939.5" y1="1409.5" x2="2069.4" y2="1368.3" stroke="#F4F8FF" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2359.7,1311.9 2644.9,1220 2566.1,1203 2276.4,1294.7" fill="#fff7f8" opacity="0.22" />
+    <line x1="2385.7" y1="1418.1" x2="2665.1" y2="1323.8" stroke="#d8fbea" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2083.2,1254.7 2383.4,1316.8 2667.3,1224.8 2383.4,1163.7" stroke="#d8fbea" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2383.4" y1="1316.8" x2="2383.4" y2="1424.2" stroke="#d8fbea" stroke-width="2.4" opacity="0.92" />
+    <line x1="2667.3" y1="1224.8" x2="2667.3" y2="1328.1" stroke="#d8fbea" stroke-width="1.4" opacity="0.52" />
+    <line x1="2083.2" y1="1254.7" x2="2383.4" y2="1163.7" stroke="#d8fbea" stroke-width="1.4" opacity="0.50" />
+    <line x1="2083.2" y1="1254.7" x2="2083.2" y2="1363.8" stroke="#d8fbea" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2382.9,1522.4 2502.5,1480.3 1992.6,1378.7 1860.9,1420.3" fill="#cc8c9b" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="1939.5" y1="1409.5" x2="2069.4" y2="1368.3" stroke="#fff9fa" stroke-width="1.0" opacity="0.24" />
     <polygon points="1939.5,1298.3 2247.5,1360.8 2247.5,1470.2 1939.5,1409.5" fill="url(#tm-side-crystal)" />
     <polygon points="2247.5,1360.8 2370.3,1321.1 2370.3,1428.6 2247.5,1470.2" fill="url(#tm-front-crystal)" />
     <polygon points="2247.5,1360.8 2370.3,1321.1 2069.4,1258.9 1939.5,1298.3" fill="url(#tm-top-crystal)" />
-    <polygon points="2223.3,1355.9 2346.5,1316.2 2263.1,1298.9 2137.8,1338.5" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2250" y1="1464" x2="2367.9" y2="1424.2" stroke="#F4F8FF" stroke-width="2.6" opacity="0.62" />
-    <polyline points="1939.5,1298.3 2247.5,1360.8 2370.3,1321.1 2069.4,1258.9" stroke="#F4F8FF" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2247.5" y1="1360.8" x2="2247.5" y2="1470.2" stroke="#F4F8FF" stroke-width="2.4" opacity="0.92" />
-    <line x1="2370.3" y1="1321.1" x2="2370.3" y2="1428.6" stroke="#F4F8FF" stroke-width="1.4" opacity="0.52" />
-    <line x1="1939.5" y1="1298.3" x2="2069.4" y2="1258.9" stroke="#F4F8FF" stroke-width="1.4" opacity="0.50" />
-    <line x1="1939.5" y1="1298.3" x2="1939.5" y2="1409.5" stroke="#F4F8FF" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2269.8,1442.4 2304.2,1430.9 1859.7,1342.1 1822.4,1353.5" fill="#23385D" stroke="#6387BD" stroke-width="1.6" />
-    <polygon points="2269.8,1442.4 2304.2,1430.9 2304.2,1488.8 2269.8,1500.6" fill="#101C33" stroke="#314C7A" stroke-width="1.4" />
-    <polygon points="1822.4,1353.5 2269.8,1442.4 2269.8,1500.6 1822.4,1413" fill="#0A1222" stroke="#223556" stroke-width="1.4" />
-    <circle cx="2048.8" cy="1427.9" r="5.8" fill="#2AD089" opacity="0.95" />
+    <polygon points="2223.3,1355.9 2346.5,1316.2 2263.1,1298.9 2137.8,1338.5" fill="#fff7f8" opacity="0.22" />
+    <line x1="2250" y1="1464" x2="2367.9" y2="1424.2" stroke="#fff9fa" stroke-width="2.6" opacity="0.62" />
+    <polyline points="1939.5,1298.3 2247.5,1360.8 2370.3,1321.1 2069.4,1258.9" stroke="#fff9fa" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2247.5" y1="1360.8" x2="2247.5" y2="1470.2" stroke="#fff9fa" stroke-width="2.4" opacity="0.92" />
+    <line x1="2370.3" y1="1321.1" x2="2370.3" y2="1428.6" stroke="#fff9fa" stroke-width="1.4" opacity="0.52" />
+    <line x1="1939.5" y1="1298.3" x2="2069.4" y2="1258.9" stroke="#fff9fa" stroke-width="1.4" opacity="0.50" />
+    <line x1="1939.5" y1="1298.3" x2="1939.5" y2="1409.5" stroke="#fff9fa" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2269.8,1442.4 2304.2,1430.9 1859.7,1342.1 1822.4,1353.5" fill="#5b2532" stroke="#b9677a" stroke-width="1.6" />
+    <polygon points="2269.8,1442.4 2304.2,1430.9 2304.2,1488.8 2269.8,1500.6" fill="#1c0e14" stroke="#773444" stroke-width="1.4" />
+    <polygon points="1822.4,1353.5 2269.8,1442.4 2269.8,1500.6 1822.4,1413" fill="#210b10" stroke="#54242f" stroke-width="1.4" />
+    <circle cx="2048.8" cy="1427.9" r="5.8" fill="#2ad089" opacity="0.95" />
   </g>
   <!-- Allocation track row 3 (fill 82%, 5 segments) -->
   <g>
-    <polygon points="2799.7,1714 3681.6,1361.1 3218,1259 2239.2,1607.8" fill="#04070F" opacity="0.68" filter="url(#tm-shad)" />
+    <polygon points="2799.7,1714 3681.6,1361.1 3218,1259 2239.2,1607.8" fill="#0f0407" opacity="0.68" filter="url(#tm-shad)" />
     <polygon points="2736.4,1671.1 3614,1328.4 3241.8,1246 2287.9,1585.4" fill="url(#tm-rail-top)" />
     <polygon points="2736.4,1671.1 3614,1328.4 3614,1350.7 2736.4,1696.5" fill="url(#tm-rail-front)" />
-    <polygon points="2287.9,1585.4 2736.4,1671.1 2736.4,1696.5 2287.9,1611.4" fill="#070D19" />
-    <line x1="2645.6" y1="1641.7" x2="3507.7" y2="1312.8" stroke="#040811" stroke-width="3.6" opacity="0.88" />
-    <line x1="2422.2" y1="1598.8" x2="3321" y2="1271.6" stroke="#040811" stroke-width="3.6" opacity="0.88" />
-    <line x1="2760.4" y1="1657.2" x2="2714.9" y2="1648.4" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2787" y1="1646.8" x2="2765.9" y2="1642.7" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2813.4" y1="1636.5" x2="2792.5" y2="1632.4" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2839.7" y1="1626.3" x2="2818.8" y2="1622.2" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2865.7" y1="1616.1" x2="2844.9" y2="1612.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2891.5" y1="1606" x2="2847.2" y2="1597.3" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="2917.2" y1="1596" x2="2896.6" y2="1592" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2942.6" y1="1586.1" x2="2922.2" y2="1582.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2967.9" y1="1576.3" x2="2947.5" y2="1572.2" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="2992.9" y1="1566.5" x2="2972.7" y2="1562.5" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3017.8" y1="1556.8" x2="2974.7" y2="1548.1" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="3042.5" y1="1547.2" x2="3022.5" y2="1543.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3067.1" y1="1537.6" x2="3047.2" y2="1533.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3091.4" y1="1528.1" x2="3071.6" y2="1524.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3115.6" y1="1518.7" x2="3095.9" y2="1514.7" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3139.6" y1="1509.3" x2="3097.5" y2="1500.7" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="3163.4" y1="1500" x2="3143.9" y2="1496" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3187.1" y1="1490.8" x2="3167.6" y2="1486.8" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3210.6" y1="1481.7" x2="3191.2" y2="1477.7" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3233.9" y1="1472.6" x2="3214.7" y2="1468.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3257" y1="1463.5" x2="3216" y2="1455" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="3280" y1="1454.6" x2="3261" y2="1450.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3302.9" y1="1445.7" x2="3283.9" y2="1441.7" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3325.5" y1="1436.8" x2="3306.7" y2="1432.8" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3348" y1="1428.1" x2="3329.3" y2="1424.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3370.4" y1="1419.3" x2="3330.3" y2="1410.8" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="3392.6" y1="1410.7" x2="3374" y2="1406.7" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3414.7" y1="1402.1" x2="3396.2" y2="1398.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3436.6" y1="1393.5" x2="3418.1" y2="1389.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3458.3" y1="1385.1" x2="3440" y2="1381.1" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3479.9" y1="1376.6" x2="3440.8" y2="1368.2" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <line x1="3501.3" y1="1368.3" x2="3483.2" y2="1364.3" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3522.7" y1="1360" x2="3504.6" y2="1356" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3543.8" y1="1351.7" x2="3525.8" y2="1347.8" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3564.8" y1="1343.5" x2="3546.9" y2="1339.6" stroke="#5C80B5" stroke-width="1.0" opacity="0.36" />
-    <line x1="3585.7" y1="1335.4" x2="3547.5" y2="1327" stroke="#5C80B5" stroke-width="1.8" opacity="0.68" />
-    <polyline points="2287.9,1585.4 2736.4,1671.1 3614,1328.4" stroke="#6C90C7" stroke-width="2.2" opacity="0.78" />
-    <polygon points="3596.6,1281 3616.9,1273.3 3245,1189.8 3223,1197.4" fill="#1E3050" stroke="#4D6E9E" stroke-width="1.4" />
-    <polygon points="3596.6,1281 3616.9,1273.3 3616.9,1327.3 3596.6,1335.2" fill="#0E182B" stroke="#2D4670" stroke-width="1.4" />
-    <polygon points="3223,1197.4 3596.6,1281 3596.6,1335.2 3223,1252.7" fill="#14223B" />
-    <polygon points="3392.5,1473.3 3517,1423.5 3063.4,1326.2 2926.3,1375.4" fill="#1FB878" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2996.4" y1="1366.3" x2="3131.7" y2="1317.6" stroke="#D8FBEA" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2287.9,1585.4 2736.4,1671.1 2736.4,1696.5 2287.9,1611.4" fill="#18080c" />
+    <line x1="2645.6" y1="1641.7" x2="3507.7" y2="1312.8" stroke="#100507" stroke-width="3.6" opacity="0.88" />
+    <line x1="2422.2" y1="1598.8" x2="3321" y2="1271.6" stroke="#100507" stroke-width="3.6" opacity="0.88" />
+    <line x1="2760.4" y1="1657.2" x2="2714.9" y2="1648.4" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2787" y1="1646.8" x2="2765.9" y2="1642.7" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2813.4" y1="1636.5" x2="2792.5" y2="1632.4" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2839.7" y1="1626.3" x2="2818.8" y2="1622.2" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2865.7" y1="1616.1" x2="2844.9" y2="1612.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2891.5" y1="1606" x2="2847.2" y2="1597.3" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="2917.2" y1="1596" x2="2896.6" y2="1592" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2942.6" y1="1586.1" x2="2922.2" y2="1582.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2967.9" y1="1576.3" x2="2947.5" y2="1572.2" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="2992.9" y1="1566.5" x2="2972.7" y2="1562.5" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3017.8" y1="1556.8" x2="2974.7" y2="1548.1" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="3042.5" y1="1547.2" x2="3022.5" y2="1543.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3067.1" y1="1537.6" x2="3047.2" y2="1533.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3091.4" y1="1528.1" x2="3071.6" y2="1524.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3115.6" y1="1518.7" x2="3095.9" y2="1514.7" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3139.6" y1="1509.3" x2="3097.5" y2="1500.7" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="3163.4" y1="1500" x2="3143.9" y2="1496" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3187.1" y1="1490.8" x2="3167.6" y2="1486.8" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3210.6" y1="1481.7" x2="3191.2" y2="1477.7" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3233.9" y1="1472.6" x2="3214.7" y2="1468.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3257" y1="1463.5" x2="3216" y2="1455" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="3280" y1="1454.6" x2="3261" y2="1450.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3302.9" y1="1445.7" x2="3283.9" y2="1441.7" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3325.5" y1="1436.8" x2="3306.7" y2="1432.8" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3348" y1="1428.1" x2="3329.3" y2="1424.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3370.4" y1="1419.3" x2="3330.3" y2="1410.8" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="3392.6" y1="1410.7" x2="3374" y2="1406.7" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3414.7" y1="1402.1" x2="3396.2" y2="1398.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3436.6" y1="1393.5" x2="3418.1" y2="1389.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3458.3" y1="1385.1" x2="3440" y2="1381.1" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3479.9" y1="1376.6" x2="3440.8" y2="1368.2" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <line x1="3501.3" y1="1368.3" x2="3483.2" y2="1364.3" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3522.7" y1="1360" x2="3504.6" y2="1356" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3543.8" y1="1351.7" x2="3525.8" y2="1347.8" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3564.8" y1="1343.5" x2="3546.9" y2="1339.6" stroke="#b16073" stroke-width="1.0" opacity="0.36" />
+    <line x1="3585.7" y1="1335.4" x2="3547.5" y2="1327" stroke="#b16073" stroke-width="1.8" opacity="0.68" />
+    <polyline points="2287.9,1585.4 2736.4,1671.1 3614,1328.4" stroke="#c37083" stroke-width="2.2" opacity="0.78" />
+    <polygon points="3596.6,1281 3616.9,1273.3 3245,1189.8 3223,1197.4" fill="#4e202b" stroke="#8c5f6a" stroke-width="1.4" />
+    <polygon points="3596.6,1281 3616.9,1273.3 3616.9,1327.3 3596.6,1335.2" fill="#2a0f15" stroke="#6d303e" stroke-width="1.4" />
+    <polygon points="3223,1197.4 3596.6,1281 3596.6,1335.2 3223,1252.7" fill="#39161e" />
+    <polygon points="3392.5,1473.3 3517,1423.5 3063.4,1326.2 2926.3,1375.4" fill="#1fb878" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2996.4" y1="1366.3" x2="3131.7" y2="1317.6" stroke="#d8fbea" stroke-width="1.0" opacity="0.24" />
     <polygon points="2996.4,1257.6 3271.5,1317.4 3271.5,1424.5 2996.4,1366.3" fill="url(#tm-side-emerald)" />
     <polygon points="3271.5,1317.4 3399.3,1270.3 3399.3,1375.3 3271.5,1424.5" fill="url(#tm-front-emerald)" />
     <polygon points="3271.5,1317.4 3399.3,1270.3 3131.7,1211 2996.4,1257.6" fill="url(#tm-top-emerald)" />
-    <polygon points="3249.8,1312.7 3378.1,1265.7 3303.9,1249.2 3173.4,1296.1" fill="#F2F7FF" opacity="0.22" />
-    <line x1="3273.1" y1="1419" x2="3397.7" y2="1371.1" stroke="#D8FBEA" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2996.4,1257.6 3271.5,1317.4 3399.3,1270.3 3131.7,1211" stroke="#D8FBEA" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="3271.5" y1="1317.4" x2="3271.5" y2="1424.5" stroke="#D8FBEA" stroke-width="2.4" opacity="0.92" />
-    <line x1="3399.3" y1="1270.3" x2="3399.3" y2="1375.3" stroke="#D8FBEA" stroke-width="1.4" opacity="0.52" />
-    <line x1="2996.4" y1="1257.6" x2="3131.7" y2="1211" stroke="#D8FBEA" stroke-width="1.4" opacity="0.50" />
-    <line x1="2996.4" y1="1257.6" x2="2996.4" y2="1366.3" stroke="#D8FBEA" stroke-width="1.6" opacity="0.62" />
-    <polygon points="3234.9,1536.2 3383.9,1476.7 2916.8,1378.7 2752.5,1437.6" fill="#89A5CF" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2825.1" y1="1428.1" x2="2987.1" y2="1369.7" stroke="#F4F8FF" stroke-width="1.0" opacity="0.24" />
+    <polygon points="3249.8,1312.7 3378.1,1265.7 3303.9,1249.2 3173.4,1296.1" fill="#fff7f8" opacity="0.22" />
+    <line x1="3273.1" y1="1419" x2="3397.7" y2="1371.1" stroke="#d8fbea" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2996.4,1257.6 3271.5,1317.4 3399.3,1270.3 3131.7,1211" stroke="#d8fbea" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="3271.5" y1="1317.4" x2="3271.5" y2="1424.5" stroke="#d8fbea" stroke-width="2.4" opacity="0.92" />
+    <line x1="3399.3" y1="1270.3" x2="3399.3" y2="1375.3" stroke="#d8fbea" stroke-width="1.4" opacity="0.52" />
+    <line x1="2996.4" y1="1257.6" x2="3131.7" y2="1211" stroke="#d8fbea" stroke-width="1.4" opacity="0.50" />
+    <line x1="2996.4" y1="1257.6" x2="2996.4" y2="1366.3" stroke="#d8fbea" stroke-width="1.6" opacity="0.62" />
+    <polygon points="3234.9,1536.2 3383.9,1476.7 2916.8,1378.7 2752.5,1437.6" fill="#cc8c9b" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2825.1" y1="1428.1" x2="2987.1" y2="1369.7" stroke="#fff9fa" stroke-width="1.0" opacity="0.24" />
     <polygon points="2825.1,1316.6 3109.8,1376.9 3109.8,1486.7 2825.1,1428.1" fill="url(#tm-side-crystal)" />
     <polygon points="3109.8,1376.9 3262.7,1320.6 3262.7,1427.9 3109.8,1486.7" fill="url(#tm-front-crystal)" />
     <polygon points="3109.8,1376.9 3262.7,1320.6 2987.1,1260.8 2825.1,1316.6" fill="url(#tm-top-crystal)" />
-    <polygon points="3087.3,1372.2 3240.9,1315.9 3164.4,1299.3 3008.4,1355.4" fill="#F2F7FF" opacity="0.22" />
-    <line x1="3111.5" y1="1481.1" x2="3261" y2="1423.6" stroke="#F4F8FF" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2825.1,1316.6 3109.8,1376.9 3262.7,1320.6 2987.1,1260.8" stroke="#F4F8FF" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="3109.8" y1="1376.9" x2="3109.8" y2="1486.7" stroke="#F4F8FF" stroke-width="2.4" opacity="0.92" />
-    <line x1="3262.7" y1="1320.6" x2="3262.7" y2="1427.9" stroke="#F4F8FF" stroke-width="1.4" opacity="0.52" />
-    <line x1="2825.1" y1="1316.6" x2="2987.1" y2="1260.8" stroke="#F4F8FF" stroke-width="1.4" opacity="0.50" />
-    <line x1="2825.1" y1="1316.6" x2="2825.1" y2="1428.1" stroke="#F4F8FF" stroke-width="1.6" opacity="0.62" />
-    <polygon points="3035.9,1615.8 3225.9,1539.8 2742.6,1441.1 2532.6,1516.3" fill="#D97706" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2608.4" y1="1506.2" x2="2815.3" y2="1431.6" stroke="#FEF3C7" stroke-width="1.0" opacity="0.24" />
+    <polygon points="3087.3,1372.2 3240.9,1315.9 3164.4,1299.3 3008.4,1355.4" fill="#fff7f8" opacity="0.22" />
+    <line x1="3111.5" y1="1481.1" x2="3261" y2="1423.6" stroke="#fff9fa" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2825.1,1316.6 3109.8,1376.9 3262.7,1320.6 2987.1,1260.8" stroke="#fff9fa" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="3109.8" y1="1376.9" x2="3109.8" y2="1486.7" stroke="#fff9fa" stroke-width="2.4" opacity="0.92" />
+    <line x1="3262.7" y1="1320.6" x2="3262.7" y2="1427.9" stroke="#fff9fa" stroke-width="1.4" opacity="0.52" />
+    <line x1="2825.1" y1="1316.6" x2="2987.1" y2="1260.8" stroke="#fff9fa" stroke-width="1.4" opacity="0.50" />
+    <line x1="2825.1" y1="1316.6" x2="2825.1" y2="1428.1" stroke="#fff9fa" stroke-width="1.6" opacity="0.62" />
+    <polygon points="3035.9,1615.8 3225.9,1539.8 2742.6,1441.1 2532.6,1516.3" fill="#d97706" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2608.4" y1="1506.2" x2="2815.3" y2="1431.6" stroke="#fef3c7" stroke-width="1.0" opacity="0.24" />
     <polygon points="2608.4,1391.2 2905.4,1452.2 2905.4,1565.3 2608.4,1506.2" fill="url(#tm-side-amber)" />
     <polygon points="2905.4,1452.2 3100.5,1380.4 3100.5,1490.3 2905.4,1565.3" fill="url(#tm-front-amber)" />
     <polygon points="2905.4,1452.2 3100.5,1380.4 2815.3,1319.9 2608.4,1391.2" fill="url(#tm-top-amber)" />
-    <polygon points="2882,1447.4 3078,1375.6 2998.9,1358.8 2799.6,1430.5" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2907.2" y1="1559.5" x2="3098.8" y2="1485.9" stroke="#FEF3C7" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2608.4,1391.2 2905.4,1452.2 3100.5,1380.4 2815.3,1319.9" stroke="#FEF3C7" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2905.4" y1="1452.2" x2="2905.4" y2="1565.3" stroke="#FEF3C7" stroke-width="2.4" opacity="0.92" />
-    <line x1="3100.5" y1="1380.4" x2="3100.5" y2="1490.3" stroke="#FEF3C7" stroke-width="1.4" opacity="0.52" />
-    <line x1="2608.4" y1="1391.2" x2="2815.3" y2="1319.9" stroke="#FEF3C7" stroke-width="1.4" opacity="0.50" />
-    <line x1="2608.4" y1="1391.2" x2="2608.4" y2="1506.2" stroke="#FEF3C7" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2909.3,1666.3 3026.3,1619.6 2522.1,1520.1 2392.7,1566.5" fill="#1B4DFF" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2470.6" y1="1555.9" x2="2598" y2="1510" stroke="#B8D0FF" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2882,1447.4 3078,1375.6 2998.9,1358.8 2799.6,1430.5" fill="#fff7f8" opacity="0.22" />
+    <line x1="2907.2" y1="1559.5" x2="3098.8" y2="1485.9" stroke="#fef3c7" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2608.4,1391.2 2905.4,1452.2 3100.5,1380.4 2815.3,1319.9" stroke="#fef3c7" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2905.4" y1="1452.2" x2="2905.4" y2="1565.3" stroke="#fef3c7" stroke-width="2.4" opacity="0.92" />
+    <line x1="3100.5" y1="1380.4" x2="3100.5" y2="1490.3" stroke="#fef3c7" stroke-width="1.4" opacity="0.52" />
+    <line x1="2608.4" y1="1391.2" x2="2815.3" y2="1319.9" stroke="#fef3c7" stroke-width="1.4" opacity="0.50" />
+    <line x1="2608.4" y1="1391.2" x2="2608.4" y2="1506.2" stroke="#fef3c7" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2909.3,1666.3 3026.3,1619.6 2522.1,1520.1 2392.7,1566.5" fill="#dc143c" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2470.6" y1="1555.9" x2="2598" y2="1510" stroke="#ffe4e6" stroke-width="1.0" opacity="0.24" />
     <polygon points="2470.6,1438.7 2775.4,1500.1 2775.4,1615.3 2470.6,1555.9" fill="url(#tm-side-cobalt)" />
     <polygon points="2775.4,1500.1 2895.6,1455.8 2895.6,1569.1 2775.4,1615.3" fill="url(#tm-front-cobalt)" />
     <polygon points="2775.4,1500.1 2895.6,1455.8 2598,1394.8 2470.6,1438.7" fill="url(#tm-top-cobalt)" />
-    <polygon points="2751.4,1495.2 2872.1,1451 2789.6,1434.1 2666.9,1478.2" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2777.3" y1="1609.4" x2="2893.8" y2="1564.6" stroke="#B8D0FF" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2470.6,1438.7 2775.4,1500.1 2895.6,1455.8 2598,1394.8" stroke="#B8D0FF" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2775.4" y1="1500.1" x2="2775.4" y2="1615.3" stroke="#B8D0FF" stroke-width="2.4" opacity="0.92" />
-    <line x1="2895.6" y1="1455.8" x2="2895.6" y2="1569.1" stroke="#B8D0FF" stroke-width="1.4" opacity="0.52" />
-    <line x1="2470.6" y1="1438.7" x2="2598" y2="1394.8" stroke="#B8D0FF" stroke-width="1.4" opacity="0.50" />
-    <line x1="2470.6" y1="1438.7" x2="2470.6" y2="1555.9" stroke="#B8D0FF" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2835.6,1695.8 2899.4,1670.3 2381.7,1570.4 2311.1,1595.7" fill="#26D0CE" opacity="0.34" filter="url(#tm-caustic)" />
-    <line x1="2390.2" y1="1584.9" x2="2459.7" y2="1559.8" stroke="#DCFBFB" stroke-width="1.0" opacity="0.24" />
+    <polygon points="2751.4,1495.2 2872.1,1451 2789.6,1434.1 2666.9,1478.2" fill="#fff7f8" opacity="0.22" />
+    <line x1="2777.3" y1="1609.4" x2="2893.8" y2="1564.6" stroke="#ffe4e6" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2470.6,1438.7 2775.4,1500.1 2895.6,1455.8 2598,1394.8" stroke="#ffe4e6" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2775.4" y1="1500.1" x2="2775.4" y2="1615.3" stroke="#ffe4e6" stroke-width="2.4" opacity="0.92" />
+    <line x1="2895.6" y1="1455.8" x2="2895.6" y2="1569.1" stroke="#ffe4e6" stroke-width="1.4" opacity="0.52" />
+    <line x1="2470.6" y1="1438.7" x2="2598" y2="1394.8" stroke="#ffe4e6" stroke-width="1.4" opacity="0.50" />
+    <line x1="2470.6" y1="1438.7" x2="2470.6" y2="1555.9" stroke="#ffe4e6" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2835.6,1695.8 2899.4,1670.3 2381.7,1570.4 2311.1,1595.7" fill="#fda4af" opacity="0.34" filter="url(#tm-caustic)" />
+    <line x1="2390.2" y1="1584.9" x2="2459.7" y2="1559.8" stroke="#fff1f2" stroke-width="1.0" opacity="0.24" />
     <polygon points="2390.2,1466.4 2699.7,1528 2699.7,1644.4 2390.2,1584.9" fill="url(#tm-side-cyan)" />
     <polygon points="2699.7,1528 2765.2,1503.8 2765.2,1619.2 2699.7,1644.4" fill="url(#tm-front-cyan)" />
     <polygon points="2699.7,1528 2765.2,1503.8 2459.7,1442.5 2390.2,1466.4" fill="url(#tm-top-cyan)" />
-    <polygon points="2675.4,1523.1 2741.2,1499 2656.5,1482 2589.5,1506" fill="#F2F7FF" opacity="0.22" />
-    <line x1="2701.6" y1="1638.4" x2="2763.4" y2="1614.7" stroke="#DCFBFB" stroke-width="2.6" opacity="0.62" />
-    <polyline points="2390.2,1466.4 2699.7,1528 2765.2,1503.8 2459.7,1442.5" stroke="#DCFBFB" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
-    <line x1="2699.7" y1="1528" x2="2699.7" y2="1644.4" stroke="#DCFBFB" stroke-width="2.4" opacity="0.92" />
-    <line x1="2765.2" y1="1503.8" x2="2765.2" y2="1619.2" stroke="#DCFBFB" stroke-width="1.4" opacity="0.52" />
-    <line x1="2390.2" y1="1466.4" x2="2459.7" y2="1442.5" stroke="#DCFBFB" stroke-width="1.4" opacity="0.50" />
-    <line x1="2390.2" y1="1466.4" x2="2390.2" y2="1584.9" stroke="#DCFBFB" stroke-width="1.6" opacity="0.62" />
-    <polygon points="2732.6,1610.8 2759,1600.8 2312.5,1513.6 2283.8,1523.5" fill="#23385D" stroke="#6387BD" stroke-width="1.6" />
-    <polygon points="2732.6,1610.8 2759,1600.8 2759,1662.3 2732.6,1672.6" fill="#101C33" stroke="#314C7A" stroke-width="1.4" />
-    <polygon points="2283.8,1523.5 2732.6,1610.8 2732.6,1672.6 2283.8,1586.8" fill="#0A1222" stroke="#223556" stroke-width="1.4" />
-    <circle cx="2511" cy="1599" r="6.6" fill="#F59E0B" opacity="0.95" />
+    <polygon points="2675.4,1523.1 2741.2,1499 2656.5,1482 2589.5,1506" fill="#fff7f8" opacity="0.22" />
+    <line x1="2701.6" y1="1638.4" x2="2763.4" y2="1614.7" stroke="#fff1f2" stroke-width="2.6" opacity="0.62" />
+    <polyline points="2390.2,1466.4 2699.7,1528 2765.2,1503.8 2459.7,1442.5" stroke="#fff1f2" stroke-width="2.4" stroke-linejoin="miter" opacity="0.94" />
+    <line x1="2699.7" y1="1528" x2="2699.7" y2="1644.4" stroke="#fff1f2" stroke-width="2.4" opacity="0.92" />
+    <line x1="2765.2" y1="1503.8" x2="2765.2" y2="1619.2" stroke="#fff1f2" stroke-width="1.4" opacity="0.52" />
+    <line x1="2390.2" y1="1466.4" x2="2459.7" y2="1442.5" stroke="#fff1f2" stroke-width="1.4" opacity="0.50" />
+    <line x1="2390.2" y1="1466.4" x2="2390.2" y2="1584.9" stroke="#fff1f2" stroke-width="1.6" opacity="0.62" />
+    <polygon points="2732.6,1610.8 2759,1600.8 2312.5,1513.6 2283.8,1523.5" fill="#5b2532" stroke="#b9677a" stroke-width="1.6" />
+    <polygon points="2732.6,1610.8 2759,1600.8 2759,1662.3 2732.6,1672.6" fill="#1c0e14" stroke="#773444" stroke-width="1.4" />
+    <polygon points="2283.8,1523.5 2732.6,1610.8 2732.6,1672.6 2283.8,1586.8" fill="#210b10" stroke="#54242f" stroke-width="1.4" />
+    <circle cx="2511" cy="1599" r="6.6" fill="#f59e0b" opacity="0.95" />
   </g>
 </svg>
