@@ -21,6 +21,7 @@ from typing import Any, BinaryIO, Dict, Iterator, List, Optional, Tuple
 
 from harness.re.address import parse_binary_sections, parse_int_address, parse_pe_sections  # noqa: F401
 from harness.re.scaffold import resolve_binary_path
+from harness.re.scanner_x86 import RIP_MODRM_BYTES, decode_rip_rel_at
 
 _STREAM_CHUNK_BYTES = 1024 * 1024  # 1 MiB streaming window
 
@@ -119,8 +120,16 @@ def _scan_code_xrefs(
     sections: List[Dict[str, Any]],
     target_va: int,
     found_map: Dict[int, Dict[str, Any]],
+    *,
+    is_64bit: bool = True,
+    xref_type_filter: str = "all",
 ) -> None:
-    """Scans x86/x86_64 code sections for CALL (0xE8) and JMP (0xE9) targets."""
+    """Scans x86/x86_64 code sections for direct CALL/JMP (0xE8/0xE9) and x64 RIP-relative targets."""
+    want_direct = xref_type_filter in ("all", "code")
+    want_rip = is_64bit and xref_type_filter in ("all", "code", "data")
+    if not (want_direct or want_rip):
+        return
+    overlap = 10 if want_rip else 4
     for sec in sections:
         if not (sec["name"] in (".text", "code") or sec.get("is_code")):
             continue
@@ -130,25 +139,48 @@ def _scan_code_xrefs(
         if raw_offset + raw_size > file_size:
             continue
         base_va = image_base + sec["rva"]
-        for chunk_rel, sec_data in _iter_section_chunks(f, raw_offset, raw_size, file_size, overlap=4):
-            for i in range(len(sec_data) - 4):
-                opcode = sec_data[i]
-                if opcode not in (0xE8, 0xE9):
-                    continue
-                disp = struct.unpack_from("<i", sec_data, i + 1)[0]
-                instr_rel = chunk_rel + i
-                if base_va + instr_rel + 5 + disp != target_va:
-                    continue
-                xref_addr = base_va + instr_rel
-                if xref_addr not in found_map:
-                    op_name = "CALL" if opcode == 0xE8 else "JMP"
-                    found_map[xref_addr] = {
-                        "from_address": xref_addr,
-                        "from_address_hex": f"0x{xref_addr:x}",
-                        "xref_type": f"code:{op_name}",
-                        "source": "code_scan",
-                        "section": sec["name"],
-                    }
+        sname = sec["name"]
+        for chunk_rel, sec_data in _iter_section_chunks(f, raw_offset, raw_size, file_size, overlap=overlap):
+            sec_len = len(sec_data)
+            if want_direct:
+                for op_byte, op_name in ((0xE8, "CALL"), (0xE9, "JMP")):
+                    pos = 0
+                    while True:
+                        pos = sec_data.find(op_byte, pos)
+                        if pos == -1 or pos + 5 > sec_len:
+                            break
+                        disp = struct.unpack_from("<i", sec_data, pos + 1)[0]
+                        instr_rel = chunk_rel + pos
+                        if base_va + instr_rel + 5 + disp == target_va:
+                            xref_addr = base_va + instr_rel
+                            if xref_addr not in found_map:
+                                found_map[xref_addr] = {
+                                    "from_address": xref_addr,
+                                    "from_address_hex": f"0x{xref_addr:x}",
+                                    "xref_type": f"code:{op_name}",
+                                    "source": "code_scan",
+                                    "section": sname,
+                                }
+                        pos += 1
+            if want_rip:
+                for mbyte in RIP_MODRM_BYTES:
+                    pos = 1
+                    while True:
+                        pos = sec_data.find(mbyte, pos)
+                        if pos == -1 or pos + 5 > sec_len:
+                            break
+                        decoded = decode_rip_rel_at(sec_data, pos, base_va, chunk_rel, target_va)
+                        if decoded is not None:
+                            instr_va, xref_type, is_code_branch = decoded
+                            if not (xref_type_filter == "data" and is_code_branch) and instr_va not in found_map:
+                                found_map[instr_va] = {
+                                    "from_address": instr_va,
+                                    "from_address_hex": f"0x{instr_va:x}",
+                                    "xref_type": xref_type,
+                                    "source": "code_scan",
+                                    "section": sname,
+                                }
+                        pos += 1
 
 
 def _scan_data_xrefs(
@@ -277,8 +309,17 @@ def find_cross_references(
     with open(bin_path, "rb") as f:
         f.seek(0, os.SEEK_END)
         file_size = f.tell()
-        if xref_type_filter in ("all", "code") and is_x86_family:
-            _scan_code_xrefs(f, file_size, image_base, sections, target_va, found_map)
+        if is_x86_family and (xref_type_filter in ("all", "code") or (xref_type_filter == "data" and is_64bit)):
+            _scan_code_xrefs(
+                f,
+                file_size,
+                image_base,
+                sections,
+                target_va,
+                found_map,
+                is_64bit=is_64bit,
+                xref_type_filter=xref_type_filter,
+            )
         if xref_type_filter in ("all", "data"):
             _scan_data_xrefs(f, file_size, image_base, sections, target_va, is_64bit, found_map)
 
