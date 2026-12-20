@@ -31,7 +31,7 @@
           <polygon points="64,63 75,63 64,79" fill="#fda4af" />
         </svg>
         <span class="wt-title">Agyis Watchtower v2</span>
-        <span class="wt-badge">RO :40624</span>
+        <span id="wt-port-badge" class="wt-badge">RO :40624</span>
         <span id="wt-version" class="wt-badge wt-badge-dim">v2.1.0</span>
       </div>
       <div class="wt-controls">
@@ -63,7 +63,13 @@
     </nav>
 
     <main class="wt-main">
-      <section id="panel-re" class="wt-panel" role="tabpanel"></section>
+      <section id="panel-re" class="wt-panel" role="tabpanel">
+        <div class="wt-search-bar">
+          <input id="re-search-input" class="wt-search-input" type="search" placeholder="Search RE overlay (VA, symbol, struct, unknown, working set)..." aria-label="Search RE overlay" />
+          <button id="re-search-clear" type="button" class="wt-btn">Clear</button>
+        </div>
+        <div id="panel-re-body" class="wt-panel-body"></div>
+      </section>
       <section id="panel-mcp" class="wt-panel hidden" role="tabpanel"></section>
       <section id="panel-fleet" class="wt-panel hidden" role="tabpanel"></section>
       <section id="panel-obligations" class="wt-panel hidden" role="tabpanel"></section>

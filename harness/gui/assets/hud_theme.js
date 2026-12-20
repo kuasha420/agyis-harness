@@ -4,26 +4,26 @@
 // Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 /**
- * hud_theme.js — Orbital Aegis Design Tokens, Prompt Palette, Shield Mark & Hairline SVG Icons.
- * Single Source of Truth (SSOT) for HUD theming across Electron overlay & :40624 playback shell.
+ * hud_theme.js — Crimson Regent Obsidian Design Tokens, Prompt Palette, Shield Mark & Hairline SVG Icons.
+ * Single Source of Truth (SSOT) for HUD theming across Electron overlay & playback shell.
  */
 
 (function(global) {
     "use strict";
 
     const TOKENS = {
-        bg: "#080E1A",
-        surface: "#10192B",
-        inset: "#0B1322",
-        elevated: "#162238",
-        border: "#1E2C47",
-        borderStrong: "#283A5E",
-        ink: "#F4F6FA",
-        muted: "#9AA8BE",
-        subtle: "#6E7F9B",
-        cobalt: "#1B4DFF",
-        optical: "#5C8AFF",
-        cyan: "#26D0CE",
+        bg: "#0B0709",
+        surface: "#170E13",
+        inset: "#120A0E",
+        elevated: "#21131A",
+        border: "#331B26",
+        borderStrong: "#4A2334",
+        ink: "#F6EEF0",
+        muted: "#B59AA4",
+        subtle: "#8C707B",
+        cobalt: "#DC143C",
+        optical: "#FB7185",
+        cyan: "#FDA4AF",
         pass: "#2AD089",
         warn: "#F5B74F",
         fail: "#FF6B6B",
@@ -32,21 +32,21 @@
     };
 
     const PROMPT_PALETTE = {
-        identity: "#5C8AFF",
-        sandbox: "#1B4DFF",
-        artifacts: "#7DA4FF",
-        conversation_transcript: "#26D0CE",
-        guidelines: "#2AD089",
-        communication_style: "#3B6CFF",
-        slash_commands: "#52DFDD",
-        messaging: "#4F63D2",
-        mcp_servers: "#1CB0AE",
-        subagents: "#6E8CFF",
-        user_rules: "#3A8FE8",
-        skills: "#1FAF72",
-        featured_plugins: "#6366F1",
-        user_information: "#818CF8",
-        subagent_reminder: "#2EB8C8",
+        identity: "#FB7185",
+        sandbox: "#DC143C",
+        artifacts: "#FDA4AF",
+        conversation_transcript: "#2AD089",
+        guidelines: "#34D399",
+        communication_style: "#E11D48",
+        slash_commands: "#F5B74F",
+        messaging: "#D97706",
+        mcp_servers: "#D4AF37",
+        subagents: "#FB7185",
+        user_rules: "#F43F5E",
+        skills: "#10B981",
+        featured_plugins: "#F5B74F",
+        user_information: "#FECDD3",
+        subagent_reminder: "#D4AF37",
     };
 
     function renderShieldMarkSvg(size = 16, idPrefix = "agyis-hud") {
@@ -54,15 +54,15 @@
         const bodyId = `${idPrefix}-body`;
         return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="${size}" height="${size}" aria-hidden="true" style="display:inline-block;vertical-align:middle;flex-shrink:0;">`
             + `<defs>`
-            + `<linearGradient id="${edgeId}" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#1B4DFF"/><stop offset="52%" stop-color="#5C8AFF"/><stop offset="100%" stop-color="#26D0CE"/></linearGradient>`
-            + `<linearGradient id="${bodyId}" x1="64" y1="12" x2="64" y2="116" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#101C33"/><stop offset="100%" stop-color="#080E1A"/></linearGradient>`
+            + `<linearGradient id="${edgeId}" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#DC143C"/><stop offset="52%" stop-color="#FB7185"/><stop offset="100%" stop-color="#FDA4AF"/></linearGradient>`
+            + `<linearGradient id="${bodyId}" x1="64" y1="12" x2="64" y2="116" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#21131A"/><stop offset="100%" stop-color="#0B0709"/></linearGradient>`
             + `</defs>`
             + `<path d="M40 12 L88 12 L112 32 L112 74 L64 116 L16 74 L16 32 Z" fill="url(#${bodyId})" stroke="url(#${edgeId})" stroke-width="4" stroke-linejoin="miter"/>`
-            + `<path d="M43 19 L85 19 L105 35.5 L105 70.5 L64 106.5 L23 70.5 L23 35.5 Z" fill="none" stroke="#233659" stroke-width="1.5"/>`
-            + `<polygon points="31,83 52,31 61,31 42,83" fill="#F4F6FA"/>`
-            + `<polygon points="97,83 76,31 67,31 86,83" fill="#F4F6FA"/>`
-            + `<polygon points="64,47 64,63 53,63" fill="#A8C5FF"/><polygon points="64,47 75,63 64,63" fill="#5C8AFF"/>`
-            + `<polygon points="53,63 64,63 64,79" fill="#1B4DFF"/><polygon points="64,63 75,63 64,79" fill="#26D0CE"/>`
+            + `<path d="M43 19 L85 19 L105 35.5 L105 70.5 L64 106.5 L23 70.5 L23 35.5 Z" fill="none" stroke="#4A2334" stroke-width="1.5"/>`
+            + `<polygon points="31,83 52,31 61,31 42,83" fill="#F6EEF0"/>`
+            + `<polygon points="97,83 76,31 67,31 86,83" fill="#F6EEF0"/>`
+            + `<polygon points="64,47 64,63 53,63" fill="#FECDD3"/><polygon points="64,47 75,63 64,63" fill="#FB7185"/>`
+            + `<polygon points="53,63 64,63 64,79" fill="#DC143C"/><polygon points="64,63 75,63 64,79" fill="#FDA4AF"/>`
             + `<path d="M54 91 L64 99.5 L74 91" fill="none" stroke="url(#${edgeId})" stroke-width="3.2" stroke-linecap="square" stroke-linejoin="miter"/>`
             + `</svg>`;
     }

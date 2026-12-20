@@ -158,7 +158,7 @@
                 const tok = sl.tokens || 0;
                 if (tok > 0) {
                     const tagKey = (sl.tag || sl.name || "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
-                    const color = sl.color || promptPalette[tagKey] || "#5C8AFF";
+                    const color = sl.color || promptPalette[tagKey] || "#FB7185";
                     segments.push({
                         id: `prompt-section-${sidx}`,
                         itemKey: `prompt-section-${sidx}`,
@@ -179,7 +179,7 @@
                 type: "system_prompt",
                 label: "System Prompt",
                 tokens: breakdown.system_prompt,
-                color: "#5C8AFF",
+                color: "#FB7185",
                 colorKey: "bg-indigo-500",
                 tooltipContent: `Base System Instructions: ${breakdown.system_prompt.toLocaleString()} tokens`,
             });
@@ -192,7 +192,7 @@
                 const tok = tl.tokens || 0;
                 if (tok > 0) {
                     const isMcp = Boolean(tl.server_name || tl.is_mcp);
-                    const color = tl.color || (isMcp ? "#1CB0AE" : "#26D0CE");
+                    const color = tl.color || (isMcp ? "#D4AF37" : "#F5B74F");
                     const itemKey = `tool-def-${tl.name}`;
                     segments.push({
                         id: `tool-def-${tidx}`,
@@ -217,7 +217,7 @@
                 type: "tool_definition",
                 label: "Tool Definitions",
                 tokens: breakdown.tool_defs,
-                color: "#26D0CE",
+                color: "#D4AF37",
                 colorKey: "bg-cyan-500",
                 tooltipContent: `Tool Schemas: ${breakdown.tool_defs.toLocaleString()} tokens`,
             });
@@ -244,7 +244,7 @@
             const arrIdx = activeCheckpoint ? (activeCheckpoint.start_index + offset) : offset;
             const displayIdx = s.step_index !== undefined ? s.step_index : arrIdx;
             const sTok = s.tokens || Math.round((s.size_bytes || 100) / 3.5);
-            let segColor = "#1B4DFF";
+            let segColor = "#DC143C";
             let segColorKey = "bg-blue-600";
             let segLabel = `Step #${displayIdx}: ${s.type || "STEP"}`;
 
@@ -257,10 +257,10 @@
                 segColorKey = "bg-green-600";
                 segLabel = `Step #${displayIdx}: Checkpoint`;
             } else if (/COMMAND|TOOL|FILE|EDIT|WRITE|REPLACE|SEARCH|SWARM|BOARD|WORKFLOW|TASK|PLAN|FOCUS|STEPS|QUESTION|MCP|RESOURCE|MARKETPLACE|PLUGIN/.test(stUpper)) {
-                segColor = "#26D0CE";
+                segColor = "#D4AF37";
                 segColorKey = "bg-teal-600";
             } else if (stUpper === "SYSTEM") {
-                segColor = "#8FB0FF";
+                segColor = "#FDA4AF";
                 segColorKey = "bg-purple-600";
             }
 
@@ -293,7 +293,7 @@
                 type: "unattributed",
                 label: "Unattributed Overhead",
                 tokens: unattrTok,
-                color: "#6E7F9B",
+                color: "#8C707B",
                 colorKey: "bg-slate-500",
                 tooltipContent: `Unattributed Tokens: ${unattrTok.toLocaleString()}`,
             });
@@ -325,7 +325,7 @@
             : 1.0;
 
         if (rawSegmentsSum === 0 && activeTokensSum > 0) {
-            segments.push({ id: "context-gap", itemKey: "context-gap", type: "unattributed", label: "Unattributed Context", tokens: activeTokensSum, color: "#6E7F9B", colorKey: "bg-slate-500", tooltipContent: `Unattributed Context (${activeTokensSum.toLocaleString()} tokens)` });
+            segments.push({ id: "context-gap", itemKey: "context-gap", type: "unattributed", label: "Unattributed Context", tokens: activeTokensSum, color: "#8C707B", colorKey: "bg-slate-500", tooltipContent: `Unattributed Context (${activeTokensSum.toLocaleString()} tokens)` });
         }
 
         const rows = [];
@@ -401,7 +401,7 @@
                 const isUnused = seg === null;
                 const isSelected = !isUnused && seg.stepIndex !== undefined && seg.stepIndex === state.selectedIndex;
                 const isHovered = !isUnused && seg.itemKey && state.hoveredItemKey === seg.itemKey;
-                const colorStyle = isUnused ? "background: #162238;" : `background: ${seg.color};`;
+                const colorStyle = isUnused ? "background: #21131A;" : `background: ${seg.color};`;
                 const borderRight = isUnused ? "" : "border-right: 1px solid rgba(0, 0, 0, 0.35);";
                 const leftPct = (cell.startFraction * 100).toFixed(4);
                 const widthPct = (cell.widthFraction * 100).toFixed(4);
@@ -426,8 +426,8 @@
 
             rowsHtml += `
                 <div class="agyis-context-row-wrap" style="display: flex; align-items: center; gap: 8px;">
-                    <span class="agyis-context-row-label" style="font-family: var(--agyis-font-mono, monospace); font-size: 10px; color: #9AA8BE; width: 34px; text-align: right; flex-shrink: 0; user-select: none;">${Math.round((rIdx * ROW_CAPACITY) / 1000)}k</span>
-                    <div class="agyis-context-row-track" style="flex: 1; height: ${trackHeight}px; position: relative; background: #0B1322; border-radius: 4px; overflow: hidden; border: 1px solid #1E2C47;">
+                    <span class="agyis-context-row-label" style="font-family: var(--agyis-font-mono, monospace); font-size: 10px; color: #B59AA4; width: 34px; text-align: right; flex-shrink: 0; user-select: none;">${Math.round((rIdx * ROW_CAPACITY) / 1000)}k</span>
+                    <div class="agyis-context-row-track" style="flex: 1; height: ${trackHeight}px; position: relative; background: #120A0E; border-radius: 4px; overflow: hidden; border: 1px solid #331B26;">
                         ${cellsHtml}
                     </div>
                 </div>
@@ -437,16 +437,16 @@
         return `
             <div class="agyis-context-bar-wrap">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <span style="font-size: 11px; font-weight: 700; color: #5C8AFF;">Context Window (${rowCount} row${rowCount > 1 ? "s" : ""})</span>
-                        <div style="display: inline-flex; align-items: center; gap: 4px; background: #0B1322; border: 1px solid #1E2C47; border-radius: 6px; padding: 2px 6px;">
-                            <button id="agyis-checkpoint-prev" class="agyis-hud-btn" style="padding: 2px 6px; font-size: 10px;" ${activeCpIdx <= 0 ? 'disabled style="opacity:0.4; cursor:default;"' : ""}>◀ Prev Checkpoint</button>
-                            <span style="font-size: 10px; font-family: var(--agyis-font-mono, monospace); color: #F4F6FA; padding: 0 4px;">Checkpoint ${activeCpIdx + 1} of ${Math.max(1, checkpoints.length)} (Steps #${activeCp.start_index}-#${activeCp.end_index})</span>
-                            <button id="agyis-checkpoint-next" class="agyis-hud-btn" style="padding: 2px 6px; font-size: 10px;" ${activeCpIdx >= checkpoints.length - 1 ? 'disabled style="opacity:0.4; cursor:default;"' : ""}>Next Checkpoint ▶</button>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0;">
+                        <span style="font-size: 11px; font-weight: 700; color: #FB7185; white-space: nowrap;">Context Window (${rowCount} row${rowCount > 1 ? "s" : ""})</span>
+                        <div class="agyis-checkpoint-ctrl">
+                            <button id="agyis-checkpoint-prev" class="agyis-hud-btn" ${activeCpIdx <= 0 ? 'disabled style="opacity:0.4; cursor:default;"' : ""} title="Previous checkpoint">◀ Prev</button>
+                            <span style="font-size: 10px; font-family: var(--agyis-font-mono, monospace); color: #F6EEF0; padding: 0 4px; white-space: nowrap;">CP ${activeCpIdx + 1}/${Math.max(1, checkpoints.length)} (#${activeCp.start_index}–#${activeCp.end_index})</span>
+                            <button id="agyis-checkpoint-next" class="agyis-hud-btn" ${activeCpIdx >= checkpoints.length - 1 ? 'disabled style="opacity:0.4; cursor:default;"' : ""} title="Next checkpoint">Next ▶</button>
                         </div>
                     </div>
-                    <div style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #9AA8BE; display: flex; align-items: center; gap: 6px;">
-                        <span>Active Context: <b style="color: #26D0CE;">${n.toLocaleString()}</b> / ${p.toLocaleString()} max (${clampedFillPct}%${rawFillPct > 100.05 ? " over" : ""})</span>${estBadge}${cacheHitBadge}${burnBadge}
+                    <div style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #B59AA4; display: flex; align-items: center; gap: 6px; white-space: nowrap;">
+                        <span>Active Context: <b style="color: #FDA4AF;">${n.toLocaleString()}</b> / ${p.toLocaleString()} max (${clampedFillPct}%${rawFillPct > 100.05 ? " over" : ""})</span>${estBadge}${cacheHitBadge}${burnBadge}
                     </div>
                 </div>
                 <div class="agyis-context-track" style="display: flex; flex-direction: column; gap: 3px; background: transparent; border: none;">
@@ -455,14 +455,14 @@
                 <div id="agyis-hover-tooltip" class="agyis-context-tooltip" style="display: none;"></div>
                 <div class="agyis-context-legend">
                     <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #5C8AFF;"></span> System Prompt</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #26D0CE;"></span> Tool Defs</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #FB7185;"></span> System Prompt</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #D4AF37;"></span> Tool Defs</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #2AD089;"></span> Checkpoint</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #1B4DFF;"></span> User</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #DC143C;"></span> User</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #F5B74F;"></span> Model</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #26D0CE;"></span> Tool</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #8FB0FF;"></span> System</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #1E2C47;"></span> Unused</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #D4AF37;"></span> Tool</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #FDA4AF;"></span> System</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #331B26;"></span> Unused</span>
                     </div>
                 </div>
             </div>
@@ -518,7 +518,7 @@
 
                 if (tooltipEl) {
                     tooltipEl.style.display = "block";
-                    tooltipEl.innerHTML = `<b style="color: #5C8AFF;">${escapeHtml(sName)}</b><br>Tokens: ${sTok.toLocaleString()} (${escapeHtml(sPct)}%)${sTip ? `<br><span style="color: #9AA8BE; font-style: italic;">${escapeHtml(sTip)}</span>` : ""}`;
+                    tooltipEl.innerHTML = `<b style="color: #FB7185;">${escapeHtml(sName)}</b><br>Tokens: ${sTok.toLocaleString()} (${escapeHtml(sPct)}%)${sTip ? `<br><span style="color: #B59AA4; font-style: italic;">${escapeHtml(sTip)}</span>` : ""}`;
                 }
             });
 

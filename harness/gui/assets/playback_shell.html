@@ -6,21 +6,35 @@
   <title>Agyis Trajectory Playback</title>
   <link rel="stylesheet" href="/assets/hud_styles.css">
   <style>
-    html, body { margin: 0; padding: 0; height: 100%; background: #0B0709; color: #F6EEF0; overflow: hidden; font-family: "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    :root { color-scheme: dark; accent-color: #DC143C; }
+    * { scrollbar-color: #4A2334 #0B0709; scrollbar-width: thin; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0B0709; }
+    ::-webkit-scrollbar-thumb { background: #4A2334; border-radius: 999px; border: 2px solid #0B0709; }
+    ::-webkit-scrollbar-thumb:hover { background: #DC143C; }
+    input[type="checkbox"] { accent-color: #DC143C; color-scheme: dark; cursor: pointer; }
+    html, body { margin: 0; padding: 0; height: 100%; background: #0B0709; color: #F6EEF0; overflow: hidden; font-family: "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color-scheme: dark; }
     body.agyis-playback-mode { display: flex; flex-direction: column; height: 100vh; }
-    .agyis-playback-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; background: #130C10; border-bottom: 1px solid #331B26; flex-shrink: 0; flex-wrap: wrap; }
-    .agyis-playback-brand { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; letter-spacing: -0.01em; color: #F6EEF0; }
-    .agyis-playback-tag { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 9999px; background: rgba(220, 20, 60, 0.16); color: #FB7185; border: 1px solid rgba(251, 113, 133, 0.35); }
-    .agyis-playback-nav-link { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 6px; color: #FDA4AF; background: rgba(220, 20, 60, 0.14); border: 1px solid rgba(251, 113, 133, 0.38); text-decoration: none; }
-    .agyis-playback-nav-link:hover { background: rgba(220, 20, 60, 0.28); border-color: #FB7185; color: #FFF7F8; }
-    .agyis-playback-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .agyis-playback-select { background: #0E080B; border: 1px solid #331B26; color: #F6EEF0; border-radius: 6px; padding: 4px 8px; font-size: 11px; max-width: 320px; }
-    .agyis-playback-btn { background: #1C1218; border: 1px solid #331B26; color: #F6EEF0; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer; }
-    .agyis-playback-btn:hover { background: #281822; border-color: #FB7185; }
+    .agyis-playback-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px; background: #120A0E; border-bottom: 1px solid #331B26; flex-shrink: 0; flex-wrap: nowrap; min-height: 38px; }
+    .agyis-playback-brand { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; letter-spacing: -0.01em; color: #F6EEF0; white-space: nowrap; min-width: 0; }
+    .agyis-playback-tag { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 9999px; background: rgba(220, 20, 60, 0.16); color: #FB7185; border: 1px solid rgba(251, 113, 133, 0.35); white-space: nowrap; }
+    .agyis-mode-switch { display: inline-flex; align-items: center; background: #0B0709; border: 1px solid #331B26; border-radius: 7px; padding: 2px; gap: 2px; }
+    .agyis-playback-nav-link { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 5px; color: #B59AA4; background: transparent; border: 1px solid transparent; text-decoration: none; white-space: nowrap; }
+    .agyis-playback-nav-link:hover { color: #F6EEF0; background: #21131A; border-color: #4A2334; }
+    .agyis-playback-nav-link.active { color: #FFF7F8; background: rgba(220, 20, 60, 0.24); border-color: rgba(251, 113, 133, 0.45); }
+    .agyis-playback-controls { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; white-space: nowrap; }
     .agyis-playback-live { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #B59AA4; cursor: pointer; user-select: none; }
     .agyis-playback-status { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11px; color: #FDA4AF; }
     .agyis-playback-status.is-error { color: #FF6B6B; }
-    #agyis-playback-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    #agyis-playback-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+    .agyis-reopen-overlay { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; background: #0B0709; }
+    .agyis-reopen-card { max-width: 420px; width: 100%; background: #170E13; border: 1px solid #4A2334; border-radius: 12px; padding: 24px 22px; text-align: center; box-shadow: 0 20px 44px rgba(6, 3, 5, 0.85); }
+    .agyis-reopen-title { font-size: 15px; font-weight: 700; color: #F6EEF0; margin: 10px 0 6px 0; }
+    .agyis-reopen-desc { font-size: 12px; color: #B59AA4; margin: 0 0 16px 0; line-height: 1.5; }
+    .agyis-reopen-btn { background: #DC143C; color: #FFF7F8; border: 1px solid #FB7185; border-radius: 7px; padding: 8px 16px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .agyis-reopen-btn:hover { background: #E11D48; }
+    .agyis-reopen-card .agyis-playback-nav-link { display: inline-block; margin-left: 8px; padding: 7px 12px; border-color: #331B26; background: #21131A; color: #FDA4AF; }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body class="agyis-playback-mode">
@@ -32,7 +46,7 @@
             <stop offset="0%" stop-color="#DC143C"/><stop offset="52%" stop-color="#FB7185"/><stop offset="100%" stop-color="#FDA4AF"/>
           </linearGradient>
           <linearGradient id="agyis-shell-body" x1="64" y1="12" x2="64" y2="116" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#1C1218"/><stop offset="100%" stop-color="#0B0709"/>
+            <stop offset="0%" stop-color="#21131A"/><stop offset="100%" stop-color="#0B0709"/>
           </linearGradient>
         </defs>
         <path d="M40 12 L88 12 L112 32 L112 74 L64 116 L16 74 L16 32 Z" fill="url(#agyis-shell-body)" stroke="url(#agyis-shell-edge)" stroke-width="4" stroke-linejoin="miter"/>
@@ -42,19 +56,31 @@
         <polygon points="53,63 64,63 64,79" fill="#DC143C"/><polygon points="64,63 75,63 64,79" fill="#FDA4AF"/>
         <path d="M54 91 L64 99.5 L74 91" fill="none" stroke="url(#agyis-shell-edge)" stroke-width="3.2" stroke-linecap="square" stroke-linejoin="miter"/>
       </svg>
-      <span>Agyis Trajectory Playback</span>
-      <span class="agyis-playback-tag">HTTP :40624</span>
-      <a href="/watchtower" class="agyis-playback-nav-link">Watchtower v2</a>
+      <span>Agyis</span>
+      <span id="agyis-playback-port" class="agyis-playback-tag">HTTP :40624</span>
+      <nav class="agyis-mode-switch" aria-label="Observatory Mode">
+        <a href="/" class="agyis-playback-nav-link active" aria-current="page">Trajectory Playback</a>
+        <a href="/watchtower" class="agyis-playback-nav-link">Watchtower v2</a>
+      </nav>
     </div>
     <div class="agyis-playback-controls">
-      <select id="agyis-playback-convo" class="agyis-playback-select" aria-label="Select conversation"></select>
-      <button id="agyis-playback-reload" type="button" class="agyis-playback-btn">Refresh</button>
       <label class="agyis-playback-live"><input id="agyis-playback-live" type="checkbox"> Live reload</label>
       <span id="agyis-playback-status" class="agyis-playback-status">Initializing...</span>
     </div>
   </header>
   <main id="agyis-playback-stage">
     <div id="agyis-trajectory-hud"></div>
+    <div id="agyis-reopen-card" class="agyis-reopen-overlay hidden">
+      <div class="agyis-reopen-card">
+        <div class="agyis-playback-tag">Debug View Closed</div>
+        <h2 class="agyis-reopen-title">Trajectory Debug View</h2>
+        <p class="agyis-reopen-desc">The playback inspector is hidden. Reopen it to continue inspecting steps, context allocation, and timeline traces.</p>
+        <div>
+          <button id="agyis-reopen-btn" type="button" class="agyis-reopen-btn">Reopen Trajectory Debug View</button>
+          <a href="/watchtower" class="agyis-playback-nav-link">Watchtower v2</a>
+        </div>
+      </div>
+    </div>
   </main>
   <script src="/assets/hud_theme.js"></script>
   <script src="/assets/hud_utils.js"></script>

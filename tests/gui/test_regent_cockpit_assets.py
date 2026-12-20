@@ -212,6 +212,213 @@ global.document = {
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("COCKPIT_RUNTIME_OK", proc.stdout)
 
+    def test_wave8b_schema_fixes_obsidian_crimson_and_cdp_parity(self) -> None:
+        wt_shell = _read_asset("watchtower_shell.html")
+        wt_css = _read_asset("watchtower_v2.css")
+        wt_js = _read_asset("watchtower_v2.js")
+        mcp_html = _read_asset("mcp_app_hud.html")
+        pb_shell = _read_asset("playback_shell.html")
+        pb_boot = _read_asset("playback_boot.js")
+        hud_css = _read_asset("hud_styles.css")
+        hud_utils = _read_asset("hud_utils.js")
+        hud_header = _read_asset("hud_header.js")
+        hud_tl = _read_asset("hud_timeline.js")
+
+        # Dynamic port badges & dark native controls
+        self.assertIn("wt-port-badge", wt_shell)
+        self.assertIn("window.location.port", wt_js)
+        self.assertIn("agyis-playback-port", pb_shell)
+        self.assertIn("global.location.port", pb_boot)
+        for css_text in (wt_css, hud_css, pb_shell, mcp_html):
+            self.assertIn("color-scheme: dark", css_text)
+            self.assertIn("accent-color:", css_text)
+            self.assertIn("scrollbar-color:", css_text)
+
+        # Watchtower v2 schema fixes + live RE search + AbortController
+        self.assertIn("re-search-input", wt_shell)
+        for token in (
+            "n.depends_on",
+            "dag.barriers",
+            "/?id=",
+            "obligation_id",
+            "verifier_status",
+            "data.structs",
+            "data.working_set",
+            "w.cache_path",
+            "renderPricingRefTable",
+            "AbortController",
+            "&q=",
+        ):
+            self.assertIn(token, wt_js)
+
+        # MCP App Cockpit schema & UX fixes
+        for token in (
+            "bd.tool || 0",
+            "bd.tool_defs || 0",
+            "t.cache_tokens",
+            "carbon_3x_surcharge",
+            "child_subagent_infos",
+            "btn-parent",
+            "btn-copy-step-json",
+            "sc.prefs.filter_mode",
+            "sc.prefs.selected_cid",
+            "sc.structs",
+            "sc.working_set",
+            "w.cache_path",
+            "dag.barriers",
+            "n.depends_on",
+            "item.obligation_id",
+            "item.location",
+            "item.verifier_status",
+        ):
+            self.assertIn(token, mcp_html)
+        self.assertNotIn("JSON.stringify(sc.pricing_ref", mcp_html)
+
+        # Playback shell deduplicated header, reopen card, wheel zoom & idle TTL port
+        self.assertNotIn('id="agyis-playback-convo"', pb_shell)
+        self.assertNotIn('id="agyis-playback-reload"', pb_shell)
+        self.assertIn("agyis-reopen-card", pb_shell)
+        self.assertIn("Reopen Trajectory Debug View", pb_shell)
+        self.assertIn("__agyis_on_hud_close", pb_boot)
+        self.assertIn("__agyis_on_hud_close", hud_header)
+        self.assertIn("agyis-col-exec", hud_css)
+        self.assertIn("agyis-col-inv", hud_css)
+        self.assertIn('addEventListener("wheel"', hud_tl)
+        self.assertIn("__agyis_hud_compute_idle_ttl", hud_utils)
+
+        # Zero stale navy/slate-blue hex leftovers across Playback assets
+        stale_navy_re = re.compile(
+            r"#(?:080E1A|10192B|0B1322|162238|1E2C47|283A5E|F4F6FA|9AA8BE|6E7F9B|1B4DFF|5C8AFF|26D0CE|8FB0FF|7DA4FF|101C33|233659|A8C5FF)\b"
+            r"|rgba\(\s*(?:4,\s*8,\s*18|27,\s*77,\s*255|92,\s*138,\s*255)\b",
+            re.IGNORECASE,
+        )
+        for name in (
+            "hud_styles.css",
+            "hud_theme.js",
+            "hud_header.js",
+            "hud_context_bar.js",
+            "hud_timeline.js",
+            "hud_inspector.js",
+            "hud_deck.js",
+            "hud_utils.js",
+            "playback_boot.js",
+            "playback_shell.html",
+        ):
+            text = _read_asset(name)
+            self.assertIsNone(_BANNED_HEX_RE.search(text), f"Banned hex in {name}")
+            self.assertIsNone(stale_navy_re.search(text), f"Stale navy hex in {name}")
+
+        # Bundle size budget (<950 KiB across assets)
+        total_bytes = sum(
+            len(_read_asset(name).encode("utf-8"))
+            for name in (
+                "watchtower_shell.html", "watchtower_v2.css", "watchtower_v2.js",
+                "mcp_app_hud.html", "mcp_app_card.html", "playback_shell.html",
+                "playback_boot.js", "hud_styles.css", "hud_theme.js",
+                "hud_header.js", "hud_context_bar.js", "hud_timeline.js",
+                "hud_inspector.js", "hud_deck.js", "hud_utils.js",
+                "hud_stream.js", "hud_rpc.js", "hud.js",
+            )
+        )
+        self.assertLess(total_bytes, 950 * 1024, f"GUI asset bundle exceeded 950 KiB: {total_bytes} B")
+
+    def test_mcp_app_hud_runtime_gauges_quota_subagents_and_prefs(self) -> None:
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin)
+        assert node_bin is not None
+        html = _read_asset("mcp_app_hud.html")
+        match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
+        assert match is not None
+
+        harness_js = r"""
+const posted = [];
+const listeners = {};
+const elements = {};
+function makeEl(id) {
+  return {
+    id, textContent: "", innerHTML: "", value: "", title: "", className: "", dataset: {},
+    style: { width: "", setProperty() {} },
+    classList: {
+      _s: new Set(["hidden"]),
+      add(c) { this._s.add(c); },
+      remove(c) { this._s.delete(c); },
+      toggle(c, f) { if (f === undefined) { this._s.has(c) ? this._s.delete(c) : this._s.add(c); } else if (f) { this._s.add(c); } else { this._s.delete(c); } },
+      contains(c) { return this._s.has(c); }
+    },
+    children: [],
+    appendChild(ch) { this.children.push(ch); },
+    addEventListener(ev, fn) { (listeners["el:" + id + ":" + ev] ||= []).push(fn); },
+    setAttribute() {}, getAttribute() { return "errors"; }
+  };
+}
+Date.now = () => 1000000;
+global.window = {
+  parent: { postMessage(msg) { posted.push(msg); } },
+  addEventListener(ev, fn) { (listeners["win:" + ev] ||= []).push(fn); }
+};
+global.window.parent.window = global.window.parent;
+global.document = {
+  documentElement: makeEl("root"),
+  getElementById(id) { return (elements[id] ||= makeEl(id)); },
+  createElement(tag) { return makeEl("dyn:" + tag + ":" + String(global.__seq = (global.__seq || 0) + 1)); },
+  querySelectorAll() { return []; }
+};
+""" + match.group(1) + r"""
+(async () => {
+  const onMsg = listeners["win:message"][0];
+  const initMsg = posted.find((m) => m.method === "ui/initialize");
+  onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: { hostCapabilities: { message: true, updateModelContext: true } } } });
+  await Promise.resolve();
+
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
+    structuredContent: {
+      prefs: { filter_mode: "errors", selected_cid: "pref-cid-1" },
+      trajectory: {
+        parent_id: "parent-001",
+        total_steps: 2,
+        total_tokens: 50000,
+        max_context_tokens: 100000,
+        utilization_pct: 50.0,
+        cache_tokens: 20000,
+        token_breakdown: { tool: 12000, tool_defs: 8000 },
+        quota_estimate: { family: "gemini-4-carbon", pool: "gemini-5h", input_per_m: 1.25, output_per_m: 5.0, carbon_3x_surcharge: true },
+        subagents: ["sub-aaa"],
+        child_subagent_infos: [{ id: "sub-aaa", name: "Verifier Agent", summary: "Runs checks" }],
+        steps: [
+          { step_index: 0, type: "ASSISTANT", text: "ok" },
+          { step_index: 1, type: "TOOL", status: "error", text: "boom" }
+        ]
+      }
+    }
+  } } });
+
+  if (elements["gauge-fill-tools"].style.width !== "20.0%") {
+    throw new Error("Expected tools gauge 20.0%, got " + elements["gauge-fill-tools"].style.width);
+  }
+  if (elements["gauge-fill-cache"].style.width !== "20.0%") {
+    throw new Error("Expected cache gauge 20.0%, got " + elements["gauge-fill-cache"].style.width);
+  }
+  if (!elements["quota-pill"].textContent.includes("gemini-4-carbon") || !elements["quota-pill"].textContent.includes("3x")) {
+    throw new Error("Bad quota-pill: " + elements["quota-pill"].textContent);
+  }
+  if (elements["btn-parent"].classList.contains("hidden")) {
+    throw new Error("btn-parent should be visible when parent_id is set");
+  }
+  const subBtn = elements["subagent-pills"].children[0];
+  if (!subBtn || subBtn.textContent !== "Verifier Agent") {
+    throw new Error("Expected child subagent button 'Verifier Agent', got " + (subBtn && subBtn.textContent));
+  }
+  if (!elements["step-summary"].textContent.startsWith("1 shown / 2 total")) {
+    throw new Error("Expected restored filter_mode='errors' to show 1/2, got " + elements["step-summary"].textContent);
+  }
+  console.log("WAVE8B_RUNTIME_OK");
+  process.exit(0);
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        self.assertIn("WAVE8B_RUNTIME_OK", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

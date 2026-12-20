@@ -82,7 +82,7 @@
         if (!hudEl || !state) return;
         const cur = state.currentData;
         if (!cur) {
-            hudEl.innerHTML = `<div class="agyis-hud-box" style="align-items:center;justify-content:center;color:#9AA8BE;font-size:13px;">Select or record a conversation to inspect its trajectory.</div>`;
+            hudEl.innerHTML = `<div class="agyis-hud-box" style="align-items:center;justify-content:center;color:#B59AA4;font-size:13px;">Select or record a conversation to inspect its trajectory.</div>`;
             return;
         }
         const curSteps = cur.steps || [];
@@ -172,6 +172,21 @@
     }
 
     async function bootPlaybackShell() {
+        const portBadge = document.getElementById("agyis-playback-port");
+        if (portBadge && global.location) {
+            portBadge.textContent = `HTTP :${global.location.port || "40624"}`;
+        }
+        const reopenCard = document.getElementById("agyis-reopen-card");
+        const setHudVisible = (visible) => {
+            const hudEl = document.getElementById(HUD_ID);
+            if (hudEl) hudEl.style.display = visible ? "" : "none";
+            if (reopenCard) reopenCard.classList.toggle("hidden", visible);
+        };
+        global.__agyis_on_hud_close = () => setHudVisible(false);
+        document.getElementById("agyis-reopen-btn")?.addEventListener("click", () => {
+            setHudVisible(true);
+            renderPlaybackHud();
+        });
         global.__agyis_hud_state = {
             rootData: null, currentData: null, sessionModel: "", convoId: "",
             selectedIndex: 0, activeCheckpointIndex: -1, tablePage: 0, timelinePage: 0, pageSize: 50,
@@ -194,14 +209,6 @@
         const res = await fetch("/api/conversations?limit=50").catch(() => null);
         const json = (res && res.ok) ? await res.json().catch(() => null) : null;
         conversationList = (json && Array.isArray(json.conversations)) ? json.conversations : [];
-        const shellSelect = document.getElementById("agyis-playback-convo");
-        if (shellSelect) {
-            shellSelect.innerHTML = conversationList.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.summary || c.id)}</option>`).join("");
-            shellSelect.addEventListener("change", (ev) => { if (ev.target.value) loadPlaybackConversation(ev.target.value); });
-        }
-        document.getElementById("agyis-playback-reload")?.addEventListener("click", () => {
-            if (global.__agyis_hud_state.convoId) loadPlaybackConversation(global.__agyis_hud_state.convoId, true);
-        });
         document.getElementById("agyis-playback-live")?.addEventListener("change", (ev) => {
             if (liveIntervalId) { clearInterval(liveIntervalId); liveIntervalId = null; }
             if (ev.target.checked) {

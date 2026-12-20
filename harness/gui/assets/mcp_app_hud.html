@@ -20,9 +20,20 @@
     --accent-danger: #ff6b6b;
     --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color-scheme: dark;
+    accent-color: #dc143c;
   }
 
-  * { box-sizing: border-box; }
+  * {
+    box-sizing: border-box;
+    scrollbar-color: #4a2334 #0b0709;
+    scrollbar-width: thin;
+  }
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: #0b0709; }
+  ::-webkit-scrollbar-thumb { background: #4a2334; border-radius: 999px; border: 2px solid #0b0709; }
+  ::-webkit-scrollbar-thumb:hover { background: #dc143c; }
+  input[type="checkbox"] { accent-color: #dc143c; color-scheme: dark; cursor: pointer; }
 
   html, body {
     margin: 0;
@@ -291,6 +302,54 @@
     text-overflow: ellipsis;
   }
 
+  .inspector-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .sub-note {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--color-text-secondary);
+    margin-bottom: 6px;
+  }
+  .barrier-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .barrier-card {
+    background: var(--color-background-secondary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 6px;
+    padding: 6px 8px;
+  }
+  .barrier-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+  .barrier-meta {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--color-text-secondary);
+  }
+  .obs-row-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 0;
+    border-bottom: 1px solid var(--color-border-primary);
+  }
   .inspector-pre {
     background: var(--color-background-secondary);
     border: 1px solid var(--color-border-primary);
@@ -407,6 +466,7 @@
     </div>
 
     <div id="pills-bar" class="hud-pills">
+      <button id="btn-parent" class="pill pill-btn rose hidden" type="button">← Parent</button>
       <span id="tier-pill" class="pill safe">SAFE</span>
       <span id="cp-pill" class="pill">CP: 0</span>
       <span id="idle-ttl-pill" class="pill">idle_ttl: 0</span>
@@ -429,7 +489,10 @@
         <button id="btn-load-more" class="hud-btn hidden" type="button">Load more</button>
       </div>
       <div id="inspector-pane" class="inspector-pane">
-        <div class="metric-label">Step Inspector</div>
+        <div class="inspector-head">
+          <div class="metric-label">Step Inspector</div>
+          <button id="btn-copy-step-json" class="hud-btn btn-sm" type="button">Copy JSON</button>
+        </div>
         <pre id="inspector-detail" class="inspector-pre">Select a step to inspect details.</pre>
       </div>
     </main>
@@ -491,7 +554,8 @@
     selectedIndex: -1,
     hostCapabilities: {},
     transcriptPath: "",
-    reArtifact: null
+    reArtifact: null,
+    reQuery: ""
   };
 
   var el = {
@@ -499,6 +563,8 @@
     convoSelect: document.getElementById("convo-select"),
     btnRefresh: document.getElementById("btn-refresh"),
     btnOpenTranscript: document.getElementById("btn-open-transcript"),
+    btnParent: document.getElementById("btn-parent"),
+    btnCopyStepJson: document.getElementById("btn-copy-step-json"),
     metricUtil: document.getElementById("metric-util"),
     gaugeFill: document.getElementById("gauge-fill"),
     gaugeFillTools: document.getElementById("gauge-fill-tools"),
@@ -726,14 +792,22 @@
 
     var bd = t.token_breakdown || {};
     var maxTokNum = Number(t.max_context_tokens || 1) || 1;
-    var toolPct = Math.max(0, Math.min(100, (Number(bd.tool_tokens || bd.output_tokens || 0) / maxTokNum) * 100));
-    var cachePct = Math.max(0, Math.min(100, (Number(bd.cache_read_tokens || bd.cached_tokens || 0) / maxTokNum) * 100));
+    var toolTok = Number(bd.tool || 0) + Number(bd.tool_defs || 0);
+    if (!toolTok) toolTok = Number(bd.tool_tokens || bd.output_tokens || 0);
+    var cacheTok = Number(t.cache_tokens || bd.cache_read_tokens || bd.cached_tokens || 0);
+    var toolPct = Math.max(0, Math.min(100, (toolTok / maxTokNum) * 100));
+    var cachePct = Math.max(0, Math.min(100, (cacheTok / maxTokNum) * 100));
     el.gaugeFillTools.style.width = toolPct.toFixed(1) + "%";
     el.gaugeFillCache.style.width = cachePct.toFixed(1) + "%";
 
     el.metricTokens.textContent = Number(t.total_tokens || 0).toLocaleString() + " / " + Number(t.max_context_tokens || 0).toLocaleString();
     el.metricVelocity.textContent = Number(t.burn_rate_tokens_per_min || 0).toFixed(0) + " tok/min";
     el.metricModel.textContent = (t.model || "unknown") + " (" + state.totalSteps + ")";
+
+    if (el.btnParent) {
+      el.btnParent.classList.toggle("hidden", !t.parent_id);
+      if (t.parent_id) el.btnParent.title = "Return to parent " + String(t.parent_id).slice(0, 12);
+    }
 
     var tier = String(t.velocity_tier || "SAFE").toUpperCase();
     el.tierPill.textContent = tier;
@@ -745,20 +819,44 @@
     el.idleTtlPill.className = "pill " + (misses > 0 ? "warn" : "");
 
     var qe = t.quota_estimate || {};
-    if (qe.est_usd !== undefined || qe.tier) {
-      var surcharge = qe.carbon_surcharge ? " 3x" : "";
+    var isCarbon3x = Boolean(qe.carbon_3x_surcharge || qe.carbon_surcharge);
+    var surcharge = isCarbon3x ? " 3x" : "";
+    if (qe.est_usd !== undefined) {
       el.quotaPill.textContent = (qe.tier || qe.family || "Quota") + ": $" + Number(qe.est_usd || 0).toFixed(3) + surcharge;
+    } else if (qe.family || qe.pool || qe.input_per_m !== undefined || qe.output_per_m !== undefined) {
+      var labelParts = [];
+      if (qe.family) labelParts.push(qe.family);
+      if (qe.pool) labelParts.push(qe.pool);
+      var rateText = "";
+      if (qe.input_per_m !== undefined || qe.output_per_m !== undefined) {
+        rateText = " $" + Number(qe.input_per_m || 0).toFixed(2) + "/$" + Number(qe.output_per_m || 0).toFixed(2) + " per 1M";
+      }
+      el.quotaPill.textContent = (labelParts.join(" · ") || "Quota") + rateText + surcharge;
     } else {
       el.quotaPill.textContent = "Quota: -";
     }
+    el.quotaPill.className = "pill " + (isCarbon3x ? "warn" : "rose");
 
     clearNode(el.subagentPills);
     var subs = Array.isArray(t.subagents) ? t.subagents : [];
-    var infos = t.subagent_infos || {};
+    var rawInfos = t.child_subagent_infos || t.subagent_infos;
+    var infoById = {};
+    if (Array.isArray(rawInfos)) {
+      rawInfos.forEach(function (info) {
+        if (info && info.id) infoById[String(info.id)] = info;
+      });
+    } else if (rawInfos && typeof rawInfos === "object") {
+      infoById = rawInfos;
+    }
     subs.forEach(function (sid) {
-      var btn = makeEl("button", "pill pill-btn", ((infos[sid] && infos[sid].role) || "sub") + ":" + String(sid).slice(0, 6));
+      var sidStr = String(sid);
+      var info = infoById[sidStr] || {};
+      var label = info.name || info.role || ("sub:" + sidStr.slice(0, 6));
+      if (label.length > 26) label = label.slice(0, 24) + "…";
+      var btn = makeEl("button", "pill pill-btn", label);
       btn.type = "button";
-      btn.addEventListener("click", function () { loadTrajectory(sid, state.activeCid, 0, false); });
+      btn.title = info.summary ? (info.summary + " (" + sidStr.slice(0, 8) + ")") : sidStr;
+      btn.addEventListener("click", function () { loadTrajectory(sidStr, state.activeCid, 0, false); });
       el.subagentPills.appendChild(btn);
     });
   }
@@ -838,6 +936,30 @@
       }).catch(function (err) { setStatus("Save note failed: " + err.message); });
     });
     formCard.appendChild(form);
+
+    var searchForm = makeEl("form", "inline-form");
+    var qIn = makeEl("input", "hud-input");
+    qIn.type = "search";
+    qIn.placeholder = "Filter RE overlay (VA, symbol, struct, unknown)...";
+    qIn.value = state.reQuery || "";
+    var qBtn = makeEl("button", "hud-btn btn-sm", "Filter");
+    qBtn.type = "submit";
+    var qClr = makeEl("button", "hud-btn btn-sm", "Clear");
+    qClr.type = "button";
+    searchForm.appendChild(qIn);
+    searchForm.appendChild(qBtn);
+    searchForm.appendChild(qClr);
+    searchForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      state.reQuery = (qIn.value || "").trim();
+      loadReOverlay();
+    });
+    qClr.addEventListener("click", function () {
+      state.reQuery = "";
+      qIn.value = "";
+      loadReOverlay();
+    });
+    formCard.appendChild(searchForm);
     el.reContent.appendChild(formCard);
 
     if (!sc || !sc.available) {
@@ -847,11 +969,16 @@
       return;
     }
 
+    var annotations = Array.isArray(sc.annotations) ? sc.annotations : [];
+    var structs = Array.isArray(sc.structs) ? sc.structs : [];
+    var unknowns = Array.isArray(sc.unknowns) ? sc.unknowns : [];
+    var workingSet = Array.isArray(sc.working_set) ? sc.working_set : [];
+
     var annCard = makeEl("div", "obs-card");
-    annCard.appendChild(makeEl("h3", "", "Named Annotations (" + (sc.annotations || []).length + ")"));
+    annCard.appendChild(makeEl("h3", "", "Named Annotations (" + annotations.length + ")"));
     var tbl = makeEl("table", "obs-table");
     var tbody = makeEl("tbody");
-    (sc.annotations || []).forEach(function (a) {
+    annotations.forEach(function (a) {
       var tr = makeEl("tr");
       tr.appendChild(makeEl("td", "mono", a.va || "-"));
       tr.appendChild(makeEl("td", "", a.symbol_name || "-"));
@@ -867,24 +994,41 @@
         );
       });
       act.appendChild(btnAttach);
-      if (a.cache_path) {
+      var annPath = a.cache_path || a.evidence_ref || "";
+      if (annPath && annPath.indexOf("/") !== -1) {
         var btnFile = makeEl("button", "hud-btn btn-sm", "Open");
         btnFile.type = "button";
-        btnFile.addEventListener("click", function () { openWorkspaceFile(a.cache_path); });
+        btnFile.addEventListener("click", function () { openWorkspaceFile(annPath); });
         act.appendChild(btnFile);
       }
       tr.appendChild(act);
       tbody.appendChild(tr);
     });
     tbl.appendChild(tbody);
-    annCard.appendChild((sc.annotations || []).length ? tbl : makeEl("div", "empty-note", "No annotations yet."));
+    annCard.appendChild(annotations.length ? tbl : makeEl("div", "empty-note", "No annotations yet."));
     el.reContent.appendChild(annCard);
 
+    var stCard = makeEl("div", "obs-card");
+    stCard.appendChild(makeEl("h3", "", "Structs (" + structs.length + ")"));
+    var sTbl = makeEl("table", "obs-table");
+    var sBody = makeEl("tbody");
+    structs.forEach(function (s) {
+      var tr = makeEl("tr");
+      tr.appendChild(makeEl("td", "mono", s.name || "-"));
+      tr.appendChild(makeEl("td", "mono", Number(s.size_bytes || 0) + " B"));
+      tr.appendChild(makeEl("td", "mono", Number(s.field_count || 0) + " fields"));
+      tr.appendChild(makeEl("td", "", s.notes || ""));
+      sBody.appendChild(tr);
+    });
+    sTbl.appendChild(sBody);
+    stCard.appendChild(structs.length ? sTbl : makeEl("div", "empty-note", "No structs recorded."));
+    el.reContent.appendChild(stCard);
+
     var unkCard = makeEl("div", "obs-card");
-    unkCard.appendChild(makeEl("h3", "", "Unknowns (" + (sc.unknowns || []).length + ")"));
+    unkCard.appendChild(makeEl("h3", "", "Unknowns (" + unknowns.length + ")"));
     var uTbl = makeEl("table", "obs-table");
     var uBody = makeEl("tbody");
-    (sc.unknowns || []).forEach(function (u) {
+    unknowns.forEach(function (u) {
       var tr = makeEl("tr");
       tr.appendChild(makeEl("td", "mono", u.id || "-"));
       tr.appendChild(makeEl("td", "mono", u.va || "-"));
@@ -899,8 +1043,31 @@
       uBody.appendChild(tr);
     });
     uTbl.appendChild(uBody);
-    unkCard.appendChild((sc.unknowns || []).length ? uTbl : makeEl("div", "empty-note", "No open unknowns."));
+    unkCard.appendChild(unknowns.length ? uTbl : makeEl("div", "empty-note", "No open unknowns."));
     el.reContent.appendChild(unkCard);
+
+    var wsCard = makeEl("div", "obs-card");
+    wsCard.appendChild(makeEl("h3", "", "Working Set (" + workingSet.length + ")"));
+    var wTbl = makeEl("table", "obs-table");
+    var wBody = makeEl("tbody");
+    workingSet.forEach(function (w) {
+      var tr = makeEl("tr");
+      tr.appendChild(makeEl("td", "mono", w.va || "-"));
+      tr.appendChild(makeEl("td", "mono", w.tool || "-"));
+      tr.appendChild(makeEl("td", "", w.summary || w.cache_path || "-"));
+      var act = makeEl("td");
+      if (w.cache_path) {
+        var btnWs = makeEl("button", "hud-btn btn-sm", "Open");
+        btnWs.type = "button";
+        btnWs.addEventListener("click", function () { openWorkspaceFile(w.cache_path); });
+        act.appendChild(btnWs);
+      }
+      tr.appendChild(act);
+      wBody.appendChild(tr);
+    });
+    wTbl.appendChild(wBody);
+    wsCard.appendChild(workingSet.length ? wTbl : makeEl("div", "empty-note", "No working set entries."));
+    el.reContent.appendChild(wsCard);
     updateCapabilityControls();
   }
 
@@ -910,30 +1077,65 @@
     card.appendChild(makeEl("h3", "", "MCP Output Pruning & Quota"));
     if (!sc || !sc.available) {
       card.appendChild(makeEl("div", "empty-note", "No MCP pruning telemetry yet."));
-      el.mcpContent.appendChild(card);
-      return;
+    } else {
+      card.appendChild(makeEl("div", "sub-note",
+        "Saved " + Number(sc.saved_bytes || 0).toLocaleString() + " B (" + Number(sc.saved_pct || 0).toFixed(1) + "%) · "
+        + Number(sc.est_tokens_saved || 0).toLocaleString() + " tok · "
+        + Number(sc.spills_prevented || 0) + " spill(s) prevented"
+      ));
+      (sc.by_tool || []).slice(0, 10).forEach(function (t) {
+        var pct = Math.max(0, Math.min(100, Number(t.saved_pct || 0)));
+        var row = makeEl("div", "bar-row");
+        row.appendChild(makeEl("span", "mono", t.tool || t.name || "tool"));
+        var track = makeEl("div", "bar-track");
+        var fill = makeEl("div", "bar-fill");
+        fill.style.width = pct.toFixed(1) + "%";
+        track.appendChild(fill);
+        row.appendChild(track);
+        row.appendChild(makeEl("span", "mono", pct.toFixed(0) + "%"));
+        card.appendChild(row);
+      });
     }
-    card.appendChild(makeEl("div", "mono",
-      "Saved " + Number(sc.saved_bytes || 0).toLocaleString() + " B (" + Number(sc.saved_pct || 0).toFixed(1) + "%) · "
-      + Number(sc.est_tokens_saved || 0).toLocaleString() + " tok · "
-      + Number(sc.spills_prevented || 0) + " spill(s) prevented"
-    ));
-    (sc.by_tool || []).slice(0, 10).forEach(function (t) {
-      var pct = Math.max(0, Math.min(100, Number(t.saved_pct || 0)));
-      var row = makeEl("div", "bar-row");
-      row.appendChild(makeEl("span", "mono", t.tool || t.name || "tool"));
-      var track = makeEl("div", "bar-track");
-      var fill = makeEl("div", "bar-fill");
-      fill.style.width = pct.toFixed(1) + "%";
-      track.appendChild(fill);
-      row.appendChild(track);
-      row.appendChild(makeEl("span", "mono", pct.toFixed(0) + "%"));
-      card.appendChild(row);
-    });
+    el.mcpContent.appendChild(card);
+
     var qCard = makeEl("div", "obs-card");
     qCard.appendChild(makeEl("h3", "", "Empirical Quota Tiers (Helium / Neon / Carbon 3x)"));
-    qCard.appendChild(makeEl("pre", "inspector-pre", JSON.stringify(sc.pricing_ref || {}, null, 2)));
-    el.mcpContent.appendChild(card);
+    var pref = (sc && sc.pricing_ref && typeof sc.pricing_ref === "object") ? sc.pricing_ref : null;
+    if (!pref) {
+      qCard.appendChild(makeEl("div", "empty-note", "No pricing reference available."));
+    } else {
+      var poolParts = [];
+      if (pref.paid_pro_gemini_5h_usd !== undefined) poolParts.push("Gemini 5h: $" + Number(pref.paid_pro_gemini_5h_usd).toFixed(2));
+      if (pref.paid_pro_3p_5h_usd !== undefined) poolParts.push("3P 5h: $" + Number(pref.paid_pro_3p_5h_usd).toFixed(2));
+      if (pref.carbon_surcharge_flag) poolParts.push("Carbon: " + pref.carbon_surcharge_flag);
+      if (poolParts.length) qCard.appendChild(makeEl("div", "sub-note", poolParts.join(" · ")));
+      var models = Array.isArray(pref.models) ? pref.models : [];
+      if (models.length) {
+        var pt = makeEl("table", "obs-table");
+        var pHead = makeEl("thead");
+        var pHr = makeEl("tr");
+        ["Family", "In / 1M", "Out / 1M", "Surcharge"].forEach(function (h) { pHr.appendChild(makeEl("th", "", h)); });
+        pHead.appendChild(pHr);
+        pt.appendChild(pHead);
+        var pBody = makeEl("tbody");
+        models.forEach(function (m) {
+          var tr = makeEl("tr");
+          var flag = m.surcharge_flag || "";
+          var is3x = flag.toLowerCase().indexOf("3x") !== -1 || flag.toLowerCase().indexOf("carbon") !== -1;
+          tr.appendChild(makeEl("td", "mono", m.family || "-"));
+          tr.appendChild(makeEl("td", "mono", "$" + Number(m.input_per_m || 0).toFixed(2)));
+          tr.appendChild(makeEl("td", "mono", "$" + Number(m.output_per_m || 0).toFixed(2)));
+          var sTd = makeEl("td");
+          sTd.appendChild(makeEl("span", "pill " + (is3x ? "warn" : "safe"), flag || "standard"));
+          tr.appendChild(sTd);
+          pBody.appendChild(tr);
+        });
+        pt.appendChild(pBody);
+        qCard.appendChild(pt);
+      } else {
+        qCard.appendChild(makeEl("div", "empty-note", "No model pricing tiers returned."));
+      }
+    }
     el.mcpContent.appendChild(qCard);
   }
 
@@ -941,24 +1143,81 @@
     clearNode(el.fleetContent);
     var dagCard = makeEl("div", "obs-card");
     dagCard.appendChild(makeEl("h3", "", "Teamwork Barrier DAG"));
-    var nodes = (sc && sc.dag && Array.isArray(sc.dag.nodes)) ? sc.dag.nodes : [];
+    var dag = (sc && sc.dag) || {};
+    var barriers = Array.isArray(dag.barriers) ? dag.barriers : [];
+    if (barriers.length) {
+      var bGrid = makeEl("div", "barrier-grid");
+      barriers.forEach(function (b) {
+        var bCard = makeEl("div", "barrier-card");
+        var head = makeEl("div", "barrier-head");
+        head.appendChild(makeEl("span", "", b.phase || "phase"));
+        var bSt = String(b.state || "pending");
+        var bTone = (bSt === "pass" || bSt === "done" || bSt === "completed") ? "safe" : (bSt === "failed" || bSt === "fail" ? "crit" : "warn");
+        head.appendChild(makeEl("span", "pill " + bTone, bSt));
+        bCard.appendChild(head);
+        bCard.appendChild(makeEl("div", "barrier-meta", (b.barrier || "all_pass") + " · " + Number(b.task_count || 0) + " tasks"));
+        bGrid.appendChild(bCard);
+      });
+      dagCard.appendChild(bGrid);
+    }
+    var nodes = Array.isArray(dag.nodes) ? dag.nodes : [];
     if (!nodes.length) {
       dagCard.appendChild(makeEl("div", "empty-note", "No active teamwork manifest DAG."));
     } else {
       var tbl = makeEl("table", "obs-table");
+      var thead = makeEl("thead");
+      var hr = makeEl("tr");
+      ["Node", "Status", "Depends On", "Barrier"].forEach(function (h) { hr.appendChild(makeEl("th", "", h)); });
+      thead.appendChild(hr);
+      tbl.appendChild(thead);
       var tbody = makeEl("tbody");
       nodes.forEach(function (n) {
+        var deps = Array.isArray(n.depends_on) ? n.depends_on : (Array.isArray(n.deps) ? n.deps : []);
         var tr = makeEl("tr");
         tr.appendChild(makeEl("td", "mono", n.id || n.name || "-"));
         tr.appendChild(makeEl("td", "", n.status || "pending"));
-        tr.appendChild(makeEl("td", "mono", Array.isArray(n.deps) ? n.deps.join(", ") : "-"));
-        tr.appendChild(makeEl("td", "", n.barrier_group || "-"));
+        tr.appendChild(makeEl("td", "mono", deps.length ? deps.join(", ") : "-"));
+        tr.appendChild(makeEl("td", "", n.barrier_group || n.phase || "-"));
         tbody.appendChild(tr);
       });
       tbl.appendChild(tbody);
       dagCard.appendChild(tbl);
     }
     el.fleetContent.appendChild(dagCard);
+
+    var subs = (sc && Array.isArray(sc.subagents)) ? sc.subagents : [];
+    var subCard = makeEl("div", "obs-card");
+    subCard.appendChild(makeEl("h3", "", "Fleet Subagents & Sessions (" + subs.length + ")"));
+    if (!subs.length) {
+      subCard.appendChild(makeEl("div", "empty-note", "No active subagents."));
+    } else {
+      var sTbl = makeEl("table", "obs-table");
+      var sBody = makeEl("tbody");
+      subs.forEach(function (s) {
+        var tr = makeEl("tr");
+        var cidCell = makeEl("td");
+        var cidStr = String(s.id || "");
+        if (cidStr) {
+          var openBtn = makeEl("button", "pill pill-btn rose", cidStr.slice(0, 8));
+          openBtn.type = "button";
+          openBtn.addEventListener("click", function () {
+            loadTrajectory(cidStr, s.parent_id || null, 0, false);
+            switchTab("trajectory", true);
+          });
+          cidCell.appendChild(openBtn);
+        } else {
+          cidCell.textContent = "-";
+        }
+        tr.appendChild(cidCell);
+        tr.appendChild(makeEl("td", "", s.role || (s.is_subagent ? "subagent" : "session")));
+        tr.appendChild(makeEl("td", "", s.status || "active"));
+        tr.appendChild(makeEl("td", "", s.summary || ""));
+        sBody.appendChild(tr);
+      });
+      sTbl.appendChild(sBody);
+      subCard.appendChild(sTbl);
+    }
+    el.fleetContent.appendChild(subCard);
   }
 
   function renderObligations(sc) {
@@ -971,20 +1230,28 @@
       return;
     }
     var vec = sc.vectors || {};
-    card.appendChild(makeEl("div", "mono",
+    card.appendChild(makeEl("div", "sub-note",
       Number(sc.verified || 0) + "/" + Number(sc.total_obligations || 0)
       + " (" + Number(sc.coverage_pct || 0).toFixed(1) + "%) · "
       + "V1=" + Number(vec.v1_static || 0) + " V2=" + Number(vec.v2_golden || 0)
       + " V3=" + Number(vec.v3_runtime || 0) + " V4=" + Number(vec.v4_cleanroom || 0)
     ));
     (sc.items || []).slice(0, 50).forEach(function (item) {
-      var row = makeEl("div", "hud-pills");
-      row.appendChild(makeEl("span", "pill", (item.id || "-") + " · " + (item.status || "open")));
+      var oid = item.obligation_id || item.id || "-";
+      var verSt = item.verifier_status || item.status || "open";
+      var overallSt = String(item.status || verSt);
+      var tone = overallSt === "verified" || overallSt === "pass" ? "safe" : (overallSt === "partial" ? "warn" : "crit");
+      var layer = item.layer || item.vector || "-";
+      var loc = item.location || item.spec_path || "";
+      var row = makeEl("div", "obs-row-item");
+      row.appendChild(makeEl("span", "pill " + tone, oid + " · " + verSt));
+      if (layer && layer !== "-") row.appendChild(makeEl("span", "pill", layer));
       row.appendChild(makeEl("span", "", item.title || item.summary || ""));
-      if (item.spec_path) {
+      if (loc) {
         var btn = makeEl("button", "hud-btn btn-sm", "Spec");
         btn.type = "button";
-        btn.addEventListener("click", function () { openWorkspaceFile(item.spec_path); });
+        btn.title = loc;
+        btn.addEventListener("click", function () { openWorkspaceFile(loc); });
         row.appendChild(btn);
       }
       card.appendChild(row);
@@ -1052,7 +1319,9 @@
   }
 
   function loadReOverlay() {
-    return callTool("app_load_re_overlay", { limit: 100 })
+    var args = { limit: 100 };
+    if (state.reQuery) args.query = state.reQuery;
+    return callTool("app_load_re_overlay", args)
       .then(function (res) { if (res && res.structuredContent) renderReOverlay(res.structuredContent); })
       .catch(function (err) { setStatus("RE overlay error: " + err.message); });
   }
@@ -1152,6 +1421,18 @@
       switchTab("re_artifact", false);
       return;
     }
+    if (sc.prefs && typeof sc.prefs === "object") {
+      var fm = String(sc.prefs.filter_mode || "");
+      if (fm === "all" || fm === "tools" || fm === "errors") {
+        state.filterMode = fm;
+        document.querySelectorAll("[data-filter]").forEach(function (b) {
+          b.classList.toggle("active", b.getAttribute("data-filter") === fm);
+        });
+      }
+      if (!sc.active_cid && sc.prefs.selected_cid) {
+        state.activeCid = String(sc.prefs.selected_cid);
+      }
+    }
     if (Array.isArray(sc.conversations)) state.conversations = sc.conversations;
     if (sc.active_cid) state.activeCid = sc.active_cid;
     renderConversations();
@@ -1206,6 +1487,38 @@
     if (state.activeCid && state.hasMore) loadTrajectory(state.activeCid, state.parentId, state.nextOffset, true);
   });
   el.btnOpenTranscript.addEventListener("click", function () { openWorkspaceFile(state.transcriptPath); });
+  if (el.btnParent) {
+    el.btnParent.addEventListener("click", function () {
+      var pid = state.trajectory && state.trajectory.parent_id;
+      if (pid) loadTrajectory(String(pid), null, 0, false);
+    });
+  }
+  if (el.btnCopyStepJson) {
+    el.btnCopyStepJson.addEventListener("click", function () {
+      var txt = el.inspectorDetail ? (el.inspectorDetail.textContent || "") : "";
+      if (!txt) return;
+      var flash = function () {
+        el.btnCopyStepJson.textContent = "Copied!";
+        setTimeout(function () { el.btnCopyStepJson.textContent = "Copy JSON"; }, 1200);
+      };
+      if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(txt).then(flash).catch(function () {});
+      } else if (typeof document.execCommand === "function") {
+        try {
+          var ta = document.createElement("textarea");
+          ta.value = txt;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+          flash();
+        } catch (_) {}
+      }
+    });
+  }
 
   document.querySelectorAll(".tab-btn").forEach(function (btn) {
     btn.addEventListener("click", function () {

@@ -87,7 +87,7 @@
                     durationMs: totalMs,
                     percentage: 100,
                     colorClass: "bg-cyan-500",
-                    hexColor: "#26D0CE",
+                    hexColor: "#2AD089",
                 }] : [],
             };
         }
@@ -127,7 +127,7 @@
                     durationMs: streaming,
                     percentage: streamPct,
                     colorClass: "bg-indigo-500",
-                    hexColor: "#5C8AFF",
+                    hexColor: "#FB7185",
                     startMs: e ?? c,
                     endMs: g,
                 });
@@ -159,7 +159,7 @@
                 durationMs: argGen,
                 percentage: totalMs > 0 ? (argGen / totalMs) * 100 : 0,
                 colorClass: "bg-blue-500",
-                hexColor: "#1B4DFF",
+                hexColor: "#DC143C",
             });
         }
         if (queueWait > 0) {
@@ -170,7 +170,7 @@
                 durationMs: queueWait,
                 percentage: totalMs > 0 ? (queueWait / totalMs) * 100 : 0,
                 colorClass: "bg-purple-500",
-                hexColor: "#8FB0FF",
+                hexColor: "#FDA4AF",
             });
         }
         if (execDuration > 0 || phases.length === 0) {
@@ -181,7 +181,7 @@
                 durationMs: execDuration,
                 percentage: totalMs > 0 ? (execDuration / totalMs) * 100 : 100,
                 colorClass: "bg-teal-500",
-                hexColor: "#26D0CE",
+                hexColor: "#D4AF37",
             });
         }
 
@@ -431,19 +431,19 @@
                     <div class="agyis-timeline-step-row ${isSelected ? "selected" : ""} ${isHovered ? "context-cell-hovered" : ""}"
                          data-step-index="${s.arrayIndex}"
                          data-item-key="step-${s.arrayIndex}"
-                         style="display: flex; align-items: center; height: 24px; border-bottom: 1px solid #162238; cursor: pointer;">
-                        <div class="agyis-timeline-step-label" style="width: 220px; flex-shrink: 0; font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #9AA8BE; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                            <span style="font-weight: 700; color: #5C8AFF;">#${s.stepIndex}</span>
-                            <span style="color: #F4F6FA; margin-left: 4px;">${escapeHtml(s.type)}</span>
-                            <span style="color: #6E7F9B; margin-left: 4px; font-size: 10px;">(${s.tokens.toLocaleString()}t)</span>
+                         style="display: flex; align-items: center; height: 24px; border-bottom: 1px solid #21131A; cursor: pointer;">
+                        <div class="agyis-timeline-step-label" style="width: 220px; flex-shrink: 0; font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #B59AA4; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                            <span style="font-weight: 700; color: #FB7185;">#${s.stepIndex}</span>
+                            <span style="color: #F6EEF0; margin-left: 4px;">${escapeHtml(s.type)}</span>
+                            <span style="color: #8C707B; margin-left: 4px; font-size: 10px;">(${s.tokens.toLocaleString()}t)</span>
                         </div>
-                        <div style="flex: 1; height: 16px; position: relative; background: #080E1A;">
+                        <div style="flex: 1; height: 16px; position: relative; background: #0B0709;">
                             <div class="agyis-timeline-step-bar"
-                                 style="position: absolute; left: ${x0}px; width: ${barWidth}px; height: 16px; border-radius: 3px; overflow: hidden; display: flex; box-shadow: 0 1px 3px rgba(4,8,18,0.6);">
+                                 style="position: absolute; left: ${x0}px; width: ${barWidth}px; height: 16px; border-radius: 3px; overflow: hidden; display: flex; box-shadow: 0 1px 3px rgba(6,3,5,0.65);">
                                 ${phasesHtml}
-                                ${showInside ? `<span style="position: absolute; right: 4px; top: 1px; font-size: 9px; font-weight: 700; color: #F4F6FA; text-shadow: 0 1px 2px #080E1A;">${durLabel}</span>` : ""}
+                                ${showInside ? `<span style="position: absolute; right: 4px; top: 1px; font-size: 9px; font-weight: 700; color: #F6EEF0; text-shadow: 0 1px 2px #0B0709;">${durLabel}</span>` : ""}
                             </div>
-                            ${!showInside && barWidth > 0 ? `<span style="position: absolute; left: ${x1 + 6}px; top: 1px; font-size: 9px; font-family: var(--agyis-font-mono, monospace); color: #9AA8BE;">${durLabel}</span>` : ""}
+                            ${!showInside && barWidth > 0 ? `<span style="position: absolute; left: ${x1 + 6}px; top: 1px; font-size: 9px; font-family: var(--agyis-font-mono, monospace); color: #B59AA4;">${durLabel}</span>` : ""}
                         </div>
                     </div>
                 `;
@@ -461,7 +461,7 @@
                 {
                     id: "terminal",
                     label: "Terminal Execution",
-                    color: "#26D0CE",
+                    color: "#D4AF37",
                     predicate: s => s.type.includes("COMMAND") || s.type.includes("BASH") || (!isModelOrUser(s) && s.summary && (s.summary.startsWith("run_command") || s.summary.startsWith("bash"))),
                 },
                 {
@@ -473,13 +473,13 @@
                 {
                     id: "subagents",
                     label: "Search & Subagents",
-                    color: "#5C8AFF",
+                    color: "#FB7185",
                     predicate: s => /SUBAGENT|SWARM|BOARD|MESSAGE|WORKFLOW|TASK|SEARCH|FIND|PLAN|FOCUS|STEPS|QUESTION|MCP|MARKETPLACE|PLUGIN/.test(s.type) || (!isModelOrUser(s) && s.summary && /^(grep_search|search_web|find_by_name|invoke_subagent|define_subagent|swarm|post_message|read_board|run_workflow|manage_task|send_message|update_focus|update_steps|enter_plan_mode|exit_plan_mode|ask_question|search_marketplace|list_plugin_accounts|call_mcp_tool)/.test(s.summary)),
                 },
                 {
                     id: "checkpoints",
                     label: "Compaction & System",
-                    color: "#7DA4FF",
+                    color: "#FDA4AF",
                     predicate: s => s.type === "CHECKPOINT" || s.type === "SYSTEM",
                 },
             ];
@@ -505,19 +505,19 @@
                              data-step-index="${s.arrayIndex}"
                              data-item-key="step-${s.arrayIndex}"
                              title="#${s.stepIndex} ${escapeHtml(s.type)} (${durLabel})"
-                             style="position: absolute; left: ${x0}px; width: ${barWidth}px; height: 18px; top: 3px; background: ${lane.color}; border-radius: 2px; cursor: pointer; box-shadow: 0 1px 2px rgba(4,8,18,0.6); opacity: ${isSelected ? 1.0 : 0.85}; outline: ${isSelected ? "2px solid #5C8AFF" : "none"}; outline-offset: 1px;">
+                             style="position: absolute; left: ${x0}px; width: ${barWidth}px; height: 18px; top: 3px; background: ${lane.color}; border-radius: 2px; cursor: pointer; box-shadow: 0 1px 2px rgba(6,3,5,0.65); opacity: ${isSelected ? 1.0 : 0.85}; outline: ${isSelected ? "2px solid #FB7185" : "none"}; outline-offset: 1px;">
                         </div>
                     `;
                 }).join("");
 
                 return `
-                    <div class="agyis-timeline-lane-row" style="display: flex; align-items: center; height: 26px; border-bottom: 1px solid #162238;">
-                        <div style="width: 220px; flex-shrink: 0; font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #9AA8BE; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px;">
+                    <div class="agyis-timeline-lane-row" style="display: flex; align-items: center; height: 26px; border-bottom: 1px solid #21131A;">
+                        <div style="width: 220px; flex-shrink: 0; font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #B59AA4; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px;">
                             <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ${lane.color};"></span>
-                            <span style="font-weight: 600; color: #F4F6FA;">${escapeHtml(lane.label)}</span>
-                            <span style="color: #6E7F9B; font-size: 10px;">(${laneSteps.length})</span>
+                            <span style="font-weight: 600; color: #F6EEF0;">${escapeHtml(lane.label)}</span>
+                            <span style="color: #8C707B; font-size: 10px;">(${laneSteps.length})</span>
                         </div>
-                        <div style="flex: 1; height: 24px; position: relative; background: #080E1A;">
+                        <div style="flex: 1; height: 24px; position: relative; background: #0B0709;">
                             ${laneBarsHtml}
                         </div>
                     </div>
@@ -535,8 +535,8 @@
             const relMs = tickMs - domainStart;
             ticksHtml += `
                 <div style="position: absolute; left: ${px}px; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center;">
-                    <div style="height: 4px; width: 1px; background: #283A5E;"></div>
-                    <span style="font-size: 9px; font-family: var(--agyis-font-mono, monospace); color: #6E7F9B;">+${formatDuration(relMs)}</span>
+                    <div style="height: 4px; width: 1px; background: #4A2334;"></div>
+                    <span style="font-size: 9px; font-family: var(--agyis-font-mono, monospace); color: #8C707B;">+${formatDuration(relMs)}</span>
                 </div>
             `;
         }
@@ -546,10 +546,10 @@
             || (inferCtx ? inferCtx((state.currentData && state.currentData.model) || state.sessionModel) : 256000);
         const maxCtxLabel = (maxTokens >= 1000000 && maxTokens % 1000000 === 0) ? (maxTokens / 1000000) + "M" : Math.round(maxTokens / 1000) + "k";
         const timelinePaginationHtml = (mode === "steps" && stepTimings.length > tlPageSize) ? `
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 12px; background: #10192B; border-top: 1px solid #1E2C47; font-size: 10px; flex-shrink: 0;">
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 12px; background: #170E13; border-top: 1px solid #331B26; font-size: 10px; flex-shrink: 0;">
                 <div style="display: flex; gap: 4px; align-items: center;">
                     <button id="agyis-tl-page-prev" class="agyis-hud-btn" style="padding: 2px 6px; font-size: 10px;" ${state.timelinePage <= 0 ? 'disabled style="opacity:0.4; cursor:default;"' : ""}>◀ Earlier</button>
-                    <span style="font-family: var(--agyis-font-mono, monospace); color: #9AA8BE;">Steps ${tlStart + 1}-${tlEnd} of ${stepTimings.length}</span>
+                    <span style="font-family: var(--agyis-font-mono, monospace); color: #B59AA4;">Steps ${tlStart + 1}-${tlEnd} of ${stepTimings.length}</span>
                     <button id="agyis-tl-page-next" class="agyis-hud-btn" style="padding: 2px 6px; font-size: 10px;" ${state.timelinePage >= tlTotalPages - 1 ? 'disabled style="opacity:0.4; cursor:default;"' : ""}>Later ▶</button>
                 </div>
             </div>
@@ -557,12 +557,12 @@
         const trackTotalWidth = 220 + width;
 
         return `
-            <div class="agyis-timeline-pane" style="display: flex; flex-direction: column; height: 100%; background: #080E1A; overflow: hidden;">
-                <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #10192B; border-bottom: 1px solid #1E2C47; flex-shrink: 0;">
+            <div class="agyis-timeline-pane" style="display: flex; flex-direction: column; height: 100%; background: #0B0709; overflow: hidden;">
+                <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #170E13; border-bottom: 1px solid #331B26; flex-shrink: 0;">
                     <div style="display: flex; align-items: center; gap: 10px;">
-                        <span style="font-size: 12px; font-weight: 700; color: #5C8AFF;">Timeline (${stepTimings.length} steps, ${formatDuration(totalDuration)})</span>
-                        <span style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #9AA8BE;">${maxCtxLabel} Context &bull; Live Trace</span>
-                        <div role="group" aria-label="View" style="display: inline-flex; border: 1px solid #1E2C47; border-radius: 4px; overflow: hidden;">
+                        <span style="font-size: 12px; font-weight: 700; color: #FB7185;">Timeline (${stepTimings.length} steps, ${formatDuration(totalDuration)})</span>
+                        <span style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #B59AA4;">${maxCtxLabel} Context &bull; Live Trace</span>
+                        <div role="group" aria-label="View" style="display: inline-flex; border: 1px solid #331B26; border-radius: 4px; overflow: hidden;">
                             <button id="agyis-tl-mode-steps" class="agyis-hud-btn ${mode === "steps" ? "active" : ""}" style="border: none; padding: 2px 6px; font-size: 10px;" title="One row per step, in order — scroll to move through the run">Steps</button>
                             <button id="agyis-tl-mode-activity" class="agyis-hud-btn ${mode === "activity" ? "active" : ""}" style="border: none; padding: 2px 6px; font-size: 10px;" title="Every step packed into a lane per kind — no rows, no scrolling">Activity</button>
                         </div>
@@ -571,12 +571,12 @@
                         <button id="agyis-tl-zoom-in" class="agyis-hud-btn" style="padding: 2px 6px; font-size: 10px;" title="Zoom in">+</button>
                         <button id="agyis-tl-zoom-out" class="agyis-hud-btn" style="padding: 2px 6px; font-size: 10px;" title="Zoom out">−</button>
                         <button id="agyis-tl-zoom-reset" class="agyis-hud-btn" style="padding: 2px 6px; font-size: 10px;" title="Fit the whole trajectory">All</button>
-                        <span style="font-size: 10px; color: #6E7F9B; margin-left: 6px;" title="How long a quiet interval must be before it collapses">${collapsedGaps.length} idle collapsed</span>
+                        <span style="font-size: 10px; color: #8C707B; margin-left: 6px;" title="How long a quiet interval must be before it collapses">${collapsedGaps.length} idle collapsed</span>
                     </div>
                 </div>
                 <div class="agyis-timeline-scroll-wrap" style="flex: 1; overflow: auto; display: flex; flex-direction: column;">
                     <div style="min-width: ${trackTotalWidth}px; display: flex; flex-direction: column;">
-                        <div class="agyis-timeline-ruler" style="height: 20px; position: sticky; top: 0; z-index: 5; background: #10192B; border-bottom: 1px solid #1E2C47; margin-left: 220px; flex-shrink: 0;">
+                        <div class="agyis-timeline-ruler" style="height: 20px; position: sticky; top: 0; z-index: 5; background: #170E13; border-bottom: 1px solid #331B26; margin-left: 220px; flex-shrink: 0;">
                             ${ticksHtml}
                         </div>
                         <div class="agyis-timeline-track-list" style="flex: 1;">
@@ -627,6 +627,21 @@
             state.timelineZoom = 1.0;
             if (renderCallback) renderCallback();
         });
+
+        // Exponential wheel zoom (OBL-UI-004: Ctrl/Meta+wheel or horizontal-free wheel zoom)
+        hudEl.querySelector(".agyis-timeline-scroll-wrap")?.addEventListener("wheel", (e) => {
+            if (!e || (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) <= Math.abs(e.deltaX))) return;
+            if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                e.preventDefault();
+                const factor = Math.pow(1.0022, -e.deltaY);
+                const prev = state.timelineZoom || 1.0;
+                const next = Math.max(0.5, Math.min(5.0, prev * factor));
+                if (Math.abs(next - prev) > 0.01) {
+                    state.timelineZoom = next;
+                    if (renderCallback) renderCallback();
+                }
+            }
+        }, { passive: false });
 
         // Step row selection and hover syncing
         hudEl.querySelectorAll(".agyis-timeline-step-row").forEach(el => {

@@ -79,14 +79,14 @@
                 <div class="agyis-step-grid-row agyis-step-grid-item ${isSelected ? "selected" : ""} ${isHovered ? "context-cell-hovered" : ""}"
                      data-index="${idx}"
                      data-item-key="step-${idx}">
-                    <div style="color: #6E7F9B;">${s.exec_index || 1}</div>
-                    <div style="color: #6E7F9B;">${s.inv_index || 1}</div>
+                    <div class="agyis-col-exec" style="color: #8C707B;">${s.exec_index || 1}</div>
+                    <div class="agyis-col-inv" style="color: #8C707B;">${s.inv_index || 1}</div>
                     <div style="font-weight: 700;">#${s.step_index ?? idx}</div>
                     <div><span class="agyis-hud-pill ${pillClass}">${escapeHtml(type)}</span></div>
-                    <div style="color: #9AA8BE; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(details || "—")}</div>
+                    <div style="color: #B59AA4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(details || "—")}</div>
                     <div><span class="agyis-hud-pill ${statusPillClass}">${escapeHtml(status)}</span></div>
-                    <div style="text-align: right; color: #F4F6FA;">${(s.tokens || 0).toLocaleString()}</div>
-                    <div style="text-align: right; color: #6E7F9B;">${formatBytes(s.size_bytes)}</div>
+                    <div style="text-align: right; color: #F6EEF0;">${(s.tokens || 0).toLocaleString()}</div>
+                    <div style="text-align: right; color: #8C707B;">${formatBytes(s.size_bytes)}</div>
                 </div>
             `;
         }).join("");
@@ -108,17 +108,17 @@
             mainPaneBodyHtml = `
                 ${contextBarHtml}
                 <div class="agyis-step-grid-row agyis-step-grid-header">
-                    <div>EXEC</div><div>INV</div><div>STEP</div><div>TYPE</div><div>DETAILS</div><div>STATUS</div>
+                    <div class="agyis-col-exec">EXEC</div><div class="agyis-col-inv">INV</div><div>STEP</div><div>TYPE</div><div>DETAILS</div><div>STATUS</div>
                     <div style="text-align: right;" title="Non-model response token counts are estimations. The model API does not return per-message token counts.">TOKENS</div>
                     <div style="text-align: right;" title="Serialized size of the step as received by this view, which subscribes at FULL verbosity (untruncated). The production UI receives smaller payloads: at PROD_UI verbosity the server strips fields it does not render (raw tool outputs, planner tool calls, thinking signatures, ...).">SIZE</div>
                 </div>
                 <div class="agyis-step-grid-body">
-                    ${gridRowsHtml || "<div style='padding: 20px; text-align: center; color: #6E7F9B;'>No results found</div>"}
+                    ${gridRowsHtml || "<div style='padding: 20px; text-align: center; color: #8C707B;'>No results found</div>"}
                 </div>
-                <div class="agyis-step-grid-pagination" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: #10192B; border-top: 1px solid #1E2C47; font-size: 11px; flex-shrink: 0;">
+                <div class="agyis-step-grid-pagination" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: #170E13; border-top: 1px solid #331B26; font-size: 11px; flex-shrink: 0;">
                     <div style="display: flex; gap: 4px; align-items: center;">
                         <button id="agyis-page-prev" class="agyis-hud-btn" ${state.tablePage <= 0 ? 'disabled style="opacity:0.4; cursor:default;"' : ""} aria-label="Load earlier steps">◀ Prev 50</button>
-                        <span style="font-family: var(--agyis-font-mono, monospace); color: #F4F6FA; padding: 0 6px;">Page ${state.tablePage + 1} of ${totalPages} (${totalFiltered > 0 ? pageStart + 1 : 0}-${pageEnd} of ${totalFiltered})</span>
+                        <span style="font-family: var(--agyis-font-mono, monospace); color: #F6EEF0; padding: 0 6px;">Page ${state.tablePage + 1} of ${totalPages} (${totalFiltered > 0 ? pageStart + 1 : 0}-${pageEnd} of ${totalFiltered})</span>
                         <button id="agyis-page-next" class="agyis-hud-btn" ${state.tablePage >= totalPages - 1 ? 'disabled style="opacity:0.4; cursor:default;"' : ""} aria-label="Load later steps">Next 50 ▶</button>
                     </div>
                     <button id="agyis-page-jump-selected" class="agyis-hud-btn" title="Jump to selected step">Jump to Selected</button>
@@ -162,7 +162,7 @@
                         <div style="display: flex; gap: 4px; align-items: center;">
                             <button id="agyis-step-first" class="agyis-hud-btn" ${!canFirst ? 'disabled style="opacity:0.4;"' : ""} title="First step">«</button>
                             <button id="agyis-step-prev" class="agyis-hud-btn" ${!canPrev ? 'disabled style="opacity:0.4;"' : ""} title="Previous step">‹</button>
-                            <span style="font-size: 11px; font-family: var(--agyis-font-mono, monospace); padding: 0 4px; color: #9AA8BE;">${navCounterLabel}</span>
+                            <span style="font-size: 11px; font-family: var(--agyis-font-mono, monospace); padding: 0 4px; color: #B59AA4;">${navCounterLabel}</span>
                             <button id="agyis-step-next" class="agyis-hud-btn" ${!canNext ? 'disabled style="opacity:0.4;"' : ""} title="Next step">›</button>
                             <button id="agyis-step-last" class="agyis-hud-btn" ${!canLast ? 'disabled style="opacity:0.4;"' : ""} title="Last step">»</button>
                         </div>

@@ -9,9 +9,14 @@
   var MAX_CACHE_ENTRIES = 16;
   var MAX_LIST_ROWS = 100;
   var AUTO_REFRESH_MS = 15000;
+  var RE_SEARCH_DEBOUNCE_MS = 180;
   var responseCache = new Map();
   var activeTab = "re";
   var autoTimer = null;
+  var reQuery = "";
+  var reSearchTimer = null;
+  var refreshSeq = 0;
+  var activeRefreshCtrl = null;
 
   var ROUTES = {
     summary: "/api/watchtower/summary",
@@ -23,11 +28,15 @@
   };
 
   var el = {
+    portBadge: document.getElementById("wt-port-badge"),
     version: document.getElementById("wt-version"),
     refresh: document.getElementById("wt-refresh"),
     auto: document.getElementById("wt-auto"),
     status: document.getElementById("wt-status"),
     updated: document.getElementById("wt-updated"),
+    reSearch: document.getElementById("re-search-input"),
+    reSearchClear: document.getElementById("re-search-clear"),
+    reBody: document.getElementById("panel-re-body"),
     kpiConvos: document.getElementById("kpi-convos"),
     kpiReNamed: document.getElementById("kpi-re-named"),
     kpiReUnknowns: document.getElementById("kpi-re-unknowns"),
@@ -42,6 +51,10 @@
       policy: document.getElementById("panel-policy")
     }
   };
+
+  if (el.portBadge && typeof window !== "undefined" && window.location) {
+    el.portBadge.textContent = "RO :" + (window.location.port || "40624");
+  }
 
   function setStatus(msg, isError) {
     if (!el.status) return;
@@ -100,7 +113,7 @@
         if (cell && typeof cell === "object" && cell.nodeType) {
           td.appendChild(cell);
         } else {
-          td.textContent = cell === undefined || cell === null ? "-" : String(cell);
+          td.textContent = cell === undefined || cell === null || cell === "" ? "-" : String(cell);
         }
         tr.appendChild(td);
       });
@@ -115,22 +128,41 @@
     return makeEl("span", "wt-pill" + (tone ? " " + tone : ""), text);
   }
 
-  function fetchSection(key, bypassCache) {
+  function statusTone(raw) {
+    var st = String(raw || "").toLowerCase();
+    if (st === "done" || st === "completed" || st === "verified" || st === "pass" || st === "resolved" || st === "enabled" || st === "active") return "pass";
+    if (st === "failed" || st === "fail" || st === "error" || st === "blocked") return "fail";
+    return "warn";
+  }
+
+  function buildSectionRequest(key) {
     var url = ROUTES[key];
-    if (!url) return Promise.reject(new Error("Unknown route: " + key));
+    var cacheKey = key;
+    if (key === "re" && reQuery) {
+      url = ROUTES.re + "&q=" + encodeURIComponent(reQuery);
+      cacheKey = "re:" + reQuery;
+    }
+    return { url: url, cacheKey: cacheKey };
+  }
+
+  function fetchSection(key, bypassCache, signal) {
+    var req = buildSectionRequest(key);
+    if (!req.url) return Promise.reject(new Error("Unknown route: " + key));
     if (!bypassCache) {
-      var cached = cacheGet(key);
+      var cached = cacheGet(req.cacheKey);
       if (cached) return Promise.resolve(cached);
     }
-    return fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
+    var opts = { credentials: "same-origin", headers: { Accept: "application/json" } };
+    if (signal) opts.signal = signal;
+    return fetch(req.url, opts)
       .then(function (resp) {
         if (!resp.ok) {
-          throw new Error("HTTP " + resp.status + " on " + url);
+          throw new Error("HTTP " + resp.status + " on " + req.url);
         }
         return resp.json();
       })
       .then(function (data) {
-        cacheSet(key, data);
+        cacheSet(req.cacheKey, data);
         return data;
       });
   }
@@ -151,33 +183,119 @@
   }
 
   function renderRePanel(data) {
-    var panel = el.panels.re;
-    clearNode(panel);
+    var container = el.reBody || el.panels.re;
+    clearNode(container);
     if (!data || !data.available) {
       var emptyCard = makeCard("RE Overlay (dirtyroom.db v2)");
       emptyCard.appendChild(makeEl("div", "wt-empty", "No .dirtyroom/dirtyroom.db overlay found in workspace."));
-      panel.appendChild(emptyCard);
+      container.appendChild(emptyCard);
       return;
     }
-    var annCard = makeCard("Named Annotations (" + (data.annotations || []).length + ")");
-    var annRows = (data.annotations || []).map(function (a) {
-      return [makeEl("span", "wt-mono", a.va || "-"), a.symbol_name || "-", a.summary || ""];
-    });
-    annCard.appendChild(annRows.length ? makeTable(["VA", "Symbol", "Summary"], annRows) : makeEl("div", "wt-empty", "No annotations recorded."));
-    panel.appendChild(annCard);
 
-    var unkCard = makeCard("Unknowns (" + (data.unknowns || []).length + ")");
-    var unkRows = (data.unknowns || []).map(function (u) {
+    var counts = data.counts || {};
+    var annotations = Array.isArray(data.annotations) ? data.annotations : [];
+    var structs = Array.isArray(data.structs) ? data.structs : [];
+    var unknowns = Array.isArray(data.unknowns) ? data.unknowns : [];
+    var workingSet = Array.isArray(data.working_set) ? data.working_set : [];
+
+    var meta = makeEl("div", "wt-sub-note",
+      "Annotations: " + annotations.length + "/" + Number(counts.annotations || annotations.length)
+      + " · Structs: " + structs.length + "/" + Number(counts.structs || structs.length)
+      + " · Unknowns: " + unknowns.length + " (" + Number(counts.unknowns_open || 0) + " open)"
+      + " · Working Set: " + workingSet.length + "/" + Number(counts.working_set || workingSet.length)
+      + (reQuery ? " · filter: \"" + reQuery + "\"" : "")
+    );
+    container.appendChild(meta);
+
+    var annCard = makeCard("Named Annotations (" + annotations.length + ")");
+    var annRows = annotations.map(function (a) {
+      return [
+        makeEl("span", "wt-mono", a.va || "-"),
+        a.symbol_name || "-",
+        makePill(a.confidence || "inferred", a.confidence === "confirmed" ? "pass" : "warn"),
+        a.binary_name || "-",
+        a.summary || ""
+      ];
+    });
+    annCard.appendChild(annRows.length ? makeTable(["VA", "Symbol", "Confidence", "Binary", "Summary"], annRows) : makeEl("div", "wt-empty", "No annotations matched."));
+    container.appendChild(annCard);
+
+    var stCard = makeCard("Structs (" + structs.length + ")");
+    var stRows = structs.map(function (s) {
+      return [
+        makeEl("span", "wt-mono", s.name || "-"),
+        makeEl("span", "wt-mono", String(Number(s.size_bytes || 0)) + " B"),
+        makeEl("span", "wt-mono", String(Number(s.field_count || 0))),
+        s.notes || ""
+      ];
+    });
+    stCard.appendChild(stRows.length ? makeTable(["Name", "Size", "Fields", "Notes"], stRows) : makeEl("div", "wt-empty", "No structs recorded."));
+    container.appendChild(stCard);
+
+    var unkCard = makeCard("Unknowns (" + unknowns.length + ")");
+    var unkRows = unknowns.map(function (u) {
       var st = String(u.status || "open");
       return [
         makeEl("span", "wt-mono", u.id || "-"),
         makeEl("span", "wt-mono", u.va || "-"),
-        makePill(st, st === "resolved" ? "pass" : "warn"),
-        u.question || u.summary || ""
+        makePill(st, statusTone(st)),
+        u.question || u.summary || "",
+        u.resolution || ""
       ];
     });
-    unkCard.appendChild(unkRows.length ? makeTable(["ID", "VA", "Status", "Question"], unkRows) : makeEl("div", "wt-empty", "No open or resolved unknowns."));
-    panel.appendChild(unkCard);
+    unkCard.appendChild(unkRows.length ? makeTable(["ID", "VA", "Status", "Question", "Resolution"], unkRows) : makeEl("div", "wt-empty", "No open or resolved unknowns."));
+    container.appendChild(unkCard);
+
+    var wsCard = makeCard("Working Set (" + workingSet.length + ")");
+    var wsRows = workingSet.map(function (w) {
+      return [
+        makeEl("span", "wt-mono", w.va || "-"),
+        makePill(w.tool || "tool", ""),
+        makeEl("span", "wt-mono", w.binary_name || "-"),
+        makeEl("span", "wt-mono", w.cache_path || "-"),
+        w.summary || ""
+      ];
+    });
+    wsCard.appendChild(wsRows.length ? makeTable(["VA", "Tool", "Binary", "Cache Path", "Summary"], wsRows) : makeEl("div", "wt-empty", "No working set entries recorded."));
+    container.appendChild(wsCard);
+  }
+
+  function renderPricingRefTable(pricingRef) {
+    var qCard = makeCard("Empirical Quota Pricing (Helium / Neon / Carbon 3x)");
+    if (!pricingRef || typeof pricingRef !== "object") {
+      qCard.appendChild(makeEl("div", "wt-empty", "No pricing reference available."));
+      return qCard;
+    }
+    var metaParts = [];
+    if (pricingRef.paid_pro_gemini_5h_usd !== undefined) {
+      metaParts.push("Gemini 5h Pool: $" + Number(pricingRef.paid_pro_gemini_5h_usd).toFixed(2));
+    }
+    if (pricingRef.paid_pro_3p_5h_usd !== undefined) {
+      metaParts.push("3P 5h Pool: $" + Number(pricingRef.paid_pro_3p_5h_usd).toFixed(2));
+    }
+    if (pricingRef.carbon_surcharge_flag) {
+      metaParts.push("Carbon Surcharge: " + pricingRef.carbon_surcharge_flag);
+    }
+    if (metaParts.length) {
+      qCard.appendChild(makeEl("div", "wt-sub-note", metaParts.join(" · ")));
+    }
+    var models = Array.isArray(pricingRef.models) ? pricingRef.models : [];
+    if (!models.length) {
+      qCard.appendChild(makeEl("div", "wt-empty", "No model pricing rows."));
+      return qCard;
+    }
+    var rows = models.map(function (m) {
+      var flag = m.surcharge_flag || "";
+      var is3x = flag.toLowerCase().indexOf("3x") !== -1 || flag.toLowerCase().indexOf("carbon") !== -1;
+      return [
+        makeEl("span", "wt-mono", m.family || "-"),
+        makeEl("span", "wt-mono", "$" + Number(m.input_per_m || 0).toFixed(2)),
+        makeEl("span", "wt-mono", "$" + Number(m.output_per_m || 0).toFixed(2)),
+        flag ? makePill(flag, is3x ? "warn" : "pass") : makePill("standard", "pass")
+      ];
+    });
+    qCard.appendChild(makeTable(["Model Family", "Input / 1M", "Output / 1M", "Surcharge"], rows));
+    return qCard;
   }
 
   function renderMcpPanel(data) {
@@ -187,26 +305,29 @@
     if (!data || !data.available) {
       card.appendChild(makeEl("div", "wt-empty", "No MCP pruner telemetry recorded yet."));
       panel.appendChild(card);
-      return;
+    } else {
+      var summary = "Saved " + Number(data.saved_bytes || 0).toLocaleString() + " B (" + Number(data.saved_pct || 0).toFixed(1) + "%) · "
+        + Number(data.est_tokens_saved || 0).toLocaleString() + " est. tokens · "
+        + Number(data.spills_prevented || 0) + " spill(s) prevented.";
+      card.appendChild(makeEl("div", "wt-sub-note", summary));
+      var byTool = Array.isArray(data.by_tool) ? data.by_tool : [];
+      byTool.slice(0, 12).forEach(function (t) {
+        var pct = Math.max(0, Math.min(100, Number(t.saved_pct || 0)));
+        var row = makeEl("div", "wt-bar-row");
+        row.appendChild(makeEl("span", "wt-mono", t.tool || t.name || "tool"));
+        var track = makeEl("div", "wt-bar-track");
+        var fill = makeEl("div", "wt-bar-fill");
+        fill.style.width = pct.toFixed(1) + "%";
+        track.appendChild(fill);
+        row.appendChild(track);
+        row.appendChild(makeEl("span", "wt-mono", pct.toFixed(1) + "%"));
+        card.appendChild(row);
+      });
+      panel.appendChild(card);
     }
-    var summary = "Saved " + Number(data.saved_bytes || 0).toLocaleString() + " B (" + Number(data.saved_pct || 0).toFixed(1) + "%) · "
-      + Number(data.est_tokens_saved || 0).toLocaleString() + " est. tokens · "
-      + Number(data.spills_prevented || 0) + " spill(s) prevented.";
-    card.appendChild(makeEl("div", "wt-mono", summary));
-    var byTool = Array.isArray(data.by_tool) ? data.by_tool : [];
-    byTool.slice(0, 12).forEach(function (t) {
-      var pct = Math.max(0, Math.min(100, Number(t.saved_pct || 0)));
-      var row = makeEl("div", "wt-bar-row");
-      row.appendChild(makeEl("span", "wt-mono", t.tool || t.name || "tool"));
-      var track = makeEl("div", "wt-bar-track");
-      var fill = makeEl("div", "wt-bar-fill");
-      fill.style.width = pct.toFixed(1) + "%";
-      track.appendChild(fill);
-      row.appendChild(track);
-      row.appendChild(makeEl("span", "wt-mono", pct.toFixed(1) + "%"));
-      card.appendChild(row);
-    });
-    panel.appendChild(card);
+    if (data && data.pricing_ref) {
+      panel.appendChild(renderPricingRefTable(data.pricing_ref));
+    }
   }
 
   function renderFleetPanel(data) {
@@ -214,25 +335,73 @@
     clearNode(panel);
     var dagCard = makeCard("Teamwork Barrier DAG");
     var dag = (data && data.dag) || {};
+    var barriers = Array.isArray(dag.barriers) ? dag.barriers : [];
+    if (barriers.length) {
+      var bGrid = makeEl("div", "wt-barrier-grid");
+      barriers.forEach(function (b) {
+        var bCard = makeEl("div", "wt-barrier-card");
+        var head = makeEl("div", "wt-barrier-head");
+        head.appendChild(makeEl("span", "wt-mono", b.phase || "phase"));
+        var bState = String(b.state || "pending");
+        head.appendChild(makePill(bState, statusTone(bState)));
+        bCard.appendChild(head);
+        bCard.appendChild(makeEl("div", "wt-barrier-meta",
+          "barrier: " + (b.barrier || "all_pass") + " · tasks: " + Number(b.task_count || 0)
+        ));
+        bGrid.appendChild(bCard);
+      });
+      dagCard.appendChild(bGrid);
+    }
     var nodes = Array.isArray(dag.nodes) ? dag.nodes : [];
     var nodeRows = nodes.map(function (n) {
       var st = String(n.status || "pending");
-      var tone = st === "done" || st === "completed" ? "pass" : (st === "failed" ? "fail" : "warn");
+      var deps = Array.isArray(n.depends_on) ? n.depends_on : (Array.isArray(n.deps) ? n.deps : []);
+      var cidNode = n.conversation_id
+        ? (function () {
+          var a = makeEl("a", "wt-mono wt-cid-link", String(n.conversation_id).slice(0, 12));
+          a.href = "/?id=" + encodeURIComponent(String(n.conversation_id));
+          return a;
+        })()
+        : "-";
       return [
         makeEl("span", "wt-mono", n.id || n.name || "-"),
-        makePill(st, tone),
-        Array.isArray(n.deps) ? n.deps.join(", ") : "-",
-        n.barrier_group || "-"
+        makePill(st, statusTone(st)),
+        deps.length ? deps.join(", ") : "-",
+        n.barrier_group || n.phase || "-",
+        cidNode
       ];
     });
-    dagCard.appendChild(nodeRows.length ? makeTable(["Node", "Status", "Deps", "Barrier"], nodeRows) : makeEl("div", "wt-empty", "No active teamwork manifest DAG."));
+    dagCard.appendChild(nodeRows.length ? makeTable(["Node", "Status", "Depends On", "Barrier", "CID"], nodeRows) : makeEl("div", "wt-empty", "No active teamwork manifest DAG."));
     panel.appendChild(dagCard);
 
-    var subCard = makeCard("Active Subagents (" + ((data && data.subagents) || []).length + ")");
-    var subRows = ((data && data.subagents) || []).map(function (s) {
-      return [makeEl("span", "wt-mono", String(s.id || "").slice(0, 12)), s.role || "-", s.status || "active", s.summary || ""];
+    var subs = (data && Array.isArray(data.subagents)) ? data.subagents : [];
+    var subCard = makeCard("Active Subagents & Sessions (" + subs.length + ")");
+    var subRows = subs.map(function (s) {
+      var cidStr = String(s.id || "");
+      var cidCell = cidStr ? (function () {
+        var link = makeEl("a", "wt-mono wt-cid-link", cidStr.slice(0, 12));
+        link.href = "/?id=" + encodeURIComponent(cidStr);
+        link.title = "Open " + cidStr + " in Trajectory Playback";
+        return link;
+      })() : makeEl("span", "wt-mono", "-");
+      var roleLabel = s.role || (s.is_subagent ? "subagent" : "session");
+      var stLabel = s.status || "active";
+      var parentCell = s.parent_id ? (function () {
+        var pid = String(s.parent_id);
+        var pLink = makeEl("a", "wt-mono wt-cid-link", pid.slice(0, 12));
+        pLink.href = "/?id=" + encodeURIComponent(pid);
+        pLink.title = "Open parent " + pid;
+        return pLink;
+      })() : "-";
+      return [
+        cidCell,
+        makePill(roleLabel, s.is_subagent ? "" : "pass"),
+        parentCell,
+        makePill(stLabel, statusTone(stLabel)),
+        s.summary || ""
+      ];
     });
-    subCard.appendChild(subRows.length ? makeTable(["CID", "Role", "Status", "Summary"], subRows) : makeEl("div", "wt-empty", "No active subagents."));
+    subCard.appendChild(subRows.length ? makeTable(["CID", "Role", "Parent", "Status", "Summary"], subRows) : makeEl("div", "wt-empty", "No active subagents."));
     panel.appendChild(subCard);
   }
 
@@ -246,7 +415,7 @@
       return;
     }
     var vec = data.vectors || {};
-    card.appendChild(makeEl("div", "wt-mono",
+    card.appendChild(makeEl("div", "wt-sub-note",
       "Verified " + Number(data.verified || 0) + "/" + Number(data.total_obligations || 0)
       + " (" + Number(data.coverage_pct || 0).toFixed(1) + "%) · "
       + "V1=" + Number(vec.v1_static || 0) + " V2=" + Number(vec.v2_golden || 0)
@@ -254,16 +423,20 @@
     ));
     var items = Array.isArray(data.items) ? data.items : [];
     var rows = items.map(function (item) {
-      var st = String(item.status || "open");
-      var tone = st === "verified" ? "pass" : (st === "partial" ? "warn" : "fail");
+      var oid = item.obligation_id || item.id || "-";
+      var verSt = item.verifier_status || item.status || "open";
+      var overallSt = item.status || verSt;
+      var layer = item.layer || item.vector || "-";
+      var loc = item.location || item.spec_path || "";
       return [
-        makeEl("span", "wt-mono", item.id || "-"),
-        makePill(st, tone),
-        item.vector || "-",
+        makeEl("span", "wt-mono", oid),
+        makePill(verSt, statusTone(overallSt)),
+        layer,
+        makeEl("span", "wt-mono", loc || "-"),
         item.title || item.summary || ""
       ];
     });
-    card.appendChild(rows.length ? makeTable(["ID", "Status", "Vector", "Description"], rows) : makeEl("div", "wt-empty", "Ledger has no items."));
+    card.appendChild(rows.length ? makeTable(["ID", "Verifier", "Layer", "Location", "Description"], rows) : makeEl("div", "wt-empty", "Ledger has no items."));
     panel.appendChild(card);
   }
 
@@ -300,27 +473,45 @@
     else if (tab === "policy") renderPolicyPanel(data);
   }
 
-  function loadTab(tab, bypassCache) {
-    return fetchSection(tab, bypassCache)
+  function isAbortError(err) {
+    return Boolean(err && (err.name === "AbortError" || err.code === 20));
+  }
+
+  function loadTab(tab, bypassCache, signal) {
+    return fetchSection(tab, bypassCache, signal)
       .then(function (data) {
+        if (signal && signal.aborted) return;
         renderTab(tab, data);
-      })
-      .catch(function (err) {
-        setStatus(err.message || "Failed to load " + tab, true);
       });
   }
 
   function refreshAll(bypassCache) {
+    if (activeRefreshCtrl) {
+      try { activeRefreshCtrl.abort(); } catch (_) {}
+      activeRefreshCtrl = null;
+    }
+    var seq = ++refreshSeq;
+    var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    activeRefreshCtrl = ctrl;
+    var signal = ctrl ? ctrl.signal : null;
+    var hadError = false;
     setStatus("Refreshing...", false);
+
     Promise.all([
-      fetchSection("summary", bypassCache).then(renderSummary),
-      loadTab(activeTab, bypassCache)
+      fetchSection("summary", bypassCache, signal).then(function (d) {
+        if (seq === refreshSeq) renderSummary(d);
+      }),
+      loadTab(activeTab, bypassCache, signal)
     ])
-      .then(function () {
-        setStatus("Ready", false);
-      })
       .catch(function (err) {
+        if (isAbortError(err) || seq !== refreshSeq) return;
+        hadError = true;
         setStatus(err.message || "Refresh failed", true);
+      })
+      .finally(function () {
+        if (seq !== refreshSeq) return;
+        activeRefreshCtrl = null;
+        if (!hadError) setStatus("Ready", false);
       });
   }
 
@@ -334,7 +525,44 @@
     Object.keys(el.panels).forEach(function (k) {
       if (el.panels[k]) el.panels[k].classList.toggle("hidden", k !== tab);
     });
-    loadTab(tab, false);
+    var seq = ++refreshSeq;
+    setStatus("Loading " + tab + "...", false);
+    var hadError = false;
+    loadTab(tab, false, null)
+      .catch(function (err) {
+        if (isAbortError(err) || seq !== refreshSeq) return;
+        hadError = true;
+        setStatus(err.message || "Failed to load " + tab, true);
+      })
+      .finally(function () {
+        if (seq === refreshSeq && !hadError) setStatus("Ready", false);
+      });
+  }
+
+  function triggerReSearch(immediate) {
+    if (reSearchTimer) {
+      clearTimeout(reSearchTimer);
+      reSearchTimer = null;
+    }
+    var run = function () {
+      reQuery = el.reSearch ? el.reSearch.value.trim() : "";
+      if (activeTab === "re") {
+        var seq = ++refreshSeq;
+        setStatus("Searching RE...", false);
+        var hadError = false;
+        loadTab("re", true, null)
+          .catch(function (err) {
+            if (isAbortError(err) || seq !== refreshSeq) return;
+            hadError = true;
+            setStatus(err.message || "RE search failed", true);
+          })
+          .finally(function () {
+            if (seq === refreshSeq && !hadError) setStatus("Ready", false);
+          });
+      }
+    };
+    if (immediate) run();
+    else reSearchTimer = setTimeout(run, RE_SEARCH_DEBOUNCE_MS);
   }
 
   document.querySelectorAll(".wt-tab").forEach(function (btn) {
@@ -347,6 +575,24 @@
   if (el.refresh) {
     el.refresh.addEventListener("click", function () {
       refreshAll(true);
+    });
+  }
+
+  if (el.reSearch) {
+    el.reSearch.addEventListener("input", function () { triggerReSearch(false); });
+    el.reSearch.addEventListener("search", function () { triggerReSearch(true); });
+    el.reSearch.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        triggerReSearch(true);
+      }
+    });
+  }
+
+  if (el.reSearchClear) {
+    el.reSearchClear.addEventListener("click", function () {
+      if (el.reSearch) el.reSearch.value = "";
+      triggerReSearch(true);
     });
   }
 

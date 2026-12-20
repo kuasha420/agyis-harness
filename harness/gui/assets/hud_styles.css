@@ -34,6 +34,8 @@
     --agyis-fail: #FF6B6B;
     --agyis-font-sans: "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --agyis-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color-scheme: dark;
+    accent-color: #DC143C;
     position: fixed;
     top: var(--pane-titlebar-height, 40px);
     left: 0;
@@ -63,6 +65,32 @@
 
 #agyis-trajectory-hud * {
     box-sizing: border-box;
+    scrollbar-color: #4A2334 #0B0709;
+    scrollbar-width: thin;
+}
+
+#agyis-trajectory-hud ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+}
+
+#agyis-trajectory-hud ::-webkit-scrollbar-track {
+    background: #0B0709;
+}
+
+#agyis-trajectory-hud ::-webkit-scrollbar-thumb {
+    background: #4A2334;
+    border-radius: 999px;
+    border: 2px solid #0B0709;
+}
+
+#agyis-trajectory-hud ::-webkit-scrollbar-thumb:hover {
+    background: #DC143C;
+}
+
+#agyis-trajectory-hud input[type="checkbox"] {
+    accent-color: #DC143C;
+    color-scheme: dark;
 }
 
 .agyis-hud-box {
@@ -171,15 +199,20 @@
 .agyis-hud-btn.active { background: rgba(220, 20, 60, 0.22); border-color: #FB7185; color: #F6EEF0; font-weight: 600; }
 
 .agyis-hud-select {
-    background: #0E080B;
+    background: #120A0E;
     border: 1px solid #331B26;
     color: #F6EEF0;
     border-radius: 6px;
     padding: 4px 8px;
     font-size: 11px;
     outline: none;
-    max-width: 260px;
+    min-width: 180px;
+    max-width: 280px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     cursor: pointer;
+    color-scheme: dark;
 }
 
 .agyis-hud-search-box {
@@ -341,7 +374,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    min-width: 400px;
+    min-width: 440px;
     min-height: 200px;
     border-right: 1px solid #331B26;
     overflow: hidden;
@@ -383,16 +416,58 @@
     border-bottom: 2px solid #FDA4AF;
 }
 
-/* 8-column CSS Grid History Table (rmc Parity) */
+/* 8-column CSS Grid History Table (rmc Parity); compact 6-column in Side-by-Side */
 .agyis-step-grid-row {
     display: grid;
-    grid-template-columns: 50px 50px 55px 140px 1fr 70px 80px 80px;
+    grid-template-columns: 44px 40px 52px minmax(112px, 138px) minmax(120px, 1fr) 68px 66px 66px;
     height: 32px;
     align-items: center;
     font-size: 11px;
     border-bottom: 1px solid #1C1218;
     padding: 0 8px;
     gap: 6px;
+    overflow: hidden;
+}
+
+.agyis-hud-main-deck.horizontal .agyis-step-grid-row {
+    grid-template-columns: 50px minmax(108px, 136px) minmax(120px, 1fr) 66px 64px 64px;
+}
+
+.agyis-hud-main-deck.horizontal .agyis-col-exec,
+.agyis-hud-main-deck.horizontal .agyis-col-inv {
+    display: none;
+}
+
+.agyis-step-grid-row > div {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agyis-step-grid-row .agyis-hud-pill {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agyis-checkpoint-ctrl {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #120A0E;
+    border: 1px solid #331B26;
+    border-radius: 6px;
+    padding: 2px 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.agyis-checkpoint-ctrl .agyis-hud-btn {
+    padding: 2px 6px;
+    font-size: 10px;
+    white-space: nowrap;
 }
 
 .agyis-step-grid-header {
