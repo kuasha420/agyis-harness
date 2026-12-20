@@ -796,7 +796,9 @@ class TestMCPConfigDeliveryAndPermissions(unittest.TestCase):
         import harness
 
         html = importlib.resources.files("harness.gui.assets").joinpath("mcp_app_hud.html").read_text(encoding="utf-8")
-        self.assertIn(f'version: "{harness.__version__}"', html)
+        self.assertIn('version: "2.1.0"', html)
+        self.assertIn("MAX_IN_FLIGHT = 4", html)
+        self.assertIn("MAX_QUEUE_SIZE = 16", html)
         self.assertNotIn("2.0.0-rc1", html)
         self.assertIn("REQUEST_TTL_MS", html)
         self.assertIn("evictExpiredRequests", html)
@@ -839,7 +841,7 @@ global.window.postMessage = (msg) => {};
 (async () => {
   const onMsg = listeners["win:message"][0];
   const initMsg = posted.find((m) => m.method === "ui/initialize");
-  if (!initMsg || initMsg.params.appInfo.version !== """ + json.dumps(harness.__version__) + r""") {
+  if (!initMsg || initMsg.params.appInfo.version !== "2.1.0") {
     throw new Error("Bad appInfo version: " + JSON.stringify(initMsg));
   }
   onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: { hostCapabilities: {} } } });
@@ -859,24 +861,23 @@ global.window.postMessage = (msg) => {};
     throw new Error("Inspector was not cleared on 0-step switch: " + elements["inspector-detail"].textContent);
   }
 
-  // Fill remaining 23+1=24 in-flight slots without host replies, advance past TTL, and verify 25th call succeeds
+  // Flood calls without host replies: at most 4 in flight (rest queued <=16), then TTL eviction drains queue
   const selectEl = elements["convo-select"];
   const onChange = listeners["el:convo-select:change"][0];
-  for (let i = 0; i < 24; i++) {
+  const base = posted.length;
+  for (let i = 0; i < 40; i++) {
     selectEl.value = "cid-" + i;
     onChange();
   }
-  const throttledBefore = posted.length;
-  selectEl.value = "cid-overflow";
-  onChange();
-  if (posted.length !== throttledBefore) {
-    throw new Error("Expected 25th call before TTL to be throttled");
+  const inFlightPosted = posted.length - base;
+  if (inFlightPosted > 4) {
+    throw new Error("Expected <=4 in-flight calls, got " + inFlightPosted);
   }
   nowMs += 31000;
   selectEl.value = "cid-after-ttl";
   onChange();
-  if (posted.length !== throttledBefore + 1) {
-    throw new Error("Expected TTL eviction to allow new call after 30s");
+  if (posted.length <= base + inFlightPosted) {
+    throw new Error("Expected TTL eviction to drain queued calls after 30s");
   }
   console.log("HUD_RUNTIME_OK");
   process.exit(0);

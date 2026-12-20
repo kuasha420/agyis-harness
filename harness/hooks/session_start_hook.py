@@ -409,7 +409,9 @@ def _read_re_overlay_counts(eff_ws: Optional[Path]) -> Tuple[int, int]:
     """Reads (named_annotations, open_unknowns) from .dirtyroom/dirtyroom.db read-only, fail-open."""
     if eff_ws is None:
         return (0, 0)
-    db_path = eff_ws / ".dirtyroom" / "dirtyroom.db"
+    db_path = eff_ws / ".dirtyroom" / "symbols" / "dirtyroom.db"
+    if not db_path.is_file():
+        db_path = eff_ws / ".dirtyroom" / "dirtyroom.db"
     if not db_path.is_file():
         return (0, 0)
     conn: Optional[sqlite3.Connection] = None

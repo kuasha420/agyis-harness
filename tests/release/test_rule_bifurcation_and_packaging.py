@@ -559,6 +559,9 @@ class TestWheelInstallModesAndManifest(unittest.TestCase):
             {
                 "plugin.json": "harness/plugin.json",
                 "assets/logo.svg": "harness/assets/logo.svg",
+                "assets/crimson-regent-home-dark.svg": "harness/assets/crimson-regent-home-dark.svg",
+                "assets/crimson-regent-home-light.svg": "harness/assets/crimson-regent-home-light.svg",
+                "themes": "harness/themes",
             },
         )
 
