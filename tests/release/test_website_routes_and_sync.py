@@ -3,7 +3,7 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""Hermetic verification suite for the 11-route Orbital Aegis website and SSOT parity."""
+"""Hermetic verification suite for the 12-route Crimson Regent website and SSOT parity."""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ EXPECTED_ROUTES: Tuple[str, ...] = (
     "blog/self-rehab-v1-to-v2/index.html",
     "blog/nextjs-production-rescue/index.html",
     "blog/project-immortal-cleanroom-re/index.html",
+    "blog/regent-v2-1-field-note/index.html",
 )
 
 EXTERNAL_SCHEMES: Tuple[str, ...] = (

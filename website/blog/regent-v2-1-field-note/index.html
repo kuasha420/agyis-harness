@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
+  <title>Agyis v2.1.0 Regent: What We Fixed After 2,437 Real RE Calls | Field Notes</title>
+  <meta name="description" content="Field note on Agyis Harness v2.1.0 Regent: cutting 60.2% of MCP bloat while keeping 2,335 assertions intact, deleting 4,157 lines of Electron CDP injection, and fixing post-compaction amnesia.">
+  <meta property="og:title" content="Agyis v2.1.0 Regent: What We Fixed After 2,437 Real RE Calls">
+  <meta property="og:description" content="60.2% overall and 80.1% inline MCP byte reduction, 104 of 278 spill loops gone, sub-5 ms Tier-1 CLI lookups, and 4,157 lines of CDP injection deleted.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/regent-v2-1-field-note/">
+  <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/blog/regent-v2-1-field-note/">
+  <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Agyis v2.1.0 Regent: What We Fixed After 2,437 Real RE Calls">
+  <meta name="twitter:description" content="Lessons from 2,437 real RE MCP calls turned into lossless pruning, dirtyroom.db v2 hydration, policy gates, and a simpler Cockpit.">
+  <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta name="theme-color" content="#faf5f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0709" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../../favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+  <link rel="manifest" href="../../site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css?v=2.1.0">
+  <script type="module" src="../../app.js?v=2.1.0"></script>
+  <script type="module" src="../blog.js?v=2.1.0"></script>
+</head>
+<body id="top" data-route="blog-article" data-data-root="../../data">
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div class="article-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+
+  <header class="site-header">
+    <nav id="site-nav" class="container nav-inner" aria-label="Primary">
+      <a href="../../" class="brand-link">
+        <img src="../../assets/logo.svg" alt="" width="30" height="30">
+        <span class="brand-name">Agyis</span>
+      </a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
+      <ul id="site-nav-links" class="nav-links">
+        <li><a href="../../" class="nav-link">Home</a></li>
+        <li><a href="../../regent/" class="nav-link">Regent</a></li>
+        <li><a href="../../telemetry/" class="nav-link">Proof</a></li>
+        <li><a href="../../cognitive/" class="nav-link">Pilot's Seat</a></li>
+        <li><a href="../../hud-re/" class="nav-link">HUD &amp; RE</a></li>
+        <li><a href="../" class="nav-link is-active" aria-current="page">Field Notes</a></li>
+        <li><a href="../../brand/" class="nav-link">Brand</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      </ul>
+      <div class="nav-actions">
+        <button type="button" class="theme-toggle" id="theme-toggle">
+          <span class="theme-toggle-opt theme-toggle-opt--to-light">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
+            <span class="sr-only">Switch to light theme</span>
+          </span>
+          <span class="theme-toggle-opt theme-toggle-opt--to-dark">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span class="sr-only">Switch to dark theme</span>
+          </span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <article aria-labelledby="main-content">
+      <header class="article-hero">
+        <div class="container">
+          <div class="article-cover-stage article-cover-stage--dual">
+            <div class="article-cover-bg" aria-hidden="true">
+              <img class="polarity-dark" src="../../assets/art/art-regent-showcase.webp" alt="Obsidian and crimson four-tier optical filtration chamber representing Agyis Harness v2.1.0 Regent" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-light" src="../../assets/art/art-regent-showcase-light.webp" alt="Porcelain and carmine four-tier optical filtration instrument representing Agyis Harness v2.1.0 Regent" width="1344" height="756" fetchpriority="high">
+            </div>
+            <div class="article-cover-scrim" aria-hidden="true"></div>
+            <div class="article-cover-inner">
+              <a href="../" class="article-back-link">Back to Field Notes</a>
+              <div class="blog-meta">
+                <span class="blog-tag">Release</span>
+                <span>6 min read</span>
+                <span>By Arafat Zahan (@kuasha420)</span>
+              </div>
+              <h1 id="main-content" tabindex="-1">Agyis v2.1.0 Regent: What We Fixed After 2,437 Real RE Calls</h1>
+              <p class="story-lead">Running Project Immortal exposed every rough edge in our v2.0 harness: bloated MCP JSON, compaction amnesia, and brittle UI injection. Regent is what we rebuilt after reading the logs.</p>
+
+              <div class="article-stat-strip" aria-label="Regent v2.1.0 empirical highlights">
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">60.2%</span>
+                  <span class="metric-label">MCP bytes cut</span>
+                  <span class="metric-sub">80.1% inline reduction</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">104 / 278</span>
+                  <span class="metric-label">Spill loops gone</span>
+                  <span class="metric-sub">under 10 KiB ceiling</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">2,335 / 2,335</span>
+                  <span class="metric-label">Assertions kept</span>
+                  <span class="metric-sub">zero caveats dropped</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">-4,157</span>
+                  <span class="metric-label">CDP lines deleted</span>
+                  <span class="metric-sub">MCP App + Watchtower v2</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container article-layout">
+        <aside class="article-toc" aria-label="On this page">
+          <h2>Contents</h2>
+          <ul>
+            <li><a href="#mcp-bloat">The 22.5 MB MCP tax</a></li>
+            <li><a href="#compaction-amnesia">Solving compaction amnesia</a></li>
+            <li><a href="#four-tier-latency">Sub-5 ms beats 180 s</a></li>
+            <li><a href="#deleting-cdp">Deleting 4,157 lines of CDP</a></li>
+            <li><a href="#policy-and-local-llm">Policy, valves, and $0 scoring</a></li>
+            <li><a href="#before-after">Without vs with Regent</a></li>
+            <li><a href="#audit-it">Verify the release yourself</a></li>
+          </ul>
+        </aside>
+
+        <div class="article-body">
+          <section id="mcp-bloat" aria-labelledby="mcp-bloat-heading">
+            <h2 id="mcp-bloat-heading">The 22.5 MB MCP tax nobody saw coming</h2>
+            <p>When we shipped v2.0.0, our shell compactor already trimmed noisy terminal output. Then we put the harness through real reverse engineering on Project Immortal and hit a different bottleneck entirely: raw MCP JSON envelopes.</p>
+            <p>Across 2,437 recorded REA MCP calls, the server returned 22.5 MB of payload (22,517,787 bytes). Repeated schema blocks, analyzer option trees, and byte-by-byte JSON arrays regularly crossed the 10 KiB spill ceiling. That happened 278 times in the corpus, forcing extra file reads and burning context window before the agent even read the actual pseudocode.</p>
+            <p>In v2.1.0, our universal <code>PostToolUse</code> MCP pruner runs in lossless mode by default before a payload reaches the model. Across the same 2,437 calls, total output dropped to 8.95 MB, a 60.2% overall reduction and an 80.1% cut on inline payloads. We eliminated 104 of the 278 spill loops (37.4%), while high-noise tools like <code>binary_session</code> shrank by 99.1% and <code>read_bytes</code> by 88.5%.</p>
+            <p>The rule that mattered most was refusing to summarize away truth. We ran 2,335 semantic assertions against the pruned corpus, and all 2,335 passed. Dynamic vtable caveats, read-only mapping notes, and <code>intrinsic_substituted</code> advisory warnings stay intact on every call.</p>
+          </section>
+
+          <blockquote class="article-quote">
+            <p>Compression that drops a caveat is just a quieter way to hallucinate. Regent trims the wrapper JSON and keeps every proof anchor intact.</p>
+          </blockquote>
+
+          <section id="compaction-amnesia" aria-labelledby="compaction-amnesia-heading">
+            <h2 id="compaction-amnesia-heading">Solving the 88.1% post-compaction amnesia loop</h2>
+            <p>The second surprise showed up when we audited repeated queries inside long RE sessions. Agents carried a 24.8% repeat-analysis tax overall, and after a context compaction event, 88.1% of lookups repeated addresses and symbols the session had already inspected.</p>
+            <p>Why? Because Ghidra stayed read-only and ephemeral session notes vanished every time the context window rolled over. In Regent, we introduced a writable SQLite overlay at <code>.dirtyroom/dirtyroom.db</code> (v2 schema) with WAL-atomic tables for <code>annotations</code>, <code>structs</code>, <code>struct_fields</code>, <code>unknowns</code>, and <code>working_set</code>. Whenever an agent queries a symbol like <code>0x140042a10</code> via CLI or pruned MCP, the overlay decorates the result without mutating the underlying Ghidra project.</p>
+            <p>Across compaction boundaries, a compact <code>.wakeup_&lt;cid&gt;.json</code> manifest capped under 1.5 KB (1,536 bytes) restores the active binary, the top 30 analyzed virtual addresses, open unknowns, and the live subagent roster automatically. The agent wakes up remembering where it left off instead of starting from zero.</p>
+          </section>
+
+          <section id="four-tier-latency" aria-labelledby="four-tier-latency-heading">
+            <h2 id="four-tier-latency-heading">Sub-5 ms local lookups beat 180 s cold starts</h2>
+            <p>Waiting three minutes for a cold headless Ghidra run to answer a simple cross-reference question kills momentum. Regent formalizes a four-tier latency ladder so agents touch the JVM only when the local cache genuinely lacks an answer:</p>
+            <ul>
+              <li><strong>Tier 1 (&lt;5 ms, 4 ms p50):</strong> Local CLI commands (<code>agyis re read</code>, <code>scan</code>, <code>xrefs</code>, <code>vtable</code>, <code>find</code>) query SQLite directly with zero MCP overhead and roughly 120 tokens per lookup.</li>
+              <li><strong>Tier 2 (9 ms p50):</strong> Unified disk cache hits for previously decompiled functions, populated automatically by <code>PostToolUse</code> teeing.</li>
+              <li><strong>Tier 3 (620 ms p50):</strong> Warm persistent bridge daemon lookups over <code>rea_mcp.sock</code> that avoid repeated JVM spin-up.</li>
+              <li><strong>Tier 4 (3.8 s p50):</strong> Read-only direct-mount Ghidra (<code>-noanalysis -readOnly</code>) paired with <code>agyis re sync-db</code>, compared against a 180 s cold analysis baseline.</li>
+            </ul>
+            <p>On top of the speed gain, routing routine reads through the local CLI and read-only autopilot cut CLI error rates by 95.2% and MCP error rates by 80.6% while keeping <code>.dirtyroom/</code> strictly quarantined from git and cleanroom specs.</p>
+          </section>
+
+          <section id="deleting-cdp" aria-labelledby="deleting-cdp-heading">
+            <h2 id="deleting-cdp-heading">Deleting 4,157 lines of brittle Electron CDP injection</h2>
+            <p>Some of our best work in v2.1.0 was deletion. In v2.0, our Trajectory HUD injected scripts straight into the desktop shell over Electron CDP. Every upstream UI layout tweak risked breaking selectors, forcing defensive patching just to keep a panel alive.</p>
+            <p>In Wave 1 and Wave 6, we deleted 4,157 lines of CDP injection code and graduated two cleaner surfaces to default-ON: the <strong>Regent Cockpit</strong> stdio MCP App (<code>agyis gui --mcp</code>, serving <code>ui://agyis/hud.html</code> and a compact non-scrolling card) and the standalone read-only <strong>Watchtower v2</strong> dashboard on <code>localhost:40624</code>.</p>
+            <p>Both surfaces read from a single shared data module with strict CSRF checks, Content Security Policy headers, and HTTP 405 responses on any mutation attempt. We also bundled two opt-in Crimson Regent themes (dark and light) for developers who want matching desktop and CLI visuals without touching upstream window internals.</p>
+          </section>
+
+          <section id="policy-and-local-llm" aria-labelledby="policy-and-local-llm-heading">
+            <h2 id="policy-and-local-llm-heading">Policy config, anti-deadlock valves, and $0 local scoring</h2>
+            <p>Long autonomous runs fail in subtle ways when rules live only inside prompt markdown. Regent adds three small, practical guardrails that stay out of your way until you need them:</p>
+            <ul>
+              <li><strong><code>.agyis/policy.toml</code>:</strong> A single stdlib <code>tomllib</code> configuration file covering <code>mcp_pruner</code>, <code>re</code>, <code>post_invocation</code>, <code>subagents</code>, and <code>local_llm</code> rules with strict schema validation.</li>
+              <li><strong>Bounded <code>PostInvocation</code> valve:</strong> Our fifth lifecycle hook runs verification checks automatically after tool turns, capped by a 2-attempt anti-deadlock valve so a flaky check never traps an agent in an endless loop.</li>
+              <li><strong>$0 local Gemma 4 26B helper:</strong> Offloading trajectory grading (<code>agyis audit score --recent 10</code>) and large decompilation summaries (<code>agyis re summarize 0x140042a10</code>) to a local model writes structured notes straight into <code>dirtyroom.db</code> without burning paid API quota.</li>
+            </ul>
+            <p>We also wired explicit model routing defaults after auditing token cost ratios: Helium Medium handles surgical build waves at 1x baseline, while higher-reasoning tiers stay reserved for architecture plans and Gate 2 audits.</p>
+          </section>
+
+          <section id="before-after" aria-labelledby="before-after-heading">
+            <h2 id="before-after-heading">Without Regent vs with v2.1 Regent</h2>
+            <div class="article-compare-grid" aria-label="Without Regent versus With v2.1 Regent comparison">
+              <div class="quarantine-box quarantine-box--locked">
+                <h3>Without Regent</h3>
+                <ul>
+                  <li>22.5 MB raw RE MCP payloads and 278 spills over 10 KiB</li>
+                  <li>24.8% repeat-analysis tax; 88.1% post-compaction repeat lookups</li>
+                  <li>180 s cold Ghidra baseline for unindexed symbol queries</li>
+                  <li>4,157 lines of brittle Electron CDP DOM injection</li>
+                  <li>Ad-hoc markdown rules with no bounded retry valve</li>
+                </ul>
+              </div>
+              <div class="quarantine-box quarantine-box--clean">
+                <h3>With v2.1 Regent</h3>
+                <ul>
+                  <li>8.95 MB pruned (-60.2% total, -80.1% inline); 2,335 / 2,335 assertions kept</li>
+                  <li><code>dirtyroom.db v2</code> overlay + &lt;1.5 KB <code>.wakeup_&lt;cid&gt;.json</code> hydration</li>
+                  <li>4 ms p50 Tier-1 local CLI; 9 ms cache; 620 ms daemon; 3.8 s direct mount</li>
+                  <li>Default-ON MCP App Cockpit + read-only <code>localhost:40624</code> Watchtower v2</li>
+                  <li><code>.agyis/policy.toml</code>, 2-attempt valve, and $0 local Gemma 4 26B scoring</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <section id="audit-it" aria-labelledby="audit-it-heading">
+            <h2 id="audit-it-heading">Verify every number yourself</h2>
+            <p>Everything in v2.1.0 Regent is open source under Apache 2.0 and locked to reproducible gates. Before tagging, the full release passed 3,222 hermetic tests across 208 modules, scored 100.0/100 on <code>agyis audit aff --strict-no-baseline</code> with zero import cycles and zero baseline exemptions, and cleared strict plugin validation with no findings.</p>
+            <p>If you want to inspect the pruned payloads, latency tiers, and overlay contracts interactively, start in the Regent showcase below, or trace how the underlying telemetry corpus led us here.</p>
+
+            <div class="article-crosslinks" aria-label="Related links">
+              <a class="article-crosslink-card" href="../../regent/">
+                <span class="blog-tag">Interactive</span>
+                <strong>Regent v2.1.0 Showcase</strong>
+                <span>Test the MCP Pruner Lab, 4-tier latency ladder, proof graph, and Cockpit preview.</span>
+              </a>
+              <a class="article-crosslink-card" href="../project-immortal-cleanroom-re/">
+                <span class="blog-tag">Reverse Engineering</span>
+                <strong>Project Immortal Cleanroom RE</strong>
+                <span>Read the 355-session RE campaign that surfaced every bottleneck Regent fixed.</span>
+              </a>
+              <a class="article-crosslink-card" href="../agyis-v2-0-ga/">
+                <span class="blog-tag">Release</span>
+                <strong>Agyis v2.0.0 GA Dispatch</strong>
+                <span>Revisit the deterministic hook and verification baseline behind v2.x.</span>
+              </a>
+              <a class="article-crosslink-card" href="../../hud-re/">
+                <span class="blog-tag">Architecture</span>
+                <strong>HUD &amp; Cleanroom RE</strong>
+                <span>Inspect the quarantine boundary, 18-key obligation ledger, and CLI palette.</span>
+              </a>
+            </div>
+          </section>
+        </div>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a href="../../" class="brand-link">
+          <img src="../../assets/logo.svg" alt="" width="24" height="24">
+          <span class="brand-name">Agyis</span>
+        </a>
+        <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
+        <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+        <div class="footer-pills" aria-label="Platform and stewardship links">
+          <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        </div>
+      </div>
+      <nav aria-label="Footer">
+        <div class="footer-columns">
+          <div class="footer-col">
+            <h3>Navigate</h3>
+            <ul class="footer-col-list">
+              <li><a href="../../">Home</a></li>
+              <li><a href="../../regent/">Regent</a></li>
+              <li><a href="../../telemetry/">Proof</a></li>
+              <li><a href="../../cognitive/">Pilot's Seat</a></li>
+              <li><a href="../../hud-re/">HUD &amp; RE</a></li>
+              <li><a href="../" aria-current="page">Field Notes</a></li>
+              <li><a href="../../brand/">Brand</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Ecosystem</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 8-3 4h4l-3 4"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 8 12 14 4 8"/><path d="m4 14 8 6 8-6"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m10.7 7.2-3.4 8.6m6-8.6 3.4 8.6M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Resources</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.1.0" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="../self-rehab-v1-to-v2/">Case Studies</a></li>
+              <li><a href="../project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+            </ul>
+          </div>
+        </div>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

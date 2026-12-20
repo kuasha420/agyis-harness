@@ -3,7 +3,7 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-name: Deploy Orbital Aegis Website to GitHub Pages
+name: Deploy Crimson Regent Website to GitHub Pages
 
 on:
   push:
@@ -47,6 +47,7 @@ jobs:
           test -f website/blog/self-rehab-v1-to-v2/index.html
           test -f website/blog/nextjs-production-rescue/index.html
           test -f website/blog/project-immortal-cleanroom-re/index.html
+          test -f website/blog/regent-v2-1-field-note/index.html
           test -f website/brand/index.html
           test -f website/data/manifest.json
           test -f website/data/overview.json
@@ -80,7 +81,7 @@ jobs:
           </head>
           <body>
             <main>
-              <p>Agyis Harness v2.0.0 is now live at the main site. <a href="../">Continue to Agyis Harness</a>.</p>
+              <p>Agyis Harness v2.1.0 is now live at the main site. <a href="../">Continue to Agyis Harness</a>.</p>
             </main>
           </body>
           </html>
