@@ -358,7 +358,7 @@ def register_cockpit_parser(subparsers: argparse._SubParsersAction) -> None:
     p_cp_route = cockpit_subparsers.add_parser(
         "route",
         help="Display dispatch briefing & payload template for a canonical workflow",
-        description="Display dispatch briefing and psl_stage_transition_payload.json template",
+        description="Display dispatch briefing and agyis_stage_transition_payload.json template",
     )
     p_cp_route.add_argument(
         "workflow",

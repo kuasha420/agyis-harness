@@ -23,7 +23,7 @@ Deterministic SOP for remote commands, zero-disk script streaming, and compact (
 
 ## 1. Core Guarantees and 5-Phase SOP
 
-- **SSH Multiplexing & Login-Shell Promotion**: Reuses OpenSSH master sockets (`ControlMaster=auto`, `ControlPersist=10m`, `~/.cache/psl/ssh/cm_%C` `0700`, `<108B` path) and wraps `pm2`/`node`/`pnpm`/`cargo`/`nvm`/`uv` commands in `bash -l -c '...'` automatically.
+- **SSH Multiplexing & Login-Shell Promotion**: Reuses OpenSSH master sockets (`ControlMaster=auto`, `ControlPersist=10m`, `~/.cache/agyis/ssh/cm_%C` `0700`, `<108B` path) and wraps `pm2`/`node`/`pnpm`/`cargo`/`nvm`/`uv` commands in `bash -l -c '...'` automatically.
 - **Remote Exit-1 Sanitization & Zero-Disk Streaming**: Sanitizes remote `grep`/`diff`/`pgrep` probes with in-quote `|| [ $? -eq 1 ]`, streams local scripts directly into `python3 -s -` / `node -` / `bash -l -s`, and caps triage reports `<2KB`.
 - **5-Phase Triage Ladder**: (1) Pre-flight `agyis remote exec <target> "uname -a && uptime"`, (2) Toolchain audit, (3) `agyis remote triage <target>` (`--profile ports|services|resources|logs`), (4) `agyis remote script <target> <file>`, (5) Local git reconciliation + `agyis remote socket cleanup`.
 
@@ -36,7 +36,7 @@ Deterministic SOP for remote commands, zero-disk script streaming, and compact (
 | `agyis remote triage <target> [--profile <p>]` | Compact `<2KB` triage (`ports`, `services`, `resources`, `logs --lines 50`) |
 | `agyis remote socket {status,cleanup}` | List or remove cached user-space ControlMaster sockets |
 
-- **Guardrails**: Never run unbounded `tail -f` or unconstrained `journalctl`; keep sockets under `~/.cache/psl/ssh/` (`0700`); use `agyis crosstalk handoff --dry-run` before sharing host findings across threads so paths/tokens redact cleanly.
+- **Guardrails**: Never run unbounded `tail -f` or unconstrained `journalctl`; keep sockets under `~/.cache/agyis/ssh/` (`0700`); use `agyis crosstalk handoff --dry-run` before sharing host findings across threads so paths/tokens redact cleanly.
 
 ## 3. Tiered Native UX and Surface Adaptation
 

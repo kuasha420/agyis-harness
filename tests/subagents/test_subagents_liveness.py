@@ -1180,7 +1180,7 @@ class TestSubagentCompletedState(unittest.TestCase):
             # truth.py Gate 2 must pass with PARKED 5h-old swarm members
             from harness.subagents.routing import build_stage_transition_payload
 
-            payload_file = self.workspace / "psl_stage_transition_payload.json"
+            payload_file = self.workspace / "agyis_stage_transition_payload.json"
             payload_file.write_text(
                 json.dumps(
                     build_stage_transition_payload(

@@ -18,7 +18,7 @@
 ```mermaid
 flowchart LR
     W1["Wave 1: Breaking Contract Cleanups (P2-W-6, SSH ControlPath)"] --> W2["Wave 2: Observatory, Cockpit & Onboarding (#174, #132)"]
-    W2 --> W3["Wave 3: Task Graphs & Cross-Node Mesh (#91, #133, #134, #135)"]
+    W2 --> W3["Wave 3: Task Graphs & Local Scorer (#91, #133, #134; #135 Withdrawn)"]
 ```
 
 Each wave lands with its own hermetic contract tests, migration note, and clean `agyis audit aff --strict-no-baseline --tests` (`100.0/100`) pass before advancing.
@@ -67,22 +67,19 @@ Graduate proven `v2.0.x` RC capabilities to stable defaults and expand portfolio
 
 ---
 
-## Wave 3 — Multi-Agent Task Graphs & Cross-Node Mesh
+## Wave 3 — Multi-Agent Task Graphs & Local Scoring
 
-Extend single-host orchestration into structured task graphs, cross-node telemetry, and scheduled policy automation.
+Extend single-host orchestration into structured task graphs, local LLM scoring, and scheduled policy automation.
 
 ### 3.1 Issue `#91` — Teamwork Task Graphs & Boost Tournament Adapter
 - Build structured task-graph scheduling and boost tournament dispatch atop Antigravity `swarm_pane` (`plan.json` / `channels`).
 - **Feature Flag**: Gate behind `swarm_task_graphs` (`OFF` by default until DAG validation, cycle rejection, and partial-failure rollback tests pass).
 - **Done Gate**: Hermetic graph-scheduler tests (`<1.0s`) + zero orphan worker leaves on abort.
 
-### 3.2 Issue `#133` — Cross-Node Swarm Board, Mesh Telemetry Sync & Gemma 4 `26B` Local Scorer
-- Extend remote worker telemetry routing and multi-node SQLite sync across SSH fleets (`worker-a`, `worker-b`, `worker-c`), paired with optional Gemma 4 `26B` local scoring.
-- **Ecosystem Synergy (`ADR-014` compliant)**:
-  - Opt-in **`pipeline/`** `audit.v2` JSONL ingestor for `agyis-labs/opencode-connector` (zero `harness/` imports from `pipeline/`).
-  - Evaluate `agyis-labs/opencode-zero` failover routing once upstream matures.
-- **Feature Flag**: Gate ingestor behind `opencode_audit_v2_ingestor` (`OFF` by default on `stable`).
-- **Done Gate**: `agyis sync` and `agyis remote triage` verified across fleet nodes; malformed JSONL lines quarantined without aborting ingest.
+### 3.2 Issue `#133` — Dual-Role Local-LLM (`Gemma 4 26B`) Scorer
+- Implement Dual-Role Local-LLM (`Gemma 4 26B` localhost OpenAI-compatible HTTP client + `pipeline/` `LiteRTAgentConfig` scorer).
+- Cross-node mesh / fleet sync and the `opencode_audit_v2_ingestor` stub flag were removed in `v2.1.0` (superseded by native `/swarm` and single-hub `agyis sync`).
+- **Done Gate**: Hermetic local-LLM client & scorer contract tests (`<1.0s`) with zero `harness/ -> pipeline/` imports (`ADR-014`).
 
 ### 3.3 Issue `#134` — Automation Cron Templates, `PostInvocation` `force_continue` & TOML Policy
 - Add reusable cron templates, opt-in `PostInvocation` `force_continue` policy hooks, and declarative TOML policy definitions.
@@ -90,9 +87,8 @@ Extend single-host orchestration into structured task graphs, cross-node telemet
 - **Done Gate**: Hermetic policy-parser and anti-loop tests passing under `<1.0s`.
 
 ### 3.4 Issue `#135` / `ADR-029` — Spatial Terminal Multiplexing & Swarm Council
-- **Status**: `Deferred` until ADR status is promoted from `Deferred` to `Accepted` in [`../adr/README.md`](../adr/README.md).
-- Scope: Confluence-mode spatial terminal multiplexing and out-of-band GitHub Discussions coordination (`swarm-council`).
-- **Entry Gate**: Approved ADR revision + hermetic router/swarm mock-free contract tests.
+- **Status**: `Withdrawn` in `v2.1.0` (superseded by Antigravity native `/swarm` & `#91` `run_workflow` library). See [`../adr/README.md`](../adr/README.md).
+- Historical scope: Confluence-mode spatial terminal multiplexing and out-of-band GitHub Discussions coordination (`swarm-council`).
 
 ---
 

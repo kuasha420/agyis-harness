@@ -150,7 +150,7 @@ class TestSpecialistSubagents(unittest.TestCase):
         arch = get_role_playbook("agyis_architect")
         self.assertEqual(arch.role, "architect")
         self.assertIn("READ+WRITE", arch.write_contract)
-        self.assertEqual(get_role_playbook("psl_main").role, "architect")
+        self.assertEqual(get_role_playbook("architect").role, "architect")
 
         swarm = get_role_playbook("swarm_orchestrator")
         self.assertEqual(swarm.role, "swarm_orchestrator")
@@ -165,7 +165,7 @@ class TestSpecialistSubagents(unittest.TestCase):
 
         for alias, expected in (
             ("agyis_architect", "architect"),
-            ("psl-main", "architect"),
+            ("agyis-architect", "architect"),
             ("agyis_builder", "builder"),
             ("harness-builder", "builder"),
             ("executioner", "builder"),
@@ -190,7 +190,6 @@ class TestSpecialistSubagents(unittest.TestCase):
         self.assertEqual(AgentArchetype.from_string("agyis-architect"), AgentArchetype.MAIN)
         self.assertEqual(AgentArchetype.from_string("architect"), AgentArchetype.MAIN)
         self.assertEqual(AgentArchetype.from_string("main"), AgentArchetype.MAIN)
-        self.assertEqual(AgentArchetype.from_string("psl_main"), AgentArchetype.MAIN)
         self.assertEqual(AgentArchetype.from_string("lead"), AgentArchetype.MAIN)
         self.assertEqual(AgentArchetype.from_string("general"), AgentArchetype.MAIN)
         self.assertEqual(AgentArchetype.from_string("default"), AgentArchetype.MAIN)

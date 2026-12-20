@@ -657,6 +657,27 @@ class TestDaemonConfigReloadDnsAndEmptyTranscriptLag(unittest.TestCase):
         lag_final = compute_telemetry_lag(db_path=self.db_path, brain_dir=self.brain_dir)
         self.assertEqual(lag_final["unsynced_local"], 0)
 
+    def test_heal_environment_reports_or_removes_legacy_psl_ssh_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp) / "home"
+            legacy_ssh = fake_home / ".cache" / "psl" / "ssh"
+            legacy_ssh.mkdir(parents=True)
+            sock_marker = legacy_ssh / "cm_deadbeef"
+            sock_marker.write_text("", encoding="utf-8")
+            minimal_audit = {"os_family": "linux", "cli_binary": {"status": "OK"}, "tiers": {}}
+            with patch.dict(os.environ, {"HOME": str(fake_home)}, clear=False):
+                actions = heal_environment(minimal_audit, Path(tmp) / "matrix.json")
+            self.assertTrue(any("~/.cache/psl/ssh/" in a and "~/.cache/agyis/ssh/cm_%C" in a for a in actions), actions)
+            # Non-destructive: non-empty dir and socket marker are preserved
+            self.assertTrue(sock_marker.exists())
+
+            # Empty directory is cleanly removed
+            sock_marker.unlink()
+            with patch.dict(os.environ, {"HOME": str(fake_home)}, clear=False):
+                actions_empty = heal_environment(minimal_audit, Path(tmp) / "matrix.json")
+            self.assertFalse(legacy_ssh.exists())
+            self.assertTrue(any("Removed empty legacy SSH socket cache directory" in a for a in actions_empty), actions_empty)
+
 
 if __name__ == "__main__":
     unittest.main()

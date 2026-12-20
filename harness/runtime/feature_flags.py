@@ -70,15 +70,6 @@ FEATURE_REGISTRY: Dict[str, FeatureFlagSpec] = {
             default_dev=True,
         ),
         FeatureFlagSpec(
-            name="opencode_audit_v2_ingestor",
-            stage="rc",
-            description="OpenCode Audit v2 transcript ingestor and cross-agent telemetry pipeline",
-            owner_issue="#133",
-            default_ga=False,
-            default_rc=True,
-            default_dev=True,
-        ),
-        FeatureFlagSpec(
             name="interactive_cockpit_mcp",
             stage="rc",
             description="Interactive Cockpit MCP App surface for live Antigravity flight control",

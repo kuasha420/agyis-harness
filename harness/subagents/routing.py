@@ -8,7 +8,7 @@ Unified Subagent Routing & Multi-Agent Execution Engine (ADR-019 / ADR-031 / Iss
 
 Codifies the 12 Canonical Autonomous Routing Workflows (Workflows A through L),
 execution modes (LADDER, PARALLEL_FANOUT, TEAMWORK_DAG, BOOST_TOURNAMENT),
-and typed stage transition payload generation and validation (psl_stage_transition_payload.json).
+and typed stage transition payload generation and validation (agyis_stage_transition_payload.json).
 Zero external dependencies (100% Python Standard Library).
 """
 
@@ -313,7 +313,7 @@ def build_stage_transition_payload(
     defect_ledger: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
-    Constructs a valid psl_stage_transition_payload.json dictionary compliant with
+    Constructs a valid agyis_stage_transition_payload.json dictionary compliant with
     PSL-SPEC-2026-COCKPIT-DIRECTOR-001 Pillar 3.3.
     """
     stage_upper = stage.upper().strip()
@@ -438,7 +438,7 @@ def format_route_briefing(route: WorkflowRoute, task_id: str = "TASK-001") -> st
         f"- **Primary Deliverable**: {route.primary_deliverable}\n"
         f"- **Empirical Precedent**: {route.empirical_precedent}\n"
         f"\n"
-        f"### Stage Transition Dispatch Template (psl_stage_transition_payload.json)\n"
+        f"### Stage Transition Dispatch Template (agyis_stage_transition_payload.json)\n"
         f"```json\n"
         f"{json.dumps(template_payload, indent=2)}\n"
         f"```\n"

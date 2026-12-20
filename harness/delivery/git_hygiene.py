@@ -110,7 +110,7 @@ def verify_zero_git_pollution(workspace_root: Path) -> List[str]:
         ".pytest_cache",
         "*.patch",
         "*.tar.gz",
-        "psl_stage_transition_payload.json",
+        "agyis_stage_transition_payload.json",
         "*stage_transition*.json",
         "audit_verdict.json",
         "PARKED_STATE.md",

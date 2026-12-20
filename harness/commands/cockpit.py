@@ -278,6 +278,9 @@ def _has_teamwork_artifacts(workspace: Path, app_teamwork_dir: Path, ignored_dir
                 _logger.debug("Skipping unreadable teamwork directory %s: %s", tw_root, exc)
 
     transition_candidates = [
+        workspace / "agyis_stage_transition_payload.json",
+        workspace / ".agents" / "artifacts" / "agyis_stage_transition_payload.json",
+        teamwork_dir / "agyis_stage_transition_payload.json",
         workspace / "psl_stage_transition_payload.json",
         workspace / ".agents" / "artifacts" / "psl_stage_transition_payload.json",
         teamwork_dir / "psl_stage_transition_payload.json",
@@ -287,7 +290,7 @@ def _has_teamwork_artifacts(workspace: Path, app_teamwork_dir: Path, ignored_dir
     for search_dir in (workspace, workspace / ".agents" / "artifacts", teamwork_dir):
         if search_dir.is_dir():
             try:
-                if any(search_dir.glob("psl_stage_transition_*.json")):
+                if any(search_dir.glob("agyis_stage_transition_*.json")) or any(search_dir.glob("psl_stage_transition_*.json")):
                     return True
             except OSError as exc:
                 _logger.debug("Skipping unreadable transition dir %s: %s", search_dir, exc)

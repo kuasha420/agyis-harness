@@ -105,7 +105,7 @@ _CROSSTALK_DRIFT_CMD_RE = re.compile(
     r"(?:DeleteConversation|CreateConversation|UpdateConversation|GetConversation|ListConversations)"
     r"|(?:(?:exa\.)?language_server_pb\.)?LanguageServerService/SendUserCascadeMessage"
     r"|\bagentapi\s+(?:send-message|new-conversation)\b"
-    r"|\b(?:agyis|psl)(?:\.py)?\s+crosstalk\s+(?:handoff|send|archive)\b"
+    r"|\bagyis(?:\.py)?\s+crosstalk\s+(?:handoff|send|archive)\b"
     r")",
     re.I,
 )
@@ -124,7 +124,7 @@ _EXACT_ROLE_BUCKETS: Dict[str, frozenset[str]] = {
     "coordinator": frozenset({"coordinator", "agyis_coordinator", "orchestrator", "swarm_lead", "swarm_orchestrator"}),
     "reviewer": frozenset({"hammer", "reviewer", "inspector", "harness_reviewer", "agyis_reviewer"}),
     "custodian": frozenset({"custodian", "harness_custodian", "agyis_custodian", "git_custodian", "commit_gate"}),
-    "main": frozenset({"main", "psl_main", "lead", "architect", "agyis_architect"}),
+    "main": frozenset({"main", "lead", "architect", "agyis_architect"}),
     "builder": frozenset({"builder", "worker", "implementer", "harness_builder", "agyis_builder", "executioner", "deep_execution"}),
 }
 _SUBSTR_ROLE_TOKENS: Dict[str, Tuple[str, ...]] = {

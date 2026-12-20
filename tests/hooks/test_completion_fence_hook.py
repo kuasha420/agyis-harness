@@ -1906,7 +1906,7 @@ class TestGate2AuditorFence(unittest.TestCase):
         self.env_patch = patch.dict(os.environ, {"AGYIS_SYNTHETIC_TEST": "1"})
         self.env_patch.start()
 
-        # Set up a valid psl_stage_transition_payload.json in workspace so truth check passes
+        # Set up a valid agyis_stage_transition_payload.json in workspace so truth check passes
         teamwork_dir = self.ws / ".agents" / "teamwork"
         teamwork_dir.mkdir(parents=True, exist_ok=True)
         (teamwork_dir / "subagent-1").mkdir(parents=True, exist_ok=True)
@@ -1925,7 +1925,7 @@ class TestGate2AuditorFence(unittest.TestCase):
             passed_tests=10,
             failed_tests=0,
         )
-        (self.ws / "psl_stage_transition_payload.json").write_text(json.dumps(payload), encoding="utf-8")
+        (self.ws / "agyis_stage_transition_payload.json").write_text(json.dumps(payload), encoding="utf-8")
 
     def tearDown(self):
         self.env_patch.stop()

@@ -93,7 +93,7 @@ class TestSubagentRoutingEngine(unittest.TestCase):
         self.assertIsNone(get_route("nonexistent_workflow"))
 
     def test_build_and_validate_stage_transition_payload(self) -> None:
-        """Constructs and validates compliant psl_stage_transition_payload.json."""
+        """Constructs and validates compliant agyis_stage_transition_payload.json."""
         payload = build_stage_transition_payload(
             task_id="TASK-P6.1",
             phase="Phase 6: Cockpit Director",
@@ -145,7 +145,7 @@ class TestSubagentRoutingEngine(unittest.TestCase):
         self.assertIn('TypeName="self"', briefing)
         self.assertNotIn("agyis_investigator", briefing)
         self.assertIn("TASK-BUG-42", briefing)
-        self.assertIn("psl_stage_transition_payload.json", briefing)
+        self.assertIn("agyis_stage_transition_payload.json", briefing)
 
 
 class TestCockpitCliCommands(unittest.TestCase):

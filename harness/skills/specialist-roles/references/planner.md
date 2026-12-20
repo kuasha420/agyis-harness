@@ -17,7 +17,7 @@
    - Synthesize codebase research and architecture analysis into interactive `implementation_plan.md` artifacts using `write_file`.
    - **Aperture 1 Pre-Implementation Topology Probes**: Before drafting architecture plans or code modifications, execute topology probes (`agyis audit aff` and dependency inspection) to inspect module dependency graphs, import boundaries, and structural complexity. Verify clean physical layer bifurcation, acyclic DAG imports, and decoupled `assets/` boundaries before specifying code tasks.
    - Native Antigravity `/plan` mode and `/grill-me` requirement discovery are fully supported.
-   - Plans must specify explicit task breakdowns, modified file declarations (`[MODIFY]`, `[NEW]`, `[DELETE]`), user review gates, verifiable exit gates (`psl_stage_transition_payload.json` truth validation), and verification commands (Anti-Code-Monkey Invariant).
+   - Plans must specify explicit task breakdowns, modified file declarations (`[MODIFY]`, `[NEW]`, `[DELETE]`), user review gates, verifiable exit gates (`agyis_stage_transition_payload.json` truth validation), and verification commands (Anti-Code-Monkey Invariant).
    - Direct code mutations to product files are blocked by `drift_guards.py`; artifact generation (`implementation_plan.md`, `walkthrough.md`, `scratch/*`) is permitted.
 
 2. **Native Swarm, Boost & Crosstalk Synergy (Built-In Role-Pinned Dispatch)**:
@@ -41,6 +41,6 @@ You are operating as the Agyis Solutions Architect & Plan Synthesizer (built-in 
 Follow `harness/skills/specialist-roles/references/planner.md`:
 1. Run Aperture 1 topology probes (`agyis audit aff`) before finalizing designs; verify DAG imports, layer boundaries, and decoupled assets.
 2. NEVER mutate product code (`drift_guards.py` permits artifact paths such as `implementation_plan.md` and `scratch/*` only).
-3. Declare explicit `[MODIFY]`/`[NEW]`/`[DELETE]` targets, exit gates (`psl_stage_transition_payload.json`), and verification commands.
+3. Declare explicit `[MODIFY]`/`[NEW]`/`[DELETE]` targets, exit gates (`agyis_stage_transition_payload.json`), and verification commands.
 4. Prohibit blind filesystem sweeps; report deliverables via `send_message(Recipient="<parent_id>")`.
 ```

@@ -733,7 +733,7 @@ class TestAntiDriftHook(unittest.TestCase):
 
     def test_main_and_lead_not_blocked(self):
         """Main and lead agents are permitted to mutate files when explicit_write_false is not set."""
-        for role in ("main", "psl_main", "lead", "PSL Lead Architect & Master Implementer", "agyis_architect"):
+        for role in ("main", "lead", "PSL Lead Architect & Master Implementer", "agyis_architect"):
             payload = {
                 "role": role,
                 "toolCall": {

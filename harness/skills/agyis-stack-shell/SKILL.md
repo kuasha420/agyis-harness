@@ -36,5 +36,5 @@ Empirical bash/POSIX scripting invariants and safe terminal patterns for Agyis H
 
 ## 2. Remote Execution and Verification Checklist
 
-- **OpenSSH Multiplexing (`ADR-027`)**: Reuse user-space `0700` sockets (`ControlPath=~/.cache/psl/ssh/cm_%C`, `<108B` limit), wrap non-login toolchains (`pm2`/`node`/`pnpm`/`cargo`/`uv`) in `bash -l -c '...'`, escape `\$?` inside remote grep/diff quotes, and stream scripts via stdin (`ssh host "python3 -s -" < script.py`) or enclose `--stage` dirs in an `EXIT` trap.
+- **OpenSSH Multiplexing (`ADR-027`)**: Reuse user-space `0700` sockets (`ControlPath=~/.cache/agyis/ssh/cm_%C`, `<108B` limit), wrap non-login toolchains (`pm2`/`node`/`pnpm`/`cargo`/`uv`) in `bash -l -c '...'`, escape `\$?` inside remote grep/diff quotes, and stream scripts via stdin (`ssh host "python3 -s -" < script.py`) or enclose `--stage` dirs in an `EXIT` trap.
 - **Pre-Flight Audit**: Confirm `set -euo pipefail`, `|| [ $? -eq 1 ]` probes, `command -v` guards, bounded outputs, `scratch/` scripts, and remote SSH safety via [references/remote-and-checklist.md](references/remote-and-checklist.md).

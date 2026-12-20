@@ -48,10 +48,9 @@ class TestFeatureFlagsRegistryAndChannels(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_seeded_registry_exact_five_tracks_and_defaults(self) -> None:
+    def test_seeded_registry_exact_four_tracks_and_defaults(self) -> None:
         expected = {
             "watchtower_v2": ("rc", "#132", False, True, True),
-            "opencode_audit_v2_ingestor": ("rc", "#133", False, True, True),
             "interactive_cockpit_mcp": ("rc", "#132", False, True, True),
             "swarm_task_graphs": ("experimental", "#91", False, False, False),
             "cron_policy_automation": ("experimental", "#134", False, False, False),
@@ -164,15 +163,14 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             # Tier 2: AGYIS_FEATURES list beats workspace config (all token forms)
             env_list = {
                 "AGYIS_FEATURES": (
-                    "watchtower_v2, +swarm_task_graphs, -opencode_audit_v2_ingestor, "
-                    "!interactive_cockpit_mcp, cron_policy_automation=true"
+                    "watchtower_v2, +swarm_task_graphs, -interactive_cockpit_mcp, "
+                    "cron_policy_automation=true"
                 )
             }
             res_list = evaluate_feature_flag("watchtower_v2", workspace_root=self.ws_dir, channel="stable", env=env_list)
             self.assertTrue(res_list["enabled"])
             self.assertEqual(res_list["source"], "env:AGYIS_FEATURES")
             self.assertTrue(is_feature_enabled("swarm_task_graphs", workspace_root=self.ws_dir, channel="stable", env=env_list))
-            self.assertFalse(is_feature_enabled("opencode_audit_v2_ingestor", workspace_root=self.ws_dir, channel="rc", env=env_list))
             self.assertFalse(is_feature_enabled("interactive_cockpit_mcp", workspace_root=self.ws_dir, channel="rc", env=env_list))
             self.assertTrue(is_feature_enabled("cron_policy_automation", workspace_root=self.ws_dir, channel="stable", env=env_list))
 
@@ -180,13 +178,13 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             env_eq = {
                 "AGYIS_FEATURES": (
                     "watchtower_v2=0, swarm_task_graphs=1, cron_policy_automation=false, "
-                    "-opencode_audit_v2_ingestor, +opencode_audit_v2_ingestor, unknown_env_flag"
+                    "-interactive_cockpit_mcp, +interactive_cockpit_mcp, unknown_env_flag"
                 )
             }
             self.assertFalse(is_feature_enabled("watchtower_v2", workspace_root=self.ws_dir, channel="rc", env=env_eq))
             self.assertTrue(is_feature_enabled("swarm_task_graphs", workspace_root=self.ws_dir, channel="stable", env=env_eq))
             self.assertFalse(is_feature_enabled("cron_policy_automation", workspace_root=self.ws_dir, channel="stable", env=env_eq))
-            self.assertTrue(is_feature_enabled("opencode_audit_v2_ingestor", workspace_root=self.ws_dir, channel="stable", env=env_eq))
+            self.assertTrue(is_feature_enabled("interactive_cockpit_mcp", workspace_root=self.ws_dir, channel="stable", env=env_eq))
 
             # Malformed AGYIS_FEATURES tokens (empty keys & mixed prefix + '=') fail closed
             for bad_list in ("=1", "=bad", "+", "-", "!", "+watchtower_v2=0", "-watchtower_v2=1", "!watchtower_v2=1"):
@@ -345,12 +343,12 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
                 set_feature_flag("watchtower_v2", True, scope="workspace", workspace_root=self.ws_dir)
 
             # Strict bool: non-bool in config['features'][name] warns and fails closed (not coerced to True)
-            ws_cfg.write_text(json.dumps({"features": {"watchtower_v2": "false", "interactive_cockpit_mcp": "true", "opencode_audit_v2_ingestor": 1}}), encoding="utf-8")
+            ws_cfg.write_text(json.dumps({"features": {"watchtower_v2": "false", "interactive_cockpit_mcp": "true", "swarm_task_graphs": 1}}), encoding="utf-8")
             err_buf = io.StringIO()
             with contextlib.redirect_stderr(err_buf):
                 res = evaluate_feature_flag("watchtower_v2", workspace_root=self.ws_dir, channel="stable")
                 res_str_true = evaluate_feature_flag("interactive_cockpit_mcp", workspace_root=self.ws_dir, channel="stable")
-                res_int_one = evaluate_feature_flag("opencode_audit_v2_ingestor", workspace_root=self.ws_dir, channel="stable")
+                res_int_one = evaluate_feature_flag("swarm_task_graphs", workspace_root=self.ws_dir, channel="stable")
             self.assertFalse(res["enabled"])
             self.assertEqual(res["source"], "default:stable")
             self.assertFalse(res_str_true["enabled"])
@@ -360,7 +358,7 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             stderr_out = err_buf.getvalue()
             self.assertIn("watchtower_v2", stderr_out)
             self.assertIn("interactive_cockpit_mcp", stderr_out)
-            self.assertIn("opencode_audit_v2_ingestor", stderr_out)
+            self.assertIn("swarm_task_graphs", stderr_out)
 
     def test_audit_feature_flags_ok_vs_warnings(self) -> None:
         ws_cfg = self.ws_dir / ".agyis" / "config.json"
@@ -381,7 +379,7 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             self.assertEqual(ok_rep["status"], "OK")
             self.assertEqual(ok_rep["channel"], "stable")
             self.assertEqual(ok_rep["enabled_count"], 0)
-            self.assertEqual(ok_rep["total_flags"], 5)
+            self.assertEqual(ok_rep["total_flags"], 4)
             self.assertEqual(ok_rep["unknown_flags"], [])
             self.assertEqual(ok_rep["invalid_values"], [])
             self.assertIsNone(ok_rep["remediation"])
@@ -402,7 +400,7 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             warn_rep = audit_feature_flags(workspace_root=self.ws_dir, channel="rc")
             self.assertEqual(warn_rep["status"], "WARNING")
             self.assertEqual(warn_rep["channel"], "rc")
-            self.assertEqual(warn_rep["enabled_count"], 3)
+            self.assertEqual(warn_rep["enabled_count"], 2)
             self.assertEqual(len(warn_rep["unknown_flags"]), 1)
             self.assertEqual(warn_rep["unknown_flags"][0]["flag"], "bogus_flag")
             self.assertEqual(warn_rep["unknown_flags"][0]["scope"], "workspace")

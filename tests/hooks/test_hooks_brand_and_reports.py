@@ -358,7 +358,7 @@ class TestMarkdownReportHarmonization(unittest.TestCase):
         self.assertIn("─" * 72, briefing)
         self.assertIn("◆ ROUTE A:", briefing)
         self.assertIn("- **Mode**:", briefing)
-        self.assertIn("### Stage Transition Dispatch Template (psl_stage_transition_payload.json)", briefing)
+        self.assertIn("### Stage Transition Dispatch Template (agyis_stage_transition_payload.json)", briefing)
         for old in ("━", "🛫", "📋", "•"):
             self.assertNotIn(old, briefing)
 

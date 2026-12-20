@@ -239,7 +239,7 @@ class TestModularSkills(unittest.TestCase):
         self.assertIn("Pillar 3: Dual-Plane Communication Contract", body)
         self.assertIn("Pillar 4: Compaction Lifecycle", body)
         self.assertIn("Pillar 5: 3-Tier Storage Hierarchy", body)
-        self.assertIn("psl_stage_transition_payload.json", body)
+        self.assertIn("agyis_stage_transition_payload.json", body)
 
     def test_subagent_router_skill_contract(self) -> None:
         """subagent-router skill must be discoverable and codify 12 workflows, 4 execution modes, and swarm PR ingestion."""

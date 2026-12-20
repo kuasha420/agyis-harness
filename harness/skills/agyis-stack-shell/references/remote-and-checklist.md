@@ -10,7 +10,7 @@ Extended SSH multiplexing, stdin streaming patterns, and pre-flight checklist su
 ## 1. Remote SSH & Stdin Streaming Patterns (ADR-027)
 ```bash
 # OpenSSH multiplexing flags (user-space 0700 sockets, %C stays <108 bytes)
-ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m \
+ssh -o ControlMaster=auto -o ControlPath=~/.cache/agyis/ssh/cm_%C -o ControlPersist=10m \
     -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 host "bash -l -c 'pm2 status'"
 
 # Remote ADR-013 pattern probing (escape \$? so it evaluates remotely!)

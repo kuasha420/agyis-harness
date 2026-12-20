@@ -298,25 +298,25 @@ class TestCommandSafety(unittest.TestCase):
         # Simple SSH invocation
         mod, changed = inject_ssh_timeouts("ssh worker-a")
         self.assertTrue(changed)
-        expected = "ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 worker-a"
+        expected = "ssh -o ControlMaster=auto -o ControlPath=~/.cache/agyis/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 worker-a"
         self.assertEqual(mod, expected)
 
         # SSH with user, host, and remote command
         mod, changed = inject_ssh_timeouts("ssh user@worker-b uptime")
         self.assertTrue(changed)
-        expected = "ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 user@worker-b uptime"
+        expected = "ssh -o ControlMaster=auto -o ControlPath=~/.cache/agyis/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 user@worker-b uptime"
         self.assertEqual(mod, expected)
 
         # Absolute binary path
         mod, changed = inject_ssh_timeouts("/usr/bin/ssh worker-c")
         self.assertTrue(changed)
-        expected = "/usr/bin/ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 worker-c"
+        expected = "/usr/bin/ssh -o ControlMaster=auto -o ControlPath=~/.cache/agyis/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 worker-c"
         self.assertEqual(mod, expected)
 
         # Chained command
         mod, changed = inject_ssh_timeouts("echo ping && ssh worker-a")
         self.assertTrue(changed)
-        expected = "echo ping && ssh -o ControlMaster=auto -o ControlPath=~/.cache/psl/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 worker-a"
+        expected = "echo ping && ssh -o ControlMaster=auto -o ControlPath=~/.cache/agyis/ssh/cm_%C -o ControlPersist=10m -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 worker-a"
         self.assertEqual(mod, expected)
 
         # End-to-end via sanitize_command

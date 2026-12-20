@@ -384,7 +384,7 @@ def _evaluate_orchestrator_stop(
             detail = (
                 "; ".join(truth_errors)
                 if truth_errors
-                else "no verified psl_stage_transition_payload.json was found on disk"
+                else "no verified agyis_stage_transition_payload.json was found on disk"
             )
             return {
                 "decision": "continue",

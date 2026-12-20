@@ -494,14 +494,14 @@ class TestSubSecondExecutionBenchmark(unittest.TestCase):
 
 
 class TestPluginNamespacedAgentLookups(unittest.TestCase):
-    """Verifies MAJ-D2-01: plugin namespaced agent lookups (e.g. psl-agy-harness:agyis_builder)."""
+    """Verifies MAJ-D2-01: plugin namespaced agent lookups (e.g. agyis-harness:agyis_builder)."""
 
     def test_archetype_from_string_with_plugin_namespace(self) -> None:
         from harness.subagents.spec import AgentArchetype
         from harness.subagents.roles import resolve_agent_name
 
         self.assertEqual(
-            AgentArchetype.from_string("psl-agy-harness:agyis_builder"),
+            AgentArchetype.from_string("agyis-harness:agyis_builder"),
             AgentArchetype.EXECUTIONER,
         )
         self.assertEqual(
@@ -509,12 +509,16 @@ class TestPluginNamespacedAgentLookups(unittest.TestCase):
             AgentArchetype.PLANNER,
         )
         self.assertEqual(
-            resolve_agent_name("psl-agy-harness:agyis_builder"),
+            resolve_agent_name("agyis-harness:agyis_builder"),
             "builder",
         )
         self.assertEqual(
-            resolve_agent_name("psl-agy-harness:builder:fast"),
+            resolve_agent_name("agyis-harness:builder:fast"),
             "builder:fast",
+        )
+        self.assertEqual(
+            resolve_agent_name("plugin:agyis_reviewer"),
+            "reviewer",
         )
 
 

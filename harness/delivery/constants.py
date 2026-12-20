@@ -103,7 +103,7 @@ GIT_EXCLUDE_PATTERNS: tuple[str, ...] = (
     "COMPLETION_LEDGER.md",
     "PARKED_STATE.md",
     "pause_gate.json",
-    "psl_stage_transition_payload.json",
+    "agyis_stage_transition_payload.json",
     "*stage_transition*.json",
     "audit_verdict.json",
     "*verdict*.json",

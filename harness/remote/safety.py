@@ -20,7 +20,7 @@ _logger = logging.getLogger(__name__)
 
 SSH_TIMEOUT_OPTIONS = (
     "-o ControlMaster=auto "
-    "-o ControlPath=~/.cache/psl/ssh/cm_%C "
+    "-o ControlPath=~/.cache/agyis/ssh/cm_%C "
     "-o ControlPersist=10m "
     "-o BatchMode=yes "
     "-o ConnectTimeout=10 "
@@ -51,7 +51,7 @@ def _ssh_socket_dir_path() -> Path:
     state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
     if state_dir:
         return Path(state_dir) / "ssh"
-    return Path.home() / ".cache/psl/ssh"
+    return Path.home() / ".cache/agyis/ssh"
 
 
 def get_ssh_timeout_options() -> str:
@@ -76,7 +76,7 @@ def get_ssh_timeout_options() -> str:
 
 def ensure_ssh_socket_dir() -> Path:
     """
-    Ensures ~/.cache/psl/ssh/ socket directory exists with 0700 permissions.
+    Ensures ~/.cache/agyis/ssh/ socket directory exists with 0700 permissions.
     Supports AGYIS_HARNESS_STATE_DIR if configured.
     """
     ssh_dir = _ssh_socket_dir_path()

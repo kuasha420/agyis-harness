@@ -106,12 +106,6 @@ def find_rea_package_root() -> Optional[Path]:
     return None
 
 
-def get_patch_targets(rea_root: Optional[Path] = None) -> Tuple[Optional[Path], Optional[Path]]:
-    """Returns (launcher_path, mcp_binary_path) within rea-agents package for backward compatibility."""
-    targets = get_all_patch_targets(rea_root)
-    return targets.get("launcher"), targets.get("mcp_binary")
-
-
 def get_all_patch_targets(rea_root: Optional[Path] = None) -> Dict[str, Optional[Path]]:
     """Returns all patch target paths within rea-agents package."""
     root = rea_root or find_rea_package_root()

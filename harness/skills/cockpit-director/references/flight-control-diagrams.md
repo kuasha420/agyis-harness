@@ -43,7 +43,7 @@ flowchart LR
     end
 
     subgraph Plane2["Plane 2: Machine/Agent Private Channel"]
-        FD <-->|"send_message(Recipient, psl_stage_transition_payload.json)"| ROUTER["subagent-router"]
+        FD <-->|"send_message(Recipient, agyis_stage_transition_payload.json)"| ROUTER["subagent-router"]
         ROUTER <-->|"Typed Stage Payloads & Defect Ledgers"| WORKERS["Specialist Workers<br/>(Investigator, Planner, Builder, Hammer, Custodian, Auditor)"]
     end
 ```

@@ -14,6 +14,8 @@ Verifies:
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -64,7 +66,7 @@ class TestPersonaTruthValidation(unittest.TestCase):
             passed_tests=10,
             failed_tests=0,
         )
-        payload_file = self.workspace / "psl_stage_transition_payload.json"
+        payload_file = self.workspace / "agyis_stage_transition_payload.json"
         payload_file.write_text(json.dumps(payload), encoding="utf-8")
 
         valid, errors = validate_transition_payload_truth(self.workspace)
@@ -87,7 +89,7 @@ class TestPersonaTruthValidation(unittest.TestCase):
             passed_tests=9,
             failed_tests=1,
         )
-        payload_file = self.workspace / "psl_stage_transition_payload.json"
+        payload_file = self.workspace / "agyis_stage_transition_payload.json"
         payload_file.write_text(json.dumps(payload), encoding="utf-8")
 
         valid, errors = validate_transition_payload_truth(self.workspace)
@@ -107,7 +109,7 @@ class TestPersonaTruthValidation(unittest.TestCase):
             passed_tests=10,
             failed_tests=0,
         )
-        payload_file = self.workspace / "psl_stage_transition_payload.json"
+        payload_file = self.workspace / "agyis_stage_transition_payload.json"
         payload_file.write_text(json.dumps(payload), encoding="utf-8")
 
         valid, errors = validate_transition_payload_truth(self.workspace)
@@ -128,7 +130,7 @@ class TestPersonaTruthValidation(unittest.TestCase):
             passed_tests=10,
             failed_tests=0,
         )
-        payload_file = self.workspace / "psl_stage_transition_payload.json"
+        payload_file = self.workspace / "agyis_stage_transition_payload.json"
         payload_file.write_text(json.dumps(payload), encoding="utf-8")
 
         # Add dead delegate
@@ -155,7 +157,7 @@ class TestPersonaTruthValidation(unittest.TestCase):
             passed_tests=10,
             failed_tests=0,
         )
-        payload_file = self.workspace / "psl_stage_transition_payload.json"
+        payload_file = self.workspace / "agyis_stage_transition_payload.json"
         payload_file.write_text(json.dumps(payload), encoding="utf-8")
 
         # Healthy delegate with fresh heartbeat
@@ -172,7 +174,7 @@ class TestPersonaTruthValidation(unittest.TestCase):
         # Explicit relative payload_path + active conv_id skip in brain_dir
         valid_rel, errors_rel = validate_transition_payload_truth(
             self.workspace,
-            payload_path=Path("psl_stage_transition_payload.json"),
+            payload_path=Path("agyis_stage_transition_payload.json"),
         )
         self.assertTrue(valid_rel)
         self.assertEqual(errors_rel, [])
@@ -260,7 +262,7 @@ class TestCompletionFenceTruthGate(unittest.TestCase):
             passed_tests=10,
             failed_tests=0,
         )
-        payload_file = self.workspace / "psl_stage_transition_payload.json"
+        payload_file = self.workspace / "agyis_stage_transition_payload.json"
         payload_file.write_text(json.dumps(tr_payload), encoding="utf-8")
 
         worker_dir = self.workspace / ".agents" / "teamwork" / "builder_worker"
@@ -359,7 +361,7 @@ class TestPersonaTruthBenchmarkSLA(unittest.TestCase):
                 passed_tests=5,
                 failed_tests=0,
             )
-            payload_file = ws / "psl_stage_transition_payload.json"
+            payload_file = ws / "agyis_stage_transition_payload.json"
             payload_file.write_text(json.dumps(payload), encoding="utf-8")
 
             t0 = time.perf_counter()
@@ -368,6 +370,38 @@ class TestPersonaTruthBenchmarkSLA(unittest.TestCase):
                 self.assertTrue(valid)
             elapsed = time.perf_counter() - t0
             self.assertLess(elapsed, 0.05, f"Expected 25 iterations in <0.05s, got {elapsed:.4f}s")
+
+    def test_legacy_psl_payload_fallback_emits_deprecation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            plan_file = ws / "plan.md"
+            plan_file.write_text("# Plan", encoding="utf-8")
+            payload = build_stage_transition_payload(
+                task_id="LEGACY-1",
+                phase="Phase Legacy",
+                stage="BUILD",
+                status="PASS",
+                plan_path=str(plan_file),
+                exit_code=0,
+                total_tests=3,
+                passed_tests=3,
+                failed_tests=0,
+            )
+            (ws / "psl_stage_transition_payload.json").write_text(json.dumps(payload), encoding="utf-8")
+            stderr_buf = io.StringIO()
+            with contextlib.redirect_stderr(stderr_buf):
+                valid, errors = validate_transition_payload_truth(ws, allow_synthetic=True)
+            self.assertTrue(valid, errors)
+            self.assertIn("[AGYIS DEPRECATION]", stderr_buf.getvalue())
+            self.assertIn("agyis_stage_transition_payload.json", stderr_buf.getvalue())
+
+            # Canonical file takes precedence over legacy file without deprecation notice
+            (ws / "agyis_stage_transition_payload.json").write_text(json.dumps(payload), encoding="utf-8")
+            stderr_buf2 = io.StringIO()
+            with contextlib.redirect_stderr(stderr_buf2):
+                valid2, errors2 = validate_transition_payload_truth(ws, allow_synthetic=True)
+            self.assertTrue(valid2, errors2)
+            self.assertEqual(stderr_buf2.getvalue(), "")
 
 
 if __name__ == "__main__":

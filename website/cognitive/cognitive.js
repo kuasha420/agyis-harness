@@ -743,7 +743,7 @@ function initWorkflowRouter(routes) {
     const payload = buildPayload(route);
     if (jsonCodeEl) jsonCodeEl.textContent = payload;
     if (jsonCopyBtn) jsonCopyBtn.setAttribute("data-copy-text", payload);
-    if (jsonLabelEl) jsonLabelEl.textContent = `psl_stage_transition_payload.json (Route ${route.letter})`;
+    if (jsonLabelEl) jsonLabelEl.textContent = `agyis_stage_transition_payload.json (Route ${route.letter})`;
   }
 
   function render() {

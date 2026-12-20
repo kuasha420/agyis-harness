@@ -425,6 +425,28 @@ def _read_json_object(path: Path) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _check_stale_psl_ssh_cache() -> List[str]:
+    """Non-destructively report (or remove if empty) legacy ~/.cache/psl/ssh/."""
+    legacy_ssh = Path.home() / ".cache" / "psl" / "ssh"
+    if not legacy_ssh.is_dir():
+        return []
+    try:
+        has_entries = any(legacy_ssh.iterdir())
+    except OSError:
+        return []
+    if not has_entries:
+        try:
+            legacy_ssh.rmdir()
+            return [f"Removed empty legacy SSH socket cache directory {legacy_ssh}."]
+        except OSError:
+            pass
+    return [
+        "Stale legacy SSH socket cache found at ~/.cache/psl/ssh/ "
+        "(new path: ~/.cache/agyis/ssh/cm_%C). Idle ControlMaster sockets expire "
+        "automatically via ControlPersist=10m; remove ~/.cache/psl/ssh/ once idle."
+    ]
+
+
 def _migrate_legacy_psl_telemetry_config() -> List[str]:
     """Non-destructively migrate ~/.config/psl/{config,credentials}.json to ~/.config/agyis/."""
     legacy_dir = Path.home() / ".config" / "psl"
@@ -683,6 +705,7 @@ def heal_environment(
     actions_taken.extend(_heal_cli_and_shims(audit))
     actions_taken.extend(_heal_duplicates_hooks_and_db(audit, workspace_dir))
     actions_taken.extend(_migrate_legacy_psl_telemetry_config())
+    actions_taken.extend(_check_stale_psl_ssh_cache())
     actions_taken.extend(_heal_telemetry_daemon(audit))
 
     if rea or audit.get("rea"):

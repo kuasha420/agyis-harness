@@ -25,7 +25,7 @@
 
 2. **Anti-Phantom Ledger Gate & Swarm Continuity (Anti-Code-Monkey Invariant)**:
    - In `operator_ledger.md` or milestone trackers, NEVER list subagents, worker roles, remote nodes, or external machines as `ACTIVE` or assigned unless verifiable execution dispatches have occurred (`PSL-INV-001`, `PSL-INV-002`, `PSL-INV-006`).
-   - **Anti-Code-Monkey Invariant**: Prohibit claiming victory, reporting phase success, or claiming delegate completion without citing on-disk transition payloads (`psl_stage_transition_payload.json`) and asserting zero test failures.
+   - **Anti-Code-Monkey Invariant**: Prohibit claiming victory, reporting phase success, or claiming delegate completion without citing on-disk transition payloads (`agyis_stage_transition_payload.json`) and asserting zero test failures.
    - **Swarm Liveness & Checkpoint Gate**: Before reporting milestone progress on child delegates:
      - Run `agyis subagents --liveness` to inspect delegate heartbeats (`ACTIVE`, `PARKED`, `STALE`, `DEAD`).
      - Run `agyis cockpit verify` to audit active session state against Flight Director invariants.

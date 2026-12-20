@@ -105,7 +105,7 @@ class TestFlagsCli(unittest.TestCase):
             self.assertTrue(payload["success"])
             self.assertEqual(payload["action"], "list")
             self.assertEqual(payload["channel"], "rc")
-            self.assertEqual(payload["count"], 5)
+            self.assertEqual(payload["count"], 4)
             by_name = {f["name"]: f for f in payload["flags"]}
             self.assertTrue(by_name["watchtower_v2"]["enabled"])
             self.assertFalse(by_name["swarm_task_graphs"]["enabled"])
@@ -174,11 +174,11 @@ class TestFlagsCli(unittest.TestCase):
 
             # Disable in global scope (text)
             rc_dis, out_dis, err_dis = self._run_cli(
-                ["flags", "disable", "opencode_audit_v2_ingestor", "--scope", "global", "--channel", "rc", "-w", str(self.ws_dir)]
+                ["flags", "disable", "interactive_cockpit_mcp", "--scope", "global", "--channel", "rc", "-w", str(self.ws_dir)]
             )
             self.assertEqual(rc_dis, 0)
             self.assertEqual(err_dis, "")
-            self.assertIn("Disabled feature flag 'opencode_audit_v2_ingestor' (scope=global)", out_dis)
+            self.assertIn("Disabled feature flag 'interactive_cockpit_mcp' (scope=global)", out_dis)
             self.assertIn("OFF (source=global", out_dis)
 
             # Reset in workspace scope (text)

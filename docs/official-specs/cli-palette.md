@@ -43,7 +43,7 @@ agyis [-h] [-v]
   ├── uninstall     Uninstall Agyis harness global plugin cleanly without collateral damage
   ├── upgrade       Self-upgrade Agyis harness from verified GitHub releases or clean dev checkouts
   ├── verify        Formally verify cleanroom specifications and REA reconstruction manifests (ADR-028)
-  ├── gui           Introspect Antigravity GUI via CDP WebSocket or v2.40.0+ stdio MCP App (ADR-014)
+  ├── gui           Run standalone localhost :40624 playback server or stdio MCP App (ADR-014)
   ├── release       Unified atomic SemVer bump (`bump`), parity verifier (`check`), `notes` & `changelog`
   ├── checkpoint    Carrier-grade pre-compaction state capture & session succession (ADR-031A, ADR-033)
   ├── cockpit       Cockpit Flight Director pairing dashboard & 12-workflow router (ADR-031A)
@@ -309,22 +309,14 @@ agyis [-h] [-v]
 * **Exit Codes**: `0` on satisfied specifications/manifests; `1` if executable code exists in `docs/specs/` or if obligations remain unsatisfied.
 
 ### 19. `gui`
-* **Syntax**: `agyis gui [--install-launcher] [--devtools] [--trajectory-debug] [--toggle] [--no-popup] [--wait <sec>] [--port-file <path>] [--timeout <sec>] [--hud] [--hud-remove] [--server] [--server-port <port>] [--mcp] [--brain-dir <path>] [--mcp-dev-html <path>] [--service {install,status,start,stop,restart,uninstall}] [--json] [-v]`
-* **Purpose**: Introspect and control Google Antigravity's Electron GUI via Chromium DevTools Protocol (CDP) WebSocket (always-on localhost **Trajectory Debug View**), or run the zero-dependency Antigravity `v2.40.0+` (`v2.42.0` / `agy 1.6.1` certified) stdio MCP App HUD server (`--mcp`, `ui://agyis/hud.html`).
+* **Syntax**: `agyis gui [--server] [--server-port <port>] [--mcp] [--brain-dir <path>] [--mcp-dev-html <path>] [--json] [-v]`
+* **Purpose**: Serve the standalone localhost `:40624` **Trajectory Playback** HTTP server (default / `--server`) or run the zero-dependency Antigravity `v2.40.0+` (`v2.42.0` / `agy 1.6.1` certified) stdio MCP App HUD server (`--mcp`, `ui://agyis/hud.html`). Electron CDP DOM injection was removed in `v2.1.0`.
 * **Flags**:
-  - `--install-launcher`: Installs `~/.local/share/applications/antigravity.desktop` with `--remote-debugging-port=0 %U`; restart Antigravity completely from your desktop launcher so single-instance Electron binds CDP and emits `DevToolsActivePort`.
-  - `--trajectory-debug`: Performs best-effort `jetski.developer.customFlagOverrides` `localStorage` injection and mounts the In-Situ Trajectory Debug HUD (`#agyis-trajectory-hud`) over CDP WebSocket (default action; always ON across all channels).
-  - `--no-popup`, `--no-open`, `--setup-only`: Injects flags and hotkeys (F12, Ctrl+Shift+T) without opening the modal popup.
-  - `--toggle`: Toggles Trajectory Debug View open/closed state.
-  - `--devtools`: Inspects active port and prints Chrome Inspect and direct webview URLs.
-  - `--wait <sec>` / `--port-file <path>` / `--timeout <sec>`: Polling wait timeout, `DevToolsActivePort` path override, and CDP connection timeout (default `5.0s`).
-  - `--hud` / `--hud-remove`: Injects, updates, or removes real-time token burn velocity HUD badge in Antigravity GUI.
-  - `--server` / `--server-port <port>`: Starts background Trajectory HTTP API server (default port `40624`).
-  - `--mcp`: Runs the zero-dependency stdio MCP App server (`harness/gui/mcp_app.py`, `ui://agyis/hud.html`, `text/html;profile=mcp-app`) for Antigravity `v2.40.0+`. Gated by runtime feature flag `interactive_cockpit_mcp` (`OFF` by default on `stable` GA, `ON` on `rc`/`dev`; opt in with `agyis flags enable interactive_cockpit_mcp`). Localhost `agyis gui` Trajectory Debug View remains always ON.
+  - `--server` / `--server-port <port>`: Starts the standalone Trajectory Playback HTTP server (default behavior and default port `40624`).
+  - `--mcp`: Runs the zero-dependency stdio MCP App server (`harness/gui/mcp_app.py`, `ui://agyis/hud.html`, `text/html;profile=mcp-app`) for Antigravity `v2.40.0+`. Gated by runtime feature flag `interactive_cockpit_mcp` (`OFF` by default on `stable` GA, `ON` on `rc`/`dev`; opt in with `agyis flags enable interactive_cockpit_mcp`). Standalone localhost `agyis gui` playback server remains always ON.
   - `--brain-dir <path>` / `--mcp-dev-html <path>`: Override Antigravity brain directory or `mcp_app_hud.html` path during `--mcp` execution/development.
-  - `--service {install,status,start,stop,restart,uninstall}`: Manages automatic GUI HUD unlock systemd user service.
-  - `-v`, `--verbose` / `--json`: Verbose retry diagnostics to stderr / structured JSON report.
-* **Exit Codes**: `0` on successful injection; `1` if Antigravity GUI is not running or CDP fails.
+  - `-v`, `--verbose` / `--json`: Verbose diagnostics to stderr / structured JSON report.
+* **Exit Codes**: `0` on clean exit; `1` if the server or MCP App encounters an unrecoverable error.
 
 ---
 
@@ -360,7 +352,7 @@ agyis [-h] [-v]
 * **Purpose**: Standardized Cockpit Flight Director pairing dashboard and operational air traffic control (ADR-031A).
 * **Subcommands**:
   - `status`: Flight deck health overview, token consumption gauges, active subagent registry, and git status.
-  - `route <A-L|alias> [--task-id <id>]`: Outputs structured dispatch briefing and `psl_stage_transition_payload.json` template for the 12 canonical routing workflows.
+  - `route <A-L|alias> [--task-id <id>]`: Outputs structured dispatch briefing and `agyis_stage_transition_payload.json` template for the 12 canonical routing workflows.
   - `verify [--allow-dirty]`: Audits the active pairing session against the 5 flight director invariants.
 
 ### 24. `clean`
@@ -427,7 +419,7 @@ agyis [-h] [-v]
 
 ### 30. `flags`
 * **Syntax**: `agyis flags [--json] [-w|--workspace <path>] [--channel {auto,stable,rc,dev}] {list,status,enable,disable,reset} [args]`
-* **Purpose**: Runtime feature flag registry and scope-isolated override controller (`harness/commands/flags.py`, `harness/runtime/feature_flags.py`) enforcing deterministic precedence (`AGYIS_FEATURE_<UPPER_NAME>` > `AGYIS_FEATURES` > workspace `.agyis/config.json` > global `~/.config/agyis/config.json` > channel default `stable`/`rc`/`dev`) across post-2.0 RC/experimental tracks (`watchtower_v2`, `opencode_audit_v2_ingestor`, `interactive_cockpit_mcp`, `swarm_task_graphs`, `cron_policy_automation`).
+* **Purpose**: Runtime feature flag registry and scope-isolated override controller (`harness/commands/flags.py`, `harness/runtime/feature_flags.py`) enforcing deterministic precedence (`AGYIS_FEATURE_<UPPER_NAME>` > `AGYIS_FEATURES` > workspace `.agyis/config.json` > global `~/.config/agyis/config.json` > channel default `stable`/`rc`/`dev`) across post-2.0 RC/experimental tracks (`watchtower_v2`, `interactive_cockpit_mcp`, `swarm_task_graphs`, `cron_policy_automation`).
 * **Subcommands**:
   - `list`: Lists all registered feature flags, effective state, precedence source, stage, channel default, and owner issue (also default action when omitted).
   - `status [flag]`: Displays effective evaluation for a single flag or all flags plus doctor audit warnings (`unknown_flags` / `invalid_values`).

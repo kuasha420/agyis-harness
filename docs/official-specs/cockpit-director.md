@@ -156,7 +156,7 @@ flowchart LR
     end
 
     subgraph Plane2["Plane 2: Machine/Agent Private Channel"]
-        FD <-->|"send_message(Recipient, psl_stage_transition_payload.json)"| COORD["[AGYIS-ROLE: coordinator]"]
+        FD <-->|"send_message(Recipient, agyis_stage_transition_payload.json)"| COORD["[AGYIS-ROLE: coordinator]"]
         COORD <-->|"Typed Stage Payloads & Defect Ledgers"| WORKERS["Built-In Role-Pinned Workers<br/>(Investigator, Planner, Builder, Hammer, Custodian, Auditor)"]
     end
 ```
@@ -182,7 +182,7 @@ flowchart LR
    - **Zero Polling Loops**: Calling `manage_task(Action='status')`, `swarm(action='status')` loops, or running `tail -f`, `cat`, `grep`, or `read_file` on `.system_generated/tasks/*.log` in consecutive turns is **STRICTLY PROHIBITED**.
    - Resumption is reactive: the Antigravity platform automatically wakes the agent when the task terminates or when a subagent calls `send_message` / `post_message`.
 
-### 3.3 Typed Stage Transition Payload (`psl_stage_transition_payload.json`)
+### 3.3 Typed Stage Transition Payload (`agyis_stage_transition_payload.json`)
 
 All stage handoffs along the subagent ladder must conform to the following formal JSON schema:
 
@@ -372,7 +372,7 @@ Agyis Flight Direction harmonizes deterministic Agyis Subagent Ladders with Anti
 ### 4.6 Antigravity `v2.41.2` Cockpit & Live Telemetry Surfaces
 - **Native Swarm Pane & Multi-Hour Swarm Baseline (`v2.40.0`–`v2.41.2`)**: Antigravity `v2.40.0+` introduces the dedicated `swarm_pane` UI and `swarm{action: "model"}` so waiting workers (or the coordinator) can switch models on capacity/quota pressure while keeping their full conversation state intact — never `kill` and respawn a worker solely to change models. Certified on `v2.41.2` (`agy 1.5.32`), incorporating the `2.41.2` mid-session `"Authentication expired"` recovery fix, `2.41.0–2.41.1` DB/restart fixes (including `.system_generated/swarm/members.json` state tracking), and `step_type=15` model-invocation step counting.
 - **Dual-Mode Trajectory HUD (`agyis gui` & `agyis gui --mcp`)**:
-  - **Localhost Trajectory Debug View (`agyis gui`, Always ON)**: Connects over CDP WebSocket (`--install-launcher`, `--service install`) to stream live token gauges, checkpoints, and subagent trees across all release channels.
+  - **Localhost Trajectory Playback Server (`agyis gui`, Always ON)**: Serves the standalone localhost `:40624` playback server (`harness/gui/server.py`) to stream live token gauges, checkpoints, and subagent trees across all release channels. Electron CDP WebSocket DOM injection was removed in `v2.1.0`.
   - **Stdio MCP App Sidebar Preview (`agyis gui --mcp`)**: Hosts `ui://agyis/hud.html` (`harness/gui/mcp_app.py`) directly inside Antigravity `v2.40.0+`; gated by runtime feature flag `interactive_cockpit_mcp` (`OFF` by default on `stable` GA, `ON` on `rc`/`dev`).
 - **Fleet Token-ROI & Custody Wave Control**: Run `agyis audit fleet-tokens` (or `agyis summarize --tokens`) to inspect root+subagent cache-hit rates and cold reprefills across a campaign, and use operator-authorized `agyis crosstalk handoff --reset-custody` when starting a fresh multi-hop custody wave while preserving full audit lineage.
 

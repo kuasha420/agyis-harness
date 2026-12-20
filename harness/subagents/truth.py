@@ -23,6 +23,18 @@ from harness.subagents.routing import validate_stage_transition_payload
 from harness.utils.context import get_active_brain_dir, is_in_live_home_gemini, is_in_temp_dir
 
 
+CANONICAL_TRANSITION_PAYLOAD_FILENAME = "agyis_stage_transition_payload.json"
+LEGACY_TRANSITION_PAYLOAD_FILENAME = "psl_stage_transition_payload.json"
+
+
+def _emit_legacy_payload_deprecation(found_path: Path) -> None:
+    sys.stderr.write(
+        f"[AGYIS DEPRECATION] Read legacy stage transition payload '{found_path.name}'; "
+        f"rename to '{CANONICAL_TRANSITION_PAYLOAD_FILENAME}' "
+        "(legacy fallback will be removed in v2.2.0).\n"
+    )
+
+
 def _resolve_transition_payload_path(
     workspace: Path,
     payload_path: Optional[Path],
@@ -32,25 +44,45 @@ def _resolve_transition_payload_path(
         if not p.is_absolute():
             p = workspace / p
         if p.is_file():
+            if p.name.startswith("psl_stage_transition_"):
+                _emit_legacy_payload_deprecation(p)
             return p, None
         return None, f"Specified payload file does not exist: {p}"
 
-    candidates = [
-        workspace / "psl_stage_transition_payload.json",
-        workspace / ".agents" / "artifacts" / "psl_stage_transition_payload.json",
-        workspace / ".agents" / "teamwork" / "psl_stage_transition_payload.json",
-    ]
-    for c in candidates:
+    canonical_candidates = (
+        workspace / CANONICAL_TRANSITION_PAYLOAD_FILENAME,
+        workspace / ".agents" / "artifacts" / CANONICAL_TRANSITION_PAYLOAD_FILENAME,
+        workspace / ".agents" / "teamwork" / CANONICAL_TRANSITION_PAYLOAD_FILENAME,
+    )
+    for c in canonical_candidates:
         if c.is_file():
+            return c, None
+
+    for sdir in (workspace / ".agents" / "artifacts", workspace / ".agents" / "teamwork"):
+        if sdir.is_dir():
+            matches = sorted(sdir.glob("agyis_stage_transition_*.json"))
+            if matches:
+                return matches[-1], None
+
+    # 1-release read-only legacy fallback (removed in v2.2.0)
+    legacy_candidates = (
+        workspace / LEGACY_TRANSITION_PAYLOAD_FILENAME,
+        workspace / ".agents" / "artifacts" / LEGACY_TRANSITION_PAYLOAD_FILENAME,
+        workspace / ".agents" / "teamwork" / LEGACY_TRANSITION_PAYLOAD_FILENAME,
+    )
+    for c in legacy_candidates:
+        if c.is_file():
+            _emit_legacy_payload_deprecation(c)
             return c, None
 
     for sdir in (workspace / ".agents" / "artifacts", workspace / ".agents" / "teamwork"):
         if sdir.is_dir():
             matches = sorted(sdir.glob("psl_stage_transition_*.json"))
             if matches:
+                _emit_legacy_payload_deprecation(matches[-1])
                 return matches[-1], None
 
-    return None, "Missing stage transition payload file: psl_stage_transition_payload.json"
+    return None, f"Missing stage transition payload file: {CANONICAL_TRANSITION_PAYLOAD_FILENAME}"
 
 
 def _validate_payload_verif_and_artifacts(
@@ -160,7 +192,7 @@ def validate_transition_payload_truth(
     workspace = Path(workspace)
     target_payload, resolve_err = _resolve_transition_payload_path(workspace, payload_path)
     if target_payload is None:
-        return False, [resolve_err or "Missing stage transition payload file: psl_stage_transition_payload.json"]
+        return False, [resolve_err or f"Missing stage transition payload file: {CANONICAL_TRANSITION_PAYLOAD_FILENAME}"]
 
     errors: List[str] = []
     try:

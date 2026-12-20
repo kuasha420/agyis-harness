@@ -38,7 +38,7 @@ class AgentArchetype(str, Enum):
     def from_string(cls, val: str) -> AgentArchetype:
         """Parse string to archetype enum safely, handling colons, dashes, and variant suffixes (ADR-014)."""
         val_clean = val.strip().lower()
-        for pfx in ("psl-agy-harness:", "agyis-harness:", "psl_agy_harness:", "agyis_harness:", "psl:", "plugin:"):
+        for pfx in ("agyis-harness:", "agyis_harness:", "plugin:"):
             if val_clean.startswith(pfx):
                 val_clean = val_clean[len(pfx):].strip()
                 break
@@ -54,8 +54,6 @@ class AgentArchetype(str, Enum):
                 "agyis-architect",
                 "architect",
                 "main",
-                "psl_main",
-                "psl-main",
                 "lead",
                 "general",
                 "default",

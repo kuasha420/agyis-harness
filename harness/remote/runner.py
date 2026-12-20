@@ -34,7 +34,7 @@ def get_socket_dir() -> Path:
     if state_dir:
         sock_dir = Path(state_dir) / "ssh"
     else:
-        sock_dir = Path.home() / ".cache" / "psl" / "ssh"
+        sock_dir = Path.home() / ".cache" / "agyis" / "ssh"
 
     try:
         sock_dir.mkdir(parents=True, exist_ok=True)

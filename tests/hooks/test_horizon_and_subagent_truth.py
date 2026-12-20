@@ -332,7 +332,7 @@ class TestNativeSubagentStopGateTruth(unittest.TestCase):
             passed_tests=12,
             failed_tests=0,
         )
-        (self.ws / "psl_stage_transition_payload.json").write_text(
+        (self.ws / "agyis_stage_transition_payload.json").write_text(
             json.dumps(payload), encoding="utf-8"
         )
 
@@ -516,7 +516,7 @@ class TestNativeSubagentStopGateTruth(unittest.TestCase):
             self.assertEqual(res_g2_1.get("decision"), "continue")
             self.assertIn("Dual-Gate Verification Fence (Gate 2)", res_g2_1.get("reason", ""))
             self.assertIn("Native subagents modified files", res_g2_1.get("reason", ""))
-            self.assertNotIn("psl_stage_transition_payload.json", res_g2_1.get("reason", ""))
+            self.assertNotIn("agyis_stage_transition_payload.json", res_g2_1.get("reason", ""))
 
             res_g2_2 = evaluate_stop(
                 conv_id=parent_cid,
@@ -557,7 +557,7 @@ class TestNativeSubagentStopGateTruth(unittest.TestCase):
             self.assertFalse(is_pause_gate_active(self.ws))
             pause_gate.unlink()
 
-        # Scenario 1: Native invoke_subagent + valid audit_verdict.json (NO psl_stage_transition_payload.json) -> allow
+        # Scenario 1: Native invoke_subagent + valid audit_verdict.json (NO agyis_stage_transition_payload.json) -> allow
         generate_audit_verdict(
             workspace_dir=self.ws,
             task_id="TRACK-2",
@@ -572,7 +572,7 @@ class TestNativeSubagentStopGateTruth(unittest.TestCase):
             aff_result={"status": "PASS", "score": 100.0},
         )
         with self.subTest("native_valid_audit_verdict_allows_without_legacy_payload"):
-            self.assertFalse((self.ws / "psl_stage_transition_payload.json").exists())
+            self.assertFalse((self.ws / "agyis_stage_transition_payload.json").exists())
             res_verdict_ok = evaluate_stop(
                 conv_id=parent_cid,
                 state_dir=self.state_dir,
@@ -582,7 +582,7 @@ class TestNativeSubagentStopGateTruth(unittest.TestCase):
             )
             self.assertEqual(res_verdict_ok.get("decision"), "allow")
 
-        # Scenario 5: Legacy .agents/teamwork/<worker> without psl_stage_transition_payload.json -> Persona Truth Violation
+        # Scenario 5: Legacy .agents/teamwork/<worker> without agyis_stage_transition_payload.json -> Persona Truth Violation
         legacy_worker = self.ws / ".agents" / "teamwork" / "builder_worker"
         legacy_worker.mkdir(parents=True, exist_ok=True)
         self.assertEqual(
@@ -600,7 +600,7 @@ class TestNativeSubagentStopGateTruth(unittest.TestCase):
             self.assertEqual(res_legacy_missing.get("decision"), "continue")
             reason_missing = res_legacy_missing.get("reason", "")
             self.assertIn("Persona Truth Violation", reason_missing)
-            self.assertIn("Missing stage transition payload file: psl_stage_transition_payload.json", reason_missing)
+            self.assertIn("Missing stage transition payload file: agyis_stage_transition_payload.json", reason_missing)
 
         # Legacy teamwork WITH valid payload + aged DEAD native child still surfaces concrete DEAD delegate error
         child_tx.write_text(

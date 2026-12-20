@@ -556,7 +556,7 @@ class TestFenceDispatchSplit(unittest.TestCase):
 
             (ws / "plan.md").write_text("# Plan", encoding="utf-8")
             from harness.subagents.routing import build_stage_transition_payload
-            (ws / "psl_stage_transition_payload.json").write_text(
+            (ws / "agyis_stage_transition_payload.json").write_text(
                 json.dumps(build_stage_transition_payload(
                     task_id="T-OUT-1", phase="Phase 1", stage="BUILD", status="PASS",
                     plan_path=str(ws / "plan.md"), exit_code=0, total_tests=1, passed_tests=1, failed_tests=0,

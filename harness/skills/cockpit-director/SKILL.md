@@ -51,7 +51,7 @@ Full matrix: `harness/skills/subagent-router/references/workflow-routing-table.m
   - **Desktop**: Emit `<agent-embed src="file:///.../status_board.html"></agent-embed>` via `agyis status --widget --artifact-dir <artifactDir> --write` (and `crosstalk_constellation.html` for multi-thread views) + clickable `[<title>](conversation://<id>)` and `[<artifact>](file://...)` pills.
   - **CLI / Headless**: Emit plain-Unicode tables + `agy --conversation <id>` hints (`agyis status --widget --surface cli`), suppressing HTML/`conversation://`.
   - Crystallize multi-file changes in `implementation_plan.md`, gate destructive ops, and escalate after two consecutive failures.
-- **Plane 2 (Agent Channel & Reactive Wait)**: Subagents communicate via `send_message`/`post_message` (never addressing the operator directly without `ask_question`). After async dispatch, emit one update and STOP calling tools (or call `swarm_wait`) — zero polling loops. All handoffs use `psl_stage_transition_payload.json` (`harness.subagents.routing.build_stage_transition_payload()`).
+- **Plane 2 (Agent Channel & Reactive Wait)**: Subagents communicate via `send_message`/`post_message` (never addressing the operator directly without `ask_question`). After async dispatch, emit one update and STOP calling tools (or call `swarm_wait`) — zero polling loops. All handoffs use `agyis_stage_transition_payload.json` (`harness.subagents.routing.build_stage_transition_payload()`).
 
 ## 5. Pillar 4: Compaction Lifecycle and Native Succession
 
@@ -63,7 +63,7 @@ At `>=90%` context (or `>120k` pre-orchestration), run `agyis checkpoint prep [-
 - **Anti-Code-Monkey Gate**: Never fabricate delegate progress; verify heartbeats with `agyis subagents --liveness` before reporting status.
 ```bash
 agyis cockpit status [--json]            # Attention horizon, stage & active subagents
-agyis cockpit route <letter|alias>       # Dispatch briefing & psl_stage_transition_payload.json
+agyis cockpit route <letter|alias>       # Dispatch briefing & agyis_stage_transition_payload.json
 agyis cockpit verify [--allow-dirty]     # Audit session against the 5 Flight Director invariants
 agyis subagents --liveness [--json]      # Deterministic delegate heartbeat inspection
 agyis checkpoint [prep --note "..."|status|create|prune]   # Pre-compaction wake-up & checkpoint capture

@@ -14,7 +14,7 @@ metadata:
 
 # Subagent Router: Dynamic Multi-Agent SWE Execution Protocol
 
-Routes engineering milestones through **`9` role playbooks** (`specialist-roles`, dispatched on built-in `research` / `self` / `run_workflow` / `/crosstalk` with Turn-0 `[AGYIS-ROLE: <role>]` pinning and `Workspace: "share"` for concurrent writers) across **12 canonical workflows** and **4 execution modes**. Engaged downstream by `cockpit-director` (`psl_stage_transition_payload.json`) or directly via `/subagent-router` / `agyis cockpit route <alias>`.
+Routes engineering milestones through **`9` role playbooks** (`specialist-roles`, dispatched on built-in `research` / `self` / `run_workflow` / `/crosstalk` with Turn-0 `[AGYIS-ROLE: <role>]` pinning and `Workspace: "share"` for concurrent writers) across **12 canonical workflows** and **4 execution modes**. Engaged downstream by `cockpit-director` (`agyis_stage_transition_payload.json`) or directly via `/subagent-router` / `agyis cockpit route <alias>`.
 
 ## Table of Contents
 1. [12 Canonical Workflows and 6-Stage Pipeline](#1-12-canonical-workflows-and-6-stage-pipeline)

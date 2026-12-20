@@ -23,39 +23,12 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-ARCHETYPE_ALIAS_MAP: Dict[str, str] = {
-    # Coordinator aliases
-    "self": "coordinator",
-    "coordinator": "coordinator",
-    "agyis_coordinator": "coordinator",
+from harness.subagents.roles import CANONICAL_ROLES, resolve_agent_name
+
+_SUCCESSION_ROLE_ALIASES: Dict[str, str] = {
     "flight_director": "coordinator",
     "cockpit_director": "coordinator",
-    # Architect aliases
-    "architect": "architect",
-    "agyis_architect": "architect",
-    # Swarm orchestrator
-    "swarm_orchestrator": "swarm_orchestrator",
-    "agyis_swarm_orchestrator": "swarm_orchestrator",
-    # Builder aliases
-    "builder": "builder",
-    "agyis_builder": "builder",
     "deep_execution": "builder",
-    "executioner": "builder",
-    # Reviewer aliases
-    "reviewer": "reviewer",
-    "agyis_reviewer": "reviewer",
-    # Custodian aliases
-    "custodian": "custodian",
-    "agyis_custodian": "custodian",
-    # Auditor aliases
-    "auditor": "auditor",
-    "agyis_auditor": "auditor",
-    # Investigator aliases
-    "investigator": "investigator",
-    "agyis_investigator": "investigator",
-    # Planner aliases
-    "planner": "planner",
-    "agyis_planner": "planner",
 }
 
 DEFAULT_ARCHETYPE: str = "coordinator"
@@ -75,7 +48,10 @@ def resolve_self_alias(role_str: Optional[str] = None) -> str:
         target = os.environ.get("AGYIS_ROLE") or os.environ.get("GEMINI_ROLE") or DEFAULT_ARCHETYPE
 
     norm = target.strip().lower().replace("-", "_")
-    return ARCHETYPE_ALIAS_MAP.get(norm, DEFAULT_ARCHETYPE)
+    if norm in _SUCCESSION_ROLE_ALIASES:
+        return _SUCCESSION_ROLE_ALIASES[norm]
+    resolved = resolve_agent_name(norm)
+    return resolved if resolved in CANONICAL_ROLES else DEFAULT_ARCHETYPE
 
 
 def build_succession_prompt(

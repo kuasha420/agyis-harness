@@ -14,7 +14,7 @@ Turn-0 `[AGYIS-ROLE: <role>]` markers (enforced deterministically by
 `role_pinning.py` and `drift_guards.py`) paired with `harness/skills/specialist-roles/`.
 
 This module retains a clean Python normalization bridge mapping legacy monikers
-(`agyis_builder`, `harness_builder`, `psl_main`, etc.) to internal role slugs.
+(`agyis_builder`, `harness_builder`, etc.) to internal role slugs.
 """
 
 from __future__ import annotations
@@ -92,8 +92,6 @@ LEGACY_AGENT_ALIASES: Dict[str, str] = {
     "architect": "architect",
     "lead": "architect",
     "main": "architect",
-    "psl_main": "architect",
-    "psl-main": "architect",
     "general": "architect",
     "default": "architect",
     "master_implementer": "architect",
@@ -120,7 +118,7 @@ def resolve_agent_name(name: str) -> str:
     Supports plugin namespace prefixes and colon variant suffixes (e.g. 'builder:fast' -> 'builder:fast').
     """
     norm = name.strip().lower()
-    for pfx in ("psl-agy-harness:", "agyis-harness:", "psl_agy_harness:", "agyis_harness:", "psl:", "plugin:"):
+    for pfx in ("agyis-harness:", "agyis_harness:", "plugin:"):
         if norm.startswith(pfx):
             norm = norm[len(pfx):].strip()
             break
