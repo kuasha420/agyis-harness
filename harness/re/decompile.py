@@ -11,6 +11,7 @@ Routes decompile queries through Tier 1 disk cache -> active rea_mcp.sock daemon
 from __future__ import annotations
 
 import argparse
+from collections import OrderedDict
 import os
 from pathlib import Path
 import shutil
@@ -19,14 +20,45 @@ import subprocess
 import sys
 from typing import Any, Callable, Dict, Optional
 
-from harness.re.cache import compute_cache_key, record_cache_hit, record_cache_miss
+from harness.re.cache import (
+    compute_cache_key,
+    read_cache_entry,
+    record_cache_hit,
+    record_cache_miss,
+    write_cache_entry,
+)
 from harness.re.daemon import get_socket_file, query_daemon_tool
 from harness.re.env import build_rea_subprocess_env
 from harness.re.guards import check_large_binary_preanalysis, has_preanalyzed_gpr
 from harness.re.registry import resolve_nondot_ghidra_dir, try_register_dirtyroom
 from harness.re.scaffold import get_dirtyroom_root, resolve_binary_path
 from harness.utils import theme
-from harness.utils.state import atomic_write_text
+
+_MAX_DAEMON_OPEN_CACHE = 16
+_DAEMON_OPENED_BINARIES: OrderedDict[str, tuple[str, int]] = OrderedDict()
+
+
+def reset_daemon_open_cache() -> None:
+    """Clear the bounded in-process cache of binaries opened on active REA daemons."""
+    _DAEMON_OPENED_BINARIES.clear()
+
+
+def _is_lost_handle_error(resp: Optional[Dict[str, Any]]) -> bool:
+    """Return True if an MCP error response indicates the daemon lost its open binary handle."""
+    if not isinstance(resp, dict) or not resp.get("isError"):
+        return False
+    parts: list[str] = []
+    content = resp.get("content")
+    if isinstance(content, list):
+        for item in content:
+            if isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+    for key in ("error", "message", "text"):
+        val = resp.get(key)
+        if isinstance(val, str):
+            parts.append(val)
+    blob = " ".join(parts).lower()
+    return "no app is open" in blob or "no binary is open" in blob
 
 
 def _extract_mcp_text(result: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -60,23 +92,46 @@ def decompile_via_daemon(
     sock_path = get_socket_file(root)
     if sock_path.is_symlink() or not sock_path.exists():
         return None
-    req_timeout = min(max(float(timeout), 1.0), 10.0)
+    req_timeout = min(max(float(timeout), 1.0), 60.0)
     raw_t = os.environ.get("AGYIS_REA_DAEMON_TIMEOUT")
     try:
         open_timeout = min(max(float(raw_t), 1.0), 60.0) if raw_t else 30.0
     except (TypeError, ValueError):
         open_timeout = 30.0
-    open_res = query_daemon_tool(
-        "open_binary",
-        {"path": str(Path(target_path).resolve())},
-        root=root,
-        timeout=open_timeout,
-    )
-    if open_res is None:
+
+    sock_key = str(sock_path.resolve())
+    resolved_target = str(Path(target_path).resolve())
+    try:
+        mtime_ns = Path(resolved_target).stat().st_mtime_ns
+    except OSError:
+        mtime_ns = -1
+
+    def _open_and_cache() -> bool:
+        open_res = query_daemon_tool(
+            "open_binary",
+            {"path": resolved_target},
+            root=root,
+            timeout=open_timeout,
+        )
+        if open_res is None:
+            _DAEMON_OPENED_BINARIES.pop(sock_key, None)
+            return False
+        if open_res.get("isError"):
+            _DAEMON_OPENED_BINARIES.pop(sock_key, None)
+            sys.stderr.write(theme.badge("WARN", f"Warning: REA daemon open_binary reported error for {target_path}; falling back to CLI.", stream=sys.stderr) + "\n")
+            return False
+        _DAEMON_OPENED_BINARIES[sock_key] = (resolved_target, mtime_ns)
+        _DAEMON_OPENED_BINARIES.move_to_end(sock_key)
+        while len(_DAEMON_OPENED_BINARIES) > _MAX_DAEMON_OPEN_CACHE:
+            _DAEMON_OPENED_BINARIES.popitem(last=False)
+        return True
+
+    used_cached_open = _DAEMON_OPENED_BINARIES.get(sock_key) == (resolved_target, mtime_ns)
+    if used_cached_open:
+        _DAEMON_OPENED_BINARIES.move_to_end(sock_key)
+    elif not _open_and_cache():
         return None
-    if open_res.get("isError"):
-        sys.stderr.write(theme.badge("WARN", f"Warning: REA daemon open_binary reported error for {target_path}; falling back to CLI.", stream=sys.stderr) + "\n")
-        return None
+
     proc_res = query_daemon_tool(
         "procedure_pseudo_code",
         {"procedure": str(procedure), "detail": "complete"},
@@ -84,7 +139,21 @@ def decompile_via_daemon(
         timeout=req_timeout,
     )
     if proc_res is None:
+        _DAEMON_OPENED_BINARIES.pop(sock_key, None)
         return None
+    if used_cached_open and _is_lost_handle_error(proc_res):
+        _DAEMON_OPENED_BINARIES.pop(sock_key, None)
+        if not _open_and_cache():
+            return None
+        proc_res = query_daemon_tool(
+            "procedure_pseudo_code",
+            {"procedure": str(procedure), "detail": "complete"},
+            root=root,
+            timeout=req_timeout,
+        )
+        if proc_res is None:
+            _DAEMON_OPENED_BINARIES.pop(sock_key, None)
+            return None
     if proc_res.get("isError"):
         sys.stderr.write(theme.badge("WARN", f"Warning: REA daemon procedure_pseudo_code reported error for {procedure}; falling back to CLI.", stream=sys.stderr) + "\n")
         return None
@@ -219,21 +288,16 @@ def execute_cmd_decompile(
                 env["REA_GHIDRA_PROJECT_PATH"] = str(gprs[0])
 
     no_cache = getattr(args, "no_cache", False)
-    cache_file = None
     cache_key = compute_cache_key(bin_path, Path(target_target).name, str(proc))
 
     if root:
-        cache_dir = root / "cache" / "decompile"
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_file = cache_dir / f"{cache_key}.c"
-        if not no_cache and cache_file.is_file() and cache_file.stat().st_size > 0:
-            try:
-                sys.stdout.write(cache_file.read_text(encoding="utf-8"))
+        if not no_cache:
+            cached_text = read_cache_entry(root, "decompile", cache_key, ext=".c")
+            if cached_text is not None:
+                sys.stdout.write(cached_text)
                 sys.stdout.flush()
                 record_cache_hit(root, "decompile", key=cache_key)
                 return 0
-            except OSError:
-                pass
         record_cache_miss(root, "decompile", key=cache_key)
 
     timeout_s = getattr(args, "timeout", None) or 180.0
@@ -241,16 +305,16 @@ def execute_cmd_decompile(
         target_target,
         str(proc),
         root=root,
-        timeout=min(float(timeout_s), 10.0),
+        timeout=min(float(timeout_s), 60.0),
     )
     if daemon_output:
         text_out = daemon_output if daemon_output.endswith("\n") else daemon_output + "\n"
         sys.stdout.write(text_out)
         sys.stdout.flush()
-        if cache_file:
+        if root:
             try:
-                atomic_write_text(cache_file, text_out)
-            except OSError:
+                write_cache_entry(root, "decompile", cache_key, text_out, ext=".c")
+            except (OSError, ValueError):
                 pass
         return 0
 
@@ -268,10 +332,10 @@ def execute_cmd_decompile(
         if isinstance(res.stdout, str):
             sys.stdout.write(res.stdout)
             sys.stdout.flush()
-            if res.returncode == 0 and cache_file:
+            if res.returncode == 0 and root:
                 try:
-                    atomic_write_text(cache_file, res.stdout)
-                except OSError:
+                    write_cache_entry(root, "decompile", cache_key, res.stdout, ext=".c")
+                except (OSError, ValueError):
                     pass
         if isinstance(res.stderr, str):
             sys.stderr.write(res.stderr)

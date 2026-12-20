@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -32,6 +33,8 @@ from harness.utils import theme
 
 DEFAULT_MAX_CACHE_BYTES = 512 * 1024 * 1024
 DEFAULT_MAX_CACHE_ENTRIES = 5000
+VALID_CACHE_CATEGORIES = frozenset({"decompile", "xrefs", "read_bytes", "mcp_spill"})
+_SAFE_KEY_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def _utc_now_iso() -> str:
@@ -115,6 +118,76 @@ def compute_cache_key(binary_path: Optional[Path], binary_name: str, procedure: 
             pass
     target_name = bin_p.name if bin_p else (Path(binary_name).name if binary_name else "target")
     return f"{target_name}_{bin_id}_{clean_proc}"
+
+
+def _sanitize_cache_entry_path(root: Optional[Path], category: str, key: str, ext: str = ".c") -> Path:
+    """Validate category, sanitize key/extension, and reject symlink escapes."""
+    if category not in VALID_CACHE_CATEGORIES:
+        raise ValueError(f"Invalid cache category '{category}': expected one of {sorted(VALID_CACHE_CATEGORIES)}")
+    cat_dir = _validate_category_dir(get_cache_root(root), category)
+    raw_key = str(key or "").strip()
+    if not raw_key:
+        raise ValueError("Cache key must not be empty")
+    safe_key = _SAFE_KEY_RE.sub("_", raw_key).strip("._")
+    if ".." in safe_key:
+        safe_key = re.sub(r"\.+", "_", safe_key).strip("_")
+    if not safe_key:
+        raise ValueError(f"Invalid cache key: {key!r}")
+    safe_key = safe_key[:200]
+    ext_norm = ext if (not ext or ext.startswith(".")) else f".{ext}"
+    if "/" in ext_norm or "\\" in ext_norm or ".." in ext_norm:
+        raise ValueError(f"Invalid cache extension: {ext!r}")
+    target = cat_dir / f"{safe_key}{ext_norm}"
+    if target.is_symlink():
+        raise OSError(f"Refusing symlinked cache entry: {target}")
+    if not target.resolve().is_relative_to(cat_dir.resolve()):
+        raise ValueError(f"Cache entry '{target.name}' escapes category directory '{cat_dir}'")
+    return target
+
+
+def write_cache_entry(
+    root: Optional[Path],
+    category: str,
+    key: str,
+    content: str,
+    *,
+    ext: str = ".c",
+    enforce_limits: bool = True,
+    max_bytes: int = DEFAULT_MAX_CACHE_BYTES,
+    max_entries: int = DEFAULT_MAX_CACHE_ENTRIES,
+) -> Path:
+    """Atomically write a Tier-1 cache entry and optionally enforce bounded LRU limits."""
+    from harness.utils.state import atomic_write_text
+
+    target = _sanitize_cache_entry_path(root, category, key, ext=ext)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(target, content, reject_symlink=True)
+    if enforce_limits:
+        enforce_cache_limits(root, max_bytes=max_bytes, max_entries=max_entries)
+    return target
+
+
+def read_cache_entry(
+    root: Optional[Path],
+    category: str,
+    key: str,
+    *,
+    ext: str = ".c",
+) -> Optional[str]:
+    """Read a Tier-1 cache entry, rejecting symlinks and returning None if missing or empty."""
+    try:
+        target = _sanitize_cache_entry_path(root, category, key, ext=ext)
+    except OSError:
+        return None
+    if target.is_symlink() or not target.is_file():
+        return None
+    try:
+        if target.stat().st_size <= 0:
+            return None
+        data = target.read_text(encoding="utf-8")
+        return data if data else None
+    except OSError:
+        return None
 
 
 def get_stats_file(root: Optional[Path] = None) -> Path:

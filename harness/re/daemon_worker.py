@@ -188,10 +188,35 @@ def _forward_rpc_request(
                 return cand_line
 
 
+def _invalidate_session_state(session_state: Optional[Dict[str, Any]]) -> None:
+    if session_state is not None:
+        session_state["open_path"] = None
+        session_state["open_mtime_ns"] = None
+        session_state["open_resp_result"] = None
+
+
+def _is_lost_handle_result(result: Any) -> bool:
+    if not isinstance(result, dict) or not result.get("isError"):
+        return False
+    parts = []
+    content = result.get("content")
+    if isinstance(content, list):
+        for item in content:
+            if isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+    for key in ("error", "message", "text"):
+        val = result.get(key)
+        if isinstance(val, str):
+            parts.append(val)
+    blob = " ".join(parts).lower()
+    return "no app is open" in blob or "no binary is open" in blob
+
+
 def _serve_single_client(
     conn: socket.socket,
     child: subprocess.Popen[str],
     child_lock: threading.Lock,
+    session_state: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Handle a single client JSON-RPC request over the Unix socket."""
     try:
@@ -206,16 +231,77 @@ def _serve_single_client(
             if not raw or not child.stdin or not child.stdout:
                 return
             req_id: Any = None
+            req_obj: Any = None
             try:
                 req_obj = json.loads(raw)
                 if isinstance(req_obj, dict) and "id" in req_obj:
                     req_id = req_obj.get("id")
             except json.JSONDecodeError:
                 pass
+
+            tool_name: Optional[str] = None
+            resolved_open_path: Optional[str] = None
+            open_mtime_ns: Optional[int] = None
+            if isinstance(req_obj, dict) and req_obj.get("method") == "tools/call":
+                params = req_obj.get("params")
+                if isinstance(params, dict):
+                    raw_tool = params.get("name")
+                    tool_name = str(raw_tool) if raw_tool is not None else None
+                    tool_args = params.get("arguments")
+                    if tool_name == "open_binary" and isinstance(tool_args, dict):
+                        raw_path = tool_args.get("path")
+                        if isinstance(raw_path, str) and raw_path.strip():
+                            try:
+                                rp = Path(raw_path).resolve()
+                                resolved_open_path = str(rp)
+                                open_mtime_ns = rp.stat().st_mtime_ns
+                            except OSError:
+                                resolved_open_path = None
+                                open_mtime_ns = None
+                    if (
+                        session_state is not None
+                        and tool_name == "open_binary"
+                        and resolved_open_path is not None
+                        and open_mtime_ns is not None
+                        and session_state.get("open_path") == resolved_open_path
+                        and session_state.get("open_mtime_ns") == open_mtime_ns
+                        and session_state.get("open_resp_result") is not None
+                    ):
+                        reply_obj: Dict[str, Any] = {
+                            "jsonrpc": "2.0",
+                            "result": session_state["open_resp_result"],
+                        }
+                        if req_id is not None:
+                            reply_obj["id"] = req_id
+                        conn.sendall((json.dumps(reply_obj) + "\n").encode("utf-8"))
+                        return
+
             resp_line = _forward_rpc_request(child, child_lock, raw, req_id, eff_timeout)
             if resp_line:
+                if session_state is not None:
+                    if tool_name == "close_binary":
+                        _invalidate_session_state(session_state)
+                    else:
+                        try:
+                            resp_obj = json.loads(resp_line)
+                        except json.JSONDecodeError:
+                            resp_obj = None
+                        result_obj = resp_obj.get("result") if isinstance(resp_obj, dict) else None
+                        if _is_lost_handle_result(result_obj):
+                            _invalidate_session_state(session_state)
+                        elif (
+                            tool_name == "open_binary"
+                            and resolved_open_path is not None
+                            and open_mtime_ns is not None
+                            and isinstance(result_obj, dict)
+                            and not result_obj.get("isError")
+                        ):
+                            session_state["open_path"] = resolved_open_path
+                            session_state["open_mtime_ns"] = open_mtime_ns
+                            session_state["open_resp_result"] = result_obj
                 conn.sendall(resp_line.encode("utf-8"))
             else:
+                _invalidate_session_state(session_state)
                 err_obj: Dict[str, Any] = {
                     "jsonrpc": "2.0",
                     "error": {"code": -32000, "message": f"REA bridge timed out after {eff_timeout:.0f}s"},
@@ -234,6 +320,11 @@ def serve_socket_clients(
     stop_event: threading.Event,
 ) -> None:
     """Accept and dispatch Unix socket client connections while child is alive."""
+    session_state: Dict[str, Any] = {
+        "open_path": None,
+        "open_mtime_ns": None,
+        "open_resp_result": None,
+    }
     while not stop_event.is_set() and child and child.poll() is None:
         try:
             conn, _ = srv_sock.accept()
@@ -241,7 +332,7 @@ def serve_socket_clients(
             continue
         except OSError:
             break
-        _serve_single_client(conn, child, child_lock)
+        _serve_single_client(conn, child, child_lock, session_state=session_state)
 
 
 def cleanup_worker_resources(

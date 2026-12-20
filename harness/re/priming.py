@@ -29,6 +29,7 @@ from harness.re.scaffold import get_dirtyroom_db, get_dirtyroom_root, resolve_bi
 
 _LARGE_BINARY_THRESHOLD_BYTES = LARGE_BINARY_THRESHOLD_BYTES
 _DEFAULT_FAILFAST_TIMEOUT_S = 10.0
+_MAX_PRIME_TIMEOUT_S = 300.0
 
 
 def get_priority_functions(
@@ -279,7 +280,7 @@ def prime_cache(
     cache_dir.mkdir(parents=True, exist_ok=True)
     rea_bin = shutil.which("rea")
     env = _build_rea_env(root, nondot_ghidra, resolved_bin_name)
-    per_call_timeout = min(float(timeout), _DEFAULT_FAILFAST_TIMEOUT_S)
+    per_call_timeout = max(1.0, min(float(timeout), _MAX_PRIME_TIMEOUT_S))
 
     counts = {"cached": 0, "primed": 0, "failed": 0, "dry_run": 0}
     results: List[Dict[str, Any]] = []
