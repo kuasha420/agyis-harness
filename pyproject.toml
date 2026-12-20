@@ -56,6 +56,7 @@ agyis-doctor = "harness.runtime.doctor:main"
 only-include = [
     "harness",
     "assets",
+    "themes",
     "plugin.json",
     "pyproject.toml",
     "README.md",
@@ -70,3 +71,6 @@ packages = ["harness"]
 [tool.hatch.build.targets.wheel.force-include]
 "plugin.json" = "harness/plugin.json"
 "assets/logo.svg" = "harness/assets/logo.svg"
+"assets/crimson-regent-home-dark.svg" = "harness/assets/crimson-regent-home-dark.svg"
+"assets/crimson-regent-home-light.svg" = "harness/assets/crimson-regent-home-light.svg"
+"themes" = "harness/themes"

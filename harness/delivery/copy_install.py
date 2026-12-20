@@ -92,6 +92,18 @@ def copy_distributable_tree(
         )
         installed_items.append("assets")
 
+    # 1c. themes/
+    themes_src = find_distributable_item("themes")
+    if themes_src and themes_src.is_dir():
+        themes_dst = target / "themes"
+        _remove_existing_path(themes_dst)
+        shutil.copytree(
+            themes_src,
+            themes_dst,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+        installed_items.append("themes")
+
     # 2. harness/ package directory
     if not skip_harness_package:
         harness_src = source_dir / "harness"

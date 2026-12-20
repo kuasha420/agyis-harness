@@ -119,6 +119,7 @@ GIT_EXCLUDE_PATTERNS: tuple[str, ...] = (
 DISTRIBUTABLE_ITEMS: frozenset[str] = frozenset({
     "plugin.json",
     "assets",
+    "themes",
     "harness",
     "matrix.json",
     "hooks.json",

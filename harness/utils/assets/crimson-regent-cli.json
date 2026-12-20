@@ -1,0 +1,15 @@
+{
+  "name": "Crimson Regent",
+  "type": "custom",
+  "Background": "#0b0709",
+  "Foreground": "#f6eef0",
+  "LightBlue": "#fb7185",
+  "AccentBlue": "#dc143c",
+  "AccentPurple": "#f472b6",
+  "AccentCyan": "#fda4af",
+  "AccentGreen": "#2ad089",
+  "AccentYellow": "#f5b74f",
+  "AccentRed": "#ff6b6b",
+  "Comment": "#9c7e88",
+  "Gray": "#6e535d"
+}

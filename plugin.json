@@ -2,9 +2,20 @@
   "name": "agyis-harness",
   "displayName": "Agyis Harness for Google Antigravity™",
   "version": "2.0.3",
-  "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
+  "description": "Autonomous agent runtime harness, lossless MCP pruner, cleanroom RE toolkit, and Regent Cockpit for Google Antigravity™",
   "logo": "assets/logo.svg",
   "author": {
-    "name": "Arafat Zahan (@kuasha420) & Purrfect Software Limited (PSL)"
-  }
+    "name": "Arafat Zahan (@kuasha420) & Purrfect Software Limited (PSL)",
+    "url": "https://github.com/kuasha420"
+  },
+  "homepage": "https://kuasha420.github.io/agyis-harness/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kuasha420/agyis-harness"
+  },
+  "suggestedPrompts": [
+    "Open the Agyis Regent Cockpit to inspect live MCP token savings, context budget, and RE overlay state",
+    "Run a cleanroom 4-vector verification and architectural fitness audit on this workspace",
+    "Inspect active subagent trajectories, teamwork barrier DAG, and compaction runway"
+  ]
 }
