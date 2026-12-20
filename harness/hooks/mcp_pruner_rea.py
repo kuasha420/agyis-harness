@@ -480,6 +480,87 @@ def _resolve_dirtyroom_root(workspace_dir: Optional[Path]) -> Optional[Path]:
     return cand if cand.is_dir() else None
 
 
+def _tee_cache_and_working_set(
+    op: str,
+    envelope: Dict[str, Any],
+    params: Dict[str, Any],
+    payload_target: Any,
+    body: str,
+    *,
+    conv_id: str,
+    dirtyroom_root: Optional[Path],
+) -> bool:
+    """Fail-open tee of non-error REA results to Tier-1 cache and dirtyroom working_set."""
+    if dirtyroom_root is None or op not in ("procedure_pseudo_code", "xrefs", "read_bytes"):
+        return False
+    subj = envelope.get("subject") if isinstance(envelope.get("subject"), dict) else {}
+    raw_bname = subj.get("name") or subj.get("local_path") or params.get("document") or "target"
+    binary_name = Path(str(raw_bname).replace("\\", "/")).name or "target"
+    raw_va = params.get("procedure") if op == "procedure_pseudo_code" else params.get("address")
+    if raw_va is None:
+        return False
+    try:
+        from harness.re.cache import compute_cache_key, write_cache_entry
+
+        bin_cand = dirtyroom_root / "binaries" / binary_name
+        bin_p = bin_cand if bin_cand.is_file() else None
+        cache_key = compute_cache_key(bin_p, binary_name, str(raw_va))
+        if op == "procedure_pseudo_code":
+            cat, ext = "decompile", ".c"
+            content = body if body.endswith("\n") else body + "\n"
+        else:
+            cat, ext = op, ".json"
+            content = json.dumps(payload_target, separators=(",", ":"), ensure_ascii=False)
+        cache_path = write_cache_entry(dirtyroom_root, cat, cache_key, content, ext=ext)
+    except (OSError, ValueError, ImportError) as exc:
+        sys.stderr.write(f"[AGYIS MCP PRUNER] Warning: Cache tee skipped for {op}: {exc}\n")
+        return False
+
+    try:
+        import sqlite3
+        from harness.re.address import parse_int_address
+        from harness.re.knowledge import ensure_schema_v2, record_working_set
+        from harness.re.scaffold import discover_dirtyroom_dbs
+
+        va_int = parse_int_address(raw_va)
+        dbs = discover_dirtyroom_dbs(dirtyroom_root)
+        if va_int is not None and dbs:
+            conn = sqlite3.connect(str(dbs[0]), timeout=0.5)
+            try:
+                ensure_schema_v2(conn)
+                record_working_set(
+                    conn,
+                    conv_id or "default",
+                    binary_name,
+                    va_int,
+                    op,
+                    cache_path=str(cache_path),
+                )
+            finally:
+                conn.close()
+    except (OSError, ValueError, ImportError, Exception) as exc:
+        sys.stderr.write(f"[AGYIS MCP PRUNER] Warning: working_set update skipped for {op}: {exc}\n")
+    return True
+
+
+def _decorate_pruned_output(
+    text: str,
+    *,
+    dirtyroom_root: Optional[Path],
+    binary_name: Optional[str],
+) -> str:
+    """Fail-open decoration of pruned REA responses with Regent overlay tags."""
+    if dirtyroom_root is None or not text:
+        return text
+    try:
+        from harness.re.knowledge import decorate_text_with_overlay
+
+        return decorate_text_with_overlay(text, dirtyroom_root=dirtyroom_root, binary_name=binary_name)
+    except (OSError, ValueError, ImportError, Exception) as exc:
+        sys.stderr.write(f"[AGYIS MCP PRUNER] Warning: Overlay decoration skipped: {exc}\n")
+        return text
+
+
 def prune_rea_envelope(
     envelope: Dict[str, Any], *, subtool: str, conv_id: str = "default", profile: str = "lossless",
     workspace_dir: Optional[Path] = None, state_dir: Optional[Path] = None,
@@ -504,6 +585,8 @@ def prune_rea_envelope(
         payload_target = {**payload_target, "provider": envelope["provider"]}
 
     body, extra_hdr, neutralized, cached = _pack_tool_body(op, payload_target, params, profile=profile, dirtyroom_root=dirtyroom_root, state_dir=state_dir)
+    if _tee_cache_and_working_set(op, envelope, params, payload_target, body, conv_id=conv_id, dirtyroom_root=dirtyroom_root):
+        cached = True
     caveats, lim_neutralized = _filter_limitations(envelope.get("limitations"))
     neutralized += lim_neutralized
 
@@ -515,11 +598,12 @@ def prune_rea_envelope(
     if isinstance(ev_id := envelope.get("evidence_id"), str) and ev_id:
         hdr_parts.append(f"ev={ev_id if os.environ.get('AGYIS_RE_FULL_EVIDENCE_ID') == '1' else ev_id[:15]}")
     subj = envelope.get("subject")
+    subj_name: Optional[str] = None
     if isinstance(subj, dict):
+        subj_name = Path(str(subj.get("name") or subj.get("local_path") or "bin").replace("\\", "/")).name
         sha = ((subj.get("digest") or {}).get("sha256") or "") if isinstance(subj.get("digest"), dict) else ""
         if sha and not _check_and_mark_seen_subject(conv_id, str(sha), state_dir):
-            s_name = Path(str(subj.get("name") or subj.get("local_path") or "bin").replace("\\", "/")).name
-            hdr_parts.append(f"subj={s_name}:{str(sha)[:12]}:{subj.get('format') or ''}:{subj.get('architecture') or subj.get('arch') or ''}")
+            hdr_parts.append(f"subj={subj_name}:{str(sha)[:12]}:{subj.get('format') or ''}:{subj.get('architecture') or subj.get('arch') or ''}")
     if profile == "compact":
         hdr_parts.append("mode=compact")
     hdr_parts.extend(f"{hk}={hv}" for hk, hv in extra_hdr.items())
@@ -537,7 +621,8 @@ def prune_rea_envelope(
             scrubbed, l_cnt = neutralize_safety_triggers(json.dumps(lv, separators=(",", ":"), ensure_ascii=False))
             neutralized += l_cnt
             lines.append(f"{list_key}: {scrubbed}")
-    return {"output": "\n".join(lines), "was_pruned": True, "profile": profile, "cache_written": cached, "safety_neutralized": neutralized}
+    output_text = _decorate_pruned_output("\n".join(lines), dirtyroom_root=dirtyroom_root, binary_name=subj_name)
+    return {"output": output_text, "was_pruned": True, "profile": profile, "cache_written": cached, "safety_neutralized": neutralized}
 
 
 def prune_rea_text(

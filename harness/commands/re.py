@@ -247,6 +247,27 @@ def cmd_find(args: argparse.Namespace) -> int:
                 )
                 for row in cursor.fetchall():
                     results["rtti_classes"].append({"name": row[0], "vtable": row[1]})
+
+        # Attach Wave 3 Regent overlay annotations (fail-open).
+        try:
+            from harness.re.address import parse_int_address
+            from harness.re.knowledge import format_regent_tag, lookup_annotations_batch
+
+            vas: List[int] = []
+            for bucket, key in (("functions", "address"), ("strings", "address"), ("rtti_classes", "vtable")):
+                for item in results[bucket]:
+                    va = parse_int_address(item.get(key))
+                    if va is not None:
+                        vas.append(va)
+            ann_map = lookup_annotations_batch(conn, vas) if vas else {}
+            if ann_map:
+                for bucket, key in (("functions", "address"), ("strings", "address"), ("rtti_classes", "vtable")):
+                    for item in results[bucket]:
+                        va = parse_int_address(item.get(key))
+                        if va is not None and va in ann_map:
+                            item["regent"] = format_regent_tag(ann_map[va])
+        except (sqlite3.Error, ImportError, ValueError):
+            pass
     finally:
         conn.close()
 
@@ -264,15 +285,18 @@ def cmd_find(args: argparse.Namespace) -> int:
     if results["functions"]:
         print("\nFunctions:")
         for fn in results["functions"]:
-            print(f"  {fmt_addr(fn['address']):<18} {fn['name']}")
+            suffix = f"  {fn['regent']}" if fn.get("regent") else ""
+            print(f"  {fmt_addr(fn['address']):<18} {fn['name']}{suffix}")
     if results["strings"]:
         print("\nStrings:")
         for s in results["strings"]:
-            print(f"  {fmt_addr(s['address']):<18} {s['value']}")
+            suffix = f"  {s['regent']}" if s.get("regent") else ""
+            print(f"  {fmt_addr(s['address']):<18} {s['value']}{suffix}")
     if results["rtti_classes"]:
         print("\nRTTI Classes:")
         for r in results["rtti_classes"]:
-            print(f"  {fmt_addr(r['vtable']):<18} {r['name']}")
+            suffix = f"  {r['regent']}" if r.get("regent") else ""
+            print(f"  {fmt_addr(r['vtable']):<18} {r['name']}{suffix}")
 
     return 0
 
@@ -385,9 +409,20 @@ def cmd_disasm(args: argparse.Namespace) -> int:
             and not l.startswith("Disassembly of section")
             and not l.endswith(":")
         ]
-        print(f"[*] Disassembly for {binary} at {hex(start_addr)}..{hex(stop_addr)}:")
-        for l in code_lines[:limit]:
-            print(l)
+        header = f"[*] Disassembly for {binary} at {hex(start_addr)}..{hex(stop_addr)}:"
+        body = "\n".join(code_lines[:limit])
+        disasm_text = f"{header}\n{body}" if body else header
+        try:
+            from harness.re.knowledge import decorate_text_with_overlay
+
+            disasm_text = decorate_text_with_overlay(
+                disasm_text,
+                dirtyroom_root=get_dirtyroom_root(),
+                binary_name=bin_path.name if bin_path else binary,
+            )
+        except (sqlite3.Error, ImportError, OSError):
+            pass
+        print(disasm_text)
         return 0
     except (subprocess.SubprocessError, OSError) as e:
         print(f"[!] Error executing objdump: {e}", file=sys.stderr)
@@ -506,7 +541,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     # cache (Issue #113)
     p_cache = sub.add_parser("cache", help="Inspect or clear decompiler query cache (Issue #113)")
     p_cache.add_argument("cache_action", choices=["status", "clear"], nargs="?", default="status", help="Cache action (default: status)")
-    p_cache.add_argument("--type", choices=["all", "decompile"], default="all", help="Cache category (default: all)")
+    p_cache.add_argument("--type", choices=["all", "decompile", "xrefs", "read_bytes", "mcp_spill"], default="all", help="Cache category (default: all)")
     p_cache.add_argument("--dry-run", action="store_true", help="Preview files to be cleared without deleting")
     p_cache.add_argument("--json", action="store_true", help="Output JSON")
 
@@ -553,6 +588,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_scan.add_argument("--limit", type=int, default=50, help="Maximum results to return (default: 50, max: 500)")
     p_scan.add_argument("--json", action="store_true", help="Output JSON")
 
+    # Wave 3 knowledge overlay subparsers (name, note, struct, unknown, context)
+    from harness.commands import re_knowledge
+
+    re_knowledge.register_knowledge_subparsers(sub)
+
     args = parser.parse_args(argv)
     if not args.re_cmd or args.re_cmd == "status":
         return cmd_status(args)
@@ -591,6 +631,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         return cmd_clean(args)
     if args.re_cmd == "scan":
         return cmd_scan(args)
+
+    k_rc = re_knowledge.dispatch_knowledge_cmd(args)
+    if k_rc is not None:
+        return k_rc
 
     parser.print_help()
     return 1

@@ -424,6 +424,56 @@ def _apply_rea_aliases(subtool: str, modified_args: Dict[str, Any], effective_pr
     return reasons
 
 
+def _check_same_session_cache_hit(
+    subtool: str,
+    modified_args: Dict[str, Any],
+    *,
+    workspace_dir: Optional[Path] = None,
+    session_id: Optional[str] = None,
+    session_state: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Return a non-blocking Tier-1 cache-hit advisory if this session already cached the VA."""
+    if subtool != "procedure_pseudo_code" or not session_id:
+        return None
+    raw_proc = modified_args.get("procedure")
+    if raw_proc is None:
+        return None
+    try:
+        from harness.re.address import parse_int_address
+        from harness.re.scaffold import discover_dirtyroom_dbs, get_dirtyroom_root
+
+        va_int = parse_int_address(raw_proc)
+        if va_int is None:
+            return None
+        dr: Optional[Path] = get_dirtyroom_root(workspace_dir) if workspace_dir is not None else None
+        if dr is None and session_state:
+            st_dr = session_state.get("dirtyroom_root")
+            if isinstance(st_dr, str) and Path(st_dr).is_dir():
+                dr = Path(st_dr).resolve()
+        if dr is None:
+            return None
+        dbs = discover_dirtyroom_dbs(dr)
+        if not dbs:
+            return None
+        conn = open_readonly_sqlite(dbs[0], timeout=0.3, row_factory=False)
+        try:
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='working_set' LIMIT 1").fetchone():
+                return None
+            row = conn.execute(
+                "SELECT cache_path FROM working_set "
+                "WHERE session_id = ? AND va = ? AND tool = 'procedure_pseudo_code' "
+                "ORDER BY updated_at DESC LIMIT 1",
+                (str(session_id), int(va_int)),
+            ).fetchone()
+            if row and row[0] and Path(str(row[0])).is_file():
+                return f"[AGYIS RE CACHE HIT] 0x{va_int:x} already cached in this session at {row[0]}"
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError, ImportError, ValueError):
+        return None
+    return None
+
+
 def apply_rea_autopilot(
     subtool: str,
     modified_args: Dict[str, Any],
@@ -470,6 +520,16 @@ def apply_rea_autopilot(
             modified_args["procedure"] = new_va
             if va_note:
                 reasons.append(va_note)
+        cache_hint = _check_same_session_cache_hit(
+            subtool,
+            modified_args,
+            workspace_dir=workspace_dir,
+            session_id=session_id,
+            session_state=session_state,
+        )
+        if cache_hint:
+            sys.stderr.write(cache_hint + "\n")
+            reasons.append(cache_hint)
 
     return reasons
 

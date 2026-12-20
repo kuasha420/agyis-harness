@@ -333,6 +333,21 @@ def execute_cmd_xrefs(args: argparse.Namespace, conn: Optional[sqlite3.Connectio
 
     try:
         results = find_cross_references(bin_path, target_va, xref_type_filter, conn=conn)
+        if conn is not None and results:
+            try:
+                from harness.re.knowledge import format_regent_tag, lookup_annotations_batch
+
+                ann_map = lookup_annotations_batch(
+                    conn,
+                    [it["from_address"] for it in results],
+                    binary_name=bin_path.name,
+                )
+                for item in results:
+                    ann = ann_map.get(item["from_address"])
+                    if ann:
+                        item["regent"] = format_regent_tag(ann)
+            except (sqlite3.Error, ImportError, ValueError):
+                pass
     finally:
         _safe_close_conn(conn)
 
@@ -343,6 +358,7 @@ def execute_cmd_xrefs(args: argparse.Namespace, conn: Optional[sqlite3.Connectio
     binary_label = bin_path.name
     print(f"[*] Found {len(results)} cross-reference(s) to 0x{target_va:x} in {binary_label} (filter: {xref_type_filter}):")
     for item in results:
-        print(f"  {item['from_address_hex']}  [{item['xref_type']}]  ({item['symbol']})")
+        regent_suffix = f"  {item['regent']}" if item.get("regent") else ""
+        print(f"  {item['from_address_hex']}  [{item['xref_type']}]  ({item['symbol']}){regent_suffix}")
 
     return 0

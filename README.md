@@ -9,7 +9,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v2.0.3-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.0.3)
 [![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.41.2-4285F4.svg)](https://antigravity.google)
-[![Tests](https://img.shields.io/badge/Tests-3103_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-3133_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
@@ -169,10 +169,10 @@ Global skills and rules stay in one place so your repositories never pay duplica
 </details>
 
 <details>
-<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,103 Hermetic Tests)</strong></summary>
+<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,133 Hermetic Tests)</strong></summary>
 
 - **Audited Corpus (`2026-05-24`–`2026-12-15`)**: **`4,815` sessions** (`4,509` IDE / `306` CLI) spanning **`15 eras`**, `865,799` steps, `462,965` deduplicated tool calls (`3.20%` raw / `2.88%` adjusted error rate), `62.31%` `>2KB` output compaction savings (`0` error-truncation violations), and **`92.11%`** prompt-cache hit rate across **`11.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
-- **Live Surface Inventory**: **`3,103` hermetic tests** across **`188` test modules** (`179` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`34` modular skills** (`12` `agyis-*` core/stack/test + `22` operational), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`4` `hooks.json` blocks** (`8` member hook modules), **`30` logical CLI commands** (`30` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`100.0/100` AFF** (`--strict-no-baseline`), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
+- **Live Surface Inventory**: **`3,133` hermetic tests** across **`188` test modules** (`179` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`34` modular skills** (`12` `agyis-*` core/stack/test + `22` operational), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`4` `hooks.json` blocks** (`8` member hook modules), **`30` logical CLI commands** (`30` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`100.0/100` AFF** (`--strict-no-baseline`), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
 - **Deep References**: [Empirical Baselines](docs/taxonomy/empirical-baselines.md) · [Project Ledger](docs/taxonomy/project-ledger.md) · [Roadmap](roadmap.md) · [Changelog](CHANGELOG.md) · [ADR Registry](docs/adr/README.md)
 
 </details>
