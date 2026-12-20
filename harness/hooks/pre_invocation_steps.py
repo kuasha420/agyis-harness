@@ -469,7 +469,10 @@ def _refresh_checkpoint_on_compact(
         eff_role = str(raw_role).strip() or "coordinator"
 
         if fresh_cp:
-            if read_wakeup_envelope(conv_id, include_consumed=False) is not None:
+            if (
+                not _has_indexed_re_workspace(eff_ws)
+                and read_wakeup_envelope(conv_id, include_consumed=False) is not None
+            ):
                 return
             from harness.trajectory.compaction_checkpoint import CheckpointResult
 

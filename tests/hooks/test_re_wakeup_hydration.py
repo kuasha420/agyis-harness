@@ -1,0 +1,404 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""
+Hermetic Unit Tests for Wave 3.3: <=1.5 KB Regent RE Working-Set Compaction Auto-Hydration.
+"""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+from harness.commands.checkpoint import _checkpoint_prep
+from harness.hooks.pre_invocation_steps import (
+    _build_pinning_and_reanchor_steps,
+    _refresh_checkpoint_on_compact,
+)
+from harness.hooks.rea_autopilot import record_rea_open_binary
+from harness.trajectory.wakeup_envelope import (
+    MAX_RE_HYDRATION_BYTES,
+    WAKEUP_SCHEMA_VERSION,
+    _format_re_working_set_block,
+    format_wakeup_prompt_block,
+    get_wakeup_envelope_path,
+    read_wakeup_envelope,
+    write_wakeup_envelope,
+)
+
+
+def _make_fake_knowledge_module(manifest: dict) -> types.ModuleType:
+    mod = types.ModuleType("harness.re.knowledge")
+    mod.get_working_set_manifest = lambda dirtyroom_root=None, *, session_id=None, binary_name=None, limit=30: manifest  # type: ignore[attr-defined]
+    return mod
+
+
+def _make_fake_subagent_status(cid: str, role: str = "research") -> types.SimpleNamespace:
+    return types.SimpleNamespace(
+        conversation_id=cid,
+        role=role,
+        liveness_state="ACTIVE",
+        is_parked=False,
+        heartbeat_age_seconds=1.5,
+        last_heartbeat_iso="2026-12-20T12:00:00Z",
+        progress_file=None,
+    )
+
+
+class TestReWakeupHydration(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.ws = self.root / "ws"
+        self.ws.mkdir(parents=True, exist_ok=True)
+        self.state_dir = self.root / "state"
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.brain_dir = self.root / "brain"
+        self.brain_dir.mkdir(parents=True, exist_ok=True)
+
+        self._env_patch = patch.dict(
+            os.environ,
+            {
+                "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
+                "AGYIS_DIRTYROOM": "",
+                "REA_DIRTYROOM": "",
+            },
+            clear=False,
+        )
+        self._env_patch.start()
+        self.addCleanup(self._env_patch.stop)
+
+    def _init_dirtyroom(self) -> tuple[Path, Path]:
+        dr = self.ws / ".dirtyroom"
+        (dr / "binaries").mkdir(parents=True, exist_ok=True)
+        (dr / "symbols").mkdir(parents=True, exist_ok=True)
+        (dr / "symbols" / "symbols.db").write_bytes(b"sqlite-placeholder")
+        bin_path = dr / "binaries" / "app_target.exe"
+        bin_path.write_bytes(b"MZ")
+        return dr, bin_path
+
+    def test_re_workspace_includes_working_set_open_binary_and_live_subagents(self) -> None:
+        _, bin_path = self._init_dirtyroom()
+        cid = "cid-re-hydra-1"
+        record_rea_open_binary(
+            str(bin_path),
+            conv_id=cid,
+            workspace_dir=self.ws,
+            state_dir=self.state_dir,
+        )
+
+        manifest = {
+            "binary": "app_target.exe",
+            "dirtyroom_root": ".dirtyroom",
+            "analyzed_total": 47,
+            "structs_count": 6,
+            "open_unknowns_count": 2,
+            "items": [
+                ["0x140042a10", "NetChannel::ProcessBunch", "parses header bitflags + seq", True],
+                ["0x140042b00", "FUN_140042b00", "dispatches actor channel bunch", False],
+            ],
+        }
+        fake_knowledge = _make_fake_knowledge_module(manifest)
+        fake_sub = _make_fake_subagent_status("sub-live-1", role="analyst")
+
+        with (
+            patch.dict("sys.modules", {"harness.re.knowledge": fake_knowledge}),
+            patch("harness.trajectory.wakeup_envelope._cc.collect_active_subagents", return_value=[]),
+            patch("harness.trajectory.wakeup_envelope.probe_subagent_liveness", return_value=[fake_sub]),
+        ):
+            env = write_wakeup_envelope(
+                workspace_dir=self.ws,
+                conv_id=cid,
+                state_dir=self.state_dir,
+                brain_dir=self.brain_dir,
+            )
+
+        self.assertEqual(env["schema_version"], WAKEUP_SCHEMA_VERSION)
+        self.assertEqual(WAKEUP_SCHEMA_VERSION, 2)
+        self.assertEqual(len(env["live_subagents"]), 1)
+        self.assertEqual(env["live_subagents"][0]["conversation_id"], "sub-live-1")
+
+        re_ws = env.get("re_working_set")
+        self.assertIsInstance(re_ws, dict)
+        assert re_ws is not None
+        self.assertEqual(re_ws["binary"], "app_target.exe")
+        self.assertEqual(re_ws["last_open_binary"], str(bin_path.resolve()))
+        self.assertEqual(re_ws["dirtyroom_root"], ".dirtyroom")
+        self.assertEqual(re_ws["analyzed_total"], 47)
+        self.assertEqual(re_ws["structs_count"], 6)
+        self.assertEqual(re_ws["open_unknowns_count"], 2)
+        self.assertEqual(len(re_ws["items"]), 2)
+
+        block = format_wakeup_prompt_block(env)
+        self.assertIn("[REGENT RE WORKING SET]", block)
+        self.assertIn("app_target.exe", block)
+        self.assertIn(str(bin_path.resolve()), block)
+        self.assertIn("0x140042a10 [cached] NetChannel::ProcessBunch", block)
+        self.assertIn("sub-live-1", block)
+
+    def test_fifty_analyzed_vas_truncate_strictly_within_1536_bytes(self) -> None:
+        self._init_dirtyroom()
+        cid = "cid-re-hydra-50"
+        long_items = [
+            [
+                f"0x1400{i:04x}0",
+                f"Namespace::VeryLongSymbolName_{i:02d}",
+                f"Detailed analysis summary for procedure {i:02d} " + ("x" * 90),
+                (i % 2 == 0),
+            ]
+            for i in range(50)
+        ]
+        manifest = {
+            "binary": "target_huge.exe",
+            "dirtyroom_root": ".dirtyroom",
+            "analyzed_total": 50,
+            "structs_count": 12,
+            "open_unknowns_count": 5,
+            "items": long_items,
+        }
+        fake_knowledge = _make_fake_knowledge_module(manifest)
+
+        with patch.dict("sys.modules", {"harness.re.knowledge": fake_knowledge}):
+            env = write_wakeup_envelope(
+                workspace_dir=self.ws,
+                conv_id=cid,
+                state_dir=self.state_dir,
+                brain_dir=self.brain_dir,
+            )
+
+        re_ws = env["re_working_set"]
+        self.assertEqual(len(re_ws["items"]), 30)
+        self.assertEqual(re_ws["analyzed_total"], 50)
+        for item in re_ws["items"]:
+            self.assertLessEqual(len(item[2]), 48)
+
+        re_block = _format_re_working_set_block(re_ws)
+        re_bytes = len(re_block.encode("utf-8"))
+        self.assertLessEqual(re_bytes, MAX_RE_HYDRATION_BYTES)
+        self.assertEqual(MAX_RE_HYDRATION_BYTES, 1536)
+        self.assertIn("[REGENT RE WORKING SET]", re_block)
+        self.assertIn("more; run agyis re context", re_block)
+        self.assertRegex(re_block, r"\+\d+ more; run agyis re context")
+
+    def test_single_shot_post_compaction_consumption(self) -> None:
+        self._init_dirtyroom()
+        cid = "cid-re-oneshot"
+        manifest = {
+            "binary": "app_target.exe",
+            "dirtyroom_root": ".dirtyroom",
+            "analyzed_total": 3,
+            "structs_count": 1,
+            "open_unknowns_count": 0,
+            "items": [["0x140010000", "EntryPoint", "initializes subsystem", True]],
+        }
+        fake_knowledge = _make_fake_knowledge_module(manifest)
+        with patch.dict("sys.modules", {"harness.re.knowledge": fake_knowledge}):
+            write_wakeup_envelope(
+                workspace_dir=self.ws,
+                conv_id=cid,
+                state_dir=self.state_dir,
+                brain_dir=self.brain_dir,
+            )
+
+        alert_file = self.state_dir / f".compaction_alert_{cid}.json"
+        steps_1, emitted_1, _ = _build_pinning_and_reanchor_steps(
+            role="coordinator",
+            conv_id=cid,
+            cp_idx=1,
+            cp_rel=f".agents/artifacts/checkpoints/{cid}.md",
+            max_ctx=200_000,
+            has_explicit_step=True,
+            step_count=0,
+            is_post_compaction=True,
+            is_fallback=False,
+            state_dir=self.state_dir,
+            alert_file=alert_file,
+            existing_alert={},
+            workspace_dir=self.ws,
+        )
+        self.assertTrue(emitted_1)
+        self.assertTrue(steps_1)
+        msg_1 = json.dumps(steps_1[0])
+        self.assertIn("[REGENT RE WORKING SET]", msg_1)
+        self.assertIn("0x140010000 [cached] EntryPoint", msg_1)
+
+        stored = read_wakeup_envelope(cid, state_dir=self.state_dir, include_consumed=True)
+        self.assertIsNotNone(stored)
+        assert stored is not None
+        self.assertTrue(stored["consumed"])
+
+        steps_2, emitted_2, _ = _build_pinning_and_reanchor_steps(
+            role="coordinator",
+            conv_id=cid,
+            cp_idx=1,
+            cp_rel=f".agents/artifacts/checkpoints/{cid}.md",
+            max_ctx=200_000,
+            has_explicit_step=True,
+            step_count=1,
+            is_post_compaction=True,
+            is_fallback=False,
+            state_dir=self.state_dir,
+            alert_file=alert_file,
+            existing_alert={},
+            workspace_dir=self.ws,
+        )
+        self.assertTrue(emitted_2)
+        msg_2 = json.dumps(steps_2[0])
+        self.assertNotIn("[REGENT RE WORKING SET]", msg_2)
+
+    def test_non_re_workspace_omits_re_working_set_and_prep_output(self) -> None:
+        cid = "cid-non-re"
+        args_json = argparse.Namespace(
+            plan=None,
+            out=None,
+            role="coordinator",
+            session_id=cid,
+            brain_dir=str(self.brain_dir),
+            trigger_tokens=200_000,
+            note=None,
+        )
+        buf_json = io.StringIO()
+        with redirect_stdout(buf_json):
+            rc_json = _checkpoint_prep(args_json, self.ws, is_json=True)
+        self.assertEqual(rc_json, 0)
+        parsed = json.loads(buf_json.getvalue())
+        self.assertNotIn("re_working_set", parsed)
+        self.assertNotIn("re_working_set", parsed["envelope"])
+        self.assertNotIn("[REGENT RE WORKING SET]", format_wakeup_prompt_block(parsed["envelope"]))
+
+        buf_txt = io.StringIO()
+        with redirect_stdout(buf_txt):
+            rc_txt = _checkpoint_prep(args_json, self.ws, is_json=False)
+        self.assertEqual(rc_txt, 0)
+        self.assertNotIn("RE Overlay:", buf_txt.getvalue())
+
+    def test_checkpoint_prep_surfaces_re_working_set_json_and_text(self) -> None:
+        self._init_dirtyroom()
+        cid = "cid-prep-re"
+        manifest = {
+            "binary": "app_target.exe",
+            "dirtyroom_root": ".dirtyroom",
+            "analyzed_total": 9,
+            "structs_count": 4,
+            "open_unknowns_count": 1,
+            "items": [["0x140020000", "Foo", "bar", True]],
+        }
+        fake_knowledge = _make_fake_knowledge_module(manifest)
+        args = argparse.Namespace(
+            plan=None,
+            out=None,
+            role="coordinator",
+            session_id=cid,
+            brain_dir=str(self.brain_dir),
+            trigger_tokens=200_000,
+            note=None,
+        )
+        buf_json = io.StringIO()
+        with patch.dict("sys.modules", {"harness.re.knowledge": fake_knowledge}), redirect_stdout(buf_json):
+            rc = _checkpoint_prep(args, self.ws, is_json=True)
+        self.assertEqual(rc, 0)
+        parsed = json.loads(buf_json.getvalue())
+        self.assertEqual(parsed["re_working_set"]["analyzed_total"], 9)
+        self.assertEqual(parsed["re_working_set"]["structs_count"], 4)
+
+        buf_txt = io.StringIO()
+        with patch.dict("sys.modules", {"harness.re.knowledge": fake_knowledge}), redirect_stdout(buf_txt):
+            rc_txt = _checkpoint_prep(args, self.ws, is_json=False)
+        self.assertEqual(rc_txt, 0)
+        self.assertIn("RE Overlay: 9 analyzed VA(s), 4 struct(s)", buf_txt.getvalue())
+
+    def test_v1_envelope_backwards_compatibility(self) -> None:
+        cid = "cid-v1-compat"
+        v1_env = {
+            "schema_version": 1,
+            "conversation_id": cid,
+            "workspace": str(self.ws),
+            "orchestrator_role": "coordinator",
+            "checkpoint_path": f".agents/artifacts/checkpoints/{cid}.md",
+            "live_subagents": [],
+            "preserve_active_subagents": True,
+            "consumed": False,
+        }
+        env_path = get_wakeup_envelope_path(cid, state_dir=self.state_dir)
+        env_path.write_text(json.dumps(v1_env), encoding="utf-8")
+
+        loaded = read_wakeup_envelope(cid, state_dir=self.state_dir)
+        self.assertIsNotNone(loaded)
+        assert loaded is not None
+        self.assertEqual(loaded["schema_version"], 1)
+        block = format_wakeup_prompt_block(loaded)
+        self.assertIn("[AGYIS WAKE-UP ENVELOPE]", block)
+        self.assertNotIn("[REGENT RE WORKING SET]", block)
+
+    def test_refresh_checkpoint_on_compact_refreshes_re_working_set_with_fresh_cp(self) -> None:
+        self._init_dirtyroom()
+        cid = "cid-compact-refresh"
+        cp_target = self.ws / ".agents" / "artifacts" / "checkpoints" / f"{cid}.md"
+        cp_target.parent.mkdir(parents=True, exist_ok=True)
+        cp_target.write_text("# fresh cp\n", encoding="utf-8")
+
+        stale_env = {
+            "schema_version": 2,
+            "conversation_id": cid,
+            "workspace": str(self.ws),
+            "consumed": False,
+            "note": "keep note",
+        }
+        get_wakeup_envelope_path(cid, state_dir=self.state_dir).write_text(
+            json.dumps(stale_env), encoding="utf-8"
+        )
+
+        manifest = {
+            "binary": "app_target.exe",
+            "dirtyroom_root": ".dirtyroom",
+            "analyzed_total": 7,
+            "structs_count": 2,
+            "open_unknowns_count": 1,
+            "items": [["0x140030000", "Bar", "updated on compact", True]],
+        }
+        fake_knowledge = _make_fake_knowledge_module(manifest)
+        with patch.dict("sys.modules", {"harness.re.knowledge": fake_knowledge}):
+            _refresh_checkpoint_on_compact(
+                payload={"role": "coordinator"},
+                conv_id=cid,
+                eff_ws=self.ws,
+                brain_path=self.brain_dir,
+            )
+
+        refreshed = read_wakeup_envelope(cid, state_dir=self.state_dir)
+        self.assertIsNotNone(refreshed)
+        assert refreshed is not None
+        self.assertEqual(refreshed["note"], "keep note")
+        self.assertIn("re_working_set", refreshed)
+        self.assertEqual(refreshed["re_working_set"]["analyzed_total"], 7)
+
+    def test_fail_open_when_knowledge_module_unavailable(self) -> None:
+        self._init_dirtyroom()
+        cid = "cid-no-knowledge"
+        with patch.dict("sys.modules", {"harness.re.knowledge": None}):
+            env = write_wakeup_envelope(
+                workspace_dir=self.ws,
+                conv_id=cid,
+                state_dir=self.state_dir,
+                brain_dir=self.brain_dir,
+            )
+        re_ws = env.get("re_working_set")
+        self.assertIsInstance(re_ws, dict)
+        assert re_ws is not None
+        self.assertEqual(re_ws["items"], [])
+        self.assertEqual(re_ws["analyzed_total"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

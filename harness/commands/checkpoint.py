@@ -183,24 +183,24 @@ def _checkpoint_prep(args: argparse.Namespace, workspace: Path, is_json: bool) -
     env_path = get_wakeup_envelope_path(eff_cid)
     cp_path = envelope.get("checkpoint_path")
     live_subagents = envelope.get("live_subagents") or []
+    re_ws = envelope.get("re_working_set")
 
     if is_json:
-        print(
-            json.dumps(
-                {
-                    "status": "ok",
-                    "conversation_id": eff_cid,
-                    "envelope_path": str(env_path),
-                    "checkpoint_path": cp_path,
-                    "output_path": cp_path,
-                    "note": envelope.get("note"),
-                    "preserve_active_subagents": bool(envelope.get("preserve_active_subagents", True)),
-                    "live_subagents_count": len(live_subagents),
-                    "live_subagents": live_subagents,
-                    "envelope": envelope,
-                }
-            )
-        )
+        payload: Dict[str, Any] = {
+            "status": "ok",
+            "conversation_id": eff_cid,
+            "envelope_path": str(env_path),
+            "checkpoint_path": cp_path,
+            "output_path": cp_path,
+            "note": envelope.get("note"),
+            "preserve_active_subagents": bool(envelope.get("preserve_active_subagents", True)),
+            "live_subagents_count": len(live_subagents),
+            "live_subagents": live_subagents,
+            "envelope": envelope,
+        }
+        if isinstance(re_ws, dict):
+            payload["re_working_set"] = re_ws
+        print(json.dumps(payload))
     else:
         from harness.utils import theme
 
@@ -209,6 +209,10 @@ def _checkpoint_prep(args: argparse.Namespace, workspace: Path, is_json: bool) -
         print(f"  Checkpoint: {cp_path}")
         print(f"  Envelope:   {env_path}")
         print(f"  Subagents:  {len(live_subagents)} live preserved (zero /pause)")
+        if isinstance(re_ws, dict):
+            n_vas = int(re_ws.get("analyzed_total") or 0)
+            n_structs = int(re_ws.get("structs_count") or 0)
+            print(f"  RE Overlay: {n_vas} analyzed VA(s), {n_structs} struct(s)")
         if envelope.get("note"):
             print(f"  Note:       {envelope['note']}")
     return 0

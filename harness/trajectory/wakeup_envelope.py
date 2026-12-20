@@ -39,7 +39,9 @@ from harness.utils.state import (
 )
 
 MAX_WAKEUP_ENVELOPE_BYTES: int = 131_072
-WAKEUP_SCHEMA_VERSION: int = 1
+MAX_RE_HYDRATION_BYTES: int = 1536
+WAKEUP_SCHEMA_VERSION: int = 2
+_MAX_RE_WORKING_SET_ITEMS: int = 30
 _LIVE_SUBAGENT_STATES: frozenset[str] = frozenset({"ACTIVE", "STALE", "PARKED"})
 
 
@@ -192,6 +194,151 @@ def _merge_live_subagents(
     return merged
 
 
+def _collect_re_working_set(
+    ws: Path,
+    eff_cid: str,
+    state_dir: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    """Fail-open collector for compact Regent RE working-set manifest embedded in wakeup envelopes."""
+    try:
+        from harness.re.scaffold import get_dirtyroom_root
+
+        dr_root = get_dirtyroom_root(ws)
+    except Exception as exc:
+        sys.stderr.write(f"[AGYIS WAKEUP] Failed resolving dirtyroom root: {exc}\n")
+        return None
+    if dr_root is None:
+        return None
+
+    try:
+        dr_rel = Path(dr_root).resolve().relative_to(ws).as_posix()
+    except ValueError:
+        dr_rel = str(dr_root)
+
+    last_open_binary: Optional[str] = None
+    try:
+        from harness.hooks.rea_autopilot import load_rea_session_state
+
+        sess = load_rea_session_state(conv_id=eff_cid, state_dir=state_dir)
+        raw_open = sess.get("last_open_binary") if isinstance(sess, dict) else None
+        if isinstance(raw_open, str) and raw_open.strip():
+            last_open_binary = raw_open.strip()
+    except Exception as exc:
+        sys.stderr.write(f"[AGYIS WAKEUP] Failed loading REA session state: {exc}\n")
+
+    manifest: Dict[str, Any] = {}
+    try:
+        from harness.re.knowledge import get_working_set_manifest
+
+        raw_manifest = get_working_set_manifest(
+            dr_root,
+            session_id=eff_cid,
+            limit=_MAX_RE_WORKING_SET_ITEMS,
+        )
+        if isinstance(raw_manifest, dict):
+            manifest = raw_manifest
+    except ImportError:
+        manifest = {}
+    except Exception as exc:
+        sys.stderr.write(f"[AGYIS WAKEUP] Failed collecting RE working-set manifest: {exc}\n")
+        manifest = {}
+
+    norm_items: List[List[Any]] = []
+    raw_items = manifest.get("items")
+    if isinstance(raw_items, list):
+        for entry in raw_items[:_MAX_RE_WORKING_SET_ITEMS]:
+            if not isinstance(entry, (list, tuple)) or not entry:
+                continue
+            va_hex = str(entry[0] or "").strip()
+            if not va_hex:
+                continue
+            sym = str(entry[1] or "").strip() if len(entry) > 1 else ""
+            raw_sum = str(entry[2] or "") if len(entry) > 2 else ""
+            short_sum = " ".join(raw_sum.split())[:48]
+            has_cache = bool(entry[3]) if len(entry) > 3 else False
+            norm_items.append([va_hex, sym, short_sum, has_cache])
+
+    binary_name = str(manifest.get("binary") or "").strip()
+    if not binary_name and last_open_binary:
+        binary_name = Path(last_open_binary).name
+    if not binary_name:
+        binary_name = "unknown"
+
+    analyzed_total = max(int(manifest.get("analyzed_total") or 0), len(norm_items))
+    return {
+        "binary": binary_name,
+        "last_open_binary": last_open_binary,
+        "dirtyroom_root": dr_rel,
+        "analyzed_total": analyzed_total,
+        "structs_count": int(manifest.get("structs_count") or 0),
+        "open_unknowns_count": int(manifest.get("open_unknowns_count") or 0),
+        "items": norm_items,
+    }
+
+
+def _format_re_working_set_block(re_ws: Dict[str, Any]) -> str:
+    """Renders compact Regent RE working-set markdown strictly bounded to `<= MAX_RE_HYDRATION_BYTES`."""
+    if not isinstance(re_ws, dict) or not re_ws:
+        return ""
+
+    binary = str(re_ws.get("binary") or "unknown").strip() or "unknown"
+    open_handle = str(re_ws.get("last_open_binary") or "none").strip() or "none"
+    analyzed_total = int(re_ws.get("analyzed_total") or 0)
+    structs_count = int(re_ws.get("structs_count") or 0)
+    open_unknowns = int(re_ws.get("open_unknowns_count") or 0)
+
+    header_lines: List[str] = [
+        "[REGENT RE WORKING SET]",
+        f"Binary: {binary} | Open Handle: {open_handle} | Analyzed: {analyzed_total} | "
+        f"Structs: {structs_count} | Open Unknowns: {open_unknowns}",
+    ]
+
+    raw_items = re_ws.get("items")
+    item_lines: List[str] = []
+    if isinstance(raw_items, list):
+        for entry in raw_items:
+            if not isinstance(entry, (list, tuple)) or not entry:
+                continue
+            va_hex = str(entry[0] or "").strip()
+            if not va_hex:
+                continue
+            sym = str(entry[1] or "").strip() if len(entry) > 1 else ""
+            summary = " ".join(str(entry[2] or "").split())[:48] if len(entry) > 2 else ""
+            has_cache = bool(entry[3]) if len(entry) > 3 else False
+            cache_tag = " [cached]" if has_cache else ""
+            if sym and summary:
+                item_lines.append(f"  - {va_hex}{cache_tag} {sym} — {summary}")
+            elif sym:
+                item_lines.append(f"  - {va_hex}{cache_tag} {sym}")
+            elif summary:
+                item_lines.append(f"  - {va_hex}{cache_tag} — {summary}")
+            else:
+                item_lines.append(f"  - {va_hex}{cache_tag}")
+
+    total_given = len(item_lines)
+    if total_given > 0:
+        header_lines.append(
+            "Top Analyzed VAs (use `agyis re context` / `.dirtyroom/cache/` before re-decompiling):"
+        )
+
+    def _render(kept: List[str]) -> str:
+        out = list(header_lines) + kept
+        omitted = max(0, max(analyzed_total, total_given) - len(kept))
+        if omitted > 0:
+            out.append(f"  ... (+{omitted} more; run agyis re context)")
+        return "\n".join(out)
+
+    rendered = _render(item_lines)
+    while len(rendered.encode("utf-8")) > MAX_RE_HYDRATION_BYTES and item_lines:
+        item_lines.pop()
+        rendered = _render(item_lines)
+
+    encoded = rendered.encode("utf-8")
+    if len(encoded) > MAX_RE_HYDRATION_BYTES:
+        rendered = encoded[:MAX_RE_HYDRATION_BYTES].decode("utf-8", errors="ignore")
+    return rendered
+
+
 def write_wakeup_envelope(
     workspace_dir: Union[Path, str],
     conv_id: Optional[str] = None,
@@ -248,6 +395,7 @@ def write_wakeup_envelope(
         conv_id=eff_cid,
     )
     live_subagents = _merge_live_subagents(ws, eff_cid, brain_dir=brain_dir)
+    re_ws = _collect_re_working_set(ws, eff_cid, state_dir=state_dir)
 
     incoming_note = note.strip() if isinstance(note, str) and note.strip() else None
     env_path = get_wakeup_envelope_path(eff_cid, state_dir=state_dir)
@@ -304,6 +452,8 @@ def write_wakeup_envelope(
             "consumed_iso": None,
             "consumed_by": None,
         }
+        if re_ws is not None:
+            envelope["re_working_set"] = re_ws
         env_path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_json(env_path, envelope, indent=2)
     return envelope
@@ -422,10 +572,18 @@ def format_wakeup_prompt_block(envelope: Optional[Dict[str, Any]]) -> str:
     else:
         lines.append(f"Preserved Live Subagents: none (preserve_active_subagents={preserve_flag}, zero /pause)")
 
+    re_ws = envelope.get("re_working_set")
+    if isinstance(re_ws, dict) and re_ws:
+        re_block = _format_re_working_set_block(re_ws)
+        if re_block:
+            lines.append("")
+            lines.append(re_block)
+
     return "\n".join(lines)
 
 
 __all__ = [
+    "MAX_RE_HYDRATION_BYTES",
     "MAX_WAKEUP_ENVELOPE_BYTES",
     "WAKEUP_SCHEMA_VERSION",
     "consume_wakeup_envelope",
