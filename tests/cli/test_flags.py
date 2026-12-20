@@ -87,8 +87,8 @@ class TestFlagsCli(unittest.TestCase):
 
     def test_list_and_status_text_and_json_modes(self) -> None:
         with _IsolatedCliEnv(self.cfg_dir):
-            # Default action (no subcommand) lists all 5 flags; rc channel shows both [ON] and [OFF]
-            rc, out, err = self._run_cli(["flags", "--channel", "rc", "-w", str(self.ws_dir)])
+            # Default action (no subcommand) lists all 4 flags; stable channel shows both [ON] (GA) and [OFF] (RC)
+            rc, out, err = self._run_cli(["flags", "--channel", "stable", "-w", str(self.ws_dir)])
             self.assertEqual(rc, 0)
             self.assertEqual(err, "")
             self.assertIn("Agyis Feature Flags", out)
@@ -97,7 +97,7 @@ class TestFlagsCli(unittest.TestCase):
             self.assertIn("[ON]", out)
             self.assertIn("[OFF]", out)
 
-            # JSON list on rc channel
+            # JSON list on rc channel (all 4 enabled: 2 GA + 2 RC)
             rc_j, out_j, err_j = self._run_cli(["flags", "--json", "--channel", "rc", "list", "-w", str(self.ws_dir)])
             self.assertEqual(rc_j, 0)
             self.assertEqual(err_j, "")
@@ -108,7 +108,8 @@ class TestFlagsCli(unittest.TestCase):
             self.assertEqual(payload["count"], 4)
             by_name = {f["name"]: f for f in payload["flags"]}
             self.assertTrue(by_name["watchtower_v2"]["enabled"])
-            self.assertFalse(by_name["swarm_task_graphs"]["enabled"])
+            self.assertTrue(by_name["swarm_task_graphs"]["enabled"])
+            self.assertTrue(by_name["cron_policy_automation"]["enabled"])
 
             # Status for single flag (text + JSON)
             rc_s, out_s, _ = self._run_cli(["flags", "status", "watchtower_v2", "--channel", "rc", "-w", str(self.ws_dir)])
@@ -123,7 +124,7 @@ class TestFlagsCli(unittest.TestCase):
             s_payload = json.loads(out_sj)
             self.assertTrue(s_payload["success"])
             self.assertEqual(s_payload["action"], "status")
-            self.assertFalse(s_payload["flag"]["enabled"])
+            self.assertTrue(s_payload["flag"]["enabled"])
 
             # Status (all flags) with audit warning surfaced in text and JSON
             (self.ws_dir / ".agyis" / "config.json").write_text(

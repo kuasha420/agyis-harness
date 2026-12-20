@@ -444,7 +444,7 @@ async with Agent(config) as agent:
 
 ## 5. Surface Deconstruction: Lifecycle Hooks Engine
 
-The Lifecycle Hooks engine executes **deterministic code outside the model context window** via `hooks.json` or Python SDK callbacks (see [`lifecycle-hooks.md`](lifecycle-hooks.md) for wire schemas, layout duality, and the complete reference specification). `agyis-harness` registers **4 hook blocks** in `hooks.json` covering **8 verified member hook modules** (`agyis-pre-tool-use` dispatches `command-safety`, `anti-drift`, `anti-loop`, `verification-fence`, and `token-proximity` in-process; `agyis-post-tool-use` dispatches `compactor` and `post-verification-fence` in-process).
+The Lifecycle Hooks engine executes **deterministic code outside the model context window** via `hooks.json` or Python SDK callbacks (see [`lifecycle-hooks.md`](lifecycle-hooks.md) for wire schemas, layout duality, and the complete reference specification). `agyis-harness` registers **5 hook blocks** in `hooks.json` covering **9 verified member hook modules** (`agyis-pre-tool-use` dispatches `command-safety`, `anti-drift`, `anti-loop`, `verification-fence`, and `token-proximity` in-process; `agyis-post-tool-use` dispatches `compactor` and `post-verification-fence` in-process; `agyis-post-invocation` dispatches `post-invocation`).
 
 ### 5.1 The Core Lifecycle Events (`hooks.json`)
 

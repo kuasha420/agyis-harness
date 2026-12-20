@@ -183,6 +183,17 @@ def build_re_parser() -> argparse.ArgumentParser:
     add_limit_flag(p_scan, default=50)
     p_scan.add_argument("--json", action="store_true", help="Output JSON")
 
+    # summarize (Wave 5.5)
+    p_sum = sub.add_parser("summarize", help="Summarize function(s) via local LLM into Wave 3 overlay annotations")
+    p_sum.add_argument("targets", nargs="*", help="Function name(s) or hex VA(s)")
+    p_sum.add_argument("--all-large", dest="all_large", action="store_true", help="Summarize cached .c files >10 KiB")
+    add_binary_flag(p_sum)
+    p_sum.add_argument("--model", default=None, help="Local LLM model override")
+    p_sum.add_argument("--url", default=None, help="Local LLM base URL override")
+    p_sum.add_argument("--force", action="store_true", help="Bypass cached annotation row")
+    p_sum.add_argument("--no-write", "--no-write-db", dest="no_write_db", action="store_true", help="Do not write to dirtyroom.db")
+    p_sum.add_argument("--json", action="store_true", help="Output JSON")
+
     # Preserve Wave 3 knowledge overlay subparsers (name, note, struct, unknown, context)
     from harness.commands import re_knowledge
 

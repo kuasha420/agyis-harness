@@ -31,7 +31,7 @@ agyis-harness/
 │   ├── doctor/               # Modular diagnostics & health check runners (incl. `SM002` comment/string masking & Qt/PySide6 exclusions)
 │   ├── gui/                  # Electron CDP Trajectory Debug View & v2.40.0+ stdio MCP App HUD (`mcp_app.py`, `assets/` via importlib.resources)
 │   ├── harmonize/            # Legacy `.agent/` -> `.agents/` harmonization & `.agyis/test_manifest.json` probes (`test_runner.py`, `test_probes.py`)
-│   ├── hooks/                # 4 hooks.json blocks (8 member hook modules; in-process composite PreToolUse/PostToolUse, fail-safe runner, `#101` `inline_script_guard.py`, `#93` anti-clobber & `#67` semaphore)
+│   ├── hooks/                # 5 hooks.json blocks (9 member hook modules; in-process composite PreToolUse/PostToolUse, PostInvocation, fail-safe runner, `#101` `inline_script_guard.py`, `#93` anti-clobber & `#67` semaphore)
 │   ├── mutation/             # Atomic file mutation & backup/patch helpers
 │   ├── re/                   # Cleanroom reverse-engineering & REA integration modules
 │   ├── remote/               # ControlMaster SSH multiplexing & compact triage (<2KB)

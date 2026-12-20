@@ -51,5 +51,14 @@
         "timeout": 5
       }
     ]
+  },
+  "agyis-post-invocation": {
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "python3 -m harness.hooks.runner post-invocation",
+        "timeout": 5
+      }
+    ]
   }
 }

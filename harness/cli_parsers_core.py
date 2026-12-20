@@ -169,7 +169,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
         choices=[
             "aff", "macro", "fitness",
             "certify", "verdict", "prune", "db-integrity", "deduplicate", "sync-check", "extract",
-            "fleet-tokens", "inventory",
+            "fleet-tokens", "inventory", "score",
         ],
         help="Portable audit stage to run (default: aff)",
     )
@@ -208,6 +208,11 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
     p_audit.add_argument("--cid", "--conversation-id", dest="cid", type=str, default=None, help="Root conversation ID for fleet-tokens audit")
     p_audit.add_argument("--db-dir", type=Path, default=None, help="Optional conversations DB directory override for fleet-tokens")
     p_audit.add_argument("--app-data-dir", type=Path, default=None, help="Optional Antigravity appDataDir override for fleet-tokens")
+    p_audit.add_argument("--target", type=str, default=None, help="Transcript JSONL path or conversation ID for audit score")
+    p_audit.add_argument("--model", type=str, default=None, help="Local LLM model override for audit score")
+    p_audit.add_argument("--url", type=str, default=None, help="Local LLM base URL override for audit score")
+    p_audit.add_argument("--heuristic-only", action="store_true", help="Skip local LLM call and compute offline heuristic rubric")
+    p_audit.add_argument("--require-llm", action="store_true", help="Exit 1 during audit score if local LLM endpoint is unreachable")
 
 
 def _register_rules_parser(subparsers: argparse._SubParsersAction) -> None:

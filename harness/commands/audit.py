@@ -523,6 +523,10 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return _run_audit_fleet_tokens(args)
     elif sub == "inventory":
         return _run_audit_inventory(args)
+    elif sub == "score":
+        from harness.llm.scorer import execute_cmd_audit_score
+
+        return execute_cmd_audit_score(args)
     else:
         sys.stderr.write(theme.badge("FAIL", f"Unknown audit stage '{sub}'.", stream=sys.stderr) + "\n")
         return 1

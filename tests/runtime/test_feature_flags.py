@@ -52,8 +52,8 @@ class TestFeatureFlagsRegistryAndChannels(unittest.TestCase):
         expected = {
             "watchtower_v2": ("rc", "#132", False, True, True),
             "interactive_cockpit_mcp": ("rc", "#132", False, True, True),
-            "swarm_task_graphs": ("experimental", "#91", False, False, False),
-            "cron_policy_automation": ("experimental", "#134", False, False, False),
+            "swarm_task_graphs": ("ga", "#91", True, True, True),
+            "cron_policy_automation": ("ga", "#134", True, True, True),
         }
         self.assertEqual(set(FEATURE_REGISTRY.keys()), set(expected.keys()))
         for name, (stage, issue, d_ga, d_rc, d_dev) in expected.items():
@@ -145,7 +145,7 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             self.assertTrue(res_rc["default"])
 
             res_exp_dev = evaluate_feature_flag("swarm_task_graphs", workspace_root=self.ws_dir, channel="dev")
-            self.assertFalse(res_exp_dev["enabled"])
+            self.assertTrue(res_exp_dev["enabled"])
             self.assertEqual(res_exp_dev["source"], "default:dev")
 
             # Tier 4: Global config beats channel default
@@ -353,7 +353,7 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             self.assertEqual(res["source"], "default:stable")
             self.assertFalse(res_str_true["enabled"])
             self.assertEqual(res_str_true["source"], "default:stable")
-            self.assertFalse(res_int_one["enabled"])
+            self.assertTrue(res_int_one["enabled"])
             self.assertEqual(res_int_one["source"], "default:stable")
             stderr_out = err_buf.getvalue()
             self.assertIn("watchtower_v2", stderr_out)
@@ -378,7 +378,7 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             ok_rep = audit_feature_flags(workspace_root=self.ws_dir, channel="stable")
             self.assertEqual(ok_rep["status"], "OK")
             self.assertEqual(ok_rep["channel"], "stable")
-            self.assertEqual(ok_rep["enabled_count"], 0)
+            self.assertEqual(ok_rep["enabled_count"], 2)
             self.assertEqual(ok_rep["total_flags"], 4)
             self.assertEqual(ok_rep["unknown_flags"], [])
             self.assertEqual(ok_rep["invalid_values"], [])
@@ -400,7 +400,7 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             warn_rep = audit_feature_flags(workspace_root=self.ws_dir, channel="rc")
             self.assertEqual(warn_rep["status"], "WARNING")
             self.assertEqual(warn_rep["channel"], "rc")
-            self.assertEqual(warn_rep["enabled_count"], 2)
+            self.assertEqual(warn_rep["enabled_count"], 4)
             self.assertEqual(len(warn_rep["unknown_flags"]), 1)
             self.assertEqual(warn_rep["unknown_flags"][0]["flag"], "bogus_flag")
             self.assertEqual(warn_rep["unknown_flags"][0]["scope"], "workspace")

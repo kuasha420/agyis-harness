@@ -347,6 +347,7 @@ def _get_hook_module_resolver() -> Callable[[str], str]:
             "verification-fence": "harness.hooks.completion_fence_hook",
             "token-proximity": "harness.hooks.token_proximity_guard",
             "pre-invocation": "harness.hooks.pre_invocation_hook",
+            "post-invocation": "harness.hooks.post_invocation_hook",
         }
         aliases = {
             "compaction-advisory": "pre-invocation",
@@ -354,6 +355,9 @@ def _get_hook_module_resolver() -> Callable[[str], str]:
             "pre-invocation": "pre-invocation",
             "pre_invocation": "pre-invocation",
             "preinvocation": "pre-invocation",
+            "post-invocation": "post-invocation",
+            "post_invocation": "post-invocation",
+            "postinvocation": "post-invocation",
             "session-start": "pre-invocation",
             "session_start": "pre-invocation",
             "sessionstart": "pre-invocation",

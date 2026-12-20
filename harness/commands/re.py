@@ -395,6 +395,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "seed": ("harness.re.seeding", "cmd_seed"),
             "prime": ("harness.re.priming", "cmd_prime"),
             "clean": ("harness.re.hygiene", "cmd_clean"),
+            "summarize": ("harness.re.summarize", "execute_cmd_re_summarize"),
         }
         if args.re_cmd in lazy:
             mod_name, fn_name = lazy[args.re_cmd]

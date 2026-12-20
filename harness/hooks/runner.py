@@ -40,6 +40,7 @@ HOOK_MODULES: Dict[str, str] = {
     "verification-fence": "harness.hooks.completion_fence_hook",
     "token-proximity": "harness.hooks.token_proximity_guard",
     "pre-invocation": "harness.hooks.pre_invocation_hook",
+    "post-invocation": "harness.hooks.post_invocation_hook",
 }
 
 ALIASES: Dict[str, str] = {
@@ -71,6 +72,9 @@ ALIASES: Dict[str, str] = {
     "pre-invocation": "pre-invocation",
     "pre_invocation": "pre-invocation",
     "preinvocation": "pre-invocation",
+    "post-invocation": "post-invocation",
+    "post_invocation": "post-invocation",
+    "postinvocation": "post-invocation",
     "session-start": "pre-invocation",
     "session_start": "pre-invocation",
     "sessionstart": "pre-invocation",
@@ -92,11 +96,41 @@ def resolve_hook_module(hook_name: str) -> str:
     )
 
 
+def is_post_invocation_context(hook_name: str, payload_str: Optional[str] = None) -> bool:
+    """
+    Determines whether the execution context represents a PostInvocation event
+    where the protojson contract requires emitting {"injectSteps": [], "terminationBehavior": ""}.
+    """
+    normalized = (hook_name or "").strip().lower().replace("_", "-")
+    canonical = ALIASES.get(normalized, normalized)
+    if (
+        canonical in ("post-invocation", "postinvocation")
+        or "post-invocation" in normalized
+        or "postinvocation" in normalized
+    ):
+        return True
+
+    if payload_str:
+        try:
+            data = json.loads(payload_str)
+            if isinstance(data, dict):
+                event = extract_hook_event_name(data)
+                if "post-invocation" in event or "post_invocation" in event or "postinvocation" in event:
+                    return True
+        except (json.JSONDecodeError, ValueError, TypeError):
+            pass
+
+    return False
+
+
 def is_pre_invocation_context(hook_name: str, payload_str: Optional[str] = None) -> bool:
     """
     Determines whether the execution context represents a PreInvocation or SessionStart event
     where the protojson contract requires emitting {"injectSteps": []} instead of {"decision": "allow"}.
     """
+    if is_post_invocation_context(hook_name, payload_str):
+        return False
+
     normalized = (hook_name or "").strip().lower().replace("_", "-")
     canonical = ALIASES.get(normalized, normalized)
     if (
@@ -138,7 +172,7 @@ def is_post_tool_use_context(hook_name: str, payload_str: Optional[str] = None) 
     Determines whether the execution context represents a PostToolUse event
     where the protojson contract requires emitting {} instead of {"decision": "allow"}.
     """
-    if is_pre_invocation_context(hook_name, payload_str):
+    if is_post_invocation_context(hook_name, payload_str) or is_pre_invocation_context(hook_name, payload_str):
         return False
 
     normalized = (hook_name or "").strip().lower().replace("_", "-")
@@ -275,7 +309,9 @@ def run_hook(hook_name: str, payload_str: Optional[str] = None) -> int:
         sys.stderr.flush()
 
         # Emit fail-open response tailored to hook event type
-        if is_pre_invocation_context(hook_name, payload_str):
+        if is_post_invocation_context(hook_name, payload_str):
+            sys.stdout.write(json.dumps({"injectSteps": [], "terminationBehavior": ""}) + "\n")
+        elif is_pre_invocation_context(hook_name, payload_str):
             sys.stdout.write(json.dumps({"injectSteps": []}) + "\n")
         elif is_post_tool_use_context(hook_name, payload_str):
             sys.stdout.write(json.dumps({}) + "\n")

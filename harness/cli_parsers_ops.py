@@ -313,8 +313,48 @@ def _register_ext_parser(subparsers: argparse._SubParsersAction) -> None:
     p_ext.add_argument("ext_args", nargs=argparse.REMAINDER, help="Arguments passed to 'agyis ext'")
 
 
+def _register_automation_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'automation' subparser for disabled-by-default sidecar.json templates."""
+    p_auto = subparsers.add_parser("automation", help="List, scaffold, or validate disabled-by-default scheduled automations")
+    auto_sub = p_auto.add_subparsers(dest="automation_action", help="Automation action")
+    p_list = auto_sub.add_parser("list", help="List built-in automation templates")
+    p_list.add_argument("--json", action="store_true", help="Output JSON")
+    p_scaf = auto_sub.add_parser("scaffold", help="Scaffold sidecar.json DISABLED (never enables)")
+    p_scaf.add_argument("template", help="Template name (telemetry-sync, dirtyroom-hygiene, cleanroom-verify, or all)")
+    p_scaf.add_argument("--config-dir", type=Path, default=None, help="Override config directory")
+    p_scaf.add_argument("--workspace", "-w", type=Path, default=None, help="Workspace path")
+    p_scaf.add_argument("--tz", type=str, default=None, help="IANA timezone override")
+    p_scaf.add_argument("--cron", type=str, default=None, help="5-field cron override")
+    p_scaf.add_argument("--overwrite", action="store_true", help="Overwrite existing sidecar.json")
+    p_scaf.add_argument("--dry-run", action="store_true", help="Preview without writing")
+    p_scaf.add_argument("--json", action="store_true", help="Output JSON")
+    p_val = auto_sub.add_parser("validate", help="Validate sidecar.json schema and permission grants")
+    p_val.add_argument("path", nargs="?", default=None, help="Optional sidecar.json path")
+    p_val.add_argument("--config-dir", type=Path, default=None, help="Override config directory")
+    p_val.add_argument("--json", action="store_true", help="Output JSON")
+
+
+def _register_workflow_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the 'workflow' subparser for run_workflow templates and barrier manifests."""
+    p_wf = subparsers.add_parser("workflow", help="List, render, inspect, or validate run_workflow templates and manifests")
+    wf_sub = p_wf.add_subparsers(dest="workflow_command", help="Workflow action")
+    p_wlist = wf_sub.add_parser("list", help="List built-in workflow templates")
+    p_wlist.add_argument("--json", action="store_true", help="Output JSON")
+    p_wren = wf_sub.add_parser("render", help="Render a .py.tmpl workflow script")
+    p_wren.add_argument("name", help="Template name")
+    p_wren.add_argument("--out", type=Path, default=None, help="Output file path")
+    p_wren.add_argument("--json", action="store_true", help="Output JSON")
+    p_wstat = wf_sub.add_parser("status", help="Inspect .agents/teamwork/manifest.json barrier status")
+    p_wstat.add_argument("--workspace", "-w", type=Path, default=None, help="Workspace path")
+    p_wstat.add_argument("--json", action="store_true", help="Output JSON")
+    p_wval = wf_sub.add_parser("validate-manifest", help="Validate task DAG and disjoint ownership in manifest.json")
+    p_wval.add_argument("path", nargs="?", default=None, help="Optional manifest.json path")
+    p_wval.add_argument("--workspace", "-w", type=Path, default=None, help="Workspace path")
+    p_wval.add_argument("--json", action="store_true", help="Output JSON")
+
+
 def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
-    """Register GUI, release, checkpoint, cockpit, clean, project, crosstalk, RE, and extension subparsers."""
+    """Register GUI, release, checkpoint, cockpit, clean, project, crosstalk, automation, workflow, RE, and extension subparsers."""
     _register_gui_parser(subparsers)
     _register_release_parser(subparsers)
     register_checkpoint_parser(subparsers)
@@ -323,5 +363,7 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
     register_project_parser(subparsers)
     register_crosstalk_parser(subparsers)
     _register_summarize_parser(subparsers)
+    _register_automation_parser(subparsers)
+    _register_workflow_parser(subparsers)
     _register_re_parser(subparsers)
     _register_ext_parser(subparsers)

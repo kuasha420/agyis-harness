@@ -81,7 +81,7 @@
       ]
     },
     "hooks": {
-      "count": 4,
+      "count": 5,
       "events_by_hook": {
         "agyis-pre-tool-use": [
           "PreToolUse"
@@ -95,14 +95,17 @@
         "agyis-compaction-advisory": [
           "PreInvocation",
           "SessionStart"
+        ],
+        "agyis-post-invocation": [
+          "PostInvocation"
         ]
       }
     },
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 266,
-      "scanned_assets": 20,
+      "scanned_files": 303,
+      "scanned_assets": 16,
       "defects_count": 0
     }
   }

@@ -31,6 +31,7 @@ PRE_TOOL_WIRE_KEYS: frozenset[str] = frozenset({
     "denyReason",
 })
 STOP_WIRE_KEYS: frozenset[str] = frozenset({"decision", "reason"})
+POST_INVOCATION_WIRE_KEYS: frozenset[str] = frozenset({"injectSteps", "terminationBehavior"})
 
 
 def _pending_advisories_path(conv_id: str, state_dir: Optional[Path] = None) -> Path:
@@ -237,6 +238,7 @@ def extract_hook_event_name(payload: Mapping[str, Any]) -> str:
 __all__ = [
     "MAX_HOOK_PAYLOAD_BYTES",
     "MAX_PENDING_ADVISORIES",
+    "POST_INVOCATION_WIRE_KEYS",
     "PRE_TOOL_WIRE_KEYS",
     "STOP_WIRE_KEYS",
     "build_system_message_step",
