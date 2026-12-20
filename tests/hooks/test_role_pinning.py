@@ -423,25 +423,25 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
 
             env = {"AGYIS_BRAIN_DIR": str(brain), "AGYIS_HARNESS_STATE_DIR": str(state_root)}
             with patch.dict(os.environ, env, clear=True):
-                # 1. Step-0 deferral writes .role_prompt_<cid>.json only; delegation marks role_state_<cid>.json
+                # 1. Root Step-0 pins immediately (no Turn-1 deferral); delegation marks role_state_<cid>.json
                 res_s0 = evaluate_pre_invocation(
                     {"conversationId": cid, "step_count": 0},
                     db_dir=db_dir,
                     workspace_dir=ws,
                 )
-                self.assertEqual(res_s0, {"injectSteps": []})
+                self.assertEqual(len(res_s0["injectSteps"]), 1)
+                self.assertIn("FLIGHT DIRECTOR", res_s0["injectSteps"][0]["systemMessage"]["systemMessage"])
                 self.assertTrue(
                     mark_role_state_delegated(cid, payload={"conversationId": cid, "workspacePaths": [str(ws)]}, workspace_dir=ws)
                 )
 
-                # 2. Turn 1 explicit [AGYIS-ROLE: builder] emits pin once AND preserves has_delegated=True
+                # 2. Turn 1 explicit [AGYIS-ROLE: builder] updates role/agent_name, avoids Turn-1 re-pin, AND preserves has_delegated=True
                 res_t1 = evaluate_pre_invocation(
                     {"conversationId": cid, "step_count": 1, "prompt": "[AGYIS-ROLE: builder] Ship patch"},
                     db_dir=db_dir,
                     workspace_dir=ws,
                 )
-                self.assertEqual(len(res_t1["injectSteps"]), 1)
-                self.assertIn("DEEP EXECUTION", res_t1["injectSteps"][0]["systemMessage"]["systemMessage"])
+                self.assertEqual(res_t1, {"injectSteps": []})
                 st1 = load_sticky_role_state(brain / cid / ".agyis", cid)
                 self.assertIsNotNone(st1)
                 assert st1 is not None

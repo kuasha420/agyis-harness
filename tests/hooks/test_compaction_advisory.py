@@ -1643,7 +1643,7 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
                 db_dir = root / "convs"
                 db_dir.mkdir(parents=True, exist_ok=True)
 
-                with self.subTest("step0_empty_fallback_defers_and_pins_once_at_turn1"):
+                with self.subTest("step0_root_fallback_pins_immediately_no_turn1_defer"):
                     cid_sub = "bbbbbbbb-2222-4222-8222-000000000001"
                     (brain / cid_sub).mkdir(parents=True, exist_ok=True)
                     res_s0 = evaluate_pre_invocation(
@@ -1651,20 +1651,23 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
                         db_dir=db_dir,
                         workspace_dir=ws,
                     )
-                    self.assertEqual(res_s0, {"injectSteps": []})
-                    self.assertFalse((brain / cid_sub / ".agyis" / f"role_state_{cid_sub}.json").exists())
+                    self.assertEqual(len(res_s0["injectSteps"]), 1)
+                    self.assertIn("FLIGHT DIRECTOR", res_s0["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    self.assertTrue((brain / cid_sub / ".agyis" / f"role_state_{cid_sub}.json").is_file())
                     rp_state = json.loads((brain / cid_sub / ".agyis" / f".role_prompt_{cid_sub}.json").read_text(encoding="utf-8"))
-                    self.assertFalse(rp_state["pinned_prompt_emitted"])
-                    self.assertTrue(rp_state["deferred"])
+                    self.assertTrue(rp_state["pinned_prompt_emitted"])
+                    self.assertFalse(rp_state["deferred"])
 
-                    # Turn 1 resolves [AGYIS-ROLE: builder] -> emits DEEP EXECUTION once even at step_count=1
+                    # Turn 1 resolves [AGYIS-ROLE: builder] -> updates sticky without Turn-1 cache-miss re-injection
                     res_t1 = evaluate_pre_invocation(
                         {"conversationId": cid_sub, "step_count": 1, "prompt": "[AGYIS-ROLE: builder] Build WS2"},
                         db_dir=db_dir,
                         workspace_dir=ws,
                     )
-                    self.assertEqual(len(res_t1["injectSteps"]), 1)
-                    self.assertIn("DEEP EXECUTION", res_t1["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    self.assertEqual(res_t1, {"injectSteps": []})
+                    st_t1 = json.loads((brain / cid_sub / ".agyis" / f"role_state_{cid_sub}.json").read_text(encoding="utf-8"))
+                    self.assertEqual(st_t1["role"], ROLE_DEEP_EXECUTION)
+                    self.assertEqual(st_t1["agent_name"], "builder")
                     rp_done = json.loads((brain / cid_sub / ".agyis" / f".role_prompt_{cid_sub}.json").read_text(encoding="utf-8"))
                     self.assertTrue(rp_done["pinned_prompt_emitted"])
 
@@ -1767,14 +1770,14 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
                     (brain / cid_iv).mkdir(parents=True, exist_ok=True)
                     r0 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 0, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
                     self.assertEqual(len(r0["injectSteps"]), 1)
-                    self.assertEqual(evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 8, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws), {"injectSteps": []})
-                    r11 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 11, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
-                    self.assertEqual(len(r11["injectSteps"]), 1)
-                    self.assertIn("STEP 11 | CADENCE 10", r11["injectSteps"][0]["systemMessage"]["systemMessage"])
-                    self.assertEqual(evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 19, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws), {"injectSteps": []})
-                    r22 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 22, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
-                    self.assertEqual(len(r22["injectSteps"]), 1)
-                    self.assertIn("STEP 22 | CADENCE 10", r22["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    self.assertEqual(evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 18, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws), {"injectSteps": []})
+                    r21 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 21, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(len(r21["injectSteps"]), 1)
+                    self.assertIn("STEP 21 | CADENCE 20", r21["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    self.assertEqual(evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 39, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws), {"injectSteps": []})
+                    r42 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 42, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(len(r42["injectSteps"]), 1)
+                    self.assertIn("STEP 42 | CADENCE 20", r42["injectSteps"][0]["systemMessage"]["systemMessage"])
 
                 with self.subTest("red_zone_single_shot_and_gauge_throttling"):
                     cid_rz = "eeeeeeee-5555-4555-8555-000000000001"
@@ -1791,10 +1794,10 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
                     # +5% token jump (>= 12,800) emits gauge; re-anchor turn suppresses duplicate gauge
                     rz4 = evaluate_pre_invocation({"conversationId": cid_rz, "step_count": 4, "tokens": 250_000, "role": ROLE_DEEP_EXECUTION}, db_dir=db_dir, workspace_dir=ws)
                     self.assertIn("[AGYIS TOKEN GAUGE:", rz4["injectSteps"][0]["systemMessage"]["systemMessage"])
-                    rz10 = evaluate_pre_invocation({"conversationId": cid_rz, "step_count": 10, "tokens": 250_000, "role": ROLE_DEEP_EXECUTION}, db_dir=db_dir, workspace_dir=ws)
-                    self.assertEqual(len(rz10["injectSteps"]), 1)
-                    self.assertIn("ROLE RE-ANCHOR", rz10["injectSteps"][0]["systemMessage"]["systemMessage"])
-                    self.assertNotIn("AGYIS TOKEN GAUGE", rz10["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    rz20 = evaluate_pre_invocation({"conversationId": cid_rz, "step_count": 20, "tokens": 250_000, "role": ROLE_DEEP_EXECUTION}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(len(rz20["injectSteps"]), 1)
+                    self.assertIn("ROLE RE-ANCHOR", rz20["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    self.assertNotIn("AGYIS TOKEN GAUGE", rz20["injectSteps"][0]["systemMessage"]["systemMessage"])
 
                 with self.subTest("boolean_fields_do_not_coerce_to_int_step_or_checkpoint"):
                     from harness.hooks.compaction_advisory import should_emit_horizon_advisory

@@ -391,17 +391,20 @@ class TestHookRunnerIntegration(unittest.TestCase):
         self.assertEqual(runner.resolve_hook_module("token-proximity-guard"), "harness.hooks.token_proximity_guard")
 
     def test_hooks_json_registration(self):
-        """Asserts agyis-token-proximity-guard is configured in hooks.json under PreToolUse."""
+        """Asserts token-proximity is dispatched via consolidated pre-tool-use in hooks.json."""
+        from harness.hooks.composite_dispatch import COMPOSITE_HOOK_MEMBERS
+
         hooks_path = Path(__file__).resolve().parents[2] / "harness" / "hooks" / "hooks.json"
         with open(hooks_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
 
-        guard = cfg.get("agyis-token-proximity-guard")
-        self.assertIsNotNone(guard, "agyis-token-proximity-guard missing from hooks.json")
+        guard = cfg.get("agyis-pre-tool-use")
+        self.assertIsNotNone(guard, "agyis-pre-tool-use missing from hooks.json")
         pre_tool = guard.get("PreToolUse", [])
         self.assertTrue(len(pre_tool) > 0)
         cmd = pre_tool[0]["hooks"][0]["command"]
-        self.assertIn("token-proximity", cmd)
+        self.assertIn("pre-tool-use", cmd)
+        self.assertIn("token-proximity", COMPOSITE_HOOK_MEMBERS["pre-tool-use"])
 
 
 def _encode_varint(val: int) -> bytes:

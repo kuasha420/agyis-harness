@@ -510,7 +510,7 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
                 workspace_dir=self.ws_dir,
             )
             txt = res_inv["injectSteps"][0]["systemMessage"]["systemMessage"]
-            self.assertIn("FORENSIC_AUDITOR (STEP 60 | CADENCE 10)", txt)
+            self.assertIn("FORENSIC_AUDITOR (STEP 60 | CADENCE 20)", txt)
             healed = load_sticky_role_state(self.brain_dir / inv_cid / ".agyis", inv_cid)
             assert healed is not None
             self.assertEqual(healed["role"], ROLE_FORENSIC_AUDITOR)
@@ -524,7 +524,7 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
                 db_dir=self.db_dir,
                 workspace_dir=self.ws_dir,
             )
-            self.assertIn("DEEP_EXECUTION (STEP 40 | CADENCE 10)", res_wal["injectSteps"][0]["systemMessage"]["systemMessage"])
+            self.assertIn("DEEP_EXECUTION (STEP 40 | CADENCE 20)", res_wal["injectSteps"][0]["systemMessage"]["systemMessage"])
             healed_wal = load_sticky_role_state(self.brain_dir / wal_cid / ".agyis", wal_cid)
             assert healed_wal is not None
             self.assertEqual(healed_wal["role"], ROLE_DEEP_EXECUTION)

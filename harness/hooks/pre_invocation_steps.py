@@ -341,7 +341,7 @@ def _build_pinning_and_reanchor_steps(
     step_count: Optional[int],
     is_post_compaction: bool,
     is_fallback: bool,
-    defer_fallback_step0: bool,
+    defer_fallback_step0: bool = False,
     state_dir: Optional[Path],
     alert_file: Optional[Path],
     existing_alert: Dict[str, Any],

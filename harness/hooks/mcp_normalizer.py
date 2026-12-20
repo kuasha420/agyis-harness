@@ -299,7 +299,7 @@ def _check_cua_safety_guard(
                 f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
                 "is blocked because pause_gate.json is not a JSON object (fail-closed)."
             )
-        if str(gate_data.get("status", "")).lower() in ("pausing", "paused"):
+        if str(gate_data.get("status", "")).strip().lower() in ("pausing", "paused"):
             return (
                 f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
                 "is blocked while workspace is paused."

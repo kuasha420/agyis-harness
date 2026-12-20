@@ -124,21 +124,21 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
 
     def test_pre_invocation_scaled_horizon_cooldown_and_reset(self) -> None:
         cid = "cid-scaled-512k"
-        # At 512k (horizon=160, cadence=40), step 90 must NOT emit horizon advisory
-        res_90 = evaluate_pre_invocation(
-            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 90, "role": ROLE_DEEP_EXECUTION},
+        # At 512k (horizon=160, cadence=40), step 100 (default role cadence 20) must NOT emit horizon advisory
+        res_100 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 100, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
         )
-        msgs_90 = _extract_inject_messages(res_90)
-        self.assertFalse(any("CHECKPOINT HORIZON ADVISORY" in m for m in msgs_90))
-        self.assertTrue(any("ROLE RE-ANCHOR" in m for m in msgs_90))
+        msgs_100 = _extract_inject_messages(res_100)
+        self.assertFalse(any("CHECKPOINT HORIZON ADVISORY" in m for m in msgs_100))
+        self.assertTrue(any("ROLE RE-ANCHOR" in m for m in msgs_100))
 
-        # Step 91 is completely silent
-        res_91 = evaluate_pre_invocation(
-            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 91, "role": ROLE_DEEP_EXECUTION},
+        # Step 101 is completely silent
+        res_101 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 101, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
         )
-        self.assertEqual(res_91, {"injectSteps": []})
+        self.assertEqual(res_101, {"injectSteps": []})
 
         # Step 160 fires scaled 160/160 horizon advisory
         res_160 = evaluate_pre_invocation(
@@ -148,30 +148,28 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
         msgs_160 = _extract_inject_messages(res_160)
         self.assertTrue(any("Checkpoint step 160/160" in m for m in msgs_160))
 
-        # Step 170 is inside 40-step cooldown -> horizon suppressed, regular reanchor still emitted
-        res_170 = evaluate_pre_invocation(
-            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 170, "role": ROLE_DEEP_EXECUTION},
+        # Step 180 is inside 40-step horizon cooldown -> horizon suppressed, regular reanchor still emitted
+        res_180 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 180, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
         )
-        msgs_170 = _extract_inject_messages(res_170)
-        self.assertFalse(any("CHECKPOINT HORIZON ADVISORY" in m for m in msgs_170))
-        self.assertTrue(any("ROLE RE-ANCHOR" in m for m in msgs_170))
+        msgs_180 = _extract_inject_messages(res_180)
+        self.assertFalse(any("CHECKPOINT HORIZON ADVISORY" in m for m in msgs_180))
+        self.assertTrue(any("ROLE RE-ANCHOR" in m for m in msgs_180))
 
-        # Step 175 (delta 5 < 10 re-anchor cadence, inside 40-step horizon cooldown) stays silent
-        res_175 = evaluate_pre_invocation(
-            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 175, "role": ROLE_DEEP_EXECUTION},
+        # Step 185 (delta 5 < 20 re-anchor cadence, inside 40-step horizon cooldown) stays silent
+        res_185 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 185, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
         )
-        self.assertEqual(res_175, {"injectSteps": []})
+        self.assertEqual(res_185, {"injectSteps": []})
 
-        # Step 199 (horizon delta 39 < 40, re-anchor delta 29 >= 10) fires interval ROLE RE-ANCHOR without horizon advisory
+        # Step 199 (horizon delta 39 < 40, re-anchor delta 19 < 20) stays silent
         res_199 = evaluate_pre_invocation(
             {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 199, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
         )
-        msgs_199 = _extract_inject_messages(res_199)
-        self.assertFalse(any("CHECKPOINT HORIZON ADVISORY" in m for m in msgs_199))
-        self.assertTrue(any("ROLE RE-ANCHOR" in m for m in msgs_199))
+        self.assertEqual(res_199, {"injectSteps": []})
 
         # Step 200 (delta 40 >= 40) fires again
         res_200 = evaluate_pre_invocation(

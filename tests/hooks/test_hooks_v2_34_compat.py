@@ -97,30 +97,39 @@ class TestHooksV234Compat(unittest.TestCase):
         self.assertTrue(root_hooks.is_symlink(), "Root hooks.json must be a symlink")
         self.assertEqual(os.readlink(root_hooks), "harness/hooks/hooks.json")
 
+        from harness.hooks.composite_dispatch import POST_TOOL_HOOK_SPECS, PRE_TOOL_HOOK_SPECS
+
         hooks_target = REPO_ROOT / "harness" / "hooks" / "hooks.json"
         cfg = json.loads(hooks_target.read_text(encoding="utf-8"))
+        self.assertEqual(cfg["agyis-pre-tool-use"]["PreToolUse"][0]["matcher"], ".*")
+        self.assertIn("call_mcp_tool", cfg["agyis-post-tool-use"]["PostToolUse"][0]["matcher"])
+        self.assertIn("mcp_.*", cfg["agyis-post-tool-use"]["PostToolUse"][0]["matcher"])
+        self.assertIn("read_file", cfg["agyis-post-tool-use"]["PostToolUse"][0]["matcher"])
 
-        drift_matcher = cfg["agyis-anti-drift-guard"]["PreToolUse"][0]["matcher"]
+        pre_map = {name: pat.pattern for name, _, pat in PRE_TOOL_HOOK_SPECS}
+        post_map = {name: pat.pattern for name, _, pat in POST_TOOL_HOOK_SPECS}
+
+        drift_matcher = pre_map["anti-drift"]
         self.assertIn("write_file", drift_matcher)
         self.assertIn("edit_file", drift_matcher)
         self.assertIn("run_command", drift_matcher)
 
-        loop_matcher = cfg["agyis-anti-loop-guard"]["PreToolUse"][0]["matcher"]
+        loop_matcher = pre_map["anti-loop"]
         self.assertIn("read_file", loop_matcher)
         self.assertIn("swarm", loop_matcher)
         self.assertIn("run_workflow", loop_matcher)
 
-        cmd_matcher = cfg["agyis-command-safety-guard"]["PreToolUse"][0]["matcher"]
+        cmd_matcher = pre_map["command-safety"]
         self.assertIn("swarm", cmd_matcher)
         self.assertIn("run_workflow", cmd_matcher)
         self.assertIn("mcp_.*", cmd_matcher)
 
-        compactor_matcher = cfg["agyis-output-compactor"]["PostToolUse"][0]["matcher"]
+        compactor_matcher = post_map["compactor"]
         self.assertIn("read_file", compactor_matcher)
 
-        fence_pre = cfg["agyis-stop-verification-fence"]["PreToolUse"][0]["matcher"]
+        fence_pre = pre_map["verification-fence"]
         self.assertIn("write_file", fence_pre)
-        fence_post = cfg["agyis-stop-verification-fence"]["PostToolUse"][0]["matcher"]
+        fence_post = post_map["post-verification-fence"]
         self.assertIn("mcp_.*", fence_post)
 
     # -------------------------------------------------------------------------

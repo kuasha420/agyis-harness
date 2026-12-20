@@ -1,0 +1,335 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Hermetic unit and integration tests for composite PreToolUse/PostToolUse hook dispatch."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+from harness.hooks import composite_dispatch as cd
+from harness.hooks import runner
+from harness.runtime.hygiene_checks import check_hooks_health
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _fake_mod(fn) -> types.SimpleNamespace:
+    return types.SimpleNamespace(main=fn)
+
+
+class TestCompositeHookDispatch(unittest.TestCase):
+    def test_hooks_json_consolidates_pre_and_post_tool_use(self) -> None:
+        cfg = json.loads((REPO_ROOT / "harness" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(cfg), 4)
+        self.assertEqual(set(cfg.keys()), {
+            "agyis-pre-tool-use",
+            "agyis-post-tool-use",
+            "agyis-stop-verification-fence",
+            "agyis-compaction-advisory",
+        })
+        pre_entries = [name for name, spec in cfg.items() if "PreToolUse" in spec]
+        post_entries = [name for name, spec in cfg.items() if "PostToolUse" in spec]
+        self.assertEqual(pre_entries, ["agyis-pre-tool-use"])
+        self.assertEqual(post_entries, ["agyis-post-tool-use"])
+        self.assertEqual(
+            cfg["agyis-pre-tool-use"]["PreToolUse"][0]["hooks"][0]["command"],
+            "python3 -m harness.hooks.runner pre-tool-use",
+        )
+        self.assertEqual(
+            cfg["agyis-post-tool-use"]["PostToolUse"][0]["hooks"][0]["command"],
+            "python3 -m harness.hooks.runner post-tool-use",
+        )
+        self.assertIn("Stop", cfg["agyis-stop-verification-fence"])
+        self.assertIn("PreInvocation", cfg["agyis-compaction-advisory"])
+        self.assertIn("SessionStart", cfg["agyis-compaction-advisory"])
+
+    def test_doctor_health_check_expands_composite_members(self) -> None:
+        res = check_hooks_health(REPO_ROOT / "harness" / "hooks" / "hooks.json")
+        self.assertEqual(res["status"], "OK")
+        self.assertEqual(res["failures"], [])
+        checked = set(res["checked_hooks"])
+        for name in (
+            "pre-tool-use",
+            "post-tool-use",
+            "command-safety",
+            "anti-drift",
+            "anti-loop",
+            "verification-fence",
+            "token-proximity",
+            "compactor",
+            "post-verification-fence",
+            "pre-invocation",
+        ):
+            self.assertIn(name, checked)
+
+    def test_runner_resolves_composite_and_preserves_legacy_aliases(self) -> None:
+        for slug in ("pre-tool-use", "pre_tool_use", "pretooluse", "post-tool-use", "post_tool_use", "posttooluse"):
+            self.assertEqual(runner.resolve_hook_module(slug), "harness.hooks.composite_dispatch")
+        self.assertFalse(runner.is_post_tool_use_context("pre-tool-use", json.dumps({"toolCall": {"name": "run_command"}, "result": "x"})))
+        self.assertTrue(runner.is_post_tool_use_context("post-tool-use", json.dumps({"toolCall": {"name": "run_command"}})))
+        for legacy, mod_path in (
+            ("anti-drift", "harness.hooks.anti_drift_hook"),
+            ("anti-loop", "harness.hooks.anti_loop_hook"),
+            ("command-safety", "harness.hooks.command_safety_hook"),
+            ("compactor", "harness.hooks.output_compactor_hook"),
+            ("verification-fence", "harness.hooks.completion_fence_hook"),
+            ("post-verification-fence", "harness.hooks.completion_fence_hook"),
+            ("token-proximity", "harness.hooks.token_proximity_guard"),
+            ("pre-invocation", "harness.hooks.pre_invocation_hook"),
+        ):
+            self.assertEqual(runner.resolve_hook_module(legacy), mod_path)
+
+    def test_pre_tool_use_honors_matchers(self) -> None:
+        called: list[str] = []
+
+        def fake_import(mod_name: str):
+            def _main() -> None:
+                called.append(mod_name)
+                print(json.dumps({"decision": "allow"}))
+            return _fake_mod(_main)
+
+        payload = json.dumps({"toolCall": {"name": "read_resource", "args": {}}})
+        with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_import):
+            res = cd.run_pre_tool_use(payload)
+
+        self.assertEqual(res, {"decision": "allow"})
+        self.assertEqual(called, ["harness.hooks.anti_loop_hook", "harness.hooks.token_proximity_guard"])
+
+    def test_pre_tool_use_chains_overwrite_dedups_reasons_and_isolates_errors(self) -> None:
+        seen_cmds: list[str] = []
+
+        def fake_import(mod_name: str):
+            def _main() -> None:
+                data = json.loads(sys.stdin.read())
+                cmd = (data.get("toolCall") or {}).get("args", {}).get("CommandLine", "")
+                seen_cmds.append(f"{mod_name}:{cmd}")
+                if mod_name == "harness.hooks.command_safety_hook":
+                    print(json.dumps({
+                        "decision": "allow",
+                        "overwrite": {"CommandLine": "PAGER=cat git status"},
+                        "reason": "enforced PAGER=cat",
+                        "permissionOverrides": ["command(git status)"],
+                    }))
+                elif mod_name == "harness.hooks.anti_drift_hook":
+                    raise RuntimeError("boom")
+                elif mod_name == "harness.hooks.anti_loop_hook":
+                    print(json.dumps({
+                        "decision": "allow",
+                        "reason": "enforced PAGER=cat",
+                        "permissionOverrides": ["command(git status)", "command(echo ok)"],
+                    }))
+                elif mod_name == "harness.hooks.completion_fence_hook":
+                    print(json.dumps({"decision": "allow", "reason": "fence ok"}))
+                else:
+                    print(json.dumps({"decision": "allow"}))
+            return _fake_mod(_main)
+
+        payload = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}})
+        err_buf = io.StringIO()
+        with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_import), \
+             patch.object(sys, "stderr", err_buf):
+            res = cd.run_pre_tool_use(payload)
+
+        self.assertEqual(res["decision"], "allow")
+        self.assertEqual(res["overwrite"], {"CommandLine": "PAGER=cat git status"})
+        self.assertEqual(res["reason"], "enforced PAGER=cat; fence ok")
+        self.assertEqual(res["permissionOverrides"], ["command(git status)", "command(echo ok)"])
+        self.assertIn("harness.hooks.anti_loop_hook:PAGER=cat git status", seen_cmds)
+        self.assertIn("harness.hooks.completion_fence_hook:PAGER=cat git status", seen_cmds)
+        self.assertIn("anti-drift", err_buf.getvalue())
+
+    def test_pre_tool_use_deny_short_circuits_and_strict_passthrough(self) -> None:
+        called: list[str] = []
+
+        def fake_deny(mod_name: str):
+            def _main() -> None:
+                called.append(mod_name)
+                if mod_name == "harness.hooks.anti_drift_hook":
+                    print(json.dumps({"decision": "deny", "reason": "plan lock"}))
+                else:
+                    print(json.dumps({"decision": "allow"}))
+            return _fake_mod(_main)
+
+        payload = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}})
+        with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_deny):
+            res = cd.run_pre_tool_use(payload)
+        self.assertEqual(res, {"decision": "deny", "reason": "plan lock"})
+        self.assertEqual(called, ["harness.hooks.command_safety_hook", "harness.hooks.anti_drift_hook"])
+
+        def fake_passthrough(mod_name: str):
+            def _main() -> None:
+                if mod_name == "harness.hooks.command_safety_hook":
+                    print(json.dumps({"overwrite": {"CommandLine": "PAGER=cat git diff"}}))
+                else:
+                    print(json.dumps({"decision": "allow"}))
+            return _fake_mod(_main)
+
+        with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_passthrough):
+            res_pt = cd.run_pre_tool_use(payload)
+        self.assertNotIn("decision", res_pt)
+        self.assertEqual(res_pt["overwrite"], {"CommandLine": "PAGER=cat git diff"})
+
+        # Earlier explicit decision prevents later overwrite-without-decision from dropping decision
+        def fake_explicit_then_overwrite(mod_name: str):
+            def _main() -> None:
+                if mod_name == "harness.hooks.command_safety_hook":
+                    print(json.dumps({"decision": "allow", "overwrite": {"CommandLine": "PAGER=cat git diff"}}))
+                elif mod_name == "harness.hooks.anti_drift_hook":
+                    print(json.dumps({"overwrite": {"CommandLine": "PAGER=cat git diff --stat"}}))
+                else:
+                    print(json.dumps({"decision": "allow"}))
+            return _fake_mod(_main)
+
+        with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_explicit_then_overwrite):
+            res_exp = cd.run_pre_tool_use(payload)
+        self.assertEqual(res_exp.get("decision"), "allow")
+        self.assertEqual(res_exp["overwrite"], {"CommandLine": "PAGER=cat git diff --stat"})
+
+    def test_pre_tool_use_syncs_stripped_keys_and_hygiene_handles_composite_import_error(self) -> None:
+        seen_downstream_args: list[dict] = []
+
+        def fake_strip(mod_name: str):
+            def _main() -> None:
+                data = json.loads(sys.stdin.read())
+                if mod_name == "harness.hooks.command_safety_hook":
+                    print(json.dumps({"decision": "allow", "overwrite": {"CommandLine": 'cd "/tmp" && ls'}}))
+                else:
+                    seen_downstream_args.append(dict((data.get("toolCall") or {}).get("args") or {}))
+                    print(json.dumps({"decision": "allow"}))
+            return _fake_mod(_main)
+
+        payload = json.dumps({
+            "toolCall": {
+                "name": "run_command",
+                "args": {"CommandLine": "ls", "Cwd": "/tmp", "command": "ls", "extra": "drop-me"},
+            }
+        })
+        with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_strip):
+            res = cd.run_pre_tool_use(payload)
+        self.assertEqual(res["overwrite"], {"CommandLine": 'cd "/tmp" && ls'})
+        self.assertTrue(seen_downstream_args)
+        for args_seen in seen_downstream_args:
+            self.assertEqual(args_seen, {"CommandLine": 'cd "/tmp" && ls'})
+
+        # Broken composite_dispatch import records failure instead of raising out of check_hooks_health
+        with tempfile.TemporaryDirectory() as tmp:
+            hooks_file = Path(tmp) / "hooks.json"
+            hooks_file.write_text(
+                json.dumps({
+                    "agyis-pre-tool-use": {
+                        "PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": "python3 -m harness.hooks.runner pre-tool-use"}]}]
+                    }
+                }),
+                encoding="utf-8",
+            )
+            with patch("harness.hooks.composite_dispatch.expand_hook_members", side_effect=ImportError("broken composite")):
+                health = check_hooks_health(hooks_file)
+            self.assertEqual(health["status"], "WARNING")
+            self.assertTrue(any("broken composite" in f for f in health["failures"]))
+
+    def test_post_tool_use_merges_overwrite_preserves_original_payload_and_errors(self) -> None:
+        seen_post_output: list[str] = []
+
+        def fake_import(mod_name: str):
+            def _main() -> None:
+                data = json.loads(sys.stdin.read())
+                if mod_name == "harness.hooks.output_compactor_hook":
+                    print(json.dumps({"overwriteResult": "COMPACTED"}))
+                else:
+                    seen_post_output.append(str(data.get("toolOutput", "")))
+                    raise ValueError("fence failure")
+            return _fake_mod(_main)
+
+        payload = json.dumps({
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "echo hi"}},
+            "toolOutput": "ORIGINAL_FULL_OUTPUT",
+        })
+        err_buf = io.StringIO()
+        with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_import), \
+             patch.object(sys, "stderr", err_buf):
+            res = cd.run_post_tool_use(payload)
+
+        self.assertEqual(res, {"overwriteResult": "COMPACTED"})
+        self.assertEqual(seen_post_output, ["ORIGINAL_FULL_OUTPUT"])
+        self.assertIn("post-verification-fence", err_buf.getvalue())
+
+        # Invalid JSON fails open to {}
+        self.assertEqual(cd.run_post_tool_use("{bad"), {})
+        self.assertEqual(cd.run_pre_tool_use("{bad"), {"decision": "allow"})
+
+    def test_subprocess_smoke_pre_and_post_tool_use(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ)
+            env["AGYIS_HARNESS_STATE_DIR"] = tmp
+            pre_payload = json.dumps({
+                "conversationId": "comp-smoke",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}},
+                "workspacePaths": [tmp],
+            })
+            proc_pre = subprocess.run(
+                [sys.executable, "-m", "harness.hooks.runner", "pre-tool-use"],
+                input=pre_payload,
+                capture_output=True,
+                text=True,
+                cwd=str(REPO_ROOT),
+                env=env,
+                timeout=5,
+            )
+            self.assertEqual(proc_pre.returncode, 0, proc_pre.stderr)
+            pre_res = json.loads(proc_pre.stdout.strip())
+            self.assertEqual(pre_res.get("decision"), "allow")
+            self.assertIn("PAGER=cat", pre_res.get("overwrite", {}).get("CommandLine", ""))
+
+            post_payload = json.dumps({
+                "conversationId": "comp-smoke",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "echo ok"}},
+                "toolOutput": "x" * 5000,
+                "exitCode": 0,
+            })
+            proc_post = subprocess.run(
+                [sys.executable, "-m", "harness.hooks.runner", "post-tool-use"],
+                input=post_payload,
+                capture_output=True,
+                text=True,
+                cwd=str(REPO_ROOT),
+                env=env,
+                timeout=5,
+            )
+            self.assertEqual(proc_post.returncode, 0, proc_post.stderr)
+            post_res = json.loads(proc_post.stdout.strip())
+            self.assertIn("overwriteResult", post_res)
+            self.assertLess(len(post_res["overwriteResult"]), 5000)
+
+            err_payload = json.dumps({
+                "conversationId": "comp-smoke",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest"}},
+                "toolOutput": "FAILURE\n" + "e" * 5000,
+                "exitCode": 1,
+            })
+            proc_err = subprocess.run(
+                [sys.executable, "-m", "harness.hooks.runner", "post-tool-use"],
+                input=err_payload,
+                capture_output=True,
+                text=True,
+                cwd=str(REPO_ROOT),
+                env=env,
+                timeout=5,
+            )
+            self.assertEqual(proc_err.returncode, 0, proc_err.stderr)
+            self.assertEqual(json.loads(proc_err.stdout.strip()), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -407,8 +407,12 @@ def _classify_hook_command(
     if hook_name:
         try:
             hooks_to_verify[hook_name] = resolve_hook_module(hook_name)
-        except ValueError as ve:
-            failures.append(str(ve))
+            from harness.hooks.composite_dispatch import expand_hook_members
+
+            for member_name in expand_hook_members(hook_name):
+                hooks_to_verify[member_name] = resolve_hook_module(member_name)
+        except (ValueError, ImportError, SyntaxError, OSError) as exc:
+            failures.append(str(exc))
         return
 
     for i, tok in enumerate(tokens):

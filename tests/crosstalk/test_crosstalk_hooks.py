@@ -82,7 +82,7 @@ class TestSessionStartAndUserMarkdown(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[2]
         hooks_path = repo_root / "harness" / "hooks" / "hooks.json"
         hooks_map = json.loads(hooks_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(hooks_map), 7)
+        self.assertEqual(len(hooks_map), 4)
         self.assertIn("SessionStart", hooks_map["agyis-compaction-advisory"])
         self.assertEqual(
             hooks_map["agyis-compaction-advisory"]["SessionStart"][0]["command"],
@@ -96,6 +96,8 @@ class TestSessionStartAndUserMarkdown(unittest.TestCase):
         self.assertEqual(health["status"], "OK")
         self.assertEqual(health["failures"], [])
         self.assertIn("pre-invocation", health["checked_hooks"])
+        self.assertIn("pre-tool-use", health["checked_hooks"])
+        self.assertIn("post-tool-use", health["checked_hooks"])
 
         buf = io.StringIO()
         with mock.patch("sys.stdout", buf), mock.patch.dict(os.environ, {}, clear=True):

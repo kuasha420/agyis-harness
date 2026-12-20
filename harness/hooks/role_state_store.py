@@ -39,7 +39,7 @@ from harness.trajectory.sqlite_step_parser import (
 from harness.utils.context import get_active_conversation_id, parse_antigravity_source_metadata
 from harness.utils.state import atomic_write_json, sanitize_conv_id
 
-DEFAULT_ROLE_PINNING_CADENCE: int = 10
+DEFAULT_ROLE_PINNING_CADENCE: int = 20
 _UUID_EXTRACT_RE = re.compile(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
 _CROSSTALK_ROLE_RE = re.compile(r"\[CROSSTALK-ROLE:\s*([A-Za-z0-9_:\-]+)\]", re.IGNORECASE)
 _AGYIS_ROLE_RE = re.compile(r"\[AGYIS-ROLE:\s*([A-Za-z0-9_:\-]+)\]", re.IGNORECASE)
@@ -89,7 +89,7 @@ TEST_RUNNER_KEYWORDS: Tuple[str, ...] = (
 
 
 def get_role_pinning_cadence(override: Optional[int] = None) -> int:
-    """Returns effective cadence for intra-checkpoint periodic role re-anchors (default 10)."""
+    """Returns effective cadence for intra-checkpoint periodic role re-anchors (default 20)."""
     for candidate in (override, os.environ.get("AGYIS_ROLE_PINNING_CADENCE")):
         if candidate is not None:
             try:

@@ -25,6 +25,8 @@ import traceback
 from typing import Dict, List, Optional
 
 HOOK_MODULES: Dict[str, str] = {
+    "pre-tool-use": "harness.hooks.composite_dispatch",
+    "post-tool-use": "harness.hooks.composite_dispatch",
     "anti-drift": "harness.hooks.anti_drift_hook",
     "anti-loop": "harness.hooks.anti_loop_hook",
     "command-safety": "harness.hooks.command_safety_hook",
@@ -35,6 +37,12 @@ HOOK_MODULES: Dict[str, str] = {
 }
 
 ALIASES: Dict[str, str] = {
+    "pre-tool-use": "pre-tool-use",
+    "pre_tool_use": "pre-tool-use",
+    "pretooluse": "pre-tool-use",
+    "post-tool-use": "post-tool-use",
+    "post_tool_use": "post-tool-use",
+    "posttooluse": "post-tool-use",
     "drift": "anti-drift",
     "anti_drift": "anti-drift",
     "loop": "anti-loop",
@@ -133,9 +141,11 @@ def is_post_tool_use_context(hook_name: str, payload_str: Optional[str] = None) 
 
     normalized = (hook_name or "").strip().lower().replace("_", "-")
     canonical = ALIASES.get(normalized, normalized)
+    if canonical == "pre-tool-use" or normalized.startswith("pre-"):
+        return False
     if normalized in ("stop", "stop-fence"):
         return False
-    if canonical == "compactor" or normalized.startswith("post-"):
+    if canonical in ("compactor", "post-tool-use") or normalized.startswith("post-"):
         return True
 
     if payload_str:
@@ -242,6 +252,14 @@ def run_hook(hook_name: str, payload_str: Optional[str] = None) -> int:
                     payload_str = json.dumps(data)
             except (json.JSONDecodeError, ValueError, TypeError):
                 pass
+
+        canonical = ALIASES.get((hook_name or "").strip().lower().replace("_", "-"), (hook_name or "").strip().lower().replace("_", "-"))
+        if canonical in ("pre-tool-use", "post-tool-use"):
+            comp_mod = importlib.import_module("harness.hooks.composite_dispatch")
+            result = comp_mod.run_composite(canonical, payload_str)
+            old_stdout.write(json.dumps(result) + "\n")
+            old_stdout.flush()
+            return 0
 
         sys.stdin = io.StringIO(payload_str)
 

@@ -286,17 +286,19 @@ class TestTier1Features(OpaqueBoxTestCase):
         self.assertIsNotNone(state.get("last_verified_at"))
 
     def test_f2_05_post_tool_use_hooks_json_registration(self) -> None:
-        """Assures hooks.json registers agyis-stop-verification-fence under PostToolUse for run_command."""
+        """Assures hooks.json registers consolidated post-tool-use dispatching post-verification-fence."""
+        from harness.hooks.composite_dispatch import POST_TOOL_HOOK_SPECS
+
         hooks_path = REPO_ROOT / "hooks.json"
         self.assertTrue(hooks_path.exists(), "hooks.json does not exist in repository root")
 
         with open(hooks_path, "r", encoding="utf-8") as f:
             hooks_cfg = json.load(f)
 
-        fence = hooks_cfg.get("agyis-stop-verification-fence", {})
-        self.assertIn("PostToolUse", fence, "agyis-stop-verification-fence lacks PostToolUse registration")
+        post_block = hooks_cfg.get("agyis-post-tool-use", {})
+        self.assertIn("PostToolUse", post_block, "agyis-post-tool-use lacks PostToolUse registration")
 
-        post_hooks = fence["PostToolUse"]
+        post_hooks = post_block["PostToolUse"]
         matcher_found = any(
             "run_command" in entry.get("matcher", "") for entry in post_hooks
         )
@@ -305,6 +307,10 @@ class TestTier1Features(OpaqueBoxTestCase):
             "call_mcp_tool" in entry.get("matcher", "") for entry in post_hooks
         )
         self.assertTrue(mcp_matcher_found, "PostToolUse does not register call_mcp_tool matcher (DEF-04)")
+        post_spec = dict((name, pat) for name, _, pat in POST_TOOL_HOOK_SPECS)
+        self.assertIn("post-verification-fence", post_spec)
+        self.assertIsNotNone(post_spec["post-verification-fence"].fullmatch("run_command"))
+        self.assertIsNotNone(post_spec["post-verification-fence"].fullmatch("call_mcp_tool"))
 
     # =========================================================================
     # Feature 3 (Issue #43): Scratch Path Isolation

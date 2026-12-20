@@ -184,33 +184,53 @@ def _format_epoch_to_iso(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+_PARKED_STATUS_LINE_RE = re.compile(
+    r"^(?:status:[ \t]*[\"']?(?:paused|pausing)[\"']?|[ \t]*-[ \t]*\*\*status\*\*:[ \t]*[\"']?(?:paused|pausing)[\"']?)[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
 def _is_globally_parked(workspace: Path) -> Tuple[bool, Set[str]]:
     """Checks workspace pause gates and PARKED_STATE.md ledgers with 24h expiration TTL."""
     is_paused = False
+    has_json_gate = False
     parked_ids: Set[str] = set()
     cutoff = time.time() - 86400
 
     for p in (workspace / ".agents" / "artifacts" / "pause_gate.json", workspace / ".agents" / "teamwork" / "pause_gate.json"):
-        if p.is_file():
-            try:
-                if p.stat().st_mtime >= cutoff and json.loads(p.read_text(encoding="utf-8")).get("status") in ("paused", "pausing"):
+        if not p.is_file():
+            continue
+        has_json_gate = True
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                continue
+            raw_status = data.get("status")
+            status = str(raw_status).strip().lower() if raw_status is not None else ""
+            if status in ("paused", "pausing"):
+                if p.stat().st_mtime >= cutoff:
                     is_paused = True
-            except (OSError, json.JSONDecodeError, ValueError, TypeError):
-                pass
+            elif status:
+                # Explicit non-paused status in pause_gate.json is authoritative; never fall through to PARKED_STATE.md.
+                return False, set()
+        except (OSError, json.JSONDecodeError, ValueError, TypeError):
+            pass
 
     for p in (workspace / ".agents" / "artifacts" / "PARKED_STATE.md", workspace / ".agents" / "teamwork" / "PARKED_STATE.md"):
-        if p.is_file():
-            try:
-                if p.stat().st_mtime < cutoff:
-                    continue
-                content = p.read_text(encoding="utf-8", errors="replace")
-                if "PARKED" in content or "status: paused" in content.lower():
-                    is_paused = True
+        if not p.is_file():
+            continue
+        try:
+            if p.stat().st_mtime < cutoff:
+                continue
+            content = p.read_text(encoding="utf-8", errors="replace")
+            if not has_json_gate and _PARKED_STATUS_LINE_RE.search(content):
+                is_paused = True
+            if is_paused:
                 for line in content.splitlines():
                     if "PARKED" in line:
                         parked_ids.update(tok.strip() for tok in re.findall(r"([0-9a-fA-F\-]{8,36}|[a-zA-Z0-9_-]+(?:_[a-zA-Z0-9]+)+)", line))
-            except (OSError, json.JSONDecodeError, ValueError, TypeError):
-                pass
+        except (OSError, ValueError, TypeError):
+            pass
     return is_paused, parked_ids
 
 

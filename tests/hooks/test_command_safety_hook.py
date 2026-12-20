@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -286,6 +287,92 @@ class TestZeroKillPauseSafetyGuard(unittest.TestCase):
             res = json.loads(mock_out.getvalue().strip())
             self.assertEqual(res["decision"], "deny")
             self.assertIn("Zero-Kill Swarm Parking Invariant", res["reason"])
+
+    def test_resumed_pause_gate_json_overrides_parked_state_md_and_allows_swarm_kill(self):
+        from harness.hooks.command_safety_hook import check_pause_safety, is_pause_gate_active
+
+        pause_file = self.artifacts_dir / "pause_gate.json"
+        parked_md = self.artifacts_dir / "PARKED_STATE.md"
+        parked_md.write_text(
+            "---\nstatus: \"paused\"\n---\n\nSee pause_gate.json (status: \"paused\").\n",
+            encoding="utf-8",
+        )
+        sentinel = self.workspace / ".pause_gate"
+        sentinel.write_text("", encoding="utf-8")
+
+        for non_paused in ("resumed", "active", "cleared", "inactive", "completed"):
+            with self.subTest(status=non_paused):
+                pause_file.write_text(json.dumps({"status": non_paused}), encoding="utf-8")
+                self.assertFalse(is_pause_gate_active(self.workspace))
+                dec, rsn = check_pause_safety("swarm", {"action": "kill", "name": "worker-1"}, self.workspace)
+                self.assertEqual((dec, rsn), ("allow", None))
+
+        for paused_status in ("paused", "pausing", " PAUSED "):
+            with self.subTest(status=paused_status):
+                pause_file.write_text(json.dumps({"status": paused_status}), encoding="utf-8")
+                self.assertTrue(is_pause_gate_active(self.workspace))
+                dec, rsn = check_pause_safety("swarm", {"action": "kill", "name": "worker-1"}, self.workspace)
+                self.assertEqual(dec, "deny")
+                self.assertIn("Zero-Kill Swarm Parking Invariant", rsn)
+
+    def test_parked_state_md_fallback_requires_explicit_status_line(self):
+        from harness.hooks.command_safety_hook import is_pause_gate_active
+
+        parked_md = self.artifacts_dir / "PARKED_STATE.md"
+        # Prose mentioning pause_gate.json (status: "paused") must NOT trigger pause gate
+        parked_md.write_text(
+            "# Parked State\n\nPreviously parked via pause_gate.json (status: \"paused\") and now resumed.\n",
+            encoding="utf-8",
+        )
+        self.assertFalse(is_pause_gate_active(self.workspace))
+
+        for content in (
+            "---\nstatus: paused\n---\n",
+            "status: \"pausing\"\n",
+            "- **Status**: \"paused\"\n",
+            "  - **Status**: pausing\n",
+        ):
+            with self.subTest(content=content):
+                parked_md.write_text(content, encoding="utf-8")
+                self.assertTrue(is_pause_gate_active(self.workspace))
+
+        parked_md.write_text("---\nstatus: \"resumed\"\n---\n", encoding="utf-8")
+        self.assertFalse(is_pause_gate_active(self.workspace))
+
+        # Corrupt pause_gate.json fails open without matching prose in PARKED_STATE.md
+        pause_file = self.artifacts_dir / "pause_gate.json"
+        pause_file.write_text("{corrupt json", encoding="utf-8")
+        parked_md.write_text("Note: status: \"paused\" in docs.\n", encoding="utf-8")
+        self.assertFalse(is_pause_gate_active(self.workspace))
+
+        # Present pause_gate.json with empty status does not fall through to PARKED_STATE.md
+        pause_file.write_text(json.dumps({"status": ""}), encoding="utf-8")
+        parked_md.write_text("---\nstatus: paused\n---\n", encoding="utf-8")
+        self.assertFalse(is_pause_gate_active(self.workspace))
+
+    def test_pause_gate_sentinel_when_json_absent(self):
+        from harness.hooks.command_safety_hook import is_pause_gate_active
+
+        sentinel = self.workspace / ".pause_gate"
+        sentinel.write_text("", encoding="utf-8")
+        self.assertTrue(is_pause_gate_active(self.workspace))
+
+    def test_mcp_normalizer_strips_whitespace_on_pause_gate_status(self):
+        from harness.hooks.mcp_normalizer import _check_cua_safety_guard
+
+        pause_file = self.artifacts_dir / "pause_gate.json"
+        pause_file.write_text(json.dumps({"status": " paused "}), encoding="utf-8")
+        msg = _check_cua_safety_guard("cua-driver", "click", workspace_dir=self.workspace)
+        self.assertIsNotNone(msg)
+        self.assertIn("PAUSED", msg.upper())
+
+        pause_file.write_text(json.dumps({"status": " resumed "}), encoding="utf-8")
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AGYIS_ROLE", None)
+            os.environ.pop("ANTIGRAVITY_MODE", None)
+            os.environ.pop("AGY_MODE", None)
+            os.environ.pop("AGYIS_MODE", None)
+            self.assertIsNone(_check_cua_safety_guard("cua-driver", "click", workspace_dir=self.workspace))
 
 
 class TestInlineScriptHygieneHook(unittest.TestCase):

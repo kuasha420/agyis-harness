@@ -1,54 +1,26 @@
 {
-  "agyis-anti-drift-guard": {
+  "agyis-pre-tool-use": {
     "PreToolUse": [
       {
-        "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|invoke_subagent|swarm|run_workflow|manage_subagents",
+        "matcher": ".*",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -m harness.hooks.runner anti-drift",
+            "command": "python3 -m harness.hooks.runner pre-tool-use",
             "timeout": 5
           }
         ]
       }
     ]
   },
-  "agyis-anti-loop-guard": {
-    "PreToolUse": [
-      {
-        "matcher": "read_file|view_file|grep_search|list_dir|find_by_name|run_command|manage_task|swarm|run_workflow|read_board|write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|call_mcp_tool|list_resources|read_resource|update_focus|update_steps",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -m harness.hooks.runner anti-loop",
-            "timeout": 5
-          }
-        ]
-      }
-    ]
-  },
-  "agyis-command-safety-guard": {
-    "PreToolUse": [
-      {
-        "matcher": "run_command|manage_task|manage_subagents|swarm|run_workflow|call_mcp_tool|mcp_.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -m harness.hooks.runner command-safety",
-            "timeout": 5
-          }
-        ]
-      }
-    ]
-  },
-  "agyis-output-compactor": {
+  "agyis-post-tool-use": {
     "PostToolUse": [
       {
-        "matcher": "run_command|read_file|view_file",
+        "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|execute_command|bash|read_file|view_file|call_mcp_tool|mcp_.*",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -m harness.hooks.runner compactor",
+            "command": "python3 -m harness.hooks.runner post-tool-use",
             "timeout": 5
           }
         ]
@@ -56,49 +28,11 @@
     ]
   },
   "agyis-stop-verification-fence": {
-    "PreToolUse": [
-      {
-        "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|execute_command|bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -m harness.hooks.runner verification-fence",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|execute_command|bash|call_mcp_tool|mcp_.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -m harness.hooks.runner post-verification-fence",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
     "Stop": [
       {
         "type": "command",
         "command": "python3 -m harness.hooks.runner verification-fence",
         "timeout": 5
-      }
-    ]
-  },
-  "agyis-token-proximity-guard": {
-    "PreToolUse": [
-      {
-        "matcher": ".*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -m harness.hooks.runner token-proximity",
-            "timeout": 5
-          }
-        ]
       }
     ]
   },

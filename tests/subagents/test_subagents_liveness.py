@@ -204,6 +204,37 @@ class TestSubagentLivenessEngine(unittest.TestCase):
             self.assertEqual(s.liveness_state, "PARKED")
             self.assertTrue(s.is_parked)
 
+        # 3. Resumed pause_gate.json is authoritative over stale PARKED_STATE.md (even with prose/status lines)
+        from harness.subagents.liveness import _is_globally_parked
+
+        (gate_dir / "PARKED_STATE.md").write_text(
+            "---\nstatus: \"paused\"\n---\n\nSee pause_gate.json (status: \"paused\") and PARKED roster.\n",
+            encoding="utf-8",
+        )
+        (gate_dir / "pause_gate.json").write_text(json.dumps({"status": " resumed "}), encoding="utf-8")
+        is_paused, parked_ids = _is_globally_parked(self.workspace)
+        self.assertFalse(is_paused)
+        self.assertEqual(parked_ids, set())
+
+        # 4. Whitespace-padded paused status still triggers
+        (gate_dir / "pause_gate.json").write_text(json.dumps({"status": " paused "}), encoding="utf-8")
+        is_paused_ws, _ = _is_globally_parked(self.workspace)
+        self.assertTrue(is_paused_ws)
+
+        # 5. Without pause_gate.json, prose mentioning PARKED / status: "paused" does NOT park
+        (gate_dir / "pause_gate.json").unlink()
+        (gate_dir / "PARKED_STATE.md").write_text(
+            "# Notes\n\nPreviously PARKED via pause_gate.json (status: \"paused\").\n",
+            encoding="utf-8",
+        )
+        is_paused_prose, _ = _is_globally_parked(self.workspace)
+        self.assertFalse(is_paused_prose)
+
+        # 6. Explicit frontmatter/bullet status line triggers fallback pause
+        (gate_dir / "PARKED_STATE.md").write_text("- **Status**: \"pausing\"\n", encoding="utf-8")
+        is_paused_bullet, _ = _is_globally_parked(self.workspace)
+        self.assertTrue(is_paused_bullet)
+
 
 class TestSubagentLivenessCLI(unittest.TestCase):
     """Hermetic unit tests for CLI integration of 'agyis subagents --liveness'."""

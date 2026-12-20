@@ -89,6 +89,10 @@ SHELL_BUILTINS: frozenset[str] = frozenset({
     "hash", "kill", "jobs", "fg", "bg", "umask", "shopt", "bind", "builtin",
 })
 PAUSE_GATE_FILES = (Path(".agents/artifacts/pause_gate.json"), Path(".pause_gate"), Path(".agents/artifacts/PARKED_STATE.md"), Path(".agents/teamwork/PARKED_STATE.md"))
+_PARKED_STATUS_LINE_RE = re.compile(
+    r"^(?:status:[ \t]*[\"']?(?:paused|pausing)[\"']?|[ \t]*-[ \t]*\*\*status\*\*:[ \t]*[\"']?(?:paused|pausing)[\"']?)[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
 PAUSE_KILL_SHELL_REGEX = re.compile(r"\b(?:kill|pkill|killall)\s+-(?:9|SIGKILL|KILL)\b")
 RUN_COMMAND_ALLOWED_KEYS: frozenset[str] = frozenset({
     "CommandLine",
@@ -432,19 +436,35 @@ check_command_safety = sanitize_command
 def is_pause_gate_active(workspace_dir: Optional[Path] = None) -> bool:
     """Checks whether any Zero-Kill Swarm Parking pause gate is active (fails open on errors)."""
     base_dir = workspace_dir or Path.cwd()
-    for rel_path in PAUSE_GATE_FILES:
+    json_gate = base_dir / PAUSE_GATE_FILES[0]
+    has_json_gate = json_gate.is_file()
+    if has_json_gate:
+        try:
+            data = json.loads(json_gate.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                raw_status = data.get("status")
+                status = str(raw_status).strip().lower() if raw_status is not None else ""
+                if status in ("paused", "pausing"):
+                    return True
+                if status:
+                    # Explicit non-paused status in pause_gate.json is authoritative; never fall through to PARKED_STATE.md.
+                    return False
+        except Exception as e:
+            sys.stderr.write(f"[AGYIS COMMAND SAFETY] Warning: Error reading pause gate '{json_gate}': {e}\n")
+
+    sentinel_gate = base_dir / PAUSE_GATE_FILES[1]
+    if sentinel_gate.is_file():
+        return True
+
+    if has_json_gate:
+        return False
+
+    for rel_path in PAUSE_GATE_FILES[2:]:
         target = base_dir / rel_path
         if not target.is_file():
             continue
         try:
-            if target.name.endswith(".json"):
-                data = json.loads(target.read_text(encoding="utf-8"))
-                if isinstance(data, dict) and str(data.get("status", "")).strip().lower() in ("paused", "pausing"):
-                    return True
-            elif target.name.endswith(".md"):
-                if re.search(r"status:\s*[\"']?(?:paused|pausing)[\"']?", target.read_text(encoding="utf-8", errors="replace"), re.I):
-                    return True
-            else:
+            if _PARKED_STATUS_LINE_RE.search(target.read_text(encoding="utf-8", errors="replace")):
                 return True
         except Exception as e:
             sys.stderr.write(f"[AGYIS COMMAND SAFETY] Warning: Error reading pause gate '{target}': {e}\n")

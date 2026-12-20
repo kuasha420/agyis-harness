@@ -352,8 +352,9 @@ class TestRolePinningDualAnchorAndReAnchor(unittest.TestCase):
                 self.assertIn("DEEP EXECUTION", inject_steps[0]["systemMessage"]["systemMessage"])
 
     def test_intra_checkpoint_periodic_reanchors(self) -> None:
-        """Turns 10, 20, 30 inject intra-checkpoint ephemeralMessage re-anchor advisories."""
-        for step in (10, 20, 30, 40):
+        """Turns 20, 40, 60, 80 inject intra-checkpoint systemMessage re-anchor advisories."""
+        self.assertEqual(DEFAULT_ROLE_PINNING_CADENCE, 20)
+        for step in (20, 40, 60, 80):
             with self.subTest(step=step):
                 payload = {"step_count": step, "role": "deep_execution"}
                 res = evaluate_pre_invocation(payload, workspace_dir=self.workspace_dir)
@@ -364,13 +365,13 @@ class TestRolePinningDualAnchorAndReAnchor(unittest.TestCase):
                 self.assertNotIn("ephemeralMessage", inject_steps[0])
 
                 msg = inject_steps[0]["systemMessage"]["systemMessage"]
-                self.assertIn(f"[AGYIS ROLE RE-ANCHOR: DEEP_EXECUTION (STEP {step} | CADENCE 10)]", msg)
+                self.assertIn(f"[AGYIS ROLE RE-ANCHOR: DEEP_EXECUTION (STEP {step} | CADENCE 20)]", msg)
                 self.assertIn("PERIODIC COGNITIVE ATTENTION AUDIT", msg)
                 self.assertIn("Work Preservation", msg)
 
     def test_off_cadence_turns_emit_no_reanchor(self) -> None:
-        """Non-cadence turns (1, 5, 9, 11, 23) do not trigger ephemeralMessage re-anchors."""
-        for step in (1, 2, 5, 9, 11, 15, 23):
+        """Non-cadence turns (1, 5, 10, 15, 23) do not trigger re-anchors."""
+        for step in (1, 2, 5, 9, 10, 11, 15, 23):
             with self.subTest(step=step):
                 payload = {"step_count": step, "role": "deep_execution"}
                 res = evaluate_pre_invocation(payload, workspace_dir=self.workspace_dir)
@@ -461,16 +462,16 @@ class TestNativeSlashCommandsBypass(unittest.TestCase):
         self.assertIsInstance(res_0["injectSteps"][0]["systemMessage"], dict)
         self.assertIn("systemMessage", res_0["injectSteps"][0]["systemMessage"])
 
-        # Turn 10 with modular skill prompt receives ephemeralMessage
-        payload_10 = {
-            "step_count": 10,
+        # Turn 20 with modular skill prompt receives cadence re-anchor systemMessage
+        payload_20 = {
+            "step_count": 20,
             "prompt": "/audio-ops status",
             "role": "deep_execution",
         }
-        res_10 = evaluate_pre_invocation(payload_10)
-        self.assertEqual(len(res_10.get("injectSteps", [])), 1)
-        self.assertIn("systemMessage", res_10["injectSteps"][0])
-        self.assertNotIn("ephemeralMessage", res_10["injectSteps"][0])
+        res_20 = evaluate_pre_invocation(payload_20)
+        self.assertEqual(len(res_20.get("injectSteps", [])), 1)
+        self.assertIn("systemMessage", res_20["injectSteps"][0])
+        self.assertNotIn("ephemeralMessage", res_20["injectSteps"][0])
 
 
 class TestSubSecondExecutionBenchmark(unittest.TestCase):

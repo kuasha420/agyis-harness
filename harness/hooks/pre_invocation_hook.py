@@ -164,11 +164,13 @@ def _classify_and_persist_role(
         sticky.get("crosstalk_role") if isinstance(sticky, dict) else None
     )
 
+    # Root sessions pin immediately at Step 0 (avoiding Turn-1 cache-miss variance);
+    # only promptless child_fallback (TypeName="self") defers until its Turn-1 role marker.
     defer_fallback_step0 = bool(
         has_explicit_step
         and step_count == 0
         and is_fallback
-        and role_source in ("root_fallback", "child_fallback")
+        and role_source == "child_fallback"
         and not prompt_text
         and (db_metrics is None or db_metrics.total_steps == 0)
     )
