@@ -258,6 +258,22 @@ class TestRootConversationIdShortCircuit(unittest.TestCase):
                     workspace_dir=ws,
                 )
                 self.assertFalse(meta_root["is_child"])
+
+                # Nested metadata.rootConversationId must short-circuit consistently
+                self.assertFalse(
+                    has_parent_conversation(
+                        {"metadata": {"rootConversationId": "nested-root-1"}},
+                        "nested-root-1",
+                    )
+                )
+                _, meta_nested_child = classify_agent_role_details(
+                    {"metadata": {"rootConversationId": "nested-root-2"}},
+                    conversation_id="nested-child-2",
+                    workspace_dir=ws,
+                )
+                self.assertTrue(meta_nested_child["is_child"])
+                self.assertEqual(meta_nested_child["parent_conversation_id"], "nested-root-2")
+                mock_lineage.assert_not_called()
                 mock_lineage.assert_not_called()
 
                 payload = json.dumps({

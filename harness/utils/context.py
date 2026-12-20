@@ -219,6 +219,32 @@ def parse_antigravity_source_metadata(
     }
 
 
+_ROOT_CONV_ID_KEYS = (
+    "rootConversationId",
+    "root_conversation_id",
+    "antigravity.google/root_conversation_id",
+)
+
+
+def extract_payload_root_conversation_id(payload: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """Returns explicit rootConversationId from top-level or nested agent/subagent/metadata/context dicts."""
+    if not isinstance(payload, Mapping):
+        return None
+    holders = [
+        payload,
+        *(
+            pd
+            for pk in ("agent", "subagent", "metadata", "context")
+            if isinstance((pd := payload.get(pk)), Mapping)
+        ),
+    ]
+    for holder in holders:
+        val = _extract_nonempty_str(holder, *_ROOT_CONV_ID_KEYS)
+        if val:
+            return val
+    return None
+
+
 def is_child_from_root_conversation_id(
     payload: Optional[Mapping[str, Any]] = None,
     conv_id: str = "",
@@ -248,15 +274,7 @@ def is_child_from_root_conversation_id(
                 eff_cid = _extract_nonempty_str(holder, "conversationId", "conversation_id") or ""
                 if eff_cid:
                     break
-        for holder in holders:
-            root_cid = _extract_nonempty_str(
-                holder,
-                "rootConversationId",
-                "root_conversation_id",
-                "antigravity.google/root_conversation_id",
-            )
-            if root_cid:
-                break
+        root_cid = extract_payload_root_conversation_id(payload)
     if not root_cid:
         meta = parse_antigravity_source_metadata(env=env)
         meta_root = str(meta.get("root_conversation_id") or "").strip()
@@ -409,6 +427,7 @@ __all__ = [
     "get_active_brain_dir",
     "get_brain_dir_candidates",
     "get_active_workspace",
+    "extract_payload_root_conversation_id",
     "is_child_from_root_conversation_id",
     "is_in_temp_dir",
     "is_in_live_home_gemini",

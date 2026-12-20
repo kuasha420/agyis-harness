@@ -23,7 +23,10 @@ from harness.telemetry.models import clean_error_snippet, normalize_model
 from harness.telemetry.schema import ensure_tool_calls_dedup_schema, init_db
 from harness.telemetry.sync.pull import _ingest_pulled_page
 from server.storage import Storage
-from server.storage_queries import _compute_canonical_args_hash as hub_compute_hash
+from server.storage_dedup import (
+    compute_canonical_args_hash as hub_compute_hash,
+    ensure_tool_calls_dedup_schema_postgres,
+)
 
 
 class TestTelemetryDedupV2(unittest.TestCase):
@@ -284,6 +287,7 @@ class TestTelemetryDedupV2(unittest.TestCase):
         self.assertEqual(normalize_model("gemini-4-helium").canonical_model, "gemini-helium")
         self.assertEqual(normalize_model("Gemini Helium (High)").canonical_model, "gemini-helium")
         self.assertIsNotNone(_MODEL_ID_PATTERN.search("using gemini-4-helium now"))
+        self.assertIsNotNone(_MODEL_ID_PATTERN.search("using gemini-helium now"))
 
     def test_hub_storage_schema_and_dedup_on_null_started_at(self) -> None:
         """Server SQLite Storage initializes canonical_args_hash and blocks started_at=NULL dupes."""
@@ -316,6 +320,128 @@ class TestTelemetryDedupV2(unittest.TestCase):
             self.assertEqual(h, compute_canonical_args_hash(tc["arguments_json"], tc["arguments_snippet"]))
         finally:
             storage.close()
+
+    def test_legacy_hub_sqlite_upgrade_backfills_and_dedups(self) -> None:
+        """Upgrading a pre-Wave-0 SQLite hub DB preserves parallel calls and collapses NULL dupes."""
+        hub_db = self.tmp / "legacy_hub.db"
+        conn = sqlite3.connect(hub_db)
+        conn.executescript(
+            """
+            CREATE TABLE sessions (
+                session_id TEXT PRIMARY KEY, start_time TEXT, end_time TEXT,
+                duration_seconds REAL, total_steps INTEGER, model TEXT,
+                workspace_path TEXT, transcript_path TEXT, file_size_bytes INTEGER,
+                has_errors INTEGER, tool_call_count INTEGER, tool_error_count INTEGER,
+                intervention_count INTEGER, origin_developer TEXT DEFAULT 'local',
+                remote_synced_at TEXT DEFAULT NULL
+            );
+            CREATE TABLE steps (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, step_index INTEGER,
+                step_type TEXT, source TEXT, status TEXT, created_at TEXT,
+                content_length INTEGER, content_snippet TEXT, has_thinking INTEGER,
+                thinking_length INTEGER, tool_count INTEGER
+            );
+            CREATE TABLE tool_calls (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, step_index INTEGER,
+                result_step_index INTEGER, tool_name TEXT, arguments_json TEXT,
+                arguments_snippet TEXT, target_path TEXT, command_line TEXT,
+                started_at TEXT, completed_at TEXT, duration_seconds REAL,
+                status TEXT, exit_code INTEGER, error_snippet TEXT,
+                is_loop_candidate INTEGER DEFAULT 0, output_length_chars INTEGER,
+                output_lines INTEGER, arguments_length_chars INTEGER,
+                command_category TEXT, is_truncated INTEGER DEFAULT 0
+            );
+            CREATE TABLE user_interventions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, step_index INTEGER,
+                created_at TEXT, prompt_text TEXT, prompt_length INTEGER,
+                preceding_tool_failed INTEGER, preceding_tool_name TEXT,
+                preceding_error_snippet TEXT, intervention_type TEXT
+            );
+            CREATE UNIQUE INDEX idx_tool_calls_uniq
+                ON tool_calls(session_id, step_index, tool_name, started_at, arguments_snippet);
+            INSERT INTO sessions (session_id, total_steps, origin_developer) VALUES ('hs-leg', 2, 'dev1');
+            INSERT INTO tool_calls (session_id, step_index, result_step_index, tool_name, arguments_json, arguments_snippet, started_at)
+                VALUES ('hs-leg', 10, NULL, 'read_file', '{"Path": "a.py"}', '{}', NULL);
+            INSERT INTO tool_calls (session_id, step_index, result_step_index, tool_name, arguments_json, arguments_snippet, started_at)
+                VALUES ('hs-leg', 10, NULL, 'read_file', '{"Path": "b.py"}', '{}', NULL);
+            INSERT INTO tool_calls (session_id, step_index, result_step_index, tool_name, arguments_json, arguments_snippet, started_at)
+                VALUES ('hs-leg', 20, 21, 'run_command', '{"CommandLine": "ls"}', '{"CommandLine": "ls"}', NULL);
+            INSERT INTO tool_calls (session_id, step_index, result_step_index, tool_name, arguments_json, arguments_snippet, started_at)
+                VALUES ('hs-leg', 20, 21, 'run_command', '{"CommandLine": "ls"}', '{"CommandLine": "ls"}', NULL);
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        storage = Storage(f"sqlite:///{hub_db}")
+        try:
+            conn = sqlite3.connect(hub_db)
+            p_rows = conn.execute(
+                "SELECT canonical_args_hash FROM tool_calls WHERE session_id='hs-leg' AND step_index=10 ORDER BY id"
+            ).fetchall()
+            d_cnt = conn.execute(
+                "SELECT COUNT(*) FROM tool_calls WHERE session_id='hs-leg' AND step_index=20"
+            ).fetchone()[0]
+            idx_sql = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_tool_calls_uniq'"
+            ).fetchone()[0]
+            conn.close()
+            self.assertEqual(len(p_rows), 2)
+            self.assertNotEqual(p_rows[0][0], p_rows[1][0])
+            self.assertEqual(d_cnt, 1)
+            self.assertIn("COALESCE(canonical_args_hash", idx_sql)
+            self.assertNotIn("started_at", idx_sql)
+        finally:
+            storage.close()
+
+    def test_postgres_hub_dedup_migration_sql_contract(self) -> None:
+        """Postgres dedup migration checks pg_indexes, backfills hashes, drops legacy index, dedups, and recreates COALESCE index."""
+        executed: list[str] = []
+        updates: list[tuple[str, int]] = []
+
+        class _FakeCursor:
+            def __init__(self) -> None:
+                self._last = ""
+                self._fetched = False
+
+            def __enter__(self) -> "_FakeCursor":
+                return self
+
+            def __exit__(self, *_: object) -> None:
+                return None
+
+            def execute(self, sql: str, *_: object) -> None:
+                executed.append(" ".join(sql.split()))
+                self._last = sql
+                self._fetched = False
+
+            def fetchone(self) -> tuple[object, ...]:
+                if "to_regclass" in self._last:
+                    return ("tool_calls",)
+                return ("CREATE UNIQUE INDEX idx_tool_calls_uniq ON tool_calls(session_id, step_index, tool_name, started_at, arguments_snippet)",)
+
+            def fetchmany(self, _: int) -> list[tuple[int, str, str]]:
+                if not self._fetched:
+                    self._fetched = True
+                    return [(1, '{"Path": "/home/alice/Dev/proj/a.py"}', "{}")]
+                return []
+
+            def executemany(self, sql: str, params: list[tuple[str, int]]) -> None:
+                executed.append(" ".join(sql.split()))
+                updates.extend(params)
+
+        class _FakeConn:
+            def cursor(self) -> _FakeCursor:
+                return _FakeCursor()
+
+        self.assertTrue(ensure_tool_calls_dedup_schema_postgres(_FakeConn()))
+        joined = "\n".join(executed)
+        self.assertIn("pg_indexes", joined)
+        self.assertIn("DROP INDEX IF EXISTS idx_tool_calls_uniq", joined)
+        self.assertIn("DELETE FROM tool_calls WHERE id NOT IN", joined)
+        self.assertIn("COALESCE(result_step_index, -1), COALESCE(canonical_args_hash, '')", joined)
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0][0], hub_compute_hash('{"Path": "/home/alice/Dev/proj/a.py"}', "{}"))
 
     def test_ensure_tool_calls_dedup_schema_idempotent_on_fresh_db(self) -> None:
         """ensure_tool_calls_dedup_schema and ensure_telemetry_schema are idempotent."""

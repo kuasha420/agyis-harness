@@ -96,7 +96,7 @@ from harness.trajectory import (  # noqa: F401 - re-exported for test contracts
     resolve_checkpoint_invocation_count,
     resolve_checkpoint_step_count,
 )
-from harness.utils.context import is_child_from_root_conversation_id
+from harness.utils.context import extract_payload_root_conversation_id, is_child_from_root_conversation_id
 from harness.utils.state import sanitize_conv_id
 
 EXECUTIONER_HORIZON_STEPS: int = SOFT_CHECKPOINT_STEP_ADVISORY
@@ -294,10 +294,7 @@ def evaluate_pre_invocation(
             conv_id if conv_id != "default" else "",
             env={} if conv_id == "default" else None,
         )
-        has_explicit_root = any(
-            k in payload
-            for k in ("rootConversationId", "root_conversation_id", "antigravity.google/root_conversation_id")
-        )
+        has_explicit_root = extract_payload_root_conversation_id(payload) is not None
         is_subagent = bool(parent_cid) or is_specialist_stage or (
             True if root_child is True else (
                 False if (root_child is False and has_explicit_root)

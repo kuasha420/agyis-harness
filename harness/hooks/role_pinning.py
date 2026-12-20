@@ -83,6 +83,7 @@ from harness.trajectory.sqlite_step_parser import (
 from harness.utils.context import (
     get_active_brain_dir,
     get_active_conversation_id,
+    extract_payload_root_conversation_id,
     is_child_from_root_conversation_id,
     is_in_live_home_gemini,
     is_in_temp_dir,
@@ -192,10 +193,7 @@ def has_parent_conversation(
     if _has_child_indicator_in_payload(eff_payload):
         return True
     norm_cid = normalize_cid(eff_conv_id)
-    has_payload_root = any(
-        k in eff_payload
-        for k in ("rootConversationId", "root_conversation_id", "antigravity.google/root_conversation_id")
-    )
+    has_payload_root = extract_payload_root_conversation_id(eff_payload) is not None
     root_child = is_child_from_root_conversation_id(
         eff_payload,
         norm_cid if norm_cid not in _EPHEMERAL_CIDS else "",
@@ -716,7 +714,7 @@ def classify_agent_role_details(
         if direct_entry is not None:
             return direct_entry
 
-        root_keys = ("rootConversationId", "root_conversation_id", "antigravity.google/root_conversation_id")
+        payload_root = extract_payload_root_conversation_id(payload)
         root_child = is_child_from_root_conversation_id(
             payload,
             eff_cid if eff_cid not in _EPHEMERAL_CIDS else "",
@@ -724,15 +722,12 @@ def classify_agent_role_details(
         )
         if root_child is True:
             is_child = True
-            parent_cid = next(
-                (normalize_cid(payload[k]) for k in root_keys if isinstance(payload.get(k), str) and payload[k].strip()),
-                None,
-            )
+            parent_cid = normalize_cid(payload_root) if payload_root else None
             if not parent_cid:
                 parent_cid, native_agent_name, _ = read_conversation_lineage(
                     eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir, timeout=timeout or 0.5,
                 )
-        elif root_child is False and any(k in payload for k in root_keys):
+        elif root_child is False and payload_root is not None:
             is_child = _has_child_indicator_in_payload(payload)
         else:
             parent_cid, native_agent_name, depth = read_conversation_lineage(
