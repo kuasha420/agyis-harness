@@ -201,7 +201,7 @@ def is_transcript_checkpoint_step(step: Any) -> bool:
 
 
 MODEL_ID_PATTERN: re.Pattern[str] = re.compile(
-    r"\b(gemini-4-(?:neon|hydrogen|argon|carbon|1m)(?:-[a-z0-9._-]+)?|"
+    r"\b(gemini-(?:4-)?(?:neon|hydrogen|helium|argon|carbon|1m)(?:-[a-z0-9._-]+)?|"
     r"gemini-pro-(?:orchestrator|coordinator)(?:-[a-z0-9._-]+)?|"
     r"gemini-3\.8-flash(?:-[a-z0-9._-]+)?|"
     r"gemini-[234](?:\.\d+)?-(?:pro|flash|ultra)(?:-[a-z0-9._-]+)?|"
@@ -245,6 +245,8 @@ MODEL_CONTEXT_WINDOW_RULES: Tuple[Tuple[int, Tuple[str, ...]], ...] = (
         (
             "512k",
             "gemini-4-hydrogen",
+            "gemini-4-helium",
+            "gemini-helium",
             "gemini-4-neon",
             "gemini-4-argon",
             "gemini-4-carbon",
@@ -252,6 +254,8 @@ MODEL_CONTEXT_WINDOW_RULES: Tuple[Tuple[int, Tuple[str, ...]], ...] = (
             "gemini-4-flash",
             "gemini-4-ultra",
             "gemini 4 hydrogen",
+            "gemini 4 helium",
+            "gemini helium",
             "gemini 4 neon",
             "gemini 4 argon",
             "gemini 4 carbon",

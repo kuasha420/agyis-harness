@@ -58,6 +58,12 @@ All payloads use strict camelCase keys:
 - `"force_ask"` bypasses cached `"Always Allow"` grants.
 - `"overwrite"` performs a shallow top-level key replacement on `args` and prefixes the tool result with `[Notice: Hook rewrote tool arguments for keys: ...]`.
 
+### Observed `call_mcp_tool` Disk-Spill Contract (`v2.42.0` / `agy 1.6.1`, 2026-12-20)
+Live Wave 0 probe calling `call_mcp_tool(rea, binary_session, {"detail": "summary"})` returned `17,141` bytes of compact JSON:
+- Antigravity's `McpHandler` spills the full lossless `17,141`-byte JSON to `<artifactDirectoryPath>/.system_generated/steps/<stepIdx>/output.txt` **before** `PostToolUse` executes.
+- Inline step `content` is replaced with `"The output was large and was saved to: file://<artifactDirectoryPath>/.system_generated/steps/<stepIdx>/output.txt"`.
+- Wave 2's `PostToolUse` MCP pruner can therefore detect spill pointers, read the full lossless JSON from `<artifactDirectoryPath>/.system_generated/steps/<stepIdx>/output.txt` on disk, prune it, and emit an inline digest via `{"overwriteResult": ...}`.
+
 ### `injectSteps` Envelope & Nested `systemMessage` Contract
 `SessionStart`, `PreInvocation`, and `PostInvocation` inject steps via `"injectSteps"`:
 - **`systemMessage`** *(required in `agyis-harness`)*: **MUST use a nested dictionary** (`{"systemMessage": {"systemMessage": "...", "metadata": {}}}`); passing a raw string fails protojson decoding. All `pre_invocation_hook.py` advisories (role pinning, window-scaled `80`/`160`/`320`-step checkpoint horizon nudges, post-compaction `.wakeup_<cid>.json` restoration, and compaction alerts) emit nested `systemMessage` exclusively.

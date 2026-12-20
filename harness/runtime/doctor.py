@@ -74,6 +74,7 @@ __all__ = [
     "check_hooks_health",
     "check_node_script_hygiene",
     "check_package_engines",
+    "check_plugin_validation",
     "check_rea_tooling",
     "check_stale_psl_shims",
     "check_telemetry_daemon",
@@ -123,6 +124,18 @@ def check_harness_update() -> Dict[str, Any]:
         "installed_version": __version__,
         "details": f"v{__version__} (cached check)",
     }
+
+
+def check_plugin_validation(workspace_root: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    """Run `agy plugin validate --strict --json` when workspace contains plugin.json."""
+    if not workspace_root:
+        return None
+    target_ws = Path(workspace_root).resolve()
+    if not (target_ws / "plugin.json").is_file():
+        return None
+    from harness.release.plugin_validate import run_agy_plugin_validate
+
+    return run_agy_plugin_validate(target_ws, strict=True)
 
 
 def check_architectural_fitness(workspace_root: Optional[Path] = None) -> Optional[Dict[str, Any]]:
@@ -320,6 +333,9 @@ def _summarize_subsystem_warnings(
     aff = results["architectural_fitness"]
     if aff and aff.get("status") in ("WARNING", "FAIL"):
         summary["warning"] += 1
+    pv = results.get("plugin_validation")
+    if pv and pv.get("status") == "FAIL":
+        summary["warning"] += 1
 
     rea_tooling = results["rea_tooling"]
     if rea_active and rea_tooling.get("status") == "warning":
@@ -421,6 +437,8 @@ def run_doctor(
         )
         fut_ft = pool.submit(audit_forensic_toolchain, workspace_dir=effective_workspace) if re_active else None
         fut_cua = pool.submit(check_cua_tooling, cua=cua, mcp_config_path=mcp_config_path)
+        has_plugin_manifest = effective_workspace is not None and (Path(effective_workspace) / "plugin.json").is_file()
+        fut_pv = pool.submit(check_plugin_validation, effective_workspace) if has_plugin_manifest else None
         tool_futures: Dict[Tuple[str, str], Any] = {}
         for tier_key, tier_data in matrix.get("tiers", {}).items():
             for tool_name, tool_spec in tier_data.get("tools", {}).items():
@@ -434,6 +452,7 @@ def run_doctor(
         cloned_plugins = fut_plugins.result()
         rea_tooling = fut_rea.result()
         cua_tooling = fut_cua.result()
+        plugin_validation = fut_pv.result() if fut_pv else None
         forensic_toolchain = fut_ft.result() if fut_ft else None
         checked_tools = {k: fut.result() for k, fut in tool_futures.items()}
 
@@ -467,6 +486,7 @@ def run_doctor(
         "rea_tooling": rea_tooling,
         "cua_tooling": cua_tooling,
         "architectural_fitness": architectural_fitness,
+        "plugin_validation": plugin_validation,
         "antigravity_surfaces": antigravity_surfaces,
         "rea": rea_active,
         "cua": cua,

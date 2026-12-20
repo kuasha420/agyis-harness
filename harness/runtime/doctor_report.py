@@ -188,6 +188,29 @@ def _render_services_and_toolchains(audit: Dict[str, Any]) -> None:
             label_width=28,
         )
 
+    pv_data = audit.get("plugin_validation")
+    if pv_data and pv_data.get("status") != "SKIPPED":
+        pv_st = pv_data.get("status", "FAIL")
+        pv_findings = pv_data.get("findings") or []
+        pv_blocking = pv_data.get("blocking_findings")
+        pv_blocking_count = len(pv_blocking) if isinstance(pv_blocking, list) else len(pv_findings)
+        pv_kind = "PASS" if pv_st == "PASS" else "FAIL"
+        pv_detail = (
+            f"agy plugin validate --strict passed ({len(pv_findings)} note(s))"
+            if pv_kind == "PASS" and pv_findings
+            else (
+                "agy plugin validate --strict passed (0 findings)"
+                if pv_kind == "PASS"
+                else f"agy plugin validate --strict failed ({pv_blocking_count} blocking finding(s), exit={pv_data.get('exit_code')})"
+            )
+        )
+        _format_status_row(
+            "Plugin Validate:",
+            pv_kind,
+            pv_detail,
+            "Run 'agy plugin validate . --strict' to inspect findings." if pv_kind == "FAIL" else None,
+        )
+
     rea_t = audit.get("rea_tooling")
     if rea_t:
         _render_rea_section(rea_t)

@@ -28,6 +28,7 @@ from harness.release.changelog import (
     parse_changelog_document,
     upsert_changelog_document,
 )
+from harness.release.plugin_validate import run_agy_plugin_validate
 from harness.release.release_notes import (
     DEFAULT_REPO_URL,
     find_previous_tag,
@@ -682,6 +683,13 @@ def check_release_parity(
                     if found != expected_ver:
                         mismatches.append(f"{rel_doc} claims version '{found}' != expected '{expected_ver}'")
 
+    plugin_validation = run_agy_plugin_validate(root, strict=True)
+    if plugin_validation.get("status") == "FAIL":
+        blocking = plugin_validation.get("blocking_findings") or plugin_validation.get("findings") or []
+        mismatches.append(
+            f"agy plugin validate --strict failed ({len(blocking)} blocking finding(s), exit={plugin_validation.get('exit_code')})"
+        )
+
     return {
         "status": "PASS" if not mismatches else "FAIL",
         "version": expected_ver,
@@ -690,6 +698,7 @@ def check_release_parity(
         "manifest": manifest,
         "changelog_has_version": changelog_has_version,
         "sync_check": sync_report,
+        "plugin_validation": plugin_validation,
         "mismatches": mismatches,
     }
 
@@ -727,6 +736,7 @@ def format_release_check_report(report: Dict[str, Any]) -> str:
         f" Manifests:   pyproject={manifest.get('pyproject_version')} init={manifest.get('harness_init_version')} plugin={manifest.get('plugin_version')} pkg={manifest.get('package_json_version')} lock={manifest.get('uv_lock_version')} og={manifest.get('og_overlay_version')}",
         f" Changelog:   section_present={report.get('changelog_has_version')}",
         f" IncludeSite: {report.get('include_site')}",
+        f" PluginValid: {(report.get('plugin_validation') or {}).get('status', 'SKIPPED')}",
         theme.rule(),
     ]
     mismatches = report.get("mismatches") or []

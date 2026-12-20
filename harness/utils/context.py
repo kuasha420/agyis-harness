@@ -219,6 +219,57 @@ def parse_antigravity_source_metadata(
     }
 
 
+def is_child_from_root_conversation_id(
+    payload: Optional[Mapping[str, Any]] = None,
+    conv_id: str = "",
+    *,
+    env: Optional[Mapping[str, str]] = None,
+) -> Optional[bool]:
+    """O(1) child check comparing rootConversationId vs conversationId (Antigravity v2.42+).
+
+    Returns:
+      - True when both IDs are known and differ (definitely a child/subagent).
+      - False when rootConversationId is known and equals conversationId.
+      - None when rootConversationId or conversationId is absent (fall back to SQLite/lineage).
+    """
+    eff_cid = str(conv_id or "").strip()
+    root_cid: Optional[str] = None
+    if isinstance(payload, Mapping):
+        holders = [
+            payload,
+            *(
+                pd
+                for pk in ("agent", "subagent", "metadata", "context")
+                if isinstance((pd := payload.get(pk)), Mapping)
+            ),
+        ]
+        if not eff_cid:
+            for holder in holders:
+                eff_cid = _extract_nonempty_str(holder, "conversationId", "conversation_id") or ""
+                if eff_cid:
+                    break
+        for holder in holders:
+            root_cid = _extract_nonempty_str(
+                holder,
+                "rootConversationId",
+                "root_conversation_id",
+                "antigravity.google/root_conversation_id",
+            )
+            if root_cid:
+                break
+    if not root_cid:
+        meta = parse_antigravity_source_metadata(env=env)
+        meta_root = str(meta.get("root_conversation_id") or "").strip()
+        meta_cid = str(meta.get("conversation_id") or "").strip()
+        if meta_root and (not eff_cid or (meta_cid and meta_cid == eff_cid)):
+            root_cid = meta_root
+            if not eff_cid:
+                eff_cid = meta_cid
+    if not root_cid or not eff_cid:
+        return None
+    return root_cid.lower() != eff_cid.lower()
+
+
 def get_active_conversation_id(
     explicit_id: Optional[str] = None,
     *,
@@ -358,6 +409,7 @@ __all__ = [
     "get_active_brain_dir",
     "get_brain_dir_candidates",
     "get_active_workspace",
+    "is_child_from_root_conversation_id",
     "is_in_temp_dir",
     "is_in_live_home_gemini",
 ]

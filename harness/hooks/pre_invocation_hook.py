@@ -96,6 +96,7 @@ from harness.trajectory import (  # noqa: F401 - re-exported for test contracts
     resolve_checkpoint_invocation_count,
     resolve_checkpoint_step_count,
 )
+from harness.utils.context import is_child_from_root_conversation_id
 from harness.utils.state import sanitize_conv_id
 
 EXECUTIONER_HORIZON_STEPS: int = SOFT_CHECKPOINT_STEP_ADVISORY
@@ -288,7 +289,21 @@ def evaluate_pre_invocation(
 
         is_specialist_stage = bool(stage_role_data and stage_num > 0 and conv_id != "default" and stage_cid == conv_id)
         eff_brain_parent = brain_path.parent if (brain_path is not None and brain_path.name == conv_id) else None
-        is_subagent = bool(parent_cid) or has_parent_conversation(payload, conv_id, brain_dir=eff_brain_parent, db_dir=db_dir) or is_specialist_stage
+        root_child = is_child_from_root_conversation_id(
+            payload,
+            conv_id if conv_id != "default" else "",
+            env={} if conv_id == "default" else None,
+        )
+        has_explicit_root = any(
+            k in payload
+            for k in ("rootConversationId", "root_conversation_id", "antigravity.google/root_conversation_id")
+        )
+        is_subagent = bool(parent_cid) or is_specialist_stage or (
+            True if root_child is True else (
+                False if (root_child is False and has_explicit_root)
+                else has_parent_conversation(payload, conv_id, brain_dir=eff_brain_parent, db_dir=db_dir)
+            )
+        )
         inject_steps.extend(
             evaluate_red_zone_advisory(
                 conv_id=conv_id,

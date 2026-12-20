@@ -83,6 +83,7 @@ from harness.trajectory.sqlite_step_parser import (
 from harness.utils.context import (
     get_active_brain_dir,
     get_active_conversation_id,
+    is_child_from_root_conversation_id,
     is_in_live_home_gemini,
     is_in_temp_dir,
 )
@@ -191,6 +192,19 @@ def has_parent_conversation(
     if _has_child_indicator_in_payload(eff_payload):
         return True
     norm_cid = normalize_cid(eff_conv_id)
+    has_payload_root = any(
+        k in eff_payload
+        for k in ("rootConversationId", "root_conversation_id", "antigravity.google/root_conversation_id")
+    )
+    root_child = is_child_from_root_conversation_id(
+        eff_payload,
+        norm_cid if norm_cid not in _EPHEMERAL_CIDS else "",
+        env={} if norm_cid in _EPHEMERAL_CIDS else None,
+    )
+    if root_child is True:
+        return True
+    if root_child is False and has_payload_root:
+        return False
     if norm_cid in _EPHEMERAL_CIDS:
         return False
 
@@ -702,10 +716,29 @@ def classify_agent_role_details(
         if direct_entry is not None:
             return direct_entry
 
-        parent_cid, native_agent_name, depth = read_conversation_lineage(
-            eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir, timeout=timeout or 0.5,
+        root_keys = ("rootConversationId", "root_conversation_id", "antigravity.google/root_conversation_id")
+        root_child = is_child_from_root_conversation_id(
+            payload,
+            eff_cid if eff_cid not in _EPHEMERAL_CIDS else "",
+            env={} if eff_cid in _EPHEMERAL_CIDS else None,
         )
-        is_child = bool(parent_cid or depth > 0 or has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir))
+        if root_child is True:
+            is_child = True
+            parent_cid = next(
+                (normalize_cid(payload[k]) for k in root_keys if isinstance(payload.get(k), str) and payload[k].strip()),
+                None,
+            )
+            if not parent_cid:
+                parent_cid, native_agent_name, _ = read_conversation_lineage(
+                    eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir, timeout=timeout or 0.5,
+                )
+        elif root_child is False and any(k in payload for k in root_keys):
+            is_child = _has_child_indicator_in_payload(payload)
+        else:
+            parent_cid, native_agent_name, depth = read_conversation_lineage(
+                eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir, timeout=timeout or 0.5,
+            )
+            is_child = bool(parent_cid or depth > 0 or has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir))
         has_delegated = _resolve_delegation_flag(
             payload, eff_cid, db_dir, timeout, db_metrics, is_child, has_delegated,
         )

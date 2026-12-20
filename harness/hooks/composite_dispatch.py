@@ -92,9 +92,11 @@ COMPOSITE_HOOK_MEMBERS: Dict[str, Tuple[str, ...]] = {
 
 _DECISION_RANK: Dict[str, int] = {
     "allow": 0,
-    "ask": 1,
-    "force_ask": 2,
-    "deny": 3,
+    "auto_approve": 1,
+    "ask": 2,
+    "force_ask": 3,
+    "deny_unless_prior_grant": 4,
+    "deny": 5,
 }
 
 
