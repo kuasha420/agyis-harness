@@ -31,11 +31,20 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from harness import __version__
 from harness.gui.trajectory_catalog import build_hud_runtime_payload
 from harness.gui.trajectory_hud import (
     get_recent_conversations,
     load_conversation_trajectory,
 )
+from harness.gui.watchtower_data import (
+    load_fleet_and_dag_snapshot,
+    load_mcp_pruning_telemetry,
+    load_obligation_coverage,
+    load_policy_and_automations,
+    load_re_overlay_snapshot,
+)
+from harness.runtime.feature_flags import is_feature_enabled
 from harness.trajectory.transcript_reader import find_transcript_path
 from harness.utils.context import get_active_brain_dir
 
@@ -64,6 +73,8 @@ _ALLOWED_PLAYBACK_ASSETS = frozenset({
     "hud_stream.js",
     "hud_rpc.js",
     "playback_boot.js",
+    "watchtower_v2.js",
+    "watchtower_v2.css",
 })
 _ASSET_MIME_TYPES = {
     ".css": "text/css; charset=utf-8",
@@ -190,6 +201,8 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
     """HTTP request handler providing restricted-origin trajectory endpoints."""
 
     brain_dir: Optional[Path] = None
+    workspace_root: Optional[Path] = None
+    state_dir: Optional[Path] = None
 
     def log_message(self, format: str, *args: Any) -> None:
         """Suppress standard stderr request noise."""
@@ -211,7 +224,33 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
         if origin and not _is_allowed_origin(origin):
             self._write_json(403, {"error": "Origin not allowed"})
             return True
+        if self.headers:
+            fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            if fetch_site == "cross-site":
+                self._write_json(403, {"error": "Cross-site request blocked"})
+                return True
+            parsed_path = urllib.parse.urlparse(self.path).path
+            if not origin and parsed_path.startswith("/api/"):
+                referer = (self.headers.get("Referer") or "").strip()
+                if referer and not _is_allowed_origin(referer):
+                    self._write_json(403, {"error": "Referer origin not allowed"})
+                    return True
         return False
+
+    def _reject_readonly_method(self) -> None:
+        self._write_json(405, {"error": "Watchtower v2 is read-only"})
+
+    def do_POST(self) -> None:
+        self._reject_readonly_method()
+
+    def do_PUT(self) -> None:
+        self._reject_readonly_method()
+
+    def do_DELETE(self) -> None:
+        self._reject_readonly_method()
+
+    def do_PATCH(self) -> None:
+        self._reject_readonly_method()
 
     def do_OPTIONS(self) -> None:
         origin = self._request_origin()
@@ -220,9 +259,91 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
             self.end_headers()
             return
+        if self.headers and (self.headers.get("Sec-Fetch-Site") or "").strip().lower() == "cross-site":
+            self.send_response(403)
+            self.send_header("Vary", "Origin")
+            self.end_headers()
+            return
         self.send_response(204)
         self._send_cors_headers()
         self.end_headers()
+
+    def _handle_watchtower_route(self, path: str, query: Dict[str, list[str]]) -> bool:
+        """Handles /watchtower and /api/watchtower/* read-only routes (gated by watchtower_v2 flag)."""
+        if path not in ("/watchtower", "/watchtower/") and not path.startswith("/api/watchtower/"):
+            return False
+        ws_root = self.workspace_root
+        try:
+            wt_on = is_feature_enabled("watchtower_v2", workspace_root=ws_root)
+        except ValueError as exc:
+            self._write_json(500, {"error": f"Feature flag configuration error: {exc}"})
+            return True
+        if not wt_on:
+            self._write_json(503, {"error": "Feature flag 'watchtower_v2' is disabled"})
+            return True
+
+        if path in ("/watchtower", "/watchtower/"):
+            try:
+                body = _load_playback_asset_bytes("watchtower_shell.html")
+                self._write_bytes(200, _ASSET_MIME_TYPES[".html"], body)
+            except (FileNotFoundError, OSError) as exc:
+                self._write_json(404, {"error": str(exc), "path": path})
+            return True
+
+        cid = (query.get("cid") or [""])[0].strip() or None
+        if path == "/api/watchtower/summary":
+            base_brain = _resolve_brain_dir(self.brain_dir)
+            convos = get_recent_conversations(brain_dir=base_brain, limit=50)
+            re_snap = load_re_overlay_snapshot(ws_root, limit=1)
+            mcp_snap = load_mcp_pruning_telemetry(self.state_dir, cid=cid)
+            ob_snap = load_obligation_coverage(ws_root)
+            fleet_snap = load_fleet_and_dag_snapshot(ws_root, brain_dir=base_brain, cid=cid)
+            self._write_json(200, {
+                "status": "ok",
+                "version": __version__,
+                "feature_flags": {
+                    "watchtower_v2": True,
+                    "interactive_cockpit_mcp": is_feature_enabled("interactive_cockpit_mcp", workspace_root=ws_root),
+                },
+                "conversations_count": len(convos),
+                "re_counts": re_snap["counts"],
+                "mcp_savings": {
+                    "saved_bytes": mcp_snap["saved_bytes"],
+                    "saved_pct": mcp_snap["saved_pct"],
+                    "est_tokens_saved": mcp_snap["est_tokens_saved"],
+                    "spills_prevented": mcp_snap["spills_prevented"],
+                },
+                "obligation_coverage": {
+                    "total": ob_snap["total_obligations"],
+                    "verified": ob_snap["verified"],
+                    "coverage_pct": ob_snap["coverage_pct"],
+                },
+                "fleet_active_count": fleet_snap["active_count"],
+            })
+            return True
+        if path == "/api/watchtower/re-overlay":
+            try:
+                limit_val = max(1, min(200, int((query.get("limit") or ["100"])[0])))
+            except ValueError:
+                limit_val = 100
+            q_val = (query.get("q") or [""])[0].strip() or None
+            self._write_json(200, load_re_overlay_snapshot(ws_root, limit=limit_val, query=q_val))
+            return True
+        if path == "/api/watchtower/mcp-telemetry":
+            self._write_json(200, load_mcp_pruning_telemetry(self.state_dir, cid=cid))
+            return True
+        if path == "/api/watchtower/fleet":
+            base_brain = _resolve_brain_dir(self.brain_dir)
+            self._write_json(200, load_fleet_and_dag_snapshot(ws_root, brain_dir=base_brain, cid=cid))
+            return True
+        if path == "/api/watchtower/obligations":
+            self._write_json(200, load_obligation_coverage(ws_root))
+            return True
+        if path == "/api/watchtower/policy":
+            self._write_json(200, load_policy_and_automations(ws_root))
+            return True
+        self._write_json(404, {"error": "Not Found", "path": path})
+        return True
 
     def do_GET(self) -> None:
         if self._reject_disallowed_origin():
@@ -244,6 +365,9 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._write_bytes(200, _ASSET_MIME_TYPES[".html"], rendered.encode("utf-8"))
             except (FileNotFoundError, OSError) as exc:
                 self._write_json(500, {"error": str(exc)})
+            return
+
+        if self._handle_watchtower_route(path, query):
             return
 
         if path.startswith("/assets/"):
@@ -328,6 +452,16 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "no-referrer")
+        if content_type.startswith("text/html"):
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                "connect-src 'self'; frame-ancestors 'self'",
+            )
         self._send_cors_headers()
         self.end_headers()
         self.wfile.write(body)
@@ -346,6 +480,8 @@ class TrajectoryServer(http.server.ThreadingHTTPServer):
         server_address: tuple[str, int],
         RequestHandlerClass: type[TrajectoryRequestHandler] = TrajectoryRequestHandler,
         brain_dir: Optional[Path] = None,
+        workspace_root: Optional[Path] = None,
+        state_dir: Optional[Path] = None,
     ):
         self.brain_dir = _resolve_brain_dir(brain_dir) if (
             brain_dir is not None
@@ -354,9 +490,13 @@ class TrajectoryServer(http.server.ThreadingHTTPServer):
                 for k in ("ANTIGRAVITY_BRAIN_DIR", "ANTIGRAVITY_APP_DATA_DIR", "GEMINI_BRAIN_DIR", "AGYIS_BRAIN_DIR")
             )
         ) else None
+        self.workspace_root = Path(workspace_root) if workspace_root is not None else None
+        self.state_dir = Path(state_dir) if state_dir is not None else None
 
         class ConfiguredHandler(RequestHandlerClass):
             brain_dir = self.brain_dir
+            workspace_root = self.workspace_root
+            state_dir = self.state_dir
 
         super().__init__(server_address, ConfiguredHandler)
 

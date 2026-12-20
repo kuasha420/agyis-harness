@@ -87,7 +87,7 @@ class TestFlagsCli(unittest.TestCase):
 
     def test_list_and_status_text_and_json_modes(self) -> None:
         with _IsolatedCliEnv(self.cfg_dir):
-            # Default action (no subcommand) lists all 4 flags; stable channel shows both [ON] (GA) and [OFF] (RC)
+            # Default action (no subcommand) lists all 4 GA flags enabled by default on stable
             rc, out, err = self._run_cli(["flags", "--channel", "stable", "-w", str(self.ws_dir)])
             self.assertEqual(rc, 0)
             self.assertEqual(err, "")
@@ -95,7 +95,7 @@ class TestFlagsCli(unittest.TestCase):
             self.assertIn("watchtower_v2", out)
             self.assertIn("cron_policy_automation", out)
             self.assertIn("[ON]", out)
-            self.assertIn("[OFF]", out)
+            self.assertNotIn("[OFF]", out)
 
             # JSON list on rc channel (all 4 enabled: 2 GA + 2 RC)
             rc_j, out_j, err_j = self._run_cli(["flags", "--json", "--channel", "rc", "list", "-w", str(self.ws_dir)])
@@ -182,14 +182,14 @@ class TestFlagsCli(unittest.TestCase):
             self.assertIn("Disabled feature flag 'interactive_cockpit_mcp' (scope=global)", out_dis)
             self.assertIn("OFF (source=global", out_dis)
 
-            # Reset in workspace scope (text)
+            # Reset in workspace scope (text) returns GA flag to default:stable ON
             rc_rst, out_rst, err_rst = self._run_cli(
                 ["flags", "reset", "watchtower_v2", "--scope", "workspace", "-w", str(self.ws_dir), "--channel", "stable"]
             )
             self.assertEqual(rc_rst, 0)
             self.assertEqual(err_rst, "")
             self.assertIn("Reset feature flag 'watchtower_v2' (scope=workspace)", out_rst)
-            self.assertIn("OFF (source=default:stable", out_rst)
+            self.assertIn("ON (source=default:stable", out_rst)
             self.assertEqual(json.loads(ws_cfg.read_text(encoding="utf-8")), {"stack": "python", "rea": False})
 
             # Unknown flag exits 1 cleanly (both text and JSON, zero raw traceback)
