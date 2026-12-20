@@ -420,8 +420,8 @@ class TestReleaseBump(unittest.TestCase):
 
     def test_cli_wiring_subparser_count_and_release_check_failure_detection(self) -> None:
         surface = count_surface_inventory(Path(__file__).resolve().parents[2])
-        self.assertEqual(surface["cli_subparsers"], 30)
-        self.assertEqual(surface["cli_logical_subcommands"], 30)
+        self.assertEqual(surface["cli_subparsers"], 32)
+        self.assertEqual(surface["cli_logical_subcommands"], 32)
 
         parser = build_parser()
         parsed_bump = parser.parse_args(["release", "bump", "1.1.1", "--skip-og", "--json"])

@@ -82,7 +82,7 @@ class TestSessionStartAndUserMarkdown(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[2]
         hooks_path = repo_root / "harness" / "hooks" / "hooks.json"
         hooks_map = json.loads(hooks_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(hooks_map), 4)
+        self.assertEqual(len(hooks_map), 5)
         self.assertIn("SessionStart", hooks_map["agyis-compaction-advisory"])
         self.assertEqual(
             hooks_map["agyis-compaction-advisory"]["SessionStart"][0]["command"],

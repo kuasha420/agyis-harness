@@ -32,12 +32,13 @@ def _fake_mod(fn) -> types.SimpleNamespace:
 class TestCompositeHookDispatch(unittest.TestCase):
     def test_hooks_json_consolidates_pre_and_post_tool_use(self) -> None:
         cfg = json.loads((REPO_ROOT / "harness" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(cfg), 4)
+        self.assertEqual(len(cfg), 5)
         self.assertEqual(set(cfg.keys()), {
             "agyis-pre-tool-use",
             "agyis-post-tool-use",
             "agyis-stop-verification-fence",
             "agyis-compaction-advisory",
+            "agyis-post-invocation",
         })
         pre_entries = [name for name, spec in cfg.items() if "PreToolUse" in spec]
         post_entries = [name for name, spec in cfg.items() if "PostToolUse" in spec]
