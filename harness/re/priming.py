@@ -22,10 +22,12 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from harness.re.cache import compute_cache_key, enforce_cache_limits, get_cache_dir
+from harness.re.env import build_rea_subprocess_env
+from harness.re.guards import LARGE_BINARY_THRESHOLD_BYTES, check_large_binary_preanalysis, dir_has_gpr
 from harness.re.registry import resolve_nondot_ghidra_dir
 from harness.re.scaffold import get_dirtyroom_db, get_dirtyroom_root, resolve_binary_path
 
-_LARGE_BINARY_THRESHOLD_BYTES = 10 * 1024 * 1024
+_LARGE_BINARY_THRESHOLD_BYTES = LARGE_BINARY_THRESHOLD_BYTES
 _DEFAULT_FAILFAST_TIMEOUT_S = 10.0
 
 
@@ -149,26 +151,15 @@ def _check_large_binary_guard(
     nondot_ghidra: Optional[Path],
 ) -> Optional[Dict[str, Any]]:
     """Enforces PSL-RE-001 §1 guard against priming >10MB binaries without a .gpr cache."""
-    raw_ghidra = root / "ghidra"
-    gprs = (
-        sorted(nondot_ghidra.glob("*.gpr"))
-        if (nondot_ghidra and nondot_ghidra.is_dir())
-        else (sorted(raw_ghidra.glob("*.gpr")) if raw_ghidra.is_dir() else [])
-    )
     if dry_run or not bin_path or not bin_path.is_file():
         return None
-    try:
-        bin_size = bin_path.stat().st_size
-    except OSError:
-        bin_size = 0
-    if bin_size > _LARGE_BINARY_THRESHOLD_BYTES and not gprs:
-        size_mb = bin_size / (1024 * 1024)
+    if dir_has_gpr(nondot_ghidra) or dir_has_gpr(root / "ghidra"):
+        return None
+    msg = check_large_binary_preanalysis(bin_path, dirtyroom_root=root, check_db=False)
+    if msg:
         return {
             "success": False,
-            "error": (
-                f"PSL-RE-001 §1 Violation: Binary '{resolved_bin_name}' ({size_mb:.1f} MB) exceeds 10MB "
-                "and has no pre-analyzed Ghidra project (.gpr). Run 'agyis re pre-analyze' before priming."
-            ),
+            "error": msg,
             "binary": resolved_bin_name,
             "candidates": candidate_count,
         }
@@ -181,16 +172,11 @@ def _build_rea_env(
     resolved_bin_name: str,
 ) -> Dict[str, str]:
     """Builds subprocess environment configured for direct-mount Ghidra cache."""
-    env = os.environ.copy()
-    if nondot_ghidra and nondot_ghidra.is_dir():
-        env["REA_GHIDRA_PROJECT_DIR"] = str(nondot_ghidra)
-        nondot_gprs = sorted(nondot_ghidra.glob("*.gpr"))
-        if nondot_gprs:
-            env["REA_GHIDRA_PROJECT_NAME"] = nondot_gprs[0].stem
-            env["REA_GHIDRA_PROJECT_PATH"] = str(nondot_gprs[0])
-    env["AGYIS_DIRTYROOM"] = str(root)
+    env = build_rea_subprocess_env(dirtyroom_root=root, program_name=resolved_bin_name)
     env["REA_GHIDRA_DIRECT_MOUNT"] = "1"
     env["REA_GHIDRA_PROGRAM_NAME"] = resolved_bin_name
+    if nondot_ghidra and nondot_ghidra.is_dir():
+        env["REA_GHIDRA_PROJECT_DIR"] = str(nondot_ghidra)
     return env
 
 

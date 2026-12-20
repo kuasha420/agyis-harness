@@ -19,15 +19,20 @@ import sys
 from typing import Any, Dict, Optional, Union
 
 from harness.utils import theme
+from harness.utils.systemd import (
+    format_systemd_env,
+    get_user_systemd_dir,
+    is_transient_working_dir,
+    quote_systemd_token,
+    run_user_systemctl,
+)
 
 SERVICE_NAME = "agyis-sync.service"
 
 
 def get_default_service_path() -> Path:
     """Returns the default destination path for the user systemd unit."""
-    xdg_config = os.environ.get("XDG_CONFIG_HOME")
-    base_dir = Path(xdg_config) if xdg_config else Path.home() / ".config"
-    return base_dir / "systemd" / "user" / SERVICE_NAME
+    return get_user_systemd_dir() / SERVICE_NAME
 
 
 def get_service_unit_path(custom_path: Optional[Union[str, Path]] = None) -> Path:
@@ -37,20 +42,8 @@ def get_service_unit_path(custom_path: Optional[Union[str, Path]] = None) -> Pat
     return get_default_service_path()
 
 
-def _quote_systemd_token(value: str) -> str:
-    """Quotes a systemd path/argument if it contains whitespace or metacharacters."""
-    if not value:
-        return '""'
-    if any(ch.isspace() or ch in ('"', "'", "\\", ";") for ch in value):
-        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-        return f'"{escaped}"'
-    return value
-
-
-def _format_systemd_env(key: str, value: str) -> str:
-    """Formats a systemd Environment= directive with specifier escaping and full quoting."""
-    escaped_val = value.replace("%", "%%")
-    return f"Environment={_quote_systemd_token(f'{key}={escaped_val}')}"
+_quote_systemd_token = quote_systemd_token
+_format_systemd_env = format_systemd_env
 
 
 def _resolve_daemon_telemetry_db_path() -> Path:
@@ -64,14 +57,7 @@ def _resolve_daemon_telemetry_db_path() -> Path:
     return (Path.home() / ".local" / "share" / "agyis" / "telemetry.db").resolve()
 
 
-def _is_transient_dir(path: Path) -> bool:
-    parts = {p.lower() for p in path.parts}
-    norm = path.as_posix().lower()
-    return (
-        bool(parts.intersection({"worktrees", "site-packages", "dist-packages", "plugins"}))
-        or "/.gemini/config/plugins" in norm
-        or norm.startswith("/tmp/")
-    )
+_is_transient_dir = is_transient_working_dir
 
 
 def generate_systemd_service(
@@ -195,11 +181,7 @@ def ensure_unit_pins_telemetry_db(
 
 def _run_systemctl(args: list[str], timeout: float = 15.0) -> subprocess.CompletedProcess:
     """Invokes systemctl with standard arguments and error trapping."""
-    systemctl_bin = shutil.which("systemctl")
-    if not systemctl_bin:
-        raise FileNotFoundError("systemctl executable not found in PATH")
-    cmd = ["systemctl", "--user"] + args
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    return run_user_systemctl(args, timeout=timeout)
 
 
 def _handle_systemctl_error(err_str: str) -> None:

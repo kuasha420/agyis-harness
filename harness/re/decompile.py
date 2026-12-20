@@ -21,9 +21,12 @@ from typing import Any, Callable, Dict, Optional
 
 from harness.re.cache import compute_cache_key, record_cache_hit, record_cache_miss
 from harness.re.daemon import get_socket_file, query_daemon_tool
+from harness.re.env import build_rea_subprocess_env
+from harness.re.guards import check_large_binary_preanalysis, has_preanalyzed_gpr
 from harness.re.registry import resolve_nondot_ghidra_dir, try_register_dirtyroom
 from harness.re.scaffold import get_dirtyroom_root, resolve_binary_path
 from harness.utils import theme
+from harness.utils.state import atomic_write_text
 
 
 def _extract_mcp_text(result: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -152,35 +155,14 @@ def _has_preanalyzed_gpr(
     get_root_fn: Callable[..., Optional[Path]],
 ) -> bool:
     """Return True if a Ghidra .gpr project exists covering bin_path (PSL-INV-009 §1)."""
-    cand_dirs = []
-    env_dir = os.environ.get("REA_GHIDRA_PROJECT_DIR")
-    if env_dir:
-        cand_dirs.append(Path(env_dir))
     root = get_root_fn(bin_path.parent) or get_root_fn(Path(os.getcwd()))
-    if root:
-        cand_dirs.append(root / "ghidra")
-        if root.parent:
-            cand_dirs.append(root.parent / "dirtyroom" / "ghidra")
-    cwd_p = Path(os.getcwd())
-    cand_dirs.extend([cwd_p / ".dirtyroom" / "ghidra", cwd_p / "dirtyroom" / "ghidra"])
-    for cd in cand_dirs:
-        if not cd.is_dir():
-            continue
-        gprs = list(cd.glob("*.gpr"))
-        if not gprs:
-            continue
-        try:
-            if bin_path.resolve().is_relative_to(cd.parent.resolve()) or (
-                root and bin_path.resolve().is_relative_to(root.parent.resolve())
-            ):
-                return True
-        except (ValueError, OSError):
-            pass
-        if any(g.stem.lower() == bin_path.stem.lower() for g in gprs) or binary_in_db:
-            return True
-        if env_dir and cd == Path(env_dir):
-            return True
-    return False
+    return has_preanalyzed_gpr(
+        bin_path,
+        dirtyroom_root=root,
+        workspace_dir=Path(os.getcwd()),
+        check_db=False,
+        binary_in_db=binary_in_db,
+    )
 
 
 def execute_cmd_decompile(
@@ -208,37 +190,33 @@ def execute_cmd_decompile(
         root = get_root_fn(bin_path.parent)
 
     if bin_path and bin_path.is_file():
-        file_size = bin_path.stat().st_size
-        if file_size > 10 * 1024 * 1024 and not _has_preanalyzed_gpr(bin_path, binary_in_db, get_root_fn):
-            size_mb = file_size / (1024 * 1024)
-            print(
-                theme.badge(
-                    "FAIL",
-                    f"PSL-INV-009 §1 Violation: Target binary '{binary}' exceeds 10MB ({size_mb:.1f}MB) and is not pre-analyzed. Run 'agyis re preanalyze {binary}' first to prevent decompiler timeout.",
-                    stream=sys.stderr,
-                ),
-                file=sys.stderr,
-            )
+        guard_msg = check_large_binary_preanalysis(
+            bin_path,
+            dirtyroom_root=root or get_root_fn(Path(os.getcwd())),
+            workspace_dir=Path(os.getcwd()),
+            check_db=False,
+            binary_in_db=binary_in_db,
+        )
+        if guard_msg:
+            print(theme.badge("FAIL", guard_msg.replace(bin_path.name, str(binary)), stream=sys.stderr), file=sys.stderr)
             return 1
 
-    env = os.environ.copy()
+    if root and root.is_dir():
+        register_fn(root)
+
+    target_target = str(bin_path) if bin_path else str(binary)
+    env = build_rea_subprocess_env(
+        dirtyroom_root=root,
+        program_name=Path(target_target).name,
+    )
     if root:
-        if root.is_dir():
-            register_fn(root)
-        ghidra_dir = resolve_nondot_ghidra_dir(root) or (root / "ghidra")
-        if ghidra_dir.is_dir():
-            env["REA_GHIDRA_PROJECT_DIR"] = str(ghidra_dir)
-            gprs = list(ghidra_dir.glob("*.gpr"))
+        nondot_dir = resolve_nondot_ghidra_dir(root)
+        if nondot_dir and nondot_dir.is_dir():
+            env["REA_GHIDRA_PROJECT_DIR"] = str(nondot_dir)
+            gprs = sorted(nondot_dir.glob("*.gpr"))
             if gprs:
                 env["REA_GHIDRA_PROJECT_NAME"] = gprs[0].stem
                 env["REA_GHIDRA_PROJECT_PATH"] = str(gprs[0])
-        env["AGYIS_DIRTYROOM"] = str(root)
-
-    target_target = str(bin_path) if bin_path else str(binary)
-    if "REA_GHIDRA_DIRECT_MOUNT" not in env:
-        env["REA_GHIDRA_DIRECT_MOUNT"] = "1"
-    if "REA_GHIDRA_PROGRAM_NAME" not in env:
-        env["REA_GHIDRA_PROGRAM_NAME"] = Path(target_target).name
 
     no_cache = getattr(args, "no_cache", False)
     cache_file = None
@@ -271,7 +249,7 @@ def execute_cmd_decompile(
         sys.stdout.flush()
         if cache_file:
             try:
-                cache_file.write_text(text_out, encoding="utf-8")
+                atomic_write_text(cache_file, text_out)
             except OSError:
                 pass
         return 0
@@ -292,7 +270,7 @@ def execute_cmd_decompile(
             sys.stdout.flush()
             if res.returncode == 0 and cache_file:
                 try:
-                    cache_file.write_text(res.stdout, encoding="utf-8")
+                    atomic_write_text(cache_file, res.stdout)
                 except OSError:
                     pass
         if isinstance(res.stderr, str):

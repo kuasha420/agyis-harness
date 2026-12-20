@@ -31,7 +31,7 @@ try:
 except ImportError:  # pragma: no cover - Windows fallback
     fcntl = None  # type: ignore[assignment]
 
-from harness.re.registry import resolve_nondot_ghidra_dir
+from harness.re.env import build_rea_subprocess_env
 from harness.re.scaffold import get_dirtyroom_root
 from harness.runtime.tool_checks_rea import find_jdk21_path, find_rea_binary
 
@@ -94,37 +94,17 @@ def prepare_daemon_env(
     dirtyroom_root_fn: Any = None,
 ) -> Dict[str, str]:
     """Prepares the environment dictionary for REA daemon execution (PSL-RE-001)."""
-    env = os.environ.copy()
     dr_fn = dirtyroom_root_fn or get_dirtyroom_root
     dr = root or dr_fn()
-
+    env = build_rea_subprocess_env(
+        dirtyroom_root=dr,
+        clear_program_name=True,
+        include_mcp_schema_profiles=True,
+        detect_ghidra_install=True,
+    )
     jdk_path = find_jdk21_path()
     if jdk_path:
         env["JAVA_HOME"] = str(jdk_path)
-
-    ghidra_dir = env.get("GHIDRA_INSTALL_DIR")
-    if not ghidra_dir:
-        for cand in [Path("/opt/ghidra"), Path("/usr/local/opt/ghidra"), Path.home() / "ghidra"]:
-            if cand.is_dir():
-                env["GHIDRA_INSTALL_DIR"] = str(cand)
-                break
-
-    # Remove stale program override so direct-mount resolves the actual target binary per request
-    env.pop("REA_GHIDRA_PROGRAM_NAME", None)
-
-    if dr:
-        env["AGYIS_DIRTYROOM"] = str(dr)
-        ghidra_proj_dir = resolve_nondot_ghidra_dir(dr)
-        if ghidra_proj_dir and ghidra_proj_dir.is_dir():
-            env["REA_GHIDRA_PROJECT_DIR"] = str(ghidra_proj_dir)
-            gprs = sorted(ghidra_proj_dir.glob("*.gpr"))
-            if gprs:
-                env["REA_GHIDRA_PROJECT_NAME"] = gprs[0].stem
-                env["REA_GHIDRA_PROJECT_PATH"] = str(gprs[0])
-
-    env["REA_GHIDRA_DIRECT_MOUNT"] = "1"
-    env["REA_MCP_INPUT_SCHEMA_PROFILE"] = "full"
-    env["REA_MCP_OUTPUT_SCHEMA_PROFILE"] = "off"
     return env
 
 

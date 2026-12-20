@@ -18,6 +18,12 @@ import sys
 from typing import Any, Dict, Optional, Union
 
 from harness.utils import theme
+from harness.utils.systemd import (
+    get_user_systemd_dir,
+    is_transient_working_dir,
+    quote_systemd_token,
+    run_user_systemctl,
+)
 
 SERVICE_NAME = "agyis-upgrade.service"
 TIMER_NAME = "agyis-upgrade.timer"
@@ -25,32 +31,11 @@ TIMER_NAME = "agyis-upgrade.timer"
 
 def get_upgrade_systemd_dir(systemd_dir: Optional[Union[str, Path]] = None) -> Path:
     """Return the destination directory for user systemd unit and timer files."""
-    if systemd_dir is not None:
-        return Path(systemd_dir)
-    xdg_config = os.environ.get("XDG_CONFIG_HOME")
-    base_dir = Path(xdg_config) if xdg_config else Path.home() / ".config"
-    return base_dir / "systemd" / "user"
+    return get_user_systemd_dir(systemd_dir)
 
 
-def _quote_systemd_token(value: str) -> str:
-    """Quote a systemd path/argument if it contains whitespace or metacharacters."""
-    if not value:
-        return '""'
-    if any(ch.isspace() or ch in ('"', "'", "\\", ";") for ch in value):
-        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-        return f'"{escaped}"'
-    return value
-
-
-def _is_transient_dir(path: Path) -> bool:
-    """Return True if path resides inside a transient worktree, site-packages, plugin, or /tmp dir."""
-    parts = {p.lower() for p in path.parts}
-    norm = path.as_posix().lower()
-    return (
-        bool(parts.intersection({"worktrees", "site-packages", "dist-packages", "plugins"}))
-        or "/.gemini/config/plugins" in norm
-        or norm.startswith("/tmp/")
-    )
+_quote_systemd_token = quote_systemd_token
+_is_transient_dir = is_transient_working_dir
 
 
 def _resolve_working_dir(working_dir: Optional[Union[str, Path]] = None) -> Path:
@@ -135,9 +120,7 @@ WantedBy=timers.target
 
 def _run_systemctl(args: list[str], timeout: float = 15.0) -> subprocess.CompletedProcess:
     """Invoke systemctl --user with standard timeout and output capture."""
-    if not shutil.which("systemctl"):
-        raise FileNotFoundError("systemctl executable not found in PATH")
-    return subprocess.run(["systemctl", "--user"] + args, capture_output=True, text=True, timeout=timeout)
+    return run_user_systemctl(args, timeout=timeout)
 
 
 def _handle_systemctl_error(err_str: str) -> None:
