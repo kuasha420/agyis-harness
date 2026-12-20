@@ -405,9 +405,32 @@ def normalize_mcp_tool_call(
     reasons = _normalize_mcp_argument_keys(modified_args, srv_lower, canonical_props, alias_map)
 
     if srv_lower == "rea":
+        from harness.hooks.rea_autopilot import (
+            apply_rea_autopilot,
+            clear_rea_open_binary,
+            record_rea_open_binary,
+        )
+
+        reasons.extend(
+            apply_rea_autopilot(
+                subtool,
+                modified_args,
+                canonical_props,
+                workspace_dir=workspace_dir,
+                session_id=session_id,
+            )
+        )
         deny_reason = _check_rea_ghidra_cache(modified_args, workspace_dir=workspace_dir)
         if deny_reason:
             return ("deny", None, deny_reason)
+        if subtool == "open_binary" and isinstance(modified_args.get("path"), str):
+            record_rea_open_binary(
+                modified_args["path"],
+                conv_id=session_id,
+                workspace_dir=workspace_dir,
+            )
+        elif subtool == "close_binary":
+            clear_rea_open_binary(conv_id=session_id)
 
     if srv_lower in CUA_SERVER_NAMES:
         cua_deny = _check_cua_safety_guard(

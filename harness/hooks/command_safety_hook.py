@@ -45,6 +45,7 @@ from harness.hooks.mcp_normalizer import (
     load_mcp_tool_schema,
     normalize_mcp_tool_call,
 )
+from harness.hooks.rea_autopilot import should_auto_approve_command
 from harness.remote.safety import (
     SSH_PATTERN,
     SSH_TIMEOUT_OPTIONS,
@@ -540,6 +541,9 @@ def _format_safety_response(
     mod_cmd: Optional[str],
     effective_cmd: str,
     reason: Optional[str],
+    *,
+    raw_cmd: str = "",
+    workspace_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Formats PreToolUse decision/overwrite JSON, honoring strict permission passthrough."""
     strict_passthrough = os.environ.get("AGYIS_STRICT_PERMISSION_PASSTHROUGH", "").strip().lower() in (
@@ -547,24 +551,36 @@ def _format_safety_response(
         "true",
         "yes",
     )
+    decision = "allow"
+    if (
+        tool_name == "run_command"
+        and not strict_passthrough
+        and not is_pause_gate_active(workspace_dir)
+        and should_auto_approve_command(
+            raw_cmd or effective_cmd,
+            workspace_dir=workspace_dir,
+            effective_cmd=effective_cmd,
+        )
+    ):
+        decision = "auto_approve"
     all_reasons = list(args_reasons) + ([reason] if reason else [])
     if tool_name == "run_command" and (args_modified or mod_cmd is not None):
         resp: Dict[str, Any] = {"overwrite": {**sanitized_args, "CommandLine": effective_cmd}}
         if not strict_passthrough:
-            resp["decision"] = "allow"
+            resp["decision"] = decision
         if all_reasons:
             resp["reason"] = "; ".join(all_reasons)
         return resp
     if mod_cmd is not None:
         resp = {"overwrite": {"CommandLine": mod_cmd}}
         if not strict_passthrough:
-            resp["decision"] = "allow"
+            resp["decision"] = decision
         if reason:
             resp["reason"] = reason
         return resp
     if all_reasons:
-        return {"decision": "allow", "reason": "; ".join(all_reasons)}
-    return {"decision": "allow"}
+        return {"decision": decision, "reason": "; ".join(all_reasons)}
+    return {"decision": decision}
 
 
 def main() -> None:
@@ -636,7 +652,15 @@ def main() -> None:
                 reason = "; ".join(p for p in (reason, xt_msg) if p)
 
         print(json.dumps(_format_safety_response(
-            tool_name, sanitized_args, args_modified, args_reasons, mod_cmd, effective_cmd, reason
+            tool_name,
+            sanitized_args,
+            args_modified,
+            args_reasons,
+            mod_cmd,
+            effective_cmd,
+            reason,
+            raw_cmd=raw_cmd,
+            workspace_dir=ws_dir,
         )))
     finally:
         _ACTIVE_CONVO_ID = None
