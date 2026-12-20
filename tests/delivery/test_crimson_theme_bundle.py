@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -15,10 +16,12 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from harness.delivery.constants import DISTRIBUTABLE_ITEMS
+from harness.delivery.constants import DISTRIBUTABLE_ITEMS, DeliveryMode
 from harness.delivery.copy_install import copy_distributable_tree
+from harness.delivery.installer import PluginInstaller
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 THEMES_DIR = REPO_ROOT / "themes"
@@ -193,6 +196,43 @@ class TestCrimsonThemeBundle(unittest.TestCase):
             self.assertTrue((target / "themes" / "crimson-regent-light.json").is_file())
             self.assertTrue((target / "assets" / "crimson-regent-home-dark.svg").is_file())
             self.assertTrue((target / "assets" / "crimson-regent-home-light.svg").is_file())
+
+            # Verify packaged-wheel COPY install (harness/themes only) & aux_bin_dirs isolation
+            wheel_src = Path(tmp) / "wheel_src"
+            (wheel_src / "harness" / "themes").mkdir(parents=True)
+            (wheel_src / "harness" / "__init__.py").write_text("", encoding="utf-8")
+            shutil.copy2(THEMES_DIR / "crimson-regent-dark.json", wheel_src / "harness" / "themes" / "crimson-regent-dark.json")
+            (wheel_src / "plugin.json").write_text('{"name": "agyis-harness", "version": "2.1.0"}\n', encoding="utf-8")
+            self.assertFalse((wheel_src / "themes").exists())
+
+            fake_home = Path(tmp) / "fake_home"
+            live_aux_bin = fake_home / ".gemini" / "antigravity" / "bin" / "agyis"
+            live_aux_bin.parent.mkdir(parents=True)
+            live_aux_bin.write_text("#!/bin/sh\necho LIVE_AGYIS\n", encoding="utf-8")
+            isolated_target = Path(tmp) / "isolated_plugin"
+            isolated_bin = Path(tmp) / "isolated_bin"
+
+            env_override = {
+                "AGYIS_BIN_DIR": "",
+                "AGYIS_AUX_BIN_DIRS": "",
+                "AGYIS_CONFIG_DIR": str(Path(tmp) / "isolated_cfg"),
+            }
+            with patch.dict(os.environ, env_override, clear=False), patch("pathlib.Path.home", return_value=fake_home):
+                inst = PluginInstaller(
+                    source_dir=wheel_src,
+                    default_target_dir=isolated_target,
+                    bin_dir=isolated_bin,
+                )
+                self.assertEqual(inst._effective_aux_bin_dirs(isolated_target), [])
+                dry = inst.install(mode=DeliveryMode.COPY, dry_run=True, target_dir=isolated_target)
+                self.assertIn("themes", dry.items_installed)
+                res = inst.install(mode=DeliveryMode.COPY, target_dir=isolated_target)
+                self.assertTrue(res.success)
+                self.assertIn("themes", res.items_installed)
+                self.assertTrue((isolated_target / "themes" / "crimson-regent-dark.json").is_file())
+                self.assertIn("LIVE_AGYIS", live_aux_bin.read_text(encoding="utf-8"))
+                inst.uninstall(target_dir=isolated_target)
+                self.assertIn("LIVE_AGYIS", live_aux_bin.read_text(encoding="utf-8"))
 
     def test_plugin_json_strict_agy_validate(self) -> None:
         agy_bin = shutil.which("agy")

@@ -19,7 +19,11 @@ import tempfile
 from typing import Any, Dict, List, Optional
 import zipfile
 
-from harness.delivery.bin_launcher import install_launchers
+from harness.delivery.bin_launcher import (
+    install_launchers,
+    resolve_bin_config,
+    resolve_effective_aux_bin_dirs,
+)
 from harness.delivery.constants import (
     DEFAULT_PLUGIN_DIR,
     DEFAULT_SURFACE_NAMES,
@@ -100,37 +104,28 @@ class PluginInstaller:
             ]
             self._surfaces_explicit = False
 
-        if bin_dir is not None:
-            self.bin_dir = Path(bin_dir).resolve()
-        elif "AGYIS_BIN_DIR" in os.environ:
-            val = os.environ["AGYIS_BIN_DIR"]
-            self.bin_dir = Path(val).expanduser().resolve()
-        else:
-            self.bin_dir = (Path.home() / ".local" / "bin").resolve()
-
-        if aux_bin_dirs is not None:
-            self.aux_bin_dirs = [Path(d).resolve() for d in aux_bin_dirs]
-        elif "AGYIS_AUX_BIN_DIRS" in os.environ:
-            val = os.environ["AGYIS_AUX_BIN_DIRS"]
-            self.aux_bin_dirs = [
-                Path(p).expanduser().resolve()
-                for p in val.split(":")
-                if p.strip()
-            ]
-        else:
-            self.aux_bin_dirs = [
-                (Path.home() / ".gemini" / "antigravity" / "bin").resolve(),
-                (Path.home() / ".gemini" / "antigravity-cli" / "bin").resolve(),
-                (Path.home() / ".gemini" / "antigravity-ide" / "bin").resolve(),
-                Path("/usr/local/bin").resolve(),
-            ]
+        (
+            self.bin_dir,
+            self._bin_dir_explicit,
+            self.aux_bin_dirs,
+            self._aux_bin_dirs_explicit,
+        ) = resolve_bin_config(bin_dir, aux_bin_dirs)
 
         # Verify safety guard on default target directory
         self._verify_path_safety(self.default_target_dir)
 
+    def _effective_aux_bin_dirs(self, target: Path) -> List[Path]:
+        return resolve_effective_aux_bin_dirs(
+            self.aux_bin_dirs,
+            target,
+            aux_bin_dirs_explicit=self._aux_bin_dirs_explicit,
+            bin_dir_explicit=self._bin_dir_explicit,
+            default_plugin_dir=DEFAULT_PLUGIN_DIR,
+        )
+
     def _install_bin(self, target: Path) -> Path:
-        """Installs standalone CLI executable launcher (agyis) into self.bin_dir and auxiliary bin paths with mode 0o755."""
-        return install_launchers(self.bin_dir, self.aux_bin_dirs, self.source_dir, target)
+        """Installs standalone CLI executable launcher (agyis) into self.bin_dir and effective auxiliary bin paths."""
+        return install_launchers(self.bin_dir, self._effective_aux_bin_dirs(target), self.source_dir, target)
 
     def _build_frozen_wheel(self, output_dir: Path) -> Path:
         """Builds a binary wheel distribution using uv build (with pip fallback)."""
@@ -179,6 +174,7 @@ class PluginInstaller:
     _HARNESS_FALLBACKS: Dict[str, tuple[str, ...]] = {
         "plugin.json": ("harness", "plugin.json"),
         "assets": ("harness", "assets"),
+        "themes": ("harness", "themes"),
         "matrix.json": ("harness", "runtime", "matrix.json"),
         "hooks.json": ("harness", "hooks", "hooks.json"),
         "mcp_config.json": ("harness", "gui", "mcp_config.json"),
@@ -189,6 +185,7 @@ class PluginInstaller:
     _DISTRIBUTABLE_ORDER: tuple[str, ...] = (
         "plugin.json",
         "assets",
+        "themes",
         "harness",
         "matrix.json",
         "hooks.json",
@@ -602,10 +599,11 @@ class PluginInstaller:
 
         if not dry_run:
             self._remove_from_config(target.name, config_dir=eff_config)
+            eff_aux = self._effective_aux_bin_dirs(target)
             targets_to_unlink = (
                 [self.bin_dir / "agyis", self.bin_dir / "psl"]
-                + [d / "agyis" for d in self.aux_bin_dirs]
-                + [d / "psl" for d in self.aux_bin_dirs]
+                + [d / "agyis" for d in eff_aux]
+                + [d / "psl" for d in eff_aux]
             )
             for target_bin in targets_to_unlink:
                 if target_bin.is_symlink() or target_bin.exists():

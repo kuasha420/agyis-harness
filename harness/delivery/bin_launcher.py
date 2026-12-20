@@ -176,3 +176,61 @@ def install_launchers(
             pass
 
     return agyis_bin
+
+
+def resolve_bin_config(
+    bin_dir: Optional[Path],
+    aux_bin_dirs: Optional[List[Path]],
+) -> tuple[Path, bool, List[Path], bool]:
+    """Resolve (bin_dir, bin_dir_explicit, aux_bin_dirs, aux_bin_dirs_explicit)."""
+    if bin_dir is not None:
+        resolved_bin = Path(bin_dir).resolve()
+        bin_explicit = True
+    elif os.environ.get("AGYIS_BIN_DIR", "").strip():
+        resolved_bin = Path(os.environ["AGYIS_BIN_DIR"]).expanduser().resolve()
+        bin_explicit = True
+    else:
+        resolved_bin = (Path.home() / ".local" / "bin").resolve()
+        bin_explicit = False
+
+    if aux_bin_dirs is not None:
+        resolved_aux = [Path(d).resolve() for d in aux_bin_dirs]
+        aux_explicit = True
+    elif os.environ.get("AGYIS_AUX_BIN_DIRS", "").strip():
+        resolved_aux = [
+            Path(p).expanduser().resolve()
+            for p in os.environ["AGYIS_AUX_BIN_DIRS"].split(":")
+            if p.strip()
+        ]
+        aux_explicit = True
+    else:
+        home = Path.home()
+        resolved_aux = [
+            (home / ".gemini" / "antigravity" / "bin").resolve(),
+            (home / ".gemini" / "antigravity-cli" / "bin").resolve(),
+            (home / ".gemini" / "antigravity-ide" / "bin").resolve(),
+            Path("/usr/local/bin").resolve(),
+        ]
+        aux_explicit = False
+
+    return resolved_bin, bin_explicit, resolved_aux, aux_explicit
+
+
+def resolve_effective_aux_bin_dirs(
+    aux_bin_dirs: List[Path],
+    target: Path,
+    *,
+    aux_bin_dirs_explicit: bool,
+    bin_dir_explicit: bool,
+    default_plugin_dir: Path,
+) -> List[Path]:
+    """Return aux_bin_dirs only for explicit overrides or live global plugin targets."""
+    if aux_bin_dirs_explicit:
+        return list(aux_bin_dirs)
+    if bin_dir_explicit:
+        return []
+    resolved_target = target.resolve()
+    live_plugins_dir = (Path.home() / ".gemini" / "config" / "plugins").resolve()
+    if resolved_target == default_plugin_dir.resolve() or resolved_target.is_relative_to(live_plugins_dir):
+        return list(aux_bin_dirs)
+    return []
