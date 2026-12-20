@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Frozen dataclass models for .agyis/policy.toml (v2.1.0 Regent)."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any, Dict, Tuple
+
+POLICY_SCHEMA_VERSION = 1
+VALID_MCP_PRUNER_PROFILES = frozenset({"lossless", "compact", "off"})
+
+
+class PolicyValidationError(ValueError):
+    """Raised when a policy TOML file fails schema, type, or range validation."""
+
+
+@dataclass(frozen=True)
+class McpPrunerPolicy:
+    """Configuration for MCP response pruning and spill recovery."""
+
+    enabled: bool = True
+    profile: str = "lossless"
+    spill_recovery: bool = True
+    max_inline_refs: int = 50
+    max_schema_tokens: int = 32000
+    allow_servers: Tuple[str, ...] = ()
+    deny_servers: Tuple[str, ...] = ()
+    allow_tools: Tuple[str, ...] = ()
+    deny_tools: Tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class RePolicy:
+    """Configuration for reverse-engineering limits, vaulting, and cadence."""
+
+    large_binary_mb: int = 10
+    default_scan_limit: int = 50
+    max_scan_limit: int = 500
+    max_read_bytes: int = 4096
+    auto_approve_readonly: bool = True
+    vault_immutable: bool = True
+    hydrate_top_n: int = 30
+    materialize_every_steps: int = 50
+    materialize_ctx_pct: int = 60
+    auto_load_dirtyroom_env: bool = True
+
+
+@dataclass(frozen=True)
+class PostInvocationPolicy:
+    """Configuration for bounded active PostInvocation guardrails (Q8 default)."""
+
+    enabled: bool = True
+    max_force_continue_per_turn: int = 2
+    block_dirtyroom_leak_in_specs: bool = True
+    safety_one_strike_recovery: bool = True
+    max_send_message_bytes: int = 4096
+    re_materialize_cadence: bool = True
+
+
+@dataclass(frozen=True)
+class SubagentsPolicy:
+    """Configuration for subagent concurrency, liveness, and model routing."""
+
+    max_parallel_workers: int = 4
+    stale_threshold_seconds: int = 300
+    dead_threshold_seconds: int = 1800
+    default_worker_model: str = "Gemini Helium (Medium)"
+    verifier_model: str = "Gemini Neon (High)"
+    require_disjoint_ownership: bool = True
+
+
+@dataclass(frozen=True)
+class LocalLlmPolicy:
+    """Configuration for optional local OpenAI-compatible or LiteRT scorer."""
+
+    enabled: bool = False
+    base_url: str = "http://127.0.0.1:11434/v1"
+    model: str = "gemma4:26b"
+    api_key_env: str = "AGYIS_LOCAL_LLM_API_KEY"
+    timeout_seconds: float = 30.0
+    max_tokens: int = 1024
+    temperature: float = 0.1
+    litert_model_path: str = ""
+
+
+@dataclass(frozen=True)
+class AgyisPolicy:
+    """Root declarative policy container loaded from .agyis/policy.toml."""
+
+    schema_version: int = POLICY_SCHEMA_VERSION
+    mcp_pruner: McpPrunerPolicy = field(default_factory=McpPrunerPolicy)
+    re: RePolicy = field(default_factory=RePolicy)
+    post_invocation: PostInvocationPolicy = field(default_factory=PostInvocationPolicy)
+    subagents: SubagentsPolicy = field(default_factory=SubagentsPolicy)
+    local_llm: LocalLlmPolicy = field(default_factory=LocalLlmPolicy)
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize policy to a plain nested dictionary (tuples as lists)."""
+        raw = asdict(self)
+        pruner = raw["mcp_pruner"]
+        for key in ("allow_servers", "deny_servers", "allow_tools", "deny_tools"):
+            pruner[key] = list(pruner[key])
+        return raw
