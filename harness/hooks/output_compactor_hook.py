@@ -33,10 +33,13 @@ from harness.utils.state import atomic_write_json, atomic_write_text, get_state_
 
 # Configuration Constants
 MAX_OUTPUT_CHARS = 2048
+RE_CLI_MAX_OUTPUT_CHARS = 8192
 DIFF_MAX_OUTPUT_CHARS = 8192
 READ_FILE_MAX_OUTPUT_CHARS = 32768
 HEAD_CHARS = 500
 TAIL_CHARS = 1000
+RE_CLI_HEAD_CHARS = 3000
+RE_CLI_TAIL_CHARS = 3000
 DIFF_HEAD_CHARS = 2500
 DIFF_TAIL_CHARS = 2500
 READ_FILE_HEAD_CHARS = 16000
@@ -58,6 +61,21 @@ _STATIC_YAML_LITERAL_RE = re.compile(
 )
 _STATIC_YAML_WORKFLOW_KEY_RE = re.compile(r"^\s*(?:if|run|uses|on|jobs|steps):\s+")
 _STATIC_GHA_ANNOTATION_RE = re.compile(r"""(?:echo|printf)\s+.*['"]::(?:error|warning|notice)::""")
+_RE_CLI_CMD_RE = re.compile(
+    r"(?:agyis|psl|harness(?:\.cli)?)\b.*\bre\s+(?:disasm|find|scan|xrefs|read)\b",
+    re.I,
+)
+_RE_CLI_FIND_RE = re.compile(
+    r"(?:agyis|psl|harness(?:\.cli)?)\b.*\bre\s+find\b",
+    re.I,
+)
+_RULE_BAR_LINE_RE = re.compile(r"^\s*[━─]{8,}\s*$")
+_AG_HEADER_LINE_RE = re.compile(
+    r"^(?:Created At:|Completed At:|Duration:|A pre-tool hook changed)",
+    re.I,
+)
+_STEP_TOOL_ERR_PREFIX_RE = re.compile(r"^\s*Encountered error in (?:step|tool) execution:\s*")
+_STEP_TOOL_ERR_RE = re.compile(r"Encountered error in (?:step|tool) execution:")
 
 _NESTED_RESPONSE_KEYS = (
     "toolResponse",
@@ -238,8 +256,37 @@ def _coerce_int(val: Any) -> Optional[int]:
         return None
 
 
+def _strip_leading_headers(text: str) -> str:
+    """Strips leading Antigravity metadata headers and step/tool error prefixes before JSON parsing."""
+    cur = text.lstrip()
+    for _ in range(8):
+        m = _STEP_TOOL_ERR_PREFIX_RE.match(cur)
+        if m:
+            cur = cur[m.end():].lstrip()
+            continue
+        first_nl = cur.find("\n")
+        head = cur if first_nl == -1 else cur[:first_nl]
+        if _AG_HEADER_LINE_RE.match(head):
+            cur = "" if first_nl == -1 else cur[first_nl + 1:].lstrip()
+            continue
+        break
+    return cur
+
+
+def _unpack_content_list(val: Any) -> Optional[str]:
+    """Unpacks MCP CallToolResult content list `[{'type': 'text', 'text': '...'}]` into joined text."""
+    if not isinstance(val, list):
+        return None
+    texts = [
+        item["text"]
+        for item in val
+        if isinstance(item, dict) and isinstance(item.get("text"), str)
+    ]
+    return "\n".join(texts) if texts else None
+
+
 def _collect_status_containers(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Collects top-level payload plus nested response/result dicts (max depth 3)."""
+    """Collects top-level payload plus nested response/result/output/content dicts (max depth 3)."""
     containers: List[Dict[str, Any]] = []
     queue: List[Tuple[Dict[str, Any], int]] = [(payload, 0)]
     seen: set[int] = set()
@@ -252,17 +299,19 @@ def _collect_status_containers(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
         containers.append(cur)
         if depth >= 3:
             continue
-        for key in (*_NESTED_RESPONSE_KEYS, "data", "error"):
+        for key in (*_NESTED_RESPONSE_KEYS, "output", "content", "data", "error"):
             sub = cur.get(key)
             if isinstance(sub, dict):
                 queue.append((sub, depth + 1))
-            elif isinstance(sub, str) and sub.lstrip().startswith("{"):
-                try:
-                    parsed = json.loads(sub)
-                    if isinstance(parsed, dict):
-                        queue.append((parsed, depth + 1))
-                except (json.JSONDecodeError, ValueError):
-                    pass
+            elif isinstance(sub, str):
+                cleaned = _strip_leading_headers(sub)
+                if cleaned.startswith("{"):
+                    try:
+                        parsed = json.loads(cleaned)
+                        if isinstance(parsed, dict):
+                            queue.append((parsed, depth + 1))
+                    except (json.JSONDecodeError, ValueError):
+                        pass
     return containers
 
 
@@ -276,8 +325,8 @@ _COMMAND_TOOL_NAMES: frozenset[str] = frozenset({
 })
 
 
-def _extract_raw_output(payload: Dict[str, Any]) -> str:
-    """Extracts raw tool output text from direct payload keys or transcriptPath fallback."""
+def _extract_raw_output_and_step(payload: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """Extracts raw tool output text (and optional matched transcript step dict)."""
     for key in _OUTPUT_KEYS:
         val = payload.get(key)
         if val is None:
@@ -291,33 +340,58 @@ def _extract_raw_output(payload: Dict[str, Any]) -> str:
                 or (val.get("result") if isinstance(val.get("result"), str) else None)
                 or val.get("text")
             )
-            raw_output = str(text) if text is not None else json.dumps(val)
+            unpacked = _unpack_content_list(text)
+            if unpacked is not None:
+                raw_output = unpacked
+            elif text is not None:
+                raw_output = str(text)
+            else:
+                raw_output = json.dumps(val)
+        elif isinstance(val, list):
+            unpacked = _unpack_content_list(val)
+            raw_output = unpacked if unpacked is not None else str(val)
         else:
             raw_output = str(val)
         if raw_output:
-            return raw_output
+            return raw_output, None
 
     if not payload.get("transcriptPath"):
-        return ""
+        return "", None
     t_path = Path(payload["transcriptPath"])
+    if t_path.name == "transcript.jsonl":
+        full_cand = t_path.with_name("transcript_full.jsonl")
+        if full_cand.is_file():
+            t_path = full_cand
     raw_step_idx = payload.get("stepIdx")
     if raw_step_idx is None:
         raw_step_idx = payload.get("step_index")
     step_idx = _coerce_int(raw_step_idx)
     if not t_path.exists() or step_idx is None:
-        return ""
+        return "", None
     try:
         with open(t_path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 if not line.strip():
                     continue
                 step_data = json.loads(line)
+                if not isinstance(step_data, dict):
+                    continue
                 s_idx = _coerce_int(step_data.get("step_index"))
-                if s_idx in (step_idx, step_idx + 1) and step_data.get("content"):
-                    return str(step_data["content"])
+                if s_idx in (step_idx, step_idx + 1) and (
+                    step_data.get("content")
+                    or step_data.get("error")
+                    or str(step_data.get("status", "")).strip().upper() == "ERROR"
+                ):
+                    return str(step_data.get("content") or step_data.get("error") or ""), step_data
     except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
         sys.stderr.write(f"[AGYIS COMPACTOR] Warning: Failed reading transcript '{t_path}': {exc}\n")
-    return ""
+    return "", None
+
+
+def _extract_raw_output(payload: Dict[str, Any]) -> str:
+    """Extracts raw tool output text from direct payload keys or transcriptPath fallback."""
+    raw_output, _ = _extract_raw_output_and_step(payload)
+    return raw_output
 
 
 def _scan_container_status(
@@ -326,7 +400,7 @@ def _scan_container_status(
     is_error: bool,
 ) -> Tuple[int, bool]:
     """Updates (exit_code, is_error) from a single payload or nested response container."""
-    if container.get("isError") is True or container.get("is_error") is True:
+    if container.get("isError") is True or container.get("is_error") is True or container.get("ok") is False:
         is_error = True
         exit_code = exit_code or 1
 
@@ -370,9 +444,12 @@ def _detect_command_tool_failure(
     exit_code: int,
     is_error: bool,
 ) -> Tuple[int, bool]:
-    """Detects command-execution failures encoded inside raw_output."""
+    """Detects step/tool execution errors across all tools and command-exit failures."""
     if not raw_output:
         return exit_code, is_error
+    if _STEP_TOOL_ERR_RE.search(raw_output):
+        return (exit_code or 1), True
+
     tc_obj = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
     eff_tool = tool_name if tool_name is not None else (tc_obj.get("name") or payload.get("tool_name") or "")
     tc_args = tc_obj.get("args") if isinstance(tc_obj.get("args"), dict) else {}
@@ -388,9 +465,19 @@ def _detect_command_tool_failure(
         code = int(m_exit.group(1))
         if code != 0:
             return code, True
-    elif "Encountered error in tool execution:" in raw_output:
-        return (exit_code or 1), True
     return exit_code, is_error
+
+
+def _extract_command_line(payload: Dict[str, Any]) -> str:
+    """Extracts CommandLine/command string from toolCall.args or top-level payload."""
+    tc_obj = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+    tc_args = tc_obj.get("args") if isinstance(tc_obj.get("args"), dict) else {}
+    for src in (tc_args, payload):
+        for key in ("CommandLine", "command"):
+            val = src.get(key)
+            if isinstance(val, str) and val.strip():
+                return val
+    return ""
 
 
 def extract_output_and_status(payload: Dict[str, Any], tool_name: Optional[str] = None) -> Tuple[str, int, bool]:
@@ -399,15 +486,17 @@ def extract_output_and_status(payload: Dict[str, Any], tool_name: Optional[str] 
     Supports payload and nested response wrappers:
       - output, toolOutput, tool_output, content, toolResponse, tool_response,
         toolResult, tool_result, response, result, stdout
-      - error string or object, isError/is_error, status
+      - error string or object, isError/is_error, ok: false, status
       - exitCode, exit_code, returncode, return_code
-      - transcriptPath fallback
+      - transcriptPath fallback (preferring sibling transcript_full.jsonl)
     """
-    raw_output = _extract_raw_output(payload)
+    raw_output, step_data = _extract_raw_output_and_step(payload)
     exit_code = 0
     is_error = False
     for container in _collect_status_containers(payload):
         exit_code, is_error = _scan_container_status(container, exit_code, is_error)
+    if step_data is not None:
+        exit_code, is_error = _scan_container_status(step_data, exit_code, is_error)
     exit_code, is_error = _detect_command_tool_failure(payload, raw_output, tool_name, exit_code, is_error)
     return raw_output, exit_code, is_error
 
@@ -428,7 +517,21 @@ def process_payload(payload: Dict[str, Any], state_dir: Optional[Path] = None) -
     tool_name = tool_call.get("name", "unknown") if isinstance(tool_call, dict) else "unknown"
 
     raw_output, exit_code, is_error = extract_output_and_status(payload, tool_name=tool_name)
-    if tool_name in ("read_file", "view_file"):
+    cmd_line = _extract_command_line(payload)
+    if tool_name == "call_mcp_tool" or tool_name.startswith("mcp_"):
+        try:
+            from harness.hooks.mcp_pruner import prune_mcp_payload
+            pruned = prune_mcp_payload(
+                payload,
+                raw_output=raw_output,
+                exit_code=exit_code,
+                is_error=is_error,
+                state_dir=target_state_dir,
+            )
+            compacted = str(pruned.get("output", raw_output))
+        except ImportError:
+            compacted = raw_output
+    elif tool_name in ("read_file", "view_file"):
         compacted = compact_output(
             raw_output,
             exit_code=exit_code,
@@ -436,6 +539,20 @@ def process_payload(payload: Dict[str, Any], state_dir: Optional[Path] = None) -
             max_chars=READ_FILE_MAX_OUTPUT_CHARS,
             head_chars=READ_FILE_HEAD_CHARS,
             tail_chars=READ_FILE_TAIL_CHARS,
+        )
+    elif cmd_line and _RE_CLI_CMD_RE.search(cmd_line):
+        eff_input = (
+            "".join(ln for ln in raw_output.splitlines(keepends=True) if not _RULE_BAR_LINE_RE.match(ln))
+            if (not is_error and _RE_CLI_FIND_RE.search(cmd_line))
+            else raw_output
+        )
+        compacted = compact_output(
+            eff_input,
+            exit_code=exit_code,
+            is_error=is_error,
+            max_chars=RE_CLI_MAX_OUTPUT_CHARS,
+            head_chars=RE_CLI_HEAD_CHARS,
+            tail_chars=RE_CLI_TAIL_CHARS,
         )
     else:
         compacted = compact_output(
