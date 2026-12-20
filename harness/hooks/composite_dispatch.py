@@ -78,7 +78,7 @@ POST_TOOL_HOOK_SPECS: Tuple[HookSpec, ...] = (
     (
         "compactor",
         "harness.hooks.output_compactor_hook",
-        re.compile(r"run_command|read_file|view_file"),
+        re.compile(r"run_command|read_file|view_file|call_mcp_tool|mcp_.*"),
     ),
     (
         "post-verification-fence",

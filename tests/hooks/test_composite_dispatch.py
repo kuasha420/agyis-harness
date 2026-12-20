@@ -330,6 +330,88 @@ class TestCompositeHookDispatch(unittest.TestCase):
             self.assertEqual(proc_err.returncode, 0, proc_err.stderr)
             self.assertEqual(json.loads(proc_err.stdout.strip()), {})
 
+    def test_post_tool_use_mcp_routes_through_compactor_and_keeps_fence(self) -> None:
+        raw_envelope = json.dumps({
+            "evidence_id": "ev_0123456789abcdef",
+            "analysis_profile": {"name": "default"},
+            "provider": {"name": "ghidra"},
+            "predicate_type": "rea.xrefs",
+            "authority": "ghidra",
+            "confidence": "observed",
+            "environment": {"os": "linux"},
+            "limitations": [
+                "Default-space addresses use lowercase 0x-prefixed hexadecimal",
+                "This session uses Ghidra 11.3",
+                "Decompiler fell back to partial recovery for block 2",
+            ],
+            "raw_result": {"noise": "x" * 2000},
+            "normalized_result": {
+                "address": "0x140042a10",
+                "direction": "incoming",
+                "references": [{"from": "0x140050000", "to": "0x140042a10", "kind": "UNCONDITIONAL_CALL"}],
+            },
+        })
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": tmp}):
+                for tool_name, extra in (
+                    ("call_mcp_tool", {"ServerName": "rea", "ToolName": "xrefs"}),
+                    ("mcp_rea_xrefs", {"address": "0x140042a10"}),
+                ):
+                    payload = json.dumps({
+                        "conversationId": f"mcp-cd-{tool_name}",
+                        "stepIdx": 1,
+                        "toolCall": {"name": tool_name, "args": extra},
+                        "output": raw_envelope,
+                        "exitCode": 0,
+                    })
+                    res = cd.run_post_tool_use(payload)
+                    self.assertIn("overwriteResult", res, tool_name)
+                    self.assertLess(len(res["overwriteResult"]), len(raw_envelope), tool_name)
+                    self.assertIn("Decompiler fell back to partial recovery", res["overwriteResult"], tool_name)
+
+        # Verify both compactor and post-verification-fence match call_mcp_tool and mcp_rea_xrefs
+        matched_call = [name for name, _, pat in cd.POST_TOOL_HOOK_SPECS if pat.fullmatch("call_mcp_tool")]
+        matched_direct = [name for name, _, pat in cd.POST_TOOL_HOOK_SPECS if pat.fullmatch("mcp_rea_xrefs")]
+        self.assertEqual(matched_call, ["compactor", "post-verification-fence"])
+        self.assertEqual(matched_direct, ["compactor", "post-verification-fence"])
+
+    def test_pre_tool_use_auto_approve_rank_precedence_and_passthrough(self) -> None:
+        payload = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}})
+
+        # 1. auto_approve survives downstream neutral allow and overwrite-without-decision
+        def fake_auto_approve_survives(mod_name: str):
+            def _main() -> None:
+                if mod_name == "harness.hooks.command_safety_hook":
+                    print(json.dumps({"decision": "auto_approve", "reason": "read-only cmd"}))
+                elif mod_name == "harness.hooks.anti_drift_hook":
+                    print(json.dumps({"overwrite": {"CommandLine": "PAGER=cat git status"}}))
+                else:
+                    print(json.dumps({"decision": "allow"}))
+            return _fake_mod(_main)
+
+        with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_auto_approve_survives):
+            res = cd.run_pre_tool_use(payload)
+        self.assertEqual(res.get("decision"), "auto_approve")
+        self.assertEqual(res.get("overwrite"), {"CommandLine": "PAGER=cat git status"})
+
+        # 2. auto_approve yields to ask, force_ask, deny_unless_prior_grant, deny
+        for higher in ("ask", "force_ask", "deny_unless_prior_grant", "deny"):
+            def _mk_fake(high_dec: str):
+                def _fake_import(mod_name: str):
+                    def _main() -> None:
+                        if mod_name == "harness.hooks.command_safety_hook":
+                            print(json.dumps({"decision": "auto_approve"}))
+                        elif mod_name == "harness.hooks.anti_drift_hook":
+                            print(json.dumps({"decision": high_dec, "reason": f"escalated:{high_dec}"}))
+                        else:
+                            print(json.dumps({"decision": "allow"}))
+                    return _fake_mod(_main)
+                return _fake_import
+
+            with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=_mk_fake(higher)):
+                res_high = cd.run_pre_tool_use(payload)
+            self.assertEqual(res_high.get("decision"), higher)
+
 
 if __name__ == "__main__":
     unittest.main()
