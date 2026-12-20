@@ -553,6 +553,8 @@ class TestNativeSubagentStopGateTruth(unittest.TestCase):
             self.assertEqual(res_paused.get("decision"), "allow")
             pause_gate.write_text(json.dumps({"status": "resumed"}), encoding="utf-8")
             self.assertFalse(is_pause_gate_active(self.ws))
+            pause_gate.write_text(json.dumps({"status": ""}), encoding="utf-8")
+            self.assertFalse(is_pause_gate_active(self.ws))
             pause_gate.unlink()
 
         # Scenario 1: Native invoke_subagent + valid audit_verdict.json (NO psl_stage_transition_payload.json) -> allow

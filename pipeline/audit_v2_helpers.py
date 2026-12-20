@@ -31,7 +31,7 @@ def build_benign_exit_1_predicate(has_cmd_cat: bool, table_alias: str = "") -> s
         "REPLACE(REPLACE(REPLACE("
         f"{cmd_raw}, char(13), ' '), char(10), ';'), char(9), ' '), "
         "'&&', ';'), '||', ';'), '|', ';'), ';  ', ';'), '; ', ';'), '; ', ';')) || ';', "
-        "';\"', ';'), \";'\", ';'), ';pager=cat ', ';')"
+        "';pager=cat ', ';'), ';\"', ';'), \";'\", ';')"
     )
     return (
         f"(({cat_clause}"

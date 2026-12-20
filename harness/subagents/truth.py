@@ -182,7 +182,7 @@ def validate_transition_payload_truth(
 
 
 def is_pause_gate_active(workspace: Path) -> bool:
-    """Returns True when .agents/artifacts/pause_gate.json exists with valid JSON and active/omitted pause status."""
+    """Returns True when .agents/artifacts/pause_gate.json exists with valid JSON and active pause status."""
     gate_path = Path(workspace) / ".agents" / "artifacts" / "pause_gate.json"
     if not gate_path.is_file():
         return False
@@ -193,7 +193,7 @@ def is_pause_gate_active(workspace: Path) -> bool:
     if not isinstance(data, dict):
         return False
     status = str(data.get("status") or "").strip().lower()
-    return status in ("", "pausing", "paused")
+    return status in ("pausing", "paused")
 
 
 def has_active_native_subagents(

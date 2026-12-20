@@ -18,8 +18,8 @@
 
 Google Antigravity provides an extensible multi-tier agent execution runtime across three primary developer surfaces:
 
-1. **The Antigravity CLI (`agy v1.5.32`, `v1.5.15+` compat)**: Interactive TUI, non-interactive batch/print execution, structured streaming via NDJSON (`stream-json`), and terminal daemon management.
-2. **The Antigravity Desktop Platform (`v2.41.2`, `v2.34+` compat; `IDE v2.10.0`)**: Electron-based orchestrator, Language Server Connect RPC introspection, HTML auxiliary generative UI, `v2.40.0+` stdio MCP App hosting (`ui://agyis/hud.html`), `swarm_pane` (`members.json` / multi-hour swarm baseline with `2.41.2` `"Authentication expired"` mid-session fix & `2.41.0–2.41.1` DB/restart fixes), background task supervision (`manage_task`), terminal multiplexer, reactive scheduling (`schedule`), 9 system slash commands, and 4 hidden invokable subagent `TypeName`s.
+1. **The Antigravity CLI (`agy v1.6.1`, `v1.5.15+` compat)**: Interactive TUI, non-interactive batch/print execution, structured streaming via NDJSON (`stream-json`), and terminal daemon management.
+2. **The Antigravity Desktop Platform (`v2.42.0`, `v2.34+` compat; `IDE v2.10.0`)**: Electron-based orchestrator, Language Server Connect RPC introspection, HTML auxiliary generative UI, `v2.40.0+` stdio MCP App hosting (`ui://agyis/hud.html`), `swarm_pane` (`members.json` / multi-hour swarm baseline with `2.41.2` `"Authentication expired"` mid-session fix & `2.41.0–2.41.1` DB/restart fixes), background task supervision (`manage_task`), terminal multiplexer, reactive scheduling (`schedule`), 9 system slash commands, and 4 hidden invokable subagent `TypeName`s.
 3. **The Official Python SDK (`google-antigravity`)**: The three-pillar architecture (`Agent`, `Conversation`, `Connection` / `AgentClient`), capability configurations, 9-level declarative safety policies, and session leasing.
 4. **The Lifecycle Hooks Engine (`hooks.json` & SDK Hooks)**: Deterministic `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, `SessionStart`, and `Stop` interception outside the token context window (detailed contracts in [`lifecycle-hooks.md`](lifecycle-hooks.md)).
 5. **Model Context Protocol (MCP) Boundaries & Extension Packaging**: Stdio vs. Streamable HTTP/SSE transports, tool filtering allowlists/denylists, official plugin manifests (`plugin.json`), 5-tier discovery precedence, and context budget caps.
@@ -35,7 +35,7 @@ The empirical gap analysis in §7 matches these platform capabilities against au
 |                                    Antigravity Platform Runtime                                    |
 |                                                                                                    |
 |  +-----------------------------+  +-------------------------------+  +--------------------------+  |
-|  |     Antigravity CLI (agy)   |  |  Antigravity Desktop (v2.41)  |  |   Official Python SDK    |  |
+|  |     Antigravity CLI (agy)   |  |  Antigravity Desktop (v2.42)  |  |   Official Python SDK    |  |
 |  |                             |  |   (Electron / IDE Host)       |  |  (google-antigravity)    |  |
 |  |  * Interactive TUI          |  |  * Chat Canvas & Slash Cmds   |  |  * Agent / AgentClient   |  |
 |  |  * Batch Print (-p)         |  |  * Connect RPC & Aux GenUI    |  |  * Conversation State    |  |
@@ -220,9 +220,9 @@ The desktop Language Server exposes an authenticated local Connect RPC endpoint 
 
 ---
 
-## 3. Surface Deconstruction: Antigravity Desktop Platform (`v2.41.2` / `v2.34+` compat)
+## 3. Surface Deconstruction: Antigravity Desktop Platform (`v2.42.0` / `v2.34+` compat)
 
-Antigravity Desktop (`v2.41.2`, backward-compatible with `v2.34+`) is an Electron-based workstation environment that hosts the Language Server runtime, orchestrating agent execution across multiple rich visual, MCP App, and asynchronous surfaces.
+Antigravity Desktop (`v2.42.0`, backward-compatible with `v2.34+`) is an Electron-based workstation environment that hosts the Language Server runtime, orchestrating agent execution across multiple rich visual, MCP App, and asynchronous surfaces.
 
 ```
 +----------------------------------------------------------------------------------------------------+
@@ -543,11 +543,11 @@ Audited telemetry baselines in [`../taxonomy/empirical-baselines.md`](../taxonom
 
 ## 9. Definitive Platform Surface Comparison
 
-| Feature / Dimension | Antigravity CLI (`agy v1.5.32`) | Antigravity Desktop (`v2.41.2` / `v2.34+`) | Official Python SDK | Lifecycle Hooks (`hooks.json`) |
+| Feature / Dimension | Antigravity CLI (`agy v1.6.1`) | Antigravity Desktop (`v2.42.0` / `v2.34+`) | Official Python SDK | Lifecycle Hooks (`hooks.json`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Primary Consumer** | Terminal developer, CI/CD, batch runners | GUI developer, pair programming | Services, custom agent harnesses, evaluators | Safety guards, linters, policy enforcement |
 | **Execution Modality** | Interactive TUI, Batch `-p`, NDJSON stream | Visual Electron app, Connect RPC, Canvas | Programmatic async context manager | Synchronous hook subprocesses (stdio) |
-| **Reasoning Control** | `--effort low\|medium\|high` | Global & Project Settings menu (Gemini 4 `512k`/`1M`) | Endpoint model options / budget configs | N/A (runs before/after inference) |
+| **Reasoning Control** | `--effort low\|medium\|high` | Global & Project Settings menu (Gemini 4 `512k`/`1M`; empirical `cc5e97c2` routing: `Gemini Helium Medium` top quota-efficiency workhorse, `Gemini 4 Carbon` `3x` Antigravity surcharge, Paid Pro `3P` `$2.50/$5.00` pool) | Endpoint model options / budget configs | N/A (runs before/after inference) |
 | **Tool Execution Safety** | `--dangerously-skip-permissions`, `--sandbox` | Global/Project Tool Policy (`strict`, `sandbox`) | 9-level declarative policy hierarchy (`policy.*`) | `PreToolUse` decision: `allow`, `deny`, `ask`, `force_ask` |
 | **Tool Argument Modification** | Flags only | Flags / UI confirmation | SDK wrapper functions | **`PreToolUse` shallow `overwrite`** |
 | **Context Management** | Native compaction | `/compact`, visual tabs, progressive artifacts | `CompactionConfig(token_threshold)` | `PostToolUse` `overwriteResult` (`2KB`/`32KB`) + scaled `70%/90%` (`512k`/`1M`) gauges |

@@ -128,6 +128,7 @@ agyis [-h] [-v]
   - `sync-check`: Audits manifest versions, live discovered test/module counts, tool registry parity, surface inventory, and Gate 0 empirical baselines (`--include-site` also checks static `website/**/*.html` and `website/data/*` bundles).
   - `extract`: Ingests local `transcript.jsonl` transcripts into SQLite (`--db`, `--backfill`, `--limit <N>`, `--reset`).
   - `fleet-tokens`: Audits Fleet Token-ROI and prompt-cache efficiency across a conversation lineage tree (`--cid|--conversation-id <id>`, `--db-dir <path>`, `--app-data-dir <path>`).
+  - `inventory`: Reports live harness surface inventory (CLI commands, skills, role playbooks, hook modules, and MCP servers) in human-readable or `--json` form (`v2.0.3+`).
 * **Key Flags**: `--include-site`, `--tests`, `--strict-no-baseline`, `--update-baseline`, `--db <path>`, `--backfill`, `--limit <N>`, `--reset`, `--json`, `--days <N>`, `--dry-run`, `--repair`, `--task-id <id>`, `--verdict <verdict>`, `--skip-tests`, `-w|--workspace <path>`, `--cid|--conversation-id <id>`, `--db-dir <path>`, `--app-data-dir <path>`.
 
 ### 5. `skills`
@@ -309,7 +310,7 @@ agyis [-h] [-v]
 
 ### 19. `gui`
 * **Syntax**: `agyis gui [--install-launcher] [--devtools] [--trajectory-debug] [--toggle] [--no-popup] [--wait <sec>] [--port-file <path>] [--timeout <sec>] [--hud] [--hud-remove] [--server] [--server-port <port>] [--mcp] [--brain-dir <path>] [--mcp-dev-html <path>] [--service {install,status,start,stop,restart,uninstall}] [--json] [-v]`
-* **Purpose**: Introspect and control Google Antigravity's Electron GUI via Chromium DevTools Protocol (CDP) WebSocket (always-on localhost **Trajectory Debug View**), or run the zero-dependency Antigravity `v2.40.0+` (`v2.41.2` / `agy 1.5.32` certified) stdio MCP App HUD server (`--mcp`, `ui://agyis/hud.html`).
+* **Purpose**: Introspect and control Google Antigravity's Electron GUI via Chromium DevTools Protocol (CDP) WebSocket (always-on localhost **Trajectory Debug View**), or run the zero-dependency Antigravity `v2.40.0+` (`v2.42.0` / `agy 1.6.1` certified) stdio MCP App HUD server (`--mcp`, `ui://agyis/hud.html`).
 * **Flags**:
   - `--install-launcher`: Installs `~/.local/share/applications/antigravity.desktop` with `--remote-debugging-port=0 %U`; restart Antigravity completely from your desktop launcher so single-instance Electron binds CDP and emits `DevToolsActivePort`.
   - `--trajectory-debug`: Performs best-effort `jetski.developer.customFlagOverrides` `localStorage` injection and mounts the In-Situ Trajectory Debug HUD (`#agyis-trajectory-hud`) over CDP WebSocket (default action; always ON across all channels).
