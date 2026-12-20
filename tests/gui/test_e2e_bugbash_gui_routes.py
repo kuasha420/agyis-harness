@@ -6,7 +6,7 @@
 
 """
 Bug Bash GUI E2E Suite — SPA Routes, Subagent Tab Detection & Stale DOM Purge (F10, F11).
-Executes real harness/gui/assets/hotkey.js, hud.js, and hud_header.js inside Node.js.
+Executes real harness/gui/assets/hud.js and hud_header.js inside Node.js.
 """
 
 from __future__ import annotations
@@ -173,7 +173,7 @@ global.Event = class Event { constructor(t) { this.type = t; } };
 
 
 class TestBugBashGuiRoutes(unittest.TestCase):
-    """Real Node.js DOM execution of hotkey.js, hud.js, and hud_header.js (F10, F11, T2, T3)."""
+    """Real Node.js DOM execution of hud.js and hud_header.js (F10, F11, T2, T3)."""
 
     def _run_node(self, js_body: str) -> dict:
         node_bin = shutil.which("node")
@@ -186,28 +186,24 @@ class TestBugBashGuiRoutes(unittest.TestCase):
         return json.loads(lines[-1])
 
     def test_t1_f10_01_02_pushstate_and_route_extraction(self) -> None:
-        """F10.1-F10.2: Executes real hud.js + hotkey.js pushState patching and /c/:id extraction."""
+        """F10.1-F10.2: Executes real hud.js pushState patching and /c/:id extraction."""
         assets = importlib.resources.files("harness.gui.assets")
         hud_path = json.dumps(str(assets.joinpath("hud.js")))
-        hotkey_path = json.dumps(str(assets.joinpath("hotkey.js")))
         res = self._run_node(f"""
         const fs = require('fs');
         eval(fs.readFileSync({hud_path}, 'utf8'));
-        eval(fs.readFileSync({hotkey_path}, 'utf8'));
 
         let routeEvents = 0;
         window.addEventListener("agyis:routechange", () => {{ routeEvents++; }});
         window.history.pushState({{}}, "", "/c/e8c67662-8c67-4674-b4f0-4760bd3fec59");
         const hudExtracted = window.__agyis_extract_convo_id();
-        const hotkeyExtracted = window.detectActiveConversationContext();
 
         window.history.replaceState({{}}, "", "/c/replaced-id-999");
-        const afterReplace = window.detectActiveConversationContext();
-        console.log(JSON.stringify({{ routeEvents, hudExtracted, hotkeyExtracted, afterReplace }}));
+        const afterReplace = window.__agyis_extract_convo_id();
+        console.log(JSON.stringify({{ routeEvents, hudExtracted, afterReplace }}));
         """)
         self.assertEqual(res["routeEvents"], 2)
         self.assertEqual(res["hudExtracted"], "e8c67662-8c67-4674-b4f0-4760bd3fec59")
-        self.assertEqual(res["hotkeyExtracted"], "e8c67662-8c67-4674-b4f0-4760bd3fec59")
         self.assertEqual(res["afterReplace"], "replaced-id-999")
 
     def test_t1_f10_03_04_route_change_context_and_cleanup(self) -> None:
@@ -243,7 +239,7 @@ class TestBugBashGuiRoutes(unittest.TestCase):
         self.assertEqual(res["loaded"], ["convo-init", "route-alpha", "route-beta"])
 
     def test_t1_f10_05_stale_dom_purged_on_route_switch(self) -> None:
-        """F10.5: Real build_trajectory_hud_script & hotkey.js purge stale DOM/styles (PSL-INV-007)."""
+        """F10.5: Real build_trajectory_hud_script purges stale DOM/styles (PSL-INV-007)."""
         script = build_trajectory_hud_script(
             "convo-fresh",
             {"conversation_id": "convo-fresh", "steps": [], "checkpoints": []},
@@ -287,30 +283,23 @@ class TestBugBashGuiRoutes(unittest.TestCase):
         self.assertEqual(res["open"], "flex")
 
     def test_t1_f11_01_02_05_subagent_tab_priority_and_fallback(self) -> None:
-        """F11.1, F11.2, F11.5: Executes hotkey.js & hud.js subagent tab precedence and route fallback."""
+        """F11.1, F11.2, F11.5: Executes hud.js subagent tab precedence and route fallback."""
         assets = importlib.resources.files("harness.gui.assets")
         hud_path = json.dumps(str(assets.joinpath("hud.js")))
-        hotkey_path = json.dumps(str(assets.joinpath("hotkey.js")))
-        sub_a = "b5796a47-98bf-499f-b185-2d2f5f7977e0"
         sub_b = "76a09f40-ea1b-4bde-8da3-c6507be1acf2"
         res = self._run_node(f"""
         const fs = require('fs');
         eval(fs.readFileSync({hud_path}, 'utf8'));
-        eval(fs.readFileSync({hotkey_path}, 'utf8'));
 
         window.location.pathname = "/c/parent-convo-1234-5678";
-        window.location.search = "?tab=subagent_convo__{sub_a}";
-        const prioritySub = window.detectActiveConversationContext();
-
         window.location.search = "?tab=subagent_convo__{sub_b}";
         const hudSub = window.__agyis_extract_convo_id();
 
         window.location.pathname = "/c/parent-convo-9999";
         window.location.search = "";
-        const routeFallback = window.detectActiveConversationContext();
-        console.log(JSON.stringify({{ prioritySub, hudSub, routeFallback }}));
+        const routeFallback = window.__agyis_extract_convo_id();
+        console.log(JSON.stringify({{ hudSub, routeFallback }}));
         """)
-        self.assertEqual(res["prioritySub"], sub_a)
         self.assertEqual(res["hudSub"], sub_b)
         self.assertEqual(res["routeFallback"], "parent-convo-9999")
 
@@ -333,102 +322,10 @@ class TestBugBashGuiRoutes(unittest.TestCase):
         self.assertTrue(res["hasParentPill"])
         self.assertTrue(res["hasParentTitle"])
 
-    def test_t2_f10_01_02_04_05_spa_route_boundaries(self) -> None:
-        """F10.B1, B2, B4, B5: Executes real detectActiveConversationContext on malformed/special/hash routes."""
-        assets = importlib.resources.files("harness.gui.assets")
-        hotkey_path = json.dumps(str(assets.joinpath("hotkey.js")))
-        res = self._run_node(f"""
-        const fs = require('fs');
-        eval(fs.readFileSync({hotkey_path}, 'utf8'));
-
-        window.location = {{ origin: "https://127.0.0.1:40623", pathname: "/c/", search: "", hash: "" }};
-        const emptyC = window.detectActiveConversationContext();
-
-        window.location.pathname = "/c/convo-test_1234-abcd_5678";
-        const specialId = window.detectActiveConversationContext();
-
-        window.location.pathname = "/settings";
-        const settingsRoute = window.detectActiveConversationContext();
-
-        window.location.pathname = "/c/uuid-1234";
-        window.location.hash = "#step-42";
-        const hashRoute = window.detectActiveConversationContext();
-        console.log(JSON.stringify({{ emptyC, specialId, settingsRoute, hashRoute }}));
-        """)
-        self.assertIsNone(res["emptyC"])
-        self.assertEqual(res["specialId"], "convo-test_1234-abcd_5678")
-        self.assertIsNone(res["settingsRoute"])
-        self.assertEqual(res["hashRoute"], "uuid-1234")
-
-    def test_t2_f10_03_rapid_f12_hotkey_debounce(self) -> None:
-        """F10.B3: Real hotkey.js initAgyisHotkey enforces 250ms debounce on rapid F12 keydowns."""
-        assets = importlib.resources.files("harness.gui.assets")
-        hotkey_path = json.dumps(str(assets.joinpath("hotkey.js")))
-        res = self._run_node(f"""
-        const fs = require('fs');
-        let nowMs = 10000;
-        Date.now = () => nowMs;
-        const hud = document.createElement("div");
-        hud.id = "agyis-trajectory-hud";
-        hud.style.display = "none";
-        document.body.appendChild(hud);
-        window.__agyis_hud_state = {{ convoId: "convo-init", steps: [] }};
-
-        eval(fs.readFileSync({hotkey_path}, 'utf8'));
-        let toggleCount = 0;
-        const origToggle = window.toggleAgyisHud;
-        window.toggleAgyisHud = (...args) => {{ toggleCount++; return origToggle(...args); }};
-
-        // Press F12 4 times within 120ms -> hotkey.js checks Date.now() - lastToggleTime < 250
-        for (let i = 0; i < 4; i++) {{
-            nowMs += 40;
-            window.dispatchEvent({{ type: "keydown", key: "F12" }});
-        }}
-        const displayAfterSpam = hud.style.display;
-        nowMs += 300;
-        window.dispatchEvent({{ type: "keydown", key: "F12" }});
-        const displayAfterCooldown = hud.style.display;
-        console.log(JSON.stringify({{ displayAfterSpam, displayAfterCooldown, toggleCount }}));
-        """)
-        self.assertEqual(res["displayAfterSpam"], "flex")
-        self.assertEqual(res["displayAfterCooldown"], "none")
-
-    def test_t2_f11_01_to_05_subagent_query_boundaries(self) -> None:
-        """F11.B1-B5: Real hotkey.js extract handles multi-tab, empty prefix, nested parent, non-subagent, encoded params."""
-        assets = importlib.resources.files("harness.gui.assets")
-        hotkey_path = json.dumps(str(assets.joinpath("hotkey.js")))
-        uid = "76a09f40-ea1b-4bde-8da3-c6507be1acf2"
-        res = self._run_node(f"""
-        const fs = require('fs');
-        eval(fs.readFileSync({hotkey_path}, 'utf8'));
-
-        window.location = {{ origin: "https://127.0.0.1:40623", pathname: "/c/parent-fallback", search: "?view=split&tab=subagent_convo__sub-123&tab=terminal" }};
-        const multiTab = window.detectActiveConversationContext();
-
-        window.location.search = "?tab=subagent_convo__";
-        const emptySub = window.detectActiveConversationContext();
-
-        window.location.search = "?tab=subagent_convo__{uid}&parent=6f4b4fbb-7c6f-41c6-b2aa-67ddc3b2732d";
-        const nestedSub = window.detectActiveConversationContext();
-
-        window.location.search = "?tab=terminal";
-        const nonSubTab = window.detectActiveConversationContext();
-
-        window.location.search = "?tab=" + encodeURIComponent("subagent_convo__uuid-encoded");
-        const encodedSub = window.detectActiveConversationContext();
-        console.log(JSON.stringify({{ multiTab, emptySub, nestedSub, nonSubTab, encodedSub }}));
-        """)
-        self.assertEqual(res["multiTab"], "sub-123")
-        self.assertEqual(res["emptySub"], "parent-fallback")
-        self.assertEqual(res["nestedSub"], uid)
-        self.assertEqual(res["nonSubTab"], "parent-fallback")
-        self.assertEqual(res["encodedSub"], "uuid-encoded")
-
     def test_t3_c09_spa_route_switch_and_subagent_detection(self) -> None:
         """C09 (F10 x F11): Real hud.js pushState switch to subagent tab selects subagent ID over parent ID."""
         assets = importlib.resources.files("harness.gui.assets")
         hud_path = json.dumps(str(assets.joinpath("hud.js")))
-        hotkey_path = json.dumps(str(assets.joinpath("hotkey.js")))
         parent_id = "00000000-0000-0000-0000-000000000001"
         sub_id = "11111111-1111-1111-1111-111111111111"
         res = self._run_node(f"""
@@ -439,12 +336,11 @@ class TestBugBashGuiRoutes(unittest.TestCase):
             return {{ conversation_id: id, parent_id: "{parent_id}", steps: [] }};
         }};
         eval(fs.readFileSync({hud_path}, 'utf8'));
-        eval(fs.readFileSync({hotkey_path}, 'utf8'));
 
         window.history.pushState({{}}, "", "/c/{parent_id}?tab=subagent_convo__{sub_id}");
         await new Promise(r => setTimeout(r, 15));
         console.log(JSON.stringify({{
-            detected: window.detectActiveConversationContext(),
+            detected: window.__agyis_extract_convo_id(),
             activeConvo: window.__agyis_hud_state.convoId,
             rpcCalls
         }}));

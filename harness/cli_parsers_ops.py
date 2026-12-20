@@ -23,68 +23,13 @@ def _register_gui_parser(subparsers: argparse._SubParsersAction) -> None:
     """Register the 'gui' subparser."""
     p_gui = subparsers.add_parser(
         "gui",
-        help="Control and introspect Google Antigravity GUI via Chrome DevTools Protocol (CDP)",
-        description="Google Antigravity Desktop GUI Telemetry & DevTools Controller (ADR-014)",
-    )
-    p_gui.add_argument(
-        "--devtools",
-        action="store_true",
-        help="Inspect active Antigravity DevTools port and display CDP connection URLs",
-    )
-    p_gui.add_argument(
-        "--trajectory-debug",
-        action="store_true",
-        help="Inject developer flags and open the In-Situ Trajectory Debug HUD",
-    )
-    p_gui.add_argument(
-        "--install-launcher",
-        action="store_true",
-        help="Install user .desktop override (~/.local/share/applications/antigravity.desktop) with --remote-debugging-port=0",
-    )
-    p_gui.add_argument(
-        "--toggle",
-        action="store_true",
-        help="Toggle Trajectory Debug View open/closed state",
-    )
-    p_gui.add_argument(
-        "--no-popup", "--no-open", "--setup-only",
-        action="store_true",
-        dest="no_popup",
-        help="Inject developer flags and hotkeys without opening the Trajectory Debug View modal popup",
-    )
-    p_gui.add_argument(
-        "--wait",
-        type=float,
-        default=None,
-        metavar="SECONDS",
-        help="Wait/poll timeout in seconds for active Antigravity webview to become ready",
-    )
-    p_gui.add_argument(
-        "--port-file",
-        type=Path,
-        default=None,
-        help="Path to DevToolsActivePort file (default: ~/.config/Antigravity/DevToolsActivePort)",
-    )
-    p_gui.add_argument(
-        "--timeout",
-        type=float,
-        default=5.0,
-        help="Connection timeout in seconds (default: 5.0)",
-    )
-    p_gui.add_argument(
-        "--hud",
-        action="store_true",
-        help="Inject or update real-time token burn velocity HUD badge in Google Antigravity GUI",
-    )
-    p_gui.add_argument(
-        "--hud-remove",
-        action="store_true",
-        help="Remove real-time token burn velocity HUD badge from Google Antigravity GUI",
+        help="Launch standalone Trajectory Playback server (:40624) or stdio MCP App (--mcp)",
+        description="Standalone localhost Trajectory Playback server (:40624) and Antigravity stdio MCP App",
     )
     p_gui.add_argument(
         "--server",
         action="store_true",
-        help="Start background Trajectory HTTP API server and keep alive",
+        help="Start standalone Trajectory HTTP API playback server (default mode)",
     )
     p_gui.add_argument(
         "--server-port",
@@ -110,12 +55,6 @@ def _register_gui_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Override mcp_app_hud.html path for --mcp live development",
     )
     p_gui.add_argument(
-        "--service",
-        choices=["install", "status", "start", "stop", "restart", "uninstall"],
-        default=None,
-        help="Manage automatic GUI HUD unlock systemd user service (install, status, start, stop, restart, uninstall)",
-    )
-    p_gui.add_argument(
         "--json",
         action="store_true",
         help="Output result in JSON format",
@@ -123,7 +62,7 @@ def _register_gui_parser(subparsers: argparse._SubParsersAction) -> None:
     p_gui.add_argument(
         "-v", "--verbose",
         action="store_true",
-        help="Print verbose retry diagnostics to stderr",
+        help="Print verbose diagnostics to stderr",
     )
 
 

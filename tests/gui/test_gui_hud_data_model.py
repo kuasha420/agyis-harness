@@ -26,24 +26,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from harness.cli import build_parser
-from harness.commands.gui import (
-    CDPConnectionError,
-    CDPError,
-    CDPTargetNotFoundError,
-    CDPTimeoutError,
-    CDPWebSocketClient,
-    build_hotkey_script,
-    cmd_gui,
-    discover_language_server_endpoint,
-    find_page_target,
-    format_devtools_urls,
-    generate_gui_systemd_path_unit,
-    generate_gui_systemd_service_unit,
-    get_cdp_targets,
-    get_devtools_active_port,
-    handle_gui_service_command,
-    inject_trajectory_debug,
-)
 from harness.gui.trajectory_hud import (
     atc_context_layout,
     build_trajectory_hud_script,
@@ -552,7 +534,7 @@ class TestTrajectoryHUDDataModel(unittest.TestCase):
             (entry for entry in assets_dir.iterdir() if entry.name.endswith(".js")),
             key=lambda entry: entry.name,
         )
-        self.assertGreaterEqual(len(js_entries), 13)
+        self.assertGreaterEqual(len(js_entries), 11)
 
         offenders = []
         for entry in js_entries:

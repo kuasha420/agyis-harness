@@ -11,7 +11,7 @@ Hermetic verification suite for Wave 1.3 Track 3:
 - Split-pane `"pane-1"` / `"pane-2"` & `bgtask__` / `side_question__` routing
 - Orbital Aegis HUD theme refresh & `logo.svg` shield mark
 - Standalone HTTP :40624 playback shell & allowlisted `/assets/` endpoint
-- Compaction `CHECKPOINT` overflow exclusion/clamping + IDE surface launcher/CDP/systemd
+- Compaction `CHECKPOINT` overflow exclusion/clamping
 """
 
 from __future__ import annotations
@@ -30,14 +30,7 @@ from unittest.mock import patch
 import urllib.error
 import urllib.request
 
-from harness.gui.cdp import get_default_devtools_port_file
-from harness.gui.launcher import (
-    detect_antigravity_without_cdp,
-    format_cdp_restart_instructions,
-    install_cdp_launcher,
-)
 from harness.gui.server import start_trajectory_server
-from harness.gui.systemd import generate_gui_systemd_path_unit
 from harness.gui import trajectory_catalog
 from harness.gui.trajectory_hud import (
     atc_context_layout,
@@ -76,7 +69,7 @@ class TestGuiV235ParityAndOrbitalAegis(unittest.TestCase):
             for name in (
                 "hud_theme.js", "hud_utils.js", "hud_header.js", "hud_context_bar.js",
                 "hud_timeline.js", "hud_inspector.js", "hud_deck.js", "hud_stream.js",
-                "hud_rpc.js", "playback_boot.js", "hotkey.js", "hud.js",
+                "hud_rpc.js", "playback_boot.js", "hud.js",
             )
         }
         sample_hud = build_trajectory_hud_script("v2352-tools", {"conversation_id": "v2352-tools", "steps": []}, [])
@@ -193,19 +186,10 @@ function runCtx(setupFn, scripts) {
             location: { origin: "https://127.0.0.1:40623", pathname: "/c/alpha+beta", search: "" },
             addEventListener() {}, removeEventListener() {},
         };
-    }, [A["hotkey.js"], A["hud.js"]]);
+    }, [A["hud.js"]]);
     c3.__activePane = { getAttribute(k) { return k === "data-pane-id" ? "pane-2" : null; } };
-    const pane2 = c3.window.detectActiveConversationContext();
     const hudPane2 = c3.window.__agyis_extract_convo_id();
-    c3.window.location.search = "?tab=bgtask__task-xyz";
-    const bgTask = c3.window.detectActiveConversationContext();
-    c3.window.location.search = "?tab=side_question__sq-42";
-    const sideQ = c3.window.detectActiveConversationContext();
-    c3.__activePane = { getAttribute(k) { return k === "data-pane-id" ? "pane-1" : (k === "data-conversation-id" ? "convo-attr-9" : null); } };
-    const paneAttr = c3.window.detectActiveConversationContext();
-    c3.window.location.search = "?tab=subagent_convo__sub-101";
-    const subWin = c3.window.detectActiveConversationContext();
-    const splitPane = { pane2, hudPane2, bgTask, sideQ, paneAttr, subWin };
+    const splitPane = { hudPane2 };
 
     const c4 = runCtx((ctx) => { ctx.window = {}; }, [A["hud_theme.js"], A["hud_utils.js"], A["hud_header.js"], A["hud_inspector.js"]]);
     const headerHtml = c4.window.renderHudHeader({ layoutOrientation: "horizontal" }, { conversation_id: "oa-1", steps: [] }, []);
@@ -322,12 +306,7 @@ function runCtx(setupFn, scripts) {
     def test_split_pane_and_tab_token_resolution_in_node(self) -> None:
         out = self._ensure_batched_node(self)["splitPane"]
         self.assertEqual(out, {
-            "pane2": "beta",
             "hudPane2": "beta",
-            "bgTask": "beta",
-            "sideQ": "beta",
-            "paneAttr": "convo-attr-9",
-            "subWin": "sub-101",
         })
 
     def test_orbital_aegis_assets_and_deterministic_inspector_ids(self) -> None:
@@ -339,7 +318,7 @@ function runCtx(setupFn, scripts) {
         )
         for name in (
             "hud_styles.css", "hud_theme.js", "hud_utils.js", "hud_header.js", "hud_context_bar.js",
-            "hud_timeline.js", "hud_inspector.js", "hud_deck.js", "hud_stream.js", "telemetry_hud.js",
+            "hud_timeline.js", "hud_inspector.js", "hud_deck.js", "hud_stream.js",
             "playback_shell.html", "playback_boot.js",
         ):
             txt = assets.joinpath(name).read_text(encoding="utf-8")
@@ -349,10 +328,6 @@ function runCtx(setupFn, scripts) {
         self.assertIn("var(--pane-titlebar-height, 40px)", css)
         self.assertIn("Instrument Sans", css)
         self.assertIn("JetBrains Mono", css)
-
-        telem = assets.joinpath("telemetry_hud.js").read_text(encoding="utf-8")
-        self.assertIn('hud.style.top = "44px"', telem)
-        self.assertIn("agyis-telemetry-edge", telem)
 
         script = build_trajectory_hud_script("oa-1", {"conversation_id": "oa-1", "steps": []}, [])
         self.assertIn("renderShieldMarkSvg", script)
@@ -465,49 +440,6 @@ function runCtx(setupFn, scripts) {
             s_row, _, _, _ = extracted
             self.assertEqual(s_row["max_context_tokens"], 512000)
             self.assertEqual(s_row["peak_context_tokens"], 12000)
-
-    def test_launcher_cdp_and_systemd_v235_ide_surface(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            desktop_path = root / "share" / "applications" / "antigravity.desktop"
-            res = install_cdp_launcher(desktop_path=desktop_path, system_desktop_path=root / "missing.desktop")
-            self.assertTrue(res["success"])
-            self.assertIsNotNone(res.get("icon_path"))
-            icon_file = Path(res["icon_path"])
-            self.assertTrue(icon_file.is_file())
-            self.assertIn("<svg", icon_file.read_text(encoding="utf-8"))
-
-            msg = "\n".join(format_cdp_restart_instructions([{"pid": 42}]))
-            self.assertIn("Antigravity v2.34+", msg)
-
-            proc_dir = root / "proc"
-            (proc_dir / "201").mkdir(parents=True)
-            (proc_dir / "201" / "cmdline").write_bytes(b"/opt/antigravity-ide/antigravity-ide\x00--no-sandbox\x00")
-            self.assertEqual(detect_antigravity_without_cdp(proc_root=proc_dir, include_ide=False), [])
-            self.assertEqual([p["pid"] for p in detect_antigravity_without_cdp(proc_root=proc_dir, include_ide=True)], [201])
-
-            with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(root / "xdg")}, clear=False):
-                self.assertEqual(
-                    get_default_devtools_port_file(surface="antigravity-ide"),
-                    root / "xdg" / "Antigravity IDE" / "DevToolsActivePort",
-                )
-                unit = generate_gui_systemd_path_unit(surface="antigravity-ide")
-                self.assertIn("Antigravity IDE/DevToolsActivePort", unit)
-
-            import contextlib
-            import io
-            import subprocess
-            from harness.gui.systemd import handle_gui_service_command
-
-            nested_unit_dir = root / "nested" / "systemd"
-            with patch("shutil.which", return_value="/usr/bin/systemctl"), contextlib.redirect_stdout(io.StringIO()):
-                svc_code = handle_gui_service_command(
-                    action="install",
-                    unit_dir=nested_unit_dir,
-                    run_systemctl=lambda _args: subprocess.CompletedProcess([], 0, stdout="", stderr=""),
-                )
-            self.assertEqual(svc_code, 0)
-            self.assertTrue((nested_unit_dir / "antigravity-trajectory.path").is_file())
 
     def test_checkpoint_navigation_selection_rpc_timeline_and_playback_regression_in_node(self) -> None:
         """Consolidated sub-second Node VM verification of all 14 RCA regressions across Electron HUD & :40624 playback."""

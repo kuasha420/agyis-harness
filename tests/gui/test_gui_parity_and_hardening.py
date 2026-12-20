@@ -26,24 +26,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from harness.cli import build_parser
-from harness.commands.gui import (
-    CDPConnectionError,
-    CDPError,
-    CDPTargetNotFoundError,
-    CDPTimeoutError,
-    CDPWebSocketClient,
-    build_hotkey_script,
-    cmd_gui,
-    discover_language_server_endpoint,
-    find_page_target,
-    format_devtools_urls,
-    generate_gui_systemd_path_unit,
-    generate_gui_systemd_service_unit,
-    get_cdp_targets,
-    get_devtools_active_port,
-    handle_gui_service_command,
-    inject_trajectory_debug,
-)
 from harness.gui.trajectory_hud import (
     atc_context_layout,
     build_trajectory_hud_script,
@@ -54,7 +36,6 @@ from harness.gui.trajectory_hud import (
     ytc_layout_pass,
     ztc_row_count,
 )
-from tests.gui.test_gui_cdp import _StubCDPClient
 
 
 class TestCleanroomAntigravityParityUpgrades(unittest.TestCase):
@@ -266,94 +247,14 @@ class TestCleanroomAntigravityParityUpgrades(unittest.TestCase):
 
 
 class TestV122GuiHardening(unittest.TestCase):
-    """Tests v1.2.2 GUI/HUD hardening: --no-popup stub hydration, subagent bounds, CDP 104 retry, and 2.36.0 DOM."""
+    """Tests v1.2.2 HUD hardening: subagent bounds and 2.36.0 DOM selectors."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.brain_dir = Path(self._tmp.name)
-        self.port_file = self.brain_dir / "DevToolsActivePort"
-        self.port_file.write_text("46391\n/devtools/browser/abc\n", encoding="utf-8")
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
-
-    def test_no_popup_skips_trajectory_and_recent_convos_at_boot(self) -> None:
-        client = _StubCDPClient({"success": True, "open": False})
-        with patch("harness.commands.gui.discover_language_server_endpoint", return_value={"port": 46203, "url": "https://127.0.0.1:46203", "proto": "https"}), \
-             patch("harness.gui.server.ensure_trajectory_server"), \
-             patch("harness.gui.trajectory_hud.load_conversation_trajectory", side_effect=AssertionError("must not load trajectory on --no-popup")), \
-             patch("harness.gui.trajectory_hud.get_recent_conversations", side_effect=AssertionError("must not scan conversations on --no-popup")):
-            res = inject_trajectory_debug(client, open_view=False, toggle=False, brain_dir=self.brain_dir)
-
-        self.assertTrue(res["success"])
-        self.assertFalse(res["open"])
-        self.assertEqual(res["steps"], 0)
-        hud_expr = client.expressions[-1]
-        m = re.search(r"const __PAYLOAD__ = (\{.*?\});", hud_expr, re.S)
-        self.assertIsNotNone(m)
-        payload = json.loads(m.group(1))
-        self.assertEqual(payload["conversationList"], [])
-        self.assertEqual(payload["initialData"]["conversation_id"], "")
-        self.assertEqual(payload["initialData"]["steps"], [])
-        self.assertEqual(payload["initialData"]["checkpoints"], [])
-        self.assertEqual(payload["initialData"]["subagent_trajectories"], {})
-        self.assertIsInstance(payload["connectRpcPort"], int)
-        self.assertGreater(payload["connectRpcPort"], 0)
-        self.assertTrue(any("__AGYIS_CONNECT_PORT__" in e for e in client.expressions))
-
-    @patch("time.sleep")
-    @patch("harness.commands.gui.discover_language_server_endpoint")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_wait_retries_cdp_errno_104_without_redundant_endpoint_scans(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_discover: MagicMock,
-        mock_sleep: MagicMock,
-    ) -> None:
-        mock_targets.return_value = [{
-            "id": "PAGE1",
-            "type": "page",
-            "title": "Antigravity Workspace",
-            "url": "https://127.0.0.1:37277/",
-            "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-        }]
-        mock_discover.return_value = {"port": 46203, "url": "https://127.0.0.1:46203", "proto": "https"}
-
-        eval_calls = {"n": 0}
-
-        def _fake_eval(expr: str, *args, **kwargs):
-            eval_calls["n"] += 1
-            if expr == "window.location.href" and eval_calls["n"] == 1:
-                raise CDPConnectionError("[Errno 104] Connection reset by peer")
-            if "agyis-trajectory-hud" in expr and eval_calls["n"] <= 6:
-                raise CDPError("SecurityError: unhydrated")
-            return {"success": True, "open": False}
-
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=5.0,
-            json=True,
-            devtools=False,
-            trajectory_debug=False,
-            toggle=False,
-            no_popup=True,
-        )
-        with patch.object(CDPWebSocketClient, "evaluate", side_effect=_fake_eval), \
-             patch.object(CDPWebSocketClient, "send_command", return_value={}), \
-             patch("harness.gui.server.ensure_trajectory_server"), \
-             patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-
-        self.assertEqual(code, 0)
-        # First pass aborted on window.location.href before scanning; second pass scanned once; third pass reused cached endpoint
-        self.assertEqual(mock_discover.call_count, 1)
-        data = json.loads(mock_out.getvalue())
-        self.assertEqual(data["status"], "success")
 
     def test_load_conversation_trajectory_bounds_inline_subagents(self) -> None:
         parent_id = "parent-bounded"
@@ -392,54 +293,11 @@ class TestV122GuiHardening(unittest.TestCase):
         self.assertEqual(capped["subagent_trajectories"], {})
         self.assertEqual(len(capped["subagents"]), 11)
 
-    def test_js_236_descendant_selector_and_empty_steps_hydration(self) -> None:
-        hotkey_js = importlib.resources.files("harness.gui.assets").joinpath("hotkey.js").read_text(encoding="utf-8")
+    def test_js_236_descendant_selector_in_hud(self) -> None:
         hud_js = importlib.resources.files("harness.gui.assets").joinpath("hud.js").read_text(encoding="utf-8")
-
-        self.assertIn("[data-cascade-id], [data-quotable-pane-cascade-id], [data-conversation-id]", hotkey_js)
         self.assertIn("[data-cascade-id], [data-quotable-pane-cascade-id], [data-conversation-id]", hud_js)
 
-        js_harness = (
-            "const calls = [];\n"
-            "const mockConvView = {\n"
-            "  getAttribute(k) { return k === 'data-cascade-id' ? 'cascade-236-uuid' : null; }\n"
-            "};\n"
-            "const mockPane = {\n"
-            "  getAttribute(k) { return k === 'data-pane-id' ? 'pane-1' : null; },\n"
-            "  querySelectorAll(sel) { return sel.includes('data-cascade-id') ? [mockConvView] : []; },\n"
-            "  querySelector(sel) { return sel.includes('data-cascade-id') ? mockConvView : null; }\n"
-            "};\n"
-            "const mockHudEl = { id: 'agyis-trajectory-hud', style: { display: 'none' }, remove() {} };\n"
-            "global.window = {\n"
-            "  location: { search: '', pathname: '/c/route-fallback-id' },\n"
-            "  addEventListener() {}, removeEventListener() {}\n"
-            "};\n"
-            "global.document = {\n"
-            "  getElementById(id) { return id === 'agyis-trajectory-hud' ? mockHudEl : null; },\n"
-            "  querySelector(sel) { return sel.includes('data-pane-id') ? mockPane : null; },\n"
-            "  addEventListener() {}, removeEventListener() {}\n"
-            "};\n"
-            + hotkey_js
-            + "\n"
-            "const detected = window.detectActiveConversationContext();\n"
-            "window.__agyis_hud_state = { convoId: 'cascade-236-uuid', currentData: { conversation_id: 'cascade-236-uuid', steps: [] } };\n"
-            "window.__agyis_hud_load_convo = (cid) => { calls.push(cid); };\n"
-            "window.__agyis_hud_render = () => {};\n"
-            "window.__agyis_hud_sync = () => {};\n"
-            "const opened = window.toggleAgyisHud();\n"
-            "console.log(JSON.stringify({ detected, opened, calls }));\n"
-        )
-        try:
-            res = subprocess.run(["node", "-e", js_harness], capture_output=True, text=True, check=True)
-            out = json.loads(res.stdout.strip())
-            self.assertEqual(out["detected"], "cascade-236-uuid")
-            self.assertTrue(out["opened"])
-            self.assertEqual(out["calls"], ["cascade-236-uuid"])
-        except FileNotFoundError:
-            self.skipTest("node not installed")
-
     def test_js_236_prefers_conversation_view_over_preceding_subagent_button(self) -> None:
-        hotkey_js = importlib.resources.files("harness.gui.assets").joinpath("hotkey.js").read_text(encoding="utf-8")
         hud_js = importlib.resources.files("harness.gui.assets").joinpath("hud.js").read_text(encoding="utf-8")
 
         sub_cid = "046d73d5-1111-2222-3333-444444444444"
@@ -505,17 +363,7 @@ class TestV122GuiHardening(unittest.TestCase):
             "paneChildren = [subBtn];\n"
             f"window.location.pathname = '/c/{root_cid}';\n"
             "const hudRouteOverBtn = window.__agyis_extract_convo_id();\n"
-            "window.location.pathname = '/c/stale-route-id';\n"
-            "paneChildren = [subBtn, convDiv];\n"
-            + hotkey_js
-            + "\n"
-            "const hotkeyConvView = window.detectActiveConversationContext();\n"
-            "paneChildren = [subBtn, plainDiv];\n"
-            "const hotkeyPlainDiv = window.detectActiveConversationContext();\n"
-            "paneChildren = [subBtn];\n"
-            f"window.location.pathname = '/c/{root_cid}';\n"
-            "const hotkeyRouteOverBtn = window.detectActiveConversationContext();\n"
-            "console.log(JSON.stringify({ hudConvView, hudPlainDiv, hudRouteOverBtn, hotkeyConvView, hotkeyPlainDiv, hotkeyRouteOverBtn }));\n"
+            "console.log(JSON.stringify({ hudConvView, hudPlainDiv, hudRouteOverBtn }));\n"
         )
         try:
             res = subprocess.run(["node", "-e", js_harness], capture_output=True, text=True, check=True)
@@ -523,9 +371,6 @@ class TestV122GuiHardening(unittest.TestCase):
             self.assertEqual(out["hudConvView"], root_cid)
             self.assertEqual(out["hudPlainDiv"], root_cid)
             self.assertEqual(out["hudRouteOverBtn"], root_cid)
-            self.assertEqual(out["hotkeyConvView"], root_cid)
-            self.assertEqual(out["hotkeyPlainDiv"], root_cid)
-            self.assertEqual(out["hotkeyRouteOverBtn"], root_cid)
         except FileNotFoundError:
             self.skipTest("node not installed")
 

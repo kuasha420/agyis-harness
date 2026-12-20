@@ -4,823 +4,155 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Hermetic CLI tests for harness/commands/gui.py and 'agyis gui' subcommands (split from test_gui.py).
+Hermetic CLI tests for harness/commands/gui.py and 'agyis gui' subcommands.
+Covers standalone localhost :40624 Trajectory Playback server and stdio MCP App mode,
+and verifies legacy Electron CDP flags were removed in v2.1.0.
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
 import io
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from harness.cli import build_parser
-from harness.commands.gui import (
-    CDPConnectionError,
-    CDPError,
-    CDPTargetNotFoundError,
-    CDPWebSocketClient,
-    cmd_gui,
-)
+from harness.commands.gui import cmd_gui
 
 
 class TestGuiCommandCLI(unittest.TestCase):
     """Tests CLI argument parsing, execution paths, and output formats for 'agyis gui'."""
 
-    def setUp(self) -> None:
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.port_file = Path(self.temp_dir.name) / "DevToolsActivePort"
-        self.port_file.write_text("46391\n/browser\n", encoding="utf-8")
-
-    def tearDown(self) -> None:
-        self.temp_dir.cleanup()
-
     def test_gui_help_arguments(self) -> None:
-        """Verifies 'agyis gui --help' outputs expected flags and exits 0."""
+        """Verifies 'agyis gui --help' lists standalone server and MCP App flags without CDP flags."""
         parser = build_parser()
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             with self.assertRaises(SystemExit) as cm:
                 parser.parse_args(["gui", "--help"])
             self.assertEqual(cm.exception.code, 0)
             out = mock_out.getvalue()
-            self.assertIn("--devtools", out)
-            self.assertIn("--trajectory-debug", out)
-            self.assertIn("--toggle", out)
-            self.assertIn("--no-popup", out)
-            self.assertIn("--wait", out)
-            self.assertIn("--port-file", out)
-            self.assertIn("--timeout", out)
+            self.assertIn("--server", out)
+            self.assertIn("--server-port", out)
+            self.assertIn("--mcp", out)
+            self.assertIn("--brain-dir", out)
+            self.assertIn("--mcp-dev-html", out)
             self.assertIn("--json", out)
+            self.assertIn("--verbose", out)
+            for removed in (
+                "--devtools",
+                "--trajectory-debug",
+                "--install-launcher",
+                "--toggle",
+                "--no-popup",
+                "--wait",
+                "--port-file",
+                "--timeout",
+                "--hud",
+                "--hud-remove",
+                "--service",
+            ):
+                self.assertNotIn(removed, out)
 
-    def test_gui_cli_no_popup_flags(self) -> None:
-        """Verifies --no-popup and its aliases --no-open, --setup-only set args.no_popup."""
+    def test_gui_rejects_removed_cdp_flags(self) -> None:
+        """Verifies removed Electron CDP flags fail cleanly during CLI parsing."""
         parser = build_parser()
-        args1 = parser.parse_args(["gui", "--no-popup"])
-        self.assertTrue(args1.no_popup)
+        for argv in (
+            ["gui", "--devtools"],
+            ["gui", "--trajectory-debug"],
+            ["gui", "--install-launcher"],
+            ["gui", "--toggle"],
+            ["gui", "--no-popup"],
+            ["gui", "--no-open"],
+            ["gui", "--setup-only"],
+            ["gui", "--wait", "5"],
+            ["gui", "--port-file", "/tmp/port"],
+            ["gui", "--timeout", "3"],
+            ["gui", "--hud"],
+            ["gui", "--hud-remove"],
+            ["gui", "--service", "install"],
+        ):
+            with self.subTest(argv=argv):
+                with patch("sys.stderr", new_callable=io.StringIO):
+                    with self.assertRaises(SystemExit) as cm:
+                        parser.parse_args(argv)
+                self.assertEqual(cm.exception.code, 2)
 
-        args2 = parser.parse_args(["gui", "--no-open"])
-        self.assertTrue(args2.no_popup)
+    def test_gui_default_args_and_mcp_flags(self) -> None:
+        """Verifies default parser values and --mcp / --server-port options."""
+        parser = build_parser()
+        defaults = parser.parse_args(["gui"])
+        self.assertFalse(defaults.server)
+        self.assertEqual(defaults.server_port, 40624)
+        self.assertFalse(defaults.mcp)
+        self.assertIsNone(defaults.brain_dir)
+        self.assertIsNone(defaults.mcp_dev_html)
+        self.assertFalse(defaults.json)
+        self.assertFalse(defaults.verbose)
 
-        args3 = parser.parse_args(["gui", "--setup-only"])
-        self.assertTrue(args3.no_popup)
-
-        args_default = parser.parse_args(["gui"])
-        self.assertFalse(args_default.no_popup)
-
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_devtools_terminal(self, mock_targets: MagicMock) -> None:
-        def _fake_targets(*_a, **_kw):
-            return [
-                {
-                    "id": "PAGE1",
-                    "type": "page",
-                    "title": "Antigravity Workspace",
-                    "url": "https://127.0.0.1:37277/",
-                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                    "devtoolsFrontendUrl": "/devtools/inspector.html?ws=127.0.0.1:46391/devtools/page/PAGE1",
-                }
-            ]
-
-        mock_targets.side_effect = _fake_targets
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            json=False,
-            devtools=True,
-            trajectory_debug=False,
+        parsed = parser.parse_args(
+            ["gui", "--mcp", "--brain-dir", "/tmp/b", "--mcp-dev-html", "/tmp/h.html", "--json", "-v"]
         )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
+        self.assertTrue(parsed.mcp)
+        self.assertEqual(parsed.brain_dir, Path("/tmp/b"))
+        self.assertEqual(parsed.mcp_dev_html, Path("/tmp/h.html"))
+        self.assertTrue(parsed.json)
+        self.assertTrue(parsed.verbose)
+
+    def test_cmd_gui_default_launches_playback_server_terminal(self) -> None:
+        """Bare 'agyis gui' launches the standalone :40624 Trajectory Playback server."""
+        with patch("harness.gui.server.TrajectoryServer") as mock_srv_cls:
+            mock_srv = mock_srv_cls.return_value
+            args = argparse.Namespace(mcp=False, server=False, server_port=40624, json=False)
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                code = cmd_gui(args)
             self.assertEqual(code, 0)
-            out = mock_out.getvalue()
-            self.assertIn("46391", out)
-            self.assertIn("Antigravity Workspace", out)
-            self.assertIn("chrome://inspect/#devices", out)
+            self.assertEqual(mock_srv_cls.call_args[0][0], ("127.0.0.1", 40624))
+            mock_srv.serve_forever.assert_called_once()
+            mock_srv.server_close.assert_called_once()
+            self.assertIn("listening on http://127.0.0.1:40624", mock_out.getvalue())
 
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_devtools_json(self, mock_targets: MagicMock) -> None:
-        def _fake_targets(*_a, **_kw):
-            return [
-                {
-                    "id": "PAGE1",
-                    "type": "page",
-                    "title": "Antigravity Workspace",
-                    "url": "https://127.0.0.1:37277/",
-                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                    "devtoolsFrontendUrl": "/devtools/inspector.html?ws=127.0.0.1:46391/devtools/page/PAGE1",
-                }
-            ]
-
-        mock_targets.side_effect = _fake_targets
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            json=True,
-            devtools=True,
-            trajectory_debug=False,
-        )
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            code = cmd_gui(args)
-        self.assertEqual(code, 0)
-        data = json.loads(buf.getvalue())
-        self.assertEqual(data["status"], "success")
-        self.assertEqual(data["port"], 46391)
-        self.assertEqual(data["urls"]["target_id"], "PAGE1")
-        self.assertIn("http://127.0.0.1:46391/devtools/inspector.html", data["urls"]["devtools_frontend_url"])
-
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_trajectory_debug(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_inject: MagicMock,
-    ) -> None:
-        def _fake_targets(*_a, **_kw):
-            return [
-                {
-                    "id": "PAGE1",
-                    "type": "page",
-                    "title": "Antigravity Workspace",
-                    "url": "https://127.0.0.1:37277/",
-                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                }
-            ]
-
-        mock_targets.side_effect = _fake_targets
-        mock_inject.return_value = {"success": True, "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true"}
-
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=True,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
+    def test_cmd_gui_server_json_and_custom_port(self) -> None:
+        """'agyis gui --server --server-port <p> --json' emits structured JSON startup status."""
+        with patch("harness.gui.server.TrajectoryServer") as mock_srv_cls:
+            mock_srv = mock_srv_cls.return_value
+            args = argparse.Namespace(mcp=False, server=True, server_port=41234, json=True)
+            with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                code = cmd_gui(args)
             self.assertEqual(code, 0)
-            out = mock_out.getvalue()
-            self.assertIn("Trajectory Debug View unlocked successfully", out)
-            self.assertIn("enable-trajectory-debug-tools", out)
+            self.assertEqual(mock_srv_cls.call_args[0][0], ("127.0.0.1", 41234))
+            payload = json.loads(mock_out.getvalue().strip())
+            self.assertEqual(
+                payload,
+                {"status": "running", "host": "127.0.0.1", "port": 41234, "mode": "offline_playback"},
+            )
+            mock_srv.serve_forever.assert_called_once()
+            mock_srv.server_close.assert_called_once()
 
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_trajectory_debug_json(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_inject: MagicMock,
-    ) -> None:
-        def _fake_targets(*_a, **_kw):
-            return [
-                {
-                    "id": "PAGE1",
-                    "type": "page",
-                    "title": "Antigravity Workspace",
-                    "url": "https://127.0.0.1:37277/",
-                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                }
-            ]
-
-        mock_targets.side_effect = _fake_targets
-        mock_inject.return_value = {"success": True, "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true"}
-
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            json=True,
-            devtools=False,
-            trajectory_debug=True,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
+    def test_cmd_gui_server_handles_keyboard_interrupt_and_closes(self) -> None:
+        """KeyboardInterrupt exits cleanly with code 0 and closes the server socket."""
+        with patch("harness.gui.server.TrajectoryServer") as mock_srv_cls:
+            mock_srv = mock_srv_cls.return_value
+            mock_srv.serve_forever.side_effect = KeyboardInterrupt
+            args = argparse.Namespace(mcp=False, server=True, server_port=None, json=False)
+            with patch("sys.stdout", new_callable=io.StringIO):
+                code = cmd_gui(args)
             self.assertEqual(code, 0)
-            data = json.loads(mock_out.getvalue())
-            self.assertEqual(data["status"], "success")
-            self.assertIn("trajectory_debug", data)
+            mock_srv.server_close.assert_called_once()
 
-    def test_cmd_gui_missing_port_file(self) -> None:
-        args = argparse.Namespace(
-            port_file=Path("/nonexistent/DevToolsActivePort"),
-            timeout=5.0,
-            json=False,
-            devtools=True,
-            trajectory_debug=False,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-            self.assertEqual(code, 1)
-            self.assertIn("Could not resolve Antigravity DevTools port", mock_out.getvalue())
-
-    def test_cmd_gui_missing_port_file_json(self) -> None:
-        args = argparse.Namespace(
-            port_file=Path("/nonexistent/DevToolsActivePort"),
-            timeout=5.0,
-            json=True,
-            devtools=True,
-            trajectory_debug=False,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-            self.assertEqual(code, 1)
-            data = json.loads(mock_out.getvalue())
-            self.assertEqual(data["status"], "error")
-            self.assertEqual(data["error"], "port_file_not_found")
-
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_connection_failed(self, mock_targets: MagicMock) -> None:
-        mock_targets.side_effect = CDPConnectionError("Connection refused")
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            json=False,
-            devtools=True,
-            trajectory_debug=False,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-            self.assertEqual(code, 1)
-            self.assertIn("Failed to connect to CDP endpoint", mock_out.getvalue())
-            self.assertIn("stale", mock_out.getvalue())
-
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_no_page_target(self, mock_targets: MagicMock) -> None:
-        mock_targets.return_value = [{"id": "WORKER", "type": "worker"}]
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            json=False,
-            devtools=True,
-            trajectory_debug=False,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-            self.assertEqual(code, 1)
-            self.assertIn("No active Antigravity page target found", mock_out.getvalue())
-
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_injection_failed(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_inject: MagicMock,
-    ) -> None:
-        def _fake_targets(*_a, **_kw):
-            return [
-                {
-                    "id": "PAGE1",
-                    "type": "page",
-                    "title": "Antigravity Workspace",
-                    "url": "https://127.0.0.1:37277/",
-                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                }
-            ]
-
-        mock_targets.side_effect = _fake_targets
-        mock_inject.side_effect = CDPError("Evaluation rejected")
-
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=True,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-            self.assertEqual(code, 1)
-            self.assertIn("Failed to inject trajectory debug flags via CDP", mock_out.getvalue())
-
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch("harness.commands.gui.CDPWebSocketClient")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_bare_default_triggers_trajectory_debug(
-        self,
-        mock_targets: MagicMock,
-        mock_ws_cls: MagicMock,
-        mock_inject: MagicMock,
-    ) -> None:
-        def _fake_targets(*_a, **_kw):
-            return [
-                {
-                    "id": "PAGE1",
-                    "type": "page",
-                    "title": "Antigravity Workspace",
-                    "url": "https://127.0.0.1:37277/",
-                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                }
-            ]
-
-        mock_targets.side_effect = _fake_targets
-        recorded = []
-        def _fake_inject(client, **kwargs):
-            recorded.append(kwargs)
-            return {
-                "success": True,
-                "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true",
-                "open": True,
-            }
-        mock_inject.side_effect = _fake_inject
-        # Zero action flags provided -> defaults to trajectory debug
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=0.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=False,
-            toggle=False,
-        )
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            code = cmd_gui(args)
-        self.assertEqual(code, 0)
-        self.assertEqual(len(recorded), 1)
-        self.assertFalse(recorded[0]["toggle"])
-        self.assertIs(recorded[0]["open_view"], True)
-        self.assertIn("Trajectory Debug View unlocked successfully", buf.getvalue())
-
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch("harness.commands.gui.CDPWebSocketClient")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_toggle_routing(
-        self,
-        mock_targets: MagicMock,
-        mock_ws_cls: MagicMock,
-        mock_inject: MagicMock,
-    ) -> None:
-        def _fake_targets(*_a, **_kw):
-            return [
-                {
-                    "id": "PAGE1",
-                    "type": "page",
-                    "title": "Antigravity Workspace",
-                    "url": "https://127.0.0.1:37277/",
-                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                }
-            ]
-
-        mock_targets.side_effect = _fake_targets
-        recorded = []
-        def _fake_inject(client, **kwargs):
-            recorded.append(kwargs)
-            return {
-                "success": True,
-                "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=false",
-                "open": False,
-            }
-        mock_inject.side_effect = _fake_inject
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=0.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=False,
-            toggle=True,
-        )
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            code = cmd_gui(args)
-        self.assertEqual(code, 0)
-        self.assertEqual(len(recorded), 1)
-        self.assertIs(recorded[0]["toggle"], True)
-        self.assertIs(recorded[0]["open_view"], True)
-        self.assertIn("Trajectory Debug View closed successfully", buf.getvalue())
-
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_no_popup_terminal(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_inject: MagicMock,
-    ) -> None:
-        def _fake_targets(*_a, **_kw):
-            return [
-                {
-                    "id": "PAGE1",
-                    "type": "page",
-                    "title": "Antigravity Workspace",
-                    "url": "https://127.0.0.1:37277/",
-                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                }
-            ]
-
-        mock_targets.side_effect = _fake_targets
-        def _fake_inject(*_a, **_kw):
-            return {
-                "success": True,
-                "url": "https://127.0.0.1:37277/",
-                "open": False,
-                "flags": {"enable-trajectory-debug-tools": True, "enable-developer-mode": True},
-                "hotkey_registered": True,
-            }
-
-        mock_inject.side_effect = _fake_inject
-
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=0.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=False,
-            toggle=False,
-            no_popup=True,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
+    def test_cmd_gui_mcp_dispatches_to_mcp_app_server(self) -> None:
+        """'agyis gui --mcp' delegates directly to run_mcp_app_server with overrides."""
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = Path(tmp) / "brain"
+            dev_html = Path(tmp) / "hud.html"
+            args = argparse.Namespace(mcp=True, brain_dir=brain, mcp_dev_html=dev_html)
+            with patch("harness.gui.mcp_app.run_mcp_app_server", return_value=0) as mock_run:
+                code = cmd_gui(args)
             self.assertEqual(code, 0)
-            mock_inject.assert_called_once_with(unittest.mock.ANY, toggle=False, open_view=False)
-            out = mock_out.getvalue()
-            self.assertIn("In-Situ Trajectory Debug HUD shortcuts primed successfully (modal popup suppressed)", out)
-            self.assertIn("Best-effort flags written: 'enable-trajectory-debug-tools', 'enable-developer-mode'", out)
-            self.assertNotIn("Developer: Trajectory Debug View", out)
-            self.assertIn("F12", out)
+            mock_run.assert_called_once_with(brain_dir=brain, dev_html_path=dev_html)
 
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_no_popup_json(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_inject: MagicMock,
-    ) -> None:
-        def _fake_targets(*_a, **_kw):
-            return [
-                {
-                    "id": "PAGE1",
-                    "type": "page",
-                    "title": "Antigravity Workspace",
-                    "url": "https://127.0.0.1:37277/",
-                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                }
-            ]
-
-        mock_targets.side_effect = _fake_targets
-        def _fake_inject(*_a, **_kw):
-            return {
-                "success": True,
-                "url": "https://127.0.0.1:37277/",
-                "open": False,
-                "flags": {"enable-trajectory-debug-tools": True, "enable-developer-mode": True},
-                "hotkey_registered": True,
-            }
-
-        mock_inject.side_effect = _fake_inject
-
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=0.0,
-            json=True,
-            devtools=False,
-            trajectory_debug=False,
-            toggle=False,
-            no_popup=True,
-        )
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            code = cmd_gui(args)
-        self.assertEqual(code, 0)
-        mock_inject.assert_called_once_with(unittest.mock.ANY, toggle=False, open_view=False)
-        data = json.loads(buf.getvalue())
-        self.assertEqual(data["status"], "success")
-        self.assertFalse(data["trajectory_debug"]["open"])
-        self.assertIs(data["trajectory_debug"]["hotkey_registered"], True)
-        self.assertEqual(data["trajectory_debug"]["url"], "https://127.0.0.1:37277/")
-
-    @patch("time.sleep")
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch("harness.commands.gui.CDPWebSocketClient")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_wait_polling_success(
-        self,
-        mock_targets: MagicMock,
-        mock_ws_cls: MagicMock,
-        mock_inject: MagicMock,
-        mock_sleep: MagicMock,
-    ) -> None:
-        # Remove port_file initially, then write it during the first sleep poll
-        self.port_file.unlink(missing_ok=True)
-        mock_sleep.side_effect = lambda _sec: self.port_file.write_text("46391\n/browser/path\n", encoding="utf-8")
-        def _fake_targets(*_a, **_kw):
-            return [
-                {
-                    "id": "PAGE1",
-                    "type": "page",
-                    "title": "Antigravity Workspace",
-                    "url": "https://127.0.0.1:37277/",
-                    "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-                }
-            ]
-
-        mock_targets.side_effect = _fake_targets
-        mock_inject.return_value = {
-            "success": True,
-            "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true",
-            "open": True,
-        }
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=2.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=False,
-            toggle=False,
-        )
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            code = cmd_gui(args)
-        self.assertEqual(code, 0)
-        self.assertIs(self.port_file.exists(), True)
-        self.assertEqual(mock_sleep.call_count, 1)
-        self.assertEqual(mock_inject.call_count, 1)
-        self.assertIn("Trajectory Debug View unlocked successfully", buf.getvalue())
-
-    @patch("time.sleep")
-    @patch("time.time")
-    @patch("harness.commands.gui.get_devtools_active_port")
-    def test_cmd_gui_wait_polling_timeout(
-        self,
-        mock_get_port: MagicMock,
-        mock_time: MagicMock,
-        mock_sleep: MagicMock,
-    ) -> None:
-        # Mock time.time: start time = 100.0, loop check = 105.0 (> 100.0 + 2.0)
-        mock_time.side_effect = [100.0, 105.0]
-        mock_get_port.side_effect = FileNotFoundError("DevToolsActivePort not found")
-
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=2.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=False,
-            toggle=False,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-            self.assertEqual(code, 1)
-            self.assertIn("Could not resolve Antigravity DevTools port", mock_out.getvalue())
-
-    @patch("time.sleep")
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_wait_skips_about_blank_until_active(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_inject: MagicMock,
-        mock_sleep: MagicMock,
-    ) -> None:
-        # First poll: only about:blank target. Second poll: active 127.0.0.1 target.
-        mock_targets.side_effect = [
-            [{"id": "BLANK", "type": "page", "title": "", "url": "about:blank"}],
-            [{
-                "id": "APP",
-                "type": "page",
-                "title": "Antigravity Active",
-                "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/APP",
-            }],
-        ]
-        mock_inject.return_value = {
-            "success": True,
-            "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true",
-            "open": True,
-        }
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=3.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=False,
-            toggle=False,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-            self.assertEqual(code, 0)
-            self.assertEqual(mock_targets.call_count, 2)
-            out = mock_out.getvalue()
-            self.assertIn("Trajectory Debug View unlocked successfully", out)
-
-    @patch("time.sleep")
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_wait_skips_empty_title_splash_until_hydrated(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_inject: MagicMock,
-        mock_sleep: MagicMock,
-    ) -> None:
-        # First poll: empty title splash target. Second poll: hydrated Antigravity window.
-        mock_targets.side_effect = [
-            [{
-                "id": "SPLASH",
-                "type": "page",
-                "title": "",
-                "url": "https://127.0.0.1:37277/",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/SPLASH",
-            }],
-            [{
-                "id": "WORKSPACE",
-                "type": "page",
-                "title": "Project - Antigravity",
-                "url": "https://127.0.0.1:37277/c/test-session-42",
-                "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/WORKSPACE",
-            }],
-        ]
-        mock_inject.return_value = {
-            "success": True,
-            "url": "https://127.0.0.1:37277/c/test-session-42?trajectoryDebugOpen=true",
-            "open": True,
-        }
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=5.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=False,
-            toggle=False,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-            self.assertEqual(code, 0)
-            self.assertEqual(mock_targets.call_count, 2)
-            out = mock_out.getvalue()
-            self.assertIn("Trajectory Debug View unlocked successfully", out)
-
-    @patch("time.sleep")
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_wait_retries_through_security_error_until_success(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_inject: MagicMock,
-        mock_sleep: MagicMock,
-    ) -> None:
-        mock_targets.return_value = [{
-            "id": "PAGE1",
-            "type": "page",
-            "title": "Antigravity",
-            "url": "https://127.0.0.1:37277/",
-            "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-        }]
-        # Fails twice with SecurityError / unhydrated origin, succeeds on 3rd attempt
-        mock_inject.side_effect = [
-            CDPError("Failed to inject trajectory debug flags: SecurityError: Access is denied"),
-            CDPError("Failed to inject trajectory debug flags: SecurityError: Access is denied"),
-            {
-                "success": True,
-                "url": "https://127.0.0.1:37277/?trajectoryDebugOpen=true",
-                "open": True,
-            },
-        ]
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=5.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=True,
-            toggle=False,
-            verbose=True,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
-             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-            code = cmd_gui(args)
-            self.assertEqual(code, 0)
-            self.assertEqual(mock_inject.call_count, 3)
-            self.assertEqual(mock_sleep.call_count, 2)
-            mock_sleep.assert_called_with(0.5)
-            self.assertIn("Trajectory Debug View unlocked successfully", mock_out.getvalue())
-            self.assertIn("Retrying after injection error", mock_err.getvalue())
-
-    @patch("time.sleep")
-    @patch("time.time")
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_wait_injection_failure_timeout(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_inject: MagicMock,
-        mock_time: MagicMock,
-        mock_sleep: MagicMock,
-    ) -> None:
-        mock_targets.return_value = [{
-            "id": "PAGE1",
-            "type": "page",
-            "title": "Antigravity",
-            "url": "https://127.0.0.1:37277/",
-            "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-        }]
-        mock_inject.side_effect = CDPError("SecurityError: Access is denied")
-        # Time progression: start=100.0 (deadline=102.0), retry check 1=100.5, loop check 2=101.0, retry check 2=103.0 (>=102.0)
-        mock_time.side_effect = [100.0, 100.5, 101.0, 103.0]
-
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=2.0,
-            json=False,
-            devtools=False,
-            trajectory_debug=True,
-            toggle=False,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-            self.assertEqual(code, 1)
-            self.assertEqual(mock_inject.call_count, 2)
-            self.assertEqual(mock_sleep.call_count, 1)
-            mock_sleep.assert_called_with(0.5)
-            self.assertIn("Failed to inject trajectory debug flags via CDP", mock_out.getvalue())
-            self.assertIn("SecurityError", mock_out.getvalue())
-
-    @patch("time.sleep")
-    @patch("time.time")
-    @patch("harness.commands.gui.inject_trajectory_debug")
-    @patch.object(CDPWebSocketClient, "connect")
-    @patch.object(CDPWebSocketClient, "close")
-    @patch("harness.commands.gui.get_cdp_targets")
-    def test_cmd_gui_wait_injection_failure_timeout_json(
-        self,
-        mock_targets: MagicMock,
-        mock_close: MagicMock,
-        mock_connect: MagicMock,
-        mock_inject: MagicMock,
-        mock_time: MagicMock,
-        mock_sleep: MagicMock,
-    ) -> None:
-        mock_targets.return_value = [{
-            "id": "PAGE1",
-            "type": "page",
-            "title": "Antigravity",
-            "url": "https://127.0.0.1:37277/",
-            "webSocketDebuggerUrl": "ws://127.0.0.1:46391/devtools/page/PAGE1",
-        }]
-        mock_inject.side_effect = CDPError("SecurityError: Access is denied")
-        mock_time.side_effect = [100.0, 105.0]
-
-        args = argparse.Namespace(
-            port_file=self.port_file,
-            timeout=5.0,
-            wait=2.0,
-            json=True,
-            devtools=False,
-            trajectory_debug=True,
-            toggle=False,
-        )
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = cmd_gui(args)
-            self.assertEqual(code, 1)
-            data = json.loads(mock_out.getvalue())
-            self.assertEqual(data["status"], "error")
-            self.assertEqual(data["error"], "injection_failed")
-            self.assertIn("SecurityError", data["message"])
 
 if __name__ == "__main__":
     unittest.main()

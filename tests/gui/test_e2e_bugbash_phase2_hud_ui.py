@@ -6,7 +6,7 @@
 
 """
 Bug Bash Phase 2 — Frontier 1 HUD Context, Header, Dropdown & Context Bar (F01-F04, T2 B01).
-Executes real hotkey.js, hud_header.js, hud_context_bar.js, hud.js, and trajectory_hud.py.
+Executes real hud_header.js, hud_context_bar.js, hud.js, and trajectory_hud.py.
 Split from test_e2e_bugbash_phase2.py for sub-second ADR-015 verification.
 """
 
@@ -213,50 +213,6 @@ class TestPhase2HudUiAndContextBar(unittest.TestCase):
             os.utime(t_log, (mtime, mtime))
             convos.append({"id": cid, "summary": f"Task instructions for session {cid}", "mtime": mtime, "parent_id": parent_id})
         return convos
-
-    # --- F01: Active Tab Priority (real hotkey.js) ---
-
-    def test_t1_f01_01_to_05_active_tab_priority_ladder(self) -> None:
-        """F01.01-F01.05: Real hotkey.js enforces tab -> data-pane-id -> /c/:id -> ?cascadeId -> null priority."""
-        hotkey_js = json.dumps(str(importlib.resources.files("harness.gui.assets").joinpath("hotkey.js")))
-        res = self._run_node(f"""
-        const fs = require('fs');
-        eval(fs.readFileSync({hotkey_js}, 'utf8'));
-
-        const paneEl = document.createElement("div");
-        paneEl.setAttribute("data-pane-id", "b44d7023-e522-4467-b50a-4a25da7d0799");
-        document.body.appendChild(paneEl);
-
-        // 1. Subagent query tab beats pane-id and route
-        window.location = {{ origin: "https://127.0.0.1:40623", pathname: "/c/parent-1234", search: "?tab=subagent_convo__child-uuid-5678" }};
-        const subTabWin = window.detectActiveConversationContext();
-
-        // 2. Focused data-pane-id beats route
-        window.location.search = "";
-        const paneWin = window.detectActiveConversationContext();
-        paneEl.remove();
-
-        // 3. Pathname /c/:id
-        window.location.pathname = "/c/alpha-beta-gamma";
-        const routeWin = window.detectActiveConversationContext();
-
-        // 4. ?cascadeId fallback
-        window.location.pathname = "/workspace";
-        window.location.search = "?cascadeId=01234567-89ab-cdef-0123-456789abcdef";
-        const cascadeWin = window.detectActiveConversationContext();
-
-        // 5. Non-conversation path -> null
-        window.location.pathname = "/settings";
-        window.location.search = "";
-        const unknownNull = window.detectActiveConversationContext();
-
-        console.log(JSON.stringify({{ subTabWin, paneWin, routeWin, cascadeWin, unknownNull }}));
-        """)
-        self.assertEqual(res["subTabWin"], "child-uuid-5678")
-        self.assertEqual(res["paneWin"], "b44d7023-e522-4467-b50a-4a25da7d0799")
-        self.assertEqual(res["routeWin"], "alpha-beta-gamma")
-        self.assertEqual(res["cascadeWin"], "01234567-89ab-cdef-0123-456789abcdef")
-        self.assertIsNone(res["unknownNull"])
 
     # --- F02: Subagent Lineage & Parent Pill (real hud_header.js) ---
 

@@ -20,7 +20,6 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from harness.commands.gui import find_page_target, inject_trajectory_debug
 from harness.gui.trajectory_hud import (
     atc_context_layout,
     build_trajectory_hud_script,
@@ -513,8 +512,8 @@ console.log("PASS");
         self.assertEqual(proc.returncode, 0, f"Node extraction failed: {proc.stderr}")
         self.assertIn("PASS", proc.stdout)
 
-    def test_subagent_convo_id_extraction_with_both_hotkey_and_hud_loaded(self) -> None:
-        """Asserts subagent convo ID extraction when both hotkey.js and hud.js are loaded (DEF-BB-010)."""
+    def test_subagent_convo_id_extraction_with_hud_loaded(self) -> None:
+        """Asserts subagent convo ID extraction in hud.js (DEF-BB-010)."""
         import importlib.resources
         import shutil
         import subprocess
@@ -523,7 +522,6 @@ console.log("PASS");
             self.skipTest("node binary unavailable")
 
         assets = importlib.resources.files("harness.gui.assets")
-        hotkey_js = assets.joinpath("hotkey.js").read_text(encoding="utf-8")
         hud_js = assets.joinpath("hud.js").read_text(encoding="utf-8")
 
         node_script = """
@@ -542,13 +540,8 @@ global.window = {
     addEventListener() {},
     removeEventListener() {},
 };
-""" + hotkey_js + "\n" + hud_js + """
-// 1. Both detectors must return subagent ID when tab parameter is present
-const detectedFromHotkey = window.detectActiveConversationContext();
-if (detectedFromHotkey !== "sub-2222") {
-    console.error("FAIL: detectActiveConversationContext returned " + detectedFromHotkey + ", expected sub-2222");
-    process.exit(1);
-}
+""" + hud_js + """
+// 1. hud.js returns subagent ID when tab parameter is present
 const detectedFromHud = window.__agyis_extract_convo_id();
 if (detectedFromHud !== "sub-2222") {
     console.error("FAIL: __agyis_extract_convo_id returned " + detectedFromHud + ", expected sub-2222");
@@ -558,11 +551,6 @@ if (detectedFromHud !== "sub-2222") {
 // 2. When subagent tab is absent, fall back to pathname /c/:id
 window.location.search = "";
 window.location.pathname = "/c/parent-1111";
-const parentFromHotkey = window.detectActiveConversationContext();
-if (parentFromHotkey !== "parent-1111") {
-    console.error("FAIL: expected parent-1111 from hotkey, got " + parentFromHotkey);
-    process.exit(1);
-}
 const parentFromHud = window.__agyis_extract_convo_id();
 if (parentFromHud !== "parent-1111") {
     console.error("FAIL: expected parent-1111 from hud, got " + parentFromHud);
@@ -692,121 +680,16 @@ console.log("PASS");
         self.assertEqual(proc.returncode, 0, f"StreamRenderCoordinator test failed: {proc.stderr}")
         self.assertIn("PASS", proc.stdout)
 
-    def test_inject_trajectory_debug_prioritizes_subagent_tab(self) -> None:
-        """Asserts inject_trajectory_debug detects tab=subagent_convo__ and sets parent_id (DEF-BB-010)."""
-        sent_commands = []
-
-        class _FakeClient:
-            def evaluate(self, _expr: str):
-                return "https://127.0.0.1:33315/c/parent-1111?project=proj-abc&tab=subagent_convo__sub-2222"
-
-            def send_command(self, method: str, params=None):
-                sent_commands.append((method, params or {}))
-                return {"scriptId": "1"}
-
-        recorded_loads = []
-
-        def _fake_load(convo_id: str, **kwargs):
-            recorded_loads.append((convo_id, kwargs))
-            return {"conversation_id": convo_id, "parent_id": kwargs.get("parent_id"), "steps": []}
-
-        with patch("harness.gui.trajectory_hud.load_conversation_trajectory", side_effect=_fake_load), \
-             patch("harness.commands.gui.discover_language_server_endpoint", return_value={"port": 33315, "url": "https://127.0.0.1:33315"}), \
-             patch("harness.gui.server.ensure_trajectory_server"):
-            res = inject_trajectory_debug(client=_FakeClient())
-
-        self.assertIs(res.get("success"), True)
-        self.assertEqual(res.get("convo_id"), "sub-2222")
-        self.assertEqual(len(recorded_loads), 1)
-        self.assertEqual(recorded_loads[0][0], "sub-2222")
-        self.assertEqual(recorded_loads[0][1].get("parent_id"), "parent-1111")
-        self.assertGreaterEqual(len(sent_commands), 1)
-
-
 class TestV234GuiAndHudCompatibility(unittest.TestCase):
-    """Regression tests for Antigravity v2.34.0 GUI, CDP, and HUD compatibility."""
-
-    def test_install_cdp_launcher_writes_desktop_file(self) -> None:
-        from harness.gui.launcher import install_cdp_launcher
-
-        with tempfile.TemporaryDirectory() as tmp:
-            desktop_path = Path(tmp) / "applications" / "antigravity.desktop"
-            res = install_cdp_launcher(desktop_path=desktop_path, system_desktop_path=Path(tmp) / "missing.desktop")
-            self.assertTrue(res["success"])
-            self.assertTrue(desktop_path.is_file())
-            content = desktop_path.read_text(encoding="utf-8")
-            self.assertIn("Exec=/usr/bin/antigravity --remote-debugging-port=0 %U", content)
-
-    def test_detect_antigravity_without_cdp_filters_helpers(self) -> None:
-        from harness.gui.launcher import detect_antigravity_without_cdp
-
-        with tempfile.TemporaryDirectory() as tmp:
-            proc = Path(tmp)
-            (proc / "101").mkdir()
-            (proc / "101" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity\x00--no-sandbox\x00")
-            (proc / "102").mkdir()
-            (proc / "102" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity\x00--type=renderer\x00")
-            (proc / "103").mkdir()
-            (proc / "103" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity\x00--remote-debugging-port=0\x00")
-
-            found = detect_antigravity_without_cdp(proc_root=proc)
-            self.assertEqual([p["pid"] for p in found], [101])
-
-    def test_detect_antigravity_without_cdp_v241_setproctitle_and_sidecars(self) -> None:
-        from harness.gui.launcher import detect_antigravity_without_cdp
-
-        with tempfile.TemporaryDirectory() as tmp:
-            proc = Path(tmp)
-            # (a) space-joined cmdline with --remote-debugging-port=0 (NOT reported)
-            (proc / "101").mkdir()
-            (proc / "101" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity --remote-debugging-port=0\x00")
-            # (b) space-joined --type=zygote helper and malformed-quote renderer (NOT reported)
-            (proc / "102").mkdir()
-            (proc / "102" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity --type=zygote --no-zygote-sandbox\x00")
-            (proc / "103").mkdir()
-            (proc / "103" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity --type=renderer --title='unclosed\x00")
-            # (c) language_server under /opt/Antigravity/resources/bin (NOT reported)
-            (proc / "104").mkdir()
-            (proc / "104" / "cmdline").write_bytes(b"/opt/Antigravity/resources/bin/language_server\x00--standalone\x00")
-            # (d) v2.41.2 plugin sidecar & ELECTRON_RUN_AS_NODE=1 (NOT reported)
-            (proc / "105").mkdir()
-            (proc / "105" / "cmdline").write_bytes(
-                b"/opt/Antigravity/antigravity\x00--import=file:///home/u/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js\x00main.mjs\x00"
-            )
-            (proc / "106").mkdir()
-            (proc / "106" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity\x00worker.js\x00")
-            (proc / "106" / "environ").write_bytes(b"PATH=/usr/bin\x00ELECTRON_RUN_AS_NODE=1\x00")
-            # (e) genuine main process without --remote-debugging-port (STILL reported)
-            (proc / "107").mkdir()
-            (proc / "107" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity --ozone-platform=wayland\x00")
-            (proc / "108").mkdir()
-            (proc / "108" / "cmdline").write_bytes(b"/opt/Antigravity/antigravity\x00")
-            # Non-matching helper binary inside antigravity-ide folder (NOT reported even with include_ide=True)
-            (proc / "109").mkdir()
-            (proc / "109" / "cmdline").write_bytes(b"/opt/antigravity-ide/resources/bin/helper\x00")
-
-            found = detect_antigravity_without_cdp(proc_root=proc)
-            self.assertEqual([p["pid"] for p in found], [107, 108])
-            self.assertEqual(found[0]["exe"], "/opt/Antigravity/antigravity")
-            self.assertEqual(found[0]["cmdline"], ["/opt/Antigravity/antigravity", "--ozone-platform=wayland"])
-            self.assertEqual([p["pid"] for p in detect_antigravity_without_cdp(proc_root=proc, include_ide=True)], [107, 108])
-
-    def test_find_page_target_prefers_hub_port_over_playback_and_browser_wcv(self) -> None:
-        targets = [
-            {"id": "WCV1", "type": "page", "title": "Local App", "url": "http://127.0.0.1:40624/c/other"},
-            {"id": "WCV2", "type": "page", "title": "Dev App", "url": "http://127.0.0.1:5173/c/dev"},
-            {"id": "HUB1", "type": "page", "title": "Antigravity", "url": "https://127.0.0.1:40729/c/abc"},
-        ]
-        chosen = find_page_target(targets, expected_hub_port=40729)
-        self.assertIsNotNone(chosen)
-        self.assertEqual(chosen["id"], "HUB1")
-
-        chosen_no_hint = find_page_target(targets)
-        self.assertIsNotNone(chosen_no_hint)
-        self.assertEqual(chosen_no_hint["id"], "HUB1")
+    """Regression tests for Antigravity v2.34.0+ HUD JS asset contracts."""
 
     def test_hud_js_assets_v234_contracts(self) -> None:
-        from harness.commands.gui import _load_gui_asset
+        import importlib.resources
+
+        assets = importlib.resources.files("harness.gui.assets")
+
+        def _load_gui_asset(name: str) -> str:
+            return assets.joinpath(name).read_text(encoding="utf-8")
 
         stream_js = _load_gui_asset("hud_stream.js")
         self.assertIn("agy_session_csrf_token", stream_js)
@@ -827,30 +710,8 @@ class TestV234GuiAndHudCompatibility(unittest.TestCase):
         self.assertIn("window.__agyis_hud_mount", hud_js)
         self.assertIn("CSS.escape", hud_js)
 
-        hotkey_js = _load_gui_asset("hotkey.js")
-        self.assertIn('searchParams.get("focused")', hotkey_js)
-
         header_js = _load_gui_asset("hud_header.js")
         self.assertNotIn("text-muted-foreground shrink-0", header_js)
-
-    def test_discover_ls_endpoint_rejects_plain_text_401(self) -> None:
-        import urllib.error
-        from harness.commands.gui import discover_language_server_endpoint
-
-        def _fake_urlopen(req, timeout=0.25, context=None):
-            if ":41335/" in req.full_url:
-                raise urllib.error.HTTPError(
-                    req.full_url, 401, "Unauthorized", {"Content-Type": "text/plain"}, None
-                )
-            raise urllib.error.HTTPError(
-                req.full_url, 401, "Unauthorized", {"Content-Type": "application/json"}, None
-            )
-
-        with patch("subprocess.check_output", return_value=""), \
-             patch("urllib.request.urlopen", side_effect=_fake_urlopen):
-            ep = discover_language_server_endpoint(candidate_ports=[41335, 42381])
-            self.assertIsNotNone(ep)
-            self.assertEqual(ep["port"], 42381)
 
 
 if __name__ == "__main__":

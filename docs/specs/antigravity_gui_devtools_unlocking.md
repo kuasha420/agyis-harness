@@ -5,6 +5,8 @@
 
 # Google Antigravity Desktop GUI Cleanroom DevTools & Trajectory Debug Specification
 
+> **[SUPERSEDED IN v2.1.0]** Electron CDP DOM injection (`cdp.py`, `launcher.py`, `systemd.py`, `flags_override.js`, `hotkey*.js`, `telemetry_hud.js`, and legacy `agyis gui` CDP flags) was removed in `v2.1.0` in favor of the standalone localhost `:40624` Trajectory Playback server (`agyis gui` / `--server`) and the native Antigravity stdio MCP App (`agyis gui --mcp`, `ui://agyis/hud.html`). This document is retained strictly as a historical cleanroom research artifact.
+
 - **Document Identifier:** `REA-SPEC-ANTIGRAVITY-GUI-DEVTOOLS-2026-10-17`  
 - **Governing Standard:** ADR-028 / Codex v2 (`PSL-RE-001`, `PSL-INV-002`, `PSL-INV-007`)  
 - **Target Application:** Google Antigravity Desktop (`/opt/Antigravity/antigravity`, baseline `v2.19.1` -> upgraded `v2.34.0+`, Linux/Wayland)  

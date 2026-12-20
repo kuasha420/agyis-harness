@@ -405,7 +405,7 @@ def _load_hud_template() -> str:
         .replace("/* __HUD_DECK__ */", assets.joinpath("hud_deck.js").read_text(encoding="utf-8"), 1)
         .replace("/* __HUD_STREAM__ */", assets.joinpath("hud_stream.js").read_text(encoding="utf-8"), 1)
         .replace("/* __HUD_RPC__ */", assets.joinpath("hud_rpc.js").read_text(encoding="utf-8"), 1)
-        .replace("/* __HOTKEY__ */", assets.joinpath("hotkey.js").read_text(encoding="utf-8"), 1)
+        .replace("/* __HOTKEY__ */", "", 1)
     )
 
 

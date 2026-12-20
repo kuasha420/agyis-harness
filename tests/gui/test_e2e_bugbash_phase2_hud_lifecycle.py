@@ -6,7 +6,7 @@
 
 """
 Bug Bash Phase 2 — Frontier 1 HUD Hotkeys, Caret Retention, Subagent Sync, Async Races & 500-Step Streaming.
-Executes real hotkey.js, hud.js, hud_header.js, and hud_rpc.js inside Node.js.
+Executes real hud.js, hud_header.js, and hud_rpc.js inside Node.js.
 Split from test_e2e_bugbash_phase2.py for sub-second ADR-015 verification.
 """
 
@@ -200,37 +200,7 @@ class TestPhase2HudLifecycle(unittest.TestCase):
         lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
         return json.loads(lines[-1])
 
-    # --- F05: Hotkey Toggle Lifecycle & Escape Priority ---
-
-    def test_t1_f05_01_02_03_f12_ctrl_shift_t_and_debounce(self) -> None:
-        """F05.01-F05.03: Real hotkey.js toggles on F12, Ctrl+Shift+T, and debounces within 250ms."""
-        hotkey_js = json.dumps(str(importlib.resources.files("harness.gui.assets").joinpath("hotkey.js")))
-        res = self._run_node(f"""
-        const fs = require('fs');
-        let nowMs = 5000;
-        Date.now = () => nowMs;
-        window.__agyis_hud_state = {{ convoId: "convo-root", steps: [] }};
-        eval(fs.readFileSync({hotkey_js}, 'utf8'));
-
-        nowMs += 300;
-        window.dispatchEvent({{ type: "keydown", key: "F12" }});
-        const afterF12Open = hudRoot.style.display;
-
-        // Within 250ms debounce window -> ignored
-        nowMs += 100;
-        window.dispatchEvent({{ type: "keydown", key: "F12" }});
-        const duringDebounce = hudRoot.style.display;
-
-        // Past debounce -> Ctrl+Shift+T closes
-        nowMs += 300;
-        window.dispatchEvent({{ type: "keydown", key: "T", ctrlKey: true, shiftKey: true }});
-        const afterCtrlShiftT = hudRoot.style.display;
-
-        console.log(JSON.stringify({{ afterF12Open, duringDebounce, afterCtrlShiftT }}));
-        """)
-        self.assertEqual(res["afterF12Open"], "flex")
-        self.assertEqual(res["duringDebounce"], "flex")
-        self.assertEqual(res["afterCtrlShiftT"], "none")
+    # --- F05: Escape Priority ---
 
     def test_t1_f05_04_05_escape_search_vs_close_hud(self) -> None:
         """F05.04-F05.05: Real hud_utils.js + hud.js Escape clears non-empty search without closing, then closes when empty."""
@@ -477,25 +447,6 @@ class TestPhase2HudLifecycle(unittest.TestCase):
         self.assertEqual(res["rapidWinner"], "rapid-4")
 
     # --- Tier 2 / Tier 3 / Tier 4 HUD Lifecycle ---
-
-    def test_t2_b05_01_rapid_f12_spamming_debounced(self) -> None:
-        """B05.01: Real hotkey.js debounces 10 rapid 20ms-spaced F12 events to a single toggle."""
-        hotkey_js = json.dumps(str(importlib.resources.files("harness.gui.assets").joinpath("hotkey.js")))
-        res = self._run_node(f"""
-        const fs = require('fs');
-        let nowMs = 10000;
-        Date.now = () => nowMs;
-        hudRoot.remove();
-        let toggles = 0;
-        window.__agyis_hud_mount = () => {{ toggles++; }};
-        eval(fs.readFileSync({hotkey_js}, 'utf8'));
-        for (let i = 0; i < 10; i++) {{
-            nowMs += 20;
-            window.dispatchEvent({{ type: "keydown", key: "F12" }});
-        }}
-        console.log(JSON.stringify({{ toggles }}));
-        """)
-        self.assertEqual(res["toggles"], 1)
 
     def test_t2_b06_01_sparse_stream_step_indices(self) -> None:
         """B06.01: Real StreamRenderCoordinator (hud_stream.js) bounds sparse stepIndex=100 slice cleanly."""

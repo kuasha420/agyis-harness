@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Hermetic tests for GUI systemd service units, checkpoint partitioning, and 4-row context bar/inspector (split from test_gui.py).
+Hermetic tests for checkpoint partitioning and 4-row context bar/inspector (split from test_gui.py).
 """
 
 from __future__ import annotations
@@ -26,24 +26,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from harness.cli import build_parser
-from harness.commands.gui import (
-    CDPConnectionError,
-    CDPError,
-    CDPTargetNotFoundError,
-    CDPTimeoutError,
-    CDPWebSocketClient,
-    build_hotkey_script,
-    cmd_gui,
-    discover_language_server_endpoint,
-    find_page_target,
-    format_devtools_urls,
-    generate_gui_systemd_path_unit,
-    generate_gui_systemd_service_unit,
-    get_cdp_targets,
-    get_devtools_active_port,
-    handle_gui_service_command,
-    inject_trajectory_debug,
-)
 from harness.gui.trajectory_hud import (
     atc_context_layout,
     build_trajectory_hud_script,
@@ -54,123 +36,6 @@ from harness.gui.trajectory_hud import (
     ytc_layout_pass,
     ztc_row_count,
 )
-
-
-class TestGUISystemdService(unittest.TestCase):
-    """Tests systemd user path and service management for 'agyis gui --service'."""
-
-    def setUp(self) -> None:
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.unit_dir = Path(self.temp_dir.name) / "systemd" / "user"
-
-    def tearDown(self) -> None:
-        self.temp_dir.cleanup()
-
-    def test_generate_gui_systemd_units_content(self) -> None:
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("XDG_CONFIG_HOME", None)
-            path_unit = generate_gui_systemd_path_unit()
-        self.assertIn("PathChanged=%h/.config/Antigravity/DevToolsActivePort", path_unit)
-        self.assertIn("Unit=antigravity-trajectory.service", path_unit)
-
-        with patch.dict(os.environ, {"XDG_CONFIG_HOME": "/tmp/custom-xdg"}, clear=False):
-            xdg_path_unit = generate_gui_systemd_path_unit()
-        self.assertIn("PathChanged=/tmp/custom-xdg/Antigravity/DevToolsActivePort", xdg_path_unit)
-
-        service_unit = generate_gui_systemd_service_unit(working_dir="/tmp/agyis-work")
-        self.assertIn("WorkingDirectory=/tmp/agyis-work\n", service_unit)
-        self.assertNotIn('WorkingDirectory="/tmp/agyis-work"', service_unit)
-        self.assertIn("MemoryHigh=512M", service_unit)
-        self.assertIn("MemoryMax=1G", service_unit)
-        self.assertIn("gui --no-popup --wait 15.0", service_unit)
-
-    @patch("harness.commands.gui._run_gui_systemctl")
-    def test_handle_gui_service_lifecycle(self, mock_systemctl: MagicMock) -> None:
-        mock_systemctl.return_value = MagicMock(returncode=0, stdout="active", stderr="")
-
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            # 1. Install (including into a non-existent nested unit_dir to verify mkdir)
-            nested_unit_dir = self.unit_dir / "nested" / "systemd"
-            self.assertEqual(handle_gui_service_command(action="install", unit_dir=nested_unit_dir), 0)
-            self.assertTrue((nested_unit_dir / "antigravity-trajectory.path").exists())
-
-            code = handle_gui_service_command(action="install", unit_dir=self.unit_dir)
-            self.assertEqual(code, 0)
-            path_file = self.unit_dir / "antigravity-trajectory.path"
-            service_file = self.unit_dir / "antigravity-trajectory.service"
-            self.assertTrue(path_file.exists())
-            self.assertTrue(service_file.exists())
-
-            # 2. Status
-            code_status = handle_gui_service_command(action="status", unit_dir=self.unit_dir)
-            self.assertEqual(code_status, 0)
-
-            # 3. Start
-            code_start = handle_gui_service_command(action="start", unit_dir=self.unit_dir)
-            self.assertEqual(code_start, 0)
-
-            # 4. Stop
-            code_stop = handle_gui_service_command(action="stop", unit_dir=self.unit_dir)
-            self.assertEqual(code_stop, 0)
-
-            # 4b. Restart (stop -> daemon-reload -> start)
-            mock_systemctl.reset_mock()
-            code_restart = handle_gui_service_command(action="restart", unit_dir=self.unit_dir)
-            self.assertEqual(code_restart, 0)
-            restart_cmds = [c.args[0] for c in mock_systemctl.call_args_list]
-            self.assertEqual(
-                restart_cmds,
-                [
-                    ["stop", "antigravity-trajectory.path"],
-                    ["daemon-reload"],
-                    ["start", "antigravity-trajectory.path"],
-                ],
-            )
-
-            # 5. Uninstall
-            code_uninstall = handle_gui_service_command(action="uninstall", unit_dir=self.unit_dir)
-            self.assertEqual(code_uninstall, 0)
-            self.assertFalse(path_file.exists())
-            self.assertFalse(service_file.exists())
-
-    def test_handle_gui_service_status_when_not_installed(self) -> None:
-        empty_dir = Path(self.temp_dir.name) / "empty"
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = handle_gui_service_command(action="status", unit_dir=empty_dir)
-        self.assertEqual(code, 1)
-
-    @patch("harness.commands.gui._run_gui_systemctl")
-    def test_handle_gui_service_fails_when_systemctl_fails(self, mock_systemctl: MagicMock) -> None:
-        mock_systemctl.return_value = MagicMock(returncode=1, stdout="", stderr="Access denied")
-        # Install should fail and return 1 when systemctl fails
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = handle_gui_service_command(action="install", unit_dir=self.unit_dir)
-        self.assertEqual(code, 1)
-
-    @patch("shutil.which")
-    def test_handle_gui_service_fails_when_systemctl_missing(self, mock_which: MagicMock) -> None:
-        mock_which.return_value = None
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = handle_gui_service_command(action="install", unit_dir=self.unit_dir)
-        self.assertEqual(code, 1)
-
-    def test_cli_parser_gui_service_option(self) -> None:
-        parser = build_parser()
-        args = parser.parse_args(["gui", "--service", "install"])
-        self.assertEqual(args.service, "install")
-
-        args_status = parser.parse_args(["gui", "--service", "status"])
-        self.assertEqual(args_status.service, "status")
-
-        args_restart = parser.parse_args(["gui", "--service", "restart"])
-        self.assertEqual(args_restart.service, "restart")
-
-    def test_handle_gui_service_restart_when_not_installed(self) -> None:
-        empty_dir = Path(self.temp_dir.name) / "empty-restart"
-        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
-             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            code = handle_gui_service_command(action="restart", unit_dir=empty_dir)
-        self.assertEqual(code, 1)
 
 
 class TestCheckpointPartitioning(unittest.TestCase):

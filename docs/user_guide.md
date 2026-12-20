@@ -110,14 +110,12 @@ Agyis enforces **Agyis Codex v2** (`PSL-INV-001`–`008`) deterministically outs
 See live token utilization, burn velocity, compaction checkpoints, and subagent trees directly while you work:
 
 ```bash
-# Always-on localhost Trajectory Debug View (Antigravity Desktop)
-agyis gui --install-launcher      # Opt-in desktop launcher override (--remote-debugging-port=0)
-# Restart Antigravity completely from your desktop launcher after installing the override
-agyis gui --service install       # Optional: auto-unlock Trajectory Debug View systemd service
-agyis gui                         # Open Trajectory Debug View (--toggle, --devtools, --no-popup)
+# Standalone localhost Trajectory Playback server (default: http://127.0.0.1:40624)
+agyis gui                         # Launch standalone playback server (--server, --server-port <port>)
+agyis gui --server --json         # Emit JSON startup status for automation
 
 # Antigravity v2.40.0+ stdio MCP App sidebar preview (ui://agyis/hud.html)
-agyis gui --mcp
+agyis gui --mcp                   # Optional: --brain-dir <path>, --mcp-dev-html <path>
 ```
 
 > **Feature-Flag Boundary**: Localhost **Trajectory Debug View** (`agyis gui`) is **always ON** across every channel. The `v2.40.0+` sidebar MCP App (`agyis gui --mcp`) is governed by the `interactive_cockpit_mcp` feature flag — **ON** by default on `rc`/`dev` channels and **OFF** by default on `stable` GA (`agyis flags enable interactive_cockpit_mcp` to opt in on `stable`).
