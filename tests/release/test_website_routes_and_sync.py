@@ -3,7 +3,7 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""Hermetic verification suite for the 10-route Orbital Aegis website and SSOT parity."""
+"""Hermetic verification suite for the 11-route Orbital Aegis website and SSOT parity."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ PAGES_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pages.yml"
 
 PRIMARY_NAV_ROUTES: Tuple[str, ...] = (
     "index.html",
+    "regent/index.html",
     "telemetry/index.html",
     "cognitive/index.html",
     "hud-re/index.html",
@@ -353,6 +354,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "telemetry/telemetry.js",
             "cognitive/cognitive.js",
             "hud-re/hud-re.js",
+            "regent/regent.js",
             "blog/blog.js",
             "assets/art/hero-v2-orbital.webp",
             "assets/art/hero-v2-orbital.jpg",
@@ -364,6 +366,9 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "assets/art/art-trajectory-optics.jpg",
             "assets/art/art-ecosystem-constellation.webp",
             "assets/art/art-ecosystem-constellation.jpg",
+            "assets/art/art-regent-showcase.webp",
+            "assets/art/art-regent-showcase.jpg",
+            "assets/art/art-regent-showcase-light.webp",
             "data/manifest.json",
             "data/overview.json",
             "data/surfaces.json",
@@ -371,6 +376,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "data/models.json",
             "data/fleet_and_team.json",
             "data/deep_metrics.json",
+            "data/regent.json",
         )
         for rel_asset in required_files:
             asset_path = WEBSITE_DIR / rel_asset
@@ -430,6 +436,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "models.json",
             "fleet_and_team.json",
             "deep_metrics.json",
+            "regent.json",
         }
         self.assertEqual(set(manifest["bundles"].keys()), expected_bundle_names)
         for bundle_name, meta in manifest["bundles"].items():
@@ -486,6 +493,15 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         self.assertIn("macro_summary", deep["titan_sessions"])
         self.assertIn("sessions", deep["titan_sessions"])
 
+        regent = json.loads((DATA_DIR / "regent.json").read_text(encoding="utf-8"))
+        for key in (
+            "mcp_pruning",
+            "re_tiers",
+            "overlay_and_hydration",
+            "cockpit_and_governance",
+        ):
+            self.assertIn(key, regent)
+
     def test_zero_secret_email_or_home_path_leaks_across_data_and_html(self) -> None:
         surfaces = json.loads((DATA_DIR / "surfaces.json").read_text(encoding="utf-8"))
         for section in ("tool_taxonomy", "canonical_routes", "presets", "roles", "skills", "codex_invariant_ids"):
@@ -495,7 +511,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         self.assertGreaterEqual(len(surfaces["skills"]), 34)
 
         json_files = sorted(DATA_DIR.glob("*.json"))
-        self.assertEqual(len(json_files), 7)
+        self.assertEqual(len(json_files), 8)
         for jpath in json_files:
             content = jpath.read_text(encoding="utf-8")
             self.assertIsNone(
@@ -514,7 +530,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         html_files = sorted(WEBSITE_DIR.rglob("*.html"))
         self.assertEqual(len(html_files), len(EXPECTED_ROUTES))
         js_files = sorted(WEBSITE_DIR.rglob("*.js"))
-        self.assertEqual(len(js_files), 5)
+        self.assertEqual(len(js_files), 6)
         for asset_path in (*html_files, *js_files):
             content = self._read_cached(asset_path)
             rel = asset_path.relative_to(WEBSITE_DIR)
@@ -676,6 +692,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
         for rel_route, image_name in (
             ("index.html", "hero-v2-orbital.jpg"),
+            ("regent/index.html", "art-regent-showcase.jpg"),
             ("telemetry/index.html", "art-rehab-prism.jpg"),
             ("cognitive/index.html", "art-cockpit-director.jpg"),
             ("hud-re/index.html", "art-trajectory-optics.jpg"),
@@ -766,6 +783,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         html_files = tuple(WEBSITE_DIR / rel for rel in EXPECTED_ROUTES)
         js_files = (
             WEBSITE_DIR / "app.js",
+            WEBSITE_DIR / "regent" / "regent.js",
             WEBSITE_DIR / "telemetry" / "telemetry.js",
             WEBSITE_DIR / "cognitive" / "cognitive.js",
             WEBSITE_DIR / "hud-re" / "hud-re.js",

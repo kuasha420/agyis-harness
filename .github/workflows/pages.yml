@@ -41,6 +41,7 @@ jobs:
           test -f website/telemetry/index.html
           test -f website/cognitive/index.html
           test -f website/hud-re/index.html
+          test -f website/regent/index.html
           test -f website/blog/index.html
           test -f website/blog/agyis-v2-0-ga/index.html
           test -f website/blog/self-rehab-v1-to-v2/index.html
@@ -54,6 +55,7 @@ jobs:
           test -f website/data/models.json
           test -f website/data/fleet_and_team.json
           test -f website/data/deep_metrics.json
+          test -f website/data/regent.json
           python3 -m harness.cli audit sync-check --include-site
           python3 -m unittest tests/release/test_website_routes_and_sync.py
 
