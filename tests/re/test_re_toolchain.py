@@ -27,7 +27,6 @@ from unittest.mock import MagicMock, patch
 
 from harness.hooks.command_safety_hook import (
     normalize_mcp_tool_call,
-    normalize_rea_mcp_tool_call,
 )
 from harness.re.patcher import (
     AUTO_DISCOVERY_SIGNATURE,
@@ -338,7 +337,7 @@ class TestReaMcpSchemaNormalizerHook(unittest.TestCase):
                 "Length": 64,
             },
         }
-        dec, mod_args, reason = normalize_rea_mcp_tool_call("call_mcp_tool", tool_args)
+        dec, mod_args, reason = normalize_mcp_tool_call("call_mcp_tool", tool_args)
         self.assertEqual(dec, "allow")
         self.assertIsNotNone(mod_args)
         self.assertEqual(mod_args["Arguments"]["procedure"], "0x140001000")
@@ -355,7 +354,7 @@ class TestReaMcpSchemaNormalizerHook(unittest.TestCase):
                 "query": "password",
             },
         }
-        dec, mod_args, reason = normalize_rea_mcp_tool_call("call_mcp_tool", tool_args)
+        dec, mod_args, reason = normalize_mcp_tool_call("call_mcp_tool", tool_args)
         self.assertEqual(dec, "allow")
         self.assertIsNotNone(mod_args)
         self.assertEqual(mod_args["Arguments"]["path"], "/path/to/binary")
@@ -375,7 +374,7 @@ class TestReaMcpSchemaNormalizerHook(unittest.TestCase):
                 "path": str(large_bin),
             },
         }
-        dec, mod_args, reason = normalize_rea_mcp_tool_call("call_mcp_tool", tool_args)
+        dec, mod_args, reason = normalize_mcp_tool_call("call_mcp_tool", tool_args)
         self.assertEqual(dec, "deny")
         self.assertIn("PSL-RE-001 VIOLATION", reason)
         self.assertIn("15.0 MB (>10 MB)", reason)
@@ -398,7 +397,7 @@ class TestReaMcpSchemaNormalizerHook(unittest.TestCase):
                 "path": str(large_bin),
             },
         }
-        dec, mod_args, reason = normalize_rea_mcp_tool_call("call_mcp_tool", tool_args)
+        dec, mod_args, reason = normalize_mcp_tool_call("call_mcp_tool", tool_args)
         self.assertEqual(dec, "allow")
 
     def test_psl_inv_009_external_large_binary_fallback_to_workspace_cache(self):
@@ -421,7 +420,7 @@ class TestReaMcpSchemaNormalizerHook(unittest.TestCase):
                 },
             }
             with patch("os.getcwd", return_value=str(self.workspace)):
-                dec, mod_args, reason = normalize_rea_mcp_tool_call("call_mcp_tool", tool_args)
+                dec, mod_args, reason = normalize_mcp_tool_call("call_mcp_tool", tool_args)
                 self.assertEqual(dec, "allow")
 
     def test_normalize_procedure_pseudo_code_aliases(self):

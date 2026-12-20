@@ -79,7 +79,7 @@ from harness.hooks.session_start_hook import (
     evaluate_session_start,
     is_session_start_event,
 )
-from harness.hooks.wire_compat import build_system_message_step
+from harness.hooks.wire_compat import build_system_message_step, read_hook_stdin
 from harness.trajectory import (  # noqa: F401 - re-exported for test contracts
     CONTEXT_WINDOW_TOKENS,
     ROLE_DEEP_EXECUTION,
@@ -340,12 +340,7 @@ def evaluate_pre_invocation(
 def main(argv: Optional[List[str]] = None) -> int:
     """Fail-open CLI entrypoint for PreInvocation lifecycle hook."""
     try:
-        if hasattr(sys.stdin, "isatty") and sys.stdin.isatty():
-            raw_stdin = ""
-        elif hasattr(sys.stdin, "buffer"):
-            raw_stdin = sys.stdin.buffer.read(MAX_PAYLOAD_BYTES).decode("utf-8", errors="replace")
-        else:
-            raw_stdin = sys.stdin.read(MAX_PAYLOAD_BYTES)
+        raw_stdin = read_hook_stdin(MAX_PAYLOAD_BYTES, label="AGYIS PRE-INVOCATION HOOK")
         res = evaluate_pre_invocation(raw_stdin)
     except Exception as exc:
         sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Error: {exc}\n")

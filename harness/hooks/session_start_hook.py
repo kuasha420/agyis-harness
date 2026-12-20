@@ -22,6 +22,7 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from harness.hooks.gate_state import read_pause_gate_status
 from harness.hooks.role_pinning import (
     has_parent_conversation,
     load_sticky_role_state,
@@ -30,8 +31,11 @@ from harness.hooks.role_pinning import (
     save_sticky_role_state,
 )
 from harness.hooks.wire_compat import (
+    MAX_HOOK_PAYLOAD_BYTES,
     build_system_message_step,
     drain_pending_advisory_steps,
+    extract_hook_event_name,
+    parse_hook_payload,
 )
 from harness.trajectory import (
     ROLE_DEEP_EXECUTION,
@@ -44,24 +48,12 @@ from harness.trajectory import (
 from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
 from harness.ux.pills import conversation_pill
 
-MAX_PAYLOAD_BYTES: int = 10_485_760
+MAX_PAYLOAD_BYTES: int = MAX_HOOK_PAYLOAD_BYTES
 _SUBAGENT_WRAPPER_NAMES = frozenset({"self", "research", "browser", "image-generator"})
 
 
 def _parse_payload(payload_str: Union[str, bytes, bytearray, Dict[str, Any]]) -> Dict[str, Any]:
-    try:
-        if isinstance(payload_str, dict):
-            return payload_str
-        if isinstance(payload_str, (bytes, bytearray)):
-            text = bytes(payload_str[:MAX_PAYLOAD_BYTES]).decode("utf-8", errors="replace")
-        elif isinstance(payload_str, str):
-            text = payload_str[:MAX_PAYLOAD_BYTES]
-        else:
-            return {}
-        parsed = json.loads(text) if text and text.strip() else {}
-        return parsed if isinstance(parsed, dict) else {}
-    except (json.JSONDecodeError, ValueError, TypeError):
-        return {}
+    return parse_hook_payload(payload_str, max_bytes=MAX_PAYLOAD_BYTES)
 
 
 def _resolve_workspace(payload: Dict[str, Any], explicit_ws: Optional[Path]) -> Optional[Path]:
@@ -102,9 +94,7 @@ def is_session_start_event(payload: Dict[str, Any]) -> bool:
     """Returns True when payload represents a SessionStart lifecycle hook invocation."""
     if not isinstance(payload, dict):
         return False
-    event = str(
-        payload.get("hookEventName") or payload.get("hookEvent") or payload.get("hook_event") or payload.get("event") or ""
-    ).strip().lower().replace("-", "").replace("_", "")
+    event = extract_hook_event_name(payload).replace("-", "").replace("_", "")
     return event == "sessionstart"
 
 
@@ -414,20 +404,11 @@ def _build_pause_gate_session_step(workspaces: List[Path], eff_ws: Optional[Path
     """Emits a SessionStart banner when an active pause_gate.json is present in workspace."""
     cands = list(workspaces) if workspaces else ([eff_ws] if eff_ws is not None else [])
     for ws in cands:
-        gate_path = ws / ".agents" / "artifacts" / "pause_gate.json"
-        if not gate_path.is_file():
-            continue
-        try:
-            data = json.loads(gate_path.read_text(encoding="utf-8", errors="replace"))
-        except (OSError, json.JSONDecodeError, ValueError):
-            continue
-        if not isinstance(data, dict):
-            continue
-        status = str(data.get("status", "")).strip().lower()
-        if status in ("paused", "pausing"):
+        st = read_pause_gate_status(ws, fail_closed=False)
+        if st.active and st.source_path is not None:
             return build_system_message_step(
-                f"[AGYIS PAUSE GATE ACTIVE: {gate_path}] Workspace is parked ({status}); run /resume or clear pause_gate.json before spawning or killing workers.",
-                user_markdown=f"> **Agyis Pause Gate Active** (`{status}`) — run `/resume` before mutating swarm state.",
+                f"[AGYIS PAUSE GATE ACTIVE: {st.source_path}] Workspace is parked ({st.status}); run /resume or clear pause_gate.json before spawning or killing workers.",
+                user_markdown=f"> **Agyis Pause Gate Active** (`{st.status}`) — run `/resume` before mutating swarm state.",
             )
     return None
 

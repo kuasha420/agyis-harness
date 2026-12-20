@@ -23,7 +23,13 @@ import sys
 import traceback
 from typing import Any, Dict, List, Optional, Tuple
 
-from harness.hooks.wire_compat import PRE_TOOL_WIRE_KEYS, strip_wire_keys
+from harness.hooks.wire_compat import (
+    MAX_HOOK_PAYLOAD_BYTES,
+    PRE_TOOL_WIRE_KEYS,
+    extract_hook_event_name,
+    read_hook_stdin,
+    strip_wire_keys,
+)
 
 HookSpec = Tuple[str, str, re.Pattern[str]]
 
@@ -360,26 +366,13 @@ def run_composite(hook_name: str, payload_str: str) -> Dict[str, Any]:
 def main(argv: Optional[List[str]] = None) -> int:
     """CLI entrypoint for direct invocation of the composite hook dispatcher."""
     args = argv if argv is not None else sys.argv[1:]
-    raw_stdin = ""
-    try:
-        if hasattr(sys.stdin, "buffer"):
-            raw_stdin = sys.stdin.buffer.read(10_485_760).decode("utf-8", errors="replace")
-        else:
-            raw_stdin = sys.stdin.read(10_485_760)
-    except OSError as exc:
-        sys.stderr.write(f"[AGYIS COMPOSITE HOOK] Failed reading stdin: {exc}\n")
+    raw_stdin = read_hook_stdin(MAX_HOOK_PAYLOAD_BYTES, label="AGYIS COMPOSITE HOOK")
 
     mode = args[0] if args else "pre-tool-use"
     if not args:
         parsed = _parse_hook_payload(raw_stdin)
         if parsed is not None:
-            event = str(
-                parsed.get("hookEventName")
-                or parsed.get("hookEvent")
-                or parsed.get("hook_event")
-                or parsed.get("event")
-                or ""
-            ).strip().lower()
+            event = extract_hook_event_name(parsed)
             if "post" in event:
                 mode = "post-tool-use"
 

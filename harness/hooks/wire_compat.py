@@ -16,10 +16,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
 
+MAX_HOOK_PAYLOAD_BYTES: int = 10_485_760
 MAX_PENDING_ADVISORIES: int = 8
 PRE_TOOL_WIRE_KEYS: frozenset[str] = frozenset({
     "decision",
@@ -176,7 +177,65 @@ def strip_wire_keys(
     return {k: v for k, v in result.items() if k in allowed_keys}
 
 
+def read_hook_stdin(
+    max_bytes: int = MAX_HOOK_PAYLOAD_BYTES,
+    *,
+    stream: Optional[Any] = None,
+    label: str = "AGYIS HOOK",
+) -> str:
+    """Safely reads bounded UTF-8 hook stdin (handles isatty, .buffer, and OSError fail-open)."""
+    src = stream if stream is not None else sys.stdin
+    try:
+        if hasattr(src, "isatty") and src.isatty():
+            return ""
+        if hasattr(src, "buffer"):
+            raw = src.buffer.read(max_bytes)
+            if isinstance(raw, (bytes, bytearray)):
+                return bytes(raw[:max_bytes]).decode("utf-8", errors="replace")
+            return str(raw)[:max_bytes] if raw else ""
+        text = src.read(max_bytes)
+        if isinstance(text, (bytes, bytearray)):
+            return bytes(text[:max_bytes]).decode("utf-8", errors="replace")
+        return text[:max_bytes] if isinstance(text, str) else ""
+    except (OSError, ValueError) as exc:
+        emit_stderr_diagnostic(f"[{label}] Failed reading stdin: {exc}")
+        return ""
+
+
+def parse_hook_payload(
+    payload: Any,
+    *,
+    max_bytes: int = MAX_HOOK_PAYLOAD_BYTES,
+) -> Dict[str, Any]:
+    """Parses dict / bytes / str hook payload within max_bytes, returning {} on invalid JSON."""
+    try:
+        if isinstance(payload, dict):
+            return payload
+        if isinstance(payload, (bytes, bytearray)):
+            text = bytes(payload[:max_bytes]).decode("utf-8", errors="replace")
+        elif isinstance(payload, str):
+            text = payload[:max_bytes]
+        else:
+            return {}
+        parsed = json.loads(text) if text and text.strip() else {}
+        return parsed if isinstance(parsed, dict) else {}
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return {}
+
+
+def extract_hook_event_name(payload: Mapping[str, Any]) -> str:
+    """Extracts normalized lowercase event name across hookEventName / hookEvent / hook_event / event."""
+    if not isinstance(payload, Mapping):
+        return ""
+    for key in ("hookEventName", "hookEvent", "hook_event", "event"):
+        val = payload.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip().lower()
+    return ""
+
+
 __all__ = [
+    "MAX_HOOK_PAYLOAD_BYTES",
     "MAX_PENDING_ADVISORIES",
     "PRE_TOOL_WIRE_KEYS",
     "STOP_WIRE_KEYS",
@@ -185,5 +244,8 @@ __all__ = [
     "drain_pending_advisory_steps",
     "emit_stderr_diagnostic",
     "enqueue_pending_advisory",
+    "extract_hook_event_name",
+    "parse_hook_payload",
+    "read_hook_stdin",
     "strip_wire_keys",
 ]

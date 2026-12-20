@@ -38,12 +38,12 @@ from harness.hooks.inline_script_guard import (
     resolve_scratch_target_path,
     split_shell_pipes,
 )
+from harness.hooks.gate_state import read_pause_gate_status
 from harness.hooks.resource_semaphore import evaluate_resource_semaphore
 from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_advisory
 from harness.hooks.mcp_normalizer import (
     load_mcp_tool_schema,
     normalize_mcp_tool_call,
-    normalize_rea_mcp_tool_call,
 )
 from harness.remote.safety import (
     SSH_PATTERN,
@@ -89,10 +89,6 @@ SHELL_BUILTINS: frozenset[str] = frozenset({
     "hash", "kill", "jobs", "fg", "bg", "umask", "shopt", "bind", "builtin",
 })
 PAUSE_GATE_FILES = (Path(".agents/artifacts/pause_gate.json"), Path(".pause_gate"), Path(".agents/artifacts/PARKED_STATE.md"), Path(".agents/teamwork/PARKED_STATE.md"))
-_PARKED_STATUS_LINE_RE = re.compile(
-    r"^(?:status:[ \t]*[\"']?(?:paused|pausing)[\"']?|[ \t]*-[ \t]*\*\*status\*\*:[ \t]*[\"']?(?:paused|pausing)[\"']?)[ \t]*\r?$",
-    re.IGNORECASE | re.MULTILINE,
-)
 PAUSE_KILL_SHELL_REGEX = re.compile(r"\b(?:kill|pkill|killall)\s+-(?:9|SIGKILL|KILL)\b")
 RUN_COMMAND_ALLOWED_KEYS: frozenset[str] = frozenset({
     "CommandLine",
@@ -294,22 +290,24 @@ def inject_rea_dirtyroom_env(cmd: str, workspace_dir: Optional[Path] = None) -> 
     if "REA_GHIDRA_PROJECT_DIR" in cmd or "REA_GHIDRA_DIRECT_MOUNT" in cmd:
         return cmd, False, []
     try:
-        from harness.re.scaffold import get_dirtyroom_root
-        dr = get_dirtyroom_root(workspace_dir)
-        if not dr or not (dr / "ghidra").is_dir():
-            return cmd, False, []
-        gprs = list((dr / "ghidra").glob("*.gpr"))
-        if not gprs:
-            return cmd, False, []
         import shlex
-        gpr = gprs[0]
-        env_prefix = (
-            f"REA_GHIDRA_PROJECT_DIR={shlex.quote(str(dr / 'ghidra'))} "
-            f"REA_GHIDRA_PROJECT_NAME={shlex.quote(gpr.stem)} "
-            f"REA_GHIDRA_PROJECT_PATH={shlex.quote(str(gpr))} "
-            f'REA_GHIDRA_DIRECT_MOUNT="1" '
-            f"AGYIS_DIRTYROOM={shlex.quote(str(dr))} "
-        )
+        from harness.re.env import format_rea_shell_env_prefix, resolve_ghidra_project_vars
+        from harness.re.guards import dir_has_gpr
+        from harness.re.scaffold import get_dirtyroom_root
+
+        dr = get_dirtyroom_root(workspace_dir)
+        if not dr or not dir_has_gpr(dr / "ghidra"):
+            return cmd, False, []
+        prefix = format_rea_shell_env_prefix(dr)
+        if not prefix or "REA_GHIDRA_PROJECT_PATH=" not in prefix:
+            return cmd, False, []
+        proj_vars = resolve_ghidra_project_vars(dr, prefer_nondot=False)
+        if proj_vars.get("REA_GHIDRA_PROJECT_DIR") and proj_vars["REA_GHIDRA_PROJECT_DIR"] not in prefix:
+            parts = [f"{k}={shlex.quote(v)}" for k, v in proj_vars.items()]
+            prefix = " ".join(parts) + ' REA_GHIDRA_DIRECT_MOUNT="1"'
+        else:
+            prefix = prefix.replace("REA_GHIDRA_DIRECT_MOUNT=1", 'REA_GHIDRA_DIRECT_MOUNT="1"')
+        env_prefix = f"{prefix} AGYIS_DIRTYROOM={shlex.quote(str(dr))} "
         return env_prefix + cmd, True, ["injected dirtyroom REA direct-mount environment"]
     except Exception as exc:
         sys.stderr.write(f"[AGYIS COMMAND SAFETY] Warning: Failed to resolve dirtyroom REA env: {exc}\n")
@@ -436,39 +434,16 @@ check_command_safety = sanitize_command
 def is_pause_gate_active(workspace_dir: Optional[Path] = None) -> bool:
     """Checks whether any Zero-Kill Swarm Parking pause gate is active (fails open on errors)."""
     base_dir = workspace_dir or Path.cwd()
-    json_gate = base_dir / PAUSE_GATE_FILES[0]
-    has_json_gate = json_gate.is_file()
-    if has_json_gate:
-        try:
-            data = json.loads(json_gate.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                raw_status = data.get("status")
-                status = str(raw_status).strip().lower() if raw_status is not None else ""
-                if status in ("paused", "pausing"):
-                    return True
-                if status:
-                    # Explicit non-paused status in pause_gate.json is authoritative; never fall through to PARKED_STATE.md.
-                    return False
-        except Exception as e:
-            sys.stderr.write(f"[AGYIS COMMAND SAFETY] Warning: Error reading pause gate '{json_gate}': {e}\n")
-
-    sentinel_gate = base_dir / PAUSE_GATE_FILES[1]
-    if sentinel_gate.is_file():
-        return True
-
-    if has_json_gate:
-        return False
-
-    for rel_path in PAUSE_GATE_FILES[2:]:
-        target = base_dir / rel_path
-        if not target.is_file():
-            continue
-        try:
-            if _PARKED_STATUS_LINE_RE.search(target.read_text(encoding="utf-8", errors="replace")):
-                return True
-        except Exception as e:
-            sys.stderr.write(f"[AGYIS COMMAND SAFETY] Warning: Error reading pause gate '{target}': {e}\n")
-    return False
+    st = read_pause_gate_status(
+        base_dir,
+        fail_closed=False,
+        check_sentinel=True,
+        check_parked_md=True,
+        extra_dirs=(".agents/artifacts",),
+    )
+    if st.corrupt and st.source_path is not None and st.reason:
+        sys.stderr.write(f"[AGYIS COMMAND SAFETY] Warning: Error reading pause gate '{st.source_path}': {st.reason}\n")
+    return st.active
 
 
 def check_pause_safety(tool_name: str, arguments: Dict[str, Any], workspace_dir: Optional[Path] = None) -> Tuple[str, Optional[str]]:

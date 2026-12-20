@@ -22,6 +22,7 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
+from harness.hooks.gate_state import is_plan_mode_active, read_pause_gate_status
 from harness.runtime.tool_checks_cua import CUA_READONLY_TOOLS, CUA_SERVER_NAMES
 from harness.utils.context import get_app_data_dir_candidates
 
@@ -182,11 +183,6 @@ def _parse_ghidra_dir_from_env_file(env_path: Path) -> Optional[Path]:
     return None
 
 
-def _dir_has_gpr(path: Optional[Path]) -> bool:
-    """Return True if path is an existing directory containing at least one *.gpr file."""
-    return bool(path and path.is_dir() and any(path.glob("*.gpr")))
-
-
 def _check_rea_ghidra_cache(
     modified_args: Dict[str, Any],
     workspace_dir: Optional[Path] = None,
@@ -199,7 +195,8 @@ def _check_rea_ghidra_cache(
         target_p = Path(target_path_str)
         if not (target_p.is_file() and (target_p.stat().st_size / (1024 * 1024)) > 10.0):
             return None
-        from harness.re.scaffold import get_dirtyroom_db, get_dirtyroom_root
+        from harness.re.guards import check_large_binary_preanalysis, dir_has_gpr
+        from harness.re.scaffold import get_dirtyroom_root
 
         dr_candidates: List[Path] = []
         seen_dr: set[str] = set()
@@ -210,49 +207,36 @@ def _check_rea_ghidra_cache(
             if dr is not None and str(dr) not in seen_dr:
                 seen_dr.add(str(dr))
                 dr_candidates.append(dr)
-        if workspace_dir is not None and _dir_has_gpr(workspace_dir / "ghidra"):
-            ws_res = workspace_dir.resolve()
-            if str(ws_res) not in seen_dr:
-                seen_dr.add(str(ws_res))
-                dr_candidates.append(ws_res)
 
-        has_gpr = False
-        for dr in dr_candidates:
-            if _dir_has_gpr(dr / "ghidra"):
-                has_gpr = True
-                break
-            for env_name in ("dirtyroom.env", ".env"):
-                env_gpr_dir = _parse_ghidra_dir_from_env_file(dr / env_name)
-                if env_gpr_dir and not env_gpr_dir.is_absolute():
-                    env_gpr_dir = dr / env_gpr_dir
-                if _dir_has_gpr(env_gpr_dir):
-                    has_gpr = True
-                    break
-            if has_gpr:
-                break
-            conn = None
-            try:
-                conn = get_dirtyroom_db(dr)
-                if conn:
-                    cur = conn.cursor()
-                    cur.execute("SELECT 1 FROM binaries WHERE name = ? LIMIT 1", (target_p.name,))
-                    if cur.fetchone():
-                        has_gpr = True
-            except Exception as exc:
-                sys.stderr.write(f"[AGYIS COMMAND SAFETY] Warning: Failed querying dirtyroom DB for '{target_p.name}': {exc}\n")
-            finally:
-                if conn is not None:
-                    try:
-                        conn.close()
-                    except Exception:
-                        pass
-            if has_gpr:
-                break
+        if not dr_candidates:
+            violation = check_large_binary_preanalysis(target_p, workspace_dir=workspace_dir, check_db=True)
+            if violation is None:
+                return None
+        else:
+            violation = None
+            for dr in dr_candidates:
+                violation = check_large_binary_preanalysis(
+                    target_p,
+                    dirtyroom_root=dr,
+                    workspace_dir=workspace_dir,
+                    check_db=True,
+                )
+                if violation is None:
+                    return None
+                # Compatibility fallbacks for `export REA_GHIDRA_PROJECT_DIR=...` and external binary workspace cache (DEF-BB-023)
+                if dir_has_gpr(dr / "ghidra"):
+                    return None
+                for env_name in ("dirtyroom.env", ".env"):
+                    env_gpr_dir = _parse_ghidra_dir_from_env_file(dr / env_name)
+                    if env_gpr_dir and not env_gpr_dir.is_absolute():
+                        env_gpr_dir = dr / env_gpr_dir
+                    if dir_has_gpr(env_gpr_dir):
+                        return None
 
-        env_gpr = os.environ.get("REA_GHIDRA_PROJECT_DIR")
-        if not has_gpr and env_gpr and _dir_has_gpr(Path(env_gpr)):
-            has_gpr = True
-        if not has_gpr:
+        if workspace_dir is not None and dir_has_gpr(workspace_dir / "ghidra"):
+            return None
+
+        if violation is not None:
             size_mb = target_p.stat().st_size / (1024 * 1024)
             return (
                 f"[PSL-RE-001 VIOLATION] Target binary '{target_p.name}' is {size_mb:.1f} MB (>10 MB) "
@@ -285,46 +269,17 @@ def _check_cua_safety_guard(
         return None
 
     ws_root = workspace_dir or Path(os.getcwd())
-    pause_gate = ws_root / ".agents" / "artifacts" / "pause_gate.json"
-    if pause_gate.is_file():
-        try:
-            gate_data = json.loads(pause_gate.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-            return (
-                f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
-                "is blocked because pause_gate.json is unreadable or corrupt (fail-closed)."
-            )
-        if not isinstance(gate_data, dict):
-            return (
-                f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
-                "is blocked because pause_gate.json is not a JSON object (fail-closed)."
-            )
-        if str(gate_data.get("status", "")).strip().lower() in ("pausing", "paused"):
-            return (
-                f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
-                "is blocked while workspace is paused."
-            )
-    if (ws_root / ".pause_gate").exists():
+    gate_status = read_pause_gate_status(ws_root, fail_closed=True, check_sentinel=True)
+    if gate_status.active:
+        if gate_status.corrupt:
+            reason = gate_status.reason or "pause_gate.json is unreadable or corrupt (fail-closed)."
+            return f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' is blocked because {reason}"
         return (
             f"[AGYIS PAUSE GATE] Mutating cua-driver desktop action '{tool_name}' "
             "is blocked while workspace is paused."
         )
 
-    is_plan_mode = (
-        os.environ.get("ANTIGRAVITY_MODE") == "plan"
-        or os.environ.get("AGY_MODE") == "plan"
-        or os.environ.get("AGYIS_MODE") == "plan"
-    )
-    if not is_plan_mode:
-        plan_file = ws_root / ".agents" / "artifacts" / "plan_mode.json"
-        if plan_file.is_file():
-            try:
-                pf_data = json.loads(plan_file.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-                is_plan_mode = True
-            else:
-                if not isinstance(pf_data, dict) or pf_data.get("active") is True or pf_data.get("mode") == "plan":
-                    is_plan_mode = True
+    is_plan_mode = is_plan_mode_active(ws_root, check_file=True, fail_closed=True)
 
     active_role: Optional[str] = None
     try:
@@ -469,6 +424,3 @@ def normalize_mcp_tool_call(
             return ("allow", modified_args, "; ".join(reasons))
         return ("allow", {**tool_args, args_key: modified_args}, "; ".join(reasons))
     return ("allow", None, None)
-
-
-normalize_rea_mcp_tool_call = normalize_mcp_tool_call

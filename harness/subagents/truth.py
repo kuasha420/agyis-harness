@@ -215,17 +215,9 @@ def validate_transition_payload_truth(
 
 def is_pause_gate_active(workspace: Path) -> bool:
     """Returns True when .agents/artifacts/pause_gate.json exists with valid JSON and active pause status."""
-    gate_path = Path(workspace) / ".agents" / "artifacts" / "pause_gate.json"
-    if not gate_path.is_file():
-        return False
-    try:
-        data = json.loads(gate_path.read_text(encoding="utf-8", errors="replace"))
-    except (OSError, json.JSONDecodeError, ValueError):
-        return False
-    if not isinstance(data, dict):
-        return False
-    status = str(data.get("status") or "").strip().lower()
-    return status in ("pausing", "paused")
+    from harness.hooks.gate_state import is_pause_gate_active as _is_pause_gate_active
+
+    return _is_pause_gate_active(Path(workspace), fail_closed=False)
 
 
 def has_active_native_subagents(

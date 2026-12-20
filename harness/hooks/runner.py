@@ -24,6 +24,12 @@ import sys
 import traceback
 from typing import Dict, List, Optional
 
+from harness.hooks.wire_compat import (
+    MAX_HOOK_PAYLOAD_BYTES,
+    extract_hook_event_name,
+    read_hook_stdin,
+)
+
 HOOK_MODULES: Dict[str, str] = {
     "pre-tool-use": "harness.hooks.composite_dispatch",
     "post-tool-use": "harness.hooks.composite_dispatch",
@@ -58,14 +64,10 @@ ALIASES: Dict[str, str] = {
     "token-proximity": "token-proximity",
     "token_proximity": "token-proximity",
     "token-guard": "token-proximity",
-    "token_guard": "token-proximity",
     "token-proximity-guard": "token-proximity",
     "token_proximity_guard": "token-proximity",
     "token": "token-proximity",
     "post-verification-fence": "verification-fence",
-    "post_verification_fence": "verification-fence",
-    "post-fence": "verification-fence",
-    "post_fence": "verification-fence",
     "pre-invocation": "pre-invocation",
     "pre_invocation": "pre-invocation",
     "preinvocation": "pre-invocation",
@@ -111,7 +113,7 @@ def is_pre_invocation_context(hook_name: str, payload_str: Optional[str] = None)
         try:
             data = json.loads(payload_str)
             if isinstance(data, dict):
-                event = str(data.get("hookEventName") or data.get("hookEvent") or data.get("hook_event") or data.get("event") or "").strip().lower()
+                event = extract_hook_event_name(data)
                 if (
                     "invocation" in event
                     or "pre-invocation" in event
@@ -152,13 +154,7 @@ def is_post_tool_use_context(hook_name: str, payload_str: Optional[str] = None) 
         try:
             data = json.loads(payload_str)
             if isinstance(data, dict):
-                event = str(
-                    data.get("hookEventName")
-                    or data.get("hookEvent")
-                    or data.get("hook_event")
-                    or data.get("event")
-                    or ""
-                ).strip().lower()
+                event = extract_hook_event_name(data)
                 if "pre" in event or "stop" in event:
                     return False
                 if "post" in event:
@@ -215,31 +211,11 @@ def run_hook(hook_name: str, payload_str: Optional[str] = None) -> int:
         module_name = resolve_hook_module(hook_name)
 
         if payload_str is None:
-            try:
-                if hasattr(sys.stdin, "isatty") and not sys.stdin.isatty():
-                    if hasattr(sys.stdin, "buffer"):
-                        raw_bytes = sys.stdin.buffer.read(10_485_760)
-                        payload_str = raw_bytes.decode("utf-8", errors="replace")
-                    else:
-                        payload_str = sys.stdin.read(10_485_760)
-                elif not hasattr(sys.stdin, "isatty"):
-                    if hasattr(sys.stdin, "buffer"):
-                        raw_bytes = sys.stdin.buffer.read(10_485_760)
-                        payload_str = raw_bytes.decode("utf-8", errors="replace")
-                    else:
-                        payload_str = sys.stdin.read(10_485_760)
-                else:
-                    payload_str = ""
-            except Exception as exc:
-                sys.stderr.write(f"[AGYIS HOOK RUNNER] Failed reading stdin for '{hook_name}': {exc}\n")
-                payload_str = ""
+            payload_str = read_hook_stdin(MAX_HOOK_PAYLOAD_BYTES, label=f"AGYIS HOOK RUNNER:{hook_name}")
         elif isinstance(payload_str, (bytes, bytearray)):
-            if len(payload_str) > 10_485_760:
-                payload_str = payload_str[:10_485_760]
-            payload_str = payload_str.decode("utf-8", errors="replace")
-        elif isinstance(payload_str, str):
-            if len(payload_str) > 10_485_760:
-                payload_str = payload_str[:10_485_760]
+            payload_str = bytes(payload_str[:MAX_HOOK_PAYLOAD_BYTES]).decode("utf-8", errors="replace")
+        elif isinstance(payload_str, str) and len(payload_str) > MAX_HOOK_PAYLOAD_BYTES:
+            payload_str = payload_str[:MAX_HOOK_PAYLOAD_BYTES]
 
         is_post = is_post_tool_use_context(hook_name, payload_str)
         if is_post:

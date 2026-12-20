@@ -54,6 +54,7 @@ from harness.hooks.drift_auditor import (  # noqa: F401 - re-exported for backwa
     check_crosstalk_role_guard,
     is_exempt_file,
 )
+from harness.hooks.gate_state import is_plan_mode_active
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.role_pinning import (
     _EPHEMERAL_CIDS,
@@ -106,14 +107,7 @@ def check_plan_mode_lock(payload: dict) -> Optional[dict]:
     if _resolve_client_surface(payload) == "ide":
         return None
 
-    is_plan_mode = (
-        payload.get("mode") == "plan"
-        or payload.get("agent_mode") == "plan"
-        or payload.get("agentMode") == "plan"
-        or os.environ.get("ANTIGRAVITY_MODE") == "plan"
-        or os.environ.get("AGY_MODE") == "plan"
-        or os.environ.get("AGYIS_MODE") == "plan"
-    )
+    is_plan_mode = is_plan_mode_active(payload=payload, check_file=False)
     if not is_plan_mode:
         return None
 
