@@ -479,8 +479,15 @@ class TestCLIDiffIntegration(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.ws = Path(self.temp_dir.name).resolve()
+        self._env_patch = patch.dict(
+            os.environ,
+            {"AGYIS_HARNESS_STATE_DIR": str(self.ws / "state")},
+            clear=False,
+        )
+        self._env_patch.start()
 
     def tearDown(self):
+        self._env_patch.stop()
         self.temp_dir.cleanup()
 
     def test_cli_test_diff_clean(self):

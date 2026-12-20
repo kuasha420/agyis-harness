@@ -573,28 +573,36 @@ class TestCuaAntiLoopBudget(unittest.TestCase):
 
     def test_interleaved_cua_observations_allow_8_plus_and_break_consecutive(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            sd = Path(tmp)
-            # 10 interleaved calls of get_window_state + click/verify_state should all be allowed
-            for i in range(10):
-                res_obs = check_anti_loop(
-                    "mcp_cua_driver_get_window_state",
-                    {"app": "Calculator"},
-                    conv_id="cua_test",
-                    state_dir=sd,
-                )
-                self.assertEqual(res_obs["decision"], "allow", msg=f"iteration {i} denied: {res_obs}")
-                other_tool = "mcp_cua_driver_verify_state" if i % 2 == 0 else "mcp_cua_driver_get_desktop_state"
-                res_other = check_anti_loop(other_tool, {"step": i}, conv_id="cua_test", state_dir=sd)
-                self.assertEqual(res_other["decision"], "allow")
+            with patch.dict(
+                os.environ,
+                {
+                    "ANTIGRAVITY_APP_DATA_DIR": str(tmp),
+                    "ANTIGRAVITY_BRAIN_DIR": str(Path(tmp) / "brain"),
+                },
+                clear=False,
+            ):
+                sd = Path(tmp)
+                # 10 interleaved calls of get_window_state + click/verify_state should all be allowed
+                for i in range(10):
+                    res_obs = check_anti_loop(
+                        "mcp_cua_driver_get_window_state",
+                        {"app": "Calculator"},
+                        conv_id="cua_test",
+                        state_dir=sd,
+                    )
+                    self.assertEqual(res_obs["decision"], "allow", msg=f"iteration {i} denied: {res_obs}")
+                    other_tool = "mcp_cua_driver_verify_state" if i % 2 == 0 else "mcp_cua_driver_get_desktop_state"
+                    res_other = check_anti_loop(other_tool, {"step": i}, conv_id="cua_test", state_dir=sd)
+                    self.assertEqual(res_other["decision"], "allow")
 
-            # 4 consecutive identical observation calls must still trigger loop protection
-            sd2 = Path(tmp) / "consec"
-            sd2.mkdir(parents=True, exist_ok=True)
-            for _ in range(3):
-                r = check_anti_loop("mcp_cua_driver_get_window_state", {"app": "Calc"}, conv_id="cua_c", state_dir=sd2)
-                self.assertEqual(r["decision"], "allow")
-            r4 = check_anti_loop("mcp_cua_driver_get_window_state", {"app": "Calc"}, conv_id="cua_c", state_dir=sd2)
-            self.assertEqual(r4["decision"], "deny")
+                # 4 consecutive identical observation calls must still trigger loop protection
+                sd2 = Path(tmp) / "consec"
+                sd2.mkdir(parents=True, exist_ok=True)
+                for _ in range(3):
+                    r = check_anti_loop("mcp_cua_driver_get_window_state", {"app": "Calc"}, conv_id="cua_c", state_dir=sd2)
+                    self.assertEqual(r["decision"], "allow")
+                r4 = check_anti_loop("mcp_cua_driver_get_window_state", {"app": "Calc"}, conv_id="cua_c", state_dir=sd2)
+                self.assertEqual(r4["decision"], "deny")
 
 
 class TestComputerUseOpsSkillContract(unittest.TestCase):

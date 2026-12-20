@@ -273,6 +273,7 @@ class SmellType(str, Enum):
 @dataclass
 class TestSmell:
     """Represents a single detected test smell violation."""
+    __test__ = False
     file_path: str
     line_number: int
     rule_id: str
@@ -339,6 +340,7 @@ class BoundaryExemptionRecord:
 @dataclass
 class SmellAuditReport:
     """Aggregated audit report containing smells and exemptions."""
+    __test__ = False
     workspace_root: str = ""
     target_path: Optional[str] = None
     scanned_files: int = 0

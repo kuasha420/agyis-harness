@@ -503,7 +503,7 @@ class TestNotifierConsumersAndInstallUx(unittest.TestCase):
         self.assertIn("v99.0.0 available", rendered)
 
         # 2. doctor harness_update is INFO (never WARNING/OUTDATED/MISSING)
-        audit = run_doctor(DEFAULT_MATRIX)
+        audit = run_doctor(DEFAULT_MATRIX, workspace_root=self.root)
         self.assertEqual(audit["harness_update"]["status"], "INFO")
         doc_out = io.StringIO()
         with patch("sys.stdout", doc_out):
