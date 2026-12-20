@@ -192,6 +192,8 @@
         const execStream = indexMetaStream(execMetas);
 
         let cumulativeTokens = 0;
+        let prevLlmTsMs = 0;
+        const IDLE_TTL_THRESHOLD_MS = 240000;
 
         const steps = orderedRaw.map((rs, idx) => {
             const stepIdx = rs.stepIndex !== undefined ? rs.stepIndex : (rs.step_index !== undefined ? rs.step_index : idx);
@@ -283,6 +285,11 @@
             const streamingDurationMs = rs.streaming_duration_ms || (rs.streamingDuration ? ((rs.streamingDuration.seconds || 0) * 1000 + ((rs.streamingDuration.nanos || 0) / 1e6)) : 0);
             const totalDurationMs = thinkingDurationMs + streamingDurationMs;
 
+            const isLlmTurn = cortexType === "PLANNER_RESPONSE" || cortexType === "MODEL_OUTPUT" || hasAuthUsage;
+            const gapFromPrevLlmMs = (isLlmTurn && prevLlmTsMs > 0 && tsMs > prevLlmTsMs) ? (tsMs - prevLlmTsMs) : 0;
+            const idleTtlExpired = Boolean(gapFromPrevLlmMs >= IDLE_TTL_THRESHOLD_MS && cacheTok === 0 && inTok > 0);
+            if (isLlmTurn && tsMs > 0) prevLlmTsMs = tsMs;
+
             return Object.assign({
                 step_index: stepIdx, type: cortexType, status: normalizeStepStatus(rs.status),
                 content: rs.content || rs.text || "", thinking: rs.thinking || rs.reasoning || "",
@@ -290,6 +297,9 @@
                 created_at: rs.created_at || (tsMs ? new Date(tsMs).toISOString() : null),
                 tokens: stepTokens, cumulative_tokens: cumulativeTokens,
                 input_tokens: inTok, output_tokens: outTok, thinking_tokens: thinkTok, cache_read_tokens: cacheTok,
+                idle_gap_s: gapFromPrevLlmMs > 0 ? Math.round(gapFromPrevLlmMs / 1000) : 0,
+                idle_ttl_expired: idleTtlExpired,
+                cache_miss_reason: idleTtlExpired ? "cache_ttl_expired" : null,
                 size_bytes: JSON.stringify(rs).length, thinking_duration_ms: thinkingDurationMs,
                 streaming_duration_ms: streamingDurationMs, total_duration_ms: totalDurationMs,
                 response_model: rs.response_model || (gm && gm.model) || "",

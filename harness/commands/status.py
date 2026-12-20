@@ -494,6 +494,18 @@ def _print_cache_health_diagnostics(cache_health: Optional[Dict[str, Any]]) -> N
             f"hook={int(sg_bd.get('short_gap_hook', 0))}, "
             f"pure_tool={int(sg_bd.get('short_gap_pure_tool', 0))})"
         )
+    est_cost = float(cache_health.get("estimated_cost_usd") or 0.0)
+    if est_cost > 0.0:
+        pcts = cache_health.get("est_paid_pro_5h_pct") or {}
+        ratio = cache_health.get("est_to_actual_ratio")
+        ratio_part = f" · est/act={ratio:.2f}x" if isinstance(ratio, (int, float)) else ""
+        flags = cache_health.get("flags") or []
+        surcharge_part = " [CARBON_3X_SURCHARGE]" if "CARBON_3X_SURCHARGE" in flags else ""
+        print(
+            f"   {theme.badge('BRAND')} Quota Burn:   ${est_cost:.4f} "
+            f"(gem={float(pcts.get('gemini', 0.0)):.2f}% 5h, 3p={float(pcts.get('3p', 0.0)):.2f}% 5h)"
+            f"{ratio_part}{surcharge_part}"
+        )
 
 
 def _print_attention_gauge(cache_health: Optional[Dict[str, Any]] = None) -> None:

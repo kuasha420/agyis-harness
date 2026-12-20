@@ -273,10 +273,27 @@
 
         // Model responses
         if (cType === "PLANNER_RESPONSE" || cType === "MODEL_OUTPUT") {
-            return currentStep.content ? `
+            const idleInfo = (typeof global.__agyis_hud_compute_idle_ttl === "function")
+                ? global.__agyis_hud_compute_idle_ttl(currentStep, null)
+                : { expired: Boolean(currentStep.idle_ttl_expired), gapSeconds: Number(currentStep.idle_gap_s || 0), reason: currentStep.cache_miss_reason || null };
+            let idleBadgeHtml = "";
+            if (idleInfo && idleInfo.expired) {
+                const gapS = Math.max(0, Number(idleInfo.gapSeconds || 0));
+                const gapLabel = gapS >= 60 ? `${Math.floor(gapS / 60)}m ${gapS % 60}s` : `${gapS}s`;
+                idleBadgeHtml = `
+                    <div class="agyis-idle-ttl-badge" style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; margin-bottom: 8px; border-radius: 4px; background: rgba(245, 183, 79, 0.14); border: 1px solid #F5B74F; color: #F5B74F; font-size: 10px; font-weight: 700; font-family: var(--agyis-font-mono, monospace);"
+                         title="Backend implicit cache TTL (~4-5 min) expired during idle gap — not a harness hook miss">
+                        ${svgIcon("warn", 12)}
+                        <span>IDLE TTL</span>
+                        <span style="font-weight: 500; opacity: 0.9;">cache_ttl_expired${gapS > 0 ? ` (${escapeHtml(gapLabel)} gap)` : ""}</span>
+                    </div>
+                `;
+            }
+            const respHtml = currentStep.content ? `
                 <h4 style="margin: 0 0 6px 0; font-size: 11px; color: #9AA8BE; text-transform: uppercase;">Response Preview</h4>
                 ${renderMarkdownPreview(currentStep.content)}
             ` : "";
+            return idleBadgeHtml + respHtml;
         }
 
         return currentStep.content ? `

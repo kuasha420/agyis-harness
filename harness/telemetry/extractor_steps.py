@@ -99,6 +99,37 @@ def _pos_int(val: Any) -> int:
     return int(val) if isinstance(val, (int, float)) and int(val) > 0 else 0
 
 
+def normalize_cli_json_usage(
+    usage: Dict[str, Any],
+    *,
+    output_includes_thinking: bool = True,
+) -> Dict[str, int]:
+    """Normalizes `agy --output-format json` usage so thinking tokens are never double-counted."""
+    if not isinstance(usage, dict):
+        return {"input_tokens": 0, "cache_read_tokens": 0, "output_tokens": 0, "thought_tokens": 0}
+    in_tok = _pos_int(usage.get("input_tokens") or usage.get("inputTokens") or usage.get("promptTokenCount"))
+    cache_tok = _pos_int(usage.get("cache_read_tokens") or usage.get("cacheReadTokens") or usage.get("cachedContentTokenCount"))
+    raw_out = _pos_int(usage.get("output_tokens") or usage.get("outputTokens") or usage.get("candidatesTokenCount"))
+    think_tok = _pos_int(
+        usage.get("thinking_tokens")
+        or usage.get("thinkingTokens")
+        or usage.get("thought_tokens")
+        or usage.get("thoughtTokens")
+        or usage.get("thoughtsTokenCount")
+    )
+    has_separate_candidates = usage.get("candidatesTokenCount") is not None
+    if output_includes_thinking and think_tok > 0 and not has_separate_candidates and raw_out >= think_tok:
+        out_tok = raw_out - think_tok
+    else:
+        out_tok = raw_out
+    return {
+        "input_tokens": in_tok,
+        "cache_read_tokens": cache_tok,
+        "output_tokens": out_tok,
+        "thought_tokens": think_tok,
+    }
+
+
 def _extract_step_usage_and_model(
     step: Dict[str, Any],
 ) -> Tuple[Optional[str], Optional[str], int, int, int, int, int, int]:
@@ -116,6 +147,12 @@ def _extract_step_usage_and_model(
     cache_tok = _pos_int(step.get("cache_read_tokens") or step.get("cacheReadTokens") or usage.get("cacheReadTokens") or usage.get("cache_read_tokens") or usage.get("cachedContentTokenCount"))
     out_tok = _pos_int(step.get("output_tokens") or step.get("outputTokens") or usage.get("outputTokens") or usage.get("output_tokens") or usage.get("candidatesTokenCount"))
     thought_tok = _pos_int(step.get("thought_tokens") or step.get("thoughtTokens") or usage.get("thoughtTokens") or usage.get("thought_tokens") or usage.get("thoughtsTokenCount"))
+    if (
+        bool(step.get("output_includes_thinking") or step.get("outputIncludesThinking") or usage.get("output_includes_thinking"))
+        and thought_tok > 0
+        and out_tok >= thought_tok
+    ):
+        out_tok -= thought_tok
     est_tok, max_ctx = extract_context_window_from_json(step)
     return slug_s, disp_s, in_tok, cache_tok, out_tok, thought_tok, est_tok, max_ctx
 

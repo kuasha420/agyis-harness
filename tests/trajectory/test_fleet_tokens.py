@@ -202,7 +202,7 @@ class TestFleetTokens(unittest.TestCase):
             self.assertEqual(res["cold_cache_zero_events"], 3)
             self.assertEqual(res["cold_cache_zero_reprefill"], 30_000)
             self.assertGreater(res["cold_cache_zero_pct"], 30.0)
-            self.assertEqual(res["cold_causes"], {"model_switch": 1, "idle_ttl": 1, "short_gap": 1})
+            self.assertEqual(res["cold_causes"], {"model_switch": 1, "idle_ttl": 1, "post_compaction": 0, "short_gap": 1})
             self.assertEqual(res["fixed_overhead_tokens"], 30_000)
             self.assertEqual(res["fixed_overhead_pct"], 75.0)
             self.assertIn("COLD_REPREFILL_HIGH", res["flags"])

@@ -169,7 +169,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
         choices=[
             "aff", "macro", "fitness",
             "certify", "verdict", "prune", "db-integrity", "sync-check", "extract",
-            "fleet-tokens",
+            "fleet-tokens", "inventory",
         ],
         help="Portable audit stage to run (default: aff)",
     )

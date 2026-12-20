@@ -626,5 +626,28 @@
         };
         window.addEventListener("keydown", window.__agyis_hud_active_listener, true);
     }
+    const IDLE_TTL_THRESHOLD_MS = 240000;
+    window.__agyis_hud_compute_idle_ttl = function(step, prevLlmStep) {
+        if (!step || typeof step !== "object") return { expired: false, gapSeconds: 0, reason: null };
+        if (step.idle_ttl_expired) {
+            return {
+                expired: true,
+                gapSeconds: Number(step.idle_gap_s || 0),
+                reason: step.cache_miss_reason || "cache_ttl_expired",
+            };
+        }
+        const curTs = Number(step.timestamp_ms || 0);
+        const prevTs = Number((prevLlmStep && prevLlmStep.timestamp_ms) || 0);
+        const cacheTok = Number(step.cache_read_tokens || 0);
+        const inTok = Number(step.input_tokens || 0);
+        if (prevTs > 0 && curTs > prevTs && (curTs - prevTs) >= IDLE_TTL_THRESHOLD_MS && cacheTok === 0 && inTok > 0) {
+            return {
+                expired: true,
+                gapSeconds: Math.round((curTs - prevTs) / 1000),
+                reason: "cache_ttl_expired",
+            };
+        }
+        return { expired: false, gapSeconds: 0, reason: null };
+    };
     return { success: true, open: Boolean(effectiveShouldOpen), toggled: Boolean(isToggle) };
 })();

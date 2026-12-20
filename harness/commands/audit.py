@@ -318,6 +318,25 @@ def _run_audit_fleet_tokens(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_audit_inventory(args: argparse.Namespace) -> int:
+    """Executes `agyis audit inventory` offline Turn-0 customization estimator."""
+    from harness.trajectory.customization_inventory import (
+        estimate_customization_inventory,
+        render_customization_inventory_cli,
+    )
+
+    workspace = getattr(args, "workspace", None)
+    as_json = bool(getattr(args, "json", False))
+    report = estimate_customization_inventory(
+        workspace_dir=Path(workspace).expanduser() if workspace else None,
+    )
+    if as_json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(render_customization_inventory_cli(report))
+    return 0
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Dispatches portable audit subcommands."""
     sub = getattr(args, "stage", None) or "aff"
@@ -485,6 +504,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 0 if report.get("status") == "PASS" else 1
     elif sub == "fleet-tokens":
         return _run_audit_fleet_tokens(args)
+    elif sub == "inventory":
+        return _run_audit_inventory(args)
     else:
         sys.stderr.write(theme.badge("FAIL", f"Unknown audit stage '{sub}'.", stream=sys.stderr) + "\n")
         return 1
