@@ -28,12 +28,72 @@ def _load_schema_sql() -> str:
 SCHEMA_SQL = _load_schema_sql()
 
 
+def ensure_tool_calls_dedup_schema(conn: sqlite3.Connection) -> bool:
+    """Upgrades tool_calls with canonical_args_hash and COALESCE-safe idx_tool_calls_uniq.
+
+    Returns True if the column or index was upgraded.
+    """
+    cur = conn.cursor()
+    cur.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tool_calls'")
+    if not cur.fetchone():
+        return False
+
+    cur.execute("PRAGMA table_info(tool_calls)")
+    tc_cols = {r[1] for r in cur.fetchall()}
+    upgraded = False
+    if "canonical_args_hash" not in tc_cols:
+        cur.execute("ALTER TABLE tool_calls ADD COLUMN canonical_args_hash TEXT DEFAULT ''")
+        upgraded = True
+
+    cur.execute("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_tool_calls_uniq'")
+    idx_row = cur.fetchone()
+    idx_sql = (idx_row[0] or "") if idx_row else ""
+    if "canonical_args_hash" in idx_sql and "coalesce" in idx_sql.lower():
+        if upgraded:
+            conn.commit()
+        return upgraded
+
+    from harness.telemetry.integrity_dedup import compute_canonical_args_hash
+
+    cur.execute(
+        "SELECT id, arguments_json, arguments_snippet FROM tool_calls "
+        "WHERE canonical_args_hash IS NULL OR canonical_args_hash = ''"
+    )
+    updates: list[tuple[str, int]] = []
+    while True:
+        batch = cur.fetchmany(5000)
+        if not batch:
+            break
+        for rid, ajson, asnip in batch:
+            updates.append((compute_canonical_args_hash(ajson, asnip), rid))
+    if updates:
+        cur.executemany("UPDATE tool_calls SET canonical_args_hash = ? WHERE id = ?", updates)
+
+    if idx_row is not None:
+        cur.execute("DROP INDEX IF EXISTS idx_tool_calls_uniq")
+
+    cur.execute(
+        "DELETE FROM tool_calls WHERE id NOT IN ("
+        "SELECT MIN(id) FROM tool_calls "
+        "GROUP BY session_id, step_index, tool_name, "
+        "COALESCE(result_step_index, -1), COALESCE(canonical_args_hash, ''))"
+    )
+    cur.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_tool_calls_uniq ON tool_calls("
+        "session_id, step_index, tool_name, "
+        "COALESCE(result_step_index, -1), COALESCE(canonical_args_hash, ''))"
+    )
+    conn.commit()
+    return True
+
+
 def init_db(conn: sqlite3.Connection) -> None:
     """Initializes tables and indexes on a connection, safely migrating existing DBs."""
     cur = conn.cursor()
     cur.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'")
     if cur.fetchone():
         ensure_sync_columns(conn)
+    ensure_tool_calls_dedup_schema(conn)
     cur.executescript(SCHEMA_SQL)
     ensure_sync_columns(conn)
 
@@ -119,13 +179,8 @@ def ensure_sync_columns(conn: sqlite3.Connection) -> None:
         cur.execute("DELETE FROM user_interventions WHERE id NOT IN (SELECT MIN(id) FROM user_interventions GROUP BY session_id, step_index)")
         cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_interventions_uniq ON user_interventions(session_id, step_index)")
 
-    if "tool_calls" in existing_tables and "idx_tool_calls_uniq" not in existing_indexes:
-        cur.execute(
-            "DELETE FROM tool_calls WHERE started_at IS NOT NULL AND id NOT IN ("
-            "SELECT MIN(id) FROM tool_calls WHERE started_at IS NOT NULL "
-            "GROUP BY session_id, step_index, tool_name, started_at, arguments_snippet)"
-        )
-        cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tool_calls_uniq ON tool_calls(session_id, step_index, tool_name, started_at, arguments_snippet)")
+    if "tool_calls" in existing_tables:
+        ensure_tool_calls_dedup_schema(conn)
 
     conn.commit()
 

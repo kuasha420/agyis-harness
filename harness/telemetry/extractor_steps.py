@@ -16,23 +16,15 @@ import re
 import sqlite3
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from harness.telemetry.lineage_repair import (
-    is_parent_timestamp_inverted,
-    propagate_workspace_to_descendants,
-    resolve_parent_workspace_path,
-)
-from harness.telemetry.models import (
-    calculate_duration,
-    normalize_child_rows,
-    normalize_model,
-    normalize_utc_iso,
-)
+from harness.telemetry.integrity_dedup import compute_canonical_args_hash
+from harness.telemetry.lineage_repair import is_parent_timestamp_inverted, propagate_workspace_to_descendants, resolve_parent_workspace_path
+from harness.telemetry.models import calculate_duration, clean_error_snippet, normalize_child_rows, normalize_model, normalize_utc_iso
 from harness.trajectory.health import is_transcript_checkpoint_step
 from harness.trajectory.protobuf import extract_context_window_from_json
 
 
 _MODEL_ID_PATTERN = re.compile(
-    r"\b(gemini-4-(?:neon|hydrogen|argon|carbon|1m)(?:-[a-z0-9._-]+)?|"
+    r"\b(gemini-4-(?:neon|hydrogen|helium|argon|carbon|1m)(?:-[a-z0-9._-]+)?|"
     r"gemini-pro-(?:orchestrator|coordinator)(?:-[a-z0-9._-]+)?|"
     r"gemini-3\.8-flash(?:-[a-z0-9._-]+)?|"
     r"gemini-[234](?:\.\d+)?-(?:pro|flash|ultra)(?:-[a-z0-9._-]+)?|"
@@ -254,7 +246,7 @@ def _extract_step_res_meta(
         if (res_exit_code is not None and res_exit_code != 0) or (
             res_exit_code is None and (step_err_bool or res_has_exec_err or status == "ERROR")
         ):
-            res_err_preview = content_str[:800]
+            res_err_preview = clean_error_snippet(content_str, max_chars=200)
     trunc_fields = s.get("truncated_fields")
     return (
         status, content_length, res_output_lines, res_started_at, res_completed_at, res_duration,
@@ -436,13 +428,14 @@ def extract_tool_call_from_step(
         "duration_seconds": tool_duration,
         "status": t_status,
         "exit_code": exit_code,
-        "error_snippet": err_snippet,
+        "error_snippet": clean_error_snippet(err_snippet, max_chars=200),
         "is_loop_candidate": is_loop,
         "output_length_chars": res_content_len,
         "output_lines": res_output_lines,
         "arguments_length_chars": len(args_json),
         "command_category": classify_cmd_fn(cmd_line) if cmd_line else None,
         "is_truncated": is_trunc,
+        "canonical_args_hash": compute_canonical_args_hash(args_json, args_snippet),
     }
     return row, last_tool_sig, repeated_tool_count, had_error, recent_failed, recent_name, recent_err
 
@@ -762,6 +755,9 @@ def upsert_child_rows(
 ) -> None:
     """Normalizes and inserts child rows for steps, tool_calls, and user_interventions."""
     norm_steps, norm_tools, norm_intervs = normalize_child_rows(step_rows, tool_rows, interv_rows)
+    for r in norm_tools:
+        if not r.get("canonical_args_hash"):
+            r["canonical_args_hash"] = compute_canonical_args_hash(r.get("arguments_json"), r.get("arguments_snippet"))
     child_specs = (
         (
             "steps",
@@ -775,8 +771,8 @@ def upsert_child_rows(
             ("session_id", "step_index", "result_step_index", "tool_name", "arguments_json",
              "arguments_snippet", "target_path", "command_line", "started_at", "completed_at",
              "duration_seconds", "status", "exit_code", "error_snippet", "is_loop_candidate",
-             "output_length_chars", "output_lines", "arguments_length_chars", "command_category", "is_truncated"),
-            {"is_loop_candidate": 0, "output_length_chars": 0, "output_lines": 0, "arguments_length_chars": 0, "is_truncated": 0},
+             "output_length_chars", "output_lines", "arguments_length_chars", "command_category", "is_truncated", "canonical_args_hash"),
+            {"is_loop_candidate": 0, "output_length_chars": 0, "output_lines": 0, "arguments_length_chars": 0, "is_truncated": 0, "canonical_args_hash": ""},
             norm_tools,
         ),
         (

@@ -9,7 +9,11 @@ Dual-engine query, migration, keyset pagination, and inventory helpers for Stora
 
 from __future__ import annotations
 
+import ast
 from datetime import datetime, timezone
+import hashlib
+import json
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -52,8 +56,53 @@ _TOOL_COLS: Tuple[str, ...] = (
     "session_id", "step_index", "result_step_index", "tool_name", "arguments_json",
     "arguments_snippet", "target_path", "command_line", "started_at", "completed_at",
     "duration_seconds", "status", "exit_code", "error_snippet", "is_loop_candidate",
-    "output_length_chars", "output_lines", "arguments_length_chars", "command_category", "is_truncated",
+    "output_length_chars", "output_lines", "arguments_length_chars", "command_category",
+    "is_truncated", "canonical_args_hash",
 )
+
+_HUB_STRIP_DEV_RE = re.compile(r"(?:/(?:home|Users)/[A-Za-z0-9_.\-]+|\[USER_HOME\])(?:/Dev/[A-Za-z0-9_.\-]+)?")
+
+
+def _compute_canonical_args_hash(ajson: Optional[str], asnip: Optional[str]) -> str:
+    """Self-contained canonical_args_hash matching harness.telemetry.integrity_dedup (Docker-safe)."""
+    def _norm(val: str) -> str:
+        val = re.sub(r"(?:/home)?\[WORKSPACE_ROOT\](?:\.\d+)?", "", val)
+        return _HUB_STRIP_DEV_RE.sub("", val).replace("[USER_HOME]", "")
+
+    raw, ckey = ajson or asnip or "", ""
+    for parser in (json.loads, ast.literal_eval):
+        try:
+            d = parser(raw)
+        except (ValueError, SyntaxError, TypeError):
+            continue
+        if isinstance(d, dict):
+            cleaned: Dict[str, Any] = {}
+            for k, v in d.items():
+                if k in ("toolAction", "toolSummary"):
+                    continue
+                if isinstance(v, bool):
+                    cleaned[k] = "true" if v else "false"
+                elif isinstance(v, (int, float)):
+                    cleaned[k] = str(v)
+                elif isinstance(v, str):
+                    vs = json.loads(v) if (len(v) >= 2 and v[0] == v[-1] == '"' and _is_json_str(v)) else v
+                    cleaned[k] = _norm(str(vs).lower() if vs in ("True", "False") else str(vs))
+                else:
+                    cleaned[k] = v
+            ckey = json.dumps(cleaned, sort_keys=True, ensure_ascii=False)
+            break
+    else:
+        norm = raw.replace("\\\\n", "\\n").replace("\\u0026", "&").replace("\\u003c", "<").replace("\\u003e", ">")
+        ckey = _norm(re.sub(r"\\(['\"])", r"\1", norm).replace('"', "").replace("'", "").replace(" ", ""))
+    return hashlib.sha256(ckey.encode("utf-8", errors="replace")).hexdigest()[:16] if ckey else ""
+
+
+def _is_json_str(v: str) -> bool:
+    try:
+        json.loads(v)
+        return True
+    except (json.JSONDecodeError, ValueError):
+        return False
 
 _INTERV_COLS: Tuple[str, ...] = (
     "session_id", "step_index", "created_at", "prompt_text", "prompt_length",
@@ -125,6 +174,15 @@ def ensure_sync_columns(conn: Any, is_postgres: bool = False) -> None:
                 "UPDATE sessions SET server_seq = ? WHERE session_id = ?",
                 [(next_seq + idx, sid) for idx, sid in enumerate(missing_seq_ids)],
             )
+        cur.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tool_calls'")
+        if cur.fetchone():
+            cur.execute("PRAGMA table_info(tool_calls)")
+            if "canonical_args_hash" not in {row[1] for row in cur.fetchall()}:
+                cur.execute("ALTER TABLE tool_calls ADD COLUMN canonical_args_hash TEXT DEFAULT ''")
+            cur.execute("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_tool_calls_uniq'")
+            idx_row = cur.fetchone()
+            if idx_row and "canonical_args_hash" not in (idx_row[0] or ""):
+                cur.execute("DROP INDEX IF EXISTS idx_tool_calls_uniq")
         conn.commit()
         return
 
@@ -157,6 +215,7 @@ def ensure_sync_columns(conn: Any, is_postgres: bool = False) -> None:
         cur.execute(
             "SELECT setval('sessions_server_seq_seq', GREATEST(COALESCE((SELECT MAX(server_seq) FROM sessions), 0), 1))"
         )
+        cur.execute("ALTER TABLE tool_calls ADD COLUMN IF NOT EXISTS canonical_args_hash TEXT DEFAULT ''")
     conn.commit()
 
 
@@ -395,19 +454,24 @@ def execute_upsert_batch(
 
     tool_prefix = "INSERT INTO tool_calls" if is_postgres else "INSERT OR IGNORE INTO tool_calls"
     tool_suffix = (
-        " ON CONFLICT (session_id, step_index, tool_name, started_at, arguments_snippet) DO NOTHING"
+        " ON CONFLICT (session_id, step_index, tool_name, COALESCE(result_step_index, -1), COALESCE(canonical_args_hash, '')) DO NOTHING"
         if is_postgres
         else ""
     )
     tool_sql = f"{tool_prefix} ({', '.join(_TOOL_COLS)}) VALUES ({', '.join([ph] * len(_TOOL_COLS))}){tool_suffix}"
     tool_defaults = {
         "is_loop_candidate": 0, "output_length_chars": 0, "output_lines": 0,
-        "arguments_length_chars": 0, "is_truncated": 0,
+        "arguments_length_chars": 0, "is_truncated": 0, "canonical_args_hash": "",
     }
     tools_inserted = 0
     for tc in norm_tc:
         if tc.get("session_id") in stale_sids:
             continue
+        if not tc.get("canonical_args_hash"):
+            tc = dict(tc)
+            tc["canonical_args_hash"] = _compute_canonical_args_hash(
+                tc.get("arguments_json"), tc.get("arguments_snippet")
+            )
         cur.execute(tool_sql, tuple(tc.get(c, tool_defaults.get(c)) for c in _TOOL_COLS))
         if cur.rowcount > 0:
             tools_inserted += 1

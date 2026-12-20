@@ -27,6 +27,7 @@ _EFFORT_RE = re.compile(
 _MODEL_RULES: Tuple[Tuple[re.Pattern[str], str, str], ...] = (
     (re.compile(r"\bgemini[\s\-_]+4[\s\-_]+neon\b", re.IGNORECASE), "gemini-4", "gemini-4-neon"),
     (re.compile(r"\bgemini[\s\-_]+4[\s\-_]+hydrogen\b", re.IGNORECASE), "gemini-4", "gemini-4-hydrogen"),
+    (re.compile(r"\bgemini[\s\-_]+(?:4[\s\-_]+)?helium\b", re.IGNORECASE), "gemini-4", "gemini-helium"),
     (re.compile(r"\bgemini[\s\-_]+4[\s\-_]+argon\b", re.IGNORECASE), "gemini-4", "gemini-4-argon"),
     (re.compile(r"\bgemini[\s\-_]+4[\s\-_]+carbon\b", re.IGNORECASE), "gemini-4", "gemini-4-carbon"),
     (re.compile(r"\bgemini[\s\-_]+4[\s\-_]+1m\b", re.IGNORECASE), "gemini-4", "gemini-4-1m"),
@@ -333,9 +334,36 @@ def normalize_child_rows(
     return norm_steps, norm_tools, norm_intervs
 
 
+_ERROR_PREAMBLE_RE = re.compile(
+    r"^(?:\s*(?:"
+    r"Created At:[^\r\n]*"
+    r"|Completed At:[^\r\n]*"
+    r"|A pre-tool hook changed the arguments of this tool call before it ran\.[^\r\n]*"
+    r"|\[Notice:\s*Hook rewrote tool arguments[^\]]*\]"
+    r"|The command (?:exited|failed) with (?:exit )?code \d+\.?"
+    r"|Command (?:exited|failed) with (?:exit )?code \d+\.?"
+    r"|(?:Command )?Output:\s*"
+    r"|Stdout:\s*"
+    r"|Stderr:\s*"
+    r")\r?\n?)+",
+    re.IGNORECASE,
+)
+
+
+def clean_error_snippet(raw: Optional[str], max_chars: int = 200) -> str:
+    """Strips Antigravity timing/hook/exit-code preamble lines before slicing error_snippet."""
+    if not raw or not isinstance(raw, str):
+        return ""
+    cleaned = _ERROR_PREAMBLE_RE.sub("", raw).strip()
+    if not cleaned:
+        cleaned = raw.strip()
+    return cleaned[:max_chars]
+
+
 __all__ = [
     "CanonicalModelInfo",
     "calculate_duration",
+    "clean_error_snippet",
     "normalize_child_rows",
     "normalize_model",
     "normalize_session_row_timestamps",

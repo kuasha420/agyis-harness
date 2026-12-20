@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     arguments_length_chars INTEGER,
     command_category TEXT,
     is_truncated INTEGER DEFAULT 0,
+    canonical_args_hash TEXT DEFAULT '',
     FOREIGN KEY(session_id) REFERENCES sessions(session_id)
 );
 
@@ -106,4 +107,11 @@ CREATE INDEX IF NOT EXISTS idx_sessions_origin ON sessions(origin_developer);
 CREATE INDEX IF NOT EXISTS idx_sessions_synced ON sessions(remote_synced_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_steps_uniq ON steps(session_id, step_index);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_interventions_uniq ON user_interventions(session_id, step_index);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_tool_calls_uniq ON tool_calls(session_id, step_index, tool_name, started_at, arguments_snippet);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tool_calls_uniq
+ON tool_calls(
+    session_id,
+    step_index,
+    tool_name,
+    COALESCE(result_step_index, -1),
+    COALESCE(canonical_args_hash, '')
+);

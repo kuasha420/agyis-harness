@@ -29,7 +29,8 @@ from harness.telemetry.integrity_dedup import (
     resolve_unique_conflict_group,
     scan_tool_call_duplicates,
 )
-from harness.telemetry.models import normalize_utc_iso
+from harness.telemetry.models import _ERROR_PREAMBLE_RE, clean_error_snippet, normalize_utc_iso
+from harness.telemetry.schema import ensure_tool_calls_dedup_schema
 from harness.telemetry.sibling_db import find_sibling_conversation_db, read_sibling_gen_metadata
 
 _LEGACY_MODEL_PLACEHOLDERS = frozenset({"", "Unknown", "unknown", "Gemini 3.5/Flash/Pro (Default)"})
@@ -502,10 +503,14 @@ def repair_database_integrity(db_path: Path, dry_run: bool = False) -> Dict[str,
     total_p1 = total_p2 = total_drops = total_enriched = 0
     try:
         cur = conn.cursor()
-        cur.execute("SELECT name FROM sqlite_master WHERE type='index'")
-        indexes = {r[0] for r in cur.fetchall()}
+        cur.execute("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_tool_calls_uniq'")
+        idx_row = cur.fetchone()
+        idx_sql = (idx_row[0] or "") if idx_row else ""
+        idx_needs_upgrade = "canonical_args_hash" not in idx_sql or "coalesce" not in idx_sql.lower()
         tc_cols = get_table_cols(cur, "tool_calls")
-        if tc_cols and "idx_tool_calls_uniq" not in indexes:
+        if tc_cols and idx_needs_upgrade:
+            if idx_row is not None:
+                cur.execute("DROP INDEX IF EXISTS idx_tool_calls_uniq")
             cur.execute("SELECT session_id, workspace_path FROM sessions")
             ws_map = {r[0]: (r[1] or "") for r in cur.fetchall() if r[0]}
             pre_drops, pre_bfs, pre_p1, pre_p2, _ = scan_tool_call_duplicates(cur, ws_map)
@@ -559,7 +564,149 @@ def repair_database_integrity(db_path: Path, dry_run: bool = False) -> Dict[str,
     }
 
 
+def _index_needs_dedup_upgrade(cur: sqlite3.Cursor, tc_cols: set) -> Tuple[bool, bool]:
+    if not tc_cols:
+        return False, False
+    cur.execute("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_tool_calls_uniq'")
+    idx_row = cur.fetchone()
+    idx_sql = (idx_row[0] or "") if idx_row else ""
+    needs_upgrade = "canonical_args_hash" not in idx_sql or "coalesce" not in idx_sql.lower()
+    return idx_row is not None, needs_upgrade
+
+
+def _count_preamble_error_snippets(cur: sqlite3.Cursor, tc_cols: set) -> int:
+    if "error_snippet" not in tc_cols:
+        return 0
+    cur.execute("SELECT error_snippet FROM tool_calls WHERE error_snippet IS NOT NULL AND error_snippet != ''")
+    count = 0
+    while True:
+        batch = cur.fetchmany(5000)
+        if not batch:
+            break
+        for (raw_err,) in batch:
+            if isinstance(raw_err, str) and _ERROR_PREAMBLE_RE.match(raw_err):
+                count += 1
+    return count
+
+
+def _clean_preamble_error_snippets(conn: sqlite3.Connection) -> int:
+    cur = conn.cursor()
+    if "error_snippet" not in get_table_cols(cur, "tool_calls"):
+        return 0
+    cur.execute("SELECT id, error_snippet FROM tool_calls WHERE error_snippet IS NOT NULL AND error_snippet != ''")
+    updates: List[Tuple[str, int]] = []
+    while True:
+        batch = cur.fetchmany(5000)
+        if not batch:
+            break
+        for rid, raw_err in batch:
+            if isinstance(raw_err, str) and _ERROR_PREAMBLE_RE.match(raw_err):
+                cleaned = clean_error_snippet(raw_err, max_chars=200)
+                if cleaned != raw_err:
+                    updates.append((cleaned, rid))
+    if updates:
+        cur.executemany("UPDATE tool_calls SET error_snippet = ? WHERE id = ?", updates)
+    return len(updates)
+
+
+def deduplicate_telemetry_db(db_path: Path, dry_run: bool = False) -> Dict[str, Any]:
+    """Deduplicates tool_calls with canonical_args_hash, upgrades index, cleans error preambles, and vacuums."""
+    target = Path(db_path)
+    if not target.is_file():
+        raise FileNotFoundError(f"Telemetry database not found at {target}")
+
+    size_before = target.stat().st_size
+    ro_conn = get_db_connection(target, row_factory=False, read_only=True)
+    try:
+        ro_cur = ro_conn.cursor()
+        tc_cols = get_table_cols(ro_cur, "tool_calls")
+        rows_before = ro_cur.execute("SELECT COUNT(*) FROM tool_calls").fetchone()[0] if tc_cols else 0
+        _, index_needs_upgrade = _index_needs_dedup_upgrade(ro_cur, tc_cols)
+        ws_map: Dict[str, str] = {}
+        if get_table_cols(ro_cur, "sessions"):
+            ro_cur.execute("SELECT session_id, workspace_path FROM sessions")
+            ws_map = {r[0]: (r[1] or "") for r in ro_cur.fetchall() if r[0]}
+        drop_ids, _, p1_dups, p2_dups, _ = scan_tool_call_duplicates(ro_cur, ws_map)
+        snippets_to_clean = _count_preamble_error_snippets(ro_cur, tc_cols)
+    finally:
+        ro_conn.close()
+
+    if dry_run:
+        return {
+            "db_path": str(target),
+            "dry_run": True,
+            "rows_before": rows_before,
+            "duplicates_found": len(drop_ids),
+            "duplicates_pass1": p1_dups,
+            "duplicates_pass2": p2_dups,
+            "rows_after_est": max(0, rows_before - len(drop_ids)),
+            "error_snippets_to_clean": snippets_to_clean,
+            "index_needs_upgrade": index_needs_upgrade,
+            "size_before_bytes": size_before,
+            "size_after_bytes": size_before,
+            "bytes_reclaimed": 0,
+            "vacuum_executed": False,
+        }
+
+    conn = get_db_connection(target, row_factory=False, read_only=False)
+    total_p1 = total_p2 = total_enriched = snippets_cleaned = rows_after = 0
+    index_upgraded = False
+    reconcile_stats: Dict[str, Any] = {}
+    vacuum_executed = False
+    try:
+        cur = conn.cursor()
+        tc_cols = get_table_cols(cur, "tool_calls")
+        has_idx, needs_upgrade = _index_needs_dedup_upgrade(cur, tc_cols)
+        if has_idx and needs_upgrade:
+            cur.execute("DROP INDEX IF EXISTS idx_tool_calls_uniq")
+        if tc_cols:
+            ws_map = {}
+            if get_table_cols(cur, "sessions"):
+                cur.execute("SELECT session_id, workspace_path FROM sessions")
+                ws_map = {r[0]: (r[1] or "") for r in cur.fetchall() if r[0]}
+            rw_drops, rw_bfs, total_p1, total_p2, _ = scan_tool_call_duplicates(cur, ws_map)
+            total_enriched = len(rw_bfs)
+            if rw_drops or rw_bfs:
+                apply_dedup_mutations(conn, rw_drops, rw_bfs)
+                conn.commit()
+
+        index_upgraded = ensure_tool_calls_dedup_schema(conn)
+        ensure_telemetry_schema(conn)
+        snippets_cleaned = _clean_preamble_error_snippets(conn)
+        if get_table_cols(cur, "sessions"):
+            reconcile_stats = _reconcile_sessions(conn)
+        rows_after = cur.execute("SELECT COUNT(*) FROM tool_calls").fetchone()[0] if tc_cols else 0
+        conn.commit()
+        rows_dropped = max(0, rows_before - rows_after)
+        if rows_dropped > 0:
+            conn.execute("VACUUM")
+            vacuum_executed = True
+    finally:
+        conn.close()
+
+    size_after = target.stat().st_size
+    return {
+        "db_path": str(target),
+        "dry_run": False,
+        "rows_before": rows_before,
+        "rows_after": rows_after,
+        "rows_dropped": rows_dropped,
+        "duplicates_found": len(drop_ids),
+        "duplicates_pass1": total_p1,
+        "duplicates_pass2": total_p2,
+        "enriched_from_dups": total_enriched,
+        "error_snippets_cleaned": snippets_cleaned,
+        "index_upgraded": index_upgraded,
+        "reconcile": reconcile_stats,
+        "size_before_bytes": size_before,
+        "size_after_bytes": size_after,
+        "bytes_reclaimed": max(0, size_before - size_after),
+        "vacuum_executed": vacuum_executed,
+    }
+
+
 __all__ = [
     "audit_database_integrity",
+    "deduplicate_telemetry_db",
     "repair_database_integrity",
 ]

@@ -19,6 +19,7 @@ from harness import __version__
 from harness.telemetry import config
 from harness.telemetry.config import resolve_db_path
 from harness.telemetry.db import get_db_connection, get_sync_watermark, set_sync_watermark
+from harness.telemetry.integrity_dedup import compute_canonical_args_hash
 from harness.telemetry.models import normalize_utc_iso
 from harness.telemetry.schema import ensure_sync_columns
 from harness.telemetry.sync.client import validate_sync_endpoint, verify_auth_token
@@ -421,6 +422,8 @@ def _ingest_pulled_page(
             tc.get("output_length_chars", 0), tc.get("output_lines", 0),
             tc.get("arguments_length_chars", 0), tc.get("command_category"),
             tc.get("is_truncated", 0),
+            tc.get("canonical_args_hash")
+            or compute_canonical_args_hash(tc.get("arguments_json"), tc.get("arguments_snippet")),
         )
         for tc in pulled_tools
         if isinstance(tc, dict) and tc.get("session_id") in valid_session_ids
@@ -432,8 +435,9 @@ def _ingest_pulled_page(
                 session_id, step_index, result_step_index, tool_name, arguments_json,
                 arguments_snippet, target_path, command_line, started_at, completed_at,
                 duration_seconds, status, exit_code, error_snippet, is_loop_candidate,
-                output_length_chars, output_lines, arguments_length_chars, command_category, is_truncated
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                output_length_chars, output_lines, arguments_length_chars, command_category, is_truncated,
+                canonical_args_hash
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             tool_rows[i : i + 1000],
         )

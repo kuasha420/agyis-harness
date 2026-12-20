@@ -392,6 +392,23 @@ def cmd_audit(args: argparse.Namespace) -> int:
         else:
             print_integrity_summary(result, db_path)
         return 0
+    elif sub == "deduplicate":
+        from harness.telemetry.integrity import deduplicate_telemetry_db
+
+        raw_db = getattr(args, "db", None)
+        db_path = Path(raw_db) if raw_db else DEFAULT_DB
+        if not db_path.exists():
+            sys.stderr.write(theme.badge("FAIL", f"Database file not found at {db_path}", stream=sys.stderr) + "\n")
+            return 1
+
+        dry_run = bool(getattr(args, "dry_run", False))
+        as_json = bool(getattr(args, "json", False))
+        result = deduplicate_telemetry_db(db_path, dry_run=dry_run)
+        if as_json:
+            print(json.dumps(result, indent=2))
+        else:
+            print_deduplicate_summary(result, db_path)
+        return 0
     elif sub == "certify":
         return _cmd_audit_certify(args)
 
@@ -657,5 +674,27 @@ def print_integrity_summary(result: dict, db_path: Path) -> None:
     print(f"Mismatches:      calls={mm.get('tool_call_count', 0)}, errors={mm.get('tool_error_count', 0)}, "
           f"interventions={mm.get('intervention_count', 0)}, steps={mm.get('total_steps', 0)}, orphans={mm.get('zero_step_orphans', 0)}")
     print(f"Non-UTC TS:      {non_utc.get('total', 0):,}")
+    print(theme.rule("━"))
+
+
+def print_deduplicate_summary(result: dict, db_path: Path) -> None:
+    """Renders human-readable summary for tool_calls deduplication and snippet cleanup."""
+    dry_run = bool(result.get("dry_run"))
+    mode = "DRY RUN (no database modifications)" if dry_run else "ACTIVE DEDUPLICATION"
+    print(theme.banner("Agyis Telemetry Deduplication & Error Snippet Cleanup"))
+    print(f"Database:        {db_path}")
+    print(f"Mode:            {mode}")
+    print(theme.rule())
+    if dry_run:
+        print(f"Rows Before:     {result.get('rows_before', 0):,}")
+        print(f"Duplicates:      {result.get('duplicates_found', 0):,} (est after: {result.get('rows_after_est', 0):,})")
+        print(f"Snippets Clean:  {result.get('error_snippets_to_clean', 0):,} preamble-polluted rows")
+        print(f"Index Upgrade:   {'YES' if result.get('index_needs_upgrade') else 'NO'}")
+    else:
+        print(f"Rows:            {result.get('rows_before', 0):,} -> {result.get('rows_after', 0):,} (dropped: {result.get('rows_dropped', 0):,})")
+        print(f"Snippets Clean:  {result.get('error_snippets_cleaned', 0):,} preamble-polluted rows")
+        print(f"Index Upgraded:  {'YES' if result.get('index_upgraded') else 'NO'}")
+        print(f"Vacuum:          {'Completed' if result.get('vacuum_executed') else 'Skipped'}")
+        print(f"Bytes Reclaimed: {result.get('bytes_reclaimed', 0):,} bytes")
     print(theme.rule("━"))
 

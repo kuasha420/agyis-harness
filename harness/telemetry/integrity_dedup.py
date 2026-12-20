@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 from datetime import datetime, timezone
+import hashlib
 import json
 import re
 import sqlite3
@@ -110,6 +111,23 @@ def _parse_args_canon(
     norm = re.sub(r"\\(['\"])", r"\1", norm).replace('"', "").replace("'", "").replace(" ", "")
     norm = _norm_value_for_dedup(norm, workspace_path, strip_dev=strip_dev)
     return fmt, None, norm
+
+
+def compute_canonical_args_hash(
+    arguments_json: Optional[str],
+    arguments_snippet: Optional[str],
+    workspace_path: str = "",
+) -> str:
+    """Returns deterministic 16-hex SHA-256 over redacted/normalized canonical args."""
+    _, _, ckey = _parse_args_canon(
+        arguments_json,
+        arguments_snippet,
+        workspace_path=workspace_path,
+        strip_dev=True,
+    )
+    if not ckey:
+        return ""
+    return hashlib.sha256(ckey.encode("utf-8", errors="replace")).hexdigest()[:16]
 
 
 def _is_failure_row(status: Optional[str], exit_code: Any) -> bool:
@@ -300,9 +318,9 @@ def scan_tool_call_duplicates(cur: sqlite3.Cursor, ws_map: Dict[str, str]) -> Tu
     if not tc_cols:
         return [], {}, 0, 0, 0
     want = [
-        "id", "session_id", "step_index", "tool_name", "started_at", "completed_at",
+        "id", "session_id", "step_index", "result_step_index", "tool_name", "started_at", "completed_at",
         "duration_seconds", "status", "exit_code", "arguments_json", "arguments_snippet",
-        "output_length_chars", "output_lines", "arguments_length_chars",
+        "canonical_args_hash", "output_length_chars", "output_lines", "arguments_length_chars",
         "command_category", "error_snippet", "target_path", "command_line",
     ]
     sel_cols = [c if c in tc_cols else f"NULL AS {c}" for c in want]

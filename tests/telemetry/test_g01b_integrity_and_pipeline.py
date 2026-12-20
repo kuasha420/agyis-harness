@@ -314,6 +314,8 @@ class TestDatabaseIntegrity(unittest.TestCase):
         # Defect #1 (DELETE-before-UPDATE on unique index) + Defect #5 (Pass 1 -> Pass 2 transitive loser + FAILED propagation):
         # row A (pyrepr, FAILED exit 2 'boom', started_at NULL) + row B (pyrepr, SUCCESS, started_at='2026-10-10T10:02:00Z', olen=100)
         # collapse in Pass 1 to B, then Pass 2 absorbs B into C (json, SUCCESS, started_at NULL, olen=500).
+        # Simulate legacy pre-index dirty rows before repair_database_integrity upgrades & deduplicates.
+        conn.execute("DROP INDEX IF EXISTS idx_tool_calls_uniq")
         conn.executemany(
             "INSERT INTO tool_calls (session_id, step_index, tool_name, arguments_json, arguments_snippet, started_at, status, exit_code, error_snippet, output_length_chars) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
@@ -325,9 +327,9 @@ class TestDatabaseIntegrity(unittest.TestCase):
                 ("s1", 4, "run_command", None, "prefix_" + ("x" * 140) + "_beta", "2026-10-10T16:03:00+06:00", "SUCCESS", 0, None, 20),
                 # Defect #6: status IS NULL with exit_code=0 must reconcile identically -> audit_after.healthy == True
                 ("s1", 5, "view_file", '{"AbsolutePath": "/x.py"}', '{"AbsolutePath": "/x.py"}', "2026-10-10T10:04:00Z", None, 0, None, 30),
-                # Defect #3: idx_tool_calls_uniq collision on started_at normalization preserves richer/FAILED data
+                # Defect #3: duplicate calls differing only in timezone offset preserve richer/FAILED data
                 ("s1", 6, "run_command", '{"CommandLine": "echo hi", "pad": "' + ("a" * 260) + '"}', '{"CommandLine":"echo hi"}', "2026-10-10T10:05:00Z", "SUCCESS", 0, None, 10),
-                ("s1", 6, "run_command", '{"CommandLine": "echo hi", "pad": "' + ("b" * 260) + '"}', '{"CommandLine":"echo hi"}', "2026-10-10T16:05:00+06:00", "FAILED", 3, "ts_conflict_fail", 400),
+                ("s1", 6, "run_command", '{"CommandLine": "echo hi", "pad": "' + ("a" * 260) + '"}', '{"CommandLine":"echo hi"}', "2026-10-10T16:05:00+06:00", "FAILED", 3, "ts_conflict_fail", 400),
             ],
         )
         conn.commit()
