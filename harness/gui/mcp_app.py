@@ -226,6 +226,9 @@ def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]
                 "parent_id": {"type": "string"},
                 "step_offset": {"type": "integer", "minimum": 0, "default": 0},
                 "step_limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 200},
+                "order": {"type": "string", "enum": ["asc", "desc"], "default": "asc"},
+                "checkpoint_index": {"type": "integer", "minimum": 0},
+                "latest_checkpoint_only": {"type": "boolean", "default": False},
             },
             app_meta,
             required=["cid"],
@@ -407,6 +410,18 @@ class MCPAppServer:
             limit = max(1, min(500, int(args.get("step_limit", 200))))
         except (TypeError, ValueError):
             return _tool_error("Invalid step_offset or step_limit")
+        order = args.get("order", "asc")
+        if not isinstance(order, str) or order not in ("asc", "desc"):
+            return _tool_error(f"Invalid order: {order!r}")
+        latest_only = args.get("latest_checkpoint_only", False)
+        if not isinstance(latest_only, bool):
+            return _tool_error(f"Invalid latest_checkpoint_only: {latest_only!r}")
+        raw_cp_idx = args.get("checkpoint_index")
+        cp_idx: Optional[int] = None
+        if raw_cp_idx is not None:
+            if isinstance(raw_cp_idx, bool) or not isinstance(raw_cp_idx, int) or raw_cp_idx < 0:
+                return _tool_error(f"Invalid checkpoint_index: {raw_cp_idx!r}")
+            cp_idx = raw_cp_idx
         try:
             traj = get_cached_trajectory(raw_cid, brain_dir=self._effective_brain_dir(), parent_id=parent_id)
         except ValueError as exc:
@@ -414,9 +429,32 @@ class MCPAppServer:
 
         all_steps = traj.get("steps") or []
         total_steps = len(all_steps)
-        sliced_steps = all_steps[offset : offset + limit]
+        checkpoints = traj.get("checkpoints") or []
+        loaded_cp_idx: Optional[int] = None
+        if cp_idx is not None:
+            if not checkpoints or cp_idx >= len(checkpoints):
+                return _tool_error(f"checkpoint_index out of range: {cp_idx} (available: {len(checkpoints)})")
+            loaded_cp_idx = cp_idx
+        elif latest_only and checkpoints:
+            loaded_cp_idx = len(checkpoints) - 1
+        has_earlier = loaded_cp_idx is not None and loaded_cp_idx > 0
+        prev_cp_idx = (loaded_cp_idx - 1) if has_earlier and loaded_cp_idx is not None else None
+        if total_steps == 0:
+            win_start = win_end = 0
+            window_steps: List[Any] = []
+        elif loaded_cp_idx is not None:
+            cp = checkpoints[loaded_cp_idx]
+            win_start = max(0, min(total_steps - 1, int(cp.get("start_index", 0))))
+            win_end = max(win_start, min(total_steps - 1, int(cp.get("end_index", total_steps - 1))))
+            window_steps = all_steps[win_start : win_end + 1]
+        else:
+            win_start, win_end = 0, total_steps - 1
+            window_steps = all_steps[win_start : win_end + 1]
+        ordered_steps = list(reversed(window_steps)) if order == "desc" else window_steps
+        window_total_steps = len(ordered_steps)
+        sliced_steps = ordered_steps[offset : offset + limit]
         next_offset = offset + len(sliced_steps)
-        has_more = next_offset < total_steps
+        has_more = next_offset < window_total_steps
         idle_misses = sum(1 for s in all_steps if isinstance(s, dict) and s.get("idle_ttl_expired"))
         pricing = resolve_model_pricing(str(traj.get("model") or ""))
         inp_tok = sum(max(0, int(s.get("input_tokens") or 0)) for s in all_steps if isinstance(s, dict))
@@ -444,6 +482,13 @@ class MCPAppServer:
             "step_offset": offset,
             "step_limit": limit,
             "total_steps": total_steps,
+            "order": order,
+            "window_start_index": win_start,
+            "window_end_index": win_end,
+            "window_total_steps": window_total_steps,
+            "loaded_checkpoint_index": loaded_cp_idx,
+            "has_earlier_checkpoint": has_earlier,
+            "prev_checkpoint_index": prev_cp_idx,
             "has_more": has_more,
             "next_offset": next_offset,
             "total_tokens": traj.get("total_tokens", 0),
