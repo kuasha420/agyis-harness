@@ -302,6 +302,71 @@ class TestMCPAppServer(unittest.TestCase):
                 assert err_resp is not None
                 self.assertTrue(err_resp["result"]["isError"])
 
+                # Cold-start root bootstrap: newer swarm child must NOT beat root as default_cid/active_cid
+                import sqlite3
+                import time
+                boot_root = tmp_path / "boot"
+                boot_brain = boot_root / "brain"
+                boot_state = tmp_path / "boot_state"
+                now_ts = time.time()
+                for c_id, age_s in (("root-main", 120.0), ("w9-worker", 5.0)):
+                    ld = boot_brain / c_id / ".system_generated" / "logs"
+                    ld.mkdir(parents=True, exist_ok=True)
+                    tf = ld / "transcript.jsonl"
+                    tf.write_text(json.dumps({"step_index": 0, "type": "ASSISTANT", "text": c_id}) + "\n", encoding="utf-8")
+                    os.utime(tf, (now_ts - age_s, now_ts - age_s))
+                cdb = sqlite3.connect(boot_root / "conversation_summaries.db")
+                cdb.execute(
+                    "CREATE TABLE conversation_summaries ("
+                    "conversation_id TEXT PRIMARY KEY, title TEXT, agent_name TEXT, "
+                    "parent_conversation_id TEXT, nesting_depth INTEGER, step_count INTEGER, status TEXT)"
+                )
+                cdb.executemany(
+                    "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        ("root-main", "Main Planning Thread", "", "", 0, 10, "IDLE"),
+                        ("w9-worker", "", "w9-convo-titles-autoload", "root-main", 1, 3, "RUNNING"),
+                    ],
+                )
+                cdb.commit()
+                cdb.close()
+
+                boot_srv = MCPAppServer(brain_dir=boot_brain, workspace_root=ws_dir, state_dir=boot_state)
+                blist = boot_srv.handle_message({
+                    "jsonrpc": "2.0", "id": 26, "method": "tools/call",
+                    "params": {"name": "app_list_conversations", "arguments": {"limit": 10}},
+                })
+                assert blist is not None
+                blist_sc = blist["result"]["structuredContent"]
+                self.assertEqual(blist_sc["default_cid"], "root-main")
+                self.assertIn("prefs", blist_sc)
+                by_cid = {c["id"]: c for c in blist_sc["conversations"]}
+                self.assertEqual(by_cid["root-main"]["display_title"], "[Root] Main Planning Thread")
+                self.assertTrue(by_cid["w9-worker"]["display_title"].startswith("[Swarm] w9-convo-titles-autoload"))
+
+                bopen = boot_srv.handle_message({
+                    "jsonrpc": "2.0", "id": 27, "method": "tools/call",
+                    "params": {"name": "open_trajectory_hud", "arguments": {}},
+                })
+                assert bopen is not None
+                bopen_sc = bopen["result"]["structuredContent"]
+                self.assertEqual(bopen_sc["active_cid"], "root-main")
+                self.assertEqual(bopen_sc["default_cid"], "root-main")
+                self.assertIsNotNone(bopen_sc["trajectory"])
+
+                # Valid prefs.selected_cid overrides root default on open_trajectory_hud
+                boot_srv.handle_message({
+                    "jsonrpc": "2.0", "id": 28, "method": "tools/call",
+                    "params": {"name": "app_save_cockpit_prefs", "arguments": {"selected_cid": "w9-worker"}},
+                })
+                bopen2 = boot_srv.handle_message({
+                    "jsonrpc": "2.0", "id": 29, "method": "tools/call",
+                    "params": {"name": "open_trajectory_hud", "arguments": {}},
+                })
+                assert bopen2 is not None
+                self.assertEqual(bopen2["result"]["structuredContent"]["active_cid"], "w9-worker")
+                self.assertEqual(bopen2["result"]["structuredContent"]["default_cid"], "root-main")
+
     def test_stable_channel_enables_hud_by_default_and_explicit_disable_gates_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

@@ -299,6 +299,66 @@ class TestWatchtowerV2Server(unittest.TestCase):
             self.assertEqual((by_id["sub-1"]["role"], by_id["sub-1"]["status"]), ("subagent", "idle"))
             self.assertEqual((by_id["sess-1"]["role"], by_id["sess-1"]["status"]), ("session", "done"))
 
+            # Canonical conversation_summaries.db titles + swarm plan.json/members.json prefixes
+            import sqlite3
+            db_root = ms_root / "titled"
+            t_brain = db_root / "brain"
+            t_brain.mkdir(parents=True, exist_ok=True)
+            for cid_name, text in (
+                ("root-1", "<USER_REQUEST>[AGYIS-ROLE: builder] Ignored prompt</USER_REQUEST>"),
+                ("swarm-1", "<USER_REQUEST>worker prompt</USER_REQUEST>"),
+                ("sub-b1", "<USER_REQUEST>[AGYIS-ROLE: research] Website Wave 8 Re-QA checks</USER_REQUEST>"),
+                ("root-2", "<USER_REQUEST>Fallback user prompt line\nsecond line</USER_REQUEST>"),
+            ):
+                ld = t_brain / cid_name / ".system_generated" / "logs"
+                ld.mkdir(parents=True, exist_ok=True)
+                (ld / "transcript.jsonl").write_text(
+                    json.dumps({"step_index": 0, "type": "USER_INPUT", "content": text}) + "\n",
+                    encoding="utf-8",
+                )
+            sw_dir = t_brain / "root-1" / ".system_generated" / "swarm"
+            sw_dir.mkdir(parents=True, exist_ok=True)
+            (sw_dir / "members.json").write_text(json.dumps({
+                "members": {
+                    "coordinator": {"conversation_id": "root-1", "role": "coordinator"},
+                    "w8-watchtower-cockpit-ui": {"conversation_id": "swarm-1", "role": "worker"},
+                }
+            }), encoding="utf-8")
+            (sw_dir / "plan.json").write_text(json.dumps({
+                "tasks": {"w8-watchtower-cockpit-ui": "Watchtower v2 cockpit UI polish"}
+            }), encoding="utf-8")
+            db_path = db_root / "conversation_summaries.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "CREATE TABLE conversation_summaries ("
+                "conversation_id TEXT PRIMARY KEY, title TEXT, agent_name TEXT, "
+                "parent_conversation_id TEXT, nesting_depth INTEGER, step_count INTEGER, status TEXT)"
+            )
+            conn.executemany(
+                "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    ("root-1", "RE Pipeline V2.1 Regent Planning", "", "", 0, 42, "IDLE"),
+                    ("swarm-1", "", "w8-watchtower-cockpit-ui", "root-1", 1, 12, "RUNNING"),
+                    ("sub-b1", "", "browser", "root-1", 1, 7, "IDLE"),
+                ],
+            )
+            conn.commit()
+            conn.close()
+            snap_t = load_fleet_and_dag_snapshot(workspace_root=db_root, brain_dir=t_brain)
+            t_by_id = {s["id"]: s for s in snap_t["subagents"]}
+            self.assertEqual(t_by_id["root-1"]["kind"], "root")
+            self.assertEqual(t_by_id["root-1"]["display_title"], "[Root] RE Pipeline V2.1 Regent Planning")
+            self.assertEqual(t_by_id["root-1"]["summary"], "[Root] RE Pipeline V2.1 Regent Planning")
+            self.assertEqual(t_by_id["root-1"]["step_count"], 42)
+            self.assertEqual(t_by_id["swarm-1"]["kind"], "swarm")
+            self.assertEqual(t_by_id["swarm-1"]["role"], "w8-watchtower-cockpit-ui")
+            self.assertTrue(t_by_id["swarm-1"]["display_title"].startswith("[Swarm] w8-watchtower-cockpit-ui: Watchtower v2"))
+            self.assertEqual(t_by_id["sub-b1"]["kind"], "subagent")
+            self.assertEqual(t_by_id["sub-b1"]["role"], "browser")
+            self.assertEqual(t_by_id["sub-b1"]["display_title"], "[Subagent] browser: Website Wave 8 Re-QA checks")
+            self.assertEqual(t_by_id["root-2"]["kind"], "root")
+            self.assertEqual(t_by_id["root-2"]["display_title"], "[Root] Fallback user prompt line")
+
     def test_re_artifact_parser_and_prefs_security(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

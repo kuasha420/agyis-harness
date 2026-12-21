@@ -326,17 +326,34 @@ class MCPAppServer:
     def _build_result(self, text: str, structured: Dict[str, Any]) -> Dict[str, Any]:
         return {"content": [{"type": "text", "text": text}], "structuredContent": _enforce_result_budget(structured)}
 
+    @staticmethod
+    def _pick_default_cid(conversations: List[Dict[str, Any]], prefs: Optional[Dict[str, Any]] = None) -> Optional[str]:
+        if not conversations:
+            return None
+        if prefs:
+            pref_cid = str(prefs.get("selected_cid") or "").strip()
+            if pref_cid and any(str(c.get("id") or "").strip() == pref_cid for c in conversations):
+                return pref_cid
+        for conv in conversations:
+            if str(conv.get("kind") or "") == "root":
+                cid_val = str(conv.get("id") or "").strip()
+                if cid_val:
+                    return cid_val
+        return str(conversations[0].get("id") or "").strip() or None
+
     def _call_open_trajectory_hud(self, args: Dict[str, Any]) -> Dict[str, Any]:
         base_brain = self._effective_brain_dir()
         conversations = get_recent_conversations(brain_dir=base_brain, limit=50)
+        prefs = load_cockpit_prefs(self.state_dir)
+        default_cid = self._pick_default_cid(conversations)
         raw_cid = args.get("cid")
         target_cid: Optional[str] = None
         if raw_cid is not None:
             if not isinstance(raw_cid, str):
                 return _tool_error(f"Invalid conversation id: {raw_cid!r}")
             target_cid = raw_cid.strip() or None
-        if target_cid is None and conversations:
-            target_cid = str(conversations[0].get("id") or "").strip() or None
+        if target_cid is None:
+            target_cid = self._pick_default_cid(conversations, prefs)
 
         summary_data: Optional[Dict[str, Any]] = None
         if target_cid is not None:
@@ -345,7 +362,6 @@ class MCPAppServer:
             except ValueError as exc:
                 return _tool_error(str(exc))
 
-        prefs = load_cockpit_prefs(self.state_dir)
         raw_tab = str(args.get("tab") or prefs.get("active_tab") or "trajectory").strip()
         active_tab = raw_tab if raw_tab in _VALID_TABS else "trajectory"
         wt_enabled = self._is_watchtower_enabled()
@@ -362,6 +378,7 @@ class MCPAppServer:
             }
         structured: Dict[str, Any] = {
             "active_cid": target_cid,
+            "default_cid": default_cid,
             "active_tab": active_tab,
             "conversations": conversations,
             "trajectory": summary_data,
@@ -608,7 +625,12 @@ class MCPAppServer:
                 except (TypeError, ValueError):
                     return _tool_error(f"Invalid limit: {raw_limit!r}")
             convos = get_recent_conversations(brain_dir=self._effective_brain_dir(), limit=max(1, min(200, raw_limit)))
-            return self._build_result(f"Found {len(convos)} conversation(s).", {"conversations": convos, "count": len(convos)})
+            prefs = load_cockpit_prefs(self.state_dir)
+            default_cid = self._pick_default_cid(convos)
+            return self._build_result(
+                f"Found {len(convos)} conversation(s).",
+                {"conversations": convos, "count": len(convos), "default_cid": default_cid, "prefs": prefs},
+            )
         if name == "app_load_trajectory":
             return self._call_load_trajectory(args)
         return self._call_watchtower_tool(name, args)

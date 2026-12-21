@@ -359,10 +359,10 @@ def load_mcp_pruning_telemetry(state_dir: Optional[Union[str, Path]] = None, cid
 
 
 def _infer_subagent_role_status(eff_brain: Path, conv: Dict[str, Any], now_ts: float) -> Tuple[str, str]:
-    """Reads pinned role_state_<cid>.json if present, else infers role and mtime-based status."""
+    """Prefers canonical `agent_name`, then `role_state_<cid>.json`, else `kind`/summary and mtime status."""
     conv_id = str(conv.get("id") or "")
-    role = ""
-    if conv_id and "/" not in conv_id and "\\" not in conv_id and ".." not in conv_id:
+    role = str(conv.get("agent_name") or "").strip()
+    if not role and conv_id and "/" not in conv_id and "\\" not in conv_id and ".." not in conv_id:
         role_file = eff_brain / conv_id / ".agyis" / f"role_state_{conv_id}.json"
         if role_file.is_file() and not role_file.is_symlink():
             try:
@@ -374,9 +374,12 @@ def _infer_subagent_role_status(eff_brain: Path, conv: Dict[str, Any], now_ts: f
             except (OSError, json.JSONDecodeError, ValueError):
                 pass
     if not role:
+        kind = str(conv.get("kind") or "").strip()
         is_sub = bool(conv.get("parent_id"))
         summ_low = str(conv.get("summary") or "").lower()
-        if is_sub:
+        if kind == "swarm":
+            role = "swarm"
+        elif kind == "subagent" or is_sub:
             role = "subagent"
         elif any(tok in summ_low for tok in ("coordinator", "swarm", "orchestrat")):
             role = "coordinator"
@@ -432,8 +435,14 @@ def load_fleet_and_dag_snapshot(
             if cid and str(c.get("id") or "") != cid and str(c.get("parent_id") or "") != cid:
                 continue
             role, status = _infer_subagent_role_status(eff_brain, c, now_ts)
+            disp_title = str(c.get("display_title") or c.get("summary") or "")
             subagents.append({
-                "id": str(c.get("id") or ""), "summary": str(c.get("summary") or ""),
+                "id": str(c.get("id") or ""),
+                "title": str(c.get("title") or ""),
+                "display_title": disp_title,
+                "summary": disp_title,
+                "kind": str(c.get("kind") or ("subagent" if c.get("parent_id") else "root")),
+                "agent_name": str(c.get("agent_name") or ""),
                 "parent_id": c.get("parent_id"), "step_count": int(c.get("step_count") or 0),
                 "is_subagent": bool(c.get("parent_id")), "role": role, "status": status,
             })
