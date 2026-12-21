@@ -503,6 +503,146 @@
 
   .empty-note { color: var(--color-text-secondary); font-size: 11.5px; }
 
+  .cp-boundary-divider {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0 4px 0;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--step-checkpoint);
+    background: rgba(42, 208, 137, 0.12);
+    border: 1px dashed rgba(42, 208, 137, 0.45);
+  }
+
+  .insp-card {
+    background: var(--color-background-secondary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 7px;
+    overflow: hidden;
+    margin-bottom: 10px;
+  }
+  .insp-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--color-background-tertiary);
+    border-bottom: 1px solid var(--color-border-primary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .insp-card-body {
+    padding: 8px 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--color-text-primary);
+  }
+  .insp-card.tone-user { border-color: rgba(96, 165, 250, 0.55); border-left: 4px solid var(--step-user); }
+  .insp-card.tone-planner { border-color: rgba(245, 183, 79, 0.45); }
+  .insp-card.tone-tool { border-color: rgba(45, 212, 191, 0.5); }
+  .insp-card.tone-checkpoint { border-color: rgba(42, 208, 137, 0.65); background: rgba(42, 208, 137, 0.08); }
+  .insp-card.tone-system { border-color: rgba(167, 139, 250, 0.5); border-left: 4px solid var(--step-system); }
+  .insp-timing-bar {
+    background: var(--color-background-secondary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+  }
+  .insp-thinking {
+    background: rgba(129, 140, 248, 0.1);
+    border: 1px solid rgba(129, 140, 248, 0.36);
+    border-radius: 6px;
+    padding: 7px 10px;
+    margin-bottom: 8px;
+  }
+  .insp-thinking summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--step-thinking);
+    font-size: 11px;
+    user-select: none;
+  }
+  .insp-codeblock-wrap {
+    margin: 6px 0;
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .insp-codeblock-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 3px 8px;
+    background: var(--color-background-tertiary);
+    border-bottom: 1px solid var(--color-border-primary);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--color-text-secondary);
+  }
+  .insp-codeblock {
+    margin: 0;
+    padding: 8px 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-x: auto;
+    color: var(--color-text-primary);
+    max-height: 360px;
+    overflow-y: auto;
+  }
+  .insp-diff-line {
+    padding: 1px 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .insp-diff-add { background: rgba(42, 208, 137, 0.14); color: var(--step-checkpoint); }
+  .insp-diff-del { background: rgba(255, 107, 107, 0.14); color: var(--step-error); }
+  .insp-callout {
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-border-primary);
+    border-left: 4px solid var(--step-system);
+    border-radius: 6px;
+    padding: 7px 10px;
+    margin: 6px 0;
+    font-size: 11.5px;
+  }
+  .insp-callout-head {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    margin-bottom: 3px;
+  }
+  .raw-json-details {
+    margin-top: 8px;
+    border-top: 1px solid var(--color-border-primary);
+    padding-top: 6px;
+  }
+  .raw-json-details summary {
+    cursor: pointer;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--color-text-secondary);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
   .status-line {
     font-size: 10.5px;
     color: var(--color-text-secondary);
@@ -581,20 +721,26 @@
         <span><span class="step-legend-dot" style="background: var(--step-system);"></span>Sys</span>
         <span><span class="step-legend-dot" style="background: var(--step-error);"></span>Err</span>
       </div>
+      <span id="scope-pill" class="pill">Latest → Oldest</span>
       <div id="step-summary" class="metric-label">0 steps</div>
     </div>
 
     <main class="hud-body">
       <div id="timeline-pane" class="timeline-pane">
         <div id="timeline-list"></div>
-        <button id="btn-load-more" class="hud-btn hidden" type="button">Load more</button>
+        <button id="btn-load-more" class="hud-btn hidden" type="button">Load older steps</button>
+        <button id="btn-load-earlier-cp" class="hud-btn hidden" type="button">Load earlier checkpoint</button>
       </div>
       <div id="inspector-pane" class="inspector-pane">
         <div class="inspector-head">
           <div class="metric-label">Step Inspector</div>
           <button id="btn-copy-step-json" class="hud-btn btn-sm" type="button">Copy JSON</button>
         </div>
-        <pre id="inspector-detail" class="inspector-pre">Select a step to inspect details.</pre>
+        <div id="inspector-human"></div>
+        <details class="raw-json-details" open>
+          <summary>Raw Step JSON</summary>
+          <pre id="inspector-detail" class="inspector-pre">Select a step to inspect details.</pre>
+        </details>
       </div>
     </main>
   </section>
@@ -650,6 +796,16 @@
     totalSteps: 0,
     hasMore: false,
     nextOffset: 0,
+    order: "desc",
+    windowStartIndex: null,
+    windowEndIndex: null,
+    windowTotalSteps: 0,
+    loadedCheckpointIndex: null,
+    hasEarlierCheckpoint: false,
+    prevCheckpointIndex: null,
+    checkpoints: [],
+    cpBoundaries: {},
+    selectedStepJson: "",
     filterMode: "all",
     convoFilter: "",
     selectedIndex: -1,
@@ -680,8 +836,11 @@
     quotaPill: document.getElementById("quota-pill"),
     subagentPills: document.getElementById("subagent-pills"),
     stepSummary: document.getElementById("step-summary"),
+    scopePill: document.getElementById("scope-pill"),
     timelineList: document.getElementById("timeline-list"),
     btnLoadMore: document.getElementById("btn-load-more"),
+    btnLoadEarlierCp: document.getElementById("btn-load-earlier-cp"),
+    inspectorHuman: document.getElementById("inspector-human"),
     inspectorDetail: document.getElementById("inspector-detail"),
     statusLine: document.getElementById("status-line"),
     reContent: document.getElementById("re-content"),
@@ -1033,6 +1192,305 @@
     return "generic";
   }
 
+  function escapeHtml(val) {
+    return String(val == null ? "" : val)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function stripAnsi(val) {
+    return String(val == null ? "" : val).replace(/\u001b\[[0-9;]*[a-zA-Z]/g, "");
+  }
+
+  function sanitizePreviewText(raw) {
+    var txt = stripAnsi(raw);
+    txt = txt.replace(/<\/?(?:USER_REQUEST|CONTEXT_SUMMARY|ADDITIONAL_METADATA|SYSTEM_MESSAGE|SUMMARY)\b[^>]*>/gi, " ");
+    txt = txt.replace(/\s+/g, " ").trim();
+    return txt;
+  }
+
+  function syntaxHighlightJson(jsonObj) {
+    var jsonStr = typeof jsonObj !== "string" ? JSON.stringify(jsonObj, null, 2) : jsonObj;
+    if (!jsonStr) return "";
+    jsonStr = jsonStr.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return jsonStr.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function (match) {
+      var clsColor = "#F5B74F";
+      if (/^"/.test(match)) clsColor = /:$/.test(match) ? "#60A5FA" : "#2AD089";
+      else if (/true|false/.test(match)) clsColor = "#A78BFA";
+      else if (/null/.test(match)) clsColor = "#94A3B8";
+      return '<span style="color: ' + clsColor + ';">' + match + "</span>";
+    });
+  }
+
+  var codeBlockSeq = 0;
+
+  function renderMarkdownPreview(rawText) {
+    if (!rawText) return '<div class="empty-note">No preview content</div>';
+    var cleaned = stripAnsi(rawText);
+    var trimmed = cleaned.trim();
+    if ((trimmed.charAt(0) === "{" && trimmed.charAt(trimmed.length - 1) === "}") || (trimmed.charAt(0) === "[" && trimmed.charAt(trimmed.length - 1) === "]")) {
+      try {
+        cleaned = "```json\n" + JSON.stringify(JSON.parse(trimmed), null, 2) + "\n```";
+      } catch (_) {}
+    }
+
+    var escaped = escapeHtml(cleaned);
+
+    // Fenced code blocks
+    escaped = escaped.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (_m, lang, code) {
+      var safeLang = String(lang || "").toLowerCase();
+      var codeId = "insp-code-" + (++codeBlockSeq);
+      var rawCode = code.trim();
+      var renderedCode = safeLang === "json"
+        ? syntaxHighlightJson(rawCode.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'"))
+        : rawCode;
+      return '<div class="insp-codeblock-wrap">'
+        + '<div class="insp-codeblock-head">'
+        + "<span>" + (safeLang ? safeLang.toUpperCase() : "CODE") + "</span>"
+        + '<button type="button" class="hud-btn btn-sm js-copy-code" data-code-id="' + codeId + '">Copy</button>'
+        + "</div>"
+        + '<pre id="' + codeId + '" class="insp-codeblock"><code>' + renderedCode + "</code></pre>"
+        + "</div>";
+    });
+
+    // Inline code
+    escaped = escaped.replace(/`([^`]+)`/g, '<code style="background: var(--color-background-tertiary); padding: 1px 4px; border-radius: 4px; font-family: var(--font-mono);">' + "$1" + "</code>");
+
+    // GitHub alerts [!NOTE|WARNING|TIP|IMPORTANT|CAUTION]
+    escaped = escaped.replace(/(?:^|\n)&gt;\s*\[!(NOTE|WARNING|TIP|IMPORTANT|CAUTION)\]([\s\S]*?)(?=(?:\n\n|\n&gt;\s*\[!|$))/gi, function (_m, alertType, body) {
+      var typeUpper = String(alertType).toUpperCase();
+      var col = "#60A5FA";
+      if (typeUpper === "WARNING") col = "#F5B74F";
+      else if (typeUpper === "TIP") col = "#2AD089";
+      else if (typeUpper === "IMPORTANT") col = "#A78BFA";
+      else if (typeUpper === "CAUTION") col = "#FF6B6B";
+      var alertBody = body.replace(/^\s*&gt;\s?/gm, "").trim().replace(/\n/g, "<br>");
+      return '<div class="insp-callout" style="border-color: ' + col + "; border-left-color: " + col + ';">'
+        + '<div class="insp-callout-head" style="color: ' + col + ';">' + typeUpper + "</div>"
+        + "<div>" + alertBody + "</div></div>";
+    });
+
+    // Styled XML callouts
+    escaped = escaped.replace(/&lt;(USER_REQUEST|CONTEXT_SUMMARY|SUMMARY|SYSTEM_MESSAGE|ADDITIONAL_METADATA)&gt;([\s\S]*?)&lt;\/\1&gt;/g, function (_m, tag, body) {
+      var col = "#F5B74F";
+      if (tag === "USER_REQUEST") col = "#60A5FA";
+      else if (tag === "CONTEXT_SUMMARY" || tag === "SUMMARY") col = "#2AD089";
+      else if (tag === "SYSTEM_MESSAGE") col = "#A78BFA";
+      else if (tag === "ADDITIONAL_METADATA") col = "#94A3B8";
+      var inner = body.trim().replace(/\n/g, "<br>");
+      return '<div class="insp-callout" style="border-color: ' + col + "; border-left-color: " + col + ';">'
+        + '<div class="insp-callout-head" style="color: ' + col + ';">&lt;' + tag + "&gt;</div>"
+        + "<div>" + inner + "</div></div>";
+    });
+
+    escaped = escaped.replace(/(?:^|\n)###\s+([^\n]+)/g, '<h4 style="margin: 8px 0 4px 0; font-size: 12px; color: var(--accent-rose);">$1</h4>');
+    escaped = escaped.replace(/(?:^|\n)##\s+([^\n]+)/g, '<h3 style="margin: 10px 0 5px 0; font-size: 12.5px; color: var(--accent-rose);">$1</h3>');
+    escaped = escaped.replace(/(?:^|\n)#\s+([^\n]+)/g, '<h2 style="margin: 10px 0 6px 0; font-size: 13.5px; color: var(--color-text-primary);">$1</h2>');
+    escaped = escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    escaped = escaped.replace(/\*([^*]+)\*/g, '<em style="color: var(--color-text-secondary);">$1</em>');
+    escaped = escaped.replace(/(?:^|\n)(?:[-*]|\d+\.)\s+([^\n]+)/g, '<div style="padding-left: 12px; margin: 2px 0;">&bull; $1</div>');
+    escaped = escaped.replace(/\n/g, "<br>");
+    return '<div class="insp-md">' + escaped + "</div>";
+  }
+
+  function renderToolCallsHtml(step) {
+    var tcs = Array.isArray(step && step.tool_calls) ? step.tool_calls : [];
+    if (tcs.length === 0) return "";
+    return tcs.map(function (tc, idx) {
+      var name = tc && tc.name ? String(tc.name) : "tool";
+      var status = String((tc && tc.status) || (tc && (tc.error || tc.is_error) ? "ERROR" : "DONE")).toUpperCase();
+      var badgeCls = (status === "ERROR" || status === "FAILED") ? "crit" : "safe";
+      var argsHtml = syntaxHighlightJson((tc && tc.args) || {});
+      var outRaw = tc && (tc.output || tc.result || tc.error);
+      var outHtml = outRaw !== undefined && outRaw !== null && String(outRaw) !== ""
+        ? '<div class="sub-note" style="margin-top:6px;">Output:</div><pre class="insp-codeblock">' + escapeHtml(stripAnsi(typeof outRaw === "string" ? outRaw : JSON.stringify(outRaw, null, 2))) + "</pre>"
+        : "";
+      return '<div class="insp-card tone-tool">'
+        + '<div class="insp-card-head">'
+        + '<span style="color: var(--step-tool); font-weight: 700;">#' + (idx + 1) + " " + escapeHtml(name) + "</span>"
+        + '<span class="pill ' + badgeCls + '">' + escapeHtml(status) + "</span>"
+        + "</div>"
+        + '<div class="insp-card-body">'
+        + '<div class="sub-note">Arguments:</div>'
+        + '<pre class="insp-codeblock"><code>' + argsHtml + "</code></pre>"
+        + outHtml
+        + "</div></div>";
+    }).join("");
+  }
+
+  function buildStepHumanHtml(step) {
+    if (!step) return "";
+    var tUpper = String(step.type || "STEP").toUpperCase();
+    var primaryText = step.content || step.text || step.summary || "";
+    var firstArgs = (Array.isArray(step.tool_calls) && step.tool_calls[0] && step.tool_calls[0].args) || {};
+    var firstOut = (Array.isArray(step.tool_calls) && step.tool_calls[0] && step.tool_calls[0].output) || "";
+
+    if (tUpper === "CHECKPOINT") {
+      var cpSummary = step.sessionSummary || step.compaction_summary || primaryText || "";
+      var cacheRead = Number(step.cacheReadTokens || step.cache_read_tokens || 0);
+      var inTokens = Number(step.checkpointInputTokens || step.input_tokens || 0);
+      var reclaimed = "Compacted Context Milestone";
+      if (cacheRead > 0 && inTokens > 0) {
+        var pct = Math.round(((cacheRead - inTokens) / cacheRead) * 100);
+        reclaimed = "Compacted " + (cacheRead / 1000).toFixed(0) + "k -> " + (inTokens / 1000).toFixed(1) + "k tokens (" + pct + "% reduction)";
+      }
+      var cpNum = step.checkpoint_index !== undefined && step.checkpoint_index !== null ? (Number(step.checkpoint_index) + 1) : 1;
+      var earlierBtn = state.hasEarlierCheckpoint
+        ? '<button type="button" class="hud-btn btn-sm js-load-earlier-cp">Load Earlier Checkpoint</button>'
+        : "";
+      return '<div class="insp-card tone-checkpoint">'
+        + '<div class="insp-card-head">'
+        + '<span class="pill safe">Compaction Checkpoint #' + escapeHtml(cpNum) + "</span>"
+        + earlierBtn
+        + "</div>"
+        + '<div class="insp-card-body">'
+        + '<div class="mono" style="color: var(--step-checkpoint); font-weight: 700; margin-bottom: 6px;">' + escapeHtml(reclaimed) + "</div>"
+        + renderMarkdownPreview(cpSummary)
+        + "</div></div>";
+    }
+
+    if (tUpper === "RUN_COMMAND" || step.command !== undefined) {
+      var cmd = step.command || firstArgs.CommandLine || firstArgs.command || "";
+      var exitCode = step.exitCode !== undefined ? step.exitCode : (firstArgs.exitCode !== undefined ? firstArgs.exitCode : 0);
+      var exitCls = Number(exitCode) === 0 ? "safe" : "crit";
+      var cleanOut = stripAnsi(step.output || firstOut || primaryText || "");
+      var lineCount = cleanOut ? cleanOut.split(/\r?\n/).length : 0;
+      return '<div class="insp-card tone-tool">'
+        + '<div class="insp-card-head">'
+        + '<span><span style="color: var(--step-tool);">$</span> ' + escapeHtml(cmd) + "</span>"
+        + '<span class="pill ' + exitCls + '">exit ' + escapeHtml(exitCode) + "</span>"
+        + "</div>"
+        + '<div class="insp-card-body" style="padding-top:4px;">'
+        + '<div class="sub-note">' + lineCount + " lines" + (step.cwd ? " · cwd: " + escapeHtml(step.cwd) : "") + "</div>"
+        + '<pre class="insp-codeblock"><code>' + escapeHtml(cleanOut) + "</code></pre>"
+        + "</div></div>";
+    }
+
+    if (tUpper === "VIEW_FILE" || tUpper === "READ_FILE" || tUpper === "READ_RESOURCE" || (step.filePath && step.fileContent !== undefined)) {
+      var fPath = step.filePath || firstArgs.Path || firstArgs.AbsolutePath || firstArgs.path || firstArgs.filePath || firstArgs.Uri || "";
+      var fBody = stripAnsi(step.fileContent || firstOut || primaryText || "");
+      var fLines = fBody ? fBody.split(/\r?\n/).length : 0;
+      return '<div class="insp-card tone-tool">'
+        + '<div class="insp-card-head">'
+        + '<span style="color: var(--step-tool);">' + escapeHtml(fPath || "File") + "</span>"
+        + '<span class="sub-note" style="margin:0;">' + fLines + " lines</span>"
+        + "</div>"
+        + '<pre class="insp-codeblock"><code>' + escapeHtml(fBody) + "</code></pre>"
+        + "</div>";
+    }
+
+    if (tUpper === "CODE_ACTION" || tUpper === "EDIT_FILE" || tUpper === "WRITE_FILE" || tUpper === "REPLACE_FILE_CONTENT" || step.diffLines !== undefined) {
+      var dPath = step.filePath || firstArgs.Path || firstArgs.TargetFile || firstArgs.path || firstArgs.filePath || "";
+      var diffLines = Array.isArray(step.diffLines) ? step.diffLines : [];
+      var editFallback = firstArgs.Replacement || firstArgs.ReplacementContent || firstArgs.Content || firstArgs.CodeContent || primaryText || "";
+      var diffHtml = diffLines.length > 0
+        ? diffLines.map(function (dl) {
+          var line = (dl && dl.text !== undefined) ? String(dl.text) : (typeof dl === "string" ? dl : JSON.stringify(dl));
+          var cls = line.charAt(0) === "+" ? " insp-diff-add" : (line.charAt(0) === "-" ? " insp-diff-del" : "");
+          return '<div class="insp-diff-line' + cls + '">' + escapeHtml(line) + "</div>";
+        }).join("")
+        : (editFallback ? '<pre class="insp-codeblock"><code>' + escapeHtml(stripAnsi(editFallback)) + "</code></pre>" : '<div class="insp-card-body empty-note">No unified diff lines available</div>');
+      return '<div class="insp-card tone-checkpoint">'
+        + '<div class="insp-card-head">'
+        + '<span style="color: var(--step-checkpoint);">' + escapeHtml(dPath || "Unified Diff") + "</span>"
+        + '<span class="pill safe">Unified Diff</span>'
+        + "</div>"
+        + '<div style="max-height:360px; overflow-y:auto; background: var(--color-background-primary);">' + diffHtml + "</div>"
+        + "</div>";
+    }
+
+    if (tUpper === "INVOKE_SUBAGENT" || tUpper === "SWARM" || tUpper === "DEFINE_SUBAGENT" || step.subagent !== undefined) {
+      var sub = step.subagent || firstArgs || {};
+      var typeName = sub.typeName || sub.TypeName || sub.agent_name || sub.name || sub.Name || "Specialist Subagent";
+      var role = sub.role || sub.Role || sub.agent_role || sub.action || "Subagent Worker";
+      var prompt = sub.initialPrompt || sub.Prompt || sub.prompt || sub.brief || sub.objective || sub.Description || primaryText || "";
+      return '<div class="insp-card tone-tool">'
+        + '<div class="insp-card-head">'
+        + '<span style="color: var(--step-tool); font-weight: 700;">' + escapeHtml(typeName) + "</span>"
+        + '<span class="pill">' + escapeHtml(role) + "</span>"
+        + "</div>"
+        + '<div class="insp-card-body"><pre class="insp-codeblock"><code>' + escapeHtml(stripAnsi(prompt)) + "</code></pre></div>"
+        + "</div>";
+    }
+
+    if (tUpper === "USER_INPUT" || tUpper === "USER") {
+      var rawUser = String(primaryText || "");
+      var calloutsHtml = "";
+      var strippedUser = rawUser.replace(/<(ADDITIONAL_METADATA|SYSTEM_MESSAGE)>([\s\S]*?)<\/\1>/gi, function (_m, tag, inner) {
+        var col = tag.toUpperCase() === "SYSTEM_MESSAGE" ? "#A78BFA" : "#94A3B8";
+        calloutsHtml += '<div class="insp-callout" style="border-color: ' + col + "; border-left-color: " + col + ';">'
+          + '<div class="insp-callout-head" style="color: ' + col + ';">&lt;' + escapeHtml(tag.toUpperCase()) + "&gt;</div>"
+          + "<div>" + escapeHtml(stripAnsi(inner).trim()).replace(/\n/g, "<br>") + "</div></div>";
+        return "";
+      });
+      strippedUser = strippedUser.replace(/<\/?USER_REQUEST>/gi, "").trim();
+      return '<div class="insp-card tone-user">'
+        + '<div class="insp-card-head"><span style="color: var(--step-user); font-weight: 700;">&lt;USER_REQUEST&gt;</span></div>'
+        + '<div class="insp-card-body">'
+        + '<div style="white-space: pre-wrap;">' + escapeHtml(stripAnsi(strippedUser)) + "</div>"
+        + calloutsHtml
+        + "</div></div>";
+    }
+
+    if (tUpper === "PLANNER_RESPONSE" || tUpper === "MODEL_OUTPUT" || tUpper === "ASSISTANT" || tUpper === "MODEL") {
+      var timingHtml = "";
+      if (step.total_duration_ms || step.thinking_duration_ms || step.streaming_duration_ms) {
+        timingHtml = '<div class="insp-timing-bar">'
+          + '<span><b style="color: var(--step-planner);">TTFT:</b> ' + (Number(step.thinking_duration_ms || 0) / 1000).toFixed(2) + 's &nbsp;|&nbsp; <b style="color: var(--step-thinking);">STREAM:</b> ' + (Number(step.streaming_duration_ms || 0) / 1000).toFixed(2) + "s</span>"
+          + (step.total_duration_ms ? "<b>" + (Number(step.total_duration_ms) / 1000).toFixed(2) + "s</b>" : "")
+          + "</div>";
+      }
+      var idleHtml = step.idle_ttl_expired
+        ? '<div class="pill warn" style="margin-bottom:6px;">IDLE TTL cache_ttl_expired' + (step.idle_gap_s ? " (" + escapeHtml(step.idle_gap_s) + "s)" : "") + "</div>"
+        : "";
+      var thinkHtml = step.thinking
+        ? '<details class="insp-thinking" open><summary>Thought Process (' + escapeHtml(String(step.thinking.length)) + " chars)</summary>" + renderMarkdownPreview(step.thinking) + "</details>"
+        : "";
+      var respHtml = primaryText ? '<div class="insp-card tone-planner"><div class="insp-card-body">' + renderMarkdownPreview(primaryText) + "</div></div>" : "";
+      return timingHtml + idleHtml + thinkHtml + respHtml + renderToolCallsHtml(step);
+    }
+
+    var genericBody = primaryText ? '<div class="insp-card"><div class="insp-card-body">' + renderMarkdownPreview(primaryText) + "</div></div>" : "";
+    return genericBody + renderToolCallsHtml(step);
+  }
+
+  function renderStepInspector(step) {
+    if (!step) {
+      state.selectedStepJson = "";
+      if (el.inspectorHuman) el.inspectorHuman.innerHTML = "";
+      el.inspectorDetail.textContent = "";
+      el.inspectorDetail.innerHTML = "";
+      return;
+    }
+    var jsonStr = JSON.stringify(step, null, 2);
+    state.selectedStepJson = jsonStr;
+    if (el.inspectorHuman) {
+      el.inspectorHuman.innerHTML = buildStepHumanHtml(step);
+    }
+    el.inspectorDetail.textContent = jsonStr;
+    el.inspectorDetail.innerHTML = syntaxHighlightJson(jsonStr);
+  }
+
+  function findCheckpointByIndex(cpIdx) {
+    if (cpIdx === null || cpIdx === undefined || !Array.isArray(state.checkpoints)) return null;
+    for (var i = 0; i < state.checkpoints.length; i++) {
+      var cp = state.checkpoints[i];
+      if (cp && (cp.index === cpIdx || cp.checkpoint_index === cpIdx || i === cpIdx)) return cp;
+    }
+    return null;
+  }
+
+  function sortStepsDesc(steps) {
+    return steps.map(function (s, i) { return { s: s, i: i }; }).sort(function (a, b) {
+      var ai = (a.s && a.s.step_index !== undefined && a.s.step_index !== null) ? Number(a.s.step_index) : a.i;
+      var bi = (b.s && b.s.step_index !== undefined && b.s.step_index !== null) ? Number(b.s.step_index) : b.i;
+      return bi - ai;
+    }).map(function (x) { return x.s; });
+  }
+
   function renderTimeline() {
     var visible = [];
     state.steps.forEach(function (s, idx) {
@@ -1042,9 +1500,26 @@
     });
 
     el.stepSummary.textContent = visible.length + " shown / " + state.totalSteps + " total";
+    if (el.scopePill) {
+      if (state.loadedCheckpointIndex !== null && state.checkpoints.length > 0) {
+        el.scopePill.textContent = "Latest → Oldest · CP " + (state.loadedCheckpointIndex + 1) + "/" + state.checkpoints.length;
+      } else if (state.loadedCheckpointIndex !== null) {
+        el.scopePill.textContent = "Latest → Oldest · CP " + (state.loadedCheckpointIndex + 1);
+      } else {
+        el.scopePill.textContent = "Latest → Oldest";
+      }
+    }
     clearNode(el.timelineList);
 
     visible.forEach(function (entry) {
+      var boundary = state.cpBoundaries[entry.idx];
+      if (boundary) {
+        var bLabel = "Checkpoint #" + ((boundary.checkpointIndex != null ? boundary.checkpointIndex : 0) + 1);
+        if (boundary.startIndex !== null && boundary.startIndex !== undefined && boundary.endIndex !== null && boundary.endIndex !== undefined) {
+          bLabel += " · Steps #" + boundary.startIndex + "–#" + boundary.endIndex;
+        }
+        el.timelineList.appendChild(makeEl("div", "cp-boundary-divider", bLabel));
+      }
       var s = entry.step;
       var tone = classifyStepTone(s);
       var btn = makeEl("button", "step-card step-tone-" + tone + (entry.idx === state.selectedIndex ? " selected" : "") + (stepHasError(s) ? " has-error" : ""));
@@ -1053,18 +1528,37 @@
       head.appendChild(makeEl("span", "step-type-badge step-tone-" + tone, "#" + (s.step_index != null ? s.step_index : entry.idx) + " " + (s.type || "STEP")));
       head.appendChild(makeEl("span", "", (s.cumulative_tokens || s.input_tokens || 0) + " tok"));
       var tcs = Array.isArray(s.tool_calls) ? s.tool_calls.map(function (tc) { return tc.name; }).join(", ") : "";
-      var prev = makeEl("div", "step-preview", tcs || s.summary || s.text || s.content || "-");
+      var rawPrev = tcs || s.summary || s.text || s.content || "-";
+      var prev = makeEl("div", "step-preview", sanitizePreviewText(rawPrev) || "-");
       btn.appendChild(head);
       btn.appendChild(prev);
       btn.addEventListener("click", function () {
         state.selectedIndex = entry.idx;
         renderTimeline();
-        el.inspectorDetail.textContent = JSON.stringify(s, null, 2);
+        renderStepInspector(s);
       });
       el.timelineList.appendChild(btn);
     });
 
-    el.btnLoadMore.classList.toggle("hidden", !state.hasMore);
+    if (state.hasMore) {
+      var rem = Math.max(0, (state.windowTotalSteps || state.totalSteps) - state.nextOffset);
+      el.btnLoadMore.textContent = rem > 0 ? ("Load older steps (" + rem + " left in window)") : "Load older steps";
+      el.btnLoadMore.classList.remove("hidden");
+      if (el.btnLoadEarlierCp) el.btnLoadEarlierCp.classList.add("hidden");
+    } else if (state.hasEarlierCheckpoint && el.btnLoadEarlierCp) {
+      el.btnLoadMore.classList.add("hidden");
+      var prevIdx = state.prevCheckpointIndex != null ? state.prevCheckpointIndex : 0;
+      var prevCp = findCheckpointByIndex(prevIdx);
+      if (prevCp && prevCp.start_index !== undefined && prevCp.end_index !== undefined) {
+        el.btnLoadEarlierCp.textContent = "Load earlier checkpoint (#" + (prevIdx + 1) + ": Steps #" + prevCp.start_index + "–#" + prevCp.end_index + ")";
+      } else {
+        el.btnLoadEarlierCp.textContent = "Load earlier checkpoint (#" + (prevIdx + 1) + ")";
+      }
+      el.btnLoadEarlierCp.classList.remove("hidden");
+    } else {
+      el.btnLoadMore.classList.add("hidden");
+      if (el.btnLoadEarlierCp) el.btnLoadEarlierCp.classList.add("hidden");
+    }
   }
 
   function renderReOverlay(sc) {
@@ -1521,38 +2015,74 @@
     if (persist) scheduleSavePrefs();
   }
 
-  function applyStructuredTrajectory(sc, append) {
+  function applyStructuredTrajectory(sc, append, opts) {
     if (!sc || typeof sc !== "object") return;
+    var options = opts || {};
+    if (Array.isArray(sc.checkpoints)) {
+      state.checkpoints = sc.checkpoints.slice();
+    }
+    state.order = "desc";
+    var incoming = Array.isArray(sc.steps) ? sc.steps.slice() : [];
+    if (sc.order !== "desc") {
+      incoming = sortStepsDesc(incoming);
+    }
     if (!append) {
       state.trajectory = sc;
-      state.steps = Array.isArray(sc.steps) ? sc.steps.slice() : [];
+      state.steps = incoming;
+      state.cpBoundaries = {};
       state.selectedIndex = state.steps.length > 0 ? 0 : -1;
-      el.inspectorDetail.textContent = state.selectedIndex >= 0 ? JSON.stringify(state.steps[0], null, 2) : "";
-    } else if (Array.isArray(sc.steps)) {
-      state.steps = state.steps.concat(sc.steps);
+      renderStepInspector(state.selectedIndex >= 0 ? state.steps[0] : null);
+    } else if (incoming.length > 0) {
+      if (options.isCheckpointBoundary) {
+        state.cpBoundaries[state.steps.length] = {
+          checkpointIndex: sc.loaded_checkpoint_index,
+          startIndex: sc.window_start_index,
+          endIndex: sc.window_end_index
+        };
+      }
+      state.steps = state.steps.concat(incoming);
     }
     if (typeof sc.total_steps === "number") state.totalSteps = sc.total_steps;
     else if (typeof sc.step_count === "number") state.totalSteps = sc.step_count;
+    else if (!append) state.totalSteps = state.steps.length;
+    if (typeof sc.window_start_index === "number") state.windowStartIndex = sc.window_start_index;
+    if (typeof sc.window_end_index === "number") state.windowEndIndex = sc.window_end_index;
+    if (typeof sc.window_total_steps === "number") state.windowTotalSteps = sc.window_total_steps;
+    else if (!append) state.windowTotalSteps = incoming.length;
+    if (sc.loaded_checkpoint_index !== undefined) state.loadedCheckpointIndex = sc.loaded_checkpoint_index;
+    if (sc.has_earlier_checkpoint !== undefined) state.hasEarlierCheckpoint = Boolean(sc.has_earlier_checkpoint);
+    if (sc.prev_checkpoint_index !== undefined) state.prevCheckpointIndex = sc.prev_checkpoint_index;
     state.hasMore = Boolean(sc.has_more);
-    state.nextOffset = typeof sc.next_offset === "number" ? sc.next_offset : state.steps.length;
+    state.nextOffset = typeof sc.next_offset === "number" ? sc.next_offset : incoming.length;
     state.transcriptPath = sc.transcript_path || state.transcriptPath || "";
     updateCapabilityControls();
     renderMetrics();
     renderTimeline();
   }
 
-  function loadTrajectory(cid, parentId, offset, append) {
+  function loadTrajectory(cid, parentId, offset, append, opts) {
     if (!cid) return;
+    var options = opts || {};
+    var explicitCp = (options.checkpointIndex !== undefined && options.checkpointIndex !== null)
+      ? Number(options.checkpointIndex)
+      : null;
+    var useLatestCpOnly = (!append && explicitCp === null);
+    var cpToSend = explicitCp !== null
+      ? explicitCp
+      : (append && state.loadedCheckpointIndex !== null ? state.loadedCheckpointIndex : null);
     var normParent = parentId || "";
-    var normOffset = offset || 0;
-    var trajKey = cid + "|" + normParent + "|" + normOffset;
+    var normOffset = (append && explicitCp !== null) ? 0 : (offset || 0);
+    var trajKey = cid + "|" + normParent + "|" + normOffset + "|" + (cpToSend !== null ? ("cp:" + cpToSend) : (useLatestCpOnly ? "latest" : "all")) + "|desc";
     if (state.inFlightTrajKey === trajKey) return;
     state.inFlightTrajKey = trajKey;
     state.activeCid = cid;
     state.parentId = parentId || null;
     setStatus("Loading trajectory " + cid.slice(0, 8) + "...");
-    var args = { cid: cid, step_offset: normOffset, step_limit: 200 };
+    var args = { cid: cid, step_offset: normOffset, step_limit: 200, order: "desc" };
     if (parentId) args.parent_id = parentId;
+    if (useLatestCpOnly) args.latest_checkpoint_only = true;
+    else if (cpToSend !== null) args.checkpoint_index = cpToSend;
+    var isBoundary = Boolean(append && explicitCp !== null);
     callTool("app_load_trajectory", args)
       .then(function (res) {
         if (state.inFlightTrajKey === trajKey) state.inFlightTrajKey = null;
@@ -1561,7 +2091,7 @@
           return;
         }
         if (res && res.structuredContent) {
-          applyStructuredTrajectory(res.structuredContent, Boolean(append));
+          applyStructuredTrajectory(res.structuredContent, Boolean(append), { isCheckpointBoundary: isBoundary });
           setStatus("Loaded " + state.steps.length + " / " + state.totalSteps + " steps.");
         }
       })
@@ -1693,8 +2223,40 @@
 
   el.btnRefresh.addEventListener("click", refreshConversations);
   el.btnLoadMore.addEventListener("click", function () {
-    if (state.activeCid && state.hasMore) loadTrajectory(state.activeCid, state.parentId, state.nextOffset, true);
+    if (state.activeCid && state.hasMore) loadTrajectory(state.activeCid, state.parentId, state.nextOffset, true, {});
   });
+  if (el.btnLoadEarlierCp) {
+    el.btnLoadEarlierCp.addEventListener("click", function () {
+      if (state.activeCid && state.hasEarlierCheckpoint && state.prevCheckpointIndex !== null) {
+        loadTrajectory(state.activeCid, state.parentId, 0, true, { checkpointIndex: state.prevCheckpointIndex });
+      }
+    });
+  }
+  if (el.inspectorHuman) {
+    el.inspectorHuman.addEventListener("click", function (ev) {
+      var target = ev && ev.target;
+      if (!target || typeof target.closest !== "function") return;
+      var cpBtn = target.closest(".js-load-earlier-cp");
+      if (cpBtn && state.activeCid && state.hasEarlierCheckpoint && state.prevCheckpointIndex !== null) {
+        loadTrajectory(state.activeCid, state.parentId, 0, true, { checkpointIndex: state.prevCheckpointIndex });
+        return;
+      }
+      var copyBtn = target.closest(".js-copy-code");
+      if (copyBtn) {
+        var cid = copyBtn.getAttribute("data-code-id");
+        var preEl = cid ? document.getElementById(cid) : null;
+        var text = preEl ? (preEl.textContent || "") : "";
+        if (!text) return;
+        var flash = function () {
+          copyBtn.textContent = "Copied!";
+          setTimeout(function () { copyBtn.textContent = "Copy"; }, 1200);
+        };
+        if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard.writeText(text).then(flash).catch(function () {});
+        }
+      }
+    });
+  }
   el.btnOpenTranscript.addEventListener("click", function () { openWorkspaceFile(state.transcriptPath); });
   if (el.btnParent) {
     el.btnParent.addEventListener("click", function () {
@@ -1704,7 +2266,7 @@
   }
   if (el.btnCopyStepJson) {
     el.btnCopyStepJson.addEventListener("click", function () {
-      var txt = el.inspectorDetail ? (el.inspectorDetail.textContent || "") : "";
+      var txt = state.selectedStepJson || (el.inspectorDetail ? (el.inspectorDetail.textContent || "") : "");
       if (!txt) return;
       var flash = function () {
         el.btnCopyStepJson.textContent = "Copied!";

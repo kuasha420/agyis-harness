@@ -438,8 +438,9 @@ const posted = [];
 const listeners = {};
 const elements = {};
 function makeEl(id) {
-  return {
-    id, textContent: "", innerHTML: "", value: "", title: "", className: "", dataset: {},
+  let _html = "";
+  const obj = {
+    id, textContent: "", value: "", title: "", className: "", dataset: {},
     style: { width: "", setProperty() {} },
     classList: {
       _s: new Set(["hidden"]),
@@ -453,6 +454,11 @@ function makeEl(id) {
     addEventListener(ev, fn) { (listeners["el:" + id + ":" + ev] ||= []).push(fn); },
     setAttribute() {}, getAttribute() { return "errors"; }
   };
+  Object.defineProperty(obj, "innerHTML", {
+    get() { return _html; },
+    set(v) { _html = String(v); if (_html === "") obj.children = []; }
+  });
+  return obj;
 }
 Date.now = () => 1000000;
 global.window = {
@@ -580,6 +586,96 @@ global.document = {
   }
   if (!elements["step-summary"].textContent.startsWith("1 shown / 2 total")) {
     throw new Error("Expected restored filter_mode='errors' to show 1/2, got " + elements["step-summary"].textContent);
+  }
+
+  // 4) Reverse-chronological checkpoint-bounded lazy loading + human preview + XSS sanitization
+  // Reset filter to all
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
+    structuredContent: {
+      active_cid: "rev-cid-1",
+      prefs: { filter_mode: "all", selected_cid: "rev-cid-1" },
+      trajectory: {
+        order: "asc",
+        total_steps: 4,
+        has_more: false,
+        next_offset: 2,
+        window_start_index: 99,
+        window_end_index: 100,
+        window_total_steps: 2,
+        loaded_checkpoint_index: 1,
+        has_earlier_checkpoint: true,
+        prev_checkpoint_index: 0,
+        checkpoints: [
+          { index: 0, start_index: 50, end_index: 98, step_count: 49 },
+          { index: 1, start_index: 99, end_index: 100, step_count: 2 }
+        ],
+        steps: [
+          { step_index: 99, type: "RUN_COMMAND", command: "pytest", exitCode: 0, output: "\u001b[32mPASS\u001b[0m <script>alert(1)</script>" },
+          { step_index: 100, type: "USER_INPUT", content: "<USER_REQUEST>Hello <b>world</b></USER_REQUEST><ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>" }
+        ]
+      }
+    }
+  } } });
+  const revLabels = elements["timeline-list"].children.map((c) => c.children[0].children[0].textContent);
+  if (revLabels[0] !== "#100 USER_INPUT" || revLabels[1] !== "#99 RUN_COMMAND") {
+    throw new Error("Expected reverse chronological #100 before #99, got " + JSON.stringify(revLabels));
+  }
+  if (!elements["scope-pill"].textContent.includes("Latest") || !elements["scope-pill"].textContent.includes("CP 2/2")) {
+    throw new Error("Bad scope-pill: " + elements["scope-pill"].textContent);
+  }
+  // Auto-selected latest step #100 should render sanitized USER_INPUT card + syntax-highlighted JSON
+  if (!elements["inspector-human"].innerHTML.includes("tone-user") || elements["inspector-human"].innerHTML.includes("<b>world</b>")) {
+    throw new Error("Expected sanitized USER_INPUT human preview, got: " + elements["inspector-human"].innerHTML);
+  }
+  if (!elements["inspector-detail"].innerHTML.includes('<span style="color: #60A5FA;">')) {
+    throw new Error("Expected syntax-highlighted JSON keys in #inspector-detail");
+  }
+  // Clicking earlier checkpoint button must request order='desc' and checkpoint_index=0
+  if (elements["btn-load-earlier-cp"].classList.contains("hidden") || !elements["btn-load-earlier-cp"].textContent.includes("Steps #50")) {
+    throw new Error("Expected visible Load earlier checkpoint button, got: " + elements["btn-load-earlier-cp"].textContent);
+  }
+  const beforeCpCount = posted.length;
+  listeners["el:btn-load-earlier-cp:click"][0]();
+  const cpReq = posted.slice(beforeCpCount).find((m) => m.method === "tools/call" && m.params && m.params.name === "app_load_trajectory");
+  if (!cpReq || cpReq.params.arguments.order !== "desc" || cpReq.params.arguments.checkpoint_index !== 0) {
+    throw new Error("Expected loadTrajectory order='desc', checkpoint_index=0, got " + JSON.stringify(cpReq));
+  }
+  // Clicking step #99 RUN_COMMAND should strip ANSI and escape <script>
+  elements["timeline-list"].children[1].children;
+  const runCmdClick = listeners["el:" + elements["timeline-list"].children[1].id + ":click"][0];
+  runCmdClick();
+  const runHtml = elements["inspector-human"].innerHTML;
+  if (runHtml.includes("\u001b[") || runHtml.includes("<script>alert(1)</script>") || !runHtml.includes("&lt;script&gt;alert(1)&lt;/script&gt;") || !runHtml.includes("PASS")) {
+    throw new Error("Expected ANSI-stripped & escaped RUN_COMMAND preview, got: " + runHtml);
+  }
+  // Render CHECKPOINT and PLANNER_RESPONSE human previews cleanly
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
+    structuredContent: {
+      active_cid: "rev-cid-cp",
+      trajectory: {
+        order: "desc",
+        total_steps: 2,
+        has_earlier_checkpoint: true,
+        prev_checkpoint_index: 0,
+        steps: [
+          { step_index: 2, type: "PLANNER_RESPONSE", content: "All good **now**", thinking: "Checked", total_duration_ms: 1500, thinking_duration_ms: 500, streaming_duration_ms: 1000, idle_ttl_expired: true },
+          { step_index: 1, type: "CHECKPOINT", checkpoint_index: 1, cacheReadTokens: 100000, checkpointInputTokens: 20000, sessionSummary: "Compacted summary" }
+        ]
+      }
+    }
+  } } });
+  const plannerHtml = elements["inspector-human"].innerHTML;
+  if (!plannerHtml.includes("TTFT:") || !plannerHtml.includes("IDLE TTL") || !plannerHtml.includes("Thought Process")) {
+    throw new Error("Expected rich PLANNER_RESPONSE preview, got: " + plannerHtml);
+  }
+  listeners["el:" + elements["timeline-list"].children[1].id + ":click"][0]();
+  const cpHtml = elements["inspector-human"].innerHTML;
+  if (!cpHtml.includes("Compaction Checkpoint #2") || !cpHtml.includes("80% reduction")) {
+    throw new Error("Expected rich CHECKPOINT preview, got: " + cpHtml);
+  }
+  // Check timeline step preview strips raw XML tags
+  if (elements["timeline-list"].children[0].children[1].textContent.includes("<USER_REQUEST>")) {
+    throw new Error("Step card preview leaked raw XML tag");
   }
   console.log("WAVE8B_RUNTIME_OK");
   process.exit(0);
