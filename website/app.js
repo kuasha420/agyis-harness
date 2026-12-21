@@ -61,6 +61,87 @@ function getActiveTheme() {
   return getSystemTheme();
 }
 
+const DARK_PALETTE = [
+  [251, 113, 133], /* Regent Rose #fb7185 */
+  [220, 20, 60],   /* Crimson Regent #dc143c */
+  [42, 208, 137],  /* Emerald Check #2ad089 */
+  [254, 205, 211], /* Rose Quartz #fecdd3 */
+  [244, 114, 182], /* Prism Orchid #f472b6 */
+];
+
+const LIGHT_PALETTE = [
+  [185, 16, 50],   /* Signal Carmine #b91032 */
+  [159, 18, 57],   /* Rose Garnet #9f1239 */
+  [225, 29, 72],   /* Refraction Rose #e11d48 */
+  [136, 19, 55],   /* Deep Wine #881337 */
+  [14, 117, 74],   /* Emerald #0e754a */
+];
+
+const AEGIS_DARK_PALETTE = [
+  [99, 144, 255],  /* Orbital Aegis #6390ff */
+  [27, 77, 255],   /* Signal Cobalt #1b4dff */
+  [38, 208, 206],  /* Prism Cyan #26d0ce */
+  [147, 197, 253], /* Frost Sky #93c5fd */
+  [42, 208, 137],  /* Emerald Check #2ad089 */
+];
+
+const AEGIS_LIGHT_PALETTE = [
+  [27, 77, 255],   /* Signal Cobalt #1b4dff */
+  [11, 124, 132],  /* Deep Cyan #0b7c84 */
+  [37, 99, 235],   /* Electric Blue #2563eb */
+  [15, 32, 68],    /* Slate Navy #0f2044 */
+  [14, 117, 74],   /* Emerald #0e754a */
+];
+
+const SITE_THEME_PALETTES = {
+  crimson: {
+    dark: DARK_PALETTE,
+    light: LIGHT_PALETTE,
+    dotDark: "rgba(244, 186, 198, ",
+    dotLight: "rgba(74, 25, 40, ",
+    optics: {
+      beam: "#fb7185",
+      planeSoft: "rgba(251, 113, 133, 0.12)",
+      planeMid: "rgba(220, 20, 60, 0.45)",
+      planeFade: "rgba(220, 20, 60, 0)",
+      planeCore: (alpha) => `rgba(251, 113, 133, ${alpha})`,
+      conduit: "rgba(220, 20, 60, 0.4)",
+      packet: "#fda4af",
+      ring: "#dc143c",
+      wire: "#fda4af",
+    },
+  },
+  aegis: {
+    dark: AEGIS_DARK_PALETTE,
+    light: AEGIS_LIGHT_PALETTE,
+    dotDark: "rgba(148, 178, 230, ",
+    dotLight: "rgba(15, 32, 68, ",
+    optics: {
+      beam: "#6390ff",
+      planeSoft: "rgba(99, 144, 255, 0.12)",
+      planeMid: "rgba(27, 77, 255, 0.45)",
+      planeFade: "rgba(27, 77, 255, 0)",
+      planeCore: (alpha) => `rgba(38, 208, 206, ${alpha})`,
+      conduit: "rgba(38, 208, 206, 0.4)",
+      packet: "#93c5fd",
+      ring: "#26d0ce",
+      wire: "#26d0ce",
+    },
+  },
+};
+
+function getSiteThemeName() {
+  if (document.body?.dataset?.route === "regent") {
+    return "crimson";
+  }
+  const raw = document.documentElement?.dataset?.siteTheme || "crimson";
+  return Object.hasOwn(SITE_THEME_PALETTES, raw) ? raw : "crimson";
+}
+
+function getSiteThemePack() {
+  return SITE_THEME_PALETTES[getSiteThemeName()];
+}
+
 function applyMetaColorScheme(contentValue) {
   const meta = getColorSchemeMeta();
   if (meta && meta.getAttribute("content") !== contentValue) {
@@ -1074,8 +1155,9 @@ function createHeroOpticsEngine(canvas) {
     ctx.restore();
 
     /* Incoming beam */
+    const optics = getSiteThemePack().optics;
     ctx.save();
-    ctx.strokeStyle = "#fb7185";
+    ctx.strokeStyle = optics.beam;
     ctx.globalAlpha = 0.55;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1117,11 +1199,12 @@ function createHeroOpticsEngine(canvas) {
     const fence = mapPlate(0.57, 0.5).x;
 
     /* 4 synchronized horizontal energy conduits */
+    const optics = getSiteThemePack().optics;
     for (const ny of ys) {
       const y = mapPlate(0.5, ny).y;
       const grad = ctx.createLinearGradient(left, y, right, y);
-      grad.addColorStop(0, "rgba(251, 113, 133, 0.12)");
-      grad.addColorStop(0.5, "rgba(220, 20, 60, 0.45)");
+      grad.addColorStop(0, optics.planeSoft);
+      grad.addColorStop(0.5, optics.planeMid);
       grad.addColorStop(1, "rgba(42, 208, 137, 0.18)");
       ctx.save();
       ctx.strokeStyle = grad;
@@ -1138,15 +1221,15 @@ function createHeroOpticsEngine(canvas) {
       const x = left + (right - left) * u;
       const y = mapPlate(0.5, ys[s.lane]).y;
       const verified = x > fence;
-      drawGlowDot(x, y, 2.5, verified ? "#2ad089" : "#fda4af", Math.sin(u * Math.PI) * 0.85);
+      drawGlowDot(x, y, 2.5, verified ? "#2ad089" : optics.packet, Math.sin(u * Math.PI) * 0.85);
     }
 
-    /* Shimmering vertical crimson verification plane at x~57% */
+    /* Shimmering vertical verification plane at x~57% */
     const pulse = 0.45 + Math.sin(t * 2.4) * 0.2;
     const vGrad = ctx.createLinearGradient(fence, 0, fence, height);
-    vGrad.addColorStop(0, "rgba(220, 20, 60, 0)");
-    vGrad.addColorStop(0.5, `rgba(251, 113, 133, ${pulse.toFixed(2)})`);
-    vGrad.addColorStop(1, "rgba(220, 20, 60, 0)");
+    vGrad.addColorStop(0, optics.planeFade);
+    vGrad.addColorStop(0.5, optics.planeCore(pulse.toFixed(2)));
+    vGrad.addColorStop(1, optics.planeFade);
     ctx.save();
     ctx.strokeStyle = vGrad;
     ctx.lineWidth = 3;
@@ -1197,9 +1280,10 @@ function createHeroOpticsEngine(canvas) {
       ctx.restore();
     }
 
-    /* Calm verified emerald/rose packets gliding right */
+    /* Calm verified emerald/accent packets gliding right */
+    const optics = getSiteThemePack().optics;
     ctx.save();
-    ctx.strokeStyle = "rgba(220, 20, 60, 0.4)";
+    ctx.strokeStyle = optics.conduit;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(conduitStart.x, conduitStart.y);
@@ -1231,7 +1315,7 @@ function createHeroOpticsEngine(canvas) {
     ctx.ellipse(0, 0, rx, ry, 0, spin, spin + Math.PI * (state.holdAlpha > 0.5 ? 1.9 : 1.15));
     ctx.stroke();
 
-    ctx.strokeStyle = "#dc143c";
+    ctx.strokeStyle = getSiteThemePack().optics.ring;
     ctx.globalAlpha = 0.38;
     ctx.lineWidth = 1.25;
     ctx.setLineDash([3, 9]);
@@ -1268,7 +1352,7 @@ function createHeroOpticsEngine(canvas) {
 
     ctx.save();
     ctx.globalAlpha = state.wireAlpha * (0.65 + Math.sin(t * 4) * 0.2);
-    ctx.strokeStyle = "#fda4af";
+    ctx.strokeStyle = getSiteThemePack().optics.wire;
     ctx.lineWidth = 1.2;
     for (const pt of anchors) {
       ctx.beginPath();
@@ -2619,22 +2703,6 @@ function initOrbitalCursor() {
     return;
   }
 
-  const DARK_PALETTE = [
-    [251, 113, 133], /* Regent Rose #fb7185 */
-    [220, 20, 60],   /* Crimson Regent #dc143c */
-    [42, 208, 137],  /* Emerald Check #2ad089 */
-    [254, 205, 211], /* Rose Quartz #fecdd3 */
-    [244, 114, 182], /* Prism Orchid #f472b6 */
-  ];
-
-  const LIGHT_PALETTE = [
-    [185, 16, 50],   /* Signal Carmine #b91032 */
-    [159, 18, 57],   /* Rose Garnet #9f1239 */
-    [225, 29, 72],   /* Refraction Rose #e11d48 */
-    [136, 19, 55],   /* Deep Wine #881337 */
-    [14, 117, 74],   /* Emerald #0e754a */
-  ];
-
   const SPACING = 30;
   const IDLE_TIMEOUT_MS = 3200;
   let width = 0;
@@ -2697,13 +2765,15 @@ function initOrbitalCursor() {
   function drawFrame() {
     ctx.clearRect(0, 0, width, height);
     const isDark = activeTheme === "dark";
-    const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
+    const sitePack = getSiteThemePack();
+    const palette = sitePack[isDark ? "dark" : "light"];
+    const dotPrefix = isDark ? sitePack.dotDark : sitePack.dotLight;
     const baseRadius = 1.25;
     const rotPhase = elapsed * 0.085;
     const activeItems = [];
     let ringCapsules = 0;
 
-    ctx.fillStyle = isDark ? "rgba(244, 186, 198, 0.085)" : "rgba(74, 25, 40, 0.085)";
+    ctx.fillStyle = `${dotPrefix}0.085)`;
     ctx.beginPath();
     for (let i = 0; i < dots.length; i += 1) {
       const d = dots[i];
@@ -2738,9 +2808,7 @@ function initOrbitalCursor() {
       const { d, angle, coreFade, energy } = activeItems[i];
       if (energy < 0.04) {
         const dotAlpha = 0.085 * (0.25 + 0.75 * coreFade);
-        ctx.fillStyle = isDark
-          ? `rgba(244, 186, 198, ${dotAlpha.toFixed(3)})`
-          : `rgba(74, 25, 40, ${dotAlpha.toFixed(3)})`;
+        ctx.fillStyle = `${dotPrefix}${dotAlpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(d.x, d.y, baseRadius, 0, Math.PI * 2);
         ctx.fill();
