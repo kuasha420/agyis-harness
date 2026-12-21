@@ -42,6 +42,14 @@ class TestRegentCockpitAssets(unittest.TestCase):
         self.assertIn("var MAX_QUEUE_SIZE = 16;", html)
         self.assertIn("#0b0709", html.lower())
         self.assertIn("#dc143c", html.lower())
+        self.assertIn('name="color-scheme"', html)
+        self.assertIn("appearance: base-select", html)
+        self.assertIn("::picker(select)", html)
+        self.assertIn(".hud-select option", html)
+        self.assertIn(':root[data-theme="light"]', html)
+        hud_css = _read_asset("hud_styles.css")
+        self.assertIn(".agyis-hud-select option", hud_css)
+        self.assertIn(".agyis-hud-select::picker(select)", hud_css)
 
         for tab in ("trajectory", "re", "mcp", "fleet", "obligations", "policy"):
             self.assertIn(f'data-tab="{tab}"', html)

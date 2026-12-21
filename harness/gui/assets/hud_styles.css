@@ -252,6 +252,72 @@
     color-scheme: dark;
 }
 
+.agyis-hud-select option,
+.agyis-hud-select optgroup {
+    background-color: #120A0E;
+    color: #F6EEF0;
+}
+
+.agyis-hud-select option:checked,
+.agyis-hud-select option:hover {
+    background-color: #1C1218;
+    color: #F6EEF0;
+}
+
+@supports (appearance: base-select) {
+    .agyis-hud-select,
+    .agyis-hud-select::picker(select) {
+        appearance: base-select;
+    }
+    .agyis-hud-select {
+        display: inline-flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+    }
+    .agyis-hud-select::picker-icon {
+        color: var(--agyis-muted, #B59AA4);
+    }
+    .agyis-hud-select:open::picker-icon {
+        color: var(--agyis-accent, #FB7185);
+        transform: rotate(180deg);
+    }
+    .agyis-hud-select::picker(select) {
+        background-color: var(--agyis-bg, #120A0E);
+        color: var(--agyis-text, #F6EEF0);
+        border: 1px solid var(--agyis-border, #331B26);
+        border-radius: 8px;
+        padding: 4px;
+        margin-top: 4px;
+        min-width: 240px;
+        max-width: min(560px, 92vw);
+        max-height: 360px;
+        overflow-y: auto;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    .agyis-hud-select option {
+        background-color: transparent;
+        color: var(--agyis-text, #F6EEF0);
+        padding: 6px 10px;
+        border-radius: 5px;
+        font-size: 11px;
+        cursor: pointer;
+    }
+    .agyis-hud-select option:hover,
+    .agyis-hud-select option:focus {
+        background-color: var(--agyis-surface, #1C1218);
+        color: var(--agyis-text, #F6EEF0);
+    }
+    .agyis-hud-select option:checked {
+        background-color: color-mix(in srgb, var(--agyis-cobalt, #DC143C) 24%, var(--agyis-surface, #1C1218));
+        color: var(--agyis-text, #F6EEF0);
+        font-weight: 600;
+    }
+    .agyis-hud-select option::checkmark {
+        color: var(--agyis-accent, #FB7185);
+    }
+}
+
 .agyis-hud-search-box {
     display: flex;
     align-items: center;

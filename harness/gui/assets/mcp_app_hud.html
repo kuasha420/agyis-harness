@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="dark light" />
 <title>Agyis Regent Cockpit</title>
 <style>
   :root {
@@ -67,6 +68,9 @@
     background: linear-gradient(90deg, var(--re-accent), var(--re-accent-soft));
   }
 
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+
   * {
     box-sizing: border-box;
     scrollbar-color: #4a2334 #0b0709;
@@ -126,7 +130,84 @@
   }
 
   .hud-input { min-width: 110px; flex: 1 1 120px; }
-  .hud-select { min-width: 160px; flex: 2 1 190px; }
+  .hud-select {
+    min-width: 160px;
+    flex: 2 1 190px;
+    color-scheme: inherit;
+    background-color: var(--color-background-tertiary);
+    color: var(--color-text-primary);
+    cursor: pointer;
+  }
+  .hud-select option,
+  .hud-select optgroup {
+    background-color: var(--color-background-secondary);
+    color: var(--color-text-primary);
+  }
+  .hud-select option:checked,
+  .hud-select option:hover {
+    background-color: var(--color-background-tertiary);
+    color: var(--color-text-primary);
+  }
+  @supports (appearance: base-select) {
+    .hud-select,
+    .hud-select::picker(select) {
+      appearance: base-select;
+    }
+    .hud-select {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .hud-select::picker-icon {
+      color: var(--color-text-secondary);
+      transition: transform 0.15s ease, color 0.15s ease;
+    }
+    .hud-select:open::picker-icon {
+      color: var(--accent-rose);
+      transform: rotate(180deg);
+    }
+    .hud-select::picker(select) {
+      background-color: var(--color-background-secondary);
+      color: var(--color-text-primary);
+      border: 1px solid var(--color-border-primary);
+      border-radius: 8px;
+      padding: 4px;
+      margin-top: 4px;
+      min-width: 240px;
+      max-width: min(560px, 92vw);
+      max-height: 360px;
+      overflow-y: auto;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    .hud-select option {
+      background-color: transparent;
+      color: var(--color-text-primary);
+      padding: 6px 10px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .hud-select option:hover,
+    .hud-select option:focus {
+      background-color: var(--color-background-tertiary);
+      color: var(--color-text-primary);
+    }
+    .hud-select option:checked {
+      background-color: color-mix(in srgb, var(--color-ring-primary) 24%, var(--color-background-tertiary));
+      color: var(--color-text-primary);
+      font-weight: 600;
+    }
+    .hud-select option::checkmark {
+      color: var(--accent-rose);
+    }
+  }
 
   .hud-btn {
     cursor: pointer;
