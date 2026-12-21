@@ -105,7 +105,20 @@
         const inspHtml = global.buildInspectorHtml ? global.buildInspectorHtml(currentStep, state, cur) : "";
         const deckHtml = global.renderMainDeck ? global.renderMainDeck(cur, state, curSteps, curCheckpoints, activeCheckpoint, checkpointSteps, filteredIndices, inspHtml, currentStep, containerWidth) : "";
         const snap = typeof _u().captureHudUiSnapshot === "function" ? _u().captureHudUiSnapshot(hudEl, state) : null;
-        hudEl.innerHTML = `<div class="agyis-hud-box">${headerHtml}${deckHtml}</div>`;
+        const nextHtml = `<div class="agyis-hud-box">${headerHtml}${deckHtml}</div>`;
+        const doc = global.document;
+        try {
+            if (doc && doc.activeElement && hudEl.contains(doc.activeElement) && typeof doc.activeElement.blur === "function") {
+                doc.activeElement.blur();
+            }
+        } catch (_err) { /* ignore blur race */ }
+        try {
+            hudEl.innerHTML = nextHtml;
+        } catch (_err) {
+            if (doc && typeof doc.createRange === "function" && typeof hudEl.replaceChildren === "function") {
+                hudEl.replaceChildren(doc.createRange().createContextualFragment(nextHtml));
+            }
+        }
         if (global.bindHudHeaderEvents) global.bindHudHeaderEvents(hudEl, state, cur, renderPlaybackHud, selectStep);
         if (global.bindContextBarEvents) global.bindContextBarEvents(hudEl, state, cur, curCheckpoints, renderPlaybackHud, selectStep);
         if (global.bindTimelineEvents) global.bindTimelineEvents(hudEl, state, renderPlaybackHud, selectStep);

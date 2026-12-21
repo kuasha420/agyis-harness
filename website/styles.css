@@ -9280,9 +9280,14 @@
 
   .regent-routing-table th,
   .regent-routing-table td {
-    padding: 0.55rem 0.7rem;
+    padding: 0.48rem 0.55rem;
+    font-size: 0.78rem;
     border-block-end: 1px solid var(--border);
     text-align: start;
+  }
+
+  .regent-routing-table td:last-child {
+    white-space: normal;
   }
 
   .regent-routing-table th {

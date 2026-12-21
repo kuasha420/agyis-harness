@@ -440,9 +440,9 @@
                     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0;">
                         <span style="font-size: 11px; font-weight: 700; color: #FB7185; white-space: nowrap;">Context Window (${rowCount} row${rowCount > 1 ? "s" : ""})</span>
                         <div class="agyis-checkpoint-ctrl">
-                            <button id="agyis-checkpoint-prev" class="agyis-hud-btn" ${activeCpIdx <= 0 ? 'disabled style="opacity:0.4; cursor:default;"' : ""} title="Previous checkpoint">◀ Prev</button>
-                            <span style="font-size: 10px; font-family: var(--agyis-font-mono, monospace); color: #F6EEF0; padding: 0 4px; white-space: nowrap;">CP ${activeCpIdx + 1}/${Math.max(1, checkpoints.length)} (#${activeCp.start_index}–#${activeCp.end_index})</span>
-                            <button id="agyis-checkpoint-next" class="agyis-hud-btn" ${activeCpIdx >= checkpoints.length - 1 ? 'disabled style="opacity:0.4; cursor:default;"' : ""} title="Next checkpoint">Next ▶</button>
+                            <button id="agyis-checkpoint-prev" class="agyis-hud-btn" ${activeCpIdx <= 0 ? 'disabled style="opacity:0.4; cursor:default; font-size: 10px; padding: 2px 6px; white-space: nowrap;"' : 'style="font-size: 10px; padding: 2px 6px; white-space: nowrap;"'} title="Previous checkpoint">◀ Prev Checkpoint</button>
+                            <span style="font-size: 10px; font-family: var(--agyis-font-mono, monospace); color: #F6EEF0; padding: 0 4px; white-space: nowrap;">Checkpoint ${activeCpIdx + 1} of ${Math.max(1, checkpoints.length)} (Steps #${activeCp.start_index}-#${activeCp.end_index})</span>
+                            <button id="agyis-checkpoint-next" class="agyis-hud-btn" ${activeCpIdx >= checkpoints.length - 1 ? 'disabled style="opacity:0.4; cursor:default; font-size: 10px; padding: 2px 6px; white-space: nowrap;"' : 'style="font-size: 10px; padding: 2px 6px; white-space: nowrap;"'} title="Next checkpoint">Next Checkpoint ▶</button>
                         </div>
                     </div>
                     <div style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #B59AA4; display: flex; align-items: center; gap: 6px; white-space: nowrap;">
