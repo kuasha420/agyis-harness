@@ -142,6 +142,7 @@
   "use strict";
 
   var nextRpcId = 1;
+  var initReqId = null;
   var elTitle = document.getElementById("card-title");
   var elBadge = document.getElementById("card-badge");
   var elKpis = document.getElementById("card-kpis");
@@ -237,6 +238,19 @@
     elEmpty.textContent = "";
   }
 
+  function notifySizeChanged() {
+    var de = document.documentElement;
+    if (!de || !(de.scrollHeight > 0)) return;
+    postToHost({
+      jsonrpc: "2.0",
+      method: "ui/notifications/size-changed",
+      params: {
+        width: de.scrollWidth || de.clientWidth || 0,
+        height: de.scrollHeight
+      }
+    });
+  }
+
   function renderCard(sc) {
     if (!sc || typeof sc !== "object") return;
     if (sc.card_type === "obligation_verdict") {
@@ -248,13 +262,18 @@
     } else {
       renderMcpSavings(sc);
     }
+    notifySizeChanged();
   }
 
   window.addEventListener("message", function (event) {
     var msg = event.data;
     if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
-    if (msg.result && typeof msg.result === "object" && msg.result.hostCapabilities !== undefined) {
-      applyHostContext(msg.result);
+    if (msg.id !== undefined && msg.method === "ping") {
+      postToHost({ jsonrpc: "2.0", id: msg.id, result: {} });
+      return;
+    }
+    if (msg.id === initReqId && msg.result && typeof msg.result === "object") {
+      applyHostContext(msg.result.hostContext || msg.result);
       postToHost({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
       return;
     }
@@ -266,14 +285,15 @@
     }
   });
 
+  initReqId = nextRpcId++;
   postToHost({
     jsonrpc: "2.0",
-    id: nextRpcId++,
+    id: initReqId,
     method: "ui/initialize",
     params: {
-      protocolVersion: "2025-06-18",
+      protocolVersion: "2026-01-26",
       appInfo: { name: "agyis-regent-card", version: "2.1.0" },
-      capabilities: {}
+      appCapabilities: {}
     }
   });
 })();

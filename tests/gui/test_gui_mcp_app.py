@@ -881,10 +881,11 @@ class TestMCPConfigDeliveryAndPermissions(unittest.TestCase):
 const posted = [];
 const listeners = {};
 const elements = {};
+const appliedVars = {};
 function makeEl(id) {
   return {
-    id, textContent: "", innerHTML: "", value: "", className: "",
-    style: { setProperty() {} },
+    id, textContent: "", innerHTML: "", value: "", className: "", dataset: {},
+    style: { setProperty(k, v) { appliedVars[k] = v; } },
     classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
     children: [],
     appendChild(ch) { this.children.push(ch); },
@@ -913,8 +914,25 @@ global.window.postMessage = (msg) => {};
   if (!initMsg || initMsg.params.appInfo.version !== "2.1.0") {
     throw new Error("Bad appInfo version: " + JSON.stringify(initMsg));
   }
-  onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: { hostCapabilities: {} } } });
+  if (initMsg.params.protocolVersion !== "2026-01-26") {
+    throw new Error("Bad SEP-1865 protocolVersion: " + JSON.stringify(initMsg.params));
+  }
+  if (!initMsg.params.appCapabilities || typeof initMsg.params.appCapabilities !== "object" || ("capabilities" in initMsg.params)) {
+    throw new Error("Bad SEP-1865 appCapabilities: " + JSON.stringify(initMsg.params));
+  }
+  onMsg({ data: { jsonrpc: "2.0", id: 555, method: "ping" } });
+  const pingReply = posted.find((m) => m.id === 555);
+  if (!pingReply || !pingReply.result || Object.keys(pingReply.result).length !== 0) {
+    throw new Error("Expected {} ping reply: " + JSON.stringify(pingReply));
+  }
+  onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: {
+    hostCapabilities: {},
+    hostContext: { theme: "dark", styles: { variables: { "--color-ring-primary": "#dc143c" } } }
+  } } });
   await Promise.resolve();
+  if (global.document.documentElement.dataset.theme !== "dark" || appliedVars["--color-ring-primary"] !== "#dc143c") {
+    throw new Error("Failed to apply nested result.hostContext");
+  }
 
   // Populate 1 step, then switch to 0 steps and verify inspectorDetail is cleared
   onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {

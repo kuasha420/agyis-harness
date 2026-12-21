@@ -653,6 +653,7 @@
     filterMode: "all",
     convoFilter: "",
     selectedIndex: -1,
+    inFlightTrajKey: null,
     hostCapabilities: {},
     transcriptPath: "",
     reArtifact: null,
@@ -793,11 +794,12 @@
     if (params.hostCapabilities && typeof params.hostCapabilities === "object") {
       state.hostCapabilities = params.hostCapabilities;
     }
-    if (params.theme) {
-      document.documentElement.dataset.theme = String(params.theme);
+    var ctx = (params.hostContext && typeof params.hostContext === "object") ? params.hostContext : params;
+    if (ctx.theme) {
+      document.documentElement.dataset.theme = String(ctx.theme);
     }
-    if (params.styles && params.styles.variables && typeof params.styles.variables === "object") {
-      var vars = params.styles.variables;
+    if (ctx.styles && ctx.styles.variables && typeof ctx.styles.variables === "object") {
+      var vars = ctx.styles.variables;
       var root = document.documentElement;
       Object.keys(vars).forEach(function (k) {
         if (typeof vars[k] === "string" && k.indexOf("--") === 0) {
@@ -1541,13 +1543,19 @@
 
   function loadTrajectory(cid, parentId, offset, append) {
     if (!cid) return;
+    var normParent = parentId || "";
+    var normOffset = offset || 0;
+    var trajKey = cid + "|" + normParent + "|" + normOffset;
+    if (state.inFlightTrajKey === trajKey) return;
+    state.inFlightTrajKey = trajKey;
     state.activeCid = cid;
     state.parentId = parentId || null;
     setStatus("Loading trajectory " + cid.slice(0, 8) + "...");
-    var args = { cid: cid, step_offset: offset || 0, step_limit: 200 };
+    var args = { cid: cid, step_offset: normOffset, step_limit: 200 };
     if (parentId) args.parent_id = parentId;
     callTool("app_load_trajectory", args)
       .then(function (res) {
+        if (state.inFlightTrajKey === trajKey) state.inFlightTrajKey = null;
         if (res && res.isError) {
           setStatus((res.content && res.content[0] && res.content[0].text) || "Failed to load trajectory");
           return;
@@ -1557,15 +1565,20 @@
           setStatus("Loaded " + state.steps.length + " / " + state.totalSteps + " steps.");
         }
       })
-      .catch(function (err) { setStatus("Error: " + err.message); });
+      .catch(function (err) {
+        if (state.inFlightTrajKey === trajKey) state.inFlightTrajKey = null;
+        setStatus("Error: " + err.message);
+      });
   }
 
   var BOOTSTRAP_RETRY_DELAYS_MS = [450, 1200];
 
   function bootstrapCockpit(attempt) {
+    if (state.conversations.length > 0 && state.steps.length > 0) return;
     var tryNum = typeof attempt === "number" ? attempt : 0;
     callTool("app_list_conversations", { limit: 50 })
       .then(function (res) {
+        if (state.conversations.length > 0 && state.steps.length > 0) return;
         var sc = (res && res.structuredContent) || {};
         var convos = Array.isArray(sc.conversations) ? sc.conversations : [];
         if (convos.length === 0 && tryNum < BOOTSTRAP_RETRY_DELAYS_MS.length) {
@@ -1587,6 +1600,7 @@
         setStatus("Loaded " + state.conversations.length + " conversations.");
       })
       .catch(function (err) {
+        if (state.conversations.length > 0 && state.steps.length > 0) return;
         if (tryNum < BOOTSTRAP_RETRY_DELAYS_MS.length) {
           setStatus("Bridge warming (" + (tryNum + 1) + "/2)...");
           setTimeout(function () { bootstrapCockpit(tryNum + 1); }, BOOTSTRAP_RETRY_DELAYS_MS[tryNum]);
@@ -1634,6 +1648,11 @@
   window.addEventListener("message", function (event) {
     var msg = event.data;
     if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
+
+    if (msg.id !== undefined && msg.method === "ping") {
+      postToHost({ jsonrpc: "2.0", id: msg.id, result: {} });
+      return;
+    }
 
     if (msg.id !== undefined && pendingRequests.has(msg.id)) {
       var entry = pendingRequests.get(msg.id);
@@ -1727,11 +1746,11 @@
     });
   });
 
-  // Handshake: ui/initialize -> ui/notifications/initialized
+  // Handshake: ui/initialize -> ui/notifications/initialized (SEP-1865 2026-01-26)
   callHostMethod("ui/initialize", {
-    protocolVersion: "2025-06-18",
+    protocolVersion: "2026-01-26",
     appInfo: { name: "agyis-hud", version: "2.1.0" },
-    capabilities: {}
+    appCapabilities: {}
   })
     .then(function (res) {
       state.handshakeDone = true;
@@ -1740,8 +1759,8 @@
       setStatus("Connected to Regent Cockpit host.");
       bootstrapCockpit(0);
     })
-    .catch(function (err) {
-      setStatus("Host handshake pending: " + err.message);
+    .catch(function () {
+      bootstrapCockpit(0);
     });
 })();
 </script>

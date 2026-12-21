@@ -72,6 +72,75 @@ class TestRegentCockpitAssets(unittest.TestCase):
         self.assertIn("obligation_verdict", html)
         self.assertIn("ui/initialize", html)
         self.assertIn("ui/notifications/host-context-changed", html)
+        self.assertIn('protocolVersion: "2026-01-26"', html)
+        self.assertIn("appCapabilities: {}", html)
+        self.assertIn("ui/notifications/size-changed", html)
+
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js is required to verify mcp_app_card.html runtime behavior")
+        assert node_bin is not None
+        match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
+        assert match is not None
+        card_harness = r"""
+const posted = [];
+const listeners = {};
+const elements = {};
+const appliedVars = {};
+function makeEl(id) {
+  return {
+    id, textContent: "", innerHTML: "", className: "", dataset: {},
+    scrollWidth: 360, scrollHeight: 148,
+    style: { setProperty(k, v) { appliedVars[k] = v; } },
+    children: [],
+    appendChild(ch) { this.children.push(ch); }
+  };
+}
+global.window = {
+  parent: { postMessage(msg) { posted.push(msg); } },
+  addEventListener(ev, fn) { (listeners["win:" + ev] ||= []).push(fn); }
+};
+global.window.parent.window = global.window.parent;
+global.document = {
+  documentElement: makeEl("root"),
+  getElementById(id) { return (elements[id] ||= makeEl(id)); },
+  createElement(tag) { return makeEl("dyn:" + tag); },
+  createTextNode(t) { return { textContent: String(t) }; }
+};
+""" + match.group(1) + r"""
+const onMsg = listeners["win:message"][0];
+const initMsg = posted.find((m) => m.method === "ui/initialize");
+if (!initMsg || initMsg.params.protocolVersion !== "2026-01-26") {
+  throw new Error("Card bad protocolVersion: " + JSON.stringify(initMsg));
+}
+if (!initMsg.params.appCapabilities || typeof initMsg.params.appCapabilities !== "object" || ("capabilities" in initMsg.params)) {
+  throw new Error("Card bad appCapabilities schema: " + JSON.stringify(initMsg.params));
+}
+onMsg({ data: { jsonrpc: "2.0", id: 77, method: "ping" } });
+const pingReply = posted.find((m) => m.id === 77);
+if (!pingReply || !pingReply.result || Object.keys(pingReply.result).length !== 0) {
+  throw new Error("Card failed ping reply: " + JSON.stringify(pingReply));
+}
+onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: {
+  hostContext: { theme: "dark", styles: { variables: { "--color-ring-primary": "#dc143c" } } }
+} } });
+if (global.document.documentElement.dataset.theme !== "dark" || appliedVars["--color-ring-primary"] !== "#dc143c") {
+  throw new Error("Card failed nested hostContext application");
+}
+if (!posted.some((m) => m.method === "ui/notifications/initialized")) {
+  throw new Error("Card did not send ui/notifications/initialized");
+}
+onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
+  structuredContent: { card_type: "mcp_savings", saved_pct: 42.5, est_tokens_saved: 12000, spills_prevented: 3, top_tools: [{ tool: "grep", saved_pct: 60 }] }
+} } });
+const sizeMsg = posted.find((m) => m.method === "ui/notifications/size-changed");
+if (!sizeMsg || sizeMsg.params.height !== 148 || sizeMsg.params.width !== 360) {
+  throw new Error("Card missing size-changed notification: " + JSON.stringify(sizeMsg));
+}
+console.log("CARD_SEP1865_OK");
+"""
+        proc = subprocess.run([node_bin, "-e", card_harness], capture_output=True, text=True, timeout=5.0)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        self.assertIn("CARD_SEP1865_OK", proc.stdout)
 
     def test_watchtower_v2_assets_routes_and_bounded_cache(self) -> None:
         shell = _read_asset("watchtower_shell.html")
@@ -170,15 +239,29 @@ global.document = {
   if (!initMsg || initMsg.params.appInfo.version !== "2.1.0") {
     throw new Error("Bad appInfo version");
   }
-  // Host does NOT advertise toggle-aux-pane, only message + updateModelContext
+  if (initMsg.params.protocolVersion !== "2026-01-26") {
+    throw new Error("Bad protocolVersion: " + initMsg.params.protocolVersion);
+  }
+  if (!initMsg.params.appCapabilities || typeof initMsg.params.appCapabilities !== "object" || ("capabilities" in initMsg.params)) {
+    throw new Error("Bad appCapabilities schema: " + JSON.stringify(initMsg.params));
+  }
+  onMsg({ data: { jsonrpc: "2.0", id: 901, method: "ping" } });
+  const pingReply = posted.find((m) => m.id === 901);
+  if (!pingReply || !pingReply.result || Object.keys(pingReply.result).length !== 0) {
+    throw new Error("HUD did not reply {} to ping: " + JSON.stringify(pingReply));
+  }
+  // Host does NOT advertise toggle-aux-pane, only message + updateModelContext;
+  // SEP-1865 nests theme + styles.variables inside result.hostContext.
   onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: {
-    theme: "dark",
     hostCapabilities: { message: true, updateModelContext: true },
-    styles: { variables: { "--color-ring-primary": "#dc143c" } }
+    hostContext: {
+      theme: "dark",
+      styles: { variables: { "--color-ring-primary": "#dc143c" } }
+    }
   } } });
   await Promise.resolve();
   if (global.document.documentElement.dataset.theme !== "dark") {
-    throw new Error("Theme was not applied on ui/initialize");
+    throw new Error("Theme was not applied on ui/initialize from result.hostContext");
   }
 
   // Send tool-result with transcript_path: btn-open-transcript MUST become visible
@@ -387,7 +470,11 @@ global.document = {
 (async () => {
   const onMsg = listeners["win:message"][0];
   const initMsg = posted.find((m) => m.method === "ui/initialize");
-  onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: { hostCapabilities: { message: true, updateModelContext: true } } } });
+  if (!initMsg || initMsg.params.protocolVersion !== "2026-01-26" || !initMsg.params.appCapabilities || ("capabilities" in initMsg.params)) {
+    throw new Error("Bad SEP-1865 ui/initialize params: " + JSON.stringify(initMsg));
+  }
+  // Simulate host rejecting ui/initialize (-32602): defensive fallback MUST still bootstrap conversations!
+  onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, error: { code: -32602, message: "Invalid params" } } });
   await Promise.resolve();
   await Promise.resolve();
 
@@ -395,7 +482,7 @@ global.document = {
   // MUST auto-load the [Root] conversation with zero manual clicks and render clean display_title!
   const listMsg = posted.find((m) => m.method === "tools/call" && m.params && m.params.name === "app_list_conversations");
   if (!listMsg) {
-    throw new Error("Expected app_list_conversations call on ui/initialize");
+    throw new Error("Expected app_list_conversations call via bootstrapCockpit fallback");
   }
   onMsg({ data: { jsonrpc: "2.0", id: listMsg.id, result: {
     structuredContent: {
@@ -407,9 +494,16 @@ global.document = {
   } } });
   await Promise.resolve();
   await Promise.resolve();
-  const autoLoadMsg = posted.find((m) => m.method === "tools/call" && m.params && m.params.name === "app_load_trajectory");
-  if (!autoLoadMsg || autoLoadMsg.params.arguments.cid !== "root-1111bbbb") {
-    throw new Error("Expected auto app_load_trajectory for root-1111bbbb, got " + JSON.stringify(autoLoadMsg));
+  const autoLoadMsgs = posted.filter((m) => m.method === "tools/call" && m.params && m.params.name === "app_load_trajectory");
+  if (autoLoadMsgs.length !== 1 || autoLoadMsgs[0].params.arguments.cid !== "root-1111bbbb") {
+    throw new Error("Expected single auto app_load_trajectory for root-1111bbbb, got " + JSON.stringify(autoLoadMsgs));
+  }
+  // Concurrent identical selection must be deduplicated by inFlightTrajKey
+  elements["convo-select"].value = "root-1111bbbb";
+  listeners["el:convo-select:change"][0]();
+  const afterDupLoadMsgs = posted.filter((m) => m.method === "tools/call" && m.params && m.params.name === "app_load_trajectory");
+  if (afterDupLoadMsgs.length !== 1) {
+    throw new Error("Expected duplicate in-flight app_load_trajectory to be deduplicated, got " + afterDupLoadMsgs.length);
   }
   const optTexts = elements["convo-select"].children.map((o) => o.textContent);
   if (optTexts[1] !== "[Root] Main Session" || optTexts[1].includes("root-111")) {
