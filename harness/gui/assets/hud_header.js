@@ -116,7 +116,7 @@
                             const hasTagPrefix = /^\[(?:Root|Swarm|Subagent)\]/i.test(baseTitle);
                             const subNote = (pId && !hasTagPrefix) ? ` • subagent of "${String(pId).slice(0, 12)}..."` : "";
                             const titleText = `${baseTitle}${subNote}`;
-                            return `<option value="${escapeHeaderHtml(c.id)}" title="${escapeHeaderHtml(c.id)}" ${isSelected ? "selected" : ""}>${escapeHeaderHtml(titleText)}</option>`;
+                            return `<option value="${escapeHeaderHtml(c.id)}" title="${escapeHeaderHtml(c.id)}${pId ? ` (subagent of ${escapeHeaderHtml(String(pId).slice(0, 12))})` : ""}" ${isSelected ? "selected" : ""}>${escapeHeaderHtml(titleText)}</option>`;
                         }).join("")}
                     </select>
                     <button id="agyis-refresh-btn" class="agyis-hud-btn" title="Refresh Trajectory from Server">${svgIcon("refresh")} Refresh</button>
