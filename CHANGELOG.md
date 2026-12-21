@@ -17,6 +17,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.1] - 2026-12-21
+
+### Highlights (v2.1.1 — Workstation Watchtower v2 & Post-Regent Polish)
+- **Scope**: Ships **Workstation Watchtower v2 (Phases 1–4)** (`#132`, `#133`, `#134`) — zero-token bounded transcript/pulse engine, read-only SSE & MCP App integration, live Fleet HUD UI, D6-guarded `agyis crosstalk autoheal`, and opt-in `agyis-watchtower.service` (`0` new top-level CLI subcommands) — alongside **Post-Regent Polish** (`audit_test_fitness` warm latency optimization and `agyis re disasm` inline symbol decoration).
+- **Verification Baseline**: **`3,257` hermetic tests** across **`214`** recursive `tests/<domain>/test_*.py` modules (`205` + `9` E2E), **`100.0/100` AFF `--strict-no-baseline`** (`310` Python files / `18` JS assets, `0` cycles, `0` baseline entries), **`0/0` anti-synthetic rejections/warnings**, **`5` `hooks.json` blocks** (`8` Python modules / `9` member checks), **`32` logical CLI subcommands**, **`34` modular skills**, **`2` opt-in Desktop themes**, and **`agy plugin validate . --strict --json` clean (`findings: []`)**.
+
+### Workstation Watchtower v2 (Phases 1–4)
+- **Zero-Token Watchtower Engine & Scanners (`harness/watchtower/{metrics,scanners,engine}.py`)**: Added bounded LRU `(mtime_ns, size)` transcript scanner, 5s zero-cost live pulse, Vibe Score, AI Psychosis Index, `[CROSSTALK-V1]` `Gen N` lineage collapse & superseded ancestor suppression, 45m active-WIP grace vs stale WIP, optional read-only OpenCode scanner, and host health probes (`telemetry.db` ingestion lag, failed critical `systemd --user` units, home disk pressure).
+- **Server SSE & MCP App**: Added read-only `GET /api/v2/watchtower/{state,stream,pulse}` (SSE `text/event-stream` with loopback CORS and clean disconnect/shutdown) and read-only `get_watchtower_state` MCP tool (bounded `< 950 KiB`).
+- **Fleet HUD UI**: Added `harness/gui/assets/hud_fleet.js` (SSE + fallback, stacked/split responsive UI, tier filters, Macro Verdict strip, `Gen N` & `↗ Heal` pills, 24h Compute+Sleep SVG, Vibe Score, AI Psychosis click-to-pin tooltip) and upgraded `mcp_app_hud.html` `#panel-fleet` under strict CSP (preserving Crimson Regent default and reversible Aegis Blue palette).
+- **D6-Guarded Auto-Heal & Opt-In Systemd**: Added `harness/crosstalk/autoheal.py` (strict `health`/`env` P0 allowlist, mandatory fail-closed `strict=True` dry-run preflight, default `dry_run`, cooldown/daily cap/pause circuit breaker, auto-reconcile `RESOLVED`) and `harness/gui/systemd.py` (`agyis-watchtower.service` with `Nice=10`, `MemoryHigh=128M`, `MemoryMax=256M`), wired under `agyis crosstalk autoheal` and `agyis gui --watchtower`/`--watchtower-service` (`0` new top-level CLI subcommands).
+
+### Post-Regent Polish
+- **`audit_test_fitness` Warm Latency Optimization**: Switched scanning to `os.scandir` with thread-safe bounded LRU gitignore and stat-digest caches guarded against TOCTOU/racy-mtime hazards, cutting warm scan latency to `~5 ms` locally (fixing the `ubuntu-latest` Python 3.12 `< 50 ms` CI flake in `tests/cli/test_issue88_assertion_evasion.py:352`).
+- **`agyis re disasm` Inline Symbol Decoration**: Added inline symbol decoration for unprefixed hex VAs (`2040:`, x86/ARM64 call/branch targets including `cbz`/`tbz`, RIP-relative `# <hex>` comments) with raw opcode byte & immediate immunity, plus resolved binary display name when `--binary` is omitted.
+- **`guard_package_manager_cmd` Non-Watch Runner Guard**: Updated `_NON_WATCH_BODY_RE` in `harness/discovery_manifest.py` so `package.json` scripts wrapping Python or other non-JS/non-watch runners (`python`/`python3`, `pytest`, `unittest`, `agyis`, `cargo`, `go test`, `make`) are not rewritten with `-- --no-watch` during JS mutation checks.
+
+---
+
 ## [2.1.0] - 2026-12-21
 
 ### Highlights (v2.1.0 "Regent" — Waves 0–7)
@@ -974,7 +993,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/kuasha420/agyis-harness/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/kuasha420/agyis-harness/compare/v2.0.3...v2.1.0
 [2.0.3]: https://github.com/kuasha420/agyis-harness/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/kuasha420/agyis-harness/compare/v2.0.1...v2.0.2
