@@ -286,12 +286,30 @@ global.document = {
         self.assertIn('addEventListener("wheel"', hud_tl)
         self.assertIn("__agyis_hud_compute_idle_ttl", hud_utils)
 
-        # Zero stale navy/slate-blue hex leftovers across Playback assets
+        # Reversible [data-agyis-palette="aegis"] block & permanent Crimson --re-accent lock
+        for asset_name in ("mcp_app_hud.html", "watchtower_v2.css", "hud_styles.css"):
+            asset_text = _read_asset(asset_name)
+            self.assertIn('[data-agyis-palette="aegis"]', asset_text, f"Missing aegis palette block in {asset_name}")
+            self.assertIn("--re-accent: #dc143c", asset_text.lower(), f"Missing locked --re-accent in {asset_name}")
+            self.assertIn("--re-accent-soft: #fb7185", asset_text.lower(), f"Missing locked --re-accent-soft in {asset_name}")
+            for tok in ("#070c17", "#0f172a", "#162238", "#2557ff", "#6390ff"):
+                self.assertIn(tok, asset_text.lower(), f"Missing aegis token {tok} in {asset_name}")
+        theme_js = _read_asset("hud_theme.js")
+        self.assertIn("PALETTES", theme_js)
+        self.assertIn('ACTIVE_PALETTE = "crimson"', theme_js)
+        self.assertIn("RE_ACCENT", theme_js)
+        self.assertIn("STEP_TYPE_PALETTE", theme_js)
+        for tok in ("#070c17", "#0f172a", "#162238", "#2557ff", "#6390ff"):
+            self.assertIn(tok, theme_js.lower(), f"Missing aegis token {tok} in hud_theme.js")
+
+        # Zero stale navy/slate-blue hex leftovers across Playback assets (outside intentional aegis palette block)
         stale_navy_re = re.compile(
             r"#(?:080E1A|10192B|0B1322|162238|1E2C47|283A5E|F4F6FA|9AA8BE|6E7F9B|1B4DFF|5C8AFF|26D0CE|8FB0FF|7DA4FF|101C33|233659|A8C5FF)\b"
             r"|rgba\(\s*(?:4,\s*8,\s*18|27,\s*77,\s*255|92,\s*138,\s*255)\b",
             re.IGNORECASE,
         )
+        aegis_css_block_re = re.compile(r'\[data-agyis-palette="aegis"\][^{]*\{[^}]*\}', re.IGNORECASE)
+        aegis_js_block_re = re.compile(r"\baegis:\s*\{[^}]*\}", re.IGNORECASE)
         for name in (
             "hud_styles.css",
             "hud_theme.js",
@@ -306,7 +324,9 @@ global.document = {
         ):
             text = _read_asset(name)
             self.assertIsNone(_BANNED_HEX_RE.search(text), f"Banned hex in {name}")
-            self.assertIsNone(stale_navy_re.search(text), f"Stale navy hex in {name}")
+            scrubbed = aegis_css_block_re.sub("", text)
+            scrubbed = aegis_js_block_re.sub("", scrubbed)
+            self.assertIsNone(stale_navy_re.search(scrubbed), f"Stale navy hex in {name}")
 
         # Bundle size budget (<950 KiB across assets)
         total_bytes = sum(
@@ -369,7 +389,63 @@ global.document = {
   const initMsg = posted.find((m) => m.method === "ui/initialize");
   onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: { hostCapabilities: { message: true, updateModelContext: true } } } });
   await Promise.resolve();
+  await Promise.resolve();
 
+  // 1) Cold-start bootstrapCockpit: app_list_conversations returning [Swarm] + [Root]
+  // MUST auto-load the [Root] conversation with zero manual clicks and render clean display_title!
+  const listMsg = posted.find((m) => m.method === "tools/call" && m.params && m.params.name === "app_list_conversations");
+  if (!listMsg) {
+    throw new Error("Expected app_list_conversations call on ui/initialize");
+  }
+  onMsg({ data: { jsonrpc: "2.0", id: listMsg.id, result: {
+    structuredContent: {
+      conversations: [
+        { id: "swarm-9999aaaa", kind: "swarm", display_title: "[Swarm] Worker Slice", summary: "Worker Slice" },
+        { id: "root-1111bbbb", kind: "root", display_title: "[Root] Main Session", summary: "Main Session" }
+      ]
+    }
+  } } });
+  await Promise.resolve();
+  await Promise.resolve();
+  const autoLoadMsg = posted.find((m) => m.method === "tools/call" && m.params && m.params.name === "app_load_trajectory");
+  if (!autoLoadMsg || autoLoadMsg.params.arguments.cid !== "root-1111bbbb") {
+    throw new Error("Expected auto app_load_trajectory for root-1111bbbb, got " + JSON.stringify(autoLoadMsg));
+  }
+  const optTexts = elements["convo-select"].children.map((o) => o.textContent);
+  if (optTexts[1] !== "[Root] Main Session" || optTexts[1].includes("root-111")) {
+    throw new Error("Expected clean display_title without UUID prefix, got " + JSON.stringify(optTexts));
+  }
+  if (elements["convo-select"].children[1].title !== "root-1111bbbb") {
+    throw new Error("Expected opt.title to hold full conversation ID");
+  }
+
+  // 2) Semantic multi-color step-tone classification across user, planner, tool, system, error
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
+    structuredContent: {
+      prefs: { filter_mode: "all", selected_cid: "root-1111bbbb" },
+      trajectory: {
+        total_steps: 5,
+        total_tokens: 1000,
+        max_context_tokens: 100000,
+        utilization_pct: 1.0,
+        steps: [
+          { step_index: 0, type: "USER_INPUT", text: "hi" },
+          { step_index: 1, type: "PLANNER_RESPONSE", text: "thinking" },
+          { step_index: 2, type: "RUN_COMMAND", text: "ls" },
+          { step_index: 3, type: "SYSTEM_MESSAGE", text: "sys" },
+          { step_index: 4, type: "TOOL", status: "error", text: "boom" }
+        ]
+      }
+    }
+  } } });
+  const cardClasses = elements["timeline-list"].children.map((c) => c.className);
+  for (const expectedTone of ["step-tone-user", "step-tone-planner", "step-tone-tool", "step-tone-system", "step-tone-error"]) {
+    if (!cardClasses.some((cls) => cls.includes(expectedTone))) {
+      throw new Error("Missing semantic step card class " + expectedTone + " in " + JSON.stringify(cardClasses));
+    }
+  }
+
+  // 3) Gauges, quota, parent/subagent pills, and restored prefs (filter_mode='errors')
   onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
     structuredContent: {
       prefs: { filter_mode: "errors", selected_cid: "pref-cid-1" },

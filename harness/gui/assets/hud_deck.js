@@ -19,15 +19,28 @@
     const escapeHtml = (val) => (_u().escapeHtml ? _u().escapeHtml(val) : String(val ?? ""));
     const formatBytes = (bytes) => (_u().formatBytes ? _u().formatBytes(bytes) : "0 B");
 
-    function stepPillClassForType(type) {
-        if (!type) return "agyis-hud-pill-blue";
-        if (type === "PLANNER_RESPONSE" || type === "MODEL_OUTPUT") return "agyis-hud-pill-amber";
-        if (type === "CHECKPOINT") return "agyis-hud-pill-green";
-        if (/COMMAND|TOOL|TASK|SEARCH|PLAN|FOCUS|STEPS|QUESTION|MCP|MARKETPLACE|PLUGIN/.test(type)) return "agyis-hud-pill-teal";
-        if (/FILE|EDIT|READ|WRITE|REPLACE|RESOURCE/.test(type)) return "agyis-hud-pill-green";
-        if (type === "INVOKE_SUBAGENT" || /SWARM|BOARD|WORKFLOW|SUBAGENT/.test(type)) return "agyis-hud-pill-purple";
-        if (type === "SYSTEM") return "agyis-hud-pill-zinc";
-        return "agyis-hud-pill-blue";
+    function stepToneForType(type, status) {
+        const st = String(status || "").trim().toUpperCase();
+        if (st === "ERROR" || st === "FAILED" || st === "CANCELLED" || /ERROR|FAILED|CANCELLED/.test(st)) return "error";
+        const t = String(type || "").toUpperCase();
+        if (/ERROR|FAIL|CANCEL/.test(t)) return "error";
+        if (t === "CHECKPOINT") return "checkpoint";
+        if (t === "USER_INPUT" || t === "USER") return "user";
+        if (t === "PLANNER_RESPONSE" || t === "MODEL_OUTPUT" || t === "ASSISTANT" || t === "MODEL") return "planner";
+        if (/COMMAND|TOOL|TASK|SEARCH|PLAN|FOCUS|STEPS|QUESTION|MCP|MARKETPLACE|PLUGIN|FILE|EDIT|READ|WRITE|REPLACE|RESOURCE|SWARM|BOARD|WORKFLOW|SUBAGENT|CODE_ACTION/.test(t)) return "tool";
+        if (t === "SYSTEM" || t === "SYSTEM_MESSAGE") return "system";
+        return "generic";
+    }
+
+    function stepPillClassForType(type, status) {
+        const tone = stepToneForType(type, status);
+        if (tone === "error") return "agyis-hud-pill-red";
+        if (tone === "checkpoint") return "agyis-hud-pill-green";
+        if (tone === "user") return "agyis-hud-pill-blue";
+        if (tone === "planner") return "agyis-hud-pill-amber";
+        if (tone === "tool") return "agyis-hud-pill-teal";
+        if (tone === "system") return "agyis-hud-pill-purple";
+        return "agyis-hud-pill-zinc";
     }
 
     /**
@@ -51,7 +64,6 @@
         const gridRowsHtml = pagedIndices.map(idx => {
             const s = steps[idx];
             const type = s.type || "STEP";
-            const pillClass = stepPillClassForType(type);
             const rawStatus = s.status || "DONE";
             let status = typeof _u().normalizeStepStatus === "function"
                 ? _u().normalizeStepStatus(rawStatus)
@@ -60,6 +72,8 @@
             else if (status.startsWith("STATUS_")) status = status.slice("STATUS_".length);
             if (status === "COMPLETED") status = "DONE";
             if (!status) status = "DONE";
+            const tone = stepToneForType(type, status);
+            const pillClass = stepPillClassForType(type, status);
             let statusPillClass = "agyis-hud-pill-green";
             if (status === "ERROR" || status === "FAILED" || status === "CANCELLED") statusPillClass = "agyis-hud-pill-red";
             else if (status === "RUNNING" || status === "GENERATING" || status === "IN_PROGRESS") statusPillClass = "agyis-hud-pill-blue";
@@ -76,7 +90,7 @@
             const isHovered = state.hoveredItemKey === `step-${idx}`;
 
             return `
-                <div class="agyis-step-grid-row agyis-step-grid-item ${isSelected ? "selected" : ""} ${isHovered ? "context-cell-hovered" : ""}"
+                <div class="agyis-step-grid-row agyis-step-grid-item step-tone-${tone} ${isSelected ? "selected" : ""} ${isHovered ? "context-cell-hovered" : ""}"
                      data-index="${idx}"
                      data-item-key="step-${idx}">
                     <div class="agyis-col-exec" style="color: #8C707B;">${s.exec_index || 1}</div>
@@ -157,7 +171,7 @@
                     <div class="agyis-inspector-header">
                         <div style="display: flex; align-items: center; gap: 8px;">
                             <span style="font-weight: 700; font-size: 12px;">Step #${currentStep ? (currentStep.step_index ?? state.selectedIndex) : "-"}</span>
-                            ${currentStep ? `<span class="agyis-hud-pill agyis-hud-pill-cobalt">${escapeHtml(currentStep.type || "STEP")}</span>` : ""}
+                            ${currentStep ? `<span class="agyis-hud-pill ${stepPillClassForType(currentStep.type, currentStep.status)}">${escapeHtml(currentStep.type || "STEP")}</span>` : ""}
                         </div>
                         <div style="display: flex; gap: 4px; align-items: center;">
                             <button id="agyis-step-first" class="agyis-hud-btn" ${!canFirst ? 'disabled style="opacity:0.4;"' : ""} title="First step">«</button>

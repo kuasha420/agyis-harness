@@ -398,7 +398,7 @@
         makePill(roleLabel, s.is_subagent ? "" : "pass"),
         parentCell,
         makePill(stLabel, statusTone(stLabel)),
-        s.summary || ""
+        s.display_title || s.summary || ""
       ];
     });
     subCard.appendChild(subRows.length ? makeTable(["CID", "Role", "Parent", "Status", "Summary"], subRows) : makeEl("div", "wt-empty", "No active subagents."));

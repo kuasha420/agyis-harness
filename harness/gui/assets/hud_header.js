@@ -112,9 +112,11 @@
                         ${effectiveConvoList.map(c => {
                             const isSelected = cur && c.id === cur.conversation_id;
                             const pId = c.parentConversationId || c.parent_id;
-                            const subNote = pId ? ` • subagent of "${String(pId).slice(0, 12)}..."` : "";
-                            const titleText = `${c.summary || `Conversation ${c.id.slice(0, 8)}`}${subNote}`;
-                            return `<option value="${escapeHeaderHtml(c.id)}" ${isSelected ? "selected" : ""}>${escapeHeaderHtml(titleText)}</option>`;
+                            const baseTitle = String(c.display_title || c.summary || `Conversation ${c.id.slice(0, 8)}`);
+                            const hasTagPrefix = /^\[(?:Root|Swarm|Subagent)\]/i.test(baseTitle);
+                            const subNote = (pId && !hasTagPrefix) ? ` • subagent of "${String(pId).slice(0, 12)}..."` : "";
+                            const titleText = `${baseTitle}${subNote}`;
+                            return `<option value="${escapeHeaderHtml(c.id)}" title="${escapeHeaderHtml(c.id)}" ${isSelected ? "selected" : ""}>${escapeHeaderHtml(titleText)}</option>`;
                         }).join("")}
                     </select>
                     <button id="agyis-refresh-btn" class="agyis-hud-btn" title="Refresh Trajectory from Server">${svgIcon("refresh")} Refresh</button>

@@ -127,7 +127,7 @@
                     durationMs: streaming,
                     percentage: streamPct,
                     colorClass: "bg-indigo-500",
-                    hexColor: "#FB7185",
+                    hexColor: "#818CF8",
                     startMs: e ?? c,
                     endMs: g,
                 });
@@ -159,7 +159,7 @@
                 durationMs: argGen,
                 percentage: totalMs > 0 ? (argGen / totalMs) * 100 : 0,
                 colorClass: "bg-blue-500",
-                hexColor: "#DC143C",
+                hexColor: "#60A5FA",
             });
         }
         if (queueWait > 0) {
@@ -170,7 +170,7 @@
                 durationMs: queueWait,
                 percentage: totalMs > 0 ? (queueWait / totalMs) * 100 : 0,
                 colorClass: "bg-purple-500",
-                hexColor: "#FDA4AF",
+                hexColor: "#A78BFA",
             });
         }
         if (execDuration > 0 || phases.length === 0) {
@@ -181,7 +181,7 @@
                 durationMs: execDuration,
                 percentage: totalMs > 0 ? (execDuration / totalMs) * 100 : 100,
                 colorClass: "bg-teal-500",
-                hexColor: "#D4AF37",
+                hexColor: "#2DD4BF",
             });
         }
 
@@ -419,6 +419,15 @@
                 const x0 = Math.max(0, scale.toPx(s.effectiveStartMs));
                 const x1 = Math.max(x0 + 2, scale.toPx(s.effectiveEndMs));
                 const barWidth = Math.max(2, x1 - x0);
+                const tUpper = String(s.type || "").toUpperCase();
+                let stepTone = "generic";
+                let toneColor = "#94A3B8";
+                if (/ERROR|FAIL|CANCEL/.test(tUpper)) { stepTone = "error"; toneColor = "#FF6B6B"; }
+                else if (tUpper === "CHECKPOINT") { stepTone = "checkpoint"; toneColor = "#2AD089"; }
+                else if (tUpper === "USER_INPUT" || tUpper === "USER") { stepTone = "user"; toneColor = "#60A5FA"; }
+                else if (tUpper === "PLANNER_RESPONSE" || tUpper === "MODEL_OUTPUT") { stepTone = "planner"; toneColor = "#F5B74F"; }
+                else if (/COMMAND|TOOL|FILE|EDIT|READ|WRITE|REPLACE|RESOURCE|SWARM|BOARD|WORKFLOW|SUBAGENT|SEARCH|MCP|TASK|PLAN|FOCUS|STEPS|QUESTION|MARKETPLACE|PLUGIN/.test(tUpper)) { stepTone = "tool"; toneColor = "#2DD4BF"; }
+                else if (tUpper === "SYSTEM" || tUpper === "SYSTEM_MESSAGE") { stepTone = "system"; toneColor = "#A78BFA"; }
 
                 const phasesHtml = s.timing.phases.map(p => `
                     <div style="width: ${p.percentage}%; height: 100%; background: ${p.hexColor};" title="${escapeHtml(p.label)}: ${formatDuration(p.durationMs)}"></div>
@@ -428,13 +437,13 @@
                 const showInside = barWidth > 60;
 
                 return `
-                    <div class="agyis-timeline-step-row ${isSelected ? "selected" : ""} ${isHovered ? "context-cell-hovered" : ""}"
+                    <div class="agyis-timeline-step-row step-tone-${stepTone} ${isSelected ? "selected" : ""} ${isHovered ? "context-cell-hovered" : ""}"
                          data-step-index="${s.arrayIndex}"
                          data-item-key="step-${s.arrayIndex}"
                          style="display: flex; align-items: center; height: 24px; border-bottom: 1px solid #21131A; cursor: pointer;">
                         <div class="agyis-timeline-step-label" style="width: 220px; flex-shrink: 0; font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #B59AA4; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                            <span style="font-weight: 700; color: #FB7185;">#${s.stepIndex}</span>
-                            <span style="color: #F6EEF0; margin-left: 4px;">${escapeHtml(s.type)}</span>
+                            <span style="font-weight: 700; color: ${toneColor};">#${s.stepIndex}</span>
+                            <span style="color: ${toneColor}; margin-left: 4px;">${escapeHtml(s.type)}</span>
                             <span style="color: #8C707B; margin-left: 4px; font-size: 10px;">(${s.tokens.toLocaleString()}t)</span>
                         </div>
                         <div style="flex: 1; height: 16px; position: relative; background: #0B0709;">
@@ -461,7 +470,7 @@
                 {
                     id: "terminal",
                     label: "Terminal Execution",
-                    color: "#D4AF37",
+                    color: "#2DD4BF",
                     predicate: s => s.type.includes("COMMAND") || s.type.includes("BASH") || (!isModelOrUser(s) && s.summary && (s.summary.startsWith("run_command") || s.summary.startsWith("bash"))),
                 },
                 {
@@ -473,13 +482,13 @@
                 {
                     id: "subagents",
                     label: "Search & Subagents",
-                    color: "#FB7185",
+                    color: "#60A5FA",
                     predicate: s => /SUBAGENT|SWARM|BOARD|MESSAGE|WORKFLOW|TASK|SEARCH|FIND|PLAN|FOCUS|STEPS|QUESTION|MCP|MARKETPLACE|PLUGIN/.test(s.type) || (!isModelOrUser(s) && s.summary && /^(grep_search|search_web|find_by_name|invoke_subagent|define_subagent|swarm|post_message|read_board|run_workflow|manage_task|send_message|update_focus|update_steps|enter_plan_mode|exit_plan_mode|ask_question|search_marketplace|list_plugin_accounts|call_mcp_tool)/.test(s.summary)),
                 },
                 {
                     id: "checkpoints",
                     label: "Compaction & System",
-                    color: "#FDA4AF",
+                    color: "#A78BFA",
                     predicate: s => s.type === "CHECKPOINT" || s.type === "SYSTEM",
                 },
             ];

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-agyis-palette="crimson">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -15,13 +15,56 @@
     --color-ring-primary: #dc143c;
     --accent-rose: #fb7185;
     --accent-quartz: #fda4af;
+    --re-accent: #dc143c;
+    --re-accent-soft: #fb7185;
     --accent-green: #2ad089;
     --accent-amber: #f5b74f;
     --accent-danger: #ff6b6b;
+    --step-user: #60a5fa;
+    --step-planner: #f5b74f;
+    --step-tool: #2dd4bf;
+    --step-checkpoint: #2ad089;
+    --step-system: #a78bfa;
+    --step-thinking: #818cf8;
+    --step-error: #ff6b6b;
+    --step-generic: #94a3b8;
     --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     color-scheme: dark;
     accent-color: #dc143c;
+  }
+
+  [data-agyis-palette="aegis"] {
+    --color-background-primary: #070c17;
+    --color-background-secondary: #0f172a;
+    --color-background-tertiary: #162238;
+    --color-text-primary: #eef4ff;
+    --color-text-secondary: #9bb0cc;
+    --color-border-primary: #223452;
+    --color-ring-primary: #2557ff;
+    --accent-rose: #6390ff;
+    --accent-quartz: #93b4ff;
+    accent-color: #2557ff;
+  }
+
+  .re-accent-scope,
+  #panel-re,
+  #panel-obligations,
+  #panel-mcp {
+    --re-accent: #dc143c;
+    --re-accent-soft: #fb7185;
+  }
+
+  .re-accent-scope .obs-card h3,
+  #panel-re .obs-card h3,
+  #panel-obligations .obs-card h3,
+  #panel-mcp .obs-card h3 {
+    color: var(--re-accent-soft);
+  }
+
+  .re-accent-scope .bar-fill,
+  #panel-mcp .bar-fill {
+    background: linear-gradient(90deg, var(--re-accent), var(--re-accent-soft));
   }
 
   * {
@@ -201,7 +244,26 @@
     transition: width 0.2s ease, background-color 0.2s ease;
   }
   .gauge-fill.rose { background: var(--accent-rose); }
+  .gauge-fill.teal { background: var(--step-tool); }
+  .gauge-fill.violet { background: var(--step-system); }
   .gauge-fill.amber { background: var(--accent-amber); }
+  .step-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    font-size: 9.5px;
+    color: var(--color-text-secondary);
+    font-family: var(--font-mono);
+  }
+  .step-legend-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-right: 3px;
+    vertical-align: middle;
+  }
 
   .hud-pills {
     display: flex;
@@ -273,6 +335,7 @@
     width: 100%;
     background: var(--color-background-secondary);
     border: 1px solid var(--color-border-primary);
+    border-left: 3px solid var(--step-generic);
     border-radius: 6px;
     padding: 6px 8px;
     color: var(--color-text-primary);
@@ -284,7 +347,21 @@
     border-color: var(--color-ring-primary);
     background: var(--color-background-tertiary);
   }
-  .step-card.has-error { border-left: 3px solid var(--accent-danger); }
+  .step-card.step-tone-user { border-left: 3px solid var(--step-user); }
+  .step-card.step-tone-planner { border-left: 3px solid var(--step-planner); }
+  .step-card.step-tone-tool { border-left: 3px solid var(--step-tool); }
+  .step-card.step-tone-checkpoint { border-left: 3px solid var(--step-checkpoint); }
+  .step-card.step-tone-system { border-left: 3px solid var(--step-system); }
+  .step-card.step-tone-error,
+  .step-card.has-error { border-left: 3px solid var(--step-error); }
+  .step-card.step-tone-generic { border-left: 3px solid var(--step-generic); }
+  .step-card.step-tone-user.selected { background: rgba(96, 165, 250, 0.16); border-color: var(--step-user); }
+  .step-card.step-tone-planner.selected { background: rgba(245, 183, 79, 0.16); border-color: var(--step-planner); }
+  .step-card.step-tone-tool.selected { background: rgba(45, 212, 191, 0.16); border-color: var(--step-tool); }
+  .step-card.step-tone-checkpoint.selected { background: rgba(42, 208, 137, 0.16); border-color: var(--step-checkpoint); }
+  .step-card.step-tone-system.selected { background: rgba(167, 139, 250, 0.16); border-color: var(--step-system); }
+  .step-card.step-tone-error.selected { background: rgba(255, 107, 107, 0.16); border-color: var(--step-error); }
+  .step-card.step-tone-generic.selected { background: rgba(148, 163, 184, 0.14); border-color: var(--step-generic); }
   .step-head {
     display: flex;
     justify-content: space-between;
@@ -294,6 +371,22 @@
     color: var(--color-text-secondary);
     margin-bottom: 2px;
   }
+  .step-type-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 10px;
+    border: 1px solid transparent;
+  }
+  .step-type-badge.step-tone-user { background: rgba(96, 165, 250, 0.16); color: var(--step-user); border-color: rgba(96, 165, 250, 0.35); }
+  .step-type-badge.step-tone-planner { background: rgba(245, 183, 79, 0.16); color: var(--step-planner); border-color: rgba(245, 183, 79, 0.35); }
+  .step-type-badge.step-tone-tool { background: rgba(45, 212, 191, 0.16); color: var(--step-tool); border-color: rgba(45, 212, 191, 0.35); }
+  .step-type-badge.step-tone-checkpoint { background: rgba(42, 208, 137, 0.16); color: var(--step-checkpoint); border-color: rgba(42, 208, 137, 0.35); }
+  .step-type-badge.step-tone-system { background: rgba(167, 139, 250, 0.16); color: var(--step-system); border-color: rgba(167, 139, 250, 0.35); }
+  .step-type-badge.step-tone-error { background: rgba(255, 107, 107, 0.16); color: var(--step-error); border-color: rgba(255, 107, 107, 0.35); }
+  .step-type-badge.step-tone-generic { background: rgba(148, 163, 184, 0.14); color: var(--step-generic); border-color: rgba(148, 163, 184, 0.32); }
   .step-type { color: var(--accent-quartz); font-weight: 700; }
   .step-preview {
     font-size: 11.5px;
@@ -446,9 +539,9 @@
         <div class="metric-label">Context Utilization (3-Row)</div>
         <div id="metric-util" class="metric-value">0.0%</div>
         <div class="gauge-rows">
-          <div class="gauge-track"><div id="gauge-fill" class="gauge-fill"></div></div>
-          <div class="gauge-track"><div id="gauge-fill-tools" class="gauge-fill rose"></div></div>
-          <div class="gauge-track"><div id="gauge-fill-cache" class="gauge-fill amber"></div></div>
+          <div class="gauge-track" title="Context utilization"><div id="gauge-fill" class="gauge-fill"></div></div>
+          <div class="gauge-track" title="Tool &amp; schema tokens"><div id="gauge-fill-tools" class="gauge-fill teal"></div></div>
+          <div class="gauge-track" title="Cached tokens"><div id="gauge-fill-cache" class="gauge-fill violet"></div></div>
         </div>
       </div>
       <div class="metric-card">
@@ -480,6 +573,14 @@
         <button class="hud-btn" data-filter="tools" type="button">Tools</button>
         <button class="hud-btn" data-filter="errors" type="button">Errors</button>
       </div>
+      <div class="step-legend" aria-label="Step color legend">
+        <span><span class="step-legend-dot" style="background: var(--step-user);"></span>User</span>
+        <span><span class="step-legend-dot" style="background: var(--step-planner);"></span>Model</span>
+        <span><span class="step-legend-dot" style="background: var(--step-tool);"></span>Tool</span>
+        <span><span class="step-legend-dot" style="background: var(--step-checkpoint);"></span>CP</span>
+        <span><span class="step-legend-dot" style="background: var(--step-system);"></span>Sys</span>
+        <span><span class="step-legend-dot" style="background: var(--step-error);"></span>Err</span>
+      </div>
       <div id="step-summary" class="metric-label">0 steps</div>
     </div>
 
@@ -498,11 +599,11 @@
     </main>
   </section>
 
-  <section id="panel-re" class="tab-panel hidden" role="tabpanel">
+  <section id="panel-re" class="tab-panel re-accent-scope hidden" role="tabpanel">
     <div class="tab-scroll" id="re-content"></div>
   </section>
 
-  <section id="panel-mcp" class="tab-panel hidden" role="tabpanel">
+  <section id="panel-mcp" class="tab-panel re-accent-scope hidden" role="tabpanel">
     <div class="tab-scroll" id="mcp-content"></div>
   </section>
 
@@ -510,7 +611,7 @@
     <div class="tab-scroll" id="fleet-content"></div>
   </section>
 
-  <section id="panel-obligations" class="tab-panel hidden" role="tabpanel">
+  <section id="panel-obligations" class="tab-panel re-accent-scope hidden" role="tabpanel">
     <div class="tab-scroll" id="obligations-content"></div>
   </section>
 
@@ -766,18 +867,63 @@
       .catch(function (err) { setStatus("Spawn failed: " + (err ? err.message : "unavailable")); });
   }
 
+  function formatConvoLabel(c) {
+    var id = String((c && c.id) || "");
+    var raw = String((c && (c.display_title || c.summary)) || "").trim();
+    if (raw) {
+      if (/^\[(?:Root|Swarm|Subagent)\]/i.test(raw)) return raw;
+      return raw.slice(0, 64);
+    }
+    return id ? id.slice(0, 8) : "Conversation";
+  }
+
+  function hasConvoId(conversations, cid) {
+    if (!cid || !Array.isArray(conversations)) return false;
+    return conversations.some(function (c) { return c && c.id === cid; });
+  }
+
+  function pickBestConversation(conversations, sc) {
+    if (!Array.isArray(conversations) || conversations.length === 0) return null;
+    if (hasConvoId(conversations, state.activeCid)) return state.activeCid;
+    var prefCid = sc && sc.prefs && sc.prefs.selected_cid ? String(sc.prefs.selected_cid) : "";
+    if (hasConvoId(conversations, prefCid)) return prefCid;
+    var defCid = sc && sc.default_cid ? String(sc.default_cid) : "";
+    if (hasConvoId(conversations, defCid)) return defCid;
+    var rootConvo = conversations.find(function (c) { return c && c.kind === "root" && c.id; });
+    if (rootConvo) return rootConvo.id;
+    return (conversations[0] && conversations[0].id) || null;
+  }
+
+  function applyPrefs(sc) {
+    if (!sc || !sc.prefs || typeof sc.prefs !== "object") return;
+    var fm = String(sc.prefs.filter_mode || "");
+    if (fm === "all" || fm === "tools" || fm === "errors") {
+      state.filterMode = fm;
+      document.querySelectorAll("[data-filter]").forEach(function (b) {
+        b.classList.toggle("active", b.getAttribute("data-filter") === fm);
+      });
+    }
+    if (!sc.active_cid && sc.prefs.selected_cid) {
+      state.activeCid = String(sc.prefs.selected_cid);
+    }
+    if (sc.prefs.active_tab && TAB_PANELS[sc.prefs.active_tab]) {
+      state.activeTab = String(sc.prefs.active_tab);
+    }
+  }
+
   function renderConversations() {
     var q = state.convoFilter.trim().toLowerCase();
     var filtered = state.conversations.filter(function (c) {
       if (!q) return true;
-      var hay = ((c.id || "") + " " + (c.summary || "")).toLowerCase();
+      var hay = ((c.id || "") + " " + (c.display_title || "") + " " + (c.summary || "")).toLowerCase();
       return hay.indexOf(q) !== -1;
     });
     clearNode(el.convoSelect);
     filtered.forEach(function (c) {
       var opt = document.createElement("option");
       opt.value = c.id || "";
-      opt.textContent = (c.id || "").slice(0, 8) + (c.summary ? " — " + String(c.summary).slice(0, 48) : "");
+      opt.title = c.id || "";
+      opt.textContent = formatConvoLabel(c);
       if (state.activeCid && c.id === state.activeCid) opt.selected = true;
       el.convoSelect.appendChild(opt);
     });
@@ -872,6 +1018,19 @@
     return Boolean(step && Array.isArray(step.tool_calls) && step.tool_calls.length > 0);
   }
 
+  function classifyStepTone(step) {
+    if (!step) return "generic";
+    var stUpper = String(step.status || "").toUpperCase();
+    var tUpper = String(step.type || "").toUpperCase();
+    if (stepHasError(step) || /ERROR|FAILED|CANCELLED/.test(stUpper) || /ERROR|FAILED|CANCELLED/.test(tUpper)) return "error";
+    if (tUpper === "CHECKPOINT" || tUpper === "DONE") return "checkpoint";
+    if (tUpper === "USER_INPUT" || tUpper === "USER") return "user";
+    if (tUpper === "PLANNER_RESPONSE" || tUpper === "MODEL_OUTPUT" || tUpper === "ASSISTANT" || tUpper === "MODEL") return "planner";
+    if (/TOOL|COMMAND|MCP|FILE|EDIT|WRITE|READ|REPLACE|SEARCH|SWARM|SUBAGENT|BOARD|WORKFLOW|CODE_ACTION/.test(tUpper) || stepHasTools(step)) return "tool";
+    if (tUpper === "SYSTEM" || tUpper === "SYSTEM_MESSAGE") return "system";
+    return "generic";
+  }
+
   function renderTimeline() {
     var visible = [];
     state.steps.forEach(function (s, idx) {
@@ -885,10 +1044,11 @@
 
     visible.forEach(function (entry) {
       var s = entry.step;
-      var btn = makeEl("button", "step-card" + (entry.idx === state.selectedIndex ? " selected" : "") + (stepHasError(s) ? " has-error" : ""));
+      var tone = classifyStepTone(s);
+      var btn = makeEl("button", "step-card step-tone-" + tone + (entry.idx === state.selectedIndex ? " selected" : "") + (stepHasError(s) ? " has-error" : ""));
       btn.type = "button";
       var head = makeEl("div", "step-head");
-      head.appendChild(makeEl("span", "step-type", "#" + (s.step_index != null ? s.step_index : entry.idx) + " " + (s.type || "STEP")));
+      head.appendChild(makeEl("span", "step-type-badge step-tone-" + tone, "#" + (s.step_index != null ? s.step_index : entry.idx) + " " + (s.type || "STEP")));
       head.appendChild(makeEl("span", "", (s.cumulative_tokens || s.input_tokens || 0) + " tok"));
       var tcs = Array.isArray(s.tool_calls) ? s.tool_calls.map(function (tc) { return tc.name; }).join(", ") : "";
       var prev = makeEl("div", "step-preview", tcs || s.summary || s.text || s.content || "-");
@@ -1400,12 +1560,53 @@
       .catch(function (err) { setStatus("Error: " + err.message); });
   }
 
+  var BOOTSTRAP_RETRY_DELAYS_MS = [450, 1200];
+
+  function bootstrapCockpit(attempt) {
+    var tryNum = typeof attempt === "number" ? attempt : 0;
+    callTool("app_list_conversations", { limit: 50 })
+      .then(function (res) {
+        var sc = (res && res.structuredContent) || {};
+        var convos = Array.isArray(sc.conversations) ? sc.conversations : [];
+        if (convos.length === 0 && tryNum < BOOTSTRAP_RETRY_DELAYS_MS.length) {
+          setStatus("Waiting for conversations (" + (tryNum + 1) + "/2)...");
+          setTimeout(function () { bootstrapCockpit(tryNum + 1); }, BOOTSTRAP_RETRY_DELAYS_MS[tryNum]);
+          return;
+        }
+        applyPrefs(sc);
+        state.conversations = convos;
+        var targetCid = pickBestConversation(state.conversations, sc);
+        if (targetCid) state.activeCid = targetCid;
+        renderConversations();
+        if (targetCid && state.steps.length === 0) {
+          loadTrajectory(targetCid, null, 0, false);
+        }
+        if (state.activeTab && state.activeTab !== "trajectory" && TAB_PANELS[state.activeTab]) {
+          switchTab(state.activeTab, false);
+        }
+        setStatus("Loaded " + state.conversations.length + " conversations.");
+      })
+      .catch(function (err) {
+        if (tryNum < BOOTSTRAP_RETRY_DELAYS_MS.length) {
+          setStatus("Bridge warming (" + (tryNum + 1) + "/2)...");
+          setTimeout(function () { bootstrapCockpit(tryNum + 1); }, BOOTSTRAP_RETRY_DELAYS_MS[tryNum]);
+          return;
+        }
+        setStatus("Refresh failed: " + err.message);
+      });
+  }
+
   function refreshConversations() {
     callTool("app_list_conversations", { limit: 50 })
       .then(function (res) {
-        if (res && res.structuredContent && Array.isArray(res.structuredContent.conversations)) {
-          state.conversations = res.structuredContent.conversations;
+        var sc = (res && res.structuredContent) || {};
+        if (Array.isArray(sc.conversations)) {
+          state.conversations = sc.conversations;
+          var targetCid = pickBestConversation(state.conversations, sc);
+          var needsLoad = targetCid && (!state.activeCid || !hasConvoId(state.conversations, state.activeCid));
+          if (targetCid && needsLoad) state.activeCid = targetCid;
           renderConversations();
+          if (needsLoad) loadTrajectory(targetCid, null, 0, false);
           setStatus("Refreshed " + state.conversations.length + " conversations.");
         }
       })
@@ -1421,18 +1622,7 @@
       switchTab("re_artifact", false);
       return;
     }
-    if (sc.prefs && typeof sc.prefs === "object") {
-      var fm = String(sc.prefs.filter_mode || "");
-      if (fm === "all" || fm === "tools" || fm === "errors") {
-        state.filterMode = fm;
-        document.querySelectorAll("[data-filter]").forEach(function (b) {
-          b.classList.toggle("active", b.getAttribute("data-filter") === fm);
-        });
-      }
-      if (!sc.active_cid && sc.prefs.selected_cid) {
-        state.activeCid = String(sc.prefs.selected_cid);
-      }
-    }
+    applyPrefs(sc);
     if (Array.isArray(sc.conversations)) state.conversations = sc.conversations;
     if (sc.active_cid) state.activeCid = sc.active_cid;
     renderConversations();
@@ -1548,7 +1738,7 @@
       applyHostContext(res || {});
       sendNotification("ui/notifications/initialized", {});
       setStatus("Connected to Regent Cockpit host.");
-      refreshConversations();
+      bootstrapCockpit(0);
     })
     .catch(function (err) {
       setStatus("Host handshake pending: " + err.message);

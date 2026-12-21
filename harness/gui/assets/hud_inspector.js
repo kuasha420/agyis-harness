@@ -27,9 +27,9 @@
         jsonStr = jsonStr.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
         return jsonStr.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function(match) {
             let clsColor = "#F5B74F";
-            if (/^"/.test(match)) clsColor = /:$/.test(match) ? "#FDA4AF" : "#2AD089";
-            else if (/true|false/.test(match)) clsColor = "#FB7185";
-            else if (/null/.test(match)) clsColor = "#8C707B";
+            if (/^"/.test(match)) clsColor = /:$/.test(match) ? "#60A5FA" : "#2AD089";
+            else if (/true|false/.test(match)) clsColor = "#A78BFA";
+            else if (/null/.test(match)) clsColor = "#94A3B8";
             return `<span style="color: ${clsColor};">${match}</span>`;
         });
     }
@@ -70,11 +70,11 @@
         // Alerts [!NOTE], [!WARNING], [!TIP], etc.
         escaped = escaped.replace(/(?:^|\n)&gt;\s*\[!(NOTE|WARNING|TIP|IMPORTANT|CAUTION)\]([\s\S]*?)(?=(?:\n\n|\n&gt;\s*\[!|$))/gi, (m, alertType, body) => {
             const typeUpper = alertType.toUpperCase();
-            let alertColor = "#FB7185";
+            let alertColor = "#60A5FA";
             let alertIconName = "info";
             if (typeUpper === "WARNING") { alertColor = "#F5B74F"; alertIconName = "warn"; }
             else if (typeUpper === "TIP") { alertColor = "#2AD089"; alertIconName = "tip"; }
-            else if (typeUpper === "IMPORTANT") { alertColor = "#FDA4AF"; alertIconName = "alert"; }
+            else if (typeUpper === "IMPORTANT") { alertColor = "#A78BFA"; alertIconName = "alert"; }
             else if (typeUpper === "CAUTION") { alertColor = "#FF6B6B"; alertIconName = "caution"; }
             const alertContent = body.replace(/^\s*&gt;\s?/gm, "").trim().replace(/\n/g, "<br>");
             return `
@@ -91,9 +91,9 @@
         escaped = escaped.replace(/&lt;([A-Z0-9_\-]+)&gt;([\s\S]*?)&lt;\/\1&gt;/g, (m, tag, body) => {
             let tagColor = "#F5B74F";
             let tagIconName = "pin";
-            if (tag === "USER_REQUEST") { tagColor = "#FB7185"; tagIconName = "user"; }
+            if (tag === "USER_REQUEST") { tagColor = "#60A5FA"; tagIconName = "user"; }
             else if (tag === "CONTEXT_SUMMARY" || tag === "SUMMARY") { tagColor = "#2AD089"; tagIconName = "brain"; }
-            else if (tag === "SYSTEM_MESSAGE") { tagColor = "#FDA4AF"; tagIconName = "settings"; }
+            else if (tag === "SYSTEM_MESSAGE") { tagColor = "#A78BFA"; tagIconName = "settings"; }
             const content = body.trim().replace(/\n/g, "<br>");
             return `
                 <div class="agyis-xml-callout" style="border: 1px solid ${tagColor}; border-left: 4px solid ${tagColor};">
@@ -136,7 +136,7 @@
                 <div class="agyis-terminal-card" style="background: #170E13; border: 1px solid #331B26; border-radius: 6px; overflow: hidden; margin-bottom: 10px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: #21131A; border-bottom: 1px solid #331B26;">
                         <div style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #F6EEF0; display: flex; align-items: center; gap: 6px;">
-                            <span style="color: #FDA4AF;">$</span>
+                            <span style="color: #2DD4BF;">$</span>
                             <span>${escapeHtml(cmd)}</span>
                         </div>
                         <span class="agyis-hud-pill ${exitBadgeClass}">exit ${escapeHtml(exitCode)}</span>
@@ -159,7 +159,7 @@
             return `
                 <div class="agyis-file-card" style="background: #170E13; border: 1px solid #331B26; border-radius: 6px; overflow: hidden; margin-bottom: 10px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: #21131A; border-bottom: 1px solid #331B26;">
-                        <span style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #FDA4AF; display: inline-flex; align-items: center; gap: 6px;">${svgIcon("file", 13)} ${escapeHtml(fPath)}</span>
+                        <span style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #2DD4BF; display: inline-flex; align-items: center; gap: 6px;">${svgIcon("file", 13)} ${escapeHtml(fPath)}</span>
                         <span style="font-size: 10px; color: #B59AA4;">${lineCount} lines</span>
                     </div>
                     <pre class="agyis-codeblock" style="border: none; margin: 0; padding: 10px; max-height: 400px; overflow-y: auto;"><code>${escapeHtml(fContent)}</code></pre>
@@ -190,7 +190,7 @@
             return `
                 <div class="agyis-diff-card" style="background: #170E13; border: 1px solid #331B26; border-radius: 6px; overflow: hidden; margin-bottom: 10px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: #21131A; border-bottom: 1px solid #331B26;">
-                        <span style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #FDA4AF; display: inline-flex; align-items: center; gap: 6px;">${svgIcon("diff", 13)} ${escapeHtml(fPath)}</span>
+                        <span style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #2AD089; display: inline-flex; align-items: center; gap: 6px;">${svgIcon("diff", 13)} ${escapeHtml(fPath)}</span>
                         <span class="agyis-hud-pill agyis-hud-pill-green">Unified Diff</span>
                     </div>
                     <div style="max-height: 400px; overflow-y: auto; background: #0B0709;">${diffHtml}</div>
@@ -205,12 +205,12 @@
             const role = sub.role || sub.Role || sub.agent_role || sub.action || "Subagent Worker";
             const prompt = sub.initialPrompt || sub.Prompt || sub.prompt || sub.brief || sub.objective || sub.Description || "";
             return `
-                <div class="agyis-subagent-card" style="background: #170E13; border: 1px solid #FB7185; border-radius: 6px; padding: 12px; margin-bottom: 10px;">
+                <div class="agyis-subagent-card" style="background: #170E13; border: 1px solid #2DD4BF; border-radius: 6px; padding: 12px; margin-bottom: 10px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                         <div style="display: flex; align-items: center; gap: 8px;">
-                            <span style="color: #FB7185; display: inline-flex;">${svgIcon("bot", 15)}</span>
-                            <span style="font-weight: 700; color: #FB7185; font-size: 12px;">${escapeHtml(typeName)}</span>
-                            <span class="agyis-hud-pill agyis-hud-pill-purple">${escapeHtml(role)}</span>
+                            <span style="color: #2DD4BF; display: inline-flex;">${svgIcon("bot", 15)}</span>
+                            <span style="font-weight: 700; color: #2DD4BF; font-size: 12px;">${escapeHtml(typeName)}</span>
+                            <span class="agyis-hud-pill agyis-hud-pill-teal">${escapeHtml(role)}</span>
                         </div>
                         <span class="agyis-hud-pill agyis-hud-pill-green">Delegate Invoked</span>
                     </div>
@@ -262,8 +262,8 @@
         // User input step
         if (cType === "USER_INPUT") {
             return `
-                <div class="agyis-user-request-card" style="background: #170E13; border: 1px solid #DC143C; border-left: 4px solid #FB7185; border-radius: 6px; padding: 12px; margin-bottom: 10px;">
-                    <div style="display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 11px; color: #FB7185; margin-bottom: 6px;">
+                <div class="agyis-user-request-card" style="background: #170E13; border: 1px solid #60A5FA; border-left: 4px solid #60A5FA; border-radius: 6px; padding: 12px; margin-bottom: 10px;">
+                    <div style="display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 11px; color: #60A5FA; margin-bottom: 6px;">
                         ${svgIcon("user", 13)}<span>&lt;USER_REQUEST&gt;</span>
                     </div>
                     <div style="font-size: 12px; color: #F6EEF0; line-height: 1.5; white-space: pre-wrap;">${escapeHtml(currentStep.content || "")}</div>
@@ -492,15 +492,15 @@
             const timingBarHtml = (isModelStep && totalDurationMs > 0) ? `
                 <div class="agyis-timing-bar-wrap">
                     <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                        <span><b style="color: #F5B74F;">TTFT:</b> ${((currentStep.thinking_duration_ms || 0) / 1000).toFixed(2)}s &nbsp;|&nbsp; <b style="color: #FB7185;">STREAMING:</b> ${((currentStep.streaming_duration_ms || 0) / 1000).toFixed(2)}s</span>
+                        <span><b style="color: #F5B74F;">TTFT:</b> ${((currentStep.thinking_duration_ms || 0) / 1000).toFixed(2)}s &nbsp;|&nbsp; <b style="color: #818CF8;">STREAMING:</b> ${((currentStep.streaming_duration_ms || 0) / 1000).toFixed(2)}s</span>
                         <span style="font-weight: 700; color: #F6EEF0;">Total: ${(totalDurationMs / 1000).toFixed(2)}s</span>
                     </div>
                 </div>
             ` : "";
 
             const thinkingBlockHtml = currentStep.thinking ? `
-                <details class="agyis-thinking-block" open>
-                    <summary style="cursor: pointer; font-weight: 600; color: #FB7185; font-size: 11px; user-select: none; display: flex; align-items: center; gap: 6px;">
+                <details class="agyis-thinking-block" open style="background: rgba(129, 140, 248, 0.10); border-color: rgba(129, 140, 248, 0.36);">
+                    <summary style="cursor: pointer; font-weight: 600; color: #818CF8; font-size: 11px; user-select: none; display: flex; align-items: center; gap: 6px;">
                         ${svgIcon("brain", 13)} Thought Process (${currentStep.thinking.length.toLocaleString()} chars &bull; ${currentStep.thinking_duration_ms || 0}ms)
                     </summary>
                     <div style="margin-top: 8px; font-size: 11px; color: #F6EEF0; line-height: 1.5; font-family: var(--agyis-font-mono, monospace); max-height: 320px; overflow-y: auto;">

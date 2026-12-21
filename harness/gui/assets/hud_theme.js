@@ -11,42 +11,85 @@
 (function(global) {
     "use strict";
 
-    const TOKENS = {
-        bg: "#0B0709",
-        surface: "#170E13",
-        inset: "#120A0E",
-        elevated: "#21131A",
-        border: "#331B26",
-        borderStrong: "#4A2334",
-        ink: "#F6EEF0",
-        muted: "#B59AA4",
-        subtle: "#8C707B",
-        cobalt: "#DC143C",
-        optical: "#FB7185",
-        cyan: "#FDA4AF",
-        pass: "#2AD089",
-        warn: "#F5B74F",
-        fail: "#FF6B6B",
-        fontSans: '"Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-        fontMono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    const PALETTES = {
+        crimson: {
+            bg: "#0B0709",
+            surface: "#170E13",
+            inset: "#120A0E",
+            elevated: "#21131A",
+            border: "#331B26",
+            borderStrong: "#4A2334",
+            ink: "#F6EEF0",
+            muted: "#B59AA4",
+            subtle: "#8C707B",
+            cobalt: "#DC143C",
+            optical: "#FB7185",
+            cyan: "#FDA4AF",
+            accentSoft: "#FB7185",
+            pass: "#2AD089",
+            warn: "#F5B74F",
+            fail: "#FF6B6B",
+            fontSans: '"Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+            fontMono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+        },
+        aegis: {
+            bg: "#070c17",
+            surface: "#0f172a",
+            inset: "#0b1120",
+            elevated: "#162238",
+            border: "#223452",
+            borderStrong: "#314970",
+            ink: "#eef4ff",
+            muted: "#9bb0cc",
+            subtle: "#6e84a3",
+            cobalt: "#2557ff",
+            optical: "#6390ff",
+            cyan: "#93b4ff",
+            accentSoft: "#6390ff",
+            pass: "#2AD089",
+            warn: "#F5B74F",
+            fail: "#FF6B6B",
+            fontSans: '"Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+            fontMono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+        },
     };
 
+    const ACTIVE_PALETTE = "crimson";
+    const TOKENS = Object.assign({}, PALETTES[ACTIVE_PALETTE]);
+
+    const RE_ACCENT = Object.freeze({
+        primary: "#DC143C",
+        soft: "#FB7185",
+        highlight: "#FDA4AF",
+    });
+
+    const STEP_TYPE_PALETTE = Object.freeze({
+        user: { color: "#60A5FA", bg: "rgba(96, 165, 250, 0.16)", label: "User" },
+        planner: { color: "#F5B74F", bg: "rgba(245, 183, 79, 0.16)", label: "Model" },
+        tool: { color: "#2DD4BF", bg: "rgba(45, 212, 191, 0.16)", label: "Tool" },
+        checkpoint: { color: "#2AD089", bg: "rgba(42, 208, 137, 0.16)", label: "Checkpoint" },
+        system: { color: "#A78BFA", bg: "rgba(167, 139, 250, 0.16)", label: "System" },
+        thinking: { color: "#818CF8", bg: "rgba(129, 140, 248, 0.16)", label: "Thinking" },
+        error: { color: "#FF6B6B", bg: "rgba(255, 107, 107, 0.16)", label: "Error" },
+        generic: { color: "#94A3B8", bg: "rgba(148, 163, 184, 0.14)", label: "Step" },
+    });
+
     const PROMPT_PALETTE = {
-        identity: "#FB7185",
-        sandbox: "#DC143C",
-        artifacts: "#FDA4AF",
+        identity: "#60A5FA",
+        sandbox: "#2DD4BF",
+        artifacts: "#A78BFA",
         conversation_transcript: "#2AD089",
         guidelines: "#34D399",
-        communication_style: "#E11D48",
+        communication_style: "#FB7185",
         slash_commands: "#F5B74F",
-        messaging: "#D97706",
-        mcp_servers: "#D4AF37",
-        subagents: "#FB7185",
+        messaging: "#F59A42",
+        mcp_servers: "#14B8A6",
+        subagents: "#818CF8",
         user_rules: "#F43F5E",
         skills: "#10B981",
-        featured_plugins: "#F5B74F",
-        user_information: "#FECDD3",
-        subagent_reminder: "#D4AF37",
+        featured_plugins: "#C084FC",
+        user_information: "#93C5FD",
+        subagent_reminder: "#2DD4BF",
     };
 
     function renderShieldMarkSvg(size = 16, idPrefix = "agyis-hud") {
@@ -100,7 +143,11 @@
     }
 
     global.__agyis_theme = {
+        ACTIVE_PALETTE,
+        PALETTES,
         TOKENS,
+        RE_ACCENT,
+        STEP_TYPE_PALETTE,
         PROMPT_PALETTE,
         SHIELD_MARK_SVG,
         renderShieldMarkSvg,

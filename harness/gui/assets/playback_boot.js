@@ -237,7 +237,11 @@
             });
         }
         const params = new URLSearchParams(global.location ? global.location.search : "");
-        const initialId = params.get("id") || params.get("conversation_id") || (conversationList[0] && conversationList[0].id);
+        const rootConvo = conversationList.find((c) => c && c.kind === "root");
+        const initialId = params.get("id")
+            || params.get("conversation_id")
+            || (rootConvo && rootConvo.id)
+            || (conversationList[0] && conversationList[0].id);
         if (initialId) await loadPlaybackConversation(initialId);
         else { setPlaybackStatus("No conversations found"); renderPlaybackHud(); }
     }

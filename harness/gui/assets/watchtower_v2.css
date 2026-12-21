@@ -15,6 +15,8 @@
   --wt-crimson: #dc143c;
   --wt-rose: #fb7185;
   --wt-quartz: #fda4af;
+  --re-accent: #dc143c;
+  --re-accent-soft: #fb7185;
   --wt-pass: #2ad089;
   --wt-warn: #f5b74f;
   --wt-fail: #ff6b6b;
@@ -22,6 +24,41 @@
   --wt-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   color-scheme: dark;
   accent-color: #dc143c;
+}
+
+[data-agyis-palette="aegis"] {
+  --wt-bg: #070c17;
+  --wt-surface: #0f172a;
+  --wt-elevated: #162238;
+  --wt-hover: #1e2d48;
+  --wt-border: #223452;
+  --wt-border-strong: #314970;
+  --wt-ink: #eef4ff;
+  --wt-muted: #9bb0cc;
+  --wt-crimson: #2557ff;
+  --wt-rose: #6390ff;
+  --wt-quartz: #93b4ff;
+  accent-color: #2557ff;
+}
+
+.re-accent-scope,
+#panel-re,
+#panel-obligations,
+#panel-mcp {
+  --re-accent: #dc143c;
+  --re-accent-soft: #fb7185;
+}
+
+.re-accent-scope .wt-card h2,
+#panel-re .wt-card h2,
+#panel-obligations .wt-card h2,
+#panel-mcp .wt-card h2 {
+  color: var(--re-accent-soft);
+}
+
+.re-accent-scope .wt-bar-fill,
+#panel-mcp .wt-bar-fill {
+  background: linear-gradient(90deg, var(--re-accent), var(--re-accent-soft));
 }
 
 * {

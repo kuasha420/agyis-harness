@@ -158,7 +158,7 @@
                 const tok = sl.tokens || 0;
                 if (tok > 0) {
                     const tagKey = (sl.tag || sl.name || "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
-                    const color = sl.color || promptPalette[tagKey] || "#FB7185";
+                    const color = sl.color || promptPalette[tagKey] || "#A78BFA";
                     segments.push({
                         id: `prompt-section-${sidx}`,
                         itemKey: `prompt-section-${sidx}`,
@@ -179,7 +179,7 @@
                 type: "system_prompt",
                 label: "System Prompt",
                 tokens: breakdown.system_prompt,
-                color: "#FB7185",
+                color: "#A78BFA",
                 colorKey: "bg-indigo-500",
                 tooltipContent: `Base System Instructions: ${breakdown.system_prompt.toLocaleString()} tokens`,
             });
@@ -192,7 +192,7 @@
                 const tok = tl.tokens || 0;
                 if (tok > 0) {
                     const isMcp = Boolean(tl.server_name || tl.is_mcp);
-                    const color = tl.color || (isMcp ? "#D4AF37" : "#F5B74F");
+                    const color = tl.color || (isMcp ? "#14B8A6" : "#2DD4BF");
                     const itemKey = `tool-def-${tl.name}`;
                     segments.push({
                         id: `tool-def-${tidx}`,
@@ -217,7 +217,7 @@
                 type: "tool_definition",
                 label: "Tool Definitions",
                 tokens: breakdown.tool_defs,
-                color: "#D4AF37",
+                color: "#2DD4BF",
                 colorKey: "bg-cyan-500",
                 tooltipContent: `Tool Schemas: ${breakdown.tool_defs.toLocaleString()} tokens`,
             });
@@ -244,7 +244,7 @@
             const arrIdx = activeCheckpoint ? (activeCheckpoint.start_index + offset) : offset;
             const displayIdx = s.step_index !== undefined ? s.step_index : arrIdx;
             const sTok = s.tokens || Math.round((s.size_bytes || 100) / 3.5);
-            let segColor = "#DC143C";
+            let segColor = "#60A5FA";
             let segColorKey = "bg-blue-600";
             let segLabel = `Step #${displayIdx}: ${s.type || "STEP"}`;
 
@@ -256,12 +256,18 @@
                 segColor = "#2AD089";
                 segColorKey = "bg-green-600";
                 segLabel = `Step #${displayIdx}: Checkpoint`;
+            } else if (/ERROR|FAIL|CANCEL/.test(stUpper) || s.status === "ERROR" || s.status === "FAILED") {
+                segColor = "#FF6B6B";
+                segColorKey = "bg-red-600";
             } else if (/COMMAND|TOOL|FILE|EDIT|WRITE|REPLACE|SEARCH|SWARM|BOARD|WORKFLOW|TASK|PLAN|FOCUS|STEPS|QUESTION|MCP|RESOURCE|MARKETPLACE|PLUGIN/.test(stUpper)) {
-                segColor = "#D4AF37";
+                segColor = "#2DD4BF";
                 segColorKey = "bg-teal-600";
-            } else if (stUpper === "SYSTEM") {
-                segColor = "#FDA4AF";
+            } else if (stUpper === "SYSTEM" || stUpper === "SYSTEM_MESSAGE") {
+                segColor = "#C084FC";
                 segColorKey = "bg-purple-600";
+            } else if (stUpper !== "USER_INPUT" && stUpper !== "USER") {
+                segColor = "#94A3B8";
+                segColorKey = "bg-slate-500";
             }
 
             let tip = s.thinking || s.content || "";
@@ -455,14 +461,14 @@
                 <div id="agyis-hover-tooltip" class="agyis-context-tooltip" style="display: none;"></div>
                 <div class="agyis-context-legend">
                     <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #FB7185;"></span> System Prompt</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #D4AF37;"></span> Tool Defs</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #A78BFA;"></span> System Prompt</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #2DD4BF;"></span> Tool Defs</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #2AD089;"></span> Checkpoint</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #DC143C;"></span> User</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #60A5FA;"></span> User</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #F5B74F;"></span> Model</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #D4AF37;"></span> Tool</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #FDA4AF;"></span> System</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #331B26;"></span> Unused</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #2DD4BF;"></span> Tool</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #C084FC;"></span> System</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #3A2933;"></span> Unused</span>
                     </div>
                 </div>
             </div>
