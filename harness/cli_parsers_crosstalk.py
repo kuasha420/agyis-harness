@@ -226,5 +226,24 @@ def register_crosstalk_parser(subparsers: argparse._SubParsersAction) -> None:
     p_arch.add_argument("--dry-run", action="store_true", help="Preview UpdateConversation payload without calling RPC")
     p_arch.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Output result in JSON format")
 
+    # autoheal (Watchtower Phase 4 — D6-guarded health/env P0 dispatcher)
+    p_ah = xt_sub.add_parser(
+        "autoheal",
+        help="Run or configure D6-guarded Watchtower auto-heal dispatch for health/env P0s",
+        description="Watchtower v2 D6-guarded /crosstalk auto-heal dispatcher (dry_run by default)",
+    )
+    ah_mode = p_ah.add_mutually_exclusive_group()
+    ah_mode.add_argument("--dry-run", action="store_true", help="Run D6 preflight without live --send (default)")
+    ah_mode.add_argument("--auto", action="store_true", help="Follow dispatch_policy.json (armed vs dry_run vs paused)")
+    ah_mode.add_argument("--send", action="store_true", help="Execute live D6-preflighted handoff for eligible health/env P0s")
+    ah_arm = p_ah.add_mutually_exclusive_group()
+    ah_arm.add_argument("--arm", action="store_true", help="Arm autonomous dispatch in dispatch_policy.json")
+    ah_arm.add_argument("--disarm", action="store_true", help="Disarm autonomous dispatch (return to dry_run)")
+    ah_pause = p_ah.add_mutually_exclusive_group()
+    ah_pause.add_argument("--pause", action="store_true", help="Pause auto-heal circuit breaker")
+    ah_pause.add_argument("--resume", action="store_true", help="Resume auto-heal circuit breaker")
+    p_ah.add_argument("--state-dir", type=Path, default=None, help="Override Watchtower state directory")
+    p_ah.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Output result in JSON format")
+
 
 __all__ = ["register_crosstalk_parser"]

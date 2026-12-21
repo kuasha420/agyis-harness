@@ -149,6 +149,22 @@ class TestNestedNodeSubpkgDiscovery(unittest.TestCase):
             guarded = guard_package_manager_cmd("npm test", cwd=root)
             self.assertEqual(guarded, "npm test -- --run")
 
+            with self.subTest("non_watch_python_wrapper"):
+                for script in (
+                    "python3 -m harness.cli test",
+                    "pytest -q",
+                    "python -m unittest",
+                    "./agyis test",
+                    "cargo test",
+                    "go test ./...",
+                    "make test",
+                ):
+                    (root / "package.json").write_text(
+                        json.dumps({"scripts": {"test": script}}),
+                        encoding="utf-8",
+                    )
+                    self.assertEqual(guard_package_manager_cmd("npm test", cwd=root), "npm test")
+
             bun_cmd = build_js_file_runner_cmd(root, "a.test.ts", {"scripts": {"test": "vitest"}}, pm="bun")
             self.assertEqual(bun_cmd, "bun run test -- a.test.ts")
             bun_native = build_js_file_runner_cmd(root, "a.test.ts", {"scripts": {"test": "bun test"}}, pm="bun")

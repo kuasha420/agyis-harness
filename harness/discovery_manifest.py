@@ -63,6 +63,7 @@ _NON_WATCH_DIRECT_RE = re.compile(
 _NON_WATCH_BODY_RE = re.compile(
     r"(?:&&|;|\|\||\bturbo\b|\bnode\b[^\n]*--test\b|\btsx\b|\bplaywright\b"
     r"|\bmocha\b|\bava\b|\btap\b|\bvitest\s+run\b"
+    r"|\bpython3?\b|\bpytest\b|\bunittest\b|\bagyis\b|\bcargo\b|\bgo\s+test\b|\bmake\b"
     r"|(?:^|\s)(?:--run|--no-watch|--watch=false|--watchAll=false|--watchAll=0)(?:\s|$)"
     r"|\b(?:npm|pnpm|yarn|bun)\s+)"
 )

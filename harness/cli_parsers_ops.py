@@ -43,6 +43,17 @@ def _register_gui_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Run zero-dependency stdio MCP App server for Antigravity 2.40.0+ HUD",
     )
     p_gui.add_argument(
+        "--watchtower",
+        action="store_true",
+        help="Run Watchtower v2 server mode, or emit live watchtower.v2 JSON state with --json",
+    )
+    p_gui.add_argument(
+        "--watchtower-service",
+        choices=["install", "remove", "uninstall", "status", "start", "stop", "restart"],
+        default=None,
+        help="Manage opt-in agyis-watchtower.service user systemd unit",
+    )
+    p_gui.add_argument(
         "--brain-dir",
         type=Path,
         default=None,

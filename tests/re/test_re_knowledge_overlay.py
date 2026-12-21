@@ -20,6 +20,7 @@ from unittest.mock import patch
 
 from harness.commands.re_knowledge import dispatch_knowledge_cmd, register_knowledge_subparsers
 from harness.re.knowledge import (
+    _extract_line_vas,
     add_unknown,
     decorate_text_with_overlay,
     ensure_schema_v2,
@@ -290,6 +291,81 @@ class TestREKnowledgeOverlay(unittest.TestCase):
             self.assertNotIn("0x140099999: mov eax, 1  [regent:", once)
             # Fail-open when dirtyroom path does not exist
             self.assertEqual(decorate_text_with_overlay(sample, dirtyroom_root=self.ws / "missing"), sample)
+        finally:
+            conn.close()
+
+    def test_unprefixed_objdump_va_decoration_and_opcode_immunity(self) -> None:
+        init_dirtyroom_db(self.db_path)
+        conn = sqlite3.connect(self.db_path)
+        try:
+            upsert_annotation(conn, "elf_pie", 0x2040, symbol_name="EntryFn", summary="PIE entrypoint")
+            upsert_annotation(conn, "elf_pie", 0x2180, symbol_name="HelperFn")
+            upsert_annotation(conn, "elf_pie", 0x9F68, symbol_name="g_global_state", summary="singleton ptr")
+            upsert_annotation(conn, "elf_pie", 0x140042A10, symbol_name="NetChannel_ProcessBunch")
+            # Annotate values matching raw opcode bytes/chunks to prove they are NEVER falsely matched
+            for opcode_val in (0xF3, 0x0F, 0x1E, 0xFA, 0x48, 0x8B, 0x05, 0xF30F, 0x1EFA, 0xF30F1EFA, 0x488B05):
+                upsert_annotation(conn, "elf_pie", opcode_val, symbol_name=f"OPCODE_{opcode_val:x}")
+
+            disasm = (
+                "    2040:\tf3 0f 1e fa\tendbr64\n"
+                "    2044:\te8 37 01 00 00\tcall   2180 <helper>\n"
+                "    2049:\t48 8b 05 18 7f 00 00\tmov    rax,QWORD PTR [rip+0x7f18]        # 9f68 <g_state>\n"
+                "    2050:\t94 00 00 10\tbl     2180 <helper>\n"
+                "    2054:\t54 00 00 41\tb.ne   2040 <entry>\n"
+                "    2058:\tf3 0f 1e fa\tendbr64\n"
+                "    205c:\tf30f1efa\tnop\n"
+                "140042a10: ret\n"
+                "short hex refs: 0x2040 and 0X2040\n"
+            )
+            once = decorate_text_with_overlay(disasm, dirtyroom_root=self.dr, binary_name="elf_pie")
+            twice = decorate_text_with_overlay(once, dirtyroom_root=self.dr, binary_name="elf_pie")
+            self.assertEqual(once, twice)
+
+            lines = once.splitlines()
+            # 4-digit unprefixed ELF/PIE VA
+            self.assertIn("2040:\tf3 0f 1e fa\tendbr64  [regent: EntryFn — PIE entrypoint]", lines[0])
+            self.assertNotIn("OPCODE_", lines[0])
+            # Unprefixed x86 call target
+            self.assertIn("call   2180 <helper>  [regent: HelperFn]", lines[1])
+            # RIP-relative trailing objdump comment
+            self.assertIn("# 9f68 <g_state>  [regent: g_global_state — singleton ptr]", lines[2])
+            self.assertNotIn("OPCODE_", lines[2])
+            # ARM64 bl and b.ne targets
+            self.assertIn("bl     2180 <helper>  [regent: HelperFn]", lines[3])
+            self.assertIn("b.ne   2040 <entry>  [regent: EntryFn — PIE entrypoint]", lines[4])
+            # Raw opcode bytes at unannotated VAs must NOT be decorated
+            self.assertEqual(lines[5], "    2058:\tf3 0f 1e fa\tendbr64")
+            self.assertEqual(lines[6], "    205c:\tf30f1efa\tnop")
+            # 64-bit unprefixed VA
+            self.assertEqual(lines[7], "140042a10: ret  [regent: NetChannel_ProcessBunch]")
+            # Short 0x2040 and 0X2040 deduplicated to one tag
+            self.assertEqual(lines[8], "short hex refs: 0x2040 and 0X2040  [regent: EntryFn — PIE entrypoint]")
+            self.assertEqual(lines[8].count("[regent:"), 1)
+
+            # Precision regressions: ARM64 decimal immediate, RIP/RBP displacements, cbz/tbz branches
+            self.assertEqual(_extract_line_vas("    2040:\td11003ff\tsub sp, sp, #1000"), [0x2040])
+            self.assertEqual(
+                _extract_line_vas("    2049:\t48 8b 05 18 7f 00 00\tmov    rax,QWORD PTR [rip+0x7f18]        # 9f68 <g_state>"),
+                [0x2049, 0x9F68],
+            )
+            self.assertEqual(_extract_line_vas("    204a:\tmov rax, [rbp-0x1000]"), [0x204A])
+            self.assertEqual(_extract_line_vas("    204b:\tadd x0, x1, #0x1000"), [0x204B])
+            self.assertEqual(_extract_line_vas("    2048:\tb4 00 01 c0\tcbz x0, 2080 <target>"), [0x2048, 0x2080])
+            self.assertEqual(_extract_line_vas("    204c:\t36 00 01 40\ttbz w0, #0x0, 2074 <target>"), [0x204C, 0x2074])
+
+            upsert_annotation(conn, "elf_pie", 0x1000, symbol_name="FALSE_IMM_1000")
+            upsert_annotation(conn, "elf_pie", 0x7F18, symbol_name="FALSE_DISP_7F18")
+            upsert_annotation(conn, "elf_pie", 0x2080, symbol_name="CbzTarget")
+            upsert_annotation(conn, "elf_pie", 0x2074, symbol_name="TbzTarget")
+            arm_disasm = (
+                "    2060:\td11003ff\tsub sp, sp, #1000\n"
+                "    2048:\tb4 00 01 c0\tcbz x0, 2080 <target>\n"
+                "    204c:\t36 00 01 40\ttbz w0, #0x0, 2074 <target>\n"
+            )
+            arm_out = decorate_text_with_overlay(arm_disasm, dirtyroom_root=self.dr, binary_name="elf_pie").splitlines()
+            self.assertEqual(arm_out[0], "    2060:\td11003ff\tsub sp, sp, #1000")
+            self.assertIn("[regent: CbzTarget]", arm_out[1])
+            self.assertIn("[regent: TbzTarget]", arm_out[2])
         finally:
             conn.close()
 

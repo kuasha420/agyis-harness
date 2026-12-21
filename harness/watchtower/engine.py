@@ -1,0 +1,341 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Watchtower v2 thread-safe incremental state engine and bounded MCP serializer."""
+
+from __future__ import annotations
+
+from collections import OrderedDict
+import copy
+import datetime
+import json
+import os
+from pathlib import Path
+import threading
+import time
+from typing import Any, Iterable
+
+from harness.utils.context import get_active_brain_dir
+from harness.watchtower.metrics import (
+    TranscriptMetricsCache,
+    compute_ai_psychosis,
+    compute_vibe_score,
+    local_tz,
+    safe_mtime,
+)
+from harness.watchtower.scanners import (
+    discover_repo_roots,
+    resolve_watchtower_state_dir,
+    scan_health,
+    scan_opencode,
+    scan_repos,
+    scan_transcripts_and_lineage,
+)
+
+SCHEMA_VERSION = "watchtower.v2"
+SLOW_SCAN_INTERVAL_S = 60.0
+MAX_MCP_STATE_BYTES = 920 * 1024
+MAX_ENGINE_CACHE = 8
+MAX_RETAINED_ITEMS = 200
+
+_TIER_RANK = {"p0": 0, "p1": 1, "p2": 2, "retired": 3}
+_ENGINE_CACHE: OrderedDict[tuple[Any, ...], WatchtowerEngine] = OrderedDict()
+_ENGINE_CACHE_LOCK = threading.Lock()
+
+
+def _load_json_dict(path: Path) -> dict[str, Any]:
+    """Read a JSON object from disk, returning {} if missing or invalid."""
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _count_tiers(items: list[dict[str, Any]]) -> dict[str, int]:
+    """Count p0/p1/p2/retired/priority items in a triage feed."""
+    counts = {tier: sum(1 for i in items if i.get("tier") == tier) for tier in ("p0", "p1", "p2", "retired")}
+    counts["priority"] = counts["p0"] + counts["p1"]
+    return counts
+
+
+def _encoded_size(payload: dict[str, Any]) -> int:
+    """Measure UTF-8 JSON byte length using default serialization."""
+    return len(json.dumps(payload).encode("utf-8"))
+
+
+def _resolve_opt_path(explicit: str | Path | None, env_var: str, fallback: Path) -> Path:
+    if explicit is not None and str(explicit).strip():
+        return Path(str(explicit).strip()).expanduser()
+    env_val = os.environ.get(env_var, "").strip()
+    return Path(env_val).expanduser() if env_val else fallback
+
+
+def _trim_state_for_cap(state: dict[str, Any], max_bytes: int) -> dict[str, Any]:
+    """Progressively trim non-critical fields of a state copy until <= max_bytes."""
+    trimmed = copy.deepcopy(state)
+    if _encoded_size(trimmed) <= max_bytes:
+        return trimmed
+
+    for item in trimmed.get("items") or ():
+        rem = item.get("remediation")
+        if isinstance(rem, dict):
+            rem.pop("task", None)
+            rem.pop("summary", None)
+    if _encoded_size(trimmed) <= max_bytes:
+        return trimmed
+
+    dispatches = trimmed.get("dispatches")
+    if isinstance(dispatches, dict) and isinstance(dispatches.get("records"), list):
+        while dispatches["records"] and _encoded_size(trimmed) > max_bytes:
+            dispatches["records"].pop()
+    if _encoded_size(trimmed) <= max_bytes:
+        return trimmed
+
+    items = trimmed.get("items")
+    if isinstance(items, list):
+        while items and _encoded_size(trimmed) > max_bytes:
+            items.pop()
+    if _encoded_size(trimmed) <= max_bytes:
+        return trimmed
+
+    if isinstance(trimmed.get("metrics_24h"), dict):
+        trimmed["metrics_24h"]["hourly_24h"] = []
+    if isinstance(trimmed.get("psychosis"), dict):
+        trimmed["psychosis"]["tooltip"] = ""
+    if isinstance(trimmed.get("macro"), dict):
+        trimmed["macro"]["verdict"] = str(trimmed["macro"].get("verdict") or "")[:64]
+        trimmed["macro"]["focus"] = ""
+    if isinstance(trimmed.get("health"), dict):
+        trimmed["health"]["errors"] = []
+    if _encoded_size(trimmed) <= max_bytes:
+        return trimmed
+
+    minimal = {
+        "schema_version": trimmed.get("schema_version", SCHEMA_VERSION),
+        "generated_ts": trimmed.get("generated_ts", 0),
+        "counts": trimmed.get("counts", {}),
+        "items": [],
+        "truncated": True,
+    }
+    return minimal if _encoded_size(minimal) <= max_bytes else {"schema_version": SCHEMA_VERSION, "truncated": True}
+
+
+class WatchtowerEngine:
+    """Thread-safe Watchtower v2 state engine with bounded caches and atomic sidecar hot-reload."""
+
+    def __init__(
+        self,
+        *,
+        brain_dir: str | Path | None = None,
+        state_dir: str | Path | None = None,
+        telemetry_db: str | Path | None = None,
+        opencode_db: str | Path | None = None,
+        repo_roots: Iterable[str | Path] | None = None,
+        config_dir: str | Path | None = None,
+        slow_scan_interval_s: float = SLOW_SCAN_INTERVAL_S,
+        enable_systemd_probe: bool = True,
+        enable_disk_probe: bool = True,
+        exclude_cids: Iterable[str] | None = None,
+        home_dir: str | Path | None = None,
+    ) -> None:
+        self._home_dir = Path(home_dir).expanduser() if home_dir is not None else Path.home()
+        self._brain_dir = _resolve_opt_path(brain_dir, "WATCHTOWER_BRAIN_DIR", get_active_brain_dir())
+        self._state_dir = resolve_watchtower_state_dir(state_dir)
+        self._telemetry_db = _resolve_opt_path(telemetry_db, "WATCHTOWER_TELEMETRY_DB", self._home_dir / ".local/share/agyis/telemetry.db")
+        self._opencode_db = _resolve_opt_path(opencode_db, "WATCHTOWER_OPENCODE_DB", self._home_dir / ".local/share/opencode/opencode.db")
+        self._opencode_wal = Path(f"{self._opencode_db}-wal")
+        self._explicit_repo_roots = [Path(str(r)).expanduser() for r in repo_roots if r is not None and str(r).strip()] if repo_roots is not None else None
+        self._config_dir = Path(config_dir).expanduser() if config_dir is not None else None
+        self._slow_scan_interval_s = max(0.0, float(slow_scan_interval_s))
+        self._enable_systemd_probe, self._enable_disk_probe = bool(enable_systemd_probe), bool(enable_disk_probe)
+        self._exclude_cids = frozenset(str(c).strip() for c in (exclude_cids or ()) if str(c).strip())
+        self._lock = threading.Lock()
+        self._tx_cache = TranscriptMetricsCache()
+        self._repo_heads: list[tuple[str, Path]] = []
+        self._boot_ts, self._last_slow_ts, self._last_scan_ms = time.time(), 0.0, 0.0
+        self._scan_errors: list[str] = []
+        self._cached_state: dict[str, Any] = {}
+        self._all_items: list[dict[str, Any]] = []
+
+    def _build_live_strip(self, now_ts: float) -> dict[str, Any]:
+        latest_git_ts, latest_git_name = 0.0, ""
+        for name, hpath in self._repo_heads:
+            mt = safe_mtime(hpath)
+            if mt > latest_git_ts:
+                latest_git_ts, latest_git_name = mt, name
+        oc_mt = max(safe_mtime(self._opencode_wal), safe_mtime(self._opencode_db))
+        try:
+            load1 = round(os.getloadavg()[0], 2)
+        except (OSError, AttributeError):
+            load1 = 0.0
+        return {
+            "ts": datetime.datetime.fromtimestamp(now_ts, tz=local_tz()).strftime("%H:%M:%S"),
+            "latest_git_repo": latest_git_name,
+            "git_age_s": int(max(0.0, now_ts - latest_git_ts)) if latest_git_ts else -1,
+            "oc_age_s": int(max(0.0, now_ts - oc_mt)) if oc_mt else -1,
+            "load1": load1,
+        }
+
+    def _run_slow_scan(self, now_ts: float) -> dict[str, Any]:
+        t0 = time.monotonic()
+        self._scan_errors = []
+        ls_catalog = _load_json_dict(self._state_dir / "ls_catalog.json")
+
+        thread_items, metrics_24h, newest_tx_ts = scan_transcripts_and_lineage(
+            self._brain_dir, self._tx_cache, now_ts, ls_catalog,
+            exclude_cids=self._exclude_cids, errors=self._scan_errors,
+        )
+        roots = discover_repo_roots(self._explicit_repo_roots, config_dir=self._config_dir)
+        repo_items, repo_heads, commits_24h = scan_repos(roots, now_ts, home_dir=self._home_dir)
+        self._repo_heads = repo_heads
+        oc_items = scan_opencode(self._opencode_db, now_ts, self._scan_errors, home_dir=self._home_dir)
+        health_items, health_info = scan_health(
+            now_ts, newest_tx_ts, self._telemetry_db, self._scan_errors,
+            enable_systemd_probe=self._enable_systemd_probe,
+            enable_disk_probe=self._enable_disk_probe,
+            home_dir=self._home_dir,
+        )
+
+        all_items = health_items + thread_items + repo_items + oc_items
+        all_items.sort(key=lambda item: (_TIER_RANK.get(item["tier"], 9), item["age_s"]))
+        self._all_items = all_items[:MAX_RETAINED_ITEMS]
+        counts = _count_tiers(all_items)
+        metrics_24h["commits_24h"] = commits_24h
+
+        vibe = compute_vibe_score(metrics_24h["cache_hit_pct"], metrics_24h["sleep_hours"], counts["p0"], metrics_24h["steps_24h"])
+        psychosis = compute_ai_psychosis(
+            metrics_24h["steps_24h"], metrics_24h["total_tokens_m"], metrics_24h["active_transcripts_24h"],
+            metrics_24h["sleep_hours"], metrics_24h["max_gen"], commits_24h,
+        )
+
+        self._last_scan_ms = round((time.monotonic() - t0) * 1000.0, 1)
+        self._last_slow_ts = now_ts
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "generated_local": datetime.datetime.fromtimestamp(now_ts, tz=local_tz()).strftime("%Y-%m-%d %H:%M:%S %z"),
+            "generated_ts": int(now_ts), "counts": counts, "items": all_items[:40],
+            "metrics_24h": metrics_24h, "vibe": vibe, "psychosis": psychosis,
+            "health": {
+                **health_info, "daemon_uptime_s": int(max(0.0, now_ts - self._boot_ts)),
+                "last_scan_ms": self._last_scan_ms, "tx_cache_size": len(self._tx_cache),
+                "watched_repos": len(self._repo_heads), "errors": self._scan_errors[:5],
+            },
+        }
+
+    def _attach_sidecars(self, base_state: dict[str, Any], now_ts: float) -> dict[str, Any]:
+        macro = _load_json_dict(self._state_dir / "macro_verdict.json")
+        ledger = _load_json_dict(self._state_dir / "dispatch_ledger.json")
+        policy = _load_json_dict(self._state_dir / "dispatch_policy.json")
+
+        state = dict(base_state)
+        state["live"] = self._build_live_strip(now_ts)
+        state["macro"] = {
+            "tick": macro.get("tick", 0), "verdict": macro.get("verdict", "Awaiting first 10m macro verdict…"),
+            "focus": macro.get("focus", ""), "updated_local": macro.get("updated_local", ""), "updated_ts": macro.get("updated_ts", 0),
+        }
+
+        records = ledger.get("records", {}) if isinstance(ledger.get("records"), dict) else {}
+        source_items = self._all_items if self._all_items else list(base_state["items"])
+        muted = set(macro.get("muted_ids") or ())
+        if muted:
+            unmuted_items = [it for it in source_items if it["id"] not in muted]
+            state["counts"] = _count_tiers(unmuted_items)
+            visible_items = unmuted_items[:40]
+        else:
+            visible_items = source_items[:40]
+
+        decorated_items: list[dict[str, Any]] = []
+        for item in visible_items:
+            it = dict(item)
+            rec = records.get(it["id"])
+            if isinstance(rec, dict) and rec.get("status") in ("DISPATCHED", "DRY_RUN"):
+                cid = str(rec.get("conversation_id") or "")
+                it["dispatch"] = {
+                    "status": rec.get("status"), "conversation_id": cid,
+                    "dispatched_local": rec.get("dispatched_local", ""), "href": f"conversation://{cid}" if cid else "",
+                }
+                if rec.get("status") == "DISPATCHED":
+                    it["badge"] = "P0 · HEALING"
+            decorated_items.append(it)
+
+        state["items"] = decorated_items
+        state["dispatches"] = {
+            "mode": "paused" if policy.get("paused") else ("armed" if policy.get("armed") else "dry_run"),
+            "cooldown_s": int(policy.get("cooldown_s", 7200)),
+            "max_daily_per_id": int(policy.get("max_daily_per_id", 3)),
+            "updated_ts": int(ledger.get("updated_ts", 0)),
+            "records": list(records.values())[:10],
+        }
+        return state
+
+    def get_state(self, force_slow: bool = False) -> dict[str, Any]:
+        """Return full watchtower.v2 state snapshot, refreshing slow scans on cadence."""
+        with self._lock:
+            now_ts = time.time()
+            need_slow = force_slow or not self._cached_state or (now_ts - self._last_slow_ts) >= self._slow_scan_interval_s
+            if need_slow:
+                self._cached_state = self._run_slow_scan(now_ts)
+            return self._attach_sidecars(self._cached_state, now_ts)
+
+    def get_pulse(self) -> dict[str, Any]:
+        """Return compact zero-token live pulse summary."""
+        st = self.get_state(force_slow=False)
+        live, counts = st["live"], st["counts"]
+        return {
+            "schema_version": SCHEMA_VERSION, "ts": live["ts"], "tick": st["macro"]["tick"],
+            "p0": counts["p0"], "p1": counts["p1"], "p2": counts["p2"], "retired": counts["retired"],
+            "git_hot": live["latest_git_repo"], "git_age_s": live["git_age_s"],
+            "oc_age_s": live["oc_age_s"], "load1": live["load1"],
+        }
+
+    def get_bounded_mcp_state(self, force_slow: bool = False, max_bytes: int = MAX_MCP_STATE_BYTES) -> dict[str, Any]:
+        """Return watchtower.v2 state guaranteed to serialize within max_bytes UTF-8."""
+        return _trim_state_for_cap(self.get_state(force_slow=force_slow), max(128, int(max_bytes)))
+
+
+def get_default_engine(
+    *,
+    brain_dir: str | Path | None = None,
+    state_dir: str | Path | None = None,
+    telemetry_db: str | Path | None = None,
+    opencode_db: str | Path | None = None,
+    repo_roots: Iterable[str | Path] | None = None,
+    config_dir: str | Path | None = None,
+    slow_scan_interval_s: float = SLOW_SCAN_INTERVAL_S,
+    enable_systemd_probe: bool = True,
+    enable_disk_probe: bool = True,
+    exclude_cids: Iterable[str] | None = None,
+    home_dir: str | Path | None = None,
+) -> WatchtowerEngine:
+    """Return a cached WatchtowerEngine keyed by configuration with bounded LRU eviction."""
+    cache_key = (
+        str(brain_dir) if brain_dir is not None else None,
+        str(state_dir) if state_dir is not None else None,
+        str(telemetry_db) if telemetry_db is not None else None,
+        str(opencode_db) if opencode_db is not None else None,
+        tuple(str(r) for r in repo_roots) if repo_roots is not None else None,
+        str(config_dir) if config_dir is not None else None,
+        float(slow_scan_interval_s), bool(enable_systemd_probe), bool(enable_disk_probe),
+        tuple(sorted(str(c) for c in exclude_cids)) if exclude_cids is not None else None,
+        str(home_dir) if home_dir is not None else None,
+    )
+    with _ENGINE_CACHE_LOCK:
+        cached = _ENGINE_CACHE.get(cache_key)
+        if cached is not None:
+            _ENGINE_CACHE.move_to_end(cache_key)
+            return cached
+        engine = WatchtowerEngine(
+            brain_dir=brain_dir, state_dir=state_dir, telemetry_db=telemetry_db, opencode_db=opencode_db,
+            repo_roots=repo_roots, config_dir=config_dir, slow_scan_interval_s=slow_scan_interval_s,
+            enable_systemd_probe=enable_systemd_probe, enable_disk_probe=enable_disk_probe,
+            exclude_cids=exclude_cids, home_dir=home_dir,
+        )
+        _ENGINE_CACHE[cache_key] = engine
+        _ENGINE_CACHE.move_to_end(cache_key)
+        while len(_ENGINE_CACHE) > MAX_ENGINE_CACHE:
+            _ENGINE_CACHE.popitem(last=False)
+        return engine

@@ -37,6 +37,7 @@ from harness.gui.watchtower_data import (
 )
 from harness.runtime.feature_flags import is_feature_enabled
 from harness.trajectory.quota_pricing import CARBON_SURCHARGE_FLAG, resolve_model_pricing
+from harness.watchtower.engine import get_default_engine
 
 HUD_RESOURCE_URI = "ui://agyis/hud.html"
 CARD_RESOURCE_URI = "ui://agyis/card.html"
@@ -50,6 +51,7 @@ _RO_ANNOTATIONS: Dict[str, bool] = {
     "readOnlyHint": True,
     "destructiveHint": False,
     "idempotentHint": True,
+    "openWorldHint": False,
 }
 _RW_ANNOTATIONS: Dict[str, bool] = {
     "readOnlyHint": False,
@@ -61,6 +63,7 @@ _OBSERVATORY_TOOLS = frozenset({
     "app_load_mcp_telemetry",
     "app_load_observatory",
     "app_re_overlay_mutate",
+    "get_watchtower_state",
 })
 _APP_ONLY_TOOLS = frozenset({
     "app_list_conversations",
@@ -76,6 +79,7 @@ _HUD_TOOL_NAMES = frozenset({
     "open_trajectory_hud",
     "show_mcp_savings_card",
     "show_obligation_card",
+    "get_watchtower_state",
     *_FILE_ENTRYPOINT_TOOLS,
     *_APP_ONLY_TOOLS,
 })
@@ -183,7 +187,7 @@ def _mk_tool(
 
 
 def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]]:
-    """Returns canonical 11-tool Regent Cockpit catalog (Dossier §1.3E)."""
+    """Returns canonical 12-tool Regent Cockpit catalog (Dossier §1.3E)."""
     app_meta = {"ui": {"visibility": ["app"]}}
     card_meta = {"ui": {"resourceUri": CARD_RESOURCE_URI}}
     tools: List[Dict[str, Any]] = [
@@ -276,6 +280,12 @@ def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]
                 required=["action"],
                 read_only=False,
             ),
+            _mk_tool(
+                "get_watchtower_state",
+                "Load unified Watchtower v2 fleet state, 24h metrics, vibe/psychosis gauges, and sidecars.",
+                {"refresh": {"type": "boolean", "default": False}},
+                {"ui": {"visibility": ["model", "app"]}},
+            ),
         ])
     return tools
 
@@ -289,11 +299,13 @@ class MCPAppServer:
         dev_html_path: Optional[Path] = None,
         workspace_root: Optional[Union[str, Path]] = None,
         state_dir: Optional[Union[str, Path]] = None,
+        watchtower_engine: Any = None,
     ) -> None:
         self.brain_dir = Path(brain_dir) if brain_dir is not None else None
         self.dev_html_path = Path(dev_html_path) if dev_html_path is not None else None
         self.workspace_root = _normalize_optional_path(workspace_root)
         self.state_dir = _normalize_optional_path(state_dir)
+        self._watchtower_engine = watchtower_engine
         self._client_supports_ui: Optional[bool] = None
         self._client_info: Dict[str, Any] = {}
 
@@ -586,6 +598,16 @@ class MCPAppServer:
             except (ValueError, OSError) as exc:
                 return _tool_error(str(exc))
             return self._build_result(f"RE overlay updated ({res['action']}).", res)
+        if name == "get_watchtower_state":
+            engine = self._watchtower_engine or get_default_engine(
+                brain_dir=self._effective_brain_dir(), state_dir=self.state_dir,
+            )
+            state = engine.get_bounded_mcp_state(
+                force_slow=bool(args.get("refresh")), max_bytes=MAX_TOOL_RESULT_BYTES - 16384,
+            )
+            cnt = state.get("counts") or {}
+            text = f"Watchtower v2 state ({cnt.get('p0', 0)} P0, {cnt.get('p1', 0)} P1, {len(state.get('items') or ())} items)."
+            return self._build_result(text, state)
         return _tool_error(f"Unknown tool: {name!r}")
 
     def _handle_resources_list(self, req_id: Any) -> Dict[str, Any]:

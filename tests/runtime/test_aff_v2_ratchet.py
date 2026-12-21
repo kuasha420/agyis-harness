@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -26,7 +27,11 @@ from harness.runtime.aff import (
 )
 from harness.runtime.aff_baseline import load_aff_baseline, update_aff_baseline
 from harness.runtime.aff_extract import _compute_cyclomatic_complexity
-from harness.runtime.aff_test_fitness import _extract_test_file_facts
+from harness.runtime.aff_test_fitness import (
+    _FILE_STAT_DIGEST_CACHE,
+    _FILE_STAT_DIGEST_LOCK,
+    _extract_test_file_facts,
+)
 
 
 def _make_long_function(name: str, body_lines: int) -> str:
@@ -87,6 +92,22 @@ class TestAffV2Ratchet(unittest.TestCase):
         _, _, py_facts = _extract_test_file_facts(py_test)
         self.assertEqual(py_facts["tests"], 1)
         self.assertGreaterEqual(py_facts["assertions"], 1)
+
+        with self.subTest("stat_digest_cache_populated_after_extract"):
+            with _FILE_STAT_DIGEST_LOCK:
+                _FILE_STAT_DIGEST_CACHE.clear()
+            cached_test = self.root / "test_cached_stat.py"
+            cached_test.write_text("def test_ok():\n    assert 2 + 2 == 4\n", encoding="utf-8")
+            old_ts = time.time() - 5.0
+            os.utime(cached_test, (old_ts, old_ts))
+            _, ret_digest, cached_facts = _extract_test_file_facts(cached_test)
+            self.assertEqual(cached_facts["tests"], 1)
+            self.assertTrue(ret_digest)
+            with _FILE_STAT_DIGEST_LOCK:
+                entry = _FILE_STAT_DIGEST_CACHE.get(str(cached_test))
+            self.assertIsNotNone(entry)
+            assert entry is not None
+            self.assertEqual(entry[4], ret_digest)
 
     def test_unbaselined_loc_and_cc_violations_fail(self) -> None:
         pkg = self.root / "harness"

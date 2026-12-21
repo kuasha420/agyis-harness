@@ -17,6 +17,7 @@
   var reSearchTimer = null;
   var refreshSeq = 0;
   var activeRefreshCtrl = null;
+  var fleetLiveContainer = null;
 
   var ROUTES = {
     summary: "/api/watchtower/summary",
@@ -330,9 +331,31 @@
     }
   }
 
+  function unmountWatchtowerFleet() {
+    if (fleetLiveContainer && typeof window !== "undefined" && window.AgyisHudFleet && typeof window.AgyisHudFleet.unmount === "function") {
+      try { window.AgyisHudFleet.unmount(fleetLiveContainer); } catch (_) {}
+    }
+    fleetLiveContainer = null;
+  }
+
   function renderFleetPanel(data) {
     var panel = el.panels.fleet;
+    unmountWatchtowerFleet();
     clearNode(panel);
+
+    if (typeof window !== "undefined" && window.AgyisHudFleet && typeof window.AgyisHudFleet.mount === "function") {
+      var liveCard = makeCard("Watchtower v2 Live Fleet & 0-Token Pulse");
+      liveCard.className = "wt-card wt-fleet-live-card";
+      var liveHost = makeEl("div", "wt-fleet-live-host");
+      liveHost.id = "wt-fleet-live-mount";
+      liveCard.appendChild(liveHost);
+      panel.appendChild(liveCard);
+      fleetLiveContainer = liveHost;
+      if (activeTab === "fleet") {
+        window.AgyisHudFleet.mount(liveHost, { baseUrl: "" });
+      }
+    }
+
     var dagCard = makeCard("Teamwork Barrier DAG");
     var dag = (data && data.dag) || {};
     var barriers = Array.isArray(dag.barriers) ? dag.barriers : [];
@@ -516,6 +539,9 @@
   }
 
   function switchTab(tab) {
+    if (activeTab === "fleet" && tab !== "fleet") {
+      unmountWatchtowerFleet();
+    }
     activeTab = tab;
     document.querySelectorAll(".wt-tab").forEach(function (btn) {
       var isActive = btn.getAttribute("data-tab") === tab;
@@ -608,6 +634,10 @@
         }, AUTO_REFRESH_MS);
       }
     });
+  }
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("beforeunload", unmountWatchtowerFleet);
   }
 
   refreshAll(true);

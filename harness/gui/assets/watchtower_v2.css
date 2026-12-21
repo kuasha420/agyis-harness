@@ -454,4 +454,435 @@ html, body {
   border-top: 1px solid var(--wt-border);
 }
 
+/* Watchtower v2 Live Fleet & 0-Token Pulse (hud_fleet.js) */
+.wt-fleet-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wt-fleet-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--wt-border);
+}
+
+.wt-tier-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.wt-tier-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--wt-border);
+  background: var(--wt-elevated);
+  color: var(--wt-muted);
+  font-family: var(--wt-sans);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wt-tier-btn:hover {
+  color: var(--wt-ink);
+  border-color: var(--wt-rose);
+}
+
+.wt-tier-btn.active {
+  background: var(--wt-crimson);
+  border-color: var(--wt-crimson);
+  color: var(--wt-ink);
+}
+
+.wt-fleet-status-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--wt-mono);
+  font-size: 11px;
+  color: var(--wt-muted);
+}
+
+.wt-live-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wt-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--wt-muted);
+  flex-shrink: 0;
+}
+
+.wt-live-dot.is-live { background: var(--wt-pass); }
+.wt-live-dot.is-poll { background: var(--wt-warn); }
+.wt-live-dot.is-offline { background: var(--wt-fail); }
+
+.wt-macro-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--wt-border);
+  background: var(--wt-elevated);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.wt-macro-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.wt-macro-tag {
+  font-family: var(--wt-mono);
+  font-weight: 700;
+  font-size: 11px;
+  color: var(--wt-rose);
+  flex-shrink: 0;
+}
+
+.wt-macro-verdict {
+  color: var(--wt-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-macro-ts {
+  font-family: var(--wt-mono);
+  font-size: 11px;
+  color: var(--wt-muted);
+  flex-shrink: 0;
+}
+
+.wt-fleet-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  align-items: start;
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .wt-fleet-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .wt-fleet-col-pulse {
+    border-left: 1px solid var(--wt-border);
+    padding-left: 14px;
+  }
+}
+
+.wt-fleet-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wt-fleet-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--wt-muted);
+}
+
+.wt-fleet-col-title {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.wt-fleet-col-meta,
+.wt-stream-ts {
+  font-family: var(--wt-mono);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.wt-triage-list {
+  border-top: 1px solid var(--wt-border);
+  border-bottom: 1px solid var(--wt-border);
+  max-height: 264px;
+  overflow-y: auto;
+}
+
+.wt-triage-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--wt-border);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.wt-triage-row:last-child { border-bottom: none; }
+
+.wt-triage-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wt-triage-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wt-tier-badge {
+  font-family: var(--wt-mono);
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.wt-tier-badge.tier-p0 { color: var(--wt-fail); }
+.wt-tier-badge.tier-p1 { color: var(--wt-warn); }
+.wt-tier-badge.tier-p2 { color: var(--wt-pass); }
+.wt-tier-badge.tier-retired { color: var(--wt-muted); }
+
+.wt-triage-link {
+  color: var(--wt-rose);
+  font-weight: 600;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-triage-link:hover {
+  text-decoration: underline;
+  color: var(--wt-ink);
+}
+
+.wt-triage-title {
+  color: var(--wt-ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-gen-pill,
+.wt-heal-pill,
+.wt-d6-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--wt-mono);
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
+.wt-gen-pill {
+  border: 1px solid var(--wt-border-strong);
+  background: var(--wt-elevated);
+  color: var(--wt-quartz);
+}
+
+.wt-heal-pill {
+  border: 1px solid var(--wt-crimson);
+  background: var(--wt-elevated);
+  color: var(--wt-rose);
+}
+
+.wt-heal-pill:hover {
+  background: var(--wt-hover);
+  text-decoration: underline;
+}
+
+.wt-d6-pill {
+  border: 1px solid var(--wt-warn);
+  color: var(--wt-warn);
+}
+
+.wt-triage-sub {
+  color: var(--wt-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+
+.wt-triage-age {
+  font-family: var(--wt-mono);
+  font-size: 11px;
+  color: var(--wt-muted);
+  flex-shrink: 0;
+}
+
+.wt-pulse-grid,
+.wt-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 479px) {
+  .wt-pulse-grid,
+  .wt-kpi-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wt-sensor-card,
+.wt-kpi-card {
+  background: var(--wt-elevated);
+  border: 1px solid var(--wt-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  min-width: 0;
+}
+
+.wt-sensor-label,
+.wt-kpi-card-label {
+  font-size: 10px;
+  color: var(--wt-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-sensor-val,
+.wt-kpi-card-val {
+  font-family: var(--wt-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--wt-ink);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tone-pass { color: var(--wt-pass); }
+.tone-warn { color: var(--wt-warn); }
+.tone-fail { color: var(--wt-fail); }
+.tone-muted { color: var(--wt-muted); }
+
+.wt-psychosis-card {
+  position: relative;
+  cursor: help;
+}
+
+.wt-psychosis-card:focus {
+  outline: 1px solid var(--wt-rose);
+  outline-offset: 1px;
+}
+
+.wt-psychosis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.wt-psychosis-info {
+  font-family: var(--wt-mono);
+  flex-shrink: 0;
+}
+
+.wt-psychosis-tip {
+  display: none;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: 260px;
+  max-width: 82vw;
+  padding: 9px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--wt-border-strong);
+  background: var(--wt-surface);
+  color: var(--wt-ink);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  z-index: 30;
+  white-space: normal;
+  line-height: 1.4;
+  font-size: 11px;
+}
+
+.wt-psychosis-card:hover .wt-psychosis-tip,
+.wt-psychosis-card:focus .wt-psychosis-tip,
+.wt-psychosis-card:focus-within .wt-psychosis-tip,
+.wt-psychosis-card.is-pinned .wt-psychosis-tip {
+  display: block;
+}
+
+.wt-psychosis-tip-title {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.wt-psychosis-tip-body {
+  color: var(--wt-ink);
+}
+
+.wt-cycle-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wt-cycle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--wt-muted);
+}
+
+.wt-cycle-totals {
+  font-family: var(--wt-mono);
+  flex-shrink: 0;
+}
+
+.wt-pulse-chart {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.wt-pulse-svg {
+  width: 100%;
+  height: 74px;
+  display: block;
+}
+
+.wt-fleet-empty {
+  padding: 14px 8px;
+  text-align: center;
+  color: var(--wt-muted);
+  font-size: 11.5px;
+}
+
 .hidden { display: none !important; }

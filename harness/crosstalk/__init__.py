@@ -9,6 +9,27 @@ Agyis Harness Cross-Conversation & Cross-Project Baton Handoff (/crosstalk).
 
 from __future__ import annotations
 
+from harness.crosstalk.autoheal import (
+    ALLOWED_KINDS,
+    DEFAULT_POLICY,
+    LEDGER_FILENAME,
+    POLICY_FILENAME,
+    atomic_write_json,
+    build_handoff_kwargs,
+    default_handoff_runner,
+    evaluate_gate,
+    extract_preflight_summary,
+    format_autoheal_report,
+    is_eligible_item,
+    load_ledger,
+    load_policy,
+    reconcile_resolved,
+    resolve_ledger_path,
+    resolve_policy_path,
+    run_dispatch_cycle,
+    save_policy,
+    update_policy,
+)
 from harness.crosstalk.crosstalk_db import (
     find_conversation_transcripts,
     infer_surface_name,
@@ -35,6 +56,25 @@ from harness.crosstalk.crosstalk import (
 )
 
 __all__ = [
+    "ALLOWED_KINDS",
+    "DEFAULT_POLICY",
+    "LEDGER_FILENAME",
+    "POLICY_FILENAME",
+    "atomic_write_json",
+    "build_handoff_kwargs",
+    "default_handoff_runner",
+    "evaluate_gate",
+    "extract_preflight_summary",
+    "format_autoheal_report",
+    "is_eligible_item",
+    "load_ledger",
+    "load_policy",
+    "reconcile_resolved",
+    "resolve_ledger_path",
+    "resolve_policy_path",
+    "run_dispatch_cycle",
+    "save_policy",
+    "update_policy",
     "find_conversation_transcripts",
     "infer_surface_name",
     "query_conversation_summaries",

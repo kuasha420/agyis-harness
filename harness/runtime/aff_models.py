@@ -7,10 +7,15 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
+import hashlib
+import os
 from pathlib import Path
 import subprocess
-from typing import Any, Dict, List, Optional, Set
+import threading
+import time
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 
 def aff_exempt(obj: Any = None) -> Any:
@@ -158,10 +163,17 @@ MAX_TOP_LEVEL_DEFS = 25
 MAX_FUNCTION_LINES = 200
 MAX_FUNCTION_CC = 50
 MAX_AFF_DISK_CACHE = 1024
+MAX_GITIGNORE_CACHE = 32
 MAX_SCANNED_FILES = 10_000
 MAX_JS_ASSETS = 2_000
 _AFF_CACHE_VERSION = 2
 _EXTRA_IGNORED_DIRS = {"public", "dist-scripts", "out", ".out", "coverage"}
+_RACY_IGNORE_MTIME_NS = 50_000_000
+_GITIGNORE_CACHE_LOCK = threading.Lock()
+_GITIGNORE_CACHE: OrderedDict[
+    Tuple[str, Tuple[Tuple[str, int, int, int, int, str], ...], Tuple[str, ...]],
+    frozenset[str],
+] = OrderedDict()
 
 
 def _find_git_root(resolved_base: Path) -> Optional[Path]:
@@ -171,8 +183,46 @@ def _find_git_root(resolved_base: Path) -> Optional[Path]:
     return find_git_root(resolved_base)
 
 
-def filter_gitignored_paths(base_dir: Path, paths: List[Path]) -> List[Path]:
-    """Filter out gitignored paths using one batched `git check-ignore --stdin -z` call."""
+def _stat_ignore_files(
+    git_root: Path,
+    extra_ignore_files: Optional[Iterable[Path]] = None,
+) -> Tuple[Tuple[str, int, int, int, int, str], ...]:
+    """Compute stat signature over repo ignore files (with digest guard for <50ms racy mtimes)."""
+    candidates: List[str] = [
+        str(git_root / ".gitignore"),
+        str(git_root / ".git" / "info" / "exclude"),
+    ]
+    seen: Set[str] = set(candidates)
+    if extra_ignore_files:
+        for ig_str in sorted({str(p) for p in extra_ignore_files}):
+            if ig_str not in seen:
+                seen.add(ig_str)
+                candidates.append(ig_str)
+    now_ns = time.time_ns()
+    sig: List[Tuple[str, int, int, int, int, str]] = []
+    for ig_str in candidates:
+        try:
+            st = os.stat(ig_str)
+            recent_dg = ""
+            if (now_ns - st.st_mtime_ns) <= _RACY_IGNORE_MTIME_NS and st.st_size <= 65_536:
+                try:
+                    with open(ig_str, "rb") as fh:
+                        recent_dg = hashlib.blake2b(fh.read(), digest_size=8).hexdigest()
+                except OSError:
+                    recent_dg = ""
+            sig.append((ig_str, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size, recent_dg))
+        except OSError:
+            sig.append((ig_str, 0, -1, -1, -1, ""))
+    return tuple(sig)
+
+
+def filter_gitignored_paths(
+    base_dir: Path,
+    paths: List[Path],
+    *,
+    extra_ignore_files: Optional[Iterable[Path]] = None,
+) -> List[Path]:
+    """Filter out gitignored paths using bounded caching and one batched `git check-ignore --stdin -z` call."""
     if not paths:
         return paths
     resolved_base = base_dir.resolve()
@@ -180,17 +230,38 @@ def filter_gitignored_paths(base_dir: Path, paths: List[Path]) -> List[Path]:
     if git_root is None:
         return paths
 
+    base_str = str(base_dir)
+    base_prefix_str = base_str if base_str.endswith(os.sep) else base_str + os.sep
+    try:
+        sub_rel = resolved_base.relative_to(git_root).as_posix()
+        git_rel_prefix: Optional[str] = "" if sub_rel == "." else f"{sub_rel}/"
+    except ValueError:
+        git_rel_prefix = None
+
     rel_by_path: Dict[Path, str] = {}
     rel_inputs: List[str] = []
     seen_rels: Set[str] = set()
     for p in paths:
-        try:
-            rel = (resolved_base / p.relative_to(base_dir)).relative_to(git_root).as_posix()
-        except (ValueError, OSError):
+        p_str = str(p)
+        if git_rel_prefix is not None and p_str.startswith(base_prefix_str):
+            tail = p_str[len(base_prefix_str):]
+            if ".." not in tail:
+                if os.sep != "/":
+                    tail = tail.replace(os.sep, "/")
+                rel = f"{git_rel_prefix}{tail}" if git_rel_prefix else tail
+            else:
+                try:
+                    rel = (resolved_base / p.relative_to(base_dir)).relative_to(git_root).as_posix()
+                except (ValueError, OSError):
+                    continue
+        else:
             try:
-                rel = p.resolve().relative_to(git_root).as_posix()
+                rel = (resolved_base / p.relative_to(base_dir)).relative_to(git_root).as_posix()
             except (ValueError, OSError):
-                continue
+                try:
+                    rel = p.resolve().relative_to(git_root).as_posix()
+                except (ValueError, OSError):
+                    continue
         rel_by_path[p] = rel
         if rel not in seen_rels:
             seen_rels.add(rel)
@@ -198,6 +269,31 @@ def filter_gitignored_paths(base_dir: Path, paths: List[Path]) -> List[Path]:
 
     if not rel_inputs:
         return paths
+
+    ancestor_dirs: Set[str] = set()
+    for rel in rel_inputs:
+        idx = rel.rfind("/")
+        while idx > 0:
+            parent = rel[:idx]
+            if parent in ancestor_dirs:
+                break
+            ancestor_dirs.add(parent)
+            idx = parent.rfind("/")
+
+    all_extra_ignores: List[Path] = [git_root / d / ".gitignore" for d in sorted(ancestor_dirs)]
+    if extra_ignore_files:
+        all_extra_ignores.extend(extra_ignore_files)
+
+    ignore_sig = _stat_ignore_files(git_root, all_extra_ignores or None)
+    cache_key = (str(git_root), ignore_sig, tuple(rel_inputs))
+    with _GITIGNORE_CACHE_LOCK:
+        cached_ignored = _GITIGNORE_CACHE.get(cache_key)
+        if cached_ignored is not None:
+            _GITIGNORE_CACHE.move_to_end(cache_key)
+    if cached_ignored is not None:
+        if not cached_ignored:
+            return paths
+        return [p for p in paths if rel_by_path.get(p) not in cached_ignored]
 
     try:
         proc = subprocess.run(
@@ -215,7 +311,12 @@ def filter_gitignored_paths(base_dir: Path, paths: List[Path]) -> List[Path]:
     if proc.returncode not in (0, 1):
         return paths
 
-    ignored = {item for item in proc.stdout.split("\0") if item}
+    ignored = frozenset(item for item in proc.stdout.split("\0") if item)
+    with _GITIGNORE_CACHE_LOCK:
+        _GITIGNORE_CACHE[cache_key] = ignored
+        _GITIGNORE_CACHE.move_to_end(cache_key)
+        while len(_GITIGNORE_CACHE) > MAX_GITIGNORE_CACHE:
+            _GITIGNORE_CACHE.popitem(last=False)
     if not ignored:
         return paths
     return [p for p in paths if rel_by_path.get(p) not in ignored]

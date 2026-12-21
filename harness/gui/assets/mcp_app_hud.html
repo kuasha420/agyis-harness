@@ -732,6 +732,381 @@
     border-top: 1px solid var(--color-border-primary);
   }
 
+  /* Watchtower v2 Live Fleet Panel inside #panel-fleet */
+  #fleet-content {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .wt-mcp-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .wt-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--color-border-primary);
+  }
+
+  .wt-tier-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    min-width: 0;
+  }
+
+  .wt-tier-btn {
+    padding: 3px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-secondary);
+    color: var(--color-text-secondary);
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .wt-tier-btn:hover {
+    color: var(--color-text-primary);
+    border-color: var(--accent-rose);
+  }
+
+  .wt-tier-btn.active {
+    background: var(--color-ring-primary);
+    border-color: var(--color-ring-primary);
+    color: var(--color-text-primary);
+  }
+
+  .wt-status-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--color-text-secondary);
+  }
+
+  .wt-live-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent-green);
+    flex-shrink: 0;
+  }
+
+  .wt-live-dot.is-warn { background: var(--accent-amber); }
+  .wt-live-dot.is-err { background: var(--accent-danger); }
+
+  .wt-macro-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-secondary);
+    font-size: 11px;
+    min-width: 0;
+  }
+
+  .wt-macro-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .wt-macro-tag {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    font-size: 10.5px;
+    color: var(--accent-rose);
+    flex-shrink: 0;
+  }
+
+  .wt-macro-verdict {
+    color: var(--color-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wt-macro-ts {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--color-text-secondary);
+    flex-shrink: 0;
+  }
+
+  .wt-fleet-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    align-items: start;
+    min-width: 0;
+  }
+
+  @media (min-width: 768px) {
+    .wt-fleet-grid {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .wt-col-pulse {
+      border-left: 1px solid var(--color-border-primary);
+      padding-left: 10px;
+    }
+  }
+
+  .wt-col {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .wt-col-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10.5px;
+    color: var(--color-text-secondary);
+  }
+
+  .wt-triage-list {
+    border-top: 1px solid var(--color-border-primary);
+    border-bottom: 1px solid var(--color-border-primary);
+    max-height: 224px;
+    overflow-y: auto;
+  }
+
+  .wt-triage-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 2px;
+    border-bottom: 1px solid var(--color-border-primary);
+    font-size: 11px;
+    min-width: 0;
+  }
+
+  .wt-triage-row:last-child { border-bottom: none; }
+
+  .wt-triage-body {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .wt-triage-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .wt-tier-badge {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .wt-tier-badge.tier-p0 { color: var(--accent-danger); }
+  .wt-tier-badge.tier-p1 { color: var(--accent-amber); }
+  .wt-tier-badge.tier-p2 { color: var(--accent-green); }
+  .wt-tier-badge.tier-retired { color: var(--color-text-secondary); }
+
+  .wt-triage-link {
+    color: var(--accent-rose);
+    font-weight: 600;
+    text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wt-triage-link:hover {
+    text-decoration: underline;
+    color: var(--color-text-primary);
+  }
+
+  .wt-triage-title {
+    color: var(--color-text-primary);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wt-gen-pill,
+  .wt-heal-pill,
+  .wt-d6-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+    text-decoration: none;
+  }
+
+  .wt-gen-pill {
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-secondary);
+    color: var(--accent-quartz);
+  }
+
+  .wt-heal-pill {
+    border: 1px solid var(--color-ring-primary);
+    background: var(--color-background-secondary);
+    color: var(--accent-rose);
+  }
+
+  .wt-heal-pill:hover { text-decoration: underline; }
+
+  .wt-d6-pill {
+    border: 1px solid var(--accent-amber);
+    color: var(--accent-amber);
+  }
+
+  .wt-triage-sub {
+    color: var(--color-text-secondary);
+    font-size: 10.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 2px;
+  }
+
+  .wt-triage-age {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--color-text-secondary);
+    flex-shrink: 0;
+  }
+
+  .wt-pulse-grid,
+  .wt-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  @media (max-width: 479px) {
+    .wt-pulse-grid,
+    .wt-kpi-strip {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .wt-mini-card {
+    background: var(--color-background-secondary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 6px;
+    padding: 5px 7px;
+    min-width: 0;
+  }
+
+  .wt-mini-label {
+    font-size: 9.5px;
+    color: var(--color-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wt-mini-val {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--color-text-primary);
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wt-tone-pass { color: var(--accent-green); }
+  .wt-tone-warn { color: var(--accent-amber); }
+  .wt-tone-fail { color: var(--accent-danger); }
+
+  .wt-psychosis-card {
+    position: relative;
+    cursor: help;
+  }
+
+  .wt-psychosis-card:focus {
+    outline: 1px solid var(--accent-rose);
+    outline-offset: 1px;
+  }
+
+  .wt-psychosis-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .wt-psychosis-tip {
+    display: none;
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6px);
+    width: 230px;
+    max-width: 82vw;
+    padding: 8px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-secondary);
+    color: var(--color-text-primary);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+    z-index: 30;
+    white-space: normal;
+    line-height: 1.4;
+    font-size: 10.5px;
+  }
+
+  .wt-psychosis-card:hover .wt-psychosis-tip,
+  .wt-psychosis-card:focus .wt-psychosis-tip,
+  .wt-psychosis-card:focus-within .wt-psychosis-tip,
+  .wt-psychosis-card.is-pinned .wt-psychosis-tip {
+    display: block;
+  }
+
+  .wt-psychosis-tip-title {
+    font-weight: 700;
+    margin-bottom: 3px;
+  }
+
+  .wt-pulse-chart {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .wt-pulse-svg {
+    width: 100%;
+    height: 68px;
+    display: block;
+  }
+
   .hidden { display: none !important; }
 </style>
 </head>
@@ -835,7 +1210,10 @@
   </section>
 
   <section id="panel-fleet" class="tab-panel hidden" role="tabpanel">
-    <div class="tab-scroll" id="fleet-content"></div>
+    <div class="tab-scroll" id="fleet-scroll">
+      <div id="fleet-watchtower-host"></div>
+      <div id="fleet-content"></div>
+    </div>
   </section>
 
   <section id="panel-obligations" class="tab-panel re-accent-scope hidden" role="tabpanel">
@@ -894,7 +1272,12 @@
     hostCapabilities: {},
     transcriptPath: "",
     reArtifact: null,
-    reQuery: ""
+    reQuery: "",
+    watchtower: null,
+    watchtowerTier: "priority",
+    watchtowerPsyPinned: false,
+    watchtowerPsyCardEl: null,
+    watchtowerDocBound: false
   };
 
   var el = {
@@ -926,6 +1309,7 @@
     statusLine: document.getElementById("status-line"),
     reContent: document.getElementById("re-content"),
     mcpContent: document.getElementById("mcp-content"),
+    fleetWatchtowerHost: document.getElementById("fleet-watchtower-host"),
     fleetContent: document.getElementById("fleet-content"),
     obligationsContent: document.getElementById("obligations-content"),
     policyContent: document.getElementById("policy-content"),
@@ -1876,6 +2260,365 @@
     el.mcpContent.appendChild(qCard);
   }
 
+  var WT_TIERS = [
+    { key: "priority", label: "Priority" },
+    { key: "p0", label: "P0" },
+    { key: "p1", label: "P1" },
+    { key: "p2", label: "Cooling" },
+    { key: "retired", label: "Retired" }
+  ];
+
+  function wtFormatAge(sec) {
+    if (sec === null || sec === undefined || sec === "") return "--";
+    var num = Number(sec);
+    if (!isFinite(num) || num < 0) return "--";
+    var s = Math.floor(num);
+    if (s < 60) return s + "s";
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + "m";
+    var h = Math.floor(m / 60);
+    if (h < 48) {
+      var rem = m % 60;
+      return h + "h" + (rem < 10 ? "0" : "") + rem + "m";
+    }
+    return Math.floor(h / 24) + "d" + (h % 24) + "h";
+  }
+
+  function wtFormatSteps(n) {
+    if (n === null || n === undefined || !isFinite(Number(n))) return "--";
+    var num = Number(n);
+    return num >= 1000 ? (num / 1000).toFixed(1) + "k" : String(Math.round(num));
+  }
+
+  function wtIsSafeHref(raw) {
+    if (typeof raw !== "string") return false;
+    var trimmed = raw.trim();
+    if (!trimmed) return false;
+    var lower = trimmed.toLowerCase();
+    return lower.indexOf("conversation://") === 0 || lower.indexOf("file://") === 0;
+  }
+
+  function wtRenderPulseChart(targetEl, hourly) {
+    if (!targetEl) return;
+    var series = Array.isArray(hourly) ? hourly.slice(0, 24) : [];
+    if (!series.length) {
+      clearNode(targetEl);
+      targetEl.appendChild(makeEl("div", "empty-note", "No 24h cycle data yet."));
+      return;
+    }
+    var maxSteps = 1;
+    for (var i = 0; i < series.length; i++) {
+      var st = Number(series[i] && series[i][1]) || 0;
+      if (st > maxSteps) maxSteps = st;
+    }
+    var bw = 10;
+    var gap = 5;
+    var parts = [];
+    for (var j = 0; j < series.length; j++) {
+      var row = series[j] || ["", 0, "sleep"];
+      var lbl = String(row[0] == null ? "" : row[0]);
+      var steps = Math.max(0, Number(row[1]) || 0);
+      var mode = String(row[2] || "sleep");
+      var x = 14 + j * (bw + gap);
+      var barH = mode === "sleep" ? 8 : Math.max(6, Math.round((steps / maxSteps) * 46));
+      var y = 52 - barH;
+      var fill = mode === "sleep"
+        ? "var(--accent-green)"
+        : (steps >= maxSteps * 0.72 ? "var(--accent-amber)" : "var(--accent-rose)");
+      var opacity = mode === "sleep" ? "0.45" : "1";
+      parts.push(
+        '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + barH
+        + '" rx="2" fill="' + fill + '" fill-opacity="' + opacity + '">'
+        + "<title>" + escapeHtml(lbl) + ":00 · " + steps + " steps (" + escapeHtml(mode) + ")</title>"
+        + "</rect>"
+      );
+      if (j % 3 === 0) {
+        parts.push(
+          '<text x="' + (x + bw / 2) + '" y="69" text-anchor="middle" font-size="11" fill="var(--color-text-secondary)">'
+          + escapeHtml(lbl) + "</text>"
+        );
+      }
+    }
+    targetEl.innerHTML = '<svg viewBox="0 0 384 74" class="wt-pulse-svg" role="img" aria-label="24h compute and sleep cycle">'
+      + parts.join("") + "</svg>";
+  }
+
+  function setWatchtowerPsychosisPinned(pinned) {
+    state.watchtowerPsyPinned = Boolean(pinned);
+    var card = state.watchtowerPsyCardEl || document.getElementById("mcp-wt-psychosis-card");
+    if (card) {
+      if (card.classList) card.classList.toggle("is-pinned", state.watchtowerPsyPinned);
+      if (typeof card.setAttribute === "function") {
+        card.setAttribute("aria-expanded", state.watchtowerPsyPinned ? "true" : "false");
+      }
+    }
+  }
+
+  function ensureWatchtowerDocListeners() {
+    if (state.watchtowerDocBound || typeof document === "undefined" || typeof document.addEventListener !== "function") {
+      return;
+    }
+    state.watchtowerDocBound = true;
+    document.addEventListener("click", function (ev) {
+      if (!state.watchtowerPsyPinned) return;
+      var card = state.watchtowerPsyCardEl || document.getElementById("mcp-wt-psychosis-card");
+      var tgt = ev && ev.target;
+      if (card && typeof card.contains === "function" && tgt && card.contains(tgt)) return;
+      setWatchtowerPsychosisPinned(false);
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (state.watchtowerPsyPinned && ev && ev.key === "Escape") {
+        setWatchtowerPsychosisPinned(false);
+      }
+    });
+  }
+
+  function bindSafeConversationNav(linkEl, href) {
+    if (!linkEl || !href) return;
+    if (href.toLowerCase().indexOf("conversation://") === 0) {
+      var cid = href.slice("conversation://".length).split(/[/?#]/)[0];
+      if (cid) {
+        linkEl.addEventListener("click", function (ev) {
+          if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+          loadTrajectory(cid, null, 0, false);
+          switchTab("trajectory", true);
+        });
+      }
+    }
+  }
+
+  function renderWatchtowerFleet(wt) {
+    if (!el.fleetWatchtowerHost) return;
+    ensureWatchtowerDocListeners();
+    clearNode(el.fleetWatchtowerHost);
+
+    var card = makeEl("div", "obs-card wt-mcp-card");
+    card.appendChild(makeEl("h3", "", "Watchtower v2 Live Fleet & 0-Token Pulse"));
+
+    if (!wt || typeof wt !== "object") {
+      card.appendChild(makeEl("div", "empty-note", "Watchtower v2 telemetry unavailable — showing observatory DAG & sessions below."));
+      el.fleetWatchtowerHost.appendChild(card);
+      return;
+    }
+
+    var counts = wt.counts || {};
+    var topbar = makeEl("div", "wt-topbar");
+    var tierBar = makeEl("div", "wt-tier-bar");
+    tierBar.setAttribute("role", "tablist");
+    tierBar.setAttribute("aria-label", "Watchtower Priority Tiers");
+
+    WT_TIERS.forEach(function (t) {
+      var isAct = state.watchtowerTier === t.key;
+      var btn = makeEl("button", "wt-tier-btn" + (isAct ? " active" : ""), t.label + " (" + Number(counts[t.key] || 0) + ")");
+      btn.type = "button";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("data-wt-tier", t.key);
+      btn.setAttribute("aria-selected", isAct ? "true" : "false");
+      btn.addEventListener("click", function () {
+        state.watchtowerTier = t.key;
+        renderWatchtowerFleet(state.watchtower);
+      });
+      tierBar.appendChild(btn);
+    });
+
+    var statusGrp = makeEl("div", "wt-status-group");
+    var dot = makeEl("span", "wt-live-dot");
+    var modeSpan = makeEl("span", "", "MCP · 0 TOK");
+    var refreshBtn = makeEl("button", "hud-btn btn-sm", "Refresh");
+    refreshBtn.type = "button";
+    refreshBtn.addEventListener("click", function () { loadWatchtowerState(true); });
+    statusGrp.appendChild(dot);
+    statusGrp.appendChild(modeSpan);
+    statusGrp.appendChild(refreshBtn);
+    topbar.appendChild(tierBar);
+    topbar.appendChild(statusGrp);
+    card.appendChild(topbar);
+
+    var macro = wt.macro || {};
+    var macroBar = makeEl("div", "wt-macro-banner");
+    var macroLeft = makeEl("div", "wt-macro-left");
+    macroLeft.appendChild(makeEl("span", "wt-macro-tag", "MACRO #" + Number(macro.tick || 0)));
+    macroLeft.appendChild(makeEl("span", "wt-macro-verdict", macro.verdict || "Awaiting macro verdict..."));
+    macroBar.appendChild(macroLeft);
+    macroBar.appendChild(makeEl("span", "wt-macro-ts", macro.updated_local || "--:--"));
+    card.appendChild(macroBar);
+
+    var grid = makeEl("div", "wt-fleet-grid");
+
+    // Left: Fleet Triage Feed
+    var feedCol = makeEl("div", "wt-col");
+    var feedHead = makeEl("div", "wt-col-head");
+    feedHead.appendChild(makeEl("span", "", "Fleet Triage Feed"));
+    var dispMeta = wt.dispatches || {};
+    var dMode = String(dispMeta.mode || "");
+    var hText = dMode === "armed" ? "Heal: ARMED" : (dMode === "dry_run" ? "Heal: D6 DRY" : (dMode === "paused" ? "Heal: PAUSED" : "Heal: --"));
+    var health = wt.health || {};
+    feedHead.appendChild(makeEl("span", "mono", hText + " · " + Number(health.watched_repos || 0) + " repos"));
+    feedCol.appendChild(feedHead);
+
+    var listEl = makeEl("div", "wt-triage-list");
+    var allItems = Array.isArray(wt.items) ? wt.items : [];
+    var filtered = allItems.filter(function (it) {
+      if (!it || typeof it !== "object") return false;
+      if (state.watchtowerTier === "priority") return it.tier === "p0" || it.tier === "p1";
+      return it.tier === state.watchtowerTier;
+    });
+    if (!filtered.length) {
+      listEl.appendChild(makeEl("div", "empty-note", "Clear — none in this tier."));
+    } else {
+      filtered.slice(0, 20).forEach(function (it) {
+        var row = makeEl("div", "wt-triage-row");
+        var body = makeEl("div", "wt-triage-body");
+        var top = makeEl("div", "wt-triage-top");
+        var tCls = it.tier === "p0" ? "tier-p0" : (it.tier === "p1" ? "tier-p1" : (it.tier === "p2" ? "tier-p2" : "tier-retired"));
+        top.appendChild(makeEl("span", "wt-tier-badge " + tCls, it.badge || String(it.tier || "").toUpperCase()));
+
+        if (wtIsSafeHref(it.href)) {
+          var tLink = makeEl("a", "wt-triage-link", it.title || it.id || "-");
+          tLink.href = it.href.trim();
+          tLink.setAttribute("rel", "noopener noreferrer");
+          bindSafeConversationNav(tLink, it.href.trim());
+          top.appendChild(tLink);
+        } else {
+          top.appendChild(makeEl("span", "wt-triage-title", it.title || it.id || "-"));
+        }
+
+        if (Number(it.gen || 0) > 1) {
+          top.appendChild(makeEl("span", "wt-gen-pill", "Gen " + Math.floor(Number(it.gen))));
+        }
+
+        var disp = it.dispatch && typeof it.dispatch === "object" ? it.dispatch : null;
+        if (disp && disp.status === "DISPATCHED" && wtIsSafeHref(disp.href)) {
+          var healLink = makeEl("a", "wt-heal-pill", "↗ Heal");
+          healLink.href = disp.href.trim();
+          healLink.setAttribute("rel", "noopener noreferrer");
+          if (disp.dispatched_local) healLink.title = "Dispatched " + String(disp.dispatched_local);
+          bindSafeConversationNav(healLink, disp.href.trim());
+          top.appendChild(healLink);
+        } else if (disp && disp.status === "DRY_RUN") {
+          top.appendChild(makeEl("span", "wt-d6-pill", "D6 OK"));
+        }
+
+        body.appendChild(top);
+        if (it.sub) body.appendChild(makeEl("div", "wt-triage-sub", it.sub));
+        row.appendChild(body);
+        row.appendChild(makeEl("span", "wt-triage-age", it.age || wtFormatAge(it.age_s)));
+        listEl.appendChild(row);
+      });
+    }
+    feedCol.appendChild(listEl);
+
+    // Right: Live 0-Token Pulse + KPIs + 24h Compute/Sleep SVG
+    var pulseCol = makeEl("div", "wt-col wt-col-pulse");
+    var live = wt.live || {};
+    var pulseHead = makeEl("div", "wt-col-head");
+    pulseHead.appendChild(makeEl("span", "", "Live 0-Token Pulse"));
+    pulseHead.appendChild(makeEl("span", "mono", live.ts || "--:--:--"));
+    pulseCol.appendChild(pulseHead);
+
+    var pulseGrid = makeEl("div", "wt-pulse-grid");
+    var repoShort = String(live.latest_git_repo || "").replace("opencode-", "oc-");
+    var gitText = repoShort ? (repoShort + " " + wtFormatAge(live.git_age_s)) : wtFormatAge(live.git_age_s);
+    [
+      ["Latest Git", gitText],
+      ["OpenCode DB", wtFormatAge(live.oc_age_s)],
+      ["CPU Load (1m)", live.load1 != null ? String(live.load1) : "--"]
+    ].forEach(function (pair) {
+      var scCard = makeEl("div", "wt-mini-card");
+      scCard.appendChild(makeEl("div", "wt-mini-label", pair[0]));
+      scCard.appendChild(makeEl("div", "wt-mini-val", pair[1]));
+      pulseGrid.appendChild(scCard);
+    });
+    pulseCol.appendChild(pulseGrid);
+
+    var m = wt.metrics_24h || {};
+    var vibe = wt.vibe || {};
+    var psy = wt.psychosis || {};
+    var kpiStrip = makeEl("div", "wt-kpi-strip");
+
+    var tokCard = makeEl("div", "wt-mini-card");
+    tokCard.appendChild(makeEl("div", "wt-mini-label", "24h Tok (" + (m.cache_hit_pct != null ? m.cache_hit_pct : "--") + "%)"));
+    tokCard.appendChild(makeEl("div", "wt-mini-val", m.total_tokens_m != null ? (m.total_tokens_m + "M") : "--"));
+    kpiStrip.appendChild(tokCard);
+
+    var sleepHrs = vibe.sleep_hours != null ? vibe.sleep_hours : (m.sleep_hours != null ? m.sleep_hours : "--");
+    var vibeCard = makeEl("div", "wt-mini-card");
+    vibeCard.appendChild(makeEl("div", "wt-mini-label", "Vibe · " + sleepHrs + "h Zzz"));
+    vibeCard.appendChild(makeEl("div", "wt-mini-val wt-tone-pass", (vibe.score != null ? vibe.score : "--") + (vibe.label ? (" · " + vibe.label) : "")));
+    kpiStrip.appendChild(vibeCard);
+
+    var psyScore = Number(psy.score || 0);
+    var psyTone = psyScore >= 85 ? "wt-tone-fail" : (psyScore >= 50 ? "wt-tone-warn" : "wt-tone-pass");
+    var psyCard = makeEl("div", "wt-mini-card wt-psychosis-card" + (state.watchtowerPsyPinned ? " is-pinned" : ""));
+    psyCard.id = "mcp-wt-psychosis-card";
+    state.watchtowerPsyCardEl = psyCard;
+    psyCard.setAttribute("tabindex", "0");
+    psyCard.setAttribute("role", "button");
+    psyCard.setAttribute("aria-expanded", state.watchtowerPsyPinned ? "true" : "false");
+    psyCard.setAttribute("aria-describedby", "mcp-wt-psy-tip");
+    var psyHead = makeEl("div", "wt-mini-label wt-psychosis-head");
+    psyHead.appendChild(makeEl("span", "", "AI Psychosis"));
+    var psyInfo = makeEl("span", "mono", "ⓘ");
+    psyInfo.setAttribute("aria-hidden", "true");
+    psyHead.appendChild(psyInfo);
+    psyCard.appendChild(psyHead);
+    psyCard.appendChild(makeEl("div", "wt-mini-val " + psyTone, psy.score != null ? (psy.score + (psy.short_tier ? (" · " + psy.short_tier) : "")) : "--/100"));
+
+    var psyTip = makeEl("div", "wt-psychosis-tip");
+    psyTip.id = "mcp-wt-psy-tip";
+    psyTip.setAttribute("role", "tooltip");
+    psyTip.appendChild(makeEl("div", "wt-psychosis-tip-title " + psyTone, "AI Psychosis: " + (psy.score != null ? psy.score : "--") + "/100" + (psy.tier ? (" · " + psy.tier) : "")));
+    psyTip.appendChild(makeEl("div", "", psy.tooltip || "Calibrating telemetry..."));
+    psyCard.appendChild(psyTip);
+
+    psyCard.addEventListener("click", function (ev) {
+      if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+      setWatchtowerPsychosisPinned(!state.watchtowerPsyPinned);
+    });
+    psyCard.addEventListener("keydown", function (ev) {
+      if (!ev) return;
+      if (ev.key === "Enter" || ev.key === " ") {
+        if (typeof ev.preventDefault === "function") ev.preventDefault();
+        setWatchtowerPsychosisPinned(!state.watchtowerPsyPinned);
+      } else if (ev.key === "Escape") {
+        setWatchtowerPsychosisPinned(false);
+      }
+    });
+    kpiStrip.appendChild(psyCard);
+    pulseCol.appendChild(kpiStrip);
+
+    var sleepNum = Number(m.sleep_hours || 0);
+    var activeHrs = Math.max(0, 24 - sleepNum);
+    var cycHead = makeEl("div", "wt-col-head");
+    cycHead.appendChild(makeEl("span", "", "24h Cycle (" + sleepNum + "h Sleep · " + activeHrs + "h Active)"));
+    cycHead.appendChild(makeEl("span", "mono", Number(m.commits_24h || 0) + "c · " + wtFormatSteps(m.steps_24h) + " st"));
+    pulseCol.appendChild(cycHead);
+
+    var chartEl = makeEl("div", "wt-pulse-chart");
+    wtRenderPulseChart(chartEl, m.hourly_24h);
+    pulseCol.appendChild(chartEl);
+
+    grid.appendChild(feedCol);
+    grid.appendChild(pulseCol);
+    card.appendChild(grid);
+    el.fleetWatchtowerHost.appendChild(card);
+  }
+
+  function loadWatchtowerState(refresh) {
+    return callTool("get_watchtower_state", { refresh: Boolean(refresh) })
+      .then(function (res) {
+        if (res && !res.isError && res.structuredContent && typeof res.structuredContent === "object") {
+          state.watchtower = res.structuredContent;
+          renderWatchtowerFleet(state.watchtower);
+        } else {
+          renderWatchtowerFleet(null);
+        }
+      })
+      .catch(function () {
+        renderWatchtowerFleet(null);
+      });
+  }
+
   function renderFleet(sc) {
     clearNode(el.fleetContent);
     var dagCard = makeEl("div", "obs-card");
@@ -2088,9 +2831,15 @@
     Object.keys(TAB_PANELS).forEach(function (k) {
       if (TAB_PANELS[k]) TAB_PANELS[k].classList.toggle("hidden", k !== state.activeTab);
     });
+    if (state.activeTab !== "fleet") {
+      state.watchtowerPsyPinned = false;
+    }
     if (state.activeTab === "re") loadReOverlay();
     else if (state.activeTab === "mcp") loadMcpTelemetry();
-    else if (state.activeTab === "fleet") loadObservatory("fleet", renderFleet);
+    else if (state.activeTab === "fleet") {
+      loadWatchtowerState(false);
+      loadObservatory("fleet", renderFleet);
+    }
     else if (state.activeTab === "obligations") loadObservatory("obligations", renderObligations);
     else if (state.activeTab === "policy") loadObservatory("policy", renderPolicy);
     if (persist) scheduleSavePrefs();

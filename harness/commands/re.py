@@ -299,11 +299,12 @@ def cmd_disasm(args: argparse.Namespace) -> int:
                 rc = proc.returncode
                 continue
             code_lines = [l for l in proc.stdout.splitlines() if l.strip() and not l.startswith("Disassembly of section") and not l.endswith(":")]
-            header = f"[*] Disassembly for {binary} at {hex(start_addr)}..{hex(stop_addr)}:"
+            display_bin = bin_path.name if bin_path else binary
+            header = f"[*] Disassembly for {display_bin} at {hex(start_addr)}..{hex(stop_addr)}:"
             disasm_text = f"{header}\n" + "\n".join(code_lines[:limit]) if code_lines[:limit] else header
             try:
                 from harness.re.knowledge import decorate_text_with_overlay
-                disasm_text = decorate_text_with_overlay(disasm_text, dirtyroom_root=get_dirtyroom_root(), binary_name=bin_path.name if bin_path else binary)
+                disasm_text = decorate_text_with_overlay(disasm_text, dirtyroom_root=get_dirtyroom_root(), binary_name=display_bin)
             except (sqlite3.Error, ImportError, OSError):
                 pass
             print(disasm_text)

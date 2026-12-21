@@ -574,8 +574,58 @@ def _handle_archive(args: argparse.Namespace, *, is_json: bool) -> int:
     return 0
 
 
+def _handle_autoheal(args: argparse.Namespace, *, is_json: bool) -> int:
+    """Handle `agyis crosstalk autoheal` policy updates and D6-guarded P0 dispatch."""
+    from harness.crosstalk.autoheal import (
+        format_autoheal_report,
+        resolve_policy_path,
+        run_dispatch_cycle,
+        update_policy,
+    )
+
+    state_dir = getattr(args, "state_dir", None)
+    arm = bool(getattr(args, "arm", False))
+    disarm = bool(getattr(args, "disarm", False))
+    pause = bool(getattr(args, "pause", False))
+    resume = bool(getattr(args, "resume", False))
+    want_dry = bool(getattr(args, "dry_run", False))
+    want_auto = bool(getattr(args, "auto", False))
+    want_send = bool(getattr(args, "send", False))
+
+    if any((arm, disarm, pause, resume)):
+        pol = update_policy(arm=arm, disarm=disarm, pause=pause, resume=resume, state_dir=state_dir)
+        if not (want_dry or want_auto or want_send):
+            payload = {
+                "success": True,
+                "policy_updated": pol,
+                "policy_path": str(resolve_policy_path(state_dir)),
+            }
+            if is_json:
+                print(json.dumps(payload, indent=2))
+            else:
+                print(
+                    theme.badge(
+                        "PASS",
+                        f"Watchtower autoheal policy updated (armed={pol['armed']}, paused={pol['paused']})",
+                    )
+                )
+            return 0
+
+    mode = "send" if want_send else ("auto" if want_auto else "dry_run")
+    from harness.watchtower.engine import get_default_engine
+
+    engine = get_default_engine(state_dir=state_dir)
+    state = engine.get_state(force_slow=True)
+    out = run_dispatch_cycle(state, mode=mode, state_dir=state_dir)
+    if is_json:
+        print(json.dumps(out, indent=2))
+    else:
+        print(format_autoheal_report(out))
+    return 0
+
+
 def cmd_crosstalk(args: argparse.Namespace) -> int:
-    """Dispatch `agyis crosstalk {list,search,status,inspect,widget,handoff,send,archive}`."""
+    """Dispatch `agyis crosstalk {list,search,status,inspect,widget,handoff,send,archive,autoheal}`."""
     action = getattr(args, "crosstalk_action", None) or "status"
     is_json = bool(getattr(args, "json", False))
 
@@ -593,6 +643,8 @@ def cmd_crosstalk(args: argparse.Namespace) -> int:
         return _handle_send(args, is_json=is_json)
     if action == "archive":
         return _handle_archive(args, is_json=is_json)
+    if action == "autoheal":
+        return _handle_autoheal(args, is_json=is_json)
     return _emit_error(f"Unknown crosstalk action: {action}", is_json=is_json)
 
 

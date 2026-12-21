@@ -597,6 +597,37 @@ class TestCliAndDoctorAffIntegration(unittest.TestCase):
         self.assertIn("tight_pkg/long_py.py", god_files)
         self.assertIn("tight_pkg/assets/big_hud.js", god_files)
 
+    def test_aff_test_fitness_skips_symlink_to_dir_and_tracks_ancestor_gitignore(self) -> None:
+        """Symlink-to-dir named test_*.py is skipped cleanly and nested .gitignore invalidates cache."""
+        import subprocess
+        from harness.runtime.aff_models import filter_gitignored_paths
+
+        repo = self.workspace / "git_nested_ig"
+        sub = repo / "pkg" / "tests"
+        target_dir = repo / "some_dir"
+        sub.mkdir(parents=True, exist_ok=True)
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+        real_test = sub / "test_real.py"
+        real_test.write_text("def test_ok():\n    assert 1 == 1\n", encoding="utf-8")
+        sym_dir_test = sub / "test_dir_symlink.py"
+        sym_dir_test.symlink_to(target_dir, target_is_directory=True)
+
+        # Discovery & audit must skip symlink-to-directory without raising IsADirectoryError
+        found = _discover_aff_test_files(repo)
+        self.assertIn(real_test, found)
+        self.assertNotIn(sym_dir_test, found)
+        rep = audit_test_fitness(repo)
+        self.assertEqual(rep["scanned_files"], 1)
+
+        # Ancestor .gitignore creation/edit automatically invalidates filter_gitignored_paths cache
+        kept_before = filter_gitignored_paths(sub, [real_test])
+        self.assertEqual(kept_before, [real_test])
+        (repo / "pkg" / ".gitignore").write_text("tests/test_real.py\n", encoding="utf-8")
+        kept_after = filter_gitignored_paths(sub, [real_test])
+        self.assertEqual(kept_after, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 
 from harness.utils import theme
 
@@ -60,8 +61,44 @@ def _run_gui_server_mode(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_watchtower_service_mode(args: argparse.Namespace, action: str) -> int:
+    """Delegate opt-in agyis-watchtower.service management to harness.gui.systemd."""
+    from harness.gui.systemd import (
+        DEFAULT_WATCHTOWER_PORT,
+        format_watchtower_service_report,
+        manage_watchtower_service,
+    )
+
+    raw_port = getattr(args, "server_port", None)
+    port = DEFAULT_WATCHTOWER_PORT if raw_port is None else int(raw_port)
+    res = manage_watchtower_service(action, port=port)
+    if getattr(args, "json", False):
+        print(json.dumps(res, indent=2))
+    else:
+        stream = sys.stdout if res.get("success") else sys.stderr
+        print(format_watchtower_service_report(res), file=stream)
+    return 0 if res.get("success") else int(res.get("exit_code", 1))
+
+
+def _run_watchtower_json_snapshot(args: argparse.Namespace) -> int:
+    """Emit a live watchtower.v2 JSON snapshot without blocking."""
+    from harness.watchtower.engine import get_default_engine
+
+    engine = get_default_engine(brain_dir=getattr(args, "brain_dir", None))
+    state = engine.get_state(force_slow=True)
+    print(json.dumps(state, indent=2))
+    return 0
+
+
 def cmd_gui(args: argparse.Namespace) -> int:
-    """Primary handler for 'agyis gui' subcommand (standalone :40624 server or stdio MCP App)."""
+    """Primary handler for 'agyis gui' subcommand (standalone :40624 server, Watchtower, or stdio MCP App)."""
+    wt_service_action = getattr(args, "watchtower_service", None)
+    if wt_service_action:
+        return _run_watchtower_service_mode(args, str(wt_service_action))
+
+    if getattr(args, "watchtower", False) and getattr(args, "json", False) and not getattr(args, "server", False):
+        return _run_watchtower_json_snapshot(args)
+
     if getattr(args, "mcp", False):
         from harness.gui.mcp_app import run_mcp_app_server
 
@@ -70,5 +107,5 @@ def cmd_gui(args: argparse.Namespace) -> int:
             dev_html_path=getattr(args, "mcp_dev_html", None),
         )
 
-    # Default and --server both launch the standalone localhost :40624 Trajectory Playback server
+    # Default, --server, and --watchtower (non-JSON) launch the standalone localhost :40624 server
     return _run_gui_server_mode(args)

@@ -47,6 +47,7 @@ from harness.gui.watchtower_data import (
 from harness.runtime.feature_flags import is_feature_enabled
 from harness.trajectory.transcript_reader import find_transcript_path
 from harness.utils.context import get_active_brain_dir
+from harness.watchtower.engine import get_default_engine
 
 DEFAULT_TRAJECTORY_PORT = 40624
 DEFAULT_HOST = "127.0.0.1"
@@ -72,6 +73,7 @@ _ALLOWED_PLAYBACK_ASSETS = frozenset({
     "hud_deck.js",
     "hud_stream.js",
     "hud_rpc.js",
+    "hud_fleet.js",
     "playback_boot.js",
     "watchtower_v2.js",
     "watchtower_v2.css",
@@ -203,6 +205,7 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
     brain_dir: Optional[Path] = None
     workspace_root: Optional[Path] = None
     state_dir: Optional[Path] = None
+    watchtower_engine: Any = None
 
     def log_message(self, format: str, *args: Any) -> None:
         """Suppress standard stderr request noise."""
@@ -345,6 +348,142 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
         self._write_json(404, {"error": "Not Found", "path": path})
         return True
 
+    def _get_watchtower_engine(self) -> Any:
+        if self.watchtower_engine is not None:
+            return self.watchtower_engine
+        return get_default_engine(
+            brain_dir=_resolve_brain_dir(self.brain_dir),
+            state_dir=self.state_dir,
+        )
+
+    def _stream_watchtower_v2(self, query: Dict[str, list[str]]) -> None:
+        raw_interval = (query.get("interval") or ["5.0"])[0]
+        try:
+            interval = float(raw_interval)
+            if interval != interval:  # NaN guard
+                interval = 5.0
+        except (TypeError, ValueError):
+            interval = 5.0
+        interval = max(0.05, min(30.0, interval))
+
+        max_events: Optional[int] = None
+        if "max_events" in query and query["max_events"]:
+            try:
+                parsed_max = int(query["max_events"][0])
+                if parsed_max > 0:
+                    max_events = min(1000, parsed_max)
+            except (TypeError, ValueError):
+                max_events = None
+
+        try:
+            engine = self._get_watchtower_engine()
+        except Exception as exc:
+            logger.warning("Watchtower v2 stream engine unavailable: %s", exc)
+            self._write_json(500, {"error": "Watchtower state unavailable"})
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self._send_cors_headers()
+        self.end_headers()
+        self.close_connection = True
+        try:
+            self.connection.settimeout(10.0)
+        except OSError:
+            pass
+
+        stop_event = getattr(self.server, "_stop_event", None)
+        last_sig: Any = None
+        tick = 0
+        emitted = 0
+        try:
+            while True:
+                if stop_event is not None and stop_event.is_set():
+                    break
+                try:
+                    state = engine.get_state(force_slow=False)
+                except Exception as exc:
+                    logger.warning("Watchtower v2 stream state error: %s", exc)
+                    break
+                macro = state.get("macro") if isinstance(state.get("macro"), dict) else {}
+                dispatches = state.get("dispatches") if isinstance(state.get("dispatches"), dict) else {}
+                live = state.get("live") if isinstance(state.get("live"), dict) else {}
+                items_sig = tuple(
+                    (it.get("id"), it.get("tier"), it.get("badge"))
+                    for it in (state.get("items") or ())
+                    if isinstance(it, dict)
+                )
+                counts = state.get("counts")
+                sig = (
+                    state.get("generated_ts"),
+                    tuple(sorted(counts.items())) if isinstance(counts, dict) else (),
+                    macro.get("tick"),
+                    macro.get("updated_ts"),
+                    dispatches.get("mode"),
+                    dispatches.get("updated_ts"),
+                    live.get("latest_git_repo"),
+                    items_sig,
+                )
+                if sig != last_sig or tick % 3 == 0:
+                    last_sig = sig
+                    payload = json.dumps(state, separators=(",", ":"))
+                    frame = f"data: {payload}\n\n".encode("utf-8")
+                else:
+                    frame = b": keepalive\n\n"
+                self.wfile.write(frame)
+                self.wfile.flush()
+                emitted += 1
+                tick += 1
+                if max_events is not None and emitted >= max_events:
+                    break
+                if stop_event is not None:
+                    if stop_event.wait(interval):
+                        break
+                else:
+                    time.sleep(interval)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+            return
+
+    def _handle_watchtower_v2_api(self, path: str, query: Dict[str, list[str]]) -> bool:
+        """Handles read-only /api/v2/watchtower/{state,pulse,stream} endpoints."""
+        if not path.startswith("/api/v2/watchtower/"):
+            return False
+        try:
+            wt_on = is_feature_enabled("watchtower_v2", workspace_root=self.workspace_root)
+        except ValueError as exc:
+            self._write_json(500, {"error": f"Feature flag configuration error: {exc}"})
+            return True
+        if not wt_on:
+            self._write_json(503, {"error": "Feature flag 'watchtower_v2' is disabled"})
+            return True
+
+        if path == "/api/v2/watchtower/state":
+            raw_refresh = ((query.get("refresh") or [""])[0]).strip().lower()
+            force = raw_refresh in ("1", "true", "yes")
+            try:
+                self._write_json(200, self._get_watchtower_engine().get_state(force_slow=force))
+            except Exception as exc:
+                logger.warning("Watchtower v2 state unavailable: %s", exc)
+                self._write_json(500, {"error": "Watchtower state unavailable"})
+            return True
+        if path == "/api/v2/watchtower/pulse":
+            try:
+                self._write_json(200, self._get_watchtower_engine().get_pulse())
+            except Exception as exc:
+                logger.warning("Watchtower v2 pulse unavailable: %s", exc)
+                self._write_json(500, {"error": "Watchtower state unavailable"})
+            return True
+        if path == "/api/v2/watchtower/stream":
+            self._stream_watchtower_v2(query)
+            return True
+        self._write_json(404, {"error": "Not Found", "path": path})
+        return True
+
     def do_GET(self) -> None:
         if self._reject_disallowed_origin():
             return
@@ -368,6 +507,9 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if self._handle_watchtower_route(path, query):
+            return
+
+        if self._handle_watchtower_v2_api(path, query):
             return
 
         if path.startswith("/assets/"):
@@ -482,6 +624,7 @@ class TrajectoryServer(http.server.ThreadingHTTPServer):
         brain_dir: Optional[Path] = None,
         workspace_root: Optional[Path] = None,
         state_dir: Optional[Path] = None,
+        watchtower_engine: Any = None,
     ):
         self.brain_dir = _resolve_brain_dir(brain_dir) if (
             brain_dir is not None
@@ -492,13 +635,24 @@ class TrajectoryServer(http.server.ThreadingHTTPServer):
         ) else None
         self.workspace_root = Path(workspace_root) if workspace_root is not None else None
         self.state_dir = Path(state_dir) if state_dir is not None else None
+        self.watchtower_engine = watchtower_engine
+        self._stop_event = threading.Event()
 
         class ConfiguredHandler(RequestHandlerClass):
             brain_dir = self.brain_dir
             workspace_root = self.workspace_root
             state_dir = self.state_dir
+            watchtower_engine = self.watchtower_engine
 
         super().__init__(server_address, ConfiguredHandler)
+
+    def shutdown(self) -> None:
+        self._stop_event.set()
+        super().shutdown()
+
+    def server_close(self) -> None:
+        self._stop_event.set()
+        super().server_close()
 
 
 def is_server_alive(host: str = DEFAULT_HOST, port: int = DEFAULT_TRAJECTORY_PORT, timeout: float = 0.5) -> bool:

@@ -1,0 +1,450 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Watchtower v2 strictly read-only scanners for transcripts, Git repos, OpenCode, and host health."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+from typing import Any, Iterable
+
+from harness.delivery.projects import _uri_to_local_path, list_registered_projects
+from harness.trajectory.transcript_reader import find_transcript_path
+from harness.utils.sqlite import open_readonly_sqlite
+from harness.watchtower.metrics import TranscriptMetricsCache, aggregate_24h_metrics, fmt_age, parse_iso, safe_mtime
+
+ACTIVE_WIP_GRACE_S, RETIRE_IDLE_S, TELEMETRY_LAG_WARN_S = 45 * 60, 90 * 60, 3600
+DISK_MIN_FREE_GB, DISK_MIN_FREE_PCT = 15.0, 8.0
+CRITICAL_SYSTEMD_PREFIXES = ("agyis-", "opencode", "antigravity")
+SKIP_DIRS = frozenset({
+    ".git", "node_modules", ".venv", "venv", "target", "dist",
+    "build", ".next", "__pycache__", ".cache", ".dirtyroom",
+})
+
+
+def resolve_watchtower_state_dir(state_dir: str | Path | None = None) -> Path:
+    """Resolve Watchtower state directory with env overrides and XDG fallback."""
+    if state_dir is not None and str(state_dir).strip():
+        return Path(str(state_dir).strip()).expanduser()
+    if env_wt := os.environ.get("WATCHTOWER_STATE_DIR", "").strip():
+        return Path(env_wt).expanduser()
+    if env_state := os.environ.get("AGYIS_HARNESS_STATE_DIR", "").strip():
+        return Path(env_state).expanduser() / "watchtower"
+    return Path.home() / ".local" / "share" / "agyis" / "watchtower"
+
+
+def discover_repo_roots(
+    repo_roots: Iterable[str | Path] | None = None, config_dir: str | Path | None = None
+) -> list[Path]:
+    """Discover watched Git repo roots from explicit args or env + registered Antigravity projects."""
+    candidates: list[Path] = []
+    if repo_roots is not None:
+        candidates = [Path(str(item).strip()).expanduser() for item in repo_roots if item is not None and str(item).strip()]
+    else:
+        if env_raw := os.environ.get("WATCHTOWER_REPO_ROOTS", "").strip():
+            candidates.extend(Path(part.strip()).expanduser() for part in env_raw.split(os.pathsep) if part.strip())
+        for proj in list_registered_projects(config_dir=config_dir):
+            candidates.extend(Path(p) for uri in (proj.get("folder_uris") or ()) if (p := _uri_to_local_path(uri)))
+
+    deduped, seen = [], set()
+    for path in candidates:
+        try:
+            key = str(path.resolve())
+        except OSError:
+            key = str(path)
+        if key not in seen:
+            seen.add(key)
+            deduped.append(path)
+    return deduped
+
+
+def _anonymize_home_path(raw_path: str, home_dir: Path | None = None) -> str:
+    """Replace the active home directory prefix with ~/ for display hygiene."""
+    if not raw_path:
+        return ""
+    home = home_dir or Path.home()
+    prefixes = {str(home).rstrip("/")}
+    try:
+        prefixes.add(str(home.resolve()).rstrip("/"))
+    except OSError:
+        pass
+    for pfx in sorted(prefixes, key=len, reverse=True):
+        if pfx and (raw_path == pfx or raw_path.startswith(pfx + "/")):
+            return "~" if raw_path == pfx else "~/" + raw_path[len(pfx) + 1 :]
+    return raw_path
+
+
+def _run_git(repo: str, args: list[str]) -> str:
+    """Run a strictly read-only git query with a tight timeout."""
+    return subprocess.check_output(["git", "-C", repo, *args], stderr=subprocess.DEVNULL, text=True, timeout=3).strip()
+
+
+def _lineage_depth(cid: str, parsed_by_cid: dict[str, dict[str, Any]]) -> int:
+    """Compute cycle-safe [CROSSTALK-V1] generation depth capped at 12."""
+    depth, seen, cur = 1, {cid}, cid
+    while depth < 12:
+        info = parsed_by_cid.get(cur)
+        src = info.get("crosstalk_from") if info else None
+        if not src or src in seen or src not in parsed_by_cid:
+            break
+        seen.add(src)
+        depth += 1
+        cur = src
+    return depth
+
+
+def _collect_parsed_transcripts(
+    brain_dir: Path | None, tx_cache: TranscriptMetricsCache, now_ts: float,
+    ls_convs: dict[str, Any], errors: list[str] | None,
+) -> tuple[dict[str, dict[str, Any]], float]:
+    """Scan brain_dir transcripts via bounded cache and return (parsed_by_cid, newest_tx_ts)."""
+    cut_48h, parsed_by_cid, newest_tx_ts = now_ts - 48 * 3600, {}, 0.0
+    if brain_dir is None or not brain_dir.is_dir():
+        return parsed_by_cid, newest_tx_ts
+    for p in brain_dir.iterdir():
+        if not p.is_dir():
+            continue
+        compact_tf = p / ".system_generated" / "logs" / "transcript.jsonl"
+        tf = compact_tf if compact_tf.is_file() else find_transcript_path(p)[0]
+        if tf is None or not tf.is_file():
+            continue
+        try:
+            mt = tf.stat().st_mtime
+        except OSError:
+            continue
+        newest_tx_ts = max(newest_tx_ts, mt)
+        if mt < cut_48h and p.name not in ls_convs:
+            continue
+        try:
+            parsed_by_cid[p.name] = tx_cache.get_or_parse(p.name, tf, now_ts=now_ts)
+        except OSError as exc:
+            if errors is not None:
+                errors.append(f"tx:{p.name[:8]}:{exc}")
+    return parsed_by_cid, newest_tx_ts
+
+
+def _classify_thread_item(
+    cid: str, info: dict[str, Any] | None, ls_entry: dict[str, Any],
+    now_ts: float, gen: int, is_superseded: bool,
+) -> dict[str, Any] | None:
+    """Classify a single conversation thread into p0/p1/p2/retired triage item."""
+    upd_ts = max(info["last_ts"] if info else 0.0, parse_iso(ls_entry.get("update_time")) or 0.0)
+    age = max(0.0, now_ts - upd_ts)
+    run_state = str(ls_entry.get("run_state") or "")
+    if age > 36 * 3600 and run_state != "RUN_STATE_RUNNING":
+        return None
+    title = str(ls_entry.get("title") or (info["first_title"] if info else "") or cid[:12]).strip()
+    awaiting = bool(info and info["awaiting_answer"]) and not is_superseded
+    rec_err = bool(info and info["recent_error"]) and not is_superseded
+    stalled = run_state == "RUN_STATE_RUNNING" and info is not None and (now_ts - info["last_ts"]) >= 900 and not is_superseded
+    gen_tag, steps = (f"Gen {gen}" if gen > 1 else ""), (info["total_steps"] if info else 0)
+
+    if is_superseded:
+        tier, badge, sub = "retired", "HANDED OFF", "Superseded via [CROSSTALK-V1] successor"
+    elif awaiting or rec_err or stalled:
+        reasons = [r for r, flag in (("ASK", awaiting), ("ERR", rec_err), ("STALL", stalled)) if flag]
+        tier, badge = "p0", f"P0 · {'/'.join(reasons)}"
+        sub = "Operator input or recovery needed" + (f" · {gen_tag}" if gen_tag else "")
+    elif run_state == "RUN_STATE_RUNNING" or age < 35 * 60:
+        tier = "p1"
+        badge = "P1 · RUN" if run_state == "RUN_STATE_RUNNING" else (f"P1 · {gen_tag}" if gen_tag else "P1 · ACTIVE")
+        sub = f"Antigravity · {steps} steps" + (f" · {gen_tag} chain" if gen_tag else "")
+    elif age < RETIRE_IDLE_S:
+        tier, badge, sub = "p2", "P2 · COOL", f"Cooling · {steps} steps" + (f" · {gen_tag}" if gen_tag else "")
+    else:
+        tier, badge, sub = "retired", "RETIRED", f"Settled · {steps} steps" + (f" · {gen_tag}" if gen_tag else "")
+
+    return {
+        "id": f"thread:{cid}", "kind": "thread", "tier": tier, "badge": badge, "title": title[:64],
+        "sub": sub, "age_s": int(age), "age": fmt_age(age), "href": f"conversation://{cid}", "gen": gen, "superseded": is_superseded,
+    }
+
+
+def scan_transcripts_and_lineage(
+    brain_dir: Path | None, tx_cache: TranscriptMetricsCache, now_ts: float, ls_catalog: dict[str, Any],
+    exclude_cids: set[str] | frozenset[str] | None = None, errors: list[str] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any], float]:
+    """Scan transcripts, build [CROSSTALK-V1] lineage graph, and aggregate 24h metrics."""
+    ls_convs = ls_catalog.get("conversations", {}) if isinstance(ls_catalog.get("conversations"), dict) else {}
+    parsed_by_cid, newest_tx_ts = _collect_parsed_transcripts(brain_dir, tx_cache, now_ts, ls_convs, errors)
+
+    children_map: dict[str, list[str]] = {}
+    for cid, info in parsed_by_cid.items():
+        src = info.get("crosstalk_from")
+        if src and src != cid:
+            children_map.setdefault(src, []).append(cid)
+    superseded_cids = {src for src, kids in children_map.items() if any(k in parsed_by_cid for k in kids)}
+
+    ls_captured = float(ls_catalog.get("captured_ts") or 0)
+    if ls_convs:
+        candidate_cids = set(ls_convs.keys()) | {
+            cid for cid, info in parsed_by_cid.items()
+            if not info["is_subagent"] and info.get("first_ts", 0) > ls_captured + 5 and info["first_title"]
+        }
+    else:
+        candidate_cids = {cid for cid, info in parsed_by_cid.items() if not info["is_subagent"] and info["first_title"]}
+
+    excluded, thread_items = set(exclude_cids or ()), []
+    for cid in candidate_cids:
+        if cid in excluded:
+            continue
+        info, ls_entry = parsed_by_cid.get(cid), ls_convs.get(cid, {})
+        if (not info and not ls_entry) or (info and info["is_subagent"] and cid not in ls_convs):
+            continue
+        item = _classify_thread_item(cid, info, ls_entry, now_ts, _lineage_depth(cid, parsed_by_cid), cid in superseded_cids)
+        if item is not None:
+            thread_items.append(item)
+
+    max_gen = max((int(i.get("gen", 1)) for i in thread_items), default=1)
+    return thread_items, aggregate_24h_metrics(parsed_by_cid, now_ts, max_gen=max_gen), newest_tx_ts
+
+
+def _discover_git_repos(repo_roots: Iterable[Path]) -> dict[str, str]:
+    """Walk repo roots (depth <= 3) and deduplicate Git repos by --git-common-dir."""
+    by_common: dict[str, str] = {}
+    for root in repo_roots:
+        if not root.is_dir():
+            continue
+        for dirpath, dirnames, _ in os.walk(root):
+            rel_depth = len(Path(dirpath).relative_to(root).parts)
+            p = Path(dirpath)
+            if ".git" in dirnames or (p / ".git").is_file():
+                try:
+                    common = _run_git(dirpath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+                    if common and (common not in by_common or (p / ".git").is_dir()):
+                        by_common[common] = dirpath
+                except (subprocess.SubprocessError, OSError):
+                    pass
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and rel_depth < 3]
+    return by_common
+
+
+def _count_unmerged_worktrees(repo: str, branch: str) -> int:
+    """Count secondary worktrees with uncommitted changes or unmerged commits."""
+    wt_paths = [ln.split(" ", 1)[1] for ln in _run_git(repo, ["worktree", "list", "--porcelain"]).splitlines() if ln.startswith("worktree ")]
+    base_ref, unmerged = (branch if branch in ("main", "develop") else "HEAD"), 0
+    for wp in wt_paths:
+        if os.path.realpath(wp) == os.path.realpath(repo):
+            continue
+        try:
+            wdirty = len([ln for ln in _run_git(wp, ["status", "--porcelain"]).splitlines() if ln.strip()])
+            ahead = int(_run_git(wp, ["rev-list", "--count", f"{base_ref}..HEAD"]) or 0)
+            if wdirty > 0 or ahead > 0:
+                unmerged += 1
+        except (subprocess.SubprocessError, ValueError):
+            unmerged += 1
+    return unmerged
+
+
+def _inspect_single_repo(repo: str, now_ts: float, cut_24h: int, home_dir: Path | None) -> tuple[dict[str, Any] | None, tuple[str, Path] | None, int]:
+    """Inspect one Git repository read-only and classify active vs stale WIP."""
+    try:
+        head = _run_git(repo, ["rev-parse", "--short", "HEAD"])
+        branch = _run_git(repo, ["rev-parse", "--abbrev-ref", "HEAD"])
+        ct_str, subject = _run_git(repo, ["log", "-1", "--format=%ct|%s"]).split("|", 1)
+        commit_ts, dirty = int(ct_str), len([ln for ln in _run_git(repo, ["status", "--porcelain"]).splitlines() if ln.strip()])
+        age = max(0.0, now_ts - commit_ts)
+        commits_24h = int(_run_git(repo, ["rev-list", "--count", f"--since={cut_24h}", "HEAD"]) or 0)
+        try:
+            unpushed = len([ln for ln in _run_git(repo, ["log", "@{u}..HEAD", "--oneline"]).splitlines() if ln.strip()])
+        except subprocess.SubprocessError:
+            unpushed = 0
+        unmerged_wts = _count_unmerged_worktrees(repo, branch)
+    except (subprocess.SubprocessError, ValueError, OSError):
+        return None, None, 0
+
+    head_log = Path(repo) / ".git" / "logs" / "HEAD"
+    head_entry = (Path(repo).name, head_log) if head_log.is_file() and (age < 72 * 3600 or dirty > 0) else None
+    if (age > 48 * 3600 and dirty == 0 and unmerged_wts == 0 and unpushed == 0) or age > 72 * 3600:
+        return None, head_entry, commits_24h
+
+    short_repo = _anonymize_home_path(repo, home_dir=home_dir)
+    idle_s = max(0.0, now_ts - max(commit_ts, safe_mtime(Path(repo)), safe_mtime(head_log)))
+    bits = [b for b in (f"{dirty} dirty" if dirty else "", f"{unpushed} unpushed" if unpushed else "", f"{unmerged_wts} unmerged wt" if unmerged_wts else "") if b]
+
+    if (dirty > 0 or unpushed > 0 or unmerged_wts > 0) and idle_s >= ACTIVE_WIP_GRACE_S:
+        tier, badge, sub = "p0", ("P0 · STALE WIP" if (dirty or unpushed) else "P0 · WT"), f"{branch}@{head} · {', '.join(bits)}"
+    elif dirty > 0 or unpushed > 0 or idle_s < 35 * 60:
+        tier, badge, sub = "p1", ("P1 · ACTIVE WIP" if bits else "P1 · MOVED"), f"{branch}@{head} · {', '.join(bits) if bits else subject[:44]}"
+    elif age < RETIRE_IDLE_S:
+        tier, badge, sub = "p2", "P2 · COOL", f"{branch}@{head} · {subject[:44]}"
+    else:
+        tier, badge, sub = "retired", "SHIPPED", f"{branch}@{head} · clean · {subject[:40]}"
+
+    item = {
+        "id": f"repo:{short_repo}", "kind": "repo", "tier": tier, "badge": badge,
+        "title": short_repo, "sub": sub, "age_s": int(idle_s), "age": fmt_age(idle_s), "href": f"file://{repo}",
+    }
+    return item, head_entry, commits_24h
+
+
+def scan_repos(repo_roots: Iterable[Path], now_ts: float, *, home_dir: Path | None = None) -> tuple[list[dict[str, Any]], list[tuple[str, Path]], int]:
+    """Scan Git repositories across roots read-only with active-WIP grace classification."""
+    items, repo_heads, commits_24h_total, cut_24h = [], [], 0, int(now_ts - 24 * 3600)
+    for _, repo in sorted(_discover_git_repos(repo_roots).items(), key=lambda pair: pair[1]):
+        item, head_entry, c24 = _inspect_single_repo(repo, now_ts, cut_24h, home_dir)
+        commits_24h_total += c24
+        if head_entry is not None:
+            repo_heads.append(head_entry)
+        if item is not None:
+            items.append(item)
+    return items, repo_heads, commits_24h_total
+
+
+def scan_opencode(opencode_db: Path | None, now_ts: float, errors: list[str], *, home_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Optionally read recent OpenCode sessions from SQLite in read-only mode."""
+    items: list[dict[str, Any]] = []
+    if opencode_db is None or not opencode_db.is_file():
+        return items
+    try:
+        con = open_readonly_sqlite(opencode_db, timeout=0.5, row_factory=False)
+        try:
+            rows = con.execute(
+                "SELECT id, title, directory, time_updated, parent_id FROM session_v2 WHERE time_updated >= ? ORDER BY time_updated DESC LIMIT 20",
+                (int((now_ts - 36 * 3600) * 1000),),
+            ).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        if "no such table" not in str(exc).lower():
+            errors.append(f"opencode:{exc}")
+        return items
+
+    for sid, title, directory, tu_ms, parent_id in rows:
+        if parent_id:
+            continue
+        age = max(0.0, now_ts - ((tu_ms or 0) / 1000.0))
+        short_dir = _anonymize_home_path(directory or "", home_dir=home_dir)
+        is_non_git = bool(directory and Path(directory).is_dir() and not (Path(directory) / ".git").exists())
+        tier, badge = ("p1", "P1 · OC") if age < 35 * 60 else (("p2", "P2 · OC") if age < RETIRE_IDLE_S else ("retired", "OC · IDLE"))
+        items.append({
+            "id": f"opencode:{sid}", "kind": "opencode", "tier": tier, "badge": badge,
+            "title": f"OpenCode: {(title or sid)[:52]}", "sub": f"{short_dir} (non-git)" if is_non_git else short_dir,
+            "age_s": int(age), "age": fmt_age(age), "href": f"file://{directory}" if directory else "",
+        })
+    return items
+
+
+def _probe_telemetry_db(
+    telemetry_db: Path | None, newest_tx_ts: float, default_target_project: str,
+    health_info: dict[str, Any], errors: list[str],
+) -> dict[str, Any] | None:
+    """Check local telemetry.db ingestion lag against the newest transcript mtime."""
+    if telemetry_db is None or not telemetry_db.is_file():
+        return None
+    try:
+        con = open_readonly_sqlite(telemetry_db, timeout=0.5, row_factory=False)
+        try:
+            row = con.execute("SELECT MAX(end_time) FROM sessions").fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        if "no such table" not in str(exc).lower():
+            errors.append(f"telemetry_db:{exc}")
+        return None
+    raw_end = row[0] if row else None
+    max_end = float(raw_end) if isinstance(raw_end, (int, float)) else parse_iso(str(raw_end) if raw_end else None)
+    if not max_end or newest_tx_ts <= max_end:
+        return None
+    lag = max(0.0, newest_tx_ts - max_end)
+    health_info["telemetry_db_lag_s"] = int(lag)
+    if lag < TELEMETRY_LAG_WARN_S:
+        return None
+    health_info["telemetry_db_ok"], lag_str = False, fmt_age(lag)
+    return {
+        "id": "health:telemetry_db_stall", "kind": "health", "tier": "p0", "badge": "P0 · HEALTH",
+        "title": "agyis telemetry.db ingestion stalled", "sub": f"Last session row {lag_str} behind latest transcript",
+        "age_s": int(lag), "age": lag_str, "href": f"file://{telemetry_db}",
+        "remediation": {
+            "eligible": True, "target_project": default_target_project, "role": "investigator",
+            "title": "Auto-Heal: agyis telemetry.db ingestion stalled",
+            "summary": f"Watchtower v2 detected telemetry.db MAX(end_time) lagging {lag_str} behind active transcripts.",
+            "task": "Investigate why agyis-sync.service is not ingesting recent transcripts into local telemetry.db; preserve dirty WIP and verify fresh ingestion.",
+        },
+    }
+
+
+def _probe_systemd_units(default_target_project: str, health_info: dict[str, Any]) -> list[dict[str, Any]]:
+    """Inspect failed critical systemd --user service units."""
+    items: list[dict[str, Any]] = []
+    try:
+        failed_raw = subprocess.check_output(
+            ["systemctl", "--user", "list-units", "--type=service", "--state=failed", "--no-pager", "--no-legend"],
+            stderr=subprocess.DEVNULL, text=True, timeout=3,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return items
+    extra_raw = os.environ.get("WATCHTOWER_CRITICAL_SYSTEMD_PREFIXES", "").strip()
+    prefixes = (
+        tuple(dict.fromkeys((*CRITICAL_SYSTEMD_PREFIXES, *(p.strip() for p in extra_raw.split(",") if p.strip()))))
+        if extra_raw
+        else CRITICAL_SYSTEMD_PREFIXES
+    )
+    for line in failed_raw.splitlines():
+        parts = line.split()
+        unit = (parts[1] if parts[0] in ("●", "*", "×") and len(parts) > 1 else parts[0]) if parts else ""
+        if not unit or not any(unit.startswith(pfx) for pfx in prefixes):
+            continue
+        health_info["failed_critical_units"].append(unit)
+        items.append({
+            "id": f"env:systemd_failed:{unit}", "kind": "env", "tier": "p0", "badge": "P0 · ENV",
+            "title": f"systemd service failed: {unit}", "sub": "Critical user daemon in failed state — auto-heal eligible",
+            "age_s": 0, "age": "now", "href": "",
+            "remediation": {
+                "eligible": True, "target_project": default_target_project,
+                "role": "investigator", "title": f"Auto-Heal: failed user service {unit}",
+                "summary": f"Watchtower v2 detected critical systemd --user unit {unit} in failed state.",
+                "task": f"Inspect `systemctl --user status {unit}` and journal logs, remediate non-destructively, restart and verify healthy state.",
+            },
+        })
+    return items
+
+
+def _probe_disk_pressure(home_dir: Path | None, default_target_project: str, health_info: dict[str, Any]) -> dict[str, Any] | None:
+    """Check free space on the home filesystem against Watchtower thresholds."""
+    try:
+        vfs = os.statvfs(str(home_dir or Path.home()))
+    except OSError:
+        return None
+    total_b, free_b = vfs.f_blocks * vfs.f_frsize, vfs.f_bavail * vfs.f_frsize
+    free_gb, free_pct = round(free_b / (1024**3), 1), (round((free_b / total_b) * 100.0, 1) if total_b else 100.0)
+    health_info["disk_free_gb"], health_info["disk_free_pct"] = free_gb, free_pct
+    if free_gb >= DISK_MIN_FREE_GB and free_pct >= DISK_MIN_FREE_PCT:
+        return None
+    return {
+        "id": "env:disk_pressure", "kind": "env", "tier": "p0", "badge": "P0 · ENV",
+        "title": f"Low disk space on home ({free_gb} GB / {free_pct}% free)",
+        "sub": "Below Watchtower safety threshold (15 GB / 8%) — storage-ops triage eligible",
+        "age_s": 0, "age": "now", "href": "",
+        "remediation": {
+            "eligible": True, "target_project": default_target_project, "role": "investigator",
+            "title": f"Auto-Heal: disk space triage ({free_gb} GB free)",
+            "summary": f"Watchtower v2 detected low free disk space ({free_gb} GB / {free_pct}% free).",
+            "task": "Run bounded storage-ops triage (pacman cache, journald size, docker/build caches) and perform safe non-destructive cache hygiene.",
+        },
+    }
+
+
+def scan_health(
+    now_ts: float, newest_tx_ts: float, telemetry_db: Path | None, errors: list[str], *,
+    enable_systemd_probe: bool = True, enable_disk_probe: bool = True,
+    home_dir: Path | None = None, default_target_project: str = "agyis-harness",
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run telemetry DB freshness, systemd unit, and home disk pressure probes."""
+    del now_ts
+    health_info: dict[str, Any] = {
+        "telemetry_db_lag_s": None, "telemetry_db_ok": True,
+        "failed_critical_units": [], "disk_free_gb": None, "disk_free_pct": None,
+    }
+    items = [it for it in (_probe_telemetry_db(telemetry_db, newest_tx_ts, default_target_project, health_info, errors),) if it]
+    if enable_systemd_probe:
+        items.extend(_probe_systemd_units(default_target_project, health_info))
+    if enable_disk_probe:
+        disk_item = _probe_disk_pressure(home_dir, default_target_project, health_info)
+        if disk_item is not None:
+            items.append(disk_item)
+    return items, health_info

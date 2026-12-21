@@ -49,6 +49,7 @@ _ALL_REGENT_TOOLS = frozenset({
     "app_load_mcp_telemetry",
     "app_load_observatory",
     "app_re_overlay_mutate",
+    "get_watchtower_state",
 })
 from harness.gui.server import _ALLOWED_PLAYBACK_ASSETS
 from harness.runtime.feature_flags import set_feature_flag
@@ -555,7 +556,7 @@ class TestMCPAppServer(unittest.TestCase):
                 set_feature_flag(HUD_FEATURE_FLAG, True, scope="workspace", workspace_root=ws_dir)
                 ws_tools = server.handle_message({"jsonrpc": "2.0", "id": 60, "method": "tools/list"})
                 assert ws_tools is not None
-                self.assertEqual(len(ws_tools["result"]["tools"]), 11)
+                self.assertEqual(len(ws_tools["result"]["tools"]), 12)
                 blank_ws_srv = MCPAppServer(brain_dir=brain_dir, workspace_root="")
                 self.assertIsNone(blank_ws_srv.workspace_root)
                 self.assertEqual(
@@ -566,7 +567,7 @@ class TestMCPAppServer(unittest.TestCase):
                 set_feature_flag(HUD_FEATURE_FLAG, None, scope="global")
                 self.assertEqual(
                     len(server.handle_message({"jsonrpc": "2.0", "id": 62, "method": "tools/list"})["result"]["tools"]),  # type: ignore[index]
-                    11,
+                    12,
                 )
 
             # 2. non-UTF-8 dev_html_path reports HUD asset load failure, not flag config error
@@ -585,13 +586,13 @@ class TestMCPAppServer(unittest.TestCase):
                 self.assertIn("Failed to load HUD asset", bad_asset_resp["error"]["message"])
                 self.assertNotIn("Feature flag configuration error", bad_asset_resp["error"]["message"])
 
-            # 3. rc and dev channels enable all 11 tools by default
+            # 3. rc and dev channels enable all 12 tools by default
             for chan_idx, chan_name in enumerate(("rc", "dev"), start=9):
                 with _IsolatedMCPFeatureEnv(state_dir, {"AGYIS_RELEASE_CHANNEL": chan_name}):
                     server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir, state_dir=state_dir)
                     chan_tools = server.handle_message({"jsonrpc": "2.0", "id": chan_idx * 10 + 1, "method": "tools/list"})
                     assert chan_tools is not None
-                    self.assertEqual(len(chan_tools["result"]["tools"]), 11)
+                    self.assertEqual(len(chan_tools["result"]["tools"]), 12)
                     chan_res = server.handle_message({"jsonrpc": "2.0", "id": chan_idx * 10 + 2, "method": "resources/list"})
                     assert chan_res is not None
                     self.assertEqual(len(chan_res["result"]["resources"]), 2)
@@ -633,7 +634,10 @@ class TestMCPAppServer(unittest.TestCase):
                 cli_tools = cli_srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
                 assert cli_tools is not None
                 names = {t["name"] for t in cli_tools["result"]["tools"]}
-                self.assertEqual(names, {"open_trajectory_hud", "show_mcp_savings_card", "show_obligation_card"})
+                self.assertEqual(
+                    names,
+                    {"open_trajectory_hud", "show_mcp_savings_card", "show_obligation_card", "get_watchtower_state"},
+                )
                 for tool in cli_tools["result"]["tools"]:
                     self.assertNotIn("_meta", tool)
                 self.assertEqual(
@@ -702,6 +706,104 @@ class TestMCPAppServer(unittest.TestCase):
             trimmed = _enforce_result_budget(huge_payload)
             self.assertTrue(trimmed.get("truncated"))
             self.assertLess(len(json.dumps(trimmed).encode("utf-8")), MAX_TOOL_RESULT_BYTES)
+
+    def test_get_watchtower_state_tool_contract_and_size_cap(self) -> None:
+        from harness.watchtower.engine import SCHEMA_VERSION, WatchtowerEngine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws_dir, state_dir = root / "ws", root / "state"
+            ws_dir.mkdir()
+            state_dir.mkdir()
+            brain_dir = _write_sample_brain(root, "convo-wt-0001", step_count=3)
+            engine = WatchtowerEngine(
+                brain_dir=brain_dir,
+                state_dir=state_dir,
+                telemetry_db=root / "missing_telemetry.db",
+                opencode_db=root / "missing_opencode.db",
+                repo_roots=[],
+                enable_systemd_probe=False,
+                enable_disk_probe=False,
+                home_dir=root,
+            )
+            with _IsolatedMCPFeatureEnv(state_dir, {"AGYIS_RELEASE_CHANNEL": "stable"}):
+                srv = MCPAppServer(
+                    brain_dir=brain_dir,
+                    workspace_root=ws_dir,
+                    state_dir=state_dir,
+                    watchtower_engine=engine,
+                )
+                tools_resp = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+                assert tools_resp is not None
+                tools = {t["name"]: t for t in tools_resp["result"]["tools"]}
+                wt_tool = tools["get_watchtower_state"]
+                self.assertTrue(wt_tool["annotations"]["readOnlyHint"])
+                self.assertFalse(wt_tool["annotations"]["destructiveHint"])
+                self.assertTrue(wt_tool["annotations"]["idempotentHint"])
+                self.assertFalse(wt_tool["annotations"]["openWorldHint"])
+                self.assertEqual(wt_tool["_meta"], {"ui": {"visibility": ["model", "app"]}})
+
+                call_resp = srv.handle_message({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "get_watchtower_state", "arguments": {"refresh": True}},
+                })
+                assert call_resp is not None
+                self.assertNotIn("isError", call_resp["result"])
+                sc = call_resp["result"]["structuredContent"]
+                self.assertEqual(sc["schema_version"], SCHEMA_VERSION)
+                self.assertIn("counts", sc)
+                self.assertIn("live", sc)
+                self.assertLess(len(json.dumps(call_resp["result"]).encode("utf-8")), MAX_TOOL_RESULT_BYTES)
+
+                # Oversized synthetic state must still serialize strictly under 950 KiB
+                large_items = [
+                    {
+                        "id": f"thread:big-{idx}",
+                        "kind": "thread",
+                        "tier": "p1",
+                        "badge": "P1 · ACTIVE",
+                        "title": f"Item {idx}",
+                        "sub": "x" * 20000,
+                        "age_s": idx,
+                        "age": f"{idx}s",
+                        "remediation": {"task": "y" * 25000, "summary": "z" * 10000},
+                    }
+                    for idx in range(40)
+                ]
+                engine._cached_state["items"] = large_items
+                big_resp = srv.handle_message({
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "get_watchtower_state", "arguments": {"refresh": False}},
+                })
+                assert big_resp is not None
+                self.assertNotIn("isError", big_resp["result"])
+                encoded = json.dumps(big_resp["result"]).encode("utf-8")
+                self.assertLess(len(encoded), MAX_TOOL_RESULT_BYTES)
+                self.assertEqual(big_resp["result"]["structuredContent"]["schema_version"], SCHEMA_VERSION)
+
+            # Disabled watchtower_v2 feature flag blocks get_watchtower_state
+            with _IsolatedMCPFeatureEnv(
+                state_dir,
+                {"AGYIS_RELEASE_CHANNEL": "stable", "AGYIS_FEATURE_WATCHTOWER_V2": "0"},
+            ):
+                gated_srv = MCPAppServer(
+                    brain_dir=brain_dir,
+                    workspace_root=ws_dir,
+                    state_dir=state_dir,
+                    watchtower_engine=engine,
+                )
+                gated = gated_srv.handle_message({
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {"name": "get_watchtower_state", "arguments": {}},
+                })
+                assert gated is not None
+                self.assertTrue(gated["result"]["isError"])
 
     def test_serve_stdio_round_trip_and_cmd_gui_mcp(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

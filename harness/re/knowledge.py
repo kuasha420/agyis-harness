@@ -25,7 +25,17 @@ from harness.utils.sqlite import open_readonly_sqlite
 VALID_CONFIDENCES: Tuple[str, ...] = ("inferred", "derived", "observed", "verified")
 VALID_UNKNOWN_STATUSES: Tuple[str, ...] = ("open", "investigating", "blocked", "contradicted", "resolved")
 _CONFIDENCE_RANK: Dict[str, int] = {"inferred": 1, "derived": 2, "observed": 3, "verified": 4}
-_HEX_VA_RE = re.compile(r"\b(0x[0-9a-fA-F]{6,16})\b")
+_HEX_VA_RE = re.compile(r"(?<![+\-#])\b0[xX]([0-9a-fA-F]{4,16})\b")
+_OBJDUMP_LINE_VA_RE = re.compile(r"^\s*([0-9a-fA-F]{3,16}):(?=\s|$)")
+_OBJDUMP_BRANCH_VA_RE = re.compile(
+    r"\b(?:(?:callq?|jmpq?|j[a-z]{1,4}|loop[a-z]{0,2}|b(?:l|lx|x|\.[a-z]{2})?)\s+|"
+    r"cbn?z\s+\w+,\s*|"
+    r"tbn?z\s+\w+,\s*#?[^,\s]+,\s*)"
+    r"(?:0[xX])?([0-9a-fA-F]{3,16})(?=\s|$|<)",
+    re.IGNORECASE,
+)
+_OBJDUMP_COMMENT_VA_RE = re.compile(r"(?<=\s)#\s+(?:0[xX])?([0-9a-fA-F]{3,16})(?=\s|$|<)")
+_LINE_VA_PATTERNS = (_HEX_VA_RE, _OBJDUMP_LINE_VA_RE, _OBJDUMP_BRANCH_VA_RE, _OBJDUMP_COMMENT_VA_RE)
 _MAX_DECORATE_VAS = 200
 _BATCH_CHUNK_SIZE = 500
 _ANN_COLS = "id, binary_name, va, symbol_name, signature, summary, confidence, evidence_ref, updated_at"
@@ -521,6 +531,26 @@ def format_regent_tag(ann: Dict[str, Any], *, max_summary: int = 80) -> str:
     return f"[regent: {summary}]" if summary else ""
 
 
+def _extract_line_vas(line: str) -> List[int]:
+    """Extracts unique hex VAs from one line left-to-right (0x-prefixed and structured objdump forms)."""
+    if not line:
+        return []
+    hits: List[Tuple[int, int]] = []
+    for pat in _LINE_VA_PATTERNS:
+        for m in pat.finditer(line):
+            hits.append((m.start(), int(m.group(1), 16)))
+    if not hits:
+        return []
+    hits.sort(key=lambda pair: pair[0])
+    out: List[int] = []
+    seen: set[int] = set()
+    for _, vi in hits:
+        if vi not in seen:
+            seen.add(vi)
+            out.append(vi)
+    return out
+
+
 def decorate_text_with_overlay(
     text: str,
     *,
@@ -529,17 +559,26 @@ def decorate_text_with_overlay(
     conn: Optional[sqlite3.Connection] = None,
 ) -> str:
     """Idempotently appends `[regent: ...]` tags to lines containing annotated hex VAs (fail-open)."""
-    if not text or ("0x" not in text and "0X" not in text):
+    if not text:
         return text
+    raw_lines = text.splitlines(keepends=True)
+    line_vas_list: List[List[int]] = []
     found_vas: List[int] = []
     seen_vas: set[int] = set()
-    for match in _HEX_VA_RE.finditer(text):
-        vi = int(match.group(1), 16)
-        if vi not in seen_vas:
-            seen_vas.add(vi)
-            found_vas.append(vi)
-            if len(found_vas) >= _MAX_DECORATE_VAS:
-                break
+    for raw_line in raw_lines:
+        if "[regent:" in raw_line:
+            line_vas_list.append([])
+            continue
+        body = raw_line[:-2] if raw_line.endswith("\r\n") else (raw_line[:-1] if raw_line.endswith("\n") else raw_line)
+        lvas = _extract_line_vas(body)
+        line_vas_list.append(lvas)
+        if len(found_vas) < _MAX_DECORATE_VAS:
+            for vi in lvas:
+                if vi not in seen_vas:
+                    seen_vas.add(vi)
+                    found_vas.append(vi)
+                    if len(found_vas) >= _MAX_DECORATE_VAS:
+                        break
     if not found_vas:
         return text
     own_conn, active_conn = False, conn
@@ -562,19 +601,17 @@ def decorate_text_with_overlay(
     if not ann_map:
         return text
     out_lines: List[str] = []
-    for raw_line in text.splitlines(keepends=True):
-        if "[regent:" in raw_line:
+    for raw_line, lvas in zip(raw_lines, line_vas_list):
+        if not lvas:
             out_lines.append(raw_line)
             continue
         body, eol = (raw_line[:-2], "\r\n") if raw_line.endswith("\r\n") else (
             (raw_line[:-1], "\n") if raw_line.endswith("\n") else (raw_line, "")
         )
-        tags, line_seen = [], set()
-        for m in _HEX_VA_RE.finditer(body):
-            vi = int(m.group(1), 16)
-            if vi in line_seen or vi not in ann_map:
+        tags: List[str] = []
+        for vi in lvas:
+            if vi not in ann_map:
                 continue
-            line_seen.add(vi)
             tag = format_regent_tag(ann_map[vi])
             if tag:
                 tags.append(tag)

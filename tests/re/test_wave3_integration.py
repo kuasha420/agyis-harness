@@ -121,15 +121,21 @@ class TestWave3EndToEndIntegration(unittest.TestCase):
             find_json = json.loads(out_fj)
             self.assertIn("NetChannel_ProcessBunch", find_json["functions"][0]["regent"])
 
-            # 4. disasm auto-decorates with [regent: ...]
+            # 4. disasm auto-decorates instruction line with [regent: ...] and prints resolved binary name
             dis_buf = io.StringIO()
             fake_obj = MagicMock(returncode=0, stdout="140042a10: ret\n", stderr="")
             with patch("shutil.which", return_value="/usr/bin/objdump"), \
                  patch("subprocess.run", return_value=fake_obj), \
                  patch("sys.stdout", dis_buf):
-                rc_d = re_cli.main(["disasm", "0x140042a10", "--binary", str(self.bin_path)])
+                rc_d = re_cli.main(["disasm", "0x140042a10"])
             self.assertEqual(rc_d, 0)
-            self.assertIn("[regent: NetChannel_ProcessBunch", dis_buf.getvalue())
+            dis_out = dis_buf.getvalue()
+            self.assertIn("Disassembly for app_target.exe at 0x140042a10..", dis_out)
+            self.assertNotIn("Disassembly for None", dis_out)
+            dis_lines = dis_out.splitlines()
+            inst_lines = [ln for ln in dis_lines if ln.strip().startswith("140042a10: ret")]
+            self.assertEqual(len(inst_lines), 1)
+            self.assertIn("[regent: NetChannel_ProcessBunch", inst_lines[0])
 
             # 5. xrefs (text + JSON) auto-decorates with [regent: ...]
             xr_buf = io.StringIO()

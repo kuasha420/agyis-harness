@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -350,6 +351,62 @@ class TestVerifyAuditAffAndFenceIntegration(unittest.TestCase):
         _ = audit_test_fitness(workspace_root=repo_root)
         warm = audit_test_fitness(workspace_root=repo_root)
         self.assertLess(warm["benchmark_latency_ms"], 50.0)
+
+    def test_audit_test_fitness_cache_invalidates_on_rapid_same_length_edit_and_gitignore_change(self) -> None:
+        _init_git_repo(self.ws)
+        tests_dir = self.ws / "tests"
+        tests_dir.mkdir(parents=True)
+        for idx in range(8):
+            (tests_dir / f"test_ok_{idx}.py").write_text(
+                f"import unittest\nclass Ok{idx}(unittest.TestCase):\n"
+                f"    def test_v(self):\n        self.assertEqual(len(str({idx} + 10)), 2)\n",
+                encoding="utf-8",
+            )
+        target = tests_dir / "test_target.py"
+        clean_src = "def test_x():\n    assert len('ab') == 2\n"
+        smelly_src = "def test_x():\n    assert True          \n"
+        self.assertEqual(len(clean_src.encode("utf-8")), len(smelly_src.encode("utf-8")))
+        target.write_text(clean_src, encoding="utf-8")
+
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}, clear=False):
+            rep1 = audit_test_fitness(workspace_root=self.ws)
+            self.assertEqual(rep1["scanned_files"], 9)
+            self.assertEqual(rep1["hard_rejections_count"], 0)
+            self.assertEqual(rep1["status"], "PASS")
+
+            # Warm hit with no changes must skip spawning `git check-ignore`
+            with patch("harness.runtime.aff_models.subprocess.run", side_effect=AssertionError("git should be cached")):
+                rep_warm = audit_test_fitness(workspace_root=self.ws)
+            self.assertEqual(rep_warm["scanned_files"], 9)
+            self.assertEqual(rep_warm["status"], "PASS")
+
+            # Rapid same-length overwrite must invalidate via 50ms racy-mtime guard
+            target.write_text(smelly_src, encoding="utf-8")
+            rep2 = audit_test_fitness(workspace_root=self.ws)
+            self.assertEqual(rep2["scanned_files"], 9)
+            self.assertGreater(rep2["hard_rejections_count"], 0)
+            self.assertEqual(rep2["status"], "FAIL")
+
+            # Root .gitignore update must invalidate gitignore cache
+            (self.ws / ".gitignore").write_text("tests/test_ok_0.py\n", encoding="utf-8")
+            rep3 = audit_test_fitness(workspace_root=self.ws)
+            self.assertEqual(rep3["scanned_files"], 8)
+
+            # Rapid same-length root .gitignore rewrite must also invalidate
+            (self.ws / ".gitignore").write_text("tests/test_ok_1.py\n", encoding="utf-8")
+            rep4 = audit_test_fitness(workspace_root=self.ws)
+            self.assertEqual(rep4["scanned_files"], 8)
+
+            # Nested .gitignore addition must invalidate gitignore cache
+            sub_dir = tests_dir / "sub"
+            sub_dir.mkdir()
+            (sub_dir / "test_nested.py").write_text("def test_n():\n    assert 2 + 2 == 4\n", encoding="utf-8")
+            rep5 = audit_test_fitness(workspace_root=self.ws)
+            self.assertEqual(rep5["scanned_files"], 9)
+
+            (sub_dir / ".gitignore").write_text("test_nested.py\n", encoding="utf-8")
+            rep6 = audit_test_fitness(workspace_root=self.ws)
+            self.assertEqual(rep6["scanned_files"], 8)
 
     def test_completion_fence_blocks_sm006_evasion_on_stop_and_commit(self) -> None:
         _init_git_repo(self.ws)
