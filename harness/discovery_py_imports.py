@@ -12,9 +12,11 @@ by scanning `tests/**/test_*.py` for imports of modified Python modules.
 
 from __future__ import annotations
 
+import keyword
 import os
 from pathlib import Path
 import re
+import shlex
 from typing import List, Optional, Sequence, Set, Tuple
 
 _IGNORED_DIRS: frozenset[str] = frozenset({
@@ -160,3 +162,57 @@ def find_python_tests_importing_modules(
 
     matched.sort()
     return matched
+
+
+def _is_unittest_importable_path(rel_path: str) -> bool:
+    """Return True if `rel_path` has importable directory segments and dot-free stem for `python3 -m unittest`."""
+    norm = rel_path.replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    if not norm:
+        return False
+    p = Path(norm)
+    if p.is_absolute():
+        return False
+    dir_parts = [part for part in p.parent.parts if part not in ("", ".")]
+    if any(part.startswith(".") or "." in part or not part.isidentifier() or keyword.iskeyword(part) for part in dir_parts):
+        return False
+    stem = p.stem
+    return bool(stem) and not stem.startswith(".") and "." not in stem and not keyword.iskeyword(stem)
+
+
+def build_unittest_cmd(quoted_tests: str) -> str:
+    """Build a `python3 -m unittest` command, using `discover -s <dir> -p <file>` for non-importable paths."""
+    try:
+        paths = shlex.split(quoted_tests)
+    except ValueError:
+        paths = quoted_tests.split()
+    if not paths:
+        return "python3 -m unittest"
+
+    if all(_is_unittest_importable_path(tp) for tp in paths):
+        return f"python3 -m unittest {quoted_tests}"
+
+    segments: List[str] = []
+    normal_batch: List[str] = []
+
+    def _flush_normal() -> None:
+        if normal_batch:
+            segments.append("python3 -m unittest " + " ".join(shlex.quote(p) for p in normal_batch))
+            normal_batch.clear()
+
+    for raw in paths:
+        if _is_unittest_importable_path(raw):
+            normal_batch.append(raw)
+            continue
+        _flush_normal()
+        norm = raw.replace("\\", "/").strip()
+        while norm.startswith("./"):
+            norm = norm[2:]
+        p = Path(norm)
+        start_dir = p.parent.as_posix() if p.parent != Path(".") else "."
+        segments.append(
+            f"python3 -m unittest discover -s {shlex.quote(start_dir)} -p {shlex.quote(p.name)}"
+        )
+    _flush_normal()
+    return " && ".join(segments)

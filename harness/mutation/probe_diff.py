@@ -12,11 +12,13 @@ import copy
 from dataclasses import dataclass, field
 import difflib
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from harness.discovery import inject_non_interactive_guards, resolve_affected_tests
+from harness.discovery_py_imports import build_unittest_cmd
 from harness.mutation.sampling import stratified_sample_mutants
 from harness.utils import theme
 from harness.mutation.probe_operators import (
@@ -465,7 +467,7 @@ def _resolve_probe_target(
         return resolved.runner_cmd, resolve_exec_cwd(repo_root, getattr(resolved, "cwd", None))
     stem_test = repo_root / "tests" / f"test_{file_path.stem}.py"
     if stem_test.is_file():
-        return f"python3 -m unittest {stem_test.relative_to(repo_root)}", repo_root
+        return build_unittest_cmd(shlex.quote(stem_test.relative_to(repo_root).as_posix())), repo_root
     return None, repo_root
 
 

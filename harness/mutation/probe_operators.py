@@ -591,17 +591,12 @@ def mutate_token_source(code: str, lang: str = "ts") -> Tuple[str, str]:
     return code, ""
 
 
-def inject_mutation_failfast(cmd: str) -> str:
-    """Append runner-native fail-fast flags to a mutant test command."""
-    stripped = (cmd or "").strip()
-    if not stripped:
-        return cmd
+def _inject_single_failfast(stripped: str) -> str:
+    """Append runner-native fail-fast flags to a single non-compound test command."""
     try:
         tokens = shlex.split(stripped)
     except ValueError:
         tokens = stripped.split()
-    if not tokens:
-        return cmd
 
     basenames = [Path(t).name.lower() for t in tokens]
 
@@ -627,6 +622,36 @@ def inject_mutation_failfast(cmd: str) -> str:
         return f"{stripped} --bail=1"
 
     return stripped
+
+
+def inject_mutation_failfast(cmd: str) -> str:
+    """Append runner-native fail-fast flags to a mutant test command (including `&&` chains)."""
+    stripped = (cmd or "").strip()
+    if not stripped:
+        return cmd
+    if "&&" not in stripped:  # agyis: no-mutant fast-path when no compound operator exists
+        return _inject_single_failfast(stripped)
+    try:
+        lexer = shlex.shlex(stripped, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lex_tokens = list(lexer)
+    except ValueError:
+        return _inject_single_failfast(stripped)
+    if "&&" not in lex_tokens:  # agyis: no-mutant fast-path when && is inside quotes
+        return _inject_single_failfast(stripped)
+
+    segments: List[List[str]] = []
+    curr: List[str] = []
+    for tok in lex_tokens:
+        if tok == "&&":
+            if curr:
+                segments.append(curr)
+                curr = []
+        else:
+            curr.append(tok)
+    if curr:
+        segments.append(curr)
+    return " && ".join(_inject_single_failfast(shlex.join(seg)) for seg in segments)
 
 
 def generate_function_mutants(func_code: str, max_mutants: int = 6) -> List[FunctionMutant]:

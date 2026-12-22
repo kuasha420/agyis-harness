@@ -31,6 +31,7 @@ from harness.discovery_manifest import (
     read_test_manifest,
     resolve_node_package_manager,
 )
+from harness.discovery_py_imports import build_unittest_cmd
 
 _ROOT_NON_PNPM_LOCKFILES = (
     "yarn.lock",
@@ -727,7 +728,7 @@ def resolve_python_test_cmd(root: Path, quoted_tests: str) -> str:
     """Resolve `pytest` or `python3 -m unittest` command for Python test files."""
     if (root / "pyproject.toml").exists() or (root / "pytest.ini").exists() or (root / "setup.cfg").exists():
         return f"pytest {quoted_tests}"
-    return f"python3 -m unittest {quoted_tests}"
+    return build_unittest_cmd(quoted_tests)
 
 
 def resolve_python_fallback_cmd(

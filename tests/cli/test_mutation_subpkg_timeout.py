@@ -19,12 +19,15 @@ from unittest.mock import patch
 from harness.commands.test import _build_delegated_test_cmd
 from harness.discovery import resolve_affected_tests
 from harness.discovery_manifest import guard_package_manager_cmd
+from harness.discovery_py_imports import build_unittest_cmd
 from harness.discovery_subpkg import (
     build_js_file_runner_cmd,
     find_owning_node_package,
     find_python_src_subpkg_tests,
     resolve_nested_node_package_manager,
+    resolve_python_test_cmd,
 )
+from harness.mutation.probe_diff import _resolve_probe_target
 from harness.hooks.fence_classifiers import is_test_command
 from harness.mutation.cli_flags import register_mutation_test_flags
 from harness.mutation.micro_probe import (
@@ -36,9 +39,11 @@ from harness.mutation.probe_operators import (
     DEFAULT_BASELINE_TIMEOUT_SEC,
     MIN_AUTO_MUTANT_TIMEOUT_SEC,
     check_baseline_timed,
+    inject_mutation_failfast,
     resolve_exec_cwd,
     resolve_mutation_timeouts,
 )
+from tests.helpers.git import init_git_repo
 
 
 class TestNestedNodeSubpkgDiscovery(unittest.TestCase):
@@ -354,6 +359,113 @@ class TestMutationTimeoutAndCwd(unittest.TestCase):
             self.assertTrue(report.passed)
             self.assertEqual(observed[0], (root / "web", 5.0))
             self.assertEqual(observed[1], (root / "web", 5.0))
+
+
+class TestDotPrefixedUnittestMutation(unittest.TestCase):
+    """Verify leading-dot and non-identifier directories use `unittest discover -s <dir> -p <file>`."""
+
+    def test_build_unittest_cmd_and_failfast_for_dot_dirs(self) -> None:
+        self.assertEqual(build_unittest_cmd(""), "python3 -m unittest")
+        self.assertEqual(
+            build_unittest_cmd("''"),
+            "python3 -m unittest discover -s . -p ''",
+        )
+        self.assertEqual(
+            build_unittest_cmd("tests/test_sample.py"),
+            "python3 -m unittest tests/test_sample.py",
+        )
+        self.assertEqual(
+            build_unittest_cmd(".agents/commands/tests/test_sample.py"),
+            "python3 -m unittest discover -s .agents/commands/tests -p test_sample.py",
+        )
+        self.assertEqual(
+            build_unittest_cmd("pkg/.hidden/tests/test_a.py v1.0/my-dir/test_b.py"),
+            "python3 -m unittest discover -s pkg/.hidden/tests -p test_a.py && "
+            "python3 -m unittest discover -s v1.0/my-dir -p test_b.py",
+        )
+        self.assertEqual(
+            build_unittest_cmd(".agents/commands/tests/test_a.py tests/test_b.py"),
+            "python3 -m unittest discover -s .agents/commands/tests -p test_a.py && "
+            "python3 -m unittest tests/test_b.py",
+        )
+        self.assertEqual(
+            inject_mutation_failfast(
+                "python3 -m unittest discover -s '.agents/my cmds/tests' -p test_a.py && "
+                "python3 -m unittest discover -s .agents/commands/tests -p test_b.py"
+            ),
+            "python3 -m unittest discover -s '.agents/my cmds/tests' -p test_a.py -f && "
+            "python3 -m unittest discover -s .agents/commands/tests -p test_b.py -f",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            probe_root = Path(tmp).resolve()
+            (probe_root / "tests").mkdir()
+            (probe_root / "mod.py").write_text("x = 1\n", encoding="utf-8")
+            (probe_root / "tests" / "test_mod.py").write_text("import unittest\n", encoding="utf-8")
+            empty_resolved = argparse.Namespace(is_empty=True, runner_cmd="", cwd=None)
+            with patch("harness.mutation.micro_probe.resolve_affected_tests", return_value=empty_resolved):
+                cmd, exec_cwd = _resolve_probe_target(probe_root, probe_root / "mod.py", None)
+            self.assertEqual(cmd, "python3 -m unittest tests/test_mod.py")
+            self.assertEqual(exec_cwd, probe_root)
+
+    def test_resolve_affected_tests_and_staged_mutation_on_dot_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            init_git_repo(repo, branch=None, user_name="Test User", user_email="test@example.com")
+            cmd_dir = repo / ".agents" / "commands"
+            tests_dir = cmd_dir / "tests"
+            tests_dir.mkdir(parents=True)
+
+            src = cmd_dir / "sample.py"
+            tst = tests_dir / "test_sample.py"
+            src.write_text("def clamp(x):\n    return x\n", encoding="utf-8")
+            tst.write_text(
+                "import pathlib, sys, unittest\n"
+                "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))\n"
+                "import sample\n"
+                "class TestSample(unittest.TestCase):\n"
+                "    def test_clamp(self):\n"
+                "        self.assertEqual(sample.clamp(1), 1)\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=str(repo), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
+
+            updated_src = "def clamp(x):\n    if x > 0:\n        return x + 1\n    return 0\n"
+            src.write_text(updated_src, encoding="utf-8")
+            tst.write_text(
+                "import pathlib, sys, unittest\n"
+                "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))\n"
+                "import sample\n"
+                "class TestSample(unittest.TestCase):\n"
+                "    def test_clamp(self):\n"
+                "        self.assertEqual(sample.clamp(2), 3)\n"
+                "        self.assertEqual(sample.clamp(0), 0)\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=str(repo), check=True, capture_output=True)
+
+            resolved = resolve_affected_tests(
+                repo_root=repo,
+                modified_files=[".agents/commands/sample.py"],
+                mode="diff",
+            )
+            self.assertEqual(resolved.test_files, [".agents/commands/tests/test_sample.py"])
+            self.assertEqual(
+                resolved.runner_cmd,
+                "python3 -m unittest discover -s .agents/commands/tests -p test_sample.py",
+            )
+            self.assertEqual(
+                resolve_python_test_cmd(repo, ".agents/commands/tests/test_sample.py"),
+                "python3 -m unittest discover -s .agents/commands/tests -p test_sample.py",
+            )
+
+            res = run_micro_mutation(config=MutationConfig(repo_root=repo, staged=True))
+            self.assertEqual(res.exit_code, 0, f"Unexpected failure: {res.error_message}")
+            self.assertIsNone(res.error_message)
+            self.assertGreater(res.total_mutants, 0)
+            self.assertEqual(res.killed_mutants, res.total_mutants)
+            self.assertEqual(res.survived_mutants, [])
+            self.assertEqual(src.read_text(encoding="utf-8"), updated_src)
 
 
 if __name__ == "__main__":

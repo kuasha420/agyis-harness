@@ -47,7 +47,7 @@ from harness.discovery_manifest import (
     resolve_manifest_full_command,
     resolve_node_package_manager,
 )
-from harness.discovery_py_imports import _compile_import_regex, find_python_tests_importing_modules
+from harness.discovery_py_imports import _compile_import_regex, build_unittest_cmd, find_python_tests_importing_modules
 from harness.discovery_subpkg import (
     _PM_DIR_FLAGS,
     build_js_file_runner_cmd,
@@ -387,7 +387,7 @@ def _resolve_level2_structural(
     elif any(t.endswith(".go") for t in sorted_tests):
         cmd = f"go test {quoted_tests}"
     else:
-        cmd = f"python3 -m unittest {quoted_tests}"
+        cmd = build_unittest_cmd(quoted_tests)
 
     return ResolvedTests(
         runner_cmd=cmd, test_files=sorted_tests, source_files=files,
