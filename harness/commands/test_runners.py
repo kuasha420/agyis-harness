@@ -80,8 +80,12 @@ def run_mutation_step(
         ] or None
 
     is_dry_run = bool(getattr(args, "dry_run", False))
+    raw_max_mutants = getattr(args, "max_mutants", None)
+    max_mutants_explicit = raw_max_mutants is not None
+    resolved_max_mutants = max(1, int(raw_max_mutants if raw_max_mutants is not None else 20))
     config = MutationConfig(
-        max_mutants_total=max(1, int(getattr(args, "max_mutants", 20) or 20)),
+        max_mutants_total=resolved_max_mutants,
+        max_mutants_explicit=max_mutants_explicit,
         timeout_sec=getattr(args, "timeout", None),
         verbose=getattr(args, "verbose", False),
         repo_root=cwd,
@@ -91,6 +95,7 @@ def run_mutation_step(
         working_tree=bool(getattr(args, "working_tree", False)),
         branch=getattr(args, "branch", None),
         dry_run=is_dry_run,
+        json_output=as_json,
     )
     result = run_micro_mutation(files=scoped_files, config=config)
 

@@ -14,6 +14,10 @@ from harness.watchtower.engine import (
     WatchtowerEngine,
     get_default_engine,
 )
+from harness.watchtower.local_intel import (
+    detect_local_gemma_runtime,
+    generate_personalized_fleet_brief,
+)
 from harness.watchtower.metrics import (
     MAX_TRANSCRIPT_CACHE,
     TranscriptMetricsCache,
@@ -37,7 +41,9 @@ __all__ = [
     "aggregate_24h_metrics",
     "compute_ai_psychosis",
     "compute_vibe_score",
+    "detect_local_gemma_runtime",
     "discover_repo_roots",
+    "generate_personalized_fleet_brief",
     "get_default_engine",
     "resolve_watchtower_state_dir",
 ]

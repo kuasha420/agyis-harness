@@ -40,8 +40,11 @@ from harness.mutation.micro_probe_steps import (
     plan_all_mutants,
     validate_mutation_config,
 )
+from harness.mutation.probe_safety import iter_repo_onboarding_roots
 from harness.mutation.sampling import (
     compute_mutable_diff_hashes,
+    stratified_sample_mutants,
+    summarize_mutants_by_file,
 )
 from harness.mutation.probe_diff import (
     FunctionMutationCollector,
@@ -82,6 +85,7 @@ from harness.mutation.probe_operators import (
     inject_mutation_failfast,
     is_ambient_declaration_file,
     is_arid_line,
+    is_generated_build_artifact,
     is_merge_in_progress,
     is_test_file,
     mutate_python_source,
@@ -95,6 +99,7 @@ from harness.mutation.probe_operators import (
 )
 
 _RUNNER_ERROR_EXIT_CODES = frozenset({126, 127})
+SLOW_BASELINE_THRESHOLD_SEC: float = 10.0
 
 __all__ = [
     "ACTIVE_BACKUPS",
@@ -108,6 +113,7 @@ __all__ = [
     "MutationResult",
     "PRAGMA_PATTERN",
     "PythonAstMutator",
+    "SLOW_BASELINE_THRESHOLD_SEC",
     "SurvivingMutant",
     "TYPE_ANNOTATION_ONLY",
     "_SAFETY_HANDLERS_INSTALLED",
@@ -128,6 +134,7 @@ __all__ = [
     "has_no_mutant_pragma",
     "is_ambient_declaration_file",
     "is_arid_line",
+    "is_generated_build_artifact",
     "is_merge_in_progress",
     "is_test_file",
     "mutate_python_source",
@@ -265,6 +272,62 @@ def _resolve_mutant_tests(
     return resolved
 
 
+def _prepare_mutant_env(
+    repo_root: Path,
+    resolved: ResolvedTests,
+) -> Tuple[Path, str, Dict[str, str]]:
+    """Build execution cwd, guarded test command, and environment for a resolved test target."""
+    exec_cwd = resolve_exec_cwd(repo_root, getattr(resolved, "cwd", None))
+    clean_cmd, guarded_env = inject_non_interactive_guards(resolved.runner_cmd, cwd=exec_cwd)
+    guarded_env["PYTHONDONTWRITEBYTECODE"] = "1"
+    existing_pypath = guarded_env.get("PYTHONPATH", "")
+    if str(repo_root) not in existing_pypath:
+        guarded_env["PYTHONPATH"] = f"{repo_root}:{existing_pypath}".rstrip(":")
+    return exec_cwd, clean_cmd, guarded_env
+
+
+def _apply_slow_suite_guardrail(
+    selected_planned: List[Tuple[str, Path, str, FunctionMutant]],
+    idx: int,
+    already_executed: int,
+    base_elapsed: float,
+    repo_root: Path,
+    cfg: MutationConfig,
+    emit_progress: bool,
+) -> Tuple[List[Tuple[str, Path, str, FunctionMutant]], bool]:
+    """Emit slow-baseline notice and auto-scale unconfigured monolithic suites (>10s baseline)."""
+    if base_elapsed <= SLOW_BASELINE_THRESHOLD_SEC:
+        return selected_planned, False
+    if any((base / ".agyis" / "test_manifest.json").is_file() for base in iter_repo_onboarding_roots(repo_root)):
+        return selected_planned, False
+
+    remaining_count = len(selected_planned) - idx
+    est_sec = base_elapsed * remaining_count
+    if emit_progress:
+        sys.stderr.write(
+            f"[AGYIS MUTATION] Slow baseline detected ({base_elapsed:.1f}s; estimated ~{est_sec:.0f}s "
+            f"for {remaining_count} mutants) without .agyis/test_manifest.json.\n"
+        )
+        sys.stderr.flush()
+
+    scaled_cap = max(1, min(3, int(180 // max(1.0, base_elapsed))))
+    remaining_slots = max(0, scaled_cap - (already_executed + 1))
+    if cfg.max_mutants_explicit or cfg.strict_cap or remaining_count <= (1 + remaining_slots):
+        return selected_planned, False
+
+    kept_tail = stratified_sample_mutants(selected_planned[idx + 1 :], remaining_slots)
+    scaled_planned = list(selected_planned[: idx + 1]) + kept_tail
+    if emit_progress:
+        sys.stderr.write(
+            f"[AGYIS MUTATION] Auto-scaled mutation cap from {already_executed + remaining_count} "
+            f"to {already_executed + 1 + len(kept_tail)} mutants "
+            f"(baseline {base_elapsed:.1f}s > {SLOW_BASELINE_THRESHOLD_SEC:.0f}s without test_manifest.json). "
+            "Override with --max-mutants N or configure diff-scoped tests via /onboard.\n"
+        )
+        sys.stderr.flush()
+    return scaled_planned, True
+
+
 def _execute_single_mutant(
     rel_path: str,
     file_path: Path,
@@ -277,11 +340,7 @@ def _execute_single_mutant(
     errors: List[str],
 ) -> Tuple[int, Optional[SurvivingMutant], bool]:
     """Verifies baseline and executes a single mutant with locked backup restoration."""
-    exec_cwd = resolve_exec_cwd(repo_root, getattr(resolved, "cwd", None))
-    clean_cmd, guarded_env = inject_non_interactive_guards(resolved.runner_cmd, cwd=exec_cwd)
-    guarded_env["PYTHONDONTWRITEBYTECODE"] = "1"
-    if "PYTHONPATH" not in guarded_env or str(repo_root) not in guarded_env.get("PYTHONPATH", ""):
-        guarded_env["PYTHONPATH"] = f"{repo_root}:{guarded_env.get('PYTHONPATH', '')}".rstrip(":")
+    exec_cwd, clean_cmd, guarded_env = _prepare_mutant_env(repo_root, resolved)
 
     base_timeout, _ = resolve_mutation_timeouts(cfg.timeout_sec, cfg.baseline_timeout_sec)
     base_ok, base_err, base_elapsed = check_baseline_timed(
@@ -426,15 +485,18 @@ def run_micro_mutation(
     baseline_cache: Dict[str, Tuple[bool, str, float]] = {}
     errors: List[str] = []
     emit_progress = not (cfg.json_output or "--json" in sys.argv)
-    total_selected = len(selected_planned)
+    first_baseline_checked = False
+    idx = 0
 
-    for idx, (rel_path, file_path, original_content, pm) in enumerate(selected_planned, start=1):
+    while idx < len(selected_planned):
+        rel_path, file_path, original_content, pm = selected_planned[idx]
         resolved = _resolve_mutant_tests(repo_root, rel_path, co_modified_py_tests)
         if resolved.is_empty:
             if is_ambient_declaration_file(rel_path) or is_excluded_from_mutation(repo_root, rel_path):
+                idx += 1
                 continue
             if emit_progress:
-                sys.stderr.write(f"[{idx}/{total_selected}] {rel_path}:{pm.line_number} ({pm.operator})\n")
+                sys.stderr.write(f"[{idx + 1}/{len(selected_planned)}] {rel_path}:{pm.line_number} ({pm.operator})\n")
                 sys.stderr.flush()
             total_mutants += 1
             survived_mutants.append(SurvivingMutant(
@@ -445,12 +507,28 @@ def run_micro_mutation(
                 diff_snippet=pm.diff_snippet,
                 test_target="<none>",
             ))
+            idx += 1
             if cfg.fail_fast:
                 break
             continue
 
+        if not first_baseline_checked:
+            first_baseline_checked = True
+            exec_cwd, clean_cmd, guarded_env = _prepare_mutant_env(repo_root, resolved)
+            base_timeout, _ = resolve_mutation_timeouts(cfg.timeout_sec, cfg.baseline_timeout_sec)
+            base_ok, _, base_elapsed = check_baseline_timed(
+                baseline_cache, clean_cmd, guarded_env, exec_cwd, base_timeout
+            )
+            if base_ok:
+                selected_planned, did_autoscale = _apply_slow_suite_guardrail(
+                    selected_planned, idx, total_mutants, base_elapsed, repo_root, cfg, emit_progress
+                )
+                if did_autoscale:
+                    sampled = True
+                    _, selected_by_file = summarize_mutants_by_file(all_planned, selected_planned)
+
         if emit_progress:
-            sys.stderr.write(f"[{idx}/{total_selected}] {rel_path}:{pm.line_number} ({pm.operator})\n")
+            sys.stderr.write(f"[{idx + 1}/{len(selected_planned)}] {rel_path}:{pm.line_number} ({pm.operator})\n")
             sys.stderr.flush()
         total_mutants += 1
 
@@ -461,6 +539,7 @@ def run_micro_mutation(
         killed_mutants += killed_inc
         if survived is not None:
             survived_mutants.append(survived)
+        idx += 1
         if should_break:
             break
 

@@ -19,9 +19,10 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 from harness.discovery_subpkg import is_ambient_declaration_file
+from harness.utils.git import find_git_root
 
 # Active file backups for crash safety: maps absolute Path -> original file text
 MAX_ACTIVE_BACKUPS = 128
@@ -57,6 +58,114 @@ class MutationCandidate:
 
 _TEST_DIR_NAMES = frozenset({"tests", "test", "__tests__", "spec", "specs"})
 _SOURCE_ROOT_NAMES = frozenset({"harness", "pipeline", "server", "src", "lib", "app", "pkg"})
+_GENERATED_BUILD_DIRS: frozenset[str] = frozenset({
+    "dist",
+    "build",
+    "out",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".svelte-kit",
+    "coverage",
+    "node_modules",
+    "target",
+})
+_GENERATED_BUNDLE_SUFFIXES: Tuple[str, ...] = (
+    ".min.js",
+    ".min.mjs",
+    ".min.cjs",
+    ".bundle.js",
+    ".bundle.mjs",
+    ".bundle.cjs",
+    ".chunk.js",
+    ".chunk.mjs",
+    ".cjs",
+)
+MAX_MUTABLE_LINE_LENGTH: int = 2000
+
+
+def is_generated_build_artifact(path_str: str) -> bool:
+    """Returns True when path_str resides under a generated build directory or is a minified/bundled file."""
+    norm = str(path_str or "").replace("\\", "/").strip()
+    if not norm:
+        return False
+    parts = [part for part in norm.split("/") if part and part != "."]
+    if not parts:
+        return False
+    parent_parts = parts[:-1]
+    if any(part.lower() in _GENERATED_BUILD_DIRS for part in parent_parts):
+        return True
+    filename = parts[-1].lower()
+    return filename.endswith(_GENERATED_BUNDLE_SUFFIXES)
+
+
+def resolve_primary_git_worktree_root(git_root: Path) -> Optional[Path]:
+    """Resolve the primary checkout root when `git_root/.git` is a linked-worktree pointer file."""
+    try:
+        ws = Path(git_root).resolve()
+        git_entry = ws / ".git"
+        if not git_entry.is_file():
+            return None
+        content = git_entry.read_text(encoding="utf-8", errors="replace").strip()
+        m = re.match(r"^gitdir:\s*(.+)$", content, re.MULTILINE)
+        if not m:
+            return None
+        raw_gitdir = m.group(1).strip()
+        gitdir_path = Path(raw_gitdir)
+        gitdir_path = gitdir_path.resolve() if gitdir_path.is_absolute() else (ws / gitdir_path).resolve()
+
+        commondir_file = gitdir_path / "commondir"
+        if commondir_file.is_file():
+            cd_content = commondir_file.read_text(encoding="utf-8", errors="replace").strip()
+            cd_path = Path(cd_content)
+            common_gitdir = cd_path.resolve() if cd_path.is_absolute() else (gitdir_path / cd_path).resolve()
+        elif "worktrees" in gitdir_path.parts:
+            common_gitdir = gitdir_path.parent.parent
+        else:
+            common_gitdir = gitdir_path
+
+        if common_gitdir.name == ".git":
+            primary_root = common_gitdir.parent
+            if primary_root != ws and primary_root.is_dir():
+                return primary_root
+    except OSError:
+        return None
+    return None
+
+
+def iter_repo_onboarding_roots(repo_root: Path) -> List[Path]:
+    """Return deduplicated candidate roots from `repo_root` up to `git_root` plus linked-worktree primary root."""
+    try:
+        root_res = Path(repo_root).resolve()
+    except OSError:
+        root_res = Path(repo_root)
+    if root_res.is_file():
+        root_res = root_res.parent
+
+    git_root = find_git_root(root_res)
+    roots: List[Path] = []
+    seen: Set[Path] = set()
+
+    def _add(p: Path) -> None:
+        if p not in seen:
+            seen.add(p)
+            roots.append(p)
+
+    if git_root is not None:
+        curr = root_res
+        while True:
+            _add(curr)
+            if curr == git_root or curr.parent == curr:
+                break
+            curr = curr.parent
+        _add(git_root)
+        primary_root = resolve_primary_git_worktree_root(git_root)
+        if primary_root is not None:
+            _add(primary_root)
+    else:
+        _add(root_res)
+
+    return roots
 
 
 def is_test_file(path_str: str) -> bool:
@@ -356,19 +465,26 @@ def check_baseline_cached(
     return outcome
 
 
-def _iter_diff_added_lines(diff_text: str) -> Iterator[Tuple[str, Optional[int], str]]:
+def _iter_diff_added_lines(
+    diff_text: str,
+    skip_file_fn: Optional[Callable[[str], bool]] = None,
+) -> Iterator[Tuple[str, Optional[int], str]]:
     """Yields (file_path, line_number_or_None_for_file_header, content) across unified diffs."""
     current_file: Optional[str] = None
     current_line = 0
     in_hunk = False
+    skip_current_file = False  # agyis: no-mutant equivalent init; overwritten on every file header before in_hunk becomes True
 
     for raw_line in diff_text.splitlines():
-        m_file = _DIFF_FILE_PAT.match(raw_line)
-        if m_file:
-            current_file = m_file.group(2)
-            in_hunk = False
-            yield (current_file, None, "")
-            continue
+        if raw_line.startswith("diff --git "):
+            m_file = _DIFF_FILE_PAT.match(raw_line)
+            if m_file:
+                current_file = m_file.group(2)
+                in_hunk = False
+                skip_current_file = bool(skip_file_fn(current_file)) if skip_file_fn is not None else False
+                if not skip_current_file:
+                    yield (current_file, None, "")
+                continue
         if raw_line.startswith("+++ "):
             path_part = raw_line[4:].strip()
             if path_part.startswith("b/"):
@@ -376,15 +492,21 @@ def _iter_diff_added_lines(diff_text: str) -> Iterator[Tuple[str, Optional[int],
             in_hunk = False
             if path_part and path_part != "/dev/null":
                 current_file = path_part
-                yield (current_file, None, "")
+                skip_current_file = bool(skip_file_fn(current_file)) if skip_file_fn is not None else False
+                if not skip_current_file:
+                    yield (current_file, None, "")
             else:
                 current_file = None
+                skip_current_file = True
             continue
-        m_hunk = _HUNK_PAT.match(raw_line)
-        if m_hunk:
-            current_line = int(m_hunk.group(1))
-            in_hunk = True
+        if skip_current_file:
             continue
+        if raw_line.startswith("@@ "):
+            m_hunk = _HUNK_PAT.match(raw_line)
+            if m_hunk:
+                current_line = int(m_hunk.group(1))
+                in_hunk = True
+                continue
         if in_hunk and current_file:
             if raw_line.startswith("+") and not raw_line.startswith("+++"):
                 yield (current_file, current_line, raw_line[1:])
@@ -404,16 +526,18 @@ def parse_diff_lines(diff_text: str) -> Dict[str, Set[int]]:
 
 
 def extract_diff_mutation_candidates(diff_text: str) -> List[MutationCandidate]:
-    """Extracts candidate modified lines from a unified git diff, filtering arid/test/declaration/pragma lines."""
-    candidates: List[MutationCandidate] = []
-    for file_path, line_no, content in _iter_diff_added_lines(diff_text):
-        if line_no is None:
-            continue
-        if (
-            Path(file_path).suffix not in MUTATABLE_EXTENSIONS
+    """Extracts candidate modified lines from a unified git diff, filtering build/arid/test/declaration/pragma lines."""
+    def _should_skip_file(file_path: str) -> bool:
+        return (
+            is_generated_build_artifact(file_path)
+            or Path(file_path).suffix not in MUTATABLE_EXTENSIONS
             or is_test_file(file_path)
             or is_ambient_declaration_file(file_path)
-        ):
+        )
+
+    candidates: List[MutationCandidate] = []
+    for file_path, line_no, content in _iter_diff_added_lines(diff_text, skip_file_fn=_should_skip_file):
+        if line_no is None or len(content) > MAX_MUTABLE_LINE_LENGTH:
             continue
         if not is_arid_line(content) and not has_no_mutant_pragma(content):
             candidates.append(MutationCandidate(file_path=file_path, line_number=line_no, content=content))

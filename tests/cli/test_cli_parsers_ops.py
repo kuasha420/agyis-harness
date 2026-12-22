@@ -37,6 +37,8 @@ class TestCliParsersOps(unittest.TestCase):
 
         for expected in ("gui", "release", "checkpoint", "cockpit", "clean", "project", "crosstalk", "summarize", "re", "ext"):
             self.assertIn(expected, subparsers.choices)
+        gui_brief = parser.parse_args(["gui", "--gemma-brief"])
+        self.assertTrue(gui_brief.gemma_brief)
 
     def test_release_notes_and_changelog_nested_parsers_and_parent_suppress(self) -> None:
         parser, _ = self._build_ops_parser()

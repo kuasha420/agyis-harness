@@ -36,6 +36,7 @@ from harness.hooks.fence_gates_steps import (  # noqa: F401 - re-exported for te
     _is_orchestrator_stop_caller,
     _should_bypass_stop,
     _sync_turn_and_truth_anchor,
+    is_repo_onboarded_for_mutation,
 )
 from harness.hooks.fence_state import load_state, reconcile_clean_git_state, save_state
 from harness.hooks.fence_tasks import _resolve_transcript_path, resolve_turn_id, sync_background_tasks  # noqa: F401

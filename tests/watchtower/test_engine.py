@@ -25,7 +25,9 @@ from harness.watchtower import (
     WatchtowerEngine,
     compute_ai_psychosis,
     compute_vibe_score,
+    detect_local_gemma_runtime,
     discover_repo_roots,
+    generate_personalized_fleet_brief,
     get_default_engine,
     resolve_watchtower_state_dir,
 )
@@ -533,6 +535,110 @@ class TestWatchtowerEngine(unittest.TestCase):
             ids1 = {it["id"] for it in st1["items"]}
             self.assertNotIn(f"thread:{cids[0]}", ids1)
             self.assertNotIn(f"thread:{cids[1]}", ids1)
+
+    def test_extended_macro_sidecars_runtime_ttl_and_trim_cap(self) -> None:
+        self.assertTrue(callable(detect_local_gemma_runtime))
+        self.assertTrue(callable(generate_personalized_fleet_brief))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            brain = root / "brain"
+            state_dir = root / "state"
+            state_dir.mkdir()
+
+            (state_dir / "macro_verdict.json").write_text(
+                json.dumps({
+                    "tick": 7,
+                    "verdict": "Focus on telemetry recovery",
+                    "focus": "Heal agyis-sync",
+                    "backend": "litert",
+                    "model": "gemma4-26b",
+                    "cost_usd": 0.0,
+                    "latency_ms": 42.5,
+                    "operator_coaching": "Vibe 88 · steady pace.",
+                    "recommendations": [
+                        {"priority": "p0", "item_id": "health:live_p0", "action": "Heal live P0", "auto_heal_eligible": True},
+                        {"priority": "p0", "item_id": "health:resolved_p0", "action": "Stale resolved P0", "auto_heal_eligible": True},
+                        *[
+                            {"priority": "p1", "item_id": f"id:{i}", "action": f"Act {i}", "auto_heal_eligible": False}
+                            for i in range(6)
+                        ],
+                    ],
+                    "item_hints": {f"id:{i}": f"Hint {i} " + ("h" * 60) for i in range(20)},
+                    "runtime_status": {
+                        "local_openai_ready": True,
+                        "local_openai_model": "gemma4:26b",
+                        "active_backend": "litert",
+                        "model": "gemma4-26b",
+                    },
+                }),
+                encoding="utf-8",
+            )
+
+            engine = WatchtowerEngine(
+                brain_dir=brain,
+                state_dir=state_dir,
+                telemetry_db=root / "none.db",
+                opencode_db=root / "none_oc.db",
+                repo_roots=[],
+                enable_systemd_probe=False,
+                enable_disk_probe=False,
+                home_dir=root,
+            )
+            fake_rt = {
+                "litert_ready": False,
+                "litert_model_path": "",
+                "litert_cli": False,
+                "litert_sdk": False,
+                "local_openai_ready": False,
+                "local_openai_model": "",
+                "active_backend": "heuristic",
+                "model": "heuristic-v2",
+                "cost_usd": 0.0,
+                "setup_hint": "hint",
+            }
+            live_p0_item = {
+                "id": "health:live_p0",
+                "kind": "health",
+                "tier": "p0",
+                "badge": "P0 · HEALTH",
+                "title": "Live health P0",
+                "sub": "Active issue",
+                "age_s": 10,
+                "age": "10s",
+                "remediation": {"eligible": True, "target_project": "agyis-harness", "title": "Heal", "task": "Fix"},
+            }
+            with patch("harness.watchtower.engine.detect_local_gemma_runtime", return_value=fake_rt) as mock_det:
+                st1 = engine.get_state(force_slow=True)
+                engine._all_items = [live_p0_item]
+                engine._cached_state["items"] = [live_p0_item]
+                st2 = engine.get_state(force_slow=False)
+            # Cached for 60s TTL across fast sidecar reads with probe_http=False
+            mock_det.assert_called_once()
+            self.assertFalse(mock_det.call_args.kwargs["probe_http"])
+
+            macro = st2["macro"]
+            self.assertEqual(macro["backend"], "litert")
+            self.assertEqual(macro["model"], "gemma4-26b")
+            self.assertEqual(macro["cost_usd"], 0.0)
+            self.assertEqual(macro["latency_ms"], 42.5)
+            self.assertEqual(macro["operator_coaching"], "Vibe 88 · steady pace.")
+            self.assertEqual(len(macro["recommendations"]), 5)
+            # Live health P0 stays auto_heal_eligible=True; resolved P0 is immediately re-clamped to False
+            self.assertTrue(macro["recommendations"][0]["auto_heal_eligible"])
+            self.assertFalse(macro["recommendations"][1]["auto_heal_eligible"])
+            self.assertEqual(len(macro["item_hints"]), 16)
+            # Stale cached active_backend="litert" transitions cleanly to local_openai when live litert_ready=False
+            self.assertTrue(macro["runtime_status"]["local_openai_ready"])
+            self.assertEqual(macro["runtime_status"]["active_backend"], "local_openai")
+            self.assertEqual(macro["runtime_status"]["model"], "gemma4:26b")
+
+            # Trimming cleanly clears macro recommendations and item_hints before dropping core structure
+            full_size = len(json.dumps(st1).encode("utf-8"))
+            tight_cap = full_size - 400
+            trimmed = engine.get_bounded_mcp_state(force_slow=False, max_bytes=tight_cap)
+            self.assertLessEqual(len(json.dumps(trimmed).encode("utf-8")), tight_cap)
+            self.assertEqual(trimmed["macro"]["item_hints"], {})
+            self.assertEqual(trimmed["macro"]["recommendations"], [])
 
     def test_default_engine_cache_is_bounded(self) -> None:
         _ENGINE_CACHE.clear()

@@ -22,6 +22,7 @@ from harness.mutation.probe_safety import (
     ACTIVE_BACKUPS,
     AUTO_MUTANT_TIMEOUT_MULTIPLIER,
     DEFAULT_BASELINE_TIMEOUT_SEC,
+    MAX_MUTABLE_LINE_LENGTH,
     MIN_AUTO_MUTANT_TIMEOUT_SEC,
     MUTATABLE_EXTENSIONS,
     PRAGMA_PATTERN,
@@ -39,6 +40,7 @@ from harness.mutation.probe_safety import (
     has_no_mutant_pragma,
     is_ambient_declaration_file,
     is_arid_line,
+    is_generated_build_artifact,
     is_merge_in_progress,
     is_test_file,
     parse_diff_lines,
@@ -64,6 +66,7 @@ __all__ = [
     "CANONICAL_OPERATORS",
     "DEFAULT_BASELINE_TIMEOUT_SEC",
     "FunctionMutant",
+    "MAX_MUTABLE_LINE_LENGTH",
     "MIN_AUTO_MUTANT_TIMEOUT_SEC",
     "MUTATABLE_EXTENSIONS",
     "MutationCandidate",
@@ -90,6 +93,7 @@ __all__ = [
     "invert_compare_op",
     "is_ambient_declaration_file",
     "is_arid_line",
+    "is_generated_build_artifact",
     "is_merge_in_progress",
     "is_test_file",
     "mutate_python_source",
@@ -178,6 +182,7 @@ class MutationConfig:
     """Configuration options for micro-mutation execution."""
     max_mutants_per_function: int = 6
     max_mutants_total: int = 20
+    max_mutants_explicit: bool = False
     operators: Optional[List[str]] = None
     timeout_sec: Optional[float] = None
     baseline_timeout_sec: Optional[float] = None

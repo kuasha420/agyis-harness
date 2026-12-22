@@ -17,6 +17,7 @@ import time
 from typing import Any, Iterable
 
 from harness.utils.context import get_active_brain_dir
+from harness.watchtower.local_intel import detect_local_gemma_runtime
 from harness.watchtower.metrics import (
     TranscriptMetricsCache,
     compute_ai_psychosis,
@@ -88,6 +89,12 @@ def _trim_state_for_cap(state: dict[str, Any], max_bytes: int) -> dict[str, Any]
     if _encoded_size(trimmed) <= max_bytes:
         return trimmed
 
+    if isinstance(trimmed.get("macro"), dict):
+        trimmed["macro"]["item_hints"] = {}
+        trimmed["macro"]["recommendations"] = []
+    if _encoded_size(trimmed) <= max_bytes:
+        return trimmed
+
     dispatches = trimmed.get("dispatches")
     if isinstance(dispatches, dict) and isinstance(dispatches.get("records"), list):
         while dispatches["records"] and _encoded_size(trimmed) > max_bytes:
@@ -109,6 +116,10 @@ def _trim_state_for_cap(state: dict[str, Any], max_bytes: int) -> dict[str, Any]
     if isinstance(trimmed.get("macro"), dict):
         trimmed["macro"]["verdict"] = str(trimmed["macro"].get("verdict") or "")[:64]
         trimmed["macro"]["focus"] = ""
+        trimmed["macro"]["operator_coaching"] = ""
+        trimmed["macro"]["recommendations"] = []
+        trimmed["macro"]["item_hints"] = {}
+        trimmed["macro"].pop("runtime_status", None)
     if isinstance(trimmed.get("health"), dict):
         trimmed["health"]["errors"] = []
     if _encoded_size(trimmed) <= max_bytes:
@@ -160,6 +171,15 @@ class WatchtowerEngine:
         self._scan_errors: list[str] = []
         self._cached_state: dict[str, Any] = {}
         self._all_items: list[dict[str, Any]] = []
+        self._runtime_status_cache: dict[str, Any] = {}
+        self._runtime_status_ts: float = 0.0
+
+    def _get_cached_runtime_status(self, now_ts: float) -> dict[str, Any]:
+        """Return 60s-TTL cached offline local Gemma LiteRT detection status."""
+        if not self._runtime_status_cache or (now_ts - self._runtime_status_ts) >= SLOW_SCAN_INTERVAL_S:
+            self._runtime_status_cache = detect_local_gemma_runtime(home_dir=self._home_dir, probe_http=False)
+            self._runtime_status_ts = now_ts
+        return dict(self._runtime_status_cache)
 
     def _build_live_strip(self, now_ts: float) -> dict[str, Any]:
         latest_git_ts, latest_git_name = 0.0, ""
@@ -233,10 +253,6 @@ class WatchtowerEngine:
 
         state = dict(base_state)
         state["live"] = self._build_live_strip(now_ts)
-        state["macro"] = {
-            "tick": macro.get("tick", 0), "verdict": macro.get("verdict", "Awaiting first 10m macro verdict…"),
-            "focus": macro.get("focus", ""), "updated_local": macro.get("updated_local", ""), "updated_ts": macro.get("updated_ts", 0),
-        }
 
         records = ledger.get("records", {}) if isinstance(ledger.get("records"), dict) else {}
         source_items = self._all_items if self._all_items else list(base_state["items"])
@@ -261,6 +277,63 @@ class WatchtowerEngine:
                 if rec.get("status") == "DISPATCHED":
                     it["badge"] = "P0 · HEALING"
             decorated_items.append(it)
+
+        live_eligible_ids = {
+            str(it.get("id") or "")
+            for it in decorated_items
+            if it.get("tier") == "p0"
+            and it.get("kind") in ("health", "env")
+            and isinstance(it.get("remediation"), dict)
+            and it["remediation"].get("eligible") is True
+        }
+
+        live_rt = self._get_cached_runtime_status(now_ts)
+        saved_rt = macro.get("runtime_status") if isinstance(macro.get("runtime_status"), dict) else {}
+        merged_rt = {**live_rt, **saved_rt}
+        for key in ("litert_ready", "litert_model_path", "litert_cli", "litert_sdk", "setup_hint", "cost_usd"):
+            merged_rt[key] = live_rt[key]
+        if live_rt.get("litert_ready"):
+            merged_rt["active_backend"] = "litert"
+            merged_rt["model"] = live_rt["model"]
+        elif merged_rt.get("local_openai_ready"):
+            merged_rt["active_backend"] = "local_openai"
+            merged_rt["model"] = str(merged_rt.get("local_openai_model") or live_rt["model"])
+        else:
+            merged_rt["active_backend"] = live_rt["active_backend"]
+            merged_rt["model"] = live_rt["model"]
+
+        raw_recs = macro.get("recommendations")
+        recs: list[dict[str, Any]] = []
+        if isinstance(raw_recs, list):
+            for entry in raw_recs:
+                if not isinstance(entry, dict):
+                    continue
+                rec_copy = dict(entry)
+                rec_copy["auto_heal_eligible"] = str(rec_copy.get("item_id") or "") in live_eligible_ids
+                recs.append(rec_copy)
+                if len(recs) >= 5:
+                    break
+        raw_hints = macro.get("item_hints")
+        hints = (
+            {str(k): str(v) for k, v in list(raw_hints.items())[:16]}
+            if isinstance(raw_hints, dict)
+            else {}
+        )
+        state["macro"] = {
+            "tick": macro.get("tick", 0),
+            "verdict": macro.get("verdict", "Awaiting first 10m macro verdict…"),
+            "focus": macro.get("focus", ""),
+            "updated_local": macro.get("updated_local", ""),
+            "updated_ts": macro.get("updated_ts", 0),
+            "backend": str(macro.get("backend") or ""),
+            "model": str(macro.get("model") or ""),
+            "cost_usd": float(macro.get("cost_usd") or 0.0),
+            "latency_ms": float(macro.get("latency_ms") or 0.0),
+            "operator_coaching": str(macro.get("operator_coaching") or ""),
+            "recommendations": recs,
+            "item_hints": hints,
+            "runtime_status": merged_rt,
+        }
 
         state["items"] = decorated_items
         state["dispatches"] = {

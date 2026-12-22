@@ -1714,6 +1714,8 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
     def test_commit_gate_blocks_when_mutation_verified_false_and_unblocks_when_true(self):
         """Commit gate in PreToolUse and evaluate_stop blocks unless mutation_verified is True."""
         conv_id = "test-commit-mutation"
+        (self.ws / ".agyis").mkdir(parents=True, exist_ok=True)
+        (self.ws / ".agyis" / "config.json").write_text("{}\n", encoding="utf-8")
         code_file = self.ws / "src" / "lib.py"
         code_file.write_text("def greet(): return 'hi'\n")
         record_edit(str(code_file), conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)

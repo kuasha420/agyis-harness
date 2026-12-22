@@ -242,6 +242,7 @@ def register_crosstalk_parser(subparsers: argparse._SubParsersAction) -> None:
     ah_pause = p_ah.add_mutually_exclusive_group()
     ah_pause.add_argument("--pause", action="store_true", help="Pause auto-heal circuit breaker")
     ah_pause.add_argument("--resume", action="store_true", help="Resume auto-heal circuit breaker")
+    p_ah.add_argument("--item", type=str, default=None, help="Target a single Watchtower P0 item ID for scoped D6 auto-heal")
     p_ah.add_argument("--state-dir", type=Path, default=None, help="Override Watchtower state directory")
     p_ah.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Output result in JSON format")
 

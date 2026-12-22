@@ -266,7 +266,7 @@ class TestPauseAndResumeSkills(unittest.TestCase):
         )
         self.assertEqual(
             GROUP_PRESETS["continuity"],
-            ["specialist-roles", "pause", "milestone-handoff", "git-worktree-ops", "crosstalk", "onboard"],
+            ["specialist-roles", "pause", "milestone-handoff", "git-worktree-ops", "crosstalk", "onboard", "watchtower"],
         )
         self.assertEqual(
             GROUP_PRESETS["pause-resume"],

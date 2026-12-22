@@ -66,6 +66,34 @@ _NON_ORCH_EXACT = frozenset({
 })
 
 
+_NON_ONBOARDED_MUTATION_SKIP_MSG = (
+    "[AGYIS FENCE] Skipping micro-mutation gate: repository not onboarded with /onboard (.agyis/ absent)."
+)
+
+
+def is_repo_onboarded_for_mutation(repo_root: Path) -> bool:
+    """Returns True when repo_root, an intermediate ancestor, git root, or linked-worktree primary root is onboarded."""
+    if os.environ.get("AGYIS_FORCE_MUTATION_GATE", "").strip().lower() in ("1", "true", "yes"):
+        return True
+
+    from harness.mutation.probe_safety import iter_repo_onboarding_roots
+
+    for base in iter_repo_onboarding_roots(Path(repo_root)):
+        if is_harness_workspace(base):
+            return True
+        agyis_dir = base / ".agyis"
+        try:
+            if (
+                (agyis_dir / "config.json").is_file()
+                or (agyis_dir / "test_manifest.json").is_file()
+                or (agyis_dir / "policy.toml").is_file()
+            ):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def _receipt_matches_staged(rcpt: object, staged_diff_hash: str, staged_file_hashes: dict) -> bool:
     """Returns True when a mutation receipt matches the staged diff or file hashes."""
     if not isinstance(rcpt, dict) or not bool(rcpt.get("passed", True)):
@@ -97,6 +125,10 @@ def _check_staged_commit_mutation(
     state_dir: Path | None,
 ) -> tuple[bool, Optional[dict]]:
     """Checks staged git diff candidates against repo/state mutation receipts."""
+    if not is_repo_onboarded_for_mutation(repo_root):
+        emit_stderr_diagnostic(_NON_ONBOARDED_MUTATION_SKIP_MSG)
+        return True, None
+
     if is_merge_in_progress(repo_root):
         return True, None
 
@@ -174,6 +206,10 @@ def _check_diff_or_push_mutation(
     artifact_dir: Path | str | None = None,
 ) -> Optional[dict]:
     """Checks diff-aware micro-mutation verification for push/PR or non-staged commits."""
+    if not is_repo_onboarded_for_mutation(repo_root):
+        emit_stderr_diagnostic(_NON_ONBOARDED_MUTATION_SKIP_MSG)
+        return None
+
     if is_push_or_pr:
         has_mutables = check_has_mutable_code(
             state.get("session_modified_files", []), cwd=effective_cwd, artifact_dir=artifact_dir

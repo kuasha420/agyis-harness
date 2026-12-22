@@ -308,6 +308,7 @@ def run_dispatch_cycle(
     state_dir: str | Path | None = None,
     runner: HandoffRunner | None = None,
     now_ts: float | None = None,
+    item_id: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate Watchtower state, reconcile resolved P0s, run D6 preflight, and dispatch."""
     eff_now = float(now_ts) if now_ts is not None else datetime.datetime.now(datetime.timezone.utc).timestamp()
@@ -324,21 +325,41 @@ def run_dispatch_cycle(
 
     paused = bool(policy.get("paused"))
     want_send = (mode == "send") or (mode == "auto" and bool(policy.get("armed")) and not paused)
+    eff_mode = "paused" if paused else ("armed" if want_send else "dry_run")
 
-    results: list[dict[str, Any]] = []
-    for item in items:
-        if not is_eligible_item(item):
-            continue
-        results.append(
-            _process_eligible_item(
-                item,
-                ledger=ledger,
-                policy=policy,
-                now_ts=eff_now,
-                want_send=want_send,
-                runner=eff_runner,
-            )
+    if item_id is not None:
+        matched = next(
+            (it for it in items if isinstance(it, dict) and str(it.get("id") or "") == item_id),
+            None,
         )
+        if matched is None or not is_eligible_item(matched):
+            if resolved:
+                ledger["updated_ts"] = int(eff_now)
+                atomic_write_json(ledger_path, ledger)
+            return {
+                "ok": False,
+                "error": f"Item '{item_id}' is not eligible for D6 auto-heal (health/env P0 allowlist only).",
+                "mode": eff_mode,
+                "resolved": resolved,
+                "results": [],
+                "ledger_path": str(ledger_path),
+                "policy_path": str(policy_path),
+            }
+        target_items = [matched]
+    else:
+        target_items = [it for it in items if is_eligible_item(it)]
+
+    results: list[dict[str, Any]] = [
+        _process_eligible_item(
+            item,
+            ledger=ledger,
+            policy=policy,
+            now_ts=eff_now,
+            want_send=want_send,
+            runner=eff_runner,
+        )
+        for item in target_items
+    ]
 
     ledger["updated_ts"] = int(eff_now)
     atomic_write_json(ledger_path, ledger)
@@ -346,7 +367,8 @@ def run_dispatch_cycle(
         save_policy(policy, policy_path)
 
     return {
-        "mode": "paused" if paused else ("armed" if want_send else "dry_run"),
+        "ok": True,
+        "mode": eff_mode,
         "resolved": resolved,
         "results": results,
         "ledger_path": str(ledger_path),
@@ -362,6 +384,8 @@ def format_autoheal_report(out: dict[str, Any]) -> str:
         f"CROSSTALK-AUTOHEAL mode={out.get('mode', 'dry_run')} "
         f"resolved={len(resolved)} processed={len(results)}"
     ]
+    if out.get("ok") is False and out.get("error"):
+        lines.append(f"  - ERROR: {out['error']}")
     for iid in resolved:
         lines.append(f"  - RESOLVED: {iid}")
     for entry in results:

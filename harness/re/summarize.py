@@ -20,9 +20,10 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from harness.llm.client import LocalLlmClient, resolve_llm_config
+from harness.llm.litert import LiteRTRunner, run_local_gemma_json
 from harness.re.cli_helpers import resolve_binary_id_by_name
 from harness.re.knowledge import ensure_schema_v2, upsert_annotation
 from harness.re.scaffold import discover_dirtyroom_dbs, get_dirtyroom_root, init_dirtyroom_db
@@ -181,8 +182,10 @@ def discover_large_decompile_targets(
 def summarize_re_function(
     target: str, *, binary: Optional[str] = None, client: Optional[LocalLlmClient] = None,
     write_db: bool = True, force: bool = False, dirtyroom_root: Optional[Path] = None,
+    prefer_backend: str = "auto", litert_runner: Optional[LiteRTRunner] = None,
+    workspace_root: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
-    """Summarize a binary function via local LLM and persist to Wave 3 overlay `annotations`."""
+    """Summarize a binary function via LiteRT -> local LLM and persist to Wave 3 overlay `annotations`."""
     opened = _open_rw_db(dirtyroom_root)
     if opened is None:
         return {"ok": False, "offline": False, "cached": False, "target": target, "error": "No active .dirtyroom found"}
@@ -196,33 +199,38 @@ def summarize_re_function(
             if cached is not None:
                 return {"ok": True, "cached": True, "offline": False, "wrote_db": False, **cached}
         evidence, cache_file = _gather_evidence(dr, conn, va_int, sym_name, bname, bid)
-        llm = client if client is not None else LocalLlmClient(resolve_llm_config())
-        resp = llm.chat_completion(
-            [{"role": "system", "content": _SUMMARIZE_SYSTEM_PROMPT}, {"role": "user", "content": evidence}],
-            json_mode=True,
-        )
         va_hex = f"0x{va_int:x}"
-        if not resp.ok:
+        res = run_local_gemma_json(
+            [{"role": "system", "content": _SUMMARIZE_SYSTEM_PROMPT}, {"role": "user", "content": evidence}],
+            digest={"binary_name": bname, "va": va_hex, "symbol_name": sym_name, "evidence": evidence},
+            workspace_root=workspace_root,
+            prefer_backend=prefer_backend,
+            llm_client=client,
+            litert_runner=litert_runner,
+            validator=lambda d: bool(str(d.get("summary") or "").strip()),
+        )
+        raw_text_ok = (not res.ok) and res.backend == "local_openai" and bool(res.content.strip()) and not res.offline
+        if not res.ok and not raw_text_ok:
             return {
-                "ok": False, "offline": resp.offline, "cached": False, "binary_name": bname,
-                "va": va_hex, "address": va_hex, "error": resp.error,
+                "ok": False, "offline": res.offline, "cached": False, "binary_name": bname,
+                "va": va_hex, "address": va_hex, "error": res.error,
             }
-        parsed = resp.parse_json() or {}
-        summary = str(parsed.get("summary") or resp.content).strip()
+        parsed = res.parsed or {}
+        summary = str(parsed.get("summary") or res.content).strip()
         suggested = str(parsed.get("suggested_name") or "").strip() or sym_name or None
-        model_used = resp.model or llm.config.model
-        evidence_ref = f"local-llm:{model_used}"
+        model_used = res.model or (client.config.model if client is not None else "gemma4-26b")
+        evidence_ref = f"litert:{model_used}" if res.backend == "litert" else f"local-llm:{model_used}"
         saved = upsert_annotation(
             conn, bname, va_int, symbol_name=suggested, summary=summary, confidence="inferred", evidence_ref=evidence_ref,
         ) if write_db else None
         return {
             "ok": True, "cached": False, "offline": False, "wrote_db": bool(write_db),
-            "binary_name": bname, "va": va_hex, "address": va_hex,
+            "backend": res.backend, "binary_name": bname, "va": va_hex, "address": va_hex,
             "symbol_name": saved["symbol_name"] if saved else suggested, "summary": summary,
             "inputs": parsed.get("inputs") if isinstance(parsed.get("inputs"), list) else [],
             "side_effects": parsed.get("side_effects") if isinstance(parsed.get("side_effects"), list) else [],
             "confidence": saved["confidence"] if saved else "inferred", "evidence_ref": evidence_ref,
-            "cache_file": str(cache_file) if cache_file else None, "model": model_used, "latency_ms": resp.latency_ms,
+            "cache_file": str(cache_file) if cache_file else None, "model": model_used, "latency_ms": res.latency_ms,
         }
     finally:
         conn.close()
@@ -241,7 +249,9 @@ def execute_cmd_re_summarize(args: argparse.Namespace) -> int:
     if not targets:
         print("Error: specify function/VA target(s) or --all-large", file=sys.stderr)
         return 1
-    client = LocalLlmClient(resolve_llm_config(base_url=getattr(args, "url", None), model=getattr(args, "model", None)))
+    raw_url = getattr(args, "url", None)
+    raw_model = getattr(args, "model", None)
+    client = LocalLlmClient(resolve_llm_config(base_url=raw_url, model=raw_model)) if (raw_url or raw_model) else None
     results = [summarize_re_function(t, binary=binary, client=client, write_db=write_db, force=force) for t in targets]
     payload: Dict[str, Any] = {"batch": True, "count": len(results), "results": results} if (len(results) > 1 or all_large) else results[0]
     exit_code = 0 if all(r.get("ok") for r in results) else 1

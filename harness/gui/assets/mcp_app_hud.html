@@ -784,9 +784,15 @@
   }
 
   .wt-tier-btn.active {
-    background: var(--color-ring-primary);
-    border-color: var(--color-ring-primary);
-    color: var(--color-text-primary);
+    background: #dc143c;
+    border-color: #dc143c;
+    color: #fff7f8;
+  }
+
+  [data-agyis-palette="aegis"] .wt-tier-btn.active {
+    background: #2557ff;
+    border-color: #2557ff;
+    color: #eef4ff;
   }
 
   .wt-status-group {
@@ -851,6 +857,215 @@
     font-size: 10px;
     color: var(--color-text-secondary);
     flex-shrink: 0;
+  }
+
+  .wt-macro-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .wt-focus-pill,
+  .wt-engine-pill,
+  .wt-rec-heal-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-tertiary);
+    color: var(--accent-quartz);
+  }
+
+  .wt-engine-pill.wt-tone-pass {
+    border-color: var(--accent-green);
+    color: var(--accent-green);
+  }
+
+  .wt-engine-pill.wt-tone-muted {
+    color: var(--color-text-secondary);
+  }
+
+  .wt-gemma-brief {
+    border: 1px solid var(--color-border-primary);
+    border-radius: 6px;
+    background: var(--color-background-secondary);
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+
+  .wt-gemma-brief-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    cursor: pointer;
+    list-style: none;
+    font-weight: 600;
+    color: var(--color-text-primary);
+  }
+
+  .wt-gemma-brief-title {
+    color: var(--accent-rose);
+    font-size: 10.5px;
+  }
+
+  .wt-gemma-runtime-badge {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-tertiary);
+    flex-shrink: 0;
+  }
+
+  .wt-gemma-runtime-badge.wt-tone-pass {
+    border-color: var(--accent-green);
+    color: var(--accent-green);
+  }
+
+  .wt-gemma-brief-body {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px solid var(--color-border-primary);
+  }
+
+  .wt-gemma-coaching {
+    color: var(--color-text-primary);
+    line-height: 1.4;
+  }
+
+  .wt-gemma-recs {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .wt-gemma-rec-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 10.5px;
+  }
+
+  .wt-rec-prio {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--color-background-tertiary);
+    border: 1px solid var(--color-border-primary);
+    color: var(--accent-amber);
+    flex-shrink: 0;
+  }
+
+  .wt-rec-action {
+    color: var(--color-text-primary);
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .wt-rec-heal-tag {
+    border-color: #dc143c;
+    color: var(--accent-rose);
+  }
+
+  .wt-gemma-setup {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--color-text-secondary);
+    background: var(--color-background-primary);
+    border: 1px dashed var(--color-border-primary);
+    border-radius: 5px;
+    padding: 4px 6px;
+    word-break: break-word;
+  }
+
+  .wt-heal-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-secondary);
+  }
+
+  .wt-heal-bar-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .wt-heal-bar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .wt-heal-mode {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-tertiary);
+  }
+
+  .wt-heal-mode.wt-tone-pass { border-color: var(--accent-green); color: var(--accent-green); }
+  .wt-heal-mode.wt-tone-warn { border-color: var(--accent-amber); color: var(--accent-amber); }
+  .wt-heal-mode.wt-tone-muted { color: var(--color-text-secondary); }
+
+  .wt-heal-feedback {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-border-primary);
+    color: var(--color-text-primary);
+    word-break: break-word;
+  }
+
+  .wt-heal-feedback.wt-tone-pass { border-color: var(--accent-green); color: var(--accent-green); }
+  .wt-heal-feedback.wt-tone-warn { border-color: var(--accent-amber); color: var(--accent-amber); }
+  .wt-heal-feedback.wt-tone-fail { border-color: var(--accent-danger); color: var(--accent-danger); }
+
+  .wt-row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .wt-row-btn-heal.is-confirming {
+    background: #dc143c;
+    border-color: #dc143c;
+    color: #fff7f8;
+  }
+
+  [data-agyis-palette="aegis"] .wt-row-btn-heal.is-confirming {
+    background: #2557ff;
+    border-color: #2557ff;
+    color: #eef4ff;
   }
 
   .wt-fleet-grid {
@@ -996,6 +1211,16 @@
     margin-top: 2px;
   }
 
+  .wt-triage-hint {
+    color: var(--accent-quartz);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .wt-triage-age {
     font-family: var(--font-mono);
     font-size: 10px;
@@ -1047,6 +1272,7 @@
   .wt-tone-pass { color: var(--accent-green); }
   .wt-tone-warn { color: var(--accent-amber); }
   .wt-tone-fail { color: var(--accent-danger); }
+  .wt-tone-muted { color: var(--color-text-secondary); }
 
   .wt-psychosis-card {
     position: relative;
@@ -1277,7 +1503,13 @@
     watchtowerTier: "priority",
     watchtowerPsyPinned: false,
     watchtowerPsyCardEl: null,
-    watchtowerDocBound: false
+    watchtowerDocBound: false,
+    watchtowerHealFeedback: "",
+    watchtowerHealTone: "",
+    watchtowerHealBusy: false,
+    watchtowerHealBusyItem: null,
+    watchtowerConfirmItemId: null,
+    watchtowerBriefBusy: false
   };
 
   var el = {
@@ -2354,6 +2586,180 @@
     }
   }
 
+  function wtIsAutoHealEligible(it) {
+    if (!it || typeof it !== "object") return false;
+    if (it.tier !== "p0") return false;
+    if (it.kind !== "health" && it.kind !== "env") return false;
+    return Boolean(it.remediation && typeof it.remediation === "object" && it.remediation.eligible === true);
+  }
+
+  function wtResolveMacroEngine(macro) {
+    var m = (macro && typeof macro === "object") ? macro : {};
+    var rs = (m.runtime_status && typeof m.runtime_status === "object") ? m.runtime_status : {};
+    var pillBackend = String(m.backend || rs.active_backend || "").toLowerCase();
+    var pill = "Local $0";
+    var pillTone = "wt-tone-muted";
+    if (pillBackend === "litert") {
+      pill = "Gemma LiteRT · $0";
+      pillTone = "wt-tone-pass";
+    } else if (pillBackend === "local_openai") {
+      pill = "Gemma Local · $0";
+      pillTone = "wt-tone-pass";
+    }
+    var activeBackend = String(rs.active_backend || m.backend || "").toLowerCase();
+    var runtimeLabel = "Deterministic $0";
+    var runtimeTone = "wt-tone-muted";
+    if (rs.litert_ready || activeBackend === "litert") {
+      runtimeLabel = "LiteRT Ready";
+      runtimeTone = "wt-tone-pass";
+    } else if (rs.local_openai_ready || activeBackend === "local_openai") {
+      runtimeLabel = "Local OpenAI Ready";
+      runtimeTone = "wt-tone-pass";
+    }
+    return { pill: pill, pillTone: pillTone, runtimeLabel: runtimeLabel, runtimeTone: runtimeTone };
+  }
+
+  function wtFormatHealFeedback(sc, fallbackAction) {
+    if (!sc || typeof sc !== "object") {
+      return { text: "Auto-heal response unavailable.", tone: "wt-tone-warn" };
+    }
+    if (sc.ok === false) {
+      return { text: String(sc.error || sc.reason || "Auto-heal action rejected."), tone: "wt-tone-fail" };
+    }
+    var act = String(sc.action || fallbackAction || "");
+    if (act === "arm") return { text: "Auto-Heal policy ARMED.", tone: "wt-tone-pass" };
+    if (act === "disarm") return { text: "Auto-Heal disarmed (D6 dry-run mode).", tone: "wt-tone-warn" };
+    if (act === "pause") return { text: "Auto-Heal PAUSED.", tone: "wt-tone-warn" };
+    if (act === "resume") {
+      var resMode = (sc.watchtower && sc.watchtower.dispatches && sc.watchtower.dispatches.mode)
+        || (sc.policy && sc.policy.armed ? "armed" : "dry_run");
+      return { text: "Auto-Heal resumed (" + (resMode === "armed" ? "ARMED" : "D6 DRY") + ").", tone: "wt-tone-pass" };
+    }
+    var rep = (sc.report && typeof sc.report === "object") ? sc.report : {};
+    var results = Array.isArray(rep.results) ? rep.results : [];
+    if (!results.length) {
+      return {
+        text: act === "dry_run" ? "D6 Dry-Run: no eligible P0 health/env items." : "Auto-Heal: no eligible items dispatched.",
+        tone: "wt-tone-warn"
+      };
+    }
+    var parts = [];
+    var hasFail = false;
+    var hasPass = false;
+    results.slice(0, 2).forEach(function (r) {
+      if (!r || typeof r !== "object") return;
+      var rAct = String(r.action || "").toUpperCase();
+      var rId = String(r.id || sc.item_id || "");
+      var pf = (r.preflight && typeof r.preflight === "object") ? r.preflight : null;
+      var rReason = String(r.reason || (pf && pf.error) || "").trim();
+      if (rAct === "DISPATCHED" || (r.conversation_id && rAct.indexOf("BLOCKED") === -1 && rAct.indexOf("COOLDOWN") === -1 && rAct.indexOf("FAIL") === -1 && rAct.indexOf("DRY_RUN") === -1)) {
+        hasPass = true;
+        parts.push("Dispatched -> conversation://" + String(r.conversation_id || "") + (rId ? " (" + rId + ")" : ""));
+      } else if (rAct === "DRY_RUN_OK" || rAct === "DRY_RUN" || rAct === "D6_OK" || rAct === "OK") {
+        hasPass = true;
+        var pfStr = "";
+        if (pf) {
+          var hopVal = pf.hop != null ? pf.hop : (pf.hop_depth != null ? pf.hop_depth : null);
+          var hopMax = pf.max_hops != null ? pf.max_hops : 2;
+          var redCnt = pf.secrets_redacted != null ? pf.secrets_redacted : (pf.redacted_count != null ? pf.redacted_count : (pf.redactions != null ? pf.redactions : 0));
+          var pfBits = [];
+          if (hopVal != null) pfBits.push("hop " + hopVal + "/" + hopMax);
+          pfBits.push(redCnt + " redacted");
+          pfStr = " (" + pfBits.join(", ") + ")";
+        }
+        parts.push("D6 OK: " + rId + pfStr);
+      } else if (rAct.indexOf("BLOCKED") !== -1 || rAct.indexOf("FAIL") !== -1 || rAct === "ERROR") {
+        hasFail = true;
+        parts.push(rAct + (rId ? ": " + rId : "") + (rReason ? " (" + rReason + ")" : ""));
+      } else {
+        parts.push((rAct || act.toUpperCase()) + (rId ? ": " + rId : "") + (rReason ? " (" + rReason + ")" : ""));
+      }
+    });
+    if (results.length > 2) parts.push("+" + (results.length - 2) + " more");
+    return {
+      text: parts.join(" · "),
+      tone: hasFail ? "wt-tone-fail" : (hasPass ? "wt-tone-pass" : "wt-tone-warn")
+    };
+  }
+
+  function runWatchtowerAutoHeal(action, itemId) {
+    if (state.watchtowerHealBusy) return Promise.resolve();
+    state.watchtowerHealBusy = true;
+    state.watchtowerHealBusyItem = itemId || null;
+    state.watchtowerConfirmItemId = null;
+    var args = { action: action };
+    if (itemId) args.item_id = itemId;
+    state.watchtowerHealFeedback = action === "send"
+      ? ("Healing " + (itemId || "eligible items") + "...")
+      : (action === "dry_run" ? "Running D6 preflight dry-run..." : ("Updating Auto-Heal policy (" + action + ")..."));
+    state.watchtowerHealTone = "wt-tone-warn";
+    setStatus(state.watchtowerHealFeedback);
+    renderWatchtowerFleet(state.watchtower);
+    return callTool("app_watchtower_autoheal", args)
+      .then(function (res) {
+        state.watchtowerHealBusy = false;
+        state.watchtowerHealBusyItem = null;
+        if (res && res.isError) {
+          var errTxt = (res.content && res.content[0] && res.content[0].text) || "Auto-heal failed.";
+          state.watchtowerHealFeedback = errTxt;
+          state.watchtowerHealTone = "wt-tone-fail";
+          setStatus("Auto-heal error: " + errTxt);
+          renderWatchtowerFleet(state.watchtower);
+          return;
+        }
+        var sc = (res && res.structuredContent && typeof res.structuredContent === "object") ? res.structuredContent : null;
+        if (sc && sc.watchtower && typeof sc.watchtower === "object") {
+          state.watchtower = sc.watchtower;
+        }
+        var fb = wtFormatHealFeedback(sc, action);
+        state.watchtowerHealFeedback = fb.text;
+        state.watchtowerHealTone = fb.tone;
+        setStatus(fb.text);
+        renderWatchtowerFleet(state.watchtower);
+      })
+      .catch(function (err) {
+        state.watchtowerHealBusy = false;
+        state.watchtowerHealBusyItem = null;
+        var msg = (err && err.message) ? err.message : "Auto-heal request failed";
+        state.watchtowerHealFeedback = "Auto-heal error: " + msg;
+        state.watchtowerHealTone = "wt-tone-fail";
+        setStatus(state.watchtowerHealFeedback);
+        renderWatchtowerFleet(state.watchtower);
+      });
+  }
+
+  function runWatchtowerBrief(refresh) {
+    if (state.watchtowerBriefBusy) return Promise.resolve();
+    state.watchtowerBriefBusy = true;
+    setStatus("Synthesizing $0 local Gemma brief...");
+    renderWatchtowerFleet(state.watchtower);
+    return callTool("run_watchtower_brief", { refresh: Boolean(refresh) })
+      .then(function (res) {
+        state.watchtowerBriefBusy = false;
+        if (res && res.isError) {
+          var errTxt = (res.content && res.content[0] && res.content[0].text) || "Gemma brief failed.";
+          setStatus("Brief error: " + errTxt);
+          renderWatchtowerFleet(state.watchtower);
+          return;
+        }
+        var sc = (res && res.structuredContent && typeof res.structuredContent === "object") ? res.structuredContent : null;
+        if (sc && sc.watchtower && typeof sc.watchtower === "object") {
+          state.watchtower = sc.watchtower;
+        } else if (sc && sc.brief && typeof sc.brief === "object" && state.watchtower && typeof state.watchtower === "object") {
+          var mergedMacro = Object.assign({}, state.watchtower.macro || {}, sc.brief);
+          state.watchtower = Object.assign({}, state.watchtower, { macro: mergedMacro });
+        }
+        var eng = wtResolveMacroEngine(state.watchtower && state.watchtower.macro);
+        setStatus("Watchtower brief refreshed (" + eng.pill + ").");
+        renderWatchtowerFleet(state.watchtower);
+      })
+      .catch(function (err) {
+        state.watchtowerBriefBusy = false;
+        setStatus("Brief error: " + ((err && err.message) || "unknown"));
+        renderWatchtowerFleet(state.watchtower);
+      });
+  }
+
   function ensureWatchtowerDocListeners() {
     if (state.watchtowerDocBound || typeof document === "undefined" || typeof document.addEventListener !== "function") {
       return;
@@ -2367,8 +2773,13 @@
       setWatchtowerPsychosisPinned(false);
     });
     document.addEventListener("keydown", function (ev) {
-      if (state.watchtowerPsyPinned && ev && ev.key === "Escape") {
+      if (!ev || ev.key !== "Escape") return;
+      if (state.watchtowerPsyPinned) {
         setWatchtowerPsychosisPinned(false);
+      }
+      if (state.watchtowerConfirmItemId) {
+        state.watchtowerConfirmItemId = null;
+        renderWatchtowerFleet(state.watchtower);
       }
     });
   }
@@ -2416,6 +2827,7 @@
       btn.setAttribute("aria-selected", isAct ? "true" : "false");
       btn.addEventListener("click", function () {
         state.watchtowerTier = t.key;
+        state.watchtowerConfirmItemId = null;
         renderWatchtowerFleet(state.watchtower);
       });
       tierBar.appendChild(btn);
@@ -2435,13 +2847,108 @@
     card.appendChild(topbar);
 
     var macro = wt.macro || {};
+    var engineInfo = wtResolveMacroEngine(macro);
     var macroBar = makeEl("div", "wt-macro-banner");
     var macroLeft = makeEl("div", "wt-macro-left");
     macroLeft.appendChild(makeEl("span", "wt-macro-tag", "MACRO #" + Number(macro.tick || 0)));
     macroLeft.appendChild(makeEl("span", "wt-macro-verdict", macro.verdict || "Awaiting macro verdict..."));
+    if (macro.focus && String(macro.focus).trim()) {
+      macroLeft.appendChild(makeEl("span", "wt-focus-pill", String(macro.focus).trim()));
+    }
+    var macroRight = makeEl("div", "wt-macro-right");
+    macroRight.appendChild(makeEl("span", "wt-engine-pill " + engineInfo.pillTone, engineInfo.pill));
+    macroRight.appendChild(makeEl("span", "wt-macro-ts", macro.updated_local || "--:--"));
+    var briefBtn = makeEl("button", "hud-btn btn-sm wt-gemma-btn", state.watchtowerBriefBusy ? "Synthesizing..." : "✨ Gemma Brief ($0)");
+    briefBtn.type = "button";
+    briefBtn.disabled = Boolean(state.watchtowerBriefBusy);
+    briefBtn.addEventListener("click", function () { runWatchtowerBrief(false); });
+    macroRight.appendChild(briefBtn);
     macroBar.appendChild(macroLeft);
-    macroBar.appendChild(makeEl("span", "wt-macro-ts", macro.updated_local || "--:--"));
+    macroBar.appendChild(macroRight);
     card.appendChild(macroBar);
+
+    // Personalized Operator Brief ($0 Local Gemma LiteRT)
+    var rs = (macro.runtime_status && typeof macro.runtime_status === "object") ? macro.runtime_status : {};
+    var coaching = String(macro.operator_coaching || "").trim();
+    var recs = Array.isArray(macro.recommendations) ? macro.recommendations.slice(0, 3) : [];
+    var setupHint = String(rs.setup_hint || "").trim();
+    var hasInsight = Boolean(coaching || recs.length > 0);
+    var briefDetails = makeEl("details", "wt-gemma-brief");
+    briefDetails.open = hasInsight;
+    if (hasInsight) briefDetails.setAttribute("open", "");
+    var briefSum = makeEl("summary", "wt-gemma-brief-summary");
+    briefSum.appendChild(makeEl("span", "wt-gemma-brief-title", "Local Gemma Intelligence · $0 Cloud Cost"));
+    briefSum.appendChild(makeEl("span", "wt-gemma-runtime-badge " + engineInfo.runtimeTone, engineInfo.runtimeLabel));
+    briefDetails.appendChild(briefSum);
+    var briefBody = makeEl("div", "wt-gemma-brief-body");
+    if (coaching) {
+      briefBody.appendChild(makeEl("div", "wt-gemma-coaching", coaching));
+    }
+    if (recs.length > 0) {
+      var recsList = makeEl("div", "wt-gemma-recs");
+      recs.forEach(function (rec, idx) {
+        if (!rec || typeof rec !== "object") return;
+        var recRow = makeEl("div", "wt-gemma-rec-row");
+        var prioLbl = String(rec.priority || ("#" + (idx + 1))).toUpperCase();
+        recRow.appendChild(makeEl("span", "wt-rec-prio", prioLbl));
+        recRow.appendChild(makeEl("span", "wt-rec-action", rec.action || rec.item_id || "-"));
+        if (rec.auto_heal_eligible === true) {
+          recRow.appendChild(makeEl("span", "wt-rec-heal-tag", "Auto-Heal"));
+        }
+        recsList.appendChild(recRow);
+      });
+      briefBody.appendChild(recsList);
+    }
+    if (!coaching && !recs.length) {
+      briefBody.appendChild(makeEl("div", "empty-note", "Click ✨ Gemma Brief ($0) to synthesize local operator coaching."));
+    }
+    if (!rs.litert_ready && !rs.local_openai_ready && setupHint) {
+      briefBody.appendChild(makeEl("div", "wt-gemma-setup", setupHint));
+    }
+    briefDetails.appendChild(briefBody);
+    card.appendChild(briefDetails);
+
+    // Auto-Heal Control Bar
+    var dispMeta = wt.dispatches || {};
+    var dMode = String(dispMeta.mode || "dry_run");
+    var isArmed = dMode === "armed";
+    var isPaused = dMode === "paused";
+    var hText = isArmed ? "Heal: ARMED" : (isPaused ? "Heal: PAUSED" : "Heal: D6 DRY");
+    var hTone = isArmed ? "wt-tone-pass" : (isPaused ? "wt-tone-muted" : "wt-tone-warn");
+    var healBar = makeEl("div", "wt-heal-bar");
+    var healBarRow = makeEl("div", "wt-heal-bar-row");
+    healBarRow.appendChild(makeEl("span", "wt-heal-mode " + hTone, hText));
+    var healActions = makeEl("div", "wt-heal-bar-actions");
+
+    var btnDryAll = makeEl("button", "hud-btn btn-sm", "D6 Dry-Run");
+    btnDryAll.type = "button";
+    btnDryAll.setAttribute("data-heal-action", "dry_run");
+    btnDryAll.disabled = Boolean(state.watchtowerHealBusy);
+    btnDryAll.addEventListener("click", function () { runWatchtowerAutoHeal("dry_run", null); });
+
+    var armAction = isArmed ? "disarm" : "arm";
+    var btnArm = makeEl("button", "hud-btn btn-sm", isArmed ? "Disarm" : "Arm");
+    btnArm.type = "button";
+    btnArm.setAttribute("data-heal-action", armAction);
+    btnArm.disabled = Boolean(state.watchtowerHealBusy);
+    btnArm.addEventListener("click", function () { runWatchtowerAutoHeal(armAction, null); });
+
+    var pauseAction = isPaused ? "resume" : "pause";
+    var btnPause = makeEl("button", "hud-btn btn-sm", isPaused ? "Resume" : "Pause");
+    btnPause.type = "button";
+    btnPause.setAttribute("data-heal-action", pauseAction);
+    btnPause.disabled = Boolean(state.watchtowerHealBusy);
+    btnPause.addEventListener("click", function () { runWatchtowerAutoHeal(pauseAction, null); });
+
+    healActions.appendChild(btnDryAll);
+    healActions.appendChild(btnArm);
+    healActions.appendChild(btnPause);
+    healBarRow.appendChild(healActions);
+    healBar.appendChild(healBarRow);
+    if (state.watchtowerHealFeedback) {
+      healBar.appendChild(makeEl("div", "wt-heal-feedback " + (state.watchtowerHealTone || ""), state.watchtowerHealFeedback));
+    }
+    card.appendChild(healBar);
 
     var grid = makeEl("div", "wt-fleet-grid");
 
@@ -2449,14 +2956,12 @@
     var feedCol = makeEl("div", "wt-col");
     var feedHead = makeEl("div", "wt-col-head");
     feedHead.appendChild(makeEl("span", "", "Fleet Triage Feed"));
-    var dispMeta = wt.dispatches || {};
-    var dMode = String(dispMeta.mode || "");
-    var hText = dMode === "armed" ? "Heal: ARMED" : (dMode === "dry_run" ? "Heal: D6 DRY" : (dMode === "paused" ? "Heal: PAUSED" : "Heal: --"));
     var health = wt.health || {};
     feedHead.appendChild(makeEl("span", "mono", hText + " · " + Number(health.watched_repos || 0) + " repos"));
     feedCol.appendChild(feedHead);
 
     var listEl = makeEl("div", "wt-triage-list");
+    var itemHints = (macro.item_hints && typeof macro.item_hints === "object") ? macro.item_hints : {};
     var allItems = Array.isArray(wt.items) ? wt.items : [];
     var filtered = allItems.filter(function (it) {
       if (!it || typeof it !== "object") return false;
@@ -2488,19 +2993,65 @@
         }
 
         var disp = it.dispatch && typeof it.dispatch === "object" ? it.dispatch : null;
-        if (disp && disp.status === "DISPATCHED" && wtIsSafeHref(disp.href)) {
+        var isDispatchedStatus = Boolean(disp && disp.status === "DISPATCHED");
+        if (isDispatchedStatus && wtIsSafeHref(disp.href)) {
           var healLink = makeEl("a", "wt-heal-pill", "↗ Heal");
           healLink.href = disp.href.trim();
           healLink.setAttribute("rel", "noopener noreferrer");
           if (disp.dispatched_local) healLink.title = "Dispatched " + String(disp.dispatched_local);
           bindSafeConversationNav(healLink, disp.href.trim());
           top.appendChild(healLink);
-        } else if (disp && disp.status === "DRY_RUN") {
-          top.appendChild(makeEl("span", "wt-d6-pill", "D6 OK"));
+        } else if (!isDispatchedStatus) {
+          if (disp && disp.status === "DRY_RUN") {
+            top.appendChild(makeEl("span", "wt-d6-pill", "D6 OK"));
+          }
+          if (wtIsAutoHealEligible(it)) {
+            var rowActs = makeEl("span", "wt-row-actions");
+            var rowId = String(it.id || "");
+            var btnDry = makeEl("button", "hud-btn btn-sm wt-row-btn", "Dry-Run");
+            btnDry.type = "button";
+            btnDry.setAttribute("data-wt-dry-run-id", rowId);
+            btnDry.disabled = Boolean(state.watchtowerHealBusy);
+            btnDry.addEventListener("click", function () { runWatchtowerAutoHeal("dry_run", rowId); });
+            rowActs.appendChild(btnDry);
+
+            var isBusyThis = Boolean(state.watchtowerHealBusy && state.watchtowerHealBusyItem === rowId);
+            var isConfirming = !isBusyThis && state.watchtowerConfirmItemId === rowId;
+            var btnHeal = makeEl(
+              "button",
+              "hud-btn btn-sm wt-row-btn-heal" + (isConfirming ? " is-confirming" : ""),
+              isBusyThis ? "Healing..." : (isConfirming ? "Confirm Heal?" : "⚡ Auto-Heal")
+            );
+            btnHeal.type = "button";
+            btnHeal.setAttribute("data-wt-heal-id", rowId);
+            btnHeal.disabled = Boolean(state.watchtowerHealBusy);
+            btnHeal.addEventListener("click", function () {
+              if (state.watchtowerConfirmItemId === rowId) {
+                runWatchtowerAutoHeal("send", rowId);
+              } else {
+                state.watchtowerConfirmItemId = rowId;
+                renderWatchtowerFleet(state.watchtower);
+              }
+            });
+            rowActs.appendChild(btnHeal);
+
+            if (isConfirming) {
+              var btnCancel = makeEl("button", "hud-btn btn-sm wt-row-btn-cancel", "Cancel");
+              btnCancel.type = "button";
+              btnCancel.addEventListener("click", function () {
+                state.watchtowerConfirmItemId = null;
+                renderWatchtowerFleet(state.watchtower);
+              });
+              rowActs.appendChild(btnCancel);
+            }
+            top.appendChild(rowActs);
+          }
         }
 
         body.appendChild(top);
         if (it.sub) body.appendChild(makeEl("div", "wt-triage-sub", it.sub));
+        var hintVal = it.id && Object.prototype.hasOwnProperty.call(itemHints, it.id) ? String(itemHints[it.id] || "").trim() : "";
+        if (hintVal) body.appendChild(makeEl("div", "wt-triage-hint", hintVal));
         row.appendChild(body);
         row.appendChild(makeEl("span", "wt-triage-age", it.age || wtFormatAge(it.age_s)));
         listEl.appendChild(row);
@@ -2833,6 +3384,7 @@
     });
     if (state.activeTab !== "fleet") {
       state.watchtowerPsyPinned = false;
+      state.watchtowerConfirmItemId = null;
     }
     if (state.activeTab === "re") loadReOverlay();
     else if (state.activeTab === "mcp") loadMcpTelemetry();

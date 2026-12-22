@@ -21,23 +21,18 @@ import sys
 from typing import Any, Dict, List, Optional, TextIO, Union
 
 from harness import __version__
+from harness.gui.mcp_app_watchtower import build_watchtower_tool_definitions, dispatch_watchtower_tool
 from harness.gui.server import _resolve_brain_dir, get_cached_trajectory
 from harness.gui.trajectory_catalog import build_hud_runtime_payload
 from harness.gui.trajectory_hud import get_recent_conversations
 from harness.gui.watchtower_data import (
     load_cockpit_prefs,
-    load_fleet_and_dag_snapshot,
     load_mcp_pruning_telemetry,
     load_obligation_coverage,
-    load_policy_and_automations,
     load_re_overlay_snapshot,
-    mutate_re_overlay,
-    parse_re_artifact_file,
-    save_cockpit_prefs,
 )
 from harness.runtime.feature_flags import is_feature_enabled
 from harness.trajectory.quota_pricing import CARBON_SURCHARGE_FLAG, resolve_model_pricing
-from harness.watchtower.engine import get_default_engine
 
 HUD_RESOURCE_URI = "ui://agyis/hud.html"
 CARD_RESOURCE_URI = "ui://agyis/card.html"
@@ -47,41 +42,20 @@ WATCHTOWER_FEATURE_FLAG = "watchtower_v2"
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 MAX_TOOL_RESULT_BYTES = 950 * 1024  # Strictly under 1 MiB MCP Apps ceiling
 
-_RO_ANNOTATIONS: Dict[str, bool] = {
-    "readOnlyHint": True,
-    "destructiveHint": False,
-    "idempotentHint": True,
-    "openWorldHint": False,
-}
-_RW_ANNOTATIONS: Dict[str, bool] = {
-    "readOnlyHint": False,
-    "destructiveHint": False,
-    "idempotentHint": True,
-}
+_RO_ANNOTATIONS: Dict[str, bool] = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
+_RW_ANNOTATIONS: Dict[str, bool] = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True}
 _OBSERVATORY_TOOLS = frozenset({
-    "app_load_re_overlay",
-    "app_load_mcp_telemetry",
-    "app_load_observatory",
-    "app_re_overlay_mutate",
-    "get_watchtower_state",
+    "app_load_re_overlay", "app_load_mcp_telemetry", "app_load_observatory",
+    "app_re_overlay_mutate", "app_watchtower_autoheal", "get_watchtower_state", "run_watchtower_brief",
 })
 _APP_ONLY_TOOLS = frozenset({
-    "app_list_conversations",
-    "app_load_trajectory",
-    "app_load_re_overlay",
-    "app_load_mcp_telemetry",
-    "app_load_observatory",
-    "app_save_cockpit_prefs",
-    "app_re_overlay_mutate",
+    "app_list_conversations", "app_load_trajectory", "app_load_re_overlay", "app_load_mcp_telemetry",
+    "app_load_observatory", "app_save_cockpit_prefs", "app_re_overlay_mutate", "app_watchtower_autoheal",
 })
 _FILE_ENTRYPOINT_TOOLS = frozenset({"view_re_artifact"})
 _HUD_TOOL_NAMES = frozenset({
-    "open_trajectory_hud",
-    "show_mcp_savings_card",
-    "show_obligation_card",
-    "get_watchtower_state",
-    *_FILE_ENTRYPOINT_TOOLS,
-    *_APP_ONLY_TOOLS,
+    "open_trajectory_hud", "show_mcp_savings_card", "show_obligation_card",
+    "get_watchtower_state", "run_watchtower_brief", *_FILE_ENTRYPOINT_TOOLS, *_APP_ONLY_TOOLS,
 })
 _VALID_TABS = frozenset({"trajectory", "re", "mcp", "fleet", "obligations", "policy"})
 
@@ -187,9 +161,10 @@ def _mk_tool(
 
 
 def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]]:
-    """Returns canonical 12-tool Regent Cockpit catalog (Dossier §1.3E)."""
+    """Returns canonical 14-tool Regent Cockpit catalog (Dossier §1.3E)."""
     app_meta = {"ui": {"visibility": ["app"]}}
     card_meta = {"ui": {"resourceUri": CARD_RESOURCE_URI}}
+    vis_both = {"ui": {"visibility": ["model", "app"]}}
     tools: List[Dict[str, Any]] = [
         _mk_tool(
             "open_trajectory_hud",
@@ -200,12 +175,10 @@ def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]
             },
             {
                 "ui": {"resourceUri": HUD_RESOURCE_URI},
-                "com.google.antigravity/ui": {
-                    "entrypoints": [
-                        {"type": "aux_pane", "title": "Regent Cockpit", "hideFloatingComposer": True},
-                        {"type": "global", "title": "Watchtower"},
-                    ]
-                },
+                "com.google.antigravity/ui": {"entrypoints": [
+                    {"type": "aux_pane", "title": "Regent Cockpit", "hideFloatingComposer": True},
+                    {"type": "global", "title": "Watchtower"},
+                ]},
             },
         ),
         _mk_tool("show_mcp_savings_card", "Render an inline Regent card summarizing MCP output pruning savings.", {"cid": {"type": "string"}}, card_meta),
@@ -216,9 +189,7 @@ def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]
             {"path": {"type": "string"}, "uri": {"type": "string"}},
             {
                 "ui": {"resourceUri": HUD_RESOURCE_URI},
-                "com.google.antigravity/ui": {
-                    "entrypoints": [{"type": "file", "title": "Regent RE Map", "extensions": [".rekb", ".ghidramap"]}]
-                },
+                "com.google.antigravity/ui": {"entrypoints": [{"type": "file", "title": "Regent RE Map", "extensions": [".rekb", ".ghidramap"]}]},
             },
         ),
         _mk_tool("app_list_conversations", "List recent conversations for the Agyis Regent Cockpit.", {"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}, app_meta),
@@ -226,67 +197,24 @@ def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]
             "app_load_trajectory",
             "Load paginated trajectory steps and telemetry for a conversation.",
             {
-                "cid": {"type": "string"},
-                "parent_id": {"type": "string"},
+                "cid": {"type": "string"}, "parent_id": {"type": "string"},
                 "step_offset": {"type": "integer", "minimum": 0, "default": 0},
                 "step_limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 200},
                 "order": {"type": "string", "enum": ["asc", "desc"], "default": "asc"},
                 "checkpoint_index": {"type": "integer", "minimum": 0},
                 "latest_checkpoint_only": {"type": "boolean", "default": False},
             },
-            app_meta,
-            required=["cid"],
+            app_meta, required=["cid"],
         ),
         _mk_tool(
             "app_save_cockpit_prefs",
             "Persist Regent Cockpit UI preferences eagerly across reloads.",
-            {
-                "active_tab": {"type": "string"},
-                "filter_mode": {"type": "string"},
-                "selected_cid": {"type": "string"},
-                "compact_cards": {"type": "boolean"},
-            },
-            app_meta,
-            read_only=False,
+            {"active_tab": {"type": "string"}, "filter_mode": {"type": "string"}, "selected_cid": {"type": "string"}, "compact_cards": {"type": "boolean"}},
+            app_meta, read_only=False,
         ),
     ]
     if watchtower_enabled:
-        tools.extend([
-            _mk_tool(
-                "app_load_re_overlay",
-                "Load read-only RE overlay v2 annotations, structs, unknowns, and working set.",
-                {"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 100}, "query": {"type": "string"}},
-                app_meta,
-            ),
-            _mk_tool("app_load_mcp_telemetry", "Load live MCP output pruning telemetry and empirical quota pricing refs.", {"cid": {"type": "string"}}, app_meta),
-            _mk_tool(
-                "app_load_observatory",
-                "Load fleet/DAG, obligation coverage, or policy/automations observatory section.",
-                {"section": {"type": "string", "enum": ["fleet", "obligations", "policy"]}, "cid": {"type": "string"}},
-                app_meta,
-                required=["section"],
-            ),
-            _mk_tool(
-                "app_re_overlay_mutate",
-                "Persist an RE overlay annotation or unknown update into .dirtyroom/.",
-                {
-                    "action": {"type": "string", "enum": ["upsert_annotation", "add_unknown", "resolve_unknown"]},
-                    "binary_name": {"type": "string"}, "va": {"type": "string"}, "symbol_name": {"type": "string"},
-                    "signature": {"type": "string"}, "summary": {"type": "string"}, "confidence": {"type": "string"},
-                    "question": {"type": "string"}, "unknown_id": {"type": "string"}, "resolution": {"type": "string"},
-                    "status": {"type": "string"}, "evidence_ref": {"type": "string"},
-                },
-                app_meta,
-                required=["action"],
-                read_only=False,
-            ),
-            _mk_tool(
-                "get_watchtower_state",
-                "Load unified Watchtower v2 fleet state, 24h metrics, vibe/psychosis gauges, and sidecars.",
-                {"refresh": {"type": "boolean", "default": False}},
-                {"ui": {"visibility": ["model", "app"]}},
-            ),
-        ])
+        tools.extend(build_watchtower_tool_definitions(app_meta, vis_both, _mk_tool))
     return tools
 
 
@@ -485,130 +413,33 @@ class MCPAppServer:
             "est_usd": round(est_usd, 4),
         }
         structured: Dict[str, Any] = {
-            "conversation_id": traj.get("conversation_id", raw_cid),
-            "transcript_path": traj.get("transcript_path", ""),
-            "summary": traj.get("summary", ""),
-            "model": traj.get("model", ""),
-            "parent_id": traj.get("parent_id"),
-            "steps": sliced_steps,
-            "step_offset": offset,
-            "step_limit": limit,
-            "total_steps": total_steps,
-            "order": order,
-            "window_start_index": win_start,
-            "window_end_index": win_end,
-            "window_total_steps": window_total_steps,
-            "loaded_checkpoint_index": loaded_cp_idx,
-            "has_earlier_checkpoint": has_earlier,
-            "prev_checkpoint_index": prev_cp_idx,
-            "has_more": has_more,
-            "next_offset": next_offset,
-            "total_tokens": traj.get("total_tokens", 0),
-            "max_context_tokens": traj.get("max_context_tokens", 0),
-            "utilization_pct": traj.get("utilization_pct", 0.0),
-            "cache_tokens": traj.get("cache_tokens", 0),
-            "is_provisional": traj.get("is_provisional", False),
-            "burn_rate_tokens_per_min": traj.get("burn_rate_tokens_per_min", 0.0),
-            "velocity_tier": traj.get("velocity_tier", "SAFE"),
-            "token_breakdown": traj.get("token_breakdown", {}),
-            "checkpoints": traj.get("checkpoints", []),
-            "checkpoint_index": traj.get("checkpoint_index", 0),
-            "checkpoint_steps": traj.get("checkpoint_steps", 0),
-            "checkpoint_count": traj.get("checkpoint_count", 0),
-            "subagents": traj.get("subagents", []),
-            "subagent_infos": traj.get("subagent_infos", {}),
-            "system_prompt_slices": traj.get("system_prompt_slices", []),
-            "tool_def_slices": traj.get("tool_def_slices", []),
-            "idle_ttl_misses": idle_misses,
-            "quota_estimate": quota_est,
-            "runtime": build_hud_runtime_payload(),
+            "conversation_id": traj.get("conversation_id", raw_cid), "transcript_path": traj.get("transcript_path", ""),
+            "summary": traj.get("summary", ""), "model": traj.get("model", ""), "parent_id": traj.get("parent_id"),
+            "steps": sliced_steps, "step_offset": offset, "step_limit": limit, "total_steps": total_steps, "order": order,
+            "window_start_index": win_start, "window_end_index": win_end, "window_total_steps": window_total_steps,
+            "loaded_checkpoint_index": loaded_cp_idx, "has_earlier_checkpoint": has_earlier, "prev_checkpoint_index": prev_cp_idx,
+            "has_more": has_more, "next_offset": next_offset,
+            "total_tokens": traj.get("total_tokens", 0), "max_context_tokens": traj.get("max_context_tokens", 0),
+            "utilization_pct": traj.get("utilization_pct", 0.0), "cache_tokens": traj.get("cache_tokens", 0),
+            "is_provisional": traj.get("is_provisional", False), "burn_rate_tokens_per_min": traj.get("burn_rate_tokens_per_min", 0.0),
+            "velocity_tier": traj.get("velocity_tier", "SAFE"), "token_breakdown": traj.get("token_breakdown", {}),
+            "checkpoints": traj.get("checkpoints", []), "checkpoint_index": traj.get("checkpoint_index", 0),
+            "checkpoint_steps": traj.get("checkpoint_steps", 0), "checkpoint_count": traj.get("checkpoint_count", 0),
+            "subagents": traj.get("subagents", []), "subagent_infos": traj.get("subagent_infos", {}),
+            "system_prompt_slices": traj.get("system_prompt_slices", []), "tool_def_slices": traj.get("tool_def_slices", []),
+            "idle_ttl_misses": idle_misses, "quota_estimate": quota_est, "runtime": build_hud_runtime_payload(),
         }
         text = f"Loaded {len(sliced_steps)}/{total_steps} steps for {structured['conversation_id']} (offset={offset}, has_more={has_more})."
         return self._build_result(text, structured)
 
     def _call_watchtower_tool(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
-        if name == "show_mcp_savings_card":
-            cid = str(args.get("cid") or "").strip() or None
-            snap = load_mcp_pruning_telemetry(self.state_dir, cid=cid)
-            card = {
-                "card_type": "mcp_savings",
-                "saved_bytes": snap["saved_bytes"],
-                "saved_pct": snap["saved_pct"],
-                "est_tokens_saved": snap["est_tokens_saved"],
-                "spills_prevented": snap["spills_prevented"],
-                "top_tools": snap["by_tool"][:6],
-                "pricing_ref": snap["pricing_ref"],
-            }
-            return self._build_result(f"MCP pruning saved {snap['saved_bytes']} bytes ({snap['saved_pct']}%).", card)
-        if name == "show_obligation_card":
-            ws_arg = str(args.get("workspace") or "").strip() or self.workspace_root
-            ob = load_obligation_coverage(ws_arg)
-            gaps = [i for i in ob["items"] if i.get("status") != "verified"][:5]
-            card = {
-                "card_type": "obligation_verdict",
-                "verified": ob["verified"],
-                "partial": ob["partial"],
-                "open": ob["open"],
-                "total_obligations": ob["total_obligations"],
-                "coverage_pct": ob["coverage_pct"],
-                "vectors": ob["vectors"],
-                "top_gaps": gaps,
-            }
-            return self._build_result(f"Obligation coverage: {ob['verified']}/{ob['total_obligations']} ({ob['coverage_pct']}%).", card)
-        if name == "view_re_artifact":
-            raw_path = args.get("path") or args.get("uri") or ""
-            try:
-                artifact = parse_re_artifact_file(raw_path, workspace_root=self.workspace_root)
-            except (ValueError, FileNotFoundError, OSError, json.JSONDecodeError) as exc:
-                return _tool_error(str(exc))
-            return self._build_result(
-                f"Loaded RE artifact ({artifact['format']}, {artifact['symbol_count']} symbols).",
-                {"active_tab": "re_artifact", "artifact": artifact},
-            )
-        if name == "app_load_re_overlay":
-            try:
-                limit = int(args.get("limit", 100))
-            except (TypeError, ValueError):
-                return _tool_error("Invalid limit")
-            snap = load_re_overlay_snapshot(self.workspace_root, limit=limit, query=args.get("query"))
-            return self._build_result(f"Loaded RE overlay ({snap['counts']['annotations']} annotations).", snap)
-        if name == "app_load_mcp_telemetry":
-            snap = load_mcp_pruning_telemetry(self.state_dir, cid=args.get("cid"))
-            return self._build_result(f"MCP pruning: {snap['saved_pct']}% saved ({snap['total_calls']} calls).", snap)
-        if name == "app_load_observatory":
-            section = str(args.get("section") or "").strip()
-            if section == "fleet":
-                data = load_fleet_and_dag_snapshot(self.workspace_root, brain_dir=self._effective_brain_dir(), cid=args.get("cid"))
-            elif section == "obligations":
-                data = load_obligation_coverage(self.workspace_root)
-            elif section == "policy":
-                data = load_policy_and_automations(self.workspace_root)
-            else:
-                return _tool_error(f"Invalid observatory section: {section!r}")
-            return self._build_result(f"Loaded observatory section '{section}'.", {"section": section, **data})
-        if name == "app_save_cockpit_prefs":
-            try:
-                saved = save_cockpit_prefs(self.state_dir, args)
-            except (ValueError, OSError) as exc:
-                return _tool_error(str(exc))
-            return self._build_result("Cockpit preferences saved.", {"saved": True, "prefs": saved})
-        if name == "app_re_overlay_mutate":
-            try:
-                res = mutate_re_overlay(self.workspace_root, str(args.get("action") or ""), args)
-            except (ValueError, OSError) as exc:
-                return _tool_error(str(exc))
-            return self._build_result(f"RE overlay updated ({res['action']}).", res)
-        if name == "get_watchtower_state":
-            engine = self._watchtower_engine or get_default_engine(
-                brain_dir=self._effective_brain_dir(), state_dir=self.state_dir,
-            )
-            state = engine.get_bounded_mcp_state(
-                force_slow=bool(args.get("refresh")), max_bytes=MAX_TOOL_RESULT_BYTES - 16384,
-            )
-            cnt = state.get("counts") or {}
-            text = f"Watchtower v2 state ({cnt.get('p0', 0)} P0, {cnt.get('p1', 0)} P1, {len(state.get('items') or ())} items)."
-            return self._build_result(text, state)
-        return _tool_error(f"Unknown tool: {name!r}")
+        return dispatch_watchtower_tool(
+            self,
+            name,
+            args,
+            max_tool_result_bytes=MAX_TOOL_RESULT_BYTES,
+            tool_error=_tool_error,
+        )
 
     def _handle_resources_list(self, req_id: Any) -> Dict[str, Any]:
         if not self._is_hud_enabled() or not self._ui_enabled_for_client():

@@ -584,6 +584,7 @@ def _handle_autoheal(args: argparse.Namespace, *, is_json: bool) -> int:
     )
 
     state_dir = getattr(args, "state_dir", None)
+    item_id = getattr(args, "item", None)
     arm = bool(getattr(args, "arm", False))
     disarm = bool(getattr(args, "disarm", False))
     pause = bool(getattr(args, "pause", False))
@@ -594,7 +595,7 @@ def _handle_autoheal(args: argparse.Namespace, *, is_json: bool) -> int:
 
     if any((arm, disarm, pause, resume)):
         pol = update_policy(arm=arm, disarm=disarm, pause=pause, resume=resume, state_dir=state_dir)
-        if not (want_dry or want_auto or want_send):
+        if not (want_dry or want_auto or want_send or item_id is not None):
             payload = {
                 "success": True,
                 "policy_updated": pol,
@@ -616,12 +617,12 @@ def _handle_autoheal(args: argparse.Namespace, *, is_json: bool) -> int:
 
     engine = get_default_engine(state_dir=state_dir)
     state = engine.get_state(force_slow=True)
-    out = run_dispatch_cycle(state, mode=mode, state_dir=state_dir)
+    out = run_dispatch_cycle(state, mode=mode, state_dir=state_dir, item_id=item_id)
     if is_json:
         print(json.dumps(out, indent=2))
     else:
         print(format_autoheal_report(out))
-    return 0
+    return 1 if out.get("ok") is False else 0
 
 
 def cmd_crosstalk(args: argparse.Namespace) -> int:

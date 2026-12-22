@@ -95,7 +95,7 @@
       "mode": "LADDER",
       "critical_invariants": "Strict Read-Only on Code: Author scratch/reproduce_*.py before writing any fix.",
       "primary_deliverable": "rca_report.md + reproduce_bug.py",
-      "empirical_precedent": "Live debugging of /compact interceptor bug (Steps 3580\u20133634)",
+      "empirical_precedent": "Live debugging of /compact interceptor bug (Steps 3580–3634)",
       "stage_sequence": [
         "INVESTIGATION",
         "PLANNING",
@@ -280,7 +280,7 @@
       "mode": "PARALLEL_FANOUT",
       "critical_invariants": "Context Preservation (ADR-025): Independent research tracks run in parallel contexts without cross-contamination.",
       "primary_deliverable": "research_synthesis.md / track_*.md",
-      "empirical_precedent": "Epic Research Kickoff (Steps 5\u201317: 4 parallel research tracks)",
+      "empirical_precedent": "Epic Research Kickoff (Steps 5–17: 4 parallel research tracks)",
       "stage_sequence": [
         "PLANNING",
         "INVESTIGATION",
@@ -540,7 +540,8 @@
         "remote-ops",
         "re-ops",
         "telemetry-sync",
-        "computer-use-ops"
+        "computer-use-ops",
+        "watchtower"
       ],
       "workstation": [
         "storage-ops",
@@ -563,7 +564,8 @@
         "agyis-harmonize",
         "summarize",
         "crosstalk",
-        "onboard"
+        "onboard",
+        "watchtower"
       ],
       "ladder": [
         "specialist-roles",
@@ -583,7 +585,8 @@
         "milestone-handoff",
         "git-worktree-ops",
         "crosstalk",
-        "onboard"
+        "onboard",
+        "watchtower"
       ],
       "pause-resume": [
         "pause",
@@ -933,6 +936,11 @@
       "name": "telemetry-sync",
       "category": "telemetry",
       "description": "Bi-directional telemetry SQLite replication, cross-device developer pulls, dry-run previews, watch/systemd daemons, and hub triage."
+    },
+    {
+      "name": "watchtower",
+      "category": "workflow",
+      "description": "On-demand Watchtower v2 fleet triage, Local Gemma LiteRT $0 macro verdicts, Regent Cockpit HUD, and D6-guarded auto-heal (/watchtower)."
     }
   ],
   "codex_invariant_ids": [

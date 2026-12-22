@@ -362,6 +362,121 @@ class TestCrosstalkAutoheal(unittest.TestCase):
                 self.assertEqual(cm.exception.code, 2)
                 self.assertIn("not allowed with argument", err_buf.getvalue())
 
+    def test_scoped_single_item_autoheal_and_allowlist_rejection(self) -> None:
+        item_a = _health_p0("health:telemetry_db_stall", kind="health", tier="p0", eligible=True)
+        item_b = _health_p0("env:systemd_failed:agyis-sync.service", kind="env", tier="p0", eligible=True)
+        repo_p0 = _health_p0("repo:dirty_wip", kind="repo", tier="p0", eligible=True)
+        state = {"items": [item_a, item_b, repo_p0]}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dispatched_ids: list[tuple[str, bool]] = []
+
+            def fake_runner(item, policy, *, send: bool) -> dict:
+                dispatched_ids.append((item["id"], send))
+                return _ok_handoff_resp(send=send, cid=f"cid-{item['id']}")
+
+            # 1. Scoped item_id processes ONLY item_b, leaving item_a untouched
+            out_scoped = run_dispatch_cycle(
+                state,
+                mode="send",
+                state_dir=tmp,
+                runner=fake_runner,
+                now_ts=1_700_000_000.0,
+                item_id="env:systemd_failed:agyis-sync.service",
+            )
+            self.assertTrue(out_scoped["ok"])
+            self.assertEqual(len(out_scoped["results"]), 1)
+            self.assertEqual(out_scoped["results"][0]["id"], "env:systemd_failed:agyis-sync.service")
+            self.assertEqual(out_scoped["results"][0]["action"], "DISPATCHED")
+            self.assertEqual(
+                dispatched_ids,
+                [("env:systemd_failed:agyis-sync.service", False), ("env:systemd_failed:agyis-sync.service", True)],
+            )
+
+            # 2. Scoped cooldown prevents second dispatch of item_b
+            out_cd = run_dispatch_cycle(
+                state,
+                mode="send",
+                state_dir=tmp,
+                runner=fake_runner,
+                now_ts=1_700_000_300.0,
+                item_id="env:systemd_failed:agyis-sync.service",
+            )
+            self.assertTrue(out_cd["ok"])
+            self.assertEqual(out_cd["results"][0]["action"], "SKIPPED")
+            self.assertTrue(out_cd["results"][0]["reason"].startswith("COOLDOWN("))
+
+            # 3. Ineligible repo P0 and missing item are rejected with ok=False without dispatching,
+            #    while resolved reconciliation still executes when item_b clears
+            dispatched_ids.clear()
+            out_rej = run_dispatch_cycle(
+                {"items": [item_a, repo_p0]},
+                mode="send",
+                state_dir=tmp,
+                runner=fake_runner,
+                now_ts=1_700_000_600.0,
+                item_id="repo:dirty_wip",
+            )
+            self.assertFalse(out_rej["ok"])
+            self.assertIn("not eligible for D6 auto-heal", out_rej["error"])
+            self.assertEqual(out_rej["results"], [])
+            self.assertEqual(out_rej["resolved"], ["env:systemd_failed:agyis-sync.service"])
+            self.assertEqual(dispatched_ids, [])
+            self.assertIn("ERROR:", format_autoheal_report(out_rej))
+
+            # 4. CLI --item routes cleanly and returns exit 1 on ineligible item
+            parser = argparse.ArgumentParser(prog="agyis")
+            sub = parser.add_subparsers(dest="subcommand")
+            register_crosstalk_parser(sub)
+
+            class _FakeEngine:
+                def get_state(self, force_slow: bool = False) -> dict:
+                    return state
+
+            args_ok = parser.parse_args([
+                "crosstalk", "autoheal", "--dry-run", "--item", "health:telemetry_db_stall", "--state-dir", tmp, "--json",
+            ])
+            buf_ok = io.StringIO()
+            with (
+                patch("harness.watchtower.engine.get_default_engine", return_value=_FakeEngine()),
+                patch("harness.crosstalk.autoheal.handoff_conversation", return_value=_ok_handoff_resp(send=False)),
+                contextlib.redirect_stdout(buf_ok),
+            ):
+                rc_ok = cmd_crosstalk(args_ok)
+            self.assertEqual(rc_ok, 0)
+            payload_ok = json.loads(buf_ok.getvalue())
+            self.assertTrue(payload_ok["ok"])
+            self.assertEqual([r["id"] for r in payload_ok["results"]], ["health:telemetry_db_stall"])
+
+            args_bad = parser.parse_args([
+                "crosstalk", "autoheal", "--send", "--item", "repo:dirty_wip", "--state-dir", tmp, "--json",
+            ])
+            buf_bad = io.StringIO()
+            with (
+                patch("harness.watchtower.engine.get_default_engine", return_value=_FakeEngine()),
+                contextlib.redirect_stdout(buf_bad),
+            ):
+                rc_bad = cmd_crosstalk(args_bad)
+            self.assertEqual(rc_bad, 1)
+            self.assertFalse(json.loads(buf_bad.getvalue())["ok"])
+
+            # 5. Combining policy flag (--arm) with --item must proceed to dispatch, not short-circuit
+            args_arm_item = parser.parse_args([
+                "crosstalk", "autoheal", "--arm", "--item", "health:telemetry_db_stall", "--state-dir", tmp, "--json",
+            ])
+            buf_ai = io.StringIO()
+            with (
+                patch("harness.watchtower.engine.get_default_engine", return_value=_FakeEngine()),
+                patch("harness.crosstalk.autoheal.handoff_conversation", return_value=_ok_handoff_resp(send=False)),
+                contextlib.redirect_stdout(buf_ai),
+            ):
+                rc_ai = cmd_crosstalk(args_arm_item)
+            self.assertEqual(rc_ai, 0)
+            payload_ai = json.loads(buf_ai.getvalue())
+            self.assertNotIn("policy_updated", payload_ai)
+            self.assertEqual([r["id"] for r in payload_ai["results"]], ["health:telemetry_db_stall"])
+            self.assertTrue(load_policy(state_dir=tmp)["armed"])
+
 
 if __name__ == "__main__":
     unittest.main()

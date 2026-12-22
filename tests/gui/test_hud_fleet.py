@@ -182,7 +182,20 @@ class TestHudFleetAssets(unittest.TestCase):
             self.assertIsNone(_PERSONAL_PATH_RE.search(text), f"Personal path found in {name}")
             self.assertNotIn("tailwindcss", text.lower(), f"External Tailwind CDN found in {name}")
 
-        # hud_fleet.js API, SSE endpoint, fallback endpoint, and cleanup markers
+        # Issue #179: zero CommonJS UMD module.exports footer in browser-only hud_fleet.js
+        self.assertNotIn("module.exports", hud_fleet, "Issue #179 regression: CommonJS module.exports found in hud_fleet.js")
+        self.assertNotRegex(
+            hud_fleet,
+            re.compile(r"\btypeof\s+module\b"),
+            "Issue #179 regression: CommonJS UMD typeof module check found in hud_fleet.js",
+        )
+        self.assertIn("root.AgyisHudFleet", hud_fleet)
+
+        # Strict read-only HTTP invariant on hud_fleet.js (zero POST requests)
+        self.assertNotRegex(hud_fleet, re.compile(r'method\s*:\s*["\']POST["\']', re.IGNORECASE))
+        self.assertNotIn("app_watchtower_autoheal", hud_fleet)
+
+        # hud_fleet.js API, SSE endpoint, fallback endpoint, Gemma brief, CLI copy, and cleanup markers
         for token in (
             "window.AgyisHudFleet",
             "/api/v2/watchtower/stream",
@@ -195,6 +208,10 @@ class TestHudFleetAssets(unittest.TestCase):
             "aria-expanded",
             "↗ Heal",
             "D6 OK",
+            "Auto-Heal Eligible",
+            "Copy Heal CLI",
+            "Gemma LiteRT · $0",
+            "Local Gemma Intelligence · $0 Cloud Cost",
         ):
             self.assertIn(token, hud_fleet)
 
@@ -224,7 +241,25 @@ class TestHudFleetAssets(unittest.TestCase):
         self.assertIn('[data-agyis-palette="aegis"]', mcp_html)
         self.assertIn("--re-accent: #dc143c", mcp_html.lower())
         self.assertIn('callTool("get_watchtower_state"', mcp_html)
+        self.assertIn('callTool("app_watchtower_autoheal"', mcp_html)
+        self.assertIn('callTool("run_watchtower_brief"', mcp_html)
         self.assertIn("fleet-watchtower-host", mcp_html)
+
+        # Active-tier high-contrast Crimson Regent & Aegis Blue chip overrides (immune to host --color-ring-primary)
+        self.assertRegex(
+            mcp_html,
+            re.compile(
+                r"\.wt-tier-btn\.active\s*\{[^}]*background:\s*#dc143c;[^}]*border-color:\s*#dc143c;[^}]*color:\s*#fff7f8;",
+                re.IGNORECASE | re.DOTALL,
+            ),
+        )
+        self.assertRegex(
+            mcp_html,
+            re.compile(
+                r'\[data-agyis-palette="aegis"\]\s*\.wt-tier-btn\.active\s*\{[^}]*background:\s*#2557ff;[^}]*border-color:\s*#2557ff;[^}]*color:\s*#eef4ff;',
+                re.IGNORECASE | re.DOTALL,
+            ),
+        )
 
         # Total harness/gui/assets/ bundle budget strictly < 950 KiB
         assets_dir = importlib.resources.files("harness.gui.assets")
@@ -827,6 +862,736 @@ function walk(node, out) {
         proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("MCP_FLEET_HUD_OK", proc.stdout)
+
+    def test_hud_fleet_gemma_brief_and_readonly_autoheal_cli(self) -> None:
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js is required to verify hud_fleet.js runtime behavior")
+        assert node_bin is not None
+
+        hud_fleet_src = _read_asset("hud_fleet.js")
+        fixture = _sample_watchtower_fixture()
+        fixture["items"] = [
+            {
+                "id": "env:systemd_failed:agyis-sync.service",
+                "kind": "env",
+                "tier": "p0",
+                "badge": "P0 · ENV",
+                "title": "systemd service failed: agyis-sync.service",
+                "sub": "Critical user daemon in failed state",
+                "age_s": 12,
+                "age": "12s",
+                "href": "",
+                "remediation": {"eligible": True, "role": "investigator"},
+            },
+            {
+                "id": "health:disk_low",
+                "kind": "health",
+                "tier": "p0",
+                "badge": "P0 · HEALTH",
+                "title": "Low disk space",
+                "sub": "Below 15 GB threshold",
+                "age_s": 30,
+                "age": "30s",
+                "href": "",
+                "dispatch": {"status": "DRY_RUN"},
+                "remediation": {"eligible": True, "role": "investigator"},
+            },
+            {
+                "id": "repo:stale-wip",
+                "kind": "repo",
+                "tier": "p0",
+                "badge": "P0 · STALE WIP",
+                "title": "~/Dev/demo",
+                "sub": "2 dirty files",
+                "age_s": 3600,
+                "age": "1h00m",
+                "href": "file:///workspace/demo",
+                "remediation": {"eligible": True},
+            },
+            {
+                "id": "thread:stalled-1",
+                "kind": "thread",
+                "tier": "p0",
+                "badge": "P0 · STALL",
+                "title": "Stalled Thread",
+                "sub": "Waiting for input",
+                "age_s": 1200,
+                "age": "20m",
+                "href": "conversation://11112222-3333-4444-5555-666677778888",
+                "remediation": {"eligible": True},
+            },
+            {
+                "id": "health:already_healing",
+                "kind": "health",
+                "tier": "p0",
+                "badge": "P0 · HEALING",
+                "title": "telemetry.db lag",
+                "sub": "Active recovery",
+                "age_s": 500,
+                "age": "8m",
+                "href": "",
+                "dispatch": {
+                    "status": "DISPATCHED",
+                    "href": "conversation://aaaa1111-2222-3333-4444-555566667777",
+                    "dispatched_local": "20:30 +06",
+                },
+                "remediation": {"eligible": True},
+            },
+        ]
+        fixture["counts"] = {"priority": 5, "p0": 5, "p1": 0, "p2": 0, "retired": 0}
+        fixture["macro"] = {
+            "tick": 12,
+            "verdict": "Systemd sync failed; auto-heal ready",
+            "focus": "systemd-recovery",
+            "updated_local": "21:05 +06",
+            "updated_ts": 1797347100,
+            "backend": "litert",
+            "model": "gemma4-26b",
+            "cost_usd": 0.0,
+            "latency_ms": 420,
+            "operator_coaching": "Restart agyis-sync.service via D6 auto-heal first, then prune cache.",
+            "recommendations": [
+                {"priority": "P0", "item_id": "env:systemd_failed:agyis-sync.service", "action": "Run D6 dry-run on agyis-sync.service", "auto_heal_eligible": True},
+                {"priority": "P0", "item_id": "health:disk_low", "action": "Free 5 GB cache on home volume", "auto_heal_eligible": True},
+                {"priority": "P1", "item_id": "repo:stale-wip", "action": "Commit or stash dirty WIP", "auto_heal_eligible": False},
+                {"priority": "P2", "item_id": "overflow:4th", "action": "Should be truncated beyond 3", "auto_heal_eligible": False},
+            ],
+            "item_hints": {
+                "env:systemd_failed:agyis-sync.service": "Gemma hint: inspect journalctl --user -u agyis-sync.service",
+                "repo:stale-wip": "Gemma hint: 2 uncommitted files idle 1h",
+            },
+            "runtime_status": {
+                "litert_ready": True,
+                "local_openai_ready": False,
+                "active_backend": "litert",
+                "model": "gemma4-26b",
+                "setup_hint": "Should not render while litert_ready is true",
+            },
+        }
+
+        harness_js = (
+            r"""
+const FIXTURE = """ + json.dumps(fixture) + r""";
+const copiedTexts = [];
+const fetchCalls = [];
+
+function makeClassList(initial) {
+  const set = new Set((initial || "").split(/\s+/).filter(Boolean));
+  return {
+    add(c) { set.add(c); },
+    remove(c) { set.delete(c); },
+    toggle(c, force) {
+      if (force === undefined) { set.has(c) ? set.delete(c) : set.add(c); }
+      else if (force) { set.add(c); }
+      else { set.delete(c); }
+    },
+    contains(c) { return set.has(c); }
+  };
+}
+
+function makeNode(tag) {
+  let _html = "";
+  let _cls = "";
+  const attrs = {};
+  const listeners = {};
+  return {
+    tagName: String(tag || "div").toUpperCase(),
+    type: "",
+    href: "",
+    title: "",
+    textContent: "",
+    parentNode: null,
+    children: [],
+    classList: makeClassList(""),
+    get className() { return _cls; },
+    set className(v) { _cls = String(v || ""); this.classList = makeClassList(_cls); },
+    get innerHTML() { return _html; },
+    set innerHTML(v) { _html = String(v || ""); if (_html === "") this.children = []; },
+    appendChild(ch) { ch.parentNode = this; this.children.push(ch); return ch; },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    removeAttribute(k) { delete attrs[k]; },
+    addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+    removeEventListener(ev, fn) { if (listeners[ev]) listeners[ev] = listeners[ev].filter((f) => f !== fn); },
+    dispatch(ev, payload) { for (const fn of (listeners[ev] || []).slice()) fn(payload || {}); },
+    contains(target) {
+      if (target === this) return true;
+      for (const ch of this.children) { if (ch && typeof ch.contains === "function" && ch.contains(target)) return true; }
+      return false;
+    }
+  };
+}
+
+function walk(node, out) {
+  out.push(node);
+  for (const ch of node.children || []) walk(ch, out);
+  return out;
+}
+function findAllByClass(root, cls) { return walk(root, []).filter((n) => n.classList && n.classList.contains(cls)); }
+function findOneByClass(root, cls) { return findAllByClass(root, cls)[0] || null; }
+function allText(node) { return walk(node, []).map((n) => n.textContent || "").join(" "); }
+
+global.document = {
+  createElement(tag) { return makeNode(tag); },
+  createTextNode(t) { return { tagName: "#TEXT", textContent: String(t), children: [] }; },
+  addEventListener() {},
+  removeEventListener() {}
+};
+global.window = global;
+Object.defineProperty(global, "navigator", {
+  configurable: true,
+  value: {
+    clipboard: {
+      writeText(txt) { copiedTexts.push(txt); return Promise.resolve(); }
+    }
+  }
+});
+global.fetch = (url, opts) => {
+  fetchCalls.push({ url, method: (opts && opts.method) || "GET" });
+  return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(FIXTURE) });
+};
+
+""" + hud_fleet_src + r"""
+
+(async () => {
+  const container = makeNode("div");
+  window.AgyisHudFleet.mount(container, { connect: false, initialState: FIXTURE });
+
+  // 1) Macro provenance pill, focus chip, and auto-opened Gemma brief
+  if (findOneByClass(container, "wt-engine-pill").textContent !== "Gemma LiteRT · $0") {
+    throw new Error("Expected Gemma LiteRT · $0 pill");
+  }
+  if (findOneByClass(container, "wt-focus-pill").textContent !== "systemd-recovery") {
+    throw new Error("Expected focus pill systemd-recovery");
+  }
+  const briefEl = findOneByClass(container, "wt-gemma-brief");
+  if (!briefEl || !briefEl.open || briefEl.classList.contains("hidden")) {
+    throw new Error("Expected auto-opened wt-gemma-brief");
+  }
+  if (findOneByClass(container, "wt-gemma-runtime-badge").textContent !== "LiteRT Ready") {
+    throw new Error("Expected LiteRT Ready badge");
+  }
+  if (!allText(briefEl).includes("Restart agyis-sync.service")) {
+    throw new Error("Missing operator_coaching in brief");
+  }
+  const recRows = findAllByClass(container, "wt-gemma-rec-row");
+  if (recRows.length !== 3) {
+    throw new Error("Expected max 3 recommendations, got " + recRows.length);
+  }
+  if (findAllByClass(container, "wt-rec-heal-tag").length !== 2) {
+    throw new Error("Expected 2 Auto-Heal recommendation tags");
+  }
+  if (findOneByClass(container, "wt-gemma-setup")) {
+    throw new Error("Setup hint must not render when litert_ready is true");
+  }
+
+  // 2) Per-item item_hints
+  const hints = findAllByClass(container, "wt-triage-hint").map((n) => n.textContent);
+  if (hints.length !== 2 || !hints[0].includes("journalctl --user -u agyis-sync.service")) {
+    throw new Error("Unexpected per-item hints: " + JSON.stringify(hints));
+  }
+
+  // 3) Eligible Auto-Heal pills & Copy Heal CLI ONLY for non-dispatched health/env P0 items (never repo/thread/dispatched)
+  const eligiblePills = findAllByClass(container, "wt-eligible-pill");
+  const copyBtns = findAllByClass(container, "wt-cli-copy-btn");
+  if (eligiblePills.length !== 2 || copyBtns.length !== 2) {
+    throw new Error("Expected 2 Auto-Heal Eligible pills and 2 Copy Heal CLI buttons, got " + eligiblePills.length + "/" + copyBtns.length);
+  }
+  const firstCopy = copyBtns[0];
+  if (!firstCopy.title.includes("--send")) {
+    throw new Error("Copy Heal CLI tooltip must mention --send: " + firstCopy.title);
+  }
+  firstCopy.dispatch("click", {});
+  await Promise.resolve();
+  if (copiedTexts[0] !== "agyis crosstalk autoheal --item env:systemd_failed:agyis-sync.service --dry-run") {
+    throw new Error("Unexpected copied CLI command: " + JSON.stringify(copiedTexts));
+  }
+  if (firstCopy.textContent !== "Copied!") {
+    throw new Error("Expected Copied! flash on Copy Heal CLI button");
+  }
+  if (fetchCalls.some((c) => c.method !== "GET")) {
+    throw new Error("Read-only hud_fleet.js must never perform non-GET requests");
+  }
+
+  // 4) Fallback heuristic mode with setup_hint + local_openai mode
+  const fallbackState = JSON.parse(JSON.stringify(FIXTURE));
+  fallbackState.macro.backend = "heuristic";
+  fallbackState.macro.runtime_status = {
+    litert_ready: false,
+    local_openai_ready: false,
+    active_backend: "heuristic",
+    model: "heuristic-v2",
+    setup_hint: "Install litert-lm for Gemma 4 26B local inference"
+  };
+  window.AgyisHudFleet.renderState(container, fallbackState);
+  if (findOneByClass(container, "wt-engine-pill").textContent !== "Local $0") {
+    throw new Error("Expected Local $0 for heuristic backend");
+  }
+  if (findOneByClass(container, "wt-gemma-runtime-badge").textContent !== "Deterministic $0") {
+    throw new Error("Expected Deterministic $0 runtime badge");
+  }
+  const setupEl = findOneByClass(container, "wt-gemma-setup");
+  if (!setupEl || !setupEl.textContent.includes("litert-lm")) {
+    throw new Error("Expected setup_hint when neither litert nor local_openai is ready");
+  }
+
+  const localOaiState = JSON.parse(JSON.stringify(FIXTURE));
+  localOaiState.macro.backend = "local_openai";
+  localOaiState.macro.runtime_status = {
+    litert_ready: false,
+    local_openai_ready: true,
+    active_backend: "local_openai",
+    model: "gemma4:26b",
+    setup_hint: ""
+  };
+  window.AgyisHudFleet.renderState(container, localOaiState);
+  if (findOneByClass(container, "wt-engine-pill").textContent !== "Gemma Local · $0") {
+    throw new Error("Expected Gemma Local · $0 for local_openai backend");
+  }
+  if (findOneByClass(container, "wt-gemma-runtime-badge").textContent !== "Local OpenAI Ready") {
+    throw new Error("Expected Local OpenAI Ready badge");
+  }
+
+  console.log("HUD_FLEET_GEMMA_CLI_OK");
+  process.exit(0);
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+        )
+
+        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        self.assertIn("HUD_FLEET_GEMMA_CLI_OK", proc.stdout)
+
+    def test_mcp_app_hud_autoheal_controls_and_gemma_brief(self) -> None:
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js is required to verify mcp_app_hud.html runtime behavior")
+        assert node_bin is not None
+
+        html = _read_asset("mcp_app_hud.html")
+        match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
+        self.assertIsNotNone(match)
+        assert match is not None
+
+        fixture = _sample_watchtower_fixture()
+        fixture["dispatches"] = {"mode": "dry_run", "cooldown_s": 7200, "max_daily_per_id": 3, "records": []}
+        fixture["items"] = [
+            {
+                "id": "env:systemd_failed:agyis-sync.service",
+                "kind": "env",
+                "tier": "p0",
+                "badge": "P0 · ENV",
+                "title": "systemd service failed: agyis-sync.service",
+                "sub": "Critical user daemon failed",
+                "age_s": 10,
+                "age": "10s",
+                "href": "",
+                "remediation": {"eligible": True},
+            },
+            {
+                "id": "health:telemetry_lag",
+                "kind": "health",
+                "tier": "p0",
+                "badge": "P0 · HEALTH",
+                "title": "telemetry.db lag",
+                "sub": "Behind by 2h",
+                "age_s": 7200,
+                "age": "2h00m",
+                "href": "",
+                "dispatch": {"status": "DRY_RUN"},
+                "remediation": {"eligible": True},
+            },
+            {
+                "id": "health:already_healing",
+                "kind": "health",
+                "tier": "p0",
+                "badge": "P0 · HEALING",
+                "title": "Already healing item",
+                "sub": "Dispatched worker running",
+                "age_s": 60,
+                "age": "1m",
+                "href": "",
+                "dispatch": {"status": "DISPATCHED", "href": "conversation://deadbeef-1111-2222-3333-444455556666"},
+                "remediation": {"eligible": True},
+            },
+            {
+                "id": "repo:dirty-repo",
+                "kind": "repo",
+                "tier": "p0",
+                "badge": "P0 · STALE WIP",
+                "title": "~/Dev/demo",
+                "sub": "3 dirty files",
+                "age_s": 4000,
+                "age": "1h06m",
+                "href": "file:///workspace/demo",
+                "remediation": {"eligible": True},
+            },
+            {
+                "id": "thread:stalled-agent",
+                "kind": "thread",
+                "tier": "p0",
+                "badge": "P0 · STALL",
+                "title": "Stalled agent",
+                "sub": "Needs review",
+                "age_s": 1200,
+                "age": "20m",
+                "href": "conversation://11112222-3333-4444-5555-666677778888",
+                "remediation": {"eligible": True},
+            },
+            {
+                "id": "health:p1-minor",
+                "kind": "health",
+                "tier": "p1",
+                "badge": "P1 · HEALTH",
+                "title": "Minor health advisory",
+                "sub": "Non-P0",
+                "age_s": 120,
+                "age": "2m",
+                "href": "",
+                "remediation": {"eligible": True},
+            },
+        ]
+        fixture["counts"] = {"priority": 6, "p0": 5, "p1": 1, "p2": 0, "retired": 0}
+        fixture["macro"] = {
+            "tick": 9,
+            "verdict": "2 eligible P0s awaiting D6 triage",
+            "focus": "autoheal-triage",
+            "updated_local": "21:10 +06",
+            "updated_ts": 1797347400,
+            "backend": "heuristic",
+            "model": "heuristic-v2",
+            "cost_usd": 0.0,
+            "latency_ms": 2,
+            "operator_coaching": "",
+            "recommendations": [],
+            "item_hints": {},
+            "runtime_status": {
+                "litert_ready": False,
+                "local_openai_ready": False,
+                "active_backend": "heuristic",
+                "model": "heuristic-v2",
+                "setup_hint": "Install litert-lm to unlock $0 Gemma 4 26B briefs",
+            },
+        }
+
+        harness_js = (
+            r"""
+const FIXTURE = """ + json.dumps(fixture) + r""";
+const posted = [];
+const listeners = {};
+const docListeners = {};
+const elements = {};
+
+function makeClassList(initial) {
+  const set = new Set((initial || "").split(/\s+/).filter(Boolean));
+  return {
+    add(c) { set.add(c); },
+    remove(c) { set.delete(c); },
+    toggle(c, f) { if (f === undefined) { set.has(c) ? set.delete(c) : set.add(c); } else if (f) { set.add(c); } else { set.delete(c); } },
+    contains(c) { return set.has(c); }
+  };
+}
+
+function makeEl(id, tag) {
+  let _html = "";
+  let _cls = "";
+  const attrs = {};
+  const localListeners = {};
+  return {
+    id,
+    tagName: String(tag || "div").toUpperCase(),
+    textContent: "",
+    value: "",
+    title: "",
+    href: "",
+    disabled: false,
+    dataset: {},
+    style: { width: "", setProperty() {} },
+    classList: makeClassList("hidden"),
+    get className() { return _cls; },
+    set className(v) { _cls = String(v || ""); this.classList = makeClassList(_cls); },
+    get innerHTML() { return _html; },
+    set innerHTML(v) { _html = String(v || ""); if (_html === "") this.children = []; },
+    children: [],
+    appendChild(ch) { this.children.push(ch); return ch; },
+    addEventListener(ev, fn) { (listeners["el:" + id + ":" + ev] ||= []).push(fn); (localListeners[ev] ||= []).push(fn); },
+    dispatch(ev, payload) { for (const fn of (localListeners[ev] || []).slice()) fn(payload || {}); },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    contains(t) {
+      if (t === this) return true;
+      for (const ch of this.children) { if (ch && typeof ch.contains === "function" && ch.contains(t)) return true; }
+      return false;
+    }
+  };
+}
+
+const tabFleetBtn = makeEl("tab-btn-fleet", "button");
+tabFleetBtn.setAttribute("data-tab", "fleet");
+
+Date.now = () => 2000000;
+global.window = {
+  parent: { postMessage(msg) { posted.push(msg); } },
+  addEventListener(ev, fn) { (listeners["win:" + ev] ||= []).push(fn); }
+};
+global.window.parent.window = global.window.parent;
+global.document = {
+  documentElement: makeEl("root", "html"),
+  getElementById(id) { return (elements[id] ||= makeEl(id, "div")); },
+  createElement(tag) { return makeEl("dyn:" + tag + ":" + String(global.__seq = (global.__seq || 0) + 1), tag); },
+  querySelectorAll(sel) { return sel === ".tab-btn" ? [tabFleetBtn] : []; },
+  addEventListener(ev, fn) { (docListeners[ev] ||= []).push(fn); }
+};
+""" + match.group(1) + r"""
+function walk(node, out) {
+  out.push(node);
+  for (const ch of node.children || []) walk(ch, out);
+  return out;
+}
+function hostNodes() { return walk(elements["fleet-watchtower-host"], []); }
+function findByClass(cls) { return hostNodes().filter((n) => n.classList && n.classList.contains(cls)); }
+function flush() { return Promise.resolve().then(() => Promise.resolve()); }
+
+(async () => {
+  const onMsg = listeners["win:message"][0];
+  const initMsg = posted.find((m) => m.method === "ui/initialize");
+  onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: { hostCapabilities: {}, hostContext: { theme: "dark" } } } });
+  await flush();
+
+  tabFleetBtn.dispatch("click", {});
+  await flush();
+  const wtCall = posted.find((m) => m.method === "tools/call" && m.params && m.params.name === "get_watchtower_state");
+  const obsCall = posted.find((m) => m.method === "tools/call" && m.params && m.params.name === "app_load_observatory");
+  onMsg({ data: { jsonrpc: "2.0", id: wtCall.id, result: { structuredContent: FIXTURE } } });
+  onMsg({ data: { jsonrpc: "2.0", id: obsCall.id, result: { structuredContent: { dag: { barriers: [], nodes: [] }, subagents: [] } } } });
+  await flush();
+
+  // 1) Auto-Heal control bar initial state
+  const modePill = findByClass("wt-heal-mode")[0];
+  if (!modePill || modePill.textContent !== "Heal: D6 DRY") {
+    throw new Error("Expected Heal: D6 DRY pill, got " + (modePill && modePill.textContent));
+  }
+  const setupTip = findByClass("wt-gemma-setup")[0];
+  if (!setupTip || !setupTip.textContent.includes("litert-lm")) {
+    throw new Error("Expected setup_hint when litert_ready/local_openai_ready are false");
+  }
+
+  // 2) Per-item Dry-Run and Auto-Heal buttons render ONLY on the 2 eligible non-dispatched health/env P0 items
+  const rowDryBtns = hostNodes().filter((n) => n.getAttribute("data-wt-dry-run-id"));
+  const rowHealBtns = hostNodes().filter((n) => n.getAttribute("data-wt-heal-id"));
+  const dryIds = rowDryBtns.map((b) => b.getAttribute("data-wt-dry-run-id"));
+  const healIds = rowHealBtns.map((b) => b.getAttribute("data-wt-heal-id"));
+  if (dryIds.length !== 2 || healIds.length !== 2) {
+    throw new Error("Expected exactly 2 eligible health/env P0 rows with controls, got dry=" + JSON.stringify(dryIds) + " heal=" + JSON.stringify(healIds));
+  }
+  if (healIds.some((id) => id.startsWith("repo:") || id.startsWith("thread:") || id === "health:p1-minor" || id === "health:already_healing")) {
+    throw new Error("Auto-Heal buttons leaked onto ineligible item: " + JSON.stringify(healIds));
+  }
+  if (findByClass("wt-d6-pill").length !== 1 || findByClass("wt-heal-pill").length !== 1) {
+    throw new Error("Expected 1 D6 OK pill and 1 ↗ Heal pill");
+  }
+
+  // 3) Control bar D6 Dry-Run + Arm + Pause toggles
+  let mark = posted.length;
+  hostNodes().find((n) => n.getAttribute("data-heal-action") === "dry_run").dispatch("click", {});
+  const dryAllCall = posted.slice(mark).find((m) => m.method === "tools/call" && m.params.name === "app_watchtower_autoheal");
+  if (!dryAllCall || dryAllCall.params.arguments.action !== "dry_run" || dryAllCall.params.arguments.item_id !== undefined) {
+    throw new Error("Bad D6 Dry-Run call: " + JSON.stringify(dryAllCall));
+  }
+  onMsg({
+    data: {
+      jsonrpc: "2.0",
+      id: dryAllCall.id,
+      result: {
+        structuredContent: {
+          ok: true,
+          action: "dry_run",
+          report: {
+            mode: "dry_run",
+            results: [{ id: "env:systemd_failed:agyis-sync.service", action: "DRY_RUN_OK", preflight: { hop: 1, max_hops: 2, secrets_redacted: 0 } }]
+          },
+          watchtower: FIXTURE
+        }
+      }
+    }
+  });
+  await flush();
+  const fbDry = findByClass("wt-heal-feedback")[0];
+  if (!fbDry || !fbDry.textContent.includes("D6 OK: env:systemd_failed:agyis-sync.service (hop 1/2, 0 redacted)")) {
+    throw new Error("Unexpected dry-run feedback: " + (fbDry && fbDry.textContent));
+  }
+
+  // Arm toggle
+  mark = posted.length;
+  hostNodes().find((n) => n.getAttribute("data-heal-action") === "arm").dispatch("click", {});
+  const armCall = posted.slice(mark).find((m) => m.method === "tools/call" && m.params.name === "app_watchtower_autoheal");
+  if (!armCall || armCall.params.arguments.action !== "arm") {
+    throw new Error("Expected arm action call");
+  }
+  const armedWt = JSON.parse(JSON.stringify(FIXTURE));
+  armedWt.dispatches.mode = "armed";
+  onMsg({ data: { jsonrpc: "2.0", id: armCall.id, result: { structuredContent: { ok: true, action: "arm", watchtower: armedWt } } } });
+  await flush();
+  if (findByClass("wt-heal-mode")[0].textContent !== "Heal: ARMED" || !hostNodes().find((n) => n.getAttribute("data-heal-action") === "disarm")) {
+    throw new Error("Arm toggle did not transition UI to ARMED/Disarm");
+  }
+
+  // Pause toggle
+  mark = posted.length;
+  hostNodes().find((n) => n.getAttribute("data-heal-action") === "pause").dispatch("click", {});
+  const pauseCall = posted.slice(mark).find((m) => m.method === "tools/call" && m.params.name === "app_watchtower_autoheal");
+  if (!pauseCall || pauseCall.params.arguments.action !== "pause") {
+    throw new Error("Expected pause action call");
+  }
+  const pausedWt = JSON.parse(JSON.stringify(armedWt));
+  pausedWt.dispatches.mode = "paused";
+  onMsg({ data: { jsonrpc: "2.0", id: pauseCall.id, result: { structuredContent: { ok: true, action: "pause", watchtower: pausedWt } } } });
+  await flush();
+  if (findByClass("wt-heal-mode")[0].textContent !== "Heal: PAUSED" || !hostNodes().find((n) => n.getAttribute("data-heal-action") === "resume")) {
+    throw new Error("Pause toggle did not transition UI to PAUSED/Resume");
+  }
+
+  // 4) Per-item Dry-Run button
+  mark = posted.length;
+  hostNodes().find((n) => n.getAttribute("data-wt-dry-run-id") === "env:systemd_failed:agyis-sync.service").dispatch("click", {});
+  const itemDryCall = posted.slice(mark).find((m) => m.method === "tools/call" && m.params.name === "app_watchtower_autoheal");
+  if (!itemDryCall || itemDryCall.params.arguments.action !== "dry_run" || itemDryCall.params.arguments.item_id !== "env:systemd_failed:agyis-sync.service") {
+    throw new Error("Per-item Dry-Run sent wrong args: " + JSON.stringify(itemDryCall));
+  }
+  onMsg({ data: { jsonrpc: "2.0", id: itemDryCall.id, result: { structuredContent: { ok: true, action: "dry_run", item_id: "env:systemd_failed:agyis-sync.service", report: { mode: "dry_run", results: [{ id: "env:systemd_failed:agyis-sync.service", action: "DRY_RUN" }] }, watchtower: armedWt } } } });
+  await flush();
+
+  // 5) Two-click Auto-Heal confirmation + Cancel + Send
+  mark = posted.length;
+  const targetHealBtn = hostNodes().find((n) => n.getAttribute("data-wt-heal-id") === "env:systemd_failed:agyis-sync.service");
+  if (targetHealBtn.textContent !== "⚡ Auto-Heal") {
+    throw new Error("Expected initial ⚡ Auto-Heal button label");
+  }
+  targetHealBtn.dispatch("click", {});
+  if (posted.slice(mark).some((m) => m.method === "tools/call" && m.params.name === "app_watchtower_autoheal")) {
+    throw new Error("First click must NOT dispatch autoheal; requires explicit two-click confirmation");
+  }
+  const confirmBtn = hostNodes().find((n) => n.getAttribute("data-wt-heal-id") === "env:systemd_failed:agyis-sync.service");
+  if (!confirmBtn || confirmBtn.textContent !== "Confirm Heal?" || !confirmBtn.classList.contains("is-confirming")) {
+    throw new Error("First click did not arm Confirm Heal? state");
+  }
+  // Cancel resets without calling backend
+  const cancelBtn = findByClass("wt-row-btn-cancel")[0];
+  cancelBtn.dispatch("click", {});
+  if (hostNodes().find((n) => n.getAttribute("data-wt-heal-id") === "env:systemd_failed:agyis-sync.service").textContent !== "⚡ Auto-Heal") {
+    throw new Error("Cancel did not reset confirmation state");
+  }
+
+  // Click twice to dispatch
+  hostNodes().find((n) => n.getAttribute("data-wt-heal-id") === "env:systemd_failed:agyis-sync.service").dispatch("click", {});
+  hostNodes().find((n) => n.getAttribute("data-wt-heal-id") === "env:systemd_failed:agyis-sync.service").dispatch("click", {});
+  const sendCall = posted.slice(mark).find((m) => m.method === "tools/call" && m.params.name === "app_watchtower_autoheal");
+  if (!sendCall || sendCall.params.arguments.action !== "send" || sendCall.params.arguments.item_id !== "env:systemd_failed:agyis-sync.service") {
+    throw new Error("Second click did not dispatch send autoheal: " + JSON.stringify(sendCall));
+  }
+  const inFlightBtn = hostNodes().find((n) => n.getAttribute("data-wt-heal-id") === "env:systemd_failed:agyis-sync.service");
+  if (!inFlightBtn || inFlightBtn.textContent !== "Healing..." || !inFlightBtn.disabled) {
+    throw new Error("Expected disabled Healing... button while in flight");
+  }
+  const healedWt = JSON.parse(JSON.stringify(armedWt));
+  healedWt.items[0].dispatch = { status: "DISPATCHED", conversation_id: "conv-heal-9999", href: "conversation://conv-heal-9999" };
+  onMsg({
+    data: {
+      jsonrpc: "2.0",
+      id: sendCall.id,
+      result: {
+        structuredContent: {
+          ok: true,
+          action: "send",
+          item_id: "env:systemd_failed:agyis-sync.service",
+          report: { mode: "send", results: [{ id: "env:systemd_failed:agyis-sync.service", action: "DISPATCHED", conversation_id: "conv-heal-9999" }] },
+          watchtower: healedWt
+        }
+      }
+    }
+  });
+  await flush();
+  const fbSend = findByClass("wt-heal-feedback")[0];
+  if (!fbSend || !fbSend.textContent.includes("Dispatched -> conversation://conv-heal-9999")) {
+    throw new Error("Expected dispatched conversation feedback, got " + (fbSend && fbSend.textContent));
+  }
+  if (hostNodes().some((n) => n.getAttribute("data-wt-heal-id") === "env:systemd_failed:agyis-sync.service")) {
+    throw new Error("Dispatched item should replace Auto-Heal button with ↗ Heal link");
+  }
+  if (!findByClass("wt-heal-pill").some((a) => a.href === "conversation://conv-heal-9999")) {
+    throw new Error("Missing ↗ Heal link for newly dispatched conversation");
+  }
+
+  // 6) ✨ Gemma Brief ($0) button calls run_watchtower_brief({ refresh: false }) and renders personalized brief
+  mark = posted.length;
+  const gemmaBtn = findByClass("wt-gemma-btn")[0];
+  if (!gemmaBtn || gemmaBtn.textContent !== "✨ Gemma Brief ($0)") {
+    throw new Error("Missing ✨ Gemma Brief ($0) button");
+  }
+  gemmaBtn.dispatch("click", {});
+  const briefCall = posted.slice(mark).find((m) => m.method === "tools/call" && m.params.name === "run_watchtower_brief");
+  if (!briefCall || briefCall.params.arguments.refresh !== false) {
+    throw new Error("Expected run_watchtower_brief({ refresh: false }), got " + JSON.stringify(briefCall));
+  }
+  if (findByClass("wt-gemma-btn")[0].textContent !== "Synthesizing...") {
+    throw new Error("Expected Synthesizing... button label while in flight");
+  }
+  const briefedWt = JSON.parse(JSON.stringify(healedWt));
+  briefedWt.macro = {
+    tick: 10,
+    verdict: "Auto-heal dispatched; watch telemetry.db lag",
+    focus: "telemetry-recovery",
+    updated_local: "21:12 +06",
+    updated_ts: 1797347520,
+    backend: "litert",
+    model: "gemma4-26b",
+    cost_usd: 0.0,
+    latency_ms: 310,
+    operator_coaching: "Monitor conv-heal-9999 and verify telemetry.db catches up within 5m.",
+    recommendations: [
+      { priority: "P0", item_id: "health:telemetry_lag", action: "Verify telemetry.db ingestion after restart", auto_heal_eligible: true },
+      { priority: "P1", item_id: "repo:dirty-repo", action: "Checkpoint 3 dirty files in demo repo", auto_heal_eligible: false }
+    ],
+    item_hints: {
+      "health:telemetry_lag": "Gemma hint: check agyis-sync timer offset"
+    },
+    runtime_status: {
+      litert_ready: true,
+      local_openai_ready: false,
+      active_backend: "litert",
+      model: "gemma4-26b",
+      setup_hint: ""
+    }
+  };
+  onMsg({ data: { jsonrpc: "2.0", id: briefCall.id, result: { structuredContent: { ok: true, brief: briefedWt.macro, watchtower: briefedWt } } } });
+  await flush();
+
+  if (findByClass("wt-engine-pill")[0].textContent !== "Gemma LiteRT · $0") {
+    throw new Error("Expected Gemma LiteRT · $0 pill after brief refresh");
+  }
+  const briefEl = findByClass("wt-gemma-brief")[0];
+  if (!briefEl || !briefEl.open || findByClass("wt-gemma-runtime-badge")[0].textContent !== "LiteRT Ready") {
+    throw new Error("Expected auto-opened brief with LiteRT Ready badge");
+  }
+  if (!findByClass("wt-gemma-coaching")[0].textContent.includes("conv-heal-9999")) {
+    throw new Error("Missing operator_coaching after brief refresh");
+  }
+  if (findByClass("wt-gemma-rec-row").length !== 2 || findByClass("wt-rec-heal-tag").length !== 1) {
+    throw new Error("Expected 2 recommendations and 1 Auto-Heal tag");
+  }
+  const hints = findByClass("wt-triage-hint").map((n) => n.textContent);
+  if (hints.length !== 1 || !hints[0].includes("agyis-sync timer offset")) {
+    throw new Error("Expected per-item Gemma hint on telemetry_lag row, got " + JSON.stringify(hints));
+  }
+
+  console.log("MCP_AUTOHEAL_GEMMA_OK");
+  process.exit(0);
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+        )
+
+        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        self.assertIn("MCP_AUTOHEAL_GEMMA_OK", proc.stdout)
 
 
 if __name__ == "__main__":

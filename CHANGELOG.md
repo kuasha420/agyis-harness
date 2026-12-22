@@ -17,6 +17,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.2] - 2026-12-21
+
+### Highlights (v2.1.2 — Auto-Heal UI, Shared `$0` Local Gemma LiteRT Stack, `/watchtower` Skill & `#179`/`#180`)
+- **Scope**: Closes **#179** (Node ESM hygiene in `hud_fleet.js` -> `0` `agyis doctor` warnings) and **#180** (non-onboarded repo micro-mutation gate exemption, O(1) build-bundle exclusions, and slow monolithic baseline auto-scaling), adds interactive **Fleet & DAG Auto-Heal UI controls** + high-contrast active tier fix, promotes a **shared `$0`-cost Local Gemma LiteRT stack** (`harness/llm/litert.py`) across Watchtower MCP, RE (`agyis re summarize`), and Audit (`agyis audit score`), and ships the modular **`/watchtower` skill** (`35` modular skills).
+- **Verification Baseline**: **`3,280` hermetic tests** across **`217`** recursive `tests/<domain>/test_*.py` modules (`208` + `9` E2E), **`100.0/100` AFF `--strict-no-baseline`** (`313` Python files / `18` JS assets, `0` cycles, `0` baseline entries), **`0/0` anti-synthetic rejections/warnings**, **`0` `agyis doctor` warnings**, **`5` `hooks.json` blocks**, **`32` logical CLI subcommands**, **`35` modular skills**, **`14` Regent Cockpit MCP tools**, **`2` opt-in Desktop themes**, and **`agy plugin validate . --strict --json` clean (`findings: []`)**.
+
+### Fixes
+- **ESM Hygiene in `hud_fleet.js` (Closes #179)**: Removed the CommonJS UMD `module.exports` footer from `harness/gui/assets/hud_fleet.js` (`window.AgyisHudFleet` / `globalThis.AgyisHudFleet` retained), clearing the `agyis doctor` `Node Script Hygiene` warning (`0 Warnings`).
+- **Non-Onboarded Micro-Mutation Gate & Build Bundle Exclusions (Closes #180)**:
+  - Added `is_repo_onboarded_for_mutation()` (with linked Git worktree `commondir` primary-root and intermediate monorepo subpackage ancestor discovery via `iter_repo_onboarding_roots()`) so external repositories without `/onboard` (`.agyis/`) rely on native test verification (`TIER_RANKS["pkg"]`) instead of blocking `git commit`/`git push` on slow monolithic mutation runs.
+  - Added `is_generated_build_artifact()` (`dist/`, `build/`, `out/`, `.next/`, `.nuxt/`, `.output/`, `.svelte-kit/`, `coverage/`, `node_modules/`, `target/`, `*.min.{js,mjs,cjs}`, `*.bundle.*`, `*.chunk.*`, `*.cjs`) with O(1) file-header short-circuiting in `_iter_diff_added_lines()` and a `2,000`-char minified single-line cap, eliminating multi-minute CPU stalls on committed build bundles.
+  - Added slow-suite baseline guardrail (`SLOW_BASELINE_THRESHOLD_SEC = 10.0`) emitting immediate unbuffered ETA notices and auto-scaling default `--max-mutants` when `.agyis/test_manifest.json` is absent.
+- **Active-Tier Contrast Fix**: Pinned high-contrast Crimson Regent (`#dc143c`/`#fff7f8`) and reversible Aegis Blue (`#2557ff`/`#eef4ff`) active chip styles on `.wt-tier-btn.active` in `mcp_app_hud.html` and `watchtower_v2.css`.
+
+### Added
+- **Shared `$0`-Cost Local Gemma LiteRT Stack (`harness/llm/litert.py`)**: Pure-stdlib runtime detector (`detect_local_gemma_runtime`) and JSON router (`run_local_gemma_json`: on-device `litert-lm` / `gemma4-26b` -> loopback OpenAI-compatible `LocalLlmClient` -> deterministic domain fallback) shared across **Watchtower MCP** (`harness/watchtower/local_intel.py`, `run_watchtower_brief`, `agyis gui --gemma-brief`), **RE** (`harness/re/summarize.py`), and **Audit** (`harness/llm/scorer.py`).
+- **Fleet & DAG Auto-Heal UI & Personalized Gemma Brief**:
+  - Added scoped `--item <id>` support to `harness/crosstalk/autoheal.py` / `agyis crosstalk autoheal` and extracted `harness/gui/mcp_app_watchtower.py` exposing `app_watchtower_autoheal` (`visibility: ["app"]`) and `run_watchtower_brief` (`visibility: ["model", "app"]`, `14`-tool Regent Cockpit catalog).
+  - Upgraded `mcp_app_hud.html` with a live Auto-Heal policy bar (`D6 Dry-Run`, `Arm`/`Disarm`, `Pause`/`Resume`), inline D6 feedback strip, per-item `Dry-Run` + two-click `⚡ Auto-Heal` buttons strictly gated to eligible `health`/`env` P0s, and a collapsible `$0` Local Gemma personalized operator brief (`operator_coaching`, `recommendations`, inline `item_hints`).
+  - Upgraded read-only `:40624` `hud_fleet.js` with `Auto-Heal Eligible` pills, `Copy Heal CLI` actions (strictly zero `POST`), and live personalized Gemma brief rendering over SSE.
+- **`/watchtower` Modular Skill (`harness/skills/watchtower/`)**: Added `SKILL.md` (`78` lines), `references/mcp-and-autoheal.md`, `.agents/skills/watchtower` symlink, and `ops`/`workflow`/`continuity` preset registrations so agents invoke Watchtower MCP tools reliably on demand.
+
+---
+
 ## [2.1.1] - 2026-12-21
 
 ### Highlights (v2.1.1 — Workstation Watchtower v2 & Post-Regent Polish)
@@ -993,7 +1017,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.1...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.2...HEAD
+[2.1.2]: https://github.com/kuasha420/agyis-harness/compare/v2.1.1...v2.1.2
 [2.1.1]: https://github.com/kuasha420/agyis-harness/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/kuasha420/agyis-harness/compare/v2.0.3...v2.1.0
 [2.0.3]: https://github.com/kuasha420/agyis-harness/compare/v2.0.2...v2.0.3

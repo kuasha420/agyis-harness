@@ -264,6 +264,8 @@ class TestMutationScopingV1210(unittest.TestCase):
             fb.write_text("def b(x):\n    return x\n", encoding="utf-8")
             subprocess.run(["git", "add", "."], cwd=str(repo), check=True, capture_output=True)
             subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
+            (repo / ".agyis").mkdir(parents=True, exist_ok=True)
+            (repo / ".agyis" / "config.json").write_text("{}\n", encoding="utf-8")
 
             # Stage a.py, leave b.py unstaged
             fa.write_text("def a(x):\n    if x > 0:\n        return x + 1\n    return 0\n", encoding="utf-8")

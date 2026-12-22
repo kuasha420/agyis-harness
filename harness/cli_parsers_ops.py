@@ -48,6 +48,11 @@ def _register_gui_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Run Watchtower v2 server mode, or emit live watchtower.v2 JSON state with --json",
     )
     p_gui.add_argument(
+        "--gemma-brief",
+        action="store_true",
+        help="Generate a $0-cost personalized Watchtower fleet brief (Local Gemma LiteRT / local LLM / heuristic)",
+    )
+    p_gui.add_argument(
         "--watchtower-service",
         choices=["install", "remove", "uninstall", "status", "start", "stop", "restart"],
         default=None,

@@ -1,0 +1,281 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""
+Watchtower v2 & Observatory MCP App Tool Definitions and Dispatchers.
+
+Decomposed from `harness.gui.mcp_app` to keep the JSON-RPC stdio server
+concise and modular while maintaining an acyclic import DAG (PSL-INV-008).
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Callable, Dict, List
+
+from harness.crosstalk.autoheal import run_dispatch_cycle, update_policy
+from harness.gui.watchtower_data import (
+    load_fleet_and_dag_snapshot,
+    load_mcp_pruning_telemetry,
+    load_obligation_coverage,
+    load_policy_and_automations,
+    load_re_overlay_snapshot,
+    mutate_re_overlay,
+    parse_re_artifact_file,
+    save_cockpit_prefs,
+)
+from harness.watchtower.engine import get_default_engine
+from harness.watchtower.local_intel import generate_personalized_fleet_brief
+
+MkToolFn = Callable[..., Dict[str, Any]]
+ToolErrorFn = Callable[[str], Dict[str, Any]]
+
+
+def build_watchtower_tool_definitions(
+    app_meta: Dict[str, Any],
+    vis_both: Dict[str, Any],
+    mk_tool: MkToolFn,
+) -> List[Dict[str, Any]]:
+    """Return the 7 watchtower_v2-gated Observatory & Watchtower MCP tools."""
+    return [
+        mk_tool(
+            "app_load_re_overlay",
+            "Load read-only RE overlay v2 annotations, structs, unknowns, and working set.",
+            {"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 100}, "query": {"type": "string"}},
+            app_meta,
+        ),
+        mk_tool(
+            "app_load_mcp_telemetry",
+            "Load live MCP output pruning telemetry and empirical quota pricing refs.",
+            {"cid": {"type": "string"}},
+            app_meta,
+        ),
+        mk_tool(
+            "app_load_observatory",
+            "Load fleet/DAG, obligation coverage, or policy/automations observatory section.",
+            {"section": {"type": "string", "enum": ["fleet", "obligations", "policy"]}, "cid": {"type": "string"}},
+            app_meta,
+            required=["section"],
+        ),
+        mk_tool(
+            "app_re_overlay_mutate",
+            "Persist an RE overlay annotation or unknown update into .dirtyroom/.",
+            {
+                "action": {"type": "string", "enum": ["upsert_annotation", "add_unknown", "resolve_unknown"]},
+                "binary_name": {"type": "string"}, "va": {"type": "string"}, "symbol_name": {"type": "string"},
+                "signature": {"type": "string"}, "summary": {"type": "string"}, "confidence": {"type": "string"},
+                "question": {"type": "string"}, "unknown_id": {"type": "string"}, "resolution": {"type": "string"},
+                "status": {"type": "string"}, "evidence_ref": {"type": "string"},
+            },
+            app_meta,
+            required=["action"],
+            read_only=False,
+        ),
+        mk_tool(
+            "get_watchtower_state",
+            "Load unified Watchtower v2 fleet state, 24h metrics, vibe/psychosis gauges, and sidecars.",
+            {"refresh": {"type": "boolean", "default": False}},
+            vis_both,
+        ),
+        mk_tool(
+            "app_watchtower_autoheal",
+            "Configure Watchtower auto-heal circuit breaker or run D6-guarded dispatch for health/env P0s.",
+            {
+                "action": {"type": "string", "enum": ["dry_run", "send", "arm", "disarm", "pause", "resume"]},
+                "item_id": {"type": "string"},
+            },
+            app_meta,
+            required=["action"],
+            read_only=False,
+        ),
+        mk_tool(
+            "run_watchtower_brief",
+            "Generate and persist a $0-cost personalized Watchtower fleet brief via Local Gemma LiteRT, local OpenAI-compat LLM, or heuristic fallback.",
+            {
+                "refresh": {"type": "boolean", "default": False},
+                "backend": {"type": "string", "enum": ["auto", "litert", "local_openai", "heuristic"], "default": "auto"},
+            },
+            vis_both,
+            read_only=False,
+        ),
+    ]
+
+
+def _get_engine(server: Any) -> Any:
+    return server._watchtower_engine or get_default_engine(
+        brain_dir=server._effective_brain_dir(),
+        state_dir=server.state_dir,
+    )
+
+
+def _handle_autoheal(
+    server: Any,
+    args: Dict[str, Any],
+    *,
+    max_tool_result_bytes: int,
+    tool_error: ToolErrorFn,
+) -> Dict[str, Any]:
+    action = str(args.get("action") or "").strip()
+    if action not in ("dry_run", "send", "arm", "disarm", "pause", "resume"):
+        return tool_error(f"Invalid autoheal action: {action!r}")
+    raw_item_id = args.get("item_id")
+    if raw_item_id is not None and not isinstance(raw_item_id, str):
+        return tool_error(f"Invalid item_id: {raw_item_id!r}")
+    item_id = raw_item_id.strip() if isinstance(raw_item_id, str) and raw_item_id.strip() else None
+
+    engine = _get_engine(server)
+    eff_state_dir = getattr(engine, "_state_dir", None) or server.state_dir
+    if action in ("arm", "disarm", "pause", "resume"):
+        policy = update_policy(
+            arm=(action == "arm"),
+            disarm=(action == "disarm"),
+            pause=(action == "pause"),
+            resume=(action == "resume"),
+            state_dir=eff_state_dir,
+        )
+        wt_state = engine.get_bounded_mcp_state(force_slow=False, max_bytes=max_tool_result_bytes - 32768)
+        return server._build_result(
+            f"Watchtower auto-heal policy updated ({action}: armed={policy['armed']}, paused={policy['paused']}).",
+            {"ok": True, "action": action, "policy": policy, "watchtower": wt_state},
+        )
+
+    report = run_dispatch_cycle(engine.get_state(force_slow=False), mode=action, state_dir=eff_state_dir, item_id=item_id)
+    if report.get("ok") is False:
+        return tool_error(str(report.get("error") or "Item is not eligible for D6 auto-heal."))
+    wt_state = engine.get_bounded_mcp_state(force_slow=False, max_bytes=max_tool_result_bytes - 32768)
+    proc_cnt = len(report.get("results") or ())
+    res_cnt = len(report.get("resolved") or ())
+    return server._build_result(
+        f"Watchtower auto-heal {action} complete ({proc_cnt} processed, {res_cnt} resolved).",
+        {"ok": True, "action": action, "item_id": item_id, "report": report, "watchtower": wt_state},
+    )
+
+
+def _handle_run_brief(
+    server: Any,
+    args: Dict[str, Any],
+    *,
+    max_tool_result_bytes: int,
+    tool_error: ToolErrorFn,
+) -> Dict[str, Any]:
+    refresh = args.get("refresh", False)
+    if not isinstance(refresh, bool):
+        return tool_error(f"Invalid refresh: {refresh!r}")
+    backend = str(args.get("backend") or "auto").strip().lower()
+    if backend not in ("auto", "litert", "local_openai", "heuristic"):
+        return tool_error(f"Invalid backend: {backend!r}")
+
+    engine = _get_engine(server)
+    eff_state_dir = getattr(engine, "_state_dir", None) or server.state_dir
+    brief = generate_personalized_fleet_brief(
+        engine.get_state(force_slow=refresh),
+        state_dir=eff_state_dir,
+        workspace_root=server.workspace_root,
+        prefer_backend=backend,
+        persist=True,
+        home_dir=getattr(engine, "_home_dir", None),
+    )
+    wt_state = engine.get_bounded_mcp_state(force_slow=False, max_bytes=max_tool_result_bytes - 65536)
+    return server._build_result(
+        f"Watchtower brief tick #{brief['tick']} ({brief['backend']}/{brief['model']}): {brief['verdict']}",
+        {"ok": True, "brief": brief, "watchtower": wt_state},
+    )
+
+
+def dispatch_watchtower_tool(
+    server: Any,
+    name: str,
+    args: Dict[str, Any],
+    *,
+    max_tool_result_bytes: int,
+    tool_error: ToolErrorFn,
+) -> Dict[str, Any]:
+    """Execute Regent card, Observatory, RE overlay, and Watchtower v2 MCP tools."""
+    if name == "show_mcp_savings_card":
+        cid = str(args.get("cid") or "").strip() or None
+        snap = load_mcp_pruning_telemetry(server.state_dir, cid=cid)
+        card = {
+            "card_type": "mcp_savings", "saved_bytes": snap["saved_bytes"], "saved_pct": snap["saved_pct"],
+            "est_tokens_saved": snap["est_tokens_saved"], "spills_prevented": snap["spills_prevented"],
+            "top_tools": snap["by_tool"][:6], "pricing_ref": snap["pricing_ref"],
+        }
+        return server._build_result(f"MCP pruning saved {snap['saved_bytes']} bytes ({snap['saved_pct']}%).", card)
+
+    if name == "show_obligation_card":
+        ws_arg = str(args.get("workspace") or "").strip() or server.workspace_root
+        ob = load_obligation_coverage(ws_arg)
+        card = {
+            "card_type": "obligation_verdict", "verified": ob["verified"], "partial": ob["partial"], "open": ob["open"],
+            "total_obligations": ob["total_obligations"], "coverage_pct": ob["coverage_pct"],
+            "vectors": ob["vectors"], "top_gaps": [i for i in ob["items"] if i.get("status") != "verified"][:5],
+        }
+        return server._build_result(f"Obligation coverage: {ob['verified']}/{ob['total_obligations']} ({ob['coverage_pct']}%).", card)
+
+    if name == "view_re_artifact":
+        raw_path = args.get("path") or args.get("uri") or ""
+        try:
+            artifact = parse_re_artifact_file(raw_path, workspace_root=server.workspace_root)
+        except (ValueError, FileNotFoundError, OSError, json.JSONDecodeError) as exc:
+            return tool_error(str(exc))
+        return server._build_result(
+            f"Loaded RE artifact ({artifact['format']}, {artifact['symbol_count']} symbols).",
+            {"active_tab": "re_artifact", "artifact": artifact},
+        )
+
+    if name == "app_load_re_overlay":
+        try:
+            limit = int(args.get("limit", 100))
+        except (TypeError, ValueError):
+            return tool_error("Invalid limit")
+        snap = load_re_overlay_snapshot(server.workspace_root, limit=limit, query=args.get("query"))
+        return server._build_result(f"Loaded RE overlay ({snap['counts']['annotations']} annotations).", snap)
+
+    if name == "app_load_mcp_telemetry":
+        snap = load_mcp_pruning_telemetry(server.state_dir, cid=args.get("cid"))
+        return server._build_result(f"MCP pruning: {snap['saved_pct']}% saved ({snap['total_calls']} calls).", snap)
+
+    if name == "app_load_observatory":
+        section = str(args.get("section") or "").strip()
+        if section == "fleet":
+            data = load_fleet_and_dag_snapshot(server.workspace_root, brain_dir=server._effective_brain_dir(), cid=args.get("cid"))
+        elif section == "obligations":
+            data = load_obligation_coverage(server.workspace_root)
+        elif section == "policy":
+            data = load_policy_and_automations(server.workspace_root)
+        else:
+            return tool_error(f"Invalid observatory section: {section!r}")
+        return server._build_result(f"Loaded observatory section '{section}'.", {"section": section, **data})
+
+    if name == "app_save_cockpit_prefs":
+        try:
+            saved = save_cockpit_prefs(server.state_dir, args)
+        except (ValueError, OSError) as exc:
+            return tool_error(str(exc))
+        return server._build_result("Cockpit preferences saved.", {"saved": True, "prefs": saved})
+
+    if name == "app_re_overlay_mutate":
+        try:
+            res = mutate_re_overlay(server.workspace_root, str(args.get("action") or ""), args)
+        except (ValueError, OSError) as exc:
+            return tool_error(str(exc))
+        return server._build_result(f"RE overlay updated ({res['action']}).", res)
+
+    if name == "get_watchtower_state":
+        engine = _get_engine(server)
+        state = engine.get_bounded_mcp_state(force_slow=bool(args.get("refresh")), max_bytes=max_tool_result_bytes - 16384)
+        cnt = state.get("counts") or {}
+        text = f"Watchtower v2 state ({cnt.get('p0', 0)} P0, {cnt.get('p1', 0)} P1, {len(state.get('items') or ())} items)."
+        return server._build_result(text, state)
+
+    if name == "app_watchtower_autoheal":
+        return _handle_autoheal(server, args, max_tool_result_bytes=max_tool_result_bytes, tool_error=tool_error)
+
+    if name == "run_watchtower_brief":
+        return _handle_run_brief(server, args, max_tool_result_bytes=max_tool_result_bytes, tool_error=tool_error)
+
+    return tool_error(f"Unknown tool: {name!r}")
+
+
+__all__ = ["build_watchtower_tool_definitions", "dispatch_watchtower_tool"]

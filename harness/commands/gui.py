@@ -90,11 +90,50 @@ def _run_watchtower_json_snapshot(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_watchtower_gemma_brief(args: argparse.Namespace) -> int:
+    """Generate and persist a $0-cost personalized Watchtower fleet brief."""
+    from harness.watchtower.engine import get_default_engine
+    from harness.watchtower.local_intel import generate_personalized_fleet_brief
+
+    engine = get_default_engine(brain_dir=getattr(args, "brain_dir", None))
+    state = engine.get_state(force_slow=True)
+    brief = generate_personalized_fleet_brief(state)
+    if getattr(args, "json", False):
+        print(json.dumps(brief, indent=2))
+        return 0
+
+    backend = str(brief.get("backend") or "heuristic")
+    model = str(brief.get("model") or "heuristic-v2")
+    print(
+        theme.banner(
+            "Watchtower Personalized Fleet Brief",
+            subtitle=f"Backend: {backend} ({model}) · Cost: $0.00 · Tick #{brief.get('tick', 1)}",
+            badge_label=backend.upper(),
+            status="PASS",
+        )
+    )
+    print(f"• Verdict  : {brief.get('verdict', '')}")
+    print(f"• Focus    : {brief.get('focus', '')}")
+    if brief.get("operator_coaching"):
+        print(f"• Coaching : {brief['operator_coaching']}")
+    recs = brief.get("recommendations") or []
+    if recs:
+        print("• Actions  :")
+        for rec in recs[:3]:
+            tag = " [AUTO-HEAL]" if rec.get("auto_heal_eligible") else ""
+            print(f"  - [{str(rec.get('priority') or 'p1').upper()}] {rec.get('action', '')}{tag}")
+    print(theme.rule("━"))
+    return 0
+
+
 def cmd_gui(args: argparse.Namespace) -> int:
     """Primary handler for 'agyis gui' subcommand (standalone :40624 server, Watchtower, or stdio MCP App)."""
     wt_service_action = getattr(args, "watchtower_service", None)
     if wt_service_action:
         return _run_watchtower_service_mode(args, str(wt_service_action))
+
+    if getattr(args, "gemma_brief", False):
+        return _run_watchtower_gemma_brief(args)
 
     if getattr(args, "watchtower", False) and getattr(args, "json", False) and not getattr(args, "server", False):
         return _run_watchtower_json_snapshot(args)

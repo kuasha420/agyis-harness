@@ -19,9 +19,10 @@ import os
 from pathlib import Path
 import re
 import sys
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from harness.llm.client import LocalLlmClient, resolve_llm_config
+from harness.llm.litert import LiteRTRunner, run_local_gemma_json
 from harness.trajectory.safety_classifier import classify_transcript_errors
 
 RUBRIC_DIMENSIONS: Tuple[str, ...] = (
@@ -219,7 +220,7 @@ def compute_heuristic_rubric(digest: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _normalize_llm_rubric(parsed: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _normalize_llm_rubric(parsed: Dict[str, Any], *, source: str = "local_llm") -> Optional[Dict[str, Any]]:
     container = parsed.get("dimensions") if isinstance(parsed.get("dimensions"), dict) else parsed
     if not all(k in container for k in RUBRIC_DIMENSIONS):
         return None
@@ -230,7 +231,7 @@ def _normalize_llm_rubric(parsed: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "total_score": total,
         "grade": score_to_grade(total),
         "rationale": str(parsed.get("rationale") or "").strip()[:240],
-        "source": "local_llm",
+        "source": source,
         "offline_fallback": False,
     }
 
@@ -240,8 +241,11 @@ def score_transcript(
     *,
     client: Optional[LocalLlmClient] = None,
     heuristic_only: bool = False,
+    prefer_backend: str = "auto",
+    litert_runner: Optional[LiteRTRunner] = None,
+    workspace_root: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
-    """Score a transcript path or conversation ID via local LLM with offline heuristic fallback."""
+    """Score a transcript path or conversation ID via LiteRT -> local LLM -> offline heuristic."""
     tpath = _resolve_transcript_path(target_path_or_cid)
     if tpath is None:
         return {
@@ -253,21 +257,29 @@ def score_transcript(
     base: Dict[str, Any] = {
         "ok": True, "target": str(target_path_or_cid), "transcript_path": str(tpath), "digest": digest,
     }
-    if heuristic_only:
+    if heuristic_only or prefer_backend == "heuristic":
         return {**base, **fallback}
 
-    llm = client if client is not None else LocalLlmClient(resolve_llm_config())
-    resp = llm.chat_completion(
+    res = run_local_gemma_json(
         [{"role": "system", "content": _SCORER_SYSTEM_PROMPT}, {"role": "user", "content": json.dumps(digest, ensure_ascii=True)}],
-        json_mode=True,
+        digest=digest,
+        workspace_root=workspace_root,
+        prefer_backend=prefer_backend,
+        llm_client=client,
+        litert_runner=litert_runner,
+        validator=lambda parsed: _normalize_llm_rubric(parsed) is not None,
     )
-    if resp.ok:
-        parsed = resp.parse_json()
-        normalized = _normalize_llm_rubric(parsed) if parsed else None
+    if res.ok and res.parsed is not None:
+        src = "litert" if res.backend == "litert" else "local_llm"
+        normalized = _normalize_llm_rubric(res.parsed, source=src)
         if normalized is not None:
-            return {**base, **normalized, "model": resp.model, "latency_ms": resp.latency_ms}
-        return {**base, **fallback, "llm_offline": False, "llm_error": "Malformed rubric JSON from local LLM"}
-    return {**base, **fallback, "llm_offline": resp.offline, "llm_error": resp.error}
+            return {**base, **normalized, "backend": res.backend, "model": res.model, "latency_ms": res.latency_ms}
+    return {
+        **base,
+        **fallback,
+        "llm_offline": res.offline,
+        "llm_error": res.error or "Malformed rubric JSON from local LLM",
+    }
 
 
 def execute_cmd_audit_score(args: argparse.Namespace) -> int:
@@ -276,7 +288,9 @@ def execute_cmd_audit_score(args: argparse.Namespace) -> int:
     if not target:
         print("Error: provide --target <transcript.jsonl> or --cid <conversation_id>", file=sys.stderr)
         return 1
-    client = LocalLlmClient(resolve_llm_config(base_url=getattr(args, "url", None), model=getattr(args, "model", None)))
+    raw_url = getattr(args, "url", None)
+    raw_model = getattr(args, "model", None)
+    client = LocalLlmClient(resolve_llm_config(base_url=raw_url, model=raw_model)) if (raw_url or raw_model) else None
     result = score_transcript(str(target), client=client, heuristic_only=bool(getattr(args, "heuristic_only", False)))
     exit_code = 0 if result.get("ok") else 1
     if bool(getattr(args, "require_llm", False)) and result.get("offline_fallback"):

@@ -202,6 +202,8 @@ class TestCleanTreeGate2AndVerdictBinding(unittest.TestCase):
         self.assertIsNone(gate)
 
     def test_ambient_dts_and_merge_head_skip_mutation_blocking(self) -> None:
+        (self.repo / ".agyis").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".agyis" / "config.json").write_text("{}\n", encoding="utf-8")
         for decl in ("types/global.d.ts", "src/env.d.mts", "lib/mod.d.cts"):
             self.assertFalse(is_code_file(decl), f"Expected ambient declaration excluded: {decl}")
         self.assertFalse(check_has_mutable_code(["types/global.d.ts", "src/env.d.mts"], cwd=self.repo))

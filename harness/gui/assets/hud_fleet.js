@@ -6,10 +6,7 @@
 (function (root) {
   "use strict";
 
-  var MAX_FEED_ITEMS = 24;
-  var DEFAULT_POLL_MS = 30000;
-  var instanceSeq = 0;
-
+  var MAX_FEED_ITEMS = 24, DEFAULT_POLL_MS = 30000, instanceSeq = 0;
   var TIERS = [
     { key: "priority", label: "Priority" },
     { key: "p0", label: "P0" },
@@ -20,19 +17,14 @@
 
   function esc(val) {
     return String(val == null ? "" : val)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
   function isSafeHref(raw) {
     if (typeof raw !== "string") return false;
-    var trimmed = raw.trim();
-    if (!trimmed) return false;
-    var lower = trimmed.toLowerCase();
-    return lower.indexOf("conversation://") === 0 || lower.indexOf("file://") === 0;
+    var lower = raw.trim().toLowerCase();
+    return Boolean(lower) && (lower.indexOf("conversation://") === 0 || lower.indexOf("file://") === 0);
   }
 
   function formatAge(sec) {
@@ -44,10 +36,7 @@
     var m = Math.floor(s / 60);
     if (m < 60) return m + "m";
     var h = Math.floor(m / 60);
-    if (h < 48) {
-      var remM = m % 60;
-      return h + "h" + (remM < 10 ? "0" : "") + remM + "m";
-    }
+    if (h < 48) return h + "h" + (m % 60 < 10 ? "0" : "") + (m % 60) + "m";
     return Math.floor(h / 24) + "d" + (h % 24) + "h";
   }
 
@@ -64,20 +53,110 @@
     return node;
   }
 
+  function appendAll(parent, kids) {
+    for (var i = 0; i < kids.length; i++) parent.appendChild(kids[i]);
+    return parent;
+  }
+
   function clearNode(node) {
     if (!node) return;
     node.innerHTML = "";
-    if (Array.isArray(node.children)) {
-      node.children.length = 0;
+    if (Array.isArray(node.children)) node.children.length = 0;
+  }
+
+  function isAutoHealEligible(item) {
+    return Boolean(
+      item && typeof item === "object" && item.tier === "p0"
+      && (item.kind === "health" || item.kind === "env")
+      && item.remediation && typeof item.remediation === "object" && item.remediation.eligible === true
+    );
+  }
+
+  function copyTextWithFallback(text, onSuccess) {
+    if (!text) return;
+    var done = function () { if (typeof onSuccess === "function") onSuccess(); };
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        var res = navigator.clipboard.writeText(text);
+        if (res && typeof res.then === "function") res.then(done).catch(function () {});
+        else done();
+        return;
+      } catch (_) {}
+    }
+    if (typeof document !== "undefined" && typeof document.execCommand === "function" && document.body) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        if (ta.style) { ta.style.position = "fixed"; ta.style.opacity = "0"; }
+        document.body.appendChild(ta);
+        if (typeof ta.focus === "function") ta.focus();
+        if (typeof ta.select === "function") ta.select();
+        document.execCommand("copy");
+        if (typeof document.body.removeChild === "function") document.body.removeChild(ta);
+        done();
+      } catch (_) {}
+    }
+  }
+
+  function resolveMacroEngine(macro) {
+    var m = (macro && typeof macro === "object") ? macro : {};
+    var rs = (m.runtime_status && typeof m.runtime_status === "object") ? m.runtime_status : {};
+    var pBack = String(m.backend || rs.active_backend || "").toLowerCase();
+    var pill = pBack === "litert" ? "Gemma LiteRT · $0" : (pBack === "local_openai" ? "Gemma Local · $0" : "Local $0");
+    var pillTone = (pBack === "litert" || pBack === "local_openai") ? "tone-pass" : "tone-muted";
+    var aBack = String(rs.active_backend || m.backend || "").toLowerCase();
+    var runtimeLabel = (rs.litert_ready || aBack === "litert")
+      ? "LiteRT Ready"
+      : ((rs.local_openai_ready || aBack === "local_openai") ? "Local OpenAI Ready" : "Deterministic $0");
+    var runtimeTone = runtimeLabel === "Deterministic $0" ? "tone-muted" : "tone-pass";
+    return { pill: pill, pillTone: pillTone, runtimeLabel: runtimeLabel, runtimeTone: runtimeTone };
+  }
+
+  function renderGemmaBrief(inst, macro) {
+    if (!inst || !inst.refs || !inst.refs.gemmaBrief) return;
+    var refs = inst.refs;
+    var m = (macro && typeof macro === "object") ? macro : {};
+    var rs = (m.runtime_status && typeof m.runtime_status === "object") ? m.runtime_status : {};
+    var coaching = String(m.operator_coaching || "").trim();
+    var recs = Array.isArray(m.recommendations) ? m.recommendations.slice(0, 3) : [];
+    var setupHint = String(rs.setup_hint || "").trim();
+    var engineInfo = resolveMacroEngine(m);
+
+    refs.gemmaRuntimeBadge.textContent = engineInfo.runtimeLabel;
+    refs.gemmaRuntimeBadge.className = "wt-gemma-runtime-badge " + engineInfo.runtimeTone;
+
+    var hasInsight = Boolean(coaching || recs.length > 0);
+    var hasExtended = Boolean(hasInsight || setupHint || m.backend || rs.active_backend || rs.litert_ready || rs.local_openai_ready);
+    if (refs.gemmaBrief.classList) refs.gemmaBrief.classList.toggle("hidden", !hasExtended);
+    refs.gemmaBrief.open = hasInsight;
+    if (hasInsight && typeof refs.gemmaBrief.setAttribute === "function") refs.gemmaBrief.setAttribute("open", "");
+    else if (!hasInsight && typeof refs.gemmaBrief.removeAttribute === "function") refs.gemmaBrief.removeAttribute("open");
+
+    clearNode(refs.gemmaBriefBody);
+    if (coaching) refs.gemmaBriefBody.appendChild(makeEl("div", "wt-gemma-coaching", coaching));
+    if (recs.length > 0) {
+      var recsWrap = makeEl("div", "wt-gemma-recs");
+      for (var rIdx = 0; rIdx < recs.length; rIdx++) {
+        var rec = recs[rIdx];
+        if (!rec || typeof rec !== "object") continue;
+        var recRow = makeEl("div", "wt-gemma-rec-row");
+        appendAll(recRow, [
+          makeEl("span", "wt-rec-prio", String(rec.priority || ("#" + (rIdx + 1))).toUpperCase()),
+          makeEl("span", "wt-rec-action", rec.action || rec.item_id || "-")
+        ]);
+        if (rec.auto_heal_eligible === true) recRow.appendChild(makeEl("span", "wt-rec-heal-tag", "Auto-Heal"));
+        recsWrap.appendChild(recRow);
+      }
+      refs.gemmaBriefBody.appendChild(recsWrap);
+    }
+    if (!rs.litert_ready && !rs.local_openai_ready && setupHint) {
+      refs.gemmaBriefBody.appendChild(makeEl("div", "wt-gemma-setup", setupHint));
     }
   }
 
   function tierClass(tier) {
     var t = String(tier || "").toLowerCase();
-    if (t === "p0") return "tier-p0";
-    if (t === "p1") return "tier-p1";
-    if (t === "p2") return "tier-p2";
-    return "tier-retired";
+    return (t === "p0" || t === "p1" || t === "p2") ? ("tier-" + t) : "tier-retired";
   }
 
   function renderPulseChart(targetEl, hourly) {
@@ -136,21 +215,15 @@
   function setStatus(inst, mode, label) {
     if (!inst || !inst.refs) return;
     if (inst.refs.liveDot) {
-      inst.refs.liveDot.className = "wt-live-dot " + (
-        mode === "live" ? "is-live" : (mode === "poll" ? "is-poll" : "is-offline")
-      );
+      inst.refs.liveDot.className = "wt-live-dot " + (mode === "live" ? "is-live" : (mode === "poll" ? "is-poll" : "is-offline"));
     }
-    if (inst.refs.liveMode) {
-      inst.refs.liveMode.textContent = label;
-    }
+    if (inst.refs.liveMode) inst.refs.liveMode.textContent = label;
   }
 
   function setPsychosisPinned(inst, pinned) {
     if (!inst || !inst.refs || !inst.refs.psyCard) return;
     inst.psyPinned = Boolean(pinned);
-    if (inst.refs.psyCard.classList) {
-      inst.refs.psyCard.classList.toggle("is-pinned", inst.psyPinned);
-    }
+    if (inst.refs.psyCard.classList) inst.refs.psyCard.classList.toggle("is-pinned", inst.psyPinned);
     if (typeof inst.refs.psyCard.setAttribute === "function") {
       inst.refs.psyCard.setAttribute("aria-expanded", inst.psyPinned ? "true" : "false");
     }
@@ -180,6 +253,8 @@
       listEl.appendChild(makeEl("div", "wt-fleet-empty", "Clear — none in this tier."));
       return;
     }
+    var macroObj = (st.macro && typeof st.macro === "object") ? st.macro : {};
+    var itemHints = (macroObj.item_hints && typeof macroObj.item_hints === "object") ? macroObj.item_hints : {};
     var slice = filtered.slice(0, MAX_FEED_ITEMS);
     for (var k = 0; k < slice.length; k++) {
       var it = slice[k];
@@ -204,7 +279,8 @@
       }
 
       var disp = it.dispatch && typeof it.dispatch === "object" ? it.dispatch : null;
-      if (disp && disp.status === "DISPATCHED" && isSafeHref(disp.href)) {
+      var isDispatchedStatus = Boolean(disp && disp.status === "DISPATCHED");
+      if (isDispatchedStatus && isSafeHref(disp.href)) {
         var healLink = makeEl("a", "wt-heal-pill", "↗ Heal");
         healLink.href = disp.href.trim();
         healLink.setAttribute("rel", "noopener noreferrer");
@@ -212,13 +288,40 @@
           healLink.title = "Dispatched " + String(disp.dispatched_local);
         }
         top.appendChild(healLink);
-      } else if (disp && disp.status === "DRY_RUN") {
-        top.appendChild(makeEl("span", "wt-d6-pill", "D6 OK"));
+      } else if (!isDispatchedStatus) {
+        if (disp && disp.status === "DRY_RUN") {
+          top.appendChild(makeEl("span", "wt-d6-pill", "D6 OK"));
+        }
+        if (isAutoHealEligible(it)) {
+          top.appendChild(makeEl("span", "wt-eligible-pill", "Auto-Heal Eligible"));
+          var itemIdStr = String(it.id || "");
+          var dryCli = "agyis crosstalk autoheal --item " + itemIdStr + " --dry-run";
+          var sendCli = "agyis crosstalk autoheal --item " + itemIdStr + " --send";
+          var copyBtn = makeEl("button", "wt-cli-copy-btn", "Copy Heal CLI");
+          copyBtn.type = "button";
+          copyBtn.setAttribute("data-heal-cli", dryCli);
+          copyBtn.title = "Copy dry-run CLI (send: " + sendCli + ")";
+          (function (btnEl, cmdText) {
+            btnEl.addEventListener("click", function () {
+              copyTextWithFallback(cmdText, function () {
+                btnEl.textContent = "Copied!";
+                setTimeout(function () {
+                  btnEl.textContent = "Copy Heal CLI";
+                }, 1200);
+              });
+            });
+          })(copyBtn, dryCli);
+          top.appendChild(copyBtn);
+        }
       }
 
       body.appendChild(top);
       if (it.sub) {
         body.appendChild(makeEl("div", "wt-triage-sub", it.sub));
+      }
+      var hintVal = it.id && Object.prototype.hasOwnProperty.call(itemHints, it.id) ? String(itemHints[it.id] || "").trim() : "";
+      if (hintVal) {
+        body.appendChild(makeEl("div", "wt-triage-hint", hintVal));
       }
       row.appendChild(body);
       row.appendChild(makeEl("span", "wt-triage-age", it.age || formatAge(it.age_s)));
@@ -228,71 +331,60 @@
 
   function updateLiveSensors(inst, live) {
     if (!inst || !inst.refs || !live || typeof live !== "object") return;
-    if (inst.refs.streamTs) {
-      inst.refs.streamTs.textContent = live.ts || "--:--:--";
-    }
+    var r = inst.refs;
+    if (r.streamTs) r.streamTs.textContent = live.ts || "--:--:--";
     var repoShort = String(live.latest_git_repo || "").replace("opencode-", "oc-");
-    if (inst.refs.liveGit) {
+    if (r.liveGit) {
       var ageText = formatAge(live.git_age_s);
-      inst.refs.liveGit.textContent = repoShort ? (repoShort + " " + ageText) : ageText;
+      r.liveGit.textContent = repoShort ? (repoShort + " " + ageText) : ageText;
     }
-    if (inst.refs.liveOc) {
-      inst.refs.liveOc.textContent = formatAge(live.oc_age_s);
-    }
-    if (inst.refs.liveLoad) {
-      inst.refs.liveLoad.textContent = (live.load1 !== undefined && live.load1 !== null) ? String(live.load1) : "--";
-    }
+    if (r.liveOc) r.liveOc.textContent = formatAge(live.oc_age_s);
+    if (r.liveLoad) r.liveLoad.textContent = (live.load1 !== undefined && live.load1 !== null) ? String(live.load1) : "--";
   }
 
   function applyStateToInstance(inst, st) {
     if (!inst || !inst.refs || !st || typeof st !== "object") return;
     inst.state = st;
     var refs = inst.refs;
-
     var counts = st.counts || {};
     for (var i = 0; i < TIERS.length; i++) {
       var k = TIERS[i].key;
-      if (refs.counts[k]) {
-        refs.counts[k].textContent = String(Number(counts[k] || 0));
-      }
+      if (refs.counts[k]) refs.counts[k].textContent = String(Number(counts[k] || 0));
     }
 
     var macro = st.macro || {};
     refs.macroTag.textContent = "MACRO #" + Number(macro.tick || 0);
     refs.macroVerdict.textContent = macro.verdict || "Awaiting macro verdict...";
+    var focusText = String(macro.focus || "").trim();
+    if (refs.macroFocus) {
+      refs.macroFocus.textContent = focusText;
+      if (refs.macroFocus.classList) refs.macroFocus.classList.toggle("hidden", !focusText);
+    }
+    var engineInfo = resolveMacroEngine(macro);
+    if (refs.macroEngine) {
+      refs.macroEngine.textContent = engineInfo.pill;
+      refs.macroEngine.className = "wt-engine-pill " + engineInfo.pillTone;
+    }
     refs.macroTs.textContent = macro.updated_local || "--:--";
+    renderGemmaBrief(inst, macro);
 
     var health = st.health || {};
     refs.scanBadge.textContent = Number(health.watched_repos || 0) + " repos · " + Math.round(Number(health.last_scan_ms || 0)) + "ms";
 
-    var dispatches = st.dispatches || {};
-    var dMode = String(dispatches.mode || "");
-    if (dMode === "armed") {
-      refs.healMode.textContent = "Heal: ARMED";
-      refs.healMode.className = "wt-heal-mode tone-pass";
-    } else if (dMode === "dry_run") {
-      refs.healMode.textContent = "Heal: D6 DRY";
-      refs.healMode.className = "wt-heal-mode tone-warn";
-    } else if (dMode === "paused") {
-      refs.healMode.textContent = "Heal: PAUSED";
-      refs.healMode.className = "wt-heal-mode tone-muted";
-    } else {
-      refs.healMode.textContent = "Heal: --";
-      refs.healMode.className = "wt-heal-mode tone-muted";
-    }
+    var dMode = String((st.dispatches && st.dispatches.mode) || "");
+    refs.healMode.textContent = dMode === "armed" ? "Heal: ARMED" : (dMode === "dry_run" ? "Heal: D6 DRY" : (dMode === "paused" ? "Heal: PAUSED" : "Heal: --"));
+    refs.healMode.className = "wt-heal-mode " + (dMode === "armed" ? "tone-pass" : (dMode === "dry_run" ? "tone-warn" : "tone-muted"));
 
     updateLiveSensors(inst, st.live || {});
 
-    var m = st.metrics_24h || {};
+    var m = st.metrics_24h || {}, vibe = st.vibe || {}, psy = st.psychosis || {};
     refs.tokLabel.textContent = "24h Tok (" + (m.cache_hit_pct != null ? m.cache_hit_pct : "--") + "%)";
     refs.tokVal.textContent = m.total_tokens_m != null ? (m.total_tokens_m + "M") : "--";
 
-    var vibe = st.vibe || {};
     var sleepHrs = vibe.sleep_hours != null ? vibe.sleep_hours : (m.sleep_hours != null ? m.sleep_hours : "--");
     refs.vibeLabel.textContent = "Vibe · " + sleepHrs + "h Zzz";
     refs.vibeVal.textContent = (vibe.score != null ? vibe.score : "--") + (vibe.label ? (" · " + vibe.label) : "");
 
-    var psy = st.psychosis || {};
     var psyScore = Number(psy.score || 0);
     var psyTone = psyScore >= 85 ? "tone-fail" : (psyScore >= 50 ? "tone-warn" : "tone-pass");
     refs.psyVal.className = "wt-kpi-card-val " + psyTone;
@@ -303,12 +395,19 @@
     refs.psyCard.title = (psy.score != null ? psy.score : "--") + "/100 (" + (psy.tier || "") + ")";
 
     var sleepNum = Number(m.sleep_hours || 0);
-    var activeHrs = Math.max(0, 24 - sleepNum);
-    refs.cycleSummary.textContent = "24h Cycle (" + sleepNum + "h Sleep · " + activeHrs + "h Active)";
+    refs.cycleSummary.textContent = "24h Cycle (" + sleepNum + "h Sleep · " + Math.max(0, 24 - sleepNum) + "h Active)";
     refs.cycleTotals.textContent = Number(m.commits_24h || 0) + "c · " + formatSteps(m.steps_24h) + " st";
 
     renderTriageFeed(inst);
     renderPulseChart(refs.pulseChart, m.hourly_24h);
+  }
+
+  function makeMetricCard(cardCls, lblCls, valCls, lblText, valText) {
+    var card = makeEl("div", cardCls);
+    var lbl = makeEl("div", lblCls, lblText);
+    var val = makeEl("div", valCls, valText);
+    appendAll(card, [lbl, val]);
+    return { card: card, label: lbl, val: val };
   }
 
   function buildDom(container, inst) {
@@ -322,8 +421,7 @@
     tierBar.setAttribute("role", "tablist");
     tierBar.setAttribute("aria-label", "Watchtower Priority Tiers");
 
-    var countSpans = {};
-    var tierButtons = [];
+    var countSpans = {}, tierButtons = [];
     for (var i = 0; i < TIERS.length; i++) {
       var t = TIERS[i];
       var btn = makeEl("button", "wt-tier-btn" + (t.key === inst.activeTier ? " active" : ""));
@@ -331,184 +429,100 @@
       btn.setAttribute("role", "tab");
       btn.setAttribute("data-tier", t.key);
       btn.setAttribute("aria-selected", t.key === inst.activeTier ? "true" : "false");
-      btn.appendChild(document.createTextNode(t.label + " ("));
       var cnt = makeEl("span", "wt-tier-cnt", "0");
       countSpans[t.key] = cnt;
-      btn.appendChild(cnt);
-      btn.appendChild(document.createTextNode(")"));
+      appendAll(btn, [document.createTextNode(t.label + " ("), cnt, document.createTextNode(")")]);
       tierBar.appendChild(btn);
       tierButtons.push(btn);
     }
 
-    var statusGroup = makeEl("div", "wt-fleet-status-group");
-    var statusBadge = makeEl("span", "wt-live-status");
     var liveDot = makeEl("span", "wt-live-dot is-offline");
     var liveMode = makeEl("span", "wt-live-mode", "CONNECTING");
-    statusBadge.appendChild(liveDot);
-    statusBadge.appendChild(liveMode);
-
+    var statusBadge = appendAll(makeEl("span", "wt-live-status"), [liveDot, liveMode]);
     var refreshBtn = makeEl("button", "wt-btn wt-fleet-refresh-btn", "Refresh");
     refreshBtn.type = "button";
+    var statusGroup = appendAll(makeEl("div", "wt-fleet-status-group"), [statusBadge, refreshBtn]);
+    appendAll(topbar, [tierBar, statusGroup]);
 
-    statusGroup.appendChild(statusBadge);
-    statusGroup.appendChild(refreshBtn);
-    topbar.appendChild(tierBar);
-    topbar.appendChild(statusGroup);
-    rootEl.appendChild(topbar);
-
-    // Macro Verdict Banner
-    var macroBanner = makeEl("div", "wt-macro-banner");
-    var macroLeft = makeEl("div", "wt-macro-left");
+    // Macro Verdict Banner + Personalized Operator Brief ($0 Local Gemma LiteRT)
     var macroTag = makeEl("span", "wt-macro-tag", "MACRO #0");
     var macroVerdict = makeEl("span", "wt-macro-verdict", "Connecting to Watchtower v2...");
-    macroLeft.appendChild(macroTag);
-    macroLeft.appendChild(macroVerdict);
+    var macroFocus = makeEl("span", "wt-focus-pill hidden", "");
+    var macroEngine = makeEl("span", "wt-engine-pill tone-muted", "Local $0");
     var macroTs = makeEl("span", "wt-macro-ts", "--:--");
-    macroBanner.appendChild(macroLeft);
-    macroBanner.appendChild(macroTs);
-    rootEl.appendChild(macroBanner);
+    var macroBanner = appendAll(makeEl("div", "wt-macro-banner"), [
+      appendAll(makeEl("div", "wt-macro-left"), [macroTag, macroVerdict, macroFocus]),
+      appendAll(makeEl("div", "wt-macro-right"), [macroEngine, macroTs])
+    ]);
 
-    // Responsive Split Grid
-    var grid = makeEl("div", "wt-fleet-grid");
+    var gemmaRuntimeBadge = makeEl("span", "wt-gemma-runtime-badge tone-muted", "Deterministic $0");
+    var gemmaSummary = appendAll(makeEl("summary", "wt-gemma-brief-summary"), [
+      makeEl("span", "wt-gemma-brief-title", "Local Gemma Intelligence · $0 Cloud Cost"),
+      gemmaRuntimeBadge
+    ]);
+    var gemmaBriefBody = makeEl("div", "wt-gemma-brief-body");
+    var gemmaBrief = appendAll(makeEl("details", "wt-gemma-brief hidden"), [gemmaSummary, gemmaBriefBody]);
 
     // Left: Fleet Triage Feed
-    var feedCol = makeEl("div", "wt-fleet-col wt-fleet-col-feed");
-    var feedHead = makeEl("div", "wt-fleet-col-head");
-    feedHead.appendChild(makeEl("span", "wt-fleet-col-title", "Fleet Triage Feed"));
-    var feedMeta = makeEl("span", "wt-fleet-col-meta");
     var healMode = makeEl("span", "wt-heal-mode tone-muted", "Heal: --");
     var scanBadge = makeEl("span", "wt-scan-badge", "watchtower.v2");
-    feedMeta.appendChild(healMode);
-    feedMeta.appendChild(makeEl("span", "wt-meta-sep", " · "));
-    feedMeta.appendChild(scanBadge);
-    feedHead.appendChild(feedMeta);
-
-    var feedList = makeEl("div", "wt-triage-list");
-    feedList.appendChild(makeEl("div", "wt-fleet-empty", "Loading live fleet state..."));
-    feedCol.appendChild(feedHead);
-    feedCol.appendChild(feedList);
+    var feedHead = appendAll(makeEl("div", "wt-fleet-col-head"), [
+      makeEl("span", "wt-fleet-col-title", "Fleet Triage Feed"),
+      appendAll(makeEl("span", "wt-fleet-col-meta"), [healMode, makeEl("span", "wt-meta-sep", " · "), scanBadge])
+    ]);
+    var feedList = appendAll(makeEl("div", "wt-triage-list"), [makeEl("div", "wt-fleet-empty", "Loading live fleet state...")]);
+    var feedCol = appendAll(makeEl("div", "wt-fleet-col wt-fleet-col-feed"), [feedHead, feedList]);
 
     // Right: Live 0-Token Pulse + KPIs + 24h SVG
-    var pulseCol = makeEl("div", "wt-fleet-col wt-fleet-col-pulse");
-    var pulseHead = makeEl("div", "wt-fleet-col-head");
-    pulseHead.appendChild(makeEl("span", "wt-fleet-col-title", "Live 0-Token Pulse"));
     var streamTs = makeEl("span", "wt-stream-ts", "--:--:--");
-    pulseHead.appendChild(streamTs);
-    pulseCol.appendChild(pulseHead);
+    var pulseHead = appendAll(makeEl("div", "wt-fleet-col-head"), [makeEl("span", "wt-fleet-col-title", "Live 0-Token Pulse"), streamTs]);
+    var gitC = makeMetricCard("wt-sensor-card", "wt-sensor-label", "wt-sensor-val", "Latest Git", "--");
+    var ocC = makeMetricCard("wt-sensor-card", "wt-sensor-label", "wt-sensor-val", "OpenCode DB", "--");
+    var loadC = makeMetricCard("wt-sensor-card", "wt-sensor-label", "wt-sensor-val", "CPU Load (1m)", "--");
+    var pulseGrid = appendAll(makeEl("div", "wt-pulse-grid"), [gitC.card, ocC.card, loadC.card]);
 
-    // 3-card Live Pulse sensor strip
-    var pulseGrid = makeEl("div", "wt-pulse-grid");
-    var gitCard = makeEl("div", "wt-sensor-card");
-    gitCard.appendChild(makeEl("div", "wt-sensor-label", "Latest Git"));
-    var liveGit = makeEl("div", "wt-sensor-val", "--");
-    gitCard.appendChild(liveGit);
-
-    var ocCard = makeEl("div", "wt-sensor-card");
-    ocCard.appendChild(makeEl("div", "wt-sensor-label", "OpenCode DB"));
-    var liveOc = makeEl("div", "wt-sensor-val", "--");
-    ocCard.appendChild(liveOc);
-
-    var loadCard = makeEl("div", "wt-sensor-card");
-    loadCard.appendChild(makeEl("div", "wt-sensor-label", "CPU Load (1m)"));
-    var liveLoad = makeEl("div", "wt-sensor-val", "--");
-    loadCard.appendChild(liveLoad);
-
-    pulseGrid.appendChild(gitCard);
-    pulseGrid.appendChild(ocCard);
-    pulseGrid.appendChild(loadCard);
-    pulseCol.appendChild(pulseGrid);
-
-    // 3 KPI Cards: 24h Tokens, Vibe Score, AI Psychosis Index
-    var kpiStrip = makeEl("div", "wt-kpi-strip");
-
-    var tokCard = makeEl("div", "wt-kpi-card");
-    var tokLabel = makeEl("div", "wt-kpi-card-label", "24h Tok (--%)");
-    var tokVal = makeEl("div", "wt-kpi-card-val", "--");
-    tokCard.appendChild(tokLabel);
-    tokCard.appendChild(tokVal);
-
-    var vibeCard = makeEl("div", "wt-kpi-card");
-    var vibeLabel = makeEl("div", "wt-kpi-card-label", "Vibe · --h Zzz");
-    var vibeVal = makeEl("div", "wt-kpi-card-val tone-pass", "--/100");
-    vibeCard.appendChild(vibeLabel);
-    vibeCard.appendChild(vibeVal);
-
+    var tokC = makeMetricCard("wt-kpi-card", "wt-kpi-card-label", "wt-kpi-card-val", "24h Tok (--%)", "--");
+    var vibeC = makeMetricCard("wt-kpi-card", "wt-kpi-card-label", "wt-kpi-card-val tone-pass", "Vibe · --h Zzz", "--/100");
     var psyCard = makeEl("div", "wt-kpi-card wt-psychosis-card");
     psyCard.setAttribute("tabindex", "0");
     psyCard.setAttribute("role", "button");
     psyCard.setAttribute("aria-expanded", "false");
     psyCard.setAttribute("aria-describedby", tipId);
-    var psyHead = makeEl("div", "wt-kpi-card-label wt-psychosis-head");
-    psyHead.appendChild(makeEl("span", "", "AI Psychosis"));
     var psyIcon = makeEl("span", "wt-psychosis-info", "ⓘ");
     psyIcon.setAttribute("aria-hidden", "true");
-    psyHead.appendChild(psyIcon);
+    var psyHead = appendAll(makeEl("div", "wt-kpi-card-label wt-psychosis-head"), [makeEl("span", "", "AI Psychosis"), psyIcon]);
     var psyVal = makeEl("div", "wt-kpi-card-val tone-warn", "--/100");
-
-    var psyTip = makeEl("div", "wt-psychosis-tip");
-    psyTip.id = tipId;
-    psyTip.setAttribute("role", "tooltip");
     var psyTipTitle = makeEl("div", "wt-psychosis-tip-title tone-warn", "AI Psychosis Index");
     var psyTipBody = makeEl("div", "wt-psychosis-tip-body", "Waiting for telemetry...");
-    psyTip.appendChild(psyTipTitle);
-    psyTip.appendChild(psyTipBody);
+    var psyTip = appendAll(makeEl("div", "wt-psychosis-tip"), [psyTipTitle, psyTipBody]);
+    psyTip.id = tipId;
+    psyTip.setAttribute("role", "tooltip");
+    appendAll(psyCard, [psyHead, psyVal, psyTip]);
+    var kpiStrip = appendAll(makeEl("div", "wt-kpi-strip"), [tokC.card, vibeC.card, psyCard]);
 
-    psyCard.appendChild(psyHead);
-    psyCard.appendChild(psyVal);
-    psyCard.appendChild(psyTip);
-
-    kpiStrip.appendChild(tokCard);
-    kpiStrip.appendChild(vibeCard);
-    kpiStrip.appendChild(psyCard);
-    pulseCol.appendChild(kpiStrip);
-
-    // 24h Compute & Sleep Cycle SVG
-    var cycleBlock = makeEl("div", "wt-cycle-block");
-    var cycleHead = makeEl("div", "wt-cycle-head");
     var cycleSummary = makeEl("span", "wt-cycle-summary", "24h Cycle (Compute + Sleep)");
     var cycleTotals = makeEl("span", "wt-cycle-totals", "--c · -- st");
-    cycleHead.appendChild(cycleSummary);
-    cycleHead.appendChild(cycleTotals);
     var pulseChart = makeEl("div", "wt-pulse-chart");
-    cycleBlock.appendChild(cycleHead);
-    cycleBlock.appendChild(pulseChart);
-    pulseCol.appendChild(cycleBlock);
+    var cycleBlock = appendAll(makeEl("div", "wt-cycle-block"), [
+      appendAll(makeEl("div", "wt-cycle-head"), [cycleSummary, cycleTotals]),
+      pulseChart
+    ]);
+    var pulseCol = appendAll(makeEl("div", "wt-fleet-col wt-fleet-col-pulse"), [pulseHead, pulseGrid, kpiStrip, cycleBlock]);
 
-    grid.appendChild(feedCol);
-    grid.appendChild(pulseCol);
-    rootEl.appendChild(grid);
+    var grid = appendAll(makeEl("div", "wt-fleet-grid"), [feedCol, pulseCol]);
+    appendAll(rootEl, [topbar, macroBanner, gemmaBrief, grid]);
     container.appendChild(rootEl);
 
     inst.refs = {
-      rootEl: rootEl,
-      tierBar: tierBar,
-      tierButtons: tierButtons,
-      counts: countSpans,
-      liveDot: liveDot,
-      liveMode: liveMode,
-      refreshBtn: refreshBtn,
-      macroTag: macroTag,
-      macroVerdict: macroVerdict,
-      macroTs: macroTs,
-      healMode: healMode,
-      scanBadge: scanBadge,
-      feedList: feedList,
-      streamTs: streamTs,
-      liveGit: liveGit,
-      liveOc: liveOc,
-      liveLoad: liveLoad,
-      tokLabel: tokLabel,
-      tokVal: tokVal,
-      vibeLabel: vibeLabel,
-      vibeVal: vibeVal,
-      psyCard: psyCard,
-      psyVal: psyVal,
-      psyTip: psyTip,
-      psyTipTitle: psyTipTitle,
-      psyTipBody: psyTipBody,
-      cycleSummary: cycleSummary,
-      cycleTotals: cycleTotals,
-      pulseChart: pulseChart
+      rootEl: rootEl, tierBar: tierBar, tierButtons: tierButtons, counts: countSpans,
+      liveDot: liveDot, liveMode: liveMode, refreshBtn: refreshBtn,
+      macroTag: macroTag, macroVerdict: macroVerdict, macroFocus: macroFocus, macroEngine: macroEngine, macroTs: macroTs,
+      gemmaBrief: gemmaBrief, gemmaRuntimeBadge: gemmaRuntimeBadge, gemmaBriefBody: gemmaBriefBody,
+      healMode: healMode, scanBadge: scanBadge, feedList: feedList, streamTs: streamTs,
+      liveGit: gitC.val, liveOc: ocC.val, liveLoad: loadC.val,
+      tokLabel: tokC.label, tokVal: tokC.val, vibeLabel: vibeC.label, vibeVal: vibeC.val,
+      psyCard: psyCard, psyVal: psyVal, psyTip: psyTip, psyTipTitle: psyTipTitle, psyTipBody: psyTipBody,
+      cycleSummary: cycleSummary, cycleTotals: cycleTotals, pulseChart: pulseChart
     };
   }
 
@@ -609,52 +623,37 @@
     }
   }
 
+  function listen(inst, target, ev, fn) {
+    if (!target || typeof target.addEventListener !== "function") return;
+    target.addEventListener(ev, fn);
+    inst.cleanups.push(function () {
+      if (typeof target.removeEventListener === "function") target.removeEventListener(ev, fn);
+    });
+  }
+
   function bindEvents(inst) {
     var refs = inst.refs;
-    var onTierClick = function (ev) {
+    listen(inst, refs.tierBar, "click", function (ev) {
       var target = ev && ev.target;
-      var btn = null;
-      if (target && typeof target.closest === "function") {
-        btn = target.closest(".wt-tier-btn");
-      } else if (target && typeof target.getAttribute === "function" && target.getAttribute("data-tier")) {
-        btn = target;
-      }
-      if (!btn) return;
-      var tier = btn.getAttribute("data-tier");
+      var btn = (target && typeof target.closest === "function")
+        ? target.closest(".wt-tier-btn")
+        : ((target && typeof target.getAttribute === "function" && target.getAttribute("data-tier")) ? target : null);
+      var tier = btn && btn.getAttribute("data-tier");
       if (!tier) return;
       inst.activeTier = tier;
       for (var i = 0; i < refs.tierButtons.length; i++) {
-        var b = refs.tierButtons[i];
-        var isAct = b.getAttribute("data-tier") === tier;
+        var b = refs.tierButtons[i], isAct = b.getAttribute("data-tier") === tier;
         if (b.classList) b.classList.toggle("active", isAct);
-        if (typeof b.setAttribute === "function") {
-          b.setAttribute("aria-selected", isAct ? "true" : "false");
-        }
+        if (typeof b.setAttribute === "function") b.setAttribute("aria-selected", isAct ? "true" : "false");
       }
       renderTriageFeed(inst);
-    };
-    refs.tierBar.addEventListener("click", onTierClick);
-    inst.cleanups.push(function () {
-      if (typeof refs.tierBar.removeEventListener === "function") {
-        refs.tierBar.removeEventListener("click", onTierClick);
-      }
     });
-
-    var onRefreshClick = function () {
-      fetchWatchtowerState(inst, true);
-    };
-    refs.refreshBtn.addEventListener("click", onRefreshClick);
-    inst.cleanups.push(function () {
-      if (typeof refs.refreshBtn.removeEventListener === "function") {
-        refs.refreshBtn.removeEventListener("click", onRefreshClick);
-      }
-    });
-
-    var onPsyClick = function (ev) {
+    listen(inst, refs.refreshBtn, "click", function () { fetchWatchtowerState(inst, true); });
+    listen(inst, refs.psyCard, "click", function (ev) {
       if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
       setPsychosisPinned(inst, !inst.psyPinned);
-    };
-    var onPsyKeydown = function (ev) {
+    });
+    listen(inst, refs.psyCard, "keydown", function (ev) {
       if (!ev) return;
       if (ev.key === "Enter" || ev.key === " ") {
         if (typeof ev.preventDefault === "function") ev.preventDefault();
@@ -662,37 +661,15 @@
       } else if (ev.key === "Escape") {
         setPsychosisPinned(inst, false);
       }
-    };
-    refs.psyCard.addEventListener("click", onPsyClick);
-    refs.psyCard.addEventListener("keydown", onPsyKeydown);
-    inst.cleanups.push(function () {
-      if (typeof refs.psyCard.removeEventListener === "function") {
-        refs.psyCard.removeEventListener("click", onPsyClick);
-        refs.psyCard.removeEventListener("keydown", onPsyKeydown);
-      }
     });
-
-    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-      var onDocClick = function (ev) {
-        if (!inst.psyPinned) return;
+    if (typeof document !== "undefined") {
+      listen(inst, document, "click", function (ev) {
         var tgt = ev && ev.target;
-        if (refs.psyCard && typeof refs.psyCard.contains === "function" && tgt && refs.psyCard.contains(tgt)) {
-          return;
-        }
+        if (!inst.psyPinned || (refs.psyCard && typeof refs.psyCard.contains === "function" && tgt && refs.psyCard.contains(tgt))) return;
         setPsychosisPinned(inst, false);
-      };
-      var onDocKeydown = function (ev) {
-        if (inst.psyPinned && ev && ev.key === "Escape") {
-          setPsychosisPinned(inst, false);
-        }
-      };
-      document.addEventListener("click", onDocClick);
-      document.addEventListener("keydown", onDocKeydown);
-      inst.cleanups.push(function () {
-        if (typeof document.removeEventListener === "function") {
-          document.removeEventListener("click", onDocClick);
-          document.removeEventListener("keydown", onDocKeydown);
-        }
+      });
+      listen(inst, document, "keydown", function (ev) {
+        if (inst.psyPinned && ev && ev.key === "Escape") setPsychosisPinned(inst, false);
       });
     }
   }
@@ -772,8 +749,5 @@
   }
   if (root && typeof root === "object") {
     root.AgyisHudFleet = api;
-  }
-  if (typeof module !== "undefined" && module.exports) {
-    module.exports = api;
   }
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : this));

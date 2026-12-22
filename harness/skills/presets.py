@@ -128,6 +128,7 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "re-ops",
         "telemetry-sync",
         "computer-use-ops",
+        "watchtower",
     ],
     "workstation": [
         "storage-ops",
@@ -151,6 +152,7 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "summarize",
         "crosstalk",
         "onboard",
+        "watchtower",
     ],
     "ladder": [
         "specialist-roles",
@@ -171,6 +173,7 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "git-worktree-ops",
         "crosstalk",
         "onboard",
+        "watchtower",
     ],
     "pause-resume": [
         "pause",

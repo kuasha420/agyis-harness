@@ -249,6 +249,8 @@ class TestCrossCidRepoMutationReceipt(unittest.TestCase):
             _git("init")
             _git("config", "user.email", "test@example.com")
             _git("config", "user.name", "Test User")
+            (repo_root / ".agyis").mkdir(parents=True, exist_ok=True)
+            (repo_root / ".agyis" / "config.json").write_text("{}\n", encoding="utf-8")
             mod_file = repo_root / "app.py"
             mod_file.write_text("def check(x):\n    return x > 0\n", encoding="utf-8")
             _git("add", "app.py")

@@ -26,7 +26,7 @@
   },
   "workspace_inventory": {
     "skills": {
-      "count": 34,
+      "count": 35,
       "names": [
         "agent-builder",
         "agyis-audit-toolkit",
@@ -61,7 +61,8 @@
         "storage-ops",
         "subagent-router",
         "summarize",
-        "telemetry-sync"
+        "telemetry-sync",
+        "watchtower"
       ]
     },
     "agents": {
@@ -104,8 +105,8 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 304,
-      "scanned_assets": 17,
+      "scanned_files": 313,
+      "scanned_assets": 18,
       "defects_count": 0
     }
   }

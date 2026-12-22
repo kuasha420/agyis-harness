@@ -119,6 +119,7 @@ class TestAntiSyntheticCLI(unittest.TestCase):
 
     def test_completion_fence_commit_gate_requires_mutation_verification(self):
         """Commit gate blocks when modified code contains unverified mutants."""
+        self._write_file(".agyis/config.json", "{}\n")
         impl_file = self._write_file(
             "app/compute.py",
             "def compute(x):\n    if x > 10:\n        return x * 2\n    return x\n",
