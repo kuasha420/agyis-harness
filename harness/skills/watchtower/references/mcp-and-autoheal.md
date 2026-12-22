@@ -36,7 +36,7 @@ Use `"refresh": true` only after remediating a `P0` fault (e.g., restarting a fa
   }
 }
 ```
-Supported `backend` values: `"auto"` (LiteRT -> local OpenAI -> deterministic heuristic), `"litert"`, `"local_openai"`, `"heuristic"`.
+Supported `backend` values: `"auto"` (warm local OpenAI -> LiteRT CLI -> deterministic heuristic), `"litert"`, `"local_openai"`, `"gemini_api"` *(opt-in Free Tier hosted Gemma 4)*, `"heuristic"`.
 
 ### 1.3 Open Regent Cockpit / Watchtower HUD on a Target Tab
 ```json
@@ -142,12 +142,14 @@ agyis crosstalk autoheal --disarm                     # Return to safe dry_run d
 
 ---
 
-## 4. `$0`-Cost Local Gemma LiteRT Setup
+## 4. `$0`-Cost Local Gemma LiteRT & Opt-In Hosted Gemma 4 Setup
 
-Watchtower brief synthesis never spends cloud API credits (`$0` local execution) and degrades cleanly across three tiers:
+Watchtower brief synthesis defaults to strictly offline/local `$0` execution (`backend="auto"`) and degrades cleanly across three local tiers, plus an explicit opt-in hosted Gemma 4 tier for benchmarking/testing:
 
-1. **LiteRT-LM (`backend="litert"`)**:
-   - Install `litert-lm` CLI and place a quantized `.litertlm` bundle (such as `gemma4-26b` / Gemma LiteRT) on local disk. By default, Watchtower auto-discovers `~/.litert-lm/models/gemma4-26b/model.litertlm`.
+1. **Warm Local OpenAI Loopback (`backend="local_openai"`, preferred in `auto` when listening)**:
+   - Run `litert-lm serve --host 127.0.0.1 --port 9379` (keeps the `.litertlm` engine resident in GPU VRAM without cold-start overhead or dual-instance VRAM contention) or loopback Ollama / `llama-server` (`AGYIS_LOCAL_LLM_URL`, default `http://127.0.0.1:11434/v1`, proxy-bypassed on loopback).
+2. **LiteRT-LM CLI (`backend="litert"`)**:
+   - Install `litert-lm` CLI and place a quantized `.litertlm` bundle (such as `gemma4-e4b` on 8 GiB GPUs or `gemma4-26b` on 24 GiB+ GPUs) on local disk. By default, Watchtower auto-discovers `~/.litert-lm/models/gemma4-26b/model.litertlm` and `~/.litert-lm/models/*gemma*/*.litertlm`.
    - Override the checkpoint path via environment variable or declarative policy:
      ```bash
      export AGYIS_LITERT_MODEL_PATH="~/.litert-lm/models/gemma4-26b/model.litertlm"
@@ -160,15 +162,23 @@ Watchtower brief synthesis never spends cloud API credits (`$0` local execution)
      enabled = true
      model = "gemma4:26b"
      litert_model_path = "~/.litert-lm/models/gemma4-26b/model.litertlm"
-     base_url = "http://127.0.0.1:11434/v1"
+     gemini_api_model = "gemma-4-26b-a4b-it"
+     base_url = "http://127.0.0.1:9379/v1"
      timeout_seconds = 30.0
      max_tokens = 1024
      temperature = 0.1
      ```
-2. **Local OpenAI Loopback (`backend="local_openai"`)**:
-   - Connects to loopback Ollama / llama.cpp / vLLM (`AGYIS_LOCAL_LLM_URL`, default `http://127.0.0.1:11434/v1`, proxy-bypassed on loopback) using `AGYIS_LOCAL_LLM_MODEL` (default `gemma4:26b`).
 3. **Deterministic Heuristic (`backend="heuristic"`)**:
    - Pure-stdlib fallback requiring zero external binaries or models; derives `verdict`, `focus`, `operator_coaching`, `recommendations`, and `item_hints` directly from `counts`, `health`, `vibe`, `psychosis`, and `metrics_24h`.
+4. **Opt-In Hosted Gemma 4 via `gemini-api` CLI (`backend="gemini_api"`, NEVER auto-selected)**:
+   - Runs larger hosted Gemma 4 models (`gemma-4-26b-a4b-it` or `gemma-4-31b-it`) through the installed `gemini-api` CLI with `--stream=false --store=false -o json`:
+     ```bash
+     agyis gui --watchtower --gemma-brief --backend gemini_api --model gemma-4-26b-a4b-it --json
+     agyis audit score --cid <conversation_id> --backend gemini_api --model gemma-4-31b-it --json
+     agyis re summarize 0x1401c1020 --backend gemini_api --model gemma-4-26b-a4b-it --json
+     ```
+   - **Privacy & Billing Notice**: On the Gemini Developer API (Google AI Studio), Gemma 4 (`gemma-4-26b-a4b-it` / `gemma-4-31b-it`) is offered on the **Free Tier only** (`$0`; Paid Tier is unavailable). Under Free Tier terms, **Google may use prompts and outputs to improve products** (even though Agyis enforces `--store=false` and scrubs secrets/paths in Watchtower digests). Use this backend explicitly for non-sensitive workloads, testing, or benchmarking; keep sensitive private repo or `.dirtyroom/` workloads on local `litert-lm` / `local_openai` (or a paid Vertex AI endpoint). Note that an AI Studio Prepay-billed project with a `$0` depleted balance returns `HTTP 402 payment_required` — use a Free-Tier AI Studio API key (`GEMINI_API_KEY` or `gemini-api configure`) for `$0` hosted Gemma 4. Transient `HTTP 503` overload responses retry up to 2 times with short backoff before failing open.
+   - **Empirical Effort Routing (`Gemini Helium` vs Local Gemma)**: Keep warm local `gemma4-e4b` (`litert-lm serve`) for `$0` Watchtower briefs; when escalating to `agy` Gemini Helium for calibrated rubric scoring, handoff summaries, or RE analysis, use **`gemini-helium-low`** (structured JSON / scoring / summaries) or **`gemini-helium-medium`** (RE struct/bitmask extraction) — escalate to `gemini-helium-high` only for tricky CFG/dead-code analysis, and **skip `gemini-helium-xhigh`** (redundant ~2x thinking-token burn with negligible quality gain over `high`).
 
 ### Optional Standalone Daemon (`:40624`)
 For browser-based Watchtower inspection alongside MCP Apps:

@@ -69,6 +69,7 @@ class TestPolicyToml(unittest.TestCase):
         self.assertEqual(policy.post_invocation.max_force_continue_per_turn, 2)
         self.assertFalse(policy.local_llm.enabled)
         self.assertEqual(policy.local_llm.model, "gemma4:26b")
+        self.assertEqual(policy.local_llm.gemini_api_model, "gemma-4-26b-a4b-it")
 
         serialized = policy.to_dict()
         self.assertEqual(serialized["schema_version"], 1)

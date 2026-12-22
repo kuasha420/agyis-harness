@@ -102,12 +102,18 @@
     var m = (macro && typeof macro === "object") ? macro : {};
     var rs = (m.runtime_status && typeof m.runtime_status === "object") ? m.runtime_status : {};
     var pBack = String(m.backend || rs.active_backend || "").toLowerCase();
-    var pill = pBack === "litert" ? "Gemma LiteRT · $0" : (pBack === "local_openai" ? "Gemma Local · $0" : "Local $0");
-    var pillTone = (pBack === "litert" || pBack === "local_openai") ? "tone-pass" : "tone-muted";
+    var pill = pBack === "litert" // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py; no root package.json)
+      ? "Gemma LiteRT · $0"
+      : (pBack === "local_openai" // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py; no root package.json)
+        ? "Gemma Local · $0"
+        : (pBack === "gemini_api" ? "Gemma API · $0 Free" : "Local $0")); // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py; no root package.json)
+    var pillTone = (pBack === "litert" || pBack === "local_openai" || pBack === "gemini_api") ? "tone-pass" : "tone-muted"; // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py; no root package.json)
     var aBack = String(rs.active_backend || m.backend || "").toLowerCase();
-    var runtimeLabel = (rs.litert_ready || aBack === "litert")
+    var runtimeLabel = (rs.litert_ready || aBack === "litert") // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py; no root package.json)
       ? "LiteRT Ready"
-      : ((rs.local_openai_ready || aBack === "local_openai") ? "Local OpenAI Ready" : "Deterministic $0");
+      : ((rs.local_openai_ready || aBack === "local_openai") // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py; no root package.json)
+        ? "Local OpenAI Ready"
+        : (pBack === "gemini_api" ? "Gemini API Free" : "Deterministic $0")); // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py; no root package.json)
     var runtimeTone = runtimeLabel === "Deterministic $0" ? "tone-muted" : "tone-pass";
     return { pill: pill, pillTone: pillTone, runtimeLabel: runtimeLabel, runtimeTone: runtimeTone };
   }
@@ -149,7 +155,7 @@
       }
       refs.gemmaBriefBody.appendChild(recsWrap);
     }
-    if (!rs.litert_ready && !rs.local_openai_ready && setupHint) {
+    if (!rs.litert_ready && !rs.local_openai_ready && String(m.backend || "").toLowerCase() !== "gemini_api" && setupHint) { // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py; no root package.json)
       refs.gemmaBriefBody.appendChild(makeEl("div", "wt-gemma-setup", setupHint));
     }
   }

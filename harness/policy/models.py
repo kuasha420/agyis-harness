@@ -75,7 +75,7 @@ class SubagentsPolicy:
 
 @dataclass(frozen=True)
 class LocalLlmPolicy:
-    """Configuration for optional local OpenAI-compatible or LiteRT scorer."""
+    """Configuration for optional local OpenAI-compatible, LiteRT, or opt-in Gemini API Gemma scorer."""
 
     enabled: bool = False
     base_url: str = "http://127.0.0.1:11434/v1"
@@ -85,6 +85,7 @@ class LocalLlmPolicy:
     max_tokens: int = 1024
     temperature: float = 0.1
     litert_model_path: str = ""
+    gemini_api_model: str = "gemma-4-26b-a4b-it"
 
 
 @dataclass(frozen=True)

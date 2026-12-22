@@ -578,6 +578,246 @@ class TestLocalGemmaRuntimeAndIntel(unittest.TestCase):
                 self.assertIn("Watchtower Personalized Fleet Brief", buf_txt.getvalue())
                 self.assertEqual(force_slow_calls, [True, True])
 
+                # Explicit --backend flag on cmd_gui forwards non-default backend (kills logical_swap on gui.py:100)
+                buf_heur = io.StringIO()
+                args_heur = parser.parse_args(["gui", "--gemma-brief", "--backend", "heuristic", "--json"])
+                with (
+                    patch("harness.watchtower.local_intel.run_local_gemma_json", wraps=run_local_gemma_json) as spy_run,
+                    contextlib.redirect_stdout(buf_heur),
+                ):
+                    rc_heur = cmd_gui(args_heur)
+                self.assertEqual(rc_heur, 0)
+                self.assertEqual(spy_run.call_args.kwargs.get("prefer_backend"), "heuristic")
+
+            # Empty llm_res.model falls back to backend name for non-litert (kills condition_inversion on local_intel.py:470)
+            with patch(
+                "harness.watchtower.local_intel.run_local_gemma_json",
+                return_value=LocalGemmaResult(
+                    ok=True, parsed={"verdict": "Fallback model name"}, backend="gemini_api", model=""
+                ),
+            ):
+                b_empty_model = generate_personalized_fleet_brief(
+                    _sample_state(with_p0s=True),
+                    state_dir=state_dir,
+                    prefer_backend="gemini_api",
+                    persist=False,
+                )
+            self.assertEqual(b_empty_model["model"], "gemini_api")
+
+        # 5. Opt-in gemini_api backend, privacy notice, warm local_openai precedence, and CLI --backend flags
+        from harness.llm.gemini_api import (
+            DEFAULT_GEMINI_API_MODEL,
+            GEMINI_API_PRIVACY_NOTICE,
+            run_gemini_api_cli_json,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "ws"
+            ws.mkdir()
+            fake_model = root / ".litert-lm" / "models" / "gemma4-e4b" / "model.litertlm"
+            fake_model.parent.mkdir(parents=True)
+            fake_model.write_bytes(b"litert")
+
+            # Auto mode prefers warm loopback local_openai over cold litert-lm CLI (avoids VRAM contention)
+            # and NEVER calls gemini-api CLI automatically.
+            warm_resp = LocalLlmResponse(
+                ok=True,
+                content='{"verdict": "Warm serve OK", "focus": "Stay warm"}',
+                model="gemma4-e4b",
+                latency_ms=420.0,
+            )
+            with (
+                patch("harness.llm.litert.shutil.which", return_value="/usr/bin/litert-lm"),
+                patch("harness.llm.gemini_api.shutil.which", return_value="/usr/bin/gemini-api"),
+                patch.object(LocalLlmClient, "health_check", return_value=LocalLlmResponse(ok=True, model="gemma4-e4b")),
+                patch.object(LocalLlmClient, "chat_completion", return_value=warm_resp),
+                patch("harness.llm.litert.subprocess.run", side_effect=AssertionError("must not spawn cold litert CLI")),
+                patch("harness.llm.gemini_api.subprocess.run", side_effect=AssertionError("auto must never call gemini-api")),
+            ):
+                res_auto = run_local_gemma_json("hello", workspace_root=ws, prefer_backend="auto", home_dir=root)
+            self.assertTrue(res_auto.ok)
+            self.assertEqual(res_auto.backend, "local_openai")
+            self.assertEqual(res_auto.model, "gemma4-e4b")
+            self.assertTrue(res_auto.runtime_status["gemini_api_cli"])
+            self.assertEqual(res_auto.runtime_status["gemini_api_model"], DEFAULT_GEMINI_API_MODEL)
+            self.assertIn("Free Tier", res_auto.runtime_status["gemini_api_privacy_notice"])
+
+            # Explicit prefer_backend="gemini_api" invokes gemini-api CLI with --stream=false --store=false
+            gapi_envelope = {
+                "id": "v1_test",
+                "status": "completed",
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": '```json\n{"verdict": "Hosted 26B OK", "focus": "Clear P0"}\n```',
+                            }
+                        ],
+                    }
+                ],
+            }
+            captured_cmds: list[list[str]] = []
+
+            def _fake_gapi_run(cmd, **kwargs):
+                captured_cmds.append(list(cmd))
+                self.assertIn("input", kwargs)
+                return subprocess.CompletedProcess(
+                    args=cmd, returncode=0, stdout=json.dumps(gapi_envelope), stderr=""
+                )
+
+            with (
+                patch("harness.llm.gemini_api.shutil.which", return_value="/usr/bin/gemini-api"),
+                patch("harness.llm.gemini_api.subprocess.run", side_effect=_fake_gapi_run),
+            ):
+                brief = generate_personalized_fleet_brief(
+                    _sample_state(with_p0s=True),
+                    state_dir=root / "wt_state",
+                    workspace_root=ws,
+                    prefer_backend="gemini_api",
+                    model="gemma-4-31b-it",
+                    persist=False,
+                    home_dir=root,
+                )
+            self.assertEqual(brief["backend"], "gemini_api")
+            self.assertEqual(brief["model"], "gemma-4-31b-it")
+            self.assertEqual(brief["verdict"], "Hosted 26B OK")
+            self.assertEqual(brief["privacy_notice"], GEMINI_API_PRIVACY_NOTICE)
+            self.assertEqual(len(captured_cmds), 1)
+            self.assertIn("--store=false", captured_cmds[0])
+            self.assertIn("--stream=false", captured_cmds[0])
+            self.assertIn("gemma-4-31b-it", captured_cmds[0])
+
+            # HTTP 402 payment_required fails fast (no retry), while transient HTTP 503 retries and recovers
+            err_402 = {
+                "error": {"code": "payment_required", "message": "Prepayment credits depleted."},
+                "error_type": "api_error",
+                "status_code": 402,
+            }
+            err_503 = {
+                "error": {"code": "service_unavailable", "message": "High demand, retry later."},
+                "error_type": "server_error",
+                "status_code": 503,
+            }
+            with (
+                patch("harness.llm.gemini_api.shutil.which", return_value="/usr/bin/gemini-api"),
+                patch("harness.llm.gemini_api.time.sleep") as sleep_402,
+                patch(
+                    "harness.llm.gemini_api.subprocess.run",
+                    return_value=subprocess.CompletedProcess(
+                        args=["gemini-api"], returncode=1, stdout=json.dumps(err_402), stderr=""
+                    ),
+                ) as run_402,
+            ):
+                parsed, _, model_used, _, offline, err = run_gemini_api_cli_json(
+                    [{"role": "user", "content": "hi"}], workspace_root=ws
+                )
+            self.assertIsNone(parsed)
+            self.assertEqual(model_used, DEFAULT_GEMINI_API_MODEL)
+            self.assertFalse(offline)
+            self.assertIn("402", err)
+            self.assertIn("payment_required", err)
+            self.assertEqual(run_402.call_count, 1)
+            self.assertEqual(sleep_402.call_count, 0)
+
+            with (
+                patch("harness.llm.gemini_api.shutil.which", return_value="/usr/bin/gemini-api"),
+                patch("harness.llm.gemini_api.time.sleep") as sleep_503,
+                patch(
+                    "harness.llm.gemini_api.subprocess.run",
+                    side_effect=[
+                        subprocess.CompletedProcess(args=["gemini-api"], returncode=1, stdout=json.dumps(err_503), stderr=""),
+                        subprocess.CompletedProcess(args=["gemini-api"], returncode=0, stdout=json.dumps(gapi_envelope), stderr=""),
+                    ],
+                ) as run_503,
+            ):
+                parsed_503, _, _, _, offline_503, err_503_out = run_gemini_api_cli_json(
+                    [{"role": "user", "content": "hi"}], workspace_root=ws, max_retries=2, retry_backoff_s=0.1
+                )
+            self.assertIsNotNone(parsed_503)
+            self.assertEqual(parsed_503["verdict"], "Hosted 26B OK")
+            self.assertFalse(offline_503)
+            self.assertEqual(err_503_out, "")
+            self.assertEqual(run_503.call_count, 2)
+            self.assertEqual(sleep_503.call_count, 1)
+
+            # Envelope with both steps + outputs does not concatenate both; explicit timeout_s is honored
+            dual_env = {
+                "status": "completed",
+                "steps": [{"type": "model_output", "content": [{"type": "text", "text": '{"verdict": "StepWins"}'}]}],
+                "outputs": [{"type": "thought", "content": "ignore"}, {"type": "text", "text": '{"verdict": "OutDup"}'}],
+            }
+            seen_timeouts: list[float] = []
+
+            def _capture_timeout(cmd, **kwargs):
+                seen_timeouts.append(float(kwargs["timeout"]))
+                return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=json.dumps(dual_env), stderr="")
+
+            with (
+                patch("harness.llm.gemini_api.shutil.which", return_value="/usr/bin/gemini-api"),
+                patch("harness.llm.gemini_api.subprocess.run", side_effect=_capture_timeout),
+            ):
+                res_dual = run_local_gemma_json("hi", workspace_root=ws, prefer_backend="gemini_api", timeout_s=12.0)
+            self.assertTrue(res_dual.ok)
+            self.assertEqual(res_dual.parsed["verdict"], "StepWins")
+            self.assertEqual(seen_timeouts, [12.0])
+
+            # Policy gemini_api_model override + env override + outputs/error/local_openai model branches
+            from harness.llm.gemini_api import (
+                _extract_error_detail,
+                _extract_interaction_text,
+                resolve_gemini_api_model,
+            )
+
+            pol_ws = root / "pol_ws"
+            (pol_ws / ".agyis").mkdir(parents=True)
+            (pol_ws / ".agyis" / "policy.toml").write_text(
+                'schema_version = 1\n[local_llm]\ngemini_api_model = "gemma-4-31b-it"\n',
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"AGYIS_GEMINI_API_MODEL": ""}, clear=False):
+                self.assertEqual(resolve_gemini_api_model(workspace_root=pol_ws), "gemma-4-31b-it")
+            with patch.dict(os.environ, {"AGYIS_GEMINI_API_MODEL": "gemma-4-env-override"}, clear=False):
+                self.assertEqual(resolve_gemini_api_model(workspace_root=pol_ws), "gemma-4-env-override")
+            self.assertEqual(
+                _extract_interaction_text(
+                    {"outputs": [{"type": "thought", "content": "skip"}, {"type": "text", "text": '{"a":1}'}]}
+                ),
+                '{"a":1}',
+            )
+            err_str_detail, err_str_off = _extract_error_detail('{"error": "boom"}', "", 1)
+            self.assertIn("boom", err_str_detail)
+            self.assertFalse(err_str_off)
+
+            # Explicit model override is forwarded to local_openai client when llm_client is None
+            with (
+                patch("harness.llm.litert.shutil.which", return_value=None),
+                patch.object(LocalLlmClient, "health_check", return_value=LocalLlmResponse(ok=True, model="gemma4-e4b")),
+                patch.object(
+                    LocalLlmClient,
+                    "chat_completion",
+                    side_effect=lambda msgs, **kw: LocalLlmResponse(
+                        ok=True, content='{"verdict": "ok"}', model="custom-local", latency_ms=5.0
+                    ),
+                ),
+            ):
+                res_m = run_local_gemma_json("hi", workspace_root=ws, prefer_backend="local_openai", model="custom-local")
+            self.assertTrue(res_m.ok)
+            self.assertEqual(res_m.model, "custom-local")
+
+            # CLI parsers expose --backend gemini_api on gui, audit, and re summarize
+            p_gui = parser.parse_args(["gui", "--gemma-brief", "--backend", "gemini_api", "--model", "gemma-4-31b-it"])
+            self.assertEqual(p_gui.backend, "gemini_api")
+            self.assertEqual(p_gui.model, "gemma-4-31b-it")
+            p_audit = parser.parse_args(["audit", "score", "--cid", "abc", "--backend", "gemini_api"])
+            self.assertEqual(p_audit.backend, "gemini_api")
+            from harness.re.cli_parsers import build_re_parser
+            p_re = build_re_parser().parse_args(["summarize", "0x401000", "--backend", "gemini_api", "--model", "gemma-4-26b-a4b-it"])
+            self.assertEqual(p_re.backend, "gemini_api")
+            self.assertEqual(p_re.model, "gemma-4-26b-a4b-it")
+
 
 if __name__ == "__main__":
     unittest.main()

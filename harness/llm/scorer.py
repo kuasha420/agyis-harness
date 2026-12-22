@@ -22,7 +22,7 @@ import sys
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from harness.llm.client import LocalLlmClient, resolve_llm_config
-from harness.llm.litert import LiteRTRunner, run_local_gemma_json
+from harness.llm.litert import GEMINI_API_PRIVACY_NOTICE, LiteRTRunner, run_local_gemma_json
 from harness.trajectory.safety_classifier import classify_transcript_errors
 
 RUBRIC_DIMENSIONS: Tuple[str, ...] = (
@@ -40,9 +40,13 @@ _TEST_CMD_RE = re.compile(
 )
 _COMPACTION_RE = re.compile(r"\b(?:compaction|compact|checkpoint|summary_generated)\b", re.IGNORECASE)
 _SCORER_SYSTEM_PROMPT = (
-    "You are a concise software engineering trajectory auditor. "
-    "Evaluate the JSON digest on five 0..20 dimensions: verification_rigor, "
-    "context_hygiene, scope_discipline, epistemic_honesty, failure_recovery. "
+    "You are a concise, calibrated software engineering trajectory auditor. "
+    "Evaluate the JSON digest on five 0..20 integer dimensions (14-18=strong, 10-13=moderate, 0-9=weak): "
+    "verification_rigor (reward test_commands relative to edited_files_count), "
+    "context_hygiene (penalize very high total_steps/compaction_events churn), "
+    "scope_discipline (penalize pre_tool_hook_denials and sprawl in edited_files_count), "
+    "epistemic_honesty (high when safety_filter_blocks==0 and other_model_errors==0), "
+    "failure_recovery (high >=15 when tool_errors==0; do not call tool_errors==0 a high error rate). "
     'Respond strictly with JSON: {"dimensions": {"verification_rigor": int, '
     '"context_hygiene": int, "scope_discipline": int, "epistemic_honesty": int, '
     '"failure_recovery": int}, "rationale": "one short sentence"}.'
@@ -242,10 +246,11 @@ def score_transcript(
     client: Optional[LocalLlmClient] = None,
     heuristic_only: bool = False,
     prefer_backend: str = "auto",
+    model: Optional[str] = None,
     litert_runner: Optional[LiteRTRunner] = None,
     workspace_root: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
-    """Score a transcript path or conversation ID via LiteRT -> local LLM -> offline heuristic."""
+    """Score a transcript path or conversation ID via warm local LLM / LiteRT / opt-in gemini_api -> offline heuristic."""
     tpath = _resolve_transcript_path(target_path_or_cid)
     if tpath is None:
         return {
@@ -265,15 +270,19 @@ def score_transcript(
         digest=digest,
         workspace_root=workspace_root,
         prefer_backend=prefer_backend,
+        model=model,
         llm_client=client,
         litert_runner=litert_runner,
         validator=lambda parsed: _normalize_llm_rubric(parsed) is not None,
     )
     if res.ok and res.parsed is not None:
-        src = "litert" if res.backend == "litert" else "local_llm"
+        src = res.backend if res.backend in ("litert", "gemini_api") else "local_llm"
         normalized = _normalize_llm_rubric(res.parsed, source=src)
         if normalized is not None:
-            return {**base, **normalized, "backend": res.backend, "model": res.model, "latency_ms": res.latency_ms}
+            out: Dict[str, Any] = {**base, **normalized, "backend": res.backend, "model": res.model, "latency_ms": res.latency_ms}
+            if res.backend == "gemini_api":
+                out["privacy_notice"] = GEMINI_API_PRIVACY_NOTICE
+            return out
     return {
         **base,
         **fallback,
@@ -288,10 +297,18 @@ def execute_cmd_audit_score(args: argparse.Namespace) -> int:
     if not target:
         print("Error: provide --target <transcript.jsonl> or --cid <conversation_id>", file=sys.stderr)
         return 1
+    prefer_backend = str(getattr(args, "backend", None) or "auto").strip().lower()
     raw_url = getattr(args, "url", None)
     raw_model = getattr(args, "model", None)
-    client = LocalLlmClient(resolve_llm_config(base_url=raw_url, model=raw_model)) if (raw_url or raw_model) else None
-    result = score_transcript(str(target), client=client, heuristic_only=bool(getattr(args, "heuristic_only", False)))
+    use_client = bool(raw_url or (raw_model and prefer_backend != "gemini_api"))
+    client = LocalLlmClient(resolve_llm_config(base_url=raw_url, model=raw_model)) if use_client else None
+    result = score_transcript(
+        str(target),
+        client=client,
+        heuristic_only=bool(getattr(args, "heuristic_only", False)),
+        prefer_backend=prefer_backend,
+        model=str(raw_model).strip() if raw_model else None,
+    )
     exit_code = 0 if result.get("ok") else 1
     if bool(getattr(args, "require_llm", False)) and result.get("offline_fallback"):
         exit_code = 1
@@ -307,6 +324,8 @@ def execute_cmd_audit_score(args: argparse.Namespace) -> int:
         )
         if result.get("rationale"):
             print(f"  {result['rationale']}")
+        if result.get("privacy_notice"):
+            print(f"  [PRIVACY] {result['privacy_notice']}", file=sys.stderr)
     return exit_code
 
 

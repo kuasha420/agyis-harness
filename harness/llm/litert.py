@@ -30,6 +30,13 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from harness.llm.client import DEFAULT_LLM_MODEL, LocalLlmClient, resolve_llm_config
+from harness.llm.gemini_api import (
+    DEFAULT_GEMINI_API_MODEL,
+    DEFAULT_GEMINI_API_TIMEOUT_S,
+    GEMINI_API_PRIVACY_NOTICE,
+    detect_gemini_api_cli,
+    run_gemini_api_cli_json,
+)
 
 LITERT_SETUP_HINT = (
     "pip install google-antigravity litert-lm && "
@@ -39,7 +46,7 @@ LITERT_SETUP_HINT = (
 DEFAULT_LITERT_MODEL_PATHS: Tuple[str, ...] = ("~/.litert-lm/models/gemma4-26b/model.litertlm",)
 DEFAULT_LITERT_TIMEOUT_S = 25.0
 MAX_LITERT_OUTPUT_BYTES = 256 * 1024
-VALID_LOCAL_BACKENDS = frozenset({"auto", "litert", "local_openai", "heuristic"})
+VALID_LOCAL_BACKENDS = frozenset({"auto", "litert", "local_openai", "gemini_api", "heuristic"})
 
 LiteRTRunner = Callable[[Any, str], Optional[Dict[str, Any]]]
 JsonValidator = Callable[[Dict[str, Any]], bool]
@@ -204,16 +211,17 @@ def detect_local_gemma_runtime(
             local_openai_ready = False
             local_openai_model = ""
 
-    if litert_ready:
-        active_backend = "litert"
-        model = litert_model_name or "gemma4-26b"
-    elif local_openai_ready:
+    if local_openai_ready:
         active_backend = "local_openai"
         model = local_openai_model or DEFAULT_LLM_MODEL
+    elif litert_ready:
+        active_backend = "litert"
+        model = litert_model_name or "gemma4-26b"
     else:
         active_backend = "heuristic"
         model = "heuristic-v2"
 
+    gapi = detect_gemini_api_cli(workspace_root=ws_path)
     return {
         "litert_ready": litert_ready,
         "litert_model_path": litert_model_path,
@@ -221,6 +229,9 @@ def detect_local_gemma_runtime(
         "litert_sdk": litert_sdk,
         "local_openai_ready": local_openai_ready,
         "local_openai_model": local_openai_model,
+        "gemini_api_cli": gapi["gemini_api_cli"],
+        "gemini_api_model": gapi["gemini_api_model"],
+        "gemini_api_privacy_notice": gapi["gemini_api_privacy_notice"],
         "active_backend": active_backend,
         "model": model,
         "cost_usd": 0.0,
@@ -327,6 +338,7 @@ def _try_openai_backend(
     runtime_status: Dict[str, Any],
     llm_client: Optional[LocalLlmClient],
     workspace_root: Optional[Path],
+    model: Optional[str],
     max_tokens: int,
     temperature: float,
     validator: Optional[JsonValidator],
@@ -335,7 +347,14 @@ def _try_openai_backend(
     if client is None:
         if not runtime_status.get("local_openai_ready"):
             return None
-        client = LocalLlmClient(resolve_llm_config(workspace_root=workspace_root, max_tokens=max_tokens, temperature=temperature))
+        client = LocalLlmClient(
+            resolve_llm_config(
+                workspace_root=workspace_root,
+                model=model,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
+        )
 
     resp = client.chat_completion(messages, json_mode=True, max_tokens=max_tokens, temperature=temperature)
     fallback_model = str(getattr(getattr(client, "config", None), "model", "") or runtime_status.get("local_openai_model") or DEFAULT_LLM_MODEL)
@@ -362,22 +381,70 @@ def _try_openai_backend(
     )
 
 
+def _try_gemini_api_backend(
+    *,
+    messages: List[Dict[str, str]],
+    runtime_status: Dict[str, Any],
+    model: Optional[str],
+    workspace_root: Optional[Path],
+    max_tokens: int,
+    temperature: float,
+    timeout_s: Optional[float],
+    validator: Optional[JsonValidator],
+) -> LocalGemmaResult:
+    eff_timeout = float(timeout_s) if timeout_s is not None else DEFAULT_GEMINI_API_TIMEOUT_S
+    parsed, raw_out, model_used, latency_ms, offline, err = run_gemini_api_cli_json(
+        messages,
+        model=model,
+        workspace_root=workspace_root,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        timeout_s=eff_timeout,
+    )
+    if parsed is not None and not err and (validator is None or validator(parsed)):
+        return LocalGemmaResult(
+            ok=True,
+            parsed=parsed,
+            content=raw_out,
+            backend="gemini_api",
+            model=model_used or DEFAULT_GEMINI_API_MODEL,
+            latency_ms=latency_ms,
+            offline=False,
+            runtime_status=runtime_status,
+        )
+    return LocalGemmaResult(
+        ok=False,
+        content=raw_out,
+        backend="gemini_api",
+        model=model_used or DEFAULT_GEMINI_API_MODEL,
+        latency_ms=latency_ms,
+        offline=offline,
+        error=err or "Malformed JSON from gemini-api",
+        runtime_status=runtime_status,
+    )
+
+
 def run_local_gemma_json(
     messages_or_prompt: Union[str, Sequence[Dict[str, str]]],
     *,
     digest: Optional[Dict[str, Any]] = None,
     workspace_root: Optional[Union[str, Path]] = None,
     prefer_backend: str = "auto",
+    model: Optional[str] = None,
     llm_client: Optional[LocalLlmClient] = None,
     litert_runner: Optional[LiteRTRunner] = None,
     validator: Optional[JsonValidator] = None,
     max_tokens: int = 512,
     temperature: float = 0.1,
-    timeout_s: float = DEFAULT_LITERT_TIMEOUT_S,
+    timeout_s: Optional[float] = None,
     home_dir: Optional[Union[str, Path]] = None,
     probe_http: Optional[bool] = None,
 ) -> LocalGemmaResult:
-    """Route a JSON inference task across LiteRT-LM -> LocalLlmClient -> offline fallback."""
+    """Route a JSON inference task across local LiteRT / warm OpenAI-compat -> offline fallback.
+
+    `gemini_api` (hosted Gemma 4 26B/31B on Google AI Studio Free Tier) is strictly
+    opt-in (`prefer_backend="gemini_api"`) and is never auto-selected.
+    """
     prefer = str(prefer_backend or "auto").strip().lower()
     if prefer not in VALID_LOCAL_BACKENDS:
         raise ValueError(f"Invalid prefer_backend: {prefer_backend!r} (expected one of {sorted(VALID_LOCAL_BACKENDS)})")
@@ -391,7 +458,44 @@ def run_local_gemma_json(
         return LocalGemmaResult(ok=False, backend="heuristic", model="heuristic-v2", offline=False, runtime_status=runtime_status)
 
     messages, prompt_text = _normalize_messages_and_prompt(messages_or_prompt)
+    if prefer == "gemini_api":
+        return _try_gemini_api_backend(
+            messages=messages,
+            runtime_status=runtime_status,
+            model=model,
+            workspace_root=ws_path,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            timeout_s=timeout_s,
+            validator=validator,
+        )
+
+    eff_litert_timeout = float(timeout_s) if timeout_s is not None else DEFAULT_LITERT_TIMEOUT_S
     last_attempt: Optional[LocalGemmaResult] = None
+
+    # In auto mode, prefer an already-warm loopback server (e.g. `litert-lm serve`)
+    # over spawning a cold `litert-lm run` subprocess (avoids VRAM contention on 8 GiB GPUs).
+    warm_openai_first = (
+        prefer == "auto"
+        and litert_runner is None
+        and llm_client is None
+        and bool(runtime_status.get("local_openai_ready"))
+    )
+    if warm_openai_first:
+        openai_res = _try_openai_backend(
+            messages=messages,
+            runtime_status=runtime_status,
+            llm_client=None,
+            workspace_root=ws_path,
+            model=model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            validator=validator,
+        )
+        if openai_res is not None:
+            if openai_res.ok:
+                return openai_res
+            last_attempt = openai_res
 
     # Honor explicit llm_client directly unless LiteRT was explicitly requested or injected.
     try_litert = prefer == "litert" or (prefer == "auto" and (litert_runner is not None or llm_client is None))
@@ -404,7 +508,7 @@ def run_local_gemma_json(
             model_path=model_path,
             litert_runner=litert_runner,
             validator=validator,
-            timeout_s=timeout_s,
+            timeout_s=eff_litert_timeout,
         )
         if litert_res is not None:
             if litert_res.ok:
@@ -417,12 +521,13 @@ def run_local_gemma_json(
                 runtime_status=runtime_status,
             )
 
-    if prefer in ("auto", "local_openai"):
+    if prefer in ("auto", "local_openai") and not warm_openai_first:
         openai_res = _try_openai_backend(
             messages=messages,
             runtime_status=runtime_status,
             llm_client=llm_client,
             workspace_root=ws_path,
+            model=model,
             max_tokens=max_tokens,
             temperature=temperature,
             validator=validator,
@@ -445,8 +550,10 @@ def run_local_gemma_json(
 
 
 __all__ = [
+    "DEFAULT_GEMINI_API_MODEL",
     "DEFAULT_LITERT_MODEL_PATHS",
     "DEFAULT_LITERT_TIMEOUT_S",
+    "GEMINI_API_PRIVACY_NOTICE",
     "LITERT_SETUP_HINT",
     "LiteRTRunner",
     "LocalGemmaResult",

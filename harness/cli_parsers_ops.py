@@ -50,7 +50,19 @@ def _register_gui_parser(subparsers: argparse._SubParsersAction) -> None:
     p_gui.add_argument(
         "--gemma-brief",
         action="store_true",
-        help="Generate a $0-cost personalized Watchtower fleet brief (Local Gemma LiteRT / local LLM / heuristic)",
+        help="Generate a $0-cost personalized Watchtower fleet brief (Local Gemma LiteRT / local LLM / opt-in gemini_api / heuristic)",
+    )
+    p_gui.add_argument(
+        "--backend",
+        choices=["auto", "litert", "local_openai", "gemini_api", "heuristic"],
+        default="auto",
+        help="Backend for --gemma-brief (default: auto; gemini_api is opt-in Google AI Studio Free Tier Gemma 4)",
+    )
+    p_gui.add_argument(
+        "--model",
+        type=str,
+        default=None,
+        help="Optional model override for --gemma-brief (e.g. gemma-4-26b-a4b-it or gemma-4-31b-it with --backend gemini_api)",
     )
     p_gui.add_argument(
         "--watchtower-service",

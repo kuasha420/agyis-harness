@@ -23,6 +23,7 @@ from typing import Any, Callable
 
 from harness.llm.litert import (
     DEFAULT_LITERT_MODEL_PATHS,
+    GEMINI_API_PRIVACY_NOTICE,
     LITERT_SETUP_HINT,
     detect_local_gemma_runtime,
     run_local_gemma_json,
@@ -422,6 +423,7 @@ def generate_personalized_fleet_brief(
     state_dir: str | Path | None = None,
     workspace_root: str | Path | None = None,
     prefer_backend: str = "auto",
+    model: str | None = None,
     llm_client: Any = None,
     litert_runner: Callable[[dict[str, Any], str], dict[str, Any] | None] | None = None,
     persist: bool = True,
@@ -445,6 +447,7 @@ def generate_personalized_fleet_brief(
         digest=digest,
         workspace_root=ws_path,
         prefer_backend=prefer_backend,
+        model=model,
         llm_client=llm_client,
         litert_runner=litert_runner,
         validator=_is_valid_brief_payload,
@@ -464,7 +467,7 @@ def generate_personalized_fleet_brief(
     if llm_res.ok and isinstance(llm_res.parsed, dict):
         merged = _merge_brief_payload(llm_res.parsed, heuristic, eligible_ids=eligible_ids, home_dir=eff_home)
         used_backend = llm_res.backend
-        used_model = llm_res.model or ("gemma4-26b" if used_backend == "litert" else "local_openai")
+        used_model = llm_res.model or ("gemma4-26b" if used_backend == "litert" else used_backend)
     else:
         merged = heuristic
         used_backend = "heuristic"
@@ -494,6 +497,10 @@ def generate_personalized_fleet_brief(
         "runtime_status": dict(llm_res.runtime_status),
         "muted_ids": muted_ids,
     }
+    if used_backend == "gemini_api":
+        brief["privacy_notice"] = GEMINI_API_PRIVACY_NOTICE
+    elif prefer_backend == "gemini_api" and llm_res.error:
+        brief["llm_error"] = llm_res.error
 
     if persist:
         macro_path = resolve_watchtower_state_dir(state_dir) / "macro_verdict.json"

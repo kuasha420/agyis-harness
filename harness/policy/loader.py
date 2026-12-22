@@ -78,6 +78,7 @@ _SECTION_SPECS: Dict[str, Dict[str, _FieldSpec]] = {
         "max_tokens": ("int", 1, 65536, None),
         "temperature": ("float", 0.0, 2.0, None),
         "litert_model_path": ("str", None, None, None),
+        "gemini_api_model": ("str", None, None, None),
     },
 }
 

@@ -290,14 +290,25 @@ class WatchtowerEngine:
         live_rt = self._get_cached_runtime_status(now_ts)
         saved_rt = macro.get("runtime_status") if isinstance(macro.get("runtime_status"), dict) else {}
         merged_rt = {**live_rt, **saved_rt}
-        for key in ("litert_ready", "litert_model_path", "litert_cli", "litert_sdk", "setup_hint", "cost_usd"):
-            merged_rt[key] = live_rt[key]
-        if live_rt.get("litert_ready"):
-            merged_rt["active_backend"] = "litert"
-            merged_rt["model"] = live_rt["model"]
-        elif merged_rt.get("local_openai_ready"):
+        for key in (
+            "litert_ready",
+            "litert_model_path",
+            "litert_cli",
+            "litert_sdk",
+            "gemini_api_cli",
+            "gemini_api_model",
+            "gemini_api_privacy_notice",
+            "setup_hint",
+            "cost_usd",
+        ):
+            if key in live_rt:
+                merged_rt[key] = live_rt[key]
+        if merged_rt.get("local_openai_ready"):
             merged_rt["active_backend"] = "local_openai"
             merged_rt["model"] = str(merged_rt.get("local_openai_model") or live_rt["model"])
+        elif live_rt.get("litert_ready"):
+            merged_rt["active_backend"] = "litert"
+            merged_rt["model"] = live_rt["model"]
         else:
             merged_rt["active_backend"] = live_rt["active_backend"]
             merged_rt["model"] = live_rt["model"]
@@ -334,6 +345,8 @@ class WatchtowerEngine:
             "item_hints": hints,
             "runtime_status": merged_rt,
         }
+        if macro.get("privacy_notice"):
+            state["macro"]["privacy_notice"] = str(macro["privacy_notice"])
 
         state["items"] = decorated_items
         state["dispatches"] = {

@@ -1152,6 +1152,26 @@ global.fetch = (url, opts) => {
     throw new Error("Expected Local OpenAI Ready badge");
   }
 
+  const gapiState = JSON.parse(JSON.stringify(FIXTURE));
+  gapiState.macro.backend = "gemini_api";
+  gapiState.macro.runtime_status = {
+    litert_ready: false,
+    local_openai_ready: false,
+    active_backend: "heuristic",
+    model: "heuristic-v2",
+    setup_hint: "pip install google-antigravity litert-lm"
+  };
+  window.AgyisHudFleet.renderState(container, gapiState);
+  if (findOneByClass(container, "wt-engine-pill").textContent !== "Gemma API · $0 Free") {
+    throw new Error("Expected Gemma API · $0 Free for gemini_api backend");
+  }
+  if (findOneByClass(container, "wt-gemma-runtime-badge").textContent !== "Gemini API Free") {
+    throw new Error("Expected Gemini API Free badge");
+  }
+  if (findOneByClass(container, "wt-gemma-setup")) {
+    throw new Error("Expected no local LiteRT setup hint when backend is gemini_api");
+  }
+
   console.log("HUD_FLEET_GEMMA_CLI_OK");
   process.exit(0);
 })().catch((err) => { console.error(err); process.exit(1); });

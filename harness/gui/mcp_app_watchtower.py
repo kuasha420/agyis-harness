@@ -92,10 +92,11 @@ def build_watchtower_tool_definitions(
         ),
         mk_tool(
             "run_watchtower_brief",
-            "Generate and persist a $0-cost personalized Watchtower fleet brief via Local Gemma LiteRT, local OpenAI-compat LLM, or heuristic fallback.",
+            "Generate and persist a $0-cost personalized Watchtower fleet brief via Local Gemma LiteRT, local OpenAI-compat LLM, opt-in Gemini API Free Tier Gemma 4, or heuristic fallback.",
             {
                 "refresh": {"type": "boolean", "default": False},
-                "backend": {"type": "string", "enum": ["auto", "litert", "local_openai", "heuristic"], "default": "auto"},
+                "backend": {"type": "string", "enum": ["auto", "litert", "local_openai", "gemini_api", "heuristic"], "default": "auto"},
+                "model": {"type": "string"},
             },
             vis_both,
             read_only=False,
@@ -164,8 +165,12 @@ def _handle_run_brief(
     if not isinstance(refresh, bool):
         return tool_error(f"Invalid refresh: {refresh!r}")
     backend = str(args.get("backend") or "auto").strip().lower()
-    if backend not in ("auto", "litert", "local_openai", "heuristic"):
+    if backend not in ("auto", "litert", "local_openai", "gemini_api", "heuristic"):
         return tool_error(f"Invalid backend: {backend!r}")
+    raw_model = args.get("model")
+    if raw_model is not None and not isinstance(raw_model, str):
+        return tool_error(f"Invalid model: {raw_model!r}")
+    model_override = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else None
 
     engine = _get_engine(server)
     eff_state_dir = getattr(engine, "_state_dir", None) or server.state_dir
@@ -174,6 +179,7 @@ def _handle_run_brief(
         state_dir=eff_state_dir,
         workspace_root=server.workspace_root,
         prefer_backend=backend,
+        model=model_override,
         persist=True,
         home_dir=getattr(engine, "_home_dir", None),
     )

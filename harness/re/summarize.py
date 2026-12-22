@@ -23,7 +23,7 @@ import sys
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from harness.llm.client import LocalLlmClient, resolve_llm_config
-from harness.llm.litert import LiteRTRunner, run_local_gemma_json
+from harness.llm.litert import GEMINI_API_PRIVACY_NOTICE, LiteRTRunner, run_local_gemma_json
 from harness.re.cli_helpers import resolve_binary_id_by_name
 from harness.re.knowledge import ensure_schema_v2, upsert_annotation
 from harness.re.scaffold import discover_dirtyroom_dbs, get_dirtyroom_root, init_dirtyroom_db
@@ -182,10 +182,11 @@ def discover_large_decompile_targets(
 def summarize_re_function(
     target: str, *, binary: Optional[str] = None, client: Optional[LocalLlmClient] = None,
     write_db: bool = True, force: bool = False, dirtyroom_root: Optional[Path] = None,
-    prefer_backend: str = "auto", litert_runner: Optional[LiteRTRunner] = None,
+    prefer_backend: str = "auto", model: Optional[str] = None,
+    litert_runner: Optional[LiteRTRunner] = None,
     workspace_root: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
-    """Summarize a binary function via LiteRT -> local LLM and persist to Wave 3 overlay `annotations`."""
+    """Summarize a binary function via local LLM / LiteRT / opt-in gemini_api and persist to Wave 3 overlay."""
     opened = _open_rw_db(dirtyroom_root)
     if opened is None:
         return {"ok": False, "offline": False, "cached": False, "target": target, "error": "No active .dirtyroom found"}
@@ -205,6 +206,7 @@ def summarize_re_function(
             digest={"binary_name": bname, "va": va_hex, "symbol_name": sym_name, "evidence": evidence},
             workspace_root=workspace_root,
             prefer_backend=prefer_backend,
+            model=model,
             llm_client=client,
             litert_runner=litert_runner,
             validator=lambda d: bool(str(d.get("summary") or "").strip()),
@@ -219,11 +221,12 @@ def summarize_re_function(
         summary = str(parsed.get("summary") or res.content).strip()
         suggested = str(parsed.get("suggested_name") or "").strip() or sym_name or None
         model_used = res.model or (client.config.model if client is not None else "gemma4-26b")
-        evidence_ref = f"litert:{model_used}" if res.backend == "litert" else f"local-llm:{model_used}"
+        ref_prefix = "litert" if res.backend == "litert" else ("gemini-api" if res.backend == "gemini_api" else "local-llm")
+        evidence_ref = f"{ref_prefix}:{model_used}"
         saved = upsert_annotation(
             conn, bname, va_int, symbol_name=suggested, summary=summary, confidence="inferred", evidence_ref=evidence_ref,
         ) if write_db else None
-        return {
+        out: Dict[str, Any] = {
             "ok": True, "cached": False, "offline": False, "wrote_db": bool(write_db),
             "backend": res.backend, "binary_name": bname, "va": va_hex, "address": va_hex,
             "symbol_name": saved["symbol_name"] if saved else suggested, "summary": summary,
@@ -232,6 +235,9 @@ def summarize_re_function(
             "confidence": saved["confidence"] if saved else "inferred", "evidence_ref": evidence_ref,
             "cache_file": str(cache_file) if cache_file else None, "model": model_used, "latency_ms": res.latency_ms,
         }
+        if res.backend == "gemini_api":
+            out["privacy_notice"] = GEMINI_API_PRIVACY_NOTICE
+        return out
     finally:
         conn.close()
 
@@ -249,10 +255,25 @@ def execute_cmd_re_summarize(args: argparse.Namespace) -> int:
     if not targets:
         print("Error: specify function/VA target(s) or --all-large", file=sys.stderr)
         return 1
+    prefer_backend = str(getattr(args, "backend", None) or "auto").strip().lower()
     raw_url = getattr(args, "url", None)
     raw_model = getattr(args, "model", None)
-    client = LocalLlmClient(resolve_llm_config(base_url=raw_url, model=raw_model)) if (raw_url or raw_model) else None
-    results = [summarize_re_function(t, binary=binary, client=client, write_db=write_db, force=force) for t in targets]
+    use_client = bool(raw_url or (raw_model and prefer_backend != "gemini_api"))
+    client = LocalLlmClient(resolve_llm_config(base_url=raw_url, model=raw_model)) if use_client else None
+    if prefer_backend == "gemini_api":
+        print(f"[PRIVACY] {GEMINI_API_PRIVACY_NOTICE}", file=sys.stderr)
+    results = [
+        summarize_re_function(
+            t,
+            binary=binary,
+            client=client,
+            write_db=write_db,
+            force=force,
+            prefer_backend=prefer_backend,
+            model=str(raw_model).strip() if raw_model else None,
+        )
+        for t in targets
+    ]
     payload: Dict[str, Any] = {"batch": True, "count": len(results), "results": results} if (len(results) > 1 or all_large) else results[0]
     exit_code = 0 if all(r.get("ok") for r in results) else 1
     if getattr(args, "json", False):

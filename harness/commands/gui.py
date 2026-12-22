@@ -97,7 +97,13 @@ def _run_watchtower_gemma_brief(args: argparse.Namespace) -> int:
 
     engine = get_default_engine(brain_dir=getattr(args, "brain_dir", None))
     state = engine.get_state(force_slow=True)
-    brief = generate_personalized_fleet_brief(state)
+    prefer_backend = str(getattr(args, "backend", None) or "auto").strip().lower()
+    model_override = getattr(args, "model", None)
+    brief = generate_personalized_fleet_brief(
+        state,
+        prefer_backend=prefer_backend,
+        model=str(model_override).strip() if model_override else None,
+    )
     if getattr(args, "json", False):
         print(json.dumps(brief, indent=2))
         return 0
@@ -116,6 +122,8 @@ def _run_watchtower_gemma_brief(args: argparse.Namespace) -> int:
     print(f"• Focus    : {brief.get('focus', '')}")
     if brief.get("operator_coaching"):
         print(f"• Coaching : {brief['operator_coaching']}")
+    if brief.get("privacy_notice"):
+        print(f"• Privacy  : {brief['privacy_notice']}")
     recs = brief.get("recommendations") or []
     if recs:
         print("• Actions  :")
