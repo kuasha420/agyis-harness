@@ -15,6 +15,7 @@ Enforces a strict 2-attempt per-turn anti-deadlock valve and always fails open (
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -40,6 +41,12 @@ _DIRTYROOM_LEAK_RE = re.compile(r"(?:\.dirtyroom[/\\]|dirtyroom\.db|dirtyroom\.e
 _ALLOW_MARKER = "# agyis: allow-dirtyroom-ref"
 _DISABLE_VALUES, _ENABLE_VALUES = frozenset({"0", "false", "no", "off"}), frozenset({"1", "true", "yes", "on"})
 _SEND_MSG_NAMES, _SEND_MSG_ARG_KEYS = frozenset({"send_message", "default_api:send_message"}), ("Message", "message", "text", "content")
+_SPEC_WRITE_TOOLS = frozenset({"write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content"})
+_SPEC_PATH_KEYS = ("Path", "path", "TargetFile", "target_file", "targetFile", "file_path", "filePath", "AbsolutePath", "absolute_path")
+_CMD_KEYS = ("CommandLine", "command_line", "command", "cmd")
+_RE_PATH_KEYS = (*_SPEC_PATH_KEYS, "SearchPath", "search_path", "DirectoryPath", "directory_path", "cwd")
+_RE_ROLE_RE = re.compile(r"\[AGYIS-ROLE:\s*(?:investigator|re[_-]?investigator)\s*\]", re.IGNORECASE)
+_RE_CMD_RE = re.compile(r"(?:\bagyis\s+re\b|\bobjdump\b|\.dirtyroom)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -163,6 +170,11 @@ def _load_state(path: Path, conv_id: str, turn_key: str) -> Tuple[Dict[str, Any]
         "fired_triggers": [str(x) for x in prev_fired if isinstance(x, str)],
         "last_safety_step_idx": prev.get("last_safety_step_idx"),
         "last_re_materialize_step": prev.get("last_re_materialize_step"),
+        "re_active": bool(prev.get("re_active", False)),
+        "last_payload_guard_sig": prev.get("last_payload_guard_sig"),
+        "last_payload_guard_step_idx": prev.get("last_payload_guard_step_idx"),
+        "last_cleanroom_leak_sig": prev.get("last_cleanroom_leak_sig"),
+        "last_cleanroom_leak_turn": prev.get("last_cleanroom_leak_turn"),
         "updated_at": float(prev.get("updated_at") or 0.0),
     }
     return state, bool(prev and not same_turn)
@@ -233,28 +245,147 @@ def _list_git_modified_spec_files(ws: Path) -> List[str]:
     return rel_paths
 
 
-def _check_t1_dirtyroom_leak(ws: Optional[Path], cfg: _PostInvocationConfig) -> Optional[Dict[str, Any]]:
+def _parse_tool_args(raw: Any) -> Dict[str, Any]:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _iter_step_tool_calls(step: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any], Dict[str, Any]]]:
+    """Yields `(normalized_name, args_dict, raw_tc)` from tool_calls/toolCalls/toolCall and flat step types."""
+    out: List[Tuple[str, Dict[str, Any], Dict[str, Any]]] = []
+    raw_tcs = step.get("tool_calls") or step.get("toolCalls")
+    if isinstance(raw_tcs, list):
+        for tc in raw_tcs:
+            if isinstance(tc, dict):
+                name = str(tc.get("name") or "").strip().strip("\"'").lower()
+                args = _parse_tool_args(tc.get("args") or tc.get("arguments") or tc.get("Arguments") or tc.get("input"))
+                out.append((name, args, tc))
+    single_tc = step.get("toolCall")
+    if isinstance(single_tc, dict):
+        name = str(single_tc.get("name") or "").strip().strip("\"'").lower()
+        args = _parse_tool_args(single_tc.get("args") or single_tc.get("arguments") or single_tc.get("Arguments") or single_tc.get("input"))
+        out.append((name, args, single_tc))
+    stype = str(step.get("type") or step.get("stepType") or "").strip().strip("\"'").upper()
+    if stype.startswith("CORTEX_STEP_TYPE_"):
+        stype = stype[len("CORTEX_STEP_TYPE_"):]
+    if stype:
+        flat_args = _parse_tool_args(step.get("args") or step.get("arguments") or step.get("Arguments") or step)
+        out.append((stype.lower(), flat_args, step))
+    return out
+
+
+def _session_touched_docs_specs(tail_steps: List[Dict[str, Any]]) -> bool:
+    """Returns True when the transcript tail shows this session wrote/mutated docs/specs/."""
+    for step in tail_steps:
+        for raw_name, args, _ in _iter_step_tool_calls(step):
+            name = raw_name.removeprefix("default_api:").strip().strip("\"'")
+            if name in _SPEC_WRITE_TOOLS:
+                for key in _SPEC_PATH_KEYS:
+                    val = args.get(key)
+                    if isinstance(val, str):
+                        norm = val.strip().strip("\"'").replace("\\", "/")
+                        if "docs/specs/" in norm or norm.endswith("docs/specs"):
+                            return True
+            elif name == "run_command":
+                for key in _CMD_KEYS:
+                    val = args.get(key)
+                    if isinstance(val, str) and "docs/specs" in val.strip().strip("\"'").replace("\\", "/"):
+                        return True
+    return False
+
+
+def _has_active_re_signal(tail_steps: List[Dict[str, Any]], payload: Dict[str, Any]) -> bool:
+    """Returns True when live session evidence indicates active RE work (vs stale .dirtyroom/ on disk)."""
+    if (os.environ.get("AGYIS_RE_ACTIVE") or "").strip().lower() in _ENABLE_VALUES:
+        return True
+    if str(payload.get("role") or "").strip().strip("\"'").lower() in ("investigator", "re_investigator", "reverse_engineer"):
+        return True
+    for k in ("prompt", "userPrompt", "user_prompt", "lastUserInput", "last_user_input", "task", "message", "content"):
+        v = payload.get(k)
+        if isinstance(v, str) and _RE_ROLE_RE.search(v):
+            return True
+    for step in tail_steps:
+        for k in ("content", "message", "text", "prompt", "user_input"):
+            v = step.get(k)
+            if isinstance(v, str) and _RE_ROLE_RE.search(v):
+                return True
+        for raw_name, args, tc in _iter_step_tool_calls(step):
+            name = raw_name.removeprefix("default_api:").strip().strip("\"'")
+            if name.startswith(("mcp_rea_", "rea:")) or name == "rea":
+                return True
+            server = next(
+                (
+                    cand
+                    for raw_srv in (args.get("ServerName"), args.get("server_name"), args.get("serverName"), tc.get("ServerName"), tc.get("server"))
+                    if (cand := str(raw_srv or "").strip().strip("\"'").lower())
+                ),
+                "",
+            )
+            if server == "rea":
+                return True
+            for key in _CMD_KEYS:
+                val = args.get(key)
+                if isinstance(val, str) and _RE_CMD_RE.search(val.strip().strip("\"'")):
+                    return True
+            for key in _RE_PATH_KEYS:
+                val = args.get(key)
+                if isinstance(val, str) and ".dirtyroom" in val.strip().strip("\"'").replace("\\", "/"):
+                    return True
+    return False
+
+
+def _check_t1_dirtyroom_leak(
+    ws: Optional[Path],
+    cfg: _PostInvocationConfig,
+    *,
+    tail_steps: Optional[List[Dict[str, Any]]] = None,
+    state: Optional[Dict[str, Any]] = None,
+    dedup_across_turns: bool = True,
+) -> Optional[Dict[str, Any]]:
     """T1: Detects .dirtyroom/ / dirtyroom.db / dirtyroom.env references in modified docs/specs/**."""
     if not cfg.block_dirtyroom_leak_in_specs or ws is None:
         return None
+    if tail_steps and not _session_touched_docs_specs(tail_steps):
+        return None
     hits: List[str] = []
+    file_sigs: List[str] = []
     for rel in _list_git_modified_spec_files(ws):
         fpath = ws / rel
         try:
-            if not fpath.is_file() or fpath.stat().st_size > MAX_SPEC_FILE_BYTES:
+            if not fpath.is_file():
+                continue
+            st = fpath.stat()
+            if st.st_size > MAX_SPEC_FILE_BYTES:
                 continue
             text = fpath.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        file_had_hit = False
         for lineno, line in enumerate(text.splitlines(), start=1):
             if _ALLOW_MARKER not in line and _DIRTYROOM_LEAK_RE.search(line):
                 hits.append(f"{rel}:{lineno}")
+                file_had_hit = True
                 if len(hits) >= MAX_SPEC_HITS_DISPLAY:
                     break
+        if file_had_hit:
+            file_sigs.append(f"{rel}:{st.st_mtime_ns}:{st.st_size}")
         if len(hits) >= MAX_SPEC_HITS_DISPLAY:
             break
     if not hits:
         return None
+    if state is not None:
+        leak_sig = hashlib.sha256("|".join([*file_sigs, *hits]).encode("utf-8")).hexdigest()[:16]
+        cur_turn = str(state.get("turn_key") or "")
+        prev_sig = state.get("last_cleanroom_leak_sig")
+        prev_turn = state.get("last_cleanroom_leak_turn")
+        if dedup_across_turns and prev_sig == leak_sig and prev_turn not in (None, cur_turn):
+            return None
+        state["last_cleanroom_leak_sig"] = leak_sig
+        state["last_cleanroom_leak_turn"] = cur_turn
     return build_system_message_step(
         f"[AGYIS POST-INVOCATION / CLEANROOM GATE: Quarantine leak detected in docs/specs ({', '.join(hits)}). "
         "Remove references to .dirtyroom/, dirtyroom.db, or dirtyroom.env immediately, or annotate intentional policy docs with '# agyis: allow-dirtyroom-ref'.]"
@@ -282,21 +413,18 @@ def _check_t2_safety_one_strike(
     )
 
 
-def _extract_send_message_bytes(tc: Dict[str, Any]) -> int:
+def _extract_send_message_info(tc: Dict[str, Any]) -> Tuple[int, str, str]:
     if str(tc.get("name") or "").strip().lower() not in _SEND_MSG_NAMES:
-        return 0
-    args = tc.get("args") or tc.get("arguments") or tc.get("input")
-    if isinstance(args, str):
-        try:
-            args = json.loads(args)
-        except (json.JSONDecodeError, ValueError):
-            return 0
-    if not isinstance(args, dict):
-        return 0
+        return 0, "", ""
+    args = _parse_tool_args(tc.get("args") or tc.get("arguments") or tc.get("input"))
+    if not args:
+        return 0, "", ""
+    tc_id = str(tc.get("id") or tc.get("toolCallId") or tc.get("call_id") or "").strip()
     for key in _SEND_MSG_ARG_KEYS:
         if isinstance(val := args.get(key), str):
-            return len(val.encode("utf-8"))
-    return 0
+            encoded = val.encode("utf-8")
+            return len(encoded), tc_id, hashlib.sha256(encoded).hexdigest()[:12]
+    return 0, "", ""
 
 
 def _check_t3_oversized_send_message(
@@ -311,19 +439,55 @@ def _check_t3_oversized_send_message(
             start_idx = idx + 1
             break
 
-    max_bytes = 0
+    oversized: List[Tuple[Optional[int], int, str, str]] = []
     for step in tail_steps[start_idx:]:
+        raw_sidx = step.get("step_index") if "step_index" in step else step.get("stepIndex")
+        step_idx = raw_sidx if isinstance(raw_sidx, int) and not isinstance(raw_sidx, bool) else None
         for tc in step.get("tool_calls") or step.get("toolCalls") or ():
             if isinstance(tc, dict):
-                max_bytes = max(max_bytes, _extract_send_message_bytes(tc))
+                nbytes, tc_id, digest = _extract_send_message_info(tc)
+                if nbytes > cfg.max_send_message_bytes:
+                    oversized.append((step_idx, nbytes, tc_id, digest))
         if str(step.get("type") or step.get("stepType") or "").upper().endswith("SEND_MESSAGE"):
-            max_bytes = max(max_bytes, _extract_send_message_bytes({"name": "send_message", "args": step.get("args") or step.get("arguments") or step}))
+            nbytes, tc_id, digest = _extract_send_message_info(
+                {"name": "send_message", "id": step.get("id"), "args": step.get("args") or step.get("arguments") or step}
+            )
+            if nbytes > cfg.max_send_message_bytes:
+                oversized.append((step_idx, nbytes, tc_id, digest))
 
-    if max_bytes <= cfg.max_send_message_bytes:
+    if not oversized:
         return None
+
+    prev_step_idx = state.get("last_payload_guard_step_idx")
+    prev_sig = state.get("last_payload_guard_sig")
+    last_step_idx, last_bytes, last_tc_id, last_digest = oversized[-1]
+
+    if last_step_idx is not None:
+        sig = f"s{last_step_idx}:{last_bytes}:{last_digest}"
+        if (isinstance(prev_step_idx, int) and not isinstance(prev_step_idx, bool) and last_step_idx <= prev_step_idx) or sig == prev_sig:
+            return None
+        new_entries = [
+            e for e in oversized
+            if e[0] is None or not isinstance(prev_step_idx, int) or isinstance(prev_step_idx, bool) or e[0] > prev_step_idx
+        ]
+        report_bytes = max((e[1] for e in new_entries), default=last_bytes)
+        state["last_payload_guard_step_idx"] = last_step_idx
+        state["last_payload_guard_sig"] = sig
+    else:
+        anchor = (
+            hashlib.sha256(json.dumps(tail_steps[start_idx - 1], sort_keys=True, default=str).encode("utf-8")).hexdigest()[:8]
+            if start_idx > 0
+            else "0"
+        )
+        sig = f"a{anchor}:n{len(oversized)}:{last_tc_id}:{last_bytes}:{last_digest}"
+        if sig == prev_sig:
+            return None
+        report_bytes = last_bytes if prev_sig else max(e[1] for e in oversized)
+        state["last_payload_guard_sig"] = sig
+
     state["fired_triggers"].append("oversized_send_message")
     return build_system_message_step(
-        f"[AGYIS POST-INVOCATION / PAYLOAD GUARD: send_message body was {max_bytes} bytes "
+        f"[AGYIS POST-INVOCATION / PAYLOAD GUARD: send_message body was {report_bytes} bytes "
         f"(limit {cfg.max_send_message_bytes} bytes). Write full payloads to <artifactDir>/scratch/*.md "
         "and send only a concise summary plus the absolute path.]"
     )
@@ -332,9 +496,16 @@ def _check_t3_oversized_send_message(
 def _check_t4_re_materialize(
     payload: Dict[str, Any], ws: Optional[Path], conv_id: str,
     state: Dict[str, Any], cfg: _PostInvocationConfig, db_dir: Optional[Path],
+    *, tail_steps: Optional[List[Dict[str, Any]]] = None,
 ) -> Optional[Dict[str, Any]]:
     """T4: 50-step / 60%-context RE materialization nudge (no-op outside indexed RE workspaces)."""
     if not cfg.re_materialize_cadence or "re_materialize_cadence" in state["fired_triggers"] or not _has_indexed_re_workspace(ws):
+        return None
+    re_active = bool(state.get("re_active"))
+    if not re_active and _has_active_re_signal(tail_steps or [], payload):
+        state["re_active"] = True
+        re_active = True
+    if tail_steps and not re_active:
         return None
     step_count = max(
         _parse_int(payload.get("initialNumSteps"), _parse_int(payload.get("initial_num_steps"), 0)),
@@ -383,23 +554,29 @@ def evaluate_post_invocation(
 
         conv_id = str(payload.get("conversationId") or payload.get("conversation_id") or "default").strip() or "default"
         initial_steps = _parse_int(payload.get("initialNumSteps"), _parse_int(payload.get("initial_num_steps"), 0))
-        turn_key = str(payload.get("turnId") or payload.get("turn_id") or f"init_{initial_steps}").strip() or f"init_{initial_steps}"
+        explicit_turn_id = str(payload.get("turnId") or payload.get("turn_id") or "").strip()
+        turn_key = explicit_turn_id or f"init_{initial_steps}"
 
         s_path = _state_file_path(conv_id, state_dir=state_dir)
         state, turn_reset = _load_state(s_path, conv_id, turn_key)
+        prev_re_active = bool(state.get("re_active"))
         raw_tpath = payload.get("transcriptPath") or payload.get("transcript_path")
         t_path = Path(os.path.expanduser(str(raw_tpath).strip())) if isinstance(raw_tpath, str) and raw_tpath.strip() else None
         tail_steps = _read_transcript_tail_steps(t_path)
 
         inject_steps: List[Dict[str, Any]] = []
         wants_force = False
-        for tag, step in (("dirtyroom_leak", _check_t1_dirtyroom_leak(ws, cfg)), ("safety_one_strike", _check_t2_safety_one_strike(t_path, state, cfg))):
+        dedup_t1_across_turns = bool(tail_steps) or not explicit_turn_id
+        t1_step = _check_t1_dirtyroom_leak(ws, cfg, tail_steps=tail_steps, state=state, dedup_across_turns=dedup_t1_across_turns)
+        for tag, step in (("dirtyroom_leak", t1_step), ("safety_one_strike", _check_t2_safety_one_strike(t_path, state, cfg))):
             if step is not None:
                 inject_steps.append(step)
                 wants_force = True
                 if tag not in state["fired_triggers"]:
                     state["fired_triggers"].append(tag)
-        for step in (_check_t3_oversized_send_message(tail_steps, state, cfg), _check_t4_re_materialize(payload, ws, conv_id, state, cfg, db_dir)):
+        t3_step = _check_t3_oversized_send_message(tail_steps, state, cfg)
+        t4_step = _check_t4_re_materialize(payload, ws, conv_id, state, cfg, db_dir, tail_steps=tail_steps)
+        for step in (t3_step, t4_step):
             if step is not None:
                 inject_steps.append(step)
 
@@ -413,7 +590,8 @@ def evaluate_post_invocation(
                 state["force_continue_count"] = count + 1
                 termination = "force_continue"
 
-        if inject_steps or turn_reset or wants_force:
+        re_latched = bool(state.get("re_active")) and not prev_re_active
+        if inject_steps or turn_reset or wants_force or re_latched:
             state["updated_at"] = time.time()
             try:
                 atomic_write_json(s_path, state)

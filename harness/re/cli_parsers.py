@@ -12,6 +12,14 @@ import argparse
 from harness.re.cli_helpers import add_binary_flag, add_limit_flag
 
 
+def _parse_int_auto(val: str) -> int:
+    """Parse decimal or prefixed hex/oct/bin integers (e.g. 64, 0x60) for argparse flags."""
+    try:
+        return int(val.strip(), 0)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid integer value: {val!r}") from exc
+
+
 def build_re_parser() -> argparse.ArgumentParser:
     """Build the complete `agyis re` argparse parser including Wave 3 & 4 subcommands."""
     parser = argparse.ArgumentParser(
@@ -55,7 +63,7 @@ def build_re_parser() -> argparse.ArgumentParser:
     # read (Wave 4.1)
     p_read = sub.add_parser("read", help="Read typed bytes, pointers, strings, or vtables at VA(s) or range")
     p_read.add_argument("targets", nargs="+", help="Virtual address(es) or range (e.g. 0x402000 0x402000..0x402020)")
-    p_read.add_argument("--len", "--length", dest="length", type=int, default=None, help="Byte length to read")
+    p_read.add_argument("--len", "--length", dest="length", type=_parse_int_auto, default=None, help="Byte length to read (decimal or 0x hex)")
     p_read.add_argument("--as", dest="as_type", default="hex", help="Decode type (hex|u8|u16|u32|u64|i32|f32|ptr|cstr|utf16|vtable)")
     p_read.add_argument("--deref", type=int, default=0, help="Pointer dereference depth (0..4)")
     p_read.add_argument("--endian", choices=["little", "big"], default="little", help="Byte order")
@@ -111,7 +119,7 @@ def build_re_parser() -> argparse.ArgumentParser:
     p_disasm = sub.add_parser("disasm", help="Disassemble instructions via native objdump")
     p_disasm.add_argument("target", nargs="+", help="Virtual address(es), range (0xA..0xB), or function name(s)")
     add_binary_flag(p_disasm)
-    p_disasm.add_argument("--bytes", "--len", "--length", dest="bytes", type=int, default=128, help="Bytes to disassemble")
+    p_disasm.add_argument("--bytes", "--len", "--length", dest="bytes", type=_parse_int_auto, default=128, help="Bytes to disassemble (decimal or 0x hex)")
     add_limit_flag(p_disasm, default=50)
     p_disasm.add_argument("--json", action="store_true", help="Output JSON")
 
@@ -176,7 +184,7 @@ def build_re_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--imm-size", dest="imm_size", choices=["auto", "1", "2", "4", "8"], default="auto")
     p_scan.add_argument("--access", choices=["all", "read", "write"], default="all", help="Filter --disp by memory access direction")
     p_scan.add_argument("--intersect", action="store_true", help="Intersect 2+ predicates by function or +/- window bytes")
-    p_scan.add_argument("--window", type=int, default=64, help="Proximity window in bytes for --intersect fallback")
+    p_scan.add_argument("--window", type=_parse_int_auto, default=64, help="Proximity window in bytes for --intersect fallback (decimal or 0x hex)")
     add_binary_flag(p_scan)
     p_scan.add_argument("--section", help="Restrict scan to a specific section name (e.g. .text)")
     p_scan.add_argument("--func", help="Restrict --disp/--imm scan to a function name or VA")

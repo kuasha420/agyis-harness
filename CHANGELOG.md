@@ -17,6 +17,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.3] - 2026-12-23
+
+### Highlights (v2.1.3 — Post-Regent Empirical Hardening & Warm LLM Routing)
+- **Scope**: Delivers **6 empirical bugfixes** surfaced by the 184-session Regent retrospective across RE overlay/CLI ergonomics, `PostInvocation` hook loop/false-positive guards, compound `/compact` `.wakeup` hydration, and telemetry `ERROR_RECOVERY` classification, alongside post-`v2.1.2` warm `local_openai` / opt-in `gemini_api` Gemma 4 routing (`8d79a41`) and Python test discovery/mutation routing fixes (`ab7ac3b`, `0fa1b83`).
+- **Verification Baseline**: **`3,292` hermetic tests** across **`217`** recursive `tests/<domain>/test_*.py` modules (`208` + `9` E2E), **`100.0/100` AFF `--strict-no-baseline`** (`315` Python files / `18` JS assets, `0` cycles, `0` baseline entries), **`0/0` anti-synthetic rejections/warnings**, **`4` cleanroom RE specs**, **`5` `hooks.json` blocks**, **`32` logical CLI subcommands**, **`35` modular skills**, **`14` Regent Cockpit MCP tools**, **`2` opt-in Desktop themes**, and **`agy plugin validate . --strict --json` clean (`findings: []`)**.
+
+### Empirical Post-Regent Bugfixes (184-Session Retrospective)
+- **RE Overlay & CLI Ergonomics**:
+  - Guarded `lookup_annotations_batch` and `decorate_text_with_overlay` against SQLite signed INT64 `OverflowError` when encountering 64-bit unsigned hex literals (`>= 2^63`) in `agyis re disasm`, and validated VA bounds on overlay writes (`harness/re/knowledge.py`).
+  - Accepted both hex and decimal literals (`int(x, 0)`) on `agyis re read --len/--length`, `agyis re disasm --bytes/--len/--length`, and `agyis re scan --window` (`harness/re/cli_parsers.py`).
+- **PostInvocation Hook Hardening (`harness/hooks/post_invocation_hook.py`)**:
+  - Persisted `last_payload_guard_sig` / `last_payload_guard_step_idx` across `turn_key` transitions to eliminate subagent `PAYLOAD GUARD` re-fire loops.
+  - Scoped `CLEANROOM GATE` to sessions whose transcript touched `docs/specs/` with cross-turn unchanged-file deduplication while preserving the same-turn 2-attempt anti-deadlock valve.
+  - Required an active RE signal (with JSON-quoted `ServerName` normalization, PascalCase `Arguments` support, and cross-turn `re_active` latching) before emitting `RE MATERIALIZATION` so non-RE repositories receive zero false positives.
+- **Compaction Wakeup Hydration (`harness/hooks/pre_invocation_hook.py`, `harness/hooks/pre_invocation_steps.py`)**:
+  - Detected unacknowledged post-compaction resumes *before* the native `/compact` slash-command short-circuit so compound `/compact and ...` prompts consume `.wakeup_<cid>.json` instead of overwriting it, with `state_dir` fallback in `pre_invocation_steps.py`.
+- **Telemetry Intervention Classifier (`harness/telemetry/extractor.py`)**:
+  - Prevented `classify_intervention` from false-flagging recovered turns (`last_tool_failed=False`) as `ERROR_RECOVERY` when the user prompt contains praise, confirmation, or collaborative steering without an explicit error-recovery cue.
+
+### Previously Landed Post-`v2.1.2` Improvements (Included in `v2.1.3`)
+- **Warm `local_openai` Serve, Opt-In `gemini_api` Gemma 4 Backend & Scorer Calibration (`8d79a41`)**:
+  - Preferred warm loopback `local_openai` servers (e.g. `litert-lm serve` on `:9379`) before spawning cold `litert-lm` CLI subprocesses in `auto` mode to avoid 8 GiB VRAM contention.
+  - Added strictly opt-in `gemini_api` backend (`harness/llm/gemini_api.py`) for hosted Gemma 4 26B-A4B / 31B via `gemini-api` CLI (`--stream=false --store=false`, `>=4096` thinking headroom, bounded HTTP 429/503 retries, Free Tier privacy notices), exposed via `--backend`/`--model` across `agyis gui --gemma-brief`, `agyis audit score`, `agyis re summarize`, `policy.toml` `[local_llm].gemini_api_model`, Watchtower MCP `run_watchtower_brief`, and HUD fleet pills.
+  - Calibrated `_SCORER_SYSTEM_PROMPT` anchors for local 4B models and documented empirical Helium effort routing (`low`/`medium`/`high`).
+- **Python Test Discovery & Mutation Routing (`ab7ac3b`, `0fa1b83`)**:
+  - Switched leading-dot and non-importable directories to `unittest discover` (`ab7ac3b`).
+  - Routed nested Python modules to sibling/ancestor Python tests instead of Cargo (`0fa1b83`).
+
+---
+
 ## [2.1.2] - 2026-12-21
 
 ### Highlights (v2.1.2 — Auto-Heal UI, Shared `$0` Local Gemma LiteRT Stack, `/watchtower` Skill & `#179`/`#180`)
@@ -1017,7 +1047,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.2...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.3...HEAD
+[2.1.3]: https://github.com/kuasha420/agyis-harness/compare/v2.1.2...v2.1.3
 [2.1.2]: https://github.com/kuasha420/agyis-harness/compare/v2.1.1...v2.1.2
 [2.1.1]: https://github.com/kuasha420/agyis-harness/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/kuasha420/agyis-harness/compare/v2.0.3...v2.1.0

@@ -106,6 +106,53 @@ class TestClassifyInterventionV2(unittest.TestCase):
     def test_two_arg_backwards_compatibility(self) -> None:
         self.assertEqual(classify_intervention("proceed", False), "CONFIRMATION")
         self.assertEqual(classify_intervention("fix the error", True), "ERROR_RECOVERY")
+        self.assertEqual(classify_intervention("check the logs", True), "ERROR_RECOVERY")
+
+    def test_recovered_turn_does_not_false_flag_error_recovery(self) -> None:
+        # Recovered turn (preceding_failed=True, last_tool_failed=False) with praise / steering / new tasks
+        praise = classify_intervention("Excellent work. Fireball fixed. <3", True, last_tool_failed=False)
+        self.assertNotEqual(praise, "ERROR_RECOVERY")
+        self.assertEqual(classify_intervention_category(praise), "collaborative")
+
+        confirmed = classify_intervention("All works and confirmed. 🔥", True, last_tool_failed=False)
+        self.assertNotEqual(confirmed, "ERROR_RECOVERY")
+        self.assertEqual(classify_intervention_category(confirmed), "collaborative")
+
+        self.assertEqual(
+            classify_intervention("Let's fork and ready a PR with description", True, last_tool_failed=False),
+            "COLLABORATIVE_STEER",
+        )
+        maintainer = classify_intervention(
+            "We have feedback from the repo maintainer. Let's have a look.", True, last_tool_failed=False
+        )
+        self.assertNotEqual(maintainer, "ERROR_RECOVERY")
+        self.assertEqual(classify_intervention_category(maintainer), "collaborative")
+
+        caption = classify_intervention(
+            "Draft a semi serious longer social caption for the release", True, last_tool_failed=False
+        )
+        self.assertNotEqual(caption, "ERROR_RECOVERY")
+        self.assertEqual(classify_intervention_category(caption), "collaborative")
+
+        # Recovered turn with genuine error/fix cue MUST still classify as ERROR_RECOVERY
+        self.assertEqual(
+            classify_intervention("Please fix the failing assertion", True, last_tool_failed=False),
+            "ERROR_RECOVERY",
+        )
+        self.assertEqual(
+            classify_intervention("Excellent work, now please fix the failing assertion", True, last_tool_failed=False),
+            "ERROR_RECOVERY",
+        )
+
+        # Unrecovered turn (preceding_failed=True, last_tool_failed=True) MUST still classify as ERROR_RECOVERY
+        self.assertEqual(
+            classify_intervention("Let's fork and ready a PR with description", True, last_tool_failed=True),
+            "ERROR_RECOVERY",
+        )
+        self.assertEqual(
+            classify_intervention("check the logs", True, last_tool_failed=True),
+            "ERROR_RECOVERY",
+        )
 
 
 class TestLoopCandidateDetectionV2(unittest.TestCase):

@@ -15,12 +15,14 @@ import io
 import json
 import os
 from pathlib import Path
+import sqlite3
 import tempfile
 import types
 import unittest
 from unittest.mock import patch
 
 from harness.commands.checkpoint import _checkpoint_prep
+from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
 from harness.hooks.pre_invocation_steps import (
     _build_pinning_and_reanchor_steps,
     _refresh_checkpoint_on_compact,
@@ -398,6 +400,129 @@ class TestReWakeupHydration(unittest.TestCase):
         assert re_ws is not None
         self.assertEqual(re_ws["items"], [])
         self.assertEqual(re_ws["analyzed_total"], 0)
+
+    def test_compound_compact_slash_command_consumes_wakeup_after_checkpoint(self) -> None:
+        """Bug 5: `/compact and /resume ...` writes wakeup before CHECKPOINT and consumes it right after."""
+        db_dir = self.root / "dbs"
+        db_dir.mkdir(parents=True, exist_ok=True)
+        cid = "cid-compact-compound"
+        db_path = db_dir / f"{cid}.db"
+        compound_prompt = "/compact and /resume verify phase 2"
+
+        # 1. Pre-compaction DB state: user submitted compound /compact prompt, no CHECKPOINT yet
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute("CREATE TABLE steps (rowid INTEGER PRIMARY KEY, idx INTEGER, step_type INTEGER, step_data TEXT)")
+            conn.execute(
+                "INSERT INTO steps (idx, step_type, step_data) VALUES (?, ?, ?)",
+                (1, 14, json.dumps({"step_type": 14, "prompt": compound_prompt})),
+            )
+            conn.execute(
+                "INSERT INTO steps (idx, step_type, step_data) VALUES (?, ?, ?)",
+                (2, 15, json.dumps({"step_type": 15, "token_count": 190_000})),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        res_pre = evaluate_pre_invocation(
+            {
+                "conversationId": cid,
+                "workspacePaths": [str(self.ws)],
+                "prompt": compound_prompt,
+                "role": "coordinator",
+                "tokens": 190_000,
+            },
+            db_dir=db_dir,
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(res_pre, {"injectSteps": []})
+
+        env_before = read_wakeup_envelope(cid, state_dir=self.state_dir, include_consumed=True)
+        self.assertIsNotNone(env_before)
+        assert env_before is not None
+        self.assertFalse(env_before["consumed"])
+
+        # 2. Antigravity writes CHECKPOINT (step_type = 23) and invokes continuation turn
+        # where prompt_text / latest_user_prompt STILL starts with `/compact and /resume ...`
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute(
+                "INSERT INTO steps (idx, step_type, step_data) VALUES (?, ?, ?)",
+                (3, 23, json.dumps({"step_type": 23})),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        res_post = evaluate_pre_invocation(
+            {
+                "conversationId": cid,
+                "workspacePaths": [str(self.ws)],
+                "prompt": compound_prompt,
+            },
+            db_dir=db_dir,
+            workspace_dir=self.ws,
+        )
+        self.assertTrue(res_post["injectSteps"], "Post-compaction turn must inject anchor + wake-up envelope")
+        joined = json.dumps(res_post["injectSteps"])
+        self.assertIn("[AGYIS WAKE-UP ENVELOPE]", joined)
+        self.assertIn(cid, joined)
+
+        env_after = read_wakeup_envelope(cid, state_dir=self.state_dir, include_consumed=True)
+        self.assertIsNotNone(env_after)
+        assert env_after is not None
+        self.assertTrue(env_after["consumed"])
+        self.assertEqual(env_after["consumed_by"], cid)
+
+        # 3. Also verify fallback when payload omits prompt and DB latest_user_prompt carries `/compact and ...`
+        cid2 = "cid-compact-compound-dbprompt"
+        db_path2 = db_dir / f"{cid2}.db"
+        conn2 = sqlite3.connect(db_path2)
+        try:
+            conn2.execute("CREATE TABLE steps (rowid INTEGER PRIMARY KEY, idx INTEGER, step_type INTEGER, step_data TEXT)")
+            conn2.execute(
+                "INSERT INTO steps (idx, step_type, step_data) VALUES (?, ?, ?)",
+                (1, 14, json.dumps({"step_type": 14, "prompt": compound_prompt})),
+            )
+            conn2.execute(
+                "INSERT INTO steps (idx, step_type, step_data) VALUES (?, ?, ?)",
+                (2, 15, json.dumps({"step_type": 15, "token_count": 195_000})),
+            )
+            conn2.commit()
+        finally:
+            conn2.close()
+
+        self.assertEqual(
+            evaluate_pre_invocation(
+                {"conversationId": cid2, "workspacePaths": [str(self.ws)]},
+                db_dir=db_dir,
+                workspace_dir=self.ws,
+            ),
+            {"injectSteps": []},
+        )
+        self.assertIsNotNone(read_wakeup_envelope(cid2, state_dir=self.state_dir, include_consumed=False))
+
+        conn2 = sqlite3.connect(db_path2)
+        try:
+            conn2.execute(
+                "INSERT INTO steps (idx, step_type, step_data) VALUES (?, ?, ?)",
+                (3, 23, json.dumps({"step_type": 23})),
+            )
+            conn2.commit()
+        finally:
+            conn2.close()
+
+        res_post2 = evaluate_pre_invocation(
+            {"conversationId": cid2, "workspacePaths": [str(self.ws)]},
+            db_dir=db_dir,
+            workspace_dir=self.ws,
+        )
+        self.assertIn("[AGYIS WAKE-UP ENVELOPE]", json.dumps(res_post2["injectSteps"]))
+        env2_after = read_wakeup_envelope(cid2, state_dir=self.state_dir, include_consumed=True)
+        self.assertIsNotNone(env2_after)
+        assert env2_after is not None
+        self.assertTrue(env2_after["consumed"])
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ import types
 import unittest
 from unittest import mock
 
-from harness.hooks.post_invocation_hook import evaluate_post_invocation, main
+from harness.hooks.post_invocation_hook import _parse_tool_args, evaluate_post_invocation, main
 
 
 def _write_jsonl(path: Path, steps: list[dict]) -> Path:
@@ -56,6 +56,7 @@ class TestPostInvocationHook(unittest.TestCase):
                 "AGYIS_POLICY_PATH": "",
                 "AGYIS_DIRTYROOM": "",
                 "REA_DIRTYROOM": "",
+                "AGYIS_RE_ACTIVE": "",
             },
             clear=False,
         )
@@ -376,6 +377,317 @@ class TestPostInvocationHook(unittest.TestCase):
         parsed = json.loads(out.getvalue())
         self._assert_wire_contract(parsed)
         self.assertEqual(parsed, {"injectSteps": [], "terminationBehavior": ""})
+
+    def test_t3_oversized_send_message_dedupes_across_subagent_turns_and_fires_on_new(self) -> None:
+        """Bug 2: Subagent with no subsequent USER_INPUT must not re-fire PAYLOAD GUARD every turn."""
+        t_path = _write_jsonl(
+            self.root / "subagent_t3.jsonl",
+            [
+                {"type": "PLANNER_RESPONSE", "step_index": 3, "tool_calls": [{"name": "send_message", "args": {"Message": "x" * 5000}}]},
+            ],
+        )
+        res1 = evaluate_post_invocation(
+            {"conversationId": "cid-sub-t3", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_path), "initialNumSteps": 5},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(len(res1["injectSteps"]), 1)
+        self.assertIn("5000 bytes", res1["injectSteps"][0]["systemMessage"]["systemMessage"])
+        st1 = json.loads(self._state_file("cid-sub-t3").read_text(encoding="utf-8"))
+        self.assertEqual(st1["last_payload_guard_step_idx"], 3)
+        self.assertTrue(st1["last_payload_guard_sig"])
+
+        # Subsequent turns with advancing initialNumSteps and normal tool calls must NOT re-fire
+        _write_jsonl(
+            t_path,
+            [
+                {"type": "PLANNER_RESPONSE", "step_index": 3, "tool_calls": [{"name": "send_message", "args": {"Message": "x" * 5000}}]},
+                {"type": "PLANNER_RESPONSE", "step_index": 7, "tool_calls": [{"name": "read_file", "args": {"Path": "README.md"}}]},
+            ],
+        )
+        res2 = evaluate_post_invocation(
+            {"conversationId": "cid-sub-t3", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_path), "initialNumSteps": 8},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(res2, {"injectSteps": [], "terminationBehavior": ""})
+
+        # A NEW oversized send_message later (even smaller than the first) MUST fire again
+        _write_jsonl(
+            t_path,
+            [
+                {"type": "PLANNER_RESPONSE", "step_index": 3, "tool_calls": [{"name": "send_message", "args": {"Message": "x" * 5000}}]},
+                {"type": "PLANNER_RESPONSE", "step_index": 7, "tool_calls": [{"name": "read_file", "args": {"Path": "README.md"}}]},
+                {"type": "PLANNER_RESPONSE", "step_index": 12, "tool_calls": [{"name": "send_message", "args": {"Message": "y" * 4500}}]},
+            ],
+        )
+        res3 = evaluate_post_invocation(
+            {"conversationId": "cid-sub-t3", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_path), "initialNumSteps": 13},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(len(res3["injectSteps"]), 1)
+        self.assertIn("4500 bytes", res3["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+        # Turn after the second oversized send_message must not re-fire either
+        res4 = evaluate_post_invocation(
+            {"conversationId": "cid-sub-t3", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_path), "initialNumSteps": 16},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(res4, {"injectSteps": [], "terminationBehavior": ""})
+
+        # Also verify dedup + re-fire when steps omit step_index
+        t_noidx = _write_jsonl(
+            self.root / "subagent_t3_noidx.jsonl",
+            [{"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Message": "z" * 4200}}]}],
+        )
+        r_a = evaluate_post_invocation(
+            {"conversationId": "cid-sub-noidx", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_noidx), "initialNumSteps": 2},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(len(r_a["injectSteps"]), 1)
+        r_b = evaluate_post_invocation(
+            {"conversationId": "cid-sub-noidx", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_noidx), "initialNumSteps": 5},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(r_b, {"injectSteps": [], "terminationBehavior": ""})
+        _write_jsonl(
+            t_noidx,
+            [
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Message": "z" * 4200}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Message": "w" * 4300}}]},
+            ],
+        )
+        r_c = evaluate_post_invocation(
+            {"conversationId": "cid-sub-noidx", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_noidx), "initialNumSteps": 8},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(len(r_c["injectSteps"]), 1)
+        self.assertIn("4300 bytes", r_c["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+    def test_t1_session_write_scoping_and_cross_turn_unchanged_dedup(self) -> None:
+        """Bug 3: Unrelated subagents ignore dirty docs/specs; writers dedup unchanged leaks across turns."""
+        _init_git_repo(self.ws)
+        spec_dir = self.ws / "docs" / "specs"
+        spec_dir.mkdir(parents=True)
+        leak_file = spec_dir / "protocol.md"
+        leak_file.write_text("# Spec\nSee .dirtyroom/cache.bin\n", encoding="utf-8")
+
+        # Read-only / unrelated subagent that never wrote docs/specs/ must NOT trigger CLEANROOM GATE
+        t_ro = _write_jsonl(
+            self.root / "ro_subagent.jsonl",
+            [
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {"Path": "docs/specs/protocol.md"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "args": {"Path": "harness/core.py"}}]},
+            ],
+        )
+        res_ro = evaluate_post_invocation(
+            {"conversationId": "cid-ro", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_ro), "initialNumSteps": 4},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(res_ro, {"injectSteps": [], "terminationBehavior": ""})
+
+        # Writer subagent that edited docs/specs/protocol.md triggers on first turn, honors same-turn valve,
+        # and does NOT storm across subsequent turns while file is unchanged
+        t_wr = _write_jsonl(
+            self.root / "writer_subagent.jsonl",
+            [{"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "args": {"Path": str(leak_file)}}]}],
+        )
+        r1 = evaluate_post_invocation(
+            {"conversationId": "cid-wr", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_wr), "initialNumSteps": 10},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(r1["terminationBehavior"], "force_continue")
+        # Same-turn retry still works up to 2-attempt valve
+        r1b = evaluate_post_invocation(
+            {"conversationId": "cid-wr", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_wr), "initialNumSteps": 10},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(r1b["terminationBehavior"], "force_continue")
+        # Next turn with unchanged file must NOT re-fire force_continue
+        r2 = evaluate_post_invocation(
+            {"conversationId": "cid-wr", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_wr), "initialNumSteps": 12},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(r2, {"injectSteps": [], "terminationBehavior": ""})
+
+        # Modifying the file with a new leak re-arms CLEANROOM GATE on the next turn
+        leak_file.write_text("# Spec\ndirtyroom.env\nline3\n", encoding="utf-8")
+        r3 = evaluate_post_invocation(
+            {"conversationId": "cid-wr", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_wr), "initialNumSteps": 15},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(r3["terminationBehavior"], "force_continue")
+        self.assertIn("docs/specs/protocol.md:2", r3["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+        # Shell command mutating docs/specs/ also satisfies session-write scoping
+        t_cmd = _write_jsonl(
+            self.root / "cmd_subagent.jsonl",
+            [{"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "echo dirtyroom.env >> docs/specs/protocol.md"}}]}],
+        )
+        r_cmd = evaluate_post_invocation(
+            {"conversationId": "cid-cmd", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_cmd), "initialNumSteps": 3},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(r_cmd["terminationBehavior"], "force_continue")
+
+    def test_t4_re_materialize_requires_active_re_signal_with_transcript(self) -> None:
+        """Bug 4: Historical .dirtyroom/symbols/*.db must not fire RE MATERIALIZATION in non-RE sessions."""
+        _create_re_workspace(self.ws)
+
+        # Normal SWE session (non-RE transcript) must be a no-op even at step 60
+        t_swe = _write_jsonl(
+            self.root / "swe_t4.jsonl",
+            [
+                {"type": "USER_INPUT", "content": "Fix unit tests in harness/hooks/post_invocation_hook.py"},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "args": {"Path": "harness/hooks/post_invocation_hook.py", "Replacement": ".dirtyroom"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python3 -m unittest"}}]},
+            ],
+        )
+        res_swe = evaluate_post_invocation(
+            {"conversationId": "cid-swe-t4", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_swe), "initialNumSteps": 60},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(res_swe, {"injectSteps": [], "terminationBehavior": ""})
+
+        # Active RE session via rea MCP tool call fires RE MATERIALIZATION
+        t_rea = _write_jsonl(
+            self.root / "rea_t4.jsonl",
+            [
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "call_mcp_tool", "args": {"ServerName": "rea", "ToolName": "open_binary"}}]},
+            ],
+        )
+        res_rea = evaluate_post_invocation(
+            {"conversationId": "cid-rea-t4", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_rea), "initialNumSteps": 60},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(len(res_rea["injectSteps"]), 1)
+        self.assertIn("RE MATERIALIZATION", res_rea["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+        # Active RE session via agyis re CLI command fires RE MATERIALIZATION
+        t_cli = _write_jsonl(
+            self.root / "re_cli_t4.jsonl",
+            [{"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "agyis re context --json"}}]}],
+        )
+        res_cli = evaluate_post_invocation(
+            {"conversationId": "cid-re-cli-t4", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_cli), "initialNumSteps": 60},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(len(res_cli["injectSteps"]), 1)
+
+        # Active RE session via AGYIS_RE_ACTIVE=1 override fires even with SWE transcript
+        with mock.patch.dict(os.environ, {"AGYIS_RE_ACTIVE": "1"}):
+            res_env = evaluate_post_invocation(
+                {"conversationId": "cid-re-env-t4", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_swe), "initialNumSteps": 60},
+                state_dir=self.state_dir,
+            )
+        self.assertEqual(len(res_env["injectSteps"]), 1)
+
+        # Active RE session via [AGYIS-ROLE: investigator] marker fires RE MATERIALIZATION
+        t_role = _write_jsonl(
+            self.root / "re_role_t4.jsonl",
+            [{"type": "USER_INPUT", "content": "[AGYIS-ROLE: investigator] Inspect protocol packet header"}],
+        )
+        res_role = evaluate_post_invocation(
+            {"conversationId": "cid-re-role-t4", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_role), "initialNumSteps": 60},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(len(res_role["injectSteps"]), 1)
+
+    def test_t4_json_quoted_servername_triggers_re_materialize(self) -> None:
+        """Gate 2 Fix 1: Live transcript.jsonl JSON-quoted ServerName triggers T4 RE materialization."""
+        _create_re_workspace(self.ws)
+        t_quoted = _write_jsonl(
+            self.root / "rea_quoted_t4.jsonl",
+            [
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [
+                        {"name": "call_mcp_tool", "args": {"ServerName": '"rea"', "ToolName": '"open_binary"'}}
+                    ],
+                },
+            ],
+        )
+        res = evaluate_post_invocation(
+            {"conversationId": "cid-rea-quoted", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_quoted), "initialNumSteps": 50},
+            state_dir=self.state_dir,
+        )
+        self._assert_wire_contract(res)
+        self.assertEqual(res["terminationBehavior"], "")
+        self.assertEqual(len(res["injectSteps"]), 1)
+        self.assertIn("RE MATERIALIZATION", res["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+    def test_t1_pascalcase_arguments_and_quoted_docs_specs_path(self) -> None:
+        """Gate 2 Fix 2: PascalCase Arguments + JSON-quoted docs/specs path triggers T1 Cleanroom Gate."""
+        bad_parsed = _parse_tool_args("{not-valid-json")
+        self.assertIsInstance(bad_parsed, dict)
+        self.assertEqual(bad_parsed, {})
+
+        _init_git_repo(self.ws)
+        spec_dir = self.ws / "docs" / "specs"
+        spec_dir.mkdir(parents=True)
+        (spec_dir / "protocol.md").write_text("# Spec\nSee .dirtyroom/cache.bin\n", encoding="utf-8")
+
+        t_pascal = _write_jsonl(
+            self.root / "pascal_quoted_t1.jsonl",
+            [
+                {"type": "EDIT_FILE", "args": "{not-valid-json"},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [{"name": "edit_file", "args": "{not-valid-json"}],
+                },
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [{"name": '"edit_file"', "Arguments": {"Path": '"docs/specs"'}}],
+                },
+            ],
+        )
+        res = evaluate_post_invocation(
+            {"conversationId": "cid-pascal-t1", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_pascal), "initialNumSteps": 4},
+            state_dir=self.state_dir,
+        )
+        self._assert_wire_contract(res)
+        self.assertEqual(res["terminationBehavior"], "force_continue")
+        self.assertEqual(len(res["injectSteps"]), 1)
+        self.assertIn("docs/specs/protocol.md:2", res["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+    def test_t4_early_re_signal_latches_across_turns_and_non_re_tail(self) -> None:
+        """Gate 2 Fix 3: Early RE activity at step 10 latches re_active=True and fires T4 at step 50."""
+        _create_re_workspace(self.ws)
+        t_path = _write_jsonl(
+            self.root / "re_latch_t4.jsonl",
+            [
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [{"name": "call_mcp_tool", "args": {"ServerName": '"rea"', "ToolName": '"analyze_function"'}}],
+                },
+            ],
+        )
+        # Step 10 (< 50): no nudge yet, but re_active must be latched and persisted in state
+        res_early = evaluate_post_invocation(
+            {"conversationId": "cid-re-latch", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_path), "initialNumSteps": 10},
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(res_early, {"injectSteps": [], "terminationBehavior": ""})
+        state_early = json.loads(self._state_file("cid-re-latch").read_text(encoding="utf-8"))
+        self.assertTrue(state_early["re_active"])
+
+        # Step 50 on a new turn with a transcript tail containing only non-RE steps (>64 KiB later)
+        _write_jsonl(
+            t_path,
+            [
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {"Path": "README.md"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python3 -m unittest"}}]},
+            ],
+        )
+        res_50 = evaluate_post_invocation(
+            {"conversationId": "cid-re-latch", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_path), "initialNumSteps": 50},
+            state_dir=self.state_dir,
+        )
+        self._assert_wire_contract(res_50)
+        self.assertEqual(res_50["terminationBehavior"], "")
+        self.assertEqual(len(res_50["injectSteps"]), 1)
+        self.assertIn("RE MATERIALIZATION", res_50["injectSteps"][0]["systemMessage"]["systemMessage"])
+        state_50 = json.loads(self._state_file("cid-re-latch").read_text(encoding="utf-8"))
+        self.assertTrue(state_50["re_active"])
+        self.assertEqual(state_50["last_re_materialize_step"], 50)
 
 
 if __name__ == "__main__":

@@ -290,21 +290,6 @@ def evaluate_pre_invocation(
         prompt_text = extract_prompt_text(
             payload, conversation_id=conv_id, db_dir=db_dir, timeout=to, db_metrics=db_metrics
         )
-        if is_native_slash_command(prompt_text):
-            if _is_compact_slash_command(prompt_text):
-                _refresh_checkpoint_on_compact(
-                    payload=payload,
-                    conv_id=conv_id,
-                    eff_ws=eff_ws,
-                    brain_path=brain_path,
-                )
-            return {"injectSteps": []}
-
-        max_ctx, eff_thresh, tokens = _resolve_context_budget(payload, db_metrics, threshold)
-        step_count, has_explicit_step, stage_role_data, stage_num, stage_cid = _resolve_stage_and_step(
-            payload, conv_id, eff_ws, db_metrics
-        )
-
         state_dir = resolve_cid_state_dir(conv_id, eff_ws, payload) or (brain_path / ".agyis" if brain_path else None)
         sticky = load_sticky_role_state(state_dir, conv_id)
         payload_cp_idx = _parse_int_field(payload, ("checkpoint_index", "checkpointIndex"))
@@ -318,6 +303,21 @@ def evaluate_pre_invocation(
 
         is_post_compaction = _detect_post_compaction(
             payload, prompt_text, db_metrics, sticky, cp_idx, conv_id, existing_alert
+        )
+        if is_native_slash_command(prompt_text):
+            if not (_is_compact_slash_command(prompt_text) and is_post_compaction):
+                if _is_compact_slash_command(prompt_text):
+                    _refresh_checkpoint_on_compact(
+                        payload=payload,
+                        conv_id=conv_id,
+                        eff_ws=eff_ws,
+                        brain_path=brain_path,
+                    )
+                return {"injectSteps": []}
+
+        max_ctx, eff_thresh, tokens = _resolve_context_budget(payload, db_metrics, threshold)
+        step_count, has_explicit_step, stage_role_data, stage_num, stage_cid = _resolve_stage_and_step(
+            payload, conv_id, eff_ws, db_metrics
         )
         role, parent_cid, is_fallback, defer_fallback_step0 = _classify_and_persist_role(
             payload, conv_id, db_dir, eff_ws, tokens, to, db_metrics, is_post_compaction,

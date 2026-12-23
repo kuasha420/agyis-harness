@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stderr
 import io
 import json
 import os
@@ -21,6 +22,7 @@ from unittest.mock import patch
 from harness.commands import re as re_cli
 from harness.hooks.command_safety_hook import main as run_command_safety_hook, sanitize_command
 from harness.re.cli_helpers import dirtyroom_env_scope
+from harness.re.cli_parsers import build_re_parser
 from harness.re.scaffold import scaffold_dirtyroom
 
 
@@ -160,6 +162,10 @@ class TestReCliErgonomicsAndVaultHook(unittest.TestCase):
             self.assertEqual(rc5, 0)
             self.assertEqual(json.loads(out5)["value"], "agyis_w4")
 
+            rc5h, out5h = self._run_re(["read", "0x402000", "--len", "0x10", "-b", str(bin_p), "--json"], env)
+            self.assertEqual(rc5h, 0)
+            self.assertEqual(json.loads(out5h)["bytes_read"], 16)
+
             rc6, out6 = self._run_re(["vtable", "0x402000", "-b", str(bin_p), "-n", "4"], env)
             self.assertEqual(rc6, 0)
             self.assertNotIn("━━━", out6)
@@ -210,6 +216,30 @@ class TestReCliErgonomicsAndVaultHook(unittest.TestCase):
             resp = json.loads(out.getvalue())
             self.assertEqual(resp["decision"], "deny", msg=tool_name)
             self.assertIn("vault", resp["reason"].lower())
+
+    def test_hex_and_decimal_byte_length_flag_parsing(self) -> None:
+        parser = build_re_parser()
+        ns_read_hex = parser.parse_args(["read", "0x143784e90", "--len", "0x60"])
+        self.assertEqual(ns_read_hex.length, 96)
+        ns_read_dec = parser.parse_args(["read", "0x143784e90", "--length", "64"])
+        self.assertEqual(ns_read_dec.length, 64)
+
+        ns_disasm_hex = parser.parse_args(["disasm", "0x140042a10", "--bytes", "0x100"])
+        self.assertEqual(ns_disasm_hex.bytes, 256)
+        ns_disasm_len = parser.parse_args(["disasm", "0x140042a10", "--len", "0X40"])
+        self.assertEqual(ns_disasm_len.bytes, 64)
+        ns_disasm_dec = parser.parse_args(["disasm", "0x140042a10", "--length", "128"])
+        self.assertEqual(ns_disasm_dec.bytes, 128)
+
+        ns_scan_win = parser.parse_args(["scan", "--disp", "0x10", "--window", "0x80"])
+        self.assertEqual(ns_scan_win.window, 128)
+
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            with self.assertRaises(SystemExit) as ctx:
+                parser.parse_args(["read", "0x143784e90", "--len", "0xZZ"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("invalid integer value", err_buf.getvalue())
 
 
 if __name__ == "__main__":

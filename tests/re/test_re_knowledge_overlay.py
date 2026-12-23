@@ -294,6 +294,67 @@ class TestREKnowledgeOverlay(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_uint64_overflow_va_safety_in_batch_and_overlay(self) -> None:
+        init_dirtyroom_db(self.db_path)
+        conn = sqlite3.connect(self.db_path)
+        try:
+            upsert_annotation(
+                conn,
+                "app.exe",
+                0x140042A10,
+                symbol_name="RealFn",
+                summary="valid 64-bit VA",
+                confidence="verified",
+            )
+            # Batch lookup must skip negative and > INT64_MAX VAs while still returning valid annotations
+            res = lookup_annotations_batch(
+                conn,
+                [0xFFFFFFFFFFFFFFFF, 0x8000000000000000, (1 << 63), -1, 0x7FFFFFFFFFFFFFFF, 0x140042A10],
+                binary_name="app.exe",
+            )
+            self.assertEqual(set(res.keys()), {0x140042A10})
+            self.assertEqual(res[0x140042A10]["symbol_name"], "RealFn")
+
+            # Overlay decoration on x64 disasm with >= 2^63 literals must not crash and must still decorate valid VAs
+            disasm = (
+                "140042a00: mov rax, 0xffffffffffffffff\n"
+                "140042a08: mov rbx, 0x8000000000000000\n"
+                "0x140042a10: call 0x140042a10\n"
+            )
+            decorated = decorate_text_with_overlay(disasm, dirtyroom_root=self.dr, binary_name="app.exe")
+            self.assertEqual(
+                decorated,
+                decorate_text_with_overlay(decorated, dirtyroom_root=self.dr, binary_name="app.exe"),
+            )
+            lines = decorated.splitlines()
+            self.assertEqual(lines[0], "140042a00: mov rax, 0xffffffffffffffff")
+            self.assertEqual(lines[1], "140042a08: mov rbx, 0x8000000000000000")
+            self.assertIn("0x140042a10: call 0x140042a10  [regent: RealFn — valid 64-bit VA]", lines[2])
+
+            # Lower/upper SQLite signed 64-bit VA boundaries (0 and INT64_MAX) are valid
+            ann_zero = upsert_annotation(conn, "app.exe", 0, symbol_name="ZeroVA")
+            ann_max = upsert_annotation(conn, "app.exe", 0x7FFFFFFFFFFFFFFF, symbol_name="MaxInt64VA")
+            self.assertEqual(ann_zero["va"], 0)
+            self.assertEqual(ann_max["va"], 0x7FFFFFFFFFFFFFFF)
+            zero_res = lookup_annotations_batch(conn, [0])
+            self.assertEqual(set(zero_res.keys()), {0})
+            self.assertEqual(zero_res[0]["symbol_name"], "ZeroVA")
+            boundary_res = lookup_annotations_batch(conn, [0, 0x7FFFFFFFFFFFFFFF], binary_name="app.exe")
+            self.assertEqual(set(boundary_res.keys()), {0, 0x7FFFFFFFFFFFFFFF})
+            self.assertEqual(boundary_res[0]["symbol_name"], "ZeroVA")
+            self.assertEqual(boundary_res[0x7FFFFFFFFFFFFFFF]["symbol_name"], "MaxInt64VA")
+
+            # Direct write APIs reject out-of-range VAs with ValueError rather than sqlite3 OverflowError
+            for bad_va in (-1, 0x8000000000000000, 0xFFFFFFFFFFFFFFFF):
+                with self.assertRaises(ValueError):
+                    upsert_annotation(conn, "app.exe", bad_va, symbol_name="Bad")
+                with self.assertRaises(ValueError):
+                    add_unknown(conn, "app.exe", "bad va?", va=bad_va)
+                with self.assertRaises(ValueError):
+                    record_working_set(conn, "s1", "app.exe", bad_va, "disasm")
+        finally:
+            conn.close()
+
     def test_unprefixed_objdump_va_decoration_and_opcode_immunity(self) -> None:
         init_dirtyroom_db(self.db_path)
         conn = sqlite3.connect(self.db_path)

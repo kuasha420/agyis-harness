@@ -362,6 +362,8 @@ def _build_pinning_and_reanchor_steps(
                 from harness.trajectory.wakeup_envelope import consume_wakeup_envelope
 
                 wakeup_envelope = consume_wakeup_envelope(conv_id, consumed_by=conv_id)
+                if wakeup_envelope is None and state_dir is not None:
+                    wakeup_envelope = consume_wakeup_envelope(conv_id, consumed_by=conv_id, state_dir=state_dir)
             except Exception as exc:
                 sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed consuming wake-up envelope: {exc}\n")
         cp_badge = f" · `{cp_rel}`" if cp_rel else ""

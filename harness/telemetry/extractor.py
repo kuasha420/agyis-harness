@@ -85,8 +85,17 @@ _RE_DEFECT_CORRECTION = re.compile(
     r"|hallucinat\w*|corrupted|you missed|you forgot|don't|dont|do not|stop|cancel)\b|(?:^|\s)no[,!]",
     re.IGNORECASE,
 )
+_RE_ERROR_RECOVERY_CUE = re.compile(
+    r"\b(?:fix|errors?|fail(?:ed|ing|ure|ures|s)?|crash(?:ed|es|ing)?|broken|broke"
+    r"|bugs?|debug(?:ging)?|retry(?:ing)?|stuck|stalled|regressions?|traceback"
+    r"|exception|denied|not\s+(?:fixed|working)|didn'?t\s+work|doesn'?t\s+work"
+    r"|won'?t\s+(?:work|build|compile|run|pass|start|load)"
+    r"|still\s+(?:broken|failing|fails|stuck|locked))\b",
+    re.IGNORECASE,
+)
 _RE_CONFIRMATION_STRONG = re.compile(
-    r"\b(?:lgtm|looks good|approved|approved this document|sounds good|ship it)\b",
+    r"\b(?:lgtm|looks good|approved|approved this document|sounds good|ship it"
+    r"|excellent work|great work|nice work|good job|well done|all works|works and confirmed)\b",
     re.IGNORECASE,
 )
 _RE_CONFIRMATION_SHORT = re.compile(
@@ -146,7 +155,12 @@ def classify_intervention(
         return "QUOTA_RECOVERY"
 
     effective_last_failed = preceding_failed if last_tool_failed is None else last_tool_failed
-    has_corrective_cue = bool(_RE_DEFECT_CORRECTION.search(lower) or _RE_STALL_NUDGE.search(lower))
+    has_error_cue = bool(_RE_ERROR_RECOVERY_CUE.search(lower))
+    has_corrective_cue = bool(
+        _RE_DEFECT_CORRECTION.search(lower)
+        or _RE_STALL_NUDGE.search(lower)
+        or (preceding_failed and has_error_cue)
+    )
     if not has_corrective_cue:
         if _RE_CONFIRMATION_STRONG.search(lower) and len(lower) <= 160:
             return "CONFIRMATION"
@@ -156,7 +170,7 @@ def classify_intervention(
         ):
             return "CONFIRMATION"
 
-    if preceding_failed:
+    if preceding_failed and (effective_last_failed or has_error_cue):
         return "ERROR_RECOVERY"
     if _RE_CREDENTIAL_PATTERNS.search(stripped):
         return "CREDENTIALS"

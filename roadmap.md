@@ -8,7 +8,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Repository**: `kuasha420/agyis-harness`  
-**Last Updated**: 2026-12-21 (`v2.1.2`) — **Workstation Watchtower v2** (Phases 1–4: `#132`/`#133`/`#134` zero-token fleet engine, SSE/MCP App, Fleet HUD, D6 auto-heal, opt-in systemd) & **Post-Regent Polish** (`audit_test_fitness` warm scan + `re disasm` symbol decoration) atop `v2.1.0` "Regent"  
+**Last Updated**: 2026-12-23 (`v2.1.3`) — **Workstation Watchtower v2** (Phases 1–4: `#132`/`#133`/`#134` zero-token fleet engine, SSE/MCP App, Fleet HUD, D6 auto-heal, opt-in systemd) & **Post-Regent Polish** (`audit_test_fitness` warm scan + `re disasm` symbol decoration) atop `v2.1.0` "Regent"  
 
 ---
 
@@ -38,18 +38,18 @@ Dynamically scaled across **`256k`**, **Gemini 4 (`gemini-4-neon`, `gemini-4-hyd
 
 ---
 
-## 3. Completed Baseline (`v2.1.2` — "Regent" + Workstation Watchtower v2)
+## 3. Completed Baseline (`v2.1.3` — "Regent" + Workstation Watchtower v2)
 
-Phases 0.5 through **`v1.0.0` GA**, **`v1.1.x`–`v1.2.13`**, **`v2.0.0-rc0`–`rc4`**, **`v2.0.0` GA**, **`v2.0.1`–`v2.0.3`**, **`v2.1.0` "Regent"** (Waves 0–7; [`v2_1_0_plan.md`](docs/plans/v2_1_0_plan.md)), and **`v2.1.1` Watchtower v2 & Post-Regent Polish** (Phases 1–4; `#132`, `#133`, `#134`) are complete:
+Phases 0.5 through **`v1.0.0` GA**, **`v1.1.x`–`v1.2.13`**, **`v2.0.0-rc0`–`rc4`**, **`v2.0.0` GA**, **`v2.0.1`–`v2.0.3`**, **`v2.1.0` "Regent"** (Waves 0–7; [`v2_1_0_plan.md`](docs/plans/v2_1_0_plan.md)), **`v2.1.1` Watchtower v2 & Post-Regent Polish** (Phases 1–4; `#132`, `#133`, `#134`), **`v2.1.2`** (Auto-Heal UI, Shared LiteRT & `#179`/`#180`), and **`v2.1.3`** (Post-Regent Empirical Hardening & Warm LLM Routing) are complete:
 - **Verified Surface**: **32** logical CLI subcommands (**32** CLI subparsers including `automation`, `workflow`, `flags`, `upgrade`, `summarize`, `crosstalk` + `autoheal`, `gui --watchtower/--watchtower-service/--gemma-brief`, `project`, and unified `release`), **35** modular skills (including `watchtower`, `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, and `computer-use-ops`; `<=130` L, `>100` L ToC, `<24,576` B cap, `agentskills.io` v1.0 frontmatter), **0** shipped custom `.md` agents / **9** skill-backed built-in role-pinned playbooks (`19` canonical tools `<=20` ceiling), **5** `hooks.json` blocks (**8** Python hook modules / **9** member checks via `pre-tool-use`/`post-tool-use` composite dispatch + `agyis-post-invocation`), `mcpServers: 1` (`agyis gui --mcp`, graduated **Crimson Regent Cockpit** with `get_watchtower_state`, `app_watchtower_autoheal`, `run_watchtower_brief` & RO `:40624` Watchtower v2 SSE; Electron CDP removed), **2** opt-in Desktop themes (`themes/crimson-regent-{dark,light}.json`), Antigravity `v2.42.0` (`v2.34+` compat) / `agy 1.6.1` / `IDE v2.10.0` / `REA v6.9.0` parity (empirical `cc5e97c2` routing: `Gemini Helium Medium` top quota-efficiency workhorse, skip `Gemini 4 Carbon` (`3x` surcharge — `4x` Neon / `8x` Helium) and use `Gemini 4 Neon (High / XHigh)` for hard problems, Paid Pro `3P` `$2.50/$5.00` pool), **4** cleanroom RE specifications, **7** official specs, and **4** human runbooks.
-- **Verified Quality Gate**: **3,282** hermetic tests (**217** recursive `tests/<domain>/test_*.py` modules: `208` + `9` E2E), **AFF** architectural fitness gate (`agyis audit aff --strict-no-baseline`, `100.0/100`, `313` Py / `18` JS, `0` cycles, `0` baseline entries, `PSL-INV-008`), `agyis verify --anti-synthetic` (`0` warnings, `0` hard rejections), **4** cleanroom RE specifications (`agyis verify --spec`), `agy plugin validate . --strict --json` (`findings: []`, `skills: 35`, `hooks: 5`, `themes: 2`), SSOT parity audit (`agyis audit sync-check --include-site`), continuous CI (`.github/workflows/ci.yml`), and zero live `config.json` mutation.
+- **Verified Quality Gate**: **3,292** hermetic tests (**217** recursive `tests/<domain>/test_*.py` modules: `208` + `9` E2E), **AFF** architectural fitness gate (`agyis audit aff --strict-no-baseline`, `100.0/100`, `315` Py / `18` JS, `0` cycles, `0` baseline entries, `PSL-INV-008`), `agyis verify --anti-synthetic` (`0` warnings, `0` hard rejections), **4** cleanroom RE specifications (`agyis verify --spec`), `agy plugin validate . --strict --json` (`findings: []`, `skills: 35`, `hooks: 5`, `themes: 2`), SSOT parity audit (`agyis audit sync-check --include-site`), continuous CI (`.github/workflows/ci.yml`), and zero live `config.json` mutation.
 - **Release History**: [`CHANGELOG.md`](CHANGELOG.md)
 - **Full Historical Ledger (Phases 1–35)**: [`0069329:docs/archive/ledger/project-ledger-rc10-historical.md`](docs/archive/README.md#ledger)
 - **Active Post-RC10 Summary & ADRs**: [`docs/taxonomy/project-ledger.md`](docs/taxonomy/project-ledger.md) · [`docs/adr/README.md`](docs/adr/README.md) (`ADR-001`–`ADR-035`)
 
 ---
 
-## 4. Post-`v2.1.2` Horizon Priorities
+## 4. Post-`v2.1.3` Horizon Priorities
 
 | Priority Track | Scope & Target Deliverables | Acceptance Gate |
 | :--- | :--- | :--- |

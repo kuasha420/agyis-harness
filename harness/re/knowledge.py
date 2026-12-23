@@ -38,8 +38,17 @@ _OBJDUMP_COMMENT_VA_RE = re.compile(r"(?<=\s)#\s+(?:0[xX])?([0-9a-fA-F]{3,16})(?
 _LINE_VA_PATTERNS = (_HEX_VA_RE, _OBJDUMP_LINE_VA_RE, _OBJDUMP_BRANCH_VA_RE, _OBJDUMP_COMMENT_VA_RE)
 _MAX_DECORATE_VAS = 200
 _BATCH_CHUNK_SIZE = 500
+_SQLITE_MAX_INT64 = (1 << 63) - 1
 _ANN_COLS = "id, binary_name, va, symbol_name, signature, summary, confidence, evidence_ref, updated_at"
 _UNK_COLS = "id, binary_name, va, question, status, resolution, evidence_ref, updated_at"
+
+
+def _validate_sqlite_va(va: int) -> int:
+    """Converts and validates that a VA fits within SQLite's non-negative signed 64-bit INTEGER range."""
+    vi = int(va)
+    if vi < 0 or vi > _SQLITE_MAX_INT64:
+        raise ValueError(f"VA out of SQLite signed 64-bit range (0..0x{_SQLITE_MAX_INT64:x}): {vi}")
+    return vi
 
 
 def _utc_now_iso() -> str:
@@ -146,7 +155,7 @@ def upsert_annotation(
     if confidence not in VALID_CONFIDENCES:
         raise ValueError(f"Invalid confidence '{confidence}'. Expected one of: {', '.join(VALID_CONFIDENCES)}")
     ensure_schema_v2(conn)
-    va_int = int(va)
+    va_int = _validate_sqlite_va(va)
     conn.execute(
         "INSERT INTO annotations (binary_name, va, symbol_name, signature, summary, confidence, evidence_ref, updated_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(binary_name, va) DO UPDATE SET "
@@ -263,7 +272,7 @@ def add_unknown(
     """Inserts a cleanroom/RE unknown with deterministic ID `unk_<8hex>`."""
     ensure_schema_v2(conn)
     q_clean = question.strip()
-    va_int = int(va) if va is not None else None
+    va_int = _validate_sqlite_va(va) if va is not None else None
     digest = hashlib.sha256(f"{binary_name}:{'' if va_int is None else va_int}:{q_clean}".encode("utf-8")).hexdigest()[:8]
     uid = f"unk_{digest}"
     conn.execute(
@@ -337,7 +346,7 @@ def record_working_set(
 ) -> Dict[str, Any]:
     """Records or refreshes a session working-set entry for a queried virtual address."""
     ensure_schema_v2(conn)
-    va_int, step_val, now = int(va), int(step_idx), _utc_now_iso()
+    va_int, step_val, now = _validate_sqlite_va(va), int(step_idx), _utc_now_iso()
     conn.execute(
         "INSERT INTO working_set (session_id, binary_name, va, tool, cache_path, summary, step_idx, updated_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, binary_name, va, tool) DO UPDATE SET "
@@ -489,6 +498,8 @@ def lookup_annotations_batch(
             vi = int(v)
         except (TypeError, ValueError):
             continue
+        if vi < 0 or vi > _SQLITE_MAX_INT64:
+            continue
         if vi not in seen:
             seen.add(vi)
             unique_vas.append(vi)
@@ -514,7 +525,7 @@ def lookup_annotations_batch(
             for r in conn.execute(sql, tuple(params)).fetchall():
                 out[int(r[2])] = _row_to_ann(r)
         return out
-    except sqlite3.Error:
+    except (sqlite3.Error, OverflowError):
         return {}
 
 
@@ -574,6 +585,8 @@ def decorate_text_with_overlay(
         line_vas_list.append(lvas)
         if len(found_vas) < _MAX_DECORATE_VAS:
             for vi in lvas:
+                if vi < 0 or vi > _SQLITE_MAX_INT64:
+                    continue
                 if vi not in seen_vas:
                     seen_vas.add(vi)
                     found_vas.append(vi)
@@ -590,7 +603,7 @@ def decorate_text_with_overlay(
                 return text
             active_conn, own_conn = open_readonly_sqlite(cands[0], timeout=0.5), True
         ann_map = lookup_annotations_batch(active_conn, found_vas, binary_name=binary_name)
-    except (sqlite3.Error, OSError):
+    except (sqlite3.Error, OSError, OverflowError):
         return text
     finally:
         if own_conn and active_conn is not None:

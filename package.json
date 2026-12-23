@@ -1,6 +1,6 @@
 {
   "name": "agyis-harness",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
   "type": "module",
   "scripts": {

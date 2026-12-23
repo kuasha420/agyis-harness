@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-21T07:16:17Z",
+  "generated_at": "2026-12-23T12:24:09Z",
   "totals": {
     "total_sessions": 4815,
     "total_steps": 865799,
@@ -105,7 +105,7 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 313,
+      "scanned_files": 315,
       "scanned_assets": 18,
       "defects_count": 0
     }
