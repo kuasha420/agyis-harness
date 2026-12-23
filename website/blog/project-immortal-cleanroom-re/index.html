@@ -32,7 +32,7 @@
   <script type="module" src="../../app.js?v=2.1.0"></script>
   <script type="module" src="../blog.js?v=2.1.0"></script>
 </head>
-<body id="top" data-route="blog-article" data-data-root="../../data">
+<body id="top" data-route="blog-article" data-data-root="../../data" data-immortal-relic="on">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
   <div class="article-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
@@ -87,7 +87,14 @@
                 <span class="blog-tag">Reverse Engineering</span>
                 <span>By Arafat Zahan (@kuasha420)</span>
                 <span>6 min read</span>
-                <a class="immortal-link" href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer">project-immortal/immortal<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+                <a class="immortal-link" href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer">project-immortal<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+                <button type="button" class="immortal-relic-pill" data-immortal-relic-toggle aria-pressed="true" aria-expanded="false" aria-controls="immortal-relic-note" title="Toggle Realm Reticle cursor &amp; standby note">
+                  <svg class="immortal-relic-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6z"/><path d="M12 7.5 14.5 12 12 16.5 9.5 12z"/></svg>
+                  <span>Standby Relic &middot; 990.4M</span>
+                </button>
+              </div>
+              <div id="immortal-relic-note" class="immortal-relic-note" role="status" hidden>
+                <p>Standby beacon acknowledged. Public repository paused while official live servers remain operational. Go queue on the Realm. The forge never cooled (990.4M tokens held in reserve).</p>
               </div>
               <h1 id="main-content" tabindex="-1">Project Immortal: Cleanroom Reverse Engineering at Scale</h1>
               <p class="story-lead">Quarantining a 66.9 MB binary to rebuild a cleanroom 5-crate Rust engine across 355 sessions, 31 typed obligations, and 249 verified tests.</p>
@@ -136,7 +143,7 @@
           <section id="why-cleanroom-fails">
             <h2>Why ad-hoc reverse engineering breaks in AI sessions</h2>
             <p>AI coding agents routinely struggle on large native targets for two reasons: intellectual property leakage and tool latency. When raw dumps, proprietary binary artifacts, or decompiler fragments sit in the same directory tree as target source code, an unguarded model will paste symbols, hardcode magic offsets without proof, or stage sensitive files straight into git.</p>
-            <p><a href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer">Project Immortal<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a> tested Agyis Harness against a real-world scale problem: reconstructing a cleanroom server and world-extraction toolchain for a quarantined 66.9 MB 64-bit Unreal Engine 3 binary. Rather than letting agents poke freely at a live workspace, Agyis enforced a hard physical airgap under <code>PSL-RE-001</code>.</p>
+            <p><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer">Project Immortal<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a> tested Agyis Harness against a real-world scale problem: reconstructing a cleanroom server and world-extraction toolchain for a quarantined 66.9 MB 64-bit Unreal Engine 3 binary. Rather than letting agents poke freely at a live workspace, Agyis enforced a hard physical airgap under <code>PSL-RE-001</code>.</p>
             <p>Inside <code>.dirtyroom/</code>, headless Ghidra pre-analysis indexed ~357k functions, 817k strings, and 848 RTTI classes into a local SQLite store. Across 355 recorded Agyis sessions (91,481 steps, 55,513 tool calls, 596 subagent invocations, and 93 swarm dispatches), cleanroom specs moved into <code>docs/specs/</code> and Rust source only after passing typed evidence verification. Even at that scale, tool errors stayed at 3.22%, with 171 metered sessions consuming 2.74B tokens at a 91.50% prompt-cache hit rate.</p>
           </section>
 
@@ -205,6 +212,10 @@
           <section id="next-steps">
             <h2>Explore the live RE and HUD surfaces</h2>
             <div class="article-crosslinks">
+              <a class="article-crosslink-card" href="../regent-990m-field-study/">
+                <strong>990.4M Tokens in 24 Hours &rarr;</strong>
+                <span>Read the post-Regent 76-hour endurance audit, 36-commit blitz, and v2.1.3 bugfixes.</span>
+              </a>
               <a class="article-crosslink-card" href="../../hud-re/#cleanroom-re">
                 <strong>Cleanroom RE &amp; 16 Commands &rarr;</strong>
                 <span>Inspect the quarantine boundary, 3-tier SLA, and interactive agyis re palette.</span>
@@ -212,10 +223,6 @@
               <a class="article-crosslink-card" href="../../hud-re/#obligation-ledger">
                 <strong>18-Key Obligation Ledger &rarr;</strong>
                 <span>Explore every strictObject schema constraint governing cleanroom certification.</span>
-              </a>
-              <a class="article-crosslink-card" href="../agyis-v2-0-ga/">
-                <strong>Agyis v2.0.0 GA Dispatch &rarr;</strong>
-                <span>See how deterministic guardrails, Trajectory HUD, and role isolation fit together.</span>
               </a>
               <a class="article-crosslink-card" href="../">
                 <strong>All Field Notes &rarr;</strong>
@@ -311,7 +318,7 @@
                 </a>
               </li>
               <li>
-                <a href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer">
+                <a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer">
                   <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V6M12 18v-2.5M8.5 12H6M18 12h-2.5"/></svg>
                   <span>Project Immortal</span>
                   <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>

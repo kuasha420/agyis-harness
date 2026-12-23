@@ -3,7 +3,7 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""Hermetic verification suite for the 12-route Crimson Regent website and SSOT parity."""
+"""Hermetic verification suite for the 13-route Crimson Regent website and SSOT parity."""
 
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ EXPECTED_ROUTES: Tuple[str, ...] = (
     "blog/nextjs-production-rescue/index.html",
     "blog/project-immortal-cleanroom-re/index.html",
     "blog/regent-v2-1-field-note/index.html",
+    "blog/regent-990m-field-study/index.html",
 )
 
 EXTERNAL_SCHEMES: Tuple[str, ...] = (
@@ -370,6 +371,10 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "assets/art/art-regent-showcase.webp",
             "assets/art/art-regent-showcase.jpg",
             "assets/art/art-regent-showcase-light.webp",
+            "assets/art/art-regent-endurance.webp",
+            "assets/art/art-regent-endurance.jpg",
+            "assets/art/art-regent-endurance-light.webp",
+            "assets/art/art-regent-endurance-light.jpg",
             "data/manifest.json",
             "data/overview.json",
             "data/surfaces.json",
@@ -847,7 +852,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "https://github.com/purrfectsoft",
             "https://github.com/kuasha420",
             "https://github.com/agyis-labs",
-            "https://github.com/project-immortal/immortal",
+            "https://github.com/project-immortal",
             "https://kuasha420.github.io/agyis-harness",
             "https://fonts.googleapis.com",
             "https://fonts.gstatic.com",
@@ -889,6 +894,60 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
                     allowed_hex_placeholders,
                     f"Unauthorized hex memory address {addr!r} found in {rel}",
                 )
+
+        with self.subTest("regent_990m_field_study_and_immortal_relic"):
+            study_route = "blog/regent-990m-field-study/index.html"
+            study_text = self._read_cached(WEBSITE_DIR / study_route)
+            for marker in (
+                "990.4M Tokens in 24 Hours: Agyis Regent in Action",
+                "1.341B",
+                "990,427,815",
+                "1,001,392,065",
+                "art-regent-endurance.webp",
+                "art-regent-endurance-light.webp",
+                "burn-curve-svg",
+                "Hi-Rez Studios / Evil Mojo Games",
+            ):
+                self.assertIn(marker, study_text, f"{study_route} missing expected marker {marker!r}")
+
+            blog_index = self._read_cached(WEBSITE_DIR / "blog" / "index.html")
+            self.assertIn("./regent-990m-field-study/", blog_index)
+            self.assertIn("Showing all 6 field notes", blog_index)
+
+            brand_html = self._read_cached(WEBSITE_DIR / "brand" / "index.html")
+            self.assertIn("Endurance chronometer", brand_html)
+            self.assertIn("art-regent-endurance-light.jpg", brand_html)
+
+            pages_wf = PAGES_WORKFLOW.read_text(encoding="utf-8")
+            self.assertIn("test -f website/blog/regent-990m-field-study/index.html", pages_wf)
+
+            relic_routes = (
+                "regent/index.html",
+                "blog/regent-990m-field-study/index.html",
+                "blog/regent-v2-1-field-note/index.html",
+                "blog/project-immortal-cleanroom-re/index.html",
+            )
+            for rel_route in relic_routes:
+                parsed = self.parsed_routes[rel_route]
+                self.assertEqual(
+                    parsed.body_attrs.get("data-immortal-relic"),
+                    "on",
+                    f"{rel_route} missing body[data-immortal-relic='on']",
+                )
+                html_text = self._read_cached(WEBSITE_DIR / rel_route)
+                self.assertIn("immortal-relic-pill", html_text, f"{rel_route} missing .immortal-relic-pill")
+                self.assertIn("Standby Relic", html_text, f"{rel_route} missing Standby Relic label")
+                self.assertIn("immortal-relic-note", html_text, f"{rel_route} missing .immortal-relic-note")
+                self.assertNotIn(
+                    "https://github.com/project-immortal/immortal",
+                    html_text,
+                    f"{rel_route} still links to private project-immortal/immortal repo",
+                )
+
+            app_js = self._read_cached(WEBSITE_DIR / "app.js")
+            self.assertIn("agyis-immortal-relic", app_js)
+            styles_css = self._read_cached(WEBSITE_DIR / "styles.css")
+            self.assertIn('body[data-immortal-relic="on"]', styles_css)
 
 
 if __name__ == "__main__":

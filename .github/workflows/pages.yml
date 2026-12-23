@@ -48,6 +48,7 @@ jobs:
           test -f website/blog/nextjs-production-rescue/index.html
           test -f website/blog/project-immortal-cleanroom-re/index.html
           test -f website/blog/regent-v2-1-field-note/index.html
+          test -f website/blog/regent-990m-field-study/index.html
           test -f website/brand/index.html
           test -f website/data/manifest.json
           test -f website/data/overview.json

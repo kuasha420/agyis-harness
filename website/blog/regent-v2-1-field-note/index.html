@@ -32,7 +32,7 @@
   <script type="module" src="../../app.js?v=2.1.0"></script>
   <script type="module" src="../blog.js?v=2.1.0"></script>
 </head>
-<body id="top" data-route="blog-article" data-data-root="../../data">
+<body id="top" data-route="blog-article" data-data-root="../../data" data-immortal-relic="on">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
   <div class="article-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
@@ -86,6 +86,13 @@
                 <span class="blog-tag">Release</span>
                 <span>6 min read</span>
                 <span>By Arafat Zahan (@kuasha420)</span>
+                <button type="button" class="immortal-relic-pill" data-immortal-relic-toggle aria-pressed="true" aria-expanded="false" aria-controls="immortal-relic-note" title="Toggle Realm Reticle cursor &amp; standby note">
+                  <svg class="immortal-relic-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6z"/><path d="M12 7.5 14.5 12 12 16.5 9.5 12z"/></svg>
+                  <span>Standby Relic &middot; 990.4M</span>
+                </button>
+              </div>
+              <div id="immortal-relic-note" class="immortal-relic-note" role="status" hidden>
+                <p>Standby beacon acknowledged. Public repository paused while official live servers remain operational. Go queue on the Realm. The forge never cooled (990.4M tokens held in reserve).</p>
               </div>
               <h1 id="main-content" tabindex="-1">Agyis v2.1.0 Regent: What We Fixed After 2,437 Real RE Calls</h1>
               <p class="story-lead">Running Project Immortal exposed every rough edge in our v2.0 harness: bloated MCP JSON, compaction amnesia, and brittle UI injection. Regent is what we rebuilt after reading the logs.</p>
@@ -213,6 +220,11 @@
             <p>If you want to inspect the pruned payloads, latency tiers, and overlay contracts interactively, start in the Regent showcase below, or trace how the underlying telemetry corpus led us here.</p>
 
             <div class="article-crosslinks" aria-label="Related links">
+              <a class="article-crosslink-card" href="../regent-990m-field-study/">
+                <span class="blog-tag">Field Study</span>
+                <strong>990.4M Tokens in 24 Hours</strong>
+                <span>Read the 76-hour Regent endurance run, 36-commit blitz, and 6 live v2.1.3 bugfixes.</span>
+              </a>
               <a class="article-crosslink-card" href="../../regent/">
                 <span class="blog-tag">Interactive</span>
                 <strong>Regent v2.1.0 Showcase</strong>
@@ -222,11 +234,6 @@
                 <span class="blog-tag">Reverse Engineering</span>
                 <strong>Project Immortal Cleanroom RE</strong>
                 <span>Read the 355-session RE campaign that surfaced every bottleneck Regent fixed.</span>
-              </a>
-              <a class="article-crosslink-card" href="../agyis-v2-0-ga/">
-                <span class="blog-tag">Release</span>
-                <strong>Agyis v2.0.0 GA Dispatch</strong>
-                <span>Revisit the deterministic hook and verification baseline behind v2.x.</span>
               </a>
               <a class="article-crosslink-card" href="../../hud-re/">
                 <span class="blog-tag">Architecture</span>
@@ -278,7 +285,7 @@
               <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 8-3 4h4l-3 4"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
               <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 8 12 14 4 8"/><path d="m4 14 8 6 8-6"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
               <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m10.7 7.2-3.4 8.6m6-8.6 3.4 8.6M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
             </ul>
           </div>
           <div class="footer-col">

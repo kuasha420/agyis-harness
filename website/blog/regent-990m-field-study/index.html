@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
+  <title>990.4M Tokens in 24 Hours: Agyis Regent in Action | Field Notes</title>
+  <meta name="description" content="Audited 76-hour Regent field study: 1.341B combined sprint tokens at 92.27% KV cache hit, 990.4M call-level tokens in 24 hours (1.001B session-bucketed), 36 commits in 24h 15m, and 6 live bugs shipped in v2.1.3.">
+  <meta property="og:title" content="990.4M Tokens in 24 Hours: Agyis Regent in Action">
+  <meta property="og:description" content="1.341B combined Regent sprint tokens, 990.4M call-level 24h near-hit (1.001B session-bucketed), 36 verified commits in 24h 15m, 0.00% RE MCP error rate, and 6 live bugs fixed in v2.1.3.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/regent-990m-field-study/">
+  <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/blog/regent-990m-field-study/">
+  <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="990.4M Tokens in 24 Hours: Agyis Regent in Action">
+  <meta name="twitter:description" content="76-hour Agyis Regent endurance audit: 1.341B combined sprint tokens, 990.4M call-level 24h peak, 36 commits in 24h 15m, and 6 real bugs shipped in v2.1.3.">
+  <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta name="theme-color" content="#faf5f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0709" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../../favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+  <link rel="manifest" href="../../site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css?v=2.1.0">
+  <script type="module" src="../../app.js?v=2.1.0"></script>
+  <script type="module" src="../blog.js?v=2.1.0"></script>
+</head>
+<body id="top" data-route="blog-article" data-data-root="../../data" data-immortal-relic="on">
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div class="article-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+
+  <header class="site-header">
+    <nav id="site-nav" class="container nav-inner" aria-label="Primary">
+      <a href="../../" class="brand-link">
+        <img src="../../assets/logo.svg" alt="" width="30" height="30">
+        <span class="brand-name">Agyis</span>
+      </a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
+      <ul id="site-nav-links" class="nav-links">
+        <li><a href="../../" class="nav-link">Home</a></li>
+        <li><a href="../../regent/" class="nav-link">Regent</a></li>
+        <li><a href="../../telemetry/" class="nav-link">Proof</a></li>
+        <li><a href="../../cognitive/" class="nav-link">Pilot's Seat</a></li>
+        <li><a href="../../hud-re/" class="nav-link">HUD &amp; RE</a></li>
+        <li><a href="../" class="nav-link is-active" aria-current="page">Field Notes</a></li>
+        <li><a href="../../brand/" class="nav-link">Brand</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      </ul>
+      <div class="nav-actions">
+        <button type="button" class="theme-toggle" id="theme-toggle">
+          <span class="theme-toggle-opt theme-toggle-opt--to-light">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
+            <span class="sr-only">Switch to light theme</span>
+          </span>
+          <span class="theme-toggle-opt theme-toggle-opt--to-dark">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span class="sr-only">Switch to dark theme</span>
+          </span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <article aria-labelledby="main-content">
+      <header class="article-hero">
+        <div class="container">
+          <div class="article-cover-stage article-cover-stage--dual">
+            <div class="article-cover-bg" aria-hidden="true">
+              <img class="polarity-dark" src="../../assets/art/art-regent-endurance.webp" alt="Obsidian and crimson precision chronometer rings symbolizing the 990.4M-token 24-hour Agyis Regent endurance study" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-light" src="../../assets/art/art-regent-endurance-light.webp" alt="Porcelain and carmine precision chronometer rings symbolizing the 990.4M-token 24-hour Agyis Regent endurance study" width="1344" height="756" fetchpriority="high">
+            </div>
+            <div class="article-cover-scrim" aria-hidden="true"></div>
+            <div class="article-cover-inner">
+              <a href="../" class="article-back-link">Back to Field Notes</a>
+              <div class="blog-meta">
+                <span class="blog-tag">Field Study</span>
+                <span>2026-12-23</span>
+                <span>Agyis v2.1.0 to v2.1.3</span>
+                <span>By Arafat Zahan (@kuasha420)</span>
+                <button type="button" class="immortal-relic-pill" data-immortal-relic-toggle aria-pressed="true" aria-expanded="false" aria-controls="immortal-relic-note" title="Toggle Realm Reticle cursor &amp; standby note">
+                  <svg class="immortal-relic-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6z"/><path d="M12 7.5 14.5 12 12 16.5 9.5 12z"/></svg>
+                  <span>Standby Relic &middot; 990.4M</span>
+                </button>
+              </div>
+              <div id="immortal-relic-note" class="immortal-relic-note" role="status" hidden>
+                <p>Standby beacon acknowledged. Public repository paused while official live servers remain operational. Go queue on the Realm. The forge never cooled (990.4M tokens held in reserve).</p>
+              </div>
+              <h1 id="main-content" tabindex="-1">990.4M Tokens in 24 Hours: Agyis Regent in Action</h1>
+              <p class="story-lead">Across a 76-hour wallclock arc (76.1h hiatus to v2.1.3; 70.4h metered telemetry window), Agyis Harness drove 1.341B combined sprint tokens at 92.27% KV cache hit, landed 36 cleanroom commits in 24h 15m, and surfaced 6 live bugs fixed the same evening.</p>
+
+              <div class="article-stat-strip" aria-label="Regent 990.4M field study highlights">
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">1.341B</span>
+                  <span class="metric-label">Combined Regent sprint</span>
+                  <span class="metric-sub">207 sessions &middot; 92.27% KV hit</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">990.4M</span>
+                  <span class="metric-label">Call-level 24h near-hit</span>
+                  <span class="metric-sub">1.001B session-bucketed peak</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">36</span>
+                  <span class="metric-label">Commits in 24h 15m</span>
+                  <span class="metric-sub">198 files &middot; +31,881 / -3,209 LOC</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">0.00%</span>
+                  <span class="metric-label">RE MCP error rate</span>
+                  <span class="metric-sub">-27x share &middot; 0 spills</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container article-layout">
+        <aside class="article-toc" aria-label="On this page">
+          <h2>Contents</h2>
+          <ul>
+            <li><a href="#abstract">Abstract &amp; hiatus notice</a></li>
+            <li><a href="#two-audiences">1. Two audiences, one craft</a></li>
+            <li><a href="#token-ledger">2. Full Regent token ledger</a></li>
+            <li><a href="#wallclock-timeline">3. 76-hour wallclock timeline</a></li>
+            <li><a href="#billion-near-hit">4. 1-billion 24h near-hit</a></li>
+            <li><a href="#patchlog-24h">5. 24-hour patchlog</a></li>
+            <li><a href="#empirical-proof">6. Empirical proof &amp; routing</a></li>
+            <li><a href="#six-bugs-v2-1-3">7. Six bugs shipped in v2.1.3</a></li>
+            <li><a href="#forward-progress">8. Floor, not a ceiling</a></li>
+          </ul>
+        </aside>
+
+        <div class="article-body">
+          <div class="article-notice" role="note" aria-label="Hiatus and compliance notice">
+            <p><strong>Hiatus &amp; Compliance Notice:</strong> On <code>2026-12-20</code>, the public Project Immortal repository, hosted documentation, and all public distribution were taken offline and placed on <strong>indefinite hiatus</strong> following private publisher notice, for as long as the official <em>Paladins: Champions of the Realm</em> live servers remain operational and playable. If you love <em>Paladins</em>, keep playing on and supporting the official live servers. Every post-sunset run documented here took place strictly offline in a private, non-distributed cleanroom benchmark testbed (<code>publish = false</code>) used to stress-test <strong>Agyis Harness</strong> (<code>Apache-2.0</code>). Per our unnamed-only external citation policy, this report contains zero proprietary code, binaries, memory offsets, opcodes, symbol names, or copyrighted assets.</p>
+          </div>
+
+          <section id="abstract" aria-labelledby="abstract-heading">
+            <h2 id="abstract-heading">Abstract</h2>
+            <p>When a fan preservation project goes into public hiatus so live servers are never split (and so any legal question stays reserved for a day when preservation would actually matter), you have two options. You can shut the terminal down, or you can pour that same engineering stubbornness into something open-source, deterministic, and built to outlast any single game.</p>
+            <p><strong>Agyis Harness <code>v2.1</code> ("Regent")</strong> was that quiet protest. Five hours after placing Project Immortal on indefinite hiatus on <code>2026-12-20</code>, we turned the exact bottlenecks exposed by months of legacy C++/Unreal cleanroom engineering into an 8-wave autonomous swarm sprint, shipped Regent <code>v2.1.0</code>, and pointed it straight back at the hardest private cleanroom systems benchmark on our workstation.</p>
+            <p>Across the full 76-hour wallclock Regent arc (<code>76.1h</code> from hiatus to <code>v2.1.3</code>; <code>70.4h</code> metered telemetry window building Regent, running a 31-hour private endurance benchmark, auditing every protobuf byte, and shipping <code>v2.1.3</code>), <strong>Agyis Harness and the private Project Immortal testbed consumed <code>1,340.87M</code> tokens (<code>1.345B</code> with reasoning tokens) across <code>207</code> sessions and <code>27,313</code> steps at a <code>92.27%</code> KV cache hit rate</strong> (<code>1,569.73M</code> / <code>1.574B</code> across all <code>240</code> workstation sessions and <code>30,901</code> steps; <code>37</code> total benchmark commits, <code>+32,993</code> / <code>-3,881</code> LOC).</p>
+            <p>Inside the peak rolling 24-hour window (<code>2026-12-22 16:20 +06</code> to <code>2026-12-23 16:15 +06</code>), strict call-level protobuf accounting landed at <strong><code>990,427,815</code> tokens</strong> (<code>993.04M</code> with reasoning tokens; <code>1,001.39M</code> on Watchtower's session-start 24h formula): <strong>0.96% shy of one billion tokens in a single day</strong>, while landing <strong><code>36</code> verified cleanroom benchmark commits (<code>198</code> files, <code>+31,881</code> / <code>-3,209</code> LOC)</strong> in <code>24 hours and 15 minutes</code>.</p>
+            <p>Build at the speed of thought. Stay in the pilot's seat. Read the receipts.</p>
+          </section>
+
+          <section id="two-audiences" aria-labelledby="two-audiences-heading">
+            <h2 id="two-audiences-heading">1. Two Audiences, One Craft</h2>
+            <p>If you arrived here from <strong>Reddit</strong> or the <strong>Tempest Discord</strong> after seeing the hiatus notice on GitHub: the public repo is asleep for as long as the official live servers remain online. We do not want to split an active community or fight a legal battle before preservation actually matters. What stayed wide awake is the craft behind it. Cleanroom protocol analysis, deterministic state-machine verification, and strict quarantine boundaries turned out to be the toughest possible proving ground for autonomous coding infrastructure.</p>
+            <p>If you arrived here for <strong>agentic systems engineering</strong>: this is what happens when you stop treating an LLM as an uninstrumented chat box, wrap its context window in deterministic hooks and bounded SQLite overlays, measure every cold KV cache re-prefill down to the protobuf call, and stress-test the harness on a real multi-crate Rust systems workload until six subtle bugs break out into the open.</p>
+          </section>
+
+          <section id="token-ledger" aria-labelledby="token-ledger-heading">
+            <h2 id="token-ledger-heading">2. Full Regent Sprint Token Utilization (Agyis + Project Immortal)</h2>
+            <p>Before zooming into the 24-hour peak, here is the complete, unvarnished token ledger across the entire <code>70.4h</code> metered three-phase Regent telemetry window (<code>2026-12-20 14:50 UTC</code> to <code>2026-12-23 13:15 UTC</code>), audited directly from <code>agyis-sync.service</code>'s live local SQLite telemetry store:</p>
+
+            <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="token-ledger-caption">
+              <table class="data-table article-data-table">
+                <caption id="token-ledger-caption">Three-phase Regent sprint token ledger (2026-12-20 14:50Z to 2026-12-23 13:15Z)</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Regent Arc Phase &amp; Workspace</th>
+                    <th scope="col" class="num">Sessions (Root / Sub)</th>
+                    <th scope="col" class="num">Steps</th>
+                    <th scope="col" class="num">Input (Uncached)</th>
+                    <th scope="col" class="num">Cache Read</th>
+                    <th scope="col" class="num">Output</th>
+                    <th scope="col" class="num">Thought</th>
+                    <th scope="col" class="num">In + Cache + Out</th>
+                    <th scope="col" class="num">+ Thought</th>
+                    <th scope="col" class="num">KV Hit %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Phase 1: Regent v2.1.0 Build Sprint</strong> <em>(Dec 20 14:50Z .. Dec 21 07:37Z, 16.8h)</em></td>
+                    <td class="num">48 (0 / 48)</td>
+                    <td class="num">4,198</td>
+                    <td class="num">21.26M</td>
+                    <td class="num">135.58M</td>
+                    <td class="num">1.13M</td>
+                    <td class="num">0.36M</td>
+                    <td class="num"><strong>157.96M</strong></td>
+                    <td class="num">158.32M</td>
+                    <td class="num">86.45%</td>
+                  </tr>
+                  <tr class="is-child">
+                    <td><code>agyis-harness</code> <em>(46 swarm workers)</em></td>
+                    <td class="num">46 (0 / 46)</td>
+                    <td class="num">3,983</td>
+                    <td class="num">20.27M</td>
+                    <td class="num">126.99M</td>
+                    <td class="num">1.08M</td>
+                    <td class="num">0.35M</td>
+                    <td class="num">148.34M</td>
+                    <td class="num">148.69M</td>
+                    <td class="num">86.23%</td>
+                  </tr>
+                  <tr class="is-child">
+                    <td>Legacy harness mirror <em>(2 workers)</em></td>
+                    <td class="num">2 (0 / 2)</td>
+                    <td class="num">215</td>
+                    <td class="num">0.98M</td>
+                    <td class="num">8.59M</td>
+                    <td class="num">0.05M</td>
+                    <td class="num">0.01M</td>
+                    <td class="num">9.62M</td>
+                    <td class="num">9.63M</td>
+                    <td class="num">89.71%</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Phase 2: Post-Regent Endurance Run</strong> <em>(Dec 21 07:37Z .. Dec 23 11:50Z, 52.2h)</em></td>
+                    <td class="num">184 (30 / 154)</td>
+                    <td class="num">26,047</td>
+                    <td class="num">90.01M</td>
+                    <td class="num">1,287.03M</td>
+                    <td class="num">5.38M</td>
+                    <td class="num">3.86M</td>
+                    <td class="num"><strong>1,382.42M</strong></td>
+                    <td class="num">1,386.27M</td>
+                    <td class="num"><strong>93.46%</strong></td>
+                  </tr>
+                  <tr class="is-child">
+                    <td><strong>Project Immortal</strong> <em>(private benchmark + worktrees)</em></td>
+                    <td class="num"><strong>123</strong> (2 / 121)</td>
+                    <td class="num"><strong>19,431</strong></td>
+                    <td class="num">72.42M</td>
+                    <td class="num">933.41M</td>
+                    <td class="num">3.93M</td>
+                    <td class="num">2.63M</td>
+                    <td class="num"><strong>1,009.76M</strong></td>
+                    <td class="num"><strong>1,012.38M</strong></td>
+                    <td class="num">92.80%</td>
+                  </tr>
+                  <tr class="is-child">
+                    <td><strong>Agyis Harness</strong> <em>(dogfooding + v2.1.1 / v2.1.2)</em></td>
+                    <td class="num">31 (7 / 24)</td>
+                    <td class="num">3,266</td>
+                    <td class="num">9.25M</td>
+                    <td class="num">143.82M</td>
+                    <td class="num">0.77M</td>
+                    <td class="num">0.58M</td>
+                    <td class="num">153.84M</td>
+                    <td class="num">154.42M</td>
+                    <td class="num"><strong>93.96%</strong></td>
+                  </tr>
+                  <tr class="is-child">
+                    <td>Other concurrent workstation repos <em>(6 projects)</em></td>
+                    <td class="num">30 (21 / 9)</td>
+                    <td class="num">3,350</td>
+                    <td class="num">8.34M</td>
+                    <td class="num">209.80M</td>
+                    <td class="num">0.68M</td>
+                    <td class="num">0.65M</td>
+                    <td class="num">218.82M</td>
+                    <td class="num">219.47M</td>
+                    <td class="num">96.18%</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Phase 3: Retro Deep-Dive &amp; v2.1.3 Release</strong> <em>(Dec 23 11:50Z .. 13:15Z, 1.4h)</em></td>
+                    <td class="num">8 (1 / 7)</td>
+                    <td class="num">656</td>
+                    <td class="num">1.30M</td>
+                    <td class="num">27.89M</td>
+                    <td class="num">0.15M</td>
+                    <td class="num">0.13M</td>
+                    <td class="num"><strong>29.35M</strong></td>
+                    <td class="num">29.48M</td>
+                    <td class="num"><strong>95.53%</strong></td>
+                  </tr>
+                  <tr class="is-child">
+                    <td><strong>Agyis Harness</strong> <em>(6 bugfixes + Gate 2 + release)</em></td>
+                    <td class="num">7 (1 / 6)</td>
+                    <td class="num">633</td>
+                    <td class="num">1.24M</td>
+                    <td class="num">27.53M</td>
+                    <td class="num">0.15M</td>
+                    <td class="num">0.12M</td>
+                    <td class="num">28.92M</td>
+                    <td class="num">29.05M</td>
+                    <td class="num">95.70%</td>
+                  </tr>
+                  <tr class="is-subtotal">
+                    <td>Combined: Agyis Harness Total (Phases 1 to 3)</td>
+                    <td class="num">84 (8 / 76)</td>
+                    <td class="num">7,882</td>
+                    <td class="num">30.76M</td>
+                    <td class="num">298.35M</td>
+                    <td class="num">2.00M</td>
+                    <td class="num">1.05M</td>
+                    <td class="num">331.11M</td>
+                    <td class="num">332.16M</td>
+                    <td class="num">90.65%</td>
+                  </tr>
+                  <tr class="is-subtotal">
+                    <td>Combined: Project Immortal Benchmark Total</td>
+                    <td class="num">123 (2 / 121)</td>
+                    <td class="num">19,431</td>
+                    <td class="num">72.42M</td>
+                    <td class="num">933.41M</td>
+                    <td class="num">3.93M</td>
+                    <td class="num">2.63M</td>
+                    <td class="num">1,009.76M</td>
+                    <td class="num">1,012.38M</td>
+                    <td class="num">92.80%</td>
+                  </tr>
+                  <tr class="is-subtotal">
+                    <td>Combined: Agyis + Project Immortal Sprint Total</td>
+                    <td class="num">207 (10 / 197)</td>
+                    <td class="num">27,313</td>
+                    <td class="num">103.18M</td>
+                    <td class="num">1,231.76M</td>
+                    <td class="num">5.93M</td>
+                    <td class="num">3.68M</td>
+                    <td class="num">1,340.87M</td>
+                    <td class="num">1,344.54M</td>
+                    <td class="num">92.27%</td>
+                  </tr>
+                  <tr class="is-subtotal">
+                    <td>Full Workstation Grand Total (All Repos)</td>
+                    <td class="num">240 (31 / 209)</td>
+                    <td class="num">30,901</td>
+                    <td class="num">112.57M</td>
+                    <td class="num">1,450.49M</td>
+                    <td class="num">6.67M</td>
+                    <td class="num">4.35M</td>
+                    <td class="num">1,569.73M</td>
+                    <td class="num">1,574.08M</td>
+                    <td class="num">92.80%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <p>Two operational numbers stand out immediately:</p>
+            <ol>
+              <li><strong>Building Regent cost <code>157.96M</code> tokens (<code>$53.20</code> est. Gemini + <code>$3.10</code> 3P)</strong> across 48 swarm workers in <code>16.8</code> hours. Putting Regent to work on the private benchmark immediately pushed <strong>over <code>1.01B</code> tokens (<code>1,009.76M</code> <code>in+cache+out</code>, <code>1,012.38M</code> <code>+thought</code>)</strong> through just <code>2</code> root sessions steering <code>121</code> specialist subagents (<code>$0.00</code> 3P pool spend).</li>
+              <li><strong>Cache discipline scaled upward under load:</strong> KV cache hit climbed from <code>86.45%</code> during the swarm build (where sleeping workers crossed the 4-minute KV TTL cliff) to <strong><code>93.46%</code></strong> across the <code>184</code>-session endurance run and <strong><code>95.70%</code></strong> during the <code>v2.1.3</code> surgical hardening sprint.</li>
+            </ol>
+          </section>
+
+          <section id="wallclock-timeline" aria-labelledby="wallclock-timeline-heading">
+            <h2 id="wallclock-timeline-heading">3. The 76-Hour Wallclock Timeline</h2>
+            <div class="endurance-phase-strip" aria-label="Four-phase Regent endurance arc">
+              <div class="endurance-phase-card">
+                <span class="endurance-phase-kicker">PHASE 0 &middot; DEC 20 15:08</span>
+                <strong>Public Hiatus</strong>
+                <span>Repo privatized; benchmark posture (<code>ad72f9a</code>).</span>
+              </div>
+              <div class="endurance-phase-card">
+                <span class="endurance-phase-kicker">PHASE 1 &middot; 16.8H</span>
+                <strong>Regent v2.1.0 Build</strong>
+                <span>48 swarm workers &middot; 158.0M tokens &middot; -4,157 CDP LOC.</span>
+              </div>
+              <div class="endurance-phase-card">
+                <span class="endurance-phase-kicker">PHASE 2 &middot; 52.2H (31.1H BLITZ)</span>
+                <strong>Endurance Run</strong>
+                <span>123 sessions &middot; 37 commits &middot; 990.4M in 24h.</span>
+              </div>
+              <div class="endurance-phase-card">
+                <span class="endurance-phase-kicker">PHASE 3 &middot; 1.4H</span>
+                <strong>Retro &amp; v2.1.3</strong>
+                <span>6 bugs fixed &middot; 3,292 tests &middot; 100/100 AFF.</span>
+              </div>
+            </div>
+
+            <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="wallclock-caption">
+              <table class="data-table article-data-table">
+                <caption id="wallclock-caption">76-hour wallclock milestones and receipts (76.1h hiatus to v2.1.3, UTC+06)</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Phase</th>
+                    <th scope="col">Wallclock Window (UTC+06)</th>
+                    <th scope="col" class="num">Duration</th>
+                    <th scope="col">Milestone &amp; Receipt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>0. Public Hiatus</strong></td>
+                    <td><code>2026-12-20 15:08</code></td>
+                    <td class="num">t = 0</td>
+                    <td>Commit <code>ad72f9a</code>: disabled public distribution (<code>publish = false</code>), took hosted docs offline, and pivoted the private workspace to cleanroom standby and unnamed Agyis benchmark posture.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>1. Regent v2.1.0 Build</strong></td>
+                    <td><code>2026-12-20 20:50</code> &rarr; <code>2026-12-21 13:37</code></td>
+                    <td class="num">16.8h</td>
+                    <td><code>48</code> <code>/swarm</code> workers across Waves 0 to 7 (<code>4,198</code> steps, <code>157.96M</code> tokens, est. <code>$53.20</code> Gemini). Deleted <code>4,157</code> LOC of Electron CDP injection; shipped lossless MCP pruner, <code>dirtyroom.db</code> v2 overlay, Watchtower v2, and Regent Cockpit MCP App.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>2. Post-Regent Endurance Run</strong></td>
+                    <td><code>2026-12-21 13:37</code> &rarr; <code>2026-12-23 17:50</code></td>
+                    <td class="num">52.2h</td>
+                    <td><code>184</code> fleet sessions (<code>26,047</code> steps, <code>1,382.42M</code> tokens, <code>93.46%</code> cache hit, est. <code>$394.21</code> Gemini / <code>$0.00</code> 3P). Inside the <code>31.1h</code> benchmark blitz (<code>Dec 22 09:50</code> to <code>Dec 23 16:55</code>): <code>123</code> sessions, <strong><code>37</code> commits</strong> (<code>205</code> files, <code>+32,993</code> / <code>-3,881</code> LOC).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>3. Empirical Retro &amp; v2.1.3</strong></td>
+                    <td><code>2026-12-23 17:50</code> &rarr; <code>2026-12-23 19:15</code></td>
+                    <td class="num">1.4h</td>
+                    <td>Protobuf and SQLite forensics surfaced <code>6</code> production bugs; disjoint role-pinned builders implemented fixes, independent Gate 2 auditor certified <code>GO</code>, staged micro-mutation gate hit <code>20/20</code>, <code>3,292 / 3,292</code> tests passed, and <code>v2.1.3</code> passed post-restart verification cleanly.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="billion-near-hit" aria-labelledby="billion-near-hit-heading">
+            <h2 id="billion-near-hit-heading">4. The 1-Billion-Token 24-Hour Near-Hit</h2>
+            <p>During the peak rolling 24-hour stretch (<strong><code>2026-12-22 16:20:13 +06</code> to <code>2026-12-23 16:15:54 +06</code></strong>, <code>23.93</code> wallclock hours), the workstation came within <code>0.96%</code> of breaking one billion call-level tokens in a single day.</p>
+            <p>Because fleet token totals vary slightly depending on whether you sum timestamped protobuf calls or bucket complete sessions by <code>start_time</code>, we report all three directly observed measurements side by side:</p>
+
+            <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="accounting-lens-caption">
+              <table class="data-table article-data-table">
+                <caption id="accounting-lens-caption">Peak rolling 24-hour token accounting across three measurement lenses</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Accounting Lens</th>
+                    <th scope="col" class="num">Rolling 24h Peak</th>
+                    <th scope="col" class="num">Delta vs. 1,000,000,000</th>
+                    <th scope="col">Observed Breakdown</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Strict Call-Level (step-indexed protobufs)</strong></td>
+                    <td class="num">982,995,329 <em>(+tht: 985.60M)</em></td>
+                    <td class="num">-17.00M (98.30%)</td>
+                    <td><code>5,179</code> calls &middot; <code>92.91%</code> cache hit (<code>909.73M</code> cached, <code>69.43M</code> uncached, <code>3.83M</code> out, <code>2.61M</code> thought)</td>
+                  </tr>
+                  <tr class="is-subtotal">
+                    <td><strong>Full Call-Level (all <code>gen_metadata</code> calls)</strong></td>
+                    <td class="num"><strong>990,427,815</strong> <em>(+tht: 993.04M)</em></td>
+                    <td class="num"><strong>-9.57M (99.04%)</strong></td>
+                    <td><code>5,202</code> calls &middot; <code>126</code> sessions &middot; <code>861</code> active minutes (<code>14.35h</code>) &middot; <code>92.87%</code> cache hit (<code>916.22M</code> cached, <code>70.37M</code> uncached, <code>3.84M</code> out, <code>2.61M</code> thought)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Session-Bucketed 24h Peak (Watchtower formula)</strong></td>
+                    <td class="num"><strong>1,001,392,065</strong> <em>(+tht: 1,003.95M)</em></td>
+                    <td class="num"><strong>+1.39M (100.14%)</strong></td>
+                    <td><code>119</code> sessions starting <code>Dec 22 15:46 +06</code> to <code>Dec 23 15:39 +06</code> <em>(live <code>/watchtower</code> snapshot read <code>911.7M</code> a few hours later as the opening surge rolled out)</em></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <h3>Hourly Call-Level Burn Curve (UTC+06, in + cache + out)</h3>
+            <figure class="burn-curve-figure">
+              <svg class="chart-svg burn-curve-svg" viewBox="0 0 820 310" role="img" aria-labelledby="burn-curve-title burn-curve-desc">
+                <title id="burn-curve-title">Peak 24-Hour Call-Level Token Burn Curve (Millions, UTC+06)</title>
+                <desc id="burn-curve-desc">25 hourly bars from Dec 22 16:00 to Dec 23 16:00 UTC+06 summing to 990.43 million call-level tokens, peaking at 73.4M at 17h, 67.2M at 07h, and 67.0M at 02h, with two zero-burn rest hours at 21h and 05h.</desc>
+                <g aria-hidden="true">
+                  <line class="burn-grid" x1="54" y1="28" x2="804" y2="28"/>
+                  <line class="burn-grid" x1="54" y1="83" x2="804" y2="83"/>
+                  <line class="burn-grid" x1="54" y1="138" x2="804" y2="138"/>
+                  <line class="burn-grid" x1="54" y1="193" x2="804" y2="193"/>
+                  <line class="burn-axis" x1="54" y1="248" x2="804" y2="248"/>
+                  <line class="burn-axis" x1="54" y1="28" x2="54" y2="248"/>
+                  <text class="burn-tick" x="46" y="32" text-anchor="end">80M</text>
+                  <text class="burn-tick" x="46" y="87" text-anchor="end">60M</text>
+                  <text class="burn-tick" x="46" y="142" text-anchor="end">40M</text>
+                  <text class="burn-tick" x="46" y="197" text-anchor="end">20M</text>
+                  <text class="burn-tick" x="46" y="252" text-anchor="end">0</text>
+                </g>
+                <g>
+                  <g><title>Dec 22 16:00 +06: 56.3M tokens</title><rect class="burn-bar" x="59" y="93.2" width="20" height="154.8" rx="2"/><text class="burn-tick" x="69" y="264" text-anchor="middle">16h</text></g>
+                  <g><title>Dec 22 17:00 +06: 73.4M tokens (Peak hour)</title><rect class="burn-bar burn-bar--peak" x="89" y="46.1" width="20" height="201.9" rx="2"/><text class="burn-val" x="99" y="40" text-anchor="middle">73.4</text><text class="burn-tick" x="99" y="264" text-anchor="middle">17h</text></g>
+                  <g><title>Dec 22 18:00 +06: 38.4M tokens</title><rect class="burn-bar" x="119" y="142.4" width="20" height="105.6" rx="2"/><text class="burn-tick" x="129" y="264" text-anchor="middle">18h</text></g>
+                  <g><title>Dec 22 19:00 +06: 42.8M tokens</title><rect class="burn-bar" x="149" y="130.3" width="20" height="117.7" rx="2"/><text class="burn-tick" x="159" y="264" text-anchor="middle">19h</text></g>
+                  <g><title>Dec 22 20:00 +06: 5.8M tokens</title><rect class="burn-bar" x="179" y="232.0" width="20" height="16.0" rx="2"/><text class="burn-tick" x="189" y="264" text-anchor="middle">20h</text></g>
+                  <g><title>Dec 22 21:00 +06: 0.0M tokens (Rest hour)</title><rect class="burn-bar--rest" x="209" y="246.0" width="20" height="2.0" rx="1"/><text class="burn-tick" x="219" y="264" text-anchor="middle">21h</text></g>
+                  <g><title>Dec 22 22:00 +06: 4.9M tokens</title><rect class="burn-bar" x="239" y="234.5" width="20" height="13.5" rx="2"/><text class="burn-tick" x="249" y="264" text-anchor="middle">22h</text></g>
+                  <g><title>Dec 22 23:00 +06: 57.8M tokens</title><rect class="burn-bar" x="269" y="89.0" width="20" height="159.0" rx="2"/><text class="burn-tick" x="279" y="264" text-anchor="middle">23h</text></g>
+                  <g><title>Dec 23 00:00 +06: 65.7M tokens</title><rect class="burn-bar burn-bar--peak" x="299" y="67.3" width="20" height="180.7" rx="2"/><text class="burn-tick" x="309" y="264" text-anchor="middle">00h</text></g>
+                  <g><title>Dec 23 01:00 +06: 44.4M tokens</title><rect class="burn-bar" x="329" y="125.9" width="20" height="122.1" rx="2"/><text class="burn-tick" x="339" y="264" text-anchor="middle">01h</text></g>
+                  <g><title>Dec 23 02:00 +06: 67.0M tokens</title><rect class="burn-bar burn-bar--peak" x="359" y="63.7" width="20" height="184.3" rx="2"/><text class="burn-val" x="369" y="57.5" text-anchor="middle">67.0</text><text class="burn-tick" x="369" y="264" text-anchor="middle">02h</text></g>
+                  <g><title>Dec 23 03:00 +06: 46.3M tokens</title><rect class="burn-bar" x="389" y="120.7" width="20" height="127.3" rx="2"/><text class="burn-tick" x="399" y="264" text-anchor="middle">03h</text></g>
+                  <g><title>Dec 23 04:00 +06: 53.6M tokens</title><rect class="burn-bar" x="419" y="100.6" width="20" height="147.4" rx="2"/><text class="burn-tick" x="429" y="264" text-anchor="middle">04h</text></g>
+                  <g><title>Dec 23 05:00 +06: 0.0M tokens (Rest hour)</title><rect class="burn-bar--rest" x="449" y="246.0" width="20" height="2.0" rx="1"/><text class="burn-tick" x="459" y="264" text-anchor="middle">05h</text></g>
+                  <g><title>Dec 23 06:00 +06: 37.4M tokens</title><rect class="burn-bar" x="479" y="145.1" width="20" height="102.9" rx="2"/><text class="burn-tick" x="489" y="264" text-anchor="middle">06h</text></g>
+                  <g><title>Dec 23 07:00 +06: 67.2M tokens</title><rect class="burn-bar burn-bar--peak" x="509" y="63.2" width="20" height="184.8" rx="2"/><text class="burn-val" x="519" y="57" text-anchor="middle">67.2</text><text class="burn-tick" x="519" y="264" text-anchor="middle">07h</text></g>
+                  <g><title>Dec 23 08:00 +06: 46.1M tokens</title><rect class="burn-bar" x="539" y="121.2" width="20" height="126.8" rx="2"/><text class="burn-tick" x="549" y="264" text-anchor="middle">08h</text></g>
+                  <g><title>Dec 23 09:00 +06: 36.6M tokens</title><rect class="burn-bar" x="569" y="147.3" width="20" height="100.7" rx="2"/><text class="burn-tick" x="579" y="264" text-anchor="middle">09h</text></g>
+                  <g><title>Dec 23 10:00 +06: 51.1M tokens</title><rect class="burn-bar" x="599" y="107.5" width="20" height="140.5" rx="2"/><text class="burn-tick" x="609" y="264" text-anchor="middle">10h</text></g>
+                  <g><title>Dec 23 11:00 +06: 24.9M tokens</title><rect class="burn-bar" x="629" y="179.5" width="20" height="68.5" rx="2"/><text class="burn-tick" x="639" y="264" text-anchor="middle">11h</text></g>
+                  <g><title>Dec 23 12:00 +06: 44.3M tokens</title><rect class="burn-bar" x="659" y="126.2" width="20" height="121.8" rx="2"/><text class="burn-tick" x="669" y="264" text-anchor="middle">12h</text></g>
+                  <g><title>Dec 23 13:00 +06: 55.0M tokens</title><rect class="burn-bar" x="689" y="96.7" width="20" height="151.3" rx="2"/><text class="burn-tick" x="699" y="264" text-anchor="middle">13h</text></g>
+                  <g><title>Dec 23 14:00 +06: 20.6M tokens</title><rect class="burn-bar" x="719" y="191.3" width="20" height="56.7" rx="2"/><text class="burn-tick" x="729" y="264" text-anchor="middle">14h</text></g>
+                  <g><title>Dec 23 15:00 +06: 26.4M tokens</title><rect class="burn-bar" x="749" y="175.4" width="20" height="72.6" rx="2"/><text class="burn-tick" x="759" y="264" text-anchor="middle">15h</text></g>
+                  <g><title>Dec 23 16:00 +06: 24.4M tokens</title><rect class="burn-bar" x="779" y="180.9" width="20" height="67.1" rx="2"/><text class="burn-tick" x="789" y="264" text-anchor="middle">16h</text></g>
+                </g>
+                <g aria-hidden="true">
+                  <text class="burn-legend" x="54" y="294" text-anchor="start">Dec 22 16:00 +06</text>
+                  <text class="burn-legend" x="429" y="294" text-anchor="middle">990.43M call-level tokens &middot; 861 active min &middot; Peak 73.40M (17h)</text>
+                  <text class="burn-legend" x="804" y="294" text-anchor="end">Dec 23 16:00 +06</text>
+                </g>
+              </svg>
+              <figcaption>Hourly call-level token burn (millions, <code>in + cache + out</code>) across the 25 wallclock hour buckets spanning <code>2026-12-22 16:00 +06</code> to <code>2026-12-23 16:00 +06</code>. Highlighted bars mark hours above <code>65M</code> tokens.</figcaption>
+            </figure>
+
+            <p><strong>Peak-window anatomy:</strong></p>
+            <ul>
+              <li><strong>Sustained active compute:</strong> <code>861</code> distinct active inference minutes (<code>14.35</code> hours of live agent execution inside <code>23.93</code> wallclock hours), with only two zero-burn rest hours (<code>21:00</code> and <code>05:00</code> <code>+06</code>).</li>
+              <li><strong>Peak single hour:</strong> <code>2026-12-22 17:00 +06</code> at <strong><code>73.40M</code> tokens</strong> (<code>262</code> calls), followed by <code>07:00 +06</code> (<code>67.16M</code>) and <code>02:00 +06</code> (<code>66.98M</code>).</li>
+              <li><strong>Workload split inside the 24h window:</strong> <strong><code>95.97%</code></strong> (<code>950.50M</code> tokens) went into the private cleanroom benchmark and its git worktrees; <strong><code>3.68%</code></strong> (<code>36.44M</code>) went into <code>agyis-harness</code> itself for live mid-flight patching.</li>
+            </ul>
+
+            <blockquote class="article-quote">
+              <p>Stopping at <code>990.4M</code> strict call-level tokens (<code>99.04%</code> of a billion) is a better symbol than crossing a round number. Raw burn is easy to fake if you trash your KV cache. Sustaining <code>92.87%</code> cache reuse across <code>126</code> sessions and <code>5,202</code> calls without context rot is the real moat, and leaving <code>9.57M</code> on the table keeps us hungry to ship twice as much verified code per million tokens in <code>v2.2</code>.</p>
+            </blockquote>
+          </section>
+
+          <section id="patchlog-24h" aria-labelledby="patchlog-24h-heading">
+            <h2 id="patchlog-24h-heading">5. Deadpan Research-Report Patchlog: What Landed in 24 Hours</h2>
+            <p>Between <code>2026-12-22 16:40 +06</code> and <code>2026-12-23 16:55 +06</code> (<strong><code>24 hours, 15 minutes</code></strong>), the private cleanroom benchmark cleared three consecutive flights (<strong>Flights 043, 044, and 045</strong>), landing <strong><code>36</code> commits across <code>198</code> files (<code>+31,881</code> insertions / <code>-3,209</code> deletions)</strong>.</p>
+            <p>Per our unnamed-only external citation policy, the landed milestones are documented below in abstract research-report form:</p>
+
+            <h3>5.1 Combat Authority &amp; Resource State Synchronization</h3>
+            <ul>
+              <li><strong>Frontline defensive barrier resource bar desync:</strong> Tracked down and resolved a synchronization race where a client-side energy sync frame overwrote server-authoritative barrier regeneration. Isolated the shield subsystem into a standalone combat module, enforced the invulnerability health-floor invariant during ultimate activation, and cleared stale barrier stop-flash states.</li>
+              <li><strong>Projectile authority &amp; continuous-beam calibration:</strong> Replaced client-assumed projectile arcs with server-authoritative parabolic and straight-line trajectory resolution, calibrated short-range continuous thermal weapon tick behavior, wired alternate-fire mode switching, and standardized charge-ability impact damage (<code>400</code>-unit baseline) with multi-charge talent support.</li>
+              <li><strong>Tactical audio and callout parity:</strong> Wired server-side ultimate voice-line broadcast parity and live quick-chat tactical callout routing across connected sessions.</li>
+            </ul>
+
+            <h3>5.2 Playable Archetype Roster &amp; Mid-Session Swap Lifecycle</h3>
+            <ul>
+              <li><strong>Second playable archetype brought online end-to-end (hitscan assault unit):</strong> Implemented full runtime execution for a hitscan rifle archetype: sprint movement state and visual-effect flash parity, cookable area-of-effect ordnance with cook-timer and owner fire-mode guards, a multi-strike artillery ultimate with staged energy-drain semantics (<code>40 + 20 &times; 3</code>) and audio triggers, hip-fire damage-modifier talent (<code>+30%</code>), and deterministic magazine reset on respawn.</li>
+              <li><strong>Mid-session archetype swapping &amp; cosmetic hydration:</strong> Repaired entity-channel ordering and player-controller RPC sequencing during live archetype swaps, allocated fresh dynamic entity channels rather than reusing torn-down channels, flushed stale client flash queues across swaps, and added cosmetic and catalog hydration masks.</li>
+              <li><strong>Full death-to-respawn lifecycle:</strong> Built a complete <code>3.0</code>-second elimination and respawn state machine with actor collision toggling and death-ragdoll physics parity, removing a redundant client-restart RPC that previously disrupted respawn recovery.</li>
+            </ul>
+
+            <h3>5.3 Multi-Entity Training Arena Simulation</h3>
+            <ul>
+              <li><strong>13-entity training arena parity:</strong> Populated the complete interactive simulation arena: a multi-target courtyard dummy cluster, an allied frontline unit, dual moving ranged targets with toggleable firing behavior, and four interactive arena pads with rendered powerup visual orbs.</li>
+              <li><strong>Movement &amp; transport stability:</strong> Resolved wall-slide collision edge cases and socket receive-queue backpressure under sustained multi-entity tick loads.</li>
+            </ul>
+
+            <h3>5.4 Encrypted Session Transport, Loadouts &amp; Progression</h3>
+            <ul>
+              <li><strong>Post-login encrypted framing:</strong> Implemented hybrid key-exchange and stream-cipher trailer/chunk decryption for post-login control channels, split the wire-framing layer, capped marshaled payload chunks at <code>450</code> bytes to stay cleanly under transport limits, and enforced strict table-header separation on group-framed lobby metadata.</li>
+              <li><strong>Loadouts, modifiers &amp; 23-item progression shop:</strong> Wired boot-time catalog hydration, inventory-driven modifier unlocking, 12-row inventory indexing, loadout slot ID resolution, and a persistent 23-item in-match progression shop with an undo queue.</li>
+              <li><strong>Lobby-to-arena UI flow:</strong> Completed the two-mode lobby navigation flow (Play &rarr; Training &rarr; Arena) with solo-party limit population, localized card strings, and a <code>4,500 ms</code> settle-delay guard preventing main-menu deadlocks during automated skip-invite transitions.</li>
+            </ul>
+
+            <h3>5.5 Execution Harness &amp; Fail-Closed Verification</h3>
+            <ul>
+              <li><strong>Live launcher &amp; runtime observability:</strong> Promoted live launcher controls into <code>agyis</code> extension commands with <code>--no-auto-launch</code> support, added Steam/Proton process matching and clean process teardown to the capture watcher, and instrumented per-ability RPC telemetry.</li>
+              <li><strong>Fail-closed verification pipeline:</strong> Added a fail-closed oracle patch-verification pipeline for archetype definitions, closed carry-over P2 items from Flight 044, recorded cold-backup vault hygiene, and sealed Flight 045 into a milestone ledger queuing Flight 046.</li>
+            </ul>
+          </section>
+
+          <section id="empirical-proof" aria-labelledby="empirical-proof-heading">
+            <h2 id="empirical-proof-heading">6. Pre-Regent vs. Post-Regent Empirical Proof</h2>
+            <p>Auditing all <code>184</code> post-Regent sessions (<code>26,047</code> steps, <code>1,377.0M</code> prompt tokens, <code>100.0%</code> SQLite row dedup parity) against the pre-Regent <code>v2.0</code> baseline verified Regent's core architectural bets:</p>
+
+            <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="empirical-proof-caption">
+              <table class="data-table article-data-table">
+                <caption id="empirical-proof-caption">Pre-Regent v2.0 baseline versus Post-Regent v2.1.2 empirical benchmark pillars</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Benchmark Pillar</th>
+                    <th scope="col" class="num">Pre-Regent (v2.0, N=9)</th>
+                    <th scope="col" class="num">Post-Regent (v2.1.2, N=123)</th>
+                    <th scope="col" class="num">Delta</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>RE MCP Output Share &amp; Spills</strong></td>
+                    <td class="num">24.22% (4.56 MB, 979 calls)</td>
+                    <td class="num"><strong>0.90%</strong> (0.42 MB, 55 calls, 0 spills)</td>
+                    <td class="num"><strong>-27x share</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Active RE MCP Error Rate</strong></td>
+                    <td class="num">3.37% (33 / 979)</td>
+                    <td class="num"><strong>0.00%</strong> (0 / 55)</td>
+                    <td class="num"><strong>-100%</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Tier-1 CLI Flag Friction (<code>exit=2</code>)</strong></td>
+                    <td class="num">3.72% (9 / 242)</td>
+                    <td class="num"><strong>0.13%</strong> (1 / 745)</td>
+                    <td class="num"><strong>-96.4%</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Cross-Compaction Repeat MCP Queries</strong></td>
+                    <td class="num">115 repeat calls</td>
+                    <td class="num"><strong>0 repeat calls</strong></td>
+                    <td class="num"><strong>-100%</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Context Saturation (<code>&gt;=500k</code> tokens)</strong></td>
+                    <td class="num">44.4% (4 / 9; med 482k)</td>
+                    <td class="num"><strong>1.6%</strong> (2 / 123; med 178k, -63.0%)</td>
+                    <td class="num"><strong>-42.8 pp</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Hook-Induced KV Cache Busts (Fleet)</strong></td>
+                    <td class="num">8.95M tokens (61 events, Pre-v2.0)</td>
+                    <td class="num"><strong>0.22M tokens</strong> (3 events)</td>
+                    <td class="num"><strong>-97.5%</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Compaction Rate (Fleet)</strong></td>
+                    <td class="num">18.8% (13 / 69; 14 subagent CPs)</td>
+                    <td class="num"><strong>4.2%</strong> (7 / 167; 1 / 154 subagents)</td>
+                    <td class="num"><strong>-4.5x</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="article-compare-grid" aria-label="Without Regent versus With Regent v2.1.3 comparison">
+              <div class="quarantine-box quarantine-box--locked">
+                <h3>Without Regent</h3>
+                <ul>
+                  <li>24.22% RE MCP output share (4.56 MB across 979 calls)</li>
+                  <li>3.37% active RE MCP error rate and 115 cross-compaction repeats</li>
+                  <li>44.4% context saturation (&gt;=500k tokens; median 482k)</li>
+                  <li>8.95M tokens burned by 61 hook-induced KV cache busts</li>
+                  <li>18.8% fleet compaction rate across long sessions</li>
+                </ul>
+              </div>
+              <div class="quarantine-box quarantine-box--clean">
+                <h3>With Regent v2.1.3</h3>
+                <ul>
+                  <li>0.90% RE MCP output share (-27x) with 0 spills across 55 calls</li>
+                  <li>0.00% RE MCP error rate and 0 cross-compaction repeat queries</li>
+                  <li>1.6% context saturation (-42.8 pp; median 178k, -63.0%)</li>
+                  <li>0.22M hook cache bust tokens (-97.5%) and 92.87% 24h KV reuse</li>
+                  <li>4.2% fleet compaction rate (-4.5x) plus all 6 load-exposed bugs patched</li>
+                </ul>
+              </div>
+            </div>
+
+            <h3>The Model-Routing Discovery</h3>
+            <p>Breaking the <code>184</code> post-Regent sessions down by model and thinking tier surfaced a counterintuitive result that directly reshapes our routing defaults for <code>v2.2</code>:</p>
+
+            <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="model-routing-caption">
+              <table class="data-table article-data-table">
+                <caption id="model-routing-caption">Post-Regent 184-session breakdown by model and thinking tier</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Model &amp; Thinking Tier</th>
+                    <th scope="col" class="num">Sessions</th>
+                    <th scope="col" class="num">Steps</th>
+                    <th scope="col" class="num">Cache Hit %</th>
+                    <th scope="col" class="num">Non-Cached Tok / Step</th>
+                    <th scope="col" class="num">Tool Err %</th>
+                    <th scope="col" class="num"><code>edit_file</code> Err %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Gemini Helium (High)</strong></td>
+                    <td class="num">93</td>
+                    <td class="num">12,675</td>
+                    <td class="num">93.19%</td>
+                    <td class="num"><strong>3,627</strong></td>
+                    <td class="num">3.47%</td>
+                    <td class="num">2.91% (19 / 652)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Gemini Helium (XHigh)</strong></td>
+                    <td class="num">30</td>
+                    <td class="num">5,870</td>
+                    <td class="num">92.87%</td>
+                    <td class="num"><strong>4,799</strong> (+32.3%)</td>
+                    <td class="num"><strong>4.11%</strong></td>
+                    <td class="num"><strong>8.10%</strong> (29 / 358)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Gemini Neon (XHigh)</strong></td>
+                    <td class="num">19</td>
+                    <td class="num">4,368</td>
+                    <td class="num"><strong>94.75%</strong></td>
+                    <td class="num">3,741</td>
+                    <td class="num"><strong>3.03%</strong></td>
+                    <td class="num">2.94% (7 / 238)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Gemini Neon (High)</strong></td>
+                    <td class="num">24</td>
+                    <td class="num">1,941</td>
+                    <td class="num">92.97%</td>
+                    <td class="num"><strong>3,053</strong></td>
+                    <td class="num">4.53%</td>
+                    <td class="num"><strong>1.09%</strong> (1 / 92)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Gemini Hydrogen (High)</strong></td>
+                    <td class="num">7</td>
+                    <td class="num">894</td>
+                    <td class="num">96.76%</td>
+                    <td class="num">1,897</td>
+                    <td class="num">3.57%</td>
+                    <td class="num">8.00% (2 / 25)</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <p>More thinking budget is not automatically better for surgical code edits. <code>Helium XHigh</code> burned <strong><code>+32.3%</code> more non-cached tokens per step</strong> than <code>Helium High</code> while suffering <strong><code>2.78x</code> worse <code>edit_file</code> target-mismatch errors</strong> (<code>8.10%</code> vs. <code>2.91%</code>). Because <code>88.9%</code> (<code>104 / 117</code>) of <code>invoke_subagent</code> calls omitted <code>Model</code> or passed <code>inherit</code>, child builders silently inherited the root session's heavier tier.</p>
+          </section>
+
+          <section id="six-bugs-v2-1-3" aria-labelledby="six-bugs-heading">
+            <h2 id="six-bugs-heading">7. Six Real Bugs Exposed Under Load &amp; Shipped in v2.1.3</h2>
+            <p>An empirical harness earns trust by publishing its own bruises alongside its wins. Driving <code>990M</code> tokens through Regent in 24 hours surfaced six concrete defects, all fixed via role-pinned builders, certified by an independent Gate 2 auditor, hardened to <strong><code>20/20</code> staged mutants killed</strong>, verified across <strong><code>3,292 / 3,292</code> hermetic tests</strong> (<code>100.0/100</code> architectural fitness), and shipped as <strong><code>v2.1.3</code></strong> the same evening:</p>
+            <ol>
+              <li><strong>P0: <code>uint64</code> SQLite <code>OverflowError</code> in <code>agyis re disasm</code> (+ decimal-only <code>--len</code>):</strong> Disassembly lines containing unsigned 64-bit immediates (<code>&gt;= 2^63</code>) crashed overlay lookups and pushed subagents back into <strong><code>808</code> raw <code>objdump</code> calls</strong>. Fixed with signed-64-bit VA bounds validation and base-0 hex/decimal parsing (<code>0x60</code>) across <code>re read</code>, <code>re disasm</code>, and <code>re scan</code>.</li>
+              <li><strong>P0: <code>PostInvocation / PAYLOAD GUARD</code> infinite re-firing on subagents:</strong> Subagent turns without a subsequent <code>USER_INPUT</code> reset <code>fired_triggers</code>, re-firing on the same old <code>&gt;4 KB</code> <code>send_message</code> up to <strong><code>18x</code></strong> on one child. Fixed by persisting guard step/signature state across invocations.</li>
+              <li><strong>P0: <code>PostInvocation / CLEANROOM GATE</code> cross-subagent storm:</strong> Repo-wide <code>git status</code> scans fired <strong><code>109</code> redundant alerts</strong> against read-only investigators. Fixed by scoping the gate strictly to sessions whose own transcript mutated <code>docs/specs/</code> plus <code>(file, mtime_ns, size)</code> deduplication.</li>
+              <li><strong>P1: <code>PostInvocation / RE MATERIALIZATION</code> false positives on non-RE repos:</strong> Any leftover <code>.dirtyroom/</code> folder triggered <strong><code>89 / 525</code> (<code>17.0%</code>)</strong> false nudges on non-RE workspaces. Fixed by requiring active RE tool signals (handling Antigravity's JSON-quoted <code>tool_calls[].args</code>) with cross-turn latching.</li>
+              <li><strong>P1: Compound <code>/compact and ...</code> wakeup consumption gap:</strong> Compound compaction prompts bypassed <code>.wakeup_&lt;cid&gt;.json</code> consumption. Fixed and verified live when this very retrospective session ran <code>/compact and wait for restart</code> and woke up with <code>[AGYIS WAKE-UP ENVELOPE]</code> intact and <code>compacted_checkpoint_ack: 1</code>.</li>
+              <li><strong>P2: Telemetry <code>ERROR_RECOVERY</code> false-positive inflation (<code>31.49%</code>):</strong> <code>extractor.py</code> latched onto earlier recovered errors (including benign pre-tool hook rewrites), mislabeling celebratory user messages as <code>ERROR_RECOVERY</code>. Fixed with recovery-aware classification.</li>
+            </ol>
+          </section>
+
+          <section id="forward-progress" aria-labelledby="forward-progress-heading">
+            <h2 id="forward-progress-heading">8. Forward Progress: Why 990.4M Is a Floor, Not a Ceiling</h2>
+            <p>Two empirical bottlenecks from this run define the exact roadmap for <strong>Agyis <code>v2.2</code></strong>:</p>
+            <ol>
+              <li><strong>Eliminate the new #1 KV cache leak (<code>short_gap_swarm_message</code>: <code>15.31M</code> tokens):</strong> With hook-induced cache busts cut by <code>97.5%</code>, sub-4-minute inter-agent message bursts (<code>15.31M</code>) and short-gap pure-tool cache misses (<code>8.83M</code>) now drive <strong><code>24.14M</code> (<code>56.3%</code> of all <code>42.87M</code> mid-session cold re-prefills)</strong>, with the remaining <code>0.22M</code> hook busts bringing total <code>short_gap</code> to <code>24.36M</code> (<code>56.8%</code>).</li>
+              <li><strong>Tame <code>read_file</code> context dominance (<code>78.46%</code> of tool output):</strong> Now that shell output (<code>18.94%</code>) and RE MCP envelopes (<code>0.90%</code>) are tightly bounded, raw file reads (<code>49.92 MB</code> of <code>63.62 MB</code>) dominate context volume. Targeted symbol-slice reads, automated compaction choreography (ending manual <code>/compact</code> micromanagement before prefill spikes), and automatic worker model down-shifting are the next high-ROI levers.</li>
+            </ol>
+            <p>To the <strong>Paladins community</strong> arriving from Reddit and the Tempest Discord: thank you for caring about games enough to care about engineering. Queue up on the official live servers while they are running, and know that the engineering discipline sparked by that world is alive, thriving, and open source under Apache 2.0.</p>
+            <p>To the <strong>agentic systems builders</strong>: <code>1.341B</code> combined Regent sprint tokens, <code>990.4M</code> in 24 hours at <code>92.87%</code> KV cache reuse, <code>0.00%</code> RE MCP error rate, and <code>36</code> verified systems commits are not the product of a clever system prompt. They come from deterministic hooks, bounded state, empirical telemetry, and reading your own failure logs until <code>v2.1.3</code> is green.</p>
+            <p>The 1-billion-token line sits <code>9.57</code> million tokens ahead. Next time we cross it, we will do twice as much real engineering for half the waste.</p>
+
+            <div class="article-crosslinks" aria-label="Related links">
+              <a class="article-crosslink-card" href="../../regent/">
+                <span class="blog-tag">Interactive</span>
+                <strong>Regent v2.1.0 Showcase</strong>
+                <span>Explore the MCP Pruner Lab, 4-tier latency ladder, proof graph, and Cockpit preview.</span>
+              </a>
+              <a class="article-crosslink-card" href="../regent-v2-1-field-note/">
+                <span class="blog-tag">Release</span>
+                <strong>Regent v2.1.0 Field Note</strong>
+                <span>Read the 2,437-call RE MCP audit and architectural overhaul that built Regent.</span>
+              </a>
+              <a class="article-crosslink-card" href="../project-immortal-cleanroom-re/">
+                <span class="blog-tag">Reverse Engineering</span>
+                <strong>Project Immortal Cleanroom RE</strong>
+                <span>Trace the 355-session cleanroom RE foundation behind the private benchmark.</span>
+              </a>
+              <a class="article-crosslink-card" href="../../telemetry/">
+                <span class="blog-tag">Observatory</span>
+                <strong>Proof Telemetry Observatory</strong>
+                <span>Inspect SHA-256 verified JSON bundles covering eras, models, and cache dynamics.</span>
+              </a>
+            </div>
+
+            <p class="article-trademark-note"><em>Paladins</em> and <em>Paladins: Champions of the Realm</em> are registered trademarks of Hi-Rez Studios / Evil Mojo Games. Project Immortal is an independent, non-commercial fan initiative currently on indefinite hiatus and is not affiliated with, endorsed by, or sponsored by Hi-Rez Studios or Evil Mojo Games. Agyis Harness is independent open-source agentic runtime infrastructure released under Apache License 2.0.</p>
+          </section>
+        </div>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a href="../../" class="brand-link">
+          <img src="../../assets/logo.svg" alt="" width="24" height="24">
+          <span class="brand-name">Agyis</span>
+        </a>
+        <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
+        <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC. <em>Paladins</em> and <em>Paladins: Champions of the Realm</em> are registered trademarks of Hi-Rez Studios / Evil Mojo Games; Project Immortal is an independent, non-commercial fan initiative on indefinite hiatus.</p>
+        <div class="footer-pills" aria-label="Platform and stewardship links">
+          <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        </div>
+      </div>
+      <nav aria-label="Footer">
+        <div class="footer-columns">
+          <div class="footer-col">
+            <h3>Navigate</h3>
+            <ul class="footer-col-list">
+              <li><a href="../../">Home</a></li>
+              <li><a href="../../regent/">Regent</a></li>
+              <li><a href="../../telemetry/">Proof</a></li>
+              <li><a href="../../cognitive/">Pilot's Seat</a></li>
+              <li><a href="../../hud-re/">HUD &amp; RE</a></li>
+              <li><a href="../" aria-current="page">Field Notes</a></li>
+              <li><a href="../../brand/">Brand</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Ecosystem</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 8-3 4h4l-3 4"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 8 12 14 4 8"/><path d="m4 14 8 6 8-6"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m10.7 7.2-3.4 8.6m6-8.6 3.4 8.6M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Resources</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.1.3" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="../self-rehab-v1-to-v2/">Case Studies</a></li>
+              <li><a href="../project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+            </ul>
+          </div>
+        </div>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

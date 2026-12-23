@@ -2947,11 +2947,74 @@ function initOrbitalCursor() {
   handleCapabilityChange();
 }
 
+function initImmortalRelic() {
+  const body = document.body;
+  if (!body || !body.hasAttribute("data-immortal-relic")) return;
+
+  const STORAGE_KEY = "agyis-immortal-relic";
+  const toggleBtn = document.querySelector("[data-immortal-relic-toggle]");
+  const noteEl = document.getElementById("immortal-relic-note");
+
+  let initialState = body.dataset.immortalRelic === "off" ? "off" : "on";
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === "on" || stored === "off") {
+      initialState = stored;
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts.
+  }
+
+  function applyRelicState(state, { persist = false } = {}) {
+    const normalized = state === "off" ? "off" : "on";
+    body.dataset.immortalRelic = normalized;
+    if (toggleBtn) {
+      const isOn = normalized === "on";
+      toggleBtn.setAttribute("aria-pressed", String(isOn));
+      toggleBtn.classList.toggle("is-active", isOn);
+    }
+    if (persist) {
+      try {
+        localStorage.setItem(STORAGE_KEY, normalized);
+      } catch {
+        // Ignore storage write errors in restricted contexts.
+      }
+    }
+  }
+
+  function syncExpanded() {
+    if (toggleBtn && noteEl) {
+      toggleBtn.setAttribute("aria-expanded", String(!noteEl.hidden));
+    }
+  }
+
+  applyRelicState(initialState, { persist: false });
+  syncExpanded();
+
+  if (!toggleBtn || toggleBtn.dataset.relicBound === "1") return;
+  toggleBtn.dataset.relicBound = "1";
+
+  toggleBtn.addEventListener("click", () => {
+    const nextState = body.dataset.immortalRelic === "on" ? "off" : "on";
+    applyRelicState(nextState, { persist: true });
+    let noteVisible = false;
+    if (noteEl) {
+      noteVisible = noteEl.hidden;
+      noteEl.hidden = !noteVisible;
+    }
+    syncExpanded();
+    const cursorMsg = nextState === "on" ? "Realm Reticle cursor enabled" : "Realm Reticle cursor disabled";
+    const noteMsg = noteVisible ? "Standby beacon note shown." : "Standby beacon note hidden.";
+    announce(`${cursorMsg}. ${noteMsg}`);
+  });
+}
+
 function bootSharedShell() {
   if (QA_REDUCED_MOTION) {
     document.documentElement.classList.add("is-reduced-motion");
   }
   initThemeToggle();
+  initImmortalRelic();
   document.querySelectorAll("[data-tabs]").forEach((el) => initTabs(el));
   initSegmented(document);
   initPopovers(document);

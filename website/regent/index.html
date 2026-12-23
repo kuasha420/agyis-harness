@@ -32,7 +32,7 @@
   <script type="module" src="../app.js?v=2.1.0"></script>
   <script type="module" src="./regent.js?v=2.1.0"></script>
 </head>
-<body id="top" data-route="regent" data-data-root="../data">
+<body id="top" data-route="regent" data-data-root="../data" data-immortal-relic="on">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
@@ -79,6 +79,14 @@
           <div class="regent-controls">
             <a href="#regent-pruner-lab" class="btn-primary">Launch Pruner Lab</a>
             <a href="../blog/regent-v2-1-field-note/" class="text-link">Read the v2.1 Field Note</a>
+            <a href="../blog/regent-990m-field-study/" class="text-link">990.4M Endurance Study</a>
+            <button type="button" class="immortal-relic-pill" data-immortal-relic-toggle aria-pressed="true" aria-expanded="false" aria-controls="immortal-relic-note" title="Toggle Realm Reticle cursor &amp; standby note">
+              <svg class="immortal-relic-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6z"/><path d="M12 7.5 14.5 12 12 16.5 9.5 12z"/></svg>
+              <span>Standby Relic &middot; 990.4M</span>
+            </button>
+          </div>
+          <div id="immortal-relic-note" class="immortal-relic-note" role="status" hidden>
+            <p>Standby beacon acknowledged. Public repository paused while official live servers remain operational. Go queue on the Realm. The forge never cooled (990.4M tokens held in reserve).</p>
           </div>
         </div>
         <figure class="regent-hero-art polarity-swap">
@@ -383,7 +391,7 @@
                 </a>
               </li>
               <li>
-                <a href="https://github.com/project-immortal/immortal" target="_blank" rel="noopener noreferrer">
+                <a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer">
                   <svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V6M12 18v-2.5M8.5 12H6M18 12h-2.5"/></svg>
                   <span>Project Immortal</span>
                   <svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
