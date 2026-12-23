@@ -21,6 +21,7 @@ from harness.discovery import (
     is_test_file_path,
     resolve_affected_tests,
 )
+from harness.discovery_py_subpkg import collect_python_test_roots
 from harness.discovery_subpkg import (
     find_python_src_subpkg_tests,
     read_pyproject_pytest_testpaths,
@@ -51,7 +52,9 @@ from harness.hooks.role_prompts import (
     build_post_compaction_persona_prompt,
     build_role_reanchor_advisory,
 )
+from harness.mutation.micro_probe import MutationConfig, run_micro_mutation
 from harness.mutation.probe_safety import is_test_file as probe_is_test_file
+from tests.helpers.git import init_git_repo
 
 
 class TestPolyglotPythonDiscoveryV1212(unittest.TestCase):
@@ -103,6 +106,10 @@ class TestPolyglotPythonDiscoveryV1212(unittest.TestCase):
             self.assertIn(Path(".agents/commands/tests/test_capture.py"), exact)
             tp_cands = resolve_python_testpaths_candidates(root, ".agents/commands/capture.py", [".agents/commands/tests"])
             self.assertIn(Path(".agents/commands/tests/test_capture.py"), tp_cands)
+            self.assertEqual(
+                resolve_python_testpaths_candidates(root, "scripts/build.sh", [".agents/commands/tests"]),
+                [],
+            )
 
             subprocess.run(["git", "init", "-b", "main"], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
@@ -185,6 +192,193 @@ class TestPolyglotPythonDiscoveryV1212(unittest.TestCase):
             (root / "tests" / "test_unit.py").write_text("import unittest\n", encoding="utf-8")
             res_ut = resolve_affected_tests(repo_root=root, modified_files=["pkg/mod.py"])
             self.assertEqual(res_ut.runner_cmd, "python3 -m unittest discover -s tests")
+
+        with self.subTest("nested_subpkg_modules_in_cargo_workspace_never_route_to_cargo"):
+            self._assert_nested_subpkg_modules_in_cargo_workspace()
+
+        with self.subTest("other_nested_python_layouts_and_vitest_isolation"):
+            self._assert_other_nested_python_layouts_and_vitest_isolation()
+
+    def _assert_nested_subpkg_modules_in_cargo_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            init_git_repo(root, branch=None, user_name="Test User", user_email="test@example.com")
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/core"]\n', encoding="utf-8")
+            (root / "crates" / "core" / "src").mkdir(parents=True)
+            (root / "crates" / "core" / "Cargo.toml").write_text('[package]\nname = "core"\nversion = "0.1.0"\n', encoding="utf-8")
+            (root / "crates" / "core" / "src" / "lib.rs").write_text("pub fn ok() -> i32 { 1 }\n", encoding="utf-8")
+            (root / ".agyis").mkdir()
+            (root / ".agyis" / "test_manifest.json").write_text(
+                json.dumps({
+                    "stack": "rust",
+                    "framework": "cargo",
+                    "tiers": {
+                        "tier_1a_diff": {"command": "cargo test", "supported": True},
+                        "tier_2b_full": {"command": "cargo test --workspace", "supported": True},
+                    },
+                }),
+                encoding="utf-8",
+            )
+
+            cmd_dir = root / ".agents" / "commands"
+            (cmd_dir / "lib").mkdir(parents=True)
+            (cmd_dir / "flight_cmd").mkdir(parents=True)
+            (cmd_dir / "tests").mkdir(parents=True)
+
+            (cmd_dir / "lib" / "__init__.py").write_text("", encoding="utf-8")
+            (cmd_dir / "lib" / "common.py").write_text("def clamp(x):\n    return x\n", encoding="utf-8")
+            (cmd_dir / "lib" / "env.py").write_text("def is_isolated(flag):\n    return flag\n", encoding="utf-8")
+            (cmd_dir / "flight_cmd" / "__init__.py").write_text(
+                "from flight_cmd.runner import choose_mode\n", encoding="utf-8"
+            )
+            (cmd_dir / "flight_cmd" / "runner.py").write_text(
+                "def choose_mode(fast):\n    return 'fast' if fast else 'safe'\n", encoding="utf-8"
+            )
+            (cmd_dir / "flight.py").write_text(
+                "from flight_cmd import choose_mode\n", encoding="utf-8"
+            )
+            test_env = cmd_dir / "tests" / "test_env_isolation.py"
+            test_flight = cmd_dir / "tests" / "test_flight.py"
+            test_env.write_text(
+                "from pathlib import Path\nimport sys, unittest\n"
+                "sys.path.insert(0, str(Path(__file__).resolve().parent.parent))\n"
+                "from lib import common, env\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_ok(self):\n"
+                "        self.assertEqual(common.clamp(1), 1)\n"
+                "        self.assertTrue(env.is_isolated(True))\n",
+                encoding="utf-8",
+            )
+            test_flight.write_text(
+                "from pathlib import Path\nimport sys, unittest\n"
+                "sys.path.insert(0, str(Path(__file__).resolve().parent.parent))\n"
+                "import flight\nfrom lib import common\n"
+                "class TF(unittest.TestCase):\n"
+                "    def test_ok(self):\n"
+                "        self.assertEqual(common.clamp(1), 1)\n"
+                "        self.assertEqual(flight.choose_mode(True), 'fast')\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=str(root), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=str(root), check=True, capture_output=True)
+
+            (cmd_dir / "lib" / "common.py").write_text(
+                "def clamp(x):\n    if x > 0:\n        return x + 1\n    return 0\n",
+                encoding="utf-8",
+            )
+            (cmd_dir / "lib" / "env.py").write_text(
+                "def is_isolated(flag):\n    if flag:\n        return True\n    return False\n",
+                encoding="utf-8",
+            )
+            (cmd_dir / "flight_cmd" / "runner.py").write_text(
+                "def choose_mode(fast):\n    if fast:\n        return 'fast'\n    return 'safe'\n",
+                encoding="utf-8",
+            )
+            test_env.write_text(
+                "from pathlib import Path\nimport sys, unittest\n"
+                "sys.path.insert(0, str(Path(__file__).resolve().parent.parent))\n"
+                "from lib import common, env\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_ok(self):\n"
+                "        self.assertEqual(common.clamp(2), 3)\n"
+                "        self.assertEqual(common.clamp(0), 0)\n"
+                "        self.assertTrue(env.is_isolated(True))\n"
+                "        self.assertFalse(env.is_isolated(False))\n",
+                encoding="utf-8",
+            )
+            test_flight.write_text(
+                "from pathlib import Path\nimport sys, unittest\n"
+                "sys.path.insert(0, str(Path(__file__).resolve().parent.parent))\n"
+                "import flight\nfrom lib import common\n"
+                "class TF(unittest.TestCase):\n"
+                "    def test_ok(self):\n"
+                "        self.assertEqual(common.clamp(3), 4)\n"
+                "        self.assertEqual(flight.choose_mode(True), 'fast')\n"
+                "        self.assertEqual(flight.choose_mode(False), 'safe')\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=str(root), check=True, capture_output=True)
+
+            res_common = resolve_affected_tests(repo_root=root, modified_files=[".agents/commands/lib/common.py"])
+            self.assertEqual(res_common.tier, 2)
+            self.assertIn(cmd_dir / "tests", collect_python_test_roots(root, [".agents/commands/lib/common.py"], []))
+            self.assertEqual(
+                res_common.test_files,
+                [".agents/commands/tests/test_env_isolation.py", ".agents/commands/tests/test_flight.py"],
+            )
+            self.assertNotIn("cargo", res_common.runner_cmd)
+
+            res_env = resolve_affected_tests(repo_root=root, modified_files=[".agents/commands/lib/env.py"])
+            self.assertEqual(res_env.tier, 2)
+            self.assertEqual(res_env.test_files, [".agents/commands/tests/test_env_isolation.py"])
+            self.assertNotIn("cargo", res_env.runner_cmd)
+
+            res_runner = resolve_affected_tests(repo_root=root, modified_files=[".agents/commands/flight_cmd/runner.py"])
+            self.assertEqual(res_runner.tier, 3)
+            self.assertEqual(res_runner.runner_cmd, "python3 -m unittest discover -s .agents/commands/tests")
+            self.assertNotIn("cargo", res_runner.runner_cmd)
+
+            mut_res = run_micro_mutation(config=MutationConfig(repo_root=root, staged=True))
+            self.assertEqual(mut_res.exit_code, 0, f"Unexpected failure: {mut_res.error_message}")
+            self.assertGreater(mut_res.total_mutants, 0)
+            self.assertEqual(mut_res.killed_mutants, mut_res.total_mutants)
+            self.assertEqual(mut_res.survived_mutants, [])
+
+    def _assert_other_nested_python_layouts_and_vitest_isolation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/app"]\n', encoding="utf-8")
+            (root / "package.json").write_text(
+                json.dumps({"name": "poly-ui", "devDependencies": {"vitest": "^2.0.0"}}),
+                encoding="utf-8",
+            )
+            (root / "vitest.config.ts").write_text("export default {};\n", encoding="utf-8")
+
+            # Nested src/ package with its own pyproject.toml + custom testpaths + *_test.py
+            tool = root / "tools" / "analyzer"
+            (tool / "src" / "analyzer").mkdir(parents=True)
+            (tool / "spec" / "unit").mkdir(parents=True)
+            (tool / "pyproject.toml").write_text(
+                '[tool.pytest.ini_options]\ntestpaths = ["spec"]\n',
+                encoding="utf-8",
+            )
+            (tool / "src" / "analyzer" / "core.py").write_text("def score(x): return x\n", encoding="utf-8")
+            (tool / "spec" / "unit" / "engine_test.py").write_text(
+                "from analyzer.core import score\ndef test_score(): assert score(1) == 1\n",
+                encoding="utf-8",
+            )
+
+            res_src = resolve_affected_tests(
+                repo_root=root,
+                modified_files=["tools/analyzer/src/analyzer/core.py"],
+            )
+            self.assertEqual(res_src.tier, 2)
+            self.assertEqual(res_src.runner_cmd, "pytest tools/analyzer/spec/unit/engine_test.py")
+
+            # Nested service with tests/unit/ and `import pytest` without pyproject.toml
+            svc = root / "services" / "worker"
+            (svc / "app").mkdir(parents=True)
+            (svc / "tests" / "unit").mkdir(parents=True)
+            (svc / "app" / "tasks.py").write_text("def run(): return True\n", encoding="utf-8")
+            (svc / "app" / "unmatched.py").write_text("def noop(): return None\n", encoding="utf-8")
+            (svc / "tests" / "unit" / "test_flow.py").write_text(
+                "import pytest\nfrom app.tasks import run\ndef test_run(): assert run()\n",
+                encoding="utf-8",
+            )
+
+            res_svc = resolve_affected_tests(
+                repo_root=root,
+                modified_files=["services/worker/app/tasks.py"],
+            )
+            self.assertEqual(res_svc.tier, 2)
+            self.assertEqual(res_svc.runner_cmd, "pytest services/worker/tests/unit/test_flow.py")
+
+            res_svc_fb = resolve_affected_tests(
+                repo_root=root,
+                modified_files=["services/worker/app/unmatched.py"],
+            )
+            self.assertEqual(res_svc_fb.tier, 3)
+            self.assertEqual(res_svc_fb.runner_cmd, "pytest services/worker/tests/unit/test_flow.py")
 
 
 class TestPillar2ExemptAndCompactorV1212(unittest.TestCase):

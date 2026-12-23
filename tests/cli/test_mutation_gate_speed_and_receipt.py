@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 from harness.commands.test import _record_verification_all, cmd_test
 from harness.discovery import resolve_affected_tests
-from harness.discovery_py_imports import find_python_tests_importing_modules
+from harness.discovery_py_imports import _derive_module_targets, find_python_tests_importing_modules
 from harness.hooks import completion_fence_hook
 from harness.hooks.fence_gates import evaluate_commit_gate
 from harness.hooks.fence_state import (
@@ -70,6 +70,8 @@ class TestPythonImportGraphResolution(unittest.TestCase):
             (root / "tests" / "test_parent_import.py").write_text(
                 "from pkg.sub import mod\n", encoding="utf-8"
             )
+            (root / "tests" / "helper.py").write_text("import pkg.sub.mod\n", encoding="utf-8")
+            (root / "tests" / "test_notes.txt").write_text("import pkg.sub.mod\n", encoding="utf-8")
             (root / "tests" / ".venv").mkdir()
             (root / "tests" / ".venv" / "test_ignored.py").write_text(
                 "import pkg.sub.mod\n", encoding="utf-8"
@@ -77,6 +79,25 @@ class TestPythonImportGraphResolution(unittest.TestCase):
 
             matched = find_python_tests_importing_modules(root, ["pkg/sub/mod.py"])
             self.assertEqual(matched, ["tests/test_parent_import.py"])
+            src_targets = _derive_module_targets(["src/pkg/mod.py"])
+            self.assertEqual(len(src_targets), len(set(src_targets)))
+            self.assertIn(("pkg.mod", "pkg", "mod"), src_targets)
+            self.assertEqual(
+                _derive_module_targets(["src/mod.py"]),
+                [("src.mod", "src", "mod"), ("mod", "", "mod")],
+            )
+            self.assertIn(
+                ("sub.mod", "sub", "mod"),
+                _derive_module_targets(["pkg/sub/mod.py"]),
+            )
+            self.assertIn(
+                ("flight", "", "flight"),
+                _derive_module_targets([".agents/flight.py"]),
+            )
+            self.assertIn(
+                ("mod", "", "mod"),
+                _derive_module_targets(["tools/src/mod.py"]),
+            )
 
             # Passing a top-level test_*.py file in modified_py_files must be skipped,
             # whereas a .pyi stub starting with test_ is not a .py test file

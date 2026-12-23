@@ -27,6 +27,11 @@ _IGNORED_DIRS: frozenset[str] = frozenset({
 })
 
 
+def _is_python_test_filename(fname: str) -> bool:
+    """Return True if a filename follows Python test module naming (`test_*.py` or `*_test.py`)."""
+    return (fname.startswith("test_") or fname.endswith("_test.py")) and fname.endswith(".py")
+
+
 def _is_python_test_path(rel_path: str) -> bool:
     """Return True if a relative path is a Python test file."""
     p = Path(rel_path)
@@ -40,10 +45,31 @@ def _is_python_test_path(rel_path: str) -> bool:
     return False
 
 
+def _expand_module_part_lists(mod_parts: Sequence[str]) -> List[List[str]]:
+    """Expand module path segments to full, `src/`-stripped, and nested-package suffixes."""
+    parts = list(mod_parts)
+    candidate_lists: List[List[str]] = [parts]
+    for idx, seg in enumerate(parts[:-1]):
+        if seg == "src":
+            candidate_lists.append(parts[idx + 1:])
+    for idx in range(1, len(parts)):
+        tail = parts[idx:]
+        if all(part.isidentifier() for part in tail):
+            if len(tail) >= 2 or not parts[idx - 1].isidentifier():
+                candidate_lists.append(tail)
+    return candidate_lists
+
+
 def _derive_module_targets(modified_py_files: Sequence[str]) -> List[Tuple[str, str, str]]:
     """Derive `(full_mod, parent_mod, leaf)` tuples for modified non-test Python files."""
     targets: List[Tuple[str, str, str]] = []
     seen: Set[Tuple[str, str, str]] = set()
+
+    def _add_mod_parts(mp: Sequence[str]) -> None:
+        key = (".".join(mp), ".".join(mp[:-1]), mp[-1])
+        if key not in seen:
+            seen.add(key)
+            targets.append(key)
 
     for raw in modified_py_files:
         norm = str(raw or "").replace("\\", "/").strip()
@@ -66,18 +92,8 @@ def _derive_module_targets(modified_py_files: Sequence[str]) -> List[Tuple[str, 
         if not mod_parts:
             continue
 
-        candidate_lists = [mod_parts]
-        if mod_parts[0] == "src" and len(mod_parts) >= 2:
-            candidate_lists.append(mod_parts[1:])
-
-        for mp in candidate_lists:
-            full_mod = ".".join(mp)
-            parent_mod = ".".join(mp[:-1])
-            leaf = mp[-1]
-            key = (full_mod, parent_mod, leaf)
-            if key not in seen:
-                seen.add(key)
-                targets.append(key)
+        for mp in _expand_module_part_lists(mod_parts):
+            _add_mod_parts(mp)
 
     return targets
 
@@ -100,6 +116,42 @@ def _compile_import_regex(targets: Sequence[Tuple[str, str, str]]) -> Optional[r
     return re.compile("|".join(clauses), re.MULTILINE)
 
 
+def _resolve_test_subroot(root_resolved: Path, scan_path: Path) -> Path:
+    """Resolve the enclosing subproject root above a `tests/` or `test/` directory."""
+    if scan_path.is_dir() and scan_path.name in ("tests", "test"):
+        return scan_path.parent
+    for anc in scan_path.parents:
+        if anc == root_resolved or not anc.is_relative_to(root_resolved):
+            break
+        if anc.name in ("tests", "test"):
+            return anc.parent
+    return root_resolved
+
+
+def _subroot_relative_py_files(
+    root_resolved: Path,
+    subroot: Path,
+    modified_py_files: Sequence[str],
+) -> List[str]:
+    """Return repo-relative and subroot-relative Python paths for files inside `subroot`."""
+    scoped: List[str] = list(modified_py_files)
+    if subroot == root_resolved:
+        return scoped
+    for raw in modified_py_files:
+        norm = str(raw or "").replace("\\", "/").strip()
+        while norm.startswith("./"):
+            norm = norm[2:]
+        if not norm:
+            continue
+        p = Path(norm)
+        cand_abs = p.resolve() if p.is_absolute() else (root_resolved / p).resolve()
+        if cand_abs.is_relative_to(subroot):
+            rel_sub = cand_abs.relative_to(subroot).as_posix()
+            if rel_sub not in scoped:
+                scoped.append(rel_sub)
+    return scoped
+
+
 def find_python_tests_importing_modules(
     repo_root: Path,
     modified_py_files: Sequence[str],
@@ -110,9 +162,8 @@ def find_python_tests_importing_modules(
 
     Returns sorted repo-relative POSIX paths of matching Python test files.
     """
-    targets = _derive_module_targets(modified_py_files)
-    pattern = _compile_import_regex(targets)
-    if pattern is None:
+    base_targets = _derive_module_targets(modified_py_files)
+    if not base_targets:
         return []
 
     root_resolved = Path(repo_root).resolve()
@@ -125,40 +176,47 @@ def find_python_tests_importing_modules(
         default_tests = root_resolved / "tests"
         scan_roots = [default_tests] if default_tests.is_dir() else []
 
-    candidate_files: List[Path] = []
+    by_subroot: dict[Path, List[Path]] = {}
     seen_paths: Set[Path] = set()
 
     for scan_root in scan_roots:
         resolved_scan = scan_root.resolve()
+        subroot = _resolve_test_subroot(root_resolved, resolved_scan)
+        bucket = by_subroot.setdefault(subroot, [])
         if resolved_scan.is_file():
-            if resolved_scan.name.startswith("test_") and resolved_scan.suffix == ".py":
+            if _is_python_test_filename(resolved_scan.name):
                 if resolved_scan not in seen_paths:
                     seen_paths.add(resolved_scan)
-                    candidate_files.append(resolved_scan)
+                    bucket.append(resolved_scan)
             continue
         if not resolved_scan.is_dir():
             continue
         for dirpath, dirnames, filenames in os.walk(resolved_scan):
             dirnames[:] = [d for d in dirnames if d not in _IGNORED_DIRS]
             for fname in filenames:
-                if fname.startswith("test_") and fname.endswith(".py"):
+                if _is_python_test_filename(fname):
                     fpath = (Path(dirpath) / fname).resolve()
                     if fpath not in seen_paths:
                         seen_paths.add(fpath)
-                        candidate_files.append(fpath)
+                        bucket.append(fpath)
 
     matched: List[str] = []
-    for fpath in candidate_files:
-        try:
-            content = fpath.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+    for subroot, candidate_files in by_subroot.items():
+        scoped_files = _subroot_relative_py_files(root_resolved, subroot, modified_py_files)
+        pattern = _compile_import_regex(_derive_module_targets(scoped_files))
+        if pattern is None:
             continue
-        if pattern.search(content):
+        for fpath in candidate_files:
             try:
-                rel = fpath.relative_to(root_resolved).as_posix()
-            except ValueError:
-                rel = fpath.as_posix()
-            matched.append(rel)
+                content = fpath.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if pattern.search(content):
+                try:
+                    rel = fpath.relative_to(root_resolved).as_posix()
+                except ValueError:
+                    rel = fpath.as_posix()
+                matched.append(rel)
 
     matched.sort()
     return matched

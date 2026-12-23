@@ -47,10 +47,17 @@ from harness.discovery_manifest import (
     resolve_manifest_full_command,
     resolve_node_package_manager,
 )
-from harness.discovery_py_imports import _compile_import_regex, build_unittest_cmd, find_python_tests_importing_modules
+from harness.discovery_py_imports import (
+    _compile_import_regex,
+    _expand_module_part_lists,
+    _is_python_test_filename,
+    build_unittest_cmd,
+    find_python_tests_importing_modules,
+)
 from harness.discovery_subpkg import (
     _PM_DIR_FLAGS,
     build_js_file_runner_cmd,
+    collect_python_test_roots,
     detect_dir_vitest_jest,
     find_owning_node_package,
     find_python_src_subpkg_tests,
@@ -156,6 +163,8 @@ def _resolve_native_js_rust_tests(
                 runner_cmd=cargo_cmd, test_files=[], source_files=files,
                 tier=1, tier_name="native", scope=mode, package=pkg,
             )
+        if not js_ts_files and not rust_files and all(Path(f).suffix.lower() in (".py", ".pyi") for f in files):
+            return None
         target_files = js_ts_files or files
         groups: Dict[Path, Tuple[Optional[Dict[str, Any]], List[str]]] = {}
         for f in target_files:
@@ -275,9 +284,8 @@ def _find_tests_importing_test_named_py_sources(
         if not (p.name.startswith("test_") and p.suffix.lower() in (".py", ".pyi")):
             continue
         mod_parts = list(p.parts[:-1]) + [p.stem]
-        for mp in ([mod_parts, mod_parts[1:]] if mod_parts and mod_parts[0] == "src" and len(mod_parts) >= 2 else [mod_parts]):
-            if mp:
-                targets.append((".".join(mp), ".".join(mp[:-1]), mp[-1]))
+        for mp in _expand_module_part_lists(mod_parts):
+            targets.append((".".join(mp), ".".join(mp[:-1]), mp[-1]))
     pattern = _compile_import_regex(targets)
     if pattern is None:
         return []
@@ -288,7 +296,7 @@ def _find_tests_importing_test_named_py_sources(
         for dirpath, dirnames, filenames in os.walk(sroot):
             dirnames[:] = [d for d in dirnames if d not in (".git", "node_modules", ".venv", "__pycache__")]
             for fname in filenames:
-                if fname.startswith("test_") and fname.endswith(".py"):
+                if _is_python_test_filename(fname):
                     fpath = Path(dirpath) / fname
                     try:
                         if pattern.search(fpath.read_text(encoding="utf-8", errors="replace")):
@@ -362,12 +370,12 @@ def _resolve_level2_structural(
             if Path(f).suffix.lower() in (".py", ".pyi") and not is_test_file_path(f)  # agyis: no-mutant equivalent filter; find_python_tests_importing_modules skips non-py and test files
         ]
         if py_source_files:
-            tp_dirs = [root / tp for tp in py_testpaths if (root / tp).exists()] if py_testpaths else None
+            tp_dirs = collect_python_test_roots(root, py_source_files, py_testpaths)
             matched_test_files.update(
-                find_python_tests_importing_modules(root, py_source_files, test_paths=tp_dirs)
+                find_python_tests_importing_modules(root, py_source_files, test_paths=tp_dirs or None)
             )
             matched_test_files.update(
-                _find_tests_importing_test_named_py_sources(root, py_source_files, tp_dirs)
+                _find_tests_importing_test_named_py_sources(root, py_source_files, tp_dirs or None)
             )
 
     if not matched_test_files:
@@ -396,6 +404,40 @@ def _resolve_level2_structural(
     )
 
 
+def _collect_shallow_tests(root: Path, directory: Path) -> List[str]:
+    """Collect immediate test files inside `directory` as repo-relative POSIX paths."""
+    found: List[str] = []
+    if not directory.is_dir():
+        return found
+    try:
+        for item in directory.iterdir():
+            if item.is_file() and is_test_file_path(item.as_posix()):
+                found.append(item.relative_to(root).as_posix())
+    except OSError:
+        pass
+    return found
+
+
+def _collect_recursive_py_tests(root: Path, directory: Path) -> List[str]:
+    """Recursively collect Python test files inside a nested subproject test directory."""
+    found: List[str] = []
+    if not directory.is_dir():
+        return found
+    try:
+        for dirpath, dirnames, filenames in os.walk(directory):
+            dirnames[:] = sorted(
+                d for d in dirnames
+                if d not in (".git", "node_modules", ".venv", "__pycache__", "dist", "build")
+            )
+            for fname in sorted(filenames):
+                fpath = Path(dirpath) / fname
+                if fpath.suffix.lower() == ".py" and is_test_file_path(fpath.as_posix()):
+                    found.append(fpath.relative_to(root).as_posix())
+    except OSError:
+        pass
+    return found
+
+
 def _resolve_level3_fallback(
     root: Path,
     files: List[str],
@@ -406,16 +448,20 @@ def _resolve_level3_fallback(
     pkg: Optional[str],
 ) -> ResolvedTests:
     """Resolve Level 3 enclosing directory, language-aware Python, or project-level fallback."""
-    nested_fb = resolve_nested_node_fallback(root, files)
-    if nested_fb is not None:
-        fb_cmd, fb_cwd, fb_pkg = nested_fb
-        return ResolvedTests(
-            runner_cmd=fb_cmd, test_files=[], source_files=files,
-            tier=3, tier_name="fallback", scope=mode, package=fb_pkg, cwd=fb_cwd,
-        )
+    is_py_only = not rust_files and all(Path(f).suffix.lower() in (".py", ".pyi") for f in files)
+    if not is_py_only:
+        nested_fb = resolve_nested_node_fallback(root, files)
+        if nested_fb is not None:
+            fb_cmd, fb_cwd, fb_pkg = nested_fb
+            return ResolvedTests(
+                runner_cmd=fb_cmd, test_files=[], source_files=files,
+                tier=3, tier_name="fallback", scope=mode, package=fb_pkg, cwd=fb_cwd,
+            )
 
     fallback_tests: Set[str] = set()
+    ancestor_test_dirs: Set[str] = set()
     seen_dirs: Set[Path] = set()
+    seen_rec_dirs: Set[Path] = set()
     for f in files:
         p = Path(f)
         dirs_to_check: List[Path] = []
@@ -427,19 +473,41 @@ def _resolve_level3_fallback(
         elif p.parts and p.parts[0] == "harness":
             dirs_to_check.append(root / "tests" / Path(*p.parts[1:-1]))
         dirs_to_check.extend([root / p.parent, root / p.parent / "__tests__"])
-        if p.suffix.lower() in (".py", ".pyi"):
-            dirs_to_check.append(root / p.parent / "tests")
-            dirs_to_check.extend(root / tp for tp in py_testpaths)
         for d in dirs_to_check:
             if d in seen_dirs or not d.is_dir():
                 continue
             seen_dirs.add(d)
-            try:
-                for item in d.iterdir():
-                    if item.is_file() and is_test_file_path(item.as_posix()):
-                        fallback_tests.add(item.relative_to(root).as_posix())
-            except OSError:
-                pass
+            fallback_tests.update(_collect_shallow_tests(root, d))
+
+        if p.suffix.lower() in (".py", ".pyi"):
+            found_nested = False
+            for anc in [p.parent, *p.parents]:
+                if anc == Path("."):
+                    continue
+                anc_dir = root / anc
+                sub_cands: List[Path] = [anc_dir / "tests", anc_dir / "test"]
+                if (anc_dir / "pyproject.toml").is_file():
+                    sub_cands.extend(anc_dir / tp for tp in read_pyproject_pytest_testpaths(anc_dir))
+                found_in_anc = False
+                for sd in sub_cands:
+                    if sd in seen_rec_dirs or not sd.is_dir():
+                        continue
+                    seen_rec_dirs.add(sd)
+                    rec_found = _collect_recursive_py_tests(root, sd)
+                    if rec_found:
+                        fallback_tests.update(rec_found)
+                        ancestor_test_dirs.add(sd.relative_to(root).as_posix())
+                        found_in_anc = True
+                if found_in_anc:
+                    found_nested = True
+                    break
+            if not found_nested:
+                for tp in py_testpaths:
+                    d = root / tp
+                    if d in seen_dirs or not d.is_dir():
+                        continue
+                    seen_dirs.add(d)
+                    fallback_tests.update(_collect_shallow_tests(root, d))
 
     if fallback_tests:
         sorted_fallback = sorted(fallback_tests)
@@ -448,6 +516,14 @@ def _resolve_level3_fallback(
         resolved_pkg = pkg
         if any(t.endswith(".py") for t in sorted_fallback):
             cmd = resolve_python_test_cmd(root, quoted_fallback)
+            if (
+                len(sorted_fallback) > 1
+                and len(ancestor_test_dirs) == 1
+                and cmd.startswith("python3 -m unittest discover -s ")
+            ):
+                anc_rel = next(iter(ancestor_test_dirs))
+                if all(t.startswith(f"{anc_rel}/") for t in sorted_fallback):
+                    cmd = f"python3 -m unittest discover -s {shlex.quote(anc_rel)}"
         else:
             cmd, resolved_cwd, nested_pkg = resolve_nested_js_test_command(root, sorted_fallback, pkg_data)
             resolved_pkg = pkg or nested_pkg
@@ -457,8 +533,8 @@ def _resolve_level3_fallback(
             cwd=resolved_cwd,
         )
 
-    if not rust_files and all(Path(f).suffix.lower() in (".py", ".pyi") for f in files):
-        py_cmd = resolve_python_fallback_cmd(root, py_testpaths)
+    if is_py_only:
+        py_cmd = resolve_python_fallback_cmd(root, py_testpaths, files=files)
         if py_cmd:
             return ResolvedTests(
                 runner_cmd=py_cmd, test_files=[], source_files=files,
