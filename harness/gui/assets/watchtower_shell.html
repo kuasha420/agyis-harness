@@ -55,15 +55,15 @@
     </section>
 
     <nav class="wt-tabs" role="tablist" aria-label="Watchtower Sections">
-      <button type="button" role="tab" class="wt-tab active" data-tab="re" aria-selected="true">RE Overlay</button>
+      <button type="button" role="tab" class="wt-tab active" data-tab="fleet" aria-selected="true">Fleet &amp; DAG</button>
+      <button type="button" role="tab" class="wt-tab" data-tab="re" aria-selected="false">RE Overlay</button>
       <button type="button" role="tab" class="wt-tab" data-tab="mcp" aria-selected="false">MCP Pruning</button>
-      <button type="button" role="tab" class="wt-tab" data-tab="fleet" aria-selected="false">Fleet &amp; DAG</button>
       <button type="button" role="tab" class="wt-tab" data-tab="obligations" aria-selected="false">Obligations</button>
       <button type="button" role="tab" class="wt-tab" data-tab="policy" aria-selected="false">Policy &amp; Cron</button>
     </nav>
 
     <main class="wt-main">
-      <section id="panel-re" class="wt-panel re-accent-scope" role="tabpanel">
+      <section id="panel-re" class="wt-panel re-accent-scope hidden" role="tabpanel">
         <div class="wt-search-bar">
           <input id="re-search-input" class="wt-search-input" type="search" placeholder="Search RE overlay (VA, symbol, struct, unknown, working set)..." aria-label="Search RE overlay" />
           <button id="re-search-clear" type="button" class="wt-btn">Clear</button>
@@ -71,7 +71,7 @@
         <div id="panel-re-body" class="wt-panel-body"></div>
       </section>
       <section id="panel-mcp" class="wt-panel re-accent-scope hidden" role="tabpanel"></section>
-      <section id="panel-fleet" class="wt-panel hidden" role="tabpanel"></section>
+      <section id="panel-fleet" class="wt-panel" role="tabpanel"></section>
       <section id="panel-obligations" class="wt-panel re-accent-scope hidden" role="tabpanel"></section>
       <section id="panel-policy" class="wt-panel hidden" role="tabpanel"></section>
     </main>

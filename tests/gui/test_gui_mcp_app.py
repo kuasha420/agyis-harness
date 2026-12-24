@@ -765,6 +765,10 @@ class TestMCPAppServer(unittest.TestCase):
                 assert call_resp is not None
                 self.assertNotIn("isError", call_resp["result"])
                 sc = call_resp["result"]["structuredContent"]
+                txt_summary = call_resp["result"]["content"][0]["text"]
+                self.assertIn(f"({sc['counts']['p0']} P0, {sc['counts']['p1']} P1,", txt_summary)
+                self.assertNotIn("P0 Blockers:", txt_summary)
+                self.assertIn("24h:", txt_summary)
                 self.assertEqual(sc["schema_version"], SCHEMA_VERSION)
                 self.assertIn("counts", sc)
                 self.assertIn("live", sc)
@@ -904,6 +908,19 @@ class TestMCPAppServer(unittest.TestCase):
                     "method": "initialize",
                     "params": {"capabilities": {"extensions": {"io.modelcontextprotocol/ui": {}}}},
                 })
+
+                # Verify get_watchtower_state text summary reports non-zero P0/P1 counts and isolates P0 Blockers
+                wt_resp = srv.handle_message({
+                    "jsonrpc": "2.0",
+                    "id": 9,
+                    "method": "tools/call",
+                    "params": {"name": "get_watchtower_state", "arguments": {"refresh": False}},
+                })
+                assert wt_resp is not None
+                wt_txt = wt_resp["result"]["content"][0]["text"]
+                self.assertIn("(2 P0, 0 P1,", wt_txt)
+                self.assertIn("P0 Blockers:", wt_txt)
+                self.assertIn("[AUTO-HEAL]", wt_txt)
 
                 # 1. Policy updates: arm, pause, resume, disarm
                 for req_id, act, exp_armed, exp_paused in (

@@ -507,7 +507,21 @@ global.EventSource = class MockEventSource {
   }
   api.renderState(container, FIXTURE);
 
-  // 3) Tier tab switching (Cooling -> p2, Retired -> retired)
+  // 3) Tier tab switching (Cooling -> p2, Retired -> retired) + kind filter chips + health strip
+  const healthStrip = findOneByClass(container, "wt-health-strip");
+  if (!healthStrip || !allText(healthStrip).includes("Disk 120GB") || !allText(healthStrip).includes("Units OK")) {
+    throw new Error("Missing Host Health strip chips: " + (healthStrip && allText(healthStrip)));
+  }
+  const kindBar = findOneByClass(container, "wt-kind-bar");
+  const repoKindBtn = findAllByClass(container, "wt-kind-btn").find((b) => b.getAttribute("data-kind") === "repo");
+  kindBar.dispatch("click", { target: repoKindBtn });
+  const repoOnlyRows = findAllByClass(container, "wt-triage-row");
+  if (repoOnlyRows.length !== 1 || !allText(repoOnlyRows[0]).includes("demo-repo")) {
+    throw new Error("Kind filter (repo) failed: " + repoOnlyRows.length);
+  }
+  const allKindBtn = findAllByClass(container, "wt-kind-btn").find((b) => b.getAttribute("data-kind") === "all");
+  kindBar.dispatch("click", { target: allKindBtn });
+
   const tierBar = findOneByClass(container, "wt-tier-bar");
   const p2Btn = findAllByClass(container, "wt-tier-btn").find((b) => b.getAttribute("data-tier") === "p2");
   tierBar.dispatch("click", { target: p2Btn });
@@ -668,10 +682,15 @@ window.AgyisHudFleet = {
 
 (async () => {
   await new Promise((r) => setImmediate(r));
+  // Fleet & DAG is now the default tab on /watchtower, so mount runs once on boot
+  if (mounted !== 1) {
+    throw new Error("Expected AgyisHudFleet.mount to be called once on Fleet default boot, got " + mounted);
+  }
+  // Clicking already-active Fleet tab must be a no-op (no double mount)
   tabFleetBtn.dispatch("click", {});
   await new Promise((r) => setImmediate(r));
   if (mounted !== 1) {
-    throw new Error("Expected AgyisHudFleet.mount to be called once on Fleet tab, got " + mounted);
+    throw new Error("Expected clicking active Fleet tab not to double-mount, got " + mounted);
   }
   tabReBtn.dispatch("click", {});
   await new Promise((r) => setImmediate(r));
@@ -699,6 +718,18 @@ window.AgyisHudFleet = {
             proc_wt = subprocess.run([node_bin, "-e", wt_v2_harness], capture_output=True, text=True, timeout=5.0)
             self.assertEqual(proc_wt.returncode, 0, proc_wt.stderr or proc_wt.stdout)
             self.assertIn("WT_V2_FLEET_UNMOUNT_OK", proc_wt.stdout)
+
+            # Deep-link ?tab=re boots directly on RE Overlay without mounting Fleet on boot
+            wt_v2_deeplink = wt_v2_harness.replace(
+                'global.window.location = { port: "40624" };',
+                'global.window.location = { port: "40624", search: "?tab=re", hash: "" };',
+            ).replace(
+                'if (mounted !== 1) {\n    throw new Error("Expected AgyisHudFleet.mount to be called once on Fleet default boot, got " + mounted);\n  }\n  // Clicking already-active Fleet tab must be a no-op (no double mount)\n  tabFleetBtn.dispatch("click", {});\n  await new Promise((r) => setImmediate(r));\n  if (mounted !== 1) {\n    throw new Error("Expected clicking active Fleet tab not to double-mount, got " + mounted);\n  }',
+                'if (mounted !== 0) {\n    throw new Error("Expected ?tab=re deep-link not to mount Fleet on boot, got " + mounted);\n  }\n  tabFleetBtn.dispatch("click", {});\n  await new Promise((r) => setImmediate(r));\n  if (mounted !== 1) {\n    throw new Error("Expected clicking Fleet tab from ?tab=re to mount Fleet once, got " + mounted);\n  }',
+            )
+            proc_dl = subprocess.run([node_bin, "-e", wt_v2_deeplink], capture_output=True, text=True, timeout=5.0)
+            self.assertEqual(proc_dl.returncode, 0, proc_dl.stderr or proc_dl.stdout)
+            self.assertIn("WT_V2_FLEET_UNMOUNT_OK", proc_dl.stdout)
 
     def test_mcp_app_hud_fleet_tab_calls_get_watchtower_state_and_renders(self) -> None:
         node_bin = shutil.which("node")

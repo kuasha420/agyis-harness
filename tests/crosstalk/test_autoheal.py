@@ -277,6 +277,13 @@ class TestCrosstalkAutoheal(unittest.TestCase):
             report = format_autoheal_report(out_res)
             self.assertIn("RESOLVED: health:telemetry_db_stall", report)
 
+            # Cleared DRY_RUN ghost record (daily_count == 0) is pruned automatically once its P0 disappears
+            dry_ghost_item = _health_p0("env:systemd_failed:ghost.service", kind="env", tier="p0", eligible=True)
+            run_dispatch_cycle({"items": [dry_ghost_item]}, mode="dry_run", state_dir=tmp, runner=fake_runner, now_ts=t0 + 600)
+            self.assertIn("env:systemd_failed:ghost.service", load_ledger(state_dir=tmp)["records"])
+            run_dispatch_cycle({"items": []}, mode="dry_run", state_dir=tmp, runner=fake_runner, now_ts=t0 + 700)
+            self.assertNotIn("env:systemd_failed:ghost.service", load_ledger(state_dir=tmp)["records"])
+
     def test_default_runner_calls_handoff_conversation_directly(self) -> None:
         item = _health_p0()
         with patch("harness.crosstalk.autoheal.handoff_conversation", return_value=_ok_handoff_resp(send=False)) as mock_hc:

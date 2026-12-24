@@ -14,6 +14,12 @@
     { key: "p2", label: "Cooling" },
     { key: "retired", label: "Retired" }
   ];
+  var KINDS = [
+    { key: "all", label: "All" },
+    { key: "health", label: "Health" },
+    { key: "thread", label: "Threads" },
+    { key: "repo", label: "Repos" }
+  ];
 
   function esc(val) {
     return String(val == null ? "" : val)
@@ -254,18 +260,18 @@
       return;
     }
     var items = Array.isArray(st.items) ? st.items : [];
-    var filtered = [];
-    for (var i = 0; i < items.length; i++) {
-      var item = items[i];
-      if (!item || typeof item !== "object") continue;
-      if (inst.activeTier === "priority") {
-        if (item.tier === "p0" || item.tier === "p1") filtered.push(item);
-      } else if (item.tier === inst.activeTier) {
-        filtered.push(item);
-      }
-    }
+    var activeKind = inst.activeKind || "all";
+    var filtered = items.filter(function (it) {
+      if (!it || typeof it !== "object") return false;
+      var tierOk = inst.activeTier === "priority" ? (it.tier === "p0" || it.tier === "p1") : (it.tier === inst.activeTier);
+      if (!tierOk) return false;
+      if (activeKind === "all") return true;
+      if (activeKind === "health") return it.kind === "health" || it.kind === "env";
+      if (activeKind === "thread") return it.kind === "thread" || it.kind === "opencode";
+      return it.kind === activeKind;
+    });
     if (!filtered.length) {
-      listEl.appendChild(makeEl("div", "wt-fleet-empty", "Clear — none in this tier."));
+      listEl.appendChild(makeEl("div", "wt-fleet-empty", activeKind === "all" ? "Clear — none in this tier." : ("Clear — no " + activeKind + " items in this tier.")));
       return;
     }
     var macroObj = (st.macro && typeof st.macro === "object") ? st.macro : {};
@@ -289,9 +295,7 @@
       }
 
       var genNum = Number(it.gen || 0);
-      if (genNum > 1) {
-        top.appendChild(makeEl("span", "wt-gen-pill", "Gen " + Math.floor(genNum)));
-      }
+      if (genNum > 1) top.appendChild(makeEl("span", "wt-gen-pill", "Gen " + Math.floor(genNum)));
 
       var disp = it.dispatch && typeof it.dispatch === "object" ? it.dispatch : null;
       var isDispatchedStatus = Boolean(disp && disp.status === "DISPATCHED");
@@ -299,30 +303,23 @@
         var healLink = makeEl("a", "wt-heal-pill", "↗ Heal");
         healLink.href = disp.href.trim();
         healLink.setAttribute("rel", "noopener noreferrer");
-        if (disp.dispatched_local) {
-          healLink.title = "Dispatched " + String(disp.dispatched_local);
-        }
+        if (disp.dispatched_local) healLink.title = "Dispatched " + String(disp.dispatched_local);
         top.appendChild(healLink);
       } else if (!isDispatchedStatus) {
-        if (disp && disp.status === "DRY_RUN") {
-          top.appendChild(makeEl("span", "wt-d6-pill", "D6 OK"));
-        }
+        if (disp && disp.status === "DRY_RUN") top.appendChild(makeEl("span", "wt-d6-pill", "D6 OK"));
         if (isAutoHealEligible(it)) {
           top.appendChild(makeEl("span", "wt-eligible-pill", "Auto-Heal Eligible"));
           var itemIdStr = String(it.id || "");
           var dryCli = "agyis crosstalk autoheal --item " + itemIdStr + " --dry-run";
-          var sendCli = "agyis crosstalk autoheal --item " + itemIdStr + " --send";
           var copyBtn = makeEl("button", "wt-cli-copy-btn", "Copy Heal CLI");
           copyBtn.type = "button";
           copyBtn.setAttribute("data-heal-cli", dryCli);
-          copyBtn.title = "Copy dry-run CLI (send: " + sendCli + ")";
+          copyBtn.title = "Copy dry-run CLI (send: agyis crosstalk autoheal --item " + itemIdStr + " --send)";
           (function (btnEl, cmdText) {
             btnEl.addEventListener("click", function () {
               copyTextWithFallback(cmdText, function () {
                 btnEl.textContent = "Copied!";
-                setTimeout(function () {
-                  btnEl.textContent = "Copy Heal CLI";
-                }, 1200);
+                setTimeout(function () { btnEl.textContent = "Copy Heal CLI"; }, 1200);
               });
             });
           })(copyBtn, dryCli);
@@ -331,17 +328,38 @@
       }
 
       body.appendChild(top);
-      if (it.sub) {
-        body.appendChild(makeEl("div", "wt-triage-sub", it.sub));
-      }
+      if (it.sub) body.appendChild(makeEl("div", "wt-triage-sub", it.sub));
       var hintVal = it.id && Object.prototype.hasOwnProperty.call(itemHints, it.id) ? String(itemHints[it.id] || "").trim() : "";
-      if (hintVal) {
-        body.appendChild(makeEl("div", "wt-triage-hint", hintVal));
-      }
+      if (hintVal) body.appendChild(makeEl("div", "wt-triage-hint", hintVal));
       row.appendChild(body);
       row.appendChild(makeEl("span", "wt-triage-age", it.age || formatAge(it.age_s)));
       listEl.appendChild(row);
     }
+    var countsObj = (st.counts && typeof st.counts === "object") ? st.counts : {};
+    var totalInTier = activeKind === "all" ? Math.max(filtered.length, Number(countsObj[inst.activeTier] || 0)) : filtered.length;
+    if (totalInTier > slice.length) {
+      listEl.appendChild(makeEl("div", "wt-feed-overflow", "Showing " + slice.length + " of " + totalInTier + " items"));
+    }
+  }
+
+  function renderHealthStrip(targetEl, health, metrics) {
+    if (!targetEl) return;
+    clearNode(targetEl);
+    var h = (health && typeof health === "object") ? health : {};
+    var m = (metrics && typeof metrics === "object") ? metrics : {};
+    var chips = [];
+    if (h.disk_free_gb != null) {
+      var dGb = Number(h.disk_free_gb), dPct = h.disk_free_pct != null ? Number(h.disk_free_pct) : null;
+      var dTone = (dGb < 15 || (dPct != null && dPct < 8)) ? "tone-fail" : (dGb < 40 ? "tone-warn" : "tone-pass");
+      chips.push(["Disk " + dGb.toFixed(0) + "GB" + (dPct != null ? " (" + dPct.toFixed(0) + "%)" : ""), dTone]);
+    }
+    if (h.telemetry_db_ok === false) chips.push(["DB Stall " + formatAge(h.telemetry_db_lag_s), "tone-fail"]);
+    else if (h.telemetry_db_lag_s != null) chips.push(["DB Sync " + formatAge(h.telemetry_db_lag_s), "tone-pass"]);
+    var failedUnits = Array.isArray(h.failed_critical_units) ? h.failed_critical_units : [];
+    chips.push([failedUnits.length ? (failedUnits.length + " Unit Fail") : "Units OK", failedUnits.length ? "tone-fail" : "tone-pass"]);
+    var safetyBlocks = Number(m.safety_blocks_24h || 0);
+    if (safetyBlocks > 0) chips.push(["Safety Blocks: " + safetyBlocks, safetyBlocks >= 10 ? "tone-warn" : "tone-muted"]);
+    for (var c = 0; c < chips.length; c++) targetEl.appendChild(makeEl("span", "wt-health-chip " + chips[c][1], chips[c][0]));
   }
 
   function updateLiveSensors(inst, live) {
@@ -380,7 +398,8 @@
       refs.macroEngine.textContent = engineInfo.pill;
       refs.macroEngine.className = "wt-engine-pill " + engineInfo.pillTone;
     }
-    refs.macroTs.textContent = macro.updated_local || "--:--";
+    refs.macroTs.textContent = (macro.updated_local || "--:--") + (macro.stale ? " · stale" : "");
+    if (refs.macroTs.classList) refs.macroTs.classList.toggle("is-stale", Boolean(macro.stale));
     renderGemmaBrief(inst, macro);
 
     var health = st.health || {};
@@ -415,6 +434,7 @@
     refs.cycleSummary.textContent = "24h Cycle (" + sleepNum + "h Sleep · " + Math.max(0, 24 - sleepNum) + "h Active)";
     refs.cycleTotals.textContent = Number(m.commits_24h || 0) + "c · " + formatSteps(m.steps_24h) + " st";
 
+    renderHealthStrip(refs.healthStrip, health, m);
     renderTriageFeed(inst);
     renderPulseChart(refs.pulseChart, m.hourly_24h);
   }
@@ -487,8 +507,19 @@
       makeEl("span", "wt-fleet-col-title", "Fleet Triage Feed"),
       appendAll(makeEl("span", "wt-fleet-col-meta"), [healMode, makeEl("span", "wt-meta-sep", " · "), scanBadge])
     ]);
+    var kindBar = makeEl("div", "wt-kind-bar");
+    var kindButtons = [];
+    for (var ki = 0; ki < KINDS.length; ki++) {
+      var kd = KINDS[ki];
+      var kBtn = makeEl("button", "wt-kind-btn" + (kd.key === inst.activeKind ? " active" : ""), kd.label);
+      kBtn.type = "button";
+      kBtn.setAttribute("data-kind", kd.key);
+      kBtn.setAttribute("aria-pressed", kd.key === inst.activeKind ? "true" : "false");
+      kindBar.appendChild(kBtn);
+      kindButtons.push(kBtn);
+    }
     var feedList = appendAll(makeEl("div", "wt-triage-list"), [makeEl("div", "wt-fleet-empty", "Loading live fleet state...")]);
-    var feedCol = appendAll(makeEl("div", "wt-fleet-col wt-fleet-col-feed"), [feedHead, feedList]);
+    var feedCol = appendAll(makeEl("div", "wt-fleet-col wt-fleet-col-feed"), [feedHead, kindBar, feedList]);
 
     // Right: Live 0-Token Pulse + KPIs + 24h SVG
     var streamTs = makeEl("span", "wt-stream-ts", "--:--:--");
@@ -524,7 +555,8 @@
       appendAll(makeEl("div", "wt-cycle-head"), [cycleSummary, cycleTotals]),
       pulseChart
     ]);
-    var pulseCol = appendAll(makeEl("div", "wt-fleet-col wt-fleet-col-pulse"), [pulseHead, pulseGrid, kpiStrip, cycleBlock]);
+    var healthStrip = makeEl("div", "wt-health-strip");
+    var pulseCol = appendAll(makeEl("div", "wt-fleet-col wt-fleet-col-pulse"), [pulseHead, pulseGrid, healthStrip, kpiStrip, cycleBlock]);
 
     var grid = appendAll(makeEl("div", "wt-fleet-grid"), [feedCol, pulseCol]);
     appendAll(rootEl, [topbar, macroBanner, gemmaBrief, grid]);
@@ -532,6 +564,7 @@
 
     inst.refs = {
       rootEl: rootEl, tierBar: tierBar, tierButtons: tierButtons, counts: countSpans,
+      kindBar: kindBar, kindButtons: kindButtons, healthStrip: healthStrip,
       liveDot: liveDot, liveMode: liveMode, refreshBtn: refreshBtn,
       macroTag: macroTag, macroVerdict: macroVerdict, macroFocus: macroFocus, macroEngine: macroEngine, macroTs: macroTs,
       gemmaBrief: gemmaBrief, gemmaRuntimeBadge: gemmaRuntimeBadge, gemmaBriefBody: gemmaBriefBody,
@@ -648,23 +681,28 @@
     });
   }
 
-  function bindEvents(inst) {
-    var refs = inst.refs;
-    listen(inst, refs.tierBar, "click", function (ev) {
+  function bindFilterBar(inst, barEl, buttons, btnSel, dataAttr, ariaAttr, propName) {
+    listen(inst, barEl, "click", function (ev) {
       var target = ev && ev.target;
       var btn = (target && typeof target.closest === "function")
-        ? target.closest(".wt-tier-btn")
-        : ((target && typeof target.getAttribute === "function" && target.getAttribute("data-tier")) ? target : null);
-      var tier = btn && btn.getAttribute("data-tier");
-      if (!tier) return;
-      inst.activeTier = tier;
-      for (var i = 0; i < refs.tierButtons.length; i++) {
-        var b = refs.tierButtons[i], isAct = b.getAttribute("data-tier") === tier;
+        ? target.closest(btnSel)
+        : ((target && typeof target.getAttribute === "function" && target.getAttribute(dataAttr)) ? target : null);
+      var val = btn && btn.getAttribute(dataAttr);
+      if (!val) return;
+      inst[propName] = val;
+      for (var i = 0; i < buttons.length; i++) {
+        var b = buttons[i], isAct = b.getAttribute(dataAttr) === val;
         if (b.classList) b.classList.toggle("active", isAct);
-        if (typeof b.setAttribute === "function") b.setAttribute("aria-selected", isAct ? "true" : "false");
+        if (typeof b.setAttribute === "function") b.setAttribute(ariaAttr, isAct ? "true" : "false");
       }
       renderTriageFeed(inst);
     });
+  }
+
+  function bindEvents(inst) {
+    var refs = inst.refs;
+    bindFilterBar(inst, refs.tierBar, refs.tierButtons, ".wt-tier-btn", "data-tier", "aria-selected", "activeTier");
+    bindFilterBar(inst, refs.kindBar, refs.kindButtons, ".wt-kind-btn", "data-kind", "aria-pressed", "activeKind");
     listen(inst, refs.refreshBtn, "click", function () { fetchWatchtowerState(inst, true); });
     listen(inst, refs.psyCard, "click", function (ev) {
       if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
@@ -675,9 +713,7 @@
       if (ev.key === "Enter" || ev.key === " ") {
         if (typeof ev.preventDefault === "function") ev.preventDefault();
         setPsychosisPinned(inst, !inst.psyPinned);
-      } else if (ev.key === "Escape") {
-        setPsychosisPinned(inst, false);
-      }
+      } else if (ev.key === "Escape") setPsychosisPinned(inst, false);
     });
     if (typeof document !== "undefined") {
       listen(inst, document, "click", function (ev) {
@@ -697,14 +733,9 @@
     if (inst) {
       inst.unmounted = true;
       inst.sseOpen = false;
-      if (inst.eventSource) {
-        try { inst.eventSource.close(); } catch (_) {}
-        inst.eventSource = null;
-      }
+      if (inst.eventSource) { try { inst.eventSource.close(); } catch (_) {} inst.eventSource = null; }
       stopPollFallback(inst);
-      for (var i = 0; i < inst.cleanups.length; i++) {
-        try { inst.cleanups[i](); } catch (_) {}
-      }
+      for (var i = 0; i < inst.cleanups.length; i++) { try { inst.cleanups[i](); } catch (_) {} }
       inst.cleanups = [];
       delete container.__agyisHudFleet;
     }
@@ -716,56 +747,27 @@
     unmount(container);
     var opts = options && typeof options === "object" ? options : {};
     var inst = {
-      container: container,
-      baseUrl: typeof opts.baseUrl === "string" ? opts.baseUrl.replace(/\/+$/, "") : "",
+      container: container, baseUrl: typeof opts.baseUrl === "string" ? opts.baseUrl.replace(/\/+$/, "") : "",
       pollIntervalMs: Number(opts.pollIntervalMs) > 0 ? Number(opts.pollIntervalMs) : DEFAULT_POLL_MS,
-      activeTier: "priority",
-      state: null,
-      psyPinned: false,
-      sseOpen: false,
-      eventSource: null,
-      pollTimer: null,
-      unmounted: false,
-      cleanups: [],
-      refs: null
+      activeTier: "priority", activeKind: "all", state: null, psyPinned: false, sseOpen: false,
+      eventSource: null, pollTimer: null, unmounted: false, cleanups: [], refs: null
     };
     container.__agyisHudFleet = inst;
     buildDom(container, inst);
     bindEvents(inst);
-    if (opts.initialState && typeof opts.initialState === "object") {
-      applyStateToInstance(inst, opts.initialState);
-    }
-    if (opts.connect !== false) {
-      fetchWatchtowerState(inst, false);
-      connectStream(inst);
-    } else {
-      setStatus(inst, "poll", "SNAPSHOT");
-    }
+    if (opts.initialState && typeof opts.initialState === "object") applyStateToInstance(inst, opts.initialState);
+    if (opts.connect !== false) { fetchWatchtowerState(inst, false); connectStream(inst); }
+    else setStatus(inst, "poll", "SNAPSHOT");
     return inst;
   }
 
   function renderState(container, state) {
     if (!container) return;
-    var inst = container.__agyisHudFleet;
-    if (!inst) {
-      inst = mount(container, { connect: false });
-    }
+    var inst = container.__agyisHudFleet || mount(container, { connect: false });
     applyStateToInstance(inst, state);
   }
 
-  var api = {
-    mount: mount,
-    unmount: unmount,
-    renderState: renderState,
-    renderPulseChart: renderPulseChart,
-    formatAge: formatAge,
-    formatTokensM: formatTokensM
-  };
-
-  if (typeof window !== "undefined") {
-    window.AgyisHudFleet = api;
-  }
-  if (root && typeof root === "object") {
-    root.AgyisHudFleet = api;
-  }
+  var api = { mount: mount, unmount: unmount, renderState: renderState, renderPulseChart: renderPulseChart, formatAge: formatAge, formatTokensM: formatTokensM };
+  if (typeof window !== "undefined") window.AgyisHudFleet = api;
+  if (root && typeof root === "object") root.AgyisHudFleet = api;
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : this));

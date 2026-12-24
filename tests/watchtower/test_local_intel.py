@@ -604,6 +604,39 @@ class TestLocalGemmaRuntimeAndIntel(unittest.TestCase):
                 )
             self.assertEqual(b_empty_model["model"], "gemini_api")
 
+            # Strict P0 repo conflict and P2 untracked triage classification
+            conflict_state = {
+                "counts": {"p0": 1, "p1": 0, "p2": 1, "retired": 0, "priority": 1},
+                "items": [
+                    {
+                        "id": "repo:~/Dev/conflicted",
+                        "kind": "repo",
+                        "tier": "p0",
+                        "badge": "P0 · CONFLICT",
+                        "title": "~/Dev/conflicted",
+                        "sub": "main@abc1234 · 2 conflict",
+                        "age": "2m",
+                    },
+                    {
+                        "id": "repo:~/Dev/scratch-notes",
+                        "kind": "repo",
+                        "tier": "p2",
+                        "badge": "P2 · UNTRACKED",
+                        "title": "~/Dev/scratch-notes",
+                        "sub": "main@def5678 · 1 untracked",
+                        "age": "2h",
+                    },
+                ],
+                "metrics_24h": {"cache_hit_pct": 90.0, "steps_24h": 200, "commits_24h": 4, "sleep_hours": 8},
+                "vibe": {"score": 92, "sleep_hours": 8, "label": "Recharged"},
+                "psychosis": {"score": 30, "tier": "Prompt Curious", "short_tier": "Prompting"},
+                "health": {"watched_repos": 2},
+            }
+            c_brief = synthesize_heuristic_brief(conflict_state, {"active_backend": "heuristic", "model": "heuristic-v2"})
+            self.assertIn("merge conflict", c_brief["verdict"].lower())
+            self.assertIn("Resolve Git merge conflicts", c_brief["recommendations"][0]["action"])
+            self.assertIn("gitignore", c_brief["item_hints"]["repo:~/Dev/scratch-notes"].lower())
+
         # 5. Opt-in gemini_api backend, privacy notice, warm local_openai precedence, and CLI --backend flags
         from harness.llm.gemini_api import (
             DEFAULT_GEMINI_API_MODEL,

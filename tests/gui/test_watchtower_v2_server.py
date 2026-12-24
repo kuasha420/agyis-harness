@@ -298,6 +298,8 @@ class TestWatchtowerV2Server(unittest.TestCase):
             self.assertEqual((by_id["coord-1"]["role"], by_id["coord-1"]["status"]), ("coordinator", "active"))
             self.assertEqual((by_id["sub-1"]["role"], by_id["sub-1"]["status"]), ("subagent", "idle"))
             self.assertEqual((by_id["sess-1"]["role"], by_id["sess-1"]["status"]), ("session", "done"))
+            self.assertEqual(snap_f["active_count"], 1)
+            self.assertEqual(snap_f["total_count"], 3)
 
             # Canonical conversation_summaries.db titles + swarm plan.json/members.json prefixes
             import sqlite3

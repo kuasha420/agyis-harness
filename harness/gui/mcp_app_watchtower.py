@@ -154,6 +154,88 @@ def _handle_autoheal(
     )
 
 
+def _format_watchtower_state_text(state: Dict[str, Any]) -> str:
+    """Format a compact, bounded, agent-readable Watchtower v2 summary for MCP content[0].text."""
+    cnt = state.get("counts") or {}
+    items = [it for it in (state.get("items") or ()) if isinstance(it, dict)]
+    lines = [
+        f"Watchtower v2 state ({cnt.get('p0', 0)} P0, {cnt.get('p1', 0)} P1, "
+        f"{cnt.get('p2', 0)} P2, {cnt.get('retired', 0)} retired; {len(items)} visible)."
+    ]
+    p0s = [it for it in items if it.get("tier") == "p0"]
+    p1s = [it for it in items if it.get("tier") == "p1"]
+    if p0s:
+        lines.append("P0 Blockers:")
+        for it in p0s[:6]:
+            rem = it.get("remediation")
+            heal_tag = " [AUTO-HEAL]" if (
+                it.get("kind") in ("health", "env") and isinstance(rem, dict) and rem.get("eligible") is True
+            ) else ""
+            lines.append(
+                f"  - [{it.get('badge', 'P0')}] {it.get('title', it.get('id', ''))} "
+                f"({it.get('age', '')}) — {str(it.get('sub') or '')[:90]}{heal_tag}"
+            )
+    if p1s:
+        lines.append("Active P1:")
+        for it in p1s[:6]:
+            lines.append(
+                f"  - [{it.get('badge', 'P1')}] {it.get('title', it.get('id', ''))} "
+                f"({it.get('age', '')}) — {str(it.get('sub') or '')[:80]}"
+            )
+    health = state.get("health") if isinstance(state.get("health"), dict) else {}
+    m24 = state.get("metrics_24h") if isinstance(state.get("metrics_24h"), dict) else {}
+    vibe = state.get("vibe") if isinstance(state.get("vibe"), dict) else {}
+    psy = state.get("psychosis") if isinstance(state.get("psychosis"), dict) else {}
+    health_bits: List[str] = []
+    if health.get("disk_free_gb") is not None:
+        health_bits.append(f"disk={health['disk_free_gb']}GB ({health.get('disk_free_pct', 0)}%)")
+    if health.get("telemetry_db_lag_s") is not None:
+        health_bits.append(f"telemetry_lag={health['telemetry_db_lag_s']}s")
+    failed_units = health.get("failed_critical_units") or []
+    health_bits.append(f"failed_units={len(failed_units)}")
+    if health.get("last_scan_ms") is not None:
+        health_bits.append(f"scan={health['last_scan_ms']}ms")
+    if health_bits:
+        lines.append("Health: " + ", ".join(health_bits))
+    if m24:
+        sb = int(m24.get("safety_blocks_24h") or 0)
+        sb_str = f", safety_blocks={sb}" if sb else ""
+        lines.append(
+            f"24h: {m24.get('total_tokens_display', '--')} tok ({m24.get('cache_hit_pct', 0)}% cache), "
+            f"{m24.get('commits_24h', 0)} commits, {m24.get('steps_24h', 0)} steps, "
+            f"Vibe {vibe.get('score', '--')}/100 ({vibe.get('sleep_hours', 0)}h rest), "
+            f"Psychosis {psy.get('score', '--')}/100 ({psy.get('short_tier', '')}){sb_str}"
+        )
+    macro = state.get("macro") if isinstance(state.get("macro"), dict) else {}
+    if macro.get("verdict"):
+        stale_tag = " [stale]" if macro.get("stale") else ""
+        lines.append(f"Macro #{macro.get('tick', 0)}{stale_tag}: {str(macro.get('verdict'))[:180]}")
+        if macro.get("focus"):
+            lines.append(f"Focus: {str(macro.get('focus'))[:100]}")
+    return "\n".join(lines)[:3000]
+
+
+def _format_watchtower_brief_text(brief: Dict[str, Any]) -> str:
+    """Format a compact, agent-readable Watchtower brief summary for MCP content[0].text."""
+    lines = [
+        f"Watchtower brief tick #{brief.get('tick', 0)} ({brief.get('backend', '')}/{brief.get('model', '')}): "
+        f"{brief.get('verdict', '')}"
+    ]
+    if brief.get("focus"):
+        lines.append(f"Focus: {brief['focus']}")
+    if brief.get("operator_coaching"):
+        lines.append(f"Coaching: {brief['operator_coaching']}")
+    recs = brief.get("recommendations") or []
+    if recs:
+        lines.append("Recommendations:")
+        for rec in recs[:3]:
+            if not isinstance(rec, dict):
+                continue
+            tag = " [AUTO-HEAL]" if rec.get("auto_heal_eligible") else ""
+            lines.append(f"  - [{str(rec.get('priority') or 'p1').upper()}] {rec.get('action', '')}{tag}")
+    return "\n".join(lines)[:1600]
+
+
 def _handle_run_brief(
     server: Any,
     args: Dict[str, Any],
@@ -185,7 +267,7 @@ def _handle_run_brief(
     )
     wt_state = engine.get_bounded_mcp_state(force_slow=False, max_bytes=max_tool_result_bytes - 65536)
     return server._build_result(
-        f"Watchtower brief tick #{brief['tick']} ({brief['backend']}/{brief['model']}): {brief['verdict']}",
+        _format_watchtower_brief_text(brief),
         {"ok": True, "brief": brief, "watchtower": wt_state},
     )
 
@@ -271,8 +353,7 @@ def dispatch_watchtower_tool(
     if name == "get_watchtower_state":
         engine = _get_engine(server)
         state = engine.get_bounded_mcp_state(force_slow=bool(args.get("refresh")), max_bytes=max_tool_result_bytes - 16384)
-        cnt = state.get("counts") or {}
-        text = f"Watchtower v2 state ({cnt.get('p0', 0)} P0, {cnt.get('p1', 0)} P1, {len(state.get('items') or ())} items)."
+        text = _format_watchtower_state_text(state)
         return server._build_result(text, state)
 
     if name == "app_watchtower_autoheal":

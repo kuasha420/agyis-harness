@@ -581,6 +581,70 @@ html, body {
   flex-shrink: 0;
 }
 
+.wt-macro-ts.is-stale {
+  color: var(--wt-warn);
+}
+
+.wt-kind-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.wt-kind-btn {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--wt-border);
+  background: var(--wt-surface);
+  color: var(--wt-muted);
+  font-family: var(--wt-mono);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wt-kind-btn:hover {
+  color: var(--wt-ink);
+  border-color: var(--wt-rose);
+}
+
+.wt-kind-btn.active {
+  border-color: var(--wt-rose);
+  background: rgba(220, 20, 60, 0.16);
+  color: var(--wt-ink);
+}
+
+.wt-feed-overflow {
+  padding: 6px 4px;
+  font-family: var(--wt-mono);
+  font-size: 10px;
+  color: var(--wt-muted);
+  text-align: center;
+}
+
+.wt-health-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.wt-health-chip {
+  font-family: var(--wt-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--wt-border);
+  background: var(--wt-elevated);
+  color: var(--wt-muted);
+}
+
+.wt-health-chip.tone-pass { border-color: var(--wt-pass); color: var(--wt-pass); }
+.wt-health-chip.tone-warn { border-color: var(--wt-warn); color: var(--wt-warn); }
+.wt-health-chip.tone-fail { border-color: var(--wt-fail); color: var(--wt-fail); }
+
 .wt-macro-right {
   display: flex;
   align-items: center;

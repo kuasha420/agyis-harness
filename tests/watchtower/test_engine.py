@@ -50,7 +50,16 @@ def _write_transcript(brain_dir: Path, cid: str, events: list[dict], *, mtime: f
     return tf
 
 
-def _init_git_repo(repo_dir: Path, *, commit_ts: int, dirty: bool, touch_ts: float | None = None) -> None:
+def _init_git_repo(
+    repo_dir: Path,
+    *,
+    commit_ts: int,
+    dirty: bool = False,
+    tracked_dirty: bool = False,
+    subdir_dirty_ts: float | None = None,
+    branch_name: str | None = None,
+    touch_ts: float | None = None,
+) -> None:
     repo_dir.mkdir(parents=True, exist_ok=True)
     env = {
         **os.environ,
@@ -61,16 +70,34 @@ def _init_git_repo(repo_dir: Path, *, commit_ts: int, dirty: bool, touch_ts: flo
         "GIT_AUTHOR_DATE": f"{commit_ts} +0000",
         "GIT_COMMITTER_DATE": f"{commit_ts} +0000",
     }
-    subprocess.run(["git", "-C", str(repo_dir), "init", "-q"], check=True, env=env)
+    init_cmd = ["git", "-C", str(repo_dir), "init", "-q"]
+    if branch_name:
+        init_cmd.extend(["-b", branch_name])
+    subprocess.run(init_cmd, check=True, env=env)
     (repo_dir / "README.md").write_text("hello\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo_dir), "add", "README.md"], check=True, env=env)
+    (repo_dir / "src").mkdir(exist_ok=True)
+    (repo_dir / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo_dir), "add", "README.md", "src/app.py"], check=True, env=env)
     subprocess.run(["git", "-C", str(repo_dir), "commit", "-q", "-m", "initial commit"], check=True, env=env)
     if dirty:
-        (repo_dir / "wip.txt").write_text("uncommitted work\n", encoding="utf-8")
+        wip_file = repo_dir / "wip.txt"
+        wip_file.write_text("uncommitted work\n", encoding="utf-8")
+        if touch_ts is not None:
+            os.utime(wip_file, (touch_ts, touch_ts))
+    if tracked_dirty:
+        app_file = repo_dir / "src" / "app.py"
+        app_file.write_text("x = 2\n", encoding="utf-8")
+        if subdir_dirty_ts is not None:
+            os.utime(app_file, (subdir_dirty_ts, subdir_dirty_ts))
+        elif touch_ts is not None:
+            os.utime(app_file, (touch_ts, touch_ts))
     if touch_ts is not None:
         head_log = repo_dir / ".git" / "logs" / "HEAD"
         if head_log.is_file():
             os.utime(head_log, (touch_ts, touch_ts))
+        git_idx = repo_dir / ".git" / "index"
+        if git_idx.is_file():
+            os.utime(git_idx, (touch_ts, touch_ts))
         os.utime(repo_dir, (touch_ts, touch_ts))
 
 
@@ -360,20 +387,186 @@ class TestWatchtowerScanners(unittest.TestCase):
             dev_root = home / "workspace"
             now = time.time()
 
-            active_repo = dev_root / "active-app"
-            stale_repo = dev_root / "stale-app"
-            _init_git_repo(active_repo, commit_ts=int(now - 300), dirty=True, touch_ts=now - 120)
-            _init_git_repo(stale_repo, commit_ts=int(now - 3600), dirty=True, touch_ts=now - 3600)
+            # 1. Active edited repo in subdir even when last commit is >72h old -> P1 ACTIVE WIP (never dropped, never false stale!)
+            active_subdir_repo = dev_root / "active-app"
+            _init_git_repo(
+                active_subdir_repo,
+                commit_ts=int(now - 96 * 3600),
+                tracked_dirty=True,
+                subdir_dirty_ts=now - 120,
+                touch_ts=now - 96 * 3600,
+            )
+            # 2. Stale tracked dirty repo (>45m idle) -> Strict P0 keeps it in P1 · STALE WIP
+            stale_tracked_repo = dev_root / "stale-tracked"
+            _init_git_repo(stale_tracked_repo, commit_ts=int(now - 3600), tracked_dirty=True, touch_ts=now - 3600)
+            # 3. Stale untracked-only repo (>45m idle) -> P2 · UNTRACKED
+            untracked_repo = dev_root / "untracked-only"
+            _init_git_repo(untracked_repo, commit_ts=int(now - 3600), dirty=True, touch_ts=now - 3600)
+            # 4. Merge conflict repo -> immediate P0 · CONFLICT
+            conflict_repo = dev_root / "conflict-app"
+            _init_git_repo(conflict_repo, commit_ts=int(now - 300), touch_ts=now - 300)
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Watchtower Test",
+                "GIT_AUTHOR_EMAIL": "watchtower@example.com",
+                "GIT_COMMITTER_NAME": "Watchtower Test",
+                "GIT_COMMITTER_EMAIL": "watchtower@example.com",
+            }
+            subprocess.run(["git", "-C", str(conflict_repo), "checkout", "-q", "-b", "feat/c"], check=True, env=env)
+            (conflict_repo / "README.md").write_text("branch side\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(conflict_repo), "commit", "-q", "-am", "branch edit"], check=True, env=env)
+            subprocess.run(["git", "-C", str(conflict_repo), "checkout", "-q", "-"], check=True, env=env)
+            (conflict_repo / "README.md").write_text("main side\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(conflict_repo), "commit", "-q", "-am", "main edit"], check=True, env=env)
+            subprocess.run(["git", "-C", str(conflict_repo), "merge", "feat/c"], check=False, capture_output=True, env=env)
+
+            # 5. Secondary worktree on a feature branch with unmerged commits -> P1 · WT (not 0 via HEAD..HEAD!)
+            wt_repo = dev_root / "wt-app"
+            _init_git_repo(wt_repo, commit_ts=int(now - 4000), branch_name="feat/base", touch_ts=now - 4000)
+            wt_dir = dev_root / "wt-secondary"
+            subprocess.run(["git", "-C", str(wt_repo), "worktree", "add", "-q", "-b", "feat/wt", str(wt_dir)], check=True, env=env)
+            (wt_dir / "wt_change.txt").write_text("ahead commit\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(wt_dir), "add", "wt_change.txt"], check=True, env=env)
+            wt_env = {**env, "GIT_AUTHOR_DATE": f"{int(now - 3800)} +0000", "GIT_COMMITTER_DATE": f"{int(now - 3800)} +0000"}
+            subprocess.run(["git", "-C", str(wt_dir), "commit", "-q", "-m", "wt commit"], check=True, env=wt_env)
+            os.utime(wt_repo / ".git" / "logs" / "HEAD", (now - 3800, now - 3800))
+            os.utime(wt_repo, (now - 3800, now - 3800))
 
             items, heads, commits_24h = scan_repos([dev_root], now, home_dir=home)
             by_title = {item["title"]: item for item in items}
 
-            self.assertEqual(commits_24h, 2)
-            self.assertEqual(len(heads), 2)
+            self.assertGreaterEqual(commits_24h, 4)
+            self.assertEqual(len(heads), 5)
             self.assertEqual(by_title["~/workspace/active-app"]["tier"], "p1")
             self.assertEqual(by_title["~/workspace/active-app"]["badge"], "P1 · ACTIVE WIP")
-            self.assertEqual(by_title["~/workspace/stale-app"]["tier"], "p0")
-            self.assertEqual(by_title["~/workspace/stale-app"]["badge"], "P0 · STALE WIP")
+            self.assertLess(by_title["~/workspace/active-app"]["age_s"], 300)
+
+            self.assertEqual(by_title["~/workspace/stale-tracked"]["tier"], "p1")
+            self.assertEqual(by_title["~/workspace/stale-tracked"]["badge"], "P1 · STALE WIP")
+
+            self.assertEqual(by_title["~/workspace/untracked-only"]["tier"], "p2")
+            self.assertEqual(by_title["~/workspace/untracked-only"]["badge"], "P2 · UNTRACKED")
+
+            self.assertEqual(by_title["~/workspace/conflict-app"]["tier"], "p0")
+            self.assertEqual(by_title["~/workspace/conflict-app"]["badge"], "P0 · CONFLICT")
+
+            self.assertEqual(by_title["~/workspace/wt-app"]["tier"], "p1")
+            self.assertEqual(by_title["~/workspace/wt-app"]["badge"], "P1 · WT")
+            self.assertIn("1 unmerged wt", by_title["~/workspace/wt-app"]["sub"])
+
+        with self.subTest("conversation_summaries_db_crosstalk_titles_and_tail_accuracy"):
+            with tempfile.TemporaryDirectory() as tmp:
+                app_root = Path(tmp)
+                brain = app_root / "brain"
+                now = time.time()
+
+                c_run = "11111111-1111-1111-1111-111111111101"
+                c_ask_answered = "11111111-1111-1111-1111-111111111102"
+                c_err_recovered = "11111111-1111-1111-1111-111111111103"
+                c_err_stale = "11111111-1111-1111-1111-111111111104"
+                c_xtalk = "11111111-1111-1111-1111-111111111105"
+                c_sub = "11111111-1111-1111-1111-111111111106"
+
+                # Running thread with canonical title in conversation_summaries.db
+                _write_transcript(
+                    brain,
+                    c_run,
+                    [{"type": "USER_INPUT", "content": "raw prompt text", "created_at": _iso_utc(now - 30)}],
+                    mtime=now - 30,
+                )
+                # Answered ask_question followed by GENERIC + PLANNER_RESPONSE -> MUST NOT be P0 ASK
+                _write_transcript(
+                    brain,
+                    c_ask_answered,
+                    [
+                        {"type": "USER_INPUT", "content": "Initial task", "created_at": _iso_utc(now - 120)},
+                        {"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [{"name": "ask_question"}], "created_at": _iso_utc(now - 90)},
+                        {"type": "GENERIC", "status": "DONE", "created_at": _iso_utc(now - 60)},
+                        {"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": _iso_utc(now - 40)},
+                    ],
+                    mtime=now - 40,
+                )
+                # Error 2 steps ago followed by clean recovery -> MUST NOT be P0 ERR
+                _write_transcript(
+                    brain,
+                    c_err_recovered,
+                    [
+                        {"type": "USER_INPUT", "content": "Recoverable task", "created_at": _iso_utc(now - 180)},
+                        {"type": "ERROR_MESSAGE", "status": "ERROR", "created_at": _iso_utc(now - 120)},
+                        {"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": _iso_utc(now - 50)},
+                    ],
+                    mtime=now - 50,
+                )
+                # Old settled (>90m) abandoned thread ending in error -> MUST retire, NOT P0 ERR
+                _write_transcript(
+                    brain,
+                    c_err_stale,
+                    [
+                        {"type": "USER_INPUT", "content": "Old abandoned thread", "created_at": _iso_utc(now - 7200)},
+                        {"type": "PLANNER_RESPONSE", "status": "ERROR", "created_at": _iso_utc(now - 6000)},
+                    ],
+                    mtime=now - 6000,
+                )
+                # Crosstalk envelope without DB title -> MUST strip entire envelope (including custom headers) and leading tags/blanks
+                c_origin = "11111111-1111-1111-1111-111111111199"
+                _write_transcript(
+                    brain,
+                    c_xtalk,
+                    [
+                        {
+                            "type": "USER_INPUT",
+                            "content": (
+                                "<USER_REQUEST>\n[CROSSTALK-V1] [CROSSTALK-HOP: 1/2]\n"
+                                f"from_cid: {c_origin}\nenvelope_banner_ignore_me\nintent: succession\n[/CROSSTALK-V1]\n\n"
+                                "<meta-tag>\n## Summary\nFlight 047 pipeline continuation\n</USER_REQUEST>"
+                            ),
+                            "created_at": _iso_utc(now - 80),
+                        },
+                    ],
+                    mtime=now - 80,
+                )
+                # Subagent whose parent_conversation_id only appears in conversation_summaries.db
+                _write_transcript(
+                    brain,
+                    c_sub,
+                    [{"type": "USER_INPUT", "content": "Subagent helper", "created_at": _iso_utc(now - 20)}],
+                    mtime=now - 20,
+                )
+
+                con = sqlite3.connect(str(app_root / "conversation_summaries.db"))
+                con.execute(
+                    "CREATE TABLE conversation_summaries ("
+                    "conversation_id TEXT PRIMARY KEY, title TEXT, agent_name TEXT, "
+                    "parent_conversation_id TEXT, step_count INTEGER, status TEXT)"
+                )
+                con.executemany(
+                    "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?)",
+                    [
+                        (c_run, "Watchtower Fleet View Audit", "", "", 12, "CASCADE_RUN_STATUS_RUNNING"),
+                        (c_sub, "", "self", c_run, 5, "CASCADE_RUN_STATUS_IDLE"),
+                    ],
+                )
+                con.commit()
+                con.close()
+
+                cache = TranscriptMetricsCache()
+                items, _, _ = scan_transcripts_and_lineage(brain, cache, now, {})
+                by_id = {it["id"]: it for it in items}
+
+                self.assertEqual(by_id[f"thread:{c_run}"]["title"], "Watchtower Fleet View Audit")
+                self.assertEqual(by_id[f"thread:{c_run}"]["tier"], "p1")
+                self.assertEqual(by_id[f"thread:{c_run}"]["badge"], "P1 · RUN")
+                self.assertEqual(by_id[f"thread:{c_ask_answered}"]["tier"], "p1")
+                self.assertEqual(by_id[f"thread:{c_err_recovered}"]["tier"], "p1")
+                self.assertEqual(by_id[f"thread:{c_err_stale}"]["tier"], "retired")
+                self.assertEqual(by_id[f"thread:{c_xtalk}"]["title"], "Flight 047 pipeline continuation")
+                self.assertNotIn(f"thread:{c_sub}", by_id)
+
+                # Contiguous sleep_hours vs total idle_hours: 1h on / 1h off should report sleep_hours == 1, idle_hours == 12
+                alt_events = [(now - (h * 3600) - 60, 100, 900, 10, 0) for h in range(0, 24, 2)]
+                alt_metrics = aggregate_24h_metrics({"alt": {"events_30h": alt_events}}, now)
+                self.assertEqual(alt_metrics["sleep_hours"], 1)
+                self.assertEqual(alt_metrics["idle_hours"], 12)
 
     def test_opencode_ro_scan_and_missing_graceful_degradation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -649,6 +842,24 @@ class TestWatchtowerEngine(unittest.TestCase):
             ids1 = {it["id"] for it in st1["items"]}
             self.assertNotIn(f"thread:{cids[0]}", ids1)
             self.assertNotIn(f"thread:{cids[1]}", ids1)
+
+            # Tier-balanced visible window never starves P2/Retired when >40 P1s exist,
+            # and intra-tier severity puts health/env before repo conflicts before threads.
+            from harness.watchtower.engine import _item_sort_key, _select_visible_items
+            mixed = [
+                {"id": "thread:p0-ask", "kind": "thread", "tier": "p0", "badge": "P0 · ASK", "age_s": 5},
+                {"id": "repo:p0-conflict", "kind": "repo", "tier": "p0", "badge": "P0 · CONFLICT", "age_s": 30},
+                {"id": "health:stall", "kind": "health", "tier": "p0", "badge": "P0 · HEALTH", "age_s": 7200},
+                *[{"id": f"thread:p1-{i}", "kind": "thread", "tier": "p1", "badge": "P1 · ACTIVE", "age_s": i} for i in range(45)],
+                {"id": "repo:p2-untracked", "kind": "repo", "tier": "p2", "badge": "P2 · UNTRACKED", "age_s": 4000},
+                {"id": "thread:ret-1", "kind": "thread", "tier": "retired", "badge": "RETIRED", "age_s": 9000},
+            ]
+            mixed.sort(key=_item_sort_key)
+            self.assertEqual([m["id"] for m in mixed[:3]], ["health:stall", "repo:p0-conflict", "thread:p0-ask"])
+            vis = _select_visible_items(mixed, limit=40)
+            self.assertEqual(len(vis), 40)
+            vis_tiers = {v["tier"] for v in vis}
+            self.assertEqual(vis_tiers, {"p0", "p1", "p2", "retired"})
 
     def test_extended_macro_sidecars_runtime_ttl_and_trim_cap(self) -> None:
         self.assertTrue(callable(detect_local_gemma_runtime))

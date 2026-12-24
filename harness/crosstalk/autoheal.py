@@ -166,16 +166,29 @@ def evaluate_gate(
 
 
 def reconcile_resolved(active_p0_ids: set[str], ledger: dict[str, Any], now_ts: float) -> list[str]:
-    """Auto-mark previously DISPATCHED entries as RESOLVED once their P0 clears."""
+    """Auto-mark previously DISPATCHED entries as RESOLVED and prune cleared DRY_RUN ghosts once P0 clears."""
     resolved_now: list[str] = []
+    prune_ids: list[str] = []
     local_str = _fmt_local(now_ts, "%Y-%m-%d %H:%M %z")
     records = ledger.get("records") if isinstance(ledger.get("records"), dict) else {}
     for iid, rec in records.items():
-        if isinstance(rec, dict) and rec.get("status") == "DISPATCHED" and iid not in active_p0_ids:
+        if not isinstance(rec, dict) or iid in active_p0_ids:
+            continue
+        status = rec.get("status")
+        if status == "DISPATCHED":
             rec["status"] = "RESOLVED"
             rec["resolved_ts"] = int(now_ts)
             rec["resolved_local"] = local_str
             resolved_now.append(iid)
+        elif status == "DRY_RUN":
+            if int(rec.get("daily_count") or 0) > 0:
+                rec["status"] = "RESOLVED"
+                rec["resolved_ts"] = int(now_ts)
+                rec["resolved_local"] = local_str
+            else:
+                prune_ids.append(iid)
+    for iid in prune_ids:
+        records.pop(iid, None)
     return resolved_now
 
 

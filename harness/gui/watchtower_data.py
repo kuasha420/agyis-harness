@@ -443,7 +443,15 @@ def load_fleet_and_dag_snapshot(
             })
     except (OSError, ValueError):
         pass
-    return {"available": dag["available"] or bool(subagents), "manifest_path": str(m_path), "dag": dag, "subagents": subagents[:30], "active_count": len(subagents)}
+    active_count = sum(1 for s in subagents if s.get("status") == "active")
+    return {
+        "available": dag["available"] or bool(subagents),
+        "manifest_path": str(m_path),
+        "dag": dag,
+        "subagents": subagents[:30],
+        "active_count": active_count,
+        "total_count": len(subagents),
+    }
 
 
 def load_obligation_coverage(workspace_root: Optional[Union[str, Path]] = None) -> Dict[str, Any]:

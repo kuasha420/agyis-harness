@@ -40,6 +40,8 @@ _ALLOWED_AUTOHEAL_KINDS = frozenset({"health", "env"})
 
 _BRIEF_SYSTEM_PROMPT = (
     "You are Watchtower v2, a concise $0-cost on-device engineering fleet advisor. "
+    "P0 items are critical blockers (host/env faults, repo merge conflicts, blocked ASK/ERR/STALL threads); "
+    "P1 items are active threads and repo WIP; P2 items are cooling or untracked-only hygiene. "
     "Given the anonymized JSON fleet digest, respond strictly with a JSON object: "
     '{"verdict": "<=180 chars 1-line summary referencing top P0s or clean fleet", '
     '"focus": "<=80 chars #1 priority action", '
@@ -198,6 +200,13 @@ def _classify_item_triage(item: dict[str, Any], *, home_dir: Path | None = None)
             "Low disk space: run non-destructive storage-ops cleanup (D6 auto-heal eligible).",
             eligible,
         )
+    if kind == "repo" and ("CONFLICT" in badge or "conflict" in sub.lower()):
+        return (
+            f"merge conflict ({title[:28]})",
+            f"Resolve Git merge conflicts in {title[:40]}",
+            "Unmerged Git conflict markers detected: inspect conflicted files, resolve cleanly, and verify tests.",
+            False,
+        )
     if kind == "repo" and ("WT" in badge or "unmerged wt" in sub.lower()):
         return (
             f"unmerged worktrees ({title[:28]})",
@@ -210,6 +219,13 @@ def _classify_item_triage(item: dict[str, Any], *, home_dir: Path | None = None)
             f"stale WIP ({title[:28]})",
             f"Review, commit, or stash stale WIP in {title[:40]}",
             "Stale uncommitted/unpushed WIP (>45m idle): review diff, commit verified changes, or stash cleanly.",
+            False,
+        )
+    if kind == "repo" and ("UNTRACKED" in badge):
+        return (
+            f"untracked files ({title[:28]})",
+            f"Review or .gitignore untracked files in {title[:36]}",
+            "Untracked-only workspace files: review whether to commit, archive, or add to .gitignore.",
             False,
         )
     if kind == "repo":

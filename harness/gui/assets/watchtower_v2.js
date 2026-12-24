@@ -11,7 +11,8 @@
   var AUTO_REFRESH_MS = 15000;
   var RE_SEARCH_DEBOUNCE_MS = 180;
   var responseCache = new Map();
-  var activeTab = "re";
+  var VALID_TABS = { fleet: true, re: true, mcp: true, obligations: true, policy: true };
+  var activeTab = "fleet";
   var autoTimer = null;
   var reQuery = "";
   var reSearchTimer = null;
@@ -562,11 +563,19 @@
       });
   }
 
-  function switchTab(tab) {
-    if (activeTab === "fleet" && tab !== "fleet") {
-      unmountWatchtowerFleet();
-    }
-    activeTab = tab;
+  function resolveInitialTab() {
+    if (typeof window === "undefined" || !window.location) return "fleet";
+    try {
+      var search = String(window.location.search || "");
+      var m = /[?&]tab=([a-z]+)/i.exec(search);
+      if (m && VALID_TABS[m[1].toLowerCase()]) return m[1].toLowerCase();
+      var hash = String(window.location.hash || "").replace(/^#/, "").trim().toLowerCase();
+      if (hash && VALID_TABS[hash]) return hash;
+    } catch (_) {}
+    return "fleet";
+  }
+
+  function applyTabVisibility(tab) {
     document.querySelectorAll(".wt-tab").forEach(function (btn) {
       var isActive = btn.getAttribute("data-tab") === tab;
       btn.classList.toggle("active", isActive);
@@ -575,6 +584,16 @@
     Object.keys(el.panels).forEach(function (k) {
       if (el.panels[k]) el.panels[k].classList.toggle("hidden", k !== tab);
     });
+  }
+
+  function switchTab(tab) {
+    if (!VALID_TABS[tab]) return;
+    if (activeTab === tab) return;
+    if (activeTab === "fleet" && tab !== "fleet") {
+      unmountWatchtowerFleet();
+    }
+    activeTab = tab;
+    applyTabVisibility(tab);
     var seq = ++refreshSeq;
     setStatus("Loading " + tab + "...", false);
     var hadError = false;
@@ -624,7 +643,9 @@
 
   if (el.refresh) {
     el.refresh.addEventListener("click", function () {
-      refreshAll(true);
+      activeTab = resolveInitialTab();
+  applyTabVisibility(activeTab);
+  refreshAll(true);
     });
   }
 
@@ -654,7 +675,9 @@
       }
       if (el.auto.checked) {
         autoTimer = setInterval(function () {
-          refreshAll(true);
+          activeTab = resolveInitialTab();
+  applyTabVisibility(activeTab);
+  refreshAll(true);
         }, AUTO_REFRESH_MS);
       }
     });
@@ -664,5 +687,7 @@
     window.addEventListener("beforeunload", unmountWatchtowerFleet);
   }
 
+  activeTab = resolveInitialTab();
+  applyTabVisibility(activeTab);
   refreshAll(true);
 })();

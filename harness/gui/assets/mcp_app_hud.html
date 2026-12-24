@@ -859,6 +859,68 @@
     flex-shrink: 0;
   }
 
+  .wt-macro-ts.is-stale {
+    color: var(--accent-amber);
+  }
+
+  .wt-kind-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+
+  .wt-kind-btn {
+    padding: 2px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-secondary);
+    color: var(--color-text-secondary);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .wt-kind-btn:hover {
+    color: var(--color-text-primary);
+    border-color: var(--accent-rose);
+  }
+
+  .wt-kind-btn.active {
+    border-color: var(--accent-rose);
+    background: rgba(220, 20, 60, 0.16);
+    color: var(--color-text-primary);
+  }
+
+  .wt-feed-overflow {
+    padding: 5px 4px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--color-text-secondary);
+    text-align: center;
+  }
+
+  .wt-health-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+    margin: 4px 0;
+  }
+
+  .wt-health-chip {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-secondary);
+    color: var(--color-text-secondary);
+  }
+
   .wt-macro-right {
     display: flex;
     align-items: center;
@@ -2616,6 +2678,9 @@
     } else if (pillBackend === "local_openai") {
       pill = "Gemma Local · $0";
       pillTone = "wt-tone-pass";
+    } else if (pillBackend === "gemini_api") {
+      pill = "Gemma API · $0 Free";
+      pillTone = "wt-tone-pass";
     }
     var activeBackend = String(rs.active_backend || m.backend || "").toLowerCase();
     var runtimeLabel = "Deterministic $0";
@@ -2625,6 +2690,9 @@
       runtimeTone = "wt-tone-pass";
     } else if (rs.local_openai_ready || activeBackend === "local_openai") {
       runtimeLabel = "Local OpenAI Ready";
+      runtimeTone = "wt-tone-pass";
+    } else if (pillBackend === "gemini_api") {
+      runtimeLabel = "Gemini API Free";
       runtimeTone = "wt-tone-pass";
     }
     return { pill: pill, pillTone: pillTone, runtimeLabel: runtimeLabel, runtimeTone: runtimeTone };
@@ -2868,7 +2936,8 @@
     }
     var macroRight = makeEl("div", "wt-macro-right");
     macroRight.appendChild(makeEl("span", "wt-engine-pill " + engineInfo.pillTone, engineInfo.pill));
-    macroRight.appendChild(makeEl("span", "wt-macro-ts", macro.updated_local || "--:--"));
+    var tsText = (macro.updated_local || "--:--") + (macro.stale ? " · stale" : "");
+    macroRight.appendChild(makeEl("span", "wt-macro-ts" + (macro.stale ? " is-stale" : ""), tsText));
     var briefBtn = makeEl("button", "hud-btn btn-sm wt-gemma-btn", state.watchtowerBriefBusy ? "Synthesizing..." : "✨ Gemma Brief ($0)");
     briefBtn.type = "button";
     briefBtn.disabled = Boolean(state.watchtowerBriefBusy);
@@ -2913,7 +2982,7 @@
     if (!coaching && !recs.length) {
       briefBody.appendChild(makeEl("div", "empty-note", "Click ✨ Gemma Brief ($0) to synthesize local operator coaching."));
     }
-    if (!rs.litert_ready && !rs.local_openai_ready && setupHint) {
+    if (!rs.litert_ready && !rs.local_openai_ready && String(macro.backend || "").toLowerCase() !== "gemini_api" && setupHint) {
       briefBody.appendChild(makeEl("div", "wt-gemma-setup", setupHint));
     }
     briefDetails.appendChild(briefBody);
@@ -2971,18 +3040,47 @@
     feedHead.appendChild(makeEl("span", "mono", hText + " · " + Number(health.watched_repos || 0) + " repos"));
     feedCol.appendChild(feedHead);
 
+    var activeKind = state.watchtowerKind || "all";
+    var kindBar = makeEl("div", "wt-kind-bar");
+    [
+      { key: "all", label: "All" },
+      { key: "health", label: "Health" },
+      { key: "thread", label: "Threads" },
+      { key: "repo", label: "Repos" }
+    ].forEach(function (kd) {
+      var isKAct = activeKind === kd.key;
+      var kBtn = makeEl("button", "wt-kind-btn" + (isKAct ? " active" : ""), kd.label);
+      kBtn.type = "button";
+      kBtn.setAttribute("data-wt-kind", kd.key);
+      kBtn.setAttribute("aria-pressed", isKAct ? "true" : "false");
+      kBtn.addEventListener("click", function () {
+        state.watchtowerKind = kd.key;
+        state.watchtowerConfirmItemId = null;
+        renderWatchtowerFleet(state.watchtower);
+      });
+      kindBar.appendChild(kBtn);
+    });
+    feedCol.appendChild(kindBar);
+
     var listEl = makeEl("div", "wt-triage-list");
     var itemHints = (macro.item_hints && typeof macro.item_hints === "object") ? macro.item_hints : {};
     var allItems = Array.isArray(wt.items) ? wt.items : [];
     var filtered = allItems.filter(function (it) {
       if (!it || typeof it !== "object") return false;
-      if (state.watchtowerTier === "priority") return it.tier === "p0" || it.tier === "p1";
-      return it.tier === state.watchtowerTier;
+      var tierOk = state.watchtowerTier === "priority"
+        ? (it.tier === "p0" || it.tier === "p1")
+        : (it.tier === state.watchtowerTier);
+      if (!tierOk) return false;
+      if (activeKind === "all") return true;
+      if (activeKind === "health") return it.kind === "health" || it.kind === "env";
+      if (activeKind === "thread") return it.kind === "thread" || it.kind === "opencode";
+      return it.kind === activeKind;
     });
     if (!filtered.length) {
-      listEl.appendChild(makeEl("div", "empty-note", "Clear — none in this tier."));
+      listEl.appendChild(makeEl("div", "empty-note", activeKind === "all" ? "Clear — none in this tier." : ("Clear — no " + activeKind + " items in this tier.")));
     } else {
-      filtered.slice(0, 20).forEach(function (it) {
+      var renderedSlice = filtered.slice(0, 20);
+      renderedSlice.forEach(function (it) {
         var row = makeEl("div", "wt-triage-row");
         var body = makeEl("div", "wt-triage-body");
         var top = makeEl("div", "wt-triage-top");
@@ -3067,6 +3165,10 @@
         row.appendChild(makeEl("span", "wt-triage-age", it.age || wtFormatAge(it.age_s)));
         listEl.appendChild(row);
       });
+      var totalTierCnt = activeKind === "all" ? Math.max(filtered.length, Number(counts[state.watchtowerTier] || 0)) : filtered.length;
+      if (totalTierCnt > renderedSlice.length) {
+        listEl.appendChild(makeEl("div", "wt-feed-overflow", "Showing " + renderedSlice.length + " of " + totalTierCnt + " items"));
+      }
     }
     feedCol.appendChild(listEl);
 
@@ -3094,6 +3196,26 @@
     pulseCol.appendChild(pulseGrid);
 
     var m = wt.metrics_24h || {};
+    var healthStrip = makeEl("div", "wt-health-strip");
+    if (health.disk_free_gb != null) {
+      var dGb = Number(health.disk_free_gb);
+      var dPct = health.disk_free_pct != null ? Number(health.disk_free_pct) : null;
+      var dTone = (dGb < 15 || (dPct != null && dPct < 8)) ? "wt-tone-fail" : (dGb < 40 ? "wt-tone-warn" : "wt-tone-pass");
+      healthStrip.appendChild(makeEl("span", "wt-health-chip " + dTone, "Disk " + dGb.toFixed(0) + "GB" + (dPct != null ? " (" + dPct.toFixed(0) + "%)" : "")));
+    }
+    if (health.telemetry_db_ok === false) {
+      healthStrip.appendChild(makeEl("span", "wt-health-chip wt-tone-fail", "DB Stall " + wtFormatAge(health.telemetry_db_lag_s)));
+    } else if (health.telemetry_db_lag_s != null) {
+      healthStrip.appendChild(makeEl("span", "wt-health-chip wt-tone-pass", "DB Sync " + wtFormatAge(health.telemetry_db_lag_s)));
+    }
+    var failedUnits = Array.isArray(health.failed_critical_units) ? health.failed_critical_units : [];
+    healthStrip.appendChild(makeEl("span", "wt-health-chip " + (failedUnits.length ? "wt-tone-fail" : "wt-tone-pass"), failedUnits.length ? (failedUnits.length + " Unit Fail") : "Units OK"));
+    var sbCount = Number(m.safety_blocks_24h || 0);
+    if (sbCount > 0) {
+      healthStrip.appendChild(makeEl("span", "wt-health-chip " + (sbCount >= 10 ? "wt-tone-warn" : "wt-tone-muted"), "Safety Blocks: " + sbCount));
+    }
+    pulseCol.appendChild(healthStrip);
+
     var vibe = wt.vibe || {};
     var psy = wt.psychosis || {};
     var kpiStrip = makeEl("div", "wt-kpi-strip");

@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 from typing import Any, Iterable
@@ -20,6 +22,12 @@ from harness.watchtower.metrics import TranscriptMetricsCache, aggregate_24h_met
 ACTIVE_WIP_GRACE_S, RETIRE_IDLE_S, TELEMETRY_LAG_WARN_S = 45 * 60, 90 * 60, 3600
 DISK_MIN_FREE_GB, DISK_MIN_FREE_PCT = 15.0, 8.0
 CRITICAL_SYSTEMD_PREFIXES = ("agyis-", "opencode", "antigravity")
+_RUNNING_STATES = frozenset({"RUN_STATE_RUNNING", "CASCADE_RUN_STATUS_RUNNING", "RUNNING"})
+_CONFLICT_XY = frozenset({"DD", "AU", "UD", "UA", "DU", "AA", "UU"})
+_AHEAD_RE = re.compile(r"\[ahead\s+(\d+)")
+_MAX_DIRTY_MTIME_PROBES = 64
+_MAX_REPO_SCAN_WORKERS = 8
+_SQL_IN_CHUNK = 500
 SKIP_DIRS = frozenset({
     ".git", "node_modules", ".venv", "venv", "target", "dist",
     "build", ".next", "__pycache__", ".cache", ".dirtyroom",
@@ -79,8 +87,11 @@ def _anonymize_home_path(raw_path: str, home_dir: Path | None = None) -> str:
 
 
 def _run_git(repo: str, args: list[str]) -> str:
-    """Run a strictly read-only git query with a tight timeout."""
-    return subprocess.check_output(["git", "-C", repo, *args], stderr=subprocess.DEVNULL, text=True, timeout=3).strip()
+    """Run a strictly read-only git query with --no-optional-locks and a tight timeout."""
+    return subprocess.check_output(
+        ["git", "--no-optional-locks", "-C", repo, *args],
+        stderr=subprocess.DEVNULL, text=True, timeout=3,
+    ).strip()
 
 
 def _lineage_depth(cid: str, parsed_by_cid: dict[str, dict[str, Any]]) -> int:
@@ -127,21 +138,74 @@ def _collect_parsed_transcripts(
     return parsed_by_cid, newest_tx_ts
 
 
+def _load_conversation_summaries_db(brain_dir: Path | None, cids: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """Batch-load canonical titles, parent IDs, and live run status from conversation_summaries.db (RO, fail-open)."""
+    if brain_dir is None:
+        return {}
+    db_path = brain_dir.parent / "conversation_summaries.db"
+    cid_list = [c for c in cids if c]
+    if not cid_list or not db_path.is_file():
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    con: sqlite3.Connection | None = None
+    try:
+        con = open_readonly_sqlite(db_path, timeout=0.5, row_factory=False)
+        for start in range(0, len(cid_list), _SQL_IN_CHUNK):
+            chunk = cid_list[start : start + _SQL_IN_CHUNK]
+            ph = ",".join("?" for _ in chunk)
+            sql = (
+                "SELECT conversation_id, title, agent_name, parent_conversation_id, step_count, status "
+                f"FROM conversation_summaries WHERE conversation_id IN ({ph})"
+            )
+            for row in con.execute(sql, chunk).fetchall():
+                cid = str(row[0] or "").strip()
+                if cid:
+                    out[cid] = {
+                        "title": str(row[1] or "").strip(),
+                        "agent_name": str(row[2] or "").strip(),
+                        "parent_conversation_id": str(row[3] or "").strip(),
+                        "step_count": int(row[4] or 0),
+                        "status": str(row[5] or "").strip(),
+                    }
+    except (sqlite3.Error, OSError, ValueError):
+        return out
+    finally:
+        if con is not None:
+            try:
+                con.close()
+            except sqlite3.Error:
+                pass
+    return out
+
+
+def _is_running_state(raw_state: Any) -> bool:
+    return str(raw_state or "").strip().upper() in _RUNNING_STATES
+
+
 def _classify_thread_item(
     cid: str, info: dict[str, Any] | None, ls_entry: dict[str, Any],
     now_ts: float, gen: int, is_superseded: bool,
+    summary_entry: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Classify a single conversation thread into p0/p1/p2/retired triage item."""
+    sum_entry = summary_entry or {}
     upd_ts = max(info["last_ts"] if info else 0.0, parse_iso(ls_entry.get("update_time")) or 0.0)
     age = max(0.0, now_ts - upd_ts)
-    run_state = str(ls_entry.get("run_state") or "")
-    if age > 36 * 3600 and run_state != "RUN_STATE_RUNNING":
+    is_running = _is_running_state(ls_entry.get("run_state")) or _is_running_state(sum_entry.get("status"))
+    if age > 36 * 3600 and not is_running:
         return None
-    title = str(ls_entry.get("title") or (info["first_title"] if info else "") or cid[:12]).strip()
-    awaiting = bool(info and info["awaiting_answer"]) and not is_superseded
-    rec_err = bool(info and info["recent_error"]) and not is_superseded
-    stalled = run_state == "RUN_STATE_RUNNING" and info is not None and (now_ts - info["last_ts"]) >= 900 and not is_superseded
-    gen_tag, steps = (f"Gen {gen}" if gen > 1 else ""), (info["total_steps"] if info else 0)
+    title = str(
+        ls_entry.get("title")
+        or sum_entry.get("title")
+        or (info["first_title"] if info else "")
+        or cid[:12]
+    ).strip()
+    is_recent = is_running or age < RETIRE_IDLE_S
+    awaiting = bool(info and info["awaiting_answer"]) and not is_superseded and is_recent
+    rec_err = bool(info and info["recent_error"]) and not is_superseded and is_recent
+    stalled = is_running and info is not None and (now_ts - info["last_ts"]) >= 900 and not is_superseded
+    gen_tag = f"Gen {gen}" if gen > 1 else ""
+    steps = max(info["total_steps"] if info else 0, int(sum_entry.get("step_count") or 0))
 
     if is_superseded:
         tier, badge, sub = "retired", "HANDED OFF", "Superseded via [CROSSTALK-V1] successor"
@@ -149,9 +213,9 @@ def _classify_thread_item(
         reasons = [r for r, flag in (("ASK", awaiting), ("ERR", rec_err), ("STALL", stalled)) if flag]
         tier, badge = "p0", f"P0 · {'/'.join(reasons)}"
         sub = "Operator input or recovery needed" + (f" · {gen_tag}" if gen_tag else "")
-    elif run_state == "RUN_STATE_RUNNING" or age < 35 * 60:
+    elif is_running or age < 35 * 60:
         tier = "p1"
-        badge = "P1 · RUN" if run_state == "RUN_STATE_RUNNING" else (f"P1 · {gen_tag}" if gen_tag else "P1 · ACTIVE")
+        badge = "P1 · RUN" if is_running else (f"P1 · {gen_tag}" if gen_tag else "P1 · ACTIVE")
         sub = f"Antigravity · {steps} steps" + (f" · {gen_tag} chain" if gen_tag else "")
     elif age < RETIRE_IDLE_S:
         tier, badge, sub = "p2", "P2 · COOL", f"Cooling · {steps} steps" + (f" · {gen_tag}" if gen_tag else "")
@@ -171,6 +235,7 @@ def scan_transcripts_and_lineage(
     """Scan transcripts, build [CROSSTALK-V1] lineage graph, and aggregate 24h metrics."""
     ls_convs = ls_catalog.get("conversations", {}) if isinstance(ls_catalog.get("conversations"), dict) else {}
     parsed_by_cid, newest_tx_ts = _collect_parsed_transcripts(brain_dir, tx_cache, now_ts, ls_convs, errors)
+    summaries_by_cid = _load_conversation_summaries_db(brain_dir, set(parsed_by_cid.keys()) | set(ls_convs.keys()))
 
     children_map: dict[str, list[str]] = {}
     for cid, info in parsed_by_cid.items():
@@ -179,23 +244,35 @@ def scan_transcripts_and_lineage(
             children_map.setdefault(src, []).append(cid)
     superseded_cids = {src for src, kids in children_map.items() if any(k in parsed_by_cid for k in kids)}
 
+    def _is_sub(cid: str, info: dict[str, Any] | None) -> bool:
+        if info and info.get("is_subagent"):
+            return True
+        pid = str((summaries_by_cid.get(cid) or {}).get("parent_conversation_id") or "").strip()
+        return bool(pid and pid != cid)
+
     ls_captured = float(ls_catalog.get("captured_ts") or 0)
     if ls_convs:
         candidate_cids = set(ls_convs.keys()) | {
             cid for cid, info in parsed_by_cid.items()
-            if not info["is_subagent"] and info.get("first_ts", 0) > ls_captured + 5 and info["first_title"]
+            if not _is_sub(cid, info) and info.get("first_ts", 0) > ls_captured + 5 and (info["first_title"] or (summaries_by_cid.get(cid) or {}).get("title"))
         }
     else:
-        candidate_cids = {cid for cid, info in parsed_by_cid.items() if not info["is_subagent"] and info["first_title"]}
+        candidate_cids = {
+            cid for cid, info in parsed_by_cid.items()
+            if not _is_sub(cid, info) and (info["first_title"] or (summaries_by_cid.get(cid) or {}).get("title"))
+        }
 
     excluded, thread_items = set(exclude_cids or ()), []
     for cid in candidate_cids:
         if cid in excluded:
             continue
         info, ls_entry = parsed_by_cid.get(cid), ls_convs.get(cid, {})
-        if (not info and not ls_entry) or (info and info["is_subagent"] and cid not in ls_convs):
+        if (not info and not ls_entry) or (_is_sub(cid, info) and cid not in ls_convs):
             continue
-        item = _classify_thread_item(cid, info, ls_entry, now_ts, _lineage_depth(cid, parsed_by_cid), cid in superseded_cids)
+        item = _classify_thread_item(
+            cid, info, ls_entry, now_ts, _lineage_depth(cid, parsed_by_cid), cid in superseded_cids,
+            summary_entry=summaries_by_cid.get(cid),
+        )
         if item is not None:
             thread_items.append(item)
 
@@ -204,7 +281,7 @@ def scan_transcripts_and_lineage(
 
 
 def _discover_git_repos(repo_roots: Iterable[Path]) -> dict[str, str]:
-    """Walk repo roots (depth <= 3) and deduplicate Git repos by --git-common-dir."""
+    """Walk repo roots (depth <= 3) and deduplicate Git repos by common git dir."""
     by_common: dict[str, str] = {}
     for root in repo_roots:
         if not root.is_dir():
@@ -212,10 +289,17 @@ def _discover_git_repos(repo_roots: Iterable[Path]) -> dict[str, str]:
         for dirpath, dirnames, _ in os.walk(root):
             rel_depth = len(Path(dirpath).relative_to(root).parts)
             p = Path(dirpath)
-            if ".git" in dirnames or (p / ".git").is_file():
+            git_entry = p / ".git"
+            if ".git" in dirnames and git_entry.is_dir():
+                try:
+                    common = str(git_entry.resolve())
+                except OSError:
+                    common = str(git_entry)
+                by_common[common] = dirpath
+            elif git_entry.is_file():
                 try:
                     common = _run_git(dirpath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
-                    if common and (common not in by_common or (p / ".git").is_dir()):
+                    if common and common not in by_common:
                         by_common[common] = dirpath
                 except (subprocess.SubprocessError, OSError):
                     pass
@@ -223,54 +307,167 @@ def _discover_git_repos(repo_roots: Iterable[Path]) -> dict[str, str]:
     return by_common
 
 
-def _count_unmerged_worktrees(repo: str, branch: str) -> int:
-    """Count secondary worktrees with uncommitted changes or unmerged commits."""
-    wt_paths = [ln.split(" ", 1)[1] for ln in _run_git(repo, ["worktree", "list", "--porcelain"]).splitlines() if ln.startswith("worktree ")]
-    base_ref, unmerged = (branch if branch in ("main", "develop") else "HEAD"), 0
+def _parse_porcelain_path(raw_path: str) -> str:
+    """Extract filesystem path from a git status --porcelain line payload."""
+    path_str = raw_path.strip()
+    if " -> " in path_str:
+        path_str = path_str.rsplit(" -> ", 1)[1].strip()
+    if len(path_str) >= 2 and path_str[0] == '"' and path_str[-1] == '"':
+        path_str = path_str[1:-1]
+    return path_str
+
+
+def _parse_porcelain_v1_branch(raw_status: str) -> tuple[str, int, int, int, int, list[str]]:
+    """Parse `git status --porcelain=v1 -b` into (branch, unpushed, conflicts, tracked_dirty, untracked, paths)."""
+    branch = ""
+    unpushed = 0
+    conflicts = 0
+    tracked_dirty = 0
+    untracked = 0
+    dirty_paths: list[str] = []
+
+    for line in raw_status.splitlines():
+        if not line:
+            continue
+        if line.startswith("## "):
+            hdr = line[3:].strip()
+            m_ahead = _AHEAD_RE.search(hdr)
+            if m_ahead:
+                unpushed = int(m_ahead.group(1))
+            if hdr.startswith("No commits yet on "):
+                branch = hdr[len("No commits yet on ") :].strip()
+            elif hdr.startswith("HEAD (no branch)"):
+                branch = "HEAD"
+            else:
+                branch = hdr.split("...", 1)[0].split(" ", 1)[0].strip()
+            continue
+        if len(line) < 3:
+            continue
+        xy = line[:2]
+        if xy in _CONFLICT_XY:
+            conflicts += 1
+        elif xy == "??":
+            untracked += 1
+        else:
+            tracked_dirty += 1
+        if len(dirty_paths) < _MAX_DIRTY_MTIME_PROBES:
+            rel = _parse_porcelain_path(line[3:])
+            if rel:
+                dirty_paths.append(rel)
+    return branch, unpushed, conflicts, tracked_dirty, untracked, dirty_paths
+
+
+def _latest_dirty_mtime(repo: Path, rel_paths: Iterable[str]) -> float:
+    """Return newest mtime across dirty/untracked paths inside repo."""
+    newest = 0.0
+    for rel in rel_paths:
+        mt = safe_mtime(repo / rel)
+        if mt > newest:
+            newest = mt
+    return newest
+
+
+def _count_unmerged_worktrees(repo: str, branch: str, head_sha: str, common_dir: Path) -> tuple[int, float]:
+    """Count secondary worktrees with uncommitted changes or unmerged commits, returning (count, newest_mtime)."""
+    if not (common_dir / "worktrees").is_dir():
+        return 0, 0.0
+    wt_paths = [
+        ln.split(" ", 1)[1]
+        for ln in _run_git(repo, ["worktree", "list", "--porcelain"]).splitlines()
+        if ln.startswith("worktree ")
+    ]
+    base_ref = branch if branch in ("main", "master", "develop") else head_sha
+    unmerged = 0
+    newest_wt_ts = 0.0
+    repo_real = os.path.realpath(repo)
     for wp in wt_paths:
-        if os.path.realpath(wp) == os.path.realpath(repo):
+        if os.path.realpath(wp) == repo_real:
             continue
         try:
-            wdirty = len([ln for ln in _run_git(wp, ["status", "--porcelain"]).splitlines() if ln.strip()])
-            ahead = int(_run_git(wp, ["rev-list", "--count", f"{base_ref}..HEAD"]) or 0)
+            st_lines = [ln for ln in _run_git(wp, ["status", "--porcelain"]).splitlines() if ln.strip()]
+            wdirty = len(st_lines)
+            if wdirty > 0:
+                wt_paths_rel = [_parse_porcelain_path(ln[3:]) for ln in st_lines[:_MAX_DIRTY_MTIME_PROBES] if len(ln) >= 3]
+                newest_wt_ts = max(newest_wt_ts, safe_mtime(Path(wp)), _latest_dirty_mtime(Path(wp), wt_paths_rel))
+            ahead = int(_run_git(wp, ["rev-list", "--count", f"{base_ref}..HEAD"]) or 0) if base_ref else 0
             if wdirty > 0 or ahead > 0:
                 unmerged += 1
         except (subprocess.SubprocessError, ValueError):
             unmerged += 1
-    return unmerged
+    return unmerged, newest_wt_ts
 
 
-def _inspect_single_repo(repo: str, now_ts: float, cut_24h: int, home_dir: Path | None) -> tuple[dict[str, Any] | None, tuple[str, Path] | None, int]:
-    """Inspect one Git repository read-only and classify active vs stale WIP."""
+def _inspect_single_repo(
+    repo: str, now_ts: float, cut_24h: int, home_dir: Path | None, common_dir: str = "",
+) -> tuple[dict[str, Any] | None, tuple[str, Path] | None, int]:
+    """Inspect one Git repository read-only with Strict P0 / true dirty-file mtime classification."""
     try:
-        head = _run_git(repo, ["rev-parse", "--short", "HEAD"])
-        branch = _run_git(repo, ["rev-parse", "--abbrev-ref", "HEAD"])
-        ct_str, subject = _run_git(repo, ["log", "-1", "--format=%ct|%s"]).split("|", 1)
-        commit_ts, dirty = int(ct_str), len([ln for ln in _run_git(repo, ["status", "--porcelain"]).splitlines() if ln.strip()])
+        log_out = _run_git(repo, ["log", "-1", "--format=%h|%H|%ct|%s"])
+        head, head_sha, ct_str, subject = log_out.split("|", 3)
+        commit_ts = int(ct_str)
         age = max(0.0, now_ts - commit_ts)
-        commits_24h = int(_run_git(repo, ["rev-list", "--count", f"--since={cut_24h}", "HEAD"]) or 0)
-        try:
-            unpushed = len([ln for ln in _run_git(repo, ["log", "@{u}..HEAD", "--oneline"]).splitlines() if ln.strip()])
-        except subprocess.SubprocessError:
-            unpushed = 0
-        unmerged_wts = _count_unmerged_worktrees(repo, branch)
+        status_raw = _run_git(repo, ["status", "--porcelain=v1", "-b"])
+        branch, unpushed, conflicts, tracked_dirty, untracked, dirty_paths = _parse_porcelain_v1_branch(status_raw)
+        if not branch:
+            branch = _run_git(repo, ["rev-parse", "--abbrev-ref", "HEAD"])
+        commits_24h = (
+            int(_run_git(repo, ["rev-list", "--count", f"--since={cut_24h}", "HEAD"]) or 0)
+            if commit_ts >= cut_24h
+            else 0
+        )
+        eff_common = Path(common_dir) if common_dir else (Path(repo) / ".git")
+        unmerged_wts, wt_activity_ts = _count_unmerged_worktrees(repo, branch, head_sha, eff_common)
     except (subprocess.SubprocessError, ValueError, OSError):
         return None, None, 0
 
-    head_log = Path(repo) / ".git" / "logs" / "HEAD"
-    head_entry = (Path(repo).name, head_log) if head_log.is_file() and (age < 72 * 3600 or dirty > 0) else None
-    if (age > 48 * 3600 and dirty == 0 and unmerged_wts == 0 and unpushed == 0) or age > 72 * 3600:
-        return None, head_entry, commits_24h
+    repo_path = Path(repo)
+    head_log = eff_common / "logs" / "HEAD"
+    index_path = eff_common / "index"
+    dirty_total = conflicts + tracked_dirty + untracked
+    has_tracked_wip = (conflicts > 0 or tracked_dirty > 0 or unpushed > 0 or unmerged_wts > 0)
+
+    dirty_mtime = _latest_dirty_mtime(repo_path, dirty_paths) if dirty_paths else 0.0
+    latest_activity_ts = max(
+        float(commit_ts),
+        safe_mtime(repo_path),
+        safe_mtime(head_log),
+        safe_mtime(index_path) if dirty_total > 0 else 0.0,
+        dirty_mtime,
+        wt_activity_ts,
+    )
+    idle_s = max(0.0, now_ts - latest_activity_ts)
+
+    head_entry = (repo_path.name, head_log) if head_log.is_file() and (age < 72 * 3600 or idle_s < 72 * 3600 or dirty_total > 0) else None
+    if conflicts == 0:
+        if not has_tracked_wip and untracked == 0 and idle_s > 48 * 3600:
+            return None, head_entry, commits_24h
+        if idle_s > 72 * 3600:
+            return None, head_entry, commits_24h
 
     short_repo = _anonymize_home_path(repo, home_dir=home_dir)
-    idle_s = max(0.0, now_ts - max(commit_ts, safe_mtime(Path(repo)), safe_mtime(head_log)))
-    bits = [b for b in (f"{dirty} dirty" if dirty else "", f"{unpushed} unpushed" if unpushed else "", f"{unmerged_wts} unmerged wt" if unmerged_wts else "") if b]
+    bits = [
+        b for b in (
+            f"{conflicts} conflict" if conflicts else "",
+            f"{tracked_dirty} dirty" if tracked_dirty else "",
+            f"{untracked} untracked" if untracked else "",
+            f"{unpushed} unpushed" if unpushed else "",
+            f"{unmerged_wts} unmerged wt" if unmerged_wts else "",
+        ) if b
+    ]
 
-    if (dirty > 0 or unpushed > 0 or unmerged_wts > 0) and idle_s >= ACTIVE_WIP_GRACE_S:
-        tier, badge, sub = "p0", ("P0 · STALE WIP" if (dirty or unpushed) else "P0 · WT"), f"{branch}@{head} · {', '.join(bits)}"
-    elif dirty > 0 or unpushed > 0 or idle_s < 35 * 60:
-        tier, badge, sub = "p1", ("P1 · ACTIVE WIP" if bits else "P1 · MOVED"), f"{branch}@{head} · {', '.join(bits) if bits else subject[:44]}"
-    elif age < RETIRE_IDLE_S:
+    if conflicts > 0:
+        tier, badge, sub = "p0", "P0 · CONFLICT", f"{branch}@{head} · {', '.join(bits)}"
+    elif (tracked_dirty > 0 or unpushed > 0 or unmerged_wts > 0) and idle_s >= ACTIVE_WIP_GRACE_S:
+        tier = "p1"
+        badge = "P1 · STALE WIP" if (tracked_dirty or unpushed) else "P1 · WT"
+        sub = f"{branch}@{head} · {', '.join(bits)}"
+    elif tracked_dirty > 0 or unpushed > 0 or unmerged_wts > 0 or (untracked > 0 and idle_s < ACTIVE_WIP_GRACE_S):
+        tier, badge, sub = "p1", "P1 · ACTIVE WIP", f"{branch}@{head} · {', '.join(bits)}"
+    elif untracked > 0:
+        tier, badge, sub = "p2", "P2 · UNTRACKED", f"{branch}@{head} · {', '.join(bits)}"
+    elif idle_s < 35 * 60:
+        tier, badge, sub = "p1", "P1 · MOVED", f"{branch}@{head} · {subject[:44]}"
+    elif idle_s < RETIRE_IDLE_S:
         tier, badge, sub = "p2", "P2 · COOL", f"{branch}@{head} · {subject[:44]}"
     else:
         tier, badge, sub = "retired", "SHIPPED", f"{branch}@{head} · clean · {subject[:40]}"
@@ -283,10 +480,23 @@ def _inspect_single_repo(repo: str, now_ts: float, cut_24h: int, home_dir: Path 
 
 
 def scan_repos(repo_roots: Iterable[Path], now_ts: float, *, home_dir: Path | None = None) -> tuple[list[dict[str, Any]], list[tuple[str, Path]], int]:
-    """Scan Git repositories across roots read-only with active-WIP grace classification."""
+    """Scan Git repositories across roots read-only in parallel with Strict P0 classification."""
     items, repo_heads, commits_24h_total, cut_24h = [], [], 0, int(now_ts - 24 * 3600)
-    for _, repo in sorted(_discover_git_repos(repo_roots).items(), key=lambda pair: pair[1]):
-        item, head_entry, c24 = _inspect_single_repo(repo, now_ts, cut_24h, home_dir)
+    discovered = sorted(_discover_git_repos(repo_roots).items(), key=lambda pair: pair[1])
+    if not discovered:
+        return items, repo_heads, commits_24h_total
+
+    def _probe(pair: tuple[str, str]) -> tuple[dict[str, Any] | None, tuple[str, Path] | None, int]:
+        common_dir, repo = pair
+        return _inspect_single_repo(repo, now_ts, cut_24h, home_dir, common_dir=common_dir)
+
+    if len(discovered) == 1:
+        results = [_probe(discovered[0])]
+    else:
+        with ThreadPoolExecutor(max_workers=min(_MAX_REPO_SCAN_WORKERS, len(discovered))) as pool:
+            results = list(pool.map(_probe, discovered))
+
+    for item, head_entry, c24 in results:
         commits_24h_total += c24
         if head_entry is not None:
             repo_heads.append(head_entry)

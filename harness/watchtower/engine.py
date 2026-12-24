@@ -39,10 +39,55 @@ SLOW_SCAN_INTERVAL_S = 60.0
 MAX_MCP_STATE_BYTES = 920 * 1024
 MAX_ENGINE_CACHE = 8
 MAX_RETAINED_ITEMS = 200
+MAX_VISIBLE_ITEMS = 40
 
 _TIER_RANK = {"p0": 0, "p1": 1, "p2": 2, "retired": 3}
 _ENGINE_CACHE: OrderedDict[tuple[Any, ...], WatchtowerEngine] = OrderedDict()
 _ENGINE_CACHE_LOCK = threading.Lock()
+
+
+def _item_sort_key(item: dict[str, Any]) -> tuple[int, int, int]:
+    """Canonical triage sort key: tier -> intra-tier severity -> recency (age_s)."""
+    tier = str(item.get("tier") or "")
+    kind = str(item.get("kind") or "")
+    badge = str(item.get("badge") or "")
+    if kind in ("health", "env"):
+        kind_rank = 0
+    elif kind == "repo" and "CONFLICT" in badge:
+        kind_rank = 1
+    elif kind == "thread":
+        kind_rank = 2
+    elif kind == "repo":
+        kind_rank = 3
+    else:
+        kind_rank = 4
+    return (_TIER_RANK.get(tier, 9), kind_rank, int(item.get("age_s") or 0))
+
+
+def _select_visible_items(items: list[dict[str, Any]], limit: int = MAX_VISIBLE_ITEMS) -> list[dict[str, Any]]:
+    """Select up to `limit` items while guaranteeing non-empty P0/P2/Retired tiers are never starved."""
+    if len(items) <= limit:
+        return list(items)
+    by_tier: dict[str, list[dict[str, Any]]] = {"p0": [], "p1": [], "p2": [], "retired": []}
+    for it in items:
+        t = str(it.get("tier") or "retired")
+        by_tier.setdefault(t, []).append(it)
+    p0_take = by_tier["p0"][: min(len(by_tier["p0"]), 16)]
+    p2_take = by_tier["p2"][: min(len(by_tier["p2"]), 6)]
+    ret_take = by_tier["retired"][: min(len(by_tier["retired"]), 6)]
+    rem = max(0, limit - len(p0_take) - len(p2_take) - len(ret_take))
+    p1_take = by_tier["p1"][:rem]
+    selected = p0_take + p1_take + p2_take + ret_take
+    if len(selected) < limit:
+        seen_ids = {id(it) for it in selected}
+        for it in items:
+            if id(it) not in seen_ids:
+                selected.append(it)
+                seen_ids.add(id(it))
+                if len(selected) >= limit:
+                    break
+    selected.sort(key=_item_sort_key)
+    return selected[:limit]
 
 
 def _load_json_dict(path: Path) -> dict[str, Any]:
@@ -221,7 +266,7 @@ class WatchtowerEngine:
         )
 
         all_items = health_items + thread_items + repo_items + oc_items
-        all_items.sort(key=lambda item: (_TIER_RANK.get(item["tier"], 9), item["age_s"]))
+        all_items.sort(key=_item_sort_key)
         self._all_items = all_items[:MAX_RETAINED_ITEMS]
         counts = _count_tiers(all_items)
         metrics_24h["commits_24h"] = commits_24h
@@ -237,7 +282,7 @@ class WatchtowerEngine:
         return {
             "schema_version": SCHEMA_VERSION,
             "generated_local": datetime.datetime.fromtimestamp(now_ts, tz=local_tz()).strftime("%Y-%m-%d %H:%M:%S %z"),
-            "generated_ts": int(now_ts), "counts": counts, "items": all_items[:40],
+            "generated_ts": int(now_ts), "counts": counts, "items": _select_visible_items(all_items),
             "metrics_24h": metrics_24h, "vibe": vibe, "psychosis": psychosis,
             "health": {
                 **health_info, "daemon_uptime_s": int(max(0.0, now_ts - self._boot_ts)),
@@ -260,9 +305,9 @@ class WatchtowerEngine:
         if muted:
             unmuted_items = [it for it in source_items if it["id"] not in muted]
             state["counts"] = _count_tiers(unmuted_items)
-            visible_items = unmuted_items[:40]
+            visible_items = _select_visible_items(unmuted_items)
         else:
-            visible_items = source_items[:40]
+            visible_items = _select_visible_items(source_items)
 
         decorated_items: list[dict[str, Any]] = []
         for item in visible_items:
@@ -330,12 +375,15 @@ class WatchtowerEngine:
             if isinstance(raw_hints, dict)
             else {}
         )
+        macro_updated_ts = int(macro.get("updated_ts", 0) or 0)
+        macro_age_s = int(max(0.0, now_ts - macro_updated_ts)) if macro_updated_ts > 0 else 0
         state["macro"] = {
             "tick": macro.get("tick", 0),
             "verdict": macro.get("verdict", "Awaiting first 10m macro verdict…"),
             "focus": macro.get("focus", ""),
             "updated_local": macro.get("updated_local", ""),
-            "updated_ts": macro.get("updated_ts", 0),
+            "updated_ts": macro_updated_ts,
+            "stale": bool(macro_updated_ts > 0 and macro_age_s >= 900),
             "backend": str(macro.get("backend") or ""),
             "model": str(macro.get("model") or ""),
             "cost_usd": float(macro.get("cost_usd") or 0.0),

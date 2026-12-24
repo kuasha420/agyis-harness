@@ -15,11 +15,18 @@ import re
 import time
 from typing import Any
 
-MAX_TRANSCRIPT_CACHE = 256
+MAX_TRANSCRIPT_CACHE = 512
 MAX_SAFETY_BLOCK_EVENTS = 256
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _CROSSTALK_SRC_RE = re.compile(r"(?:from|source|parent)[^\n]{0,40}?(" + UUID_RE.pattern + r")", re.IGNORECASE)
 _CROSSTALK_HOP_RE = re.compile(r"\[CROSSTALK-HOP:\s*(\d+)")
+_CROSSTALK_BLOCK_RE = re.compile(r"\[CROSSTALK-V1\].*?\[/CROSSTALK-V1\]", re.DOTALL | re.IGNORECASE)
+_CROSSTALK_META_LINE_RE = re.compile(
+    r"^(?:from_cid|from_project|to_project|target_project|from|source|parent|intent|hop|role_hint|group_id|lineage|project_lineage|audit_project_lineage|artifacts)\s*:",
+    re.IGNORECASE,
+)
+_GENERIC_HEADING_RE = re.compile(r"^#{1,6}\s*(?:summary|context|task|brief|mission|background)\s*$", re.IGNORECASE)
+_ROLE_TAG_RE = re.compile(r"\[AGYIS-ROLE:\s*[^\]]+\]\s*", re.IGNORECASE)
 _USER_REQUEST_RE = re.compile(r"<USER_REQUEST>(.*?)(?:</USER_REQUEST>|$)", re.DOTALL)
 _SAFETY_BLOCK_RE = re.compile(
     r"blocked\s+by\s+(?:content\s+safety\s+filters?|gemini'?s\s+filters?)",
@@ -196,36 +203,56 @@ def _extract_crosstalk_and_title(raw: str, cid: str, current_title: str) -> tupl
     if not first_title:
         m_req = _USER_REQUEST_RE.search(raw)
         clean = (m_req.group(1) if m_req else raw).strip()
+        if "[CROSSTALK-V1]" in clean:
+            stripped_block = _CROSSTALK_BLOCK_RE.sub("", clean).strip()
+            if stripped_block:
+                clean = stripped_block
+        clean = _ROLE_TAG_RE.sub("", clean)
         for ln in clean.splitlines():
             ln = ln.strip()
-            if ln and not ln.startswith(("[CROSSTALK", "<")):
-                first_title = ln[:72]
+            if not ln or ln.startswith(("[CROSSTALK", "[/CROSSTALK", "<")):
+                continue
+            if _CROSSTALK_META_LINE_RE.match(ln) or _GENERIC_HEADING_RE.match(ln):
+                continue
+            first_title = ln.lstrip("#").strip()[:72]
+            if first_title:
                 break
     return crosstalk_from, crosstalk_hop, first_title
 
 
+def _event_has_error(tev: dict[str, Any]) -> bool:
+    """Return True if a single transcript event or its tool calls report an error."""
+    etype = str(tev.get("type") or "").upper()
+    if etype in ("ERROR_MESSAGE", "CORTEX_STEP_TYPE_ERROR_MESSAGE"):
+        return True
+    if "ERROR" in str(tev.get("status") or "").upper():
+        return True
+    return any("ERROR" in str(tc.get("status") or "").upper() for tc in (tev.get("tool_calls") or ()))
+
+
 def _analyze_tail_events(tail_events: list[dict[str, Any]]) -> tuple[bool, bool]:
-    """Detect pending ask_question prompt and recent step/tool errors from transcript tail."""
-    last_user_idx = -1
+    """Detect active pending ask_question prompt and unrecovered terminal error from transcript tail."""
+    non_sys = [tev for tev in tail_events if tev.get("type") != "SYSTEM_MESSAGE"]
+    if not non_sys:
+        return False, False
+
     last_ask_idx = -1
     ask_resolved = False
-    non_sys: list[dict[str, Any]] = []
-    for idx, tev in enumerate(tail_events):
-        if tev["type"] == "USER_INPUT":
-            last_user_idx = idx
-        if tev["type"] != "SYSTEM_MESSAGE":
-            non_sys.append(tev)
-        for tc in tev["tool_calls"]:
+    for idx, tev in enumerate(non_sys):
+        for tc in tev.get("tool_calls") or ():
             if tc.get("name") == "ask_question":
                 last_ask_idx = idx
-                ask_resolved = str(tc.get("status") or "").upper() in ("CANCELED", "CANCELLED", "ERROR")
+                tc_status = str(tc.get("status") or "").upper()
+                ask_resolved = tc_status in ("DONE", "COMPLETED", "CANCELED", "CANCELLED", "ERROR", "FAILED")
 
-    awaiting_answer = last_ask_idx > last_user_idx and not ask_resolved
-    recent_error = any(
-        "ERROR" in str(tev.get("status") or "").upper()
-        or any("ERROR" in str(tc.get("status") or "").upper() for tc in tev["tool_calls"])
-        for tev in non_sys[-3:]
-    )
+    # Answering ask_question emits GENERIC (DONE) or USER_INPUT followed by PLANNER_RESPONSE,
+    # so ask_question is only awaiting operator input if it is on the latest non-system step.
+    awaiting_answer = last_ask_idx == (len(non_sys) - 1) and not ask_resolved
+
+    # Only treat a thread as errored if the latest non-system step is unrecovered.
+    # If the agent subsequently ran a clean PLANNER_RESPONSE / USER_INPUT, the error recovered.
+    latest = non_sys[-1]
+    recent_error = _event_has_error(latest)
     return awaiting_answer, recent_error
 
 
@@ -381,6 +408,15 @@ def aggregate_24h_metrics(
             active_tx_24h += 1
 
     hourly_24h = [[k.split()[1], hourly_steps[k], "sleep" if hourly_steps[k] == 0 else "active"] for k in bucket_keys]
+    idle_hours = sum(1 for _, st_count, _ in hourly_24h if st_count == 0)
+    longest_rest = cur_rest = 0
+    for _, st_count, _ in hourly_24h:
+        if st_count == 0:
+            cur_rest += 1
+            if cur_rest > longest_rest:
+                longest_rest = cur_rest
+        else:
+            cur_rest = 0
     grand_tok = tot_in + tot_cr + tot_out + tot_th
     total_tokens_m = round(grand_tok / 1e6, 1)
     hit_pct = round((tot_cr / (tot_in + tot_cr) * 100.0), 1) if (tot_in + tot_cr) else 0.0
@@ -391,7 +427,8 @@ def aggregate_24h_metrics(
         "output_tokens_m": round(tot_out / 1e6, 1), "cache_hit_pct": hit_pct,
         "commits_24h": commits_24h, "steps_24h": tot_steps,
         "active_transcripts_24h": active_tx_24h, "max_gen": max_gen,
-        "sleep_hours": sum(1 for _, st_count, _ in hourly_24h if st_count == 0),
+        "sleep_hours": longest_rest,
+        "idle_hours": idle_hours,
         "safety_blocks_24h": safety_blocks_24h,
         "hourly_24h": hourly_24h,
     }
