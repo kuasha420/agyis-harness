@@ -33,10 +33,13 @@ from harness.discovery import (
 from harness.discovery_py_imports import find_python_tests_importing_modules
 from harness.discovery_subpkg import is_excluded_from_mutation, resolve_python_test_cmd
 from harness.mutation.micro_probe_steps import (
+    JS_ASSET_EXTENSIONS,
+    JS_TS_TEST_EXTENSIONS,
     apply_sampling_and_dry_run,
     collect_co_modified_py_tests,
     extract_diff_and_scope,
     filter_candidates_by_files,
+    find_python_tests_referencing_asset,
     plan_all_mutants,
     validate_mutation_config,
 )
@@ -249,21 +252,46 @@ def _resolve_mutant_tests(
     rel_path: str,
     co_modified_py_tests: List[Path],
 ) -> ResolvedTests:
-    """Resolves affected tests for a mutated file, falling back to co-modified Python tests."""
+    """Resolves affected tests for a mutated file, falling back to Python test references."""
     resolved = resolve_affected_tests(
         repo_root=repo_root,
         modified_files=[rel_path],
         mode="diff",
     )
-    if (resolved.is_empty or getattr(resolved, "tier_name", None) == "fallback") and co_modified_py_tests and rel_path.endswith((".py", ".pyi")):  # agyis: no-mutant optimization guard; co_matched is empty when co_modified_py_tests is empty or non-py
+    is_fallback_or_empty = resolved.is_empty or getattr(resolved, "tier_name", None) == "fallback"
+    if is_fallback_or_empty and co_modified_py_tests and rel_path.endswith((".py", ".pyi")):  # agyis: no-mutant optimization guard; co_matched is empty when co_modified_py_tests is empty or non-py
         co_matched = find_python_tests_importing_modules(
             repo_root, [rel_path], test_paths=co_modified_py_tests
         )
         if co_matched:
             quoted = " ".join(shlex.quote(t) for t in co_matched)
-            resolved = ResolvedTests(
+            return ResolvedTests(
                 runner_cmd=resolve_python_test_cmd(repo_root, quoted),
                 test_files=co_matched,
+                source_files=[rel_path],
+                tier=2,
+                tier_name="structural",
+                scope="diff",
+            )
+    if (
+        is_fallback_or_empty
+        and not getattr(resolved, "cwd", None)
+        and not getattr(resolved, "package", None)
+        and not any(t.endswith(JS_TS_TEST_EXTENSIONS) for t in getattr(resolved, "test_files", []))
+        and Path(rel_path).suffix.lower() in JS_ASSET_EXTENSIONS
+    ):
+        js_matched = (
+            find_python_tests_referencing_asset(repo_root, rel_path, test_paths=co_modified_py_tests)
+            if co_modified_py_tests
+            else []
+        )
+        if not js_matched:
+            js_matched = find_python_tests_referencing_asset(repo_root, rel_path)
+        if js_matched:
+            quoted = " ".join(shlex.quote(t) for t in js_matched)
+            return ResolvedTests(
+                runner_cmd=resolve_python_test_cmd(repo_root, quoted),
+                test_files=js_matched,
                 source_files=[rel_path],
                 tier=2,
                 tier_name="structural",

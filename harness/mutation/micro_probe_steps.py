@@ -12,12 +12,19 @@ from __future__ import annotations
 
 import ast
 import math
+import os
 from pathlib import Path
+import re
 import sys
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from harness.discovery import is_test_file_path
-from harness.discovery_subpkg import is_excluded_from_mutation
+from harness.discovery_py_imports import _is_python_test_filename
+from harness.discovery_subpkg import (
+    collect_python_test_roots,
+    is_excluded_from_mutation,
+    read_pyproject_pytest_testpaths,
+)
 from harness.mutation.probe_operators import (
     FunctionMutant,
     MutationCandidate,
@@ -120,6 +127,88 @@ def collect_co_modified_py_tests(diff_text: str, repo_root: Path) -> List[Path]:
                 if cand_abs.is_file() and cand_abs not in co_modified_py_tests:  # agyis: no-mutant equivalent dedup guard; find_python_tests_importing_modules deduplicates paths
                     co_modified_py_tests.append(cand_abs)
     return co_modified_py_tests
+
+
+JS_ASSET_EXTENSIONS: Tuple[str, ...] = (".js", ".mjs", ".cjs")
+JS_TS_TEST_EXTENSIONS: Tuple[str, ...] = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+_ASSET_SCAN_IGNORED_DIRS: frozenset[str] = frozenset({
+    ".git",
+    "node_modules",
+    ".venv",
+    "__pycache__",
+    "dist",
+    "build",
+})
+
+
+def find_python_tests_referencing_asset(
+    repo_root: Path,
+    rel_path: str,
+    test_paths: Optional[Sequence[Path]] = None,
+) -> List[str]:
+    """Scan Python test files for basename references to a `.js`/`.mjs`/`.cjs` asset."""
+    asset_path = Path(rel_path.replace("\\", "/"))
+    if asset_path.suffix.lower() not in JS_ASSET_EXTENSIONS:
+        return []
+    basename = asset_path.name
+
+    root_resolved = Path(repo_root).resolve()
+    if test_paths is not None:
+        scan_roots = [
+            tp if Path(tp).is_absolute() else (root_resolved / tp)
+            for tp in test_paths
+        ]
+    else:
+        py_testpaths = read_pyproject_pytest_testpaths(root_resolved)
+        scan_roots = collect_python_test_roots(root_resolved, [rel_path], py_testpaths)
+        default_test = root_resolved / "test"
+        if not py_testpaths and default_test.is_dir():
+            scan_roots.append(default_test)
+
+    candidate_files: List[Path] = []
+    seen_paths: Set[Path] = set()
+    for scan_root in scan_roots:
+        resolved_scan = scan_root.resolve()
+        if resolved_scan.is_file():
+            if _is_python_test_filename(resolved_scan.name) and resolved_scan not in seen_paths:
+                seen_paths.add(resolved_scan)
+                candidate_files.append(resolved_scan)
+            continue
+        if not resolved_scan.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(resolved_scan):
+            dirnames[:] = [d for d in dirnames if d not in _ASSET_SCAN_IGNORED_DIRS]
+            for fname in filenames:
+                if _is_python_test_filename(fname):
+                    fpath = (Path(dirpath) / fname).resolve()
+                    if fpath not in seen_paths:
+                        seen_paths.add(fpath)
+                        candidate_files.append(fpath)
+
+    pattern = re.compile(
+        rf"(?<![A-Za-z0-9_.-]){re.escape(basename)}(?![A-Za-z0-9_-]|\.[A-Za-z0-9_])"
+    )
+    stem_names = {f"test_{asset_path.stem}.py", f"{asset_path.stem}_test.py"}
+    primary: List[str] = []
+    secondary: List[str] = []
+    for fpath in candidate_files:
+        try:
+            content = fpath.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if pattern.search(content):
+            try:
+                rel = fpath.relative_to(root_resolved).as_posix()
+            except ValueError:
+                rel = fpath.as_posix()
+            if fpath.name in stem_names:
+                primary.append(rel)
+            else:
+                secondary.append(rel)
+
+    primary.sort()
+    secondary.sort()
+    return primary + secondary
 
 
 def _filter_pragma_candidates(

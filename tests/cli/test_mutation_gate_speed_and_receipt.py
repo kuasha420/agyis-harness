@@ -26,7 +26,8 @@ from harness.hooks.fence_state import (
     load_repo_mutation_receipt,
     save_repo_mutation_receipt,
 )
-from harness.mutation.micro_probe import MutationConfig, run_micro_mutation
+from harness.mutation.micro_probe import MutationConfig, _resolve_mutant_tests, run_micro_mutation
+from harness.mutation.micro_probe_steps import find_python_tests_referencing_asset
 from harness.mutation.probe_operators import inject_mutation_failfast
 from harness.mutation.sampling import compute_mutable_diff_hashes
 from harness.mutation.probe_safety import extract_diff_mutation_candidates
@@ -168,6 +169,221 @@ class TestPythonImportGraphResolution(unittest.TestCase):
             self.assertEqual(res.exit_code, 0)
             self.assertGreater(res.killed_mutants, 0)
             self.assertEqual(res.survived_mutants, [])
+
+        with self.subTest("js_asset_real_repo_hud_fleet_routing"):
+            resolved_fleet = _resolve_mutant_tests(REPO_ROOT, "harness/gui/assets/hud_fleet.js", [])
+            self.assertEqual(resolved_fleet.tier, 2)
+            self.assertEqual(resolved_fleet.tier_name, "structural")
+            self.assertNotIn("npm test", resolved_fleet.runner_cmd)
+            self.assertTrue(resolved_fleet.test_files)
+            self.assertEqual(resolved_fleet.test_files[0], "tests/gui/test_hud_fleet.py")
+            self.assertIn("tests/gui/test_hud_fleet.py", resolved_fleet.runner_cmd)
+            resolved_fleet_co = _resolve_mutant_tests(
+                REPO_ROOT,
+                "harness/gui/assets/hud_fleet.js",
+                [REPO_ROOT / "tests" / "gui" / "test_hud_fleet.py"],
+            )
+            self.assertEqual(resolved_fleet_co.test_files, ["tests/gui/test_hud_fleet.py"])
+
+        with self.subTest("js_asset_end_to_end_python_repo_with_npm_fallback"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "package.json").write_text(
+                    '{"name": "py-repo", "scripts": {"test": "exit 99"}}\n',
+                    encoding="utf-8",
+                )
+                asset_dir = root / "harness" / "gui" / "assets"
+                asset_dir.mkdir(parents=True)
+                js_file = asset_dir / "widget.js"
+                js_file.write_text(
+                    "function isReady(count) {\n  return count > 0;\n}\n",
+                    encoding="utf-8",
+                )
+                (root / "tests" / "gui").mkdir(parents=True)
+                (root / "tests" / "a_server").mkdir(parents=True)
+                (root / "tests" / "__init__.py").write_text("", encoding="utf-8")
+                (root / "tests" / "gui" / "__init__.py").write_text("", encoding="utf-8")
+                (root / "tests" / "a_server" / "__init__.py").write_text("", encoding="utf-8")
+                primary_test = root / "tests" / "gui" / "test_widget.py"
+                primary_test.write_text(
+                    "import pathlib, unittest\n\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_widget_logic(self):\n"
+                    "        src = pathlib.Path('harness/gui/assets/widget.js').read_text(encoding='utf-8')\n"
+                    "        self.assertIn('count > 0', src)\n",
+                    encoding="utf-8",
+                )
+                secondary_test = root / "tests" / "a_server" / "test_alpha_server.py"
+                secondary_test.write_text(
+                    "import unittest\n"
+                    "ALLOWED = ('widget.js',)\n"
+                    "class T2(unittest.TestCase):\n"
+                    "    def test_allowlist(self):\n"
+                    "        self.assertIn('widget.js', ALLOWED)\n",
+                    encoding="utf-8",
+                )
+                unrelated_test = root / "tests" / "test_unrelated.py"
+                unrelated_test.write_text("import unittest\n", encoding="utf-8")
+
+                # Repo scan prioritizes exact stem match (test_widget.py) before secondary references
+                resolved_repo = _resolve_mutant_tests(root, "harness/gui/assets/widget.js", [])
+                self.assertEqual(resolved_repo.tier, 2)
+                self.assertEqual(resolved_repo.tier_name, "structural")
+                self.assertEqual(
+                    resolved_repo.test_files,
+                    ["tests/gui/test_widget.py", "tests/a_server/test_alpha_server.py"],
+                )
+                self.assertTrue(resolved_repo.runner_cmd.startswith("python3 -m unittest "))
+
+                # Co-modified referencing test takes precedence over full repo scan
+                resolved_co = _resolve_mutant_tests(root, "harness/gui/assets/widget.js", [secondary_test])
+                self.assertEqual(resolved_co.test_files, ["tests/a_server/test_alpha_server.py"])
+
+                # Unrelated co-modified test falls through to repo scan
+                resolved_fallthrough = _resolve_mutant_tests(root, "harness/gui/assets/widget.js", [unrelated_test])
+                self.assertEqual(
+                    resolved_fallthrough.test_files,
+                    ["tests/gui/test_widget.py", "tests/a_server/test_alpha_server.py"],
+                )
+
+                # End-to-end run_micro_mutation kills JS mutants via Python test without touching npm test
+                js_diff = (
+                    "diff --git a/harness/gui/assets/widget.js b/harness/gui/assets/widget.js\n"
+                    "--- a/harness/gui/assets/widget.js\n"
+                    "+++ b/harness/gui/assets/widget.js\n"
+                    "@@ -1,3 +1,3 @@\n"
+                    " function isReady(count) {\n"
+                    "+  return count > 0;\n"
+                    " }\n"
+                )
+                mut_res = run_micro_mutation(
+                    target_diff=js_diff,
+                    config=MutationConfig(repo_root=root, max_mutants_total=4),
+                )
+                self.assertEqual(mut_res.exit_code, 0, f"Unexpected error: {mut_res.error_message}")
+                self.assertGreater(mut_res.killed_mutants, 0)
+                self.assertEqual(mut_res.survived_mutants, [])
+
+        with self.subTest("js_asset_mjs_cjs_boundaries_testpaths_and_dedup"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "test").mkdir()
+                (root / "test" / "test_bridge.py").write_text(
+                    'ASSET_MJS = "bridge.mjs"\nASSET_CJS = "shim.cjs"\n'
+                    'DOC = "Checks hud.js."\n'
+                    'FALSE_POS = ("my_hud.js", "hud.js.map", "hud.json")\n',
+                    encoding="utf-8",
+                )
+                (root / "test" / "helper.py").write_text('ASSET = "bridge.mjs"\n', encoding="utf-8")
+                (root / "test" / ".venv").mkdir()
+                (root / "test" / ".venv" / "test_ignored.py").write_text('X = "bridge.mjs"\n', encoding="utf-8")
+
+                # Non-JS returns []
+                self.assertEqual(find_python_tests_referencing_asset(root, "pkg/mod.py"), [])
+                # test/ fallback (no tests/, no pyproject.toml) finds .mjs, .cjs, and exact boundary hud.js
+                self.assertEqual(
+                    find_python_tests_referencing_asset(root, "assets/bridge.mjs"),
+                    ["test/test_bridge.py"],
+                )
+                self.assertEqual(
+                    find_python_tests_referencing_asset(root, "assets/shim.cjs"),
+                    ["test/test_bridge.py"],
+                )
+                self.assertEqual(
+                    find_python_tests_referencing_asset(root, "assets/hud.js"),
+                    ["test/test_bridge.py"],
+                )
+                # False-positive boundary check: other.js not present; my_hud.js does not match hud.js
+                (root / "test" / "test_false_only.py").write_text(
+                    'A = "my_hud.js"\nB = "hud.js.map"\nC = "hud.json"\n',
+                    encoding="utf-8",
+                )
+                self.assertEqual(
+                    find_python_tests_referencing_asset(root, "assets/hud.js", test_paths=[root / "test" / "test_false_only.py"]),
+                    [],
+                )
+                # Duplicate file/dir test_paths and non-test helper deduplicated cleanly
+                dup_file = root / "test" / "test_bridge.py"
+                self.assertEqual(
+                    find_python_tests_referencing_asset(
+                        root,
+                        "assets/bridge.mjs",
+                        test_paths=[dup_file, dup_file, root / "test" / "helper.py", root / "test", root / "test", root / "missing_dir"],
+                    ),
+                    ["test/test_bridge.py"],
+                )
+                # Relative test_paths work too
+                self.assertEqual(
+                    find_python_tests_referencing_asset(root, "assets/bridge.mjs", test_paths=[Path("test/test_bridge.py")]),
+                    ["test/test_bridge.py"],
+                )
+                # Respect pyproject.toml [tool.pytest.ini_options].testpaths over default test/
+                (root / "custom_tests").mkdir()
+                (root / "custom_tests" / "bridge_test.py").write_text('X = "/assets/bridge.mjs"\n', encoding="utf-8")
+                (root / "pyproject.toml").write_text(
+                    '[tool.pytest.ini_options]\ntestpaths = ["custom_tests"]\n',
+                    encoding="utf-8",
+                )
+                self.assertEqual(
+                    find_python_tests_referencing_asset(root, "assets/bridge.mjs"),
+                    ["custom_tests/bridge_test.py"],
+                )
+                # Empty resolve_affected_tests result still routes .mjs to Python test
+                empty_res = _resolve_mutant_tests(root, "assets/bridge.mjs", [])
+                self.assertEqual(empty_res.tier, 2)
+                self.assertEqual(empty_res.test_files, ["custom_tests/bridge_test.py"])
+                self.assertEqual(empty_res.runner_cmd, "pytest custom_tests/bridge_test.py")
+
+        with self.subTest("js_asset_guards_preserve_native_nested_and_js_tests"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "tests").mkdir()
+                (root / "tests" / "test_mentions.py").write_text(
+                    'REFS = ("calc.js", "index.js", "helper.js")\n',
+                    encoding="utf-8",
+                )
+                # 1. Native Vitest repo must NOT be hijacked
+                (root / "package.json").write_text(
+                    '{"name": "root", "devDependencies": {"vitest": "^2.0.0"}}\n',
+                    encoding="utf-8",
+                )
+                (root / "src").mkdir()
+                (root / "src" / "calc.js").write_text("export const f = (x) => x > 0;\n", encoding="utf-8")
+                res_native = _resolve_mutant_tests(root, "src/calc.js", [])
+                self.assertEqual(res_native.tier_name, "native")
+                self.assertIn("vitest", res_native.runner_cmd)
+
+                # 2. Nested Node package fallback (package="web" or cwd="web") must NOT be hijacked
+                (root / "package.json").write_text('{"name": "root", "scripts": {"test": "pytest"}}\n', encoding="utf-8")
+                (root / "web" / "src").mkdir(parents=True)
+                (root / "web" / "package.json").write_text(
+                    '{"name": "web", "scripts": {"test": "vitest run"}}\n',
+                    encoding="utf-8",
+                )
+                (root / "web" / "src" / "index.js").write_text("export const y = 1;\n", encoding="utf-8")
+                res_nested_pkg = _resolve_mutant_tests(root, "web/src/index.js", [])
+                self.assertEqual(res_nested_pkg.package, "web")
+                self.assertNotIn("test_mentions.py", res_nested_pkg.runner_cmd)
+
+                (root / "web" / "package-lock.json").write_text("{}", encoding="utf-8")
+                res_nested_cwd = _resolve_mutant_tests(root, "web/src/index.js", [])
+                self.assertEqual(res_nested_cwd.cwd, "web")
+                self.assertEqual(res_nested_cwd.runner_cmd, "npm test")
+
+                # 3. Shallow JS test directory fallback (test_files contains .test.js) must NOT be hijacked
+                (root / "client").mkdir()
+                (root / "client" / "helper.js").write_text("export const h = 1;\n", encoding="utf-8")
+                (root / "client" / "other.test.js").write_text("test('ok', () => {});\n", encoding="utf-8")
+                res_shallow_js = _resolve_mutant_tests(root, "client/helper.js", [])
+                self.assertEqual(res_shallow_js.tier_name, "fallback")
+                self.assertEqual(res_shallow_js.test_files, ["client/other.test.js"])
+
+                # 4. Unreferenced JS asset stays on original fallback
+                (root / "orphan").mkdir()
+                (root / "orphan" / "lonely.js").write_text("export const z = 1;\n", encoding="utf-8")
+                res_orphan = _resolve_mutant_tests(root, "orphan/lonely.js", [])
+                self.assertEqual(res_orphan.tier_name, "fallback")
+                self.assertEqual(res_orphan.runner_cmd, "npm test")
 
 
 class TestInjectMutationFailfast(unittest.TestCase):

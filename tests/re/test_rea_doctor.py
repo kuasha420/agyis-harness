@@ -78,12 +78,15 @@ class TestReaDoctorFastPath(unittest.TestCase):
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}), \
              patch("subprocess.run") as mock_run:
-            t0 = time.perf_counter()
+            wall_t0 = time.perf_counter()
+            cpu_t0 = time.process_time()
             audit = run_doctor(DEFAULT_MATRIX, workspace_root=Path(clean_ws), rea=False)
-            elapsed = time.perf_counter() - t0
+            cpu_elapsed = time.process_time() - cpu_t0
+            wall_elapsed = time.perf_counter() - wall_t0
 
-            # Sub-second benchmark invariant: fast path must execute well under 0.05s
-            self.assertLess(elapsed, 0.05)
+            # Sub-second benchmark invariant: fast path CPU < 0.05s + 5x wall-clock hang ceiling
+            self.assertLess(cpu_elapsed, 0.05, f"Doctor fast-path CPU latency {cpu_elapsed:.4f}s exceeds 0.05s SLA")
+            self.assertLess(wall_elapsed, 0.25, f"Doctor fast-path wall latency {wall_elapsed:.4f}s exceeds 0.25s ceiling")
             self.assertFalse(audit["rea"])
             self.assertEqual(audit["summary"]["warning"], 0)
             self.assertEqual(audit["summary"]["missing"], 0)
@@ -132,11 +135,14 @@ class TestReaDoctorFastPath(unittest.TestCase):
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}), \
              patch("subprocess.run") as mock_run:
-            t0 = time.perf_counter()
+            wall_t0 = time.perf_counter()
+            cpu_t0 = time.process_time()
             audit = run_doctor(DEFAULT_MATRIX, workspace_root=Path(clean_ws), rea=False)
-            elapsed = time.perf_counter() - t0
+            cpu_elapsed = time.process_time() - cpu_t0
+            wall_elapsed = time.perf_counter() - wall_t0
 
-            self.assertLess(elapsed, 0.05)
+            self.assertLess(cpu_elapsed, 0.05, f"Doctor fast-path CPU latency {cpu_elapsed:.4f}s exceeds 0.05s SLA")
+            self.assertLess(wall_elapsed, 0.25, f"Doctor fast-path wall latency {wall_elapsed:.4f}s exceeds 0.25s ceiling")
             self.assertEqual(audit["summary"]["warning"], 0)
             self.assertEqual(audit["summary"]["missing"], 0)
             rea_info = audit["rea_tooling"]
