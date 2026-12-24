@@ -303,6 +303,90 @@ class TestCustomizationInventoryAndCliParity(unittest.TestCase):
             parsed = json.loads(buf.getvalue())
             self.assertEqual(parsed["skills"]["count"], 1)
 
+            with self.subTest("plugins_frozen_wheel_dedup_prefers_canonical_skills"):
+                p_root = Path(tmp) / "plugin_case"
+                p_ws = p_root / "ws"
+                p_cfg = p_root / "cfg"
+                p_ws.mkdir(parents=True)
+
+                # Frozen-wheel plugin install with real files in BOTH skills/ and harness/skills/
+                for sname in ("watchtower", "code-review"):
+                    canon = p_cfg / "plugins" / "agyis-harness" / "skills" / sname
+                    mirror = p_cfg / "plugins" / "agyis-harness" / "harness" / "skills" / sname
+                    canon.mkdir(parents=True)
+                    mirror.mkdir(parents=True)
+                    body = f"---\nname: {sname}\ndescription: {sname} skill\n---\n# Body\n"
+                    (canon / "SKILL.md").write_text(body, encoding="utf-8")
+                    (mirror / "SKILL.md").write_text(body, encoding="utf-8")
+
+                # Plugin skill existing ONLY under harness/skills/ must still be kept
+                only_harness = p_cfg / "plugins" / "agyis-harness" / "harness" / "skills" / "legacy-only"
+                only_harness.mkdir(parents=True)
+                (only_harness / "SKILL.md").write_text(
+                    "---\nname: legacy-only\ndescription: nested only\n---\n", encoding="utf-8"
+                )
+
+                # Distinct plugin with same skill name must NOT be cross-plugin deduped
+                other_plugin = p_cfg / "plugins" / "other-plugin" / "skills" / "watchtower"
+                other_plugin.mkdir(parents=True)
+                (other_plugin / "SKILL.md").write_text(
+                    "---\nname: watchtower\ndescription: other plugin\n---\n", encoding="utf-8"
+                )
+
+                # Top-level plugin SKILL.md (3-part relative path) and deeply nested node_modules skills preserved
+                top_skill = p_cfg / "plugins" / "android-cli" / "skills"
+                top_skill.mkdir(parents=True)
+                (top_skill / "SKILL.md").write_text(
+                    "---\nname: android\ndescription: top level\n---\n", encoding="utf-8"
+                )
+                nested_parent = p_cfg / "plugins" / "demolab" / "skills" / "nano"
+                nested_parent.mkdir(parents=True)
+                (nested_parent / "SKILL.md").write_text(
+                    "---\nname: nano\ndescription: parent skill\n---\n", encoding="utf-8"
+                )
+                nested_child = nested_parent / "scripts" / "node_modules" / "pw" / "pw-cli"
+                nested_child.mkdir(parents=True)
+                (nested_child / "SKILL.md").write_text(
+                    "---\nname: pw-cli\ndescription: nested vendored skill\n---\n", encoding="utf-8"
+                )
+                non_skills_4part = p_cfg / "plugins" / "other-plugin" / "extra" / "watchtower"
+                non_skills_4part.mkdir(parents=True)
+                (non_skills_4part / "SKILL.md").write_text(
+                    "---\nname: watchtower-extra\ndescription: non-skills subdir\n---\n", encoding="utf-8"
+                )
+
+                rep_p = estimate_customization_inventory(
+                    workspace_dir=p_ws,
+                    config_dir=p_cfg,
+                    mcp_config_path=p_cfg / "mcp_config.json",
+                )
+                self.assertEqual(rep_p["skills"]["count"], 8)
+                self.assertEqual(rep_p["skills"]["duplicates_skipped"], 2)
+                agyis_entries = [
+                    e for e in rep_p["skills"]["entries"]
+                    if "/agyis-harness/" in e["path"].replace("\\", "/")
+                ]
+                self.assertEqual(len(agyis_entries), 3)
+                by_name = {e["name"]: e["path"].replace("\\", "/") for e in agyis_entries}
+                self.assertTrue(by_name["watchtower"].endswith("/agyis-harness/skills/watchtower/SKILL.md"))
+                self.assertTrue(by_name["code-review"].endswith("/agyis-harness/skills/code-review/SKILL.md"))
+                self.assertTrue(by_name["legacy-only"].endswith("/agyis-harness/harness/skills/legacy-only/SKILL.md"))
+
+                # Workspace symlink to canonical plugin skill also suppresses frozen-wheel mirror copy
+                ws_link_dir = p_ws / ".agents" / "skills" / "watchtower"
+                ws_link_dir.mkdir(parents=True)
+                os.symlink(
+                    p_cfg / "plugins" / "agyis-harness" / "skills" / "watchtower" / "SKILL.md",
+                    ws_link_dir / "SKILL.md",
+                )
+                rep_link = estimate_customization_inventory(
+                    workspace_dir=p_ws,
+                    config_dir=p_cfg,
+                    mcp_config_path=p_cfg / "mcp_config.json",
+                )
+                self.assertEqual(rep_link["skills"]["count"], 8)
+                self.assertEqual(rep_link["skills"]["duplicates_skipped"], 3)
+
     def test_normalize_cli_json_usage_avoids_double_counting_thinking(self) -> None:
         folded = normalize_cli_json_usage({
             "input_tokens": 1000,

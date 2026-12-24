@@ -43,8 +43,19 @@ def _extract_frontmatter_bytes(text: str) -> int:
     return len(text[:512].encode("utf-8"))
 
 
+def _plugin_skill_layout(skill_md: Path, root: Path) -> Tuple[int, Optional[Tuple[str, str]]]:
+    """Classifies plugin SKILL.md layout: priority (0=canonical skills/, 1=other) and dedup key."""
+    parts = skill_md.relative_to(root).parts
+    if len(parts) == 4 and parts[1] == "skills":
+        return (0, (parts[0], parts[2]))
+    if len(parts) == 5 and parts[1] == "harness" and parts[2] == "skills":
+        return (1, (parts[0], parts[3]))
+    return (1, None)
+
+
 def _scan_skills(roots: List[Tuple[str, Path]]) -> Dict[str, Any]:
     seen_real: Set[str] = set()
+    seen_plugin_skills: Set[Tuple[str, str]] = set()
     entries: List[Dict[str, Any]] = []
     total_bytes = 0
     total_tokens = 0
@@ -53,14 +64,26 @@ def _scan_skills(roots: List[Tuple[str, Path]]) -> Dict[str, Any]:
     for scope, root in roots:
         if not root.is_dir():
             continue
-        for skill_md in sorted(root.rglob("SKILL.md")):
+        if scope == "plugins":
+            candidates = sorted(
+                root.rglob("SKILL.md"),
+                key=lambda p: (_plugin_skill_layout(p, root)[0], str(p)),
+            )
+        else:
+            candidates = sorted(root.rglob("SKILL.md"))
+        for skill_md in candidates:
             if not skill_md.is_file():
                 continue
+            plugin_key = _plugin_skill_layout(skill_md, root)[1] if scope == "plugins" else None
             real_key = os.path.realpath(str(skill_md))
-            if real_key in seen_real:
+            if real_key in seen_real or (plugin_key is not None and plugin_key in seen_plugin_skills):
+                if plugin_key is not None:
+                    seen_plugin_skills.add(plugin_key)
                 duplicates_skipped += 1
                 continue
             seen_real.add(real_key)
+            if plugin_key is not None:
+                seen_plugin_skills.add(plugin_key)
             try:
                 content = skill_md.read_text(encoding="utf-8", errors="ignore")
             except OSError:

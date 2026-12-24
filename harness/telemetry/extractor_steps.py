@@ -38,8 +38,9 @@ _MODEL_ID_PATTERN = re.compile(
 _WORKSPACE_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"Active Workspaces:\s*\n\s*-\s*(/[^\n\r]+)"),
     re.compile(r"Command Working Directory:\s*(/[^\n\r]+)"),
-    re.compile(r"(/(?:home|Users|root|workspace|var|opt|srv)(?:/[a-zA-Z0-9_.\-]+)*/Dev/[a-zA-Z0-9_.\-]+)"),
+    re.compile(r"(/(?:home|Users|root|workspace|var|opt|srv)(?:/[a-zA-Z0-9_.\-]+)*/Dev/[a-zA-Z0-9_.\-]*[a-zA-Z0-9_\-])"),
 )
+_WORKSPACE_TRAILING_PUNCT = ".,;:)"
 
 _RE_MODEL_SELECTION = re.compile(r"Model Selection` from .*? to ([^\n\r`]+)")
 _RE_CLEAN_PROMPT = re.compile(
@@ -48,21 +49,10 @@ _RE_CLEAN_PROMPT = re.compile(
 _RE_CREATED_AT = re.compile(r"Created At:\s*([^\n\r]+)")
 _RE_COMPLETED_AT = re.compile(r"Completed At:\s*([^\n\r]+)")
 _RE_EXIT_CODE = re.compile(r"(?:failed with exit code:|exited with code)\s*(\d+)", re.IGNORECASE)
-_PATH_ARG_KEYS = (
-    "Path", "TargetFile", "AbsolutePath", "FilePath", "file_path", "path",
-    "SearchPath", "DirectoryPath", "SearchDirectory", "Target",
-)
+_PATH_ARG_KEYS = ("Path", "TargetFile", "AbsolutePath", "FilePath", "file_path", "path", "SearchPath", "DirectoryPath", "SearchDirectory", "Target")
 _READ_TOOL_NAMES = frozenset({"read_file", "view_file", "view_file_outline", "view_code_item"})
-_EDIT_TOOL_NAMES = frozenset({
-    "edit_file", "replace_file_content", "multi_replace_file_content",
-    "write_file", "write_to_file",
-})
-_EDIT_PAYLOAD_KEYS = (
-    "StartLine", "start_line", "EndLine", "end_line",
-    "Target", "TargetContent", "Replacement", "ReplacementContent",
-    "Edits", "ReplacementChunks", "CodeContent", "Content",
-    "Overwrite", "Append", "AllowMultiple",
-)
+_EDIT_TOOL_NAMES = frozenset({"edit_file", "replace_file_content", "multi_replace_file_content", "write_file", "write_to_file"})
+_EDIT_PAYLOAD_KEYS = ("StartLine", "start_line", "EndLine", "end_line", "Target", "TargetContent", "Replacement", "ReplacementContent", "Edits", "ReplacementChunks", "CodeContent", "Content", "Overwrite", "Append", "AllowMultiple")
 
 
 def _extract_step_model(step: Dict[str, Any]) -> Optional[str]:
@@ -255,7 +245,40 @@ def _extract_step_res_meta(
     )
 
 
-def _project_transcript_step(s: Dict[str, Any]) -> Dict[str, Any]:
+def _normalize_workspace_path(raw: Optional[str]) -> Optional[str]:
+    """Strips surrounding whitespace, trailing prose punctuation, and trailing slash."""
+    if not raw:
+        return None
+    cleaned = raw.strip().rstrip(_WORKSPACE_TRAILING_PUNCT).strip()
+    return (cleaned.rstrip("/") if len(cleaned) > 1 else cleaned) or None
+
+
+def _is_partial_prefix(short: str, long: str) -> bool:
+    """True when `short` is a truncated basename prefix of `long` in the same parent dir."""
+    return len(long) > len(short) and long.startswith(short) and "/" not in long[len(short):]
+
+
+def _select_best_workspace(candidates: List[Tuple[str, bool]]) -> Optional[str]:
+    """Selects best workspace path, skipping truncated prefixes when a longer path or real dir exists."""
+    if not candidates:
+        return None
+    seen: Dict[str, bool] = {}
+    for path, is_explicit in candidates:
+        seen[path] = seen.get(path, False) or is_explicit
+    paths = list(seen.keys())
+    isdir_map: Dict[str, bool] = {}
+    for p in paths:
+        try:
+            isdir_map[p] = Path(p).is_dir()
+        except OSError:
+            isdir_map[p] = False
+    pool = [p for p in paths if isdir_map[p] or not any(_is_partial_prefix(p, o) for o in paths)]
+    return min(pool, key=lambda p: (0 if seen[p] else 1, 0 if isdir_map[p] else 1))
+
+
+def _project_transcript_step(
+    s: Dict[str, Any], ws_out: Optional[List[Tuple[str, bool]]] = None,
+) -> Dict[str, Any]:
     """Projects a raw JSONL transcript step to bounded fields, discarding multi-MB blobs."""
     raw_idx = s.get("step_index")
     has_int_idx = isinstance(raw_idx, int) and not isinstance(raw_idx, bool)
@@ -271,13 +294,16 @@ def _project_transcript_step(s: Dict[str, Any]) -> Dict[str, Any]:
     s_model = _extract_step_model(s)
     s_content_model = None if s_model else _detect_content_model(s_type, content_str)
 
-    s_workspace: Optional[str] = None
+    ws_cands: List[Tuple[str, bool]] = []
     if content_str:
-        for ws_pat in _WORKSPACE_PATTERNS:
-            m_ws = ws_pat.search(content_str)
-            if m_ws:
-                s_workspace = m_ws.group(1).strip()
-                break
+        for idx_p, ws_pat in enumerate(_WORKSPACE_PATTERNS):
+            for m_ws in ws_pat.finditer(content_str):
+                norm = _normalize_workspace_path(m_ws.group(1))
+                if norm:
+                    ws_cands.append((norm, idx_p < 2))
+    if ws_out is not None:
+        ws_out.extend(ws_cands)
+    s_workspace = _select_best_workspace(ws_cands)
 
     clean_prompt: Optional[str] = None
     if raw_idx != 0 and (s_type == "USER_INPUT" or source == "USER_EXPLICIT"):
@@ -309,8 +335,8 @@ def read_projected_steps(transcript_path: Path) -> Optional[List[Dict[str, Any]]
     Deduplicates append-only rewound integer step_index rows (latest row wins)
     so rewound turns are never double-counted in token or tool-call aggregates.
     """
-    by_idx: Dict[int, Dict[str, Any]] = {}
-    unindexed: List[Dict[str, Any]] = []
+    by_idx: Dict[int, Tuple[Dict[str, Any], List[Tuple[str, bool]]]] = {}
+    unindexed: List[Tuple[Dict[str, Any], List[Tuple[str, bool]]]] = []
     try:
         with open(transcript_path, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -318,20 +344,43 @@ def read_projected_steps(transcript_path: Path) -> Optional[List[Dict[str, Any]]
                     try:
                         obj = json.loads(line)
                         if isinstance(obj, dict):
-                            proj = _project_transcript_step(obj)
+                            ws_cands: List[Tuple[str, bool]] = []
+                            proj = _project_transcript_step(obj, ws_out=ws_cands)
                             int_idx = proj["int_idx"]
                             if int_idx is not None:
-                                by_idx[int_idx] = proj
+                                by_idx[int_idx] = (proj, ws_cands)
                             else:
-                                unindexed.append(proj)
+                                unindexed.append((proj, ws_cands))
                     except (json.JSONDecodeError, ValueError):
                         continue
     except (FileNotFoundError, OSError):
         return None
-    steps = list(by_idx.values()) + unindexed
-    if not steps:
+    pairs = list(by_idx.values()) + unindexed
+    if not pairs:
         return None
-    steps.sort(key=lambda s: s["sort_key"])
+    pairs.sort(key=lambda item: item[0]["sort_key"])
+    steps = [item[0] for item in pairs]
+    session_cands = [c for _, cands in pairs for c in cands]
+    if session_cands:
+        base_paths = [p for p, _ in session_cands]
+        for s in steps:
+            for _tn, tp, cmd, *_ in s["tools"] or ():
+                for val in (tp, cmd):
+                    if isinstance(val, str) and val:
+                        for m_ws in _WORKSPACE_PATTERNS[2].finditer(val):
+                            norm = _normalize_workspace_path(m_ws.group(1))
+                            if norm and any(_is_partial_prefix(bp, norm) for bp in base_paths):
+                                session_cands.append((norm, False))
+        best_ws = _select_best_workspace(session_cands)
+        if best_ws:
+            first_set = False
+            for s in steps:
+                ws = s["s_workspace"]
+                if not ws:
+                    continue
+                if not first_set or (_is_partial_prefix(ws, best_ws) and not Path(ws).is_dir()):
+                    s["s_workspace"] = best_ws
+                    first_set = True
     return steps
 
 
@@ -415,37 +464,19 @@ def extract_tool_call_from_step(
         recent_failed, recent_name, recent_err = False, "", ""
 
     row = {
-        "session_id": session_id,
-        "step_index": s_idx,
-        "result_step_index": res_idx if res_meta is not None else None,
-        "tool_name": t_name,
-        "arguments_json": args_json,
-        "arguments_snippet": args_snippet,
-        "target_path": str(target_path) if target_path else None,
-        "command_line": str(cmd_line) if cmd_line else None,
-        "started_at": started_at,
-        "completed_at": completed_at,
-        "duration_seconds": tool_duration,
-        "status": t_status,
-        "exit_code": exit_code,
-        "error_snippet": clean_error_snippet(err_snippet, max_chars=200),
-        "is_loop_candidate": is_loop,
-        "output_length_chars": res_content_len,
-        "output_lines": res_output_lines,
-        "arguments_length_chars": len(args_json),
-        "command_category": classify_cmd_fn(cmd_line) if cmd_line else None,
-        "is_truncated": is_trunc,
-        "canonical_args_hash": compute_canonical_args_hash(args_json, args_snippet),
+        "session_id": session_id, "step_index": s_idx, "result_step_index": res_idx if res_meta is not None else None,
+        "tool_name": t_name, "arguments_json": args_json, "arguments_snippet": args_snippet,
+        "target_path": str(target_path) if target_path else None, "command_line": str(cmd_line) if cmd_line else None,
+        "started_at": started_at, "completed_at": completed_at, "duration_seconds": tool_duration,
+        "status": t_status, "exit_code": exit_code, "error_snippet": clean_error_snippet(err_snippet, max_chars=200),
+        "is_loop_candidate": is_loop, "output_length_chars": res_content_len, "output_lines": res_output_lines,
+        "arguments_length_chars": len(args_json), "command_category": classify_cmd_fn(cmd_line) if cmd_line else None,
+        "is_truncated": is_trunc, "canonical_args_hash": compute_canonical_args_hash(args_json, args_snippet),
     }
     return row, last_tool_sig, repeated_tool_count, had_error, recent_failed, recent_name, recent_err
 
 
-_AUTHORITATIVE_GEN_TOKEN_KEYS = (
-    "total_input_tokens",
-    "total_cache_read_tokens",
-    "total_output_tokens",
-    "total_thought_tokens",
-)
+_AUTHORITATIVE_GEN_TOKEN_KEYS = ("total_input_tokens", "total_cache_read_tokens", "total_output_tokens", "total_thought_tokens")
 
 
 def resolve_session_model_and_tokens(
@@ -664,7 +695,7 @@ def update_richer_existing_metadata(
     )
 
     ex_ws_clean = str(ex_ws or "").strip() or None
-    inc_ws_clean = str(s_row.get("workspace_path") or "").strip() or None
+    inc_ws_clean = _normalize_workspace_path(str(s_row.get("workspace_path") or ""))
     next_ws = ex_ws_clean or inc_ws_clean or resolve_parent_workspace_path(cur, next_parent, child_id=s_id)
     allow_overwrite = (
         s_row.get("source_kind") == "sqlite_db"
@@ -692,53 +723,30 @@ def update_richer_existing_metadata(
         UPDATE sessions
         SET origin_machine = COALESCE(origin_machine, ?),
             client_surface = COALESCE(client_surface, ?),
-            model = CASE
-                WHEN model IS NULL OR model IN ('', 'Unknown', 'Gemini 3.5/Flash/Pro (Default)')
-                THEN COALESCE(?, model)
-                ELSE model END,
+            model = CASE WHEN model IS NULL OR model IN ('', 'Unknown', 'Gemini 3.5/Flash/Pro (Default)') THEN COALESCE(?, model) ELSE model END,
             model_slug = COALESCE(model_slug, ?),
             model_display_name = COALESCE(model_display_name, ?),
             max_context_tokens = COALESCE(max_context_tokens, ?),
             workspace_path = COALESCE(NULLIF(TRIM(workspace_path), ''), ?),
-            parent_conversation_id = ?,
-            is_subagent = ?,
-            nesting_depth = ?,
-            total_input_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_input_tokens IS NULL OR ? = 1 OR ? > total_input_tokens)
-                THEN ? ELSE total_input_tokens END,
-            total_cache_read_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_cache_read_tokens IS NULL OR ? = 1 OR ? > total_cache_read_tokens)
-                THEN ? ELSE total_cache_read_tokens END,
-            total_output_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_output_tokens IS NULL OR ? = 1 OR ? > total_output_tokens)
-                THEN ? ELSE total_output_tokens END,
-            total_thought_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_thought_tokens IS NULL OR ? = 1 OR ? > total_thought_tokens)
-                THEN ? ELSE total_thought_tokens END,
-            peak_context_tokens = CASE
-                WHEN ? IS NOT NULL AND (peak_context_tokens IS NULL OR ? > peak_context_tokens)
-                THEN ? ELSE peak_context_tokens END,
+            parent_conversation_id = ?, is_subagent = ?, nesting_depth = ?,
+            total_input_tokens = CASE WHEN ? IS NOT NULL AND (total_input_tokens IS NULL OR ? = 1 OR ? > total_input_tokens) THEN ? ELSE total_input_tokens END,
+            total_cache_read_tokens = CASE WHEN ? IS NOT NULL AND (total_cache_read_tokens IS NULL OR ? = 1 OR ? > total_cache_read_tokens) THEN ? ELSE total_cache_read_tokens END,
+            total_output_tokens = CASE WHEN ? IS NOT NULL AND (total_output_tokens IS NULL OR ? = 1 OR ? > total_output_tokens) THEN ? ELSE total_output_tokens END,
+            total_thought_tokens = CASE WHEN ? IS NOT NULL AND (total_thought_tokens IS NULL OR ? = 1 OR ? > total_thought_tokens) THEN ? ELSE total_thought_tokens END,
+            peak_context_tokens = CASE WHEN ? IS NOT NULL AND (peak_context_tokens IS NULL OR ? > peak_context_tokens) THEN ? ELSE peak_context_tokens END,
             local_dirty = COALESCE(?, local_dirty)
         WHERE session_id = ?
         """,
         (
-            s_row.get("origin_machine"),
-            s_row.get("client_surface"),
-            inc_model,
-            s_row.get("model_slug"),
-            s_row.get("model_display_name"),
-            s_row.get("max_context_tokens"),
-            next_ws,
-            next_parent,
-            next_sub,
-            next_depth,
+            s_row.get("origin_machine"), s_row.get("client_surface"), inc_model,
+            s_row.get("model_slug"), s_row.get("model_display_name"), s_row.get("max_context_tokens"),
+            next_ws, next_parent, next_sub, next_depth,
             s_row.get("total_input_tokens"), ov_flag, s_row.get("total_input_tokens"), s_row.get("total_input_tokens"),
             s_row.get("total_cache_read_tokens"), ov_flag, s_row.get("total_cache_read_tokens"), s_row.get("total_cache_read_tokens"),
             s_row.get("total_output_tokens"), ov_flag, s_row.get("total_output_tokens"), s_row.get("total_output_tokens"),
             s_row.get("total_thought_tokens"), ov_flag, s_row.get("total_thought_tokens"), s_row.get("total_thought_tokens"),
             s_row.get("peak_context_tokens"), s_row.get("peak_context_tokens"), s_row.get("peak_context_tokens"),
-            1 if meta_changed else None,
-            s_id,
+            1 if meta_changed else None, s_id,
         ),
     )
     if next_ws and ex_ws_clean is None:
@@ -759,29 +767,9 @@ def upsert_child_rows(
         if not r.get("canonical_args_hash"):
             r["canonical_args_hash"] = compute_canonical_args_hash(r.get("arguments_json"), r.get("arguments_snippet"))
     child_specs = (
-        (
-            "steps",
-            ("session_id", "step_index", "step_type", "source", "status", "created_at",
-             "content_length", "content_snippet", "has_thinking", "thinking_length", "tool_count"),
-            {},
-            norm_steps,
-        ),
-        (
-            "tool_calls",
-            ("session_id", "step_index", "result_step_index", "tool_name", "arguments_json",
-             "arguments_snippet", "target_path", "command_line", "started_at", "completed_at",
-             "duration_seconds", "status", "exit_code", "error_snippet", "is_loop_candidate",
-             "output_length_chars", "output_lines", "arguments_length_chars", "command_category", "is_truncated", "canonical_args_hash"),
-            {"is_loop_candidate": 0, "output_length_chars": 0, "output_lines": 0, "arguments_length_chars": 0, "is_truncated": 0, "canonical_args_hash": ""},
-            norm_tools,
-        ),
-        (
-            "user_interventions",
-            ("session_id", "step_index", "created_at", "prompt_text", "prompt_length",
-             "preceding_tool_failed", "preceding_tool_name", "preceding_error_snippet", "intervention_type"),
-            {"prompt_length": 0, "preceding_tool_failed": 0, "preceding_tool_name": "", "preceding_error_snippet": ""},
-            norm_intervs,
-        ),
+        ("steps", ("session_id", "step_index", "step_type", "source", "status", "created_at", "content_length", "content_snippet", "has_thinking", "thinking_length", "tool_count"), {}, norm_steps),
+        ("tool_calls", ("session_id", "step_index", "result_step_index", "tool_name", "arguments_json", "arguments_snippet", "target_path", "command_line", "started_at", "completed_at", "duration_seconds", "status", "exit_code", "error_snippet", "is_loop_candidate", "output_length_chars", "output_lines", "arguments_length_chars", "command_category", "is_truncated", "canonical_args_hash"), {"is_loop_candidate": 0, "output_length_chars": 0, "output_lines": 0, "arguments_length_chars": 0, "is_truncated": 0, "canonical_args_hash": ""}, norm_tools),
+        ("user_interventions", ("session_id", "step_index", "created_at", "prompt_text", "prompt_length", "preceding_tool_failed", "preceding_tool_name", "preceding_error_snippet", "intervention_type"), {"prompt_length": 0, "preceding_tool_failed": 0, "preceding_tool_name": "", "preceding_error_snippet": ""}, norm_intervs),
     )
     for tbl, cols, defaults, rows in child_specs:
         if rows:

@@ -89,7 +89,7 @@ agyis gui --watchtower --gemma-brief --json
 | `counts` | `{ "p0", "p1", "p2", "retired", "priority" }` (`priority == p0 + p1`). |
 | `items` | Sorted triage feed (up to 40 visible items): `id`, `kind` (`health`\|`env`\|`thread`\|`repo`\|`opencode`), `tier`, `badge`, `title`, `sub`, `age_s`, `age`, `href`, optional `remediation` & `dispatch`. |
 | `live` | 5s live strip: `ts`, `latest_git_repo`, `git_age_s`, `oc_age_s`, `load1`. |
-| `metrics_24h` | Trailing-24h telemetry: `total_tokens`, `total_tokens_m`, `total_tokens_display` (`M`/`B`/`T`), `input_tokens_m`, `cache_read_m`, `output_tokens_m`, `cache_hit_pct`, `commits_24h`, `steps_24h`, `active_transcripts_24h`, `max_gen`, `sleep_hours`, `hourly_24h`. |
+| `metrics_24h` | Trailing-24h telemetry: `total_tokens`, `total_tokens_m`, `total_tokens_display` (`M`/`B`/`T`), `input_tokens_m`, `cache_read_m`, `output_tokens_m`, `cache_hit_pct`, `commits_24h`, `steps_24h`, `active_transcripts_24h`, `max_gen`, `sleep_hours`, `safety_blocks_24h` (optional additive count of Gemini output content-safety filter `ERROR_MESSAGE` blocks in trailing 24h, default `0`), `hourly_24h`. |
 | `vibe` | `{ "score" (50..100), "sleep_hours", "label" }` blending cache hit efficiency, activity, rest, and P0 penalty. |
 | `psychosis` | `{ "score" (0..100), "tier", "short_tier", "tooltip", "signals" }` gauging 24h agentic intensity. |
 | `health` | `telemetry_db_ok`, `telemetry_db_lag_s`, `failed_critical_units`, `disk_free_gb`, `disk_free_pct`, `daemon_uptime_s`, `last_scan_ms`, `tx_cache_size`, `watched_repos`, `errors`. |

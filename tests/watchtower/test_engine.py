@@ -190,10 +190,90 @@ class TestWatchtowerMetrics(unittest.TestCase):
             self.assertEqual(metrics["total_tokens"], 1_202_200_000)
             self.assertEqual(metrics["total_tokens_m"], 1202.2)
             self.assertEqual(metrics["total_tokens_display"], "1.20B")
+            self.assertEqual(metrics["safety_blocks_24h"], 0)
 
             psy = compute_ai_psychosis(26000, metrics["total_tokens_m"], 132, 13, 2, 132)
             self.assertIn("1.20B tok", psy["tooltip"])
             self.assertNotIn("1202.2M", psy["tooltip"])
+
+        with self.subTest("safety_blocks_24h_detection_window_and_bound"):
+            with tempfile.TemporaryDirectory() as tmp:
+                brain = Path(tmp) / "brain"
+                now = time.time()
+                c_safe = "44444444-4444-4444-4444-444444444441"
+                c_bound = "55555555-5555-5555-5555-555555555552"
+                _write_transcript(
+                    brain,
+                    c_safe,
+                    [
+                        # Prose mentioning safety filters in non-ERROR_MESSAGE must NOT count
+                        {
+                            "type": "USER_INPUT",
+                            "content": "Why was output blocked by content safety filters?",
+                            "created_at": _iso_utc(now - 600),
+                        },
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": "Sometimes blocked by Gemini's filters happens.",
+                            "created_at": _iso_utc(now - 550),
+                        },
+                        # Non-safety ERROR_MESSAGE must NOT count
+                        {
+                            "type": "ERROR_MESSAGE",
+                            "content": "RESOURCE_EXHAUSTED: HTTP 429 quota exceeded",
+                            "created_at": _iso_utc(now - 500),
+                        },
+                        # Safety ERROR_MESSAGE older than 24h (within 30h) must NOT count in 24h metric
+                        {
+                            "type": "ERROR_MESSAGE",
+                            "content": "Model output blocked by content safety filters.",
+                            "created_at": _iso_utc(now - 26 * 3600),
+                        },
+                        # 3 valid trailing-24h safety block events across content, error string, and dict error
+                        {
+                            "type": "ERROR_MESSAGE",
+                            "content": "Model output blocked by content safety filters. Retries remaining: 2",
+                            "created_at": _iso_utc(now - 400),
+                        },
+                        {
+                            "type": "ERROR_MESSAGE",
+                            "error": "Response was blocked by Gemini's filters.",
+                            "created_at": _iso_utc(now - 300),
+                        },
+                        {
+                            "type": "CORTEX_STEP_TYPE_ERROR_MESSAGE",
+                            "error": {"message": "Output blocked by content safety filter."},
+                            "created_at": _iso_utc(now - 200),
+                        },
+                    ],
+                    mtime=now - 200,
+                )
+                cache = TranscriptMetricsCache()
+                _, m_safe, _ = scan_transcripts_and_lineage(brain, cache, now, {})
+                self.assertEqual(m_safe["safety_blocks_24h"], 3)
+
+                # Verify per-transcript safety block timestamp buffer is strictly bounded at 256
+                _write_transcript(
+                    brain,
+                    c_bound,
+                    [
+                        {
+                            "type": "ERROR_MESSAGE",
+                            "content": "Blocked by content safety filters",
+                            "created_at": _iso_utc(now - 300 + i),
+                        }
+                        for i in range(270)
+                    ],
+                    mtime=now - 10,
+                )
+                parsed_bound = cache.get_or_parse(
+                    c_bound,
+                    brain / c_bound / ".system_generated" / "logs" / "transcript.jsonl",
+                    now_ts=now,
+                )
+                self.assertEqual(len(parsed_bound["safety_block_ts_30h"]), 256)
+                _, m_both, _ = scan_transcripts_and_lineage(brain, cache, now, {})
+                self.assertEqual(m_both["safety_blocks_24h"], 259)
 
 
 class TestWatchtowerScanners(unittest.TestCase):

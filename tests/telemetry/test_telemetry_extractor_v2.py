@@ -288,6 +288,113 @@ class TestLoopCandidateDetectionV2(unittest.TestCase):
         self.assertEqual(row1["is_loop_candidate"], 0)
         self.assertEqual(row2["is_loop_candidate"], 1)
 
+        with self.subTest("workspace_path_prose_punctuation_and_normalization"):
+            self.assertIsNone(extractor_steps._normalize_workspace_path(""))
+            self.assertIsNone(extractor_steps._normalize_workspace_path("  .,;:)  "))
+            self.assertEqual(extractor_steps._normalize_workspace_path("/"), "/")
+            self.assertEqual(
+                extractor_steps._normalize_workspace_path("/home/alice/Dev/immortal/"),
+                "/home/alice/Dev/immortal",
+            )
+            for punct in (".", ",", ";", ":", ")", ".)", "/."):
+                raw_prose = f"Inspecting /home/alice/Dev/immortal{punct} next step"
+                step = extractor_steps._project_transcript_step({
+                    "step_index": 0, "type": "USER_INPUT", "content": raw_prose,
+                })
+                self.assertEqual(step["s_workspace"], "/home/alice/Dev/immortal")
+
+                raw_hdr = f"Active Workspaces:\n- /home/alice/Dev/immortal{punct}\n"
+                step_hdr = extractor_steps._project_transcript_step({
+                    "step_index": 0, "type": "SYSTEM_MESSAGE", "content": raw_hdr,
+                })
+                self.assertEqual(step_hdr["s_workspace"], "/home/alice/Dev/immortal")
+
+            dotted = extractor_steps._project_transcript_step({
+                "step_index": 0, "type": "USER_INPUT",
+                "content": "Repo at /home/alice/Dev/my.repo. works cleanly.",
+            })
+            self.assertEqual(dotted["s_workspace"], "/home/alice/Dev/my.repo")
+
+        with self.subTest("workspace_path_partial_prefix_and_real_dir_reconciliation"):
+            self.assertTrue(extractor_steps._is_partial_prefix("/home/a/Dev/imm", "/home/a/Dev/immortal"))
+            self.assertFalse(extractor_steps._is_partial_prefix("/home/a/Dev/imm", "/home/a/Dev/imm"))
+            self.assertFalse(extractor_steps._is_partial_prefix("/home/a/Dev/immortal", "/home/a/Dev/imm"))
+            self.assertFalse(extractor_steps._is_partial_prefix("/home/a/Dev/imm", "/home/a/Dev/imm/sub"))
+
+            # Truncated prefix in step 0 reconciled against longer path in step 1
+            tp_prefix = _write_transcript(self.root, "sess-ws-prefix", [
+                {"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-11T10:00:00Z", "content": "Check /home/alice/Dev/imm..."},
+                {"step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-12-11T10:00:01Z", "content": "Opened /home/alice/Dev/immortal."},
+            ])
+            res_prefix = extract_session(tp_prefix)
+            self.assertIsNotNone(res_prefix)
+            assert res_prefix is not None
+            self.assertEqual(res_prefix[0]["workspace_path"], "/home/alice/Dev/immortal")
+
+            # Truncated prefix in step 0 reconciled against tool call path in step 1
+            tp_tool = _write_transcript(self.root, "sess-ws-tool-prefix", [
+                {"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-11T10:00:00Z", "content": "Fix /home/alice/Dev/agyis"},
+                {
+                    "step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-12-11T10:00:01Z",
+                    "content": "",
+                    "tool_calls": [{"name": "read_file", "args": {"Path": "/home/alice/Dev/agyis-harness/README.md"}}],
+                },
+            ])
+            res_tool = extract_session(tp_tool)
+            self.assertIsNotNone(res_tool)
+            assert res_tool is not None
+            self.assertEqual(res_tool[0]["workspace_path"], "/home/alice/Dev/agyis-harness")
+
+            # Unrelated tool path does not hijack an unrelated session workspace
+            tp_unrel = _write_transcript(self.root, "sess-ws-unrelated-tool", [
+                {"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-11T10:00:00Z", "content": "Work in /home/alice/Dev/alpha"},
+                {
+                    "step_index": 1, "type": "PLANNER_RESPONSE", "created_at": "2026-12-11T10:00:01Z",
+                    "content": "",
+                    "tool_calls": [{"name": "read_file", "args": {"Path": "/home/alice/Dev/beta-other/README.md"}}],
+                },
+            ])
+            res_unrel = extract_session(tp_unrel)
+            self.assertIsNotNone(res_unrel)
+            assert res_unrel is not None
+            self.assertEqual(res_unrel[0]["workspace_path"], "/home/alice/Dev/alpha")
+
+            # Real directory preferred over non-existent truncated path; real short dir preserved
+            real_immortal = self.root / "Dev" / "immortal"
+            real_immortal.mkdir(parents=True)
+            ghost_imm = self.root / "Dev" / "imm"
+            tp_real = _write_transcript(self.root, "sess-ws-real-dir", [
+                {"step_index": 0, "type": "SYSTEM_MESSAGE", "created_at": "2026-12-11T10:00:00Z", "content": f"Active Workspaces:\n- {ghost_imm}\n"},
+                {"step_index": 1, "type": "SYSTEM_MESSAGE", "created_at": "2026-12-11T10:00:01Z", "content": f"Command Working Directory: {real_immortal}.\n"},
+            ])
+            res_real = extract_session(tp_real)
+            self.assertIsNotNone(res_real)
+            assert res_real is not None
+            self.assertEqual(res_real[0]["workspace_path"], str(real_immortal))
+
+            real_short = self.root / "Dev" / "app"
+            real_long = self.root / "Dev" / "app-web"
+            real_short.mkdir(parents=True)
+            real_long.mkdir(parents=True)
+            tp_both_real = _write_transcript(self.root, "sess-ws-both-real", [
+                {"step_index": 0, "type": "SYSTEM_MESSAGE", "created_at": "2026-12-11T10:00:00Z", "content": f"Active Workspaces:\n- {real_short}\n"},
+                {"step_index": 1, "type": "SYSTEM_MESSAGE", "created_at": "2026-12-11T10:00:01Z", "content": f"Command Working Directory: {real_long}\n"},
+            ])
+            res_both_real = extract_session(tp_both_real)
+            self.assertIsNotNone(res_both_real)
+            assert res_both_real is not None
+            self.assertEqual(res_both_real[0]["workspace_path"], str(real_short))
+
+            # Explicit header wins over prose when neither is a prefix of the other
+            tp_hdr_wins = _write_transcript(self.root, "sess-ws-hdr-wins", [
+                {"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-11T10:00:00Z", "content": "Mentioned /home/alice/Dev/other-repo."},
+                {"step_index": 1, "type": "SYSTEM_MESSAGE", "created_at": "2026-12-11T10:00:01Z", "content": "Active Workspaces:\n- /home/alice/Dev/main-repo,\n"},
+            ])
+            res_hdr = extract_session(tp_hdr_wins)
+            self.assertIsNotNone(res_hdr)
+            assert res_hdr is not None
+            self.assertEqual(res_hdr[0]["workspace_path"], "/home/alice/Dev/main-repo")
+
 
 class TestTurnFailurePreservationV2(unittest.TestCase):
     """Verifies _collect_steps_telemetry preserves turn-level tool failure across intermediate successes."""

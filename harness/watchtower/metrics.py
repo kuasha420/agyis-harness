@@ -16,10 +16,15 @@ import time
 from typing import Any
 
 MAX_TRANSCRIPT_CACHE = 256
+MAX_SAFETY_BLOCK_EVENTS = 256
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _CROSSTALK_SRC_RE = re.compile(r"(?:from|source|parent)[^\n]{0,40}?(" + UUID_RE.pattern + r")", re.IGNORECASE)
 _CROSSTALK_HOP_RE = re.compile(r"\[CROSSTALK-HOP:\s*(\d+)")
 _USER_REQUEST_RE = re.compile(r"<USER_REQUEST>(.*?)(?:</USER_REQUEST>|$)", re.DOTALL)
+_SAFETY_BLOCK_RE = re.compile(
+    r"blocked\s+by\s+(?:content\s+safety\s+filters?|gemini'?s\s+filters?)",
+    re.IGNORECASE,
+)
 
 
 def local_tz() -> datetime.tzinfo:
@@ -224,12 +229,28 @@ def _analyze_tail_events(tail_events: list[dict[str, Any]]) -> tuple[bool, bool]
     return awaiting_answer, recent_error
 
 
+def _is_safety_block_event(etype: str, ev: dict[str, Any]) -> bool:
+    """Return True when an ERROR_MESSAGE step reports a Gemini output content-safety filter block."""
+    if etype not in ("ERROR_MESSAGE", "CORTEX_STEP_TYPE_ERROR_MESSAGE"):
+        return False
+    for key in ("content", "error", "error_message", "errorMessage"):
+        val = ev.get(key)
+        if isinstance(val, str) and _SAFETY_BLOCK_RE.search(val):
+            return True
+        if isinstance(val, dict):
+            msg = val.get("message") or val.get("error")
+            if isinstance(msg, str) and _SAFETY_BLOCK_RE.search(msg):
+                return True
+    return False
+
+
 def _parse_transcript_file(cid: str, tf: Path, st: Any, now_ts: float) -> dict[str, Any]:
     """Parse a single transcript JSONL file into Watchtower metrics & lineage metadata."""
     is_subagent, parent_id, first_title = _read_meta_json(tf)
     crosstalk_from: str | None = None
     crosstalk_hop: int | None = None
     events_30h: list[tuple[float, int, int, int, int]] = []
+    safety_block_ts_30h: list[float] = []
     tail_events: list[dict[str, Any]] = []
     total_steps = 0
     first_ts = last_ts = st.st_mtime
@@ -273,6 +294,10 @@ def _parse_transcript_file(cid: str, tf: Path, st: Any, now_ts: float) -> dict[s
                         ets, int(ev.get("input_tokens") or 0), int(ev.get("cache_read_tokens") or 0),
                         int(ev.get("output_tokens") or 0), int(ev.get("thought_tokens") or 0),
                     ))
+                    if _is_safety_block_event(etype, ev):
+                        safety_block_ts_30h.append(ets)
+                        if len(safety_block_ts_30h) > MAX_SAFETY_BLOCK_EVENTS:
+                            safety_block_ts_30h.pop(0)
 
             tail_events.append({
                 "type": etype, "status": ev.get("status"),
@@ -287,7 +312,8 @@ def _parse_transcript_file(cid: str, tf: Path, st: Any, now_ts: float) -> dict[s
         "crosstalk_from": crosstalk_from, "crosstalk_hop": crosstalk_hop,
         "first_title": first_title, "total_steps": total_steps,
         "first_ts": first_ts, "last_ts": last_ts, "mtime": st.st_mtime,
-        "awaiting_answer": awaiting_answer, "recent_error": recent_error, "events_30h": events_30h,
+        "awaiting_answer": awaiting_answer, "recent_error": recent_error,
+        "events_30h": events_30h, "safety_block_ts_30h": safety_block_ts_30h,
     }
 
 
@@ -333,7 +359,7 @@ def aggregate_24h_metrics(
     bucket_keys = [(end_hr - datetime.timedelta(hours=23 - i)).strftime("%m-%d %H") for i in range(24)]
     hourly_steps = {k: 0 for k in bucket_keys}
 
-    tot_in = tot_cr = tot_out = tot_th = tot_steps = active_tx_24h = 0
+    tot_in = tot_cr = tot_out = tot_th = tot_steps = active_tx_24h = safety_blocks_24h = 0
     for info in parsed_by_cid.values():
         had_24h = False
         for ets, in_t, cr_t, out_t, th_t in info.get("events_30h") or ():
@@ -348,6 +374,9 @@ def aggregate_24h_metrics(
             bkey = datetime.datetime.fromtimestamp(ets, tz=tz).strftime("%m-%d %H")
             if bkey in hourly_steps:
                 hourly_steps[bkey] += 1
+        for sb_ts in info.get("safety_block_ts_30h") or ():
+            if sb_ts >= cut_24h:
+                safety_blocks_24h += 1
         if had_24h:
             active_tx_24h += 1
 
@@ -363,5 +392,6 @@ def aggregate_24h_metrics(
         "commits_24h": commits_24h, "steps_24h": tot_steps,
         "active_transcripts_24h": active_tx_24h, "max_gen": max_gen,
         "sleep_hours": sum(1 for _, st_count, _ in hourly_24h if st_count == 0),
+        "safety_blocks_24h": safety_blocks_24h,
         "hourly_24h": hourly_24h,
     }
