@@ -496,14 +496,17 @@ def _print_cache_health_diagnostics(cache_health: Optional[Dict[str, Any]]) -> N
         )
     est_cost = float(cache_health.get("estimated_cost_usd") or 0.0)
     if est_cost > 0.0:
-        pcts = cache_health.get("est_paid_pro_5h_pct") or {}
+        tier_pcts = cache_health.get("est_tier_5h_pct")
+        pcts = tier_pcts if isinstance(tier_pcts, dict) and tier_pcts else (cache_health.get("est_paid_pro_5h_pct") or {})
+        tier_key = str(pcts.get("tier") or "paid_pro")
+        tier_tag = f" {tier_key}" if tier_key != "paid_pro" else ""
         ratio = cache_health.get("est_to_actual_ratio")
         ratio_part = f" · est/act={ratio:.2f}x" if isinstance(ratio, (int, float)) else ""
         flags = cache_health.get("flags") or []
         surcharge_part = " [CARBON_3X_SURCHARGE]" if "CARBON_3X_SURCHARGE" in flags else ""
         print(
             f"   {theme.badge('BRAND')} Quota Burn:   ${est_cost:.4f} "
-            f"(gem={float(pcts.get('gemini', 0.0)):.2f}% 5h, 3p={float(pcts.get('3p', 0.0)):.2f}% 5h)"
+            f"(gem={float(pcts.get('gemini', 0.0)):.2f}%{tier_tag} 5h, 3p={float(pcts.get('3p', 0.0)):.2f}%{tier_tag} 5h)"
             f"{ratio_part}{surcharge_part}"
         )
 

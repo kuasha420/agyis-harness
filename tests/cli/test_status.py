@@ -533,6 +533,35 @@ class TestStatusCliAndNoColorAlignment(unittest.TestCase):
             self.assertIn("MCP Eager Fallback: mcp_tool_tokens=7,500 (>5,000)", txt)
             self.assertIn("swarm_message=1, hook=1, pure_tool=1", txt)
 
+            from harness.commands.status import _print_cache_health_diagnostics
+
+            buf_u20 = io.StringIO()
+            with patch("sys.stdout", buf_u20):
+                _print_cache_health_diagnostics({
+                    "estimated_cost_usd": 8.5,
+                    "est_tier_5h_pct": {"tier": "ultra_20x", "gemini": 1.25, "3p": 4.0},
+                    "est_paid_pro_5h_pct": {"gemini": 25.0, "3p": 40.0},
+                    "est_to_actual_ratio": 1.33,
+                    "flags": [],
+                })
+            u20_txt = buf_u20.getvalue()
+            self.assertIn("Quota Burn:", u20_txt)
+            self.assertIn("1.25% ultra_20x 5h", u20_txt)
+            self.assertIn("4.00% ultra_20x 5h", u20_txt)
+
+            buf_fb = io.StringIO()
+            with patch("sys.stdout", buf_fb):
+                _print_cache_health_diagnostics({
+                    "estimated_cost_usd": 4.0,
+                    "est_tier_5h_pct": {},
+                    "est_paid_pro_5h_pct": {"gemini": 12.5, "3p": 2.0},
+                    "flags": [],
+                })
+            fb_txt = buf_fb.getvalue()
+            self.assertIn("12.50% 5h", fb_txt)
+            self.assertIn("2.00% 5h", fb_txt)
+            self.assertNotIn("paid_pro 5h", fb_txt)
+
 
 class TestWave2ContinuitySkillsUX(unittest.TestCase):
     """Validates Wave 2 continuity skills: byte cap <24KB, ToC integrity, and Tiered Native UX."""

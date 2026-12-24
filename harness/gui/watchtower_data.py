@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from harness.gui.trajectory_hud import get_active_brain_dir, get_recent_conversations
 from harness.re.knowledge import VALID_CONFIDENCES, VALID_UNKNOWN_STATUSES, add_unknown, resolve_unknown, upsert_annotation
 from harness.re.scaffold import discover_dirtyroom_dbs, get_dirtyroom_root
-from harness.trajectory.quota_pricing import CARBON_SURCHARGE_FLAG, PAID_PRO_3P_5H_USD, PAID_PRO_GEMINI_5H_USD, resolve_model_pricing
+from harness.trajectory.quota_pricing import build_pricing_reference
 from harness.utils.sqlite import get_db_connection, open_readonly_sqlite
 from harness.utils.state import atomic_write_json, get_state_dir
 from harness.workflows.ledger import MANIFEST_REL_PATH, evaluate_barrier
@@ -344,17 +344,12 @@ def load_mcp_pruning_telemetry(state_dir: Optional[Union[str, Path]] = None, cid
     by_tool = sorted(by_tool_map.values(), key=lambda x: (x["saved_bytes"], x["calls"]), reverse=True)[:25]
     for item in by_tool:
         item["saved_pct"] = round((item["saved_bytes"] / item["raw_bytes"]) * 100.0, 1) if item["raw_bytes"] > 0 else 0.0
-    models = [resolve_model_pricing(m) for m in ("gemini-helium", "gemini-4-neon", "gemini-4-carbon")]
     return {
         "available": total_calls > 0 or any_file, "metrics_path": str(metrics_path), "cid": cid_filter,
         "total_calls": total_calls, "pruned_calls": pruned_calls, "raw_bytes": raw_bytes, "pruned_bytes": pruned_bytes,
         "saved_bytes": saved_bytes, "saved_pct": round((saved_bytes / raw_bytes) * 100.0, 1) if raw_bytes > 0 else 0.0,
         "est_tokens_saved": est_tokens_saved, "spills_prevented": spills_prevented, "by_tool": by_tool,
-        "pricing_ref": {
-            "paid_pro_gemini_5h_usd": PAID_PRO_GEMINI_5H_USD, "paid_pro_3p_5h_usd": PAID_PRO_3P_5H_USD,
-            "carbon_surcharge_flag": CARBON_SURCHARGE_FLAG,
-            "models": [{"family": m.family, "input_per_m": m.input_per_m, "output_per_m": m.output_per_m, "surcharge_flag": m.surcharge_flag} for m in models],
-        },
+        "pricing_ref": build_pricing_reference(),
     }
 
 

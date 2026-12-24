@@ -41,6 +41,7 @@ EXPECTED_ROUTES: Tuple[str, ...] = (
     "blog/project-immortal-cleanroom-re/index.html",
     "blog/regent-v2-1-field-note/index.html",
     "blog/regent-990m-field-study/index.html",
+    "blog/antigravity-quota-telemetry-benchmark/index.html",
 )
 
 EXTERNAL_SCHEMES: Tuple[str, ...] = (
@@ -912,7 +913,22 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
             blog_index = self._read_cached(WEBSITE_DIR / "blog" / "index.html")
             self.assertIn("./regent-990m-field-study/", blog_index)
-            self.assertIn("Showing all 6 field notes", blog_index)
+            self.assertIn("./antigravity-quota-telemetry-benchmark/", blog_index)
+            self.assertIn("Showing all 7 field notes", blog_index)
+
+            quota_route = "blog/antigravity-quota-telemetry-benchmark/index.html"
+            quota_text = self._read_cached(WEBSITE_DIR / quota_route)
+            for qmarker in (
+                "Antigravity Quota &amp; Caching Decoded: Full 5-Tier Empirical Baseline",
+                "$600 / $2,400",
+                "$25 / $50",
+                "95.56%",
+                "Unbenchmarked",
+                "Inferred",
+                "Measured",
+                "AGYIS_QUOTA_TIER=ultra_20x",
+            ):
+                self.assertIn(qmarker, quota_text, f"{quota_route} missing expected marker {qmarker!r}")
 
             brand_html = self._read_cached(WEBSITE_DIR / "brand" / "index.html")
             self.assertIn("Endurance chronometer", brand_html)
@@ -920,6 +936,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
             pages_wf = PAGES_WORKFLOW.read_text(encoding="utf-8")
             self.assertIn("test -f website/blog/regent-990m-field-study/index.html", pages_wf)
+            self.assertIn("test -f website/blog/antigravity-quota-telemetry-benchmark/index.html", pages_wf)
 
             relic_routes = (
                 "regent/index.html",

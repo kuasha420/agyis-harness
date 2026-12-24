@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from contextlib import closing, redirect_stdout
+from dataclasses import FrozenInstanceError
 import io
 import json
 import os
@@ -30,10 +31,16 @@ from harness.trajectory.fleet_tokens import (
 )
 from harness.trajectory.quota_pricing import (
     CARBON_SURCHARGE_FLAG,
+    DEFAULT_QUOTA_TIER_ENV,
+    QUOTA_TIER_CATALOG,
+    TIER_DOLLAR_BUCKETS,
+    build_pricing_reference,
     compute_est_to_actual_ratio,
     compute_paid_pro_5h_pct,
+    compute_tier_5h_pct,
     estimate_call_cost_usd,
     resolve_model_pricing,
+    resolve_quota_tier,
 )
 from tests.trajectory.test_fleet_tokens import (
     _build_step_ts_blob,
@@ -157,6 +164,82 @@ class TestQuotaPricing(unittest.TestCase):
             assert ch is not None
             self.assertIn(CARBON_SURCHARGE_FLAG, ch["flags"])
             self.assertGreater(ch["estimated_cost_usd"], 0.1)
+            self.assertIn("est_ultra_20x_5h_pct", ch)
+            self.assertEqual(ch["est_ultra_20x_5h_pct"]["tier"], "ultra_20x")
+
+    def test_full_five_tier_quota_spectrum_and_env_override(self) -> None:
+        self.assertEqual(
+            set(QUOTA_TIER_CATALOG.keys()),
+            {"starter_free_plus", "pro_trial", "paid_pro", "ultra_5x", "ultra_20x"},
+        )
+        self.assertEqual(QUOTA_TIER_CATALOG["starter_free_plus"].basis, "unbenchmarked")
+        self.assertEqual(QUOTA_TIER_CATALOG["ultra_5x"].basis, "inferred")
+        self.assertEqual(QUOTA_TIER_CATALOG["ultra_20x"].basis, "measured")
+        with self.assertRaises(FrozenInstanceError):
+            QUOTA_TIER_CATALOG["ultra_20x"].gemini_5h_usd = 1.0  # type: ignore[misc]
+
+        self.assertEqual(TIER_DOLLAR_BUCKETS["ultra_20x_gemini"], {"5h": 600.00, "weekly": 2400.00})
+        self.assertEqual(TIER_DOLLAR_BUCKETS["ultra_20x_3p"], {"5h": 25.00, "weekly": 50.00})
+
+        u20 = compute_tier_5h_pct(6.00, 2.50, tier="ultra_20x")
+        self.assertEqual(u20["tier"], "ultra_20x")
+        self.assertAlmostEqual(u20["gemini"], 1.0, places=3)
+        self.assertAlmostEqual(u20["3p"], 10.0, places=3)
+
+        u5 = compute_tier_5h_pct(15.00, 1.25, tier="5x")
+        self.assertEqual(u5["tier"], "ultra_5x")
+        self.assertEqual(u5["basis"], "inferred")
+        self.assertAlmostEqual(u5["gemini"], 10.0, places=3)
+        self.assertAlmostEqual(u5["3p"], 10.0, places=3)
+
+        starter = compute_tier_5h_pct(10.00, 5.00, tier="starter")
+        self.assertEqual(starter["gemini"], 0.0)
+        self.assertEqual(starter["3p"], 0.0)
+
+        old_tier = os.environ.get(DEFAULT_QUOTA_TIER_ENV)
+        os.environ[DEFAULT_QUOTA_TIER_ENV] = "ultra-20x"
+        try:
+            self.assertEqual(resolve_quota_tier().key, "ultra_20x")
+            ref = build_pricing_reference()
+            self.assertEqual(ref["active_tier"], "ultra_20x")
+            self.assertEqual(ref["ultra_20x_gemini_5h_usd"], 600.00)
+            self.assertEqual(ref["ultra_20x_3p_5h_usd"], 25.00)
+            self.assertEqual(len(ref["tiers"]), 5)
+            self.assertEqual(len(ref["models"]), 6)
+        finally:
+            if old_tier is None:
+                os.environ.pop(DEFAULT_QUOTA_TIER_ENV, None)
+            else:
+                os.environ[DEFAULT_QUOTA_TIER_ENV] = old_tier
+
+        ultra_rendered = render_fleet_tokens_cli({
+            "success": True,
+            "root_cid": "cid-u20",
+            "totals": {
+                "estimated_cost_usd": 3.5,
+                "gemini_cost_usd": 3.0,
+                "third_party_cost_usd": 0.5,
+                "est_tier_5h_pct": {"tier": "ultra_20x", "gemini": 0.5, "3p": 2.0},
+                "est_paid_pro_5h_pct": {"gemini": 10.0, "3p": 20.0},
+            },
+        })
+        self.assertIn("[0.50% ultra_20x 5h]", ultra_rendered)
+        self.assertIn("[2.00% ultra_20x 5h]", ultra_rendered)
+
+        fallback_rendered = render_fleet_tokens_cli({
+            "success": True,
+            "root_cid": "cid-pro-fb",
+            "totals": {
+                "estimated_cost_usd": 3.5,
+                "gemini_cost_usd": 3.0,
+                "third_party_cost_usd": 0.5,
+                "est_tier_5h_pct": {},
+                "est_paid_pro_5h_pct": {"gemini": 10.0, "3p": 20.0},
+            },
+        })
+        self.assertIn("[10.00% 5h]", fallback_rendered)
+        self.assertIn("[20.00% 5h]", fallback_rendered)
+        self.assertNotIn("paid_pro 5h", fallback_rendered)
 
 
 class TestCustomizationInventoryAndCliParity(unittest.TestCase):

@@ -269,16 +269,40 @@
     }
     var metaParts = [];
     if (pricingRef.paid_pro_gemini_5h_usd !== undefined) {
-      metaParts.push("Gemini 5h Pool: $" + Number(pricingRef.paid_pro_gemini_5h_usd).toFixed(2));
+      metaParts.push("Pro Gemini 5h: $" + Number(pricingRef.paid_pro_gemini_5h_usd).toFixed(2));
     }
     if (pricingRef.paid_pro_3p_5h_usd !== undefined) {
-      metaParts.push("3P 5h Pool: $" + Number(pricingRef.paid_pro_3p_5h_usd).toFixed(2));
+      metaParts.push("Pro 3P 5h: $" + Number(pricingRef.paid_pro_3p_5h_usd).toFixed(2));
+    }
+    if (pricingRef.ultra_20x_gemini_5h_usd !== undefined) {
+      metaParts.push("Ultra 20x Gemini 5h: $" + Number(pricingRef.ultra_20x_gemini_5h_usd).toFixed(2));
+    }
+    if (pricingRef.ultra_20x_3p_5h_usd !== undefined) {
+      metaParts.push("Ultra 20x 3P 5h: $" + Number(pricingRef.ultra_20x_3p_5h_usd).toFixed(2));
     }
     if (pricingRef.carbon_surcharge_flag) {
       metaParts.push("Carbon Surcharge: " + pricingRef.carbon_surcharge_flag);
     }
     if (metaParts.length) {
       qCard.appendChild(makeEl("div", "wt-sub-note", metaParts.join(" · ")));
+    }
+    var tiers = Array.isArray(pricingRef.tiers) ? pricingRef.tiers : [];
+    if (tiers.length) {
+      var tierRows = tiers.map(function (t) {
+        var basis = String(t.basis || "measured");
+        var cls = basis === "measured" ? "pass" : (basis === "inferred" ? "warn" : "");
+        var gem5 = Number(t.gemini_5h_usd || 0) > 0 ? "$" + Number(t.gemini_5h_usd).toFixed(2) : "Weekly only";
+        var gemW = Number(t.gemini_weekly_usd || 0) > 0 ? "$" + Number(t.gemini_weekly_usd).toFixed(2) : "Unmeasured";
+        var tp5 = Number(t.third_party_5h_usd || 0) > 0 ? "$" + Number(t.third_party_5h_usd).toFixed(2) : "-";
+        var tpW = Number(t.third_party_weekly_usd || 0) > 0 ? "$" + Number(t.third_party_weekly_usd).toFixed(2) : "-";
+        return [
+          makeEl("span", "wt-mono", t.label || t.key || "-"),
+          makePill(basis, cls),
+          makeEl("span", "wt-mono", gem5 + " / " + gemW),
+          makeEl("span", "wt-mono", tp5 + " / " + tpW)
+        ];
+      });
+      qCard.appendChild(makeTable(["Account Tier", "Basis", "Gemini (5h / wk)", "3P Claude (5h / wk)"], tierRows));
     }
     var models = Array.isArray(pricingRef.models) ? pricingRef.models : [];
     if (!models.length) {

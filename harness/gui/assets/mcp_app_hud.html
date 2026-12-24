@@ -2458,8 +2458,10 @@
       qCard.appendChild(makeEl("div", "empty-note", "No pricing reference available."));
     } else {
       var poolParts = [];
-      if (pref.paid_pro_gemini_5h_usd !== undefined) poolParts.push("Gemini 5h: $" + Number(pref.paid_pro_gemini_5h_usd).toFixed(2));
-      if (pref.paid_pro_3p_5h_usd !== undefined) poolParts.push("3P 5h: $" + Number(pref.paid_pro_3p_5h_usd).toFixed(2));
+      if (pref.paid_pro_gemini_5h_usd !== undefined) poolParts.push("Pro Gem 5h: $" + Number(pref.paid_pro_gemini_5h_usd).toFixed(2));
+      if (pref.paid_pro_3p_5h_usd !== undefined) poolParts.push("Pro 3P 5h: $" + Number(pref.paid_pro_3p_5h_usd).toFixed(2));
+      if (pref.ultra_20x_gemini_5h_usd !== undefined) poolParts.push("Ultra 20x Gem 5h: $" + Number(pref.ultra_20x_gemini_5h_usd).toFixed(2));
+      if (pref.ultra_20x_3p_5h_usd !== undefined) poolParts.push("Ultra 20x 3P 5h: $" + Number(pref.ultra_20x_3p_5h_usd).toFixed(2));
       if (pref.carbon_surcharge_flag) poolParts.push("Carbon: " + pref.carbon_surcharge_flag);
       if (poolParts.length) qCard.appendChild(makeEl("div", "sub-note", poolParts.join(" · ")));
       var models = Array.isArray(pref.models) ? pref.models : [];

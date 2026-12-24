@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
+  <title>Antigravity Quota &amp; Caching Decoded: Full 5-Tier Empirical Baseline | Field Notes</title>
+  <meta name="description" content="Full empirical transparency on Google Antigravity account limits and quota burn: exact measured dollar caps for Pro Trial ($15/$60), Paid Pro ($30/$120 Gemini, $2.50/$5 3P), and Ultra 20x ($600/$2,400 Gemini, $25/$50 3P), inferred Ultra 5x, unbenchmarked Starter (Free/Plus), the silent 3x Carbon surcharge, and 75,544-step KV cache telemetry.">
+  <meta property="og:title" content="Antigravity Quota &amp; Caching Decoded: Full 5-Tier Empirical Baseline">
+  <meta property="og:description" content="Exact measured dollar quota buckets across Pro Trial, Paid Pro, and Ultra 20x (asymmetric 20x Gemini vs 10x 3P Claude), the 3.0x Carbon surcharge, and 75,544-step prompt-cache telemetry.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/antigravity-quota-telemetry-benchmark/">
+  <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/blog/antigravity-quota-telemetry-benchmark/">
+  <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Antigravity Quota &amp; Caching Decoded: Full 5-Tier Empirical Baseline">
+  <meta name="twitter:description" content="Hard numbers for Antigravity quotas: Pro Trial ($15/$60), Paid Pro ($30/$120 Gem, $2.50/$5 3P), Ultra 20x ($600/$2,400 Gem, $25/$50 3P), Carbon 3x surcharge, and 5-min cache TTL.">
+  <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta name="theme-color" content="#faf5f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0709" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../../favicon.ico" sizes="any">
+  <link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+  <link rel="manifest" href="../../site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css?v=2.1.0">
+  <script type="module" src="../../app.js?v=2.1.0"></script>
+  <script type="module" src="../blog.js?v=2.1.0"></script>
+</head>
+<body id="top" data-route="blog-article" data-data-root="../../data">
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div class="article-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+
+  <header class="site-header">
+    <nav id="site-nav" class="container nav-inner" aria-label="Primary">
+      <a href="../../" class="brand-link">
+        <img src="../../assets/logo.svg" alt="" width="30" height="30">
+        <span class="brand-name">Agyis</span>
+      </a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
+      <ul id="site-nav-links" class="nav-links">
+        <li><a href="../../" class="nav-link">Home</a></li>
+        <li><a href="../../regent/" class="nav-link">Regent</a></li>
+        <li><a href="../../telemetry/" class="nav-link">Proof</a></li>
+        <li><a href="../../cognitive/" class="nav-link">Pilot's Seat</a></li>
+        <li><a href="../../hud-re/" class="nav-link">HUD &amp; RE</a></li>
+        <li><a href="../" class="nav-link is-active" aria-current="page">Field Notes</a></li>
+        <li><a href="../../brand/" class="nav-link">Brand</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      </ul>
+      <div class="nav-actions">
+        <button type="button" class="theme-toggle" id="theme-toggle">
+          <span class="theme-toggle-opt theme-toggle-opt--to-light">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <span class="sr-only">Switch to light theme</span>
+          </span>
+          <span class="theme-toggle-opt theme-toggle-opt--to-dark">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span class="sr-only">Switch to dark theme</span>
+          </span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <article aria-labelledby="main-content">
+      <header class="article-hero">
+        <div class="container">
+          <div class="article-cover-stage article-cover-stage--dual">
+            <div class="article-cover-bg" aria-hidden="true">
+              <img class="polarity-dark" src="../../assets/art/art-trajectory-optics.webp" alt="Obsidian and crimson optical spectrum metering rings representing full-spectrum Antigravity quota telemetry" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-light" src="../../assets/art/art-trajectory-optics-light.webp" alt="Porcelain and carmine optical spectrum metering rings representing full-spectrum Antigravity quota telemetry" width="1344" height="756" fetchpriority="high">
+            </div>
+            <div class="article-cover-scrim" aria-hidden="true"></div>
+            <div class="article-cover-inner">
+              <a href="../" class="article-back-link">Back to Field Notes</a>
+              <div class="blog-meta">
+                <span class="blog-tag">Field Study</span>
+                <span>2026-12-24</span>
+                <span>11 min read</span>
+                <span>By Arafat Zahan (@kuasha420)</span>
+              </div>
+              <h1 id="main-content" tabindex="-1">Antigravity Quota &amp; Caching Decoded: Full 5-Tier Empirical Baseline</h1>
+              <p class="story-lead">Why opaque percentage bars fuel community confusion, what 30 controlled live arms across Pro Trial, Paid Pro, and Ultra 20x actually cost down to the sixth decimal place, and how 75,544 real steps separate true cache behavior from idle TTL myths.</p>
+
+              <div class="article-stat-strip" aria-label="Full-spectrum quota benchmark highlights">
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">$600 / $2,400</span>
+                  <span class="metric-label">Ultra 20x Gemini cap</span>
+                  <span class="metric-sub">5h / wk &middot; 20.0x Paid Pro</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">$25 / $50</span>
+                  <span class="metric-label">Ultra 20x 3P Claude cap</span>
+                  <span class="metric-sub">5h / wk &middot; 10.0x Paid Pro</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">95.56%</span>
+                  <span class="metric-label">Desktop KV hit (&lt;60s)</span>
+                  <span class="metric-sub">75,544 transitions audited</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">3.0x</span>
+                  <span class="metric-label">Carbon quota surcharge</span>
+                  <span class="metric-sub">$12 / $0.60 / $60 effective</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container article-layout">
+        <aside class="article-toc" aria-label="On this page">
+          <h2>Contents</h2>
+          <ul>
+            <li><a href="#methodology">1. Epistemic methodology</a></li>
+            <li><a href="#five-tier-spectrum">2. Full 5-tier quota spectrum</a></li>
+            <li><a href="#model-rates">3. Effective per-model billing</a></li>
+            <li><a href="#ultra-benchmark">4. 13-arm Ultra 20x receipts</a></li>
+            <li><a href="#claude-3p-proof">5. Why 3P Claude feels tight</a></li>
+            <li><a href="#caching-myths">6. Caching, /compact &amp; TTL myths</a></li>
+            <li><a href="#playbook">7. Playbook &amp; harness wiring</a></li>
+          </ul>
+        </aside>
+
+        <div class="article-body">
+          <div class="article-notice" role="note" aria-label="Empirical transparency and measurement boundary">
+            <p><strong>Empirical Transparency Notice:</strong> Every dollar figure below is tagged by epistemic basis: <strong>Measured</strong> (calibrated directly via settled IEEE-754 float64 <code>agy usage --json</code> brackets against raw local SQLite protobuf <code>gen_metadata</code> across 30 live arms on <code>2026-12-17</code>, <code>2026-12-20</code>, and <code>2026-12-24</code>), <strong>Inferred</strong> (extrapolated mathematically from verified adjacent tiers and explicitly marked as unprobed), or <strong>Unbenchmarked</strong> (documented in official <a href="https://antigravity.google/docs/plans" target="_blank" rel="noopener noreferrer">Antigravity Plans</a> without a live local probe). Official quota allocations remain subject to change by Google to manage system capacity.</p>
+          </div>
+
+          <section id="methodology" aria-labelledby="methodology-heading">
+            <h2 id="methodology-heading">1. Why We Measured the Bars Instead of Guessing</h2>
+            <p>Every week, developer threads argue over why one user burns 6% of their Antigravity 5-hour quota in a single prompt while another runs multi-agent swarms for hours. Most of that confusion happens because the UI exposes rounded percentages while billing runs on a cost-weighted API dollar ledger underneath.</p>
+            <p>The official CLI command <code>agy usage --json</code> returns double-precision <code>remaining_fraction</code> values (16 significant digits) across four separate buckets: <code>gemini-5h</code>, <code>gemini-weekly</code>, <code>3p-5h</code>, and <code>3p-weekly</code>. Meanwhile, every Desktop IDE (<code>v2.41.2-1</code> and <code>v2.42.0-1</code>) and CLI (<code>agy 1.5.32</code> and <code>1.6.1</code>) conversation writes exact backend <code>UsageMetadata</code> protobuf records (<code>input_tokens</code>, <code>cache_read_tokens</code>, <code>output_tokens</code>, <code>thought_tokens</code>, and <code>estimatedTokensUsed</code>) to local SQLite.</p>
+            <p>By running identical, read-only 3-turn analysis tasks sequentially inside one process with settled before/after snapshots (plus reconciling every overlapping parent IDE call by step timestamp), we solved the exact underlying dollar caps and per-model multipliers across three live account tiers and cross-checked every structural finding against <code>1,947</code> historical workstation conversation databases (<code>75,544</code> same-model transitions under 60 seconds).</p>
+          </section>
+
+          <section id="five-tier-spectrum" aria-labelledby="five-tier-spectrum-heading">
+            <h2 id="five-tier-spectrum-heading">2. The Complete 5-Tier Antigravity Quota Spectrum</h2>
+            <p>Combining our three controlled live benchmarks (<strong>Pro Trial</strong> on <code>2026-12-17</code>, <strong>Paid Google AI Pro</strong> on <code>2026-12-20</code>, and <strong>Google AI Ultra 20x</strong> on <code>2026-12-24</code>) with the official plan structure in <a href="https://antigravity.google/docs/plans" target="_blank" rel="noopener noreferrer">antigravity.google/docs/plans</a> gives the full five-tier picture:</p>
+
+            <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="tier-matrix-caption">
+              <table class="data-table article-data-table">
+                <caption id="tier-matrix-caption">Complete 5-tier Antigravity dollar quota cap matrix (Measured vs Inferred vs Unbenchmarked)</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Account Tier &amp; Pool</th>
+                    <th scope="col">Basis</th>
+                    <th scope="col" class="num">Retail / mo</th>
+                    <th scope="col">Cadence</th>
+                    <th scope="col" class="num">5h Cap ($)</th>
+                    <th scope="col" class="num">Weekly Cap ($)</th>
+                    <th scope="col" class="num">Wk / 5h</th>
+                    <th scope="col" class="num">vs Paid Pro</th>
+                    <th scope="col" class="num">Peak API / mo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Antigravity Starter (Free / Plus)</strong><br><em>Helium &amp; Hydrogen only</em></td>
+                    <td><strong>Unbenchmarked</strong></td>
+                    <td class="num">$0 / $4.99</td>
+                    <td>Weekly only</td>
+                    <td class="num">N/A</td>
+                    <td class="num">Unmeasured</td>
+                    <td class="num">N/A</td>
+                    <td class="num">&lt;0.5x</td>
+                    <td class="num">Unmeasured</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Pro Trial: Gemini Pool</strong><br><em>Measured 2026-12-17 (7 arms; no 3P)</em></td>
+                    <td><strong>Measured</strong></td>
+                    <td class="num">$0 promo</td>
+                    <td>5h + Weekly</td>
+                    <td class="num"><strong>$15.00</strong></td>
+                    <td class="num"><strong>$60.00</strong></td>
+                    <td class="num">4.00x</td>
+                    <td class="num">0.50x</td>
+                    <td class="num">$260</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Paid Pro: Gemini Pool</strong><br><em>Measured 2026-12-20 (7 Gemini arms + IDE)</em></td>
+                    <td><strong>Measured</strong></td>
+                    <td class="num">$19.99</td>
+                    <td>5h + Weekly</td>
+                    <td class="num"><strong>$30.00</strong></td>
+                    <td class="num"><strong>$120.00</strong></td>
+                    <td class="num">4.00x</td>
+                    <td class="num"><strong>1.00x</strong></td>
+                    <td class="num">$520</td>
+                  </tr>
+                  <tr class="is-child">
+                    <td><strong>Paid Pro: 3P Pool (Claude 5.5)</strong><br><em>Measured 2026-12-20 (3 Claude arms)</em></td>
+                    <td><strong>Measured</strong></td>
+                    <td class="num"><em>(included)</em></td>
+                    <td>5h + Weekly</td>
+                    <td class="num"><strong>$2.50</strong></td>
+                    <td class="num"><strong>$5.00</strong></td>
+                    <td class="num"><strong>2.00x</strong></td>
+                    <td class="num"><strong>1.00x</strong></td>
+                    <td class="num">$21.65</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Ultra 5x: Gemini Pool</strong><br><em>Extrapolated from verified 1x to 20x line</em></td>
+                    <td><strong>Inferred</strong></td>
+                    <td class="num">$99.99</td>
+                    <td>5h + Weekly</td>
+                    <td class="num">~$150.00</td>
+                    <td class="num">~$600.00</td>
+                    <td class="num">4.00x</td>
+                    <td class="num">5.0x</td>
+                    <td class="num">~$2,598</td>
+                  </tr>
+                  <tr class="is-child">
+                    <td><strong>Ultra 5x: 3P Pool (Claude 5.5)</strong><br><em>Bracket: 2.5x proportional to 5.0x literal</em></td>
+                    <td><strong>Inferred</strong></td>
+                    <td class="num"><em>(included)</em></td>
+                    <td>5h + Weekly</td>
+                    <td class="num">~$6.25-$12.50</td>
+                    <td class="num">~$12.50-$25.00</td>
+                    <td class="num">2.00x</td>
+                    <td class="num">2.5x-5.0x</td>
+                    <td class="num">~$54-$108</td>
+                  </tr>
+                  <tr class="is-subtotal">
+                    <td><strong>Ultra 20x: Gemini Pool</strong><br><em>Measured 2026-12-24 (9 arms + 3 IDE calls)</em></td>
+                    <td><strong>Measured</strong></td>
+                    <td class="num">$199.99</td>
+                    <td>5h + Weekly</td>
+                    <td class="num"><strong>$600.00</strong></td>
+                    <td class="num"><strong>$2,400.00</strong></td>
+                    <td class="num"><strong>4.00x</strong></td>
+                    <td class="num"><strong>20.0x</strong></td>
+                    <td class="num"><strong>$10,392</strong></td>
+                  </tr>
+                  <tr class="is-subtotal">
+                    <td><strong>Ultra 20x: 3P Pool (Claude 5.5)</strong><br><em>Measured 2026-12-24 (4 Claude arms)</em></td>
+                    <td><strong>Measured</strong></td>
+                    <td class="num"><em>(included)</em></td>
+                    <td>5h + Weekly</td>
+                    <td class="num"><strong>$25.00</strong></td>
+                    <td class="num"><strong>$50.00</strong></td>
+                    <td class="num"><strong>2.00x</strong></td>
+                    <td class="num"><strong>10.0x</strong></td>
+                    <td class="num"><strong>$216.50</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <blockquote class="article-quote">
+              <p>Google AI Ultra 20x is genuinely 20.0x Paid Pro on Gemini ($600 per 5h / $2,400 per week, worth over $10,390/mo in API tokens at full weekly saturation). On third-party Claude 5.5, however, Ultra 20x scales by only 10.0x ($25 per 5h / $50 per week), widening the Gemini-to-3P pool ratio to 24x per 5 hours and 48x per week.</p>
+            </blockquote>
+
+            <p>Two structural rules hold across every paid tier we measured:</p>
+            <ul>
+              <li><strong>Weekly-to-5h multipliers differ by pool:</strong> Gemini grants <strong>4.00x</strong> the 5-hour cap per week (four full 5-hour sprints per week), while the 3P pool grants only <strong>2.00x</strong> (two 5-hour sprints exhaust the entire weekly Claude budget).</li>
+              <li><strong>Reset clocks start lazily per pool:</strong> Neither the 5-hour nor the 7-day clock starts ticking until the first request hits that pool. During our Ultra 20x run, <code>gemini-5h</code> started at <code>11:21:02Z</code> while <code>3p-5h</code> stayed at <code>100%</code> with no reset timestamp until the first Claude call at <code>11:39:37Z</code>.</li>
+            </ul>
+          </section>
+
+          <section id="model-rates" aria-labelledby="model-rates-heading">
+            <h2 id="model-rates-heading">3. Effective Per-Model Billing &amp; The Silent 3x Carbon Surcharge</h2>
+            <p>Every Gemini pool call bills <code>thinking_tokens</code> <strong>1:1 at the output token rate</strong> (5x uncached input, 100x cache read). Across both Paid Pro and Ultra 20x, all standard models matched published API weights to five significant digits, with one major exception: <strong>Gemini 4 Carbon carries an undisclosed 3.0x quota surcharge</strong> relative to its standard Developer API rate (<code>$4 / $0.20 / $20</code> on <code>ai.google.dev</code> vs <code>$12 / $0.60 / $60</code> inside Antigravity).</p>
+
+            <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="model-rates-caption">
+              <table class="data-table article-data-table">
+                <caption id="model-rates-caption">Empirically verified Antigravity effective billing rates per 1M tokens</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Model Family</th>
+                    <th scope="col">Pool</th>
+                    <th scope="col" class="num">Uncached In</th>
+                    <th scope="col" class="num">Cache Write</th>
+                    <th scope="col" class="num">Cache Read</th>
+                    <th scope="col" class="num">Out + Thought</th>
+                    <th scope="col">Billing Multiplier &amp; UI Estimator</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Gemini Helium</strong></td>
+                    <td>Gemini</td>
+                    <td class="num">$1.50</td>
+                    <td class="num"><em>implicit ($1.50)</em></td>
+                    <td class="num">$0.075</td>
+                    <td class="num">$7.50</td>
+                    <td>1.0x API; UI overestimates +32% to +33%</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Gemini Hydrogen</strong></td>
+                    <td>Gemini</td>
+                    <td class="num">$1.50</td>
+                    <td class="num"><em>implicit ($1.50)</em></td>
+                    <td class="num">$0.075</td>
+                    <td class="num">$7.50</td>
+                    <td>1.0x API; UI overestimates +33% to +41%</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Gemini Neon</strong></td>
+                    <td>Gemini</td>
+                    <td class="num">$3.00</td>
+                    <td class="num"><em>implicit ($3.00)</em></td>
+                    <td class="num">$0.150</td>
+                    <td class="num">$15.00</td>
+                    <td>1.0x API (2x Helium/Hydrogen); UI +32% to +33%</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Orchestrator (Neon &amp; Carbon)</strong></td>
+                    <td>Gemini</td>
+                    <td class="num"><em>per invoked call</em></td>
+                    <td class="num"><em>implicit</em></td>
+                    <td class="num"><em>per call</em></td>
+                    <td class="num"><em>per call</em></td>
+                    <td>Read-only turns stayed 9/9 on Neon ($3/$0.15/$15)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Gemini Carbon (Med &amp; High)</strong></td>
+                    <td>Gemini</td>
+                    <td class="num"><strong>$12.00</strong></td>
+                    <td class="num"><em>implicit ($12.00)</em></td>
+                    <td class="num"><strong>$0.600</strong></td>
+                    <td class="num"><strong>$60.00</strong></td>
+                    <td><strong>3.0x API surcharge</strong> (4x Neon, 8x Helium)</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Claude Sonnet 5.5</strong></td>
+                    <td>3P</td>
+                    <td class="num">$2.00</td>
+                    <td class="num"><strong>$2.50</strong> (~91%)</td>
+                    <td class="num">$0.100</td>
+                    <td class="num">$10.00</td>
+                    <td>Vertex 1.25x cache write; UI underestimates -15% to -16%</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Claude Opus 5.5</strong></td>
+                    <td>3P</td>
+                    <td class="num">$4.00</td>
+                    <td class="num"><strong>$5.00</strong> (~91%)</td>
+                    <td class="num">$0.200</td>
+                    <td class="num">$20.00</td>
+                    <td>Vertex 1.25x cache write; UI underestimates -15% to -16%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <p>Notice the subtle orchestration result we observed on Ultra 20x: selecting <code>Orchestrator (Carbon)</code> (<code>gemini-pro-orchestrator</code>) did <strong>not</strong> flat-bill Carbon's 3.0x surcharge. On our read-only investigative prompt, all 9 calls executed on <code>Gemini Neon (High)</code> and billed at Neon's exact <code>$3.00 / $0.15 / $15.00</code> rate. Antigravity meters each individual call by the underlying model that actually ran.</p>
+          </section>
+
+          <section id="ultra-benchmark" aria-labelledby="ultra-benchmark-heading">
+            <h2 id="ultra-benchmark-heading">4. Controlled 13-Arm Ultra 20x Benchmark Receipts (agy 1.6.1)</h2>
+            <p>All 13 arms ran sequentially inside one driver process on <code>2026-12-24</code> (<code>11:23:33Z</code> to <code>11:44:24Z</code>) with <code>0.00000%</code> cross-pool leakage. Pre-benchmark parent Desktop calls (<code>$0.566972</code>) independently implied <strong><code>$599.9882</code> 5h / <code>$2,399.65</code> weekly</strong>. Across all 9 Gemini arms (<code>$3.760737</code>) plus 3 reconciled Desktop overlap calls (<code>$0.089098</code>) totaling <code>$3.849835</code>, observed pool burn was <code>0.641632%</code> (5h) and <code>0.160402%</code> (weekly), solving to <strong><code>$600.0066</code> 5h / <code>$2,400.12</code> weekly</strong> (a <code>-0.000007%</code> residual).</p>
+
+            <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="ultra-arms-caption">
+              <table class="data-table article-data-table">
+                <caption id="ultra-arms-caption">13-arm controlled Google AI Ultra 20x benchmark (standardized 3-turn read-only fleet_tokens.py task)</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Arm (agy 1.6.1)</th>
+                    <th scope="col">Pool</th>
+                    <th scope="col" class="num">Calls</th>
+                    <th scope="col" class="num">Turn-0 Act (Est)</th>
+                    <th scope="col" class="num">Unc In / Cache</th>
+                    <th scope="col" class="num">&gt;0 Hit %</th>
+                    <th scope="col" class="num">Out / Thought</th>
+                    <th scope="col" class="num">API $</th>
+                    <th scope="col" class="num">5h Delta</th>
+                    <th scope="col" class="num">Implied 5h</th>
+                    <th scope="col" class="num">Tasks / 5h (Wk)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>helium_medium</code></td>
+                    <td>Gem</td>
+                    <td class="num">5</td>
+                    <td class="num">25,793 (34,155)</td>
+                    <td class="num">37.9K / 101.4K</td>
+                    <td class="num">89.3%</td>
+                    <td class="num">1,029 / 473</td>
+                    <td class="num">$0.0758</td>
+                    <td class="num">0.01263%</td>
+                    <td class="num">$600.04</td>
+                    <td class="num"><strong>~7,918</strong> (~31.7K)</td>
+                  </tr>
+                  <tr>
+                    <td><code>hydrogen_medium</code>*</td>
+                    <td>Gem</td>
+                    <td class="num">5</td>
+                    <td class="num">26,501 (35,254)</td>
+                    <td class="num">39.1K / 105.9K</td>
+                    <td class="num">89.4%</td>
+                    <td class="num">1,214 / 1,441</td>
+                    <td class="num">$0.0865</td>
+                    <td class="num">0.01442%*</td>
+                    <td class="num">$600.01*</td>
+                    <td class="num"><strong>~6,934</strong> (~27.7K)</td>
+                  </tr>
+                  <tr>
+                    <td><code>helium_xhigh</code></td>
+                    <td>Gem</td>
+                    <td class="num">9</td>
+                    <td class="num">25,790 (34,155)</td>
+                    <td class="num">49.6K / 227.6K</td>
+                    <td class="num">90.5%</td>
+                    <td class="num">1,748 / 2,727</td>
+                    <td class="num">$0.1251</td>
+                    <td class="num">0.02084%</td>
+                    <td class="num">$600.27</td>
+                    <td class="num">~4,799 (~19.2K)</td>
+                  </tr>
+                  <tr>
+                    <td><code>neon_medium</code></td>
+                    <td>Gem</td>
+                    <td class="num">5</td>
+                    <td class="num">25,799 (34,155)</td>
+                    <td class="num">37.7K / 103.9K</td>
+                    <td class="num">89.7%</td>
+                    <td class="num">1,262 / 1,261</td>
+                    <td class="num">$0.1665</td>
+                    <td class="num">0.02776%</td>
+                    <td class="num">$599.88</td>
+                    <td class="num">~3,603 (~14.4K)</td>
+                  </tr>
+                  <tr>
+                    <td><code>neon_high</code></td>
+                    <td>Gem</td>
+                    <td class="num">5</td>
+                    <td class="num">25,788 (34,154)</td>
+                    <td class="num">38.7K / 104.2K</td>
+                    <td class="num">89.0%</td>
+                    <td class="num">1,388 / 1,998</td>
+                    <td class="num">$0.1825</td>
+                    <td class="num">0.03041%</td>
+                    <td class="num">$600.10</td>
+                    <td class="num">~3,288 (~13.1K)</td>
+                  </tr>
+                  <tr>
+                    <td><code>orchestrator_neon</code></td>
+                    <td>Gem</td>
+                    <td class="num">9</td>
+                    <td class="num">26,752 (35,581)</td>
+                    <td class="num">50.6K / 231.1K</td>
+                    <td class="num">90.7%</td>
+                    <td class="num">1,634 / 1,972</td>
+                    <td class="num">$0.2406</td>
+                    <td class="num">0.04010%</td>
+                    <td class="num">$599.95</td>
+                    <td class="num">~2,494 (~10.0K)</td>
+                  </tr>
+                  <tr>
+                    <td><code>orchestrator_carbon</code>*</td>
+                    <td>Gem</td>
+                    <td class="num">9</td>
+                    <td class="num">26,747 (35,581)</td>
+                    <td class="num">50.6K / 230.7K</td>
+                    <td class="num">90.6%</td>
+                    <td class="num">1,624 / 2,028</td>
+                    <td class="num">$0.2413</td>
+                    <td class="num">0.04021%*</td>
+                    <td class="num">$599.93*</td>
+                    <td class="num">~2,487 (~9.9K)</td>
+                  </tr>
+                  <tr>
+                    <td><code>carbon_medium</code></td>
+                    <td>Gem</td>
+                    <td class="num">9</td>
+                    <td class="num">25,791 (34,155)</td>
+                    <td class="num">76.2K / 187.5K</td>
+                    <td class="num">78.8%</td>
+                    <td class="num">1,456 / 546</td>
+                    <td class="num"><strong>$1.1471</strong></td>
+                    <td class="num">0.19118%</td>
+                    <td class="num">$600.01</td>
+                    <td class="num">~523 (~2,092)</td>
+                  </tr>
+                  <tr>
+                    <td><code>carbon_high</code></td>
+                    <td>Gem</td>
+                    <td class="num">9</td>
+                    <td class="num">25,797 (34,155)</td>
+                    <td class="num">83.7K / 219.9K</td>
+                    <td class="num">79.2%</td>
+                    <td class="num">1,634 / <strong>4,357</strong></td>
+                    <td class="num"><strong>$1.4954</strong></td>
+                    <td class="num">0.24924%</td>
+                    <td class="num"><strong>$600.00</strong></td>
+                    <td class="num">~401 (~1,605)</td>
+                  </tr>
+                  <tr>
+                    <td><code>claude_sonnet_med</code></td>
+                    <td>3P</td>
+                    <td class="num">5</td>
+                    <td class="num">38,301 (32,324)</td>
+                    <td class="num">46.7K / 159.1K</td>
+                    <td class="num"><strong>95.0%</strong></td>
+                    <td class="num">1,603 / 0</td>
+                    <td class="num">$0.1469</td>
+                    <td class="num">0.58761%</td>
+                    <td class="num">$25.00</td>
+                    <td class="num">~170 (~340)</td>
+                  </tr>
+                  <tr>
+                    <td><code>claude_sonnet_high</code></td>
+                    <td>3P</td>
+                    <td class="num">5</td>
+                    <td class="num">38,289 (32,323)</td>
+                    <td class="num">35.3K / 170.5K</td>
+                    <td class="num"><strong>95.0%</strong></td>
+                    <td class="num">1,600 / 0</td>
+                    <td class="num">$0.1195</td>
+                    <td class="num">0.47805%</td>
+                    <td class="num">$25.00</td>
+                    <td class="num">~209 (~418)</td>
+                  </tr>
+                  <tr>
+                    <td><code>claude_opus_med</code></td>
+                    <td>3P</td>
+                    <td class="num">5</td>
+                    <td class="num">38,289 (32,323)</td>
+                    <td class="num">46.9K / 159.2K</td>
+                    <td class="num"><strong>94.9%</strong></td>
+                    <td class="num">1,704 / 0</td>
+                    <td class="num">$0.2966</td>
+                    <td class="num">1.18652%</td>
+                    <td class="num">$25.00</td>
+                    <td class="num"><strong>~84</strong> (~169)</td>
+                  </tr>
+                  <tr>
+                    <td><code>claude_opus_high</code></td>
+                    <td>3P</td>
+                    <td class="num">5</td>
+                    <td class="num">38,288 (32,322)</td>
+                    <td class="num">36.7K / 172.1K</td>
+                    <td class="num"><strong>94.2%</strong></td>
+                    <td class="num"><strong>3,036</strong> / 0</td>
+                    <td class="num">$0.2751</td>
+                    <td class="num">1.10049%</td>
+                    <td class="num">$25.00</td>
+                    <td class="num">~91 (~182)</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="table-caption-meta">* Adjusted for exact timestamp-matched parent Desktop overlap calls (<code>$0.025732</code> during <code>hydrogen_medium</code> and <code>$0.063367</code> during <code>orchestrator_carbon</code>); raw observed 5h deltas were <code>0.01871%</code> and <code>0.05078%</code>.</p>
+          </section>
+
+          <section id="claude-3p-proof" aria-labelledby="claude-3p-proof-heading">
+            <h2 id="claude-3p-proof-heading">5. Why Claude Feels Tight Even on Ultra 20x</h2>
+            <p>Paradoxically, Claude 5.5 delivered the <strong>highest</strong> short-run prefix cache hit rate in the entire benchmark (<code>94.2%</code> to <code>95.0%</code> consecutive hit, plus an <code>11,383</code>-token Turn-0 shared-prefix cache hit when a second session started within 60 seconds). Yet users routinely hit 3P walls far faster than Gemini walls for four compounding reasons:</p>
+            <ol>
+              <li><strong>A 24x smaller 5h pool (and 48x smaller weekly pool):</strong> On Paid Pro, 3P is <code>$2.50</code> 5h / <code>$5.00</code> weekly. On Ultra 20x, 3P rises <code>10x</code> to <code>$25.00</code> 5h / <code>$50.00</code> weekly while Gemini jumps <code>20x</code> to <code>$600.00</code> 5h / <code>$2,400.00</code> weekly.</li>
+              <li><strong>Only two 5h windows per week:</strong> The <code>2.00x</code> weekly/5h ratio means burning two full 5-hour Claude sessions locks out 3P for the rest of the 7-day cycle.</li>
+              <li><strong>Vertex 1.25x cache writes plus 1.48x heavier tokenization:</strong> Identical workspace prompts tokenize to <code>38,289</code> tokens on Claude vs <code>25,791</code> on Gemini (<code>1.48x</code> heavier), while Antigravity's UI estimator understates Claude by <code>-16%</code> (<code>32,323</code> est vs <code>38,289</code> actual). Roughly <code>89.5%</code> to <code>92.1%</code> of uncached input bills at the <code>1.25x</code> 5-minute cache-write rate (<code>$2.50</code> Sonnet / <code>$5.00</code> Opus).</li>
+              <li><strong>Zero-free-parameter cap proof:</strong> Subtracting <code>Medium - High</code> eliminates the shared <code>3,698</code>-token post-breakpoint tail completely: <code>Sonnet (Med - High)</code> gives <code>$0.027387 / 0.109559% = $24.9979</code> 5h (<code>$49.9985</code> wk), and <code>Opus (Med - High)</code> gives <code>$0.021511 / 0.086033% = $25.0026</code> 5h (<code>$50.0053</code> wk).</li>
+            </ol>
+          </section>
+
+          <section id="caching-myths" aria-labelledby="caching-myths-heading">
+            <h2 id="caching-myths-heading">6. Debunking Four Community Myths (75,544-Step Telemetry)</h2>
+            <p>Before our Ultra 20x run, we audited <code>1,947</code> raw local SQLite conversation databases (<code>1,619</code> Desktop IDE + <code>306</code> CLI) to test viral claims that Antigravity Desktop breaks KV caching on every internal loop or that <code>/compact</code> permanently destroys cache hits:</p>
+
+            <div class="article-compare-grid" aria-label="Community myths versus empirical evidence">
+              <div class="quarantine-box quarantine-box--locked">
+                <h3>Common Community Assumptions</h3>
+                <ul>
+                  <li>"Desktop invalidates the KV cache on every internal tool loop."</li>
+                  <li>"Turn-0 fixed overhead is 46K to 56.8K tokens and CLI/ACP eliminates it."</li>
+                  <li>"Running <code>/compact</code> leaves caching broken for the rest of the session."</li>
+                  <li>"<code>agy --output-format json</code> output tokens exclude thinking tokens."</li>
+                </ul>
+              </div>
+              <div class="quarantine-box quarantine-box--clean">
+                <h3>Empirical Protobuf Evidence</h3>
+                <ul>
+                  <li>Across <code>75,544</code> same-model steps (&lt;60s), Desktop hits <strong>95.56%</strong> aggregate (97.15% median, 1.04% cold), outperforming CLI (92.40%).</li>
+                  <li>Actual Desktop Turn-0 median is <strong>24,729</strong> tokens; the 46K claim comes from UI estimator overcount (+33% to +41%) plus user skills/rules (54.4% of overhead).</li>
+                  <li>Across <code>333</code> <code>step_type=23</code> compactions, <code>T+1</code> goes cold (70.9% overall, 96% recent) while cutting context 256K to 34K (-88%), then rebounds to <strong>68.9% at T+2</strong> and <strong>81.0% at T+3</strong>.</li>
+                  <li>On both <code>agy 1.5.32</code> and <code>1.6.1</code>, CLI JSON <code>usage.output_tokens</code> equals <code>db_out + db_thought</code> on <strong>13/13</strong> arms (and reports cumulative totals on <code>-r</code> resume).</li>
+                </ul>
+              </div>
+            </div>
+
+            <p><strong>What actually causes "15 to 20 prompts over 3 days" quota burn?</strong> The backend implicit-cache TTL curve. Across all same-model transitions without compaction, cold <code>cache=0</code> misses stay near zero under 30 seconds (<code>0.65%</code> at 0-10s; <code>1.04%</code> at 10-30s), climb modestly at 1-4 minutes (<code>7.3%</code> to <code>11.8%</code>), then fall off a steep 5-minute cliff: <strong><code>23.7%</code> cold at 4-5 min, <code>38.3%</code> at 5-10 min, <code>66.9%</code> at 10-30 min, and <code>94.6%</code> cold past 30 min</strong>. Pacing one prompt every 15 minutes re-prefills the full context window almost every turn.</p>
+          </section>
+
+          <section id="playbook" aria-labelledby="playbook-heading">
+            <h2 id="playbook-heading">7. Practical Quota Playbook &amp; Agyis Harness Wiring</h2>
+            <p>Every measured and inferred tier in this report is now wired directly into <code>harness/trajectory/quota_pricing.py</code>, <code>agyis status</code>, <code>agyis audit fleet-tokens</code>, and the Watchtower v2 / MCP App Cockpit pricing panel:</p>
+            <ul>
+              <li><strong>Set your active tier explicitly:</strong> Export <code>AGYIS_QUOTA_TIER=ultra_20x</code> (or <code>paid_pro</code>, <code>ultra_5x</code>, <code>pro_trial</code>, <code>starter</code>) so CLI and fleet-token audits report exact 5-hour pool utilization percentages for your plan.</li>
+              <li><strong>Use Gemini Helium (Medium) as the workhorse:</strong> Priced identically to Hydrogen (<code>$1.50 / $0.075 / $7.50</code>), Helium Medium emitted 3x to 4x fewer thinking tokens on identical tasks (~7,900 tasks per 5h on Ultra 20x, ~432 on Paid Pro).</li>
+              <li><strong>Reserve Carbon and Opus for high-leverage passes:</strong> Carbon High burns <code>8.2x</code> faster than Neon High (<code>19.7x</code> faster than Helium Medium) because of its 3.0x surcharge and 8.0x thinking expansion. Keep 3P Claude Opus/Sonnet for targeted architecture reviews or tie-breakers rather than bulk swarm workers.</li>
+              <li><strong>Batch turns inside 4 minutes &amp; prune Turn-0 bloat:</strong> Keeping follow-up prompts inside the 4-minute implicit-cache window avoids the 5-minute TTL cliff, while trimming unused <code>SKILL.md</code> files and oversized rules cuts every cold Turn-0 and post-<code>/compact</code> <code>T+1</code> re-prefill. Run <code>agyis audit inventory</code> to inspect your exact local Turn-0 customization footprint.</li>
+            </ul>
+
+            <div class="article-crosslinks" aria-label="Related links">
+              <a class="article-crosslink-card" href="../regent-990m-field-study/">
+                <span class="blog-tag">Field Study</span>
+                <strong>990.4M Tokens in 24 Hours</strong>
+                <span>See how these routing economics scaled across 1.341B combined sprint tokens at 92.27% KV hit.</span>
+              </a>
+              <a class="article-crosslink-card" href="../../telemetry/">
+                <span class="blog-tag">Observatory</span>
+                <strong>Proof Observatory</strong>
+                <span>Inspect the SHA-256 verified telemetry bundles across 4,815 real sessions.</span>
+              </a>
+              <a class="article-crosslink-card" href="../../regent/">
+                <span class="blog-tag">Interactive</span>
+                <strong>Regent v2.1.0 Showcase</strong>
+                <span>Explore the Watchtower v2 Cockpit, MCP Pruner Lab, and four-tier latency ladder.</span>
+              </a>
+              <a class="article-crosslink-card" href="../regent-v2-1-field-note/">
+                <span class="blog-tag">Release</span>
+                <strong>Regent v2.1.0 Field Note</strong>
+                <span>How lossless MCP pruning and wakeup hydration cut waste before quota even enters the picture.</span>
+              </a>
+            </div>
+          </section>
+        </div>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a href="../../" class="brand-link">
+          <img src="../../assets/logo.svg" alt="" width="24" height="24">
+          <span class="brand-name">Agyis</span>
+        </a>
+        <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
+        <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+        <div class="footer-pills" aria-label="Platform and stewardship links">
+          <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        </div>
+      </div>
+      <nav aria-label="Footer">
+        <div class="footer-columns">
+          <div class="footer-col">
+            <h3>Navigate</h3>
+            <ul class="footer-col-list">
+              <li><a href="../../">Home</a></li>
+              <li><a href="../../regent/">Regent</a></li>
+              <li><a href="../../telemetry/">Proof</a></li>
+              <li><a href="../../cognitive/">Pilot's Seat</a></li>
+              <li><a href="../../hud-re/">HUD &amp; RE</a></li>
+              <li><a href="../" aria-current="page">Field Notes</a></li>
+              <li><a href="../../brand/">Brand</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Ecosystem</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 8-3 4h4l-3 4"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 8 12 14 4 8"/><path d="m4 14 8 6 8-6"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m10.7 7.2-3.4 8.6m6-8.6 3.4 8.6M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Resources</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.1.3" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="../self-rehab-v1-to-v2/">Case Studies</a></li>
+              <li><a href="../project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+            </ul>
+          </div>
+        </div>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

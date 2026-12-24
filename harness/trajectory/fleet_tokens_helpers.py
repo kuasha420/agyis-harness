@@ -186,14 +186,17 @@ def render_fleet_tokens_cli(report: Dict[str, Any], *, max_agents: int = 25) -> 
     ]
     est_cost = float(totals.get("estimated_cost_usd") or 0.0)
     if est_cost > 0.0:
-        pcts = totals.get("est_paid_pro_5h_pct") or {}
+        tier_pcts = totals.get("est_tier_5h_pct")
+        pcts = tier_pcts if isinstance(tier_pcts, dict) and tier_pcts else (totals.get("est_paid_pro_5h_pct") or {})
+        tier_key = str(pcts.get("tier") or "paid_pro")
+        tier_tag = f" {tier_key}" if tier_key != "paid_pro" else ""
         ratio = totals.get("est_to_actual_ratio")
         ratio_s = f" · est/actual={ratio:.2f}x" if isinstance(ratio, (int, float)) else ""
         lines.append(
             f"Est Quota $:   ${est_cost:.4f} (gemini=${float(totals.get('gemini_cost_usd') or 0.0):.4f} "
-            f"[{float(pcts.get('gemini', 0.0)):.2f}% 5h], "
+            f"[{float(pcts.get('gemini', 0.0)):.2f}%{tier_tag} 5h], "
             f"3p=${float(totals.get('third_party_cost_usd') or 0.0):.4f} "
-            f"[{float(pcts.get('3p', 0.0)):.2f}% 5h]){ratio_s}"
+            f"[{float(pcts.get('3p', 0.0)):.2f}%{tier_tag} 5h]){ratio_s}"
         )
     if report.get("mcp_eager_fallback_warning"):
         thr = int((report.get("thresholds") or {}).get("mcp_eager_fallback_threshold", MCP_EAGER_FALLBACK_THRESHOLD))

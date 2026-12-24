@@ -693,6 +693,87 @@ global.document = {
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("WAVE8B_RUNTIME_OK", proc.stdout)
 
+        # DOM-mounted Watchtower v2 renderPricingRefTable verification (Pro + Ultra 20x + 5-tier basis)
+        wt_js = _read_asset("watchtower_v2.js")
+        wt_harness = r"""
+const elements = {};
+const listeners = {};
+class FakeNode {}
+global.Node = FakeNode;
+function makeNode(tag, id) {
+  const n = Object.assign(new FakeNode(), {
+    nodeType: 1, tag, id: id || "", textContent: "", className: "", value: "", checked: false,
+    style: {}, children: [], attrs: {},
+    classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
+    appendChild(ch) { this.children.push(ch); return ch; },
+    removeChild(ch) { const i = this.children.indexOf(ch); if (i >= 0) this.children.splice(i, 1); },
+    get firstChild() { return this.children[0] || null; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] || null; },
+    addEventListener(ev, fn) { (listeners[(id || tag) + ":" + ev] ||= []).push(fn); }
+  });
+  return n;
+}
+function collectText(node) {
+  let out = node.textContent || "";
+  for (const c of (node.children || [])) out += " | " + collectText(c);
+  return out;
+}
+const mcpTab = makeNode("button", "tab-mcp");
+mcpTab.setAttribute("data-tab", "mcp");
+global.window = { location: { port: "40624" }, addEventListener() {} };
+global.document = {
+  getElementById(id) { return (elements[id] ||= makeNode("div", id)); },
+  createElement(tag) { return makeNode(tag); },
+  querySelectorAll(sel) { return sel === ".wt-tab" ? [mcpTab] : []; }
+};
+global.fetch = async (url) => ({
+  ok: true, status: 200,
+  async json() {
+    if (String(url).includes("mcp-telemetry")) {
+      return {
+        available: true, saved_bytes: 120, saved_pct: 50.0, est_tokens_saved: 30, spills_prevented: 1, by_tool: [],
+        pricing_ref: {
+          paid_pro_gemini_5h_usd: 30, paid_pro_3p_5h_usd: 2.5,
+          ultra_20x_gemini_5h_usd: 600, ultra_20x_3p_5h_usd: 25,
+          carbon_surcharge_flag: "CARBON_3X_SURCHARGE",
+          tiers: [
+            { key: "ultra_5x", label: "Google AI Ultra 5x", basis: "inferred", gemini_5h_usd: 150, gemini_weekly_usd: 600, third_party_5h_usd: 12.5, third_party_weekly_usd: 25 },
+            { key: "ultra_20x", label: "Google AI Ultra 20x", basis: "", gemini_5h_usd: 600, gemini_weekly_usd: 2400, third_party_5h_usd: 25, third_party_weekly_usd: 50 }
+          ],
+          models: [{ family: "gemini-4-carbon", input_per_m: 12, output_per_m: 60, surcharge_flag: "CARBON_3X_SURCHARGE" }]
+        }
+      };
+    }
+    return { available: false, summary: {}, annotations: [], structs: [], unknowns: [], working_set: [] };
+  }
+});
+""" + wt_js + r"""
+(async () => {
+  for (const fn of (listeners["tab-mcp:click"] || [])) fn();
+  await new Promise((r) => setTimeout(r, 25));
+  const txt = collectText(elements["panel-mcp"]);
+  for (const req of [
+    "Pro Gemini 5h: $30.00",
+    "Pro 3P 5h: $2.50",
+    "Ultra 20x Gemini 5h: $600.00",
+    "Ultra 20x 3P 5h: $25.00",
+    "inferred",
+    "measured",
+    "Google AI Ultra 5x"
+  ]) {
+    if (!txt.includes(req)) {
+      throw new Error("Missing Watchtower pricing_ref token " + req + " in: " + txt);
+    }
+  }
+  console.log("WT_PRICING_DOM_OK");
+  process.exit(0);
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+        wt_proc = subprocess.run([node_bin, "-e", wt_harness], capture_output=True, text=True, timeout=5.0)
+        self.assertEqual(wt_proc.returncode, 0, wt_proc.stderr or wt_proc.stdout)
+        self.assertIn("WT_PRICING_DOM_OK", wt_proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

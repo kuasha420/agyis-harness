@@ -45,6 +45,7 @@ from harness.trajectory.quota_pricing import (
     CARBON_SURCHARGE_FLAG,
     compute_est_to_actual_ratio,
     compute_paid_pro_5h_pct,
+    compute_tier_5h_pct,
     summarize_fleet_quota_burn,
 )
 from harness.trajectory.sqlite_reader import get_conversations_dir
@@ -311,6 +312,8 @@ def _empty_token_report(
         "gemini_cost_usd": 0.0,
         "third_party_cost_usd": 0.0,
         "est_paid_pro_5h_pct": {"gemini": 0.0, "3p": 0.0, "max_pool_pct": 0.0},
+        "est_tier_5h_pct": compute_tier_5h_pct(0.0, 0.0),
+        "est_ultra_20x_5h_pct": compute_tier_5h_pct(0.0, 0.0, tier="ultra_20x"),
         "est_to_actual_ratio": None,
         "estimated_tokens_sum": 0,
         "estimated_actual_prompt_sum": 0,
@@ -458,6 +461,8 @@ def analyze_conversation_tokens(
         "gemini_cost_usd": round(gemini_cost_usd, 6),
         "third_party_cost_usd": round(tp_cost_usd, 6),
         "est_paid_pro_5h_pct": compute_paid_pro_5h_pct(gemini_cost_usd, tp_cost_usd),
+        "est_tier_5h_pct": compute_tier_5h_pct(gemini_cost_usd, tp_cost_usd),
+        "est_ultra_20x_5h_pct": compute_tier_5h_pct(gemini_cost_usd, tp_cost_usd, tier="ultra_20x"),
         "est_to_actual_ratio": compute_est_to_actual_ratio(est_tokens_sum, est_actual_sum),
         "estimated_tokens_sum": est_tokens_sum,
         "estimated_actual_prompt_sum": est_actual_sum,
@@ -587,6 +592,8 @@ def _aggregate_fleet_totals(agents: List[Dict[str, Any]]) -> Dict[str, Any]:
         "gemini_cost_usd": quota_burn["gemini_cost_usd"],
         "third_party_cost_usd": quota_burn["third_party_cost_usd"],
         "est_paid_pro_5h_pct": quota_burn["est_paid_pro_5h_pct"],
+        "est_tier_5h_pct": quota_burn["est_tier_5h_pct"],
+        "est_ultra_20x_5h_pct": quota_burn["est_ultra_20x_5h_pct"],
         "est_to_actual_ratio": quota_burn["est_to_actual_ratio"],
         "carbon_3x_surcharge_detected": quota_burn["carbon_3x_surcharge_detected"],
     }
@@ -622,6 +629,8 @@ def collect_cache_health_summary(
         "gemini_cost_usd": float(rep.get("gemini_cost_usd") or 0.0),
         "third_party_cost_usd": float(rep.get("third_party_cost_usd") or 0.0),
         "est_paid_pro_5h_pct": dict(rep.get("est_paid_pro_5h_pct") or {"gemini": 0.0, "3p": 0.0, "max_pool_pct": 0.0}),
+        "est_tier_5h_pct": dict(rep.get("est_tier_5h_pct") or compute_tier_5h_pct(0.0, 0.0)),
+        "est_ultra_20x_5h_pct": dict(rep.get("est_ultra_20x_5h_pct") or compute_tier_5h_pct(0.0, 0.0, tier="ultra_20x")),
         "est_to_actual_ratio": rep.get("est_to_actual_ratio"),
         "flags": list(rep.get("flags") or []),
     }

@@ -447,6 +447,8 @@ class TestFleetTokens(unittest.TestCase):
             self.assertIsNotNone(summary)
             assert summary is not None
             self.assertEqual(summary["short_gap_breakdown"], conv["short_gap_breakdown"])
+            self.assertGreater(summary["est_tier_5h_pct"]["gemini"], 0.0)
+            self.assertGreater(summary["est_ultra_20x_5h_pct"]["gemini"], 0.0)
             self.assertIsNone(collect_cache_health_summary("does-not-exist", db_dir=db_dir))
 
             # Nullable non-PK steps.idx rows must be skipped without TypeError
