@@ -94,7 +94,7 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
   "displayName": "Agyis Harness for Google Antigravity™",
   "version": "2.1.3",
   "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
-  "logo": "assets/logo.svg",
+  "logo": "https://lh3.googleusercontent.com/d/1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9=w512",
   "author": {
     "name": "Arafat Zahan (@kuasha420) & Purrfect Software Limited (PSL)"
   }
@@ -104,6 +104,30 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
 **Plugin Identity & Activation State Contract**:
 - Runtime plugin identity is keyed by the **installed directory basename (`<dir>`)**, NOT the `name` field inside `plugin.json`.
 - Active enable/disable overrides live in `~/.gemini/config/config.json` under `plugins.<dir>.enabled` (boolean). Setting `plugins.<dir>.enabled: true` overrides `"disabled": true` declared in `plugin.json`.
+
+**Plugin Icon & Antigravity Mobile Sync Contract**:
+- **Why a Hosted Google Mirror Is Used**: For locally installed plugins (`installedFrom: null`), `GetAllPlugins` resolves relative `"logo": "assets/logo.svg"` paths to desktop-local `file://` URIs without inlining image bytes, causing Antigravity Mobile over Remote Control to display a generic 9-dot fallback icon. Both `GetAllPlugins` and `agy plugin validate --strict` restrict `https://` logos exclusively to Google-owned hosts (`google.com`, `gstatic.com`, `googleusercontent.com`, `googleplex.com`) and reject third-party HTTPS hosts and `data:` URIs.
+- **Canonical Vector SSOT vs. Hosted Mirror**:
+  - **Vector SSOT**: `assets/logo.svg` (packaged into wheel `harness/assets/logo.svg` and mirrored to `website/assets/logo.svg`). Always edit `assets/logo.svg` first.
+  - **Public Google Drive Mirror**: `agyis-mark-512.png` (Drive File ID `1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9`, `512x512` RGBA PNG) served via `https://lh3.googleusercontent.com/d/1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9=w512`.
+  - **Permission Invariant**: The Drive file must have **only** `owner` + `anyoneWithLink` (`type: "anyone"`, `role: "reader"`) — never grant public `writer` or `commenter` roles.
+- **Icon Variant Sync Procedure** (run whenever `assets/logo.svg` or brand icon variants change):
+  1. Update `assets/logo.svg` (and corresponding `website/assets/logo.svg` / `website/brand/` variants).
+  2. Rasterize a `512x512` transparent PNG from the canonical SVG:
+     ```bash
+     rsvg-convert -w 512 -h 512 assets/logo.svg -o /tmp/agyis-mark-512.png
+     ```
+  3. Update the existing Drive file **in place** via `/gdrive` (preserving File ID, `lh3.googleusercontent.com` URL, and permissions — avoid deleting/re-uploading unless intentionally rotating the ID in `plugin.json`):
+     ```bash
+     gdrive mutate update 1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9 /tmp/agyis-mark-512.png --mime-type image/png
+     ```
+  4. Verify read-only public permissions, unauthenticated `HTTP 200 image/png` delivery, and strict manifest validation:
+     ```bash
+     gdrive readonly permissions 1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9 --json
+     curl -sI "https://lh3.googleusercontent.com/d/1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9=w512" | grep -iE "^(HTTP/|content-type:)"
+     agy plugin validate . --strict --json
+     ```
+  5. Note: If `agyis-harness` is later published to the official Antigravity Marketplace, `plugin.json` may revert `"logo"` to `"assets/logo.svg"` because Marketplace builds host bundled assets on Google's CDN automatically.
 
 ### 1.2 Native 5-Tier Discovery Precedence & Override Hierarchy
 
