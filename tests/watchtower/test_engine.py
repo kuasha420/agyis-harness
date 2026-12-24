@@ -23,10 +23,12 @@ from harness.watchtower import (
     SCHEMA_VERSION,
     TranscriptMetricsCache,
     WatchtowerEngine,
+    aggregate_24h_metrics,
     compute_ai_psychosis,
     compute_vibe_score,
     detect_local_gemma_runtime,
     discover_repo_roots,
+    fmt_tokens_m,
     generate_personalized_fleet_brief,
     get_default_engine,
     resolve_watchtower_state_dir,
@@ -160,6 +162,38 @@ class TestWatchtowerMetrics(unittest.TestCase):
         self.assertEqual(grass["tier"], "Grass Touched")
         self.assertEqual(grass["short_tier"], "Grounded")
         self.assertLess(grass["score"], 25)
+
+        with self.subTest("fmt_tokens_m_rollover_and_billion_metrics_display"):
+            self.assertEqual(fmt_tokens_m(None), "--")
+            self.assertEqual(fmt_tokens_m(True), "--")
+            self.assertEqual(fmt_tokens_m(-5.0), "--")
+            self.assertEqual(fmt_tokens_m(float("nan")), "--")
+            self.assertEqual(fmt_tokens_m(float("inf")), "--")
+            self.assertEqual(fmt_tokens_m(0.0), "0.0M")
+            self.assertEqual(fmt_tokens_m(365.3), "365.3M")
+            self.assertEqual(fmt_tokens_m(999.9), "999.9M")
+            self.assertEqual(fmt_tokens_m(999.96), "1.00B")
+            self.assertEqual(fmt_tokens_m(1000.0), "1.00B")
+            self.assertEqual(fmt_tokens_m(1202.2), "1.20B")
+            self.assertEqual(fmt_tokens_m(999999.0), "1.00T")
+            self.assertEqual(fmt_tokens_m(1_000_000.0), "1.00T")
+
+            now = time.time()
+            parsed = {
+                "cid-billion": {
+                    "events_30h": [
+                        (now - 120, 60_000_000, 1_140_000_000, 2_200_000, 0),
+                    ],
+                }
+            }
+            metrics = aggregate_24h_metrics(parsed, now, max_gen=2, commits_24h=132)
+            self.assertEqual(metrics["total_tokens"], 1_202_200_000)
+            self.assertEqual(metrics["total_tokens_m"], 1202.2)
+            self.assertEqual(metrics["total_tokens_display"], "1.20B")
+
+            psy = compute_ai_psychosis(26000, metrics["total_tokens_m"], 132, 13, 2, 132)
+            self.assertIn("1.20B tok", psy["tooltip"])
+            self.assertNotIn("1202.2M", psy["tooltip"])
 
 
 class TestWatchtowerScanners(unittest.TestCase):

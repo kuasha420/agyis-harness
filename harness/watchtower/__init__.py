@@ -24,6 +24,7 @@ from harness.watchtower.metrics import (
     aggregate_24h_metrics,
     compute_ai_psychosis,
     compute_vibe_score,
+    fmt_tokens_m,
 )
 from harness.watchtower.scanners import (
     discover_repo_roots,
@@ -43,6 +44,7 @@ __all__ = [
     "compute_vibe_score",
     "detect_local_gemma_runtime",
     "discover_repo_roots",
+    "fmt_tokens_m",
     "generate_personalized_fleet_brief",
     "get_default_engine",
     "resolve_watchtower_state_dir",

@@ -490,6 +490,23 @@ global.EventSource = class MockEventSource {
     throw new Error("Title text should be safely preserved via textContent");
   }
 
+  // 2b) Token formatter M -> B -> T rollover on KPI card and exported helper
+  const kpiVals = findAllByClass(container, "wt-kpi-card-val");
+  if (!kpiVals.length || kpiVals[0].textContent !== "365.3M") {
+    throw new Error("Expected sub-billion 24h Tok KPI value 365.3M, got " + (kpiVals[0] && kpiVals[0].textContent));
+  }
+  if (api.formatTokensM(1202.2) !== "1.20B" || api.formatTokensM(999.96) !== "1.00B" || api.formatTokensM(1000000) !== "1.00T" || api.formatTokensM(null) !== "--") {
+    throw new Error("Bad formatTokensM rollover results");
+  }
+  const billionPayload = JSON.parse(JSON.stringify(FIXTURE));
+  billionPayload.metrics_24h.total_tokens = 1202200000;
+  billionPayload.metrics_24h.total_tokens_m = 1202.2;
+  api.renderState(container, billionPayload);
+  if (kpiVals[0].textContent !== "1.20B" || !String(kpiVals[0].title || "").includes("tokens")) {
+    throw new Error("Expected billion 24h Tok KPI value 1.20B with exact tooltip, got " + kpiVals[0].textContent + " / " + kpiVals[0].title);
+  }
+  api.renderState(container, FIXTURE);
+
   // 3) Tier tab switching (Cooling -> p2, Retired -> retired)
   const tierBar = findOneByClass(container, "wt-tier-bar");
   const p2Btn = findAllByClass(container, "wt-tier-btn").find((b) => b.getAttribute("data-tier") === "p2");
@@ -1556,6 +1573,8 @@ function flush() { return Promise.resolve().then(() => Promise.resolve()); }
     throw new Error("Expected Synthesizing... button label while in flight");
   }
   const briefedWt = JSON.parse(JSON.stringify(healedWt));
+  briefedWt.metrics_24h.total_tokens = 1202200000;
+  briefedWt.metrics_24h.total_tokens_m = 1202.2;
   briefedWt.macro = {
     tick: 10,
     verdict: "Auto-heal dispatched; watch telemetry.db lag",
@@ -1601,6 +1620,10 @@ function flush() { return Promise.resolve().then(() => Promise.resolve()); }
   const hints = findByClass("wt-triage-hint").map((n) => n.textContent);
   if (hints.length !== 1 || !hints[0].includes("agyis-sync timer offset")) {
     throw new Error("Expected per-item Gemma hint on telemetry_lag row, got " + JSON.stringify(hints));
+  }
+  const tokMiniVals = findByClass("wt-mini-val").map((n) => n.textContent);
+  if (!tokMiniVals.includes("1.20B") || tokMiniVals.includes("1202.2M")) {
+    throw new Error("Expected Regent Cockpit 24h Tok KPI to roll over to 1.20B, got " + JSON.stringify(tokMiniVals));
   }
 
   console.log("MCP_AUTOHEAL_GEMMA_OK");

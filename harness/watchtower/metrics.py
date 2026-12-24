@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import OrderedDict
 import datetime
 import json
+import math
 from pathlib import Path
 import re
 import time
@@ -46,6 +47,23 @@ def fmt_age(seconds: float) -> str:
         return f"{mins}m"
     hrs, rem = divmod(mins, 60)
     return f"{hrs}h{rem:02d}m" if hrs < 48 else f"{hrs // 24}d{hrs % 24}h"
+
+
+def fmt_tokens_m(tokens_m: float | int | None) -> str:
+    """Format a token count in millions into a compact M/B/T display string."""
+    if tokens_m is None or isinstance(tokens_m, bool):
+        return "--"
+    try:
+        val = float(tokens_m)
+    except (TypeError, ValueError):
+        return "--"
+    if not math.isfinite(val) or val < 0:
+        return "--"
+    if val >= 1_000_000.0 or round(val / 1_000.0, 2) >= 1_000.0:
+        return f"{val / 1_000_000.0:.2f}T"
+    if round(val, 1) >= 1_000.0:
+        return f"{val / 1_000.0:.2f}B"
+    return f"{val:.1f}M"
 
 
 def safe_mtime(path: Path) -> float:
@@ -89,16 +107,17 @@ def compute_ai_psychosis(
     sleep_mod = 10.0 if sleep_hours == 0 else (6.0 if sleep_hours < 4 else (0.0 if sleep_hours < 7 else -6.0))
     score = int(round(max(0.0, min(100.0, tok_pts + swarm_pts + chain_pts + step_pts + sleep_mod))))
 
+    tok_label = fmt_tokens_m(total_tokens_m)
     if score >= 90:
         tier, short_tier = "Full Singularity", "Singularity"
         tooltip = (
-            f"{active_transcripts_24h} agents, Gen-{max_gen} batons & {total_tokens_m}M tok on {sleep_hours}h sleep — "
+            f"{active_transcripts_24h} agents, Gen-{max_gen} batons & {tok_label} tok on {sleep_hours}h sleep — "
             "one prompt away from claiming your subagents as tax dependents. Hydrate, ship, and close the lid."
         )
     elif score >= 75:
         tier, short_tier = "Terminal Velocity", "Term. Vel."
         tooltip = (
-            f"{active_transcripts_24h} agents & {total_tokens_m}M tok ({commits_24h} commits/24h) — "
+            f"{active_transcripts_24h} agents & {tok_label} tok ({commits_24h} commits/24h) — "
             "building at light speed; dangerously close to naming pets after context windows. Guard your sleep block."
         )
     elif score >= 50:
@@ -109,19 +128,19 @@ def compute_ai_psychosis(
             else f"only {sleep_hours}h sleep buffer — don't let the swarm outpace your cortex."
         )
         tooltip = (
-            f"{active_transcripts_24h} agents, Gen-{max_gen} batons & {total_tokens_m}M tok/24h — "
+            f"{active_transcripts_24h} agents, Gen-{max_gen} batons & {tok_label} tok/24h — "
             f"you're treating LLMs like a distributed OS, and {sleep_note}"
         )
     elif score >= 25:
         tier, short_tier = "Prompt Curious", "Prompting"
         tooltip = (
-            f"{active_transcripts_24h} agents & {total_tokens_m}M tok/24h — "
+            f"{active_transcripts_24h} agents & {tok_label} tok/24h — "
             "healthy human-in-the-loop cadence. Still remembers how to write a for-loop by hand."
         )
     else:
         tier, short_tier = "Grass Touched", "Grounded"
         tooltip = (
-            f"Just {total_tokens_m}M tok across {active_transcripts_24h} transcripts — "
+            f"Just {tok_label} tok across {active_transcripts_24h} transcripts — "
             "either touching actual grass or debugging hardware in silence. Respect."
         )
 
@@ -334,9 +353,11 @@ def aggregate_24h_metrics(
 
     hourly_24h = [[k.split()[1], hourly_steps[k], "sleep" if hourly_steps[k] == 0 else "active"] for k in bucket_keys]
     grand_tok = tot_in + tot_cr + tot_out + tot_th
+    total_tokens_m = round(grand_tok / 1e6, 1)
     hit_pct = round((tot_cr / (tot_in + tot_cr) * 100.0), 1) if (tot_in + tot_cr) else 0.0
     return {
-        "total_tokens": grand_tok, "total_tokens_m": round(grand_tok / 1e6, 1),
+        "total_tokens": grand_tok, "total_tokens_m": total_tokens_m,
+        "total_tokens_display": fmt_tokens_m(total_tokens_m),
         "input_tokens_m": round(tot_in / 1e6, 1), "cache_read_m": round(tot_cr / 1e6, 1),
         "output_tokens_m": round(tot_out / 1e6, 1), "cache_hit_pct": hit_pct,
         "commits_24h": commits_24h, "steps_24h": tot_steps,

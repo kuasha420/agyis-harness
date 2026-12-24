@@ -46,6 +46,15 @@
     return num >= 1000 ? (num / 1000).toFixed(1) + "k" : String(Math.round(num));
   }
 
+  function formatTokensM(tokensM) {
+    if (tokensM === null || tokensM === undefined || tokensM === "" || typeof tokensM === "boolean") return "--"; // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py)
+    var num = Number(tokensM);
+    if (!isFinite(num) || num < 0) return "--"; // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py)
+    if (num >= 1000000 || Number((num / 1000).toFixed(2)) >= 1000) return (num / 1000000).toFixed(2) + "T"; // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py)
+    if (Number(num.toFixed(1)) >= 1000) return (num / 1000).toFixed(2) + "B"; // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py)
+    return num.toFixed(1) + "M";
+  }
+
   function makeEl(tag, className, text) {
     var node = document.createElement(tag);
     if (className) node.className = className;
@@ -384,8 +393,10 @@
     updateLiveSensors(inst, st.live || {});
 
     var m = st.metrics_24h || {}, vibe = st.vibe || {}, psy = st.psychosis || {};
+    var tokM = m.total_tokens_m != null ? m.total_tokens_m : (m.total_tokens != null ? Number(m.total_tokens) / 1e6 : null); // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py)
     refs.tokLabel.textContent = "24h Tok (" + (m.cache_hit_pct != null ? m.cache_hit_pct : "--") + "%)";
-    refs.tokVal.textContent = m.total_tokens_m != null ? (m.total_tokens_m + "M") : "--";
+    refs.tokVal.textContent = formatTokensM(tokM);
+    refs.tokVal.title = m.total_tokens != null && isFinite(Number(m.total_tokens)) ? (Number(m.total_tokens).toLocaleString() + " tokens") : ""; // agyis: no-mutant (tested via Python tests/gui/test_hud_fleet.py)
 
     var sleepHrs = vibe.sleep_hours != null ? vibe.sleep_hours : (m.sleep_hours != null ? m.sleep_hours : "--");
     refs.vibeLabel.textContent = "Vibe · " + sleepHrs + "h Zzz";
@@ -747,7 +758,8 @@
     unmount: unmount,
     renderState: renderState,
     renderPulseChart: renderPulseChart,
-    formatAge: formatAge
+    formatAge: formatAge,
+    formatTokensM: formatTokensM
   };
 
   if (typeof window !== "undefined") {

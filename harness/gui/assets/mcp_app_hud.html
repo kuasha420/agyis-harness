@@ -2524,6 +2524,15 @@
     return num >= 1000 ? (num / 1000).toFixed(1) + "k" : String(Math.round(num));
   }
 
+  function wtFormatTokensM(tokensM) {
+    if (tokensM === null || tokensM === undefined || tokensM === "" || typeof tokensM === "boolean") return "--";
+    var num = Number(tokensM);
+    if (!isFinite(num) || num < 0) return "--";
+    if (num >= 1000000 || Number((num / 1000).toFixed(2)) >= 1000) return (num / 1000000).toFixed(2) + "T";
+    if (Number(num.toFixed(1)) >= 1000) return (num / 1000).toFixed(2) + "B";
+    return num.toFixed(1) + "M";
+  }
+
   function wtIsSafeHref(raw) {
     if (typeof raw !== "string") return false;
     var trimmed = raw.trim();
@@ -3089,9 +3098,14 @@
     var psy = wt.psychosis || {};
     var kpiStrip = makeEl("div", "wt-kpi-strip");
 
+    var tokM = m.total_tokens_m != null ? m.total_tokens_m : (m.total_tokens != null ? Number(m.total_tokens) / 1e6 : null);
     var tokCard = makeEl("div", "wt-mini-card");
     tokCard.appendChild(makeEl("div", "wt-mini-label", "24h Tok (" + (m.cache_hit_pct != null ? m.cache_hit_pct : "--") + "%)"));
-    tokCard.appendChild(makeEl("div", "wt-mini-val", m.total_tokens_m != null ? (m.total_tokens_m + "M") : "--"));
+    var tokValEl = makeEl("div", "wt-mini-val", wtFormatTokensM(tokM));
+    if (m.total_tokens != null && isFinite(Number(m.total_tokens))) {
+      tokValEl.title = Number(m.total_tokens).toLocaleString() + " tokens";
+    }
+    tokCard.appendChild(tokValEl);
     kpiStrip.appendChild(tokCard);
 
     var sleepHrs = vibe.sleep_hours != null ? vibe.sleep_hours : (m.sleep_hours != null ? m.sleep_hours : "--");
