@@ -26,6 +26,16 @@ _EXPLORATORY_SHELL_BINS: frozenset[str] = frozenset({
 })
 SPEC_DIR_PREFIXES = ("/docs/specs/", "docs/specs/", "/.agents/ledger/", ".agents/ledger/")
 
+SWARM_OBSERVATION_TOOLS: frozenset[str] = frozenset({
+    "read_board",
+    "swarm_wait",
+})
+
+SWARM_READONLY_ACTIONS: frozenset[str] = frozenset({
+    "status",
+    "models",
+})
+
 CODE_EDIT_TOOLS = frozenset({
     "write_file",
     "edit_file",
@@ -188,6 +198,17 @@ def _is_cua_readonly_observation(tool_name: str, tool_args: dict) -> bool:
     return False
 
 
+def _is_swarm_readonly_observation(tool_name: str, tool_args: dict) -> bool:
+    """Return True if tool_name/tool_args targets a read-only native /swarm coordination tool."""
+    norm = (tool_name or "").strip().lower()
+    if norm in SWARM_OBSERVATION_TOOLS:
+        return True
+    if norm == "swarm" and isinstance(tool_args, dict):
+        action = str(tool_args.get("action") or tool_args.get("Action") or "").strip().lower()
+        return action in SWARM_READONLY_ACTIONS
+    return False
+
+
 def _is_spec_file(tool_name: str, tool_args: dict) -> bool:
     """Helper to detect if a tool call is inspecting cleanroom specification or ledger files."""
     if tool_name not in ("view_file", "read_file") or not isinstance(tool_args, dict):
@@ -331,6 +352,8 @@ __all__ = [
     "EXPLORATORY_SWEEP_TOOLS",
     "PATH_KEYS",
     "SPEC_DIR_PREFIXES",
+    "SWARM_OBSERVATION_TOOLS",
+    "SWARM_READONLY_ACTIONS",
     "TEST_VERIFICATION_PATTERNS",
     "_COMPACT_PRESERVE_MARKERS",
     "_CROSSTALK_POLL_RE",
@@ -347,6 +370,7 @@ __all__ = [
     "_is_manage_task_status",
     "_is_peer_heartbeat",
     "_is_spec_file",
+    "_is_swarm_readonly_observation",
     "_is_task_log_inspection",
     "_is_test_verification_command",
     "_signatures_match",

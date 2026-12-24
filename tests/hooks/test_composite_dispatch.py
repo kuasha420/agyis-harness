@@ -108,6 +108,15 @@ class TestCompositeHookDispatch(unittest.TestCase):
         self.assertEqual(res, {"decision": "allow"})
         self.assertEqual(called, ["harness.hooks.anti_loop_hook", "harness.hooks.token_proximity_guard"])
 
+        for swarm_tool in ("read_board", "swarm_wait"):
+            with self.subTest(swarm_tool=swarm_tool):
+                called.clear()
+                swarm_payload = json.dumps({"toolCall": {"name": swarm_tool, "args": {"since": 1}}})
+                with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_import):
+                    swarm_res = cd.run_pre_tool_use(swarm_payload)
+                self.assertEqual(swarm_res, {"decision": "allow"})
+                self.assertEqual(called, ["harness.hooks.anti_loop_hook", "harness.hooks.token_proximity_guard"])
+
     def test_pre_tool_use_chains_overwrite_dedups_reasons_and_isolates_errors(self) -> None:
         seen_cmds: list[str] = []
 
@@ -197,6 +206,107 @@ class TestCompositeHookDispatch(unittest.TestCase):
             res_exp = cd.run_pre_tool_use(payload)
         self.assertEqual(res_exp.get("decision"), "allow")
         self.assertEqual(res_exp["overwrite"], {"CommandLine": "PAGER=cat git diff --stat"})
+
+        with self.subTest("benign_rewrite_reason_suppressed_on_shell_guard_deny"):
+            def fake_rewrite_then_deny(mod_name: str):
+                def _main() -> None:
+                    if mod_name == "harness.hooks.command_safety_hook":
+                        print(json.dumps({
+                            "decision": "allow",
+                            "overwrite": {"CommandLine": 'export PATH="/opt/py312/bin:$PATH"; python3 -V'},
+                            "reason": "[AGYIS COMMAND SAFETY] injected hermetic CPython >= 3.12 for PEP 701 f-string safety",
+                        }))
+                    elif mod_name == "harness.hooks.anti_drift_hook":
+                        print(json.dumps({
+                            "decision": "deny",
+                            "reason": "[AGYIS SHELL GUARD] Agent role 'researcher' is restricted",
+                        }))
+                    else:
+                        print(json.dumps({"decision": "allow"}))
+                return _fake_mod(_main)
+
+            with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_rewrite_then_deny):
+                res_den = cd.run_pre_tool_use(payload)
+            self.assertEqual(
+                res_den,
+                {"decision": "deny", "reason": "[AGYIS SHELL GUARD] Agent role 'researcher' is restricted"},
+            )
+
+        with self.subTest("passthrough_rewrite_reason_suppressed_on_anti_loop_deny"):
+            def fake_passthrough_then_loop_deny(mod_name: str):
+                def _main() -> None:
+                    if mod_name == "harness.hooks.command_safety_hook":
+                        print(json.dumps({
+                            "overwrite": {"CommandLine": "PAGER=cat git diff"},
+                            "reason": "[AGYIS COMMAND SAFETY] enforced PAGER=cat",
+                        }))
+                    elif mod_name == "harness.hooks.anti_loop_hook":
+                        print(json.dumps({
+                            "decision": "deny",
+                            "reason": "[AGYIS ANTI-LOOP] Intercepted 4 identical consecutive executions",
+                        }))
+                    else:
+                        print(json.dumps({"decision": "allow"}))
+                return _fake_mod(_main)
+
+            with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_passthrough_then_loop_deny):
+                res_loop = cd.run_pre_tool_use(payload)
+            self.assertEqual(
+                res_loop,
+                {"decision": "deny", "reason": "[AGYIS ANTI-LOOP] Intercepted 4 identical consecutive executions"},
+            )
+
+        with self.subTest("deny_without_reason_omits_benign_allow_reason"):
+            def fake_allow_note_then_bare_deny(mod_name: str):
+                def _main() -> None:
+                    if mod_name == "harness.hooks.command_safety_hook":
+                        print(json.dumps({"decision": "allow", "reason": "[AGYIS COMMAND SAFETY] benign rewrite"}))
+                    elif mod_name == "harness.hooks.anti_drift_hook":
+                        print(json.dumps({"decision": "deny"}))
+                    else:
+                        print(json.dumps({"decision": "allow"}))
+                return _fake_mod(_main)
+
+            with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_allow_note_then_bare_deny):
+                res_bare = cd.run_pre_tool_use(payload)
+            self.assertEqual(res_bare, {"decision": "deny"})
+
+        with self.subTest("multiple_blocking_reasons_preserved_without_allow_noise"):
+            def fake_ask_then_deny(mod_name: str):
+                def _main() -> None:
+                    if mod_name == "harness.hooks.command_safety_hook":
+                        print(json.dumps({"decision": "allow", "reason": "[AGYIS COMMAND SAFETY] benign"}))
+                    elif mod_name == "harness.hooks.anti_drift_hook":
+                        print(json.dumps({"decision": "ask", "reason": "[AGYIS ASK] confirm"}))
+                    elif mod_name == "harness.hooks.anti_loop_hook":
+                        print(json.dumps({"decision": "deny", "reason": "[AGYIS ANTI-LOOP] blocked"}))
+                    else:
+                        print(json.dumps({"decision": "allow"}))
+                return _fake_mod(_main)
+
+            with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_ask_then_deny):
+                res_multi = cd.run_pre_tool_use(payload)
+            self.assertEqual(
+                res_multi,
+                {"decision": "deny", "reason": "[AGYIS ASK] confirm; [AGYIS ANTI-LOOP] blocked"},
+            )
+
+        with self.subTest("passthrough_rewrite_only_preserves_benign_reason"):
+            def fake_passthrough_with_reason(mod_name: str):
+                def _main() -> None:
+                    if mod_name == "harness.hooks.command_safety_hook":
+                        print(json.dumps({
+                            "overwrite": {"CommandLine": "PAGER=cat git diff"},
+                            "reason": "[AGYIS COMMAND SAFETY] enforced PAGER=cat",
+                        }))
+                    else:
+                        print(json.dumps({"decision": "allow"}))
+                return _fake_mod(_main)
+
+            with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_passthrough_with_reason):
+                res_pt_reason = cd.run_pre_tool_use(payload)
+            self.assertNotIn("decision", res_pt_reason)
+            self.assertEqual(res_pt_reason.get("reason"), "[AGYIS COMMAND SAFETY] enforced PAGER=cat")
 
     def test_pre_tool_use_syncs_stripped_keys_and_hygiene_handles_composite_import_error(self) -> None:
         seen_downstream_args: list[dict] = []
@@ -394,24 +504,49 @@ class TestCompositeHookDispatch(unittest.TestCase):
             res = cd.run_pre_tool_use(payload)
         self.assertEqual(res.get("decision"), "auto_approve")
         self.assertEqual(res.get("overwrite"), {"CommandLine": "PAGER=cat git status"})
+        self.assertEqual(res.get("reason"), "read-only cmd")
 
-        # 2. auto_approve yields to ask, force_ask, deny_unless_prior_grant, deny
+        # 2. auto_approve yields to ask, force_ask, deny_unless_prior_grant, deny and suppresses benign rewrite reasons
         for higher in ("ask", "force_ask", "deny_unless_prior_grant", "deny"):
             def _mk_fake(high_dec: str):
                 def _fake_import(mod_name: str):
                     def _main() -> None:
                         if mod_name == "harness.hooks.command_safety_hook":
-                            print(json.dumps({"decision": "auto_approve"}))
+                            print(json.dumps({
+                                "decision": "auto_approve",
+                                "overwrite": {"CommandLine": "PAGER=cat git status"},
+                                "reason": "[AGYIS COMMAND SAFETY] injected hermetic CPython >= 3.12",
+                            }))
                         elif mod_name == "harness.hooks.anti_drift_hook":
                             print(json.dumps({"decision": high_dec, "reason": f"escalated:{high_dec}"}))
+                        elif mod_name == "harness.hooks.completion_fence_hook":
+                            print(json.dumps({"decision": "allow", "reason": "benign fence note"}))
                         else:
                             print(json.dumps({"decision": "allow"}))
                     return _fake_mod(_main)
                 return _fake_import
 
-            with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=_mk_fake(higher)):
-                res_high = cd.run_pre_tool_use(payload)
-            self.assertEqual(res_high.get("decision"), higher)
+            with self.subTest(blocking_decision=higher):
+                with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=_mk_fake(higher)):
+                    res_high = cd.run_pre_tool_use(payload)
+                self.assertEqual(res_high.get("decision"), higher)
+                self.assertEqual(res_high.get("reason"), f"escalated:{higher}")
+
+        with self.subTest("blocking_ask_without_reason_omits_benign_note"):
+            def _fake_bare_ask(mod_name: str):
+                def _main() -> None:
+                    if mod_name == "harness.hooks.command_safety_hook":
+                        print(json.dumps({"decision": "allow", "reason": "[AGYIS COMMAND SAFETY] benign"}))
+                    elif mod_name == "harness.hooks.anti_drift_hook":
+                        print(json.dumps({"decision": "ask"}))
+                    else:
+                        print(json.dumps({"decision": "allow"}))
+                return _fake_mod(_main)
+
+            with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=_fake_bare_ask):
+                res_bare_ask = cd.run_pre_tool_use(payload)
+            self.assertEqual(res_bare_ask.get("decision"), "ask")
+            self.assertNotIn("reason", res_bare_ask)
 
 
 if __name__ == "__main__":

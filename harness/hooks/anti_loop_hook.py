@@ -24,6 +24,8 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     EXPLORATORY_SWEEP_TOOLS,
     PATH_KEYS,
     SPEC_DIR_PREFIXES,
+    SWARM_OBSERVATION_TOOLS,
+    SWARM_READONLY_ACTIONS,
     TEST_VERIFICATION_PATTERNS,
     _COMPACT_PRESERVE_MARKERS,
     _CROSSTALK_POLL_RE,
@@ -40,6 +42,7 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     _is_manage_task_status,
     _is_peer_heartbeat,
     _is_spec_file,
+    _is_swarm_readonly_observation,
     _is_task_log_inspection,
     _is_test_verification_command,
     _signatures_match,
@@ -78,6 +81,7 @@ FREQUENCY_WINDOW = 15
 MAX_FREQUENCY_REPEATS = 4
 MAX_IDEMPOTENT_FREQUENCY_REPEATS = 8
 MAX_CUA_OBSERVATION_FREQUENCY_REPEATS = 12
+MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS = 10
 SPEC_WINDOW_MAX_CALLS = 8
 CYCLE_PERIODS = (2, 3, 4, 5)
 MAX_TASK_INSPECTION_CONSECUTIVE = 2
@@ -216,6 +220,11 @@ def _build_repeat_denial_reason(tool_name: str, repeats: int) -> str:
             "Inspect prior command stderr/exit status, narrow flags or arguments, "
             "or switch to an alternative diagnostic approach."
         )
+    elif norm in SWARM_OBSERVATION_TOOLS:
+        guidance = (
+            "Advance the 'since' sequence cursor after reading messages, "
+            "or park with swarm_wait instead of polling identical board arguments."
+        )
     else:
         guidance = "Refine arguments, inspect prior outputs, or pursue an alternative strategy."
     return (
@@ -259,11 +268,15 @@ def _evaluate_repeat_and_frequency(
     window_seq = (history + [sig])[-FREQUENCY_WINDOW:]
     freq_count = sum(1 for item in window_seq if _signatures_match(item, sig))
     is_cua_obs = _is_cua_readonly_observation(tool_name, tool_args)
+    is_swarm_obs = _is_swarm_readonly_observation(tool_name, tool_args)
     if is_idempotent:
         max_freq = MAX_IDEMPOTENT_FREQUENCY_REPEATS
         frequency_exceeded = freq_count > max_freq
     elif is_cua_obs:
         max_freq = MAX_CUA_OBSERVATION_FREQUENCY_REPEATS
+        frequency_exceeded = freq_count > max_freq
+    elif is_swarm_obs:
+        max_freq = MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS
         frequency_exceeded = freq_count > max_freq
     elif is_spec:
         max_freq = SPEC_WINDOW_MAX_CALLS

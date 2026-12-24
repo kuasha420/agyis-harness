@@ -53,7 +53,7 @@ PRE_TOOL_HOOK_SPECS: Tuple[HookSpec, ...] = (
         "harness.hooks.anti_loop_hook",
         re.compile(
             r"read_file|view_file|grep_search|list_dir|find_by_name|run_command|"
-            r"manage_task|swarm|run_workflow|read_board|write_file|edit_file|"
+            r"manage_task|swarm|run_workflow|read_board|swarm_wait|write_file|edit_file|"
             r"create_file|insert_edit_into_file|write_to_file|replace_file_content|"
             r"multi_replace_file_content|call_mcp_tool|list_resources|read_resource|"
             r"update_focus|update_steps"
@@ -104,6 +104,13 @@ _DECISION_RANK: Dict[str, int] = {
     "deny_unless_prior_grant": 4,
     "deny": 5,
 }
+
+_BLOCKING_DECISIONS: frozenset[str] = frozenset({
+    "ask",
+    "force_ask",
+    "deny_unless_prior_grant",
+    "deny",
+})
 
 
 def expand_hook_members(hook_name: str) -> Tuple[str, ...]:
@@ -232,8 +239,10 @@ def _append_unique(items: List[str], seen: set[str], value: Any) -> None:
 def _merge_pre_tool_result(
     res: Dict[str, Any],
     merged_overwrite: Dict[str, Any],
-    reasons: List[str],
-    seen_reasons: set[str],
+    allow_reasons: List[str],
+    seen_allow_reasons: set[str],
+    blocking_reasons: List[str],
+    seen_blocking_reasons: set[str],
     perm_overrides: List[str],
     seen_perms: set[str],
     working_payload: Dict[str, Any],
@@ -243,7 +252,10 @@ def _merge_pre_tool_result(
     """Merges one PreToolUse hook response; returns (decision, working_payload, omit_decision, allow_tool, deny_reason)."""
     raw_dec = res.get("decision")
     decision = str(raw_dec).strip().lower() if isinstance(raw_dec, str) and raw_dec.strip() else None
-    _append_unique(reasons, seen_reasons, res.get("reason"))
+    if decision in _BLOCKING_DECISIONS:
+        _append_unique(blocking_reasons, seen_blocking_reasons, res.get("reason"))
+    else:
+        _append_unique(allow_reasons, seen_allow_reasons, res.get("reason"))
     _append_unique(perm_overrides, seen_perms, res.get("permissionOverrides"))
 
     overwrite = res.get("overwrite")
@@ -273,8 +285,10 @@ def run_pre_tool_use(payload_str: str) -> Dict[str, Any]:
     saw_explicit_overwrite_decision = False
     omit_decision_for_passthrough = False
     merged_overwrite: Dict[str, Any] = {}
-    reasons: List[str] = []
-    seen_reasons: set[str] = set()
+    allow_reasons: List[str] = []
+    seen_allow_reasons: set[str] = set()
+    blocking_reasons: List[str] = []
+    seen_blocking_reasons: set[str] = set()
     perm_overrides: List[str] = []
     seen_perms: set[str] = set()
     allow_tool: Any = None
@@ -294,7 +308,8 @@ def run_pre_tool_use(payload_str: str) -> Dict[str, Any]:
             and "CommandLine" in res["overwrite"]
         )
         dec, working_payload, omit_dec, h_allow_tool, h_deny_reason = _merge_pre_tool_result(
-            res, merged_overwrite, reasons, seen_reasons, perm_overrides, seen_perms,
+            res, merged_overwrite, allow_reasons, seen_allow_reasons,
+            blocking_reasons, seen_blocking_reasons, perm_overrides, seen_perms,
             working_payload, replace_args=replace_args,
         )
         if h_allow_tool is not None:
@@ -309,8 +324,8 @@ def run_pre_tool_use(payload_str: str) -> Dict[str, Any]:
                 omit_decision_for_passthrough = True
         if dec == "deny":
             deny_resp: Dict[str, Any] = {"decision": "deny"}
-            if reasons:
-                deny_resp["reason"] = "; ".join(reasons)
+            if blocking_reasons:
+                deny_resp["reason"] = "; ".join(blocking_reasons)
             if deny_reason:
                 deny_resp["denyReason"] = deny_reason
             return strip_wire_keys(deny_resp, allowed_keys=PRE_TOOL_WIRE_KEYS)
@@ -323,8 +338,9 @@ def run_pre_tool_use(payload_str: str) -> Dict[str, Any]:
         out["decision"] = best_decision
     if merged_overwrite:
         out["overwrite"] = merged_overwrite
-    if reasons:
-        out["reason"] = "; ".join(reasons)
+    effective_reasons = blocking_reasons if best_decision in _BLOCKING_DECISIONS else allow_reasons
+    if effective_reasons:
+        out["reason"] = "; ".join(effective_reasons)
     if perm_overrides:
         out["permissionOverrides"] = perm_overrides
     if allow_tool is not None:

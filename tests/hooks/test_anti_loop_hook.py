@@ -24,9 +24,11 @@ import unittest
 from unittest.mock import patch
 
 from harness.hooks.anti_loop_hook import (
+    _is_swarm_readonly_observation,
     check_anti_loop,
     main as anti_loop_main,
     MAX_IDEMPOTENT_FREQUENCY_REPEATS,
+    MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS,
 )
 
 
@@ -81,6 +83,30 @@ class TestAntiLoopHookPhase2(unittest.TestCase):
         tripped = check_anti_loop("view_file", tool_args, conv_id=conv_id, state_dir=self.state_dir)
         self.assertEqual(tripped["decision"], "deny")
         self.assertIn("[AGYIS ANTI-LOOP]", tripped["reason"])
+
+        # Swarm board observation tools still block consecutive identical-argument runaway polling on 4th call
+        for idx, (tool_name, sw_args, expect_since_hint) in enumerate((
+            ("read_board", {"since": 5}, True),
+            ("swarm_wait", {"since": 5}, True),
+            ("swarm", {"action": "status"}, False),
+        )):
+            with self.subTest(swarm_consecutive_tool=tool_name):
+                sw_conv = f"test-swarm-consec-{idx}"
+                for _ in range(3):
+                    res = check_anti_loop(tool_name, sw_args, conv_id=sw_conv, state_dir=self.state_dir)
+                    self.assertEqual(res["decision"], "allow")
+                sw_tripped = check_anti_loop(tool_name, sw_args, conv_id=sw_conv, state_dir=self.state_dir)
+                self.assertEqual(sw_tripped["decision"], "deny")
+                self.assertIn("[AGYIS ANTI-LOOP]", sw_tripped["reason"])
+                self.assertIn("identical consecutive executions", sw_tripped["reason"])
+                if expect_since_hint:
+                    self.assertIn("'since'", sw_tripped["reason"])
+
+        with self.subTest("swarm_read_board_advancing_since_allowed"):
+            adv_conv = "test-swarm-advancing-since"
+            for seq in range(6):
+                res = check_anti_loop("read_board", {"since": seq}, conv_id=adv_conv, state_dir=self.state_dir)
+                self.assertEqual(res["decision"], "allow")
 
     # 2. Verification Reset Invariant
     def test_verification_reset_invariant_agyis_test_with_write_to_file(self):
@@ -273,6 +299,63 @@ class TestAntiLoopHookPhase2(unittest.TestCase):
             )
             self.assertIn("[AGYIS ANTI-LOOP]", tripped["reason"])
             self.assertIn(f"threshold is {MAX_IDEMPOTENT_FREQUENCY_REPEATS}", tripped["reason"])
+
+        with self.subTest("swarm_readonly_observation_classifier_contracts"):
+            self.assertTrue(_is_swarm_readonly_observation("read_board", {}))
+            self.assertTrue(_is_swarm_readonly_observation("read_board", {"since": 5}))
+            self.assertTrue(_is_swarm_readonly_observation("read_board", {"status": True}))
+            self.assertTrue(_is_swarm_readonly_observation("swarm_wait", {"since": 5}))
+            self.assertTrue(_is_swarm_readonly_observation("swarm", {"action": "status"}))
+            self.assertTrue(_is_swarm_readonly_observation("swarm", {"Action": "models"}))
+            self.assertFalse(_is_swarm_readonly_observation("swarm", {"action": "add", "name": "worker-1"}))
+            self.assertFalse(_is_swarm_readonly_observation("swarm", {"action": "kill", "name": "worker-1"}))
+            self.assertFalse(_is_swarm_readonly_observation("swarm", {}))
+            self.assertFalse(_is_swarm_readonly_observation("post_message", {"text": "hello"}))
+            self.assertFalse(_is_swarm_readonly_observation("run_command", {"CommandLine": "echo hi"}))
+
+        # Native /swarm read-only observation tools get MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS (10) in the 15-call window
+        for idx, (tool_name, sw_args) in enumerate((
+            ("read_board", {"status": True}),
+            ("swarm_wait", {"since": 12}),
+            ("swarm", {"action": "status"}),
+        )):
+            with self.subTest(swarm_sliding_window_tool=tool_name):
+                sw_conv = f"test-swarm-window-{idx}"
+                # Pattern: 3 calls + separator repeated -> 10 occurrences in 13 calls (all allowed, max consecutive = 3)
+                for i in range(MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS):
+                    res = check_anti_loop(tool_name, sw_args, conv_id=sw_conv, state_dir=self.state_dir)
+                    self.assertEqual(
+                        res["decision"],
+                        "allow",
+                        f"Swarm observation '{tool_name}' call {i + 1} was unexpectedly denied: {res}",
+                    )
+                    if i % 3 == 2:
+                        sep = check_anti_loop(
+                            "run_command",
+                            {"CommandLine": f"echo 'swarm-step-{i}'"},
+                            conv_id=sw_conv,
+                            state_dir=self.state_dir,
+                        )
+                        self.assertEqual(sep["decision"], "allow")
+                # 11th occurrence within the 15-call window (only 2nd consecutive) trips frequency budget
+                tripped_sw = check_anti_loop(tool_name, sw_args, conv_id=sw_conv, state_dir=self.state_dir)
+                self.assertEqual(tripped_sw["decision"], "deny")
+                self.assertIn("[AGYIS ANTI-LOOP]", tripped_sw["reason"])
+                self.assertIn("sliding window", tripped_sw["reason"])
+                self.assertIn(f"threshold is {MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS}", tripped_sw["reason"])
+
+        with self.subTest("mutating_swarm_tools_keep_standard_frequency_threshold"):
+            for m_idx, (m_tool, m_args) in enumerate((
+                ("swarm", {"action": "add", "name": "worker-1", "brief": "do task"}),
+                ("post_message", {"text": "status update"}),
+            )):
+                m_conv = f"test-swarm-mutating-{m_idx}"
+                for i in range(3):
+                    self.assertEqual(check_anti_loop(m_tool, m_args, conv_id=m_conv, state_dir=self.state_dir)["decision"], "allow")
+                    check_anti_loop("run_command", {"CommandLine": f"echo unique_{i}"}, conv_id=m_conv, state_dir=self.state_dir)
+                tripped_m = check_anti_loop(m_tool, m_args, conv_id=m_conv, state_dir=self.state_dir)
+                self.assertEqual(tripped_m["decision"], "deny")
+                self.assertIn("threshold is 4", tripped_m["reason"])
 
     def test_consecutive_idempotent_commands_up_to_8_allowed(self):
         """Calling check_anti_loop with git status 8 times consecutively returns allow, 9th call returns deny."""
