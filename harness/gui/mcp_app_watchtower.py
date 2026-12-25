@@ -111,6 +111,7 @@ def _get_engine(server: Any) -> Any:
     return server._watchtower_engine or get_default_engine(
         brain_dir=server._effective_brain_dir(),
         state_dir=server.state_dir,
+        workspace_root=server.workspace_root,
     )
 
 
@@ -157,8 +158,130 @@ def _handle_autoheal(
     )
 
 
+def _fmt_tok_short(n: int) -> str:
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}k"
+    return str(n)
+
+
+def _format_fleet_nodes_md(nodes: List[Dict[str, Any]], summary: Dict[str, Any], stale: bool, limit: int) -> List[str]:
+    stale_note = " [stale]" if stale else ""
+    lines = [f"- **Ring 3 Fleet**: {summary.get('reachable_nodes', 0)}/{summary.get('total_nodes', len(nodes))} reachable{stale_note}"]
+    for n in nodes[:limit]:
+        alias = str(n.get("alias") or "node")
+        if not n.get("reachable"):
+            lines.append(f"  - `{alias}` [OFFLINE] {str(n.get('error') or 'unreachable')[:60]}")
+            continue
+        bits: List[str] = []
+        if n.get("cpu_cores"):
+            bits.append(f"{n['cpu_cores']}c" + (f" load={n['cpu_load']}" if n.get("cpu_load") else ""))
+        if n.get("ram_used_mb") is not None and n.get("ram_total_mb"):
+            bits.append(f"RAM {n['ram_used_mb'] / 1024:.0f}/{n['ram_total_mb'] / 1024:.0f}G")
+        gpu = str(n.get("gpu") or "none")
+        if gpu.lower() != "none":
+            bits.append(f"GPU:{gpu.split(',')[0][:24]}")
+        if n.get("disk_root") and n["disk_root"] != "unknown":
+            bits.append(f"Disk:{n['disk_root']}")
+        bits.extend([f"rc:{n.get('remote_control_daemon', 'unknown')}", f"LS:{int(n.get('active_ls_count') or 0)}"])
+        repos = [r for r in (n.get("git_repos") or ()) if isinstance(r, dict)]
+        if repos:
+            r0 = repos[0]
+            dirty_tag = f"{r0.get('dirty_count', 0)} dirty" if r0.get("dirty") else "clean"
+            bits.append(f"{r0.get('branch', '?')}@{r0.get('head', '')} ({dirty_tag})")
+        lines.append(f"  - `{alias}` [ONLINE] " + " · ".join(bits))
+    return lines
+
+
+def _format_cloud_jobs_md(
+    jobs: List[Dict[str, Any]],
+    r4a_sessions: List[Dict[str, Any]],
+    summary: Dict[str, Any],
+    limit: int,
+) -> List[str]:
+    lines = [
+        f"- **Ring 4 Cloud**: {summary.get('active_jobs', 0)} active / {summary.get('total_jobs', len(jobs))} jobs "
+        f"(R4B={summary.get('ring4b_jobs', 0)}, R3={summary.get('ring3_jobs', 0)}, "
+        f"R4A={len(r4a_sessions)} sessions, {_fmt_tok_short(int(summary.get('tokens_used_total') or 0))} tok)"
+    ]
+    for j in jobs[:limit]:
+        used = int(j.get("tokens_used") or 0)
+        budget = j.get("token_budget")
+        tok_str = f"{_fmt_tok_short(used)}/{_fmt_tok_short(int(budget))} tok" if budget else f"{_fmt_tok_short(used)} tok"
+        pr_str = f", {j['branch_or_pr']}" if j.get("branch_or_pr") else ""
+        harv = j.get("harvest") if isinstance(j.get("harvest"), dict) else {}
+        h_st = str(harv.get("status") or "none")
+        g2_str = f", Gate2:{h_st.upper()}" if h_st != "none" else ""
+        lines.append(
+            f"  - `{j.get('job_id', '-')}` [{j.get('ring', '?')}] {j.get('status', '?')} -> "
+            f"{str(j.get('target') or '')[:32]} ({tok_str}{pr_str}{g2_str})"
+        )
+    for sess in r4a_sessions[:2]:
+        pr_s = f" · {sess['branch_or_pr']}" if sess.get("branch_or_pr") else ""
+        lines.append(f"  - [ring4a] {str(sess.get('title') or 'Remote Agent')[:48]} ({sess.get('status', 'running')}{pr_s})")
+    return lines
+
+
+def _format_fleet_cloud_markdown(state: Dict[str, Any], *, compact: bool = False) -> List[str]:
+    """Render concise, scannable Markdown Fleet & Cloud summary for Mobile Remote Control & CLI."""
+    fc = state.get("fleet_cloud") if isinstance(state.get("fleet_cloud"), dict) else None
+    if not fc:
+        return []
+
+    lines: List[str] = ["### Fleet & Cloud"]
+    configured = bool(fc.get("configured"))
+    summary = fc.get("summary") if isinstance(fc.get("summary"), dict) else {}
+    quota = fc.get("quota") if isinstance(fc.get("quota"), dict) else {}
+    cache_ttl = fc.get("cache_ttl") if isinstance(fc.get("cache_ttl"), dict) else {}
+    ledger = fc.get("anchor_ledger") if isinstance(fc.get("anchor_ledger"), dict) else {}
+
+    if not configured:
+        guidance = str(fc.get("empty_guidance") or "agyis fleet init && agyis fleet status")
+        lines.append(f"- **Fleet**: Unconfigured — run `{guidance}`")
+    else:
+        limit = 3 if compact else 6
+        nodes = [n for n in (fc.get("nodes") or ()) if isinstance(n, dict)]
+        jobs = [j for j in (fc.get("jobs") or ()) if isinstance(j, dict)]
+        r4a = fc.get("ring4a") if isinstance(fc.get("ring4a"), dict) else {}
+        r4a_sessions = [s for s in (r4a.get("sessions") or ()) if isinstance(s, dict)]
+        lines.extend(_format_fleet_nodes_md(nodes, summary, bool(fc.get("snapshot_stale")), limit))
+        lines.extend(_format_cloud_jobs_md(jobs, r4a_sessions, summary, limit))
+
+    rem_pct = quota.get("remaining_pct")
+    if quota.get("available") and rem_pct is not None:
+        dec = str(quota.get("decision") or "allow")
+        eff = f" -> effort:{quota['recommended_effort']}" if quota.get("downgraded") and quota.get("recommended_effort") else ""
+        lines.append(
+            f"- **Shared Quota**: {float(rem_pct):.1f}% remaining ({dec}{eff}; "
+            f"soft<{float(quota.get('soft_warn_pct') or 20.0):.0f}%, floor<{float(quota.get('hard_floor_pct') or 5.0):.0f}%)"
+        )
+
+    tp_ttl = cache_ttl.get("third_party_ttl") if isinstance(cache_ttl.get("third_party_ttl"), dict) else None
+    if tp_ttl:
+        lines.append(f"- **3P Cache TTL**: {tp_ttl.get('label', '')} ({tp_ttl.get('model', 'claude')}, {int(tp_ttl.get('context_tokens') or 0):,} tok)")
+    fork_est = cache_ttl.get("fork_cold_prefill") if isinstance(cache_ttl.get("fork_cold_prefill"), dict) else None
+    if fork_est and int(fork_est.get("context_tokens") or 0) > 0:
+        lines.append(f"- **Fork Warning**: {fork_est.get('label', '')}")
+
+    tot_h = int(ledger.get("total_harvests") or 0)
+    pend_h = int(ledger.get("pending_harvest") or 0)
+    if configured or tot_h > 0 or pend_h > 0:
+        latest = ledger.get("latest") if isinstance(ledger.get("latest"), dict) else None
+        latest_note = ""
+        if latest:
+            v_str = "PASS" if latest.get("gate2_passed") else "FAIL"
+            l_path = f" ({latest['ledger_path']})" if latest.get("ledger_path") else ""
+            latest_note = f" | latest: `{latest.get('job_id', '')}` {v_str}{l_path}"
+        lines.append(
+            f"- **Anchor Operator Ledger**: {int(ledger.get('gate2_passed') or 0)} Gate 2 PASS, "
+            f"{int(ledger.get('gate2_failed') or 0)} FAIL, {pend_h} pending harvest{latest_note}"
+        )
+    return lines
+
+
 def _format_watchtower_state_text(state: Dict[str, Any]) -> str:
-    """Format a compact, bounded, agent-readable Watchtower v2 summary for MCP content[0].text."""
+    """Format a compact, bounded, agent/mobile-readable Watchtower v2 summary for MCP content[0].text."""
     cnt = state.get("counts") or {}
     items = [it for it in (state.get("items") or ()) if isinstance(it, dict)]
     lines = [
@@ -215,11 +338,12 @@ def _format_watchtower_state_text(state: Dict[str, Any]) -> str:
         lines.append(f"Macro #{macro.get('tick', 0)}{stale_tag}: {str(macro.get('verdict'))[:180]}")
         if macro.get("focus"):
             lines.append(f"Focus: {str(macro.get('focus'))[:100]}")
-    return "\n".join(lines)[:3000]
+    lines.extend(_format_fleet_cloud_markdown(state, compact=False))
+    return "\n".join(lines)[:4000]
 
 
-def _format_watchtower_brief_text(brief: Dict[str, Any]) -> str:
-    """Format a compact, agent-readable Watchtower brief summary for MCP content[0].text."""
+def _format_watchtower_brief_text(brief: Dict[str, Any], state: Dict[str, Any] | None = None) -> str:
+    """Format a compact, mobile/CLI-readable Watchtower brief summary for MCP content[0].text."""
     lines = [
         f"Watchtower brief tick #{brief.get('tick', 0)} ({brief.get('backend', '')}/{brief.get('model', '')}): "
         f"{brief.get('verdict', '')}"
@@ -236,7 +360,9 @@ def _format_watchtower_brief_text(brief: Dict[str, Any]) -> str:
                 continue
             tag = " [AUTO-HEAL]" if rec.get("auto_heal_eligible") else ""
             lines.append(f"  - [{str(rec.get('priority') or 'p1').upper()}] {rec.get('action', '')}{tag}")
-    return "\n".join(lines)[:1600]
+    if isinstance(state, dict):
+        lines.extend(_format_fleet_cloud_markdown(state, compact=True))
+    return "\n".join(lines)[:2600]
 
 
 def _handle_run_brief(
@@ -270,7 +396,7 @@ def _handle_run_brief(
     )
     wt_state = engine.get_bounded_mcp_state(force_slow=False, max_bytes=max_tool_result_bytes - 65536)
     return server._build_result(
-        _format_watchtower_brief_text(brief),
+        _format_watchtower_brief_text(brief, state=wt_state),
         {"ok": True, "brief": brief, "watchtower": wt_state},
     )
 
