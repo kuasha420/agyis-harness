@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T12:24:09Z",
+  "generated_at": "2026-12-25T20:42:35Z",
   "totals": {
     "total_sessions": 4815,
     "total_steps": 865799,
@@ -26,21 +26,14 @@
   },
   "workspace_inventory": {
     "skills": {
-      "count": 35,
+      "count": 29,
       "names": [
         "agent-builder",
         "agyis-audit-toolkit",
         "agyis-harmonize",
-        "agyis-stack-backend",
-        "agyis-stack-python",
-        "agyis-stack-shell",
-        "agyis-stack-systems",
-        "agyis-stack-typescript",
-        "agyis-test-cargo",
-        "agyis-test-go",
+        "agyis-stack-standards",
+        "agyis-test-contracts",
         "agyis-test-harmonize",
-        "agyis-test-node",
-        "agyis-test-python",
         "audio-ops",
         "cockpit-director",
         "code-review",
@@ -48,6 +41,7 @@
         "crosstalk",
         "db-ops",
         "display-ops",
+        "fleet-ops",
         "git-worktree-ops",
         "media-ops",
         "milestone-handoff",
@@ -105,7 +99,7 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 315,
+      "scanned_files": 350,
       "scanned_assets": 18,
       "defects_count": 0
     }

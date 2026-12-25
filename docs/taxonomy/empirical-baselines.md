@@ -19,6 +19,7 @@ Authoritative ground-truth metrics compiled strictly from `data/*.json`, read-on
 | Live DB Snapshot (`data/telemetry.db`, 2026-11-11) | 2,875 | 598,911 | 424,817 | 11,510 (`2.71%`) | 5,604 (`1.95/sess`) | 113 (`2.02%`) |
 | Gate 0 Canonical Corpus (`website/data/*.json`, 2026-11-25) | 3,856 | 742,273 | 405,666 | 13,128 (`3.24%`) | 7,056 (`1.83/sess`) | — |
 | Live Exported Corpus (`website/data/*.json`, 2026-12-15) | 4,815 | 865,799 | 462,965 | 14,830 (`3.20%`; `2.88%` adj.) | 7,777 (`1.62/sess`) | — |
+| Synced Post-`v2.1.6` Telemetry DB (`data/telemetry.db`, 2026-12-25) | 5,766 | 997,903 | 611,111 | — | 8,579 (`1.49/sess`) | — |
 
 > **Live Full-Corpus Snapshot (`website/data/*.json`, `2026-05-24`–`2026-12-15`)**: Across **`4,815` sessions** (`4,509` IDE sessions / `859,536` steps / `460,354` calls vs `306` CLI sessions / `6,263` steps / `2,636` calls; the `462,990` surface sum reflects session-header rollups vs `462,965` deduplicated tool-call rows in `overview.json`) spanning **15 eras** (`0_Pre-Harness` through `14_Post_v2.0.0-rc4_HEAD`), **`105` ultra-deep titan sessions** accounted for `263,475` steps (**`30.4%`** corpus share), while output compaction achieved **`62.31%`** `>2KB` savings (`158.9M` tokens) and **`6.63%`** `>32KB` read savings (`0` failure-preservation violations; verified live `v2.0.0-rc4` surface: `34` skills, `0` custom `.md` agents / `9` role playbooks, `7` hook blocks, `100.0/100` AFF across `263` files / `20` assets). Across `1,768` sessions with protobuf token telemetry, `11.89B` input+cache tokens achieved a **`92.11%`** prompt-cache hit rate. (Historical Gate 0 baseline `2026-11-25`: `3,856` sessions across `12 eras`, `742,273` steps, `405,666` deduplicated calls with `256,841` duplicate rows repaired, `92` titan sessions, `58.3%` `>2KB` savings.)
 
@@ -99,3 +100,20 @@ Audited read-only (`?mode=ro`) via `harness.trajectory.protobuf` across **7 flee
 - **KV Cache Idle-Time TTL Cliff**: `<60s`: **`99.1%`** hit · `60s–240s`: **`93.7%`** hit · `240s–300s`: **`68.0%`** hit (`32.0%` miss) · `>=600s`: **`12.5%`** hit (`87.5%` miss, `9,076,842` tokens).
 - **Model-Switch Re-Prefill Cost (`f60ab0c4`)**: `16/34` mid-cold events (**`3,336,869` tokens = `53.1%`**) were mid-session model toggles (`10` at `<4m` `6s–52s` gaps), `29.8%` were `>=4m` idle TTL, and `17.1%` were `<4m` same-model.
 - **Role Fixed Overhead (`TokenBreakdown` matching units, `f60ab0c4`)**: `auditor` (`n=12`, `4–7` calls) = **`80.7%–92.8%`** (median `85.1%–85.8%`); `custodian` (`n=15`) = **`48.0%–90.6%`** (median `67.3%–74.1%`); `builder` median **`22.1%–22.7%`**. Lean built-ins: `image-generator` `5,259–5,268`, `browser` `13,255–13,679`, `research` `27,328–32,290`.
+
+---
+
+## 7. `v2.2 Horizon` Synced Corpus (`5,766` Sessions) & Paired Benchmarks (`v2.1.6` vs. `v2.2`)
+
+Synced local telemetry (`data/telemetry.db`, `2026-05-24`–`2026-12-25`) spans **`5,766` sessions** (`5,360` IDE / `324` CLI / `82` legacy-NULL), **`997,903` steps**, **`611,111` tool calls** (`1.35B` output chars), and **`8,579` interventions** (`1.49/sess`). In the trailing 14-day window (`117,277` calls / `375.22 MB` output), `read_file` alone accounted for **`72.08%`** (`270.48 MB` across `36,787` calls). Across `2,641` local conversation DBs (`2,614` with usage across Desktop/CLI/IDE), Gemini logged `17.73B` prompt tokens (`92.77%` all / `93.49%` same-model warm; `9.73%` Turn-0 hit) and 3P Claude logged `49.14M` prompt tokens (`83.99%` all / `92.08%` same-model warm; `44.0%` Turn-0 hit; `8,883`-tok tool floor; `0/435` `<300s` vs `18/18` `>300s` Vertex TTL cliff).
+
+Paired Waves 0–5 empirical proof comparing `v2.1.6` (`11d98db`) against merged `v2.2` (`2d184d7`):
+
+| Benchmark Dimension | `v2.1.6` (`11d98db`) | `v2.2` (`2d184d7`) | Delta / Verified Latency |
+| :--- | :--- | :--- | :--- |
+| **3-Layer `read_file` Compactor** (`5` files, `134,849 B`) | `134,849 B` (`0.0%` saved; `<=32KB` raw) | L3 AST **`22,668 B`** · L1 dedup **`647 B`** · L2 diff **`2,987 B`** | **`-83.19%`** (`10.62ms`) · **`-99.52%`** (`1.19ms`) · **`-97.79%`** (`2.66ms`); force-hydrate `1.53ms`; `25KB` explicit slice raw (`1.64ms`) |
+| **Hook Noise (`PreInvocation` / Post-`/compact` / T4)** | Unpinned `1,125 B` · Pinned `961 B` · Cadence `1,275 B` · Compact `2,322 B` (RE misfire) · T4 `191 B` | Unpinned **`0 B`** · Pinned **`133 B`** · Cadence **`0 B`** · Compact **`273 B`** (`0` RE misfires) · T4 **`0 B`** | **`-100%`** unpinned/cadence/T4 · **`-86.2%`** pinned · **`-88.2%`** post-`/compact` |
+| **`edit_guard` & `subagent_router_hook`** | Absent | Pass `{}` (`0.157ms`), syntax catch (`0.117ms`), mismatch advisory (`0.445ms`); router med **`0.008ms`** | `$0` tokens on pass; explicit/browser untouched |
+| **Skills & Turn-0 `audit prefix`** | `35` skills (`10,841 B` / `~2,710` tok FM) | **`29` skills** (`9,114 B` / `~2,278` tok FM) | **`-15.93%`** single-source (`-57.97%` vs 2x dup); `audit prefix` **`71.21ms`** (`55.2%` of 20k budget) |
+| **`agyis code` SQLite+FTS5 (`669` files)** | Absent | Cold `3,425.91ms` (`1,223` `test_map` edges, `8.31 MB`), warm **`22.66ms`**, `symbol` **`2.85ms`**, `outline` **`0.49ms`** | `impacted` `34.32ms` (`31` src / `110` tests) |
+| **Ring 3–4 `$0`-Token Gates** | Absent | Live `fleet quota` `exit 0` (`4` pools, `allow`, `7.76s`); `check_cloud_cleanroom` `8.42ms` (`TRACKED_DIRTYROOM` blocked); `onboard --remote-agent --dry-run` `2.91ms` | Fail-closed RE cleanroom + live quota verification |
