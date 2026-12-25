@@ -48,6 +48,14 @@ _CMD_START_MUTATION_RE = re.compile(
     r"(?:rm|rmdir|mv|cp|touch|mkdir|chmod|chown|truncate|dd|tee|ln|patch)\b",
     re.I,
 )
+_CMD_START_MUTATION_NO_MKDIR_RE = re.compile(
+    r"(?:^|[;&|()]\s*|\b(?:sudo|env|xargs|nohup|exec|time|command)(?:\s+-[^\s]+)*\s+)"
+    r"(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)*"
+    r"(?:rm|rmdir|mv|cp|touch|chmod|chown|truncate|dd|tee|ln|patch)\b",
+    re.I,
+)
+_MKDIR_CMD_RE = re.compile(r"\bmkdir\b", re.I)
+_MKDIR_OPT_ARG_FLAGS = frozenset({"-m", "--mode", "--context"})
 _INPLACE_OR_GIT_MUTATION_RE = re.compile(
     r"\bsed\s+(?:-[a-zA-Z]*i|--in-place)\b"
     r"|\bperl\s+-[a-zA-Z]*i\b"
@@ -223,12 +231,122 @@ def _expand_shell_expr(
     return "".join(parts)
 
 
-def _is_exempt_redir_norm(target_norm: str, allow_scratch: bool) -> bool:
+def _is_under_scratch_roots(target_norm: str, scratch_roots: Optional[List[str]]) -> bool:
+    if not scratch_roots:
+        return True
+    stripped = target_norm.rstrip("/")
+    for root in scratch_roots:
+        r_norm = root.replace("\\", "/").rstrip("/")
+        if not r_norm:
+            continue
+        if stripped == r_norm or stripped.startswith(r_norm + "/"):
+            return True
+    return False
+
+
+def _is_exempt_redir_norm(
+    target_norm: str,
+    allow_scratch: bool,
+    scratch_roots: Optional[List[str]] = None,
+) -> bool:
     if not target_norm or ".." in Path(target_norm).parts:
         return False
     if target_norm == "/dev/null" or target_norm.startswith(("/dev/null", "/tmp/", ".agents/artifacts/")):
         return True
-    return bool(allow_scratch and (target_norm.startswith("scratch/") or "/scratch/" in target_norm))
+    if not allow_scratch:
+        return False
+    in_scratch = target_norm.startswith("scratch/") or "/scratch/" in target_norm
+    return bool(in_scratch and _is_under_scratch_roots(target_norm, scratch_roots))
+
+
+def _is_exempt_scratch_dir_norm(
+    target_norm: str,
+    scratch_roots: Optional[List[str]] = None,
+) -> bool:
+    if not target_norm or ".." in Path(target_norm).parts:
+        return False
+    stripped = target_norm.rstrip("/")
+    in_scratch = (
+        stripped == "scratch"
+        or stripped.startswith("scratch/")
+        or stripped.endswith("/scratch")
+        or "/scratch/" in stripped
+    )
+    return bool(in_scratch and _is_under_scratch_roots(stripped, scratch_roots))
+
+
+def _are_mkdir_segments_exempt(
+    unquoted: str,
+    quoted_entries: List[Tuple[str, str]],
+    scratch_roots: Optional[List[str]] = None,
+) -> bool:
+    """Allows `mkdir` only when every resolved target path is strictly under scratch/."""
+    for seg_m in re.finditer(r"[^;&|()\n]+", unquoted):
+        seg = seg_m.group(0)
+        tokens = list(re.finditer(r"\S+", seg))
+        idx = 0
+        while idx < len(tokens):
+            tok = tokens[idx].group(0)
+            if "=" in tok and not tok.startswith("-"):
+                idx += 1
+                continue
+            if tok.lower() in ("sudo", "env", "xargs", "nohup", "exec", "time", "command", "then", "do", "else", "elif"):
+                idx += 1
+                while idx < len(tokens) and tokens[idx].group(0).startswith("-"):
+                    idx += 1
+                continue
+            break
+        if idx >= len(tokens):
+            continue
+        if tokens[idx].group(0).rsplit("/", 1)[-1].lower() != "mkdir":
+            continue
+        j = idx + 1
+        targets: List[Tuple[str, int]] = []
+        after_dd = False
+        while j < len(tokens):
+            mt = tokens[j]
+            tok = mt.group(0)
+            if tok in (">", ">>", "1>", "1>>", "2>", "2>>", "&>", "&>>"):
+                j += 2
+                continue
+            if not after_dd and tok == "--":
+                after_dd = True
+                j += 1
+                continue
+            if not after_dd and tok.startswith("-") and tok != "-":
+                j += 2 if tok in _MKDIR_OPT_ARG_FLAGS else 1
+                continue
+            targets.append((tok, seg_m.start() + mt.start()))
+            j += 1
+        if not targets:
+            return False
+        for raw_target, abs_pos in targets:
+            resolved = _resolve_shell_redir_target(raw_target, abs_pos, unquoted, quoted_entries)
+            if resolved is None or not _is_exempt_scratch_dir_norm(resolved, scratch_roots=scratch_roots):
+                return False
+    return True
+
+
+def _extract_scratch_roots(payload: dict) -> List[str]:
+    """Extracts explicit `<artifactDir>/scratch` and `<repo>/scratch` roots from payload."""
+    roots: List[str] = []
+    for key in ("artifactDirectoryPath", "artifact_directory_path", "artifactDirectory", "artifact_dir"):
+        raw = payload.get(key)
+        if isinstance(raw, str) and raw.strip():
+            roots.append(str(Path(os.path.expanduser(raw.strip())) / "scratch"))
+    ws_raw = payload.get("workspacePaths") or payload.get("workspace_paths") or []
+    if isinstance(ws_raw, (list, tuple)):
+        for item in ws_raw:
+            ws_str = item.get("path") if isinstance(item, dict) else item
+            if isinstance(ws_str, str) and ws_str.strip():
+                roots.append(str(Path(os.path.expanduser(ws_str.strip())) / "scratch"))
+    for key in ("workspacePath", "workspace", "cwd"):
+        raw = payload.get(key)
+        if isinstance(raw, str) and raw.strip():
+            roots.append(str(Path(os.path.expanduser(raw.strip())) / "scratch"))
+    if roots:
+        roots.append("scratch")
+    return list(dict.fromkeys(roots))
 
 
 def _resolve_shell_redir_target(
@@ -267,7 +385,13 @@ def _resolve_shell_redir_target(
     return target_norm
 
 
-def _is_mutating_shell_command(cmd: str, allow_scratch: bool = False, _depth: int = 0) -> bool:
+def _is_mutating_shell_command(
+    cmd: str,
+    allow_scratch: bool = False,
+    _depth: int = 0,
+    *,
+    scratch_roots: Optional[List[str]] = None,
+) -> bool:
     """Returns True when a shell command performs filesystem or git mutations."""
     if not cmd or not cmd.strip():
         return False
@@ -282,7 +406,9 @@ def _is_mutating_shell_command(cmd: str, allow_scratch: bool = False, _depth: in
                 inner_cmd = single_body
             else:
                 inner_cmd = (double_body or "").replace('\\"', '"').replace("\\\\", "\\")
-            if inner_cmd and _is_mutating_shell_command(inner_cmd, allow_scratch=allow_scratch, _depth=_depth + 1):
+            if inner_cmd and _is_mutating_shell_command(
+                inner_cmd, allow_scratch=allow_scratch, _depth=_depth + 1, scratch_roots=scratch_roots
+            ):
                 return True
     quoted_entries: List[Tuple[str, str]] = []
 
@@ -297,11 +423,17 @@ def _is_mutating_shell_command(cmd: str, allow_scratch: bool = False, _depth: in
 
     masked = _QUOTED_LITERAL_RE.sub(_mask_quote, cmd)
     unquoted = _HARMLESS_REDIR_RE.sub(" ", masked)
-    if _CMD_START_MUTATION_RE.search(unquoted) or _INPLACE_OR_GIT_MUTATION_RE.search(unquoted):
+    mut_re = _CMD_START_MUTATION_NO_MKDIR_RE if allow_scratch else _CMD_START_MUTATION_RE
+    if mut_re.search(unquoted) or _INPLACE_OR_GIT_MUTATION_RE.search(unquoted):
         return True
+    if allow_scratch and _MKDIR_CMD_RE.search(unquoted):
+        if not _are_mkdir_segments_exempt(unquoted, quoted_entries, scratch_roots=scratch_roots):
+            return True
     for m in _FILE_REDIR_RE.finditer(unquoted):
         target_norm = _resolve_shell_redir_target(m.group(1), m.start(), unquoted, quoted_entries)
-        if target_norm is None or not _is_exempt_redir_norm(target_norm, allow_scratch=allow_scratch):
+        if target_norm is None or not _is_exempt_redir_norm(
+            target_norm, allow_scratch=allow_scratch, scratch_roots=scratch_roots
+        ):
             return True
     return False
 
@@ -522,7 +654,8 @@ def _evaluate_shell_tool_block(
         allow_scratch = flags["investigator"] and not (
             flags["reviewer"] or flags["planner"] or flags["coordinator"] or flags["auditor"]
         )
-        if _is_mutating_shell_command(cmd, allow_scratch=allow_scratch):
+        scratch_roots = _extract_scratch_roots(payload) if allow_scratch else None
+        if _is_mutating_shell_command(cmd, allow_scratch=allow_scratch, scratch_roots=scratch_roots):
             return {
                 "decision": "deny",
                 "reason": (

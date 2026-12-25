@@ -262,7 +262,10 @@ class TestTrackDHooksAndAffHygiene(unittest.TestCase):
             self.assertEqual(res1["decision"], "allow")
             res2 = check_anti_loop("run_command", {"CommandLine": long_crosstalk}, conv_id="ct-long", state_dir=state_dir)
             self.assertEqual(res2["decision"], "allow")
-            self.assertIn("Cross-thread status polling", res2.get("reason", ""))
+            self.assertNotIn("Cross-thread status polling", res2.get("reason", ""))
+            res3 = check_anti_loop("run_command", {"CommandLine": long_crosstalk}, conv_id="ct-long", state_dir=state_dir)
+            self.assertEqual(res3["decision"], "allow")
+            self.assertIn("Cross-thread status polling", res3.get("reason", ""))
 
     def test_multiline_inline_file_write_detection(self) -> None:
         py_multiline = 'python3 -c "\nfrom pathlib import Path\nPath(\'evil.py\').write_text(\'pwn\')\n"'

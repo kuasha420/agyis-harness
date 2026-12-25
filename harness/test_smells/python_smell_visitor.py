@@ -87,6 +87,30 @@ def _seed_local_constants(
                         visitor._current_local_constants[tgt.id] = c_val
 
 
+_IMAGE_VAR_TOKENS = ("img", "image", "pil", "shot", "screenshot", "snapshot", "frame", "bitmap", "bmp", "png", "jpg", "webp")
+_PIL_IMAGE_METHODS = frozenset({"open", "new", "frombytes", "fromarray", "convert", "resize", "crop", "copy", "transpose", "rotate"})
+
+
+def _is_image_size_attr(node: ast.Attribute, local_image_vars: Set[str]) -> bool:
+    """Returns True when `.size` is accessed on a PIL/image expression rather than df/panel/queue."""
+    if node.attr != "size":
+        return False
+    val = node.value
+    if isinstance(val, ast.Name):
+        low = val.id.lower()
+        return val.id in local_image_vars or any(tok in low for tok in _IMAGE_VAR_TOKENS)
+    if isinstance(val, ast.Call):
+        fn = val.func
+        if isinstance(fn, ast.Attribute):
+            if fn.attr == "open" and isinstance(fn.value, ast.Name) and fn.value.id in {"Image", "PIL"}:
+                return True
+            if fn.attr in _PIL_IMAGE_METHODS:
+                base_id = fn.value.id if isinstance(fn.value, ast.Name) else ""
+                if base_id in local_image_vars or any(tok in base_id.lower() for tok in _IMAGE_VAR_TOKENS) or isinstance(fn.value, ast.Call):
+                    return True
+    return False
+
+
 def _scan_assign_node(
     visitor: "PythonTestSmellVisitor", subnode: ast.Assign, state: Dict[str, Any]
 ) -> None:
@@ -97,6 +121,12 @@ def _scan_assign_node(
         for target in subnode.targets:
             if isinstance(target, ast.Name):
                 local_vars[target.id] = extracted_str
+    if isinstance(subnode.value, ast.Call) and isinstance(subnode.value.func, ast.Attribute):
+        fn = subnode.value.func
+        if (fn.attr in _PIL_IMAGE_METHODS and isinstance(fn.value, ast.Name) and fn.value.id in {"Image", "PIL"}):
+            for target in subnode.targets:
+                if isinstance(target, ast.Name):
+                    state.setdefault("local_image_vars", set()).add(target.id)
 
     extracted_val = visitor._extract_constant_value(subnode.value)
     if extracted_val is not None:
@@ -488,6 +518,8 @@ class PythonTestSmellVisitor(ast.NodeVisitor):
                 _scan_assign_node(self, subnode, state)
             elif isinstance(subnode, ast.Call):
                 _scan_call_node(self, subnode, state, func_name, func_start, func_end, local_qt_symbols, local_qt_wildcard)
+            elif isinstance(subnode, ast.Attribute) and _is_image_size_attr(subnode, state.get("local_image_vars", set())):
+                state["has_vrt_diff_call"] = True
             elif isinstance(subnode, ast.Assert):
                 _scan_assert_node(self, subnode, state)
             elif isinstance(subnode, ast.With):

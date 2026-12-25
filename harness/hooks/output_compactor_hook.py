@@ -69,6 +69,21 @@ _RE_CLI_FIND_RE = re.compile(
     r"(?:agyis|psl|harness(?:\.cli)?)\b.*\bre\s+find\b",
     re.I,
 )
+_READONLY_AGYIS_CLI_RE = re.compile(
+    r"(?:^|[;&|(\n]\s*)(?:(?:export\s+[^;\n]+;\s*)|(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+))*"
+    r"(?:\./)?(?:agyis|psl|python3?(?:\.\d+)?\s+-m\s+harness(?:\.cli)?)\s+"
+    r"(?:--[a-z0-9-]+(?:=[^\s]+)?\s+)*"
+    r"(?:status\b|doctor\b(?!.*--heal\b)|audit\b|intel\s+audit\b|rules\s+(?:--lint|lint|list|show)\b"
+    r"|crosstalk\s+(?:list|search|status|inspect)\b"
+    r"|ext\s+(?:list|status|info|show|inspect|audit|lint|check|verify)\b)",
+    re.I,
+)
+_MD_HEADING_RE = re.compile(r"^\s*#{1,6}\s+\S")
+_SUMMARY_VERDICT_RE = re.compile(
+    r"(?i)(?:^\s*(?:summary|verdict|result|fitness\s+score|total|status)\s*[:=]"
+    r"|\b(?:PASSED|FAILED|PASS|FAIL|REJECT|APPROVED)\b.*(?:exit\s+code|\d+/\d+|tests?|checks?))"
+)
+MAX_PRESERVED_STRUCTURE_LINES = 20
 _RULE_BAR_LINE_RE = re.compile(r"^\s*[━─]{8,}\s*$")
 _AG_HEADER_LINE_RE = re.compile(
     r"^(?:Created At:|Completed At:|Duration:|A pre-tool hook changed)",
@@ -215,6 +230,19 @@ def compact_output(
         and any(kw in line.lower() for kw in ERROR_KEYWORDS)
     ][:MAX_PRESERVED_DIAGNOSTIC_LINES]
 
+    preserved_structure_lines: List[str] = []
+    if not is_diff:
+        seen_struct = set(preserved_diagnostic_lines)
+        for line in candidate_lines:
+            stripped = line.strip()[:200]
+            if not stripped or stripped in seen_struct:
+                continue
+            if _MD_HEADING_RE.match(stripped) or _SUMMARY_VERDICT_RE.search(stripped):
+                seen_struct.add(stripped)
+                preserved_structure_lines.append(stripped)
+                if len(preserved_structure_lines) >= MAX_PRESERVED_STRUCTURE_LINES:
+                    break
+
     omitted_chars = len(middle)
 
     if preserved_diagnostic_lines:
@@ -227,6 +255,14 @@ def compact_output(
         )
     else:
         separator = f"\n\n[... AGYIS Compactor: {omitted_chars:,} characters truncated ...]\n\n"
+
+    if preserved_structure_lines:
+        structure_block = "\n".join(preserved_structure_lines)
+        separator = (
+            f"{separator}[... Preserved headings & summary lines ({len(preserved_structure_lines)}) ...]\n"
+            f"{structure_block}\n"
+            f"[... End preserved headings & summary ...]\n\n"
+        )
 
     compacted = f"{head}{separator}{tail}"
 
@@ -243,7 +279,7 @@ def compact_output(
         if not compacted.strip().endswith("]"):
             compacted = compacted + "\n]"
 
-    return compacted
+    return output if len(compacted) >= len(output) else compacted
 
 
 def _coerce_int(val: Any) -> Optional[int]:
@@ -545,7 +581,7 @@ def process_payload(payload: Dict[str, Any], state_dir: Optional[Path] = None) -
             head_chars=READ_FILE_HEAD_CHARS,
             tail_chars=READ_FILE_TAIL_CHARS,
         )
-    elif cmd_line and _RE_CLI_CMD_RE.search(cmd_line):
+    elif cmd_line and (_RE_CLI_CMD_RE.search(cmd_line) or _READONLY_AGYIS_CLI_RE.search(cmd_line)):
         eff_input = (
             "".join(ln for ln in raw_output.splitlines(keepends=True) if not _RULE_BAR_LINE_RE.match(ln))
             if (not is_error and _RE_CLI_FIND_RE.search(cmd_line))

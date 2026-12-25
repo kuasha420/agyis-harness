@@ -179,8 +179,8 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
         msgs_200 = _extract_inject_messages(res_200)
         self.assertTrue(any("Checkpoint step 200/160" in m for m in msgs_200))
 
-        # New checkpoint_index resets cooldown immediately (step 162 fires even though < 200)
-        res_cp1 = evaluate_pre_invocation(
+        # New checkpoint_index blocks regressed step 162 (< max_step_seen=200) and resets cooldown for >= 200
+        res_cp1_reg = evaluate_pre_invocation(
             {
                 "conversationId": cid,
                 "maxContextTokens": 512_000,
@@ -190,8 +190,19 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
             },
             workspace_dir=self.ws,
         )
+        self.assertEqual(res_cp1_reg, {"injectSteps": []})
+        res_cp1 = evaluate_pre_invocation(
+            {
+                "conversationId": cid,
+                "maxContextTokens": 512_000,
+                "checkpoint_index": 1,
+                "step_count": 202,
+                "role": ROLE_DEEP_EXECUTION,
+            },
+            workspace_dir=self.ws,
+        )
         msgs_cp1 = _extract_inject_messages(res_cp1)
-        self.assertTrue(any("Checkpoint step 162/160" in m for m in msgs_cp1))
+        self.assertTrue(any("Checkpoint step 202/160" in m for m in msgs_cp1))
 
     def test_pre_invocation_default_cid_skips_persistent_suppression(self) -> None:
         payload = {"step_count": 80, "role": ROLE_DEEP_EXECUTION}

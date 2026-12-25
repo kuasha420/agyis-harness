@@ -238,9 +238,16 @@ class TestPostInvocationHook(unittest.TestCase):
         self.assertEqual(res_non_re, {"injectSteps": [], "terminationBehavior": ""})
 
         _create_re_workspace(self.ws)
-        # Step delta >= 50 fires non-blocking and updates last_re_materialize_step
+        # Step delta >= 50 with ctx >= 40% fires non-blocking and updates last_re_materialize_step
         res_step = evaluate_post_invocation(
-            {"conversationId": "cid-re", "workspacePaths": [str(self.ws)], "initialNumSteps": 50, "turnId": "t1"},
+            {
+                "conversationId": "cid-re",
+                "workspacePaths": [str(self.ws)],
+                "initialNumSteps": 50,
+                "totalTokens": 80_000,
+                "maxContextTokens": 200_000,
+                "turnId": "t1",
+            },
             state_dir=self.state_dir,
         )
         self._assert_wire_contract(res_step)
@@ -555,7 +562,14 @@ class TestPostInvocationHook(unittest.TestCase):
             ],
         )
         res_rea = evaluate_post_invocation(
-            {"conversationId": "cid-rea-t4", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_rea), "initialNumSteps": 60},
+            {
+                "conversationId": "cid-rea-t4",
+                "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_rea),
+                "initialNumSteps": 60,
+                "totalTokens": 80_000,
+                "maxContextTokens": 200_000,
+            },
             state_dir=self.state_dir,
         )
         self.assertEqual(len(res_rea["injectSteps"]), 1)
@@ -567,7 +581,14 @@ class TestPostInvocationHook(unittest.TestCase):
             [{"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "agyis re context --json"}}]}],
         )
         res_cli = evaluate_post_invocation(
-            {"conversationId": "cid-re-cli-t4", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_cli), "initialNumSteps": 60},
+            {
+                "conversationId": "cid-re-cli-t4",
+                "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_cli),
+                "initialNumSteps": 60,
+                "totalTokens": 80_000,
+                "maxContextTokens": 200_000,
+            },
             state_dir=self.state_dir,
         )
         self.assertEqual(len(res_cli["injectSteps"]), 1)
@@ -575,7 +596,14 @@ class TestPostInvocationHook(unittest.TestCase):
         # Active RE session via AGYIS_RE_ACTIVE=1 override fires even with SWE transcript
         with mock.patch.dict(os.environ, {"AGYIS_RE_ACTIVE": "1"}):
             res_env = evaluate_post_invocation(
-                {"conversationId": "cid-re-env-t4", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_swe), "initialNumSteps": 60},
+                {
+                    "conversationId": "cid-re-env-t4",
+                    "workspacePaths": [str(self.ws)],
+                    "transcriptPath": str(t_swe),
+                    "initialNumSteps": 60,
+                    "totalTokens": 80_000,
+                    "maxContextTokens": 200_000,
+                },
                 state_dir=self.state_dir,
             )
         self.assertEqual(len(res_env["injectSteps"]), 1)
@@ -586,7 +614,14 @@ class TestPostInvocationHook(unittest.TestCase):
             [{"type": "USER_INPUT", "content": "[AGYIS-ROLE: investigator] Inspect protocol packet header"}],
         )
         res_role = evaluate_post_invocation(
-            {"conversationId": "cid-re-role-t4", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_role), "initialNumSteps": 60},
+            {
+                "conversationId": "cid-re-role-t4",
+                "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_role),
+                "initialNumSteps": 60,
+                "totalTokens": 80_000,
+                "maxContextTokens": 200_000,
+            },
             state_dir=self.state_dir,
         )
         self.assertEqual(len(res_role["injectSteps"]), 1)
@@ -606,7 +641,14 @@ class TestPostInvocationHook(unittest.TestCase):
             ],
         )
         res = evaluate_post_invocation(
-            {"conversationId": "cid-rea-quoted", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_quoted), "initialNumSteps": 50},
+            {
+                "conversationId": "cid-rea-quoted",
+                "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_quoted),
+                "initialNumSteps": 50,
+                "totalTokens": 80_000,
+                "maxContextTokens": 200_000,
+            },
             state_dir=self.state_dir,
         )
         self._assert_wire_contract(res)
@@ -678,7 +720,14 @@ class TestPostInvocationHook(unittest.TestCase):
             ],
         )
         res_50 = evaluate_post_invocation(
-            {"conversationId": "cid-re-latch", "workspacePaths": [str(self.ws)], "transcriptPath": str(t_path), "initialNumSteps": 50},
+            {
+                "conversationId": "cid-re-latch",
+                "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_path),
+                "initialNumSteps": 50,
+                "totalTokens": 80_000,
+                "maxContextTokens": 200_000,
+            },
             state_dir=self.state_dir,
         )
         self._assert_wire_contract(res_50)
@@ -688,6 +737,46 @@ class TestPostInvocationHook(unittest.TestCase):
         state_50 = json.loads(self._state_file("cid-re-latch").read_text(encoding="utf-8"))
         self.assertTrue(state_50["re_active"])
         self.assertEqual(state_50["last_re_materialize_step"], 50)
+
+    def test_t4_low_ctx_gate_blocks_reads_and_allows_re_writes(self) -> None:
+        """T4 below 40% ctx stays silent on read_file docs/specs and fires on edit_file docs/specs."""
+        _create_re_workspace(self.ws)
+        t_read = _write_jsonl(
+            self.root / "re_read_low.jsonl",
+            [{"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {"Path": "docs/specs/spec.md"}}]}],
+        )
+        res_read = evaluate_post_invocation(
+            {
+                "conversationId": "cid-re-read-low",
+                "role": "investigator",
+                "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_read),
+                "initialNumSteps": 52,
+                "totalTokens": 48_000,
+                "maxContextTokens": 200_000,
+            },
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(res_read["injectSteps"], [])
+
+        t_write = _write_jsonl(
+            self.root / "re_write_low.jsonl",
+            [{"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "args": {"Path": "docs/specs/spec.md"}}]}],
+        )
+        res_write = evaluate_post_invocation(
+            {
+                "conversationId": "cid-re-write-low",
+                "role": "investigator",
+                "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_write),
+                "initialNumSteps": 52,
+                "totalTokens": 48_000,
+                "maxContextTokens": 200_000,
+            },
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(len(res_write["injectSteps"]), 1)
+        self.assertIn("RE MATERIALIZATION", res_write["injectSteps"][0]["systemMessage"]["systemMessage"])
 
 
 if __name__ == "__main__":
