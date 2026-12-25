@@ -182,7 +182,10 @@ with tempfile.TemporaryDirectory() as tmp:
             ]
 
         proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True)
-        if proc.returncode != 0 and "No cached" in proc.stderr:
+        if proc.returncode != 0 and any(
+            marker in proc.stderr
+            for marker in ("No cached", "not found in the cache", "network was disabled")
+        ):
             self.skipTest(f"hatchling not cached for offline test execution: {proc.stderr.strip()}")
         self.assertEqual(proc.returncode, 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
         self.assertIn("HATCHLING_WHEEL_OK", proc.stdout)

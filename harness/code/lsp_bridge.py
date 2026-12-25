@@ -55,14 +55,15 @@ _SEVERITY_NAMES: Dict[int, str] = {
 def find_lsp_server(
     lang: str,
     *,
-    which_fn: Callable[[str], Optional[str]] = shutil.which,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
 ) -> Tuple[Optional[List[str]], List[str]]:
     """Locate an installed LSP command for `lang`, returning `(cmd_or_none, checked_names)`."""
+    resolver = which_fn if which_fn is not None else shutil.which
     candidates = LSP_SERVERS_BY_LANG.get(lang, ())
     checked: List[str] = []
     for binary, extra_args in candidates:
         checked.append(binary)
-        found = which_fn(binary)
+        found = resolver(binary)
         if found:
             return [found, *extra_args], checked
     return None, checked
@@ -194,7 +195,7 @@ def probe_lsp_diagnostics(
     *,
     timeout: float = 5.0,
     limit: int = 100,
-    which_fn: Callable[[str], Optional[str]] = shutil.which,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
     server_cmd_override: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """

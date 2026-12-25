@@ -37,7 +37,7 @@ agyis-harness/
 │   ├── remote/               # ControlMaster SSH multiplexing & compact triage (<2KB)
 │   ├── rules/                # Curated agent governance (Codex v2: PSL-INV-001..008 + PSL-RE-001; slim Prettier-clean `universal_agents.md`)
 │   ├── runtime/              # Diagnostics, `feature_flags.py`, `engine_checks.py` (`engines`/`packageManager`), `healing.py`, hygiene checks, AFF
-│   ├── skills/               # 29 modular skills (incl. `fleet-ops`, `agyis-stack-standards`, `agyis-test-contracts`, `watchtower`, `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`; `<=130` L, `>100` L ToC, `<24,576` B cap; `.agents/skills/` symlinks)
+│   ├── skills/               # 31 modular skills (incl. `fleet`, `fleet-monitor`, `fleet-ops`, `agyis-stack-standards`, `agyis-test-contracts`, `watchtower`, `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`; `<=130` L, `>100` L ToC, `<24,576` B cap; `.agents/skills/` symlinks)
 │   ├── subagents/            # Role normalization (`roles.py`, 0 custom .md agents), routing (`routing.py`), liveness, truth, succession, spec & scaffolding
 │   ├── telemetry/            # Session harvester, hub sync client & systemd user daemon
 │   ├── ux/                   # Generative UI widget renderer & validated deep-link pills (`assets/` via importlib.resources)
@@ -46,7 +46,7 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–035`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 232 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (241 total)
+└── tests/                    # [THE PROJECT] 239 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (248 total)
 ```
 
 ### Key Non-Negotiable Architecture Rules
