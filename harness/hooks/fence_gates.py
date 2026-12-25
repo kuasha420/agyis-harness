@@ -41,7 +41,7 @@ from harness.hooks.fence_gates_steps import (  # noqa: F401 - re-exported for te
 from harness.hooks.fence_state import load_state, reconcile_clean_git_state, save_state
 from harness.hooks.fence_tasks import _resolve_transcript_path, resolve_turn_id, sync_background_tasks  # noqa: F401
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
-from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_advisory
+from harness.hooks.wire_compat import emit_stderr_diagnostic
 from harness.trajectory.health import (
     CONTEXT_WINDOW_TOKENS,
     SOFT_CHECKPOINT_STEP_ADVISORY,  # noqa: F401
@@ -66,10 +66,9 @@ def check_pre_tool_use(
     cwd: Path | str | None = None,
 ) -> dict:
     """
-    Evaluates PreToolUse constraints including the Soft Checkpoint Horizon Advisory (Issue #109).
-    When role is ROLE_DEEP_EXECUTION and checkpoint step_count >= SOFT_CHECKPOINT_STEP_ADVISORY (80):
-    emits stderr diagnostics and queues a bounded PreInvocation nudge on code mutation tools
-    without blocking execution or emitting phantom wire keys.
+    Evaluates PreToolUse constraints including stderr-only checkpoint horizon diagnostics.
+    PreInvocation (`pre_invocation_steps.py`) is the single canonical injector for model-facing
+    horizon advisories so PreToolUse never duplicates `pending_advisories`.
     Exempts non-executioner roles (flight_director, forensic_auditor).
     """
     effective_step = resolve_checkpoint_invocation_count(payload, conv_id=conv_id, explicit_step=step_count)
@@ -92,12 +91,9 @@ def check_pre_tool_use(
                 max_ctx = db_metrics.max_context_tokens if db_metrics else CONTEXT_WINDOW_TOKENS
             horizon = get_scaled_step_horizon(max_ctx)
             if effective_step >= horizon:
-                msg = (
-                    f"[CHECKPOINT HORIZON: {effective_step}/{horizon} STEPS] "
-                    "Extended checkpoint window reached — verify diffs, update checkpoints, or compact when convenient."
+                emit_stderr_diagnostic(
+                    f"[AGYIS:HORIZON step={effective_step}/{horizon} tool={tool_name}]"
                 )
-                emit_stderr_diagnostic(msg)
-                enqueue_pending_advisory(conv_id, msg, state_dir=state_dir)
                 return {"decision": "allow"}
 
     return {"decision": "allow"}

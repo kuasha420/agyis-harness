@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import quote
 
 from harness.hooks.gate_state import read_pause_gate_status
+from harness.hooks.pre_invocation_steps import _sanitize_wakeup_envelope_for_workspace
 from harness.hooks.role_pinning import (
     has_parent_conversation,
     load_sticky_role_state,
@@ -531,6 +532,23 @@ def _build_regent_session_strip(
         return None
     try:
         atomic_write_json(marker, {"emitted_at": time.time(), "re_named": re_named, "re_open": re_open, "saved_chars": saved_chars})
+        bucket = saved_chars // 51_200
+        if bucket > 0:
+            milestone_marker = eff_state / f".regent_mcp_milestone_{sanitize_conv_id(conv_id)}.json"
+            prev_bucket = 0
+            if milestone_marker.is_file():
+                try:
+                    prev_raw = json.loads(milestone_marker.read_text(encoding="utf-8", errors="ignore"))
+                    if isinstance(prev_raw, dict):
+                        prev_bucket = int(prev_raw.get("bucket") or 0)
+                except (OSError, json.JSONDecodeError, ValueError, TypeError):
+                    prev_bucket = 0
+            if bucket > prev_bucket:
+                atomic_write_json(milestone_marker, {
+                    "bucket": bucket,
+                    "saved_chars": saved_chars,
+                    "updated_at": time.time(),
+                })
     except OSError:
         return None
     return build_user_only_strip_step(strip)
@@ -543,13 +561,18 @@ def _build_pause_gate_session_step(workspaces: List[Path], eff_ws: Optional[Path
         st = read_pause_gate_status(ws, fail_closed=False)
         if st.active and st.source_path is not None:
             return build_system_message_step(
-                f"[AGYIS PAUSE GATE ACTIVE: {st.source_path}] Workspace is parked ({st.status}); run /resume or clear pause_gate.json before spawning or killing workers.",
+                f"[AGYIS:PAUSE_GATE status={st.status} path={st.source_path} action=run_resume_before_swarm_mutation]",
                 user_markdown=f"> **Agyis Pause Gate Active** (`{st.status}`) — run `/resume` before mutating swarm state.",
             )
     return None
 
 
-def _build_wakeup_session_step(conv_id: str, *, is_child: bool = False) -> Optional[Dict[str, Any]]:
+def _build_wakeup_session_step(
+    conv_id: str,
+    *,
+    is_child: bool = False,
+    eff_ws: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
     """Atomically consumes unconsumed `.wakeup_<cid>.json` for root SessionStart and formats restoration step."""
     if is_child or not conv_id or conv_id == "default":
         return None
@@ -560,6 +583,9 @@ def _build_wakeup_session_step(conv_id: str, *, is_child: bool = False) -> Optio
         )
 
         envelope = consume_wakeup_envelope(conv_id, consumed_by=conv_id)
+        if not envelope:
+            return None
+        envelope = _sanitize_wakeup_envelope_for_workspace(envelope, eff_ws)
         if not envelope:
             return None
         block = format_wakeup_prompt_block(envelope)
@@ -634,7 +660,7 @@ def evaluate_session_start(
         if pause_step is not None:
             inject_steps.append(pause_step)
 
-        wakeup_step = _build_wakeup_session_step(conv_id, is_child=is_child)
+        wakeup_step = _build_wakeup_session_step(conv_id, is_child=is_child, eff_ws=eff_ws)
         if wakeup_step is not None:
             inject_steps.append(wakeup_step)
 

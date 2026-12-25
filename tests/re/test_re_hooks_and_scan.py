@@ -290,8 +290,8 @@ class TestPostCompactionReReminder1D(unittest.TestCase):
                     is_fallback=False, defer_fallback_step0=False, state_dir=None,
                     alert_file=None, existing_alert={}, workspace_dir=re_ws,
                 )
-                self.assertNotIn("PSL-RE-001 RE WORKSPACE REMINDER", steps_norm[0]["systemMessage"]["systemMessage"])
-                self.assertIn("PSL-RE-001 RE WORKSPACE REMINDER", steps_re[0]["systemMessage"]["systemMessage"])
+                self.assertNotIn("[AGYIS:RE_TOOLS", steps_norm[0]["systemMessage"]["systemMessage"])
+                self.assertIn("[AGYIS:RE_TOOLS", steps_re[0]["systemMessage"]["systemMessage"])
 
 
 class TestScannerSubcommand1D(unittest.TestCase):

@@ -39,10 +39,9 @@ from harness.trajectory.sqlite_step_parser import (
 from harness.utils.context import get_active_conversation_id, parse_antigravity_source_metadata
 from harness.utils.state import atomic_write_json, sanitize_conv_id
 
-DEFAULT_ROLE_PINNING_CADENCE: int = 20
 _UUID_EXTRACT_RE = re.compile(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
-_CROSSTALK_ROLE_RE = re.compile(r"\[CROSSTALK-ROLE:\s*([A-Za-z0-9_:\-]+)\]", re.IGNORECASE)
-_AGYIS_ROLE_RE = re.compile(r"\[AGYIS-ROLE:\s*([A-Za-z0-9_:\-]+)\]", re.IGNORECASE)
+_CROSSTALK_ROLE_RE = re.compile(r"(?<![`\"'\\])\[CROSSTALK-ROLE:\s*([A-Za-z0-9_:\-]+)\](?![`\"'])", re.IGNORECASE)
+_AGYIS_ROLE_RE = re.compile(r"(?<![`\"'\\])\[AGYIS-ROLE:\s*([A-Za-z0-9_:\-]+)\](?![`\"'])", re.IGNORECASE)
 _WRAPPER_AGENT_NAMES = frozenset({"self", "research"})
 _EPHEMERAL_CIDS = frozenset({"", "default", "test", "conv_test"})
 _CANONICAL_ROLE_BUCKETS = frozenset({
@@ -67,25 +66,6 @@ NATIVE_SYSTEM_SLASH_COMMANDS: frozenset[str] = frozenset({
     "login", "logout",
 })
 
-ORCHESTRATOR_KEYWORDS: Tuple[str, ...] = (
-    "/cockpit-director", "/subagent-router", "/subagent-ladder",
-    "/teamwork-preview", "/teamwork", "/plan", "/grill-me",
-    "/boost", "/goal", "orchestrate", "coordinate swarm",
-)
-
-REVIEWER_AUDITOR_KEYWORDS: Tuple[str, ...] = (
-    "code review", "hammer review", "read-only", "strictly read-only",
-    "root cause analysis", "rca", "qa audit", "defects ledger",
-    "audit report", "victory auditor",
-)
-
-CODING_KEYWORDS: Tuple[str, ...] = (
-    "fix", "bug", "bugfix", "issue", "error", "repair", "patch",
-    "implement", "refactor", "test", "tests", "unit test",
-    "write code", "feature", "compile", "build", "coding",
-    "debug", "modify", "update", "/fix", "/test", "/code",
-)
-
 TEST_RUNNER_KEYWORDS: Tuple[str, ...] = (
     "pytest", "unittest", "-m unittest", "cargo test", "go test",
     "npm test", "pnpm test", "yarn test", "jest", "vitest",
@@ -94,17 +74,28 @@ TEST_RUNNER_KEYWORDS: Tuple[str, ...] = (
 )
 
 
-def get_role_pinning_cadence(override: Optional[int] = None) -> int:
-    """Returns effective cadence for intra-checkpoint periodic role re-anchors (default 20)."""
-    for candidate in (override, os.environ.get("AGYIS_ROLE_PINNING_CADENCE")):
-        if candidate is not None:
-            try:
-                val = int(str(candidate).strip())
-                if val > 0:
-                    return val
-            except (ValueError, TypeError):
-                pass
-    return DEFAULT_ROLE_PINNING_CADENCE
+def is_hook_injection_text(text: Optional[str]) -> bool:
+    """Returns True for SDK envelopes or compact [AGYIS:TAG ...] hook advisories."""
+    if not text or not isinstance(text, str):
+        return False
+    if _is_sdk_injection_text(text):
+        return True
+    stripped = text.lstrip()
+    if stripped.upper().startswith("[AGYIS:"):
+        return True
+    if stripped.lower().startswith("[message]"):
+        rest = stripped[len("[message]"):].lstrip()
+        if rest.upper().startswith("[AGYIS:"):
+            return True
+    return False
+
+
+def has_child_message_marker(snippets: Sequence[str]) -> bool:
+    """Returns True when prompt snippets carry parent-to-child delegation message markers."""
+    for s in snippets:
+        if "Message from Parent Agent:" in s or ("[Message]" in s and "sender=" in s):
+            return True
+    return False
 
 
 def is_native_slash_command(text: str) -> bool:
@@ -291,7 +282,7 @@ def _iter_payload_prompt_snippets(payload: Dict[str, Any]) -> List[str]:
     snippets: List[str] = []
 
     def _append_clean(raw: Any) -> None:
-        if not isinstance(raw, str) or not raw.strip() or _is_sdk_injection_text(raw):
+        if not isinstance(raw, str) or not raw.strip() or is_hook_injection_text(raw):
             return
         cleaned = strip_compaction_summary_text(raw).strip()
         if cleaned:
@@ -359,7 +350,7 @@ def has_delegation_tool_calls(pairs: Sequence[Tuple[str, str]]) -> Tuple[bool, b
 
 def extract_crosstalk_role_hint(text: Optional[str]) -> Optional[str]:
     """Extracts explicit Turn-0 [AGYIS-ROLE: <role>] or [CROSSTALK-ROLE: <role>] marker from non-SDK text."""
-    if not text or not isinstance(text, str) or _is_sdk_injection_text(text):
+    if not text or not isinstance(text, str) or is_hook_injection_text(text):
         return None
     cleaned = strip_compaction_summary_text(text)
     if not cleaned:
@@ -496,19 +487,6 @@ def _extract_plan_role_from_file(plan_path: Path) -> Optional[str]:
     return None
 
 
-def _score_pillar_1_combined(snippets: Sequence[str]) -> Optional[str]:
-    if not snippets:
-        return None
-    combined = " ".join(snippets).lower()
-    if any(kw in combined for kw in ORCHESTRATOR_KEYWORDS):
-        return ROLE_FLIGHT_DIRECTOR
-    if any(kw in combined for kw in REVIEWER_AUDITOR_KEYWORDS):
-        return ROLE_FORENSIC_AUDITOR
-    if any(kw in combined for kw in CODING_KEYWORDS):
-        return ROLE_DEEP_EXECUTION
-    return None
-
-
 def _find_transcript_crosstalk_role(t_path: Optional[Path]) -> Tuple[Optional[str], Optional[str]]:
     if t_path is None:
         return None, None
@@ -517,7 +495,7 @@ def _find_transcript_crosstalk_role(t_path: Optional[Path]) -> Tuple[Optional[st
         if not isinstance(ts, dict) or str(ts.get("source") or "").strip().upper() == "SYSTEM_SDK":
             continue
         content = ts.get("content") or ts.get("userInput") or ""
-        if isinstance(content, str) and content.strip() and not _is_sdk_injection_text(content):
+        if isinstance(content, str) and content.strip() and not is_hook_injection_text(content):
             if raw_tag := extract_crosstalk_role_hint(content):
                 if matched := normalize_role_str(raw_tag):
                     return matched, raw_tag
@@ -555,11 +533,7 @@ def _build_role_meta(
 
 
 __all__ = [
-    "CODING_KEYWORDS",
-    "DEFAULT_ROLE_PINNING_CADENCE",
     "NATIVE_SYSTEM_SLASH_COMMANDS",
-    "ORCHESTRATOR_KEYWORDS",
-    "REVIEWER_AUDITOR_KEYWORDS",
     "TEST_RUNNER_KEYWORDS",
     "_CANONICAL_ROLE_BUCKETS",
     "_CHILD_INDICATOR_KEYS",
@@ -574,10 +548,10 @@ __all__ = [
     "_has_child_indicator_in_payload",
     "_iter_payload_prompt_snippets",
     "_read_role_json_file",
-    "_score_pillar_1_combined",
     "extract_crosstalk_role_hint",
-    "get_role_pinning_cadence",
+    "has_child_message_marker",
     "has_delegation_tool_calls",
+    "is_hook_injection_text",
     "is_native_slash_command",
     "load_sticky_role_state",
     "migrate_sticky_role_state",

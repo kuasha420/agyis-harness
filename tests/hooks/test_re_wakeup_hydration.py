@@ -85,7 +85,14 @@ class TestReWakeupHydration(unittest.TestCase):
         dr = self.ws / ".dirtyroom"
         (dr / "binaries").mkdir(parents=True, exist_ok=True)
         (dr / "symbols").mkdir(parents=True, exist_ok=True)
-        (dr / "symbols" / "symbols.db").write_bytes(b"sqlite-placeholder")
+        db_path = dr / "symbols" / "symbols.db"
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS functions (id INTEGER PRIMARY KEY, name TEXT, va TEXT)")
+            conn.execute("INSERT INTO functions (name, va) VALUES ('EntryPoint', '0x140010000')")
+            conn.commit()
+        finally:
+            conn.close()
         bin_path = dr / "binaries" / "app_target.exe"
         bin_path.write_bytes(b"MZ")
         return dr, bin_path
@@ -388,6 +395,8 @@ class TestReWakeupHydration(unittest.TestCase):
     def test_fail_open_when_knowledge_module_unavailable(self) -> None:
         self._init_dirtyroom()
         cid = "cid-no-knowledge"
+        # Indexed RE workspace fails open when harness.re.knowledge cannot be imported,
+        # while _format_re_working_set_block emits "" (zero prompt tokens) for 0-analyzed working set.
         with patch.dict("sys.modules", {"harness.re.knowledge": None}):
             env = write_wakeup_envelope(
                 workspace_dir=self.ws,
@@ -400,6 +409,27 @@ class TestReWakeupHydration(unittest.TestCase):
         assert re_ws is not None
         self.assertEqual(re_ws["items"], [])
         self.assertEqual(re_ws["analyzed_total"], 0)
+        self.assertEqual(_format_re_working_set_block(re_ws), "")
+
+        # Empty synthetic dirtyroom.db with only test.bin omits re_working_set completely
+        empty_ws = self.root / "empty_re_ws"
+        sym_dir = empty_ws / ".dirtyroom" / "symbols"
+        sym_dir.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(sym_dir / "dirtyroom.db")
+        try:
+            conn.execute("CREATE TABLE binaries (id INTEGER PRIMARY KEY, name TEXT)")
+            conn.execute("CREATE TABLE functions (id INTEGER PRIMARY KEY, name TEXT)")
+            conn.execute("INSERT INTO binaries (name) VALUES ('test.bin')")
+            conn.commit()
+        finally:
+            conn.close()
+        env_empty = write_wakeup_envelope(
+            workspace_dir=empty_ws,
+            conv_id="cid-empty-testbin",
+            state_dir=self.state_dir,
+            brain_dir=self.brain_dir,
+        )
+        self.assertNotIn("re_working_set", env_empty)
 
     def test_compound_compact_slash_command_consumes_wakeup_after_checkpoint(self) -> None:
         """Bug 5: `/compact and /resume ...` writes wakeup before CHECKPOINT and consumes it right after."""

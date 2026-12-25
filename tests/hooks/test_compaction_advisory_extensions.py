@@ -130,9 +130,9 @@ class TestTokenBurstBoundaryHardening(unittest.TestCase):
         res_turn2 = evaluate_pre_invocation(payload, db_dir=self.db_dir)
         self.assertEqual(len(res_turn2.get("injectSteps", [])), 1)
         msg = res_turn2["injectSteps"][0]["systemMessage"]["systemMessage"]
-        self.assertIn("COMPACTION IMMINENT", msg)
-        self.assertIn("245,000 / 230,000 TOKENS", msg)
-        self.assertIn("~1 TURNS REMAINING", msg)
+        self.assertIn("[AGYIS:CTX zone=red", msg)
+        self.assertIn("tokens=245000/256000 threshold=230000", msg)
+        self.assertIn("runway=~1t", msg)
 
     def test_payload_single_turn_token_burst_crosses_threshold_immediately(self):
         """R3: Payload token jump from 180k to 245k triggers immediately without intermediate turns."""
@@ -143,8 +143,8 @@ class TestTokenBurstBoundaryHardening(unittest.TestCase):
         res_turn2 = evaluate_pre_invocation(payload_turn2)
         self.assertEqual(len(res_turn2.get("injectSteps", [])), 1)
         msg = res_turn2["injectSteps"][0]["systemMessage"]["systemMessage"]
-        self.assertIn("COMPACTION IMMINENT", msg)
-        self.assertIn("245,000 / 230,000 TOKENS", msg)
+        self.assertIn("[AGYIS:CTX zone=red", msg)
+        self.assertIn("tokens=245000/256000 threshold=230000", msg)
 
     def test_token_burst_crossing_200k_and_230k_triggers_pillar_2_and_advisory(self):
         """R3: Burst leaping from 150,000 to 245,000 tokens triggers Pillar 2 behavioral scan and advisory."""
@@ -177,8 +177,8 @@ class TestTokenBurstBoundaryHardening(unittest.TestCase):
         res_turn2 = evaluate_pre_invocation(payload, db_dir=self.db_dir)
         self.assertEqual(len(res_turn2.get("injectSteps", [])), 1)
         msg = res_turn2["injectSteps"][0]["systemMessage"]["systemMessage"]
-        self.assertIn("ROLE: Deep Execution", msg)
-        self.assertIn("245,000 / 230,000 TOKENS", msg)
+        self.assertIn("[AGYIS:CTX zone=red", msg)
+        self.assertIn("tokens=245000/256000 threshold=230000", msg)
 
 
 class TestBinaryNoiseAndStdinStreamResilience(unittest.TestCase):
@@ -333,10 +333,10 @@ class TestDefectRemediesAndAdversarialEdgeCases(unittest.TestCase):
 
         with sqlite3.connect(db_path) as conn:
             conn.execute("CREATE TABLE steps (rowid INTEGER PRIMARY KEY, idx INTEGER, step_data TEXT)")
-            # Early step with coding intent
+            # Early step with explicit Turn-0 role marker
             conn.execute(
                 "INSERT INTO steps (idx, step_data) VALUES (?, ?)",
-                (1, json.dumps({"prompt": "implement bugfix in test suite"})),
+                (1, json.dumps({"prompt": "[AGYIS-ROLE: builder] implement bugfix in test suite"})),
             )
             # Behavioral step with edit_file
             conn.execute(
@@ -376,8 +376,8 @@ class TestDefectRemediesAndAdversarialEdgeCases(unittest.TestCase):
         res = evaluate_pre_invocation(payload, db_dir=self.db_dir)
         self.assertEqual(len(res.get("injectSteps", [])), 1)
         msg = res["injectSteps"][0]["systemMessage"]["systemMessage"]
-        self.assertIn("COMPACTION IMMINENT", msg)
-        self.assertIn("245,000 / 230,000 TOKENS", msg)
+        self.assertIn("[AGYIS:CTX zone=red", msg)
+        self.assertIn("tokens=245000/256000 threshold=230000", msg)
 
     def test_sqlite_timeout_direct_argument_clamped(self):
         """OPEN-10: Directly passed sqlite_timeout or timeout argument is clamped to <= 0.5s."""
@@ -441,11 +441,11 @@ class TestDefectRemediesAndAdversarialEdgeCases(unittest.TestCase):
             self.assertIn(conv_id, LOCKED_CONVERSATION_IDS)
 
     def test_numeric_string_tokens_in_payload(self):
-        """String-encoded numeric tokens in payload trigger advisory deterministically."""
+        """String-encoded numeric tokens in payload trigger compact advisory deterministically."""
         payload = json.dumps({"tokens": "245000", "role": "deep_execution"})
         res = evaluate_pre_invocation(payload)
         self.assertEqual(len(res.get("injectSteps", [])), 1)
-        self.assertIn("245,000 / 230,000 TOKENS", res["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("tokens=245000/256000 threshold=230000", res["injectSteps"][0]["systemMessage"]["systemMessage"])
 
 
 class TestNativeSlashCommandBypass(unittest.TestCase):
@@ -748,7 +748,7 @@ class TestNativeSlashCommandBypass(unittest.TestCase):
             "role": "deep_execution",
         }))
         self.assertEqual(len(res_skill.get("injectSteps", [])), 1)
-        self.assertIn("245,000 / 230,000 TOKENS", res_skill["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("tokens=245000/256000 threshold=230000", res_skill["injectSteps"][0]["systemMessage"]["systemMessage"])
 
         # 6. Standard developer prompt -> NOT bypassed, advisory emitted
         res_dev = evaluate_pre_invocation(json.dumps({
@@ -757,7 +757,7 @@ class TestNativeSlashCommandBypass(unittest.TestCase):
             "role": "deep_execution",
         }))
         self.assertEqual(len(res_dev.get("injectSteps", [])), 1)
-        self.assertIn("245,000 / 230,000 TOKENS", res_dev["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("tokens=245000/256000 threshold=230000", res_dev["injectSteps"][0]["systemMessage"]["systemMessage"])
 
 
 
@@ -960,17 +960,27 @@ class TestDynamicContextWindowPropagation(unittest.TestCase):
             workspace_dir=self.ws,
         )
         self.assertEqual(len(res_first["injectSteps"]), 1)
-        self.assertIn("470,000 / 460,000 TOKENS", res_first["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("tokens=470000/512000 threshold=460000", res_first["injectSteps"][0]["systemMessage"]["systemMessage"])
 
-        res_second = evaluate_pre_invocation(
+        # Same 90% bucket (91.8%) stays silent; crossing 95% (490k/512k = 95.7%) fires one-shot CTX_BUCKET
+        res_same = evaluate_pre_invocation(
             {"conversationId": conv_high, "role": "deep_execution"},
             db_dir=self.db_dir,
             workspace_dir=self.ws,
         )
-        self.assertEqual(len(res_second["injectSteps"]), 1)
+        self.assertEqual(res_same, {"injectSteps": []})
+
+        (self.db_dir / f"{conv_high}.db").unlink()
+        self._write_512k_db(conv_high, 490000, 512000)
+        res_95 = evaluate_pre_invocation(
+            {"conversationId": conv_high, "role": "deep_execution"},
+            db_dir=self.db_dir,
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(len(res_95["injectSteps"]), 1)
         self.assertIn(
-            "[AGYIS TOKEN GAUGE: ~470,000 / 512,000 TOKENS | Compaction Checkpoint Active]",
-            res_second["injectSteps"][0]["systemMessage"]["systemMessage"],
+            "[AGYIS:CTX_BUCKET bucket=95% tokens=490000/512000",
+            res_95["injectSteps"][0]["systemMessage"]["systemMessage"],
         )
 
     def test_status_cockpit_and_checkpoint_512k_cli_integration(self):
@@ -1172,7 +1182,7 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
                 db_dir=self.db_dir,
                 workspace_dir=self.ws_dir,
             )
-            self.assertTrue(any("COMPACTION" in (s.get("systemMessage", {}).get("systemMessage", "") if isinstance(s.get("systemMessage"), dict) else "") for s in res_hi.get("injectSteps", [])))
+            self.assertTrue(any("[AGYIS:CTX zone=red" in (s.get("systemMessage", {}).get("systemMessage", "") if isinstance(s.get("systemMessage"), dict) else "") for s in res_hi.get("injectSteps", [])))
             self.assertTrue(alert_file.is_file())
             alert_hi = json.loads(alert_file.read_text(encoding="utf-8"))
             self.assertEqual(alert_hi["checkpoint"], 1)
@@ -1220,18 +1230,27 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
         )
 
         with patch.dict(os.environ, {"AGYIS_BRAIN_DIR": str(self.brain_dir)}):
+            # Already alerted in cp=1 and still in 90% bucket (240k/256k=93.8%) -> silent (no duplicate alert)
             res_dup = evaluate_pre_invocation(
                 {"conversationId": conv_id, "step_count": 5, "role": ROLE_DEEP_EXECUTION},
                 db_dir=self.db_dir,
                 workspace_dir=self.ws_dir,
             )
-            dup_msgs = [
+            self.assertEqual(res_dup, {"injectSteps": []})
+
+            # Crossing 95% bucket (245k/256k=95.7%) emits one-shot [AGYIS:CTX_BUCKET bucket=95%]
+            res_95 = evaluate_pre_invocation(
+                {"conversationId": conv_id, "step_count": 6, "tokens": 245_000, "role": ROLE_DEEP_EXECUTION},
+                db_dir=self.db_dir,
+                workspace_dir=self.ws_dir,
+            )
+            msgs_95 = [
                 s.get("systemMessage", {}).get("systemMessage", "")
-                for s in res_dup.get("injectSteps", [])
+                for s in res_95.get("injectSteps", [])
                 if isinstance(s.get("systemMessage"), dict)
             ]
-            self.assertTrue(any("[AGYIS TOKEN GAUGE:" in m for m in dup_msgs))
-            self.assertFalse(any("COMPACTION IMMINENT" in m for m in dup_msgs))
+            self.assertTrue(any("[AGYIS:CTX_BUCKET bucket=95%" in m for m in msgs_95))
+            self.assertFalse(any("[AGYIS:CTX zone=red" in m for m in msgs_95))
 
             # Advance to checkpoint 2 -> migrates alerted_epochs [0, 1] into alerted_checkpoints [0, 1, 2]
             (self.db_dir / f"{conv_id}.db").unlink()
@@ -1279,14 +1298,14 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
             self.assertFalse(has_parent_conversation({}, root_id))
 
     def test_subagent_compaction_advisory_tailored_for_continuity(self) -> None:
-        """#112.1: Subagent compaction advisory suppresses COMPACTION IMMINENT and /compact self-curtailment."""
+        """#112.1: Subagent compaction advisory emits compact subagent_continuity mode without root /compact."""
         sub_msg = build_compaction_advisory(ROLE_DEEP_EXECUTION, 240_000, is_subagent=True)
-        self.assertIn("[AGYIS SUBAGENT CONTEXT CONTINUITY:", sub_msg)
-        self.assertNotIn("COMPACTION IMMINENT", sub_msg)
-        self.assertIn("/compact", sub_msg)
+        self.assertIn("[AGYIS:CTX mode=subagent_continuity", sub_msg)
+        self.assertNotIn("zone=red", sub_msg)
+        self.assertIn("auto_compact=native", sub_msg)
 
         parent_msg = build_compaction_advisory(ROLE_DEEP_EXECUTION, 240_000, is_subagent=False)
-        self.assertIn("COMPACTION IMMINENT", parent_msg)
+        self.assertIn("[AGYIS:CTX zone=red", parent_msg)
 
         # End-to-end evaluate_pre_invocation detection via live child transcript sender
         child_id = "subagent-live-1121"
@@ -1308,8 +1327,8 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
                 workspace_dir=self.ws_dir,
             )
             ephemeral = " ".join((s.get("systemMessage", {}).get("systemMessage", "") if isinstance(s.get("systemMessage"), dict) else "") for s in res.get("injectSteps", []))
-            self.assertIn("AGYIS SUBAGENT CONTEXT CONTINUITY", ephemeral)
-            self.assertNotIn("COMPACTION IMMINENT", ephemeral)
+            self.assertIn("mode=subagent_continuity", ephemeral)
+            self.assertNotIn("zone=red", ephemeral)
 
     def test_stage0_and_legacy_session_role_do_not_suppress_root_compaction(self) -> None:
         """P0 fix: Stage 0 or legacy unscoped session_role.json must NOT mark root sessions as subagents."""
@@ -1335,8 +1354,8 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
                 workspace_dir=self.ws_dir,
             )
             msg_s0 = " ".join((s.get("systemMessage", {}).get("systemMessage", "") if isinstance(s.get("systemMessage"), dict) else "") for s in res_s0.get("injectSteps", []))
-            self.assertIn("COMPACTION IMMINENT", msg_s0)
-            self.assertNotIn("AGYIS SUBAGENT CONTEXT CONTINUITY", msg_s0)
+            self.assertIn("[AGYIS:CTX zone=red", msg_s0)
+            self.assertNotIn("mode=subagent_continuity", msg_s0)
 
         # 2. Legacy unscoped .agents/session_role.json (stage=1 without conversation_id) on default/unrelated root payload
         ws_legacy = self.root / "ws_legacy"
@@ -1352,8 +1371,8 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
             workspace_dir=ws_legacy,
         )
         msg_legacy = " ".join((s.get("systemMessage", {}).get("systemMessage", "") if isinstance(s.get("systemMessage"), dict) else "") for s in res_legacy.get("injectSteps", []))
-        self.assertIn("COMPACTION IMMINENT", msg_legacy)
-        self.assertNotIn("AGYIS SUBAGENT CONTEXT CONTINUITY", msg_legacy)
+        self.assertIn("[AGYIS:CTX zone=red", msg_legacy)
+        self.assertNotIn("mode=subagent_continuity", msg_legacy)
 
         # 3. CID-scoped Stage 1 specialist subagent -> DOES receive subagent continuity advisory
         sub_cid = "sub-stage1-scoped-1121"
@@ -1369,8 +1388,8 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
             workspace_dir=self.ws_dir,
         )
         msg_sub = " ".join((s.get("systemMessage", {}).get("systemMessage", "") if isinstance(s.get("systemMessage"), dict) else "") for s in res_sub.get("injectSteps", []))
-        self.assertIn("AGYIS SUBAGENT CONTEXT CONTINUITY", msg_sub)
-        self.assertNotIn("COMPACTION IMMINENT", msg_sub)
+        self.assertIn("mode=subagent_continuity", msg_sub)
+        self.assertNotIn("zone=red", msg_sub)
 
     def test_post_compaction_persona_fires_on_native_context_summary_prompt(self) -> None:
         """#112.2: build_post_compaction_persona_prompt fires on native <CONTEXT_SUMMARY> both in payload and SQLite."""
@@ -1385,7 +1404,7 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
             workspace_dir=self.ws_dir,
         )
         sys_msgs = [s.get("systemMessage", {}).get("systemMessage", "") for s in res_payload.get("injectSteps", [])]
-        self.assertTrue(any("[AGYIS POST-COMPACTION SUCCESSION DIRECTIVE]" in m for m in sys_msgs))
+        self.assertTrue(any("[AGYIS:RESTORE role=deep_execution" in m for m in sys_msgs))
 
         conv_id = "test-native-summary-sqlite"
         self._create_steps_db(
@@ -1401,7 +1420,7 @@ class TestRc10AcceptanceGapRegressions(unittest.TestCase):
             workspace_dir=self.ws_dir,
         )
         sys_msgs_db = [s.get("systemMessage", {}).get("systemMessage", "") for s in res_db.get("injectSteps", [])]
-        self.assertTrue(any("[AGYIS POST-COMPACTION SUCCESSION DIRECTIVE]" in m for m in sys_msgs_db))
+        self.assertTrue(any("[AGYIS:RESTORE role=deep_execution" in m for m in sys_msgs_db))
 
 
 if __name__ == "__main__":

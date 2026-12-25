@@ -34,13 +34,13 @@ from harness.hooks.inline_script_guard import (
 )
 from harness.hooks.output_compactor_hook import compact_output, process_payload
 from harness.hooks.post_invocation_hook import evaluate_post_invocation
-from harness.hooks.pre_invocation_steps import _maybe_emit_reanchor
+from harness.hooks.pre_invocation_steps import _maybe_emit_horizon_advisory
 from harness.hooks.role_prompts import build_compaction_advisory
 from harness.hooks.session_start_hook import evaluate_session_start
 from harness.llm.litert import run_local_gemma_json
 from harness.test_smells.rust_smell_scanner import RustTestSmellScanner
 from harness.test_smells.test_smells import audit_file_smells, audit_workspace_test_smells
-from harness.trajectory import ROLE_FLIGHT_DIRECTOR
+from harness.trajectory import ROLE_DEEP_EXECUTION, ROLE_FLIGHT_DIRECTOR
 
 
 class TestIssue184InlineScriptGuard(unittest.TestCase):
@@ -252,7 +252,7 @@ class TestIssue184AntiLoopAndCompactionAndCompactor(unittest.TestCase):
                 self.assertNotIn("reason", r3)
                 r4 = check_anti_loop("run_command", {"CommandLine": "agyis crosstalk status"}, conv_id="xt", state_dir=sd, step_count=4)
                 self.assertEqual(r4["decision"], "allow")
-                self.assertIn("[AGYIS ANTI-LOOP]", r4.get("reason", ""))
+                self.assertIn("[AGYIS:LOOP", r4.get("reason", ""))
 
                 # Named add/kill with same (tool, action, name) match even when brief differs
                 for b_idx in range(3):
@@ -296,26 +296,27 @@ class TestIssue184AntiLoopAndCompactionAndCompactor(unittest.TestCase):
                 encoding="utf-8",
             )
             adv = build_compaction_advisory("builder", 235_000, state_dir=sd, conv_id=cid)
-            self.assertIn("Flight Director / Coordinator", adv)
-            self.assertNotIn("Deep Execution", adv)
+            self.assertIn("role=coordinator", adv)
+            self.assertIn("persist=roster_steering_decisions", adv)
+            self.assertNotIn("role=deep_execution", adv)
             adv_no_state = build_compaction_advisory("deep_execution", 235_000, state_dir=sd, conv_id="no-state-cid")
-            self.assertIn("Deep Execution", adv_no_state)
+            self.assertIn("role=deep_execution", adv_no_state)
 
             ps = load_role_prompt_state(sd, cid, cp_idx=0)
             steps: list[dict] = []
-            _maybe_emit_reanchor(
-                inject_steps=steps, prompt_state=ps, role=ROLE_FLIGHT_DIRECTOR,
-                conv_id=cid, cp_idx=0, max_ctx=256_000, step_count=180, cadence=20, state_dir=sd,
+            _maybe_emit_horizon_advisory(
+                inject_steps=steps, prompt_state=ps, role=ROLE_DEEP_EXECUTION,
+                conv_id=cid, cp_idx=0, max_ctx=256_000, step_count=180, state_dir=sd,
             )
             self.assertEqual(len(steps), 1)
-            self.assertIn("STEP 180 | CADENCE 20", steps[0]["systemMessage"]["systemMessage"])
+            self.assertIn("[AGYIS:HORIZON step=180/80", steps[0]["systemMessage"]["systemMessage"])
             # Checkpoint transitions preserve monotonic max_step_seen and block 180->60/125 regression
             ps_next = load_role_prompt_state(sd, cid, cp_idx=1)
             self.assertEqual(ps_next["max_step_seen"], 180)
             steps_reg: list[dict] = []
-            _maybe_emit_reanchor(
-                inject_steps=steps_reg, prompt_state=ps_next, role=ROLE_FLIGHT_DIRECTOR,
-                conv_id=cid, cp_idx=1, max_ctx=256_000, step_count=60, cadence=20, state_dir=sd,
+            _maybe_emit_horizon_advisory(
+                inject_steps=steps_reg, prompt_state=ps_next, role=ROLE_DEEP_EXECUTION,
+                conv_id=cid, cp_idx=1, max_ctx=256_000, step_count=60, state_dir=sd,
             )
             self.assertEqual(steps_reg, [])
             self.assertEqual(load_role_prompt_state(sd, cid, cp_idx=1)["max_step_seen"], 180)

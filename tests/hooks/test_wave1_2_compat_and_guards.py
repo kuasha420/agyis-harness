@@ -436,8 +436,9 @@ class TestWave12CompatAndGuards(unittest.TestCase):
                 state_dir=None,
             )
             self.assertEqual(res_exec["decision"], "allow")
+            # Deduplicated horizon injection path: anti_loop never enqueues duplicate horizon advisories
             exec_advisories = drain_pending_advisories(cid_exec, state_dir=state_dir)
-            self.assertTrue(any("CHECKPOINT HORIZON: 85/80" in m for m in exec_advisories))
+            self.assertEqual(exec_advisories, [])
 
             # Verify legacy "epoch" sticky state is honored in pre_invocation_hook & role_pinning
             res_legacy_pre = evaluate_pre_invocation(
@@ -449,9 +450,9 @@ class TestWave12CompatAndGuards(unittest.TestCase):
                 for s in res_legacy_pre.get("injectSteps", [])
                 if isinstance(s.get("systemMessage"), dict)
             ]
-            self.assertTrue(any("[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step 80/80" in m for m in legacy_msgs))
-            self.assertTrue(any("DEEP_EXECUTION" in m for m in legacy_msgs))
-            self.assertFalse(any("POST-COMPACTION" in m for m in legacy_msgs))
+            self.assertEqual(len(legacy_msgs), 1)
+            self.assertIn("[AGYIS:HORIZON step=80/80 action=verify_diff_and_checkpoint]", legacy_msgs[0])
+            self.assertFalse(any("RESTORE" in m for m in legacy_msgs))
 
             res_fd = check_anti_loop(
                 "grep_search",

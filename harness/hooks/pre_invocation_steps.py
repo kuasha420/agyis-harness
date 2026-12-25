@@ -18,6 +18,7 @@ import math
 import os
 from pathlib import Path
 import re
+import sqlite3
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -31,8 +32,6 @@ from harness.hooks.compaction_advisory import (
 from harness.hooks.role_pinning import (
     build_post_compaction_persona_prompt,
     build_role_persona_prompt,
-    build_role_reanchor_advisory,
-    get_role_pinning_cadence,
     is_native_slash_command,
     load_sticky_role_state,
     resolve_cid_state_dir,
@@ -40,6 +39,7 @@ from harness.hooks.role_pinning import (
 from harness.hooks.wire_compat import build_system_message_step
 from harness.trajectory import (
     CONTEXT_WINDOW_TOKENS,
+    ROLE_DEEP_EXECUTION,
     get_scaled_step_horizon,
     get_scaled_thresholds,
     infer_model_context_window,
@@ -48,6 +48,7 @@ from harness.trajectory import (
     resolve_checkpoint_invocation_count,
     resolve_checkpoint_step_count,
 )
+from harness.utils.sqlite import open_readonly_sqlite
 
 DEFAULT_COMPACTION_ADVISORY_THRESHOLD: int = 230_000
 DEFAULT_SQLITE_TIMEOUT: float = 0.5
@@ -242,15 +243,75 @@ def _detect_post_compaction(
     return bool(raw_is_post_compaction and not already_acked_cp)
 
 
+def _sqlite_has_indexed_re_data(db_path: Path) -> bool:
+    """Fast (<0.3ms) read-only check that a dirtyroom SQLite DB holds real indexed RE records."""
+    conn: Optional[sqlite3.Connection] = None
+    try:
+        if db_path.is_symlink() or not db_path.is_file():
+            return False
+        if db_path.stat().st_size < 512:
+            return False
+        with db_path.open("rb") as fh:
+            if fh.read(16) != b"SQLite format 3\x00":
+                return False
+        conn = open_readonly_sqlite(db_path, timeout=0.2, row_factory=False)
+        tables = {str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        for tbl in ("functions", "strings", "rtti_classes", "annotations", "structs", "working_set", "packets"):
+            if tbl in tables and conn.execute(f"SELECT 1 FROM {tbl} LIMIT 1").fetchone() is not None:
+                return True
+        if "unknowns" in tables and conn.execute(
+            "SELECT 1 FROM unknowns WHERE status != 'resolved' LIMIT 1"
+        ).fetchone() is not None:
+            return True
+    except (sqlite3.Error, OSError):
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+    return False
+
+
 def _has_indexed_re_workspace(workspace_dir: Optional[Path]) -> bool:
-    """Fast (<0.5ms) check for an indexed RE dirtyroom/ghidra workspace without SQLite or rglob."""
+    """Workspace-scoped (<0.5ms) check for an active `.dirtyroom/` with real Ghidra `.gpr` or indexed SQLite RE data."""
     roots: List[Path] = []
+    seen: set[str] = set()
+
+    def _add_root(cand: Path) -> None:
+        key = str(cand)
+        if key not in seen:
+            seen.add(key)
+            roots.append(cand)
+
+    ws_res: Optional[Path] = None
+    if workspace_dir is not None:
+        try:
+            ws_res = Path(workspace_dir).resolve()
+        except OSError:
+            ws_res = Path(workspace_dir)
+        _add_root(ws_res / ".dirtyroom")
+        sym_dr = ws_res / "dirtyroom"
+        if sym_dr.is_symlink() and sym_dr.is_dir():
+            _add_root(sym_dr)
+
     for env_k in ("AGYIS_DIRTYROOM", "REA_DIRTYROOM"):
         val = os.environ.get(env_k, "").strip()
-        if val:
-            roots.append(Path(val))
-    if workspace_dir is not None:
-        roots.extend([workspace_dir / ".dirtyroom", workspace_dir / "dirtyroom", workspace_dir])
+        if not val:
+            continue
+        env_p = Path(os.path.expanduser(val))
+        if ws_res is None:
+            _add_root(env_p)
+        else:
+            try:
+                env_res = env_p.resolve()
+                sym_dr = ws_res / "dirtyroom"
+                if env_res.is_relative_to(ws_res) or (sym_dr.is_dir() and sym_dr.resolve() == env_res):
+                    _add_root(env_res)
+            except OSError:
+                continue
+
     for root_p in roots:
         try:
             if not os.path.isdir(root_p):
@@ -263,30 +324,56 @@ def _has_indexed_re_workspace(workspace_dir: Optional[Path]) -> bool:
             sym_p = root_p / "symbols"
             if os.path.isdir(sym_p):
                 with os.scandir(sym_p) as it:
-                    if any(e.name.endswith((".db", ".sqlite")) and e.is_file() and e.stat().st_size > 0 for e in it):
-                        return True
+                    for e in it:
+                        if e.name.endswith((".db", ".sqlite")) and e.is_file() and _sqlite_has_indexed_re_data(Path(e.path)):
+                            return True
             for fname in ("symbols.db", "symbols.sqlite"):
                 fpath = root_p / fname
-                if os.path.isfile(fpath) and os.stat(fpath).st_size > 0:
+                if _sqlite_has_indexed_re_data(fpath):
                     return True
         except OSError:
             continue
     return False
 
 
-def _maybe_emit_reanchor(
+def _sanitize_wakeup_envelope_for_workspace(
+    envelope: Optional[Dict[str, Any]],
+    workspace_dir: Optional[Path],
+) -> Optional[Dict[str, Any]]:
+    """Strips empty or non-RE-workspace `re_working_set` entries before prompt injection."""
+    if not isinstance(envelope, dict) or not envelope:
+        return envelope
+    re_ws = envelope.get("re_working_set")
+    if not isinstance(re_ws, dict):
+        return envelope
+    raw_open = re_ws.get("last_open_binary")
+    has_open = bool(raw_open and str(raw_open).strip() and str(raw_open).strip().lower() != "none")
+    has_meaningful = bool(
+        int(re_ws.get("analyzed_total") or 0) > 0
+        or int(re_ws.get("structs_count") or 0) > 0
+        or int(re_ws.get("open_unknowns_count") or 0) > 0
+        or bool(re_ws.get("items"))
+        or has_open
+    )
+    if not has_meaningful or (workspace_dir is not None and not _has_indexed_re_workspace(workspace_dir)):
+        cleaned = dict(envelope)
+        cleaned.pop("re_working_set", None)
+        return cleaned
+    return envelope
+
+
+def _maybe_emit_horizon_advisory(
     *,
     inject_steps: List[Dict[str, Any]],
     prompt_state: Dict[str, Any],
-    role: str,
+    role: str = ROLE_DEEP_EXECUTION,
     conv_id: str,
     cp_idx: int,
     max_ctx: int,
     step_count: int,
-    cadence: int,
     state_dir: Optional[Path],
 ) -> bool:
-    """Evaluates soft checkpoint horizon and strict cadence-based periodic role re-anchoring."""
+    """Single canonical executioner checkpoint-horizon advisory with CID cooldown and monotonic max_step_seen."""
     raw_prev_max = prompt_state.get("max_step_seen")
     prev_max_seen = (
         max(0, int(raw_prev_max))
@@ -302,48 +389,28 @@ def _maybe_emit_reanchor(
     horizon = get_scaled_step_horizon(max_ctx)
     horizon_cadence = max(25, horizon // 4)
     emit_horizon = False
-    if not regressed and effective_step >= horizon:
+    if role == ROLE_DEEP_EXECUTION and not regressed and effective_step >= horizon:
         if conv_id == "default" or state_dir is None:
-            emit_horizon = (effective_step == horizon or effective_step % cadence == 0)
+            emit_horizon = (
+                effective_step == horizon
+                or (effective_step - horizon) % horizon_cadence == 0
+            )
         else:
             emit_horizon = _should_emit_horizon_advisory(
                 state_dir, conv_id, cp_idx, effective_step, horizon, horizon_cadence
             )
 
-    last_reanchor = prompt_state.get("last_reanchor_step")
-    if regressed:
-        should_reanchor = False
-    elif conv_id == "default" or state_dir is None:
-        should_reanchor = (effective_step > 0 and effective_step % cadence == 0)
-    elif isinstance(last_reanchor, int) and not isinstance(last_reanchor, bool):
-        should_reanchor = (
-            effective_step > 0
-            and effective_step % cadence == 0
-            and effective_step > last_reanchor
-        )
-    else:
-        should_reanchor = (effective_step > 0 and effective_step % cadence == 0)
-
-    reanchor_emitted = False
     if emit_horizon:
-        reanchor = build_role_reanchor_advisory(role, effective_step, cadence)
-        soft_adv = f"[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step {effective_step}/{horizon} — consider verifying diff & checkpoints]"
         inject_steps.append(
             build_system_message_step(
-                f"{soft_adv}\n\n{reanchor}",
-                user_markdown=f"> **Agyis Horizon**: Checkpoint step `{effective_step}/{horizon}` — verify diff & checkpoints.",
+                f"[AGYIS:HORIZON step={effective_step}/{horizon} action=verify_diff_and_checkpoint]",
+                user_markdown=f"> **Agyis Horizon**: `{effective_step}/{horizon}` — verify diff & checkpoint.",
             )
         )
-        reanchor_emitted = True
-    elif should_reanchor:
-        inject_steps.append(build_system_message_step(build_role_reanchor_advisory(role, effective_step, cadence)))
-        reanchor_emitted = True
 
-    if state_dir and conv_id != "default" and (reanchor_emitted or max_step_changed):
-        if reanchor_emitted:
-            prompt_state["last_reanchor_step"] = effective_step
+    if state_dir and conv_id != "default" and (emit_horizon or max_step_changed):
         _save_role_prompt_state(state_dir, conv_id, prompt_state)
-    return reanchor_emitted
+    return emit_horizon
 
 
 def _build_pinning_and_reanchor_steps(
@@ -358,17 +425,17 @@ def _build_pinning_and_reanchor_steps(
     is_post_compaction: bool,
     is_fallback: bool,
     defer_fallback_step0: bool = False,
+    role_source: str = "",
     state_dir: Optional[Path],
     alert_file: Optional[Path],
     existing_alert: Dict[str, Any],
     workspace_dir: Optional[Path] = None,
 ) -> Tuple[List[Dict[str, Any]], bool, bool]:
-    """Builds role persona pinning, post-compaction anchor, and horizon/cadence re-anchor steps."""
-    cadence = get_role_pinning_cadence()
+    """Builds explicit Turn-0 role pin, single post-/compact restore, and deduplicated horizon steps."""
     inject_steps: List[Dict[str, Any]] = []
     prompt_state = _load_role_prompt_state(state_dir, conv_id, cp_idx)
     pinning_or_post_compaction_emitted = False
-    reanchor_emitted = False
+    horizon_emitted = False
 
     if is_post_compaction:
         checkpoint_stale = _is_checkpoint_stale(workspace_dir, cp_rel, state_dir, conv_id)
@@ -382,28 +449,44 @@ def _build_pinning_and_reanchor_steps(
                     wakeup_envelope = consume_wakeup_envelope(conv_id, consumed_by=conv_id, state_dir=state_dir)
             except Exception as exc:
                 sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed consuming wake-up envelope: {exc}\n")
+        wakeup_envelope = _sanitize_wakeup_envelope_for_workspace(wakeup_envelope, workspace_dir)
         cp_badge = f" · `{cp_rel}`" if cp_rel else ""
-        inject_steps.append(
-            build_system_message_step(
-                build_post_compaction_persona_prompt(
-                    role,
-                    checkpoint_path=cp_rel,
-                    re_workspace_active=_has_indexed_re_workspace(workspace_dir),
-                    checkpoint_stale=checkpoint_stale,
-                    wakeup_envelope=wakeup_envelope,
-                ),
-                user_markdown=f"> **Agyis Post-Compaction Anchor**: Role `{role}` restored{cp_badge}",
+        if not is_fallback:
+            inject_steps.append(
+                build_system_message_step(
+                    build_post_compaction_persona_prompt(
+                        role,
+                        checkpoint_path=cp_rel,
+                        re_workspace_active=_has_indexed_re_workspace(workspace_dir),
+                        checkpoint_stale=checkpoint_stale,
+                        wakeup_envelope=wakeup_envelope,
+                    ),
+                    user_markdown=f"> **Agyis Post-Compaction Anchor**: Role `{role}` restored{cp_badge}",
+                )
             )
-        )
-        pinning_or_post_compaction_emitted = True
+            pinning_or_post_compaction_emitted = True
+        elif wakeup_envelope:
+            try:
+                from harness.trajectory.wakeup_envelope import format_wakeup_prompt_block
+
+                wakeup_block = format_wakeup_prompt_block(wakeup_envelope)
+                if wakeup_block:
+                    inject_steps.append(
+                        build_system_message_step(
+                            wakeup_block,
+                            user_markdown=f"> **Agyis Wake-Up Envelope Restored**{cp_badge}",
+                        )
+                    )
+                    pinning_or_post_compaction_emitted = True
+            except Exception as exc:
+                sys.stderr.write(f"[AGYIS PRE-INVOCATION HOOK] Failed formatting wake-up envelope: {exc}\n")
         if state_dir and conv_id != "default":
             raw_prev_max = prompt_state.get("max_step_seen")
             prev_max = int(raw_prev_max) if isinstance(raw_prev_max, (int, float)) and not isinstance(raw_prev_max, bool) else 0
             eff_step = max(prev_max, step_count if step_count is not None else 0)
             prompt_state.update({
-                "pinned_prompt_emitted": True,
+                "pinned_prompt_emitted": bool(prompt_state.get("pinned_prompt_emitted") or not is_fallback),
                 "deferred": False,
-                "last_reanchor_step": eff_step,
                 "max_step_seen": eff_step,
             })
             _save_role_prompt_state(state_dir, conv_id, prompt_state)
@@ -413,33 +496,32 @@ def _build_pinning_and_reanchor_steps(
             existing_alert["compacted_checkpoint_ack"] = cp_idx
             _save_compaction_alert_state(alert_file, existing_alert)
     elif has_explicit_step and step_count == 0:
-        if defer_fallback_step0:
-            if state_dir and conv_id != "default":
-                prompt_state.update({"pinned_prompt_emitted": False, "deferred": True, "last_reanchor_step": 0})
+        if is_fallback:
+            if defer_fallback_step0 and state_dir and conv_id != "default":
+                prompt_state.update({"pinned_prompt_emitted": False, "deferred": True})
                 _save_role_prompt_state(state_dir, conv_id, prompt_state)
         elif conv_id == "default" or state_dir is None or not prompt_state.get("pinned_prompt_emitted"):
             inject_steps.append(build_system_message_step(build_role_persona_prompt(role)))
             pinning_or_post_compaction_emitted = True
             if state_dir and conv_id != "default":
-                prompt_state.update({"pinned_prompt_emitted": True, "deferred": False, "last_reanchor_step": 0})
+                prompt_state.update({"pinned_prompt_emitted": True, "deferred": False})
                 _save_role_prompt_state(state_dir, conv_id, prompt_state)
     elif (
         state_dir is not None
         and conv_id != "default"
-        and prompt_state.get("deferred")
-        and not prompt_state.get("pinned_prompt_emitted")
         and not is_fallback
+        and not prompt_state.get("pinned_prompt_emitted")
+        and (prompt_state.get("deferred") or (step_count == 1 and role_source == "crosstalk_role"))
     ):
         inject_steps.append(build_system_message_step(build_role_persona_prompt(role)))
         pinning_or_post_compaction_emitted = True
         prompt_state.update({
             "pinned_prompt_emitted": True,
             "deferred": False,
-            "last_reanchor_step": step_count if step_count is not None else 0,
         })
         _save_role_prompt_state(state_dir, conv_id, prompt_state)
     elif has_explicit_step and step_count is not None and step_count > 0:
-        reanchor_emitted = _maybe_emit_reanchor(
+        horizon_emitted = _maybe_emit_horizon_advisory(
             inject_steps=inject_steps,
             prompt_state=prompt_state,
             role=role,
@@ -447,11 +529,10 @@ def _build_pinning_and_reanchor_steps(
             cp_idx=cp_idx,
             max_ctx=max_ctx,
             step_count=step_count,
-            cadence=cadence,
             state_dir=state_dir,
         )
 
-    return inject_steps, pinning_or_post_compaction_emitted, reanchor_emitted
+    return inject_steps, pinning_or_post_compaction_emitted, horizon_emitted
 
 
 def _is_compact_slash_command(prompt_text: str) -> bool:

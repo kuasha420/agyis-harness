@@ -48,7 +48,6 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     _is_test_verification_command,
     _signatures_match,
 )
-from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.wire_compat import (
     PRE_TOOL_WIRE_KEYS,
     emit_stderr_diagnostic,
@@ -56,19 +55,11 @@ from harness.hooks.wire_compat import (
     strip_wire_keys,
 )
 from harness.trajectory.health import (
-    CONTEXT_WINDOW_TOKENS,
     ROLE_DEEP_EXECUTION,
     ROLE_FLIGHT_DIRECTOR,
     ROLE_FORENSIC_AUDITOR,
     SOFT_CHECKPOINT_STEP_ADVISORY,
-    extract_payload_context_window,
-    get_scaled_step_horizon,
     normalize_role_str,
-)
-from harness.trajectory.sqlite_reader import (
-    read_db_trajectory_state,
-    resolve_checkpoint_invocation_count,
-    resolve_checkpoint_step_count,
 )
 from harness.utils.state import get_state_dir, load_history, save_history
 
@@ -99,34 +90,6 @@ def _persist_history(conv_id: str, history: list[dict], sig: dict, target_dir: P
         sys.stderr.write(f"[AGYIS ANTI-LOOP] Warning: Failed saving history: {exc}\n")
 
 
-def _maybe_emit_horizon_sweep_advisory(
-    tool_name: str,
-    tool_args: dict,
-    norm_role: str,
-    effective_step: int | None,
-    payload: dict | None,
-    conv_id: str,
-    target_dir: Path,
-) -> None:
-    """Emits a soft checkpoint horizon advisory for deep-execution exploratory sweeps."""
-    if not _is_exploratory_sweep(tool_name, tool_args):
-        return
-    if norm_role != ROLE_DEEP_EXECUTION or effective_step is None or effective_step < 40:
-        return
-    max_ctx = extract_payload_context_window(payload)
-    if max_ctx is None and conv_id and conv_id != "default":
-        db_metrics = read_db_trajectory_state(conv_id)
-        max_ctx = db_metrics.max_context_tokens if db_metrics else CONTEXT_WINDOW_TOKENS
-    horizon = get_scaled_step_horizon(max_ctx)
-    if effective_step >= horizon:
-        advisory_msg = (
-            f"[CHECKPOINT HORIZON: {effective_step}/{horizon} STEPS] "
-            "Extended checkpoint window reached — prefer targeted symbol lookups over broad sweeps."
-        )
-        emit_stderr_diagnostic(advisory_msg)
-        enqueue_pending_advisory(conv_id, advisory_msg, state_dir=target_dir)
-
-
 def _evaluate_crosstalk_poll(
     raw_sig: dict,
     sig: dict,
@@ -151,15 +114,14 @@ def _evaluate_crosstalk_poll(
             else "GetConversation/ListConversations"
         )
         adv = (
-            f"[AGYIS ANTI-LOOP] Advisory: Cross-thread status polling ({sub_label}) "
-            f"appeared {prior_same + 1} times within the recent window with unchanged arguments. "
-            "Avoid tight polling loops; use bounded 'schedule' timers or single-shot 'agyis crosstalk status'."
+            f"[AGYIS:LOOP kind=crosstalk_poll target={sub_label} count={prior_same + 1} "
+            "action=use_schedule_or_single_shot]"
         )
-        emit_stderr_diagnostic(adv)
+        emit_stderr_diagnostic(f"[AGYIS ANTI-LOOP] {adv}")
         enqueue_pending_advisory(
             conv_id,
             adv,
-            user_markdown=f"> **Agyis Anti-Loop Notice**: Repeated `{sub_label}` polling detected; prefer bounded `schedule` timers or single-shot `agyis crosstalk status`.",
+            user_markdown=f"> **Agyis Anti-Loop Notice**: Repeated `{sub_label}` polling; prefer `schedule` or single-shot `agyis crosstalk status`.",
             state_dir=target_dir,
         )
         return {"decision": "allow", "reason": adv}
@@ -349,21 +311,12 @@ def check_anti_loop(
     2. Rolling frequency-window check (denies if identical signature appears >= 4 times within sliding window of 15 calls).
     3. N-gram cyclic pattern check (denies if repeating sequences of length P in [2, 5] repeat >= 2 consecutive cycles).
     """
-    effective_step = resolve_checkpoint_invocation_count(payload, conv_id=conv_id, explicit_step=step_count)
+    _ = (step_count, role, payload)
     target_dir = state_dir or get_state_dir()
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         sys.stderr.write(f"[AGYIS ANTI-LOOP] Warning: Failed creating state dir '{target_dir}': {exc}\n")
-
-    resolved_role, exact_agent = resolve_hook_role_and_agent(
-        payload,
-        role=role,
-        conv_id=conv_id,
-        state_dir=state_dir,
-    )
-    norm_role = _normalize_role_str(resolved_role or exact_agent)
-    _maybe_emit_horizon_sweep_advisory(tool_name, tool_args, norm_role, effective_step, payload, conv_id, target_dir)
 
     history = load_history(conv_id, target_dir=target_dir)
     raw_sig = {"name": tool_name, "args": tool_args}
