@@ -80,6 +80,27 @@ def _load_existing_macro(state_dir: str | Path | None) -> dict[str, Any]:
         return {}
 
 
+def _compact_fleet_cloud_digest(state: dict[str, Any]) -> dict[str, Any] | None:
+    """Extract a bounded Fleet & Cloud summary for the Watchtower brief digest."""
+    raw_fc = state.get("fleet_cloud") if isinstance(state, dict) else None
+    if not isinstance(raw_fc, dict) or not raw_fc:
+        return None
+    fc_sum = raw_fc.get("summary") if isinstance(raw_fc.get("summary"), dict) else {}
+    fc_quota = raw_fc.get("quota") if isinstance(raw_fc.get("quota"), dict) else {}
+    fc_ttl = raw_fc.get("cache_ttl") if isinstance(raw_fc.get("cache_ttl"), dict) else {}
+    tp_ttl = fc_ttl.get("third_party_ttl") if isinstance(fc_ttl.get("third_party_ttl"), dict) else {}
+    return {
+        "configured": bool(raw_fc.get("configured")),
+        "reachable_nodes": int(fc_sum.get("reachable_nodes") or 0),
+        "total_nodes": int(fc_sum.get("total_nodes") or 0),
+        "active_jobs": int(fc_sum.get("active_jobs") or 0),
+        "total_jobs": int(fc_sum.get("total_jobs") or 0),
+        "quota_remaining_pct": fc_quota.get("remaining_pct"),
+        "quota_decision": str(fc_quota.get("decision") or "unknown"),
+        "third_party_ttl": str(tp_ttl.get("label") or "")[:48] if tp_ttl else "",
+    }
+
+
 def build_fleet_brief_digest(
     state: dict[str, Any],
     *,
@@ -149,6 +170,9 @@ def build_fleet_brief_digest(
         },
         "dispatches": {"mode": str(raw_disp.get("mode") or "dry_run")},
     }
+    fc_digest = _compact_fleet_cloud_digest(state)
+    if fc_digest is not None:
+        digest["fleet_cloud"] = fc_digest
 
     if len(json.dumps(digest, ensure_ascii=True).encode("utf-8")) > MAX_BRIEF_DIGEST_BYTES:
         for item in digest["items"]:

@@ -294,6 +294,9 @@ def _parse_transcript_file(cid: str, tf: Path, st: Any, now_ts: float) -> dict[s
     first_ts = last_ts = st.st_mtime
     keep_after = now_ts - 30 * 3600
     first_user_checked = False
+    last_model = ""
+    latest_context_tokens = 0
+    last_model_ts = 0.0
 
     with tf.open("r", encoding="utf-8", errors="replace") as handle:
         for idx, raw_line in enumerate(handle):
@@ -323,13 +326,29 @@ def _parse_transcript_file(cid: str, tf: Path, st: Any, now_ts: float) -> dict[s
                 crosstalk_from, crosstalk_hop, first_title = _extract_crosstalk_and_title(str(ev.get("content") or ""), cid, first_title)
 
             ets = parse_iso(ev.get("created_at"))
+            in_t = int(ev.get("input_tokens") or 0)
+            cr_t = int(ev.get("cache_read_tokens") or 0)
+            ev_model = ev.get("model") or ev.get("model_name") or ev.get("model_id")
+            if not ev_model and isinstance(ev.get("metadata"), dict):
+                ev_model = ev["metadata"].get("model") or ev["metadata"].get("model_name")
+            if isinstance(ev_model, str) and ev_model.strip():
+                last_model = ev_model.strip()
+                if ets is not None:
+                    last_model_ts = ets
+            ev_ctx = int(ev.get("context_tokens") or 0)
+            turn_ctx = ev_ctx if ev_ctx > 0 else (in_t + cr_t)
+            if turn_ctx > 0:
+                latest_context_tokens = turn_ctx
+                if ets is not None:
+                    last_model_ts = ets
+
             if ets is not None:
                 if total_steps == 1 or ets < first_ts:
                     first_ts = ets
                 last_ts = ets
                 if ets >= keep_after:
                     events_30h.append((
-                        ets, int(ev.get("input_tokens") or 0), int(ev.get("cache_read_tokens") or 0),
+                        ets, in_t, cr_t,
                         int(ev.get("output_tokens") or 0), int(ev.get("thought_tokens") or 0),
                     ))
                     if _is_safety_block_event(etype, ev):
@@ -350,6 +369,8 @@ def _parse_transcript_file(cid: str, tf: Path, st: Any, now_ts: float) -> dict[s
         "crosstalk_from": crosstalk_from, "crosstalk_hop": crosstalk_hop,
         "first_title": first_title, "total_steps": total_steps,
         "first_ts": first_ts, "last_ts": last_ts, "mtime": st.st_mtime,
+        "model": last_model, "latest_context_tokens": latest_context_tokens,
+        "last_model_ts": last_model_ts or last_ts,
         "awaiting_answer": awaiting_answer, "recent_error": recent_error,
         "events_30h": events_30h, "safety_block_ts_30h": safety_block_ts_30h,
     }
@@ -370,6 +391,10 @@ class TranscriptMetricsCache:
 
     def clear(self) -> None:
         self._entries.clear()
+
+    def snapshot_entries(self) -> dict[str, dict[str, Any]]:
+        """Return a shallow mapping of currently cached cid -> parsed transcript info."""
+        return {cid: entry[2] for cid, entry in self._entries.items()}
 
     def get_or_parse(self, cid: str, tf: Path, *, now_ts: float | None = None) -> dict[str, Any]:
         """Return cached transcript metadata if (mtime_ns, size) unchanged, else re-parse."""

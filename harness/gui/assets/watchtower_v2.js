@@ -11,7 +11,7 @@
   var AUTO_REFRESH_MS = 15000;
   var RE_SEARCH_DEBOUNCE_MS = 180;
   var responseCache = new Map();
-  var VALID_TABS = { fleet: true, re: true, mcp: true, obligations: true, policy: true };
+  var VALID_TABS = { fleet: true, fleet_cloud: true, re: true, mcp: true, obligations: true, policy: true };
   var activeTab = "fleet";
   var autoTimer = null;
   var reQuery = "";
@@ -25,6 +25,7 @@
     re: "/api/watchtower/re-overlay?limit=100",
     mcp: "/api/watchtower/mcp-telemetry",
     fleet: "/api/watchtower/fleet",
+    fleet_cloud: "/api/v2/watchtower/state",
     obligations: "/api/watchtower/obligations",
     policy: "/api/watchtower/policy"
   };
@@ -49,6 +50,7 @@
       re: document.getElementById("panel-re"),
       mcp: document.getElementById("panel-mcp"),
       fleet: document.getElementById("panel-fleet"),
+      fleet_cloud: document.getElementById("panel-fleet-cloud"),
       obligations: document.getElementById("panel-obligations"),
       policy: document.getElementById("panel-policy")
     }
@@ -513,10 +515,110 @@
     panel.appendChild(cronCard);
   }
 
+  function formatTokCompact(n) {
+    var v = Number(n || 0);
+    return (!isFinite(v) || v <= 0) ? "0" : (v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : (v >= 1e3 ? (v / 1e3).toFixed(1) + "k" : String(Math.round(v))));
+  }
+
+  function appendKids(parent, kids) {
+    kids.forEach(function (k) { if (k) parent.appendChild(k); });
+    return parent;
+  }
+
+  function renderFleetCloudPanel(data) {
+    var panel = el.panels.fleet_cloud;
+    if (!panel) return;
+    clearNode(panel);
+    var fc = (data && data.fleet_cloud && typeof data.fleet_cloud === "object") ? data.fleet_cloud : null;
+    if (!fc) {
+      panel.appendChild(appendKids(makeCard("Fleet & Cloud Control Plane"), [makeEl("div", "wt-empty", "Fleet & Cloud telemetry unavailable.")]));
+      return;
+    }
+    var summary = fc.summary || {}, quota = fc.quota || {}, cacheTtl = fc.cache_ttl || {}, ledger = fc.anchor_ledger || {};
+    var remPct = quota.remaining_pct != null ? Number(quota.remaining_pct) : null;
+    var qDec = String(quota.decision || "unknown");
+    var qTone = qDec === "block" ? "fail" : (/soft_warn|allow_forced/.test(qDec) ? "warn" : (quota.available ? "pass" : ""));
+    var tp = cacheTtl.third_party_ttl && typeof cacheTtl.third_party_ttl === "object" ? cacheTtl.third_party_ttl : null;
+    var fk = cacheTtl.fork_cold_prefill && Number(cacheTtl.fork_cold_prefill.context_tokens || 0) > 0 ? cacheTtl.fork_cold_prefill : null;
+    var fkPill = (fk && fk.label) ? makePill(fk.label, "warn") : null;
+    if (fkPill && fk.warning) fkPill.title = fk.warning;
+
+    var qCard = makeCard("Shared Quota & 3P Cache Governance");
+    qCard.appendChild(appendKids(makeEl("div", "wt-fc-strip"), [
+      appendKids(makeEl("div", "wt-fc-badges"), [
+        makePill(fc.configured ? "CONFIGURED" : "UNCONFIGURED", fc.configured ? "pass" : "warn"),
+        fc.anchor ? makePill("Anchor: " + fc.anchor, "") : null,
+        fc.snapshot_stale ? makePill("STALE SNAPSHOT", "warn") : null
+      ]),
+      fc.generated_at ? makeEl("span", "wt-mono wt-sub-note", "Snapshot: " + fc.generated_at) : null
+    ]));
+    qCard.appendChild(appendKids(makeEl("div", "wt-fc-badges"), [
+      makePill(remPct !== null ? ("Quota " + remPct.toFixed(1) + "% · " + qDec.toUpperCase()) : "Quota Unavailable", qTone),
+      (quota.downgraded && quota.recommended_effort) ? makePill("Effort -> " + quota.recommended_effort, "warn") : null,
+      (tp && tp.label) ? makePill(tp.label, tp.is_cold ? "fail" : (tp.state === "warning" ? "warn" : "pass")) : makePill("3P 300s-TTL: none active", ""),
+      fkPill
+    ]));
+    if (remPct !== null) {
+      var qFill = makeEl("div", "wt-fc-quota-fill" + (qTone ? " " + qTone : ""));
+      qFill.style.width = Math.max(0, Math.min(100, remPct)).toFixed(1) + "%";
+      qCard.appendChild(appendKids(makeEl("div", "wt-fc-quota-bar"), [qFill]));
+    }
+    panel.appendChild(qCard);
+
+    if (!fc.configured) {
+      panel.appendChild(appendKids(makeCard("Fleet & Cloud Not Configured"), [
+        makeEl("div", "wt-empty", "No Ring 3 physical nodes (fleet_nodes.json) or Ring 4 cloud jobs (jobs.db) found."),
+        makeEl("pre", "wt-fc-cmd", fc.empty_guidance || "agyis fleet init && agyis fleet status")
+      ]));
+      return;
+    }
+
+    var nodes = Array.isArray(fc.nodes) ? fc.nodes : [];
+    var nRows = nodes.map(function (n) {
+      var ram = (n.ram_used_mb != null && n.ram_total_mb) ? ((n.ram_used_mb / 1024).toFixed(1) + "/" + (n.ram_total_mb / 1024).toFixed(1) + "G") : "-";
+      var rc = String(n.remote_control_daemon || "unknown");
+      var repos = Array.isArray(n.git_repos) ? n.git_repos : [];
+      var gitCell = repos.length
+        ? appendKids(makeEl("div", "wt-fc-repo-list"), repos.slice(0, 3).map(function (r) {
+          return appendKids(makeEl("div", "wt-fc-badges"), [makeEl("span", "wt-mono", (r.branch || "?") + (r.head ? "@" + r.head : "")), makePill(r.dirty ? Number(r.dirty_count || 0) + " dirty" : "clean", r.dirty ? "warn" : "pass")]);
+        }))
+        : (n.error ? String(n.error) : "-");
+      return [
+        makeEl("span", "wt-mono", (n.alias || "-") + (n.role ? " (" + n.role + ")" : "")),
+        n.reachable ? makePill("ONLINE · " + Number(n.latency_ms || 0).toFixed(0) + "ms", "pass") : makePill("OFFLINE", "fail"),
+        makeEl("span", "wt-mono", (n.cpu_cores ? n.cpu_cores + "c" : "-") + (n.cpu_load ? " · " + n.cpu_load : "") + " / " + ram),
+        makeEl("span", "wt-mono", (n.gpu || "none") + " · " + (n.disk_root || "unknown")),
+        appendKids(makeEl("div", "wt-fc-badges"), [makePill("rc:" + rc, rc === "active" ? "pass" : (rc === "inactive" ? "warn" : "")), makePill("LS:" + Number(n.active_ls_count || 0), "")]),
+        gitCell
+      ];
+    });
+    panel.appendChild(appendKids(makeCard("Ring 3 Physical Fleet (" + Number(summary.reachable_nodes || 0) + "/" + nodes.length + " Online)"), [
+      nRows.length ? makeTable(["Node", "Status", "CPU / RAM", "GPU / Disk", "RC / LS", "Git"], nRows) : makeEl("div", "wt-empty", "No Ring 3 nodes cached.")
+    ]));
+
+    var jobs = Array.isArray(fc.jobs) ? fc.jobs : [], r4s = Array.isArray((fc.ring4a || {}).sessions) ? fc.ring4a.sessions : [];
+    var jRows = jobs.map(function (j) {
+      var tokTxt = j.token_budget ? (formatTokCompact(j.tokens_used) + " / " + formatTokCompact(j.token_budget) + (j.token_pct != null ? " (" + j.token_pct + "%)" : "")) : formatTokCompact(j.tokens_used);
+      var hSt = String((j.harvest && j.harvest.status) || "none");
+      var g2 = hSt === "pass" ? makePill("PASS", "pass") : (hSt === "fail" ? makePill("FAIL", "fail") : (hSt === "pending" ? makePill("PENDING", "warn") : makeEl("span", "wt-mono", "-")));
+      return [makeEl("span", "wt-mono", j.job_id || "-"), makePill(j.ring || "-", ""), makeEl("span", "wt-mono", j.target || "-"), makePill(j.status || "unknown", statusTone(j.status)), makeEl("span", "wt-mono", tokTxt), makeEl("span", "wt-mono", j.branch_or_pr || "-"), g2];
+    });
+    panel.appendChild(appendKids(makeCard("Ring 4A/4B Cloud Jobs & Anchor Operator Ledger (" + jobs.length + " Jobs · " + r4s.length + " R4A)"), [
+      appendKids(makeEl("div", "wt-fc-badges"), [
+        makePill("Gate 2 PASS: " + Number(ledger.gate2_passed || 0), "pass"),
+        makePill("Gate 2 FAIL: " + Number(ledger.gate2_failed || 0), Number(ledger.gate2_failed || 0) > 0 ? "fail" : ""),
+        makePill("Pending Harvest: " + Number(ledger.pending_harvest || 0), Number(ledger.pending_harvest || 0) > 0 ? "warn" : ""),
+        (ledger.latest && ledger.latest.ledger_path) ? makeEl("span", "wt-mono wt-sub-note", "Latest: " + ledger.latest.ledger_path) : null
+      ]),
+      jRows.length ? makeTable(["Job ID", "Ring", "Target", "Status", "Tokens", "Branch / PR", "Gate 2"], jRows) : makeEl("div", "wt-empty", "No jobs recorded in jobs.db.")
+    ]));
+  }
+
   function renderTab(tab, data) {
     if (tab === "re") renderRePanel(data);
     else if (tab === "mcp") renderMcpPanel(data);
     else if (tab === "fleet") renderFleetPanel(data);
+    else if (tab === "fleet_cloud") renderFleetCloudPanel(data);
     else if (tab === "obligations") renderObligationsPanel(data);
     else if (tab === "policy") renderPolicyPanel(data);
   }
@@ -567,7 +669,7 @@
     if (typeof window === "undefined" || !window.location) return "fleet";
     try {
       var search = String(window.location.search || "");
-      var m = /[?&]tab=([a-z]+)/i.exec(search);
+      var m = /[?&]tab=([a-z_]+)/i.exec(search);
       if (m && VALID_TABS[m[1].toLowerCase()]) return m[1].toLowerCase();
       var hash = String(window.location.hash || "").replace(/^#/, "").trim().toLowerCase();
       if (hash && VALID_TABS[hash]) return hash;

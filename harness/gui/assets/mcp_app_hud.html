@@ -1395,6 +1395,73 @@
     display: block;
   }
 
+  /* Watchtower v2.2 Fleet & Cloud Tab (#panel-fleet-cloud) */
+  .fc-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .fc-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .fc-quota-track {
+    height: 7px;
+    border-radius: 999px;
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-border-primary);
+    overflow: hidden;
+    margin: 5px 0;
+  }
+
+  .fc-quota-fill {
+    height: 100%;
+    background: var(--accent-green);
+  }
+
+  .fc-quota-fill.warn { background: var(--accent-amber); }
+  .fc-quota-fill.crit { background: var(--accent-danger); }
+
+  .fc-cmd-box {
+    margin: 6px 0 4px 0;
+    padding: 7px 9px;
+    border-radius: 6px;
+    background: var(--color-background-primary);
+    border: 1px dashed var(--color-border-primary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--accent-rose);
+    word-break: break-word;
+  }
+
+  .fc-repo-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .fc-tok-bar {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-border-primary);
+    overflow: hidden;
+    margin-top: 3px;
+    min-width: 64px;
+  }
+
+  .fc-tok-fill {
+    height: 100%;
+    background: var(--accent-rose);
+  }
+
   .hidden { display: none !important; }
 </style>
 </head>
@@ -1413,6 +1480,7 @@
     <button type="button" role="tab" class="tab-btn" data-tab="re" aria-selected="false">RE Overlay</button>
     <button type="button" role="tab" class="tab-btn" data-tab="mcp" aria-selected="false">MCP Pruning</button>
     <button type="button" role="tab" class="tab-btn" data-tab="fleet" aria-selected="false">Fleet &amp; DAG</button>
+    <button type="button" role="tab" class="tab-btn" data-tab="fleet_cloud" aria-selected="false">Fleet &amp; Cloud</button>
     <button type="button" role="tab" class="tab-btn" data-tab="obligations" aria-selected="false">Obligations</button>
     <button type="button" role="tab" class="tab-btn" data-tab="policy" aria-selected="false">Policy &amp; Cron</button>
   </nav>
@@ -1502,6 +1570,10 @@
       <div id="fleet-watchtower-host"></div>
       <div id="fleet-content"></div>
     </div>
+  </section>
+
+  <section id="panel-fleet-cloud" class="tab-panel hidden" role="tabpanel">
+    <div class="tab-scroll" id="fleet-cloud-content"></div>
   </section>
 
   <section id="panel-obligations" class="tab-panel re-accent-scope hidden" role="tabpanel">
@@ -1608,6 +1680,7 @@
     mcpContent: document.getElementById("mcp-content"),
     fleetWatchtowerHost: document.getElementById("fleet-watchtower-host"),
     fleetContent: document.getElementById("fleet-content"),
+    fleetCloudContent: document.getElementById("fleet-cloud-content"),
     obligationsContent: document.getElementById("obligations-content"),
     policyContent: document.getElementById("policy-content"),
     reArtifactContent: document.getElementById("re-artifact-content")
@@ -1618,6 +1691,7 @@
     re: document.getElementById("panel-re"),
     mcp: document.getElementById("panel-mcp"),
     fleet: document.getElementById("panel-fleet"),
+    fleet_cloud: document.getElementById("panel-fleet-cloud"),
     obligations: document.getElementById("panel-obligations"),
     policy: document.getElementById("panel-policy"),
     re_artifact: document.getElementById("panel-re-artifact")
@@ -1697,7 +1771,7 @@
     prefTimer = setTimeout(function () {
       prefTimer = null;
       var payload = {
-        active_tab: state.activeTab === "re_artifact" ? "re" : state.activeTab,
+        active_tab: state.activeTab === "re_artifact" ? "re" : (state.activeTab === "fleet_cloud" ? "fleet" : state.activeTab),
         filter_mode: state.filterMode
       };
       if (state.activeCid) payload.selected_cid = state.activeCid;
@@ -3296,18 +3370,96 @@
     el.fleetWatchtowerHost.appendChild(card);
   }
 
+  function fcTok(n) { var v = Number(n || 0); return (!isFinite(v) || v <= 0) ? "0" : v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "k" : String(Math.round(v)); }
+  function fcTone(r) {
+    var s = String(r || "").toLowerCase();
+    return /^(completed|pass|active|allow|online)$/.test(s) ? "pill safe" : /^(failed|fail|blocked|block|offline|cold)$/.test(s) ? "pill crit" : /^(running|queued|pending|soft_warn|allow_forced|warning|inactive)$/.test(s) ? "pill warn" : "pill";
+  }
+  function fcP(c, t, tip, id) { var s = makeEl("span", c, t); if (tip) s.title = String(tip); if (id) s.id = id; return s; }
+  function fcB(c, ks, id) { var d = makeEl("div", c); if (id) d.id = id; ks.forEach(function (k) { if (k) d.appendChild(k); }); return d; }
+  function fcC(t, ks, id) { return fcB("obs-card", [makeEl("h3", "", t)].concat(ks), id); }
+  function fcTbl(hs, rs) {
+    var t = makeEl("table", "obs-table"), th = makeEl("thead"), hr = makeEl("tr"), tb = makeEl("tbody");
+    hs.forEach(function (h) { hr.appendChild(makeEl("th", "", h)); }); th.appendChild(hr); t.appendChild(th);
+    rs.forEach(function (cs) {
+      var tr = makeEl("tr");
+      cs.forEach(function (c) { var td = makeEl("td"); if (c && c.tagName) td.appendChild(c); else td.textContent = (c == null || c === "") ? "-" : String(c); tr.appendChild(td); });
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb); return t;
+  }
+  function renderFleetCloudTab(wt) {
+    var host = el.fleetCloudContent; if (!host) return;
+    clearNode(host);
+    var fc = wt && typeof wt.fleet_cloud === "object" ? wt.fleet_cloud : null;
+    if (!fc) { host.appendChild(fcC("Fleet & Cloud Control Plane (Ring 3 + Ring 4)", [makeEl("div", "empty-note", "Loading live Fleet & Cloud telemetry...")])); return; }
+    var sum = fc.summary || {}, q = fc.quota || {}, ttl = fc.cache_ttl || {}, led = fc.anchor_ledger || {};
+    var ref = makeEl("button", "hud-btn btn-sm", "Refresh"); ref.type = "button"; ref.setAttribute("data-fc-refresh", "1");
+    ref.addEventListener("click", function () { loadWatchtowerState(true); });
+    var rem = q.remaining_pct != null ? Number(q.remaining_pct) : null, qd = String(q.decision || "unknown");
+    var tp = ttl.third_party_ttl || null, fk = ttl.fork_cold_prefill && Number(ttl.fork_cold_prefill.context_tokens || 0) > 0 ? ttl.fork_cold_prefill : null;
+    var hk = [
+      fcB("fc-topbar", [fcB("fc-pills", [fcP(fc.configured ? "pill safe" : "pill warn", fc.configured ? "CONFIGURED" : "UNCONFIGURED"), fc.anchor && fcP("pill rose", "Anchor: " + fc.anchor), fc.snapshot_stale && fcP("pill warn", "STALE SNAPSHOT"), fc.generated_at && fcP("mono", "Snapshot: " + fc.generated_at)]), ref]),
+      fcB("fc-pills", [
+        fcP(fcTone(qd), rem !== null ? "Shared Quota: " + rem.toFixed(1) + "% · " + qd.toUpperCase() : "Shared Quota: unavailable"),
+        q.downgraded && q.recommended_effort && fcP("pill warn", "Effort -> " + q.recommended_effort),
+        tp && tp.label ? fcP(tp.is_cold ? "pill crit" : tp.state === "warning" ? "pill warn" : "pill safe", tp.label, tp.model ? tp.model + " · " + Number(tp.context_tokens || 0).toLocaleString() + " tok" : "", "fc-3p-ttl-badge") : fcP("pill", "3P 300s-TTL: no active Claude session"),
+        fk && fk.label && fcP("pill warn", fk.label, fk.warning || "", "fc-fork-cost-badge")
+      ])
+    ];
+    if (rem !== null) {
+      var fl = makeEl("div", "fc-quota-fill" + (qd === "block" ? " crit" : /soft_warn|allow_forced/.test(qd) ? " warn" : ""));
+      fl.id = "fc-quota-bar-fill"; fl.style.width = Math.max(0, Math.min(100, rem)).toFixed(1) + "%";
+      var qs = "Soft <" + Number(q.soft_warn_pct || 20).toFixed(0) + "% · Floor <" + Number(q.hard_floor_pct || 5).toFixed(0) + "%";
+      if (Array.isArray(q.pools) && q.pools.length) qs += " · " + q.pools.slice(0, 4).map(function (p) { return (p.pool || "pool") + " " + Number(p.remaining_pct || 0).toFixed(0) + "%"; }).join(" · ");
+      hk.push(fcB("fc-quota-track", [fl]), makeEl("div", "sub-note", qs));
+    }
+    host.appendChild(fcC("Fleet & Cloud Control Plane (Ring 3 + Ring 4)", hk));
+    if (!fc.configured) {
+      host.appendChild(fcC("Fleet & Cloud Not Configured", [makeEl("div", "empty-note", "No Ring 3 physical nodes (fleet_nodes.json) or Ring 4 cloud jobs (jobs.db) detected."), makeEl("div", "fc-cmd-box", fc.empty_guidance || "agyis fleet init && agyis fleet status"), makeEl("div", "sub-note", "Ring 4 cloud burst: agyis onboard --remote-agent && agyis fleet dispatch --cloud")], "fc-empty-state"));
+      return;
+    }
+    var nodes = Array.isArray(fc.nodes) ? fc.nodes : [];
+    host.appendChild(fcC("Ring 3 Physical Fleet (" + Number(sum.reachable_nodes || 0) + "/" + nodes.length + " Online)", [nodes.length ? fcTbl(["Node", "Reach", "CPU / RAM", "GPU / Disk", "RC / LS", "Git Repos"], nodes.map(function (n) {
+      var ram = n.ram_used_mb != null && n.ram_total_mb ? (n.ram_used_mb / 1024).toFixed(1) + "/" + (n.ram_total_mb / 1024).toFixed(1) + "G" : "-";
+      var rcs = String(n.remote_control_daemon || "unknown"), rs = Array.isArray(n.git_repos) ? n.git_repos : [];
+      return [
+        fcB("fc-pills", [fcP("mono", n.alias || "-"), n.role && fcP("pill", n.role)].concat((n.hardware_tags || []).slice(0, 3).map(function (t) { return fcP("pill rose", t); }))),
+        n.reachable ? fcP("pill safe", "ONLINE · " + Number(n.latency_ms || 0).toFixed(0) + "ms") : fcP("pill crit", "OFFLINE", n.error || ""),
+        fcP("mono", (n.cpu_cores ? n.cpu_cores + "c" : "-") + (n.cpu_load ? " · " + n.cpu_load : "") + " / " + ram),
+        fcP("mono", (n.gpu || "none") + " · " + (n.disk_root || "unknown")),
+        fcB("fc-pills", [fcP(fcTone(rcs), "rc:" + rcs), fcP("pill", "LS:" + Number(n.active_ls_count || 0))]),
+        rs.length ? fcB("fc-repo-stack", rs.slice(0, 3).map(function (r) { return fcB("fc-pills", [fcP("mono", (r.branch || "?") + (r.head ? "@" + r.head : "")), fcP(r.dirty ? "pill warn" : "pill safe", r.dirty ? Number(r.dirty_count || 0) + " dirty" : "clean")]); })) : (n.error || "-")
+      ];
+    })) : makeEl("div", "empty-note", "No Ring 3 nodes cached — run agyis fleet status.")]));
+    var jobs = Array.isArray(fc.jobs) ? fc.jobs : [], r4a = fc.ring4a || {}, r4s = Array.isArray(r4a.sessions) ? r4a.sessions : [];
+    var jk = [fcB("fc-pills", [fcP("pill safe", "Gate 2 PASS: " + Number(led.gate2_passed || 0)), fcP(Number(led.gate2_failed || 0) > 0 ? "pill crit" : "pill", "Gate 2 FAIL: " + Number(led.gate2_failed || 0)), fcP(Number(led.pending_harvest || 0) > 0 ? "pill warn" : "pill", "Pending Harvest: " + Number(led.pending_harvest || 0)), led.latest && led.latest.ledger_path && fcP("mono", "Ledger: " + led.latest.ledger_path)])];
+    if (r4s.length) jk.push(fcB("fc-repo-stack", r4s.slice(0, 6).map(function (s) { return fcB("obs-row-item", [fcP("pill rose", "ring4a"), fcP(fcTone(s.status), s.status || "running"), makeEl("span", "", s.title || s.id || "Remote Agent"), s.branch_or_pr && fcP("mono", s.branch_or_pr)]); })));
+    else if (r4a.warning) jk.push(makeEl("div", "sub-note", "Ring 4A: " + r4a.warning));
+    jk.push(jobs.length ? fcTbl(["Job", "Ring", "Target", "Status", "Tokens", "Branch / PR", "Gate 2"], jobs.map(function (j) {
+      var tk = [makeEl("div", "mono", j.token_budget ? fcTok(j.tokens_used) + " / " + fcTok(j.token_budget) + (j.token_pct != null ? " (" + j.token_pct + "%)" : "") : fcTok(j.tokens_used))];
+      if (j.token_budget && j.token_pct != null) { var tf = makeEl("div", "fc-tok-fill"); tf.style.width = Math.max(0, Math.min(100, Number(j.token_pct))).toFixed(1) + "%"; tk.push(fcB("fc-tok-bar", [tf])); }
+      var hs = String((j.harvest && j.harvest.status) || "none");
+      return [fcP("mono", j.job_id || "-", j.prompt_summary || ""), fcP("pill rose", j.ring || "-"), fcP("mono", j.target || "-"), fcP(fcTone(j.status), j.status || "unknown"), fcB("", tk), fcP("mono", j.branch_or_pr || "-"), hs === "pass" ? fcP("pill safe", "Gate 2 PASS") : hs === "fail" ? fcP("pill crit", "Gate 2 FAIL") : hs === "pending" ? fcP("pill warn", "Pending Harvest") : "-"];
+    })) : makeEl("div", "empty-note", "No jobs recorded in persistent WAL jobs.db."));
+    host.appendChild(fcC("Ring 4A/4B Cloud Jobs & Anchor Operator Ledger (" + jobs.length + " Jobs · " + r4s.length + " R4A)", jk));
+  }
+
   function loadWatchtowerState(refresh) {
     return callTool("get_watchtower_state", { refresh: Boolean(refresh) })
       .then(function (res) {
         if (res && !res.isError && res.structuredContent && typeof res.structuredContent === "object") {
           state.watchtower = res.structuredContent;
           renderWatchtowerFleet(state.watchtower);
+          renderFleetCloudTab(state.watchtower);
         } else {
           renderWatchtowerFleet(null);
+          renderFleetCloudTab(null);
         }
       })
       .catch(function () {
         renderWatchtowerFleet(null);
+        renderFleetCloudTab(null);
       });
   }
 
@@ -3532,6 +3684,10 @@
     else if (state.activeTab === "fleet") {
       loadWatchtowerState(false);
       loadObservatory("fleet", renderFleet);
+    }
+    else if (state.activeTab === "fleet_cloud") {
+      renderFleetCloudTab(state.watchtower);
+      loadWatchtowerState(false);
     }
     else if (state.activeTab === "obligations") loadObservatory("obligations", renderObligations);
     else if (state.activeTab === "policy") loadObservatory("policy", renderPolicy);
@@ -3887,6 +4043,8 @@
     if (sc.active_cid) state.activeCid = sc.active_cid;
     renderConversations();
     if (sc.trajectory) applyStructuredTrajectory(sc.trajectory, false);
+    if (sc.fleet_cloud && typeof sc.fleet_cloud === "object") { state.watchtower = sc; renderWatchtowerFleet(sc); renderFleetCloudTab(sc); }
+    else if (sc.watchtower && typeof sc.watchtower === "object") { state.watchtower = sc.watchtower; renderWatchtowerFleet(sc.watchtower); renderFleetCloudTab(sc.watchtower); }
     if (sc.active_tab && TAB_PANELS[sc.active_tab]) switchTab(sc.active_tab, false);
     if (state.activeCid && state.steps.length === 0) loadTrajectory(state.activeCid, null, 0, false);
   }
