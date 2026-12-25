@@ -44,7 +44,10 @@ function parseMentions(msg) {
     const names = raw.filter((x) => typeof x === "string");
     return { names: names.filter((n) => n !== "all"), all: Boolean(msg.all || msg.broadcast) || names.includes("all") || /(^|\W)@all\b/i.test(String(msg.text || "")) };
   }
-  if (raw && typeof raw === "object") return { names: Array.isArray(raw.names) ? raw.names.filter((x) => typeof x === "string") : [], all: Boolean(raw.all || raw.broadcast || msg.all || msg.broadcast) };
+  if (raw && typeof raw === "object") {
+    const list = Array.isArray(raw.names) ? raw.names : (Array.isArray(raw.mentions) ? raw.mentions : []);
+    return { names: list.filter((x) => typeof x === "string"), all: Boolean(raw.all || raw.broadcast || msg.all || msg.broadcast) };
+  }
   return { names: [], all: Boolean(msg.all || msg.broadcast) };
 }
 

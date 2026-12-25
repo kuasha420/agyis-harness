@@ -66,7 +66,7 @@ export function createFleetBridge(win = globalThis.window, doc = globalThis.docu
   function onMessage(ev) {
     const m = ev?.data;
     if (!m || typeof m !== "object") return;
-    if (m.type === "theme-change" && m.payload && typeof m.payload.cssVariables === "object") {
+    if (m.type === "theme-change" && m.payload?.cssVariables && typeof m.payload.cssVariables === "object") {
       const vars = m.payload.cssVariables, st = doc?.documentElement?.style;
       for (const [k, v] of Object.entries(vars)) if (k.startsWith("--") && typeof v === "string" && st?.setProperty) st.setProperty(k, v);
       const lum = bgLum(vars["--background"]);

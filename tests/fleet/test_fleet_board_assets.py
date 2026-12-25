@@ -88,7 +88,7 @@ def _sample_fleet_snapshot() -> dict:
                 "ring": "ring3",
                 "transport": "headless_stream",
                 "workspace_mode": "share",
-                "workspace_path": "/srv/repo/.worktrees/fleet-flt-1-worker-gpu",
+                "workspace_path": "/srv/my repo/.worktrees/fleet-flt-1-worker-gpu",
                 "state": "working",
                 "local": 0,
                 "activity": "Running suite",
@@ -148,7 +148,8 @@ def _sample_fleet_snapshot() -> dict:
             {"seq": 2, "agent": "worker-gpu", "url": "javascript:alert(3)", "caption": "Blocked XSS URL"},
         ],
         "alerts": [
-            {"id": "srv-1", "severity": "warn", "kind": "stall", "title": "Watchdog", "message": "Check #2", "seq": 2}
+            {"id": "srv-1", "severity": "warn", "kind": "stall_post", "title": "Watchdog", "message": "Check #2", "seq": 2},
+            {"kind": "stall", "severity": "warning", "member": "worker-cloud", "node_alias": "cloud-4b", "message": "Awaiting retry"},
         ],
     }
 
@@ -350,7 +351,8 @@ const { createFleetBoardApp } = await import(APP_URL);
 const bridge = createFleetBridge(win, doc, mockFetch);
 if (bridge.getToken() !== "tok_xyz_99") throw new Error("Token mismatch");
 
-// 1) Bridge host IPC: theme-change, workspace-change, toggleConversation, openExternal sanitization
+// 1) Bridge host IPC: theme-change (incl. null cssVariables guard), workspace-change, toggleConversation, openExternal sanitization
+winListeners.message.forEach((fn) => fn({ data: { type: "theme-change", payload: { cssVariables: null } } }));
 winListeners.message.forEach((fn) => fn({ data: { type: "theme-change", payload: { cssVariables: { "--background": "#ffffff", "--primary": "#dc143c" } } } }));
 if (doc.documentElement.dataset.theme !== "light") throw new Error("Expected light theme");
 if (doc.documentElement.style._props["--primary"] !== "#dc143c") throw new Error("CSS var not applied");
@@ -378,8 +380,14 @@ doc.hidden = false;
 
 // Check Overview, Board, Members, Graph, Raw rendered safely without XSS elements
 const ovText = collectText(byId["tab-overview"]);
-for (const tok of ["Ship /fleet v2.2", "Core Pipeline", "worker-gpu", "Gate 2: PASS", "Quota Soft Warning", "Node Unreachable: deck-node", "Aux Pane Dark"]) {
+for (const tok of ["Ship /fleet v2.2", "Core Pipeline", "worker-gpu", "Gate 2: PASS", "Quota Soft Warning", "Node Unreachable: deck-node", "Aux Pane Dark", "stall (worker-cloud):"]) {
   if (!ovText.includes(tok)) throw new Error("Missing Overview token: " + tok);
+}
+// Regression #1: server stall alert for worker-cloud must deduplicate against client-derived stall:worker-cloud
+const stallRows = byId["ov-alerts"].children.filter((r) => collectText(r).includes("worker-cloud"));
+if (stallRows.length !== 1) throw new Error("Duplicate stall alerts for worker-cloud: " + stallRows.length);
+if (byId["tab-badge-overview"].textContent !== String(byId["ov-alerts"].children.length)) {
+  throw new Error("Overview badge count mismatch with deduplicated alerts");
 }
 if (ovText.includes("Blocked XSS URL")) throw new Error("Unsafe javascript: screenshot URL was not filtered");
 const allDomNodes = walk(byId["board"]);
@@ -413,17 +421,28 @@ if (!actionCall || actionCall.headers["X-Sidecar-Token"] !== "tok_xyz_99") {
   throw new Error("Land action POST failed: " + JSON.stringify(actionCall));
 }
 
-// Verify Members local Open Thread + remote SSH copy + machine grouping
+// Verify Members local Open Thread + remote SSH copy (-t + single-quoted remote $SHELL) + machine grouping
 const memText = collectText(byId["members-list"]);
 for (const tok of ["anchor-node", "laptop-node", "RTX 3050 Mobile", "coordinator@anchor-node", "worker-gpu@laptop-node", "headless_stream", "cloud-4b"]) {
   if (!memText.includes(tok)) throw new Error("Missing Members token: " + tok);
 }
+const sshBtn = walk(byId["members-list"]).find((n) => n.tagName === "BUTTON" && n.textContent === "Copy SSH Attach");
+if (!sshBtn) throw new Error("Missing Copy SSH Attach button");
+copied.length = 0;
+sshBtn.dispatch("click");
+await new Promise((r) => setTimeout(r, 10));
+const expectedSsh = "ssh -t laptop-node 'cd '\\''/srv/my repo/.worktrees/fleet-flt-1-worker-gpu'\\'' && exec \"$SHELL\" -l'";
+if (copied[0] !== expectedSsh) throw new Error("Unexpected SSH attach cmd: " + JSON.stringify(copied[0]));
 
-// Verify Delta append merges seq 3 cleanly
-app.applySnapshot({ delta: true, etag: "etag-delta-3", messages: [{ seq: 3, agent: "worker-cloud", channel: "main", text: "@coordinator recovered" }] });
+// Verify Delta append merges seq 3 cleanly (using board_db mentions_json {mentions, broadcast} schema)
+app.applySnapshot({
+  delta: true,
+  etag: "etag-delta-3",
+  messages: [{ seq: 3, agent: "coordinator", channel: "main", text: "@worker-cloud ping", mentions_json: JSON.stringify({ mentions: ["worker-cloud"], broadcast: false }) }],
+});
 if (app.state.snap.messages.length !== 3 || app.state.lastSeq !== 3) throw new Error("Delta merge failed");
 
-// Verify Graph tab renders Rings 1/3/4 and directed @mention edges
+// Verify Graph tab renders Rings 1/3/4 and directed @mention edges (including mentions_json schema)
 app.switchTab("graph");
 const svgNodes = walk(byId["fleet-graph"]);
 const svgText = collectText(byId["fleet-graph"]);
@@ -432,6 +451,9 @@ for (const tok of ["Ring 1", "Ring 3", "Ring 4", "coordinator", "worker-gpu", "w
 }
 if (!svgNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-gpu")) {
   throw new Error("Missing directed @mention SVG edge coordinator->worker-gpu");
+}
+if (!svgNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-cloud")) {
+  throw new Error("Missing directed @mention SVG edge from mentions_json.mentions: coordinator->worker-cloud");
 }
 
 // Verify idle poll interval when no member is working

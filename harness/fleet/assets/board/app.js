@@ -47,11 +47,12 @@ function mergeMessages(prev, next) {
   const arr = [...bySeq.values()].sort((a, b) => Number(a.seq || 0) - Number(b.seq || 0));
   return arr.length > MAX_MESSAGES ? arr.slice(arr.length - MAX_MESSAGES) : arr;
 }
+const shSq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 function deriveAlerts(snap) {
   const out = [], seen = new Set();
   const push = (a) => {
     if (!a || out.length >= MAX_ALERTS) return;
-    const k = String(a.id || `${a.kind || "a"}:${a.title || a.message || ""}`);
+    const k = String(a.id || (a.kind === "stall" && a.member ? `stall:${a.member}` : `${a.kind || "a"}:${a.member || ""}:${a.title || a.message || ""}`));
     if (!seen.has(k)) { seen.add(k); out.push(a); }
   };
   for (const a of Array.isArray(snap?.alerts) ? snap.alerts : []) push(a);
@@ -173,7 +174,8 @@ export function createFleetBoardApp(options = {}) {
         const sev = (a.severity === "danger" || a.severity === "error") ? "danger" : (a.severity === "warn" || a.severity === "warning") ? "warn" : "info";
         const row = mk(doc, "div", `alert-row alert-${sev}`), txt = mk(doc, "div", "");
         row.setAttribute("role", "listitem");
-        txt.appendChild(mk(doc, "strong", "", `${a.title || a.kind || "Alert"}: `));
+        const label = a.title || (a.member ? `${a.kind || "Alert"} (${a.member})` : (a.kind || "Alert"));
+        txt.appendChild(mk(doc, "strong", "", `${label}: `));
         txt.appendChild(doc.createTextNode(String(a.message || "")));
         row.appendChild(txt);
         if (a.seq) {
@@ -346,7 +348,8 @@ export function createFleetBoardApp(options = {}) {
           const b = mk(doc, "button", "btn btn-sm btn-primary", "Open Thread");
           b.type = "button"; b.addEventListener("click", () => bridge.toggleConversation(String(m.conversation_id))); actions.appendChild(b);
         } else if (!isLocal) {
-          const cmd = `ssh ${host}${m.workspace_path ? ` "cd ${m.workspace_path} && exec $SHELL -l"` : ""}`, b = mk(doc, "button", "btn btn-sm", "Copy SSH Attach");
+          const cmd = m.workspace_path ? `ssh -t ${host} ${shSq(`cd ${shSq(m.workspace_path)} && exec "$SHELL" -l`)}` : `ssh -t ${host}`;
+          const b = mk(doc, "button", "btn btn-sm", "Copy SSH Attach");
           b.type = "button"; b.addEventListener("click", async () => { await bridge.copyText(cmd); showToast(`Copied SSH command for ${host}`); }); actions.appendChild(b);
         }
         if (st !== "killed" && String(m.role || "") !== "coordinator") {
