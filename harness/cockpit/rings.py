@@ -195,10 +195,10 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
         primary_commands=(
             "agyis fleet status [--json]",
             "agyis fleet quota [--json]",
-            "agyis fleet dispatch <node> \"<task>\" [--mode auto|visible|headless]",
-            "agyis fleet fanout --nodes <n1,n2> \"<task>\" && agyis fleet wait <group-id>",
-            "agyis fleet handoff <node> --summary \"...\" --task \"...\"",
-            "agyis fleet sync-git <node> | keepawake | recover <node> | route <task-type>",
+            "agyis fleet dispatch <node> --prompt \"<task>\" [--mode auto|visible|headless]",
+            "agyis fleet fanout --nodes <n1,n2> --tasks \"<task>\" && agyis fleet wait <group-id>",
+            "agyis fleet handoff <node> --brief \"<summary>\" [--cid <id>] [--include-checkpoint]",
+            "agyis fleet sync-git <node> [--worktree <name>] | keepawake <node> [--minutes 120] | recover <node> | route <task-type>",
         ),
         invariants=(
             "Smart --mode auto split (visible via remote agentapi/ConversationService for "
@@ -218,7 +218,7 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
         skill_playbook="fleet-ops",
         primary_commands=(
             "agyis onboard --remote-agent [--emit-4b-hooks] [--dry-run]",
-            "agyis fleet dispatch --cloud \"<task>\" [--max-total-tokens 150000]",
+            "agyis fleet dispatch --cloud --prompt \"<task>\" [--max-tokens 150000]",
             "agyis fleet status --cloud [--json]",
             "agyis fleet harvest <pr|job-id> [--json]",
             "agyis fleet route <task-type> [--json]",
@@ -284,9 +284,9 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
         primary_commands=(
             "agyis code outline <path>",
             "agyis code symbol <name> [--json]",
-            "agyis code slice <path> --start <L1> --end <L2> --hashes",
+            "agyis code slice <path> <start> <end> [--hashes]",
             "agyis code patch <path> --spec <patch.json>",
-            "agyis code refs <symbol> && agyis code impacted [--diff] && agyis test --diff --use-index",
+            "agyis code refs <symbol> && agyis code impacted [git_ref] && agyis test --diff --use-index",
         ),
         invariants=(
             "Lazy on-demand index only (never blocks SessionStart/PostToolUse); pure-stdlib Python AST "

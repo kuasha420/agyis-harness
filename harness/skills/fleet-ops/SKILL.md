@@ -30,13 +30,13 @@ Operational runbook for **Ring 3 (Local 3-Device SSH Fleet)** and **Ring 4 (Dual
   - **`dispatch <node>` & `handoff <node>`**: Default to `visible` (remote `agentapi`/`ConversationService`, auto-fallback to `headless` when no LS is active) so sessions appear natively in Antigravity Mobile **"All devices"** with push alerts. `handoff` reuses D6-sanitized `[CROSSTALK-V1]` batons streamed over SSH stdin (zero remote temp files).
   - **`fanout` & `wait <job-id|group-id>`**: Default to `headless` (`agy -p --output-format stream-json`) tracked in local WAL `~/.local/share/agyis/fleet/jobs.db` for deterministic multi-host dependency barriers and one consolidated Anchor Operator Ledger alert.
 - **Tiered Shared Quota Gate (D8)**: `agyis fleet quota` polls `$0`-token `agy usage --json` before `dispatch`/`fanout`: `<20%` remaining soft-warns and auto-downgrades effort (`xhigh`/`high` -> `medium`); `<5%` remaining blocks pre-dispatch unless `--force` is passed.
-- **Workstation Hygiene**: Sync branches safely with `agyis fleet sync-git <node> [--worktree]`, prevent suspend during long runs via `agyis fleet keepawake` (`systemd-inhibit`), triage outages via `agyis fleet recover <node>` (4-stage reachability, ControlMaster socket retry, dirty worktree/`index.lock`, daemon check), and inspect disabled-by-default Desktop sidecars with `agyis fleet sidecar {status,install}`.
+- **Workstation Hygiene**: Sync branches safely with `agyis fleet sync-git <node> [--worktree <name>]`, prevent suspend during long runs via `agyis fleet keepawake <node> [--minutes 120]` (`systemd-inhibit`), triage outages via `agyis fleet recover <node>` (4-stage `ssh_controlmaster`, `host_health`, `git_worktrees`, `antigravity_daemons`), and inspect disabled-by-default Desktop sidecars with `agyis fleet sidecar {status,install}`.
 
 ## 2. Ring 4: Dual-Surface Cloud Remote Agents and Cleanroom Quarantine
 
 - **Hard Cleanroom Quarantine Gate (D11 — Mandatory Pre-Flight)**: Ring 4 refuses any repository containing tracked `.dirtyroom/`, `data/telemetry.db`, `.env*` (`.env.example`/templates allowed), private keys (`*.pem`, `*.key`, `id_rsa`, `id_ed25519`), or active `PSL-RE-001` workspace metadata/tags. Never upload proprietary binaries or private keys to cloud sandboxes.
 - **Surface 4A — Native App/Mobile/Web Remote Agents**: Run `agyis onboard --remote-agent [--emit-4b-hooks]` to run the cleanroom gate, audit `<=24 KiB` cloud-safe rules/skills (flagging local absolute home paths and `stdio` MCPs), and generate `.agents/environment.json` (toolchain install + pure-stdlib `agyis` CLI bootstrap so `agyis code`/`test`/`verify`/`audit aff`/`rules --lint` run inside cloud sandboxes). Monitor 4A sessions with `agy agentview --remote-agent` or `agyis fleet status --cloud`.
-- **Surface 4B — Programmatic Cloud Burst (`gemini-api`)**: Run `agyis fleet dispatch --cloud "<task>"` wrapping `gemini-api agent run --agent antigravity-preview-09-2026 --background --output-format json` with a hard `max_total_tokens` cost fence, 7-day warm `environment_id` reuse, `--network-allowlist`/`--airgap`, optional snake_case `.agents/hooks.json`, and local WAL `jobs.db` tracking.
+- **Surface 4B — Programmatic Cloud Burst (`gemini-api`)**: Run `agyis fleet dispatch --cloud --prompt "<task>" [--max-tokens 150000]` wrapping `gemini-api agent run --agent antigravity-preview-09-2026 --background --output-format json` with a hard `max_total_tokens` cost fence, 7-day warm `environment_id` reuse, `--network-allowlist`/`--airgap`, optional snake_case `.agents/hooks.json`, and local WAL `jobs.db` tracking.
 
 ## 3. Local Anchor Harvest, Gate 2 Certification, and Declarative /ultra Routing
 
@@ -51,13 +51,13 @@ Operational runbook for **Ring 3 (Local 3-Device SSH Fleet)** and **Ring 4 (Dual
 ```bash
 agyis fleet init && agyis fleet status [--cloud] [--json]
 agyis fleet exec <node> -- "<cmd>" && agyis fleet quota [--json]
-agyis fleet dispatch <node> "<task>" [--mode auto|visible|headless]
-agyis fleet fanout --nodes <n1,n2> "<task>" && agyis fleet wait <group-id>
-agyis fleet handoff <node> --summary "..." --task "..."
-agyis fleet sync-git <node> [--worktree] && agyis fleet keepawake [--minutes 120]
+agyis fleet dispatch <node> --prompt "<task>" [--mode auto|visible|headless]
+agyis fleet fanout --nodes <n1,n2> --tasks "<task>" && agyis fleet wait <group-id>
+agyis fleet handoff <node> --brief "<summary>" [--cid <id>] [--include-checkpoint]
+agyis fleet sync-git <node> [--worktree <name>] && agyis fleet keepawake <node> [--minutes 120]
 agyis fleet recover <node> && agyis fleet route <task-type> && agyis fleet sidecar status
 agyis onboard --remote-agent [--emit-4b-hooks] [--dry-run]
-agyis fleet dispatch --cloud "<task>" --max-total-tokens 150000
+agyis fleet dispatch --cloud --prompt "<task>" --max-tokens 150000
 agyis fleet harvest <pr|job-id> [--json]
 ```
 - **Zero-Polling & Single-Host Boundary**: Never poll `status`/`wait` in tight loops; keep single-host cross-thread operations strictly in Ring 2 (`crosstalk`, zero-SSH) and escalate to Ring 3/4 only when multi-device or cloud burst capacity is needed.

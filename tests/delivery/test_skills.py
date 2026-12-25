@@ -1539,25 +1539,50 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
         raw = spec.path.read_text(encoding="utf-8")
         ref_path = spec.path.parent / "references" / "fleet-manifest-and-harvest.md"
         self.assertTrue(ref_path.is_file())
-        combined = raw + "\n" + ref_path.read_text(encoding="utf-8")
+        ref_text = ref_path.read_text(encoding="utf-8")
+        combined = raw + "\n" + ref_text
+
+        # Validate embedded fleet.json template matches harness/fleet/manifest.py schema
+        json_match = re.search(r"```json\s*(\{.*?\})\s*```", ref_text, re.DOTALL)
+        self.assertIsNotNone(json_match, "fleet-manifest-and-harvest.md must include a JSON manifest template")
+        manifest_tpl = json.loads(json_match.group(1))
+        self.assertIsInstance(manifest_tpl["nodes"], list)
+        self.assertIsInstance(manifest_tpl["virtual_targets"], list)
+        valid_roles = {"anchor", "worker", "compute", "handheld", "mobile_companion"}
+        for node in manifest_tpl["nodes"]:
+            self.assertIn(node["role"], valid_roles)
+            self.assertIsInstance(node["hardware_tags"], list)
+            self.assertIsInstance(node["repo_roots"], list)
+            self.assertNotIn("tags", node)
+            self.assertNotIn("repo_root", node)
+        self.assertTrue(any(n.get("is_local") is True for n in manifest_tpl["nodes"]))
+        for vt in manifest_tpl["virtual_targets"]:
+            for key in ("target_id", "kind", "surface", "capabilities", "config", "enabled"):
+                self.assertIn(key, vt)
 
         for required in (
             "agyis fleet init",
             "agyis fleet status",
             "agyis fleet exec",
-            "agyis fleet dispatch",
-            "agyis fleet fanout",
+            "agyis fleet dispatch <node> --prompt",
+            "agyis fleet fanout --nodes",
+            "--tasks",
             "agyis fleet wait",
-            "agyis fleet handoff",
+            "agyis fleet handoff <node> --brief",
             "agyis fleet quota",
-            "agyis fleet sync-git",
-            "agyis fleet keepawake",
+            "agyis fleet sync-git <node> [--worktree <name>]",
+            "agyis fleet keepawake <node>",
             "agyis fleet recover",
             "agyis fleet route",
             "agyis fleet sidecar",
             "agyis onboard --remote-agent",
-            "agyis fleet dispatch --cloud",
+            "agyis fleet dispatch --cloud --prompt",
+            "--max-tokens",
             "agyis fleet harvest",
+            "ssh_controlmaster",
+            "host_health",
+            "git_worktrees",
+            "antigravity_daemons",
             ".dirtyroom/",
             "data/telemetry.db",
             ".env*",
