@@ -369,10 +369,14 @@ class TestFleetSidecarBoard(unittest.TestCase):
 
         def fake_land(fid: str, worker: str, *, run_certify: bool = False, repo_root=None) -> dict:
             landed_calls.append((fid, worker, run_certify))
+            if worker == "worker-fail":
+                return {"ok": False, "error": "Gate 2 AFF failed"}
             return {"ok": True, "gate2_passed": True, "worker_name": worker}
 
         def fake_recover(alias: str) -> dict:
             recovered_calls.append(alias)
+            if alias == "dead-node":
+                return {"ok": False, "error": "SSH controlmaster unreachable"}
             return {"ok": True, "node": alias, "healthy": True}
 
         with self._start_server(land_handler=fake_land, recover_handler=fake_recover) as srv:
@@ -423,6 +427,23 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertEqual(st_r, 200)
             self.assertTrue(json.loads(raw_r.decode("utf-8"))["ok"])
             self.assertEqual(recovered_calls, ["deck"])
+
+            # Failing land & recover -> 422 with top-level error string for bridge.js/app.js
+            st_lf, _, raw_lf = _http_request(
+                srv.port, "POST", "/api/action",
+                headers={"X-Sidecar-Token": self.ui_token},
+                json_body={"action": "land", "fleet_id": fleet["fleet_id"], "worker_name": "worker-fail"},
+            )
+            self.assertEqual(st_lf, 422)
+            self.assertEqual(json.loads(raw_lf.decode("utf-8")).get("error"), "Gate 2 AFF failed")
+
+            st_rf, _, raw_rf = _http_request(
+                srv.port, "POST", "/api/action",
+                headers={"X-Sidecar-Token": self.ui_token},
+                json_body={"action": "recover", "node_alias": "dead-node"},
+            )
+            self.assertEqual(st_rf, 422)
+            self.assertEqual(json.loads(raw_rf.decode("utf-8")).get("error"), "SSH controlmaster unreachable")
 
             # Unsupported action -> 400
             st_bad, _, _ = _http_request(
@@ -505,6 +526,11 @@ class TestFleetSidecarBoard(unittest.TestCase):
 
     def test_discover_active_broker_ephemeral_mode_0600_and_cleanup(self) -> None:
         self.assertIsNone(discover_active_broker(self.broker_file))
+        fleet = self.db.create_fleet("Ephemeral Fleet", fleet_id="flt_eph_1")
+        self.db.upsert_member(fleet["fleet_id"], "worker-e", node_alias="laptop", role="worker", state="working")
+        secret_png = self.brain_root / "conv-eph" / "secret.png"
+        secret_png.parent.mkdir(parents=True, exist_ok=True)
+        secret_png.write_bytes(PNG_MAGIC)
 
         srv = start_ephemeral_broker(
             board_db=self.db,
@@ -527,8 +553,43 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertEqual(found["port"], srv.port)
             self.assertEqual(found["mode"], "ephemeral")
             self.assertEqual(found["url"], f"http://127.0.0.1:{srv.port}")
+
+            # Ephemeral / bearer-only mode MUST fail closed (401) on /api/action & /api/frame
+            for hdrs in ({}, {"Authorization": "Bearer ephemeral_secret"}):
+                st_act, _, _ = _http_request(
+                    srv.port, "POST", "/api/action",
+                    headers=hdrs,
+                    json_body={"action": "kill", "fleet_id": fleet["fleet_id"], "member_name": "worker-e"},
+                )
+                self.assertEqual(st_act, 401, f"Expected 401 on ephemeral /api/action with hdrs={hdrs}")
+                st_fr, _, _ = _http_request(
+                    srv.port, "GET", f"/api/frame?path={quote(str(secret_png), safe='')}",
+                    headers=hdrs,
+                )
+                self.assertEqual(st_fr, 401, f"Expected 401 on ephemeral /api/frame with hdrs={hdrs}")
+            self.assertEqual(self.db.get_member(fleet["fleet_id"], "worker-e")["state"], "working")
+
+            # Bearer-authenticated worker post still succeeds on ephemeral broker
+            st_post, _, _ = _http_request(
+                srv.port, "POST", "/api/board/post",
+                headers={"Authorization": "Bearer ephemeral_secret"},
+                json_body={"fleet_id": fleet["fleet_id"], "agent": "worker-e", "text": "ephemeral worker ok"},
+            )
+            self.assertEqual(st_post, 201)
         finally:
             srv.stop()
+
+        # Sidecar mode with ui_token="" and active bearer fleet_token must ALSO fail closed (401)
+        with self._start_server(ui_token="", fleet_token="sidecar_bearer_only") as srv_b:
+            st_s_act, _, _ = _http_request(
+                srv_b.port, "POST", "/api/action",
+                json_body={"action": "kill", "fleet_id": fleet["fleet_id"], "member_name": "worker-e"},
+            )
+            self.assertEqual(st_s_act, 401)
+            st_s_fr, _, _ = _http_request(
+                srv_b.port, "GET", f"/api/frame?path={quote(str(secret_png), safe='')}",
+            )
+            self.assertEqual(st_s_fr, 401)
 
         # Clean shutdown removes broker.json
         self.assertFalse(self.broker_file.exists())

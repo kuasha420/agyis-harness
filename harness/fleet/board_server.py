@@ -183,10 +183,9 @@ def _extract_bearer_token(auth_header: Optional[str]) -> Optional[str]:
 
 def _load_static_asset(filename: str) -> Optional[bytes]:
     with _ASSET_CACHE_LOCK:
-        cached = _ASSET_CACHE.get(filename)
-        if cached is not None:
+        if filename in _ASSET_CACHE:
             _ASSET_CACHE.move_to_end(filename)
-            return cached
+            return _ASSET_CACHE[filename]
     try:
         raw = importlib.resources.files("harness.fleet.assets.board").joinpath(filename).read_bytes()
     except (FileNotFoundError, ModuleNotFoundError, OSError):
@@ -271,6 +270,9 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
     def _ui_token(self, query: Dict[str, List[str]]) -> str:
         return (self.headers.get("X-Sidecar-Token") or "").strip() or ((query.get("token") or [""])[0]).strip()
 
+    def _has_any_auth(self, query: Dict[str, List[str]]) -> bool:
+        return bool(self.headers.get("X-Sidecar-Token") or query.get("token") or self.headers.get("Authorization"))
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         route, query, ctrl = parsed.path or "/", parse_qs(parsed.query, keep_blank_values=False), self.server.board_server
@@ -288,7 +290,7 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
                 return self._send_json(401, {"ok": False, "error": "Invalid sidecar UI token"})
             return self._send_json(200, ctrl.build_fleet_response(query, include_frame_token=ctrl.verify_ui_token(ui_tok)))
         if route == "/api/frame":
-            if ctrl.ui_token and not ctrl.verify_ui_token(self._ui_token(query)):
+            if not ctrl.authorize_ui_only(self._ui_token(query), has_any_auth=self._has_any_auth(query)):
                 return self._send_json(401, {"ok": False, "error": "Unauthorized frame access"})
             status, payload, mime = ctrl.read_frame_bytes((query.get("path") or [""])[0])
             return self._send_bytes(200, payload, mime, {"Cache-Control": "private, max-age=60"}) if status == 200 and isinstance(payload, bytes) else self._send_json(status, {"ok": False, "error": str(payload)})
@@ -316,8 +318,7 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
             ok, matched = ctrl.verify_bearer_token(bearer, fleet_id=req_fleet)
             return self._send_json(*ctrl.handle_board_activity(body, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board activity update"})
         if route == "/api/action":
-            bad = (ctrl.ui_token and not ctrl.verify_ui_token(ui_tok)) or ((not ctrl.ui_token) and bool(self.headers.get("X-Sidecar-Token") or query.get("token") or self.headers.get("Authorization")))
-            return self._send_json(401, {"ok": False, "error": "Unauthorized action"}) if bad else self._send_json(*ctrl.handle_action(body))
+            return self._send_json(*ctrl.handle_action(body)) if ctrl.authorize_ui_only(ui_tok, has_any_auth=self._has_any_auth(query)) else self._send_json(401, {"ok": False, "error": "Unauthorized action"})
         self._send_json(404, {"ok": False, "error": f"Not found: {route}"})
 
 
@@ -381,10 +382,9 @@ class FleetBoardServer:
             return None, ""
         sig, ck = f"{st.st_ino}:{st.st_mtime_ns}:{st.st_size}", (str(path), st.st_ino, st.st_mtime_ns, st.st_size)
         with self._lock:
-            cached = self._file_cache.get(ck)
-            if cached is not None:
+            if ck in self._file_cache:
                 self._file_cache.move_to_end(ck)
-                return cached, sig
+                return self._file_cache[ck], sig
         try:
             val = loader(path)
         except (OSError, json.JSONDecodeError, ValueError):
@@ -421,14 +421,18 @@ class FleetBoardServer:
                 return True, target
         return False, ""
 
+    def authorize_ui_only(self, ui_tok: str, *, has_any_auth: bool) -> bool:
+        """Gate UI-only routes (/api/action, /api/frame): fail closed in ephemeral or bearer-active mode."""
+        if self.ui_token:
+            return self.verify_ui_token(ui_tok)
+        global_tok = self._explicit_fleet_token if self._explicit_fleet_token is not None else (os.environ.get("AGYIS_FLEET_TOKEN") or "").strip()
+        return not (self.mode == "ephemeral" or has_any_auth or bool(global_tok) or bool(self._effective_fleet_tokens()))
+
     def authorize_post(self, req_fleet: str, *, bearer: Optional[str], ui_tok: str, has_auth_header: bool, has_ui_header: bool) -> Tuple[bool, str, str]:
         if bearer is not None or has_auth_header:
             ok_b, matched = self.verify_bearer_token(bearer, fleet_id=req_fleet)
             return (True, "bearer", matched) if ok_b else (False, "", "")
-        if self.ui_token:
-            return (True, "ui", req_fleet) if self.verify_ui_token(ui_tok) else (False, "", "")
-        global_tok = self._explicit_fleet_token if self._explicit_fleet_token is not None else (os.environ.get("AGYIS_FLEET_TOKEN") or "").strip()
-        return (False, "", "") if (has_ui_header or global_tok or self._effective_fleet_tokens()) else (True, "ui", req_fleet)
+        return (True, "ui", req_fleet) if self.authorize_ui_only(ui_tok, has_any_auth=has_ui_header) else (False, "", "")
 
     def _resolve_existing_fleet(self, requested: Optional[str]) -> Optional[str]:
         eff_id = self.board_db.resolve_active_fleet_id(requested)
@@ -544,7 +548,7 @@ class FleetBoardServer:
                 return 400, {"ok": False, "error": "Field 'node_alias' (or 'node') is required for recover"}
             res = self._recover_handler(node_alias) if self._recover_handler is not None else recover_node(node_alias)
             ok = bool(isinstance(res, dict) and res.get("ok"))
-            return (200 if ok else 422), {"ok": ok, "action": "recover", "node_alias": node_alias, "result": res}
+            return (200 if ok else 422), {"ok": ok, "action": "recover", "node_alias": node_alias, "result": res, **({} if ok else {"error": str((res.get("error") if isinstance(res, dict) else "") or "recover failed")})}
         req_fleet = str(body.get("fleet_id") or "").strip() or None
         eff_id = self._resolve_existing_fleet(req_fleet)
         if not eff_id:
@@ -562,22 +566,20 @@ class FleetBoardServer:
         run_certify, repo_root = bool(body.get("run_certify", False)), body.get("repo_root")
         res = self._land_handler(eff_id, worker_name, run_certify=run_certify, repo_root=repo_root) if self._land_handler is not None else land_fleet_worker(self.board_db, eff_id, worker_name, repo_root=repo_root, run_certify=run_certify)
         ok = bool(isinstance(res, dict) and res.get("ok"))
-        return (200 if ok else 422), {"ok": ok, "action": "land", "fleet_id": eff_id, "worker_name": worker_name, "result": res}
-
-    def _publish_broker(self) -> None:
-        self._started_at = utc_now_iso(strip_microseconds=True)
-        _write_secure_json(self.broker_file, {"pid": os.getpid(), "host": self.host, "port": self.port, "started_at": self._started_at, "mode": self.mode})
+        return (200 if ok else 422), {"ok": ok, "action": "land", "fleet_id": eff_id, "worker_name": worker_name, "result": res, **({} if ok else {"error": str((res.get("error") if isinstance(res, dict) else "") or "land failed")})}
 
     def start(self) -> FleetBoardServer:
         """Write 0600 broker.json and start serving on a background daemon thread."""
-        self._publish_broker()
+        self._started_at = utc_now_iso(strip_microseconds=True)
+        _write_secure_json(self.broker_file, {"pid": os.getpid(), "host": self.host, "port": self.port, "started_at": self._started_at, "mode": self.mode})
         self._thread = threading.Thread(target=self._httpd.serve_forever, kwargs={"poll_interval": 0.05}, name=f"agyis-fleet-board-{self.port}", daemon=True)
         self._thread.start()
         return self
 
     def serve_forever(self) -> None:
         """Write 0600 broker.json and serve blocking in the current thread until stopped."""
-        self._publish_broker()
+        self._started_at = utc_now_iso(strip_microseconds=True)
+        _write_secure_json(self.broker_file, {"pid": os.getpid(), "host": self.host, "port": self.port, "started_at": self._started_at, "mode": self.mode})
         try:
             self._httpd.serve_forever(poll_interval=0.2)
         finally:
