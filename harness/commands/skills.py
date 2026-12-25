@@ -133,7 +133,7 @@ def _handle_sync_skills(args: argparse.Namespace) -> int:
     sync_group = group_arg
     sync_stack = stack_arg
 
-    if dedup_arg and not override_arg and not target_dir and ws_root is not None and not is_harness_workspace(ws_root):
+    if dedup_arg and not override_arg and ws_root is not None and not is_harness_workspace(ws_root):
         config_dir = _resolve_config_arg(args)
         self_plugins = resolve_workspace_self_plugin_names(ws_root)
         global_shadowed = get_global_shadowed_skill_keys(config_dir, exclude_plugins=self_plugins)

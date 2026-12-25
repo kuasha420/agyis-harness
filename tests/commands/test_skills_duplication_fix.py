@@ -297,6 +297,90 @@ class TestSkillsDuplicationFix(unittest.TestCase):
             self.assertTrue((ws_skills / "unique-ws-skill" / "SKILL.md").is_file())
             self.assertEqual(check_duplicate_skills(workspace_root=ws)["status"], "PASS")
 
+    def test_reverse_linked_standalone_and_internal_alt_agents_parity(self) -> None:
+        """Reverse-linked standalone->workspace passes cleanly, and .agents/_agents internal duplicates heal cleanly."""
+        empty_cfg = self.root / "empty_cfg"
+        (empty_cfg / "skills").mkdir(parents=True)
+        ws = self.root / "parity_ws"
+
+        # Case 1: Reverse-linked standalone symlink -> canonical non-symlink workspace skill (no plugin shadow)
+        ws_local = ws / ".agents" / "skills" / "my-local"
+        _write_skill(ws_local, "my-local")
+        (empty_cfg / "skills" / "my-local").symlink_to(ws_local)
+
+        self.assertEqual(detect_duplicate_skills(workspace_root=ws, config_dir=empty_cfg)["status"], "PASS")
+        self.assertEqual(enforce_single_source_skills(config_dir=empty_cfg, workspace_dir=ws, dry_run=False), [])
+        self.assertTrue((ws_local / "SKILL.md").is_file())
+
+        # Case 2: Repo-local custom skill duplicated across .agents/skills and _agents/skills (0 plugins)
+        _write_skill(ws / ".agents" / "skills" / "my-local2", "my-local2")
+        _write_skill(ws / "_agents" / "skills" / "my-local2", "my-local2")
+
+        before = detect_duplicate_skills(workspace_root=ws, config_dir=empty_cfg)
+        self.assertEqual(before["status"], "WARNING")
+        self.assertEqual(before["duplicates"], ["my-local2"])
+
+        pruned = enforce_single_source_skills(config_dir=empty_cfg, workspace_dir=ws, dry_run=False)
+        self.assertEqual(pruned, [str(ws / "_agents" / "skills" / "my-local2")])
+        self.assertFalse((ws / "_agents" / "skills" / "my-local2").exists())
+        self.assertTrue((ws / ".agents" / "skills" / "my-local2" / "SKILL.md").is_file())
+        self.assertEqual(detect_duplicate_skills(workspace_root=ws, config_dir=empty_cfg)["status"], "PASS")
+
+    def test_skills_sync_target_dir_dedups_workspace_but_allows_external_export(self) -> None:
+        """--sync --target-dir <ws>/.agents/skills enforces plugin dedup while non-workspace export dir still writes."""
+        ws = self.root / "target_dir_ws"
+        ws_dest = ws / ".agents" / "skills"
+        ws_dest.mkdir(parents=True)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = cmd_skills(
+                argparse.Namespace(
+                    prune_duplicates=False,
+                    sync=True,
+                    target_dir=str(ws_dest),
+                    workspace=None,
+                    config_dir=str(self.cfg),
+                    stack="python",
+                    group=None,
+                    skills=None,
+                    name=None,
+                    override=False,
+                    no_dedup=False,
+                    json=True,
+                )
+            )
+        self.assertEqual(rc, 0)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(data["synced"], [])
+        self.assertEqual(sorted(data["skipped_global"]), ["agyis-stack-python", "agyis-test-python"])
+        self.assertFalse((ws_dest / "agyis-stack-python").exists())
+
+        # Non-workspace export target_dir (does not end in .agents/skills or _agents/skills) still exports
+        export_dest = self.root / "export_bundle"
+        exp_buf = io.StringIO()
+        with redirect_stdout(exp_buf):
+            rc_exp = cmd_skills(
+                argparse.Namespace(
+                    prune_duplicates=False,
+                    sync=True,
+                    target_dir=str(export_dest),
+                    workspace=None,
+                    config_dir=str(self.cfg),
+                    stack="python",
+                    group=None,
+                    skills=None,
+                    name=None,
+                    override=False,
+                    no_dedup=False,
+                    json=True,
+                )
+            )
+        self.assertEqual(rc_exp, 0)
+        exp_data = json.loads(exp_buf.getvalue())
+        self.assertEqual(len(exp_data["synced"]), 2)
+        self.assertTrue((export_dest / "agyis-stack-python" / "SKILL.md").is_file())
+
     def test_self_repo_in_tree_symlinks_preserved(self) -> None:
         """Self-repo in-tree skill symlinks remain clean and valid for sync-check and plugin validate."""
         in_tree = check_in_tree_skills_symlinks(REPO_ROOT)

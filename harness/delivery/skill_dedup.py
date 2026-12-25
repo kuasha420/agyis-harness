@@ -288,6 +288,86 @@ def _remove_skill_entry(path: Path, *, dry_run: bool) -> bool:
     return True
 
 
+def _prune_workspace_skills(
+    ws_root: Path,
+    cfg: Path,
+    standalone_skills_dir: Path,
+    standalone_keys: Set[str],
+    *,
+    dry_run: bool,
+    plugin_skills_dir: Optional[Path | str],
+) -> List[str]:
+    """Prune workspace duplicate skills against global plugins/config and legacy `_agents/skills/` mirrors."""
+    removed: List[str] = []
+    self_plugins = resolve_workspace_self_plugin_names(ws_root)
+    is_self_harness = is_harness_workspace(ws_root)
+
+    eff_plugin_skills_dir = plugin_skills_dir
+    if is_self_harness and eff_plugin_skills_dir is not None:
+        try:
+            if Path(eff_plugin_skills_dir).resolve().is_relative_to(ws_root):
+                eff_plugin_skills_dir = None
+        except (ValueError, OSError):
+            pass
+
+    _, ws_plugin_by_key = _scan_plugin_entries(
+        cfg,
+        plugin_skills_dir=eff_plugin_skills_dir,
+        exclude_plugins=self_plugins,
+        workspace_root=ws_root,
+    )
+    ws_plugin_keys = set(ws_plugin_by_key.keys())
+    global_ws_keys = ws_plugin_keys | standalone_keys
+
+    canonical_ws_skills = ws_root / ".agents" / "skills"
+    alt_ws_skills = ws_root / "_agents" / "skills"
+    removed_set: Set[str] = set()
+    surviving_canonical_keys: Set[str] = set()
+
+    if canonical_ws_skills.is_dir():
+        for item in sorted(canonical_ws_skills.iterdir()):
+            if item.name.startswith(".") or not (item.is_dir() or item.is_symlink()):
+                continue
+            item_keys = _entry_canonical_keys(item)
+            should_prune = (
+                bool(global_ws_keys)
+                and not (is_self_harness and _is_preserved_self_harness_symlink(ws_root, item))
+                and bool(item_keys & global_ws_keys)
+                and not _is_reverse_linked_from_standalone(item, standalone_skills_dir, ws_plugin_keys, item_keys)
+            )
+            if should_prune and _remove_skill_entry(item, dry_run=dry_run):
+                removed.append(str(item))
+                removed_set.add(str(item))
+            elif _is_skill_dir_entry(item):
+                surviving_canonical_keys.update(item_keys)
+
+    if alt_ws_skills.is_dir():
+        same_as_canonical = False
+        if canonical_ws_skills.is_dir():
+            try:
+                same_as_canonical = alt_ws_skills.resolve() == canonical_ws_skills.resolve()
+            except OSError:
+                same_as_canonical = False
+        if not same_as_canonical:
+            for item in sorted(alt_ws_skills.iterdir()):
+                if item.name.startswith(".") or not (item.is_dir() or item.is_symlink()):
+                    continue
+                item_keys = _entry_canonical_keys(item)
+                shadows_global = bool(item_keys & global_ws_keys)
+                shadows_canonical = bool(item_keys & surviving_canonical_keys)
+                if not (shadows_global or shadows_canonical):
+                    continue
+                if shadows_global and not shadows_canonical and _is_reverse_linked_from_standalone(
+                    item, standalone_skills_dir, ws_plugin_keys, item_keys
+                ):
+                    continue
+                if str(item) not in removed_set and _remove_skill_entry(item, dry_run=dry_run):
+                    removed.append(str(item))
+                    removed_set.add(str(item))
+
+    return removed
+
+
 def enforce_single_source_skills(
     config_dir: Path | str,
     workspace_dir: Optional[Path | str] = None,
@@ -301,9 +381,9 @@ def enforce_single_source_skills(
 
     1. Prunes standalone duplicate skills in ``<config_dir>/skills/`` shadowed by active plugins.
     2. Prunes redundant workspace duplicate skills (copies, symlinks, dangling symlinks,
-       underscore/hyphen aliases, frontmatter-name shadows, and legacy ``psl-*`` renames)
-       in ``<workspace>/.agents/skills/`` and ``<workspace>/_agents/skills/``, while preserving
-       repo-local custom skills and self-repo in-tree symlinks.
+       underscore/hyphen aliases, frontmatter-name shadows, legacy ``psl-*`` renames, and
+       ``_agents/skills/`` duplicates of ``.agents/skills/``), while preserving repo-local
+       custom skills and self-repo in-tree symlinks.
     """
     cfg = Path(config_dir).resolve()
     removed: List[str] = []
@@ -314,78 +394,48 @@ def enforce_single_source_skills(
     standalone_by_key = _scan_standalone_skills(cfg)
     standalone_keys = set(standalone_by_key.keys())
 
-    if not all_plugin_keys and not standalone_keys:
-        return []
+    if all_plugin_keys:
+        candidate_dirs = [standalone_skills_dir]
+        if target is not None and target.parent.name == "plugins":
+            candidate_dirs.append(target.parent.parent / "skills")
 
-    candidate_dirs = [standalone_skills_dir]
-    if target is not None and target.parent.name == "plugins":
-        candidate_dirs.append(target.parent.parent / "skills")
+        seen_dirs: Set[Path] = set()
+        for cand_dir in candidate_dirs:
+            if not cand_dir.exists() or not cand_dir.is_dir():
+                continue
+            resolved_cand = cand_dir.resolve()
+            if resolved_cand in seen_dirs:
+                continue
+            seen_dirs.add(resolved_cand)
 
-    seen_dirs: Set[Path] = set()
-    for cand_dir in candidate_dirs:
-        if not cand_dir.exists() or not cand_dir.is_dir():
-            continue
-        resolved_cand = cand_dir.resolve()
-        if resolved_cand in seen_dirs:
-            continue
-        seen_dirs.add(resolved_cand)
+            if source_dir is not None:
+                try:
+                    if resolved_cand.is_relative_to(Path(source_dir).resolve()):
+                        continue
+                except (ValueError, OSError):
+                    pass
 
-        if source_dir is not None:
-            try:
-                if resolved_cand.is_relative_to(Path(source_dir).resolve()):
+            for item in sorted(cand_dir.iterdir()):
+                if item.name.startswith("."):
                     continue
-            except (ValueError, OSError):
-                pass
-
-        for item in sorted(cand_dir.iterdir()):
-            if item.name.startswith("."):
-                continue
-            if not (item.is_dir() or item.is_symlink()):
-                continue
-            if _entry_canonical_keys(item) & all_plugin_keys:
-                if _remove_skill_entry(item, dry_run=dry_run):
-                    removed.append(str(item))
+                if not (item.is_dir() or item.is_symlink()):
+                    continue
+                if _entry_canonical_keys(item) & all_plugin_keys:
+                    if _remove_skill_entry(item, dry_run=dry_run):
+                        removed.append(str(item))
 
     if workspace_dir is not None:
         ws_root = Path(workspace_dir).resolve()
-        self_plugins = resolve_workspace_self_plugin_names(ws_root)
-        is_self_harness = is_harness_workspace(ws_root)
-
-        eff_plugin_skills_dir = plugin_skills_dir
-        if is_self_harness and eff_plugin_skills_dir is not None:
-            try:
-                if Path(eff_plugin_skills_dir).resolve().is_relative_to(ws_root):
-                    eff_plugin_skills_dir = None
-            except (ValueError, OSError):
-                pass
-
-        _, ws_plugin_by_key = _scan_plugin_entries(
-            cfg,
-            plugin_skills_dir=eff_plugin_skills_dir,
-            exclude_plugins=self_plugins,
-            workspace_root=ws_root,
+        removed.extend(
+            _prune_workspace_skills(
+                ws_root,
+                cfg,
+                standalone_skills_dir,
+                standalone_keys,
+                dry_run=dry_run,
+                plugin_skills_dir=plugin_skills_dir,
+            )
         )
-        ws_plugin_keys = set(ws_plugin_by_key.keys())
-        global_ws_keys = ws_plugin_keys | standalone_keys
-
-        if global_ws_keys:
-            for ws_skills_dir in (ws_root / ".agents" / "skills", ws_root / "_agents" / "skills"):
-                if not ws_skills_dir.is_dir():
-                    continue
-                for item in sorted(ws_skills_dir.iterdir()):
-                    if item.name.startswith("."):
-                        continue
-                    if not (item.is_dir() or item.is_symlink()):
-                        continue
-                    if is_self_harness and _is_preserved_self_harness_symlink(ws_root, item):
-                        continue
-                    item_keys = _entry_canonical_keys(item)
-                    if not (item_keys & global_ws_keys):
-                        continue
-                    if _is_reverse_linked_from_standalone(item, standalone_skills_dir, ws_plugin_keys, item_keys):
-                        continue
-                    if _remove_skill_entry(item, dry_run=dry_run):
-                        removed.append(str(item))
 
     return removed
 
@@ -412,9 +462,17 @@ def detect_duplicate_skills(
     global_keys = set(standalone_by_key.keys()) | set(plugin_by_key.keys())
 
     ws_by_key: Dict[str, List[Path]] = {}
+    seen_ws_dirs: Set[Path] = set()
     for ws_skills_dir in (ws / ".agents" / "skills", ws / "_agents" / "skills"):
         if not ws_skills_dir.is_dir():
             continue
+        try:
+            resolved_ws_dir = ws_skills_dir.resolve()
+        except OSError:
+            resolved_ws_dir = ws_skills_dir
+        if resolved_ws_dir in seen_ws_dirs:
+            continue
+        seen_ws_dirs.add(resolved_ws_dir)
         for item in sorted(ws_skills_dir.iterdir()):
             if item.name.startswith("."):
                 continue
@@ -433,12 +491,29 @@ def detect_duplicate_skills(
     for key in all_keys:
         sources: List[Dict[str, str]] = []
         seen_paths: Set[str] = set()
+        ws_paths = ws_by_key.get(key, ())
+        has_plugin = bool(plugin_by_key.get(key))
+        ws_real_dirs: Set[Path] = set()
+        if not has_plugin:
+            for wp in ws_paths:
+                if not wp.is_symlink() and wp.is_dir():
+                    try:
+                        ws_real_dirs.add(wp.resolve())
+                    except OSError:
+                        pass
+
         for src_type, bucket in (
             ("standalone", standalone_by_key),
             ("plugin", plugin_by_key),
             ("workspace", ws_by_key),
         ):
             for path in bucket.get(key, ()):
+                if src_type == "standalone" and not has_plugin and path.is_symlink():
+                    try:
+                        if path.resolve() in ws_real_dirs:
+                            continue
+                    except OSError:
+                        pass
                 p_str = str(path)
                 if p_str not in seen_paths:
                     seen_paths.add(p_str)
