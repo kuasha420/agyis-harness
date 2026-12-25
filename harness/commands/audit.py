@@ -337,6 +337,19 @@ def _run_audit_inventory(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_audit_prefix(args: argparse.Namespace) -> int:
+    """Executes `agyis audit prefix` Turn-0 prefix & KV-cache hygiene auditor."""
+    from harness.runtime.prefix_audit import execute_prefix_audit_cli
+
+    workspace = getattr(args, "workspace", None)
+    config_dir = getattr(args, "config_dir", None)
+    return execute_prefix_audit_cli(
+        workspace_root=Path(workspace).expanduser() if workspace else None,
+        config_dir=Path(config_dir).expanduser() if config_dir else None,
+        as_json=bool(getattr(args, "json", False)),
+    )
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Dispatches portable audit subcommands."""
     sub = getattr(args, "stage", None) or "aff"
@@ -523,6 +536,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return _run_audit_fleet_tokens(args)
     elif sub == "inventory":
         return _run_audit_inventory(args)
+    elif sub == "prefix":
+        return _run_audit_prefix(args)
     elif sub == "score":
         from harness.llm.scorer import execute_cmd_audit_score
 
