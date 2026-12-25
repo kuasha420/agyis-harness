@@ -61,6 +61,7 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "cmd_summarize": ("harness.commands.summarize", "cmd_summarize"),
     "cmd_project": ("harness.commands.project", "cmd_project"),
     "cmd_flags": ("harness.commands.flags", "cmd_flags"),
+    "cmd_fleet": ("harness.commands.fleet", "cmd_fleet"),
     "cmd_automation": ("harness.commands.automation", "cmd_automation"),
     "cmd_workflow": ("harness.commands.workflow", "cmd_workflow"),
     "cmd_re": ("harness.commands.re", "main"),
@@ -98,6 +99,7 @@ _SUBCOMMAND_ATTRS: Dict[str, str] = {
     "summarize": "cmd_summarize",
     "project": "cmd_project",
     "flags": "cmd_flags",
+    "fleet": "cmd_fleet",
     "automation": "cmd_automation",
     "workflow": "cmd_workflow",
 }
@@ -142,6 +144,12 @@ def build_parser(prog: str = "agyis") -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="subcommand", help="Available subcommands")
     register_core_parsers(subparsers)
     register_ops_parsers(subparsers)
+    from harness.commands.fleet import register_fleet_parser
+    from harness.commands.onboard_remote import register_onboard_remote_flags
+
+    register_fleet_parser(subparsers)
+    if "onboard" in subparsers.choices:
+        register_onboard_remote_flags(subparsers.choices["onboard"])
     return parser
 
 

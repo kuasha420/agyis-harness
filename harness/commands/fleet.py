@@ -1,0 +1,427 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""
+CLI Command & Subparser Registration for `agyis fleet` (Ring 3 Local Fleet & Ring 4 Cloud Agents).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+from typing import Any, Dict, List
+
+from harness.utils import theme
+
+
+def _register_core_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> None:
+    """Register init, status, exec, dispatch, fanout, wait, handoff subcommands."""
+    p_init = fleet_sub.add_parser("init", help="Scaffold generic 0600 ~/.config/agyis/fleet.json manifest")
+    p_init.add_argument("--manifest", type=Path, default=None, help="Manifest output path override")
+    p_init.add_argument("--anchor", type=str, default=None, help="Local anchor node alias")
+    p_init.add_argument("--node", action="append", default=[], help="Add node: alias=ssh_host[:role[:tag1,tag2]]")
+    p_init.add_argument("--repo", action="append", default=[], help="Local repository root to track")
+    p_init.add_argument("--no-virtual", action="store_true", help="Omit declarative virtual cloud/compute/storage targets")
+    p_init.add_argument("--overwrite", action="store_true", help="Overwrite existing manifest")
+    p_init.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_stat = fleet_sub.add_parser("status", help="Parallel ControlMaster SSH snapshot + quota & cloud status")
+    p_stat.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_stat.add_argument("--cloud", action="store_true", help="Include Ring 4A/4B cloud status")
+    p_stat.add_argument("--timeout", type=float, default=8.0, help="Per-node probe timeout in seconds (default: 8)")
+    p_stat.add_argument("--no-snapshot", action="store_true", help="Do not write fleet_nodes.json cache")
+    p_stat.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_exec = fleet_sub.add_parser("exec", help="Execute bounded command on a Ring 3 node over ControlMaster SSH")
+    p_exec.add_argument("node", type=str, help="Target node alias")
+    p_exec.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_exec.add_argument("--timeout", type=int, default=30, help="Command timeout in seconds")
+    p_exec.add_argument("--login-shell", action="store_true", help="Run inside remote bash -l")
+    p_exec.add_argument("--json", action="store_true", help="Output JSON")
+    p_exec.add_argument("cmd", nargs=argparse.REMAINDER, help="Command tokens after --")
+
+    p_disp = fleet_sub.add_parser("dispatch", help="Dispatch task to Ring 3 node (auto visible/headless) or Ring 4B (--cloud)")
+    p_disp.add_argument("node", nargs="?", default=None, help="Target physical node alias (omit when using --cloud)")
+    p_disp.add_argument("--prompt", "-p", type=str, required=True, help="Task prompt to dispatch")
+    p_disp.add_argument("--mode", choices=["auto", "visible", "headless"], default=None, help="Dispatch transport mode")
+    p_disp.add_argument("--cloud", action="store_true", help="Dispatch to Surface 4B programmatic cloud agent")
+    p_disp.add_argument("--model", type=str, default=None, help="Model override")
+    p_disp.add_argument("--effort", type=str, default=None, help="Reasoning effort (xhigh, high, medium, low)")
+    p_disp.add_argument("--force", action="store_true", help="Bypass <5%% quota hard floor")
+    p_disp.add_argument("--max-tokens", type=int, default=None, help="Surface 4B max_total_tokens fence")
+    p_disp.add_argument("--environment-id", type=str, default=None, help="Surface 4B warm environment_id")
+    p_disp.add_argument("--network-allowlist", type=str, default=None, help="Comma-separated Surface 4B egress allowlist")
+    p_disp.add_argument("--airgap", action="store_true", help="Disable egress network in Surface 4B sandbox")
+    p_disp.add_argument("--json-schema", type=str, default=None, help="Structured JSON schema for headless agy -p")
+    p_disp.add_argument("--repo", type=str, default=None, help="Target repository root")
+    p_disp.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_disp.add_argument("--dry-run", action="store_true", help="Preview dispatch without executing")
+    p_disp.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_fan = fleet_sub.add_parser("fanout", help="Parallel headless fanout across multiple nodes with jobs.db barrier")
+    p_fan.add_argument("--nodes", type=str, required=True, help="Comma-separated target node aliases")
+    p_fan.add_argument("--tasks", type=str, required=True, help="Prompt string, JSON array/object, or JSON file path")
+    p_fan.add_argument("--wait", action="store_true", default=True, help="Wait for all child jobs (default: True)")
+    p_fan.add_argument("--json-schema", type=str, default=None, help="Optional JSON schema for headless output")
+    p_fan.add_argument("--model", type=str, default=None, help="Model override")
+    p_fan.add_argument("--effort", type=str, default=None, help="Reasoning effort")
+    p_fan.add_argument("--force", action="store_true", help="Bypass <5%% quota hard floor")
+    p_fan.add_argument("--ledger-out", type=Path, default=None, help="Write Anchor Operator Ledger markdown path")
+    p_fan.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_fan.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_wait = fleet_sub.add_parser("wait", help="Deterministic barrier wait over jobs.db for a job_id or group_id")
+    p_wait.add_argument("target_id", type=str, help="Fleet job_id or parent_group_id")
+    p_wait.add_argument("--timeout", type=float, default=300.0, help="Wait timeout in seconds")
+    p_wait.add_argument("--poll-interval", type=float, default=1.0, help="Poll interval in seconds")
+    p_wait.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_ho = fleet_sub.add_parser("handoff", help="Stream D6-sanitized [CROSSTALK-V1] baton over SSH stdin and dispatch visible")
+    p_ho.add_argument("node", type=str, help="Target Ring 3 node alias")
+    p_ho.add_argument("--cid", type=str, default=None, help="Origin conversation ID")
+    p_ho.add_argument("--brief", "-b", type=str, default="", help="Handoff brief text (optional when --cid attaches checkpoint)")
+    p_ho.add_argument("--role", type=str, default=None, help="Optional specialist role hint")
+    p_ho.add_argument("--artifacts", type=str, default=None, help="Comma-separated artifact pointers")
+    p_ho.add_argument("--include-checkpoint", action="store_true", help="Attach latest local checkpoint excerpt")
+    p_ho.add_argument("--mode", choices=["auto", "visible", "headless"], default="visible", help="Dispatch mode (default: visible)")
+    p_ho.add_argument("--force", action="store_true", help="Bypass <5%% quota hard floor")
+    p_ho.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_ho.add_argument("--json", action="store_true", help="Output JSON")
+
+
+def _register_ops_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> None:
+    """Register quota, sync-git, keepawake, recover, route, harvest, sidecar subcommands."""
+    p_q = fleet_sub.add_parser("quota", help="Poll $0-token agy usage --json and evaluate tiered quota gate")
+    p_q.add_argument("--pool", type=str, default=None, help="Optional pool substring filter (e.g. gemini, 3p)")
+    p_q.add_argument("--effort", type=str, default=None, help="Requested effort to evaluate for soft-warn downgrade")
+    p_q.add_argument("--force", action="store_true", help="Simulate --force hard-floor bypass")
+    p_q.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_sg = fleet_sub.add_parser("sync-git", help="Zero-token ControlMaster git fetch/ff-only parity & worktree sync")
+    p_sg.add_argument("node", type=str, help="Target node alias")
+    p_sg.add_argument("--worktree", type=str, default=None, help="Provision isolated git worktree name or path")
+    p_sg.add_argument("--repo", type=str, default=None, help="Remote repository root path override")
+    p_sg.add_argument("--branch", type=str, default=None, help="Target branch name")
+    p_sg.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_sg.add_argument("--dry-run", action="store_true", help="Preview git commands without executing")
+    p_sg.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_ka = fleet_sub.add_parser("keepawake", help="Acquire detached systemd-inhibit lock on a physical node")
+    p_ka.add_argument("node", type=str, help="Target node alias")
+    p_ka.add_argument("--minutes", type=int, default=None, help="Duration in minutes (default: policy 120)")
+    p_ka.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_ka.add_argument("--dry-run", action="store_true", help="Preview command without executing")
+    p_ka.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_rec = fleet_sub.add_parser("recover", help="4-stage outage diagnostic, dirty worktree check & daemon status")
+    p_rec.add_argument("node", type=str, help="Target node alias")
+    p_rec.add_argument("--repo", type=str, default=None, help="Optional repo path override")
+    p_rec.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_rec.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_rt = fleet_sub.add_parser("route", help="Match task type across physical nodes and virtual cloud/compute/storage targets")
+    p_rt.add_argument("task_type", type=str, help="Task profile (gpu, cuda, build, test, cloud, bulk-sync, interactive, ...)")
+    p_rt.add_argument("--tags", type=str, default=None, help="Comma-separated required capability tags")
+    p_rt.add_argument("--prefer-local", action="store_true", help="Prefer local anchor node when matched")
+    p_rt.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_rt.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_hv = fleet_sub.add_parser("harvest", help="Fetch cloud PR/branch/tarball into isolated worktree & run local Gate 2")
+    p_hv.add_argument("target", type=str, help="PR number, branch name, job_id, or local diff/tarball path")
+    p_hv.add_argument("--workspace", "-w", type=Path, default=None, help="Local Anchor git repository root")
+    p_hv.add_argument("--remote", type=str, default="origin", help="Git remote name (default: origin)")
+    p_hv.add_argument("--tarball", type=Path, default=None, help="Explicit Surface 4B tarball or patch file")
+    p_hv.add_argument("--base-branch", type=str, default=None, help="Base branch for diff & merge instructions")
+    p_hv.add_argument("--keep-worktree", action="store_true", help="Keep isolated harvest worktree after verification")
+    p_hv.add_argument("--run-certify", action="store_true", help="Execute out-of-band agyis audit certify inside harvest worktree")
+    p_hv.add_argument("--ledger-out", type=Path, default=None, help="Custom Anchor Operator Ledger output path")
+    p_hv.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_sc = fleet_sub.add_parser("sidecar", help="Inspect or install disabled-by-default Desktop fleet schedule sidecar")
+    p_sc.add_argument("sidecar_action", choices=["status", "install"], help="Sidecar action")
+    p_sc.add_argument("--config-dir", type=Path, default=None, help="Override Antigravity config directory")
+    p_sc.add_argument("--workspace", "-w", type=Path, default=None, help="Workspace path for sidecar prompt")
+    p_sc.add_argument("--tz", type=str, default=None, help="IANA timezone override")
+    p_sc.add_argument("--cron", type=str, default=None, help="5-field cron expression override")
+    p_sc.add_argument("--overwrite", action="store_true", help="Overwrite existing sidecar.json")
+    p_sc.add_argument("--dry-run", action="store_true", help="Preview without writing")
+    p_sc.add_argument("--json", action="store_true", help="Output JSON")
+
+
+def register_fleet_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register the top-level `agyis fleet` subparser and all Ring 3 / Ring 4 subcommands."""
+    p_fleet = subparsers.add_parser(
+        "fleet",
+        help="Ring 3 local multi-device fleet & Ring 4 dual-surface cloud remote agents (v2.2)",
+        description="Local ControlMaster SSH Fleet Engine & Dual-Surface Cloud Remote Agents",
+    )
+    fleet_sub = p_fleet.add_subparsers(dest="fleet_cmd", title="fleet commands")
+    _register_core_fleet_subparsers(fleet_sub)
+    _register_ops_fleet_subparsers(fleet_sub)
+
+
+def _emit_result(data: Dict[str, Any], *, as_json: bool, ok: bool) -> int:
+    if as_json:
+        print(json.dumps(data, indent=2))
+        return 0 if ok else 1
+    if not ok:
+        err = data.get("error") or data.get("reason") or "Fleet command failed."
+        sys.stderr.write(theme.badge("FAIL", str(err), stream=sys.stderr) + "\n")
+        return 1
+    if "ledger_markdown" in data and data["ledger_markdown"]:
+        print(data["ledger_markdown"].rstrip())
+        return 0
+    print(json.dumps(data, indent=2))
+    return 0
+
+
+def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", False))
+    if sub == "init":
+        from harness.fleet.manifest import init_manifest
+
+        path, manifest = init_manifest(
+            manifest_path=args.manifest,
+            anchor_alias=args.anchor,
+            repo_roots=args.repo,
+            node_specs=args.node,
+            include_virtual=not args.no_virtual,
+            overwrite=args.overwrite,
+        )
+        payload = {"ok": True, "path": str(path), "mode": "0600", "manifest": manifest.to_dict()}
+        if not as_json:
+            print(theme.badge("PASS", f"Initialized fleet manifest at {path} (mode 0600, {len(manifest.nodes)} node(s))."))
+            return 0
+        return _emit_result(payload, as_json=True, ok=True)
+
+    if sub == "status":
+        from harness.fleet.status import collect_fleet_status
+
+        snap = collect_fleet_status(
+            manifest_path=args.manifest,
+            include_cloud=bool(args.cloud),
+            timeout=float(args.timeout),
+            write_snapshot=not bool(args.no_snapshot),
+        )
+        if as_json:
+            return _emit_result(snap, as_json=True, ok=True)
+        summary = snap["summary"]
+        print(
+            theme.badge(
+                "BRAND",
+                f"Fleet Status: {summary['reachable_nodes']}/{summary['total_nodes']} physical reachable | "
+                f"quota={snap['quota']['decision']}",
+            )
+        )
+        for n in snap["nodes"]:
+            badge = "PASS" if n.get("reachable") else "FAIL"
+            detail = (
+                f"load={n.get('cpu_load') or '-'} ram={n.get('ram_used_mb')}/{n.get('ram_total_mb')}MB "
+                f"rc={n.get('remote_control_daemon')} ls={n.get('active_ls_count', 0)}"
+                if n.get("reachable")
+                else str(n.get("error") or "unreachable")
+            )
+            print(f"  {theme.badge(badge)} {n['alias']} ({n.get('role', 'worker')}): {detail}")
+        return 0
+
+    if sub == "exec":
+        from harness.fleet.dispatch import exec_on_node
+
+        tokens: List[str] = list(getattr(args, "cmd", []) or [])
+        if tokens and tokens[0] == "--":
+            tokens = tokens[1:]
+        if not tokens:
+            return _emit_result({"ok": False, "error": "Missing command after --"}, as_json=as_json, ok=False)
+        res = exec_on_node(
+            args.node,
+            " ".join(tokens),
+            manifest_path=args.manifest,
+            timeout=int(args.timeout),
+            login_shell=bool(args.login_shell),
+        )
+        if as_json:
+            return _emit_result(res, as_json=True, ok=bool(res.get("ok")))
+        if res.get("stdout"):
+            sys.stdout.write(str(res["stdout"]))
+        if res.get("stderr"):
+            sys.stderr.write(str(res["stderr"]))
+        if res.get("error") and not res.get("stderr"):
+            sys.stderr.write(f"{res['error']}\n")
+        return int(res.get("returncode", 0 if res.get("ok") else 1))
+
+    if sub == "dispatch":
+        from harness.fleet.dispatch import dispatch_task
+
+        allowlist = [h.strip() for h in args.network_allowlist.split(",") if h.strip()] if args.network_allowlist else None
+        res = dispatch_task(
+            args.node,
+            prompt=args.prompt,
+            mode=args.mode,
+            cloud=bool(args.cloud),
+            model=args.model,
+            effort=args.effort,
+            force=bool(args.force),
+            max_total_tokens=args.max_tokens,
+            environment_id=args.environment_id,
+            network_allowlist=allowlist,
+            airgap=bool(args.airgap),
+            json_schema=args.json_schema,
+            repo_root=args.repo,
+            manifest_path=args.manifest,
+            dry_run=bool(args.dry_run),
+        )
+        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    if sub == "fanout":
+        from harness.fleet.dispatch import fanout_tasks
+
+        nodes = [n.strip() for n in args.nodes.split(",") if n.strip()]
+        res = fanout_tasks(
+            nodes,
+            args.tasks,
+            wait=bool(args.wait),
+            json_schema=args.json_schema,
+            model=args.model,
+            effort=args.effort,
+            force=bool(args.force),
+            ledger_out=args.ledger_out,
+            manifest_path=args.manifest,
+        )
+        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    if sub == "wait":
+        from harness.fleet.dispatch import wait_for_jobs
+
+        res = wait_for_jobs(args.target_id, timeout=float(args.timeout), poll_interval=float(args.poll_interval))
+        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    if sub == "handoff":
+        from harness.fleet.dispatch import handoff_to_node
+
+        arts = [a.strip() for a in args.artifacts.split(",") if a.strip()] if args.artifacts else None
+        res = handoff_to_node(
+            args.node,
+            brief=args.brief,
+            caller_cid=args.cid,
+            role_hint=args.role,
+            artifacts=arts,
+            include_checkpoint=bool(args.include_checkpoint),
+            mode=args.mode,
+            force=bool(args.force),
+            manifest_path=args.manifest,
+        )
+        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    return 1
+
+
+def _handle_ops_commands(sub: str, args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", False))
+    if sub == "quota":
+        from harness.fleet.quota import evaluate_quota_gate
+
+        gate = evaluate_quota_gate(pool_filter=args.pool, requested_effort=args.effort, force=bool(args.force))
+        return _emit_result(gate.to_dict(), as_json=as_json, ok=gate.allowed)
+
+    if sub == "sync-git":
+        from harness.fleet.sync_git import sync_node_git
+
+        res = sync_node_git(
+            args.node,
+            manifest_path=args.manifest,
+            repo_root=args.repo,
+            branch=args.branch,
+            worktree=args.worktree,
+            dry_run=bool(args.dry_run),
+        )
+        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    if sub == "keepawake":
+        from harness.fleet.ops import keepawake_node
+
+        res = keepawake_node(
+            args.node,
+            minutes=args.minutes,
+            manifest_path=args.manifest,
+            dry_run=bool(args.dry_run),
+        )
+        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    if sub == "recover":
+        from harness.fleet.ops import recover_node
+
+        res = recover_node(args.node, repo_root=args.repo, manifest_path=args.manifest)
+        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")) and bool(res.get("healthy")))
+
+    if sub == "route":
+        from harness.fleet.ops import route_task
+
+        req_tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else ()
+        res = route_task(
+            args.task_type,
+            required_tags=req_tags,
+            prefer_local=bool(args.prefer_local),
+            manifest_path=args.manifest,
+        )
+        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    if sub == "harvest":
+        from harness.fleet.harvest import harvest_cloud_artifact
+
+        res = harvest_cloud_artifact(
+            args.target,
+            workspace_root=args.workspace,
+            remote=args.remote,
+            tarball=args.tarball,
+            base_branch=args.base_branch,
+            keep_worktree=bool(args.keep_worktree),
+            run_certify=bool(args.run_certify),
+            ledger_out=args.ledger_out,
+        )
+        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    if sub == "sidecar":
+        from harness.fleet.ops import sidecar_install, sidecar_status
+
+        if args.sidecar_action == "install":
+            res = sidecar_install(
+                config_dir=args.config_dir,
+                workspace_root=args.workspace,
+                tz=args.tz,
+                cron=args.cron,
+                overwrite=bool(args.overwrite),
+                dry_run=bool(args.dry_run),
+            )
+            return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+        res = sidecar_status(config_dir=args.config_dir)
+        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    return 1
+
+
+def cmd_fleet(args: argparse.Namespace) -> int:
+    """Dispatch `agyis fleet <subcommand>` with clean error reporting."""
+    sub = getattr(args, "fleet_cmd", None)
+    if not sub:
+        sys.stderr.write(
+            theme.badge(
+                "FAIL",
+                "Usage: agyis fleet <init|status|exec|dispatch|fanout|wait|handoff|quota|sync-git|keepawake|recover|route|harvest|sidecar>",
+                stream=sys.stderr,
+            )
+            + "\n"
+        )
+        return 1
+    try:
+        if sub in {"init", "status", "exec", "dispatch", "fanout", "wait", "handoff"}:
+            return _handle_core_commands(sub, args)
+        return _handle_ops_commands(sub, args)
+    except (FileExistsError, FileNotFoundError, ValueError) as exc:
+        return _emit_result({"ok": False, "error": str(exc)}, as_json=bool(getattr(args, "json", False)), ok=False)
+
+
+__all__ = ["cmd_fleet", "register_fleet_parser"]
