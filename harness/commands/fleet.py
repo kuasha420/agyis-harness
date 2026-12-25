@@ -13,9 +13,78 @@ import argparse
 import json
 from pathlib import Path
 import sys
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from harness.utils import theme
+
+_EXEC_VALUE_FLAGS = frozenset({"--manifest", "--timeout"})
+_EXEC_BOOL_FLAGS = frozenset({"--login-shell", "--json"})
+_EXEC_KNOWN_FLAGS = _EXEC_VALUE_FLAGS | _EXEC_BOOL_FLAGS | frozenset({"-h", "--help"})
+
+
+def _split_fleet_exec_args(arg_strings: Sequence[str]) -> Tuple[List[str], Optional[List[str]]]:
+    """Split `fleet exec` argv on the first `--` option terminator while respecting value flags."""
+    tokens = list(arg_strings)
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "--":
+            if i == 0:
+                return tokens, None
+            return tokens[:i], tokens[i + 1 :]
+        if tok in _EXEC_VALUE_FLAGS and i + 1 < len(tokens) and tokens[i + 1] != "--":
+            i += 2
+            continue
+        i += 1
+    return tokens, None
+
+
+def _hoist_fleet_exec_flags(tokens: Sequence[str]) -> List[str]:
+    """Hoist recognized `fleet exec` flags placed after `<node>` (before `--`) for Python 3.12+ parity."""
+    flags: List[str] = []
+    positionals: List[str] = []
+    dangling: List[str] = []
+    i = 0
+    n = len(tokens)
+    while i < n:
+        tok = tokens[i]
+        if tok in ("-h", "--help") or tok in _EXEC_BOOL_FLAGS:
+            flags.append(tok)
+            i += 1
+        elif tok in _EXEC_VALUE_FLAGS:
+            if i + 1 < n and tokens[i + 1] not in _EXEC_KNOWN_FLAGS:
+                flags.extend((tok, tokens[i + 1]))
+                i += 2
+            else:
+                dangling.append(tok)
+                i += 1
+        elif tok.startswith("--manifest=") or tok.startswith("--timeout="):
+            flags.append(tok)
+            i += 1
+        else:
+            positionals.append(tok)
+            i += 1
+    return flags + positionals + dangling
+
+
+def _bind_fleet_exec_parser(parser: argparse.ArgumentParser) -> None:
+    """Allow `fleet exec` flags before or after `<node>` while strictly preserving tokens after `--`."""
+    orig_parse_known_args = parser.parse_known_args
+
+    def _parse_known_args(
+        args: Optional[Sequence[str]] = None,
+        namespace: Optional[argparse.Namespace] = None,
+    ) -> Tuple[argparse.Namespace, List[str]]:
+        raw = list(sys.argv[1:] if args is None else args)
+        before, after = _split_fleet_exec_args(raw)
+        reordered = _hoist_fleet_exec_flags(before)
+        ns, extras = orig_parse_known_args(reordered, namespace)
+        if after is not None:
+            existing = list(getattr(ns, "cmd", []) or [])
+            ns.cmd = existing + after
+        return ns, extras
+
+    parser.parse_known_args = _parse_known_args  # type: ignore[method-assign]
 
 
 def _register_core_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> None:
@@ -42,7 +111,8 @@ def _register_core_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     p_exec.add_argument("--timeout", type=int, default=30, help="Command timeout in seconds")
     p_exec.add_argument("--login-shell", action="store_true", help="Run inside remote bash -l")
     p_exec.add_argument("--json", action="store_true", help="Output JSON")
-    p_exec.add_argument("cmd", nargs=argparse.REMAINDER, help="Command tokens after --")
+    p_exec.add_argument("cmd", nargs="*", help="Command tokens after --")
+    _bind_fleet_exec_parser(p_exec)
 
     p_disp = fleet_sub.add_parser("dispatch", help="Dispatch task to Ring 3 node (auto visible/headless) or Ring 4B (--cloud)")
     p_disp.add_argument("node", nargs="?", default=None, help="Target physical node alias (omit when using --cloud)")
@@ -232,8 +302,6 @@ def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
         from harness.fleet.dispatch import exec_on_node
 
         tokens: List[str] = list(getattr(args, "cmd", []) or [])
-        if tokens and tokens[0] == "--":
-            tokens = tokens[1:]
         if not tokens:
             return _emit_result({"ok": False, "error": "Missing command after --"}, as_json=as_json, ok=False)
         res = exec_on_node(

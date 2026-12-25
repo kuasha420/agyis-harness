@@ -304,6 +304,9 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
             fake_systemctl = bin_dir / "systemctl"
             fake_systemctl.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
             fake_systemctl.chmod(stat.S_IRWXU)
+            fake_rocm_skip = bin_dir / "rocm-smi"
+            fake_rocm_skip.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            fake_rocm_skip.chmod(stat.S_IRWXU)
             probe_env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
 
             tok = f"agyis_rc_probe_{os.getpid()}"
@@ -328,12 +331,19 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
             fake_nv.write_text(f"#!/bin/sh\necho called > {marker}\necho 'Fake GPU, 1 MiB, 8192 MiB'\n", encoding="utf-8")
             fake_nv.chmod(stat.S_IRWXU)
             fake_to = gpu_bin / "timeout"
-            fake_to.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" > {timeout_log}\nexit 124\n", encoding="utf-8")
+            fake_to.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> {timeout_log}\nexit 124\n", encoding="utf-8")
             fake_to.chmod(stat.S_IRWXU)
+            fake_sc_gpu = gpu_bin / "systemctl"
+            fake_sc_gpu.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
+            fake_sc_gpu.chmod(stat.S_IRWXU)
             gpu_env = {**os.environ, "PATH": f"{gpu_bin}:{os.environ.get('PATH', '')}"}
+            missing_drm = str(self.root / "missing_drm")
 
             # Missing /dev/nvidia0 short-circuits without invoking nvidia-smi
-            missing_cmd = probe_cmd.replace("/dev/nvidia0", str(self.root / "missing_nvidia0"))
+            missing_cmd = (
+                probe_cmd.replace("/dev/nvidia0", str(self.root / "missing_nvidia0"))
+                .replace("/sys/class/drm", missing_drm)
+            )
             p_miss = subprocess.run(["sh", "-c", missing_cmd], capture_output=True, text=True, env=gpu_env, check=False)
             self.assertEqual(p_miss.returncode, 0, f"stderr={p_miss.stderr}")
             self.assertEqual(parse_node_probe_output(p_miss.stdout)["gpu"], "none")
@@ -341,11 +351,109 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
 
             # Attached char device invokes bounded `timeout 0.4s nvidia-smi` and fails fast to GPU=none on exit 124
             if shutil.which("sh") and Path("/dev/null").exists():
-                attached_cmd = probe_cmd.replace("/dev/nvidia0", "/dev/null").replace("/dev/nvidiactl", "/dev/null")
+                timeout_log.unlink(missing_ok=True)
+                attached_cmd = (
+                    probe_cmd.replace("/dev/nvidia0", "/dev/null")
+                    .replace("/dev/nvidiactl", "/dev/null")
+                    .replace("/sys/class/drm", missing_drm)
+                )
                 p_to = subprocess.run(["sh", "-c", attached_cmd], capture_output=True, text=True, env=gpu_env, check=False)
                 self.assertEqual(p_to.returncode, 0, f"stderr={p_to.stderr}")
                 self.assertEqual(parse_node_probe_output(p_to.stdout)["gpu"], "none")
-                self.assertTrue(timeout_log.read_text(encoding="utf-8").startswith("0.4s nvidia-smi "))
+                logged_lines = timeout_log.read_text(encoding="utf-8").splitlines()
+                self.assertTrue(logged_lines and logged_lines[0].startswith("0.4s nvidia-smi "))
+
+        with self.subTest("probe_rocm_lspci_and_drm_fallback_chain"):
+            fb_bin = self.root / "gpu_fb_bin"
+            fb_bin.mkdir(exist_ok=True)
+            fake_to_pass = fb_bin / "timeout"
+            fake_to_pass.write_text("#!/bin/sh\nshift\nexec \"$@\"\n", encoding="utf-8")
+            fake_to_pass.chmod(stat.S_IRWXU)
+            fake_sc_fb = fb_bin / "systemctl"
+            fake_sc_fb.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
+            fake_sc_fb.chmod(stat.S_IRWXU)
+            fake_rocm = fb_bin / "rocm-smi"
+            fake_lspci = fb_bin / "lspci"
+            fb_env = {**os.environ, "PATH": f"{fb_bin}:{os.environ.get('PATH', '')}"}
+            no_nv_cmd = probe_cmd.replace("/dev/nvidia0", str(self.root / "missing_nvidia0"))
+
+            # 1. ROCm CSV output extracts Card Series cleanly
+            fake_rocm.write_text(
+                "#!/bin/sh\n"
+                "echo 'WARNING: deprecated' >&2\n"
+                "echo 'device,Card Series,Card Model,Card Vendor'\n"
+                "echo 'card0,AMD Radeon RX 6600 XT,0x73ff,Advanced Micro Devices Inc.'\n",
+                encoding="utf-8",
+            )
+            fake_rocm.chmod(stat.S_IRWXU)
+            p_rocm = subprocess.run(["sh", "-c", no_nv_cmd], capture_output=True, text=True, env=fb_env, check=False)
+            self.assertEqual(p_rocm.returncode, 0, f"stderr={p_rocm.stderr}")
+            self.assertEqual(parse_node_probe_output(p_rocm.stdout)["gpu"], "AMD Radeon RX 6600 XT")
+
+            # 1b. ROCm plain-text output also extracts Card Series cleanly
+            fake_rocm.write_text(
+                "#!/bin/sh\n"
+                "echo 'GPU[0]\t\t: Card Series: \t\tAMD Radeon Vega 8'\n",
+                encoding="utf-8",
+            )
+            p_rocm_plain = subprocess.run(["sh", "-c", no_nv_cmd], capture_output=True, text=True, env=fb_env, check=False)
+            self.assertEqual(p_rocm_plain.returncode, 0, f"stderr={p_rocm_plain.stderr}")
+            self.assertEqual(parse_node_probe_output(p_rocm_plain.stdout)["gpu"], "AMD Radeon Vega 8")
+
+            # 2. ROCm empty/N/A falls back to lspci with concise single-line <=120-char normalization
+            fake_rocm.write_text("#!/bin/sh\necho 'device,Card Series'\necho 'card0,N/A'\n", encoding="utf-8")
+            fake_lspci.write_text(
+                "#!/bin/sh\n"
+                "echo '00:00.0 Host bridge: Advanced Micro Devices, Inc.'\n"
+                "echo '04:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] VanGogh [AMD Custom GPU 0405] (rev ae)'\n",
+                encoding="utf-8",
+            )
+            fake_lspci.chmod(stat.S_IRWXU)
+            p_lspci = subprocess.run(["sh", "-c", no_nv_cmd], capture_output=True, text=True, env=fb_env, check=False)
+            self.assertEqual(p_lspci.returncode, 0, f"stderr={p_lspci.stderr}")
+            gpu_lspci = parse_node_probe_output(p_lspci.stdout)["gpu"]
+            self.assertEqual(gpu_lspci, "AMD VanGogh [AMD Custom GPU 0405]")
+            self.assertLessEqual(len(gpu_lspci), 120)
+            self.assertNotIn("\n", gpu_lspci)
+
+            # 2b. Long dual-GPU lspci output stays single-line and <=120 chars without leaking into next fields
+            fake_lspci.write_text(
+                "#!/bin/sh\n"
+                "echo '00:02.0 VGA compatible controller: Intel Corporation " + ("A" * 70) + " (rev 0c)'\n"
+                "echo '01:00.0 3D controller: NVIDIA Corporation " + ("B" * 70) + " (rev a1)'\n",
+                encoding="utf-8",
+            )
+            p_long = subprocess.run(["sh", "-c", no_nv_cmd], capture_output=True, text=True, env=fb_env, check=False)
+            self.assertEqual(p_long.returncode, 0, f"stderr={p_long.stderr}")
+            self.assertEqual(len([ln for ln in p_long.stdout.splitlines() if ln.startswith("GPU=")]), 1)
+            gpu_long = parse_node_probe_output(p_long.stdout)["gpu"]
+            self.assertLessEqual(len(gpu_long), 120)
+            self.assertTrue(gpu_long.startswith("Intel A"))
+            self.assertIn("RC_DAEMON=", p_long.stdout)
+
+            # 3. Empty rocm-smi + empty lspci falls back to /sys/class/drm/card*/device/vendor
+            fake_lspci.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            fake_drm = self.root / "fake_drm"
+            (fake_drm / "card1" / "device").mkdir(parents=True, exist_ok=True)
+            (fake_drm / "card1" / "device" / "vendor").write_text("0x1002\n", encoding="utf-8")
+            (fake_drm / "card1" / "device" / "device").write_text("0x73ff\n", encoding="utf-8")
+            drm_cmd = no_nv_cmd.replace("/sys/class/drm", str(fake_drm))
+            p_drm = subprocess.run(["sh", "-c", drm_cmd], capture_output=True, text=True, env=fb_env, check=False)
+            self.assertEqual(p_drm.returncode, 0, f"stderr={p_drm.stderr}")
+            self.assertEqual(parse_node_probe_output(p_drm.stdout)["gpu"], "AMD DRM 0x73ff")
+
+        with self.subTest("probe_live_host_sh_exec_gpu_detection"):
+            p_live = subprocess.run(["sh", "-c", probe_cmd], capture_output=True, text=True, check=False)
+            self.assertEqual(p_live.returncode, 0, f"stderr={p_live.stderr}")
+            gpu_lines = [ln for ln in p_live.stdout.splitlines() if ln.startswith("GPU=")]
+            self.assertEqual(len(gpu_lines), 1, f"stdout={p_live.stdout}")
+            parsed_host = parse_node_probe_output(p_live.stdout)
+            self.assertLessEqual(len(parsed_host["gpu"]), 120)
+            self.assertNotIn("\n", parsed_host["gpu"])
+            has_drm_gpu = any(Path("/sys/class/drm").glob("card*/device/vendor")) if Path("/sys/class/drm").is_dir() else False
+            if has_drm_gpu:
+                self.assertNotEqual(parsed_host["gpu"], "none", f"Expected non-empty GPU on host with DRM device; stdout={p_live.stdout}")
+                self.assertTrue(parsed_host["gpu"].strip())
 
     def test_exec_and_auto_visible_with_headless_fallback(self) -> None:
         # 1. exec_on_node
@@ -420,6 +528,43 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         )
         self.assertFalse(res_blk["ok"])
         self.assertTrue(res_blk["blocked"])
+
+        with self.subTest("fleet_exec_cli_flexible_flag_ordering_and_double_dash_preservation"):
+            parser = build_parser()
+            args_before = parser.parse_args(["fleet", "exec", "--json", "--timeout", "15", "gpu-1", "--", "echo --json"])
+            args_after = parser.parse_args(["fleet", "exec", "gpu-1", "--json", "--timeout", "15", "--", "echo --json"])
+            self.assertEqual(args_before.node, "gpu-1")
+            self.assertEqual(args_after.node, "gpu-1")
+            self.assertTrue(args_before.json)
+            self.assertTrue(args_after.json)
+            self.assertEqual(args_before.timeout, 15)
+            self.assertEqual(args_after.timeout, 15)
+            self.assertEqual(args_before.cmd, ["echo --json"])
+            self.assertEqual(args_after.cmd, ["echo --json"])
+            self.assertEqual(vars(args_before), vars(args_after))
+
+            # Unquoted flags after `--` stay untouched as remote command tokens
+            args_unquoted = parser.parse_args(
+                ["fleet", "exec", "gpu-1", "--timeout", "15", "--json", "--", "ls", "--timeout", "99", "--json"]
+            )
+            self.assertEqual(args_unquoted.timeout, 15)
+            self.assertTrue(args_unquoted.json)
+            self.assertEqual(args_unquoted.cmd, ["ls", "--timeout", "99", "--json"])
+
+            # Flags ONLY after `--` never mutate outer fleet exec options (including --help)
+            args_remote_only = parser.parse_args(["fleet", "exec", "gpu-1", "--", "echo", "--json", "--timeout", "5", "--help"])
+            self.assertFalse(args_remote_only.json)
+            self.assertEqual(args_remote_only.timeout, 30)
+            self.assertEqual(args_remote_only.cmd, ["echo", "--json", "--timeout", "5", "--help"])
+
+            # Split flags before and after `<node>` with `=` syntax and `--login-shell`
+            args_split = parser.parse_args(
+                ["fleet", "exec", "--json", "gpu-1", "--timeout=15", "--login-shell", "--", "ls --timeout"]
+            )
+            self.assertTrue(args_split.json)
+            self.assertEqual(args_split.timeout, 15)
+            self.assertTrue(args_split.login_shell)
+            self.assertEqual(args_split.cmd, ["ls --timeout"])
 
     def test_fanout_barrier_wait_and_stdin_handoff(self) -> None:
         fan_runner = FakeRemoteRunner(

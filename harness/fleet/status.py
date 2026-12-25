@@ -33,6 +33,66 @@ MAX_STATUS_WORKERS = 8
 MAX_PROBED_REPO_ROOTS = 5
 
 
+def _build_gpu_probe_snippet() -> str:
+    """Build a bounded (<0.4s/tier), POSIX-sh GPU probe (NVIDIA -> ROCm -> lspci -> sysfs DRM)."""
+    rocm_awk = (
+        r"""awk -F',' '"""
+        r"""$1 ~ /^card[0-9]+$/ {v=$2; gsub(/^[ \t]+|[ \t\r]+$/,"",v); if(v!="" && v!="N/A"){print v; exit}} """
+        r"""/Card [Ss]eries:/ {sub(/^.*Card [Ss]eries:[ \t]*/,""); gsub(/^[ \t]+|[ \t\r]+$/,""); if($0!="" && $0!="N/A"){print; exit}}'"""
+    )
+    lspci_awk = (
+        r"""awk '{"""
+        r"""sub(/^[^ ]+[ \t]+[^:]+:[ \t]*/,""); """
+        r"""sub(/[ \t]*\(prog-if [^)]+\)[ \t]*$/,""); """
+        r"""sub(/[ \t]*\(rev [^)]+\)[ \t]*$/,""); """
+        r"""sub(/^Advanced Micro Devices, Inc\. \[AMD\/ATI\][ \t]*/,"AMD "); """
+        r"""sub(/^Advanced Micro Devices, Inc\. \[AMD\][ \t]*/,"AMD "); """
+        r"""sub(/^NVIDIA Corporation[ \t]*/,"NVIDIA "); """
+        r"""sub(/^Intel Corporation[ \t]*/,"Intel "); """
+        r"""gsub(/[ \t\r]+/," "); sub(/^ /,""); sub(/ $/,""); """
+        r"""if($0!="") out=(out ? out " + " : "") $0} """
+        r"""END {if(out!="") print substr(out,1,120)}'"""
+    )
+    return "; ".join(
+        [
+            'GPU_OUT=""',
+            (
+                "if [ -c /dev/nvidia0 ] && [ -e /dev/nvidiactl ] && command -v nvidia-smi >/dev/null 2>&1; then "
+                "if command -v timeout >/dev/null 2>&1; then "
+                "GPU_OUT=$(timeout 0.4s nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader 2>/dev/null | head -n 1); "
+                "else GPU_OUT=$(nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader 2>/dev/null | head -n 1); fi; fi"
+            ),
+            (
+                'if [ -z "$GPU_OUT" ] && command -v rocm-smi >/dev/null 2>&1; then '
+                "GPU_OUT=$(if command -v timeout >/dev/null 2>&1; then "
+                "timeout 0.4s rocm-smi --showproductname --csv 2>/dev/null; "
+                "else rocm-smi --showproductname --csv 2>/dev/null; fi | "
+                f"{rocm_awk}); fi"
+            ),
+            (
+                'if [ -z "$GPU_OUT" ] && command -v lspci >/dev/null 2>&1; then '
+                "GPU_OUT=$(if command -v timeout >/dev/null 2>&1; then "
+                "timeout 0.4s lspci 2>/dev/null; "
+                "else lspci 2>/dev/null; fi | grep -iE 'vga|3d|display' | head -n 2 | "
+                f"{lspci_awk}); fi"
+            ),
+            (
+                'if [ -z "$GPU_OUT" ] && [ -d /sys/class/drm ]; then '
+                "for _c in 0 1 2 3 4 5 6 7; do "
+                '_vf="/sys/class/drm/card$_c/device/vendor"; '
+                '[ -r "$_vf" ] || continue; '
+                'read -r _vid < "$_vf" 2>/dev/null || continue; '
+                '_df="/sys/class/drm/card$_c/device/device"; _did=""; '
+                '[ -r "$_df" ] && read -r _did < "$_df" 2>/dev/null; '
+                'case "$_vid" in 0x1002|0x1002*) _vn=AMD;; 0x10de|0x10DE*) _vn=NVIDIA;; 0x8086|0x8086*) _vn=Intel;; *) _vn="$_vid";; esac; '
+                'GPU_OUT="${_vn}${_did:+ DRM $_did}"; break; done; fi'
+            ),
+            r"""GPU_OUT=$(printf '%s' "$GPU_OUT" | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //;s/ $//' | cut -c1-120)""",
+            'echo "GPU=${GPU_OUT:-none}"',
+        ]
+    )
+
+
 def build_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
     """Build a compact POSIX shell command emitting KEY=VALUE host telemetry lines."""
     parts: List[str] = [
@@ -42,13 +102,7 @@ def build_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
         "echo LOADAVG=$(awk '{print $1}' /proc/loadavg 2>/dev/null || uptime | awk -F'load average:' '{print $2}' | awk -F',' '{gsub(/ /,\"\"); print $1}')",
         "echo MEM=$(free -m 2>/dev/null | awk '/^Mem:/ {print $3\"/\"$2}' || echo unknown)",
         "echo DISK=$(df -h / 2>/dev/null | awk 'NR==2 {print $3\"/\"$2\" (\"$5\")\"}' || echo unknown)",
-        (
-            "if [ -c /dev/nvidia0 ] && [ -e /dev/nvidiactl ] && command -v nvidia-smi >/dev/null 2>&1; then "
-            "if command -v timeout >/dev/null 2>&1; then "
-            "GPU_OUT=$(timeout 0.4s nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader 2>/dev/null | head -n 1); "
-            "else GPU_OUT=$(nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader 2>/dev/null | head -n 1); fi; "
-            "echo \"GPU=${GPU_OUT:-none}\"; else echo GPU=none; fi"
-        ),
+        _build_gpu_probe_snippet(),
         (
             "if systemctl --user is-active agy-remote-control >/dev/null 2>&1 "
             "|| systemctl --user is-active antigravity-cli-daemon >/dev/null 2>&1 "
@@ -106,7 +160,8 @@ def parse_node_probe_output(raw_stdout: str) -> Dict[str, Any]:
         elif key == "DISK":
             info["disk_root"] = val or "unknown"
         elif key == "GPU":
-            info["gpu"] = val or "none"
+            clean_gpu = " ".join(val.split())[:120]
+            info["gpu"] = clean_gpu or "none"
         elif key == "RC_DAEMON":
             info["remote_control_daemon"] = val or "unknown"
         elif key == "LS_COUNT":

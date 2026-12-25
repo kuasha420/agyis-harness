@@ -22,6 +22,7 @@ from harness.automation.templates import validate_sidecar_config
 from harness.cli import main as cli_main
 from harness.fleet.manifest import FleetManifest, FleetNode, VirtualTarget, save_manifest
 from harness.fleet.ops import keepawake_node, recover_node, route_task, sidecar_install, sidecar_status
+from harness.fleet.status import build_node_probe_command, parse_node_probe_output
 from harness.fleet.sync_git import sync_node_git
 
 
@@ -282,6 +283,42 @@ class TestFleetOps(unittest.TestCase):
         self.assertEqual(rc, 0)
         parsed = json.loads(buf.getvalue())
         self.assertEqual(parsed["recommended"]["target"], "gpu-node")
+
+        with self.subTest("cli_fleet_exec_flexible_flag_ordering_e2e"):
+            for argv in (
+                ["fleet", "exec", "--json", "--timeout", "15", "--manifest", str(mf_path), "anchor-box", "--", "echo --json"],
+                ["fleet", "exec", "anchor-box", "--json", "--timeout", "15", "--manifest", str(mf_path), "--", "echo --json"],
+            ):
+                ebuf = io.StringIO()
+                with contextlib.redirect_stdout(ebuf):
+                    erc = cli_main(argv)
+                self.assertEqual(erc, 0)
+                eparsed = json.loads(ebuf.getvalue())
+                self.assertTrue(eparsed["ok"])
+                self.assertEqual(eparsed["node"], "anchor-box")
+                self.assertEqual(eparsed["stdout"].strip(), "--json")
+
+            ebuf_u = io.StringIO()
+            with contextlib.redirect_stdout(ebuf_u):
+                erc_u = cli_main(
+                    ["fleet", "exec", "anchor-box", "--timeout", "15", "--json", "--manifest", str(mf_path), "--", "echo", "--timeout", "--json"]
+                )
+            self.assertEqual(erc_u, 0)
+            eparsed_u = json.loads(ebuf_u.getvalue())
+            self.assertTrue(eparsed_u["ok"])
+            self.assertEqual(eparsed_u["stdout"].strip(), "--timeout --json")
+
+        with self.subTest("local_sh_gpu_probe_single_line_and_bounded"):
+            probe_cmd = build_node_probe_command()
+            proc = subprocess.run(["sh", "-c", probe_cmd], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}")
+            gpu_lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("GPU=")]
+            self.assertEqual(len(gpu_lines), 1, f"stdout={proc.stdout}")
+            parsed_probe = parse_node_probe_output(proc.stdout)
+            self.assertLessEqual(len(parsed_probe["gpu"]), 120)
+            self.assertNotIn("\n", parsed_probe["gpu"])
+            if Path("/sys/class/drm").is_dir() and any(Path("/sys/class/drm").glob("card*/device/vendor")):
+                self.assertNotEqual(parsed_probe["gpu"], "none")
 
 
 if __name__ == "__main__":
