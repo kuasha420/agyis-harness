@@ -1388,7 +1388,7 @@ class TestSkillsHardening(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[2]
         skills_dir = repo_root / "harness" / "skills"
         files = sorted(skills_dir.glob("*/SKILL.md"))
-        self.assertEqual(len(files), 29, "Expected 29 modular skills after v2.2 D3 consolidation")
+        self.assertEqual(len(files), 31, "Expected 31 modular skills after v2.2 D3 consolidation + Wave 6 /fleet")
         return files
 
     def test_all_skills_under_24kb_platform_limit(self) -> None:
@@ -1619,7 +1619,7 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
             self.assertIn(required, body, f"cockpit-director SKILL.md missing '{required}'")
 
     def test_d3_skill_consolidation_removes_9_micro_skills_and_links_packs(self) -> None:
-        """Exactly 9 legacy micro-skills removed; consolidated packs & symlinks intact; net count = 29."""
+        """Exactly 9 legacy micro-skills removed; consolidated packs & Wave 6 fleet symlinks intact; net count = 31."""
         import os
         from harness.skills import GROUP_PRESETS
 
@@ -1643,17 +1643,163 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
             self.assertFalse((agents_skills / old).exists(), f"Stale symlink still present: {old}")
             self.assertFalse((agents_skills / old).is_symlink(), f"Dangling symlink still present: {old}")
 
-        for new_pack in ("agyis-stack-standards", "agyis-test-contracts", "fleet-ops"):
+        for new_pack in ("agyis-stack-standards", "agyis-test-contracts", "fleet-ops", "fleet", "fleet-monitor"):
             self.assertTrue((skills_root / new_pack / "SKILL.md").is_file())
             link = agents_skills / new_pack
             self.assertTrue(link.is_symlink())
             self.assertEqual(os.readlink(link), f"../../harness/skills/{new_pack}")
 
-        self.assertEqual(len(list_skills()), 29)
+        self.assertEqual(len(list_skills()), 31)
         self.assertEqual(GROUP_PRESETS["stack"], ["agyis-stack-standards"])
         self.assertEqual(GROUP_PRESETS["testing"], ["agyis-test-contracts", "agyis-test-harmonize"])
-        self.assertIn("fleet-ops", GROUP_PRESETS["fleet"])
+        for fleet_sk in ("fleet", "fleet-monitor", "fleet-ops"):
+            self.assertIn(fleet_sk, GROUP_PRESETS["fleet"])
+            self.assertIn(fleet_sk, GROUP_PRESETS["workflow"])
         self.assertIn("fleet-ops", GROUP_PRESETS["ops"])
+
+    def test_fleet_coordinator_and_monitor_skills_contracts_and_adr014(self) -> None:
+        """Wave 6 /fleet coordinator & fleet-monitor watchdog skills satisfy frontmatter, symlink, sync, and ADR-014 contracts."""
+        import importlib.resources as ir
+        import os
+        from harness.skills import GROUP_PRESETS
+
+        repo_root = Path(__file__).resolve().parents[2]
+        agents_skills = repo_root / ".agents" / "skills"
+
+        # 1. /fleet Coordinator Skill
+        fleet_spec = get_skill("fleet")
+        self.assertIsNotNone(fleet_spec, "fleet skill must be discoverable")
+        assert fleet_spec is not None
+        self.assertEqual(fleet_spec.name, "fleet")
+        self.assertTrue(fleet_spec.disable_model_invocation, "/fleet must set disable-model-invocation: true")
+        self.assertFalse(fleet_spec.disable_slash_command, "/fleet must remain user-invocable via slash command")
+        self.assertGreater(len(fleet_spec.description), 40)
+
+        fleet_link = agents_skills / "fleet"
+        self.assertTrue(fleet_link.is_symlink())
+        self.assertEqual(os.readlink(fleet_link), "../../harness/skills/fleet")
+        self.assertTrue((fleet_link / "SKILL.md").resolve().is_file())
+
+        fleet_ref = fleet_spec.path.parent / "references" / "fleet-board-and-plan.md"
+        self.assertTrue(fleet_ref.is_file(), "fleet companion reference missing")
+        self.assertTrue((ir.files("harness.skills") / "fleet" / "SKILL.md").is_file())
+        self.assertTrue((ir.files("harness.skills") / "fleet" / "references" / "fleet-board-and-plan.md").is_file())
+
+        fleet_raw = fleet_spec.path.read_text(encoding="utf-8")
+        fleet_ref_raw = fleet_ref.read_text(encoding="utf-8")
+        fleet_combined = fleet_raw + "\n" + fleet_ref_raw
+        self.assertNotIn("](../", fleet_raw, "fleet SKILL.md must not contain fragile relative ../ links")
+
+        for required in (
+            "Zero Coordinator Code Thrash",
+            "author != verifier",
+            "fleet-ops",
+            "fleet_init_session",
+            "fleet_add",
+            "fleet_post",
+            "fleet_read",
+            "fleet_status",
+            "fleet_plan",
+            "fleet_land",
+            "fleet_kill",
+            "agyis fleet start",
+            "agyis fleet status --json",
+            "agyis fleet quota",
+            "agyis fleet route",
+            "agyis fleet wait-event",
+            "headless_stream",
+            "--visible",
+            'workspace: "share"',
+            "HEAD:refs/fleet/",
+            ".worktrees/fleet-",
+            "--cloud",
+            "plan.json",
+            "fleet-monitor",
+            "[Open the Fleet UI](sidecar://agyis-harness/fleet_board/)",
+            "[FLEET-WAKE]",
+            "agentapi",
+            "SendUserCascadeMessage",
+            "Screenshot:",
+            ".agents/artifacts/fleet/FLEET_LEDGER.md",
+            "Gate 2",
+            "git merge --no-ff -S",
+            "[done]",
+        ):
+            self.assertIn(required, fleet_combined, f"fleet skill missing required contract token: {required}")
+
+        # 2. fleet-monitor Stall & Tunnel Watchdog Skill
+        mon_spec = get_skill("fleet-monitor")
+        self.assertIsNotNone(mon_spec, "fleet-monitor skill must be discoverable")
+        assert mon_spec is not None
+        self.assertEqual(mon_spec.name, "fleet-monitor")
+        self.assertEqual(get_skill("fleet_monitor"), mon_spec)
+        self.assertTrue(mon_spec.disable_slash_command, "fleet-monitor must set disable-slash-command: true")
+        self.assertFalse(mon_spec.disable_model_invocation, "fleet-monitor must be loadable by monitor worker")
+        self.assertGreater(len(mon_spec.description), 40)
+
+        mon_link = agents_skills / "fleet-monitor"
+        self.assertTrue(mon_link.is_symlink())
+        self.assertEqual(os.readlink(mon_link), "../../harness/skills/fleet-monitor")
+        self.assertTrue((mon_link / "SKILL.md").resolve().is_file())
+        self.assertTrue((ir.files("harness.skills") / "fleet-monitor" / "SKILL.md").is_file())
+
+        mon_raw = mon_spec.path.read_text(encoding="utf-8")
+        self.assertNotIn("](../", mon_raw, "fleet-monitor SKILL.md must not contain fragile relative ../ links")
+        for required in (
+            "*/3 * * * *",
+            "IsDaemon=True",
+            "fleet_read(status=True)",
+            "agyis fleet status --json",
+            "agyis fleet recover",
+            ">10m",
+            "429",
+            "@coordinator [stall]",
+            "[done]",
+            "5 consecutive idle ticks",
+            "~15m",
+            "manage_task",
+            "@monitor resume",
+        ):
+            self.assertIn(required, mon_raw, f"fleet-monitor skill missing required contract token: {required}")
+
+        # 3. Strict ADR-014 purity across both skills and references (excluding SPDX comments)
+        all_non_header = [
+            ln
+            for ln in (fleet_combined + "\n" + mon_raw).splitlines()
+            if not ln.strip().startswith("<!--")
+        ]
+        lowered = "\n".join(all_non_header).lower()
+        for forbidden in (
+            "/home/kuasha",
+            "kuasha@",
+            "/home/",
+            "192.168.",
+            "100.64.",
+            "10.0.",
+            "@gmail.com",
+            "steamdeck",
+            "rog-ally",
+            "kuasha-z490ud",
+            "devbox",
+            "psl-0000",
+            "purrfecthq",
+        ):
+            self.assertNotIn(
+                forbidden,
+                lowered,
+                f"Wave 6 fleet skills violate ADR-014 purity with '{forbidden}'",
+            )
+
+        # 4. Selective sync via GROUP_PRESETS["fleet"] includes both skills + references
+        self.assertIn("fleet", GROUP_PRESETS["fleet"])
+        self.assertIn("fleet-monitor", GROUP_PRESETS["fleet"])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dst = Path(tmpdir) / "synced_fleet"
+            sync_skills(target_dir=dst, group="fleet")
+            self.assertTrue((dst / "fleet" / "SKILL.md").is_file())
+            self.assertTrue((dst / "fleet" / "references" / "fleet-board-and-plan.md").is_file())
+            self.assertTrue((dst / "fleet-monitor" / "SKILL.md").is_file())
+            self.assertTrue((dst / "fleet-ops" / "SKILL.md").is_file())
 
 
 if __name__ == "__main__":

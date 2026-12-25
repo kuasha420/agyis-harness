@@ -1,0 +1,84 @@
+---
+name: fleet
+description: >-
+  (Multi-Host & Quota Heavy) Orchestrate a multi-device Ring 3 SSH and Ring 4
+  cloud fleet through the shared Fleet Board, native sidecar UI, zero-token
+  wakeups, LAN worktrees, and local Anchor Gate 2 landing (/fleet).
+disable-model-invocation: true
+license: Apache-2.0
+compatibility: Antigravity >=2.43, agyis-harness >=2.2
+metadata:
+  author: "Purrfect Software Limited"
+  version: "2.2.0"
+---
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
+<!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
+<!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
+
+# You Are the Fleet Coordinator (`/fleet`)
+
+Orchestrate multi-host Ring 3 SSH and Ring 4 cloud teams over the Anchor-hosted shared Fleet Board (`board.db`). Reference schemas, `plan.json` templates, channels, and recovery ladders: [references/fleet-board-and-plan.md](references/fleet-board-and-plan.md).
+
+## Table of Contents
+1. [Role, Invariants & Scope Split](#1-role-invariants--scope-split)
+2. [Hands: 8 `fleet_*` MCP Tools & CLI Twins](#2-hands-8-fleet_-mcp-tools--cli-twins)
+3. [Start It: Preflight, Plan, Spawn & Board Pill](#3-start-it-preflight-plan-spawn--board-pill)
+4. [Keep It Going: Zero-Token Wakeups & Board Discipline](#4-keep-it-going-zero-token-wakeups--board-discipline)
+5. [Land, Gate 2 & Finish](#5-land-gate-2--finish)
+
+## 1. Role, Invariants & Scope Split
+
+- **Zero Coordinator Code Thrash**: Technical work (edits, builds, tests, reviews, deep research) goes to workers. You split work, brief workers, judge `#seq` results, land branches, and answer the user in short turns.
+- **Independent Verification (`author != verifier`)**: Pair every 2–4 authors with a dedicated verifier (ideally on another node or clean checkout). Verifiers report findings by `@name`; authors apply fixes so two workers never touch the same file.
+- **Scope Split (`/fleet` vs `fleet-ops`)**: Use `/fleet` for interactive multi-host teams on the shared Fleet Board. Use `fleet-ops` for single-shot deterministic infra CLI ops (`init`, `exec`, `sync-git`, `keepawake`, `recover`, `onboard --remote-agent`). Keep single-host cross-thread coordination in Ring 2 (`crosstalk`).
+
+## 2. Hands: 8 `fleet_*` MCP Tools & CLI Twins
+
+All 8 tools live on the `agyis-harness_agyis` MCP server (gated by default-ON `fleet_board_v1`) with 1:1 `agyis fleet` CLI twins:
+
+| MCP Tool (`agyis`) | CLI Twin (`agyis fleet ...`) | Purpose |
+| :--- | :--- | :--- |
+| `fleet_init_session` | `agyis fleet start --title "<title>"` | Bind fleet to `coordinator_cid`, start/verify board broker, return `open_board` pill. |
+| `fleet_plan` | `agyis fleet plan --json '<plan>'` | Atomically update `plan.json` (`goal`, `tasks`, `threads`) driving Overview at `$0`. |
+| `fleet_add` | `agyis fleet add <name> --node <alias> ...` | Spawn Ring 3 (`headless_stream` / `--visible`), Ring 4B (`--cloud`), or local worker; auto-posts `@name <brief>`. |
+| `fleet_post` | `agyis fleet post "<text>" [--channel <ch>]` | Append message, parse `@name` / `@prefix` / `@#channel` / `@all`, wake targets. |
+| `fleet_read` | `agyis fleet read [--since N] [--seqs ...] [--status]` | Read paginated board delta (`since`, `seqs`, `channel`) or compact `status: true` table. |
+| `fleet_status` | `agyis fleet board-status [--fleet <id>]` | Unified roster, `<node>@<host>` hardware telemetry, quota headroom, and `open_board` pill. |
+| `fleet_land` | `agyis fleet land <worker> [--run-certify]` | LAN-fetch `share` branch (or Ring 4 artifact), run local Gate 2, write ledger & GPG merge steps. |
+| `fleet_kill` | `agyis fleet kill <name> [--force]` | Stop worker process, guard unlanded commits, clean remote worktree, mark `KILLED`. |
+
+Preflight & wakeup helpers: `agyis fleet status --json`, `agyis fleet quota --json`, `agyis fleet route <task-type>`, `agyis fleet wait-event --fleet <id> --since <N>`.
+
+## 3. Start It: Preflight, Plan, Spawn & Board Pill
+
+1. **Preflight & Route**: Run `agyis fleet status --json`, `agyis fleet quota --json` (D8: `<20%` auto-downgrades effort; `<5%` blocks unless `--force`), and `agyis fleet route <task-type>`. Split into non-colliding file/module slices; stay lean.
+2. **Initialize & Write `plan.json`**: Call `fleet_init_session`, then `fleet_plan` with `goal: {title, line}`, `tasks`, and outcome-grouped `threads` (no narrator LLM — the sidecar derives live progress deterministically at `$0`).
+3. **Spawn Workers (`fleet_add`)**: Name workers for their job (`parser`, `verifier`, never `agent-1`); leave `model` unset unless the user requests one; use `n`/`tasks` for sharded pools.
+   - **Default Runtime (`headless_stream`)**: Persistent multi-turn `agy --input-format stream-json --output-format stream-json` over SSH with `-R` loopback board tunnel (warm prompt cache, live step pulses). Add `--visible` per worker only when Mobile "All devices" takeover is wanted.
+   - **Cross-Host `workspace: "share"` vs `"inherit"`**: Give concurrent code authors `workspace: "share"` — LAN SSH pushes Anchor `HEAD:refs/fleet/<id>/base` into isolated remote `.worktrees/fleet-<id>-<worker>` (offline-safe, remote main checkout untouched; `--from-origin` opt-in). Leave readers and verifiers on `inherit`.
+   - **Ring 4B Cloud Burst (`--cloud`)**: Enforce D11 cleanroom quarantine first (no `.dirtyroom/`, `data/telemetry.db`, `.env*`, private keys, or `PSL-RE-001`) and set `--max-tokens`.
+   - **Public, Self-Contained Briefs**: Every worker starts cold and everyone reads its brief. State owned paths, forbidden paths, required context, peer handoff `@name`, and `[done]` format (`@coordinator [done] <summary>`).
+4. **Spawn Watchdog**: Add `monitor` in the same kickoff turn:
+   ```text
+   fleet_add(name="monitor", brief="You are this fleet's stall monitor. Load the fleet-monitor skill and follow it. Post only to break a stall.")
+   ```
+   Do not load `fleet-monitor` yourself.
+5. **Show the Fleet UI**: End your kickoff reply (and any user status reply) with this exact pill on its own line:
+
+[Open the Fleet UI](sidecar://agyis-harness/fleet_board/)
+
+## 4. Keep It Going: Zero-Token Wakeups & Board Discipline
+
+- **Desktop App (Primary Wakeup)**: End your turn cleanly to park at `$0` tokens (no polling loops, no stuck spinner). The Anchor sidecar/driver pushes coalesced `[FLEET-WAKE]` notifications via `agentapi send-message` / `SendUserCascadeMessage`.
+- **CLI / Sandbox Fallback**: Launch background `agyis fleet wait-event --fleet <id> --since <N>` (`run_command`) and end your turn — it parks at `$0` tokens and exits immediately with NDJSON delta on matching events.
+- **Cite `#seq`, Never Copy-Paste**: Pass prior results by sequence number (`@verifier check #4 and #6`) instead of pasting worker reports.
+- **Doorbells, Not CCs**: `@name`, `@prefix`, `@#channel`, and `@all` wake sleeping agents and cost turns. Direct peer handoffs (`author <-> verifier`) without tagging `@coordinator` mid-flight; reserve `@all` for fleet-wide rules. Split `>8` workers into channels so `main` stays quiet.
+- **Visual Reel & Mobile Approvals**: For UI/visual work, tell workers to emit `Screenshot: <abs_path> | <caption <=10 words>` on its own line (stored under `<appData>/brain/<coord_cid>/fleet_shots/`, max 24 frames, `<=8 MiB`). `.agents/artifacts/fleet/FLEET_LEDGER.md` auto-updates on milestones, `[done]`, and harvests for Antigravity Mobile inspection and approvals.
+
+## 5. Land, Gate 2 & Finish
+
+- **Land Before Kill**: NEVER call `fleet_kill` on an author before `fleet_land` fetches its remote branch back to Anchor — `kill` permanently deletes the remote worktree (`fleet_kill` guards unlanded commits unless `--force`).
+- **Local Anchor Gate 2**: `fleet_land` fetches `refs/heads/fleet/<id>/<worker>` over LAN SSH (or Ring 4 PR/tarball) into an isolated Anchor worktree, runs `agyis audit aff --strict-no-baseline --tests`, `agyis verify --anti-synthetic`, and optional `agyis audit certify`, refreshes `.agents/artifacts/fleet/FLEET_LEDGER.md`, and outputs exact local GPG-signed merge commands (`git merge --no-ff -S`). Remote/cloud workers never hold GPG keys or auto-merge.
+- **Quota & Restart Recovery**: On HTTP `429`/quota exhaustion, check `agyis fleet quota --json` and switch model or lower effort rather than killing work. After a server restart, post `@monitor resume` so the watchdog re-arms its cron.
+- **Close Cleanly**: Before delivering your final summary to the user, post one line `[done] <summary>` (with **no `@`**) so `fleet-monitor` cancels its cron and goes dormant.

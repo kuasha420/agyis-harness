@@ -119,6 +119,8 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "watchtower",
     ],
     "fleet": [
+        "fleet",
+        "fleet-monitor",
         "fleet-ops",
         "remote-ops",
         "crosstalk",
@@ -144,6 +146,8 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "agyis-harmonize",
         "summarize",
         "crosstalk",
+        "fleet",
+        "fleet-monitor",
         "fleet-ops",
         "onboard",
         "watchtower",
