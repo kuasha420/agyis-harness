@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 import sys
@@ -15,12 +16,18 @@ from typing import Any, Dict, Mapping, Optional, Tuple, Union
 
 from harness.policy.models import (
     POLICY_SCHEMA_VERSION,
+    SUPPORTED_POLICY_SCHEMA_VERSIONS,
+    VALID_FLEET_DISPATCH_MODES,
     VALID_MCP_PRUNER_PROFILES,
     AgyisPolicy,
+    CloudPolicy,
+    EditGuardPolicy,
+    FleetPolicy,
     LocalLlmPolicy,
     McpPrunerPolicy,
     PolicyValidationError,
     PostInvocationPolicy,
+    ReadCompactorPolicy,
     RePolicy,
     SubagentsPolicy,
 )
@@ -61,13 +68,42 @@ _SECTION_SPECS: Dict[str, Dict[str, _FieldSpec]] = {
         "max_send_message_bytes": ("int", 512, 1048576, None),
         "re_materialize_cadence": ("bool", None, None, None),
     },
+    "read_compactor": {
+        "enabled": ("bool", None, None, None),
+        "dedup_enabled": ("bool", None, None, None),
+        "diff_stub_max_ratio": ("float_gt_zero", 0.0, 1.0, None),
+        "ast_fold_threshold_chars": ("int", 1, 10485760, None),
+        "max_snapshot_files": ("int", 1, 10000, None),
+        "max_snapshot_bytes": ("int", 65536, 1073741824, None),
+    },
+    "edit_guard": {
+        "enabled": ("bool", None, None, None),
+        "syntax_check_on_pass": ("bool", None, None, None),
+        "fuzzy_recovery_on_mismatch": ("bool", None, None, None),
+    },
     "subagents": {
         "max_parallel_workers": ("int", 1, 32, None),
         "stale_threshold_seconds": ("int", 10, 86400, None),
         "dead_threshold_seconds": ("int", 30, 604800, None),
+        "auto_route_models": ("bool", None, None, None),
         "default_worker_model": ("str", None, None, None),
         "verifier_model": ("str", None, None, None),
+        "coalesce_burst_seconds": ("int", 0, 3600, None),
         "require_disjoint_ownership": ("bool", None, None, None),
+    },
+    "fleet": {
+        "manifest_path": ("nonempty_str", None, None, None),
+        "default_dispatch_mode": ("str", None, None, VALID_FLEET_DISPATCH_MODES),
+        "quota_soft_warn_pct": ("float", 0.0, 100.0, None),
+        "quota_hard_floor_pct": ("float", 0.0, 100.0, None),
+        "keepawake_default_minutes": ("int", 1, 10080, None),
+    },
+    "cloud": {
+        "hard_block_dirtyroom": ("bool", None, None, None),
+        "bootstrap_agyis_cli": ("bool", None, None, None),
+        "programmatic_agent": ("nonempty_str", None, None, None),
+        "default_max_total_tokens": ("int", 1000, 100000000, None),
+        "require_local_gate2_merge": ("bool", None, None, None),
     },
     "local_llm": {
         "enabled": ("bool", None, None, None),
@@ -86,7 +122,11 @@ _SECTION_CLASSES = {
     "mcp_pruner": McpPrunerPolicy,
     "re": RePolicy,
     "post_invocation": PostInvocationPolicy,
+    "read_compactor": ReadCompactorPolicy,
+    "edit_guard": EditGuardPolicy,
     "subagents": SubagentsPolicy,
+    "fleet": FleetPolicy,
+    "cloud": CloudPolicy,
     "local_llm": LocalLlmPolicy,
 }
 
@@ -111,12 +151,25 @@ def _validate_value(
         _check_bounds(loc, value, lo, hi)
         return value
 
-    if kind == "float":
+    if kind in ("float", "float_gt_zero"):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise PolicyValidationError(f"{loc} must be a float, got {type(value).__name__}")
         coerced = float(value)
-        _check_bounds(loc, coerced, lo, hi)
+        if not math.isfinite(coerced):
+            raise PolicyValidationError(f"{loc} must be a finite float, got {value!r}")
+        if kind == "float_gt_zero":
+            if lo is not None and coerced <= lo:
+                raise PolicyValidationError(f"{loc} must be > {lo}, got {coerced}")
+            if hi is not None and coerced > hi:
+                raise PolicyValidationError(f"{loc} must be <= {hi}, got {coerced}")
+        else:
+            _check_bounds(loc, coerced, lo, hi)
         return coerced
+
+    if kind == "nonempty_str":
+        if not isinstance(value, str) or not value.strip():
+            raise PolicyValidationError(f"{loc} must be a non-empty string")
+        return value
 
     if kind == "http_url":
         if not isinstance(value, str) or not (
@@ -165,9 +218,14 @@ def _validate_policy_dict(raw: Mapping[str, Any], source: str) -> Dict[str, Any]
     normalized: Dict[str, Any] = {}
     if "schema_version" in raw:
         ver = raw["schema_version"]
-        if isinstance(ver, bool) or not isinstance(ver, int) or ver != POLICY_SCHEMA_VERSION:
+        if (
+            isinstance(ver, bool)
+            or not isinstance(ver, int)
+            or ver not in SUPPORTED_POLICY_SCHEMA_VERSIONS
+        ):
+            supported = ", ".join(str(v) for v in sorted(SUPPORTED_POLICY_SCHEMA_VERSIONS))
             raise PolicyValidationError(
-                f"{source}: schema_version must be integer {POLICY_SCHEMA_VERSION}, got {ver!r}"
+                f"{source}: schema_version must be one of ({supported}), got {ver!r}"
             )
         normalized["schema_version"] = ver
 
@@ -188,7 +246,24 @@ def _validate_policy_dict(raw: Mapping[str, Any], source: str) -> Dict[str, Any]
             k: _validate_value(section, k, v, specs[k], source)
             for k, v in table.items()
         }
+
+    _validate_cross_field_invariants(normalized, source=source)
     return normalized
+
+
+def _validate_cross_field_invariants(
+    sections: Mapping[str, Any], *, source: str
+) -> None:
+    """Enforce cross-field relational invariants on partial or merged policy sections."""
+    fleet = sections.get("fleet")
+    if isinstance(fleet, Mapping):
+        hard = fleet.get("quota_hard_floor_pct")
+        soft = fleet.get("quota_soft_warn_pct")
+        if hard is not None and soft is not None and hard >= soft:
+            raise PolicyValidationError(
+                f"{source}: [fleet].quota_hard_floor_pct ({hard}) must be < "
+                f"[fleet].quota_soft_warn_pct ({soft})"
+            )
 
 
 def _parse_policy_file(path: Path) -> Dict[str, Any]:
@@ -214,8 +289,9 @@ def _merge_sections(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str,
     return merged
 
 
-def _build_policy(merged: Dict[str, Any]) -> AgyisPolicy:
+def _build_policy(merged: Dict[str, Any], *, source: str = "merged policy") -> AgyisPolicy:
     """Construct immutable AgyisPolicy dataclasses from merged validated dicts."""
+    _validate_cross_field_invariants(merged, source=source)
     kwargs: Dict[str, Any] = {
         "schema_version": merged.get("schema_version", POLICY_SCHEMA_VERSION)
     }
@@ -299,7 +375,7 @@ def render_default_policy_toml() -> str:
     """Render the default AgyisPolicy as round-trip parseable TOML."""
     data = AgyisPolicy().to_dict()
     lines = [
-        "# Agyis Harness Declarative Workspace Policy (v2.1.0, stdlib tomllib)",
+        "# Agyis Harness Declarative Workspace Policy (v2.2.0, stdlib tomllib)",
         f"schema_version = {data['schema_version']}",
     ]
     for section in _SECTION_SPECS:

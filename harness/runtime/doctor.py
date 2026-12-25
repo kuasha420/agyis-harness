@@ -629,6 +629,7 @@ def execute_doctor_cli(
     matrix_path: Path,
     *,
     workspace_root: Optional[Path] = None,
+    config_dir: Optional[Path] = None,
     rea: bool = False,
     re_toolchain: bool = False,
     cua: bool = False,
@@ -639,6 +640,7 @@ def execute_doctor_cli(
     audit = run_doctor(
         matrix_path,
         workspace_root=workspace_root,
+        config_dir=config_dir,
         rea=rea,
         re_toolchain=re_toolchain,
         cua=cua,
@@ -648,14 +650,15 @@ def execute_doctor_cli(
         if not as_json:
             print_cli_report(audit)
             print(f"\n{theme.badge('BRAND')} {theme.style('Executing Auto-Healing...', 'ink', bold=True)}")
-        actions = heal_environment(
-            audit,
-            matrix_path,
-            rea=rea,
-            re_toolchain=re_toolchain,
-            cua=cua,
-            workspace_dir=workspace_root or Path.cwd().resolve(),
-        )
+        heal_kwargs: Dict[str, Any] = {
+            "rea": rea,
+            "re_toolchain": re_toolchain,
+            "cua": cua,
+            "workspace_dir": workspace_root or Path.cwd().resolve(),
+        }
+        if config_dir is not None:
+            heal_kwargs["config_dir"] = config_dir
+        actions = heal_environment(audit, matrix_path, **heal_kwargs)
         if not as_json:
             for act in actions:
                 print(f"  {theme.badge('PASS')} {act}")
@@ -663,6 +666,7 @@ def execute_doctor_cli(
         audit = run_doctor(
             matrix_path,
             workspace_root=workspace_root,
+            config_dir=config_dir,
             rea=rea,
             re_toolchain=re_toolchain,
             cua=cua,

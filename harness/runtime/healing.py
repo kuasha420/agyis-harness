@@ -581,6 +581,7 @@ def _heal_cli_and_shims(audit: Dict[str, Any]) -> List[str]:
 def _heal_duplicates_hooks_and_db(
     audit: Dict[str, Any],
     workspace_dir: Optional[Path],
+    config_dir: Optional[Path] = None,
 ) -> List[str]:
     """Prune duplicate agents/skills, sync hooks surfaces, and rebind DB port conflicts."""
     actions: List[str] = []
@@ -603,14 +604,19 @@ def _heal_duplicates_hooks_and_db(
     dup_skills = audit.get("duplicate_skills", {})
     if dup_skills.get("status") == "WARNING":
         try:
-            from harness.delivery.surfaces import enforce_single_source_skills
-            from harness.utils.context import get_config_dir
+            from harness.delivery.surfaces import (
+                enforce_single_source_skills,
+                resolve_canonical_config_dir,
+            )
 
+            eff_cfg = resolve_canonical_config_dir(config_dir)
             removed_skills = enforce_single_source_skills(
-                config_dir=get_config_dir(), workspace_dir=workspace_dir, dry_run=False,
+                config_dir=eff_cfg, workspace_dir=workspace_dir, dry_run=False,
             )
             if removed_skills:
-                actions.append(f"Pruned {len(removed_skills)} duplicate skill(s).")
+                names = [Path(p).name for p in removed_skills]
+                preview = ", ".join(names[:5]) + ("..." if len(names) > 5 else "")
+                actions.append(f"Pruned {len(removed_skills)} duplicate skill(s): {preview}.")
             elif dup_skills.get("remediation"):
                 actions.append(f"Duplicate Skills Remediation:\n    {dup_skills['remediation']}")
         except Exception as exc:
@@ -698,12 +704,13 @@ def heal_environment(
     workspace_dir: Optional[Path] = None,
     rea: bool = False,
     cua: bool = False,
+    config_dir: Optional[Path] = None,
 ) -> List[str]:
     """Execute non-destructive user-space repairs and return manual instructions."""
     actions_taken: List[str] = []
     actions_taken.extend(_heal_tier_tools(audit))
     actions_taken.extend(_heal_cli_and_shims(audit))
-    actions_taken.extend(_heal_duplicates_hooks_and_db(audit, workspace_dir))
+    actions_taken.extend(_heal_duplicates_hooks_and_db(audit, workspace_dir, config_dir=config_dir))
     actions_taken.extend(_migrate_legacy_psl_telemetry_config())
     actions_taken.extend(_check_stale_psl_ssh_cache())
     actions_taken.extend(_heal_telemetry_daemon(audit))

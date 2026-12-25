@@ -19,6 +19,10 @@ from harness.delivery import (
     get_plugin_provided_skills,
     resolve_skills_for_workspace,
 )
+from harness.delivery.skill_dedup import (
+    get_global_shadowed_skill_keys,
+    resolve_workspace_self_plugin_names,
+)
 from harness.skills import (
     ARCHITECTURAL_ROLE_PRESETS,
     LANGUAGE_RUNTIME_PRESETS,
@@ -212,22 +216,20 @@ def record_pre_onboard_safety_patch(ws: Path) -> Optional[str]:
     return str(patch_file)
 
 
-def collect_global_shadowed_skills(config_dir_path: Path) -> set[str]:
-    """Return normalized skill names provided by global plugins or standalone config_dir/skills."""
-    shadowed = {
-        s.strip().lower().replace("_", "-")
-        for s in get_plugin_provided_skills(config_dir_path)
-    }
-    standalone_dir = config_dir_path / "skills"
-    if standalone_dir.is_dir():
-        try:
-            for item in standalone_dir.iterdir():
-                if item.is_dir() and not item.name.startswith("."):
-                    if (item / "SKILL.md").is_file() or any(item.glob("*.md")):
-                        shadowed.add(item.name.strip().lower().replace("_", "-"))
-        except OSError:
-            pass
-    return shadowed
+def collect_global_shadowed_skills(
+    config_dir_path: Path,
+    workspace_root: Optional[Path] = None,
+) -> set[str]:
+    """Return normalized skill keys (including frontmatter & legacy `psl-*` aliases) provided globally."""
+    exclude_plugins = (
+        resolve_workspace_self_plugin_names(workspace_root)
+        if workspace_root is not None
+        else None
+    )
+    return get_global_shadowed_skill_keys(
+        config_dir_path,
+        exclude_plugins=exclude_plugins,
+    )
 
 
 def parse_onboard_options(
