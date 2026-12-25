@@ -91,6 +91,58 @@ _IMAGE_VAR_TOKENS = ("img", "image", "pil", "shot", "screenshot", "snapshot", "f
 _PIL_IMAGE_METHODS = frozenset({"open", "new", "frombytes", "fromarray", "convert", "resize", "crop", "copy", "transpose", "rotate"})
 
 
+def _is_pil_image_call(expr: ast.AST, local_image_vars: Set[str]) -> bool:
+    """Returns True when `expr` constructs or transforms a PIL/Image object."""
+    if not isinstance(expr, ast.Call):
+        return False
+    fn = expr.func
+    if not isinstance(fn, ast.Attribute) or fn.attr not in _PIL_IMAGE_METHODS:
+        return False
+    val = fn.value
+    if isinstance(val, ast.Name):
+        return (
+            val.id in {"Image", "PIL"}
+            or val.id in local_image_vars
+            or any(tok in val.id.lower() for tok in _IMAGE_VAR_TOKENS)
+        )
+    if isinstance(val, ast.Attribute):
+        # Match PIL.Image.open(...) and chained attribute Image helpers
+        if val.attr == "Image" and isinstance(val.value, ast.Name) and val.value.id == "PIL":
+            return True
+    if isinstance(val, ast.Call):
+        return _is_pil_image_call(val, local_image_vars)
+    return False
+
+
+def _add_target_names(target: Optional[ast.AST], out: Set[str]) -> None:
+    if isinstance(target, ast.Name):
+        out.add(target.id)
+    elif isinstance(target, (ast.Tuple, ast.List)):
+        for elt in target.elts:
+            _add_target_names(elt, out)
+
+
+def _collect_local_image_vars(node: Union[ast.FunctionDef, ast.AsyncFunctionDef]) -> Set[str]:
+    """Pre-collects PIL image variable aliases from assignments and `with Image.open(...) as alias:`."""
+    image_vars: Set[str] = set()
+    # Two bounded passes handle chained `with Image.open(...) as a: b = a.convert(...)` regardless of BFS order.
+    for _ in range(2):
+        before = len(image_vars)
+        for subnode in ast.walk(node):
+            if isinstance(subnode, ast.Assign) and _is_pil_image_call(subnode.value, image_vars):
+                for tgt in subnode.targets:
+                    _add_target_names(tgt, image_vars)
+            elif isinstance(subnode, ast.AnnAssign) and subnode.value is not None and _is_pil_image_call(subnode.value, image_vars):
+                _add_target_names(subnode.target, image_vars)
+            elif isinstance(subnode, (ast.With, ast.AsyncWith)):
+                for item in subnode.items:
+                    if item.optional_vars is not None and _is_pil_image_call(item.context_expr, image_vars):
+                        _add_target_names(item.optional_vars, image_vars)
+        if len(image_vars) == before:
+            break
+    return image_vars
+
+
 def _is_image_size_attr(node: ast.Attribute, local_image_vars: Set[str]) -> bool:
     """Returns True when `.size` is accessed on a PIL/image expression rather than df/panel/queue."""
     if node.attr != "size":
@@ -99,16 +151,7 @@ def _is_image_size_attr(node: ast.Attribute, local_image_vars: Set[str]) -> bool
     if isinstance(val, ast.Name):
         low = val.id.lower()
         return val.id in local_image_vars or any(tok in low for tok in _IMAGE_VAR_TOKENS)
-    if isinstance(val, ast.Call):
-        fn = val.func
-        if isinstance(fn, ast.Attribute):
-            if fn.attr == "open" and isinstance(fn.value, ast.Name) and fn.value.id in {"Image", "PIL"}:
-                return True
-            if fn.attr in _PIL_IMAGE_METHODS:
-                base_id = fn.value.id if isinstance(fn.value, ast.Name) else ""
-                if base_id in local_image_vars or any(tok in base_id.lower() for tok in _IMAGE_VAR_TOKENS) or isinstance(fn.value, ast.Call):
-                    return True
-    return False
+    return _is_pil_image_call(val, local_image_vars)
 
 
 def _scan_assign_node(
@@ -121,12 +164,9 @@ def _scan_assign_node(
         for target in subnode.targets:
             if isinstance(target, ast.Name):
                 local_vars[target.id] = extracted_str
-    if isinstance(subnode.value, ast.Call) and isinstance(subnode.value.func, ast.Attribute):
-        fn = subnode.value.func
-        if (fn.attr in _PIL_IMAGE_METHODS and isinstance(fn.value, ast.Name) and fn.value.id in {"Image", "PIL"}):
-            for target in subnode.targets:
-                if isinstance(target, ast.Name):
-                    state.setdefault("local_image_vars", set()).add(target.id)
+    if _is_pil_image_call(subnode.value, state.setdefault("local_image_vars", set())):
+        for target in subnode.targets:
+            _add_target_names(target, state["local_image_vars"])
 
     extracted_val = visitor._extract_constant_value(subnode.value)
     if extracted_val is not None:
@@ -496,6 +536,7 @@ class PythonTestSmellVisitor(ast.NodeVisitor):
 
         _seed_local_constants(self, node)
         local_qt_symbols, local_qt_wildcard = _collect_local_qt_context(self, node)
+        local_image_vars = _collect_local_image_vars(node)
         state: Dict[str, Any] = {
             "mock_assertions": 0,
             "state_assertions": 0,
@@ -508,6 +549,7 @@ class PythonTestSmellVisitor(ast.NodeVisitor):
             "screenshot_existence_checks": [],
             "has_vrt_diff_call": False,
             "local_var_assignments": {},
+            "local_image_vars": local_image_vars,
             "constant_tautologies": [],
         }
 

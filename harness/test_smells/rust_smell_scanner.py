@@ -30,6 +30,38 @@ _ASSERT_MACRO_RE = re.compile(
     r"\b(?:assert|assert_eq|assert_ne|assert_matches|debug_assert|debug_assert_eq|debug_assert_ne|"
     r"prop_assert|prop_assert_eq|prop_assert_ne)\s*!"
 )
+_BRANCH_PANIC_MACRO_RE = re.compile(r"\b(?:panic|unreachable)\s*!")
+_BRANCH_HEADER_RE = re.compile(r"(?:^|[;{}()\s])(?:match|if|else)\b")
+
+
+def _has_branch_panic_assert(masked_body: str) -> bool:
+    """Returns True when panic!/unreachable! executes inside a match or if/else branch."""
+    if not _BRANCH_PANIC_MACRO_RE.search(masked_body):
+        return False
+    # Track open brace stack tagging whether each `{` belongs to a match/if/else branch.
+    branch_stack: List[bool] = []
+    last_boundary = 0
+    for idx, ch in enumerate(masked_body):
+        if ch == "{":
+            header = masked_body[last_boundary:idx]
+            is_branch = bool(_BRANCH_HEADER_RE.search(header))
+            branch_stack.append(is_branch)
+            last_boundary = idx + 1
+        elif ch == "}":
+            if branch_stack:
+                branch_stack.pop()
+            last_boundary = idx + 1
+        elif ch == ";":
+            last_boundary = idx + 1
+        elif ch == "p" or ch == "u":
+            if idx > 0 and (masked_body[idx - 1].isalnum() or masked_body[idx - 1] == "_"):
+                continue
+            m = _BRANCH_PANIC_MACRO_RE.match(masked_body, idx)
+            if m is None:
+                continue
+            if any(branch_stack):
+                return True
+    return False
 _FN_CALL_RE = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(")
 _TRIVIAL_STMT_RE = re.compile(
     r"^(?:\(\s*\)|return(?:\s+(?:\(\s*\)|Ok\s*\(\s*\(\s*\)\s*\)))?|Ok\s*\(\s*\(\s*\)\s*\)|let\s+_\s*=[^;]+)?$"
@@ -330,7 +362,8 @@ def _resolve_asserting_helpers(spans: List[_RustFnSpan]) -> Set[str]:
     """Transitively finds file-local helper functions that execute assertion macros."""
     fn_bodies: Dict[str, str] = {sp.name: sp.body for sp in spans}
     asserting: Set[str] = {
-        name for name, body in fn_bodies.items() if _ASSERT_MACRO_RE.search(body)
+        name for name, body in fn_bodies.items()
+        if _ASSERT_MACRO_RE.search(body) or _has_branch_panic_assert(body)
     }
     changed = True
     while changed:
@@ -434,8 +467,12 @@ class RustTestSmellScanner:
                         )
                     )
 
-            # RS-SM002: missing assertions (with file-local helper resolution)
-            has_direct_assert = bool(_ASSERT_MACRO_RE.search(sp.body)) or sp.has_should_panic
+            # RS-SM002: missing assertions (with branch panic!/unreachable! and file-local helper resolution)
+            has_direct_assert = (
+                bool(_ASSERT_MACRO_RE.search(sp.body))
+                or _has_branch_panic_assert(sp.body)
+                or sp.has_should_panic
+            )
             callees = set(_FN_CALL_RE.findall(sp.body)) - {sp.name}
             has_helper_assert = bool(callees & asserting_helpers)
             if not has_direct_assert and not has_helper_assert:

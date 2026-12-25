@@ -173,6 +173,7 @@ VRT_DIFF_INDICATORS: Set[str] = {
     "read_bytes",
     "tobytes",
     "getdata",
+    "getpixel",
 }
 
 # Standard JS builtins in PascalCase that are not React/Vue components

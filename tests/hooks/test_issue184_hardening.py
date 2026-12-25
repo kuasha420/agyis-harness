@@ -144,10 +144,21 @@ class TestIssue184TestSmellsDiscoveryAndRust(unittest.TestCase):
             "#[test]\nfn fake_vrt() { assert!(std::path::Path::new(\"shot.png\").exists()); }\n"
             "#[test]\n#[should_panic]\nfn panics_ok() { panic!(\"boom\"); }\n"
             "#[test]\nfn real_bytes() { let b = std::fs::read(\"shot.png\").unwrap(); assert!(!b.is_empty()); }\n"
+            "#[test]\nfn match_panic_ok() {\n"
+            "    match decode() {\n"
+            "        Err(DecodeError::InvalidMagic(0x55AA)) => {}\n"
+            "        other => panic!(\"Expected InvalidMagic, got {:?}\", other),\n"
+            "    }\n"
+            "}\n"
+            "#[test]\nfn if_unreachable_ok() { if false { unreachable!(\"impossible\"); } }\n"
+            "#[test]\nfn bare_panic_warns() { panic!(\"unconditional\"); }\n"
         )
         smells, count = RustTestSmellScanner("vrt.rs", rs_code).scan()
-        self.assertEqual(count, 3)
-        self.assertEqual([(s.test_name, str(s.rule_id)) for s in smells], [("fake_vrt", "RS-SM003")])
+        self.assertEqual(count, 6)
+        self.assertEqual(
+            [(s.test_name, str(s.rule_id)) for s in smells],
+            [("fake_vrt", "RS-SM003"), ("bare_panic_warns", "RS-SM002")],
+        )
 
         with tempfile.TemporaryDirectory() as td:
             rs_file = Path(td) / "sample.rs"
@@ -157,7 +168,7 @@ class TestIssue184TestSmellsDiscoveryAndRust(unittest.TestCase):
 
             py_test = Path(td) / "test_pil.py"
             py_test.write_text(
-                "from pathlib import Path\nfrom PIL import Image\n"
+                "from pathlib import Path\nfrom PIL import Image\nimport PIL.Image\n"
                 "def test_img_bytes():\n"
                 "    p = Path('shot.png')\n"
                 "    assert p.exists()\n"
@@ -165,19 +176,31 @@ class TestIssue184TestSmellsDiscoveryAndRust(unittest.TestCase):
                 "def test_img_size():\n"
                 "    p = Path('shot.png')\n"
                 "    assert p.exists()\n"
-                "    assert Image.open(p).size == (10, 10)\n",
+                "    assert Image.open(p).size == (10, 10)\n"
+                "def test_pil_with_alias_size():\n"
+                "    out_jpg = Path('out.jpg')\n"
+                "    assert out_jpg.is_file()\n"
+                "    with Image.open(out_jpg) as saved:\n"
+                "        assert saved.size == (320, 180)\n"
+                "def test_pil_with_qualified_and_getpixel():\n"
+                "    out_png = Path('out.png')\n"
+                "    assert out_png.is_file()\n"
+                "    with PIL.Image.open(out_png) as alias:\n"
+                "        rgb = alias.convert('RGB')\n"
+                "        assert rgb.getpixel((0, 0)) == (0, 0, 0)\n",
                 encoding="utf-8",
             )
             self.assertEqual(audit_file_smells(py_test), [])
 
-            # Non-image .size must NOT suppress SM003 fake-VRT detection
+            # Non-image .size (direct or assigned from non-call expression) must NOT suppress SM003 fake-VRT detection
             py_df = Path(td) / "test_df_size.py"
             py_df.write_text(
                 "from pathlib import Path\n"
                 "def test_fake_with_df_size():\n"
+                "    other = df\n"
                 "    p = Path('shot.png')\n"
                 "    assert p.exists()\n"
-                "    assert df.size > 0\n",
+                "    assert other.size > 0\n",
                 encoding="utf-8",
             )
             self.assertTrue(any(str(s.rule_id) == "SM003" for s in audit_file_smells(py_df)))
