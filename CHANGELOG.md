@@ -17,6 +17,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.4] - 2026-12-25
+
+### Highlights (v2.1.4 — Antigravity `v2.43.1` Compat, Watchtower Strict P0, Hooks & 990.4M Regent Field Study)
+- **Scope**: Aligns the harness with **Antigravity `v2.43.1` / `agy v1.6.4` / IDE `v2.10.0`** (MCP App `antigravity-file://` viewer + security hardening, short 4-less Gemini `512k` context rules, `52` native slash-command suppressions, fast non-GUI surface version probes in `agyis doctor`, shared string-aware JSONC parser & `0600` atomic `mcp_config.json` writes), ships **Watchtower v2 Strict P0 triage & Fleet View upgrades**, hardens **hooks, micro-mutation routing & Antigravity Mobile plugin icons**, and publishes **5-tier Ultra 20x quota pricing** alongside the **`990.4M`-token Regent empirical field study** on `website/` across `10` commits since `v2.1.3` (`03a20a0`).
+- **Verification Baseline**: **`3,301` hermetic tests** across **`217`** recursive `tests/<domain>/test_*.py` modules (`208` + `9` E2E), **`100.0/100` AFF `--strict-no-baseline`** (`316` Python files / `18` JS assets, `0` cycles, `0` baseline entries), **`0/0` anti-synthetic rejections/warnings**, **`4` cleanroom RE specs**, **`5` `hooks.json` blocks**, **`32` logical CLI subcommands**, **`35` modular skills**, **`14` Regent Cockpit MCP tools**, **`2` opt-in Desktop themes**, and **`agy plugin validate . --strict --json` clean (`findings: []`)**.
+
+### Antigravity `v2.43.1` / `agy v1.6.4` / IDE `v2.10.0` Compatibility & Security Hardening (`2ce5fd1`, `9f223e2`)
+- **MCP App `file` Entrypoint (`antigravity-file://`) & Security Bounds**: Added host-resource `antigravity-file://` handling in `view_re_artifact` and `mcp_app_hud.html` with strict `.rekb`/`.ghidramap` validation on both `name` and `resourceUri` (single-sourced `ALLOWED_RE_ARTIFACT_EXTS`), `512 KiB` pre/post-decode UTF-8/base64 bounds, `resources/read` deduplication, monotonic request-sequence ordering, `isError` state cleanup, `re_artifact` tab preservation across bootstrap, stdin streaming for Node DOM harnesses, and DOM-mounted JS tests.
+- **Model Context & Slash-Command Parity**: Added short 4-less Gemini model display-name context-window rules (`512k` for `Gemini Neon`/`Carbon`/`Hydrogen`/`Argon`) and expanded `NATIVE_SYSTEM_SLASH_COMMANDS` to `52` commands with a zero-skill-collision contract test.
+- **Fast Non-GUI Surface Probes in `agyis doctor`**: Aligned `agyis doctor` default workspace detection with `Path.cwd().resolve()`, added fast non-GUI Antigravity Desktop/CLI/IDE surface version probes & report rendering, and added the `_fast_doctor_probes()` hermetic stub (`9f223e2`) keeping `tests/runtime/test_doctor.py` at `~0.60s` (`< 1.0s` ADR-015 benchmark).
+- **Shared JSONC Parser & Atomic `mcp_config.json` Hardening**: Added shared string-aware stdlib JSONC parser (`harness/utils/jsonc.py`, deduplicating `discovery_subpkg.py` and adopted across `mcp_normalizer.py`, `hygiene_checks.py`, `tool_checks_cua.py`, and `tool_checks_rea.py`) and enforced `0600` atomic writes on `mcp_config.json`.
+
+### Watchtower v2, Strict P0 Triage & Fleet View Upgrades (`75c0a44`, `bc522e5`, `b68fd00`)
+- **Strict P0 Triage & Fleet View UI (`75c0a44`)**: Enforced Strict P0 triage, hydrated live session metadata, accelerated transcript scans, and upgraded Fleet View UI.
+- **24h Token Rollover Formatting (`bc522e5`)**: Rolled over 24h token formatting from `M` to `B`/`T` in Watchtower & HUD.
+- **Workspace Normalization, Skill Dedup & Safety Metrics (`b68fd00`)**: Normalized workspace paths across telemetry/inventory/Watchtower, deduplicated frozen-wheel plugin skills, and added `safety_blocks_24h`.
+
+### Hooks, Micro-Mutation Routing & Antigravity Mobile Plugin Icon (`d85a261`, `5077609`, `00e632b`)
+- **Hook Reason Isolation & Swarm Anti-Loop Budget (`d85a261`)**: Isolated blocking `PreToolUse` reasons and added swarm observation anti-loop budget.
+- **Python-Backed JS Asset Mutation Routing & CPU SLA (`5077609`)**: Routed Python-backed JS assets to targeted Python tests and hardened CPU SLA assertions.
+- **Antigravity Mobile Plugin Icon (`00e632b`)**: Switched `plugin.json` logo to Google-hosted `lh3` mirror for Antigravity Mobile over Remote Control and documented icon sync.
+
+### 5-Tier Ultra 20x Quota Pricing & `990.4M` Regent Empirical Field Study (`edae4dc`, `b152f14`)
+- **Quota Pricing & Website Field Study**: Wired 5-tier Ultra 20x quota pricing (`b152f14`) and published the `990.4M`-token Regent empirical field study, dual-polarity art, and Standby Relic Easter Egg on `website/` (`edae4dc`, `b152f14`).
+
+---
+
 ## [2.1.3] - 2026-12-23
 
 ### Highlights (v2.1.3 — Post-Regent Empirical Hardening & Warm LLM Routing)
@@ -1047,7 +1074,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.3...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.4...HEAD
+[2.1.4]: https://github.com/kuasha420/agyis-harness/compare/v2.1.3...v2.1.4
 [2.1.3]: https://github.com/kuasha420/agyis-harness/compare/v2.1.2...v2.1.3
 [2.1.2]: https://github.com/kuasha420/agyis-harness/compare/v2.1.1...v2.1.2
 [2.1.1]: https://github.com/kuasha420/agyis-harness/compare/v2.1.0...v2.1.1
