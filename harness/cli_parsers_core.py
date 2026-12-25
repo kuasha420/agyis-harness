@@ -56,6 +56,17 @@ def _register_doctor_parser(subparsers: argparse._SubParsersAction) -> None:
         default=None,
         help="Target workspace path to inspect for config/RE activation",
     )
+    p_doc.add_argument(
+        "--config-dir",
+        type=Path,
+        default=None,
+        help="Target configuration directory override (default: ~/.gemini/config)",
+    )
+    p_doc.add_argument(
+        "--cache",
+        action="store_true",
+        help="Run Turn-0 prefix & KV-cache hygiene audit (delegates to prefix_audit)",
+    )
     register_rea_flags(
         p_doc,
         help_text="Enable Reverse Engineer Anything (REA) diagnostics and provider audit",
@@ -174,7 +185,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
         choices=[
             "aff", "macro", "fitness",
             "certify", "verdict", "prune", "db-integrity", "deduplicate", "sync-check", "extract",
-            "fleet-tokens", "inventory", "score",
+            "fleet-tokens", "inventory", "prefix", "score",
         ],
         help="Portable audit stage to run (default: aff)",
     )
@@ -210,6 +221,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
     p_audit.add_argument("--verdict", type=str, default="VICTORY CONFIRMED", help="Auditor verdict (VICTORY CONFIRMED, PASS, REJECTED)")
     p_audit.add_argument("--skip-tests", action="store_true", help="Skip test suite execution during audit certification")
     p_audit.add_argument("--workspace", "-w", type=Path, default=None, help="Target workspace path for audit certification")
+    p_audit.add_argument("--config-dir", type=Path, default=None, help="Target config directory override for prefix/inventory audits")
     p_audit.add_argument("--cid", "--conversation-id", dest="cid", type=str, default=None, help="Root conversation ID for fleet-tokens audit")
     p_audit.add_argument("--db-dir", type=Path, default=None, help="Optional conversations DB directory override for fleet-tokens")
     p_audit.add_argument("--app-data-dir", type=Path, default=None, help="Optional Antigravity appDataDir override for fleet-tokens")
@@ -272,10 +284,42 @@ def _register_agents_parser(subparsers: argparse._SubParsersAction) -> None:
 def _register_subagents_parser(subparsers: argparse._SubParsersAction) -> None:
     """Register the 'subagents' subparser."""
     p_subagents = subparsers.add_parser(
-        "subagents", help="List active subagents and context health gauge"
+        "subagents", help="List active subagents, context health gauge, or run coalescing barrier"
+    )
+    p_subagents.add_argument(
+        "action",
+        nargs="?",
+        choices=["list", "barrier"],
+        default="list",
+        help="Subagents action: 'list' (default) or 'barrier' (coalescing quiet-window wait)",
     )
     p_subagents.add_argument(
         "--json", action="store_true", help="Output subagents in JSON format"
+    )
+    p_subagents.add_argument(
+        "--cids",
+        nargs="+",
+        action="extend",
+        default=None,
+        help="Target subagent conversation IDs for 'barrier' (comma- or space-separated)",
+    )
+    p_subagents.add_argument(
+        "--quiet-window",
+        type=str,
+        default="15",
+        help="Required quiet duration after all CIDs reach terminal/waiting state (e.g. 15 or 15s; default: 15)",
+    )
+    p_subagents.add_argument(
+        "--timeout",
+        type=str,
+        default="300",
+        help="Maximum barrier wait duration before timeout (e.g. 300 or 5m; default: 300)",
+    )
+    p_subagents.add_argument(
+        "--poll-interval",
+        type=str,
+        default="1.0",
+        help="Barrier polling interval in seconds (default: 1.0)",
     )
     p_subagents.add_argument(
         "--liveness", action="store_true", help="Switch output to subagent liveness and heartbeat table"

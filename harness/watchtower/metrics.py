@@ -15,8 +15,19 @@ import re
 import time
 from typing import Any
 
+from harness.trajectory.quota_pricing import (
+    compute_tier_5h_pct,
+    estimate_call_cost_usd,
+    resolve_model_pricing,
+)
+
 MAX_TRANSCRIPT_CACHE = 512
 MAX_SAFETY_BLOCK_EVENTS = 256
+THIRD_PARTY_CACHE_TTL_S = 300
+THIRD_PARTY_CACHE_WARN_S = 60
+CLAUDE_CACHE_WRITE_MULTIPLIER = 1.25
+CLAUDE_CACHE_READ_MULTIPLIER = 0.10
+_THIRD_PARTY_CLAUDE_RE = re.compile(r"(?:claude|anthropic|sonnet|opus|haiku)", re.IGNORECASE)
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _CROSSTALK_SRC_RE = re.compile(r"(?:from|source|parent)[^\n]{0,40}?(" + UUID_RE.pattern + r")", re.IGNORECASE)
 _CROSSTALK_HOP_RE = re.compile(r"\[CROSSTALK-HOP:\s*(\d+)")
@@ -431,4 +442,133 @@ def aggregate_24h_metrics(
         "idle_hours": idle_hours,
         "safety_blocks_24h": safety_blocks_24h,
         "hourly_24h": hourly_24h,
+    }
+
+
+def _is_3p_claude_model(model_id: str | None) -> bool:
+    """Return True strictly for 3P Claude/Anthropic models subject to the hard 300s KV TTL."""
+    raw = str(model_id or "").strip()
+    if not raw:
+        return False
+    if _THIRD_PARTY_CLAUDE_RE.search(raw):
+        return True
+    return resolve_model_pricing(raw).pool == "3p"
+
+
+def compute_3p_cache_ttl(
+    model_id: str | None,
+    last_step_epoch_s: float | None,
+    now_s: float | None,
+    context_tokens: int,
+) -> dict[str, Any] | None:
+    """Compute zero-token 3P Claude 300s KV-cache TTL countdown or cold rewrite cost delta.
+
+    Returns ``None`` for Gemini or non-3P models (which survive >300s) and when
+    ``last_step_epoch_s`` is unavailable.
+    """
+    if not _is_3p_claude_model(model_id):
+        return None
+    if last_step_epoch_s is None or isinstance(last_step_epoch_s, bool):
+        return None
+    try:
+        last_ep = float(last_step_epoch_s)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(last_ep) or last_ep <= 0.0:
+        return None
+    # Tolerate millisecond epochs cleanly if callers pass JS timestamps.
+    if last_ep > 1e12:
+        last_ep /= 1000.0
+
+    eff_now = time.time() if now_s is None else float(now_s)
+    if not math.isfinite(eff_now):
+        eff_now = time.time()
+    elif eff_now > 1e12:
+        eff_now /= 1000.0
+
+    pricing = resolve_model_pricing(str(model_id or ""))
+    write_per_m = (
+        pricing.cache_write_per_m
+        if pricing.cache_write_per_m > 0.0
+        else pricing.input_per_m * CLAUDE_CACHE_WRITE_MULTIPLIER
+    )
+    read_per_m = (
+        pricing.cache_read_per_m
+        if pricing.cache_read_per_m > 0.0
+        else pricing.input_per_m * CLAUDE_CACHE_READ_MULTIPLIER
+    )
+
+    elapsed_s = max(0.0, eff_now - last_ep)
+    remaining_s = max(0.0, float(THIRD_PARTY_CACHE_TTL_S) - elapsed_s)
+    tokens = max(0, int(context_tokens or 0))
+    rewrite_delta_usd = round((tokens * max(0.0, write_per_m - read_per_m)) / 1_000_000.0, 4)
+    is_cold = remaining_s <= 0.0
+    rem_int = 0 if is_cold else int(math.ceil(remaining_s))
+    mins, secs = divmod(rem_int, 60)
+    countdown = f"{mins:02d}:{secs:02d}"
+    state = "cold" if is_cold else ("warning" if remaining_s <= THIRD_PARTY_CACHE_WARN_S else "warm")
+    label = f"COLD (+${rewrite_delta_usd:.2f} rewrite)" if is_cold else f"3P CACHE {countdown}"
+    return {
+        "active": True,
+        "model": pricing.family,
+        "pool": "3p",
+        "ttl_seconds": THIRD_PARTY_CACHE_TTL_S,
+        "elapsed_seconds": round(elapsed_s, 1),
+        "remaining_seconds": round(remaining_s, 1),
+        "countdown": countdown,
+        "is_cold": is_cold,
+        "state": state,
+        "context_tokens": tokens,
+        "rewrite_delta_usd": rewrite_delta_usd,
+        "write_per_m_usd": write_per_m,
+        "read_per_m_usd": read_per_m,
+        "label": label,
+    }
+
+
+def estimate_fork_cold_prefill(
+    model_id: str | None,
+    context_tokens: int,
+    *,
+    tier: str | None = None,
+) -> dict[str, Any]:
+    """Compute exact zero-token cold re-prefill token & USD cost warning for forking a warm session.
+
+    Empirical Antigravity finding: `fork` inherits 0% conversation KV cache, so the full
+    context window is re-prefilled cold on Turn 1 of the forked branch.
+    """
+    raw_model = str(model_id or "").strip()
+    pricing = resolve_model_pricing(raw_model)
+    tokens = max(0, int(context_tokens or 0))
+    cold_cost_usd = round(estimate_call_cost_usd(raw_model, tokens, 0, 0, 0), 4)
+    warm_cost_usd = round(estimate_call_cost_usd(raw_model, 0, tokens, 0, 0), 4)
+    extra_cost_usd = round(max(0.0, cold_cost_usd - warm_cost_usd), 4)
+    tier_5h = compute_tier_5h_pct(
+        cold_cost_usd if pricing.pool == "gemini" else 0.0,
+        cold_cost_usd if pricing.pool == "3p" else 0.0,
+        tier=tier,
+    )
+    label = (
+        f"FORK COLD: {tokens:,} tok (+${extra_cost_usd:.2f} vs warm · ${cold_cost_usd:.2f} prefill)"
+        if tokens > 0
+        else "FORK COLD: 0 tok ($0.00)"
+    )
+    warning = (
+        f"Fork inherits 0% KV cache: {tokens:,} tokens cold re-prefill "
+        f"(~${cold_cost_usd:.4f} total, +${extra_cost_usd:.4f} extra vs warm cache)."
+        if tokens > 0
+        else ""
+    )
+    return {
+        "model": pricing.family,
+        "pool": pricing.pool,
+        "context_tokens": tokens,
+        "inherited_cache_pct": 0.0,
+        "cold_prefill_tokens": tokens,
+        "cold_cost_usd": cold_cost_usd,
+        "warm_cost_usd": warm_cost_usd,
+        "extra_cost_usd": extra_cost_usd,
+        "tier_5h_pct": tier_5h,
+        "label": label,
+        "warning": warning,
     }

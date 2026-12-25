@@ -27,7 +27,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from harness.llm.client import DEFAULT_LLM_MODEL, LocalLlmClient, resolve_llm_config
 from harness.llm.gemini_api import (
@@ -45,6 +45,8 @@ LITERT_SETUP_HINT = (
 )
 DEFAULT_LITERT_MODEL_PATHS: Tuple[str, ...] = ("~/.litert-lm/models/gemma4-26b/model.litertlm",)
 DEFAULT_LITERT_TIMEOUT_S = 25.0
+DEFAULT_OPT_IN_SUMMARY_TIMEOUT_S = 8.0
+MAX_OPT_IN_INPUT_CHARS = 8_000
 MAX_LITERT_OUTPUT_BYTES = 256 * 1024
 VALID_LOCAL_BACKENDS = frozenset({"auto", "litert", "local_openai", "gemini_api", "heuristic"})
 VALID_MEDIA_BACKENDS = frozenset({"cpu", "gpu", "npu"})
@@ -403,6 +405,7 @@ def _try_openai_backend(
     max_tokens: int,
     temperature: float,
     validator: Optional[JsonValidator],
+    timeout_s: Optional[float] = None,
 ) -> Optional[LocalGemmaResult]:
     client = llm_client
     if client is None:
@@ -410,10 +413,8 @@ def _try_openai_backend(
             return None
         client = LocalLlmClient(
             resolve_llm_config(
-                workspace_root=workspace_root,
-                model=model,
-                max_tokens=max_tokens,
-                temperature=temperature,
+                workspace_root=workspace_root, model=model, timeout=timeout_s,
+                max_tokens=max_tokens, temperature=temperature,
             )
         )
 
@@ -564,14 +565,8 @@ def run_local_gemma_json(
     )
     if warm_openai_first:
         openai_res = _try_openai_backend(
-            messages=messages,
-            runtime_status=runtime_status,
-            llm_client=None,
-            workspace_root=ws_path,
-            model=model,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            validator=validator,
+            messages=messages, runtime_status=runtime_status, llm_client=None, workspace_root=ws_path,
+            model=model, max_tokens=max_tokens, temperature=temperature, validator=validator, timeout_s=timeout_s,
         )
         if openai_res is not None:
             if openai_res.ok:
@@ -609,14 +604,8 @@ def run_local_gemma_json(
 
     if prefer in ("auto", "local_openai") and not warm_openai_first and not has_attachments:
         openai_res = _try_openai_backend(
-            messages=messages,
-            runtime_status=runtime_status,
-            llm_client=llm_client,
-            workspace_root=ws_path,
-            model=model,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            validator=validator,
+            messages=messages, runtime_status=runtime_status, llm_client=llm_client, workspace_root=ws_path,
+            model=model, max_tokens=max_tokens, temperature=temperature, validator=validator, timeout_s=timeout_s,
         )
         if openai_res is not None:
             if openai_res.ok:
@@ -626,27 +615,168 @@ def run_local_gemma_json(
     if last_attempt is not None:
         return last_attempt
     return LocalGemmaResult(
-        ok=False,
-        backend="heuristic",
-        model="heuristic-v2",
-        offline=True,
-        error="No local Gemma LiteRT or OpenAI-compatible runtime available.",
-        runtime_status=runtime_status,
+        ok=False, backend="heuristic", model="heuristic-v2", offline=True,
+        error="No local Gemma LiteRT or OpenAI-compatible runtime available.", runtime_status=runtime_status,
     )
 
 
+def _is_local_llm_opt_in_enabled(
+    workspace_root: Optional[Union[str, Path]] = None, policy_enabled: Optional[bool] = None,
+) -> Tuple[bool, float]:
+    """Read `[local_llm].enabled` from `.agyis/policy.toml` (strictly fail-closed to False)."""
+    if policy_enabled is not None:
+        return bool(policy_enabled), DEFAULT_OPT_IN_SUMMARY_TIMEOUT_S
+    try:
+        from harness.policy.loader import load_policy_safe  # type: ignore[import-not-found]
+
+        pol = load_policy_safe(workspace_root=Path(workspace_root).expanduser() if workspace_root is not None else None)
+        local_llm = getattr(pol, "local_llm", None)
+        pol_t = float(getattr(local_llm, "timeout_seconds", DEFAULT_OPT_IN_SUMMARY_TIMEOUT_S) or DEFAULT_OPT_IN_SUMMARY_TIMEOUT_S)
+        return bool(getattr(local_llm, "enabled", False)), min(max(pol_t, 0.2), 30.0)
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, RuntimeError):
+        return False, DEFAULT_OPT_IN_SUMMARY_TIMEOUT_S
+
+
+def _run_opt_in_summary(
+    task_kind: str, messages: Sequence[Dict[str, str]], heuristic_summary: str, heuristic_bullets: List[str],
+    *, extra: Optional[Dict[str, Any]] = None, workspace_root: Optional[Union[str, Path]] = None,
+    policy_enabled: Optional[bool] = None, timeout_s: Optional[float] = None, max_tokens: int = 384,
+    llm_client: Optional[LocalLlmClient] = None, litert_runner: Optional[LiteRTRunner] = None,
+    prefer_backend: str = "auto", home_dir: Optional[Union[str, Path]] = None, probe_http: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Gate local Gemma LiteRT summaries on `[local_llm].enabled == True` with fail-open heuristic fallback."""
+    enabled, pol_t = _is_local_llm_opt_in_enabled(workspace_root=workspace_root, policy_enabled=policy_enabled)
+    base_extra = dict(extra or {})
+    if not enabled:
+        return {
+            "ok": True, "task": task_kind, "opt_in_enabled": False, "used_local_llm": False,
+            "fallback": False, "fallback_reason": "local_llm_disabled", "backend": "heuristic",
+            "model": "heuristic-v2", "cost_usd": 0.0, "latency_ms": 0.0,
+            "summary": heuristic_summary, "bullets": heuristic_bullets, **base_extra,
+        }
+    eff_t = min(max(float(timeout_s if timeout_s is not None else min(pol_t, DEFAULT_OPT_IN_SUMMARY_TIMEOUT_S)), 0.2), 30.0)
+    res = run_local_gemma_json(
+        messages, workspace_root=workspace_root, prefer_backend=prefer_backend, llm_client=llm_client,
+        litert_runner=litert_runner, max_tokens=max_tokens, temperature=0.1, timeout_s=eff_t,
+        home_dir=home_dir, probe_http=probe_http,
+        validator=lambda obj: isinstance(obj.get("summary"), str) and bool(str(obj["summary"]).strip()),
+    )
+    if res.ok and isinstance(res.parsed, dict):
+        raw_b = res.parsed.get("bullets")
+        bullets = [str(b).strip() for b in raw_b if str(b).strip()][:8] if isinstance(raw_b, list) else heuristic_bullets
+        out = {
+            "ok": True, "task": task_kind, "opt_in_enabled": True, "used_local_llm": True,
+            "fallback": False, "fallback_reason": "", "backend": res.backend, "model": res.model,
+            "cost_usd": 0.0, "latency_ms": res.latency_ms, "summary": str(res.parsed["summary"]).strip(),
+            "bullets": bullets, **base_extra,
+        }
+        if isinstance(res.parsed.get("next_actions"), list):
+            out["next_actions"] = [str(a).strip() for a in res.parsed["next_actions"] if str(a).strip()][:6]
+        return out
+    return {
+        "ok": True, "task": task_kind, "opt_in_enabled": True, "used_local_llm": False, "fallback": True,
+        "fallback_reason": res.error or "local_llm_unavailable", "backend": "heuristic", "model": "heuristic-v2",
+        "cost_usd": 0.0, "latency_ms": res.latency_ms, "summary": heuristic_summary, "bullets": heuristic_bullets, **base_extra,
+    }
+
+
+def summarize_spill_opt_in(
+    spill_text: str, *, source: str = "", max_chars: int = 1200, **opt_kwargs: Any,
+) -> Dict[str, Any]:
+    """Summarize a large tool-output spill via opt-in $0 Gemma LiteRT or immediate deterministic heuristic."""
+    text = str(spill_text or "")
+    lines = text.splitlines()
+    raw_bytes = len(text.encode("utf-8"))
+    signals = [ln.strip()[:140] for ln in lines if any(k in ln.lower() for k in ("error", "fail", "exception", "traceback", "warn", "assert"))][:5]
+    head = [ln.strip()[:120] for ln in lines[:3] if ln.strip()]
+    tail = [ln.strip()[:120] for ln in lines[-2:] if ln.strip() and ln.strip()[:120] not in head]
+    bullets = (signals or (head + tail))[:6]
+    src_tag = f" ({source})" if source else ""
+    heur = (f"Spill{src_tag}: {len(lines)} lines, {raw_bytes:,}B" + (f"; key signals: {' | '.join(bullets[:3])}" if bullets else "."))[: max(64, int(max_chars))]
+    msgs = [
+        {"role": "system", "content": 'Return JSON {"summary": string, "bullets": [string]} summarizing the tool output spill.'},
+        {"role": "user", "content": f"Source: {source or 'tool_spill'}\nLines: {len(lines)}, Bytes: {raw_bytes}\n\n{text[:MAX_OPT_IN_INPUT_CHARS]}"},
+    ]
+    return _run_opt_in_summary("spill_digest", msgs, heur, bullets, extra={"source": source, "line_count": len(lines), "byte_count": raw_bytes}, **opt_kwargs)
+
+
+def summarize_diff_opt_in(diff_text: str, *, max_chars: int = 1200, **opt_kwargs: Any) -> Dict[str, Any]:
+    """Summarize a unified diff via opt-in $0 Gemma LiteRT or immediate deterministic heuristic."""
+    text = str(diff_text or "")
+    files: List[str] = []
+    insertions = deletions = hunks = 0
+    for ln in text.splitlines():
+        if ln.startswith("+++ "):
+            p = ln[4:].strip()[2:] if ln[4:].strip().startswith("b/") else ln[4:].strip()
+            if p and p != "/dev/null" and p not in files:
+                files.append(p)
+        elif ln.startswith("@@ "):
+            hunks += 1
+        elif ln.startswith("+") and not ln.startswith("+++"):
+            insertions += 1
+        elif ln.startswith("-") and not ln.startswith("---"):
+            deletions += 1
+    bullets = [f"Modified {f}" for f in files[:6]]
+    heur = (f"Diff touches {len(files)} file(s), {hunks} hunk(s) (+{insertions}/-{deletions})" + (f": {', '.join(files[:4])}" if files else "."))[: max(64, int(max_chars))]
+    msgs = [
+        {"role": "system", "content": 'Return JSON {"summary": string, "bullets": [string]} summarizing the unified diff.'},
+        {"role": "user", "content": text[:MAX_OPT_IN_INPUT_CHARS]},
+    ]
+    return _run_opt_in_summary("diff_summary", msgs, heur, bullets, extra={"files_changed": files, "insertions": insertions, "deletions": deletions, "hunks": hunks}, **opt_kwargs)
+
+
+def synthesize_checkpoint_opt_in(
+    steps: Union[Sequence[Mapping[str, Any]], str], *, objective: str = "", max_chars: int = 1600, **opt_kwargs: Any,
+) -> Dict[str, Any]:
+    """Synthesize a `/compact` checkpoint digest via opt-in $0 Gemma LiteRT or immediate deterministic heuristic."""
+    touched: List[str] = []
+    tools: List[str] = []
+    errors: List[str] = []
+    if isinstance(steps, str):
+        step_count = len([ln for ln in steps.splitlines() if ln.strip()])
+        body = steps[:MAX_OPT_IN_INPUT_CHARS]
+    else:
+        step_list = [dict(s) for s in steps if isinstance(s, Mapping)]
+        step_count = len(step_list)
+        snippets: List[str] = []
+        for idx, st in enumerate(step_list[-40:]):
+            stype = str(st.get("type") or "STEP")
+            if "ERROR" in stype.upper() or str(st.get("status") or "").upper() in ("ERROR", "FAILED"):
+                errors.append(str(st.get("content") or st.get("error") or stype)[:100])
+            for tc in st.get("tool_calls") or ():
+                if not isinstance(tc, Mapping):
+                    continue
+                tn = str(tc.get("name") or "")
+                if tn and tn not in tools:
+                    tools.append(tn)
+                ta = tc.get("args") if isinstance(tc.get("args"), Mapping) else {}
+                fp = str(ta.get("Path") or ta.get("path") or "")
+                if fp and fp not in touched:
+                    touched.append(fp)
+            snippets.append(f"#{idx} {stype}: {str(st.get('content') or '')[:140]}")
+        body = "\n".join(snippets)[:MAX_OPT_IN_INPUT_CHARS]
+    bullets = [f"Steps observed: {step_count}"]
+    if touched:
+        bullets.append(f"Files touched: {', '.join(touched[:6])}")
+    if tools:
+        bullets.append(f"Tools used: {', '.join(tools[:8])}")
+    if errors:
+        bullets.append(f"Open errors: {len(errors)} ({errors[-1]})")
+    next_actions = ["Resolve recent error before next verification gate."] if errors else ["Resume active task from verified workspace state."]
+    obj_str = objective.strip() or "Active session checkpoint"
+    heur = f"{obj_str} — {'; '.join(bullets)}."[: max(64, int(max_chars))]
+    msgs = [
+        {"role": "system", "content": 'Return JSON {"summary": string, "bullets": [string], "next_actions": [string]} for a /compact checkpoint.'},
+        {"role": "user", "content": f"Objective: {obj_str}\n\n{body}"},
+    ]
+    return _run_opt_in_summary("checkpoint_synthesis", msgs, heur, bullets, extra={"step_count": step_count, "touched_files": touched[:16], "next_actions": next_actions}, **opt_kwargs)
+
+
 __all__ = [
-    "DEFAULT_GEMINI_API_MODEL",
-    "DEFAULT_LITERT_MODEL_PATHS",
-    "DEFAULT_LITERT_TIMEOUT_S",
-    "GEMINI_API_PRIVACY_NOTICE",
-    "LITERT_SETUP_HINT",
-    "LiteRTRunner",
-    "LocalGemmaResult",
-    "MAX_LITERT_OUTPUT_BYTES",
-    "VALID_LOCAL_BACKENDS",
-    "VALID_MEDIA_BACKENDS",
-    "detect_local_gemma_runtime",
-    "parse_json_object",
-    "run_local_gemma_json",
+    "DEFAULT_GEMINI_API_MODEL", "DEFAULT_LITERT_MODEL_PATHS", "DEFAULT_LITERT_TIMEOUT_S",
+    "DEFAULT_OPT_IN_SUMMARY_TIMEOUT_S", "GEMINI_API_PRIVACY_NOTICE", "LITERT_SETUP_HINT",
+    "LiteRTRunner", "LocalGemmaResult", "MAX_LITERT_OUTPUT_BYTES", "MAX_OPT_IN_INPUT_CHARS",
+    "VALID_LOCAL_BACKENDS", "VALID_MEDIA_BACKENDS", "detect_local_gemma_runtime",
+    "parse_json_object", "run_local_gemma_json",
+    "summarize_diff_opt_in", "summarize_spill_opt_in", "synthesize_checkpoint_opt_in",
 ]

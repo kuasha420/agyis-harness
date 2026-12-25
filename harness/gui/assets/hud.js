@@ -142,6 +142,9 @@
     if (typeof window.__agyis_splitter_cleanup === "function") {
         try { window.__agyis_splitter_cleanup(); } catch (_) {}
     }
+    if (window.__agyis_context_bar && typeof window.__agyis_context_bar.stopTtlTimer === "function") {
+        try { window.__agyis_context_bar.stopTtlTimer(); } catch (_) {}
+    }
     if (existingHud) existingHud.remove();
     const existingStyles = document.getElementById(STYLES_ID);
     if (existingStyles) existingStyles.remove();
@@ -540,6 +543,9 @@
     window.addEventListener("popstate", onSpaRouteChange);
     window.addEventListener("agyis:routechange", onSpaRouteChange);
     window.__agyis_hud_route_cleanup = () => {
+        if (window.__agyis_context_bar && typeof window.__agyis_context_bar.stopTtlTimer === "function") {
+            try { window.__agyis_context_bar.stopTtlTimer(); } catch (_) {}
+        }
         if (activeStreamClient && activeStreamClient.activeAbortController) {
             try { activeStreamClient.activeAbortController.abort("HUD cleanup"); } catch (_) {}
         }
