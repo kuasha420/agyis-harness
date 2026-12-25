@@ -14,8 +14,10 @@ Fail-Open Invariants:
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
+import sqlite3
 import sys
 import time
 import traceback
@@ -101,6 +103,7 @@ from harness.trajectory import (  # noqa: F401 - re-exported for test contracts
     resolve_checkpoint_step_count,
 )
 from harness.utils.context import extract_payload_root_conversation_id, is_child_from_root_conversation_id
+from harness.utils.sqlite import get_db_connection
 from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
 
 MCP_MILESTONE_BUCKET_BYTES: int = 51_200
@@ -166,6 +169,116 @@ def _build_mcp_savings_milestone_strip(
     except OSError:
         return None
     return build_user_only_strip_step(strip)
+
+
+def _build_fleet_status_strip(
+    conv_id: str,
+    payload: Dict[str, Any],
+    state_dir: Optional[Path],
+    workspace_dir: Optional[Path],
+    *,
+    is_subagent: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Emits a zero-token Fleet status pill when an active fleet matches conv_id with unread/harvest events."""
+    if is_subagent or not conv_id or conv_id == "default":
+        return None
+    try:
+        from harness.fleet.board_db import resolve_board_db_path
+        from harness.fleet.mcp_tools import OPEN_BOARD_PILL, is_fleet_board_enabled
+
+        if not is_fleet_board_enabled(workspace_root=workspace_dir):
+            return None
+        db_path = resolve_board_db_path()
+        if not db_path.is_file():
+            return None
+
+        eff_state = state_dir if state_dir is not None else get_state_dir()
+        marker = eff_state / f".regent_fleet_strip_{sanitize_conv_id(conv_id)}.json"
+        last_fleet_id, last_seq, last_hid, shown_init = "", 0, 0, False
+        if marker.is_file():
+            try:
+                raw = json.loads(marker.read_text(encoding="utf-8", errors="ignore"))
+                if isinstance(raw, dict):
+                    last_fleet_id = str(raw.get("fleet_id") or "")
+                    last_seq = int(raw.get("last_seq") or 0)
+                    last_hid = int(raw.get("last_harvest_id") or 0)
+                    shown_init = bool(raw.get("shown_initial", False))
+            except (OSError, json.JSONDecodeError, ValueError, TypeError):
+                last_fleet_id, last_seq, last_hid, shown_init = "", 0, 0, False
+
+        with contextlib.closing(
+            get_db_connection(db_path, timeout=0.5, row_factory=True, read_only=True, wal_mode=False)
+        ) as conn:
+            f_row = conn.execute(
+                "SELECT fleet_id FROM fleets WHERE status = 'active' AND coordinator_cid = ? ORDER BY updated_at DESC LIMIT 1",
+                (conv_id,),
+            ).fetchone()
+            if f_row is None:
+                return None
+            fid = str(f_row["fleet_id"])
+            if last_fleet_id != fid:
+                last_seq, last_hid, shown_init = 0, 0, False
+
+            c_row = conn.execute(
+                "SELECT last_read_seq FROM fleet_members WHERE fleet_id = ? AND lower(name) = 'coordinator' LIMIT 1",
+                (fid,),
+            ).fetchone()
+            base_seq = max(last_seq, int(c_row["last_read_seq"] or 0) if c_row is not None else 0)
+            msg_rows = conn.execute(
+                "SELECT seq, kind, mentions_json FROM fleet_messages "
+                "WHERE fleet_id = ? AND seq > ? AND lower(agent) != 'coordinator' ORDER BY seq ASC LIMIT 50",
+                (fid, base_seq),
+            ).fetchall()
+            h_rows = conn.execute(
+                "SELECT id FROM fleet_harvests "
+                "WHERE fleet_id = ? AND id > ? AND lower(status) IN ('landed', 'failed') ORDER BY id ASC LIMIT 20",
+                (fid, last_hid),
+            ).fetchall()
+
+        unread_cnt, max_seq = 0, base_seq
+        for m in msg_rows:
+            seq = int(m["seq"] or 0)
+            kind = str(m["kind"] or "").lower()
+            parsed: Dict[str, Any] = {}
+            try:
+                raw_m = json.loads(str(m["mentions_json"] or "{}"))
+                if isinstance(raw_m, dict):
+                    parsed = raw_m
+            except json.JSONDecodeError:
+                parsed = {}
+            mentions = {str(x).lower() for x in (parsed.get("mentions") or ())}
+            if kind in {"done", "stall"} or "coordinator" in mentions or bool(parsed.get("broadcast")):
+                unread_cnt += 1
+                max_seq = max(max_seq, seq)
+
+        harvest_cnt = len(h_rows)
+        max_hid = max((int(r["id"] or 0) for r in h_rows), default=last_hid)
+        inv_num = _parse_int_field(payload, ("invocationNum", "invocation_num"))
+        emit_initial = inv_num == 0 and not shown_init
+        if unread_cnt == 0 and harvest_cnt == 0 and not emit_initial:
+            return None
+
+        parts: List[str] = [f"Fleet `{fid}`"]
+        if unread_cnt > 0:
+            parts.append(f"`{unread_cnt}` unread `@coordinator`")
+        if harvest_cnt > 0:
+            parts.append(f"`{harvest_cnt}` Gate 2 harvest(s)")
+        if unread_cnt == 0 and harvest_cnt == 0:
+            parts.append("active")
+        strip = "> **Agyis Fleet** · " + " · ".join(parts) + f" · {OPEN_BOARD_PILL}"
+        atomic_write_json(
+            marker,
+            {
+                "fleet_id": fid,
+                "last_seq": max_seq,
+                "last_harvest_id": max_hid,
+                "shown_initial": True,
+                "updated_at": time.time(),
+            },
+        )
+        return build_user_only_strip_step(strip)
+    except (OSError, sqlite3.Error, ValueError, TypeError):
+        return None
 
 
 def _classify_and_persist_role(
@@ -406,6 +519,15 @@ def evaluate_pre_invocation(
         milestone_step = _build_mcp_savings_milestone_strip(conv_id, state_dir, is_subagent=is_subagent)
         if milestone_step is not None:
             inject_steps.append(milestone_step)
+        fleet_step = _build_fleet_status_strip(
+            conv_id,
+            payload,
+            state_dir,
+            eff_ws,
+            is_subagent=is_subagent,
+        )
+        if fleet_step is not None:
+            inject_steps.append(fleet_step)
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
         return {"injectSteps": inject_steps}
     except Exception as exc:

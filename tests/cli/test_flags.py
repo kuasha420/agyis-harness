@@ -97,7 +97,7 @@ class TestFlagsCli(unittest.TestCase):
             self.assertIn("[ON]", out)
             self.assertNotIn("[OFF]", out)
 
-            # JSON list on rc channel (all 4 enabled: 2 GA + 2 RC)
+            # JSON list on rc channel (all 5 enabled)
             rc_j, out_j, err_j = self._run_cli(["flags", "--json", "--channel", "rc", "list", "-w", str(self.ws_dir)])
             self.assertEqual(rc_j, 0)
             self.assertEqual(err_j, "")
@@ -105,11 +105,12 @@ class TestFlagsCli(unittest.TestCase):
             self.assertTrue(payload["success"])
             self.assertEqual(payload["action"], "list")
             self.assertEqual(payload["channel"], "rc")
-            self.assertEqual(payload["count"], 4)
+            self.assertEqual(payload["count"], 5)
             by_name = {f["name"]: f for f in payload["flags"]}
             self.assertTrue(by_name["watchtower_v2"]["enabled"])
             self.assertTrue(by_name["swarm_task_graphs"]["enabled"])
             self.assertTrue(by_name["cron_policy_automation"]["enabled"])
+            self.assertTrue(by_name["fleet_board_v1"]["enabled"])
 
             # Status for single flag (text + JSON)
             rc_s, out_s, _ = self._run_cli(["flags", "status", "watchtower_v2", "--channel", "rc", "-w", str(self.ws_dir)])

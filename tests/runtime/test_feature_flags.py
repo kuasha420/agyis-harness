@@ -48,12 +48,13 @@ class TestFeatureFlagsRegistryAndChannels(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_seeded_registry_exact_four_tracks_and_defaults(self) -> None:
+    def test_seeded_registry_exact_five_tracks_and_defaults(self) -> None:
         expected = {
             "watchtower_v2": ("ga", "#132", True, True, True),
             "interactive_cockpit_mcp": ("ga", "#132", True, True, True),
             "swarm_task_graphs": ("ga", "#91", True, True, True),
             "cron_policy_automation": ("ga", "#134", True, True, True),
+            "fleet_board_v1": ("ga", "#193", True, True, True),
         }
         self.assertEqual(set(FEATURE_REGISTRY.keys()), set(expected.keys()))
         for name, (stage, issue, d_ga, d_rc, d_dev) in expected.items():
@@ -378,8 +379,8 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             ok_rep = audit_feature_flags(workspace_root=self.ws_dir, channel="stable")
             self.assertEqual(ok_rep["status"], "OK")
             self.assertEqual(ok_rep["channel"], "stable")
-            self.assertEqual(ok_rep["enabled_count"], 4)
-            self.assertEqual(ok_rep["total_flags"], 4)
+            self.assertEqual(ok_rep["enabled_count"], 5)
+            self.assertEqual(ok_rep["total_flags"], 5)
             self.assertEqual(ok_rep["unknown_flags"], [])
             self.assertEqual(ok_rep["invalid_values"], [])
             self.assertIsNone(ok_rep["remediation"])
@@ -400,7 +401,7 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             warn_rep = audit_feature_flags(workspace_root=self.ws_dir, channel="rc")
             self.assertEqual(warn_rep["status"], "WARNING")
             self.assertEqual(warn_rep["channel"], "rc")
-            self.assertEqual(warn_rep["enabled_count"], 4)
+            self.assertEqual(warn_rep["enabled_count"], 5)
             self.assertEqual(len(warn_rep["unknown_flags"]), 1)
             self.assertEqual(warn_rep["unknown_flags"][0]["flag"], "bogus_flag")
             self.assertEqual(warn_rep["unknown_flags"][0]["scope"], "workspace")
