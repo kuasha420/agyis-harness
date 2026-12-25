@@ -85,9 +85,15 @@ class TestBoardMentions(unittest.TestCase):
             [],
         )
 
-        # @all wakes all non-killed non-self members on main
+        # @all wakes all non-killed non-self members across channels (both #main and custom channels)
         woke_all = resolve_wake_targets({"agent": "coordinator", "text": "@all freeze edits"}, members, channels)
         self.assertEqual(woke_all, ["worker-1", "worker-2", "worker-alpha"])
+        woke_all_cross_ch = resolve_wake_targets(
+            {"agent": "worker-1", "channel": "backend", "text": "@all stop edits"},
+            members,
+            channels,
+        )
+        self.assertEqual(woke_all_cross_ch, ["coordinator", "worker-2", "worker-alpha"])
 
     def test_screenshots_regex_caption_word_cap_dedup_and_24_limit(self) -> None:
         lines = [
@@ -265,6 +271,23 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         self.assertIn("Ship /fleet", ledger_txt)
         self.assertIn("worker-1", ledger_txt)
 
+        # Regression: read_messages(since=0) pages oldest-first, while since=None returns newest tail
+        db.create_fleet("Paging Fleet", fleet_id="flt_page", repo_root=str(self.root))
+        page_seqs = [db.post_message("flt_page", "coordinator", f"msg {i}")["seq"] for i in range(1, 11)]
+        self.assertEqual([m["seq"] for m in db.read_messages("flt_page", since=0, limit=5)], page_seqs[:5])
+        self.assertEqual([m["seq"] for m in db.read_messages("flt_page", since=None, limit=5)], page_seqs[5:])
+        self.assertEqual([m["seq"] for m in db.read_messages("flt_page", since=page_seqs[4], limit=5)], page_seqs[5:])
+
+        # Regression: multibyte UTF-8 ledger stays strictly <= MAX_LEDGER_BYTES (16,000 bytes)
+        db.create_fleet("Multibyte — テスト — 🚀", fleet_id="flt_utf8", repo_root=str(self.root))
+        db.set_plan("flt_utf8", {"goal": {"title": "日本語 — 🚀", "line": "日本語 — 🚀 " * 1500}})
+        for idx in range(5):
+            db.upsert_member("flt_utf8", f"worker-{idx:03d}", node_alias="ノード", activity="テスト — " * 8)
+        utf8_ledger = db.write_fleet_ledger("flt_utf8", self.root)
+        utf8_bytes = utf8_ledger.read_bytes()
+        self.assertLessEqual(len(utf8_bytes), MAX_LEDGER_BYTES)
+        self.assertIn("_(truncated to 16 KiB)_", utf8_bytes.decode("utf-8"))
+
     def test_wait_for_board_event_pluggable_clock_sleeper_and_timeout(self) -> None:
         db = FleetBoardDB(self.root / "wait.db")
         db.create_fleet("Wait Test", fleet_id="flt_wait")
@@ -335,10 +358,29 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(json.loads(out)["plan"]["goal"]["title"], "Goal A")
 
+        # Regression: `agyis fleet plan --json '<inline json>'` sets plan and outputs JSON
+        rc, out = _run_cli([
+            "fleet", "plan", "--fleet", "flt_cli", "--db", str(db_file),
+            "--json", '{"goal":{"title":"Inline Goal","line":"Via --json arg"}}',
+        ])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["plan"]["goal"]["title"], "Inline Goal")
+        rc, out = _run_cli(["fleet", "plan", "--fleet", "flt_cli", "--json", "--db", str(db_file)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["plan"]["goal"]["line"], "Via --json arg")
+
         rc, out = _run_cli(["fleet", "post", "@coordinator [done] parser landed", "--fleet", "flt_cli", "--agent", "w1", "--db", str(db_file), "--json"])
         self.assertEqual(rc, 0)
         post_data = json.loads(out)
         self.assertEqual(post_data["wake_targets"], ["coordinator"])
+
+        # Regression: CLI `read --since 0 --limit 1` returns oldest msg (#1), while no `--since` returns newest tail
+        rc, out = _run_cli(["fleet", "read", "--fleet", "flt_cli", "--since", "0", "--limit", "1", "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["messages"][0]["seq"], add_data["brief_post"]["seq"])
+        rc, out = _run_cli(["fleet", "read", "--fleet", "flt_cli", "--limit", "1", "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["messages"][0]["seq"], post_data["message"]["seq"])
 
         rc, out = _run_cli(["fleet", "read", "--fleet", "flt_cli", "--status", "--db", str(db_file), "--json"])
         self.assertEqual(rc, 0)

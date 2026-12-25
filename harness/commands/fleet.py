@@ -264,7 +264,7 @@ def _register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> N
 
     p_rd = fleet_sub.add_parser("read", help="Read Fleet Board messages or compact status table")
     p_rd.add_argument("--fleet", type=str, default=None, help="Target fleet_id (defaults to active fleet)")
-    p_rd.add_argument("--since", type=int, default=0, help="Read messages strictly after seq")
+    p_rd.add_argument("--since", type=int, default=None, help="Read oldest messages strictly after seq (0 = start)")
     p_rd.add_argument("--seqs", type=str, default=None, help="Comma-separated exact sequence numbers")
     p_rd.add_argument("--channel", type=str, default=None, help="Filter to a single channel")
     p_rd.add_argument("--limit", type=int, default=50, help="Maximum messages to return (<=200)")
@@ -284,7 +284,7 @@ def _register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> N
     p_pl.add_argument("--title", type=str, default=None, help="Shorthand goal title")
     p_pl.add_argument("--line", type=str, default=None, help="Shorthand goal summary line")
     p_pl.add_argument("--db", type=Path, default=None, help="Override board.db path")
-    p_pl.add_argument("--json", action="store_true", help="Output JSON")
+    p_pl.add_argument("--json", nargs="?", const=True, default=False, help="Output JSON (optionally pass inline JSON plan object)")
 
     p_ld = fleet_sub.add_parser("land", help="Fetch remote worker branch over LAN SSH and run local Gate 2")
     p_ld.add_argument("worker", type=str, help="Worker roster name to land")
@@ -649,11 +649,14 @@ def _handle_board_write_commands(sub: str, args: argparse.Namespace) -> int:
             db.write_fleet_ledger(fid, fleet["repo_root"])
         return _emit_result({"ok": True, "fleet_id": fid, "message": msg, "wake_targets": msg.get("wake_targets", [])}, as_json=as_json, ok=True)
     if sub == "plan":
-        if args.file or args.plan or args.title is not None or args.line is not None:
+        inline_json_plan = args.json if isinstance(args.json, str) and args.json.strip() else None
+        if args.file or args.plan or inline_json_plan or args.title is not None or args.line is not None:
             if args.file:
                 plan_dict = json.loads(Path(args.file).read_text(encoding="utf-8"))
             elif args.plan:
                 plan_dict = json.loads(args.plan)
+            elif inline_json_plan:
+                plan_dict = json.loads(inline_json_plan)
             else:
                 plan_dict = db.get_plan(fid) or {}
                 goal = dict(plan_dict.get("goal")) if isinstance(plan_dict.get("goal"), dict) else {}
@@ -687,7 +690,7 @@ def _handle_board_read_land_commands(sub: str, args: argparse.Namespace) -> int:
                 return 0
             return _emit_result({"ok": True, **table}, as_json=True, ok=True)
         seqs = [int(x.strip()) for x in args.seqs.split(",") if x.strip()] if args.seqs else None
-        msgs = db.read_messages(fid, since=int(args.since), seqs=seqs, channel=args.channel, limit=int(args.limit))
+        msgs = db.read_messages(fid, since=args.since, seqs=seqs, channel=args.channel, limit=int(args.limit))
         return _emit_result({"ok": True, "fleet_id": fid, "messages": msgs}, as_json=as_json, ok=True)
 
     if sub == "board-status":

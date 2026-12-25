@@ -206,13 +206,6 @@ def _active_channel_set(channels: Any) -> Optional[Set[str]]:
     return active
 
 
-def _member_sees_channel(member_channels: Set[str], channel: str) -> bool:
-    ch = (channel or MAIN_CHANNEL).strip().lower() or MAIN_CHANNEL
-    if ch == MAIN_CHANNEL:
-        return True
-    return ALL_CHANNELS in member_channels or ch in member_channels
-
-
 def resolve_wake_targets(
     post: Any,
     members: Any,
@@ -221,11 +214,9 @@ def resolve_wake_targets(
     """Return exact ordered list of member names to wake for a post (never killed or self)."""
     if isinstance(post, str):
         sender = ""
-        post_channel = MAIN_CHANNEL
         parsed = parse_post(post)
     elif isinstance(post, Mapping):
         sender = str(post.get("agent") or post.get("sender") or "").strip().lower()
-        post_channel = str(post.get("channel") or MAIN_CHANNEL).strip().lower() or MAIN_CHANNEL
         if "text" in post and isinstance(post.get("text"), str):
             parsed = parse_post(post["text"])
         else:
@@ -262,7 +253,7 @@ def resolve_wake_targets(
 
         eff_channels = _member_effective_channels(member)
         woke = False
-        if broadcast and _member_sees_channel(eff_channels, post_channel):
+        if broadcast:
             woke = True
         elif mention_tokens and _member_matches_token(low_name, mention_tokens):
             woke = True

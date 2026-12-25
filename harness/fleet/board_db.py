@@ -222,8 +222,11 @@ def _render_fleet_ledger(
 
     lines.append("")
     content = "\n".join(lines)
-    if len(content.encode("utf-8")) > MAX_LEDGER_BYTES:
-        content = content[: MAX_LEDGER_BYTES - 32].rstrip() + "\n\n_(truncated to 16 KiB)_\n"
+    encoded = content.encode("utf-8")
+    if len(encoded) > MAX_LEDGER_BYTES:
+        suffix = "\n\n_(truncated to 16 KiB)_\n"
+        budget = max(0, MAX_LEDGER_BYTES - len(suffix.encode("utf-8")))
+        content = encoded[:budget].decode("utf-8", errors="ignore").rstrip() + suffix
     return content
 
 
@@ -494,9 +497,9 @@ class FleetBoardDB:
         return msg
 
     def read_messages(
-        self, fleet_id: str, *, since: int = 0, seqs: Optional[Sequence[int]] = None, channel: Optional[str] = None, limit: int = 50
+        self, fleet_id: str, *, since: Optional[int] = None, seqs: Optional[Sequence[int]] = None, channel: Optional[str] = None, limit: int = 50
     ) -> List[Dict[str, Any]]:
-        """Read board messages oldest-first with bounded limit, exact seqs, or since cursor."""
+        """Read board messages oldest-first: since=None returns newest tail; since>=0 pages oldest after seq."""
         with contextlib.closing(_connect_db(self.db_path, read_only=True)) as conn:
             if seqs is not None:
                 clean_seqs = [int(s) for s in seqs if int(s) > 0][:MAX_LIMIT]
@@ -508,14 +511,14 @@ class FleetBoardDB:
                 ).fetchall()
                 return [_hydrate_message(r) for r in rows]
 
-            bounded, since_val = _bound_limit(limit, default=50), max(0, int(since or 0))
+            bounded = _bound_limit(limit, default=50)
             clauses, params = ["fleet_id = ?"], [fleet_id]
             if channel:
                 clauses.append("channel = ?")
                 params.append(channel.strip().lower().lstrip("#"))
-            if since_val > 0:
+            if since is not None:
                 clauses.append("seq > ?")
-                params.extend([since_val, bounded])
+                params.extend([max(0, int(since)), bounded])
                 rows = conn.execute(f"SELECT * FROM fleet_messages WHERE {' AND '.join(clauses)} ORDER BY seq ASC LIMIT ?", params).fetchall()
                 return [_hydrate_message(r) for r in rows]
             params.append(bounded)
@@ -653,8 +656,8 @@ class FleetBoardDB:
         bounded_tail = _bound_limit(tail, default=MAX_LIMIT)
         plan, channels, members, harvests = self.get_plan(eff_id), self.list_channels(eff_id), self.list_members(eff_id), self.list_harvests(eff_id, limit=50)
         is_delta = since is not None and int(since) > 0
-        messages = self.read_messages(eff_id, since=int(since or 0) if is_delta else 0, limit=bounded_tail)
-        recent = self.read_messages(eff_id, since=0, limit=MAX_LIMIT) if is_delta else messages
+        messages = self.read_messages(eff_id, since=int(since) if is_delta else None, limit=bounded_tail)
+        recent = self.read_messages(eff_id, since=None, limit=MAX_LIMIT) if is_delta else messages
         return {
             "unchanged": False, "delta": is_delta, "etag": current_etag, "fleets": fleets, "fleet": fleet,
             "plan": plan, "channels": channels, "members": members, "messages": messages,
@@ -673,7 +676,7 @@ class FleetBoardDB:
             configure_git_exclude(root)
         except (OSError, ValueError):
             pass
-        plan, members, messages, harvests = self.get_plan(fleet_id), self.list_members(fleet_id), self.read_messages(fleet_id, since=0, limit=50), self.list_harvests(fleet_id, limit=25)
+        plan, members, messages, harvests = self.get_plan(fleet_id), self.list_members(fleet_id), self.read_messages(fleet_id, since=None, limit=50), self.list_harvests(fleet_id, limit=25)
         with contextlib.closing(_connect_db(self.db_path, read_only=True)) as conn:
             head_seq = _query_head_seq(conn, fleet_id)
         atomic_write_text(ledger_path, _render_fleet_ledger(fleet, plan, members, messages, harvests, _build_alerts(members, messages, harvests), head_seq))
