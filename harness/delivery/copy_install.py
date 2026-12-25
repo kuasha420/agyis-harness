@@ -160,6 +160,18 @@ def copy_distributable_tree(
         )
         installed_items.append("skills")
 
+    # 5b. sidecars/ (preserve executable modes; skip cleanly when absent in source tree)
+    sidecars_src = find_distributable_item("sidecars")
+    if sidecars_src and sidecars_src.is_dir():
+        sidecars_dst = target / "sidecars"
+        _remove_existing_path(sidecars_dst)
+        shutil.copytree(
+            sidecars_src,
+            sidecars_dst,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+        )
+        installed_items.append("sidecars")
+
     # 6. Prune legacy custom agents directory from installed target (Zero-Custom-Agent migration)
     stale_agents_dir = target / "agents"
     if stale_agents_dir.exists() or stale_agents_dir.is_symlink():

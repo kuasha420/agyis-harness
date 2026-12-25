@@ -125,6 +125,7 @@ DISTRIBUTABLE_ITEMS: frozenset[str] = frozenset({
     "hooks.json",
     "mcp_config.json",
     "skills",
+    "sidecars",
     "rules",
 })
 
