@@ -176,19 +176,20 @@ class TestPslCli(unittest.TestCase):
             self.assertIn("no such column", out)
 
     def test_cli_skills_subcommand(self):
-        """Verifies `psl skills` lists skills and inspects details."""
+        """Verifies `agyis skills` lists skills and inspects details."""
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = main(["skills"])
             self.assertEqual(code, 0)
             out = mock_out.getvalue()
             self.assertTrue("Agyis Modular Skills" in out or "PSL Modular Skills" in out)
-            self.assertIn("agyis-stack-shell", out)
+            self.assertIn("agyis-stack-standards", out)
+            self.assertIn("fleet-ops", out)
 
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = main(["skills", "agyis-stack-python"])
+            code = main(["skills", "agyis-stack-standards"])
             self.assertEqual(code, 0)
             out = mock_out.getvalue()
-            self.assertIn("Skill: agyis-stack-python", out)
+            self.assertIn("Skill: agyis-stack-standards", out)
 
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = main(["skills", "--json"])

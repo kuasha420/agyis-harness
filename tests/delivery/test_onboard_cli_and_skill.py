@@ -327,8 +327,8 @@ class TestOnboardWidgetCliAndSkill(unittest.TestCase):
         _init_repo(py_api_ws)
         (py_api_ws / "pyproject.toml").write_text('[project]\nname="api"\ndependencies=["fastapi"]\n', encoding="utf-8")
         resolved = resolve_skills_for_workspace(py_api_ws, stack="auto", role=" NONE ")
-        self.assertIn("agyis-stack-python", resolved)
-        self.assertNotIn("agyis-stack-backend", resolved)
+        self.assertIn("agyis-stack-standards", resolved)
+        self.assertNotIn("db-ops", resolved)
 
         # onboard --role none suppresses backend role detection, persists "none", emits role=null
         rc_onb, out_onb, _ = _run_cli(
@@ -337,7 +337,7 @@ class TestOnboardWidgetCliAndSkill(unittest.TestCase):
         self.assertEqual(rc_onb, 0)
         d_onb = json.loads(out_onb)
         self.assertIsNone(d_onb["role"])
-        self.assertNotIn("agyis-stack-backend", d_onb["skills_provisioned"])
+        self.assertNotIn("db-ops", d_onb["skills_provisioned"])
         cfg_onb = json.loads((py_api_ws / ".agyis" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(cfg_onb["role"], "none")
         tm_onb = json.loads((py_api_ws / ".agyis" / "test_manifest.json").read_text(encoding="utf-8"))
@@ -360,7 +360,7 @@ class TestOnboardWidgetCliAndSkill(unittest.TestCase):
         self.assertEqual(rc_init, 0)
         d_init = json.loads(out_init)
         self.assertIsNone(d_init["role"])
-        self.assertNotIn("agyis-stack-backend", d_init["skills_installed"])
+        self.assertNotIn("db-ops", d_init["skills_installed"])
         self.assertEqual(json.loads((init_ws / ".agyis" / "config.json").read_text(encoding="utf-8"))["role"], "none")
 
 

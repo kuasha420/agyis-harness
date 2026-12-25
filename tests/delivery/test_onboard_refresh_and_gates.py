@@ -280,17 +280,17 @@ class TestOnboardRefreshAndGates(unittest.TestCase):
 
     def test_pr_reuse_failure_exit_standalone_skills_and_fork_head_matching(self) -> None:
         cfg = self.root / "standalone_cfg"
-        standalone_py = cfg / "skills" / "agyis-stack-python"
+        standalone_py = cfg / "skills" / "agyis-stack-standards"
         standalone_py.mkdir(parents=True)
-        (standalone_py / "SKILL.md").write_text("# Standalone Python\n", encoding="utf-8")
+        (standalone_py / "SKILL.md").write_text("# Standalone Stack Standards\n", encoding="utf-8")
 
         repo = self._clone_tpl("pr-reuse-repo")
         subprocess.run(["git", "checkout", "-b", "feat/onboard"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         with patch("sys.stdout", new_callable=io.StringIO) as out_txt:
-            rc_txt = cmd_onboard(repo, skills=["agyis-stack-python"], config_dir=cfg)
+            rc_txt = cmd_onboard(repo, skills=["agyis-stack-standards"], config_dir=cfg)
         self.assertEqual(rc_txt, 0)
-        self.assertFalse((repo / ".agents" / "skills" / "agyis-stack-python").exists())
+        self.assertFalse((repo / ".agents" / "skills" / "agyis-stack-standards").exists())
         self.assertIn("0 workspace overrides (1 inherited from global plugin)", out_txt.getvalue())
 
         real_run = subprocess.run

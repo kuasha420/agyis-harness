@@ -14,22 +14,25 @@ When waking up in a compacted session or successor context, **never** ask the op
 3. Run the repository's native verification command (`agyis test`, `pytest`, `pnpm test`, `cargo test`) to assert baseline health.
 4. Autonomously resume the current pending phase and retain healthy/amber subagents listed in `live_subagents`.
 
-## 2. 4-Way Native Routing Boundary & Pre-Orchestration Slimming
-- **`invoke_subagent`**: Vertical specialist inside current session (`TypeName="research"` or `"self"` + `[AGYIS-ROLE: <role>]`, `Workspace: "share"`/`"inherit"`).
-- **`/swarm` (`run_workflow`)**: Multi-worker parallel DAG + blackboard (`type_name="self"`).
-- **`conversations` (Native)**: Read-only Desktop thread lookup when available.
-- **`/crosstalk` (`agyis crosstalk`)**: Horizontal context succession (`--new`), cross-project sanitized baton handoff (`--to <repo>`), Desktop+CLI discovery, and mid-flight steering (`send`).
-- **Pre-Orchestration Slimming (`> 120k`, `#162`, `#171`)**: If root context exceeds `120k` before launching a multi-stage ladder, dispatch an upfront `[AGYIS-ROLE: builder]` while root `< 65k` or run `agyis checkpoint prep --note "..."` + `/compact` / `/crosstalk` first (`.wakeup_<cid>.json` preserves live subagent CIDs across `/compact` without writing `pause_gate.json`). Reuse warm `[AGYIS-ROLE: reviewer]` within `< 4 min` idle; spawn fresh delta-only `reviewer` (`~55k`) when prior context `> 150k` & idle `>= 4–5 min`; verify cache ROI with `agyis audit fleet-tokens`.
+## 2. 4-Ring Routing Boundary & Pre-Orchestration Slimming
+- **Ring 1 — Inward (Single Session / Workspace)**: `invoke_subagent` (`TypeName="research"` or `"self"` + Turn-0 `[AGYIS-ROLE: <role>]`), `/swarm`, `teamwork`, and `run_workflow` (`type_name="self"`), paired with `$0`-token `agyis code` and `agyis audit prefix`.
+- **Ring 2 — Workstation (Single Host, Strictly Zero-SSH)**: `/crosstalk` (`agyis crosstalk {list,handoff,send}`) for horizontal context succession (`--new`), cross-project sanitized `[CROSSTALK-V1]` batons (`--to <repo>`), Desktop+CLI discovery, and mid-flight steering (`send`).
+- **Ring 3 — Local Fleet (3 Paired Physical Devices)**: `agyis fleet {status,dispatch,fanout,handoff,quota,sync-git,keepawake,recover,route}` over ControlMaster SSH with `--mode auto` (`visible`/`headless`), shared quota gate, WAL `jobs.db`, and `[CROSSTALK-V1]` baton reuse (`fleet-ops`).
+- **Ring 4 — Cloud Burst (Dual-Surface Remote Agents + `/ultra`)**: Surface 4A Native App/Mobile/Web (`agyis onboard --remote-agent` -> `.agents/environment.json`) + Surface 4B Programmatic (`agyis fleet dispatch --cloud` with `max_total_tokens` fence) + local Anchor Gate 2 & GPG merge (`agyis fleet harvest <pr|job-id>`).
+- **Pre-Orchestration Slimming (`> 120k`, `#162`, `#171`)**: If root context exceeds `120k` before launching a multi-stage ladder, dispatch an upfront `[AGYIS-ROLE: builder]` while root `< 65k` or run `agyis checkpoint prep --note "..."` + `/compact` / `/crosstalk` first (`.wakeup_<cid>.json` preserves live subagent CIDs across `/compact` without writing `pause_gate.json`). Reuse warm `[AGYIS-ROLE: reviewer]` within `< 4 min` idle; spawn fresh delta-only `reviewer` (`~55k`) when prior context `> 150k` & idle `>= 4–5 min`; verify cache ROI with `agyis audit fleet-tokens` and `agyis audit prefix`.
 
 ## 3. Extended Flight Control CLI Palette
 ```bash
 agyis cockpit status [--json]
+agyis cockpit route <A-L|inward|crosstalk|fleet|cloud|remote-agent|harvest|code|prefix> [--json]
+agyis cockpit verify [--allow-dirty]
 agyis status --widget --artifact-dir <artifactDir> --write
 agyis crosstalk widget --kind constellation --artifact-dir <artifactDir> --write
 agyis subagents --liveness [--stale-threshold 180] [--json]
-agyis cockpit route <letter|alias> [--json]
-agyis cockpit verify [--allow-dirty]
-agyis audit aff && agyis audit fleet-tokens
+agyis code {outline,symbol,slice,patch,refs,impacted,lsp-diag}
+agyis audit aff && agyis audit prefix && agyis audit fleet-tokens
+agyis fleet {status,dispatch,fanout,wait,handoff,quota,sync-git,keepawake,recover,route,harvest}
+agyis onboard --remote-agent [--emit-4b-hooks]
 agyis checkpoint [prep --note "..." --cid <id>|status|create|prune --keep 3]
 agyis clean [--all]
 ```

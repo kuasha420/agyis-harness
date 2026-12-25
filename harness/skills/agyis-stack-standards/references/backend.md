@@ -1,20 +1,11 @@
----
-name: agyis-stack-backend
-description: Backend architecture patterns, multi-tenant isolation, safe database migrations, and repository data-layer invariants.
-license: Apache-2.0
-compatibility: Antigravity >=2.34, agyis-harness >=2.0
-metadata:
-  author: "Purrfect Software Limited"
-  version: "2.0.0"
----
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# PSL Stack Skill: Backend Architecture, Isolation & Data Integrity
+# Stack Standards Reference: Backend Architecture, Isolation & Data Integrity
 
-This skill codifies backend engineering patterns, multi-tenant isolation guarantees, and database migration safety invariants for scalable distributed services.
+Domain standards supporting `agyis-stack-standards` ([SKILL.md](../SKILL.md)). Codifies backend engineering patterns, multi-tenant isolation guarantees, and database migration safety invariants for scalable distributed services.
 
 ---
 

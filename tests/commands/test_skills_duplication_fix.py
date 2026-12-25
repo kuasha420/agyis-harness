@@ -62,7 +62,7 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         self.root = Path(self._tmp.name).resolve()
         self.cfg = self.root / "config"
         self.plugin_skills = self.cfg / "plugins" / "agyis-harness" / "skills"
-        for sname in ("code-review", "agyis-stack-python", "agyis-test-python", "watchtower"):
+        for sname in ("code-review", "agyis-stack-standards", "agyis-test-contracts", "watchtower"):
             _write_skill(self.plugin_skills / sname, sname)
 
     def tearDown(self) -> None:
@@ -93,7 +93,7 @@ class TestSkillsDuplicationFix(unittest.TestCase):
 
         detected = check_duplicate_skills(workspace_root=ws, config_dir=self.cfg)
         self.assertEqual(detected["status"], "WARNING")
-        for expected in ("agyis-stack-python", "agyis-test-python", "code-review", "watchtower"):
+        for expected in ("agyis-stack-standards", "agyis-test-contracts", "code-review", "watchtower"):
             self.assertIn(expected, detected["duplicates"])
         self.assertNotIn("repo-local-custom", detected["duplicates"])
 
@@ -146,8 +146,9 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         self.assertEqual(res["status"], "PASS")
 
         keys = get_global_shadowed_skill_keys(self.cfg)
-        self.assertIn("agyis-stack-python", keys)
+        self.assertIn("agyis-stack-standards", keys)
         self.assertIn(canonical_skill_key("psl-stack-python"), keys)
+        self.assertIn(canonical_skill_key("agyis-stack-python"), keys)
         self.assertEqual(len(keys), 5)
 
     def test_skills_cli_prune_path_classification_and_sync_avoids_duplication(self) -> None:
@@ -155,8 +156,8 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         # Sibling prefix trap: ws=/tmp/.../ws and cfg=/tmp/.../ws_cfg
         ws = self.root / "ws"
         ws_cfg = self.root / "ws_cfg"
-        _write_skill(ws_cfg / "plugins" / "agyis-harness" / "skills" / "agyis-stack-python", "agyis-stack-python")
-        _write_skill(ws_cfg / "plugins" / "agyis-harness" / "skills" / "agyis-test-python", "agyis-test-python")
+        _write_skill(ws_cfg / "plugins" / "agyis-harness" / "skills" / "agyis-stack-standards", "agyis-stack-standards")
+        _write_skill(ws_cfg / "plugins" / "agyis-harness" / "skills" / "agyis-test-contracts", "agyis-test-contracts")
         _write_skill(ws_cfg / "skills" / "agyis-stack-python", "agyis-stack-python")
         _write_skill(ws / ".agents" / "skills" / "agyis-stack-python", "agyis-stack-python")
         _write_skill(ws / ".agents" / "skills" / "custom-only", "custom-only")
@@ -179,7 +180,7 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         self.assertEqual(len(payload["pruned_config"]), 1)
         self.assertTrue(payload["pruned_workspace"][0].startswith(str(ws / ".agents")))
         self.assertTrue(payload["pruned_config"][0].startswith(str(ws_cfg / "skills")))
-        self.assertIn("agyis-stack-python", payload["detected_duplicates"])
+        self.assertIn("agyis-stack-standards", payload["detected_duplicates"])
         self.assertTrue((ws / ".agents" / "skills" / "custom-only" / "SKILL.md").is_file())
 
         # Now run `skills --sync --stack python` -> must skip both plugin-provided skills (0 duplicates created)
@@ -203,9 +204,9 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         self.assertEqual(rc_sync, 0)
         sync_data = json.loads(sync_buf.getvalue())
         self.assertEqual(sync_data["synced"], [])
-        self.assertEqual(sorted(sync_data["skipped_global"]), ["agyis-stack-python", "agyis-test-python"])
-        self.assertFalse((ws / ".agents" / "skills" / "agyis-stack-python").exists())
-        self.assertFalse((ws / ".agents" / "skills" / "agyis-test-python").exists())
+        self.assertEqual(sorted(sync_data["skipped_global"]), ["agyis-stack-standards", "agyis-test-contracts"])
+        self.assertFalse((ws / ".agents" / "skills" / "agyis-stack-standards").exists())
+        self.assertFalse((ws / ".agents" / "skills" / "agyis-test-contracts").exists())
 
     def test_onboard_skips_plugin_skills_and_prunes_existing_symlinks_preserving_custom(self) -> None:
         """onboard avoids duplicating global plugin skills (incl. via AGYIS_PLUGINS_DIR) while preserving custom skills."""
@@ -232,8 +233,8 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         self.assertEqual(rc, 0)
         res = json.loads(out_buf.getvalue())
         self.assertEqual(res["skills_provisioned"], [])
-        self.assertFalse((ws_skills / "agyis-stack-python").exists())
-        self.assertFalse((ws_skills / "agyis-test-python").exists())
+        self.assertFalse((ws_skills / "agyis-stack-standards").exists())
+        self.assertFalse((ws_skills / "agyis-test-contracts").exists())
         self.assertFalse((ws_skills / "code-review").is_symlink())
         self.assertFalse((ws_skills / "code_review").exists())
         self.assertTrue((ws_skills / "custom-domain-skill" / "SKILL.md").is_file())
@@ -353,8 +354,8 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         self.assertEqual(rc, 0)
         data = json.loads(buf.getvalue())
         self.assertEqual(data["synced"], [])
-        self.assertEqual(sorted(data["skipped_global"]), ["agyis-stack-python", "agyis-test-python"])
-        self.assertFalse((ws_dest / "agyis-stack-python").exists())
+        self.assertEqual(sorted(data["skipped_global"]), ["agyis-stack-standards", "agyis-test-contracts"])
+        self.assertFalse((ws_dest / "agyis-stack-standards").exists())
 
         # Non-workspace export target_dir (does not end in .agents/skills or _agents/skills) still exports
         export_dest = self.root / "export_bundle"
@@ -379,7 +380,7 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         self.assertEqual(rc_exp, 0)
         exp_data = json.loads(exp_buf.getvalue())
         self.assertEqual(len(exp_data["synced"]), 2)
-        self.assertTrue((export_dest / "agyis-stack-python" / "SKILL.md").is_file())
+        self.assertTrue((export_dest / "agyis-stack-standards" / "SKILL.md").is_file())
 
     def test_self_repo_in_tree_symlinks_preserved(self) -> None:
         """Self-repo in-tree skill symlinks remain clean and valid for sync-check and plugin validate."""

@@ -7,31 +7,19 @@
 
 Supplementary diagrams and workflow matrix for [SKILL.md](../SKILL.md).
 
-## 1. Flight Deck & Downstream Execution Topology
+## 1. 4-Ring Concentric Topology & Downstream Execution
 
 ```mermaid
 flowchart TD
-    subgraph OperatorPlane["Human Operator Space"]
-        OP["Human Software Architect / Operator"]
-    end
+    OP["Human Operator (Desktop / Antigravity Mobile / CLI)"] --> FD["Cockpit Flight Director<br/>(4-Ring Air Traffic Control Tower)"]
 
-    subgraph FlightDeck["Root Pairing Cockpit (Flight Director)"]
-        FD["Cockpit Flight Director<br/>(Air Traffic Control Tower)"]
-        PLAN["Artifact-First Planning<br/>(implementation_plan.md)"]
-        CONFIRM["Proactive Confirmation Gates<br/>(Destructive / Release Actions)"]
-        FD --- PLAN
-        FD --- CONFIRM
-    end
+    FD --> R1["Ring 1 — Inward (Single Session / Workspace)<br/>/swarm · invoke_subagent · teamwork · run_workflow<br/>$0 Plane: agyis code · agyis audit prefix"]
+    FD --> R2["Ring 2 — Workstation (Single Host, Zero-SSH)<br/>crosstalk: horizontal succession & cross-project batons"]
+    FD --> R3["Ring 3 — Local Fleet (3 Paired Physical Devices)<br/>fleet: ControlMaster SSH · auto visible/headless · WAL jobs.db"]
+    FD --> R4["Ring 4 — Cloud Burst (Dual-Surface Remote Agents + /ultra)<br/>4A App/Mobile/Web (.agents/environment.json) · 4B gemini-api"]
 
-    subgraph Downstream["Downstream Specialist Execution (subagent-router + specialist-roles)"]
-        ROUTER["subagent-router<br/>(Dynamic 12-Workflow Engine)"]
-        SPECIALISTS["Built-in self / research + [AGYIS-ROLE: ...]<br/>investigator | planner | builder | reviewer | custodian | auditor"]
-        ROUTER --> SPECIALISTS
-    end
-
-    OP <-->|"High-Level Strategic Direction (Plane 1)"| FD
-    FD <-->|"Typed Stage Transition Payloads (Plane 2)"| ROUTER
-    SPECIALISTS -->|"Certified Milestone Hand-off"| FD
+    R2 -. "D6-sanitized [CROSSTALK-V1] baton" .-> R3
+    R4 -. "Draft PR / tarball -> agyis fleet harvest -> Anchor Gate 2 & GPG Merge" .-> FD
 ```
 
 ## 2. Dual-Plane Communication Topology

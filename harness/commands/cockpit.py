@@ -4,10 +4,11 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Agyis Cockpit Flight Director CLI Suite (PSL-SPEC-2026-COCKPIT-DIRECTOR-001 / Issue #92).
+Agyis Cockpit Flight Director CLI Suite (PSL-SPEC-2026-COCKPIT-DIRECTOR-001 / Issue #92 / v2.2 D5).
 
-Provides root flight deck status inspection, 12-workflow routing briefings,
-and flight director invariant verification.
+Provides root flight deck status inspection, 4-Ring concentric routing briefings
+(Inward, Workstation crosstalk, Local Fleet, Cloud Burst + Zero-Token plane),
+12-workflow dispatch templates, and flight director invariant verification.
 Zero external dependencies (100% Python Standard Library).
 """
 
@@ -35,6 +36,13 @@ from harness.utils.context import (
     get_active_conversation_id,
     is_in_live_home_gemini,
     is_in_temp_dir,
+)
+from harness.cockpit.rings import (
+    OPERATIONAL_RING_ROUTES,
+    build_ring_route_payload,
+    format_ring_route_briefing,
+    get_ring_route,
+    get_rings_summary,
 )
 from harness.subagents.routing import (
     CANONICAL_ROUTES,
@@ -281,16 +289,13 @@ def _has_teamwork_artifacts(workspace: Path, app_teamwork_dir: Path, ignored_dir
         workspace / "agyis_stage_transition_payload.json",
         workspace / ".agents" / "artifacts" / "agyis_stage_transition_payload.json",
         teamwork_dir / "agyis_stage_transition_payload.json",
-        workspace / "psl_stage_transition_payload.json",
-        workspace / ".agents" / "artifacts" / "psl_stage_transition_payload.json",
-        teamwork_dir / "psl_stage_transition_payload.json",
     ]
     if any(c.is_file() for c in transition_candidates):
         return True
     for search_dir in (workspace, workspace / ".agents" / "artifacts", teamwork_dir):
         if search_dir.is_dir():
             try:
-                if any(search_dir.glob("agyis_stage_transition_*.json")) or any(search_dir.glob("psl_stage_transition_*.json")):
+                if any(search_dir.glob("agyis_stage_transition_*.json")):
                     return True
             except OSError as exc:
                 _logger.debug("Skipping unreadable transition dir %s: %s", search_dir, exc)
@@ -519,6 +524,7 @@ def _cockpit_status(workspace: Path, is_json: bool) -> int:
             for s in subagents
         ],
         "checkpoint": cp_info,
+        "rings": get_rings_summary(),
     }
 
     if is_json:
@@ -542,33 +548,50 @@ def _cockpit_status(workspace: Path, is_json: bool) -> int:
         tokens_val = getattr(s, "token_count", 0)
         print(f"  └─ [{cid_short}] {getattr(s, 'role', 'worker')}: {steps} steps, ~{tokens_val:,} tokens [{getattr(s, 'health_zone', 'HEALTHY')}]")
     print(f"• Checkpoint Freshness: {'Fresh (' + str(cp_info.get('age_seconds')) + 's old)' if cp_info['is_fresh'] else ('Present' if cp_info['exists'] else 'Missing')}")
+    print("• 4-Ring Routing     :")
+    print("  ├─ Ring 1 (Inward)      : /swarm · invoke_subagent · teamwork · run_workflow | routes: A-L, code, prefix")
+    print("  ├─ Ring 2 (Workstation) : crosstalk (single-host, strictly zero-SSH) | route: crosstalk")
+    print("  ├─ Ring 3 (Local Fleet) : fleet (3 paired devices, [CROSSTALK-V1] batons) | route: fleet")
+    print("  └─ Ring 4 (Cloud Burst) : 4A Remote Agents + 4B gemini-api + /ultra | routes: cloud, remote-agent, harvest")
     print(theme.rule("━"))
     return 0
 
 
 def _cockpit_route(args: argparse.Namespace, is_json: bool) -> int:
-    """Handles `agyis cockpit route <letter|alias>`."""
+    """Handles `agyis cockpit route <letter|alias>` across 12 workflows and 4-Ring aliases."""
     query = getattr(args, "workflow", "") or ""
+    task_id = getattr(args, "task_id", "TASK-001")
     route = get_route(query)
     if not route:
+        ring_route = get_ring_route(query)
+        if ring_route:
+            if is_json:
+                print(json.dumps(build_ring_route_payload(ring_route, task_id=task_id), indent=2))
+            else:
+                print(format_ring_route_briefing(ring_route, task_id=task_id))
+            return 0
+
         valid_letters = ", ".join(r.letter for r in CANONICAL_ROUTES)
         valid_aliases = ", ".join(r.alias for r in CANONICAL_ROUTES)
+        valid_ring_aliases = ", ".join(r.alias for r in OPERATIONAL_RING_ROUTES)
         if is_json:
             print(json.dumps({
                 "status": "error",
                 "error": f"Unknown workflow route: '{query}'",
                 "valid_letters": [r.letter for r in CANONICAL_ROUTES],
                 "valid_aliases": [r.alias for r in CANONICAL_ROUTES],
+                "valid_ring_aliases": [r.alias for r in OPERATIONAL_RING_ROUTES],
             }, indent=2))
         else:
             print(theme.badge("FAIL", f"Error: Unknown workflow route '{query}'.", stream=sys.stderr), file=sys.stderr)
             print(f"Valid route letters: {valid_letters}", file=sys.stderr)
             print(f"Valid route aliases: {valid_aliases}", file=sys.stderr)
+            print(f"Valid 4-ring aliases: {valid_ring_aliases}", file=sys.stderr)
         return 1
 
     if is_json:
         template_payload = build_stage_transition_payload(
-            task_id=getattr(args, "task_id", "TASK-001"),
+            task_id=task_id,
             phase=f"Phase: {route.title}",
             stage=route.stage_sequence[0],
             sender_role="cockpit_director",
@@ -579,6 +602,8 @@ def _cockpit_route(args: argparse.Namespace, is_json: bool) -> int:
         )
         data = {
             "status": "ok",
+            "ring": 1,
+            "ring_name": "Inward",
             "letter": route.letter,
             "alias": route.alias,
             "mnemonic_aliases": list(route.mnemonic_aliases),
@@ -595,7 +620,7 @@ def _cockpit_route(args: argparse.Namespace, is_json: bool) -> int:
         print(json.dumps(data, indent=2))
         return 0
 
-    briefing = format_route_briefing(route, task_id=getattr(args, "task_id", "TASK-001"))
+    briefing = format_route_briefing(route, task_id=task_id)
     print(briefing)
     return 0
 

@@ -1,26 +1,11 @@
----
-name: agyis-stack-typescript
-description: Strict TypeScript engineering standards, explicit data contracts, and bounded module boundaries for enterprise apps.
-license: Apache-2.0
-compatibility: Antigravity >=2.34, agyis-harness >=2.0
-metadata:
-  author: "Purrfect Software Limited"
-  version: "2.0.0"
----
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# PSL Stack Skill: TypeScript & Strict Type Safety Invariants
+# Stack Standards Reference: TypeScript & Strict Type Safety Invariants
 
-This skill codifies the TypeScript development standards and architectural invariants derived from high-performing enterprise repositories across the fleet.
-
-## Table of Contents
-1. [Type Safety Invariants](#1-type-safety-invariants)
-2. [Architectural Boundaries and Sovereignty](#2-architectural-boundaries-and-sovereignty)
-3. [Node Script Module Hygiene](#3-node-script-module-hygiene)
-4. [Verification and Compliance Checklist](#4-verification-and-compliance-checklist)
+Domain standards supporting `agyis-stack-standards` ([SKILL.md](../SKILL.md)). Codifies TypeScript development standards, boundary validation, and Node ESM/CJS module hygiene.
 
 ---
 

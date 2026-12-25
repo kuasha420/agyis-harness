@@ -57,7 +57,7 @@ _ALL_WORKSPACE_SKILLS: List[str] = _dedup_skills(
         for s in group_skills
     ]
     + [
-        "agyis-stack-backend",
+        "agyis-stack-standards",
         "db-ops",
         "agyis-test-harmonize",
         "agyis-audit-toolkit",

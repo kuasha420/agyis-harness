@@ -1,20 +1,11 @@
----
-name: agyis-test-go
-description: Modular Go test runner contracts with race detection (-race), hermetic package tests, and strict error checking.
-license: Apache-2.0
-compatibility: Antigravity >=2.34, agyis-harness >=2.0
-metadata:
-  author: "Purrfect Software Limited"
-  version: "2.0.0"
----
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# PSL Test Skill: Go Test Runner & Hermetic Verification
+# Test Contracts Reference: Go Test Runner & Hermetic Verification
 
-This skill establishes standardized execution contracts and hermetic testing standards for Go test suites across Agyis Harness.
+Language test runner contract supporting `agyis-test-contracts` ([SKILL.md](../SKILL.md)). Establishes standardized execution contracts and hermetic testing standards for Go test suites.
 
 ---
 

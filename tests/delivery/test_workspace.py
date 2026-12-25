@@ -537,21 +537,21 @@ class TestResolveSkillsForWorkspace(unittest.TestCase):
         self.assertEqual(resolve_skills_for_workspace(self.ws, stack="generic"), [])
         self.assertEqual(
             resolve_skills_for_workspace(self.ws, stack="python"),
-            ["agyis-stack-python", "agyis-test-python"],
+            ["agyis-stack-standards", "agyis-test-contracts"],
         )
 
     def test_resolve_composite_audit_role_and_all_presets(self) -> None:
-        """Composite stack tokens, role presets, and 'all' include renamed agyis-* skills cleanly."""
+        """Composite stack tokens, role presets, and 'all' include consolidated agyis-* skills cleanly."""
         self.assertEqual(
             resolve_skills_for_workspace(self.ws, stack="audit,python"),
-            ["agyis-audit-toolkit", "agyis-stack-python", "agyis-test-python"],
+            ["agyis-audit-toolkit", "agyis-stack-standards", "agyis-test-contracts"],
         )
         self.assertEqual(
             resolve_skills_for_workspace(self.ws, stack="audit", role="backend"),
-            ["agyis-audit-toolkit", "agyis-stack-backend", "db-ops"],
+            ["agyis-audit-toolkit", "agyis-stack-standards", "db-ops"],
         )
         all_skills = resolve_skills_for_workspace(self.ws, stack="all")
-        for expected in ("agyis-stack-backend", "agyis-test-harmonize", "agyis-audit-toolkit", "re-ops"):
+        for expected in ("agyis-stack-standards", "agyis-test-contracts", "agyis-test-harmonize", "agyis-audit-toolkit", "re-ops"):
             self.assertIn(expected, all_skills)
 
 
