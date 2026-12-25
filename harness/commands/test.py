@@ -118,6 +118,8 @@ def _build_delegated_test_cmd(runner_py: str, args: argparse.Namespace) -> List[
         cmd.extend(["--start-dir", str(start_dir)])
     if getattr(args, "diff", False):
         cmd.append("--diff")
+    if getattr(args, "use_index", False):
+        cmd.append("--use-index")
     branch = getattr(args, "branch", None)
     if branch:
         cmd.extend(["--branch", str(branch)])

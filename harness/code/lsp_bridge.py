@@ -1,0 +1,366 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""
+Opportunistic Pure-Stdlib JSON-RPC Stdio LSP Diagnostic Probe (`agyis code lsp-diag`).
+
+Checks `clangd`, `pyright-langserver`, `typescript-language-server`, `rust-analyzer`,
+and `gopls` via `shutil.which` with a bounded timeout, degrading gracefully with a
+structured `available: false` payload when no language server is installed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import subprocess
+import time
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from harness.code.parsers import detect_language
+
+LSP_SERVERS_BY_LANG: Dict[str, Tuple[Tuple[str, Tuple[str, ...]], ...]] = {
+    "c": (("clangd", ("--log=error",)),),
+    "cpp": (("clangd", ("--log=error",)),),
+    "python": (("pyright-langserver", ("--stdio",)),),
+    "typescript": (("typescript-language-server", ("--stdio",)),),
+    "javascript": (("typescript-language-server", ("--stdio",)),),
+    "rust": (("rust-analyzer", ()),),
+    "go": (("gopls", ()),),
+}
+
+_LSP_LANGUAGE_ID: Dict[str, str] = {
+    "python": "python",
+    "typescript": "typescript",
+    "javascript": "javascript",
+    "rust": "rust",
+    "go": "go",
+    "c": "c",
+    "cpp": "cpp",
+}
+
+_SEVERITY_NAMES: Dict[int, str] = {
+    1: "error",
+    2: "warning",
+    3: "info",
+    4: "hint",
+}
+
+
+def find_lsp_server(
+    lang: str,
+    *,
+    which_fn: Callable[[str], Optional[str]] = shutil.which,
+) -> Tuple[Optional[List[str]], List[str]]:
+    """Locate an installed LSP command for `lang`, returning `(cmd_or_none, checked_names)`."""
+    candidates = LSP_SERVERS_BY_LANG.get(lang, ())
+    checked: List[str] = []
+    for binary, extra_args in candidates:
+        checked.append(binary)
+        found = which_fn(binary)
+        if found:
+            return [found, *extra_args], checked
+    return None, checked
+
+
+def _encode_lsp_message(payload: Dict[str, Any]) -> bytes:
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    header = f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
+    return header + body
+
+
+def _send_lsp_message(proc: subprocess.Popen[bytes], payload: Dict[str, Any]) -> None:
+    if proc.stdin is None:
+        return
+    proc.stdin.write(_encode_lsp_message(payload))
+    proc.stdin.flush()
+
+
+def _read_exact_fd(fd: int, buf: bytearray, count: int, deadline: float) -> Optional[bytes]:
+    while len(buf) < count:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        ready, _, _ = select.select([fd], [], [], min(remaining, 0.1))
+        if not ready:
+            continue
+        chunk = os.read(fd, max(4096, count - len(buf)))
+        if not chunk:
+            return None
+        buf.extend(chunk)
+    out = bytes(buf[:count])
+    del buf[:count]
+    return out
+
+
+def _read_lsp_message(fd: int, buf: bytearray, deadline: float) -> Optional[Dict[str, Any]]:
+    """Read one JSON-RPC LSP framed message from `fd` before `deadline`."""
+    sep = b"\r\n\r\n"
+    while sep not in buf:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        ready, _, _ = select.select([fd], [], [], min(remaining, 0.1))
+        if not ready:
+            continue
+        chunk = os.read(fd, 4096)
+        if not chunk:
+            return None
+        buf.extend(chunk)
+
+    sep_idx = buf.index(sep)
+    header_bytes = bytes(buf[:sep_idx])
+    del buf[: sep_idx + 4]
+
+    content_len: Optional[int] = None
+    for raw_line in header_bytes.decode("ascii", errors="replace").splitlines():
+        if ":" not in raw_line:
+            continue
+        key, val = raw_line.split(":", 1)
+        if key.strip().lower() == "content-length":
+            try:
+                content_len = int(val.strip())
+            except ValueError:
+                return None
+    if content_len is None or content_len < 0 or content_len > 8 * 1024 * 1024:
+        return None
+
+    body = _read_exact_fd(fd, buf, content_len, deadline)
+    if body is None:
+        return None
+    try:
+        parsed = json.loads(body.decode("utf-8", errors="replace"))
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+def _normalize_diagnostics(rel_path: str, raw_diags: Sequence[Any], limit: int) -> Tuple[List[Dict[str, Any]], int]:
+    items: List[Dict[str, Any]] = []
+    for diag in raw_diags:
+        if not isinstance(diag, dict):
+            continue
+        rng = diag.get("range") if isinstance(diag.get("range"), dict) else {}
+        start = rng.get("start") if isinstance(rng.get("start"), dict) else {}
+        end = rng.get("end") if isinstance(rng.get("end"), dict) else {}
+        sev_num = diag.get("severity")
+        severity = _SEVERITY_NAMES.get(int(sev_num), "info") if isinstance(sev_num, int) else "info"
+        items.append({
+            "file_path": rel_path,
+            "line": int(start.get("line", 0)) + 1,
+            "col": int(start.get("character", 0)) + 1,
+            "end_line": int(end.get("line", start.get("line", 0))) + 1,
+            "end_col": int(end.get("character", start.get("character", 0))) + 1,
+            "severity": severity,
+            "code": str(diag.get("code")) if diag.get("code") is not None else "",
+            "source": str(diag.get("source") or ""),
+            "message": " ".join(str(diag.get("message") or "").split()),
+        })
+    total = len(items)
+    return items[:limit], total
+
+
+def _terminate_proc(proc: subprocess.Popen[bytes]) -> None:
+    try:
+        if proc.stdin is not None and not proc.stdin.closed:
+            proc.stdin.close()
+    except OSError:
+        pass
+    try:
+        if proc.stdout is not None and not proc.stdout.closed:
+            proc.stdout.close()
+    except OSError:
+        pass
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=0.5)
+        except (OSError, subprocess.SubprocessError):
+            try:
+                proc.kill()
+                proc.wait(timeout=0.5)
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+
+def probe_lsp_diagnostics(
+    repo_root: Path,
+    file_path: str | Path,
+    *,
+    timeout: float = 5.0,
+    limit: int = 100,
+    which_fn: Callable[[str], Optional[str]] = shutil.which,
+    server_cmd_override: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """
+    Opportunistically probe an installed stdio LSP server for diagnostics on `file_path`.
+
+    Degrades gracefully with `available: False` if no matching server is installed.
+    """
+    root = Path(repo_root).resolve()
+    raw = Path(file_path)
+    target = raw.resolve() if raw.is_absolute() else (root / raw).resolve()
+    try:
+        rel = target.relative_to(root).as_posix()
+    except ValueError:
+        rel = target.as_posix()
+
+    if not target.is_file():
+        raise FileNotFoundError(f"File not found: {rel}")
+
+    lang = detect_language(target) or "unknown"
+    if server_cmd_override is not None:
+        cmd: Optional[List[str]] = list(server_cmd_override)
+        checked = [cmd[0]] if cmd else []
+    else:
+        cmd, checked = find_lsp_server(lang, which_fn=which_fn)
+
+    if not cmd:
+        checked_str = ", ".join(checked) if checked else "none configured"
+        return {
+            "v": 1,
+            "available": False,
+            "file_path": rel,
+            "lang": lang,
+            "server": None,
+            "message": f"No LSP server installed for {lang} (checked: {checked_str}).",
+            "items": [],
+            "truncated": False,
+            "total": 0,
+        }
+
+    server_name = Path(cmd[0]).name
+    bounded_timeout = max(0.2, min(float(timeout), 30.0))
+    deadline = time.monotonic() + bounded_timeout
+    file_uri = target.as_uri()
+    root_uri = root.as_uri()
+    content = target.read_text(encoding="utf-8", errors="replace")
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(root),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        return {
+            "v": 1,
+            "available": False,
+            "file_path": rel,
+            "lang": lang,
+            "server": server_name,
+            "message": f"Failed to start LSP server '{server_name}': {exc}",
+            "items": [],
+            "truncated": False,
+            "total": 0,
+        }
+
+    raw_diags: List[Any] = []
+    got_diagnostics = False
+    timed_out = False
+    buf = bytearray()
+    try:
+        if proc.stdout is None:
+            raise OSError("LSP subprocess stdout pipe unavailable")
+        out_fd = proc.stdout.fileno()
+
+        _send_lsp_message(proc, {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "processId": os.getpid(),
+                "rootUri": root_uri,
+                "capabilities": {"textDocument": {"publishDiagnostics": {}}},
+            },
+        })
+
+        initialized = False
+        while time.monotonic() < deadline:
+            msg = _read_lsp_message(out_fd, buf, deadline)
+            if msg is None:
+                timed_out = True
+                break
+            if msg.get("id") == 1:
+                initialized = True
+                break
+            if "id" in msg and "method" in msg:
+                _send_lsp_message(proc, {"jsonrpc": "2.0", "id": msg["id"], "result": None})
+
+        if initialized:
+            _send_lsp_message(proc, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
+            _send_lsp_message(proc, {
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": file_uri,
+                        "languageId": _LSP_LANGUAGE_ID.get(lang, lang),
+                        "version": 1,
+                        "text": content,
+                    }
+                },
+            })
+
+            while time.monotonic() < deadline:
+                msg = _read_lsp_message(out_fd, buf, deadline)
+                if msg is None:
+                    timed_out = not got_diagnostics
+                    break
+                method = msg.get("method")
+                if method == "textDocument/publishDiagnostics":
+                    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+                    pub_uri = str(params.get("uri") or "")
+                    if not pub_uri or pub_uri == file_uri or Path(pub_uri.replace("file://", "")).name == target.name:
+                        raw_diags = list(params.get("diagnostics") or [])
+                        got_diagnostics = True
+                        break
+                elif "id" in msg and method:
+                    _send_lsp_message(proc, {"jsonrpc": "2.0", "id": msg["id"], "result": None})
+
+            try:
+                _send_lsp_message(proc, {"jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": None})
+                _send_lsp_message(proc, {"jsonrpc": "2.0", "method": "exit", "params": None})
+            except OSError:
+                pass
+    except OSError as exc:
+        return {
+            "v": 1,
+            "available": False,
+            "file_path": rel,
+            "lang": lang,
+            "server": server_name,
+            "message": f"LSP communication error with '{server_name}': {exc}",
+            "items": [],
+            "truncated": False,
+            "total": 0,
+        }
+    finally:
+        _terminate_proc(proc)
+
+    items, total = _normalize_diagnostics(rel, raw_diags, limit)
+    return {
+        "v": 1,
+        "available": True,
+        "file_path": rel,
+        "lang": lang,
+        "server": server_name,
+        "timed_out": timed_out,
+        "items": items,
+        "truncated": total > len(items),
+        "total": total,
+    }
+
+
+__all__ = [
+    "LSP_SERVERS_BY_LANG",
+    "find_lsp_server",
+    "probe_lsp_diagnostics",
+]
