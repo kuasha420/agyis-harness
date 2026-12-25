@@ -37,7 +37,7 @@ All unit, integration, and replay tests inside `tests/` must adhere to five inva
 - Fixtures must allocate isolated temporary directories (`tempfile.TemporaryDirectory()`) and clean up on teardown.
 
 ### B. The Sub-Second Benchmark Invariant (`PSL-INV-001`)
-- Individual component test modules must execute cleanly in **under 1.0 second**, while the macro repository suite across **232** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules (`241` total, **3,451** tests) executes hermetically (`./agyis test` or `python3 -m harness.cli test`) with zero external service dependencies.
+- Individual component test modules must execute cleanly in **under 1.0 second**, while the macro repository suite across **239** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules (`248` total, **3,486** tests) executes hermetically (`./agyis test` or `python3 -m harness.cli test`) with zero external service dependencies.
 - Unbounded sleeps, slow model invocations, and whole-filesystem sweeps are strictly prohibited in unit and integration tests.
 - Hook dispatch overhead remains sub-millisecond in steady state (verified at `<0.25 ms` / `241.3 us` on `50 KB` payloads for the 2 KB output compactor).
 
@@ -51,7 +51,7 @@ Every lifecycle hook must be validated against Antigravity's camelCase protojson
 - Defensive hooks include regression replay cases derived from historical failure trajectories recorded in `data/telemetry.db` (e.g., [test_command_safety.py](../../tests/hooks/test_command_safety.py) replays the PEP 701 f-string syntax trap to guarantee CPython >= 3.12 sanitization).
 
 ### E. Suite Layout & Execution Commands
-The `tests/` tree comprises **232** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` hermetic modules (`241` total, **3,451** tests) covering hooks, CLI commands, subagent contracts, delivery, cleanroom verification, and empirical pipeline stages (representative suites):
+The `tests/` tree comprises **239** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` hermetic modules (`248` total, **3,486** tests) covering hooks, CLI commands, subagent contracts, delivery, cleanroom verification, and empirical pipeline stages (representative suites):
 ```text
 tests/
 ├── cleanroom/
@@ -61,7 +61,7 @@ tests/
 │   └── test_cli.py                          # 32-command CLI dispatcher, 32 subparsers, lazy pipeline loading
 ├── delivery/
 │   ├── test_delivery.py                     # Global plugin installer, 3-tier precedence, zero git pollution
-│   └── test_skills.py                       # Skill discovery, <=130 L, <24,576 B cap, >100 L ToC, specialist-roles (29 skills)
+│   └── test_skills.py                       # Skill discovery, <=130 L, <24,576 B cap, >100 L ToC, specialist-roles (31 skills)
 ├── hooks/
 │   ├── test_anti_drift.py                   # Plan boundary enforcement, native plan-mode lock, exemptions
 │   ├── test_anti_loop.py                    # Repeat thresholds, reactive wait invariant, Issue #41 manage_task advisory

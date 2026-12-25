@@ -79,35 +79,35 @@ from harness.subagents import (
 )
 
 
+from tests.helpers.env import clean_harness_env
+
+
 class TestSubagentLadderIntegration(unittest.TestCase):
     """End-to-End integration test suite for Subagent Ladder Stage 1 -> Stage 2 transitions."""
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.workspace_dir = Path(self.temp_dir.name)
-        self.orig_role = os.environ.get("AGYIS_ROLE")
-        self.orig_agent_role = os.environ.get("AGYIS_ROLE")
-        self.orig_cadence = os.environ.get("AGYIS_ROLE_PINNING_CADENCE")
-        os.environ.pop("AGYIS_ROLE", None)
-        os.environ.pop("AGYIS_ROLE", None)
-        os.environ.pop("AGYIS_ROLE_PINNING_CADENCE", None)
+        iso_home = self.workspace_dir / "_isolated_home"
+        iso_brain = iso_home / ".gemini" / "antigravity" / "brain"
+        iso_brain.mkdir(parents=True, exist_ok=True)
+        self.enterContext(
+            clean_harness_env(
+                {
+                    "AGYIS_ROLE": None,
+                    "AGYIS_ROLE_PINNING_CADENCE": None,
+                    "HOME": str(iso_home),
+                    "AGYIS_APP_DATA_DIR": str(iso_brain.parent),
+                    "ANTIGRAVITY_APP_DATA_DIR": str(iso_brain.parent),
+                    "AGYIS_BRAIN_DIR": str(iso_brain),
+                    "ANTIGRAVITY_BRAIN_DIR": str(iso_brain),
+                    "GEMINI_BRAIN_DIR": str(iso_brain),
+                    "AGYIS_HARNESS_STATE_DIR": str(self.workspace_dir / "_isolated_state"),
+                }
+            )
+        )
 
     def tearDown(self) -> None:
-        if self.orig_role is not None:
-            os.environ["AGYIS_ROLE"] = self.orig_role
-        else:
-            os.environ.pop("AGYIS_ROLE", None)
-
-        if self.orig_agent_role is not None:
-            os.environ["AGYIS_ROLE"] = self.orig_agent_role
-        else:
-            os.environ.pop("AGYIS_ROLE", None)
-
-        if self.orig_cadence is not None:
-            os.environ["AGYIS_ROLE_PINNING_CADENCE"] = self.orig_cadence
-        else:
-            os.environ.pop("AGYIS_ROLE_PINNING_CADENCE", None)
-
         self.temp_dir.cleanup()
 
     def test_complete_stage_1_to_stage_2_lifecycle(self) -> None:

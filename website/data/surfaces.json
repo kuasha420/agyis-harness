@@ -532,6 +532,8 @@
         "watchtower"
       ],
       "fleet": [
+        "fleet",
+        "fleet-monitor",
         "fleet-ops",
         "remote-ops",
         "crosstalk"
@@ -557,6 +559,8 @@
         "agyis-harmonize",
         "summarize",
         "crosstalk",
+        "fleet",
+        "fleet-monitor",
         "fleet-ops",
         "onboard",
         "watchtower"
@@ -825,6 +829,16 @@
       "name": "display-ops",
       "category": "ops",
       "description": "Wayland kscreen-doctor display management, graceful XDG portal recovery (no SIGKILL), Electron Ozone/PipeWire flags, and Sunshine KMS."
+    },
+    {
+      "name": "fleet",
+      "category": "workflow",
+      "description": "(Multi-Host & Quota Heavy) Orchestrate a multi-device Ring 3 SSH and Ring 4 cloud fleet through the shared Fleet Board, native sidecar UI, zero-token wakeups, LAN worktrees, and local Anchor Gate 2 landing (/fleet)."
+    },
+    {
+      "name": "fleet-monitor",
+      "category": "workflow",
+      "description": "ONLY for the /fleet worker whose brief says it is the monitor. On a daemon cron, checks the Fleet Board and physical node/SSH health for stalls, tunnel drops, stuck workers, quota 429s, or unaddressed results, and wakes the one member who can unstick it. Coordinators and other workers: do not load this."
     },
     {
       "name": "fleet-ops",

@@ -37,10 +37,29 @@ from harness.trajectory.compaction_checkpoint import (
 )
 
 
+from tests.helpers.env import clean_harness_env
+
+
 class TestCompactionCheckpoint(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.ws = Path(self.temp_dir.name)
+        iso_home = self.ws / "_isolated_home"
+        iso_brain = iso_home / ".gemini" / "antigravity" / "brain"
+        iso_brain.mkdir(parents=True, exist_ok=True)
+        self.enterContext(
+            clean_harness_env(
+                {
+                    "HOME": str(iso_home),
+                    "AGYIS_APP_DATA_DIR": str(iso_brain.parent),
+                    "ANTIGRAVITY_APP_DATA_DIR": str(iso_brain.parent),
+                    "AGYIS_BRAIN_DIR": str(iso_brain),
+                    "ANTIGRAVITY_BRAIN_DIR": str(iso_brain),
+                    "GEMINI_BRAIN_DIR": str(iso_brain),
+                    "AGYIS_HARNESS_STATE_DIR": str(self.ws / "_isolated_state"),
+                }
+            )
+        )
         self._git_patcher = patch(
             "harness.trajectory.compaction_checkpoint.subprocess.run",
             return_value=MagicMock(returncode=128, stdout="", stderr="not a git repository"),
