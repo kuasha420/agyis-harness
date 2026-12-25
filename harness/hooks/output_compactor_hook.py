@@ -29,6 +29,15 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
+from harness.hooks.ast_compactor import fold_code
+from harness.hooks.mcp_compactor import (
+    STRUCTURED_TOOL_NAMES,
+    compact_structured_tool,
+    prune_specialized_mcp_payload,
+)
+from harness.hooks.read_ledger import evaluate_read
+from harness.policy.loader import load_policy_safe
+from harness.policy.models import ReadCompactorPolicy
 from harness.utils.state import atomic_write_json, atomic_write_text, get_state_dir, sanitize_conv_id
 
 # Configuration Constants
@@ -537,50 +546,127 @@ def extract_output_and_status(payload: Dict[str, Any], tool_name: Optional[str] 
     return raw_output, exit_code, is_error
 
 
-def process_payload(payload: Dict[str, Any], state_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """
-    Processes the hook payload, executes compaction, caches state, and returns metrics.
-    """
+def _extract_workspace_dir(payload: Dict[str, Any]) -> Optional[Path]:
+    """Extracts workspace root directory from common PostToolUse payload keys."""
+    for key in ("workspaceDir", "workspace_dir", "cwd"):
+        val = payload.get(key)
+        if isinstance(val, str) and val.strip():
+            return Path(val.strip())
+    paths = payload.get("workspacePaths")
+    if isinstance(paths, list) and paths and isinstance(paths[0], str) and paths[0].strip():
+        return Path(paths[0].strip())
+    return None
+
+
+def _compact_read_file_v22(
+    payload: Dict[str, Any],
+    *,
+    raw_output: str,
+    conv_id: str,
+    step_idx: int,
+    state_dir: Path,
+    workspace_dir: Optional[Path],
+    read_policy: Optional[ReadCompactorPolicy],
+    db_dir: Optional[Path],
+    db_path: Optional[Path],
+) -> Tuple[str, str]:
+    """Executes the 3-layer zero-token read compactor (dedup, diff, unsliced AST fold)."""
+    eff_policy = read_policy if read_policy is not None else load_policy_safe(workspace_root=workspace_dir).read_compactor
+    legacy = lambda: compact_output(raw_output, max_chars=READ_FILE_MAX_OUTPUT_CHARS, head_chars=READ_FILE_HEAD_CHARS, tail_chars=READ_FILE_TAIL_CHARS)
+    if not eff_policy.enabled:
+        return legacy(), "legacy_read"
+
+    ev = evaluate_read(
+        payload, raw_output=raw_output, conv_id=conv_id, step_idx=step_idx,
+        policy=eff_policy, state_dir=state_dir, workspace_dir=workspace_dir,
+        db_dir=db_dir, db_path=db_path,
+    )
+    if ev.action in ("dedup", "diff"):
+        return ev.output, f"read_{ev.action}"
+    if ev.action == "force_hydrate":
+        return (raw_output if len(raw_output) <= READ_FILE_MAX_OUTPUT_CHARS else legacy()), "force_hydrate"
+
+    if (
+        ev.action == "pass"
+        and ev.request is not None
+        and not ev.request.is_sliced
+        and len(raw_output) > eff_policy.ast_fold_threshold_chars
+    ):
+        folded = fold_code(raw_output, file_path=ev.request.raw_path, display_path=ev.request.display_path)
+        if folded is not None and len(folded) < len(raw_output):
+            return folded, "ast_fold"
+    return legacy(), "head_tail"
+
+
+def _dispatch_mcp_compaction(
+    payload: Dict[str, Any],
+    *,
+    raw_output: str,
+    exit_code: int,
+    is_error: bool,
+    state_dir: Path,
+    workspace_dir: Optional[Path],
+) -> Tuple[str, Optional[Tuple[bool, int, int]], str]:
+    """Dispatches MCP responses to v2.2 specialized pruners first, falling back lazily to mcp_pruner."""
+    spec = prune_specialized_mcp_payload(
+        payload, raw_output=raw_output, exit_code=exit_code, is_error=is_error, workspace_dir=workspace_dir
+    )
+    if spec.get("handled"):
+        out = str(spec.get("output", raw_output))
+        orig = int(spec.get("orig_chars", len(raw_output)))
+        return out, (bool(spec.get("was_pruned")), orig, int(spec.get("saved_chars", max(0, orig - len(out))))), f"mcp_{spec.get('server', 'specialized')}"
+    try:
+        from harness.hooks.mcp_pruner import prune_mcp_payload
+        pruned = prune_mcp_payload(payload, raw_output=raw_output, exit_code=exit_code, is_error=is_error, state_dir=state_dir)
+        out = str(pruned.get("output", raw_output))
+        orig = int(pruned.get("orig_chars", len(raw_output)))
+        return out, (bool(pruned.get("was_pruned")), orig, int(pruned.get("saved_chars", max(0, orig - len(out))))), "mcp_pruner"
+    except ImportError:
+        return raw_output, None, "mcp_passthrough"
+
+
+def process_payload(
+    payload: Dict[str, Any],
+    state_dir: Optional[Path] = None,
+    *,
+    read_policy: Optional[ReadCompactorPolicy] = None,
+    db_dir: Optional[Path] = None,
+    db_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Processes the hook payload, executes compaction, caches state, and returns metrics."""
     target_state_dir = state_dir or get_state_dir()
     conv_id = sanitize_conv_id(payload.get("conversationId") or payload.get("conversation_id"), default="default")
-    raw_step = payload.get("stepIdx")
-    if raw_step is None:
-        raw_step = payload.get("step_index")
-    step_idx = _coerce_int(raw_step)
-    if step_idx is None:
-        step_idx = 0
+    raw_step = payload.get("stepIdx") if payload.get("stepIdx") is not None else payload.get("step_index")
+    step_idx = _coerce_int(raw_step) or 0
     tool_call = payload.get("toolCall", {})
     tool_name = tool_call.get("name", "unknown") if isinstance(tool_call, dict) else "unknown"
 
     raw_output, exit_code, is_error = extract_output_and_status(payload, tool_name=tool_name)
+    if payload.get("error"):
+        is_error, exit_code = True, (exit_code or 1)
     cmd_line = _extract_command_line(payload)
+    workspace_dir = _extract_workspace_dir(payload)
     mcp_metrics: Optional[Tuple[bool, int, int]] = None
-    if tool_name == "call_mcp_tool" or tool_name.startswith("mcp_"):
-        try:
-            from harness.hooks.mcp_pruner import prune_mcp_payload
-            pruned = prune_mcp_payload(
-                payload,
-                raw_output=raw_output,
-                exit_code=exit_code,
-                is_error=is_error,
-                state_dir=target_state_dir,
-            )
-            compacted = str(pruned.get("output", raw_output))
-            orig_chars = int(pruned.get("orig_chars", len(raw_output)))
-            was_p = bool(pruned.get("was_pruned"))
-            saved_p = int(pruned.get("saved_chars", max(0, orig_chars - len(compacted))))
-            mcp_metrics = (was_p, orig_chars, saved_p)
-        except ImportError:
-            compacted = raw_output
-    elif tool_name in ("read_file", "view_file"):
-        compacted = compact_output(
-            raw_output,
-            exit_code=exit_code,
-            is_error=is_error,
-            max_chars=READ_FILE_MAX_OUTPUT_CHARS,
-            head_chars=READ_FILE_HEAD_CHARS,
-            tail_chars=READ_FILE_TAIL_CHARS,
+    compaction_mode = "default"
+
+    if is_error or exit_code != 0:
+        compacted, compaction_mode = raw_output, "error_passthrough"
+    elif tool_name == "call_mcp_tool" or tool_name.startswith("mcp_"):
+        compacted, mcp_metrics, compaction_mode = _dispatch_mcp_compaction(
+            payload, raw_output=raw_output, exit_code=exit_code, is_error=is_error,
+            state_dir=target_state_dir, workspace_dir=workspace_dir,
         )
+    elif tool_name in ("read_file", "view_file"):
+        compacted, compaction_mode = _compact_read_file_v22(
+            payload, raw_output=raw_output, conv_id=conv_id, step_idx=step_idx,
+            state_dir=target_state_dir, workspace_dir=workspace_dir,
+            read_policy=read_policy, db_dir=db_dir, db_path=db_path,
+        )
+    elif tool_name in STRUCTURED_TOOL_NAMES:
+        compacted, _ = compact_structured_tool(
+            tool_name, raw_output, conv_id=conv_id, step_idx=step_idx, state_dir=target_state_dir
+        )
+        compaction_mode = f"structured_{tool_name}"
     elif cmd_line and (_RE_CLI_CMD_RE.search(cmd_line) or _READONLY_AGYIS_CLI_RE.search(cmd_line)):
         eff_input = (
             "".join(ln for ln in raw_output.splitlines(keepends=True) if not _RULE_BAR_LINE_RE.match(ln))
@@ -588,20 +674,11 @@ def process_payload(payload: Dict[str, Any], state_dir: Optional[Path] = None) -
             else raw_output
         )
         compacted = compact_output(
-            eff_input,
-            exit_code=exit_code,
-            is_error=is_error,
-            max_chars=RE_CLI_MAX_OUTPUT_CHARS,
-            head_chars=RE_CLI_HEAD_CHARS,
-            tail_chars=RE_CLI_TAIL_CHARS,
+            eff_input, exit_code=exit_code, is_error=is_error,
+            max_chars=RE_CLI_MAX_OUTPUT_CHARS, head_chars=RE_CLI_HEAD_CHARS, tail_chars=RE_CLI_TAIL_CHARS,
         )
     else:
-        compacted = compact_output(
-            raw_output,
-            exit_code=exit_code,
-            is_error=is_error,
-            max_chars=MAX_OUTPUT_CHARS,
-        )
+        compacted = compact_output(raw_output, exit_code=exit_code, is_error=is_error, max_chars=MAX_OUTPUT_CHARS)
 
     if mcp_metrics is not None:
         was_compacted, orig_chars, saved_chars = mcp_metrics
@@ -621,6 +698,7 @@ def process_payload(payload: Dict[str, Any], state_dir: Optional[Path] = None) -
         "wasCompacted": was_compacted,
         "exitCode": exit_code,
         "isError": is_error,
+        "compactionMode": compaction_mode,
         "compactedOutput": compacted,
     }
 
@@ -669,7 +747,7 @@ def main() -> None:
             print(json.dumps({}))
             return
         record = process_payload(payload)
-        if record.get("wasCompacted"):
+        if record.get("wasCompacted") and not record.get("isError") and not payload.get("error"):
             print(json.dumps({"overwriteResult": record["compactedOutput"]}))
             return
     except Exception as exc:
