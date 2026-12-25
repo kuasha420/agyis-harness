@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
+  <title>KV-Cache &amp; 4-Ring Fleet X-Ray | Agyis Harness v2.2 Horizon</title>
+  <meta name="description" content="Interactive KV-Cache &amp; 4-Ring Fleet X-Ray for Agyis Harness v2.2 Horizon: Turn-0 byte-prefix map, 300s 3P TTL cliff curve, 3-layer read_file compactor comparator, and 4-Ring cockpit-director topology backed by 5,766 sessions.">
+  <meta property="og:title" content="KV-Cache &amp; 4-Ring Fleet X-Ray | Agyis Harness v2.2 Horizon">
+  <meta property="og:description" content="Explore Turn-0 byte prefixes, the 300s 3P cache cliff, 3-layer read_file compaction, and 4-Ring Fleet &amp; Cloud orchestration backed by 5,766 real sessions.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/xray/">
+  <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/xray/">
+  <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="KV-Cache &amp; 4-Ring Fleet X-Ray | Agyis Harness v2.2 Horizon">
+  <meta name="twitter:description" content="Interactive telemetry X-Ray: Turn-0 byte-prefix map, 300s TTL cliff &amp; 2,050-token floor, 3-layer read_file compactor, and 4-Ring Fleet &amp; Cloud topology.">
+  <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta name="theme-color" content="#faf5f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0709" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../favicon.ico" sizes="any">
+  <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+  <link rel="manifest" href="../site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css?v=2.1.0">
+  <link rel="stylesheet" href="./xray.css?v=2.2.0">
+  <script type="module" src="../app.js?v=2.1.0"></script>
+  <script type="module" src="./xray.js?v=2.2.0"></script>
+</head>
+<body id="top" data-route="xray" data-data-root="../data">
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="site-header">
+    <nav id="site-nav" class="container nav-inner" aria-label="Primary">
+      <a href="../" class="brand-link">
+        <img src="../assets/logo.svg" alt="" width="30" height="30">
+        <span class="brand-name">Agyis</span>
+      </a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
+      <ul id="site-nav-links" class="nav-links">
+        <li><a href="../" class="nav-link">Home</a></li>
+        <li><a href="../regent/" class="nav-link">Regent</a></li>
+        <li><a href="./" class="nav-link is-active" aria-current="page">X-Ray</a></li>
+        <li><a href="../telemetry/" class="nav-link">Proof</a></li>
+        <li><a href="../cognitive/" class="nav-link">Pilot's Seat</a></li>
+        <li><a href="../hud-re/" class="nav-link">HUD &amp; RE</a></li>
+        <li><a href="../blog/" class="nav-link">Field Notes</a></li>
+        <li><a href="../brand/" class="nav-link">Brand</a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      </ul>
+      <div class="nav-actions">
+        <button type="button" class="theme-toggle" id="theme-toggle">
+          <span class="theme-toggle-opt theme-toggle-opt--to-light">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l1.41 1.41"/></svg>
+            <span class="sr-only">Switch to light theme</span>
+          </span>
+          <span class="theme-toggle-opt theme-toggle-opt--to-dark">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span class="sr-only">Switch to dark theme</span>
+          </span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="regent-hero" aria-labelledby="main-content">
+      <div class="container regent-hero-inner">
+        <div class="regent-hero-copy">
+          <p class="regent-eyebrow">Agyis Harness v2.2 Horizon &middot; Interactive Telemetry Showpiece</p>
+          <h1 id="main-content" tabindex="-1">KV-Cache &amp; 4-Ring Fleet X-Ray</h1>
+          <p>Inspect Turn-0 byte prefixes, scrub the 300s 3P cache cliff against Gemini 4 survival, compare 3-layer <code>read_file</code> compaction, and explore 4-Ring local-to-cloud dispatch backed strictly by 5,766 empirical sessions.</p>
+          <div class="regent-controls">
+            <a href="#panel-turn0" class="btn-primary">Start X-Ray</a>
+            <a href="#panel-rings" class="btn-secondary">4-Ring Topology</a>
+            <a href="../blog/antigravity-quota-telemetry-benchmark/" class="text-link">5-Tier Quota Study</a>
+          </div>
+        </div>
+        <figure class="regent-hero-art xray-hero-stage polarity-swap">
+          <picture class="polarity-dark">
+            <source srcset="../assets/art/art-trajectory-optics.webp" type="image/webp">
+            <img src="../assets/art/art-trajectory-optics.jpg" alt="Obsidian and crimson optical bench visualizing KV-cache byte prefixes and multi-ring fleet routing" width="1344" height="756" fetchpriority="high">
+          </picture>
+          <picture class="polarity-light">
+            <source srcset="../assets/art/art-trajectory-optics-light.webp" type="image/webp">
+            <img src="../assets/art/art-trajectory-optics-light.webp" alt="Porcelain and carmine optical bench visualizing KV-cache byte prefixes and multi-ring fleet routing" width="1344" height="756" fetchpriority="high">
+          </picture>
+          <figcaption class="xray-hero-hud-badge">
+            <span><span class="xray-hero-hud-dot" aria-hidden="true"></span>5,766 sessions &middot; 997,903 steps &middot; 611,111 calls</span>
+            <span>$0 LLM hook plane &middot; &lt;15 ms</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="regent-section" aria-label="Empirical corpus headline metrics">
+      <div class="container">
+        <div class="regent-kpi-strip">
+          <div class="regent-kpi-card">
+            <span class="regent-kpi-value tabular-num">5,766</span>
+            <span class="regent-kpi-label">Empirical sessions audited (997,903 steps / 611,111 calls)</span>
+          </div>
+          <div class="regent-kpi-card">
+            <span class="regent-kpi-value tabular-num">0/435 -&gt; 18/18</span>
+            <span class="regent-kpi-label">3P Claude cold misses &lt;300s vs hard eviction past 300s</span>
+          </div>
+          <div class="regent-kpi-card">
+            <span class="regent-kpi-value tabular-num">72.08% -&gt; 99.2%</span>
+            <span class="regent-kpi-label">14d read_file share (270.48 MB) vs L1-L3 compactor savings</span>
+          </div>
+          <div class="regent-kpi-card">
+            <span class="regent-kpi-value tabular-num">4 Rings &middot; $0</span>
+            <span class="regent-kpi-label">Inward, Workstation, 3-Device Fleet &amp; Dual Cloud Burst</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <nav class="subnav xray-subnav" aria-label="X-Ray interactive panels">
+      <div class="container subnav-inner">
+        <ul class="subnav-links">
+          <li><a href="#panel-turn0" data-xray-nav="panel-turn0">01 &middot; Turn-0 Prefix Map</a></li>
+          <li><a href="#panel-ttl" data-xray-nav="panel-ttl">02 &middot; 300s TTL Cliff &amp; 2,050 Floor</a></li>
+          <li><a href="#panel-compactor" data-xray-nav="panel-compactor">03 &middot; 3-Layer Read Compactor</a></li>
+          <li><a href="#panel-rings" data-xray-nav="panel-rings">04 &middot; 4-Ring Fleet &amp; Cloud</a></li>
+        </ul>
+      </div>
+    </nav>
+
+    <!-- ================================================================== -->
+    <!-- PANEL 1: Turn-0 Byte-Prefix Map (Gemini vs. Claude)                -->
+    <!-- ================================================================== -->
+    <section id="panel-turn0" class="regent-section" aria-labelledby="panel-turn0-heading">
+      <div class="container">
+        <div class="regent-lab-card">
+          <div class="regent-lab-header">
+            <div>
+              <p class="regent-eyebrow">Panel 01 &middot; Turn-0 Byte-Prefix Map (Gemini vs. Claude)</p>
+              <h2 id="panel-turn0-heading">See where every cold token goes before turn one</h2>
+              <p class="xray-panel-lead">Compare fixed Turn-0 byte prefixes across Desktop roots (38,236 median tok), <code>self</code> subagents (33,204 tok), swarm workers, and forked children. Click any segment to inspect why Claude preserves an 8,883-token tool floor while <code>fork</code> inherits 0% conversation history.</p>
+            </div>
+            <div class="regent-controls">
+              <button type="button" class="xray-toggle-btn" id="turn0-consolidate-toggle" aria-pressed="false">
+                <span>Skill Consolidation (35 -&gt; 29, 0 duplicates):</span>
+                <strong id="turn0-consolidate-state">OFF (v2.1.6)</strong>
+              </button>
+            </div>
+          </div>
+
+          <div class="xray-toolbar">
+            <div class="regent-segmented" role="group" aria-label="Session archetype">
+              <button type="button" class="regent-seg-btn is-active" data-turn0-arch="desktop" aria-pressed="true">Desktop Root (38,236)</button>
+              <button type="button" class="regent-seg-btn" data-turn0-arch="self" aria-pressed="false">self Subagent (33,204)</button>
+              <button type="button" class="regent-seg-btn" data-turn0-arch="swarm" aria-pressed="false">Swarm Worker (18,478)</button>
+              <button type="button" class="regent-seg-btn" data-turn0-arch="fork" aria-pressed="false">fork Child (0% History)</button>
+            </div>
+            <div class="xray-chip-row" id="turn0-summary-pills"></div>
+          </div>
+
+          <div id="turn0-tracks" class="xray-prefix-tracks" aria-live="polite"></div>
+
+          <div id="turn0-legend" class="xray-legend" role="group" aria-label="Prefix component selector"></div>
+
+          <div class="xray-inspector-grid">
+            <div class="xray-detail-box" id="turn0-segment-detail" aria-live="polite">
+              <h3>Select a byte-prefix segment</h3>
+              <p>Click any segment on the Gemini or Claude bar to inspect exact token share, cache survival rules, and v2.2 Horizon prefix hygiene savings.</p>
+            </div>
+            <div class="xray-detail-box">
+              <div class="regent-controls">
+                <h3>Why <code>fork</code> inherits 0% conversation history</h3>
+                <span class="xray-pill is-fail">0/9 Gemini &middot; 0% History Claude</span>
+              </div>
+              <p>Antigravity injects <code>&lt;user_information&gt;</code> containing the child's unique <code>Conversation ID</code> <strong>ahead of</strong> copied parent history. Byte-level prefix matching breaks right before turn history begins, forcing a cold re-prefill (up to 310K tokens observed in the wild).</p>
+              <div class="xray-fork-chain" aria-label="Wire byte-prefix order on fork">
+                <div class="xray-fork-node is-hit">
+                  <span class="xray-fork-step">01 &middot; Tools</span>
+                  <strong>8,883 tok floor</strong>
+                  <span class="mono-status">Claude Breakpoint #1 survives</span>
+                </div>
+                <div class="xray-fork-node is-hit">
+                  <span class="xray-fork-step">02 &middot; Sys/Skills</span>
+                  <strong>35 -&gt; 29 skills</strong>
+                  <span class="mono-status">0 workspace/plugin duplicates</span>
+                </div>
+                <div class="xray-fork-node is-break">
+                  <span class="xray-fork-step">03 &middot; CID Break</span>
+                  <strong>New UUID</strong>
+                  <span class="mono-status">Byte prefix diverges here</span>
+                </div>
+                <div class="xray-fork-node is-cold">
+                  <span class="xray-fork-step">04 &middot; History</span>
+                  <strong>0% KV Hit</strong>
+                  <span class="mono-status">Full cold re-prefill on fork</span>
+                </div>
+              </div>
+              <p class="mono-status">Audit locally in &lt;100 ms: <code>agyis audit prefix</code> &amp; <code>agyis doctor --cache</code></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- PANEL 2: 300s TTL Cliff Curve & Gemini 4 2,050-Token Floor         -->
+    <!-- ================================================================== -->
+    <section id="panel-ttl" class="regent-section" aria-labelledby="panel-ttl-heading">
+      <div class="container">
+        <div class="regent-lab-card">
+          <div class="regent-lab-header">
+            <div>
+              <p class="regent-eyebrow">Panel 02 &middot; 300s TTL Cliff Curve &amp; Gemini 4 2,050-Token Floor</p>
+              <h2 id="panel-ttl-heading">Scrub the 300-second cliff and price every idle pause</h2>
+              <p class="xray-panel-lead">3P Claude holds <strong>0/435 (0.0%)</strong> cold misses under 300s (96.1%-97.7% hit out to 288.6s) before dropping off a vertical <strong>18/18 (100%)</strong> cliff past 300s. Gemini 4 suffers earlier probabilistic evictions (14.8% at 2-4m, 22.5% at 4-5m) yet survives <strong>55.1%</strong> past 300s (live replication at 379.6s-431.9s hitting 89.0%-95.9%).</p>
+            </div>
+            <div id="ttl-hud-pill" class="xray-hud-pill" aria-live="polite">
+              <span>3P CACHE 02:30 WARM</span>
+            </div>
+          </div>
+
+          <div class="xray-slider-deck">
+            <div class="xray-slider-top">
+              <label for="ttl-gap-slider">
+                <strong>Idle Gap Between Same-Model Calls:</strong>
+                <span id="ttl-gap-readout" class="xray-slider-readout">150.0 s (2m 30s)</span>
+              </label>
+              <div class="xray-preset-row" role="group" aria-label="Idle gap presets">
+                <button type="button" class="xray-preset-btn" data-ttl-preset="15">15s Active</button>
+                <button type="button" class="xray-preset-btn is-active" data-ttl-preset="150">150s (2.5m)</button>
+                <button type="button" class="xray-preset-btn" data-ttl-preset="288.6">288.6s Last Warm 3P</button>
+                <button type="button" class="xray-preset-btn" data-ttl-preset="305">305s Past Cliff</button>
+                <button type="button" class="xray-preset-btn" data-ttl-preset="391">391s Live Replication</button>
+                <button type="button" class="xray-preset-btn" data-ttl-preset="540">540s (9m)</button>
+              </div>
+            </div>
+            <input type="range" id="ttl-gap-slider" class="xray-range" min="0" max="600" step="1" value="150" aria-label="Idle gap in seconds from 0 to 600">
+          </div>
+
+          <div class="xray-chart-frame">
+            <svg id="ttl-curve-svg" class="xray-ttl-svg" viewBox="0 0 860 320" role="img" aria-label="Empirical KV-cache hit rate curve from 0 to 600 seconds comparing 3P Claude 5.5 against Gemini 4"></svg>
+          </div>
+
+          <div class="xray-ttl-readout-grid" aria-live="polite">
+            <div class="xray-curve-stat xray-curve-stat--claude">
+              <div class="regent-controls">
+                <strong>3P Claude 5.5 (Hard 300s Vertex TTL)</strong>
+                <span id="ttl-claude-badge" class="xray-pill is-pass">WARM &middot; 0/435 cold</span>
+              </div>
+              <span id="ttl-claude-hit" class="xray-curve-stat-val">97.7% hit</span>
+              <p id="ttl-claude-note" class="mono-status">Below 300s: 0/435 (0.0%) cold misses out to 288.6s (97.98% live hit).</p>
+            </div>
+            <div class="xray-curve-stat xray-curve-stat--gemini">
+              <div class="regent-controls">
+                <strong>Gemini 4 (Probabilistic Implicit Cache)</strong>
+                <span id="ttl-gemini-badge" class="xray-pill is-warn">14.8% early evict</span>
+              </div>
+              <span id="ttl-gemini-hit" class="xray-curve-stat-val">79.9% hit</span>
+              <p id="ttl-gemini-note" class="mono-status">2-4m bucket: 14.8% early cold eviction; survives 55.1% past 300s (379.6s-431.9s live replication at 89.0%-95.9%).</p>
+            </div>
+          </div>
+
+          <div class="regent-lab-grid">
+            <div class="xray-sub-card">
+              <div class="regent-controls">
+                <h3>Live 3P Rewrite $ Calculator</h3>
+                <div class="regent-segmented" role="group" aria-label="3P model pricing">
+                  <button type="button" class="regent-seg-btn is-active" data-calc-model="sonnet" aria-pressed="true">Sonnet 5.5</button>
+                  <button type="button" class="regent-seg-btn" data-calc-model="opus" aria-pressed="false">Opus 5.5</button>
+                </div>
+              </div>
+              <div>
+                <label for="calc-ctx-slider" class="mono-status">
+                  Active Context Depth: <strong id="calc-ctx-readout">140,000 tokens</strong> (8,883 tool floor survives)
+                </label>
+                <input type="range" id="calc-ctx-slider" class="xray-range" min="30000" max="300000" step="5000" value="140000" aria-label="Active context depth in tokens">
+              </div>
+              <div class="xray-calc-grid" aria-live="polite">
+                <div class="xray-calc-cell">
+                  <span id="calc-warm-cost" class="xray-calc-num is-pass">$0.014</span>
+                  <span class="xray-calc-label">Warm hit (&lt;300s, 0.1x cache read)</span>
+                </div>
+                <div class="xray-calc-cell">
+                  <span id="calc-cold-cost" class="xray-calc-num is-danger">$0.323</span>
+                  <span class="xray-calc-label">Post-cliff rewrite (&gt;300s, 1.25x write)</span>
+                </div>
+                <div class="xray-calc-cell">
+                  <span id="calc-penalty-cost" class="xray-calc-num is-danger">+$0.309</span>
+                  <span class="xray-calc-label">Net single idle-pause rewrite penalty</span>
+                </div>
+                <div class="xray-calc-cell">
+                  <span id="calc-pool-share" class="xray-calc-num">1.29% Ultra / 12.9% Pro</span>
+                  <span class="xray-calc-label">Share of 5h 3P pool ($25 Ultra / $2.50 Pro)</span>
+                </div>
+              </div>
+              <p class="mono-status" id="calc-pricing-note">Sonnet 5.5: $2.00 uncached / $2.50 (1.25x) write / $0.10 read per 1M tok (~91% write fraction).</p>
+            </div>
+
+            <div class="xray-sub-card">
+              <div class="regent-controls">
+                <h3>Gemini 4 2,050-Token Turn-Delta Visualizer</h3>
+                <span id="batch-status-pill" class="xray-pill is-fail">FLOOR PENALTY ACTIVE</span>
+              </div>
+              <p class="mono-status">Gemini 4 caches the full previous request only when a turn adds &gt;=2,050 tokens; smaller micro-turns re-process the trailing 2,050 tokens uncached (measured 2,075-2,537 floor on 1-line swarm wakeups).</p>
+              <div>
+                <label for="batch-delta-slider" class="mono-status">
+                  New Turn Delta: <strong id="batch-delta-readout">450 tokens</strong> &middot;
+                  Work Split: <strong id="batch-calls-readout">4 micro-turns vs 1 parallel batch</strong>
+                </label>
+                <input type="range" id="batch-delta-slider" class="xray-range" min="150" max="4500" step="50" value="450" aria-label="Turn delta tokens added per turn">
+              </div>
+              <div class="xray-preset-row" role="group" aria-label="Turn delta presets">
+                <button type="button" class="xray-preset-btn is-active" data-batch-preset="450">1-Line Wakeup (450 tok)</button>
+                <button type="button" class="xray-preset-btn" data-batch-preset="1200">Single Tool (1,200 tok)</button>
+                <button type="button" class="xray-preset-btn" data-batch-preset="2050">Exact Floor (2,050 tok)</button>
+                <button type="button" class="xray-preset-btn" data-batch-preset="3600">Parallel Batch (3,600 tok)</button>
+              </div>
+              <div class="xray-batch-bars" aria-live="polite">
+                <div class="xray-batch-row">
+                  <div class="xray-batch-row-head">
+                    <span>4 Sequential Micro-Turns</span>
+                    <strong id="batch-seq-tokens">8,200 uncached tail tok</strong>
+                  </div>
+                  <div class="xray-batch-track">
+                    <div id="batch-seq-fill" class="xray-batch-fill xray-batch-fill--penalty"></div>
+                  </div>
+                </div>
+                <div class="xray-batch-row">
+                  <div class="xray-batch-row-head">
+                    <span>1 Batched Parallel Turn (up to 16 calls)</span>
+                    <strong id="batch-par-tokens">2,400 net tok (0 floor waste)</strong>
+                  </div>
+                  <div class="xray-batch-track">
+                    <div id="batch-par-fill" class="xray-batch-fill xray-batch-fill--clean"></div>
+                  </div>
+                </div>
+              </div>
+              <p class="mono-status" id="batch-verdict-line">Savings: batching eliminates 5,800 redundant uncached tail tokens (-70.7%) and cuts short_gap_swarm_message busts (57.45M tok in 14d).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- PANEL 3: Raw read_file vs. 3-Layer Compactor Comparator            -->
+    <!-- ================================================================== -->
+    <section id="panel-compactor" class="regent-section" aria-labelledby="panel-compactor-heading">
+      <div class="container">
+        <div class="regent-lab-card">
+          <div class="regent-lab-header">
+            <div>
+              <p class="regent-eyebrow">Panel 03 &middot; Raw read_file vs. 3-Layer Compactor Comparator</p>
+              <h2 id="panel-compactor-heading">Eliminate 72.08% read_file bloat in under 12 milliseconds</h2>
+              <p class="xray-panel-lead">Over 14 days (375.22 MB total tool output), <code>read_file</code> accounted for <strong>72.08%</strong> (270.48 MB across 36,787 calls) with <strong>32.61%</strong> unchanged re-reads (11,996 calls / 66.97 MB). Toggle the 3-layer <code>PostToolUse</code> compactor to inspect real measured hot-path savings.</p>
+            </div>
+            <div class="regent-controls">
+              <div class="regent-segmented" role="group" aria-label="Compactor layer selector">
+                <button type="button" class="regent-seg-btn" data-comp-mode="raw" aria-pressed="false">Raw read_file</button>
+                <button type="button" class="regent-seg-btn is-active" data-comp-mode="l3" aria-pressed="true">L3 AST Fold (&gt;16KB)</button>
+                <button type="button" class="regent-seg-btn" data-comp-mode="l2" aria-pressed="false">L2 Unified Diff (&lt;40%)</button>
+                <button type="button" class="regent-seg-btn" data-comp-mode="l1" aria-pressed="false">L1 Dedup Stub</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="xray-dominance-strip">
+            <div class="xray-track-head">
+              <span class="xray-track-title">14-Day Tool Output Footprint (375.22 MB across 117,277 calls)</span>
+              <span class="xray-track-meta">32.61% unchanged re-reads (11,996 calls) &middot; 69.53% from &gt;10 KB reads</span>
+            </div>
+            <div class="xray-dominance-bar" role="img" aria-label="read_file 72.08%, run_command 15.6%, read_board 4.92%, other tools 7.4%">
+              <div class="xray-dom-seg xray-dom-seg--read" style="flex: 72.08">read_file 72.08% (270.48 MB)</div>
+              <div class="xray-dom-seg xray-dom-seg--cmd" style="flex: 15.6">cmd 15.6%</div>
+              <div class="xray-dom-seg xray-dom-seg--board" style="flex: 4.92">board</div>
+              <div class="xray-dom-seg xray-dom-seg--other" style="flex: 7.4">other</div>
+            </div>
+          </div>
+
+          <div class="xray-comp-metrics" aria-live="polite">
+            <div class="xray-comp-metric">
+              <span id="comp-size-val" class="xray-comp-metric-val">5,436 B</span>
+              <span class="xray-calc-label">Wire payload (from 23,840 B raw)</span>
+            </div>
+            <div class="xray-comp-metric">
+              <span id="comp-saved-val" class="xray-comp-metric-val is-pass">77.2% saved</span>
+              <span class="xray-calc-label">Measured hot-path byte reduction</span>
+            </div>
+            <div class="xray-comp-metric">
+              <span id="comp-latency-val" class="xray-comp-metric-val">11.16 ms</span>
+              <span class="xray-calc-label">Pure-stdlib latency ($0 LLM tokens)</span>
+            </div>
+            <div class="xray-comp-metric">
+              <span id="comp-kv-val" class="xray-comp-metric-val is-pass">100% KV-Safe</span>
+              <span class="xray-calc-label">Append-only PostToolUse overwriteResult</span>
+            </div>
+          </div>
+
+          <div class="regent-meter" aria-live="polite">
+            <div class="regent-controls">
+              <strong id="comp-meter-label" class="tabular-num">L3 AST Fold: 22.8% of original size (77.2% saved in 11.16 ms)</strong>
+              <span id="comp-mode-badge" class="xray-pill is-pass">PURE STDLIB &middot; UNSLICED &gt;16KB</span>
+            </div>
+            <div class="regent-meter-track" role="img" aria-label="Compacted payload relative to raw read_file output">
+              <div id="comp-meter-fill" class="regent-meter-fill"></div>
+            </div>
+          </div>
+
+          <div class="regent-lab-grid">
+            <div>
+              <pre class="regent-code-panel"><code id="comp-code-preview">Loading 3-layer compactor wire preview...</code></pre>
+              <div class="regent-controls">
+                <span class="regent-caveat-chip" id="comp-guard-chip">Explicit StartLine/EndLine slices pass raw up to 32 KB untouched</span>
+                <span class="regent-caveat-chip" id="comp-escape-chip">Consecutive re-read escape hatch force-hydrates full raw file</span>
+              </div>
+            </div>
+
+            <div class="xray-hash-box">
+              <div class="regent-controls">
+                <h3>Why Native <code>read_file</code> Stays Hash-Free</h3>
+                <div class="regent-segmented" role="group" aria-label="Edit format comparison">
+                  <button type="button" class="regent-seg-btn is-active" data-hash-mode="native" aria-pressed="true">Native read_file</button>
+                  <button type="button" class="regent-seg-btn" data-hash-mode="optin" aria-pressed="false">Opt-In --hashes</button>
+                </div>
+              </div>
+              <p id="hash-mode-desc" class="xray-panel-lead">Injecting per-line hashes into every native <code>read_file</code> imposes an <strong>8%-38% token tax</strong> on frontier models already post-trained on <code>str_replace</code> / <code>edit_file</code>. Agyis v2.2 keeps native reads 100% hash-free, adds $0-on-pass syntax checks plus +/-3 line fuzzy recovery only on mismatch failures (86.6% of edit fails), and exposes hash-anchored slicing strictly opt-in.</p>
+              <pre class="regent-code-panel"><code id="hash-code-preview"></code></pre>
+              <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="comp-layers-caption">
+                <table class="regent-tool-table data-table">
+                  <caption id="comp-layers-caption" class="sr-only">Measured 3-layer read compactor performance</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Layer</th>
+                      <th scope="col">Trigger</th>
+                      <th scope="col">Saved</th>
+                      <th scope="col">Latency</th>
+                    </tr>
+                  </thead>
+                  <tbody id="comp-layers-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- PANEL 4: 4-Ring cockpit-director Fleet & Cloud Topology Explorer   -->
+    <!-- ================================================================== -->
+    <section id="panel-rings" class="regent-section" aria-labelledby="panel-rings-heading">
+      <div class="container">
+        <div class="regent-lab-card">
+          <div class="regent-lab-header">
+            <div>
+              <p class="regent-eyebrow">Panel 04 &middot; 4-Ring cockpit-director Fleet &amp; Cloud Topology Explorer</p>
+              <h2 id="panel-rings-heading">Scale from one session to 3 devices and dual cloud surfaces</h2>
+              <p class="xray-panel-lead">Click any concentric ring below to inspect boundaries, transports, quota/cleanroom gates, and CLI routes. Every ring obeys an acyclic dependency DAG while keeping credentials and GPG merges anchored locally.</p>
+            </div>
+            <div class="xray-chip-row">
+              <span class="xray-pill is-pass">AFF 100.0/100 Acyclic DAG</span>
+              <span class="xray-pill is-accent">Zero-SSH Ring 2 Boundary</span>
+            </div>
+          </div>
+
+          <div class="xray-rings-grid">
+            <div class="xray-rings-stage">
+              <svg id="rings-topology-svg" class="xray-rings-svg" viewBox="0 0 460 460" role="img" aria-label="Interactive concentric 4-Ring cockpit-director topology diagram"></svg>
+              <div class="xray-ring-selector" role="tablist" aria-label="Select orchestration ring">
+                <button type="button" class="xray-ring-btn is-active" role="tab" data-ring-id="ring1" aria-selected="true">
+                  <span class="xray-ring-btn-kicker">Ring 1 &middot; Inward</span>
+                  <span class="xray-ring-btn-name">Session &amp; Workspace</span>
+                </button>
+                <button type="button" class="xray-ring-btn" role="tab" data-ring-id="ring2" aria-selected="false">
+                  <span class="xray-ring-btn-kicker">Ring 2 &middot; Workstation</span>
+                  <span class="xray-ring-btn-name">Zero-SSH Crosstalk</span>
+                </button>
+                <button type="button" class="xray-ring-btn" role="tab" data-ring-id="ring3" aria-selected="false">
+                  <span class="xray-ring-btn-kicker">Ring 3 &middot; Local Fleet</span>
+                  <span class="xray-ring-btn-name">3-Device ControlMaster</span>
+                </button>
+                <button type="button" class="xray-ring-btn" role="tab" data-ring-id="ring4" aria-selected="false">
+                  <span class="xray-ring-btn-kicker">Ring 4 &middot; Cloud Burst</span>
+                  <span class="xray-ring-btn-name">4A Native + 4B API</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="xray-ring-inspector" id="ring-inspector" role="tabpanel" aria-live="polite"></div>
+          </div>
+
+          <div class="xray-scenario-strip">
+            <div class="xray-track-head">
+              <span class="xray-track-title">Live <code>cockpit-director</code> Route &amp; Gate Simulator</span>
+              <span class="xray-track-meta">Click a mission to resolve the winning Ring, transport mode, and pre-flight gates</span>
+            </div>
+            <div class="xray-preset-row" role="group" aria-label="Mission routing scenarios">
+              <button type="button" class="xray-preset-btn is-active" data-ring-scenario="inward">Parallel 4-file refactor</button>
+              <button type="button" class="xray-preset-btn" data-ring-scenario="crosstalk">Context at 92% (succession)</button>
+              <button type="button" class="xray-preset-btn" data-ring-scenario="fleet_visible">Interactive GPU build on Device B</button>
+              <button type="button" class="xray-preset-btn" data-ring-scenario="fleet_fanout">3-node headless test barrier</button>
+              <button type="button" class="xray-preset-btn" data-ring-scenario="cloud_4b">Overnight cloud PR burst (4B)</button>
+              <button type="button" class="xray-preset-btn" data-ring-scenario="dirtyroom_block">Cloud burst on .dirtyroom/ repo</button>
+            </div>
+            <div id="ring-scenario-output" class="xray-scenario-output" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a href="../" class="brand-link">
+          <img src="../assets/logo.svg" alt="" width="24" height="24">
+          <span class="brand-name">Agyis</span>
+        </a>
+        <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
+        <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+        <div class="footer-pills" aria-label="Platform and stewardship links">
+          <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+          <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        </div>
+      </div>
+      <nav aria-label="Footer">
+        <div class="footer-columns">
+          <div class="footer-col">
+            <h3>Navigate</h3>
+            <ul class="footer-col-list">
+              <li><a href="../">Home</a></li>
+              <li><a href="../regent/">Regent</a></li>
+              <li><a href="./" aria-current="page">X-Ray</a></li>
+              <li><a href="../telemetry/">Proof</a></li>
+              <li><a href="../cognitive/">Pilot's Seat</a></li>
+              <li><a href="../hud-re/">HUD &amp; RE</a></li>
+              <li><a href="../blog/">Field Notes</a></li>
+              <li><a href="../brand/">Brand</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Ecosystem</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6M12 7v10"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="6" ry="9"/><path d="m7 17 10-10"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5.5" cy="18" r="2.5"/><circle cx="18.5" cy="18" r="2.5"/><path d="M10.8 7.2 6.7 15.8m6.5-8.6 4.1 8.6M8 18h8"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7v6c0 4.5 3.4 7.7 8 9 4.6-1.3 8-4.5 8-9V7z"/><path d="M12 8v8m-3-4h6"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h3>Resources</h3>
+            <ul class="footer-col-list">
+              <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.1.6" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+              <li><a href="../blog/self-rehab-v1-to-v2/">Case Studies</a></li>
+              <li><a href="../blog/project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+            </ul>
+          </div>
+        </div>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
