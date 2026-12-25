@@ -36,6 +36,22 @@ class TestHooksJson(unittest.TestCase):
             any("call_mcp_tool" in m for m in matchers),
             f"Expected 'call_mcp_tool' in PostToolUse matcher, got: {matchers}",
         )
+        combined_matcher = "|".join(matchers)
+        for token in (
+            "grep_search",
+            "find_by_name",
+            "list_dir",
+            "read_board",
+            "search_web",
+            "mcp_cua-driver_.*",
+            "mcp_chrome-devtools_.*",
+            "mcp_google_workspace_.*",
+            "edit_file",
+            "write_file",
+            "replace_file_content",
+            "write_to_file",
+        ):
+            self.assertIn(token, combined_matcher, f"Missing '{token}' in hooks.json PostToolUse matcher")
 
 
 if __name__ == "__main__":

@@ -37,6 +37,8 @@ HOOK_MODULES: Dict[str, str] = {
     "anti-loop": "harness.hooks.anti_loop_hook",
     "command-safety": "harness.hooks.command_safety_hook",
     "compactor": "harness.hooks.output_compactor_hook",
+    "edit-guard": "harness.hooks.edit_guard",
+    "subagent-router": "harness.hooks.subagent_router_hook",
     "verification-fence": "harness.hooks.completion_fence_hook",
     "token-proximity": "harness.hooks.token_proximity_guard",
     "pre-invocation": "harness.hooks.pre_invocation_hook",
@@ -58,6 +60,11 @@ ALIASES: Dict[str, str] = {
     "command_safety": "command-safety",
     "output-compactor": "compactor",
     "output_compactor": "compactor",
+    "edit-guard": "edit-guard",
+    "edit_guard": "edit-guard",
+    "subagent-router": "subagent-router",
+    "subagent_router": "subagent-router",
+    "subagent-router-hook": "subagent-router",
     "completion-fence": "verification-fence",
     "fence": "verification-fence",
     "stop-fence": "verification-fence",
@@ -181,7 +188,7 @@ def is_post_tool_use_context(hook_name: str, payload_str: Optional[str] = None) 
         return False
     if normalized in ("stop", "stop-fence"):
         return False
-    if canonical in ("compactor", "post-tool-use") or normalized.startswith("post-"):
+    if canonical in ("compactor", "edit-guard", "post-tool-use") or normalized.startswith("post-"):
         return True
 
     if payload_str:

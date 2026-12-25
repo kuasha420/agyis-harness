@@ -33,6 +33,45 @@ PRE_TOOL_WIRE_KEYS: frozenset[str] = frozenset({
 STOP_WIRE_KEYS: frozenset[str] = frozenset({"decision", "reason"})
 POST_INVOCATION_WIRE_KEYS: frozenset[str] = frozenset({"injectSteps", "terminationBehavior"})
 
+REMOTE_AGENT_EVENT_ALIASES: Dict[str, str] = {
+    "pre_tool_execution": "PreToolUse",
+    "pre_tool_use": "PreToolUse",
+    "pretooluse": "PreToolUse",
+    "pre-tool-use": "PreToolUse",
+    "post_tool_execution": "PostToolUse",
+    "post_tool_use": "PostToolUse",
+    "posttooluse": "PostToolUse",
+    "post-tool-use": "PostToolUse",
+    "pre_invocation": "PreInvocation",
+    "preinvocation": "PreInvocation",
+    "pre-invocation": "PreInvocation",
+    "post_invocation": "PostInvocation",
+    "postinvocation": "PostInvocation",
+    "post-invocation": "PostInvocation",
+    "session_start": "SessionStart",
+    "sessionstart": "SessionStart",
+    "session-start": "SessionStart",
+    "stop": "Stop",
+}
+
+REMOTE_AGENT_TOOL_ALIASES: Dict[str, str] = {
+    "code_execution": "run_command",
+    "view_file": "read_file",
+    "write_to_file": "write_file",
+    "replace_file_content": "edit_file",
+    "list_dir": "list_dir",
+    "delete_file": "delete_file",
+}
+
+_SURFACE_4B_EVENTS: frozenset[str] = frozenset({"pre_tool_execution", "post_tool_execution"})
+_SURFACE_4B_KEYS: frozenset[str] = frozenset({
+    "tool_call",
+    "tool_name",
+    "tool_input",
+    "tool_output",
+    "environment_id",
+})
+
 
 def _pending_advisories_path(conv_id: str, state_dir: Optional[Path] = None) -> Path:
     """Returns CID-scoped path for queued one-shot PreInvocation advisories."""
@@ -189,6 +228,12 @@ def enqueue_pending_advisory(
 
     if "[CHECKPOINT HORIZON:" in text:
         entries = [(s, u) for s, u in entries if "[CHECKPOINT HORIZON:" not in s]
+    elif text.startswith("[AGYIS:COALESCE "):
+        prefix = " ".join(text.split()[:2])
+        entries = [(s, u) for s, u in entries if not s.startswith(prefix)]
+    elif text.startswith("[AGYIS:EDIT_HINT "):
+        prefix = " ".join(text.split()[:2])
+        entries = [(s, u) for s, u in entries if not s.startswith(prefix)]
     else:
         entries = [(s, u) for s, u in entries if (s, u) != (text, umd)]
     entries.append((text, umd))
@@ -319,11 +364,138 @@ def extract_hook_event_name(payload: Mapping[str, Any]) -> str:
     return ""
 
 
+def normalize_tool_name(tool_name: Any) -> str:
+    """Maps Surface 4B container tool aliases to canonical Antigravity names (100% pass-through otherwise)."""
+    if not isinstance(tool_name, str):
+        return ""
+    stripped = tool_name.strip()
+    if not stripped:
+        return ""
+    return REMOTE_AGENT_TOOL_ALIASES.get(stripped.lower(), stripped)
+
+
+def is_remote_agent_4b_payload(payload: Mapping[str, Any]) -> bool:
+    """Returns True when payload uses Surface 4B Remote Agent snake_case wire conventions."""
+    if not isinstance(payload, Mapping):
+        return False
+    if extract_hook_event_name(payload) in _SURFACE_4B_EVENTS:
+        return True
+    if "environment_id" in payload or "tool_call" in payload:
+        return True
+    return "toolCall" not in payload and any(k in payload for k in _SURFACE_4B_KEYS)
+
+
+def _extract_raw_tool_and_args(
+    payload: Mapping[str, Any],
+) -> tuple[str, Dict[str, Any], Dict[str, Any]]:
+    """Extracts (raw_tool_name, args_dict, raw_tool_call_dict) across camelCase and snake_case layouts."""
+    raw_tc: Dict[str, Any] = {}
+    for tc_key in ("toolCall", "tool_call"):
+        cand = payload.get(tc_key)
+        if isinstance(cand, Mapping):
+            raw_tc = dict(cand)
+            break
+
+    raw_name = ""
+    for cand_name in (raw_tc.get("name"), payload.get("toolName"), payload.get("tool_name")):
+        if isinstance(cand_name, str) and cand_name.strip():
+            raw_name = cand_name.strip()
+            break
+
+    args_dict: Dict[str, Any] = {}
+    for cand_args in (
+        raw_tc.get("args"),
+        raw_tc.get("arguments"),
+        payload.get("toolInput"),
+        payload.get("tool_input"),
+        payload.get("tool_args"),
+    ):
+        if isinstance(cand_args, Mapping):
+            args_dict = dict(cand_args)
+            break
+        if isinstance(cand_args, str) and cand_args.lstrip().startswith("{"):
+            try:
+                parsed_args = json.loads(cand_args)
+                if isinstance(parsed_args, dict):
+                    args_dict = parsed_args
+                    break
+            except (json.JSONDecodeError, ValueError):
+                pass
+
+    return raw_name, args_dict, raw_tc
+
+
+def normalize_hook_payload(
+    raw_payload: Any,
+    *,
+    alias_tools: bool = True,
+) -> Dict[str, Any]:
+    """Normalizes Antigravity camelCase and Surface 4B snake_case hook payloads into canonical camelCase."""
+    if isinstance(raw_payload, Mapping):
+        out: Dict[str, Any] = dict(raw_payload)
+    else:
+        out = parse_hook_payload(raw_payload)
+    if not out:
+        return {}
+
+    raw_event = extract_hook_event_name(out)
+    canonical_event = REMOTE_AGENT_EVENT_ALIASES.get(raw_event, "")
+    if canonical_event:
+        out["hookEventName"] = canonical_event
+
+    raw_name, args_dict, raw_tc = _extract_raw_tool_and_args(out)
+    canonical_name = normalize_tool_name(raw_name) if (alias_tools and raw_name) else raw_name
+    if canonical_name:
+        normalized_tc = dict(raw_tc)
+        normalized_tc["name"] = canonical_name
+        normalized_tc["args"] = dict(args_dict)
+        out["toolCall"] = normalized_tc
+        out["toolName"] = canonical_name
+        out["toolInput"] = dict(args_dict)
+        if raw_name and canonical_name != raw_name:
+            out["rawToolName"] = raw_name
+    elif args_dict and "toolInput" not in out:
+        out["toolInput"] = dict(args_dict)
+
+    if "toolResponse" not in out:
+        for resp_key in ("tool_response", "tool_output", "tool_result"):
+            if resp_key in out and out[resp_key] is not None:
+                out["toolResponse"] = out[resp_key]
+                break
+    if "toolOutput" not in out:
+        if "tool_output" in out and out["tool_output"] is not None:
+            out["toolOutput"] = out["tool_output"]
+        elif isinstance(out.get("toolResponse"), str):
+            out["toolOutput"] = out["toolResponse"]
+    if "error" not in out and "tool_error" in out and out["tool_error"] is not None:
+        out["error"] = out["tool_error"]
+    if "exitCode" not in out and "exit_code" in out and out["exit_code"] is not None:
+        out["exitCode"] = out["exit_code"]
+
+    if not out.get("conversationId"):
+        for cid_key in ("conversation_id", "environment_id", "session_id"):
+            cid_val = out.get(cid_key)
+            if isinstance(cid_val, str) and cid_val.strip():
+                out["conversationId"] = cid_val.strip()
+                break
+    if "stepIdx" not in out:
+        for step_key in ("step_idx", "step_index"):
+            if step_key in out and out[step_key] is not None:
+                out["stepIdx"] = out[step_key]
+                break
+    if "workspacePaths" not in out and isinstance(out.get("workspace_paths"), list):
+        out["workspacePaths"] = list(out["workspace_paths"])
+
+    return out
+
+
 __all__ = [
     "MAX_HOOK_PAYLOAD_BYTES",
     "MAX_PENDING_ADVISORIES",
     "POST_INVOCATION_WIRE_KEYS",
     "PRE_TOOL_WIRE_KEYS",
+    "REMOTE_AGENT_EVENT_ALIASES",
+    "REMOTE_AGENT_TOOL_ALIASES",
     "STOP_WIRE_KEYS",
     "build_system_message_step",
     "build_user_only_strip_step",
@@ -333,6 +505,9 @@ __all__ = [
     "enqueue_pending_advisory",
     "extract_hook_event_name",
     "format_regent_status_strip",
+    "is_remote_agent_4b_payload",
+    "normalize_hook_payload",
+    "normalize_tool_name",
     "parse_hook_payload",
     "read_hook_stdin",
     "read_mcp_pruner_totals",

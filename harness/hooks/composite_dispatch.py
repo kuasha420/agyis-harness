@@ -27,6 +27,8 @@ from harness.hooks.wire_compat import (
     MAX_HOOK_PAYLOAD_BYTES,
     PRE_TOOL_WIRE_KEYS,
     extract_hook_event_name,
+    is_remote_agent_4b_payload,
+    normalize_hook_payload,
     read_hook_stdin,
     strip_wire_keys,
 )
@@ -47,6 +49,11 @@ PRE_TOOL_HOOK_SPECS: Tuple[HookSpec, ...] = (
             r"replace_file_content|multi_replace_file_content|run_command|"
             r"invoke_subagent|swarm|run_workflow|manage_subagents"
         ),
+    ),
+    (
+        "subagent-router",
+        "harness.hooks.subagent_router_hook",
+        re.compile(r"invoke_subagent|send_message"),
     ),
     (
         "anti-loop",
@@ -78,7 +85,16 @@ POST_TOOL_HOOK_SPECS: Tuple[HookSpec, ...] = (
     (
         "compactor",
         "harness.hooks.output_compactor_hook",
-        re.compile(r"run_command|read_file|view_file|call_mcp_tool|mcp_.*"),
+        re.compile(
+            r"run_command|read_file|view_file|grep_search|find_by_name|list_dir|"
+            r"read_board|search_web|call_mcp_tool|"
+            r"mcp_cua-driver_.*|mcp_chrome-devtools_.*|mcp_google_workspace_.*|mcp_.*"
+        ),
+    ),
+    (
+        "edit-guard",
+        "harness.hooks.edit_guard",
+        re.compile(r"edit_file|write_file|replace_file_content|write_to_file"),
     ),
     (
         "post-verification-fence",
@@ -124,14 +140,15 @@ def expand_hook_members(hook_name: str) -> Tuple[str, ...]:
 
 
 def _extract_tool_name(payload: Dict[str, Any]) -> str:
-    tool_call = payload.get("toolCall")
-    if isinstance(tool_call, dict):
-        name = tool_call.get("name")
-        if isinstance(name, str):
-            return name.strip()
+    for tc_key in ("toolCall", "tool_call"):
+        tool_call = payload.get(tc_key)
+        if isinstance(tool_call, dict):
+            name = tool_call.get("name")
+            if isinstance(name, str) and name.strip():
+                return name.strip()
     for key in ("tool_name", "toolName"):
         val = payload.get(key)
-        if isinstance(val, str):
+        if isinstance(val, str) and val.strip():
             return val.strip()
     return ""
 
@@ -143,7 +160,13 @@ def _parse_hook_payload(payload_str: str) -> Optional[Dict[str, Any]]:
         parsed = json.loads(payload_str)
     except (json.JSONDecodeError, ValueError, TypeError):
         return None
-    return parsed if isinstance(parsed, dict) else None
+    if not isinstance(parsed, dict):
+        return None
+    if is_remote_agent_4b_payload(parsed):
+        return normalize_hook_payload(parsed, alias_tools=True)
+    if "toolCall" not in parsed and any(k in parsed for k in ("toolName", "toolInput", "toolResponse")):
+        return normalize_hook_payload(parsed, alias_tools=False)
+    return parsed
 
 
 def _ensure_event_field(payload: Dict[str, Any], event_name: str) -> Dict[str, Any]:
