@@ -53,6 +53,17 @@ _ALL_REGENT_TOOLS = frozenset({
     "get_watchtower_state",
     "run_watchtower_brief",
 })
+_ALL_FLEET_TOOLS = frozenset({
+    "fleet_init_session",
+    "fleet_add",
+    "fleet_post",
+    "fleet_read",
+    "fleet_status",
+    "fleet_plan",
+    "fleet_land",
+    "fleet_kill",
+})
+_ALL_MCP_TOOLS = _ALL_REGENT_TOOLS | _ALL_FLEET_TOOLS
 from harness.gui.server import _ALLOWED_PLAYBACK_ASSETS
 from harness.runtime.feature_flags import set_feature_flag
 
@@ -71,6 +82,7 @@ class _IsolatedMCPFeatureEnv:
             "AGYIS_HARNESS_STATE_DIR",
             "AGYIS_RELEASE_CHANNEL",
             "AGYIS_FEATURES",
+            "AGYIS_FLEET_BOARD_V1",
             *self._extra.keys(),
         }
         for key in list(os.environ):
@@ -225,7 +237,7 @@ class TestMCPAppServer(unittest.TestCase):
                 tools_resp = server.handle_message({"jsonrpc": "2.0", "id": 20, "method": "tools/list"})
                 assert tools_resp is not None
                 tools = {t["name"]: t for t in tools_resp["result"]["tools"]}
-                self.assertEqual(set(tools.keys()), _ALL_REGENT_TOOLS)
+                self.assertEqual(set(tools.keys()), _ALL_MCP_TOOLS)
                 self.assertEqual(tools["open_trajectory_hud"]["_meta"]["ui"]["resourceUri"], HUD_RESOURCE_URI)
                 self.assertEqual(tools["show_mcp_savings_card"]["_meta"]["ui"]["resourceUri"], CARD_RESOURCE_URI)
                 self.assertEqual(tools["show_obligation_card"]["_meta"]["ui"]["resourceUri"], CARD_RESOURCE_URI)
@@ -237,13 +249,19 @@ class TestMCPAppServer(unittest.TestCase):
                 self.assertTrue(view_schema["properties"]["file"]["additionalProperties"])
                 for tname, tdef in tools.items():
                     ann = tdef["annotations"]
-                    self.assertFalse(ann["destructiveHint"], tname)
-                    self.assertTrue(ann["idempotentHint"], tname)
+                    self.assertIs(ann["destructiveHint"], tname == "fleet_kill", tname)
+                    self.assertIs(ann["idempotentHint"], tname != "fleet_kill", tname)
                     expected_ro = tname not in (
                         "app_save_cockpit_prefs",
                         "app_re_overlay_mutate",
                         "app_watchtower_autoheal",
                         "run_watchtower_brief",
+                        "fleet_init_session",
+                        "fleet_add",
+                        "fleet_post",
+                        "fleet_plan",
+                        "fleet_land",
+                        "fleet_kill",
                     )
                     self.assertIs(ann["readOnlyHint"], expected_ro, tname)
 
@@ -386,14 +404,14 @@ class TestMCPAppServer(unittest.TestCase):
             ws_dir.mkdir(parents=True, exist_ok=True)
             brain_dir = _write_sample_brain(tmp_path, "convo-stable-0001", step_count=3)
 
-            # GA: stable channel enables all 11 tools and 2 UI resources by default
+            # GA: stable channel enables all 22 tools (14 Regent + 8 Fleet) and 2 UI resources by default
             with _IsolatedMCPFeatureEnv(state_dir, {"AGYIS_RELEASE_CHANNEL": "stable"}):
                 server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir, state_dir=state_dir)
                 default_tools = server.handle_message({"jsonrpc": "2.0", "id": 100, "method": "tools/list"})
                 assert default_tools is not None
-                self.assertEqual({t["name"] for t in default_tools["result"]["tools"]}, _ALL_REGENT_TOOLS)
+                self.assertEqual({t["name"] for t in default_tools["result"]["tools"]}, _ALL_MCP_TOOLS)
 
-            # Explicit opt-out gates all tools and UI resources
+            # Explicit HUD opt-out gates all Regent HUD tools & resources while keeping fleet_* tools independent
             with _IsolatedMCPFeatureEnv(
                 state_dir,
                 {"AGYIS_RELEASE_CHANNEL": "stable", "AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "0"},
@@ -420,7 +438,7 @@ class TestMCPAppServer(unittest.TestCase):
 
                 tools_resp = server.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
                 assert tools_resp is not None
-                self.assertEqual(tools_resp["result"], {"tools": []})
+                self.assertEqual({t["name"] for t in tools_resp["result"]["tools"]}, _ALL_FLEET_TOOLS)
 
                 res_list = server.handle_message({"jsonrpc": "2.0", "id": 4, "method": "resources/list"})
                 assert res_list is not None
@@ -498,7 +516,7 @@ class TestMCPAppServer(unittest.TestCase):
                 self.assertIsNone(blank_ws_server.workspace_root)
                 blank_ws_tools = blank_ws_server.handle_message({"jsonrpc": "2.0", "id": 15, "method": "tools/list"})
                 assert blank_ws_tools is not None
-                self.assertEqual(blank_ws_tools["result"]["tools"], [])
+                self.assertEqual({t["name"] for t in blank_ws_tools["result"]["tools"]}, _ALL_FLEET_TOOLS)
 
             with _IsolatedMCPFeatureEnv(
                 state_dir,
@@ -521,20 +539,20 @@ class TestMCPAppServer(unittest.TestCase):
             ws_dir.mkdir(parents=True, exist_ok=True)
             brain_dir = _write_sample_brain(tmp_path, "convo-gamma-3333", step_count=4)
 
-            # 1. stable + explicit disable gates HUD; workspace override re-enables
+            # 1. stable + explicit disable gates HUD (fleet_* remains independent); workspace override re-enables
             with _IsolatedMCPFeatureEnv(state_dir, {"AGYIS_RELEASE_CHANNEL": "stable"}):
                 server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir, state_dir=state_dir)
                 set_feature_flag(HUD_FEATURE_FLAG, False, scope="global")
                 self.assertEqual(
-                    server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"],  # type: ignore[index]
-                    [],
+                    {t["name"] for t in server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]},  # type: ignore[index]
+                    _ALL_FLEET_TOOLS,
                 )
 
                 set_feature_flag(HUD_FEATURE_FLAG, True, scope="global")
                 tools_resp = server.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
                 assert tools_resp is not None
                 tools = {t["name"]: t for t in tools_resp["result"]["tools"]}
-                self.assertEqual(set(tools.keys()), _ALL_REGENT_TOOLS)
+                self.assertEqual(set(tools.keys()), _ALL_MCP_TOOLS)
                 entrypoints = tools["open_trajectory_hud"]["_meta"]["com.google.antigravity/ui"]["entrypoints"]
                 self.assertEqual({ep["type"] for ep in entrypoints}, {"aux_pane", "global"})
 
@@ -566,18 +584,18 @@ class TestMCPAppServer(unittest.TestCase):
                 set_feature_flag(HUD_FEATURE_FLAG, True, scope="workspace", workspace_root=ws_dir)
                 ws_tools = server.handle_message({"jsonrpc": "2.0", "id": 60, "method": "tools/list"})
                 assert ws_tools is not None
-                self.assertEqual(len(ws_tools["result"]["tools"]), 14)
+                self.assertEqual(len(ws_tools["result"]["tools"]), 22)
                 blank_ws_srv = MCPAppServer(brain_dir=brain_dir, workspace_root="")
                 self.assertIsNone(blank_ws_srv.workspace_root)
                 self.assertEqual(
-                    blank_ws_srv.handle_message({"jsonrpc": "2.0", "id": 61, "method": "tools/list"})["result"]["tools"],  # type: ignore[index]
-                    [],
+                    {t["name"] for t in blank_ws_srv.handle_message({"jsonrpc": "2.0", "id": 61, "method": "tools/list"})["result"]["tools"]},  # type: ignore[index]
+                    _ALL_FLEET_TOOLS,
                 )
                 set_feature_flag(HUD_FEATURE_FLAG, None, scope="workspace", workspace_root=ws_dir)
                 set_feature_flag(HUD_FEATURE_FLAG, None, scope="global")
                 self.assertEqual(
                     len(server.handle_message({"jsonrpc": "2.0", "id": 62, "method": "tools/list"})["result"]["tools"]),  # type: ignore[index]
-                    14,
+                    22,
                 )
 
             # 2. non-UTF-8 dev_html_path reports HUD asset load failure, not flag config error
@@ -596,26 +614,26 @@ class TestMCPAppServer(unittest.TestCase):
                 self.assertIn("Failed to load HUD asset", bad_asset_resp["error"]["message"])
                 self.assertNotIn("Feature flag configuration error", bad_asset_resp["error"]["message"])
 
-            # 3. rc and dev channels enable all 14 tools by default
+            # 3. rc and dev channels enable all 22 tools (14 Regent + 8 Fleet) by default
             for chan_idx, chan_name in enumerate(("rc", "dev"), start=9):
                 with _IsolatedMCPFeatureEnv(state_dir, {"AGYIS_RELEASE_CHANNEL": chan_name}):
                     server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir, state_dir=state_dir)
                     chan_tools = server.handle_message({"jsonrpc": "2.0", "id": chan_idx * 10 + 1, "method": "tools/list"})
                     assert chan_tools is not None
-                    self.assertEqual(len(chan_tools["result"]["tools"]), 14)
+                    self.assertEqual(len(chan_tools["result"]["tools"]), 22)
                     chan_res = server.handle_message({"jsonrpc": "2.0", "id": chan_idx * 10 + 2, "method": "resources/list"})
                     assert chan_res is not None
                     self.assertEqual(len(chan_res["result"]["resources"]), 2)
 
-            # 4. rc channel + explicit opt-out AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP=0 disables HUD
+            # 4. rc channel + explicit opt-out AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP=0 disables HUD (fleet_* stays on unless also disabled)
             with _IsolatedMCPFeatureEnv(
                 state_dir,
                 {"AGYIS_RELEASE_CHANNEL": "rc", "AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "0"},
             ):
                 server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir)
                 self.assertEqual(
-                    server.handle_message({"jsonrpc": "2.0", "id": 12, "method": "tools/list"})["result"]["tools"],  # type: ignore[index]
-                    [],
+                    {t["name"] for t in server.handle_message({"jsonrpc": "2.0", "id": 12, "method": "tools/list"})["result"]["tools"]},  # type: ignore[index]
+                    _ALL_FLEET_TOOLS,
                 )
                 self.assertEqual(
                     server.handle_message({"jsonrpc": "2.0", "id": 13, "method": "resources/list"})["result"]["resources"],  # type: ignore[index]
@@ -652,6 +670,7 @@ class TestMCPAppServer(unittest.TestCase):
                         "show_obligation_card",
                         "get_watchtower_state",
                         "run_watchtower_brief",
+                        *_ALL_FLEET_TOOLS,
                     },
                 )
                 for tool in cli_tools["result"]["tools"]:

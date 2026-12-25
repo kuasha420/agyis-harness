@@ -21,6 +21,13 @@ import sys
 from typing import Any, Dict, List, Optional, TextIO, Union
 
 from harness import __version__
+from harness.fleet.mcp_tools import (
+    FLEET_BOARD_DISABLED_MESSAGE,
+    FLEET_MCP_TOOL_NAMES,
+    build_fleet_tool_definitions,
+    dispatch_fleet_tool,
+    is_fleet_board_enabled,
+)
 from harness.gui.mcp_app_watchtower import build_watchtower_tool_definitions, dispatch_watchtower_tool
 from harness.gui.server import _resolve_brain_dir, get_cached_trajectory
 from harness.gui.trajectory_catalog import build_hud_runtime_payload
@@ -240,12 +247,14 @@ class MCPAppServer:
         workspace_root: Optional[Union[str, Path]] = None,
         state_dir: Optional[Union[str, Path]] = None,
         watchtower_engine: Any = None,
+        fleet_context: Any = None,
     ) -> None:
         self.brain_dir = Path(brain_dir) if brain_dir is not None else None
         self.dev_html_path = Path(dev_html_path) if dev_html_path is not None else None
         self.workspace_root = _normalize_optional_path(workspace_root)
         self.state_dir = _normalize_optional_path(state_dir)
         self._watchtower_engine = watchtower_engine
+        self._fleet_context = fleet_context
         self._client_supports_ui: Optional[bool] = None
         self._client_info: Dict[str, Any] = {}
 
@@ -260,6 +269,12 @@ class MCPAppServer:
 
     def _is_watchtower_enabled(self) -> bool:
         return self._is_flag_enabled(WATCHTOWER_FEATURE_FLAG)
+
+    def _is_fleet_board_enabled(self) -> bool:
+        try:
+            return is_fleet_board_enabled(workspace_root=self.workspace_root)
+        except ValueError as exc:
+            raise _FeatureFlagConfigError(str(exc)) from exc
 
     def _ui_enabled_for_client(self) -> bool:
         """True unless client completed initialize without io.modelcontextprotocol/ui."""
@@ -496,18 +511,24 @@ class MCPAppServer:
         })
 
     def _handle_tools_list(self, req_id: Any) -> Dict[str, Any]:
-        if not self._is_hud_enabled():
-            return _jsonrpc_result(req_id, {"tools": []})
-        tools = _tool_definitions(watchtower_enabled=self._is_watchtower_enabled())
-        if not self._ui_enabled_for_client():
-            filtered: List[Dict[str, Any]] = []
-            for tool in tools:
-                tname = tool["name"]
-                if tname in _APP_ONLY_TOOLS or tname in _FILE_ENTRYPOINT_TOOLS:
-                    continue
-                cleaned = {k: v for k, v in tool.items() if k != "_meta"}
-                filtered.append(cleaned)
-            return _jsonrpc_result(req_id, {"tools": filtered})
+        ui_client = self._ui_enabled_for_client()
+        tools: List[Dict[str, Any]] = []
+        if self._is_hud_enabled():
+            hud_tools = _tool_definitions(watchtower_enabled=self._is_watchtower_enabled())
+            if ui_client:
+                tools.extend(hud_tools)
+            else:
+                for tool in hud_tools:
+                    tname = tool["name"]
+                    if tname in _APP_ONLY_TOOLS or tname in _FILE_ENTRYPOINT_TOOLS:
+                        continue
+                    tools.append({k: v for k, v in tool.items() if k != "_meta"})
+        if self._is_fleet_board_enabled():
+            fleet_tools = build_fleet_tool_definitions(_mk_tool)
+            if ui_client:
+                tools.extend(fleet_tools)
+            else:
+                tools.extend({k: v for k, v in tool.items() if k != "_meta"} for tool in fleet_tools)
         return _jsonrpc_result(req_id, {"tools": tools})
 
     def _handle_tools_call(self, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -519,6 +540,10 @@ class MCPAppServer:
             return _tool_error("Tool arguments must be an object")
         if not isinstance(name, str) or not name:
             return _tool_error(f"Unknown tool: {name!r}")
+        if name in FLEET_MCP_TOOL_NAMES:
+            if not self._is_fleet_board_enabled():
+                return _tool_error(FLEET_BOARD_DISABLED_MESSAGE)
+            return dispatch_fleet_tool(self, name, args, tool_error=_tool_error)
         if name in _HUD_TOOL_NAMES and not self._is_hud_enabled():
             return _tool_error(_HUD_DISABLED_MESSAGE)
         if name in _OBSERVATORY_TOOLS and not self._is_watchtower_enabled():
