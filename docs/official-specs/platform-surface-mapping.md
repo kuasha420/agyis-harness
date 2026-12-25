@@ -18,8 +18,8 @@
 
 Google Antigravity provides an extensible multi-tier agent execution runtime across three primary developer surfaces:
 
-1. **The Antigravity CLI (`agy v1.6.1`, `v1.5.15+` compat)**: Interactive TUI, non-interactive batch/print execution, structured streaming via NDJSON (`stream-json`), and terminal daemon management.
-2. **The Antigravity Desktop Platform (`v2.42.0`, `v2.34+` compat; `IDE v2.10.0`)**: Electron-based orchestrator, Language Server Connect RPC introspection, HTML auxiliary generative UI, `v2.40.0+` stdio MCP App hosting (`ui://agyis/hud.html`), `swarm_pane` (`members.json` / multi-hour swarm baseline with `2.41.2` `"Authentication expired"` mid-session fix & `2.41.0–2.41.1` DB/restart fixes), background task supervision (`manage_task`), terminal multiplexer, reactive scheduling (`schedule`), 9 system slash commands, and 4 hidden invokable subagent `TypeName`s.
+1. **The Antigravity CLI (`agy v1.6.4`, `v1.5.15+` compat)**: Interactive TUI, Agent View (`agy agentview`), shared local CLI server (`agy server`), embedded Web UI (`agy --hub`), non-interactive batch/print execution, structured streaming via NDJSON (`stream-json`), strict plugin validation (`agy plugin validate` covering `themes/*.json` and `auth.json`), and terminal daemon management (`max_subagent_depth=5`, up to 16 parallel-safe tool calls/turn, JSONC + `0600` `mcp_config.json`, `model.id` vs `model.display_name` in `statusLine`, `read_file` multimodal options & omitted `<line>:` prefixes).
+2. **The Antigravity Desktop Platform (`v2.43.1`, `v2.34+` compat; `IDE v2.10.0`)**: Electron-based orchestrator, Language Server Connect RPC introspection, HTML auxiliary generative UI, `v2.40.0+` stdio MCP App hosting (`ui://agyis/hud.html`, inline `ui://agyis/card.html`, and `antigravity-file://` custom file viewer entrypoints), Workspace Trust & Restricted Mode, custom theme plugins (`/theme`, `themes/<id>.json` + SVG/raster wallpapers), Auto-mode read-only MCP tool auto-approval (`readOnlyHint: true, destructiveHint: false`), two-way Desktop↔Remote Agents plugin sync with hook review, `swarm_pane`, background task supervision (`manage_task`), reactive scheduling (`schedule`), native slash commands, and 4 hidden invokable subagent `TypeName`s.
 3. **The Official Python SDK (`google-antigravity`)**: The three-pillar architecture (`Agent`, `Conversation`, `Connection` / `AgentClient`), capability configurations, 9-level declarative safety policies, and session leasing.
 4. **The Lifecycle Hooks Engine (`hooks.json` & SDK Hooks)**: Deterministic `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, `SessionStart`, and `Stop` interception outside the token context window (detailed contracts in [`lifecycle-hooks.md`](lifecycle-hooks.md)).
 5. **Model Context Protocol (MCP) Boundaries & Extension Packaging**: Stdio vs. Streamable HTTP/SSE transports, tool filtering allowlists/denylists, official plugin manifests (`plugin.json`), 5-tier discovery precedence, and context budget caps.
@@ -35,7 +35,7 @@ The empirical gap analysis in §7 matches these platform capabilities against au
 |                                    Antigravity Platform Runtime                                    |
 |                                                                                                    |
 |  +-----------------------------+  +-------------------------------+  +--------------------------+  |
-|  |     Antigravity CLI (agy)   |  |  Antigravity Desktop (v2.42)  |  |   Official Python SDK    |  |
+|  |     Antigravity CLI (agy)   |  |  Antigravity Desktop (v2.43)  |  |   Official Python SDK    |  |
 |  |                             |  |   (Electron / IDE Host)       |  |  (google-antigravity)    |  |
 |  |  * Interactive TUI          |  |  * Chat Canvas & Slash Cmds   |  |  * Agent / AgentClient   |  |
 |  |  * Batch Print (-p)         |  |  * Connect RPC & Aux GenUI    |  |  * Conversation State    |  |
@@ -155,7 +155,7 @@ Antigravity evaluates extensions across **5 native discovery tiers** (highest to
 Antigravity enforces strict byte and token ceilings during customization ingestion:
 - **Per-Rule File Cap**: `24,000` bytes maximum per individual rule file.
 - **Aggregate Rules Token Budget (`#1876`)**: `20,000` tokens (`defaultRulesBudget`) across combined user/workspace rules (built-in rules are exempt from this quota; overly bloated `GEMINI.md` rules risk `HTTP 429 RESOURCE_EXHAUSTED` retry loops per [`antigravity-cli#1876`](https://github.com/google-antigravity/antigravity-cli/issues/1876)).
-- **Per-Skill `SKILL.md` Cap**: `24,576` bytes (`24 KB`) maximum; upstream silently truncates oversized `SKILL.md` definitions (`harness` additionally enforces `## Table of Contents` for any `SKILL.md` exceeding `100` lines, while `specialist-roles` keeps role manuals out of always-on rules via progressive disclosure).
+- **Per-Skill `SKILL.md` Cap**: `24,000` bytes loaded body cap enforced by `agy plugin validate` (`24,576` B legacy ceiling; upstream truncates oversized `SKILL.md` bodies at `24,000` B; `harness` additionally enforces `## Table of Contents` for any `SKILL.md` exceeding `100` lines, while `specialist-roles` keeps role manuals out of always-on rules via progressive disclosure). Within the `20,000`-token customization budget (`agy 1.6.4+`), built-in skills are excluded and skill/workflow/subagent summaries evict before MCP tools within the same scope.
 - **Progressive Disclosure & Duplicate Pruning**: Only `name` + `description` frontmatter loads at turn startup (`16` skills = `1,330` inline tokens vs `5` MCP servers = `263,759` schema tokens). Duplicate workspace skill copies shadow global skills and waste `~4,500` redundant tokens per turn until pruned via `agyis skills --prune-duplicates`.
 
 ---
@@ -244,9 +244,9 @@ The desktop Language Server exposes an authenticated local Connect RPC endpoint 
 
 ---
 
-## 3. Surface Deconstruction: Antigravity Desktop Platform (`v2.42.0` / `v2.34+` compat)
+## 3. Surface Deconstruction: Antigravity Desktop Platform (`v2.43.1` / `v2.34+` compat)
 
-Antigravity Desktop (`v2.42.0`, backward-compatible with `v2.34+`) is an Electron-based workstation environment that hosts the Language Server runtime, orchestrating agent execution across multiple rich visual, MCP App, and asynchronous surfaces.
+Antigravity Desktop (`v2.43.1`, backward-compatible with `v2.34+`) is an Electron-based workstation environment that hosts the Language Server runtime, orchestrating agent execution across multiple rich visual, MCP App, Workspace Trust, Custom Theme, and asynchronous surfaces.
 
 ```
 +----------------------------------------------------------------------------------------------------+
@@ -560,14 +560,14 @@ Audited telemetry baselines in [`../taxonomy/empirical-baselines.md`](../taxonom
    - `anti_drift_hook.py` & `completion_fence_hook.py`: Plan adherence, read-only auditor write fence, Q5 read-only shell mutation guard, and decoupled `code_dirty` / `spec_dirty` stop gating.
    - `token_proximity_guard.py` & `pre_invocation_hook.py`: Scaled **`256k` / Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`) / `1M`** runway gauges (`70%`/`90%`, window-scaled `80`/`160`/`320` step checkpoint horizon), role pinning, nested `systemMessage` advisories, and `.agents/artifacts/compaction_checkpoint_latest.md` / `cockpit_checkpoint.md` succession.
 3. **Tier 3 — Modular Skills, Role Playbooks & Remote CLI**:
-   - Package **34** progressive-disclosure skills (`<=130 L`, `<24,576 B` cap, `>100 L` ToC; including `summarize`, `onboard`, `computer-use-ops`, and `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research`) and **0** shipped custom `.md` agents (zero sync drift, `v2.34+`–`v2.41+` tool compatibility).
+   - Package **35** progressive-disclosure skills (`<=130 L`, `<24,000 B` body cap, `>100 L` ToC; including `watchtower`, `summarize`, `onboard`, `computer-use-ops`, and `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research`) and **0** shipped custom `.md` agents (zero sync drift, `v2.34+`–`v2.43+` tool compatibility).
    - Standardize remote execution through OpenSSH ControlMaster multiplexing via **`agyis remote`** (`ADR-027`) and the `remote-ops` skill, isolating network timeouts from context windows.
 
 ---
 
 ## 9. Definitive Platform Surface Comparison
 
-| Feature / Dimension | Antigravity CLI (`agy v1.6.1`) | Antigravity Desktop (`v2.42.0` / `v2.34+`) | Official Python SDK | Lifecycle Hooks (`hooks.json`) |
+| Feature / Dimension | Antigravity CLI (`agy v1.6.4`) | Antigravity Desktop (`v2.43.1` / `v2.34+`) | Official Python SDK | Lifecycle Hooks (`hooks.json`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **Primary Consumer** | Terminal developer, CI/CD, batch runners | GUI developer, pair programming | Services, custom agent harnesses, evaluators | Safety guards, linters, policy enforcement |
 | **Execution Modality** | Interactive TUI, Batch `-p`, NDJSON stream | Visual Electron app, Connect RPC, Canvas | Programmatic async context manager | Synchronous hook subprocesses (stdio) |

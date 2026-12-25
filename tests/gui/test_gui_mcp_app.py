@@ -232,6 +232,9 @@ class TestMCPAppServer(unittest.TestCase):
                 file_eps = tools["view_re_artifact"]["_meta"]["com.google.antigravity/ui"]["entrypoints"]
                 self.assertEqual(file_eps[0]["type"], "file")
                 self.assertEqual(file_eps[0]["extensions"], [".rekb", ".ghidramap"])
+                view_schema = tools["view_re_artifact"]["inputSchema"]
+                self.assertFalse(view_schema["additionalProperties"])
+                self.assertTrue(view_schema["properties"]["file"]["additionalProperties"])
                 for tname, tdef in tools.items():
                     ann = tdef["annotations"]
                     self.assertFalse(ann["destructiveHint"], tname)
@@ -690,6 +693,78 @@ class TestMCPAppServer(unittest.TestCase):
                 })
                 assert art_ok is not None
                 self.assertEqual(art_ok["result"]["structuredContent"]["active_tab"], "re_artifact")
+
+                art_host = ui_srv.handle_message({
+                    "jsonrpc": "2.0", "id": 41, "method": "tools/call",
+                    "params": {
+                        "name": "view_re_artifact",
+                        "arguments": {
+                            "file": {
+                                "name": "firmware.rekb",
+                                "resourceUri": "antigravity-file://11111111-2222-3333-4444-555555555555/firmware.rekb",
+                            }
+                        },
+                    },
+                })
+                assert art_host is not None
+                self.assertFalse(art_host["result"].get("isError", False))
+                sc_host = art_host["result"]["structuredContent"]
+                self.assertEqual(sc_host["active_tab"], "re_artifact")
+                self.assertEqual(sc_host["artifact_source"], "host_resource")
+                self.assertEqual(sc_host["format"], "rekb")
+                self.assertEqual(sc_host["file"]["resourceUri"], "antigravity-file://11111111-2222-3333-4444-555555555555/firmware.rekb")
+
+                art_host_bad = ui_srv.handle_message({
+                    "jsonrpc": "2.0", "id": 42, "method": "tools/call",
+                    "params": {
+                        "name": "view_re_artifact",
+                        "arguments": {
+                            "file": {
+                                "name": "secrets.json",
+                                "resourceUri": "antigravity-file://11111111-2222-3333-4444-555555555555/secrets.json",
+                            }
+                        },
+                    },
+                })
+                assert art_host_bad is not None
+                self.assertTrue(art_host_bad["result"]["isError"])
+
+                # Valid query/fragment URIs and extra file descriptor keys are accepted
+                art_host_qf = ui_srv.handle_message({
+                    "jsonrpc": "2.0", "id": 43, "method": "tools/call",
+                    "params": {
+                        "name": "view_re_artifact",
+                        "arguments": {
+                            "file": {
+                                "resourceUri": "antigravity-file://11111111-2222-3333-4444-555555555555/symbols.ghidramap?v=2#sec",
+                                "mimeType": "text/plain",
+                            }
+                        },
+                    },
+                })
+                assert art_host_qf is not None
+                self.assertFalse(art_host_qf["result"].get("isError", False))
+                sc_qf = art_host_qf["result"]["structuredContent"]
+                self.assertEqual(sc_qf["format"], "ghidramap")
+                self.assertEqual(sc_qf["file"]["name"], "symbols.ghidramap")
+
+                # Spoofed pairs, mismatched extensions, query/fragment tricks, and empty paths rejected
+                spoof_cases = [
+                    {"name": "decoy.rekb", "resourceUri": "antigravity-file://11111111-2222-3333-4444-555555555555/secrets.json"},
+                    {"name": "decoy.rekb", "resourceUri": "antigravity-file://11111111-2222-3333-4444-555555555555/secrets.json?ext=.rekb#.rekb"},
+                    {"name": "decoy.ghidramap", "resourceUri": "antigravity-file://11111111-2222-3333-4444-555555555555/firmware.rekb"},
+                    {"name": "decoy.json", "resourceUri": "antigravity-file://11111111-2222-3333-4444-555555555555/firmware.rekb"},
+                    {"name": "firmware.rekb", "resourceUri": "antigravity-file://11111111-2222-3333-4444-555555555555/"},
+                    {"name": "firmware.rekb", "resourceUri": "antigravity-file://11111111-2222-3333-4444-555555555555"},
+                    {"name": "firmware.rekb", "resourceUri": "antigravity-file://"},
+                ]
+                for idx_sp, bad_file in enumerate(spoof_cases, start=44):
+                    sp_resp = ui_srv.handle_message({
+                        "jsonrpc": "2.0", "id": idx_sp, "method": "tools/call",
+                        "params": {"name": "view_re_artifact", "arguments": {"file": bad_file}},
+                    })
+                    assert sp_resp is not None
+                    self.assertTrue(sp_resp["result"].get("isError"), f"Expected rejection for {bad_file!r}")
 
                 art_bad = ui_srv.handle_message({
                     "jsonrpc": "2.0", "id": 5, "method": "tools/call",

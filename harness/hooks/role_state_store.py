@@ -56,9 +56,15 @@ _DELEGATION_TOOL_NAMES = frozenset({"invoke_subagent", "manage_task", "schedule"
 NATIVE_SYSTEM_SLASH_COMMANDS: frozenset[str] = frozenset({
     "compact", "clear", "reset", "goal", "plan", "boost",
     "teamwork", "teamwork-preview", "grill-me", "browser",
-    "schedule", "learn", "automation", "plugin",
+    "schedule", "learn", "automation", "plugin", "plugins",
     "context", "model", "usage", "quota", "thinking",
-    "config", "skills", "swarm", "btw",
+    "config", "settings", "skills", "swarm", "btw",
+    "theme", "feedback", "detach", "hooks", "mcp",
+    "rewind", "undo", "fork", "diff", "artifact",
+    "tasks", "agents", "projects", "effort", "upgrade",
+    "credentials", "creds", "permissions", "voice", "record",
+    "remote-control", "add-dir", "open", "title", "help",
+    "login", "logout",
 })
 
 ORCHESTRATOR_KEYWORDS: Tuple[str, ...] = (

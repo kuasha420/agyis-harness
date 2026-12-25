@@ -24,6 +24,7 @@ from harness.runtime.readiness_checks import (
     check_database_port_conflicts,
     check_workspace_readiness,
 )
+from harness.utils.jsonc import loads_jsonc
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -104,10 +105,9 @@ def check_duplicate_skills(
         ws_plugin_json = ws / "plugin.json"
         if ws_plugin_json.is_file():
             try:
-                with open(ws_plugin_json, "r", encoding="utf-8") as f:
-                    pdata = json.load(f)
-                    if isinstance(pdata, dict) and pdata.get("name"):
-                        ws_plugin_names.add(str(pdata["name"]))
+                pdata = loads_jsonc(ws_plugin_json.read_text(encoding="utf-8"))
+                if isinstance(pdata, dict) and pdata.get("name"):
+                    ws_plugin_names.add(str(pdata["name"]))
             except (OSError, json.JSONDecodeError, ValueError):
                 pass
 

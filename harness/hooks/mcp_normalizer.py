@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from harness.hooks.gate_state import is_plan_mode_active, read_pause_gate_status
 from harness.runtime.tool_checks_cua import CUA_READONLY_TOOLS, CUA_SERVER_NAMES
 from harness.utils.context import get_app_data_dir_candidates
+from harness.utils.jsonc import loads_jsonc
 
 REA_PROCEDURE_TOOLS: frozenset[str] = frozenset({
     "procedure_pseudo_code",
@@ -90,7 +91,7 @@ def _discover_known_mcp_servers() -> List[str]:
         if cfg_key not in checked_configs and config_path.is_file():
             checked_configs.add(cfg_key)
             try:
-                cfg_data = json.loads(config_path.read_text(encoding="utf-8"))
+                cfg_data = loads_jsonc(config_path.read_text(encoding="utf-8"))
                 mcp_servers = cfg_data.get("mcpServers") if isinstance(cfg_data, dict) else None
                 if isinstance(mcp_servers, dict):
                     for srv_name in mcp_servers:

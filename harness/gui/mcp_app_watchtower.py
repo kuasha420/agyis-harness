@@ -13,10 +13,13 @@ concise and modular while maintaining an acyclic import DAG (PSL-INV-008).
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any, Callable, Dict, List
+from urllib.parse import urlparse
 
 from harness.crosstalk.autoheal import run_dispatch_cycle, update_policy
 from harness.gui.watchtower_data import (
+    ALLOWED_RE_ARTIFACT_EXTS,
     load_fleet_and_dag_snapshot,
     load_mcp_pruning_telemetry,
     load_obligation_coverage,
@@ -272,6 +275,65 @@ def _handle_run_brief(
     )
 
 
+def _handle_view_re_artifact(
+    server: Any,
+    args: Dict[str, Any],
+    *,
+    tool_error: ToolErrorFn,
+) -> Dict[str, Any]:
+    """Validate and dispatch view_re_artifact for host antigravity-file:// or local paths."""
+    raw_file = args.get("file")
+    if isinstance(raw_file, dict):
+        fname = str(raw_file.get("name") or "").strip()
+        ruri = str(raw_file.get("resourceUri") or "").strip()
+        parsed = urlparse(ruri) if ruri else None
+        if parsed is not None and parsed.scheme == "antigravity-file":
+            if not ruri.lower().startswith("antigravity-file://") or not (parsed.netloc or parsed.path):
+                return tool_error(f"Invalid antigravity-file resourceUri: {ruri!r}")
+            if not parsed.path or parsed.path.endswith("/"):
+                return tool_error(f"Missing filename in antigravity-file resourceUri: {ruri!r}")
+            uri_name = Path(parsed.path).name
+            if not uri_name:
+                return tool_error(f"Missing filename in antigravity-file resourceUri: {ruri!r}")
+            uri_suffix = Path(parsed.path).suffix.lower()
+            if uri_suffix not in ALLOWED_RE_ARTIFACT_EXTS:
+                return tool_error(
+                    f"Unsupported RE artifact extension {uri_suffix!r} in resourceUri. Allowed: .rekb, .ghidramap"
+                )
+            if fname:
+                fname_suffix = Path(fname).suffix.lower()
+                if fname_suffix not in ALLOWED_RE_ARTIFACT_EXTS:
+                    return tool_error(
+                        f"Unsupported RE artifact extension {fname_suffix!r} in file name. Allowed: .rekb, .ghidramap"
+                    )
+                if fname_suffix != uri_suffix:
+                    return tool_error(
+                        f"Mismatched RE artifact extension: file name {fname_suffix!r} != resourceUri {uri_suffix!r}."
+                    )
+            display_name = fname or uri_name
+            fmt = "rekb" if uri_suffix == ".rekb" else "ghidramap"
+            return server._build_result(
+                f"Opened RE artifact host resource ({display_name}, {fmt}); viewer will load via resources/read.",
+                {
+                    "active_tab": "re_artifact",
+                    "artifact_source": "host_resource",
+                    "format": fmt,
+                    "file": {"name": display_name, "resourceUri": ruri},
+                },
+            )
+        raw_path = ruri or fname
+    else:
+        raw_path = args.get("path") or args.get("uri") or ""
+    try:
+        artifact = parse_re_artifact_file(raw_path, workspace_root=server.workspace_root)
+    except (ValueError, FileNotFoundError, OSError, json.JSONDecodeError) as exc:
+        return tool_error(str(exc))
+    return server._build_result(
+        f"Loaded RE artifact ({artifact['format']}, {artifact['symbol_count']} symbols).",
+        {"active_tab": "re_artifact", "artifact": artifact},
+    )
+
+
 def dispatch_watchtower_tool(
     server: Any,
     name: str,
@@ -302,15 +364,7 @@ def dispatch_watchtower_tool(
         return server._build_result(f"Obligation coverage: {ob['verified']}/{ob['total_obligations']} ({ob['coverage_pct']}%).", card)
 
     if name == "view_re_artifact":
-        raw_path = args.get("path") or args.get("uri") or ""
-        try:
-            artifact = parse_re_artifact_file(raw_path, workspace_root=server.workspace_root)
-        except (ValueError, FileNotFoundError, OSError, json.JSONDecodeError) as exc:
-            return tool_error(str(exc))
-        return server._build_result(
-            f"Loaded RE artifact ({artifact['format']}, {artifact['symbol_count']} symbols).",
-            {"active_tab": "re_artifact", "artifact": artifact},
-        )
+        return _handle_view_re_artifact(server, args, tool_error=tool_error)
 
     if name == "app_load_re_overlay":
         try:

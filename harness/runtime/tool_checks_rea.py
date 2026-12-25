@@ -15,6 +15,9 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from harness.utils.jsonc import loads_jsonc
+from harness.utils.state import atomic_write_json
+
 from .tool_checks_common import (
     check_node_toolchain,
     parse_version,
@@ -97,8 +100,7 @@ def is_rea_mcp_configured(mcp_config_path: Optional[Path] = None) -> bool:
         try:
             if not target_path.is_file():
                 continue
-            with open(target_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = loads_jsonc(target_path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 continue
             servers = data.get("mcpServers", {})
@@ -339,8 +341,8 @@ def configure_rea_mcp_server(
             data: Dict[str, Any] = {}
             if cfg_p.is_file():
                 try:
-                    data = json.loads(cfg_p.read_text(encoding="utf-8"))
-                except (json.JSONDecodeError, OSError):
+                    data = loads_jsonc(cfg_p.read_text(encoding="utf-8"))
+                except (json.JSONDecodeError, OSError, UnicodeDecodeError):
                     data = {}
             if not isinstance(data, dict):
                 data = {}
@@ -396,7 +398,7 @@ def configure_rea_mcp_server(
             rea_entry["env"] = env_vars
             data["mcpServers"]["rea"] = rea_entry
             cfg_p.parent.mkdir(parents=True, exist_ok=True)
-            cfg_p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            atomic_write_json(cfg_p, data, indent=2, trailing_newline=True, mode=0o600)
             configured.append(cfg_p)
         except (OSError, PermissionError) as e:
             errors.append(f"Failed to write MCP configuration to {cfg_p}: {e}")

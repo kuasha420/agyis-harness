@@ -95,7 +95,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **208** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `217` total, **3,293** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **208** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `217` total, **3,301** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -312,10 +312,10 @@ agyis [-h] [-v]
 
 ### 19. `gui`
 * **Syntax**: `agyis gui [--server] [--server-port <port>] [--mcp] [--brain-dir <path>] [--mcp-dev-html <path>] [--json] [-v]`
-* **Purpose**: Serve the standalone localhost `:40624` **Trajectory Playback** HTTP server (default / `--server`) or run the zero-dependency Antigravity `v2.40.0+` (`v2.42.0` / `agy 1.6.1` certified) stdio MCP App HUD server (`--mcp`, `ui://agyis/hud.html`). Electron CDP DOM injection was removed in `v2.1.0`.
+* **Purpose**: Serve the standalone localhost `:40624` **Trajectory Playback** HTTP server (default / `--server`) or run the zero-dependency Antigravity `v2.40.0+` (`v2.43.1` / `agy 1.6.4` certified) stdio MCP App HUD server (`--mcp`, `ui://agyis/hud.html`). Electron CDP DOM injection was removed in `v2.1.0`.
 * **Flags**:
   - `--server` / `--server-port <port>`: Starts the standalone Trajectory Playback HTTP server (default behavior and default port `40624`).
-  - `--mcp`: Runs the zero-dependency stdio MCP App server (`harness/gui/mcp_app.py`, `ui://agyis/hud.html`, `text/html;profile=mcp-app`) for Antigravity `v2.40.0+`. Gated by runtime feature flag `interactive_cockpit_mcp` (`OFF` by default on `stable` GA, `ON` on `rc`/`dev`; opt in with `agyis flags enable interactive_cockpit_mcp`). Standalone localhost `agyis gui` playback server remains always ON.
+  - `--mcp`: Runs the zero-dependency stdio MCP App server (`harness/gui/mcp_app.py`, `ui://agyis/hud.html`, `text/html;profile=mcp-app`) for Antigravity `v2.40.0+`. Controlled by runtime feature flag `interactive_cockpit_mcp` (graduated GA default-`ON` in `v2.1.0` across `stable`/`rc`/`dev`; opt out with `agyis flags disable interactive_cockpit_mcp`). Standalone localhost `agyis gui` playback server remains always ON.
   - `--brain-dir <path>` / `--mcp-dev-html <path>`: Override Antigravity brain directory or `mcp_app_hud.html` path during `--mcp` execution/development.
   - `-v`, `--verbose` / `--json`: Verbose diagnostics to stderr / structured JSON report.
 * **Exit Codes**: `0` on clean exit; `1` if the server or MCP App encounters an unrecoverable error.

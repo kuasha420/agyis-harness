@@ -131,6 +131,25 @@ def _render_rea_section(rea_t: Dict[str, Any]) -> None:
             print(f"   • {theme.pad_display(name, 20)}: {sym} -> Unavailable{reason_str}")
 
 
+def _render_antigravity_surfaces(audit: Dict[str, Any]) -> None:
+    """Render detected Antigravity Desktop, CLI, and IDE surfaces and versions."""
+    surfaces = audit.get("antigravity_surfaces")
+    if isinstance(surfaces, dict):
+        surf_parts = []
+        for lbl, bin_k, ver_k in (
+            ("Desktop", "desktop_bin", "desktop_version"),
+            ("CLI", "cli_bin", "cli_version"),
+            ("IDE", "ide_bin", "ide_version"),
+        ):
+            if surfaces.get(bin_k):
+                ver = surfaces.get(ver_k)
+                surf_parts.append(f"{lbl} v{ver}" if ver else f"{lbl} (detected)")
+        if surf_parts:
+            _format_status_row("Antigravity Surfaces:", "PASS", " · ".join(surf_parts))
+        else:
+            _format_status_row("Antigravity Surfaces:", "INFO", "No Antigravity binaries detected on PATH")
+
+
 def _render_services_and_toolchains(audit: Dict[str, Any]) -> None:
     """Render hooks, DB port, telemetry daemon, AFF, REA, and CUA sections."""
     hooks_h = audit.get("hooks_health")
@@ -210,6 +229,8 @@ def _render_services_and_toolchains(audit: Dict[str, Any]) -> None:
             pv_detail,
             "Run 'agy plugin validate . --strict' to inspect findings." if pv_kind == "FAIL" else None,
         )
+
+    _render_antigravity_surfaces(audit)
 
     rea_t = audit.get("rea_tooling")
     if rea_t:

@@ -27,6 +27,8 @@ from tests.helpers import REPO_ROOT
 from harness.cli import main
 from harness.commands.doctor import DEFAULT_MATRIX, cmd_doctor
 from harness.runtime.doctor import (
+    _probe_antigravity_surface_versions,
+    _read_json_version,
     check_duplicate_agents,
     check_duplicate_skills,
     check_feature_flags,
@@ -41,7 +43,7 @@ from harness.runtime.doctor import (
     run_doctor,
     run_doctor_checks,
 )
-from harness.runtime.doctor_report import print_cli_report
+from harness.runtime.doctor_report import _render_antigravity_surfaces, print_cli_report
 from harness.runtime.tool_checks import (
     _parse_rea_providers,
     check_cli_binary,
@@ -1486,6 +1488,83 @@ class TestPslDoctor(unittest.TestCase):
         self.assertIn("run skill cleanup", joined)
         self.assertIn("hooks-boom", joined)
         self.assertIn("run sync surfaces", joined)
+
+    def test_read_json_version_and_probe_antigravity_surfaces(self):
+        """Covers _read_json_version edge cases, _probe_antigravity_surface_versions, and _render_antigravity_surfaces."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            missing = root / "missing.json"
+            non_dict = root / "array.json"
+            non_dict.write_text("[]", encoding="utf-8")
+            empty_keys = root / "empty.json"
+            empty_keys.write_text(json.dumps({"ideVersion": "", "version": None}), encoding="utf-8")
+            valid = root / "valid.json"
+            valid.write_text(json.dumps({"ideVersion": "", "version": "2.43.1"}), encoding="utf-8")
+
+            self.assertIsNone(_read_json_version([missing], ("version",)))
+            self.assertIsNone(_read_json_version([non_dict], ("version",)))
+            self.assertIsNone(_read_json_version([empty_keys], ("ideVersion", "version")))
+            self.assertEqual(
+                _read_json_version([missing, non_dict, empty_keys, valid], ("ideVersion", "version")),
+                "2.43.1",
+            )
+
+            # Valid CLI rc=0 with semver asserts subprocess.run kwargs (capture_output=True, text=True, check=False)
+            ok_proc = subprocess.CompletedProcess(args=["agy", "--version"], returncode=0, stdout="agy 1.6.4\n", stderr="")
+            with patch("harness.runtime.doctor.subprocess.run", return_value=ok_proc) as m_run:
+                res_ok = _probe_antigravity_surface_versions(None, "/usr/bin/agy", None)
+            self.assertEqual(res_ok["cli_version"], "1.6.4")
+            self.assertTrue(m_run.call_args.kwargs.get("capture_output"))
+            self.assertTrue(m_run.call_args.kwargs.get("text"))
+            self.assertFalse(m_run.call_args.kwargs.get("check"))
+
+            # Non-zero returncode with semver in stdout must return None
+            fail_proc = subprocess.CompletedProcess(args=["agy", "--version"], returncode=1, stdout="agy 1.6.4\n", stderr="")
+            with patch("harness.runtime.doctor.subprocess.run", return_value=fail_proc):
+                res_fail = _probe_antigravity_surface_versions(None, "/usr/bin/agy", None)
+            self.assertIsNone(res_fail["cli_version"])
+
+            # Zero returncode with non-semver output must return None
+            nosemver_proc = subprocess.CompletedProcess(args=["agy", "--version"], returncode=0, stdout="dev-build\n", stderr="")
+            with patch("harness.runtime.doctor.subprocess.run", return_value=nosemver_proc):
+                res_nosemver = _probe_antigravity_surface_versions(None, "/usr/bin/agy", None)
+            self.assertIsNone(res_nosemver["cli_version"])
+
+            # IDE and Desktop relative resource probes (distinct versions from any host install)
+            ide_root = root / "ide_probe"
+            (ide_root / "bin").mkdir(parents=True)
+            (ide_root / "resources" / "app").mkdir(parents=True)
+            ide_bin = ide_root / "bin" / "antigravity-ide"
+            ide_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+            (ide_root / "resources" / "app" / "product.json").write_text(
+                json.dumps({"ideVersion": "9.8.7"}), encoding="utf-8"
+            )
+
+            desktop_root = root / "desktop_probe"
+            (desktop_root / "bin").mkdir(parents=True)
+            (desktop_root / "resources" / "app").mkdir(parents=True)
+            desktop_bin = desktop_root / "bin" / "antigravity"
+            desktop_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+            (desktop_root / "resources" / "app" / "package.json").write_text(
+                json.dumps({"version": "9.7.6"}), encoding="utf-8"
+            )
+
+            res_surfaces = _probe_antigravity_surface_versions(str(desktop_bin), None, str(ide_bin))
+            self.assertEqual(res_surfaces["ide_version"], "9.8.7")
+            self.assertEqual(res_surfaces["desktop_version"], "9.7.6")
+            self.assertIsNone(res_surfaces["cli_version"])
+
+        # _render_antigravity_surfaces returns None cleanly on missing/non-dict surfaces and renders dict surfaces
+        buf_empty = io.StringIO()
+        with contextlib.redirect_stdout(buf_empty):
+            self.assertIsNone(_render_antigravity_surfaces({}))
+            self.assertIsNone(_render_antigravity_surfaces({"antigravity_surfaces": "invalid"}))
+        self.assertEqual(buf_empty.getvalue(), "")
+
+        buf_none = io.StringIO()
+        with contextlib.redirect_stdout(buf_none):
+            self.assertIsNone(_render_antigravity_surfaces({"antigravity_surfaces": {}}))
+        self.assertIn("No Antigravity binaries detected on PATH", buf_none.getvalue())
 
 
 if __name__ == "__main__":

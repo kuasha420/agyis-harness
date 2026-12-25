@@ -9,6 +9,7 @@ Packaging and copy installation engine for Agyis harness (ADR-014, ADR-030).
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -135,12 +136,16 @@ def copy_distributable_tree(
         shutil.copy2(hooks_src, hooks_dst)
         installed_items.append("hooks.json")
 
-    # 4b. mcp_config.json
+    # 4b. mcp_config.json (owner-only 0600 per Antigravity CLI 1.5.29+ / 1.5.31+ credential hardening)
     mcp_src = find_distributable_item("mcp_config.json")
     if mcp_src and mcp_src.is_file():
         mcp_dst = target / "mcp_config.json"
         _remove_existing_path(mcp_dst)
         shutil.copy2(mcp_src, mcp_dst)
+        try:
+            os.chmod(mcp_dst, 0o600)
+        except OSError:
+            pass
         installed_items.append("mcp_config.json")
 
     # 5. skills/

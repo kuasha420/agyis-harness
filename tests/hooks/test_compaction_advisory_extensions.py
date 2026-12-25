@@ -464,7 +464,7 @@ class TestNativeSlashCommandBypass(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_native_slash_commands_recognized(self):
-        """All 23 agy 1.5.15 native system slash commands are recognized regardless of flags or args."""
+        """All Antigravity v2.43.1 / agy 1.6.4 native system slash commands are recognized without colliding with harness skills."""
         from harness.hooks.pre_invocation_hook import is_native_slash_command, NATIVE_SYSTEM_SLASH_COMMANDS
 
         expected_cmds = [
@@ -482,17 +482,55 @@ class TestNativeSlashCommandBypass(unittest.TestCase):
             "learn",
             "automation",
             "plugin",
+            "plugins",
             "context",
             "model",
             "usage",
             "quota",
             "thinking",
             "config",
+            "settings",
             "skills",
             "swarm",
             "btw",
+            "theme",
+            "feedback",
+            "detach",
+            "hooks",
+            "mcp",
+            "rewind",
+            "undo",
+            "fork",
+            "diff",
+            "artifact",
+            "tasks",
+            "agents",
+            "projects",
+            "effort",
+            "upgrade",
+            "credentials",
+            "creds",
+            "permissions",
+            "voice",
+            "record",
+            "remote-control",
+            "add-dir",
+            "open",
+            "title",
+            "help",
+            "login",
+            "logout",
         ]
         self.assertEqual(set(expected_cmds), set(NATIVE_SYSTEM_SLASH_COMMANDS))
+
+        # Regression guard: native slash bypass must never shadow shipped harness skills (e.g. /resume, /pause)
+        skills_root = Path(__file__).resolve().parents[2] / "harness" / "skills"
+        shipped_skills = {
+            d.name for d in skills_root.iterdir()
+            if d.is_dir() and not d.name.startswith(".") and (d / "SKILL.md").is_file()
+        }
+        self.assertEqual(set(NATIVE_SYSTEM_SLASH_COMMANDS) & shipped_skills, set())
+        self.assertFalse(is_native_slash_command("/resume"))
 
         for cmd in expected_cmds:
             with self.subTest(cmd=cmd):

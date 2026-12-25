@@ -28,7 +28,8 @@ MAX_RE_ARTIFACT_ENTRIES = 500
 MAX_PREFS_BYTES = 8 * 1024
 MAX_METRICS_READ_BYTES = 512 * 1024
 MAX_OBLIGATION_ITEMS = 100
-_ALLOWED_ARTIFACT_EXTS = frozenset({".rekb", ".ghidramap"})
+ALLOWED_RE_ARTIFACT_EXTS = frozenset({".rekb", ".ghidramap"})
+_ALLOWED_ARTIFACT_EXTS = ALLOWED_RE_ARTIFACT_EXTS
 _ALLOWED_PREF_KEYS = frozenset({"active_tab", "filter_mode", "compact_cards", "selected_cid"})
 _ALLOWED_TABS = frozenset({"trajectory", "re", "mcp", "fleet", "obligations", "policy", "re_artifact"})
 _ALLOWED_MUTATIONS = frozenset({"upsert_annotation", "add_unknown", "resolve_unknown"})
@@ -553,7 +554,7 @@ def parse_re_artifact_file(
         raise ValueError("Missing RE artifact file path.")
     target = Path(raw_str)
     suffix = target.suffix.lower()
-    if suffix not in _ALLOWED_ARTIFACT_EXTS:
+    if suffix not in ALLOWED_RE_ARTIFACT_EXTS:
         raise ValueError(f"Unsupported RE artifact extension {suffix!r}. Allowed: .rekb, .ghidramap")
     if target.is_symlink():
         raise ValueError(f"Refusing to read symlinked RE artifact: {target}")
@@ -636,7 +637,8 @@ def save_cockpit_prefs(state_dir: Optional[Union[str, Path]], prefs: Dict[str, A
 
 
 __all__ = [
-    "MAX_PREFS_BYTES", "MAX_RE_ARTIFACT_BYTES", "load_cockpit_prefs", "load_fleet_and_dag_snapshot",
-    "load_mcp_pruning_telemetry", "load_obligation_coverage", "load_policy_and_automations",
-    "load_re_overlay_snapshot", "mutate_re_overlay", "parse_re_artifact_file", "save_cockpit_prefs",
+    "ALLOWED_RE_ARTIFACT_EXTS", "MAX_PREFS_BYTES", "MAX_RE_ARTIFACT_BYTES", "load_cockpit_prefs",
+    "load_fleet_and_dag_snapshot", "load_mcp_pruning_telemetry", "load_obligation_coverage",
+    "load_policy_and_automations", "load_re_overlay_snapshot", "mutate_re_overlay",
+    "parse_re_artifact_file", "save_cockpit_prefs",
 ]

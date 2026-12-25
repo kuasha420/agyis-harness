@@ -41,7 +41,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     rea_flag = bool(getattr(args, "rea", False))
     re_tool = bool(getattr(args, "re_toolchain", False) or getattr(args, "re", False))
-    ws_root = Path(args.workspace).resolve() if getattr(args, "workspace", None) else None
+    ws_root = Path(args.workspace).resolve() if getattr(args, "workspace", None) else Path.cwd().resolve()
     return doctor.execute_doctor_cli(
         matrix_path,
         workspace_root=ws_root,

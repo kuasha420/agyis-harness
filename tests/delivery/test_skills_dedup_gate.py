@@ -21,7 +21,7 @@ import tempfile
 import unittest
 
 from harness.delivery.surfaces import enforce_single_source_skills
-from harness.runtime.hygiene_checks import check_in_tree_skills_symlinks
+from harness.runtime.hygiene_checks import check_duplicate_skills, check_in_tree_skills_symlinks
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -216,6 +216,35 @@ class TestSkillsDedupGate(unittest.TestCase):
             self.assertTrue((standalone / "SKILL.md").is_file())
             self.assertTrue((standalone2 / "SKILL.md").is_file())
             self.assertTrue((ws_custom / "SKILL.md").is_file())
+
+    def test_check_duplicate_skills_handles_empty_and_named_workspace_plugin_json(self) -> None:
+        """check_duplicate_skills ignores missing 'name' in plugin.json ({}) and skips self-named plugin."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            cfg = root / "config"
+            ws = root / "ws"
+            (ws / ".agents" / "skills" / "demo-skill").mkdir(parents=True)
+            (ws / ".agents" / "skills" / "demo-skill" / "SKILL.md").write_text("# Demo\n", encoding="utf-8")
+            (cfg / "plugins" / "demo-plugin" / "skills" / "demo-skill").mkdir(parents=True)
+            (cfg / "plugins" / "demo-plugin" / "skills" / "demo-skill" / "SKILL.md").write_text("# Demo\n", encoding="utf-8")
+
+            # Empty dict plugin.json ({}) has no 'name' -> must not crash and must still detect duplicate
+            (ws / "plugin.json").write_text("{}", encoding="utf-8")
+            res_empty = check_duplicate_skills(workspace_root=ws, config_dir=cfg)
+            self.assertEqual(res_empty["status"], "WARNING")
+            self.assertEqual(res_empty["duplicates"], ["demo-skill"])
+
+            # Non-dict JSON in plugin.json -> must not crash and must still detect duplicate
+            (ws / "plugin.json").write_text("[]", encoding="utf-8")
+            res_list = check_duplicate_skills(workspace_root=ws, config_dir=cfg)
+            self.assertEqual(res_list["status"], "WARNING")
+            self.assertEqual(res_list["duplicates"], ["demo-skill"])
+
+            # Valid plugin.json matching installed plugin name -> skips self copy cleanly
+            (ws / "plugin.json").write_text('{\n  // JSONC comment\n  "name": "demo-plugin",\n}\n', encoding="utf-8")
+            res_self = check_duplicate_skills(workspace_root=ws, config_dir=cfg)
+            self.assertEqual(res_self["status"], "PASS")
+            self.assertEqual(res_self["duplicates"], [])
 
 
 if __name__ == "__main__":

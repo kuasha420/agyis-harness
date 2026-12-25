@@ -5,7 +5,7 @@
 
 # Agyis Harness Documentation Hub
 
-Welcome to the **Agyis Harness** documentation for **Google Antigravity™** (`v2.0`, targeting Antigravity Desktop `v2.42.0` / `v2.34+` compat multi-hour swarm baseline with `2.41.2` `"Authentication expired"` mid-session fix & `2.41.0–2.41.1` DB/restart fixes, `agy v1.6.1`, `IDE v2.10.0`, `REA v6.9.0`, Gemini 4 `512k`/`1M`).
+Welcome to the **Agyis Harness** documentation for **Google Antigravity™** (`v2.1`, targeting Antigravity Desktop `v2.43.1` / `v2.34+` compat, `agy v1.6.4`, `IDE v2.10.0`, `REA v6.9.0`, Gemini 4 & Helium `512k`/`1M`).
 
 Choose your starting point by role or task:
 
@@ -53,7 +53,7 @@ Authoritative machine and runtime contracts enforced by the CLI, hooks, and CI g
 - **[Lifecycle Hooks Contract (`hooks.json`)](official-specs/lifecycle-hooks.md)** — Strict camelCase protojson I/O, `7` hook blocks (`8` runner checks), `overwriteResult` compaction, anti-clobber, completion fences, and `.wakeup_<cid>.json`.
 - **[Cockpit Flight Director & Routing Spec](official-specs/cockpit-director.md)** — Track C operational contract, `12` workflow routes, Dual-Plane communication, and compaction succession.
 - **[Built-In Role-Pinned Playbooks & Legacy Validator](official-specs/custom-agents.md)** — Zero shipped custom `.md` agents, `9` progressive-disclosure `specialist-roles` playbooks, and legacy frontmatter auditing.
-- **[Antigravity Platform Surface Mapping](official-specs/platform-surface-mapping.md)** — CLI (`agy v1.6.1`), Desktop (`v2.42.0`), Python SDK, stdio MCP App (`ui://agyis/hud.html`), hooks, and empirical gap analysis.
+- **[Antigravity Platform Surface Mapping](official-specs/platform-surface-mapping.md)** — CLI (`agy v1.6.4`), Desktop (`v2.43.1`), Python SDK, stdio MCP App (`ui://agyis/hud.html`), hooks, and empirical gap analysis.
 - **[REA & Cleanroom Architecture](official-specs/rea-antigravity-architecture.md)** — `rea@6.9.0` (`255` MCP tools), `16`-subcommand `agyis re` pipeline, and `PSL-RE-001` obligation ledgers.
 - **[Hermetic Testing Contracts](official-specs/testing-contracts.md)** — Project-internal and workspace verification standards.
 

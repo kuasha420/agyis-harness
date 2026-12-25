@@ -1560,6 +1560,9 @@
     hostCapabilities: {},
     transcriptPath: "",
     reArtifact: null,
+    inFlightReArtifactUri: null,
+    loadedReArtifactUri: null,
+    reArtifactReqSeq: 0,
     reQuery: "",
     watchtower: null,
     watchtowerTier: "priority",
@@ -1826,7 +1829,7 @@
     if (!sc.active_cid && sc.prefs.selected_cid) {
       state.activeCid = String(sc.prefs.selected_cid);
     }
-    if (sc.prefs.active_tab && TAB_PANELS[sc.prefs.active_tab]) {
+    if (sc.prefs.active_tab && TAB_PANELS[sc.prefs.active_tab] && state.activeTab !== "re_artifact") {
       state.activeTab = String(sc.prefs.active_tab);
     }
   }
@@ -3631,32 +3634,37 @@
         if (state.conversations.length > 0 && state.steps.length > 0) return;
         var sc = (res && res.structuredContent) || {};
         var convos = Array.isArray(sc.conversations) ? sc.conversations : [];
+        var onReArtifact = state.activeTab === "re_artifact";
         if (convos.length === 0 && tryNum < BOOTSTRAP_RETRY_DELAYS_MS.length) {
-          setStatus("Waiting for conversations (" + (tryNum + 1) + "/2)...");
+          if (!onReArtifact) setStatus("Waiting for conversations (" + (tryNum + 1) + "/2)...");
           setTimeout(function () { bootstrapCockpit(tryNum + 1); }, BOOTSTRAP_RETRY_DELAYS_MS[tryNum]);
           return;
         }
         applyPrefs(sc);
+        onReArtifact = state.activeTab === "re_artifact";
         state.conversations = convos;
         var targetCid = pickBestConversation(state.conversations, sc);
         if (targetCid) state.activeCid = targetCid;
         renderConversations();
-        if (targetCid && state.steps.length === 0) {
+        if (targetCid && state.steps.length === 0 && !onReArtifact) {
           loadTrajectory(targetCid, null, 0, false);
         }
-        if (state.activeTab && state.activeTab !== "trajectory" && TAB_PANELS[state.activeTab]) {
+        if (state.activeTab && state.activeTab !== "trajectory" && state.activeTab !== "re_artifact" && TAB_PANELS[state.activeTab]) {
           switchTab(state.activeTab, false);
         }
-        setStatus("Loaded " + state.conversations.length + " conversations.");
+        if (!onReArtifact) {
+          setStatus("Loaded " + state.conversations.length + " conversations.");
+        }
       })
       .catch(function (err) {
         if (state.conversations.length > 0 && state.steps.length > 0) return;
+        var onReArtifact = state.activeTab === "re_artifact";
         if (tryNum < BOOTSTRAP_RETRY_DELAYS_MS.length) {
-          setStatus("Bridge warming (" + (tryNum + 1) + "/2)...");
+          if (!onReArtifact) setStatus("Bridge warming (" + (tryNum + 1) + "/2)...");
           setTimeout(function () { bootstrapCockpit(tryNum + 1); }, BOOTSTRAP_RETRY_DELAYS_MS[tryNum]);
           return;
         }
-        setStatus("Refresh failed: " + err.message);
+        if (!onReArtifact) setStatus("Refresh failed: " + err.message);
       });
   }
 
@@ -3677,13 +3685,201 @@
       .catch(function (err) { setStatus("Refresh failed: " + err.message); });
   }
 
+  var MAX_RE_ARTIFACT_BYTES = 524288;
+  var MAX_RE_ARTIFACT_B64_CHARS = Math.ceil(MAX_RE_ARTIFACT_BYTES / 3) * 4;
+
+  function utf8ByteLength(str) {
+    if (typeof TextEncoder === "function") {
+      return new TextEncoder().encode(str).length;
+    }
+    return str.length;
+  }
+
+  function getReArtifactExtension(rawNameOrPath) {
+    var stripped = String(rawNameOrPath || "").trim().split(/[?#]/)[0];
+    if (!stripped) return "";
+    var segs = stripped.split("/");
+    var base = segs[segs.length - 1] || "";
+    var lowerBase = base.toLowerCase();
+    if (lowerBase.slice(-5) === ".rekb" && lowerBase.length > 5) return ".rekb";
+    if (lowerBase.slice(-10) === ".ghidramap" && lowerBase.length > 10) return ".ghidramap";
+    return "";
+  }
+
+  function extractHostResourcePath(ruri) {
+    var stripped = String(ruri || "").trim().split(/[?#]/)[0];
+    if (stripped.toLowerCase().indexOf("antigravity-file://") !== 0) return "";
+    var rest = stripped.slice("antigravity-file://".length);
+    var slashIdx = rest.indexOf("/");
+    if (slashIdx === -1) return "";
+    return rest.slice(slashIdx);
+  }
+
+  function decodeBase64Utf8(b64) {
+    var cleaned = String(b64 || "").replace(/\s+/g, "");
+    if (cleaned.length > MAX_RE_ARTIFACT_B64_CHARS) {
+      throw new Error("RE artifact base64 payload exceeds 512 KiB viewer limit.");
+    }
+    var bin = atob(cleaned);
+    if (bin.length > MAX_RE_ARTIFACT_BYTES) {
+      throw new Error("RE artifact exceeds 512 KiB viewer limit.");
+    }
+    if (typeof TextDecoder === "function") {
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      if (bytes.length > MAX_RE_ARTIFACT_BYTES) {
+        throw new Error("RE artifact exceeds 512 KiB viewer limit.");
+      }
+      return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+    }
+    return bin;
+  }
+
+  function parseReArtifactText(text, fileName) {
+    var raw = String(text || "");
+    if (utf8ByteLength(raw) > MAX_RE_ARTIFACT_BYTES) {
+      throw new Error("RE artifact exceeds 512 KiB viewer limit.");
+    }
+    var cleanName = String(fileName || "").trim().split(/[?#]/)[0];
+    var lowerName = cleanName.toLowerCase();
+    var ext = getReArtifactExtension(cleanName);
+    var isRekb = ext === ".rekb" && lowerName.slice(-5) === ".rekb";
+    var isGhidraMap = ext === ".ghidramap" && lowerName.slice(-10) === ".ghidramap";
+    if (!isRekb && !isGhidraMap) {
+      throw new Error("Unsupported RE artifact extension for '" + (fileName || "") + "'. Allowed: .rekb, .ghidramap");
+    }
+    var symbols = [];
+    var structs = [];
+    var unknowns = [];
+    if (isRekb) {
+      var data = JSON.parse(raw);
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        throw new Error("Invalid .rekb file: expected JSON object.");
+      }
+      var rawSyms = Array.isArray(data.symbols) ? data.symbols : (Array.isArray(data.annotations) ? data.annotations : []);
+      symbols = rawSyms.filter(function (s) { return s && typeof s === "object"; }).slice(0, 500);
+      structs = (Array.isArray(data.structs) ? data.structs : []).filter(function (s) { return s && typeof s === "object"; }).slice(0, 500);
+      unknowns = (Array.isArray(data.unknowns) ? data.unknowns : []).filter(function (u) { return u && typeof u === "object"; }).slice(0, 500);
+      return { path: cleanName || "artifact.rekb", format: "rekb", symbol_count: symbols.length, symbols: symbols, structs: structs, unknowns: unknowns };
+    }
+    var trimmed = raw.trim();
+    if (trimmed.charAt(0) === "{" || trimmed.charAt(0) === "[") {
+      var parsed = JSON.parse(trimmed);
+      var rawList = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.symbols) ? parsed.symbols : []);
+      symbols = rawList.filter(function (s) { return s && typeof s === "object"; }).slice(0, 500);
+    } else {
+      raw.split(/\r?\n/).forEach(function (line) {
+        if (symbols.length >= 500) return;
+        var ln = line.trim();
+        if (!ln || ln.charAt(0) === "#") return;
+        var parts = ln.indexOf("\t") !== -1 ? ln.split("\t") : ln.split(/\s+/);
+        if (parts.length >= 2) {
+          symbols.push({ va: parts[0].trim(), symbol_name: parts[1].trim(), summary: parts.slice(2).join(" ").trim() });
+        }
+      });
+    }
+    return { path: cleanName || "artifact.ghidramap", format: "ghidramap", symbol_count: symbols.length, symbols: symbols, structs: structs, unknowns: unknowns };
+  }
+
+  function loadHostReArtifactFile(fileObj) {
+    if (!fileObj || typeof fileObj !== "object") return;
+    var ruri = typeof fileObj.resourceUri === "string" ? fileObj.resourceUri.trim() : "";
+    var rawName = typeof fileObj.name === "string" ? fileObj.name.trim() : "";
+    if (!ruri || ruri.toLowerCase().indexOf("antigravity-file://") !== 0) return;
+    var uriPath = extractHostResourcePath(ruri);
+    var uriSegs = uriPath.split("/");
+    var uriBase = uriSegs[uriSegs.length - 1] || "";
+    var uriExt = getReArtifactExtension(uriBase);
+    var fnameExt = rawName ? getReArtifactExtension(rawName) : uriExt;
+    if (!uriPath || !uriBase || !uriExt || !fnameExt || fnameExt !== uriExt) {
+      state.reArtifactReqSeq += 1;
+      state.inFlightReArtifactUri = null;
+      state.loadedReArtifactUri = null;
+      state.reArtifact = null;
+      renderReArtifact(null);
+      switchTab("re_artifact", false);
+      setStatus("RE artifact rejected: unsupported or mismatched extension.");
+      return;
+    }
+    var fname = rawName || uriBase;
+    if (state.inFlightReArtifactUri === ruri) {
+      switchTab("re_artifact", false);
+      return;
+    }
+    if (state.loadedReArtifactUri === ruri && state.reArtifact) {
+      switchTab("re_artifact", false);
+      return;
+    }
+    state.reArtifactReqSeq += 1;
+    var reqSeq = state.reArtifactReqSeq;
+    state.inFlightReArtifactUri = ruri;
+    state.loadedReArtifactUri = null;
+    switchTab("re_artifact", false);
+    setStatus("Loading " + fname + " via host resource...");
+    callHostMethod("resources/read", { uri: ruri })
+      .then(function (res) {
+        if (reqSeq !== state.reArtifactReqSeq) return;
+        state.inFlightReArtifactUri = null;
+        var contents = res && Array.isArray(res.contents) ? res.contents : [];
+        var first = contents[0] || {};
+        var rawText = (typeof first.text === "string" && first.text.length > 0)
+          ? first.text
+          : (typeof first.blob === "string" ? decodeBase64Utf8(first.blob) : "");
+        if (!rawText) throw new Error("Empty host resource payload.");
+        state.reArtifact = parseReArtifactText(rawText, fname);
+        state.loadedReArtifactUri = ruri;
+        renderReArtifact(state.reArtifact);
+        switchTab("re_artifact", false);
+        setStatus("Loaded " + fname + " (" + state.reArtifact.symbol_count + " symbols).");
+      })
+      .catch(function (err) {
+        if (reqSeq !== state.reArtifactReqSeq) return;
+        state.inFlightReArtifactUri = null;
+        state.loadedReArtifactUri = null;
+        state.reArtifact = null;
+        renderReArtifact(null);
+        switchTab("re_artifact", false);
+        setStatus("RE artifact load failed: " + (err ? err.message : "unknown"));
+      });
+  }
+
   function handleToolResult(params) {
-    var sc = params && params.structuredContent;
+    var isErr = Boolean(params && (params.isError || (params.result && params.result.isError)));
+    if (isErr) {
+      var errContent = (params && params.content) || (params && params.result && params.result.content) || [];
+      var errText = (Array.isArray(errContent) && errContent[0] && errContent[0].text)
+        ? String(errContent[0].text)
+        : "Tool call failed.";
+      if (state.activeTab === "re_artifact" || state.inFlightReArtifactUri || state.reArtifact) {
+        state.reArtifactReqSeq += 1;
+        state.inFlightReArtifactUri = null;
+        state.loadedReArtifactUri = null;
+        state.reArtifact = null;
+        renderReArtifact(null);
+      }
+      setStatus("Error: " + errText);
+      return;
+    }
+    var sc = (params && params.structuredContent) || (params && params.result && params.result.structuredContent);
     if (!sc || typeof sc !== "object") return;
     if (sc.active_tab === "re_artifact") {
-      state.reArtifact = sc.artifact || null;
-      renderReArtifact(state.reArtifact);
-      switchTab("re_artifact", false);
+      if (sc.artifact) {
+        state.reArtifactReqSeq += 1;
+        state.inFlightReArtifactUri = null;
+        state.loadedReArtifactUri = null;
+        state.reArtifact = sc.artifact;
+        renderReArtifact(state.reArtifact);
+        switchTab("re_artifact", false);
+      } else if (sc.file && sc.file.resourceUri) {
+        loadHostReArtifactFile(sc.file);
+      } else {
+        state.reArtifactReqSeq += 1;
+        state.inFlightReArtifactUri = null;
+        state.loadedReArtifactUri = null;
+        state.reArtifact = null;
+        renderReArtifact(null);
+        switchTab("re_artifact", false);
+      }
       return;
     }
     applyPrefs(sc);
@@ -3721,7 +3917,8 @@
 
     if (msg.method === "ui/notifications/tool-input") {
       var args = (msg.params && msg.params.arguments) || {};
-      if (args.cid) loadTrajectory(args.cid, null, 0, false);
+      if (args.file && args.file.resourceUri) loadHostReArtifactFile(args.file);
+      else if (args.cid) loadTrajectory(args.cid, null, 0, false);
     } else if (msg.method === "ui/notifications/tool-result") {
       handleToolResult(msg.params || {});
     } else if (msg.method === "ui/notifications/host-context-changed") {
@@ -3838,7 +4035,9 @@
       state.handshakeDone = true;
       applyHostContext(res || {});
       sendNotification("ui/notifications/initialized", {});
-      setStatus("Connected to Regent Cockpit host.");
+      if (state.activeTab !== "re_artifact") {
+        setStatus("Connected to Regent Cockpit host.");
+      }
       bootstrapCockpit(0);
     })
     .catch(function () {

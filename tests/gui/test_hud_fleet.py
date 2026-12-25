@@ -593,7 +593,7 @@ global.EventSource = class MockEventSource {
 """
         )
 
-        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        proc = subprocess.run([node_bin], input=harness_js, capture_output=True, text=True, timeout=5.0)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("HUD_FLEET_RUNTIME_OK", proc.stdout)
 
@@ -907,7 +907,7 @@ function walk(node, out) {
 """
         )
 
-        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        proc = subprocess.run([node_bin], input=harness_js, capture_output=True, text=True, timeout=5.0)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("MCP_FLEET_HUD_OK", proc.stdout)
 
@@ -1226,7 +1226,7 @@ global.fetch = (url, opts) => {
 """
         )
 
-        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        proc = subprocess.run([node_bin], input=harness_js, capture_output=True, text=True, timeout=5.0)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("HUD_FLEET_GEMMA_CLI_OK", proc.stdout)
 
@@ -1663,7 +1663,7 @@ function flush() { return Promise.resolve().then(() => Promise.resolve()); }
 """
         )
 
-        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        proc = subprocess.run([node_bin], input=harness_js, capture_output=True, text=True, timeout=5.0)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("MCP_AUTOHEAL_GEMMA_OK", proc.stdout)
 

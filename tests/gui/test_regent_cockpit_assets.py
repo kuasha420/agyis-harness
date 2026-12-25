@@ -299,7 +299,7 @@ global.document = {
   process.exit(0);
 })().catch((err) => { console.error(err); process.exit(1); });
 """
-        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        proc = subprocess.run([node_bin], input=harness_js, capture_output=True, text=True, timeout=5.0)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("COCKPIT_RUNTIME_OK", proc.stdout)
 
@@ -689,7 +689,7 @@ global.document = {
   process.exit(0);
 })().catch((err) => { console.error(err); process.exit(1); });
 """
-        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        proc = subprocess.run([node_bin], input=harness_js, capture_output=True, text=True, timeout=5.0)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("WAVE8B_RUNTIME_OK", proc.stdout)
 
@@ -773,6 +773,231 @@ global.fetch = async (url) => ({
         wt_proc = subprocess.run([node_bin, "-e", wt_harness], capture_output=True, text=True, timeout=5.0)
         self.assertEqual(wt_proc.returncode, 0, wt_proc.stderr or wt_proc.stdout)
         self.assertIn("WT_PRICING_DOM_OK", wt_proc.stdout)
+
+    def test_mcp_app_hud_host_re_artifact_loader_security_dedup_and_ordering(self) -> None:
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js is required to verify host RE artifact viewer behavior")
+        assert node_bin is not None
+
+        html = _read_asset("mcp_app_hud.html")
+        match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
+        assert match is not None
+
+        harness_js = r"""
+const posted = [];
+const listeners = {};
+const elements = {};
+function makeEl(id) {
+  let _html = "";
+  const obj = {
+    id, textContent: "", value: "", className: "", dataset: {},
+    style: { setProperty() {} },
+    classList: {
+      _s: new Set(id === "panel-re-artifact" ? ["hidden"] : []),
+      add(c) { this._s.add(c); },
+      remove(c) { this._s.delete(c); },
+      toggle(c, f) {
+        if (f === undefined) { this._s.has(c) ? this._s.delete(c) : this._s.add(c); }
+        else if (f) { this._s.add(c); }
+        else { this._s.delete(c); }
+      },
+      contains(c) { return this._s.has(c); }
+    },
+    children: [],
+    appendChild(ch) { this.children.push(ch); return ch; },
+    addEventListener(ev, fn) { (listeners["el:" + id + ":" + ev] ||= []).push(fn); },
+    setAttribute() {}, getAttribute() { return "all"; }
+  };
+  Object.defineProperty(obj, "innerHTML", {
+    get() { return _html; },
+    set(v) { _html = String(v); if (_html === "") obj.children = []; }
+  });
+  return obj;
+}
+function collectText(node) {
+  let out = node.textContent || "";
+  for (const c of (node.children || [])) out += " | " + collectText(c);
+  return out;
+}
+Date.now = () => 1000000;
+global.window = {
+  parent: { postMessage(msg) { posted.push(msg); } },
+  addEventListener(ev, fn) { (listeners["win:" + ev] ||= []).push(fn); }
+};
+global.window.parent.window = global.window.parent;
+global.document = {
+  documentElement: makeEl("root"),
+  getElementById(id) { return (elements[id] ||= makeEl(id)); },
+  createElement(tag) { return makeEl("dyn:" + tag + ":" + String(global.__seq = (global.__seq || 0) + 1)); },
+  querySelectorAll() { return []; }
+};
+""" + match.group(1) + r"""
+(async () => {
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const onMsg = listeners["win:message"][0];
+  const initMsg = posted.find((m) => m.method === "ui/initialize");
+  onMsg({ data: { jsonrpc: "2.0", id: initMsg.id, result: { hostCapabilities: { updateModelContext: true }, hostContext: { theme: "dark" } } } });
+  await flush();
+
+  const listMsg = posted.find((m) => m.method === "tools/call" && m.params && m.params.name === "app_list_conversations");
+  if (!listMsg) throw new Error("Expected bootstrap app_list_conversations");
+
+  // 1) Activate .rekb via tool-input BEFORE bootstrapCockpit completes; also verify dedup across tool-input + tool-result
+  const rekbUri = "antigravity-file://1111-2222/firmware.rekb?v=1#top";
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: {
+    arguments: { file: { name: "firmware.rekb", resourceUri: rekbUri } }
+  } } });
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
+    structuredContent: { active_tab: "re_artifact", file: { name: "firmware.rekb", resourceUri: rekbUri } }
+  } } });
+  let reads = posted.filter((m) => m.method === "resources/read");
+  if (reads.length !== 1 || reads[0].params.uri !== rekbUri) {
+    throw new Error("Expected exactly 1 deduplicated resources/read for rekb, got " + JSON.stringify(reads));
+  }
+
+  // Resolve resources/read with text payload
+  onMsg({ data: { jsonrpc: "2.0", id: reads[0].id, result: {
+    contents: [{ uri: rekbUri, text: JSON.stringify({ symbols: [{ va: "0x1000", name: "boot_main" }] }) }]
+  } } });
+  await flush();
+
+  // Another tool-result for the already-loaded ruri must NOT fire a duplicate resources/read
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
+    structuredContent: { active_tab: "re_artifact", file: { name: "firmware.rekb", resourceUri: rekbUri } }
+  } } });
+  if (posted.filter((m) => m.method === "resources/read").length !== 1) {
+    throw new Error("Already-loaded ruri triggered duplicate resources/read");
+  }
+  const rekbText = collectText(elements["re-artifact-content"]);
+  if (!rekbText.includes("boot_main") || elements["panel-re-artifact"].classList.contains("hidden")) {
+    throw new Error("Expected rendered .rekb symbol on visible re_artifact panel, got: " + rekbText);
+  }
+  const rekbStatus = elements["status-line"].textContent;
+
+  // Complete bootstrapCockpit with prefs.active_tab="mcp": MUST preserve re_artifact tab & status line!
+  onMsg({ data: { jsonrpc: "2.0", id: listMsg.id, result: {
+    structuredContent: {
+      prefs: { active_tab: "mcp" },
+      conversations: [{ id: "root-1", kind: "root", display_title: "[Root] Main" }]
+    }
+  } } });
+  await flush();
+  if (elements["panel-re-artifact"].classList.contains("hidden")) {
+    throw new Error("bootstrapCockpit hid panel-re-artifact");
+  }
+  if (elements["status-line"].textContent !== rekbStatus) {
+    throw new Error("bootstrapCockpit overwrote RE artifact status line: " + elements["status-line"].textContent);
+  }
+
+  // 2) Base64 blob .ghidramap loading
+  const mapUri = "antigravity-file://1111-2222/symbols.ghidramap";
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: {
+    arguments: { file: { name: "symbols.ghidramap", resourceUri: mapUri } }
+  } } });
+  reads = posted.filter((m) => m.method === "resources/read");
+  if (reads.length !== 2) throw new Error("Expected 2nd resources/read for ghidramap");
+  const mapBlob = Buffer.from("# comment\n0x401000\tghidra_entry\tEntry point\n", "utf8").toString("base64");
+  onMsg({ data: { jsonrpc: "2.0", id: reads[1].id, result: {
+    contents: [{ uri: mapUri, blob: mapBlob }]
+  } } });
+  await flush();
+  const mapText = collectText(elements["re-artifact-content"]);
+  if (!mapText.includes("ghidra_entry") || !mapText.includes("ghidramap")) {
+    throw new Error("Expected rendered base64 .ghidramap symbol, got: " + mapText);
+  }
+
+  // 3) Disallowed & spoofed extension rejections must NOT emit resources/read
+  const readCountBeforeBad = posted.filter((m) => m.method === "resources/read").length;
+  for (const badFile of [
+    { name: "decoy.rekb", resourceUri: "antigravity-file://1111-2222/secrets.json" },
+    { name: "decoy.rekb", resourceUri: "antigravity-file://1111-2222/secrets.json?ext=.rekb#.rekb" },
+    { name: "mismatch.ghidramap", resourceUri: "antigravity-file://1111-2222/firmware.rekb" },
+    { name: "notes.txt", resourceUri: "antigravity-file://1111-2222/notes.txt" },
+    { name: "firmware.rekb", resourceUri: "antigravity-file://1111-2222/" }
+  ]) {
+    onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { file: badFile } } } });
+    if (!elements["status-line"].textContent.includes("rejected")) {
+      throw new Error("Expected rejected status for " + JSON.stringify(badFile) + ", got: " + elements["status-line"].textContent);
+    }
+  }
+  if (posted.filter((m) => m.method === "resources/read").length !== readCountBeforeBad) {
+    throw new Error("Disallowed/spoofed file triggered resources/read");
+  }
+
+  // 4) >512 KiB rejections: multi-byte UTF-8 text, oversized base64 (>699052 chars), and 524289-byte decoded blob (699052 chars)
+  const bigTextUri = "antigravity-file://1111-2222/big_utf8.ghidramap";
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { file: { name: "big_utf8.ghidramap", resourceUri: bigTextUri } } } } });
+  reads = posted.filter((m) => m.method === "resources/read");
+  onMsg({ data: { jsonrpc: "2.0", id: reads[reads.length - 1].id, result: {
+    contents: [{ uri: bigTextUri, text: "\u20ac".repeat(200000) }] // 200k chars = 600,000 UTF-8 bytes > 524288
+  } } });
+  await flush();
+  if (!elements["status-line"].textContent.includes("512 KiB")) {
+    throw new Error("Expected 512 KiB UTF-8 rejection, got: " + elements["status-line"].textContent);
+  }
+
+  const bigB64Uri = "antigravity-file://1111-2222/big_b64.ghidramap";
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { file: { name: "big_b64.ghidramap", resourceUri: bigB64Uri } } } } });
+  reads = posted.filter((m) => m.method === "resources/read");
+  onMsg({ data: { jsonrpc: "2.0", id: reads[reads.length - 1].id, result: {
+    contents: [{ uri: bigB64Uri, blob: "A".repeat(699056) }]
+  } } });
+  await flush();
+  if (!elements["status-line"].textContent.includes("512 KiB")) {
+    throw new Error("Expected 512 KiB base64 pre-decode rejection, got: " + elements["status-line"].textContent);
+  }
+
+  const edgeBlobUri = "antigravity-file://1111-2222/edge_524289.ghidramap";
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { file: { name: "edge_524289.ghidramap", resourceUri: edgeBlobUri } } } } });
+  reads = posted.filter((m) => m.method === "resources/read");
+  const blob524289 = Buffer.alloc(524289, 0x41).toString("base64");
+  if (blob524289.length !== 699052) throw new Error("Unexpected 524289 base64 length: " + blob524289.length);
+  onMsg({ data: { jsonrpc: "2.0", id: reads[reads.length - 1].id, result: {
+    contents: [{ uri: edgeBlobUri, blob: blob524289 }]
+  } } });
+  await flush();
+  if (!elements["status-line"].textContent.includes("512 KiB")) {
+    throw new Error("Expected 524289-byte decoded blob rejection, got: " + elements["status-line"].textContent);
+  }
+
+  // 5) Out-of-order response suppression: slow.rekb started first, fast.rekb started & resolved second, then slow.rekb resolves
+  const slowUri = "antigravity-file://1111-2222/slow.rekb";
+  const fastUri = "antigravity-file://1111-2222/fast.rekb";
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { file: { name: "slow.rekb", resourceUri: slowUri } } } } });
+  const slowReadId = posted.filter((m) => m.method === "resources/read").slice(-1)[0].id;
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: { file: { name: "fast.rekb", resourceUri: fastUri } } } } });
+  const fastReadId = posted.filter((m) => m.method === "resources/read").slice(-1)[0].id;
+
+  onMsg({ data: { jsonrpc: "2.0", id: fastReadId, result: {
+    contents: [{ uri: fastUri, text: JSON.stringify({ symbols: [{ va: "0x2000", name: "fast_winner" }] }) }]
+  } } });
+  await flush();
+  onMsg({ data: { jsonrpc: "2.0", id: slowReadId, result: {
+    contents: [{ uri: slowUri, text: JSON.stringify({ symbols: [{ va: "0x1000", name: "stale_loser" }] }) }]
+  } } });
+  await flush();
+  const orderedText = collectText(elements["re-artifact-content"]);
+  if (!orderedText.includes("fast_winner") || orderedText.includes("stale_loser")) {
+    throw new Error("Out-of-order response overwrote newer artifact: " + orderedText);
+  }
+
+  // 6) handleToolResult with isError=true clears rendered RE artifact and surfaces error
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: {
+    isError: true,
+    content: [{ type: "text", text: "Unsupported RE artifact extension '.json'" }]
+  } } });
+  const afterErrText = collectText(elements["re-artifact-content"]);
+  if (afterErrText.includes("fast_winner") || !elements["status-line"].textContent.includes("Unsupported RE artifact")) {
+    throw new Error("isError tool-result failed to clear stale artifact or surface error: " + afterErrText + " / " + elements["status-line"].textContent);
+  }
+
+  console.log("RE_ARTIFACT_HOST_OK");
+  process.exit(0);
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+        proc = subprocess.run([node_bin], input=harness_js, capture_output=True, text=True, timeout=5.0)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        self.assertIn("RE_ARTIFACT_HOST_OK", proc.stdout)
 
 
 if __name__ == "__main__":

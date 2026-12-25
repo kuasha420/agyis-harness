@@ -8,14 +8,14 @@
 ### **Build at the speed of thought. Stay in the pilot's seat.**
 
 [![Version](https://img.shields.io/badge/Version-v2.1.3-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.1.3)
-[![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.42.0-4285F4.svg)](https://antigravity.google)
-[![Tests](https://img.shields.io/badge/Tests-3293_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.43.1-4285F4.svg)](https://antigravity.google)
+[![Tests](https://img.shields.io/badge/Tests-3301_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
 **Agyis Harness** is a deterministic runtime guardrail suite and **Cockpit Director** for **Google Antigravity™**, built for both seasoned engineers and fast-moving builders who want coding agents to move quickly without trashing repos, greenwashing tests, or hitting context cliffs. Instead of burning prompt tokens begging models to behave, Agyis enforces verification fences, lossless MCP pruning, loop breakers, output compaction, and clean multi-agent handoffs in zero-dependency Python.
 
-> **Supported Stack**: Antigravity Desktop `v2.42.0` (`v2.34+` compat; certified multi-hour swarm baseline incl. `2.41.2` mid-session `"Authentication expired"` fix & `2.41.0–2.41.1` DB/restart fixes) · `agy v1.6.1` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 (`512k`/`1M` scaled runway)  
+> **Supported Stack**: Antigravity Desktop `v2.43.1` (`v2.34+` compat; Workspace Trust, Custom Themes `/theme`, Read-Only MCP Auto-Approval & `antigravity-file://` file entrypoints) · `agy v1.6.4` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 & Helium (`512k`/`1M` scaled runway)  
 > **[Website](https://kuasha420.github.io/agyis-harness/)** · **[v2.1 Regent Showcase](https://kuasha420.github.io/agyis-harness/regent/)** · **[Documentation Hub](docs/README.md)** · **[Brand Kit](https://kuasha420.github.io/agyis-harness/brand/)**
 
 ---
@@ -66,7 +66,7 @@ You (Pilot) <──> Cockpit Coordinator (Zero-Code-Thrash, Root Window)
 - **Zero-Code-Thrash Coordinator**: The root conversation decomposes milestones, reviews options, and tracks ledgers without drowning in raw diffs or 500-line error dumps.
 - **12 Canonical Workflow Routes (`A–L`)**: Classify work with `agyis cockpit route <alias>`, from forensic root-cause analysis and single-phase builds to cross-module overhauls, adversarial fuzzing, and dual-auditor sign-off.
 - **6-Stage Verification Ladder (`Author != Verifier`)**: `Planner -> Builder -> Reviewer -> Custodian -> Auditor -> Archival` guarantees no agent ever certifies its own diff.
-- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Progressive-disclosure manuals in `specialist-roles` (`agyis agents prompt <role>`) run on built-in `self` / `research` subagents with zero `.agents/agents/*.md` sync drift and full `v2.34+` to `v2.42+` tool compatibility.
+- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Progressive-disclosure manuals in `specialist-roles` (`agyis agents prompt <role>`) run on built-in `self` / `research` subagents with zero `.agents/agents/*.md` sync drift and full `v2.34+` to `v2.43+` tool compatibility.
 - **Marathon Continuity**: Run zero-pause pre-compaction checkpoints (`agyis checkpoint prep --note "..."`), suspend and resume overnight fleets with `/pause` and `/resume`, and launch fresh cross-thread waves via `agyis crosstalk handoff --reset-custody`.
 - **Live Context Visibility (`agyis gui`)**: Graduated **Crimson Regent Cockpit** stdio MCP App (`agyis gui --mcp`, `ui://agyis/hud.html` & inline cards, GA default-ON via `interactive_cockpit_mcp`) plus read-only standalone **Watchtower v2** (`http://127.0.0.1:40624`, GA default-ON via `watchtower_v2`). Legacy Electron CDP injection was removed in `v2.1.0`.
 
@@ -169,10 +169,10 @@ Global skills and rules stay in one place so your repositories never pay duplica
 </details>
 
 <details>
-<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,293 Hermetic Tests)</strong></summary>
+<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,301 Hermetic Tests)</strong></summary>
 
 - **Audited Corpus (`2026-05-24`–`2026-12-15`)**: **`4,815` sessions** (`4,509` IDE / `306` CLI) spanning **`15 eras`**, `865,799` steps, `462,965` deduplicated tool calls (`3.20%` raw / `2.88%` adjusted error rate), `62.31%` `>2KB` output compaction savings (`0` error-truncation violations), and **`92.11%`** prompt-cache hit rate across **`11.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
-- **Live Surface Inventory**: **`3,292` hermetic tests** across **`217` test modules** (`208` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`35` modular skills** (`12` `agyis-*` core/stack/test + `23` operational), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`5` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`32` logical CLI commands** (`32` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`2` opt-in Desktop themes** (`Crimson Regent`), **`100.0/100` AFF** (`--strict-no-baseline`, `315` Py / `18` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
+- **Live Surface Inventory**: **`3,301` hermetic tests** across **`217` test modules** (`208` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`35` modular skills** (`12` `agyis-*` core/stack/test + `23` operational), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`5` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`32` logical CLI commands** (`32` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`2` opt-in Desktop themes** (`Crimson Regent`), **`100.0/100` AFF** (`--strict-no-baseline`, `316` Py / `18` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
 - **Deep References**: [Empirical Baselines](docs/taxonomy/empirical-baselines.md) · [Project Ledger](docs/taxonomy/project-ledger.md) · [Roadmap](roadmap.md) · [Changelog](CHANGELOG.md) · [ADR Registry](docs/adr/README.md)
 
 </details>

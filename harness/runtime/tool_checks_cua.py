@@ -17,6 +17,7 @@ import subprocess
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from harness.runtime.tool_checks_common import version_less_than
+from harness.utils.jsonc import loads_jsonc
 from harness.utils.state import atomic_write_json
 
 MIN_CUA_VERSION: Tuple[int, int, int] = (0, 35, 2)
@@ -93,7 +94,7 @@ def _get_enabled_cua_mcp_entry(mcp_config_path: Optional[Path] = None) -> Option
         try:
             if not target.is_file():
                 continue
-            data = json.loads(target.read_text(encoding="utf-8"))
+            data = loads_jsonc(target.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 continue
             servers = data.get("mcpServers")
@@ -218,7 +219,7 @@ def configure_cua_mcp_server(
     data: Dict[str, Any] = {}
     if target.is_file():
         try:
-            loaded = json.loads(target.read_text(encoding="utf-8"))
+            loaded = loads_jsonc(target.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 data = loaded
         except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:

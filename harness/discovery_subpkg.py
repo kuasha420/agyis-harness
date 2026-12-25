@@ -37,6 +37,7 @@ from harness.discovery_py_subpkg import (  # noqa: F401
     resolve_python_test_cmd,
     resolve_python_testpaths_candidates,
 )
+from harness.utils.jsonc import loads_jsonc
 
 _ROOT_NON_PNPM_LOCKFILES = (
     "yarn.lock",
@@ -98,22 +99,6 @@ class _NodeExclusionHelper:
                 j += 1
             return n
         return None
-
-    @classmethod
-    def strip_jsonc(cls, text: str) -> str:
-        out: List[str] = []
-        i, n = 0, len(text)
-        while i < n:
-            if text[i] in ('"', "/"):
-                nxt = cls.skip_js_string_or_comment(text, i)
-                if nxt is not None:
-                    if text[i] == '"':
-                        out.append(text[i:nxt])
-                    i = nxt
-                    continue
-            out.append(text[i])
-            i += 1
-        return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
 
     @classmethod
     def extract_quoted_strings(cls, array_body: str) -> List[str]:
@@ -310,7 +295,7 @@ def parse_tsconfig_excludes(root: Path) -> List[str]:
     if not ts_path.is_file():
         return []
     try:
-        data = json.loads(_NodeExclusionHelper.strip_jsonc(ts_path.read_text(encoding="utf-8", errors="replace")))
+        data = loads_jsonc(ts_path.read_text(encoding="utf-8", errors="replace"))
     except (OSError, json.JSONDecodeError, ValueError):
         return []
     raw = data.get("exclude") if isinstance(data, dict) else None

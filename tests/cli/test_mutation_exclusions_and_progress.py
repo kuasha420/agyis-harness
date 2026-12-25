@@ -153,7 +153,7 @@ class TestConfigManifestExclusionsAndRouting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "tsconfig.json").write_text(
-                '{\n  // comment\n  "exclude": ["website", "e2e/**", /* trailing */],\n}\n',
+                '{\n  // comment\n  "exclude": ["website", "   ", 123, "e2e/**", /* trailing */],\n}\n',
                 encoding="utf-8",
             )
             (root / "vitest.config.ts").write_text(

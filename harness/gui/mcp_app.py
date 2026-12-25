@@ -186,7 +186,19 @@ def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]
         _mk_tool(
             "view_re_artifact",
             "Open a .rekb or .ghidramap reverse-engineering artifact in the Regent Cockpit viewer.",
-            {"path": {"type": "string"}, "uri": {"type": "string"}},
+            {
+                "path": {"type": "string"},
+                "uri": {"type": "string"},
+                "file": {
+                    "type": "object",
+                    "description": "Antigravity file entrypoint descriptor ({name, resourceUri}).",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "resourceUri": {"type": "string"},
+                    },
+                    "additionalProperties": True,
+                },
+            },
             {
                 "ui": {"resourceUri": HUD_RESOURCE_URI},
                 "com.google.antigravity/ui": {"entrypoints": [{"type": "file", "title": "Regent RE Map", "extensions": [".rekb", ".ghidramap"]}]},
