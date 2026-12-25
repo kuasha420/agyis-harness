@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.6] - 2026-12-25
+
+### Bug Fixes & Hardening
+- fix(test-smells): recognize PIL context-manager aliases and Rust branch panic!/unreachable!
+  - python_smell_visitor.py & smell_models.py: add getpixel to VRT_DIFF_INDICATORS, pre-collect PIL image aliases across Assign/AnnAssign/With/AsyncWith (e.g. 'with Image.open(...) as saved:') via bounded 2-pass _collect_local_image_vars before BFS walk, tighten recursive _is_pil_image_call
+  - rust_smell_scanner.py: add O(n) _has_branch_panic_assert recognizing panic!/unreachable! inside match/if/else branches (with identifier boundary guard) while continuing to flag bare top-level panic!()
+  - tests/hooks/test_issue184_hardening.py: add positive/negative regression coverage for both fixes (73/73 in 0.462s, 3,313/3,313 OK, 2/2 staged mutants killed)
+
+---
+
 ## [2.1.5] - 2026-12-25
 
 ### Features & Architecture
@@ -1099,7 +1109,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.5...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.6...HEAD
+[2.1.6]: https://github.com/kuasha420/agyis-harness/compare/v2.1.5...v2.1.6
 [2.1.5]: https://github.com/kuasha420/agyis-harness/compare/v2.1.4...v2.1.5
 [2.1.4]: https://github.com/kuasha420/agyis-harness/compare/v2.1.3...v2.1.4
 [2.1.3]: https://github.com/kuasha420/agyis-harness/compare/v2.1.2...v2.1.3

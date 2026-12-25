@@ -3,11 +3,11 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Agyis Harness Project Ledger (`v2.1.5` — Compacted)
+# Agyis Harness Project Ledger (`v2.1.6` — Compacted)
 
 > **Archive (`0069329`)**: [`project-ledger-rc10-historical.md`](../archive/README.md#ledger) · **Baselines**: [`empirical-baselines.md`](empirical-baselines.md) · **ADRs (`001–035`)**: [`docs/adr/README.md`](../adr/README.md)
 
-## 1. Current Release Baseline (`v2.1.5` — 2026-12-25)
+## 1. Current Release Baseline (`v2.1.6` — 2026-12-25)
 - **v2.1.4 Antigravity `v2.43.1` Compat, Watchtower Strict P0 & 990.4M Field Study (atop v2.1.3)**: Aligns with Antigravity `v2.43.1` / `agy v1.6.4` / IDE `v2.10.0` (`antigravity-file://` MCP App viewer + `512 KiB`/ext bounds, short Gemini `512k` rules, `52` slash suppressions, fast non-GUI `doctor` probes, shared `jsonc.py` & `0600` `mcp_config.json`), upgrades Watchtower Strict P0 / Fleet View / `B`–`T` rollover / `safety_blocks_24h`, hardens `PreToolUse`/mutation routing/`lh3` mobile icon, and ships 5-tier Ultra 20x quota pricing & `990.4M` field study.
 - **Verification**: **3,313 hermetic tests** across `218` recursive `tests/<domain>/test_*.py` modules (`209` + `9` E2E; `python3 -m harness.cli test`), **4** cleanroom specs (`agyis verify --spec`), `agyis verify --anti-synthetic` (`0` warnings, `0` hard rejections), `agyis audit sync-check --include-site` (`PASS`), `agy plugin validate --strict --json` (`0` findings, `skills: 35`, `hooks: 5`, `themes: 2`), and `agyis audit aff --strict-no-baseline` (`100.0/100`, `PSL-INV-008`, `318` Py / `18` JS, `0` cycles, `0` baseline entries).
 - **Surface Inventory**: **32** logical CLI commands (`32` CLI subparsers incl. `automation`, `workflow`, `flags`, `upgrade`, `summarize`, `crosstalk`, `project` & unified `release`), **35** modular skills (`<=130` L, `>100` L ToC, `<24,000` B body cap), **0** shipped custom `.md` agents / **9** built-in role-pinned playbooks, **5** `hooks.json` blocks (**8** Python modules / **9** member checks), `mcpServers: 1` (`agyis gui --mcp`, `14` tools), **2** opt-in Desktop themes, **7** official specs, **4** runbooks.

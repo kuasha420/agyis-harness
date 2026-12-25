@@ -6,7 +6,7 @@
 # Agyis Harness — Canonical User & Operator Guide
 
 **Target Audience**: Programmers, Vibecoders, Operators, and Teams Running Google Antigravity™  
-**Version**: `2.1.5` (`2026-12-25`)  
+**Version**: `2.1.6` (`2026-12-25`)  
 **Supported Stack**: Antigravity Desktop `v2.43.1` (`v2.34+` compat; Workspace Trust, Custom Themes `/theme`, Read-Only MCP Auto-Approval & `antigravity-file://` file entrypoints) · `agy v1.6.4` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 & Helium (`512k`/`1M`)  
 **Empirical Model Routing (`cc5e97c2`)**: **`Gemini Helium Medium`** is the top quota-efficiency workhorse; skip **`Gemini 4 Carbon`** (undisclosed `3x` Antigravity surcharge — `4x` Neon / `8x` Helium) and rely on **`Gemini 4 Neon (High / XHigh)`** for hard problems; Paid Pro **`3P`** shares a `$2.50/$5.00` pool.  
 **Primary CLI Entrypoint**: `agyis`

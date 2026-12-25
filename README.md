@@ -7,7 +7,7 @@
 
 ### **Build at the speed of thought. Stay in the pilot's seat.**
 
-[![Version](https://img.shields.io/badge/Version-v2.1.5-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.1.5)
+[![Version](https://img.shields.io/badge/Version-v2.1.6-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.1.6)
 [![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.43.1-4285F4.svg)](https://antigravity.google)
 [![Tests](https://img.shields.io/badge/Tests-3313_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
