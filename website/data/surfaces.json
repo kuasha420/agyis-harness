@@ -437,50 +437,47 @@
   "presets": {
     "language_runtime": {
       "typescript": [
-        "agyis-stack-typescript",
-        "agyis-test-node"
+        "agyis-stack-standards",
+        "agyis-test-contracts"
       ],
       "node": [
-        "agyis-stack-typescript",
-        "agyis-test-node"
+        "agyis-stack-standards",
+        "agyis-test-contracts"
       ],
       "javascript": [
-        "agyis-stack-typescript",
-        "agyis-test-node"
+        "agyis-stack-standards",
+        "agyis-test-contracts"
       ],
       "python": [
-        "agyis-stack-python",
-        "agyis-test-python"
+        "agyis-stack-standards",
+        "agyis-test-contracts"
       ],
       "rust": [
-        "agyis-test-cargo",
-        "agyis-stack-systems",
-        "agyis-stack-shell"
+        "agyis-test-contracts",
+        "agyis-stack-standards"
       ],
       "cargo": [
-        "agyis-test-cargo",
-        "agyis-stack-systems",
-        "agyis-stack-shell"
+        "agyis-test-contracts",
+        "agyis-stack-standards"
       ],
       "go": [
-        "agyis-test-go"
+        "agyis-test-contracts"
       ],
       "systems": [
-        "agyis-stack-systems",
-        "agyis-stack-shell"
+        "agyis-stack-standards"
       ],
       "shell": [
-        "agyis-stack-shell"
+        "agyis-stack-standards"
       ]
     },
     "architectural_role": {
       "backend": [
-        "agyis-stack-backend",
+        "agyis-stack-standards",
         "db-ops"
       ],
       "frontend": [],
       "fullstack": [
-        "agyis-stack-backend",
+        "agyis-stack-standards",
         "db-ops"
       ],
       "mobile": [],
@@ -509,24 +506,14 @@
     },
     "groups": {
       "stack": [
-        "agyis-stack-python",
-        "agyis-stack-typescript",
-        "agyis-stack-shell",
-        "agyis-stack-systems",
-        "agyis-stack-backend"
+        "agyis-stack-standards"
       ],
       "testing": [
-        "agyis-test-python",
-        "agyis-test-node",
-        "agyis-test-cargo",
-        "agyis-test-go",
+        "agyis-test-contracts",
         "agyis-test-harmonize"
       ],
       "runners": [
-        "agyis-test-python",
-        "agyis-test-node",
-        "agyis-test-cargo",
-        "agyis-test-go",
+        "agyis-test-contracts",
         "agyis-test-harmonize"
       ],
       "ops": [
@@ -538,10 +525,16 @@
         "db-ops",
         "git-worktree-ops",
         "remote-ops",
+        "fleet-ops",
         "re-ops",
         "telemetry-sync",
         "computer-use-ops",
         "watchtower"
+      ],
+      "fleet": [
+        "fleet-ops",
+        "remote-ops",
+        "crosstalk"
       ],
       "workstation": [
         "storage-ops",
@@ -564,6 +557,7 @@
         "agyis-harmonize",
         "summarize",
         "crosstalk",
+        "fleet-ops",
         "onboard",
         "watchtower"
       ],
@@ -783,54 +777,19 @@
       "description": "Inspect, diagnose, and migrate legacy .agent/ layouts and workflows into modular .agents/ skills and Agyis harness rules."
     },
     {
-      "name": "agyis-stack-backend",
+      "name": "agyis-stack-standards",
       "category": "stack",
-      "description": "Backend architecture patterns, multi-tenant isolation, safe database migrations, and repository data-layer invariants."
+      "description": "Opt-in domain engineering standards reference pack covering Backend, Python, Shell, Systems/Wayland, and TypeScript invariants."
     },
     {
-      "name": "agyis-stack-python",
-      "category": "stack",
-      "description": "Hermetic Python (>=3.12) development standards, runtime execution hygiene, and zero-dependency harness packaging rules."
-    },
-    {
-      "name": "agyis-stack-shell",
-      "category": "stack",
-      "description": "Strict POSIX/bash scripting standards (set -euo pipefail, grep/diff exit-1 handling, bounded output, SSH multiplexing, stdin streaming)."
-    },
-    {
-      "name": "agyis-stack-systems",
-      "category": "stack",
-      "description": "Linux systems engineering, Wayland desktop automation, systemd user services, and bounded workstation diagnostics."
-    },
-    {
-      "name": "agyis-stack-typescript",
-      "category": "stack",
-      "description": "Strict TypeScript engineering standards, explicit data contracts, and bounded module boundaries for enterprise apps."
-    },
-    {
-      "name": "agyis-test-cargo",
+      "name": "agyis-test-contracts",
       "category": "testing",
-      "description": "Modular Rust test runner contracts using cargo test, isolated targets, sub-second focused runs, and clippy verification."
-    },
-    {
-      "name": "agyis-test-go",
-      "category": "testing",
-      "description": "Modular Go test runner contracts with race detection (-race), hermetic package tests, and strict error checking."
+      "description": "Opt-in language test runner contracts pack covering Cargo/Rust, Go, Node.js/TypeScript (Vitest/Jest), and Python (unittest/pytest) hermetic benchmarks."
     },
     {
       "name": "agyis-test-harmonize",
       "category": "testing",
       "description": "Diff-aware test harmonization (test:diff/affected/pkg/full), DOM mounting upgrades, anti-synthetic gates, and .agyis/test_manifest.json."
-    },
-    {
-      "name": "agyis-test-node",
-      "category": "testing",
-      "description": "Modular Node.js and TypeScript test runner contracts for vitest and jest with hermetic isolation and ESM/CJS parity."
-    },
-    {
-      "name": "agyis-test-python",
-      "category": "testing",
-      "description": "Modular Python test runner contracts for hermetic pytest/unittest using TemporaryDirectory and sub-second benchmarks."
     },
     {
       "name": "audio-ops",
@@ -840,7 +799,7 @@
     {
       "name": "cockpit-director",
       "category": "workflow",
-      "description": "Root Air Traffic Control runbook for strategic direction, 12 workflow routes, compaction lifecycles, and zero-code-thrash dispatch."
+      "description": "Root Air Traffic Control runbook for 4-Ring routing (Inward, Workstation crosstalk, Local Fleet, Cloud Burst), 12 workflows, compaction lifecycles, and zero-code-thrash dispatch."
     },
     {
       "name": "code-review",
@@ -866,6 +825,11 @@
       "name": "display-ops",
       "category": "ops",
       "description": "Wayland kscreen-doctor display management, graceful XDG portal recovery (no SIGKILL), Electron Ozone/PipeWire flags, and Sunshine KMS."
+    },
+    {
+      "name": "fleet-ops",
+      "category": "ops",
+      "description": "Ring 3 local 3-device SSH fleet and Ring 4 dual-surface cloud remote agent runbook with quota gates, cleanroom quarantine, and local Gate 2 harvest."
     },
     {
       "name": "git-worktree-ops",

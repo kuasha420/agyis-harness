@@ -3,7 +3,7 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""Hermetic verification suite for the 13-route Crimson Regent website and SSOT parity."""
+"""Hermetic verification suite for the 15-route Crimson Regent website and SSOT parity."""
 
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ PRIMARY_NAV_ROUTES: Tuple[str, ...] = (
 
 EXPECTED_ROUTES: Tuple[str, ...] = (
     *PRIMARY_NAV_ROUTES,
+    "xray/index.html",
     "blog/agyis-v2-0-ga/index.html",
     "blog/self-rehab-v1-to-v2/index.html",
     "blog/nextjs-production-rescue/index.html",
@@ -358,6 +359,8 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "cognitive/cognitive.js",
             "hud-re/hud-re.js",
             "regent/regent.js",
+            "xray/xray.css",
+            "xray/xray.js",
             "blog/blog.js",
             "assets/art/hero-v2-orbital.webp",
             "assets/art/hero-v2-orbital.jpg",
@@ -523,7 +526,11 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             self.assertIn(section, surfaces)
         self.assertEqual(len(surfaces["canonical_routes"]), 12)
         self.assertEqual(len(surfaces["roles"]), 9)
-        self.assertGreaterEqual(len(surfaces["skills"]), 34)
+        live_skills_count = sum(
+            1 for p in (REPO_ROOT / "harness" / "skills").glob("*/SKILL.md") if p.is_file()
+        )
+        self.assertEqual(len(surfaces["skills"]), live_skills_count)
+        self.assertEqual(len(surfaces["skills"]), 29)
 
         json_files = sorted(DATA_DIR.glob("*.json"))
         self.assertEqual(len(json_files), 8)
@@ -545,7 +552,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         html_files = sorted(WEBSITE_DIR.rglob("*.html"))
         self.assertEqual(len(html_files), len(EXPECTED_ROUTES))
         js_files = sorted(WEBSITE_DIR.rglob("*.js"))
-        self.assertEqual(len(js_files), 6)
+        self.assertEqual(len(js_files), 7)
         for asset_path in (*html_files, *js_files):
             content = self._read_cached(asset_path)
             rel = asset_path.relative_to(WEBSITE_DIR)
@@ -708,6 +715,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         for rel_route, image_name in (
             ("index.html", "hero-v2-orbital.jpg"),
             ("regent/index.html", "art-regent-showcase.jpg"),
+            ("xray/index.html", "art-trajectory-optics.jpg"),
             ("telemetry/index.html", "art-rehab-prism.jpg"),
             ("cognitive/index.html", "art-cockpit-director.jpg"),
             ("hud-re/index.html", "art-trajectory-optics.jpg"),
@@ -799,6 +807,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         js_files = (
             WEBSITE_DIR / "app.js",
             WEBSITE_DIR / "regent" / "regent.js",
+            WEBSITE_DIR / "xray" / "xray.js",
             WEBSITE_DIR / "telemetry" / "telemetry.js",
             WEBSITE_DIR / "cognitive" / "cognitive.js",
             WEBSITE_DIR / "hud-re" / "hud-re.js",
@@ -935,6 +944,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             self.assertIn("art-regent-endurance-light.jpg", brand_html)
 
             pages_wf = PAGES_WORKFLOW.read_text(encoding="utf-8")
+            self.assertIn("test -f website/xray/index.html", pages_wf)
             self.assertIn("test -f website/blog/regent-990m-field-study/index.html", pages_wf)
             self.assertIn("test -f website/blog/antigravity-quota-telemetry-benchmark/index.html", pages_wf)
 

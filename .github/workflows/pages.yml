@@ -42,6 +42,7 @@ jobs:
           test -f website/cognitive/index.html
           test -f website/hud-re/index.html
           test -f website/regent/index.html
+          test -f website/xray/index.html
           test -f website/blog/index.html
           test -f website/blog/agyis-v2-0-ga/index.html
           test -f website/blog/self-rehab-v1-to-v2/index.html
