@@ -87,7 +87,7 @@ def _register_core_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     p_ho.add_argument("--role", type=str, default=None, help="Optional specialist role hint")
     p_ho.add_argument("--artifacts", type=str, default=None, help="Comma-separated artifact pointers")
     p_ho.add_argument("--include-checkpoint", action="store_true", help="Attach latest local checkpoint excerpt")
-    p_ho.add_argument("--mode", choices=["auto", "visible", "headless"], default="visible", help="Dispatch mode (default: visible)")
+    p_ho.add_argument("--mode", choices=["auto", "visible", "headless"], default="auto", help="Dispatch mode (default: auto)")
     p_ho.add_argument("--force", action="store_true", help="Bypass <5%% quota hard floor")
     p_ho.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
     p_ho.add_argument("--json", action="store_true", help="Output JSON")

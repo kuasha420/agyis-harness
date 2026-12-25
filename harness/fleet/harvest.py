@@ -217,7 +217,12 @@ def render_harvest_operator_ledger(report: Dict[str, Any]) -> str:
         "| :--- | :--- | :---: | :--- |",
     ]
     for g in report.get("gates", []):
-        st = "PASS" if g.get("passed") else ("HOOK_READY" if g.get("status") == "hook_ready" else "FAIL")
+        if g.get("status") == "hook_ready":
+            st = "HOOK_READY"
+        elif g.get("passed"):
+            st = "PASS"
+        else:
+            st = "FAIL"
         rc = g.get("returncode", "-")
         detail = str(g.get("error") or g.get("note") or g.get("stderr") or "ok").replace("|", "/")[:100]
         lines.append(f"| `{g['gate']}` | `{st}` | `{rc}` | {detail} |")
@@ -270,10 +275,11 @@ def harvest_cloud_artifact(
         fetch_proc = run_git(["fetch", remote, source["fetch_refspec"]], cwd=ws, timeout=30.0)
         verify_ref = run_git(["rev-parse", "--verify", "--quiet", f"{source['checkout_ref']}^{{commit}}"], cwd=ws)
         if verify_ref is None or verify_ref.returncode != 0:
-            # Also allow harvesting an already-fetched local branch directly
-            local_verify = run_git(["rev-parse", "--verify", "--quiet", f"{target}^{{commit}}"], cwd=ws)
+            # Also allow harvesting an already-fetched local branch directly (resolving job_id -> branch)
+            local_candidate = str(source.get("branch") or target).strip()
+            local_verify = run_git(["rev-parse", "--verify", "--quiet", f"{local_candidate}^{{commit}}"], cwd=ws)
             if local_verify is not None and local_verify.returncode == 0:
-                checkout_ref = target
+                checkout_ref = local_candidate
             else:
                 err_msg = (fetch_proc.stderr or fetch_proc.stdout) if fetch_proc is not None else "git fetch failed"
                 return {

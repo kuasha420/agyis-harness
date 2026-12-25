@@ -89,21 +89,25 @@ def downgrade_effort(requested_effort: Optional[str]) -> tuple[str, bool]:
     return mapped, mapped != raw
 
 
+def _is_real_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _extract_pct_from_mapping(obj: Mapping[str, Any]) -> Optional[float]:
-    if "remaining_fraction" in obj and isinstance(obj["remaining_fraction"], (int, float)):
+    if "remaining_fraction" in obj and _is_real_number(obj["remaining_fraction"]):
         frac = float(obj["remaining_fraction"])
         return round(max(0.0, min(1.0, frac)) * 100.0, 2)
     for key in ("remaining_pct", "remaining_percent", "remainingPercent"):
-        if key in obj and isinstance(obj[key], (int, float)):
+        if key in obj and _is_real_number(obj[key]):
             return round(max(0.0, min(100.0, float(obj[key]))), 2)
-    if "used_fraction" in obj and isinstance(obj["used_fraction"], (int, float)):
+    if "used_fraction" in obj and _is_real_number(obj["used_fraction"]):
         frac = 1.0 - float(obj["used_fraction"])
         return round(max(0.0, min(1.0, frac)) * 100.0, 2)
     return None
 
 
 def parse_usage_payload(payload: Any) -> List[QuotaPoolSnapshot]:
-    """Normalize diverse `agy usage --json` response structures into QuotaPoolSnapshots."""
+    """Normalize diverse `agy usage --json` response structures (incl. groups[].buckets[]) into snapshots."""
     pools: List[QuotaPoolSnapshot] = []
     if not isinstance(payload, Mapping):
         return pools
@@ -112,21 +116,28 @@ def parse_usage_payload(payload: Any) -> List[QuotaPoolSnapshot]:
         if isinstance(node, list):
             for idx, item in enumerate(node):
                 if isinstance(item, Mapping):
-                    name = str(
-                        item.get("name")
-                        or item.get("pool")
+                    item_label = str(
+                        item.get("pool")
                         or item.get("id")
+                        or item.get("name")
                         or f"{prefix}_{idx}"
                     ).strip()
                     pct = _extract_pct_from_mapping(item)
                     if pct is not None:
                         pools.append(
                             QuotaPoolSnapshot(
-                                pool=name,
+                                pool=item_label,
                                 remaining_pct=pct,
                                 reset_time=str(item.get("reset_time") or item.get("resetTime") or "") or None,
                             )
                         )
+                    else:
+                        child_prefix = f"{prefix}.{item_label}" if prefix else item_label
+                        for key, val in item.items():
+                            if isinstance(val, (Mapping, list)):
+                                _visit(f"{child_prefix}.{key}", val)
+                elif isinstance(item, list):
+                    _visit(f"{prefix}_{idx}", item)
             return
 
         if not isinstance(node, Mapping):
@@ -134,7 +145,13 @@ def parse_usage_payload(payload: Any) -> List[QuotaPoolSnapshot]:
 
         pct = _extract_pct_from_mapping(node)
         if pct is not None:
-            name = str(node.get("name") or node.get("pool") or prefix or "default").strip()
+            name = str(
+                node.get("pool")
+                or node.get("id")
+                or prefix
+                or node.get("name")
+                or "default"
+            ).strip()
             pools.append(
                 QuotaPoolSnapshot(
                     pool=name,
@@ -157,7 +174,7 @@ def poll_agy_usage(
     *,
     runner: Optional[UsageRunner] = None,
     agy_bin: Optional[str] = None,
-    timeout: float = 5.0,
+    timeout: float = 15.0,
 ) -> Dict[str, Any]:
     """Poll `$0`-token `agy usage --json` cleanly, failing open when unavailable."""
     eff_bin = agy_bin or shutil.which("agy") or "agy"

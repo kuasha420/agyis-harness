@@ -188,11 +188,11 @@ def build_environment_json(
 
     if "python" in toolchains:
         if (workspace_root / "uv.lock").is_file():
-            install_steps.append("if command -v uv >/dev/null 2>&1; then uv sync --frozen || true; fi")
+            install_steps.append("if command -v uv >/dev/null 2>&1; then { uv sync --frozen || true; }; fi")
         elif (workspace_root / "requirements.txt").is_file():
             install_steps.append("python3 -m pip install -r requirements.txt")
         elif (workspace_root / "pyproject.toml").is_file():
-            install_steps.append("python3 -m pip install -e . || true")
+            install_steps.append("{ python3 -m pip install -e . || true; }")
 
     if "node" in toolchains:
         if (workspace_root / "pnpm-lock.yaml").is_file():
@@ -200,7 +200,7 @@ def build_environment_json(
         elif (workspace_root / "yarn.lock").is_file():
             install_steps.append("yarn install --frozen-lockfile")
         else:
-            install_steps.append("npm ci || npm install")
+            install_steps.append("{ npm ci || npm install; }")
 
     if "rust" in toolchains:
         install_steps.append("cargo fetch")
@@ -214,7 +214,7 @@ def build_environment_json(
             install_steps.append("python3 -m pip install --no-deps --no-build-isolation -e .")
         else:
             install_steps.append(
-                "python3 -m pip install --no-deps agyis-harness || true"
+                "{ python3 -m pip install --no-deps agyis-harness || true; }"
             )
         terminals.append({"name": "agyis-fitness", "command": "agyis audit aff --tests"})
         terminals.append({"name": "agyis-verify", "command": "agyis verify --anti-synthetic"})
@@ -240,7 +240,7 @@ def build_surface_4b_hooks_json() -> Dict[str, Any]:
                     "hooks": [
                         {
                             "type": "command",
-                            "command": "agyis hook pre-tool",
+                            "command": "agyis hook pre-tool-use",
                             "timeout_seconds": 10,
                         }
                     ],
@@ -252,7 +252,7 @@ def build_surface_4b_hooks_json() -> Dict[str, Any]:
                     "hooks": [
                         {
                             "type": "command",
-                            "command": "agyis hook post-tool",
+                            "command": "agyis hook post-tool-use",
                             "timeout_seconds": 10,
                         }
                     ],

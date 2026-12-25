@@ -7,15 +7,22 @@
 
 from __future__ import annotations
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import inspect
 import json
 import os
 from pathlib import Path
+import socket
+import stat
 import subprocess
 import tempfile
+import threading
 import unittest
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from harness.cli import build_parser
 from harness.fleet.dispatch import (
+    _build_visible_dispatch_cmd,
     dispatch_task,
     exec_on_node,
     fanout_tasks,
@@ -131,6 +138,63 @@ class TestQuotaGate(unittest.TestCase):
         pools = parse_usage_payload({"gemini": {"remaining_fraction": 0.0}})
         self.assertEqual(len(pools), 1)
         self.assertEqual(pools[0].remaining_pct, 0.0)
+
+        # Bool values must be rejected (not coerced to 100%/0%)
+        self.assertEqual(parse_usage_payload({"gemini": {"remaining_fraction": True}}), [])
+        self.assertEqual(parse_usage_payload({"gemini": {"remaining_pct": False}}), [])
+
+        # Default poll_agy_usage timeout must be >= 15.0s for real agy CLI latency
+        sig = inspect.signature(poll_agy_usage)
+        self.assertGreaterEqual(sig.parameters["timeout"].default, 15.0)
+
+    def test_quota_parses_real_nested_agy_groups_buckets_schema(self) -> None:
+        real_schema = {
+            "command": {
+                "data": {
+                    "groups": [
+                        {
+                            "id": "gemini",
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {
+                                    "id": "gemini-5h",
+                                    "name": "Five Hour Limit Remaining",
+                                    "remaining_fraction": 0.78,
+                                    "reset_time": "2026-12-26T06:00:00Z",
+                                },
+                                {
+                                    "id": "gemini-weekly",
+                                    "name": "Weekly Limit Remaining",
+                                    "remaining_fraction": 0.91,
+                                },
+                            ],
+                        },
+                        {
+                            "id": "third_party",
+                            "name": "Third-Party Models",
+                            "buckets": [
+                                {
+                                    "id": "3p-5h",
+                                    "name": "Five Hour Limit Remaining",
+                                    "remaining_fraction": 0.12,
+                                },
+                            ],
+                        },
+                    ]
+                }
+            }
+        }
+        pools = parse_usage_payload(real_schema)
+        self.assertEqual([p.pool for p in pools], ["gemini-5h", "gemini-weekly", "3p-5h"])
+
+        g_gem = evaluate_quota_gate(pool_filter="gemini", runner=_usage_runner_from_dict(real_schema))
+        self.assertEqual(g_gem.decision, "allow")
+        self.assertEqual(g_gem.remaining_pct, 78.0)
+
+        g_3p = evaluate_quota_gate(pool_filter="3p", requested_effort="xhigh", runner=_usage_runner_from_dict(real_schema))
+        self.assertEqual(g_3p.decision, "soft_warn")
+        self.assertEqual(g_3p.remaining_pct, 12.0)
+        self.assertEqual(g_3p.recommended_effort, "medium")
 
 
 class TestFleetStatusAndDispatch(unittest.TestCase):
@@ -397,6 +461,128 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         self.assertNotIn("sk-proj-1234567890", ho["baton_prompt"])
         self.assertNotIn("/home/alice", ho["baton_prompt"])
         self.assertIn("[CROSSTALK-V1]", ho_runner.calls[0]["input"])
+
+        # handoff_to_node defaults to mode="auto" and falls back cleanly from visible -> headless on NO_ACTIVE_LS
+        ho_args = build_parser().parse_args(["fleet", "handoff", "gpu-1", "--brief", "hi"])
+        self.assertEqual(ho_args.mode, "auto")
+
+        def _ho_fallback_handler(_t: str, cmd: str, inp: Optional[str]) -> subprocess.CompletedProcess[str]:
+            if "python3 -s -c" in cmd:
+                return subprocess.CompletedProcess(args=[], returncode=42, stdout="", stderr="NO_ACTIVE_LS\n")
+            return subprocess.CompletedProcess(args=[], returncode=0, stdout=json.dumps({"ok": True}), stderr="")
+
+        ho_fb = handoff_to_node(
+            "gpu-1",
+            brief="Fallback baton check",
+            manifest=self.manifest,
+            workspace_root=self.root,
+            db=self.db,
+            runner=FakeRemoteRunner(_ho_fallback_handler),  # type: ignore[arg-type]
+            usage_runner=_usage_runner_from_dict({"gemini": {"remaining_fraction": 0.85}}),
+        )
+        self.assertTrue(ho_fb["ok"])
+        self.assertEqual(ho_fb["requested_mode"], "auto")
+        self.assertEqual(ho_fb["effective_mode"], "headless")
+        self.assertEqual(ho_fb["fallback_reason"], "no_active_ls")
+
+    def test_visible_dispatch_cmd_executes_real_connect_rpc_and_no_ls_fallback(self) -> None:
+        # 1. Unreachable loopback port & clean PATH -> valid Python, exits 42 with NO_ACTIVE_LS (no SyntaxError!)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            dead_port = sock.getsockname()[1]
+        node = FleetNode(alias="gpu-1", ssh_host="dev@gpu-1.example.test", agentapi_port=dead_port)
+        cmd = _build_visible_dispatch_cmd(node)
+        clean_env = {
+            "PATH": str(Path(os.path.dirname(os.path.realpath("/usr/bin/python3")))),
+            "ANTIGRAVITY_LS_ADDRESS": f"127.0.0.1:{dead_port}",
+            "ANTIGRAVITY_CSRF_TOKEN": "tok-dead",
+        }
+        proc_dead = subprocess.run(
+            ["sh", "-c", cmd],
+            input=json.dumps({"prompt": "ping", "title": "Test", "ls_address": f"127.0.0.1:{dead_port}"}),
+            capture_output=True,
+            text=True,
+            env=clean_env,
+            check=False,
+        )
+        self.assertEqual(proc_dead.returncode, 42, f"stderr={proc_dead.stderr}")
+        self.assertIn("NO_ACTIVE_LS", proc_dead.stderr)
+
+        # 2. Live loopback Connect RPC stub verifies real ConversationService/CreateConversation JSON schema
+        received: Dict[str, Any] = {}
+
+        class _ConnectHandler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                received["path"] = self.path
+                received["csrf"] = self.headers.get("x-antigravity-csrf-token")
+                received["connect_ver"] = self.headers.get("Connect-Protocol-Version")
+                received["body"] = json.loads(self.rfile.read(length).decode("utf-8"))
+                resp_bytes = json.dumps({"conversation": {"id": "conv_real_http_9"}}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp_bytes)))
+                self.end_headers()
+                self.wfile.write(resp_bytes)
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), _ConnectHandler)
+        live_port = server.server_address[1]
+        thread = threading.Thread(target=server.handle_request, daemon=True)
+        thread.start()
+        try:
+            live_node = FleetNode(alias="gpu-1", ssh_host="dev@gpu-1.example.test", agentapi_port=live_port)
+            live_cmd = _build_visible_dispatch_cmd(live_node)
+            live_env = {**clean_env, "ANTIGRAVITY_LS_ADDRESS": f"127.0.0.1:{live_port}", "ANTIGRAVITY_CSRF_TOKEN": "csrf-xyz"}
+            proc_live = subprocess.run(
+                ["sh", "-c", live_cmd],
+                input=json.dumps({"prompt": "Run live check", "title": "Live Title", "ls_address": f"127.0.0.1:{live_port}"}),
+                capture_output=True,
+                text=True,
+                env=live_env,
+                check=False,
+            )
+        finally:
+            thread.join(timeout=2.0)
+            server.server_close()
+
+        self.assertEqual(proc_live.returncode, 0, f"stderr={proc_live.stderr}")
+        self.assertEqual(received["path"], "/product.v1.ConversationService/CreateConversation")
+        self.assertEqual(received["csrf"], "csrf-xyz")
+        self.assertEqual(received["connect_ver"], "1")
+        self.assertEqual(received["body"], {"title": "Live Title", "prompt": [{"text": "Run live check"}]})
+        self.assertEqual(json.loads(proc_live.stdout)["conversation"]["id"], "conv_real_http_9")
+
+    def test_wait_for_jobs_polls_ring4b_with_default_cli_runner(self) -> None:
+        # Place an executable fake gemini-api on PATH and verify wait_for_jobs polls Ring 4B when cloud_runner=None
+        bin_dir = self.root / "fake_bin"
+        bin_dir.mkdir()
+        fake_cli = bin_dir / "gemini-api"
+        fake_cli.write_text(
+            "#!/bin/sh\necho '{\"status\":\"completed\",\"tokens_used\":4321,\"branch_or_pr\":\"cloud/done\"}'\n",
+            encoding="utf-8",
+        )
+        fake_cli.chmod(stat.S_IRWXU)
+
+        job = self.db.create_job(
+            ring="ring4b",
+            target="cloud:gemini-api:antigravity-preview-09-2026",
+            mode="cloud_4b",
+            status="running",
+            result={"remote_job_id": "rem_default_poll"},
+        )
+        orig_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{bin_dir}:{orig_path}"
+        try:
+            res = wait_for_jobs(job["job_id"], db=self.db, timeout=5.0, poll_interval=0.0, sleep_fn=lambda _s: None)
+        finally:
+            os.environ["PATH"] = orig_path
+
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["job"]["status"], "completed")
+        self.assertEqual(res["job"]["tokens_used"], 4321)
 
 
 if __name__ == "__main__":

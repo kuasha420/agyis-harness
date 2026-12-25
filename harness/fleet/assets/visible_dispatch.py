@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Remote stdin-driven visible dispatch helper executed via `python3 -s -c` over SSH."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+
+def main() -> int:
+    payload = json.loads(sys.stdin.read())
+    prompt = str(payload.get("prompt") or "")
+    title = str(payload.get("title") or "Fleet Dispatch")
+    addr = str(payload.get("ls_address") or os.environ.get("ANTIGRAVITY_LS_ADDRESS") or "").strip()
+    csrf = str(os.environ.get("ANTIGRAVITY_CSRF_TOKEN") or "").strip()
+
+    if addr and csrf:
+        base = addr if addr.startswith(("http://", "https://")) else f"http://{addr}"
+        url = f"{base.rstrip('/')}/product.v1.ConversationService/CreateConversation"
+        body_obj: dict[str, object] = {"title": title, "prompt": [{"text": prompt}]}
+        if payload.get("model"):
+            body_obj["model"] = payload["model"]
+        if payload.get("tags"):
+            body_obj["tags"] = payload["tags"]
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body_obj).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "Connect-Protocol-Version": "1",
+                "x-antigravity-csrf-token": csrf,
+            },
+        )
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(req, timeout=10) as resp:
+                sys.stdout.write(resp.read().decode("utf-8", errors="replace"))
+                return 0
+        except (urllib.error.URLError, OSError):
+            pass
+
+    agentapi_bin = (os.environ.get("ANTIGRAVITY_AGENTAPI_EXE") or "").strip() or shutil.which("agentapi")
+    if agentapi_bin:
+        proc = subprocess.run(
+            [agentapi_bin, "new-conversation", "--", prompt],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            sys.stdout.write(proc.stdout)
+            return 0
+        if proc.stderr:
+            sys.stderr.write(proc.stderr)
+        return 42 if "connection refused" in (proc.stderr or "").lower() else proc.returncode
+
+    sys.stderr.write("NO_ACTIVE_LS\n")
+    return 42
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

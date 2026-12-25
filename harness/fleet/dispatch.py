@@ -22,6 +22,7 @@ Ring 3 Fleet Execution, Smart Dispatch, Fanout Barriers & Stdin Crosstalk Handof
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import importlib.resources
 import json
 from pathlib import Path
 import shlex
@@ -126,28 +127,20 @@ def exec_on_node(
     }
 
 
-def _build_visible_dispatch_cmd(node: FleetNode) -> str:
-    """Build remote stdin-driven visible dispatch command targeting agentapi / ConversationService."""
-    port_clause = f"http://127.0.0.1:{node.agentapi_port}" if node.agentapi_port else "${ANTIGRAVITY_LS_ADDRESS:-}"
-    # Streams JSON payload over stdin; zero remote temp files created.
+def _load_visible_dispatch_script() -> str:
+    """Load the externalized remote visible-dispatch script via importlib.resources."""
     return (
-        "python3 -s -c '"
-        "import json, os, shutil, subprocess, sys, urllib.request; "
-        "payload = json.loads(sys.stdin.read()); "
-        "prompt = payload.get(\"prompt\", \"\"); "
-        "addr = (payload.get(\"ls_address\") or os.environ.get(\"ANTIGRAVITY_LS_ADDRESS\") or \"\").strip(); "
-        "csrf = (os.environ.get(\"ANTIGRAVITY_CSRF_TOKEN\") or \"\").strip(); "
-        "if addr and csrf: "
-        "  url = (addr if addr.startswith(\"http\") else \"http://\" + addr).rstrip(\"/\") + \"/product.v1.ConversationService/CreateConversation\"; "
-        "  body = json.dumps({\"initialPrompt\": prompt, \"title\": payload.get(\"title\") or \"Fleet Dispatch\"}).encode(); "
-        "  req = urllib.request.Request(url, data=body, method=\"POST\", headers={\"Content-Type\": \"application/json\", \"Connect-Protocol-Version\": \"1\", \"x-antigravity-csrf-token\": csrf}); "
-        "  with urllib.request.urlopen(req, timeout=10) as resp: print(resp.read().decode()); sys.exit(0); "
-        "if shutil.which(\"agentapi\"): "
-        "  p = subprocess.run([\"agentapi\", \"new-conversation\", \"--\", prompt], capture_output=True, text=True); "
-        "  sys.stdout.write(p.stdout); sys.stderr.write(p.stderr); sys.exit(p.returncode); "
-        "sys.stderr.write(\"NO_ACTIVE_LS\\n\"); sys.exit(42)"
-        f"' # target={port_clause}"
+        importlib.resources.files("harness.fleet.assets")
+        .joinpath("visible_dispatch.py")
+        .read_text(encoding="utf-8")
     )
+
+
+def _build_visible_dispatch_cmd(node: FleetNode) -> str:
+    """Build remote stdin-driven visible dispatch command targeting ConversationService / agentapi."""
+    script_src = _load_visible_dispatch_script()
+    port_hint = f"127.0.0.1:{node.agentapi_port}" if node.agentapi_port else "env"
+    return f"python3 -s -c {shlex.quote(script_src)} # target={shlex.quote(port_hint)}"
 
 
 def _build_headless_dispatch_cmd(
@@ -578,6 +571,7 @@ def wait_for_jobs(
     db: Optional[FleetJobsDB] = None,
     timeout: float = 300.0,
     poll_interval: float = 1.0,
+    poll_cloud: bool = True,
     cloud_runner: Optional[CliRunner] = None,
     sleep_fn: SleepFn = time.sleep,
 ) -> Dict[str, Any]:
@@ -599,7 +593,7 @@ def wait_for_jobs(
                     "polls": polls,
                     "job": single,
                 }
-            if single.get("ring") == "ring4b" and cloud_runner is not None:
+            if single.get("ring") == "ring4b" and poll_cloud:
                 polled = poll_cloud_4b_job(target_id, db=eff_db, cli_runner=cloud_runner)
                 refreshed = polled.get("job") if isinstance(polled.get("job"), dict) else single
                 if is_terminal_status(str(refreshed.get("status") or "")):
@@ -624,7 +618,7 @@ def wait_for_jobs(
                 if (
                     child.get("ring") == "ring4b"
                     and not is_terminal_status(str(child.get("status") or ""))
-                    and cloud_runner is not None
+                    and poll_cloud
                 ):
                     poll_cloud_4b_job(str(child["job_id"]), db=eff_db, cli_runner=cloud_runner)
             group = eff_db.get_group_summary(target_id)
@@ -674,7 +668,7 @@ def handoff_to_node(
     checkpoint_path: Optional[Union[str, Path]] = None,
     hop: int = 1,
     max_hops: int = MAX_CROSSTALK_HOPS,
-    mode: str = "visible",
+    mode: str = "auto",
     force: bool = False,
     manifest: Optional[FleetManifest] = None,
     manifest_path: Optional[Union[str, Path]] = None,

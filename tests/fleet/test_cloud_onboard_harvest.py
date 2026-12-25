@@ -18,11 +18,12 @@ import tempfile
 import unittest
 from typing import Any, List, Optional, Sequence
 
-from harness.cli import main as cli_main
+from harness.cli import build_parser, main as cli_main
 from harness.commands.onboard_remote import (
     CLOUD_RULES_BUDGET_BYTES,
     SURFACE_4B_TOOL_MATCHER,
     audit_cloud_rules_and_skills,
+    build_environment_json,
     run_onboard_remote,
 )
 from harness.fleet.cloud import check_cloud_cleanroom, dispatch_cloud_4b, get_cloud_status
@@ -174,6 +175,28 @@ class TestCloudCleanroomAndOnboardRemote(unittest.TestCase):
         self.assertIn("pre_tool_execution", hooks_data["hooks"])
         self.assertIn("post_tool_execution", hooks_data["hooks"])
         self.assertEqual(hooks_data["hooks"]["pre_tool_execution"][0]["matcher"], SURFACE_4B_TOOL_MATCHER)
+        pre_cmd = hooks_data["hooks"]["pre_tool_execution"][0]["hooks"][0]["command"]
+        post_cmd = hooks_data["hooks"]["post_tool_execution"][0]["hooks"][0]["command"]
+        self.assertEqual(pre_cmd, "agyis hook pre-tool-use")
+        self.assertEqual(post_cmd, "agyis hook post-tool-use")
+
+        # Verify generated hook commands are valid CLI subcommands
+        parser = build_parser()
+        self.assertEqual(parser.parse_args(pre_cmd.split()[1:]).hook_name, "pre-tool-use")
+        self.assertEqual(parser.parse_args(post_cmd.split()[1:]).hook_name, "post-tool-use")
+
+        # Verify || fallbacks are grouped in { ...; } so preceding && failures are never masked
+        rust_repo = self.root / "rust_repo"
+        rust_repo.mkdir()
+        (rust_repo / "Cargo.toml").write_text("[package]\nname='r'\n", encoding="utf-8")
+        rust_env = build_environment_json(rust_repo, toolchains=["rust"], bootstrap_agyis_cli=True)
+        self.assertIn("cargo fetch && { ", rust_env["install"])
+        masked_check = subprocess.run(
+            ["sh", "-c", "false && { false || true; }"],
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(masked_check.returncode, 0)
 
     def test_onboard_remote_cli_exits_nonzero_on_cleanroom_violation(self) -> None:
         repo = self.root / "blocked_cli"
@@ -323,6 +346,43 @@ class TestSurface4BAndGate2Harvest(unittest.TestCase):
         assert refreshed is not None
         self.assertEqual(refreshed["status"], "completed")
         self.assertTrue(refreshed["result"]["harvest"]["gate2_passed"])
+
+    def test_harvest_hook_ready_ledger_and_local_branch_by_job_id(self) -> None:
+        # Local repo with NO remote: harvest a local branch resolved through job_id & verify HOOK_READY rendering
+        anchor = self.root / "anchor_local_br"
+        _init_git_repo(anchor)
+        _git(anchor, "checkout", "-b", "cloud/local-fix")
+        (anchor / "local_fix.py").write_text("X = 1\n", encoding="utf-8")
+        _git(anchor, "add", "local_fix.py")
+        _git(anchor, "commit", "-m", "feat: local fix")
+        _git(anchor, "checkout", "main")
+
+        job = self.db.create_job(
+            ring="ring4b",
+            target="cloud:gemini-api:antigravity-preview-09-2026",
+            mode="cloud_4b",
+            status="running",
+            branch_or_pr="cloud/local-fix",
+        )
+        ledger_out = self.root / "local_br_ledger.md"
+        report = harvest_cloud_artifact(
+            job["job_id"],
+            workspace_root=anchor,
+            run_certify=False,
+            ledger_out=ledger_out,
+            worktree_base=self.root / "wt_local_br",
+            db=self.db,
+            gate_runner=lambda cmd, cwd, _t: subprocess.CompletedProcess(
+                args=list(cmd),
+                returncode=0 if (cwd / "local_fix.py").is_file() else 1,
+                stdout="{}",
+                stderr="",
+            ),
+        )
+        self.assertTrue(report["ok"])
+        ledger_text = ledger_out.read_text(encoding="utf-8")
+        self.assertIn("| `audit_certify` | `HOOK_READY` |", ledger_text)
+        self.assertNotIn("| `audit_certify` | `PASS` |", ledger_text)
 
     def test_harvest_safe_tarball_and_rejects_traversal(self) -> None:
         anchor = self.root / "anchor_tb"
