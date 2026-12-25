@@ -66,10 +66,12 @@ class TestCompositeHookDispatch(unittest.TestCase):
             "post-tool-use",
             "command-safety",
             "anti-drift",
+            "subagent-router",
             "anti-loop",
             "verification-fence",
             "token-proximity",
             "compactor",
+            "edit-guard",
             "post-verification-fence",
             "pre-invocation",
         ):
@@ -85,12 +87,15 @@ class TestCompositeHookDispatch(unittest.TestCase):
             ("anti-loop", "harness.hooks.anti_loop_hook"),
             ("command-safety", "harness.hooks.command_safety_hook"),
             ("compactor", "harness.hooks.output_compactor_hook"),
+            ("edit-guard", "harness.hooks.edit_guard"),
+            ("subagent-router", "harness.hooks.subagent_router_hook"),
             ("verification-fence", "harness.hooks.completion_fence_hook"),
             ("post-verification-fence", "harness.hooks.completion_fence_hook"),
             ("token-proximity", "harness.hooks.token_proximity_guard"),
             ("pre-invocation", "harness.hooks.pre_invocation_hook"),
         ):
             self.assertEqual(runner.resolve_hook_module(legacy), mod_path)
+        self.assertTrue(runner.is_post_tool_use_context("edit-guard", "{}"))
 
     def test_pre_tool_use_honors_matchers(self) -> None:
         called: list[str] = []
@@ -547,6 +552,77 @@ class TestCompositeHookDispatch(unittest.TestCase):
                 res_bare_ask = cd.run_pre_tool_use(payload)
             self.assertEqual(res_bare_ask.get("decision"), "ask")
             self.assertNotIn("reason", res_bare_ask)
+
+    def test_v22_matchers_include_subagent_router_edit_guard_and_extended_compactor(self) -> None:
+        pre_specs = {name: pat for name, _, pat in cd.PRE_TOOL_HOOK_SPECS}
+        post_specs = {name: pat for name, _, pat in cd.POST_TOOL_HOOK_SPECS}
+
+        self.assertIn("subagent-router", pre_specs)
+        for tool in ("invoke_subagent", "send_message"):
+            self.assertIsNotNone(pre_specs["subagent-router"].fullmatch(tool), tool)
+        self.assertIsNone(pre_specs["subagent-router"].fullmatch("read_file"))
+
+        self.assertIn("edit-guard", post_specs)
+        for tool in ("edit_file", "write_file", "replace_file_content", "write_to_file"):
+            self.assertIsNotNone(post_specs["edit-guard"].fullmatch(tool), tool)
+        self.assertIsNone(post_specs["edit-guard"].fullmatch("read_file"))
+
+        for tool in (
+            "run_command",
+            "read_file",
+            "grep_search",
+            "find_by_name",
+            "list_dir",
+            "read_board",
+            "search_web",
+            "mcp_cua-driver_get_window_state",
+            "mcp_chrome-devtools_list_pages",
+            "mcp_google_workspace_gmail_search",
+        ):
+            self.assertIsNotNone(post_specs["compactor"].fullmatch(tool), tool)
+
+    def test_composite_end_to_end_subagent_router_and_edit_guard(self) -> None:
+        from harness.hooks.wire_compat import drain_pending_advisories
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sdir = root / "state"
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(sdir)}, clear=False):
+                # 1. PreToolUse invoke_subagent routes auditor -> Neon High via composite_dispatch
+                inv_payload = json.dumps({
+                    "conversationId": "comp-e2e-route",
+                    "workspacePaths": [str(root)],
+                    "toolCall": {
+                        "name": "invoke_subagent",
+                        "args": {"TypeName": "self", "Prompt": "[AGYIS-ROLE: auditor] Check invariants"},
+                    },
+                })
+                inv_res = cd.run_pre_tool_use(inv_payload)
+                self.assertEqual(inv_res.get("overwrite"), {"Model": "Gemini Neon (High)"})
+
+                # 2. PostToolUse edit_file valid syntax -> 0-token {}
+                good_py = root / "good.py"
+                good_py.write_text("x = 1 + 2\n", encoding="utf-8")
+                ok_post = json.dumps({
+                    "conversationId": "comp-e2e-edit",
+                    "workspacePaths": [str(root)],
+                    "toolCall": {"name": "edit_file", "args": {"Path": str(good_py)}},
+                    "result": "Made 1 replacement.",
+                    "error": "",
+                })
+                self.assertEqual(cd.run_post_tool_use(ok_post), {})
+
+                # 3. PostToolUse edit_file mismatch error -> {} + queued [AGYIS:EDIT_HINT ...]
+                miss_post = json.dumps({
+                    "conversationId": "comp-e2e-edit",
+                    "workspacePaths": [str(root)],
+                    "toolCall": {"name": "edit_file", "args": {"Path": str(good_py), "Target": "x = 1 + 3"}},
+                    "error": "Target not found",
+                })
+                self.assertEqual(cd.run_post_tool_use(miss_post), {})
+                advs = drain_pending_advisories("comp-e2e-edit", state_dir=sdir)
+                self.assertEqual(len(advs), 1)
+                self.assertIn("[AGYIS:EDIT_HINT ", advs[0])
 
 
 if __name__ == "__main__":
