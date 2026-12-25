@@ -43,8 +43,7 @@ def _build_gpu_probe_snippet() -> str:
     lspci_awk = (
         r"""awk '{"""
         r"""sub(/^[^ ]+[ \t]+[^:]+:[ \t]*/,""); """
-        r"""sub(/[ \t]*\(prog-if [^)]+\)[ \t]*$/,""); """
-        r"""sub(/[ \t]*\(rev [^)]+\)[ \t]*$/,""); """
+        r"""gsub(/[ \t]*\((rev|prog-if) [^)]+\)/,""); """
         r"""sub(/^Advanced Micro Devices, Inc\. \[AMD\/ATI\][ \t]*/,"AMD "); """
         r"""sub(/^Advanced Micro Devices, Inc\. \[AMD\][ \t]*/,"AMD "); """
         r"""sub(/^NVIDIA Corporation[ \t]*/,"NVIDIA "); """

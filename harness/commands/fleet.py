@@ -29,8 +29,6 @@ def _split_fleet_exec_args(arg_strings: Sequence[str]) -> Tuple[List[str], Optio
     while i < len(tokens):
         tok = tokens[i]
         if tok == "--":
-            if i == 0:
-                return tokens, None
             return tokens[:i], tokens[i + 1 :]
         if tok in _EXEC_VALUE_FLAGS and i + 1 < len(tokens) and tokens[i + 1] != "--":
             i += 2
