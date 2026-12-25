@@ -12,6 +12,7 @@ import io
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -37,7 +38,14 @@ def _init_git_repo(repo: Path) -> None:
 def _create_re_workspace(ws: Path) -> None:
     sym_dir = ws / ".dirtyroom" / "symbols"
     sym_dir.mkdir(parents=True, exist_ok=True)
-    (sym_dir / "symbols.db").write_bytes(b"SQLite format 3\x00")
+    db_path = sym_dir / "symbols.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS functions (id INTEGER PRIMARY KEY, name TEXT, va TEXT)")
+        conn.execute("INSERT INTO functions (name, va) VALUES ('NetChannel::ProcessBunch', '0x140042a10')")
+        conn.commit()
+    finally:
+        conn.close()
 
 
 class TestPostInvocationHook(unittest.TestCase):
@@ -146,8 +154,8 @@ class TestPostInvocationHook(unittest.TestCase):
         self._assert_wire_contract(res)
         self.assertEqual(res["terminationBehavior"], "force_continue")
         msg = res["injectSteps"][0]["systemMessage"]["systemMessage"]
-        self.assertIn("neutral engineering terminology", msg)
-        self.assertIn("Retries remaining: 2", msg)
+        self.assertIn("[AGYIS:SAFETY_RECOVERY streak=1 retries_remaining=2]", msg)
+        self.assertIn("use_neutral_engineering_terms", msg)
 
         # Deduped by last_error_step_idx even on next turn
         payload["turnId"] = "turn-2"
@@ -207,7 +215,7 @@ class TestPostInvocationHook(unittest.TestCase):
         self.assertEqual(res["terminationBehavior"], "")
         self.assertEqual(len(res["injectSteps"]), 1)
         msg = res["injectSteps"][0]["systemMessage"]["systemMessage"]
-        self.assertIn("4100 bytes", msg)
+        self.assertIn("[AGYIS:PAYLOAD_GUARD bytes=4100 limit=4096]", msg)
         self.assertIn("scratch/*.md", msg)
 
         # Deduped within the same turn
@@ -238,11 +246,30 @@ class TestPostInvocationHook(unittest.TestCase):
         self.assertEqual(res_non_re, {"injectSteps": [], "terminationBehavior": ""})
 
         _create_re_workspace(self.ws)
-        # Step delta >= 50 with ctx >= 40% fires non-blocking and updates last_re_materialize_step
+        # Indexed RE workspace WITHOUT active RE session signal stays silent (strict gating)
+        res_no_sig = evaluate_post_invocation(
+            {
+                "conversationId": "cid-re-nosig",
+                "workspacePaths": [str(self.ws)],
+                "initialNumSteps": 50,
+                "totalTokens": 80_000,
+                "maxContextTokens": 200_000,
+                "turnId": "t1",
+            },
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(res_no_sig, {"injectSteps": [], "terminationBehavior": ""})
+
+        t_re = _write_jsonl(
+            self.root / "re_cadence_t4.jsonl",
+            [{"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "call_mcp_tool", "args": {"ServerName": "rea", "ToolName": "open_binary"}}]}],
+        )
+        # Step delta >= 50 with ctx >= 40% and active RE session fires non-blocking and updates last_re_materialize_step
         res_step = evaluate_post_invocation(
             {
                 "conversationId": "cid-re",
                 "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_re),
                 "initialNumSteps": 50,
                 "totalTokens": 80_000,
                 "maxContextTokens": 200_000,
@@ -253,6 +280,7 @@ class TestPostInvocationHook(unittest.TestCase):
         self._assert_wire_contract(res_step)
         self.assertEqual(res_step["terminationBehavior"], "")
         self.assertEqual(len(res_step["injectSteps"]), 1)
+        self.assertIn("[AGYIS:RE_MATERIALIZE", res_step["injectSteps"][0]["systemMessage"]["systemMessage"])
         state = json.loads(self._state_file("cid-re").read_text(encoding="utf-8"))
         self.assertEqual(state["last_re_materialize_step"], 50)
 
@@ -261,6 +289,7 @@ class TestPostInvocationHook(unittest.TestCase):
             {
                 "conversationId": "cid-re",
                 "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_re),
                 "initialNumSteps": 55,
                 "totalTokens": 130_000,
                 "maxContextTokens": 200_000,
@@ -275,6 +304,7 @@ class TestPostInvocationHook(unittest.TestCase):
             {
                 "conversationId": "cid-re",
                 "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_re),
                 "initialNumSteps": 65,
                 "totalTokens": 130_000,
                 "maxContextTokens": 200_000,
@@ -285,7 +315,7 @@ class TestPostInvocationHook(unittest.TestCase):
         self._assert_wire_contract(res_ctx)
         self.assertEqual(res_ctx["terminationBehavior"], "")
         self.assertEqual(len(res_ctx["injectSteps"]), 1)
-        self.assertIn("ctx 65%", res_ctx["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("ctx=65%", res_ctx["injectSteps"][0]["systemMessage"]["systemMessage"])
         state2 = json.loads(self._state_file("cid-re").read_text(encoding="utf-8"))
         self.assertEqual(state2["last_re_materialize_step"], 65)
 
@@ -398,7 +428,7 @@ class TestPostInvocationHook(unittest.TestCase):
             state_dir=self.state_dir,
         )
         self.assertEqual(len(res1["injectSteps"]), 1)
-        self.assertIn("5000 bytes", res1["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("bytes=5000", res1["injectSteps"][0]["systemMessage"]["systemMessage"])
         st1 = json.loads(self._state_file("cid-sub-t3").read_text(encoding="utf-8"))
         self.assertEqual(st1["last_payload_guard_step_idx"], 3)
         self.assertTrue(st1["last_payload_guard_sig"])
@@ -431,7 +461,7 @@ class TestPostInvocationHook(unittest.TestCase):
             state_dir=self.state_dir,
         )
         self.assertEqual(len(res3["injectSteps"]), 1)
-        self.assertIn("4500 bytes", res3["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("bytes=4500", res3["injectSteps"][0]["systemMessage"]["systemMessage"])
 
         # Turn after the second oversized send_message must not re-fire either
         res4 = evaluate_post_invocation(
@@ -467,7 +497,7 @@ class TestPostInvocationHook(unittest.TestCase):
             state_dir=self.state_dir,
         )
         self.assertEqual(len(r_c["injectSteps"]), 1)
-        self.assertIn("4300 bytes", r_c["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("bytes=4300", r_c["injectSteps"][0]["systemMessage"]["systemMessage"])
 
     def test_t1_session_write_scoping_and_cross_turn_unchanged_dedup(self) -> None:
         """Bug 3: Unrelated subagents ignore dirty docs/specs; writers dedup unchanged leaks across turns."""
@@ -573,7 +603,7 @@ class TestPostInvocationHook(unittest.TestCase):
             state_dir=self.state_dir,
         )
         self.assertEqual(len(res_rea["injectSteps"]), 1)
-        self.assertIn("RE MATERIALIZATION", res_rea["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("[AGYIS:RE_MATERIALIZE", res_rea["injectSteps"][0]["systemMessage"]["systemMessage"])
 
         # Active RE session via agyis re CLI command fires RE MATERIALIZATION
         t_cli = _write_jsonl(
@@ -654,7 +684,7 @@ class TestPostInvocationHook(unittest.TestCase):
         self._assert_wire_contract(res)
         self.assertEqual(res["terminationBehavior"], "")
         self.assertEqual(len(res["injectSteps"]), 1)
-        self.assertIn("RE MATERIALIZATION", res["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("[AGYIS:RE_MATERIALIZE", res["injectSteps"][0]["systemMessage"]["systemMessage"])
 
     def test_t1_pascalcase_arguments_and_quoted_docs_specs_path(self) -> None:
         """Gate 2 Fix 2: PascalCase Arguments + JSON-quoted docs/specs path triggers T1 Cleanroom Gate."""
@@ -733,7 +763,7 @@ class TestPostInvocationHook(unittest.TestCase):
         self._assert_wire_contract(res_50)
         self.assertEqual(res_50["terminationBehavior"], "")
         self.assertEqual(len(res_50["injectSteps"]), 1)
-        self.assertIn("RE MATERIALIZATION", res_50["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("[AGYIS:RE_MATERIALIZE", res_50["injectSteps"][0]["systemMessage"]["systemMessage"])
         state_50 = json.loads(self._state_file("cid-re-latch").read_text(encoding="utf-8"))
         self.assertTrue(state_50["re_active"])
         self.assertEqual(state_50["last_re_materialize_step"], 50)
@@ -776,7 +806,7 @@ class TestPostInvocationHook(unittest.TestCase):
             state_dir=self.state_dir,
         )
         self.assertEqual(len(res_write["injectSteps"]), 1)
-        self.assertIn("RE MATERIALIZATION", res_write["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("[AGYIS:RE_MATERIALIZE", res_write["injectSteps"][0]["systemMessage"]["systemMessage"])
 
 
 if __name__ == "__main__":

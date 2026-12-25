@@ -1087,10 +1087,10 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
         )
 
         prompt = build_post_compaction_persona_prompt("deep_execution")
-        self.assertIn(".agents/artifacts/checkpoints/", prompt)
-        self.assertIn("WORK PRESERVATION CONTRACT", prompt)
-        self.assertIn("git reset --hard", prompt)
-        self.assertIn("AUTONOMOUS CONTINUATION", prompt)
+        self.assertIn("[AGYIS:RESTORE role=deep_execution", prompt)
+        self.assertIn("checkpoint=.agents/artifacts/checkpoints/", prompt)
+        self.assertIn("git_destructive=banned", prompt)
+        self.assertIn("resume=autonomous", prompt)
 
         payload = {
             "conversationId": "conv-resume-1",
@@ -1104,10 +1104,10 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
         self.assertIn("systemMessage", inject_steps[0])
         sys_env = inject_steps[0]["systemMessage"]
         sys_msg = sys_env["systemMessage"] if isinstance(sys_env, dict) else sys_env
+        self.assertIn("[AGYIS:RESTORE role=deep_execution", sys_msg)
         self.assertIn(".agents/artifacts/checkpoints/conv-resume-1.md", sys_msg)
-        self.assertIn("WORK PRESERVATION CONTRACT", sys_msg)
-        self.assertIn("git reset --hard", sys_msg)
-        self.assertIn("AUTONOMOUS CONTINUATION", sys_msg)
+        self.assertIn("git_destructive=banned", sys_msg)
+        self.assertIn("resume=autonomous", sys_msg)
 
     def test_compact_refresh_writes_wakeup_and_one_shot_restore_hooks(self) -> None:
         """Verify /compact preserves note into .wakeup_<cid>.json and PreInvocation/SessionStart consume once."""
@@ -1130,7 +1130,7 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
 
         # Direct prompt/advisory/guard assertions
         adv_root = build_compaction_advisory("deep_execution", 240_000, 230_000)
-        self.assertIn("agyis checkpoint prep", adv_root)
+        self.assertIn("action=agyis_checkpoint_prep_then_compact", adv_root)
         self.assertIn("preserve_active_subagents", build_post_compaction_persona_prompt(
             "deep_execution",
             wakeup_envelope={"conversation_id": "cid-p", "note": "Keep alive", "live_subagents": []},
@@ -1296,8 +1296,8 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
             )
             red1_msg = res_red1["injectSteps"][0]["systemMessage"]["systemMessage"]
             red1_md = res_red1["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"]
-            self.assertIn("COMPACTION IMMINENT", red1_msg)
-            self.assertIn("agyis checkpoint prep", red1_msg)
+            self.assertIn("[AGYIS:CTX zone=red", red1_msg)
+            self.assertIn("action=agyis_checkpoint_prep_then_compact", red1_msg)
             self.assertIn("agyis checkpoint prep", red1_md)
 
             res_red2 = evaluate_pre_invocation(
@@ -1311,9 +1311,8 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
                 workspace_dir=self.ws,
             )
             gauge_msg = res_red2["injectSteps"][0]["systemMessage"]["systemMessage"]
-            self.assertIn("[AGYIS TOKEN GAUGE:", gauge_msg)
-            self.assertIn("Compaction Checkpoint Active]", gauge_msg)
-            self.assertIn("agyis checkpoint prep", gauge_msg)
+            self.assertIn("[AGYIS:CTX_BUCKET bucket=95%", gauge_msg)
+            self.assertIn("action=agyis_checkpoint_prep_then_compact", gauge_msg)
 
             gauge_str = format_terminal_gauge(240_000, 256_000)
             self.assertIn("CRITICAL", gauge_str)

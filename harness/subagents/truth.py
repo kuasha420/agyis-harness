@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from harness.subagents.liveness import probe_subagent_liveness
 from harness.subagents.routing import validate_stage_transition_payload
@@ -24,15 +24,6 @@ from harness.utils.context import get_active_brain_dir, is_in_live_home_gemini, 
 
 
 CANONICAL_TRANSITION_PAYLOAD_FILENAME = "agyis_stage_transition_payload.json"
-LEGACY_TRANSITION_PAYLOAD_FILENAME = "psl_stage_transition_payload.json"
-
-
-def _emit_legacy_payload_deprecation(found_path: Path) -> None:
-    sys.stderr.write(
-        f"[AGYIS DEPRECATION] Read legacy stage transition payload '{found_path.name}'; "
-        f"rename to '{CANONICAL_TRANSITION_PAYLOAD_FILENAME}' "
-        "(legacy fallback will be removed in v2.2.0).\n"
-    )
 
 
 def _resolve_transition_payload_path(
@@ -44,8 +35,6 @@ def _resolve_transition_payload_path(
         if not p.is_absolute():
             p = workspace / p
         if p.is_file():
-            if p.name.startswith("psl_stage_transition_"):
-                _emit_legacy_payload_deprecation(p)
             return p, None
         return None, f"Specified payload file does not exist: {p}"
 
@@ -62,24 +51,6 @@ def _resolve_transition_payload_path(
         if sdir.is_dir():
             matches = sorted(sdir.glob("agyis_stage_transition_*.json"))
             if matches:
-                return matches[-1], None
-
-    # 1-release read-only legacy fallback (removed in v2.2.0)
-    legacy_candidates = (
-        workspace / LEGACY_TRANSITION_PAYLOAD_FILENAME,
-        workspace / ".agents" / "artifacts" / LEGACY_TRANSITION_PAYLOAD_FILENAME,
-        workspace / ".agents" / "teamwork" / LEGACY_TRANSITION_PAYLOAD_FILENAME,
-    )
-    for c in legacy_candidates:
-        if c.is_file():
-            _emit_legacy_payload_deprecation(c)
-            return c, None
-
-    for sdir in (workspace / ".agents" / "artifacts", workspace / ".agents" / "teamwork"):
-        if sdir.is_dir():
-            matches = sorted(sdir.glob("psl_stage_transition_*.json"))
-            if matches:
-                _emit_legacy_payload_deprecation(matches[-1])
                 return matches[-1], None
 
     return None, f"Missing stage transition payload file: {CANONICAL_TRANSITION_PAYLOAD_FILENAME}"

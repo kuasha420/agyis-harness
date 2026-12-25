@@ -501,7 +501,7 @@ class TestHooksV234Compat(unittest.TestCase):
         self.assertIn("systemMessage", inject_steps[0])
         self.assertNotIn("ephemeralMessage", inject_steps[0])
         self.assertIsInstance(inject_steps[0]["systemMessage"], dict)
-        self.assertIn("COMPACTION IMMINENT", inject_steps[0]["systemMessage"]["systemMessage"])
+        self.assertIn("[AGYIS:CTX zone=red", inject_steps[0]["systemMessage"]["systemMessage"])
 
 
 if __name__ == "__main__":

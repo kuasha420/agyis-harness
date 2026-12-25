@@ -58,8 +58,9 @@ def _extract_explicit_role_tokens(
     role: Optional[str],
     *,
     allow_wrappers: bool = False,
+    include_env: bool = True,
 ) -> Tuple[Optional[str], Optional[str]]:
-    """Extracts (normalized_role, exact_agent_name) from explicit role arg, payload, and env."""
+    """Extracts (normalized_role, exact_agent_name) from explicit role arg, payload, and optional env."""
     norm_role: Optional[str] = None
     exact_agent: Optional[str] = None
 
@@ -93,17 +94,18 @@ def _extract_explicit_role_tokens(
             if norm_role is not None and exact_agent is not None:
                 return norm_role, exact_agent
 
-    for env_key in ("AGYIS_AGENT_NAME", "AGYIS_ROLE", "ANTIGRAVITY_AGENT_ROLE"):
-        env_val = (os.environ.get(env_key) or "").strip()
-        if not env_val or (not allow_wrappers and env_val.lower() in _WRAPPER_AGENT_NAMES):
-            continue
-        matched = normalize_role_str(env_val)
-        if not matched:
-            continue
-        if norm_role is None:
-            norm_role = matched
-        if exact_agent is None and env_val.lower() not in _CANONICAL_ROLE_BUCKETS and matched == norm_role:
-            exact_agent = env_val
+    if include_env:
+        for env_key in ("AGYIS_AGENT_NAME", "AGYIS_ROLE", "ANTIGRAVITY_AGENT_ROLE"):
+            env_val = (os.environ.get(env_key) or "").strip()
+            if not env_val or (not allow_wrappers and env_val.lower() in _WRAPPER_AGENT_NAMES):
+                continue
+            matched = normalize_role_str(env_val)
+            if not matched:
+                continue
+            if norm_role is None:
+                norm_role = matched
+            if exact_agent is None and env_val.lower() not in _CANONICAL_ROLE_BUCKETS and matched == norm_role:
+                exact_agent = env_val
     return norm_role, exact_agent
 
 
@@ -187,11 +189,15 @@ def _apply_wrapper_tokens(
     role: Optional[str],
     norm_role: Optional[str],
     exact_agent: Optional[str],
+    *,
+    include_env: bool = True,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Applies wrapper-tolerant explicit role extraction when norm_role is still unresolved."""
     if norm_role is not None:
         return norm_role, exact_agent
-    w_role, w_agent = _extract_explicit_role_tokens(eff_payload, role, allow_wrappers=True)
+    w_role, w_agent = _extract_explicit_role_tokens(
+        eff_payload, role, allow_wrappers=True, include_env=include_env
+    )
     if w_role is not None:
         norm_role = w_role
         if exact_agent is None:
@@ -240,7 +246,9 @@ def _resolve_with_lineage(
             eff_cid, eff_payload, state_dir, is_child, norm_role, exact_agent
         )
 
-    norm_role, exact_agent = _apply_wrapper_tokens(eff_payload, role, norm_role, exact_agent)
+    norm_role, exact_agent = _apply_wrapper_tokens(
+        eff_payload, role, norm_role, exact_agent, include_env=not is_child
+    )
 
     if norm_role is None:
         norm_role = check_pillar_3_explicit_role(eff_payload, conversation_id=eff_cid, is_child=is_child)
@@ -264,7 +272,7 @@ def resolve_hook_role_and_agent(
 ) -> Tuple[Optional[str], Optional[str]]:
     """Resolves (normalized_role, exact_agent_name) for PreToolUse, PreInvocation, and Stop hooks."""
     eff_payload = payload if isinstance(payload, dict) else {}
-    norm_role, exact_agent = _extract_explicit_role_tokens(eff_payload, role)
+    norm_role, exact_agent = _extract_explicit_role_tokens(eff_payload, role, include_env=False)
     if norm_role is not None and exact_agent is not None:
         return norm_role, exact_agent
 
@@ -284,11 +292,12 @@ def resolve_hook_role_and_agent(
             if exact_agent is None and xt_raw and xt_raw.lower() not in _CANONICAL_ROLE_BUCKETS:
                 exact_agent = xt_raw
 
-    if has_cid or brain_dir is not None or db_dir is not None or has_parent_conversation(eff_payload, eff_cid, brain_dir=eff_brain, db_dir=db_dir):
+    is_child_hint = has_parent_conversation(eff_payload, eff_cid, brain_dir=eff_brain, db_dir=db_dir)
+    if has_cid or brain_dir is not None or db_dir is not None or is_child_hint:
         return _resolve_with_lineage(
             eff_payload, eff_cid, eff_brain, has_cid, role, state_dir, db_dir, norm_role, exact_agent
         )
-    return _apply_wrapper_tokens(eff_payload, role, norm_role, exact_agent)
+    return _apply_wrapper_tokens(eff_payload, role, norm_role, exact_agent, include_env=True)
 
 
 __all__ = ["resolve_hook_role_and_agent"]

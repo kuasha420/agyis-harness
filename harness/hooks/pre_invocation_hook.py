@@ -41,28 +41,26 @@ from harness.hooks.pre_invocation_steps import (  # noqa: F401 - re-exported for
     _has_native_compaction_marker,
     _is_checkpoint_stale,
     _is_compact_slash_command,
-    _maybe_emit_reanchor,
+    _maybe_emit_horizon_advisory,
     _parse_int_field,
     _refresh_checkpoint_on_compact,
     _resolve_context_budget,
     _resolve_stage_and_step,
+    _sanitize_wakeup_envelope_for_workspace,
     extract_prompt_text,
     get_compaction_advisory_threshold,
     get_compaction_sqlite_timeout,
 )
 from harness.hooks.role_pinning import (  # noqa: F401 - re-exported for test contracts
-    DEFAULT_ROLE_PINNING_CADENCE,
     NATIVE_SYSTEM_SLASH_COMMANDS,
     build_compaction_advisory,
     build_post_compaction_persona_prompt,
     build_role_persona_prompt,
-    build_role_reanchor_advisory,
     check_pillar_1_intent,
     check_pillar_2_behavior,
     check_pillar_3_explicit_role,
     classify_agent_role,
     classify_agent_role_details,
-    get_role_pinning_cadence,
     has_parent_conversation,
     is_native_slash_command,
     load_sticky_role_state,
@@ -185,7 +183,7 @@ def _classify_and_persist_role(
     has_explicit_step: bool,
     step_count: Optional[int],
     prompt_text: str,
-) -> Tuple[str, Optional[str], bool, bool]:
+) -> Tuple[str, Optional[str], bool, bool, str]:
     """Classifies agent role (honoring monkeypatched classify_agent_role) and persists sticky state."""
     if classify_agent_role is not _ORIG_CLASSIFY_AGENT_ROLE:
         role = classify_agent_role(
@@ -220,8 +218,8 @@ def _classify_and_persist_role(
         sticky.get("crosstalk_role") if isinstance(sticky, dict) else None
     )
 
-    # Root sessions pin immediately at Step 0 (avoiding Turn-1 cache-miss variance);
-    # only promptless child_fallback (TypeName="self") defers until its Turn-1 role marker.
+    # Only promptless child_fallback (TypeName="self") writes deferred Step-0 state for Turn-1 migration;
+    # unpinned fallback sessions emit 0 tokens and do not persist fallback roles into role_state_<cid>.json.
     defer_fallback_step0 = bool(
         has_explicit_step
         and step_count == 0
@@ -232,6 +230,25 @@ def _classify_and_persist_role(
     )
 
     if state_dir and conv_id != "default" and not defer_fallback_step0:
+        if is_fallback:
+            # Never persist fallback guesses into role_state_<cid>.json, except healing poisoned sticky state
+            if isinstance(sticky, dict) and normalize_role_str(sticky.get("role")) != role:
+                merged_sticky = dict(sticky)
+                merged_sticky.update({
+                    "conversation_id": conv_id,
+                    "checkpoint": cp_idx,
+                    "role": role,
+                    "pinned_role": role,
+                    "agent_name": agent_name,
+                    "parent_conversation_id": parent_cid,
+                    "source": role_source,
+                    "sticky_origin": sticky_origin,
+                    "is_fallback": True,
+                    "has_delegated": eff_has_delegated,
+                    "pinned_at": time.time(),
+                })
+                save_sticky_role_state(state_dir, merged_sticky)
+            return role, parent_cid, is_fallback, defer_fallback_step0, role_source
         needs_persist = (
             not sticky
             or int(sticky.get("checkpoint", sticky.get("epoch", -1))) != cp_idx
@@ -262,7 +279,7 @@ def _classify_and_persist_role(
                 merged_sticky["crosstalk_role"] = eff_crosstalk_role
             save_sticky_role_state(state_dir, merged_sticky)
 
-    return role, parent_cid, is_fallback, defer_fallback_step0
+    return role, parent_cid, is_fallback, defer_fallback_step0, role_source
 
 
 def evaluate_pre_invocation(
@@ -319,7 +336,7 @@ def evaluate_pre_invocation(
         step_count, has_explicit_step, stage_role_data, stage_num, stage_cid = _resolve_stage_and_step(
             payload, conv_id, eff_ws, db_metrics
         )
-        role, parent_cid, is_fallback, defer_fallback_step0 = _classify_and_persist_role(
+        role, parent_cid, is_fallback, defer_fallback_step0, role_source = _classify_and_persist_role(
             payload, conv_id, db_dir, eff_ws, tokens, to, db_metrics, is_post_compaction,
             sticky, state_dir, cp_idx, has_explicit_step, step_count, prompt_text,
         )
@@ -336,6 +353,7 @@ def evaluate_pre_invocation(
             is_post_compaction=is_post_compaction,
             is_fallback=is_fallback,
             defer_fallback_step0=defer_fallback_step0,
+            role_source=role_source,
             state_dir=state_dir,
             alert_file=alert_file,
             existing_alert=existing_alert,

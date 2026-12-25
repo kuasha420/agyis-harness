@@ -293,24 +293,24 @@ class TestCompactorV21Fixes(unittest.TestCase):
         out1 = evaluate_safety_retry_advisory(conv_id=cid, brain_path=brain, state_dir=self.state_dir)
         self.assertEqual(len(out1), 1)
         msg1 = out1[0]["systemMessage"]["systemMessage"]
-        self.assertTrue(msg1.startswith("[AGYIS SAFETY RETRY WARNING: "))
-        self.assertIn("1 safety classifier retry", msg1)
-        self.assertIn("Retries remaining: 4", msg1)
+        self.assertTrue(msg1.startswith("[AGYIS:SAFETY "))
+        self.assertIn("streak=1", msg1)
+        self.assertIn("retries_remaining=4", msg1)
 
         # Repeated check at same step/streak -> deduplicated
         out1_dup = evaluate_safety_retry_advisory(conv_id=cid, brain_path=brain, state_dir=self.state_dir)
         self.assertEqual(out1_dup, [])
 
-        # Escalation to streak 2 -> fires again with plural message
+        # Escalation to streak 2 -> fires again with incremented streak
         steps.extend(_safety_pair(3, 3))
         tp.write_text("\n".join(json.dumps(s) for s in steps) + "\n", encoding="utf-8")
 
         out2 = evaluate_safety_retry_advisory(conv_id=cid, brain_path=brain, state_dir=self.state_dir)
         self.assertEqual(len(out2), 1)
         msg2 = out2[0]["systemMessage"]["systemMessage"]
-        self.assertTrue(msg2.startswith("[AGYIS SAFETY RETRY WARNING: "))
-        self.assertIn("2 consecutive output safety classifier retries", msg2)
-        self.assertIn("Retries remaining: 3", msg2)
+        self.assertTrue(msg2.startswith("[AGYIS:SAFETY "))
+        self.assertIn("streak=2", msg2)
+        self.assertIn("retries_remaining=3", msg2)
 
     def test_spilled_mcp_file_emits_overwrite_result_end_to_end(self) -> None:
         from harness.hooks.composite_dispatch import run_post_tool_use

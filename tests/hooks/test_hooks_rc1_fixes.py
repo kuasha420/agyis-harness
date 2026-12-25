@@ -253,7 +253,12 @@ class TestRolePinningAndShellGuardFixes(unittest.TestCase):
                     {"conversationId": cid_root, "prompt": "Run RCA on this bug and fix it"},
                     conversation_id=cid_root,
                 )
-                self.assertEqual(p1_fix, ROLE_DEEP_EXECUTION)
+                self.assertIsNone(p1_fix)
+                p1_explicit = check_pillar_1_intent(
+                    {"conversationId": cid_root, "prompt": "[AGYIS-ROLE: builder] Run RCA on this bug and fix it"},
+                    conversation_id=cid_root,
+                )
+                self.assertEqual(p1_explicit, ROLE_DEEP_EXECUTION)
 
                 # Stale/inherited sticky ROLE_FORENSIC_AUDITOR on root is invalidated across compaction,
                 # delegation, and normal non-explicit turns

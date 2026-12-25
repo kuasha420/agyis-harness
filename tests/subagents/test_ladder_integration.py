@@ -159,8 +159,8 @@ class TestSubagentLadderIntegration(unittest.TestCase):
         self.assertIsInstance(inject_steps_0[0]["systemMessage"], dict)
         self.assertIn("metadata", inject_steps_0[0]["systemMessage"])
         sys_msg_0 = inject_steps_0[0]["systemMessage"]["systemMessage"]
-        self.assertIn("[AGYIS ROLE PINNING: DEEP EXECUTION / EXECUTIONER]", sys_msg_0)
-        self.assertIn("SURGICAL CONTIGUOUS EDITS INVARIANT", sys_msg_0)
+        self.assertIn("[AGYIS:ROLE role=deep_execution stage=execution]", sys_msg_0)
+        self.assertIn("edits=surgical_contiguous", sys_msg_0)
 
         # ---------------------------------------------------------------------
         # 2. Cumulative Steps 45/50 Stay Unblocked for Healthy Worker
@@ -218,7 +218,7 @@ class TestSubagentLadderIntegration(unittest.TestCase):
         self.assertIn("systemMessage", inject_steps_80[0])
         self.assertNotIn("ephemeralMessage", inject_steps_80[0])
         msg_80 = inject_steps_80[0]["systemMessage"]["systemMessage"]
-        self.assertIn(f"[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step 80/{SOFT_CHECKPOINT_STEP_ADVISORY}", msg_80)
+        self.assertIn(f"[AGYIS:HORIZON step=80/{SOFT_CHECKPOINT_STEP_ADVISORY} action=verify_diff_and_checkpoint]", msg_80)
 
         # Assert exploratory sweeps and payload calls stay non-blocking (allow) at step 80
         self.assertEqual(
@@ -263,9 +263,9 @@ class TestSubagentLadderIntegration(unittest.TestCase):
                         role=FENCE_ROLE_DEEP_EXECUTION,
                     )
                 self.assertEqual(res_fence, {"decision": "allow"})
-                self.assertIn("[CHECKPOINT HORIZON: 80/80 STEPS]", err_buf.getvalue())
+                self.assertIn("[AGYIS:HORIZON step=80/80", err_buf.getvalue())
                 queued = drain_pending_advisories(conv_id, state_dir=self.workspace_dir)
-                self.assertTrue(any("[CHECKPOINT HORIZON: 80/80 STEPS]" in item for item in queued))
+                self.assertEqual(queued, [])
 
         # Assert Work Preservation Invariant: File content remains unaltered by advisory hook
         self.assertEqual(target_src.read_text(encoding="utf-8"), "# clean production code\n")
@@ -400,9 +400,9 @@ class TestSubagentLadderIntegration(unittest.TestCase):
         self.assertIsInstance(inject_steps_s2[0]["systemMessage"], dict)
         self.assertIn("metadata", inject_steps_s2[0]["systemMessage"])
         sys_msg_s2 = inject_steps_s2[0]["systemMessage"]["systemMessage"]
-        self.assertIn("[AGYIS ROLE PINNING: FORENSIC AUDITOR / THE HAMMER]", sys_msg_s2)
-        self.assertIn("ANTI-FIXING & ZERO ERROR SWALLOWING", sys_msg_s2)
-        self.assertIn("DUAL-AUDITOR GATE & CLEAN REVISION INVARIANT", sys_msg_s2)
+        self.assertIn("[AGYIS:ROLE role=forensic_auditor stage=audit]", sys_msg_s2)
+        self.assertIn("direct_fixes=forbidden", sys_msg_s2)
+        self.assertIn("cleanroom=strict", sys_msg_s2)
 
     def test_stage_2_hammer_exemption_from_step_horizon(self) -> None:
         """Stage 2 (forensic_auditor) is exempt from the executioner's step horizon fence."""
