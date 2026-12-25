@@ -59,6 +59,11 @@ def _fast_doctor_probes():
     """Isolate whole-repo/host sub-probes in CLI structure and parity unit tests."""
     return patch.multiple(
         "harness.runtime.doctor",
+        _probe_antigravity_surface_versions=lambda *_a, **_kw: {
+            "desktop_version": None,
+            "cli_version": None,
+            "ide_version": None,
+        },
         check_architectural_fitness=MagicMock(return_value={"status": "OK", "score": 100.0}),
         check_database_port_conflicts=MagicMock(return_value={"status": "PASS"}),
         check_duplicate_agents=MagicMock(return_value={"status": "OK"}),
@@ -140,6 +145,7 @@ class TestDoctorDiagnostics(unittest.TestCase):
         self.assertIn("tier_3_mesh_host", audit["tiers"])
 
         with patch("subprocess.run", side_effect=mock_run), \
+             _fast_doctor_probes(), \
              patch("harness.runtime.doctor.check_rea_tooling", return_value={"status": "ok"}) as m_rea:
             rea_audit = run_doctor(DEFAULT_MATRIX, rea=True)
             self.assertTrue(rea_audit["rea"])
@@ -958,7 +964,7 @@ class TestPslDoctor(unittest.TestCase):
                 proc.stdout = "99.0.0"
             return proc
 
-        with patch("subprocess.run", side_effect=mock_run):
+        with patch("subprocess.run", side_effect=mock_run), _fast_doctor_probes():
             audit = run_doctor(matrix_path)
 
         self.assertIn("os_family", audit)
@@ -1372,7 +1378,9 @@ class TestPslDoctor(unittest.TestCase):
             proc.stdout = "1.0.0"
             return proc
 
-        with patch("subprocess.run", side_effect=mock_run):
+        with patch("subprocess.run", side_effect=mock_run), \
+             _fast_doctor_probes(), \
+             patch("harness.runtime.doctor.check_hooks_health", check_hooks_health):
             audit = run_doctor(matrix_path)
             self.assertIn("hooks_health", audit)
             self.assertIn(audit["hooks_health"]["status"], ("OK", "WARNING"))
