@@ -1,0 +1,420 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Hermetic tests for WAL FleetBoardDB, board_mentions, wait_for_board_event, and CLI subcommands."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from typing import Any, Dict, List
+
+from harness.cli import main as cli_main
+from harness.fleet.board_db import (
+    FleetBoardDB,
+    MAX_LEDGER_BYTES,
+    MAX_LIMIT,
+    load_board_schema_sql,
+    resolve_board_db_path,
+    wait_for_board_event,
+)
+from harness.fleet.board_mentions import (
+    MAX_POSTED_FRAMES,
+    collect_board_screenshots,
+    extract_screenshots,
+    parse_post,
+    resolve_wake_targets,
+)
+
+
+class TestBoardMentions(unittest.TestCase):
+    def test_parse_mentions_groups_channels_tags_and_emails(self) -> None:
+        text = (
+            "Hello @worker-1, @Worker and @#Backend (cc dev@gpu.example.test, @ALL)! "
+            "[done] See #4 and #12; ignore duplicate @worker-1."
+        )
+        parsed = parse_post(text)
+        self.assertEqual(parsed["mentions"], ["worker-1", "worker"])
+        self.assertEqual(parsed["channel_mentions"], ["backend"])
+        self.assertTrue(parsed["broadcast"])
+        self.assertEqual(parsed["tags"], ["done"])
+        self.assertTrue(parsed["is_done"])
+        self.assertFalse(parsed["is_stall"])
+        self.assertEqual(parsed["seq_refs"], [4, 12])
+
+        stall = parse_post("@coordinator [STALL] ssh tunnel lost on node-2")
+        self.assertTrue(stall["is_stall"])
+        self.assertFalse(stall["is_done"])
+        self.assertEqual(stall["tags"], ["stall"])
+
+    def test_resolve_wake_targets_handles_prefix_channels_killed_and_self(self) -> None:
+        members: List[Dict[str, Any]] = [
+            {"name": "coordinator", "role": "coordinator", "state": "waiting", "channels": ["*"]},
+            {"name": "worker-1", "role": "worker", "state": "waiting", "channels": ["main", "backend"]},
+            {"name": "worker-2", "role": "worker", "state": "working", "channels": ["main"]},
+            {"name": "worker-3", "role": "worker", "state": "killed", "channels": ["main", "backend"]},
+            {"name": "worker-alpha", "role": "worker", "state": "waiting", "channels": ["main", "frontend"]},
+        ]
+        channels = [
+            {"name": "main", "archived": False},
+            {"name": "backend", "archived": False},
+            {"name": "archived-ch", "archived": True},
+        ]
+
+        # Numbered group @worker wakes worker-1 & worker-2, never worker-3 (killed) or worker-alpha (non-numeric)
+        woke_group = resolve_wake_targets({"agent": "coordinator", "text": "@worker start phase 1"}, members, channels)
+        self.assertEqual(woke_group, ["worker-1", "worker-2"])
+
+        # Never wakes self
+        woke_self = resolve_wake_targets({"agent": "worker-1", "text": "@worker @worker-1 ping"}, members, channels)
+        self.assertEqual(woke_self, ["worker-2"])
+
+        # @#channel wakes subscribed non-killed members + '*' roles (coordinator), ignores archived & @#main
+        woke_ch = resolve_wake_targets({"agent": "worker-2", "text": "@#backend check schema"}, members, channels)
+        self.assertEqual(woke_ch, ["coordinator", "worker-1"])
+        self.assertEqual(
+            resolve_wake_targets({"agent": "worker-2", "text": "@#archived-ch @#main ping"}, members, channels),
+            [],
+        )
+
+        # @all wakes all non-killed non-self members across channels (both #main and custom channels)
+        woke_all = resolve_wake_targets({"agent": "coordinator", "text": "@all freeze edits"}, members, channels)
+        self.assertEqual(woke_all, ["worker-1", "worker-2", "worker-alpha"])
+        woke_all_cross_ch = resolve_wake_targets(
+            {"agent": "worker-1", "channel": "backend", "text": "@all stop edits"},
+            members,
+            channels,
+        )
+        self.assertEqual(woke_all_cross_ch, ["coordinator", "worker-2", "worker-alpha"])
+
+    def test_screenshots_regex_caption_word_cap_dedup_and_24_limit(self) -> None:
+        lines = [
+            "Screenshot: `/tmp/brain/shot_0.png` | one two three four five six seven eight nine ten eleven twelve",
+            "- screenshot: /tmp/brain/shot_1.webp | clean dark card",
+            "* Screenshot: /tmp/brain/shot_2.jpeg",
+            "Screenshot: relative/not_abs.png | rejected",
+            "Screenshot: /tmp/brain/bad.gif | rejected",
+        ]
+        shots = extract_screenshots("\n".join(lines))
+        self.assertEqual(len(shots), 3)
+        self.assertEqual(shots[0]["path"], "/tmp/brain/shot_0.png")
+        self.assertEqual(len(shots[0]["caption"].split()), 10)
+        self.assertEqual(shots[1], {"path": "/tmp/brain/shot_1.webp", "caption": "clean dark card"})
+        self.assertEqual(shots[2], {"path": "/tmp/brain/shot_2.jpeg", "caption": ""})
+
+        # Collect across 30 worker messages + 1 coordinator message: skips coordinator, dedups, caps at 24
+        members = [
+            {"name": "coordinator", "role": "coordinator"},
+            {"name": "ui-worker", "role": "worker"},
+        ]
+        msgs = [{"seq": 1, "agent": "coordinator", "text": "Screenshot: /tmp/brain/example.png | brief quote"}]
+        for i in range(1, 31):
+            msgs.append({"seq": i + 1, "agent": "ui-worker", "text": f"Screenshot: /tmp/brain/frame_{i}.png | frame {i}"})
+        # Re-post frame_1 at end -> should move to tail
+        msgs.append({"seq": 32, "agent": "ui-worker", "text": "Screenshot: /tmp/brain/frame_1.png | updated frame 1"})
+
+        reel = collect_board_screenshots(msgs, members)
+        self.assertEqual(len(reel), MAX_POSTED_FRAMES)
+        self.assertFalse(any(f["path"] == "/tmp/brain/example.png" for f in reel))
+        self.assertEqual(reel[-1]["path"], "/tmp/brain/frame_1.png")
+        self.assertEqual(reel[-1]["caption"], "updated frame 1")
+        self.assertEqual(reel[-1]["seq"], 32)
+
+
+class TestFleetBoardDBAndCLI(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self._orig_env = os.environ.get("AGYIS_FLEET_BOARD_DB")
+        os.environ.pop("AGYIS_FLEET_BOARD_DB", None)
+
+    def tearDown(self) -> None:
+        if self._orig_env is None:
+            os.environ.pop("AGYIS_FLEET_BOARD_DB", None)
+        else:
+            os.environ["AGYIS_FLEET_BOARD_DB"] = self._orig_env
+        self.tmp.cleanup()
+
+    def test_schema_wal_and_env_override(self) -> None:
+        sql = load_board_schema_sql()
+        for tbl in ("fleets", "fleet_channels", "fleet_members", "fleet_messages", "fleet_plans", "fleet_harvests"):
+            self.assertIn(f"CREATE TABLE IF NOT EXISTS {tbl}", sql)
+
+        env_path = self.root / "env_board" / "board.db"
+        os.environ["AGYIS_FLEET_BOARD_DB"] = str(env_path)
+        self.assertEqual(resolve_board_db_path(), env_path.resolve())
+
+        db = FleetBoardDB()
+        with contextlib.closing(sqlite3.connect(db.db_path)) as conn:
+            mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        self.assertEqual(str(mode).lower(), "wal")
+
+    def test_fleet_channels_members_messages_plan_harvest_etag_and_snapshot(self) -> None:
+        db = FleetBoardDB(self.root / "board.db")
+
+        # Empty onboarding snapshot
+        empty = db.build_board_snapshot()
+        self.assertFalse(empty["unchanged"])
+        self.assertIsNone(empty["fleet"])
+        self.assertEqual(
+            set(empty.keys()),
+            {"unchanged", "delta", "etag", "fleets", "fleet", "plan", "channels", "members", "messages", "screenshots", "harvests", "alerts"},
+        )
+
+        fleet = db.create_fleet("Wave 6 Board", fleet_id="flt_w6", coordinator_cid="cid-123", repo_root=str(self.root))
+        self.assertEqual(fleet["fleet_id"], "flt_w6")
+        self.assertEqual(len(db.list_fleets()), 1)
+
+        # Channels: default #main + custom + archive + reject archiving #main
+        db.create_channel("flt_w6", "gpu", topic="CUDA worker channel")
+        self.assertEqual([c["name"] for c in db.list_channels("flt_w6")], ["main", "gpu"])
+        with self.assertRaises(ValueError):
+            db.archive_channel("flt_w6", "main")
+        arch = db.archive_channel("flt_w6", "gpu")
+        assert arch is not None
+        self.assertTrue(arch["archived"])
+        self.assertEqual([c["name"] for c in db.list_channels("flt_w6", include_archived=False)], ["main"])
+
+        # Members & activity updates
+        db.upsert_member("flt_w6", "coordinator", node_alias="anchor", role="coordinator", state="working", local=True, channels=["*"])
+        db.upsert_member(
+            "flt_w6", "worker-1", node_alias="gpu-node", host_label="dev@gpu-node", role="worker",
+            transport="headless_stream", workspace_mode="share", branch_name="fleet/flt_w6/worker-1",
+            state="working", channels=["main"],
+        )
+        etag_before_act = db.compute_etag("flt_w6")
+        self.assertEqual(len(etag_before_act), 32)
+        self.assertEqual(etag_before_act, db.compute_etag("flt_w6"))
+
+        upd = db.update_member_activity(
+            "flt_w6", "worker-1", activity="running tests", steps=5, tokens_used=4200, metadata_patch={"gpu": "RTX"}
+        )
+        assert upd is not None
+        self.assertEqual(upd["steps"], 5)
+        self.assertEqual(upd["tokens_used"], 4200)
+        self.assertEqual(upd["metadata"]["gpu"], "RTX")
+        etag_after_act = db.compute_etag("flt_w6")
+        self.assertNotEqual(etag_before_act, etag_after_act)
+
+        # Upserting fleet preserves child members (no INSERT OR REPLACE cascade wipe!)
+        db.create_fleet("Wave 6 Board Renamed", fleet_id="flt_w6", coordinator_cid="cid-123", repo_root=str(self.root))
+        self.assertIsNotNone(db.get_member("flt_w6", "worker-1"))
+
+        # Messages, wake_targets, bounded read, seqs, and screenshots
+        m1 = db.post_message("flt_w6", "coordinator", "@worker-1 build board engine", kind="brief")
+        m2 = db.post_message(
+            "flt_w6",
+            "worker-1",
+            "@coordinator [done] finished tests\nScreenshot: /tmp/brain/ok.png | green tests",
+        )
+        self.assertEqual(m1["wake_targets"], ["worker-1"])
+        self.assertEqual(m2["kind"], "done")
+        self.assertEqual(m2["wake_targets"], ["coordinator"])
+        self.assertEqual(len(db.read_messages("flt_w6", since=m1["seq"])), 1)
+        self.assertEqual([m["seq"] for m in db.read_messages("flt_w6", seqs=[m2["seq"], 9999])], [m2["seq"]])
+        self.assertEqual(len(db.read_messages("flt_w6", limit=MAX_LIMIT + 500)), 2)
+
+        # Plan exact roundtrip
+        plan_obj = {"goal": {"title": "Ship /fleet", "line": "Multi-host WAL board"}, "tasks": {"worker-1": "Core DB"}}
+        db.set_plan("flt_w6", plan_obj)
+        self.assertEqual(db.get_plan("flt_w6"), plan_obj)
+
+        # Harvests + failed harvest alert
+        db.record_harvest("flt_w6", "worker-1", branch_name="fleet/flt_w6/worker-1", status="failed", gate2_verdict="FAIL")
+        self.assertEqual(len(db.list_harvests("flt_w6")), 1)
+
+        # Snapshot: full, unchanged ETag, and delta polling
+        snap = db.build_board_snapshot("flt_w6")
+        self.assertFalse(snap["unchanged"])
+        self.assertFalse(snap["delta"])
+        self.assertEqual(len(snap["messages"]), 2)
+        self.assertEqual(len(snap["screenshots"]), 1)
+        self.assertEqual(snap["screenshots"][0]["path"], "/tmp/brain/ok.png")
+        self.assertTrue(any(a["kind"] == "harvest_fail" for a in snap["alerts"]))
+
+        unchanged = db.build_board_snapshot("flt_w6", etag=snap["etag"])
+        self.assertTrue(unchanged["unchanged"])
+        self.assertEqual(unchanged["etag"], snap["etag"])
+        self.assertEqual(unchanged["messages"], [])
+
+        m3 = db.post_message("flt_w6", "worker-1", "@coordinator [stall] waiting on review")
+        delta = db.build_board_snapshot("flt_w6", etag=snap["etag"], since=m2["seq"])
+        self.assertFalse(delta["unchanged"])
+        self.assertTrue(delta["delta"])
+        self.assertEqual([m["seq"] for m in delta["messages"]], [m3["seq"]])
+        self.assertEqual(len(delta["screenshots"]), 1)
+        self.assertTrue(any(a["kind"] == "stall_post" for a in delta["alerts"]))
+
+        # Kill member & verify excluded from include_killed=False
+        killed = db.mark_member_killed("flt_w6", "worker-1", reason="landed")
+        assert killed is not None
+        self.assertEqual(killed["state"], "killed")
+        self.assertEqual([m["name"] for m in db.list_members("flt_w6", include_killed=False)], ["coordinator"])
+
+        # Status table & Mobile ledger
+        table = db.read_status_table("flt_w6")
+        self.assertEqual(table["head_seq"], m3["seq"])
+        self.assertIn("| `worker-1` |", table["markdown"])
+
+        ledger = db.write_fleet_ledger("flt_w6", self.root)
+        self.assertEqual(ledger, (self.root / ".agents" / "artifacts" / "fleet" / "FLEET_LEDGER.md").resolve())
+        ledger_txt = ledger.read_text(encoding="utf-8")
+        self.assertLessEqual(len(ledger_txt.encode("utf-8")), MAX_LEDGER_BYTES)
+        self.assertIn("Ship /fleet", ledger_txt)
+        self.assertIn("worker-1", ledger_txt)
+
+        # Regression: read_messages(since=0) pages oldest-first, while since=None returns newest tail
+        db.create_fleet("Paging Fleet", fleet_id="flt_page", repo_root=str(self.root))
+        page_seqs = [db.post_message("flt_page", "coordinator", f"msg {i}")["seq"] for i in range(1, 11)]
+        self.assertEqual([m["seq"] for m in db.read_messages("flt_page", since=0, limit=5)], page_seqs[:5])
+        self.assertEqual([m["seq"] for m in db.read_messages("flt_page", since=None, limit=5)], page_seqs[5:])
+        self.assertEqual([m["seq"] for m in db.read_messages("flt_page", since=page_seqs[4], limit=5)], page_seqs[5:])
+
+        # Regression: multibyte UTF-8 ledger stays strictly <= MAX_LEDGER_BYTES (16,000 bytes)
+        db.create_fleet("Multibyte — テスト — 🚀", fleet_id="flt_utf8", repo_root=str(self.root))
+        db.set_plan("flt_utf8", {"goal": {"title": "日本語 — 🚀", "line": "日本語 — 🚀 " * 1500}})
+        for idx in range(5):
+            db.upsert_member("flt_utf8", f"worker-{idx:03d}", node_alias="ノード", activity="テスト — " * 8)
+        utf8_ledger = db.write_fleet_ledger("flt_utf8", self.root)
+        utf8_bytes = utf8_ledger.read_bytes()
+        self.assertLessEqual(len(utf8_bytes), MAX_LEDGER_BYTES)
+        self.assertIn("_(truncated to 16 KiB)_", utf8_bytes.decode("utf-8"))
+
+    def test_wait_for_board_event_pluggable_clock_sleeper_and_timeout(self) -> None:
+        db = FleetBoardDB(self.root / "wait.db")
+        db.create_fleet("Wait Test", fleet_id="flt_wait")
+        db.upsert_member("flt_wait", "coordinator", role="coordinator", state="waiting", local=True, channels=["*"])
+        db.upsert_member("flt_wait", "worker-1", role="worker", state="working")
+        first = db.post_message("flt_wait", "coordinator", "@worker-1 go")
+
+        # Simulate message arriving on second poll tick using fake clock + sleeper (zero wall-clock delay!)
+        now = [0.0]
+        sleeps: List[float] = []
+
+        def _fake_clock() -> float:
+            return now[0]
+
+        def _fake_sleep(dt: float) -> None:
+            sleeps.append(dt)
+            now[0] += dt
+            if len(sleeps) == 1:
+                db.post_message("flt_wait", "worker-1", "interim update without mention")
+            elif len(sleeps) == 2:
+                db.post_message("flt_wait", "worker-1", "@coordinator [done] ready for land")
+
+        res = wait_for_board_event(
+            db, "flt_wait", since=first["seq"], target="coordinator",
+            timeout=10.0, poll_interval=0.5, clock=_fake_clock, sleeper=_fake_sleep,
+        )
+        self.assertTrue(res["ok"])
+        self.assertFalse(res["timed_out"])
+        self.assertEqual(len(sleeps), 2)
+        self.assertEqual(len(res["events"]), 1)
+        self.assertIn("[done]", res["events"][0]["text"])
+
+        # Timeout path returns immediately with fake clock
+        t_now = [0.0]
+        timeout_res = wait_for_board_event(
+            db, "flt_wait", since=res["head_seq"], target="coordinator",
+            timeout=1.0, poll_interval=0.5,
+            clock=lambda: t_now[0],
+            sleeper=lambda dt: t_now.__setitem__(0, t_now[0] + dt),
+        )
+        self.assertFalse(timeout_res["ok"])
+        self.assertTrue(timeout_res["timed_out"])
+
+    def test_cli_board_commands_and_exec_flag_ordering_preserved(self) -> None:
+        db_file = self.root / "cli_board.db"
+
+        def _run_cli(argv: List[str]) -> tuple[int, str]:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cli_main(argv)
+            return rc, buf.getvalue()
+
+        rc, out = _run_cli(["fleet", "start", "--title", "CLI Fleet", "--fleet-id", "flt_cli", "--repo", str(self.root), "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+        start_data = json.loads(out)
+        self.assertEqual(start_data["open_board"], "[Open the Fleet UI](sidecar://agyis-harness/fleet_board/)")
+
+        rc, out = _run_cli([
+            "fleet", "add", "w1", "--fleet", "flt_cli", "--node", "laptop", "--workspace", "share",
+            "--brief", "implement parser", "--db", str(db_file), "--json",
+        ])
+        self.assertEqual(rc, 0)
+        add_data = json.loads(out)
+        self.assertEqual(add_data["member"]["branch_name"], "fleet/flt_cli/w1")
+        self.assertIn("@w1", add_data["brief_post"]["text"])
+
+        rc, out = _run_cli(["fleet", "plan", "--fleet", "flt_cli", "--title", "Goal A", "--line", "Fast ship", "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["plan"]["goal"]["title"], "Goal A")
+
+        # Regression: `agyis fleet plan --json '<inline json>'` sets plan and outputs JSON
+        rc, out = _run_cli([
+            "fleet", "plan", "--fleet", "flt_cli", "--db", str(db_file),
+            "--json", '{"goal":{"title":"Inline Goal","line":"Via --json arg"}}',
+        ])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["plan"]["goal"]["title"], "Inline Goal")
+        rc, out = _run_cli(["fleet", "plan", "--fleet", "flt_cli", "--json", "--db", str(db_file)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["plan"]["goal"]["line"], "Via --json arg")
+
+        rc, out = _run_cli(["fleet", "post", "@coordinator [done] parser landed", "--fleet", "flt_cli", "--agent", "w1", "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+        post_data = json.loads(out)
+        self.assertEqual(post_data["wake_targets"], ["coordinator"])
+
+        # Regression: CLI `read --since 0 --limit 1` returns oldest msg (#1), while no `--since` returns newest tail
+        rc, out = _run_cli(["fleet", "read", "--fleet", "flt_cli", "--since", "0", "--limit", "1", "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["messages"][0]["seq"], add_data["brief_post"]["seq"])
+        rc, out = _run_cli(["fleet", "read", "--fleet", "flt_cli", "--limit", "1", "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["messages"][0]["seq"], post_data["message"]["seq"])
+
+        rc, out = _run_cli(["fleet", "read", "--fleet", "flt_cli", "--status", "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(json.loads(out)["members"]), 2)
+
+        rc, out = _run_cli(["fleet", "board-status", "--fleet", "flt_cli", "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+        self.assertIn("sidecar://agyis-harness/fleet_board/", json.loads(out)["open_board"])
+
+        # wait-event returns NDJSON delta immediately when matching message already exists after since=1
+        rc, out = _run_cli(["fleet", "wait-event", "--fleet", "flt_cli", "--since", "1", "--target", "coordinator", "--timeout", "0.1", "--db", str(db_file)])
+        self.assertEqual(rc, 0)
+        nd_lines = [json.loads(ln) for ln in out.strip().splitlines() if ln.strip()]
+        self.assertEqual(len(nd_lines), 1)
+        self.assertEqual(nd_lines[0]["event"], "message")
+        self.assertEqual(nd_lines[0]["agent"], "w1")
+
+        # wait-event timeout emits timeout NDJSON and returns exit 1
+        rc, out = _run_cli(["fleet", "wait-event", "--fleet", "flt_cli", "--since", "99", "--target", "coordinator", "--timeout", "0", "--db", str(db_file)])
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out.strip())["event"], "timeout")
+
+        rc, out = _run_cli(["fleet", "kill", "w1", "--fleet", "flt_cli", "--reason", "done", "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["member"]["state"], "killed")
+
+        # Regression check: 1379c82 `fleet exec` trailing flag ordering remains intact
+        mf = self.root / "mf.json"
+        rc_i, _ = _run_cli(["fleet", "init", "--manifest", str(mf), "--anchor", "local-a", "--json"])
+        self.assertEqual(rc_i, 0)
+        rc_e, out_e = _run_cli(["fleet", "exec", "local-a", "--json", "--manifest", str(mf), "--", "echo", "--json"])
+        self.assertEqual(rc_e, 0)
+        self.assertEqual(json.loads(out_e)["stdout"].strip(), "--json")
+
+
+if __name__ == "__main__":
+    unittest.main()
