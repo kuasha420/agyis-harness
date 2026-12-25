@@ -33,6 +33,7 @@
   var el = {
     portBadge: document.getElementById("wt-port-badge"),
     version: document.getElementById("wt-version"),
+    fleetBoardBadge: document.getElementById("wt-fleet-board-badge"),
     refresh: document.getElementById("wt-refresh"),
     auto: document.getElementById("wt-auto"),
     status: document.getElementById("wt-status"),
@@ -183,6 +184,7 @@
     var ob = data.obligation_coverage || {};
     if (el.kpiObligations) el.kpiObligations.textContent = Number(ob.coverage_pct || 0).toFixed(1) + "%";
     if (el.kpiFleet) el.kpiFleet.textContent = String(Number(data.fleet_active_count || 0));
+    if (el.fleetBoardBadge) el.fleetBoardBadge.textContent = Number(data.fleet_active_count || 0) + " active";
     if (el.updated) el.updated.textContent = "Updated " + new Date().toLocaleTimeString();
   }
 
@@ -544,6 +546,23 @@
     if (fkPill && fk.warning) fkPill.title = fk.warning;
 
     var qCard = makeCard("Shared Quota & 3P Cache Governance");
+    var boardUri = "sidecar://agyis-harness/fleet_board/";
+    var activeCount = Number((fc.board_summary && fc.board_summary.active_fleets) || summary.active_jobs || 0);
+    var onlineCount = Number(summary.reachable_nodes || 0), totalNodes = Array.isArray(fc.nodes) ? fc.nodes.length : Number(summary.total_nodes || 0);
+    var fbLink = makeEl("a", "wt-link", "Open Fleet Board");
+    fbLink.href = boardUri;
+    var fbCard = makeCard("Native Fleet Board (Aux Pane)");
+    fbCard.setAttribute("data-fleet-board-card", "1");
+    fbCard.appendChild(appendKids(makeEl("div", "wt-fc-strip"), [
+      appendKids(makeEl("div", "wt-fc-badges"), [
+        makePill(activeCount > 0 ? (activeCount + " active fleet" + (activeCount === 1 ? "" : "s")) : "No active fleet", activeCount > 0 ? "pass" : ""),
+        makePill(onlineCount + "/" + totalNodes + " nodes", totalNodes > 0 && onlineCount === totalNodes ? "pass" : "warn"),
+        makeEl("span", "wt-mono wt-sub-note", boardUri)
+      ]),
+      fbLink
+    ]));
+    if (el.fleetBoardBadge) el.fleetBoardBadge.textContent = activeCount > 0 ? (activeCount + " active · " + onlineCount + "/" + totalNodes) : (onlineCount + "/" + totalNodes + " nodes");
+    panel.appendChild(fbCard);
     qCard.appendChild(appendKids(makeEl("div", "wt-fc-strip"), [
       appendKids(makeEl("div", "wt-fc-badges"), [
         makePill(fc.configured ? "CONFIGURED" : "UNCONFIGURED", fc.configured ? "pass" : "warn"),
@@ -743,53 +762,26 @@
     });
   });
 
-  if (el.refresh) {
-    el.refresh.addEventListener("click", function () {
-      activeTab = resolveInitialTab();
-  applyTabVisibility(activeTab);
-  refreshAll(true);
-    });
-  }
+  function syncRefresh() { activeTab = resolveInitialTab(); applyTabVisibility(activeTab); refreshAll(true); }
+
+  if (el.refresh) el.refresh.addEventListener("click", syncRefresh);
 
   if (el.reSearch) {
     el.reSearch.addEventListener("input", function () { triggerReSearch(false); });
     el.reSearch.addEventListener("search", function () { triggerReSearch(true); });
-    el.reSearch.addEventListener("keydown", function (ev) {
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        triggerReSearch(true);
-      }
-    });
+    el.reSearch.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); triggerReSearch(true); } });
   }
 
-  if (el.reSearchClear) {
-    el.reSearchClear.addEventListener("click", function () {
-      if (el.reSearch) el.reSearch.value = "";
-      triggerReSearch(true);
-    });
-  }
+  if (el.reSearchClear) el.reSearchClear.addEventListener("click", function () { if (el.reSearch) el.reSearch.value = ""; triggerReSearch(true); });
 
   if (el.auto) {
     el.auto.addEventListener("change", function () {
-      if (autoTimer) {
-        clearInterval(autoTimer);
-        autoTimer = null;
-      }
-      if (el.auto.checked) {
-        autoTimer = setInterval(function () {
-          activeTab = resolveInitialTab();
-  applyTabVisibility(activeTab);
-  refreshAll(true);
-        }, AUTO_REFRESH_MS);
-      }
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+      if (el.auto.checked) autoTimer = setInterval(syncRefresh, AUTO_REFRESH_MS);
     });
   }
 
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("beforeunload", unmountWatchtowerFleet);
-  }
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("beforeunload", unmountWatchtowerFleet);
 
-  activeTab = resolveInitialTab();
-  applyTabVisibility(activeTab);
-  refreshAll(true);
+  syncRefresh();
 })();

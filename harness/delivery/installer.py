@@ -179,6 +179,7 @@ class PluginInstaller:
         "hooks.json": ("harness", "hooks", "hooks.json"),
         "mcp_config.json": ("harness", "gui", "mcp_config.json"),
         "skills": ("harness", "skills"),
+        "sidecars": ("harness", "sidecars"),
         "rules": ("harness", "rules"),
     }
 
@@ -191,6 +192,7 @@ class PluginInstaller:
         "hooks.json",
         "mcp_config.json",
         "skills",
+        "sidecars",
         "rules",
     )
 
