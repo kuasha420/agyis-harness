@@ -226,7 +226,7 @@ def _build_fleet_status_strip(
             base_seq = max(last_seq, int(c_row["last_read_seq"] or 0) if c_row is not None else 0)
             msg_rows = conn.execute(
                 "SELECT seq, kind, mentions_json FROM fleet_messages "
-                "WHERE fleet_id = ? AND seq > ? AND lower(agent) != 'coordinator' ORDER BY seq ASC LIMIT 50",
+                "WHERE fleet_id = ? AND seq > ? AND lower(agent) != 'coordinator' ORDER BY seq DESC LIMIT 50",
                 (fid, base_seq),
             ).fetchall()
             h_rows = conn.execute(
@@ -247,7 +247,8 @@ def _build_fleet_status_strip(
             except json.JSONDecodeError:
                 parsed = {}
             mentions = {str(x).lower() for x in (parsed.get("mentions") or ())}
-            if kind in {"done", "stall"} or "coordinator" in mentions or bool(parsed.get("broadcast")):
+            ch_mentions = [str(c).lower() for c in (parsed.get("channel_mentions") or ()) if str(c).lower() != "main"]
+            if kind in {"done", "stall"} or "coordinator" in mentions or bool(parsed.get("broadcast")) or bool(ch_mentions):
                 unread_cnt += 1
                 max_seq = max(max_seq, seq)
 

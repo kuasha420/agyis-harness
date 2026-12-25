@@ -698,9 +698,10 @@ class FleetBoardDriver:
         self.registry.register(handle)
 
         if handle.stdin is not None:
+            eff_board_port = remote_bind_port if (not fleet_node.is_local and remote_bind_port > 0) else self.anchor_port
             bootstrap = build_bootstrap_stdin_payload(
                 fleet_id=fleet_id, worker_name=worker_name, fleet_token=token,
-                board_url=board_url or f"http://127.0.0.1:{self.anchor_port}/api/board",
+                board_url=board_url or f"http://127.0.0.1:{eff_board_port}/api/board",
             )
             with handle._write_lock:
                 handle.stdin.write(bootstrap)

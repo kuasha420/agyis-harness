@@ -178,6 +178,21 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             after_stop = send_turn_to_worker(handle, "Should fail after stop")
             self.assertFalse(after_stop["ok"])
 
+            # Verify explicit remote_bind_port propagates into default AGYIS_FLEET_BOARD_URL
+            db.upsert_member("flt_stream", "gpu-worker-2", node_alias="gpu-node", transport="headless_stream")
+            driver.spawn_headless_stream_worker(
+                "flt_stream",
+                "gpu-worker-2",
+                "gpu-node",
+                manifest=manifest,
+                remote_bind_port=41001,
+            )
+            self.assertEqual(len(launched), 2)
+            self.assertIn("127.0.0.1:41001:127.0.0.1:40912", launched[1].argv)
+            boot2 = json.loads(launched[1].stdin.getvalue().splitlines()[0])
+            self.assertEqual(boot2["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:41001/api/board")
+            driver.stop_worker("flt_stream", "gpu-worker-2")
+
             # Verify direct bootstrap payload helper and standalone token entropy
             t1, t2 = generate_fleet_token(), generate_fleet_token()
             self.assertNotEqual(t1, t2)

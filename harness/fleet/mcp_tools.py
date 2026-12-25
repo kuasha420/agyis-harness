@@ -324,13 +324,13 @@ def _launch_worker_transport(
 ) -> Optional[str]:
     """Launch worker transport when ctx.auto_launch=True; returns error string on failure or None."""
     if transport == "visible":
-        dispatch_visible_worker(
+        v_res = dispatch_visible_worker(
             board_db, fid, w_name, node_alias, post_body, model=model or None, effort=eff_effort or None,
             workspace_path=wt_path, branch_name=branch_name, force=True, manifest=ctx.manifest,
             manifest_path=ctx.manifest_path, policy=eff_policy, jobs_db=ctx.jobs_db,
             runner=ctx.ssh_runner, local_runner=ctx.local_runner, usage_runner=ctx.usage_runner, registry=driver.registry,
         )
-        return None
+        return None if v_res.get("ok") else str(v_res.get("error") or "Visible dispatch failed")
     if transport == "cloud_4b":
         c_res = dispatch_cloud_4b(
             post_body, repo_root=repo_root, policy=eff_policy, db=ctx.jobs_db, model=model or None,

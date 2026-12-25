@@ -360,6 +360,31 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
         self.assertEqual(blocked_c["structuredContent"]["gate"], "cleanroom_d11")
         self.assertTrue(blocked_c["structuredContent"]["cleanroom"]["blocked"])
 
+        # Visible auto_launch failure propagates cleanly as isError=True (never swallowed)
+        def _fail_local_visible(_cmd: str, _stdin: Optional[str], _timeout: float) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess([], 42, stdout="", stderr="LS unreachable")
+
+        ctx_vis_fail = FleetToolsContext(
+            board_db=self.board_db,
+            jobs_db=self.jobs_db,
+            state_dir=self.state_dir,
+            usage_runner=_fake_usage_ok(90.0),
+            local_runner=_fail_local_visible,
+            manifest=FleetManifest(
+                anchor="anchor",
+                nodes=[FleetNode(alias="anchor", ssh_host="localhost", role="anchor", repo_roots=(str(self.ws),), is_local=True)],
+            ),
+            auto_launch=True,
+        )
+        srv_vis_fail = self._make_server(ctx=ctx_vis_fail)
+        vis_err = self._call(
+            srv_vis_fail,
+            "fleet_add",
+            {"fleet_id": fid, "name": "vis-1", "brief": "open ui", "node": "anchor", "transport": "visible"},
+        )
+        self.assertTrue(vis_err["isError"])
+        self.assertIn("LS unreachable", vis_err["content"][0]["text"])
+
 
 class TestPreInvocationZeroTokenFleetStrip(unittest.TestCase):
     """Verify PreInvocation hook zero-token Fleet status pill vs nominal `{injectSteps: []}` silence."""
@@ -463,11 +488,43 @@ class TestPreInvocationZeroTokenFleetStrip(unittest.TestCase):
         self.assertIn("1` Gate 2 harvest", ev_msg["metadata"]["user_markdown"])
         self.assertIn(OPEN_BOARD_PILL, ev_msg["metadata"]["user_markdown"])
 
-        # 6. Kill-switch AGYIS_FLEET_BOARD_V1=0 silences new events too
+        # 6. Regression: 55 peer chatter posts before @coordinator [done] & @#backend never blind-spot hook
+        for i in range(1, 56):
+            db.post_message("flt_live", "w1", f"peer chatter #{i}")
+        db.post_message("flt_live", "w1", "@coordinator [done] post #56 after chatter")
+        res_after_55 = evaluate_pre_invocation(
+            {"conversationId": cid, "invocationNum": 3, "step_count": 3},
+            db_dir=self.db_dir,
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(len(res_after_55["injectSteps"]), 1)
+        self.assertEqual(res_after_55["injectSteps"][0]["systemMessage"]["systemMessage"], "")
+        self.assertIn("1` unread", res_after_55["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"])
+        # Immediately silent on next turn because last_seq advanced past #56
+        self.assertEqual(
+            evaluate_pre_invocation(
+                {"conversationId": cid, "invocationNum": 4, "step_count": 4},
+                db_dir=self.db_dir,
+                workspace_dir=self.ws,
+            ),
+            {"injectSteps": []},
+        )
+        # Non-main @#channel mention also surfaces to coordinator (*)
+        db.create_channel("flt_live", "backend")
+        db.post_message("flt_live", "w1", "@#backend schema ready", channel="backend")
+        res_ch = evaluate_pre_invocation(
+            {"conversationId": cid, "invocationNum": 5, "step_count": 5},
+            db_dir=self.db_dir,
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(len(res_ch["injectSteps"]), 1)
+        self.assertEqual(res_ch["injectSteps"][0]["systemMessage"]["systemMessage"], "")
+
+        # 7. Kill-switch AGYIS_FLEET_BOARD_V1=0 silences new events too
         db.post_message("flt_live", "w1", "@coordinator [stall] second event")
         with patch.dict(os.environ, {"AGYIS_FLEET_BOARD_V1": "0"}):
             res_off = evaluate_pre_invocation(
-                {"conversationId": cid, "invocationNum": 3, "step_count": 3},
+                {"conversationId": cid, "invocationNum": 6, "step_count": 6},
                 db_dir=self.db_dir,
                 workspace_dir=self.ws,
             )
