@@ -13,11 +13,12 @@ provision an isolated git worktree without ever mutating dirty trees.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import re
 import shlex
 import subprocess
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
 from harness.remote.runner import RemoteRunner
@@ -218,7 +219,344 @@ def sync_node_git(
     }
 
 
+def _safe_fleet_slug(raw: str, fallback: str) -> str:
+    slug = _SAFE_WT_RE.sub("-", (raw or "").strip()).strip("-")
+    return slug or fallback
+
+
+def _resolve_fleet_node(
+    node: Union[FleetNode, str],
+    *,
+    manifest: Optional[FleetManifest] = None,
+    manifest_path: Optional[Union[str, Path]] = None,
+) -> FleetNode:
+    if isinstance(node, FleetNode):
+        return node
+    eff_manifest = manifest or load_manifest(manifest_path)
+    found = eff_manifest.get_node(str(node))
+    if found is None:
+        raise ValueError(f"Unknown fleet node: {node!r}")
+    return found
+
+
+def _build_ssh_repo_url(node: FleetNode, remote_repo: str) -> str:
+    """Build LAN SSH URL `ssh://<ssh_host><remote_repo>` (or local path when node.is_local)."""
+    cleaned = remote_repo.strip()
+    if node.is_local:
+        return cleaned
+    path_part = cleaned if cleaned.startswith("/") else f"/{cleaned}"
+    if node.ssh_port is not None:
+        return f"ssh://{node.ssh_host}:{node.ssh_port}{path_part}"
+    return f"ssh://{node.ssh_host}{path_part}"
+
+
+def _run_local_git_cmd(
+    argv: Sequence[str],
+    *,
+    cwd: Path,
+    timeout: int,
+    local_runner: Optional[LocalShellRunner],
+    use_ssh_mux: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    if local_runner is not None:
+        return local_runner(shlex.join(argv), float(timeout))
+    env: Optional[Dict[str, str]] = None
+    if use_ssh_mux and not os.environ.get("GIT_SSH_COMMAND"):
+        mux = RemoteRunner(default_timeout=timeout)
+        ssh_cmd = shlex.join([mux._ssh_bin(), *mux.get_multiplex_options()])
+        env = {**os.environ, "GIT_SSH_COMMAND": ssh_cmd}
+    return subprocess.run(
+        list(argv),
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=env,
+        check=False,
+    )
+
+
+def provision_remote_worktree(
+    node: Union[FleetNode, str],
+    repo_root: Union[str, Path],
+    fleet_id: str,
+    worker_name: str,
+    base_ref: str = "HEAD",
+    from_origin: bool = False,
+    ssh_runner: Optional[RemoteRunner] = None,
+    local_runner: Optional[LocalShellRunner] = None,
+    *,
+    remote_repo: Optional[str] = None,
+    manifest: Optional[FleetManifest] = None,
+    manifest_path: Optional[Union[str, Path]] = None,
+    timeout: int = 60,
+) -> Dict[str, Any]:
+    """Provision an isolated remote `.worktrees/fleet-<id>-<worker>` on branch `fleet/<id>/<worker>` (F5).
+
+    Default (`from_origin=False`) pushes Anchor `base_ref` (`HEAD`) over LAN SSH to
+    `refs/fleet/<fleet_id>/base` and adds the isolated worktree without ever touching
+    the remote checked-out main/develop working copy.
+    """
+    fleet_node = _resolve_fleet_node(node, manifest=manifest, manifest_path=manifest_path)
+    if not fleet_node.enabled:
+        return {"ok": False, "node": fleet_node.alias, "error": f"Fleet node {fleet_node.alias!r} is disabled."}
+
+    anchor_repo = Path(repo_root).expanduser().resolve()
+    eff_remote_repo = (
+        (remote_repo or "").strip()
+        or (fleet_node.repo_roots[0] if fleet_node.repo_roots else str(anchor_repo))
+    )
+    f_slug = _safe_fleet_slug(fleet_id, "fleet")
+    w_slug = _safe_fleet_slug(worker_name, "worker")
+    wt_path = f"{eff_remote_repo.rstrip('/')}/.worktrees/fleet-{f_slug}-{w_slug}"
+    wt_parent = f"{eff_remote_repo.rstrip('/')}/.worktrees"
+    branch_name = f"fleet/{f_slug}/{w_slug}"
+    base_target_ref = f"refs/fleet/{f_slug}/base"
+    q_remote = shlex.quote(eff_remote_repo)
+    q_wt = shlex.quote(wt_path)
+    q_parent = shlex.quote(wt_parent)
+    q_branch = shlex.quote(branch_name)
+    eff_base = (base_ref or "HEAD").strip() or "HEAD"
+
+    if from_origin:
+        fetch_cmd = f"git -C {q_remote} fetch origin --prune"
+        fetch_proc = _run_node_shell(
+            fleet_node,
+            fetch_cmd,
+            runner=ssh_runner,
+            local_runner=local_runner,
+            timeout=timeout,
+        )
+        if fetch_proc.returncode != 0:
+            return {
+                "ok": False,
+                "stage": "fetch_origin",
+                "node": fleet_node.alias,
+                "fleet_id": f_slug,
+                "worker_name": w_slug,
+                "remote_repo": eff_remote_repo,
+                "error": (fetch_proc.stderr or fetch_proc.stdout or "git fetch origin failed").strip(),
+            }
+        if eff_base == "HEAD":
+            start_expr = (
+                f"$(git -C {q_remote} rev-parse --verify -q origin/HEAD >/dev/null 2>&1 "
+                "&& echo origin/HEAD || echo FETCH_HEAD)"
+            )
+            start_ref_label = "origin/HEAD"
+        else:
+            origin_ref = eff_base if eff_base.startswith(("origin/", "refs/")) else f"origin/{eff_base}"
+            start_expr = shlex.quote(origin_ref)
+            start_ref_label = origin_ref
+        wt_cmd = (
+            f"mkdir -p {q_parent} && "
+            f"if [ -d {q_wt} ]; then echo WORKTREE_EXISTS; "
+            f"else git -C {q_remote} worktree add {q_wt} -B {q_branch} {start_expr}; fi"
+        )
+        push_url = "origin"
+    else:
+        push_url = _build_ssh_repo_url(fleet_node, eff_remote_repo)
+        push_argv = [
+            "git",
+            "-C",
+            str(anchor_repo),
+            "push",
+            push_url,
+            f"{eff_base}:{base_target_ref}",
+            "--force",
+        ]
+        push_proc = _run_local_git_cmd(
+            push_argv,
+            cwd=anchor_repo,
+            timeout=timeout,
+            local_runner=local_runner,
+            use_ssh_mux=not fleet_node.is_local,
+        )
+        if push_proc.returncode != 0:
+            return {
+                "ok": False,
+                "stage": "push_base",
+                "node": fleet_node.alias,
+                "fleet_id": f_slug,
+                "worker_name": w_slug,
+                "remote_repo": eff_remote_repo,
+                "push_url": push_url,
+                "error": (push_proc.stderr or push_proc.stdout or "git push base ref failed").strip(),
+            }
+        start_ref_label = base_target_ref
+        q_start = shlex.quote(base_target_ref)
+        wt_cmd = (
+            f"mkdir -p {q_parent} && "
+            f"if [ -d {q_wt} ]; then echo WORKTREE_EXISTS; "
+            f"else git -C {q_remote} worktree add {q_wt} -B {q_branch} {q_start}; fi"
+        )
+
+    wt_proc = _run_node_shell(
+        fleet_node,
+        wt_cmd,
+        runner=ssh_runner,
+        local_runner=local_runner,
+        timeout=timeout,
+    )
+    if wt_proc.returncode != 0:
+        return {
+            "ok": False,
+            "stage": "worktree_add",
+            "node": fleet_node.alias,
+            "fleet_id": f_slug,
+            "worker_name": w_slug,
+            "remote_repo": eff_remote_repo,
+            "worktree_path": wt_path,
+            "branch_name": branch_name,
+            "error": (wt_proc.stderr or wt_proc.stdout or "git worktree add failed").strip(),
+        }
+
+    return {
+        "ok": True,
+        "node": fleet_node.alias,
+        "fleet_id": f_slug,
+        "worker_name": w_slug,
+        "remote_repo": eff_remote_repo,
+        "worktree_path": wt_path,
+        "branch_name": branch_name,
+        "base_ref": start_ref_label,
+        "push_url": push_url,
+        "from_origin": bool(from_origin),
+        "worktree_reused": "WORKTREE_EXISTS" in (wt_proc.stdout or ""),
+        "output": (wt_proc.stdout or "").strip(),
+    }
+
+
+def fetch_remote_worker_branch(
+    node: Union[FleetNode, str],
+    repo_root: Union[str, Path],
+    fleet_id: str,
+    worker_name: str,
+    local_runner: Optional[LocalShellRunner] = None,
+    *,
+    remote_repo: Optional[str] = None,
+    manifest: Optional[FleetManifest] = None,
+    manifest_path: Optional[Union[str, Path]] = None,
+    timeout: int = 60,
+) -> Dict[str, Any]:
+    """Fetch remote worker branch `refs/heads/fleet/<id>/<worker>` onto Anchor `refs/remotes/fleet/<id>/<worker>`."""
+    fleet_node = _resolve_fleet_node(node, manifest=manifest, manifest_path=manifest_path)
+    if not fleet_node.enabled:
+        return {"ok": False, "node": fleet_node.alias, "error": f"Fleet node {fleet_node.alias!r} is disabled."}
+
+    anchor_repo = Path(repo_root).expanduser().resolve()
+    eff_remote_repo = (
+        (remote_repo or "").strip()
+        or (fleet_node.repo_roots[0] if fleet_node.repo_roots else str(anchor_repo))
+    )
+    f_slug = _safe_fleet_slug(fleet_id, "fleet")
+    w_slug = _safe_fleet_slug(worker_name, "worker")
+    remote_branch = f"fleet/{f_slug}/{w_slug}"
+    local_ref = f"refs/remotes/fleet/{f_slug}/{w_slug}"
+    fetch_url = _build_ssh_repo_url(fleet_node, eff_remote_repo)
+    refspec = f"+refs/heads/{remote_branch}:{local_ref}"
+
+    fetch_argv = ["git", "-C", str(anchor_repo), "fetch", fetch_url, refspec]
+    proc = _run_local_git_cmd(
+        fetch_argv,
+        cwd=anchor_repo,
+        timeout=timeout,
+        local_runner=local_runner,
+        use_ssh_mux=not fleet_node.is_local,
+    )
+    if proc.returncode != 0:
+        return {
+            "ok": False,
+            "stage": "fetch_worker_branch",
+            "node": fleet_node.alias,
+            "fleet_id": f_slug,
+            "worker_name": w_slug,
+            "remote_branch": remote_branch,
+            "local_ref": local_ref,
+            "source_url": fetch_url,
+            "error": (proc.stderr or proc.stdout or "git fetch worker branch failed").strip(),
+        }
+    return {
+        "ok": True,
+        "node": fleet_node.alias,
+        "fleet_id": f_slug,
+        "worker_name": w_slug,
+        "remote_branch": remote_branch,
+        "local_ref": local_ref,
+        "source_url": fetch_url,
+        "output": (proc.stdout or proc.stderr or "").strip(),
+    }
+
+
+def cleanup_remote_worktree(
+    node: Union[FleetNode, str],
+    repo_root: Union[str, Path],
+    fleet_id: str,
+    worker_name: str,
+    ssh_runner: Optional[RemoteRunner] = None,
+    *,
+    local_runner: Optional[LocalShellRunner] = None,
+    remote_repo: Optional[str] = None,
+    prune_base_ref: bool = False,
+    manifest: Optional[FleetManifest] = None,
+    manifest_path: Optional[Union[str, Path]] = None,
+    timeout: int = 30,
+) -> Dict[str, Any]:
+    """Safely remove `.worktrees/fleet-<id>-<worker>` and prune worktree metadata (never `git reset --hard`)."""
+    fleet_node = _resolve_fleet_node(node, manifest=manifest, manifest_path=manifest_path)
+    anchor_repo = Path(repo_root).expanduser().resolve()
+    eff_remote_repo = (
+        (remote_repo or "").strip()
+        or (fleet_node.repo_roots[0] if fleet_node.repo_roots else str(anchor_repo))
+    )
+    f_slug = _safe_fleet_slug(fleet_id, "fleet")
+    w_slug = _safe_fleet_slug(worker_name, "worker")
+    wt_path = f"{eff_remote_repo.rstrip('/')}/.worktrees/fleet-{f_slug}-{w_slug}"
+    q_remote = shlex.quote(eff_remote_repo)
+    q_wt = shlex.quote(wt_path)
+
+    cleanup_cmd = (
+        f"if [ -d {q_wt} ]; then git -C {q_remote} worktree remove --force {q_wt}; fi && "
+        f"git -C {q_remote} worktree prune"
+    )
+    if prune_base_ref:
+        q_base = shlex.quote(f"refs/fleet/{f_slug}/base")
+        cleanup_cmd += f" && (git -C {q_remote} update-ref -d {q_base} || true)"
+
+    proc = _run_node_shell(
+        fleet_node,
+        cleanup_cmd,
+        runner=ssh_runner,
+        local_runner=local_runner,
+        timeout=timeout,
+    )
+    if proc.returncode != 0:
+        return {
+            "ok": False,
+            "stage": "cleanup_worktree",
+            "node": fleet_node.alias,
+            "fleet_id": f_slug,
+            "worker_name": w_slug,
+            "remote_repo": eff_remote_repo,
+            "worktree_path": wt_path,
+            "error": (proc.stderr or proc.stdout or "git worktree remove failed").strip(),
+        }
+    return {
+        "ok": True,
+        "node": fleet_node.alias,
+        "fleet_id": f_slug,
+        "worker_name": w_slug,
+        "remote_repo": eff_remote_repo,
+        "worktree_path": wt_path,
+        "pruned": True,
+        "base_ref_pruned": bool(prune_base_ref),
+        "output": (proc.stdout or "").strip(),
+    }
+
+
 __all__ = [
     "LocalShellRunner",
+    "cleanup_remote_worktree",
+    "fetch_remote_worker_branch",
+    "provision_remote_worktree",
     "sync_node_git",
 ]
