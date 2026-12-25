@@ -102,6 +102,11 @@ def _register_test_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Run immediate related tests for uncommitted working tree changes (Tier 1A micro-scope)",
     )
     p_test.add_argument(
+        "--use-index",
+        action="store_true",
+        help="Use lazy .agyis/code_index.db (`agyis code impacted`) for diff/affected test mapping",
+    )
+    p_test.add_argument(
         "--branch",
         type=str,
         default=None,

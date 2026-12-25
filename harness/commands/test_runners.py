@@ -183,6 +183,91 @@ def run_mutation_step(
     return 0
 
 
+def _resolve_diff_via_code_index(
+    cwd: Path,
+    *,
+    mode: str,
+    branch: Optional[str],
+    pkg: Optional[str],
+) -> Any:
+    """Resolve affected tests via `agyis code impacted` when index exists or `--use-index` is active."""
+    import json as _json
+    import shlex
+    import sqlite3
+
+    from harness.code.parsers import is_supported_file
+    from harness.code.queries import query_impacted
+    from harness.discovery import ResolvedTests
+    from harness.discovery_subpkg import (
+        is_excluded_from_mutation,
+        resolve_nested_js_test_command,
+        resolve_python_test_cmd,
+    )
+
+    try:
+        impacted = query_impacted(cwd, git_ref=branch, refresh=True)
+    except (OSError, sqlite3.Error, ValueError):
+        return None
+
+    changed = [f for f in impacted.get("changed_files", []) if not is_excluded_from_mutation(cwd, f)]
+    tests = [t for t in impacted.get("affected_tests", []) if not is_excluded_from_mutation(cwd, t)]
+    if pkg:
+        prefixes = (f"packages/{pkg}/", f"apps/{pkg}/", f"{pkg}/")
+        changed = [f for f in changed if any(f.startswith(p) for p in prefixes)]
+        tests = [t for t in tests if any(t.startswith(p) for p in prefixes)]
+
+    if not changed:
+        return ResolvedTests(
+            runner_cmd="",
+            test_files=[],
+            source_files=[],
+            tier=0,
+            tier_name="empty",
+            scope=mode,
+            package=pkg,
+            is_empty=True,
+        )
+
+    if not tests or not all(is_supported_file(f) for f in changed):
+        return None
+
+    sorted_tests = sorted(dict.fromkeys(tests))
+    quoted = " ".join(shlex.quote(t) for t in sorted_tests)
+    resolved_cwd: Optional[str] = None
+    resolved_pkg: Optional[str] = pkg
+
+    if all(t.endswith(".py") for t in sorted_tests):
+        cmd = resolve_python_test_cmd(cwd, quoted)
+    elif all(t.endswith((".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs")) for t in sorted_tests):
+        pkg_data: Optional[Dict[str, Any]] = None
+        pkg_json = cwd / "package.json"
+        if pkg_json.is_file():
+            try:
+                loaded = _json.loads(pkg_json.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    pkg_data = loaded
+            except (OSError, ValueError):
+                pkg_data = None
+        cmd, resolved_cwd, nested_pkg = resolve_nested_js_test_command(cwd, sorted_tests, pkg_data)
+        resolved_pkg = pkg or nested_pkg
+    elif all(t.endswith(".go") for t in sorted_tests):
+        go_pkgs = sorted({f"./{Path(t).parent.as_posix()}" if Path(t).parent != Path(".") else "." for t in sorted_tests})
+        cmd = "go test " + " ".join(shlex.quote(gp) for gp in go_pkgs)
+    else:
+        return None
+
+    return ResolvedTests(
+        runner_cmd=cmd,
+        test_files=sorted_tests,
+        source_files=changed,
+        tier=2,
+        tier_name="code-index",
+        scope=mode,
+        package=resolved_pkg,
+        cwd=resolved_cwd,
+    )
+
+
 def run_diff_affected_step(
     cwd: Path,
     args: argparse.Namespace,
@@ -194,14 +279,19 @@ def run_diff_affected_step(
     is_affected = getattr(args, "affected", False)
     branch = getattr(args, "branch", None)
     pkg = getattr(args, "pkg", None)
+    use_index = bool(getattr(args, "use_index", False))
 
     mode = "affected" if is_affected else "diff"
-    resolved = test_mod.resolve_affected_tests(
-        repo_root=cwd,
-        mode=mode,
-        branch=branch,
-        pkg=pkg,
-    )
+    resolved = None
+    if use_index or (cwd / ".agyis" / "code_index.db").is_file():
+        resolved = _resolve_diff_via_code_index(cwd, mode=mode, branch=branch, pkg=pkg)
+    if resolved is None:
+        resolved = test_mod.resolve_affected_tests(
+            repo_root=cwd,
+            mode=mode,
+            branch=branch,
+            pkg=pkg,
+        )
 
     tier_to_record = "affected" if is_affected else ("pkg" if pkg else "diff")
     out_mode = "pkg" if pkg else mode

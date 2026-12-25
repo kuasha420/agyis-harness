@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import harness
 from harness.cli_parsers_core import register_core_parsers
 from harness.cli_parsers_ops import register_ops_parsers
+from harness.commands.code import register_code_parser
 
 _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "cmd_doctor": ("harness.commands.doctor", "cmd_doctor"),
@@ -63,6 +64,7 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "cmd_flags": ("harness.commands.flags", "cmd_flags"),
     "cmd_automation": ("harness.commands.automation", "cmd_automation"),
     "cmd_workflow": ("harness.commands.workflow", "cmd_workflow"),
+    "cmd_code": ("harness.commands.code", "cmd_code"),
     "cmd_re": ("harness.commands.re", "main"),
     "cmd_ext": ("harness.commands.ext", "main"),
     "discover_workspace_commands": ("harness.runtime.extensions", "discover_workspace_commands"),
@@ -100,6 +102,7 @@ _SUBCOMMAND_ATTRS: Dict[str, str] = {
     "flags": "cmd_flags",
     "automation": "cmd_automation",
     "workflow": "cmd_workflow",
+    "code": "cmd_code",
 }
 
 
@@ -142,6 +145,7 @@ def build_parser(prog: str = "agyis") -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="subcommand", help="Available subcommands")
     register_core_parsers(subparsers)
     register_ops_parsers(subparsers)
+    register_code_parser(subparsers)
     return parser
 
 
