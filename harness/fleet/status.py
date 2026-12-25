@@ -1,0 +1,291 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""
+Parallel ControlMaster SSH Fleet Status & Atomic Watchtower Snapshot (v2.2 Ring 3).
+
+Collects reachability, CPU/RAM/GPU/disk, `agy remote-control` daemon state,
+active LS count, git branch/dirty state across configured repo roots, plus
+local `agy usage --json` summary and declarative virtual targets.
+Writes an atomic `fleet_nodes.json` snapshot under state dir for Watchtower UI.
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+import shlex
+import subprocess
+import time
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
+
+from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
+from harness.fleet.quota import UsageRunner, evaluate_quota_gate
+from harness.policy.loader import load_policy_safe
+from harness.policy.models import AgyisPolicy
+from harness.remote.runner import RemoteRunner
+from harness.utils.state import atomic_write_json, get_state_dir, utc_now_iso
+
+LocalProbeRunner = Callable[[str, float], subprocess.CompletedProcess[str]]
+MAX_STATUS_WORKERS = 8
+MAX_PROBED_REPO_ROOTS = 5
+
+
+def build_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
+    """Build a compact POSIX shell command emitting KEY=VALUE host telemetry lines."""
+    parts: List[str] = [
+        "set +e",
+        "echo HOST=$(hostname 2>/dev/null || uname -n)",
+        "echo CPU_CORES=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0)",
+        "echo LOADAVG=$(awk '{print $1}' /proc/loadavg 2>/dev/null || uptime | awk -F'load average:' '{print $2}' | awk -F',' '{gsub(/ /,\"\"); print $1}')",
+        "echo MEM=$(free -m 2>/dev/null | awk '/^Mem:/ {print $3\"/\"$2}' || echo unknown)",
+        "echo DISK=$(df -h / 2>/dev/null | awk 'NR==2 {print $3\"/\"$2\" (\"$5\")\"}' || echo unknown)",
+        "if command -v nvidia-smi >/dev/null 2>&1; then echo GPU=$(nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader 2>/dev/null | head -n 1); else echo GPU=none; fi",
+        "if systemctl --user is-active agy-remote-control >/dev/null 2>&1; then echo RC_DAEMON=active; elif pgrep -f 'agy remote-control' >/dev/null 2>&1; then echo RC_DAEMON=active; else echo RC_DAEMON=inactive; fi",
+        "echo LS_COUNT=$(pgrep -fc 'language_server' 2>/dev/null || echo 0)",
+    ]
+    for root in list(repo_roots)[:MAX_PROBED_REPO_ROOTS]:
+        q_root = shlex.quote(root)
+        parts.append(
+            f"if [ -d {q_root}/.git ] || [ -f {q_root}/.git ]; then "
+            f"BR=$(git -C {q_root} rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached); "
+            f"HD=$(git -C {q_root} rev-parse --short HEAD 2>/dev/null || echo none); "
+            f"DR=$(git -C {q_root} status --porcelain 2>/dev/null | wc -l | tr -d ' '); "
+            f"echo GIT={q_root}\\|\"$BR\"\\|\"$HD\"\\|\"$DR\"; "
+            f"else echo GIT={q_root}\\|missing\\|none\\|0; fi"
+        )
+    parts.append("true")
+    return "; ".join(parts)
+
+
+def parse_node_probe_output(raw_stdout: str) -> Dict[str, Any]:
+    """Parse KEY=VALUE probe lines into normalized hardware, daemon, and git status fields."""
+    info: Dict[str, Any] = {
+        "hostname": "",
+        "cpu_cores": 0,
+        "cpu_load": "",
+        "ram_used_mb": None,
+        "ram_total_mb": None,
+        "gpu": "none",
+        "disk_root": "unknown",
+        "remote_control_daemon": "unknown",
+        "active_ls_count": 0,
+        "git_repos": [],
+    }
+    for raw_line in (raw_stdout or "").splitlines():
+        line = raw_line.strip()
+        if "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip().upper()
+        val = val.strip()
+        if key == "HOST":
+            info["hostname"] = val
+        elif key == "CPU_CORES":
+            info["cpu_cores"] = int(val) if val.isdigit() else 0
+        elif key == "LOADAVG":
+            info["cpu_load"] = val
+        elif key == "MEM" and "/" in val:
+            used_s, total_s = val.split("/", 1)
+            if used_s.strip().isdigit() and total_s.strip().isdigit():
+                info["ram_used_mb"] = int(used_s.strip())
+                info["ram_total_mb"] = int(total_s.strip())
+        elif key == "DISK":
+            info["disk_root"] = val or "unknown"
+        elif key == "GPU":
+            info["gpu"] = val or "none"
+        elif key == "RC_DAEMON":
+            info["remote_control_daemon"] = val or "unknown"
+        elif key == "LS_COUNT":
+            info["active_ls_count"] = int(val) if val.isdigit() else 0
+        elif key == "GIT":
+            parts = val.split("|")
+            if len(parts) >= 4:
+                dirty_cnt = int(parts[3]) if parts[3].isdigit() else 0
+                info["git_repos"].append(
+                    {
+                        "path": parts[0].strip("'\""),
+                        "branch": parts[1],
+                        "head": parts[2],
+                        "dirty_count": dirty_cnt,
+                        "dirty": dirty_cnt > 0,
+                    }
+                )
+    return info
+
+
+def _default_local_probe(cmd: str, timeout: float) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["sh", "-c", cmd],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def probe_node_status(
+    node: FleetNode,
+    *,
+    runner: Optional[RemoteRunner] = None,
+    local_runner: Optional[LocalProbeRunner] = None,
+    timeout: float = 8.0,
+) -> Dict[str, Any]:
+    """Probe a single physical node (local or SSH ControlMaster) with bounded timeout."""
+    t0 = time.perf_counter()
+    probe_cmd = build_node_probe_command(node.repo_roots)
+    base: Dict[str, Any] = {
+        "alias": node.alias,
+        "ssh_host": node.ssh_host,
+        "role": node.role,
+        "hardware_tags": list(node.hardware_tags),
+        "is_local": node.is_local,
+        "enabled": node.enabled,
+        "reachable": False,
+        "latency_ms": 0.0,
+        "error": None,
+    }
+
+    try:
+        if node.is_local:
+            exec_local = local_runner or _default_local_probe
+            proc = exec_local(probe_cmd, timeout)
+        else:
+            eff_runner = runner or RemoteRunner(default_timeout=max(1, int(timeout)))
+            proc = eff_runner.run(
+                target=node.ssh_host,
+                remote_cmd=probe_cmd,
+                port=node.ssh_port,
+                timeout=max(1, int(timeout)),
+                capture_output=True,
+                text=True,
+            )
+    except (OSError, subprocess.SubprocessError) as exc:
+        base["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        base["error"] = str(exc)
+        return base
+
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    base["latency_ms"] = latency_ms
+    if proc.returncode != 0:
+        base["error"] = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:240]
+        return base
+
+    parsed = parse_node_probe_output(proc.stdout or "")
+    base["reachable"] = True
+    base.update(parsed)
+    return base
+
+
+def write_fleet_nodes_snapshot(
+    snapshot: Dict[str, Any],
+    *,
+    snapshot_path: Optional[Union[str, Path]] = None,
+) -> Path:
+    """Atomically persist `fleet_nodes.json` under state dir for Watchtower UI consumption."""
+    target = Path(snapshot_path).resolve() if snapshot_path is not None else (get_state_dir() / "fleet_nodes.json")
+    atomic_write_json(target, snapshot, indent=2, trailing_newline=True)
+    return target
+
+
+def collect_fleet_status(
+    *,
+    manifest: Optional[FleetManifest] = None,
+    manifest_path: Optional[Union[str, Path]] = None,
+    policy: Optional[AgyisPolicy] = None,
+    workspace_root: Optional[Union[str, Path]] = None,
+    runner: Optional[RemoteRunner] = None,
+    local_runner: Optional[LocalProbeRunner] = None,
+    usage_runner: Optional[UsageRunner] = None,
+    include_cloud: bool = False,
+    cloud_status_provider: Optional[Callable[[], Dict[str, Any]]] = None,
+    timeout: float = 8.0,
+    write_snapshot: bool = True,
+    snapshot_path: Optional[Union[str, Path]] = None,
+) -> Dict[str, Any]:
+    """Run parallel ControlMaster SSH probes across all enabled nodes and persist `fleet_nodes.json`."""
+    eff_policy = policy if policy is not None else load_policy_safe(workspace_root=workspace_root)
+    eff_manifest = manifest or load_manifest(
+        manifest_path,
+        policy=eff_policy,
+        workspace_root=workspace_root,
+        missing_ok=True,
+    )
+    nodes = eff_manifest.enabled_nodes()
+    eff_runner = runner or RemoteRunner(default_timeout=max(1, int(timeout)))
+
+    results_by_alias: Dict[str, Dict[str, Any]] = {}
+    if nodes:
+        workers = min(MAX_STATUS_WORKERS, max(1, len(nodes)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            fut_map = {
+                pool.submit(
+                    probe_node_status,
+                    node,
+                    runner=eff_runner,
+                    local_runner=local_runner,
+                    timeout=timeout,
+                ): node.alias
+                for node in nodes
+            }
+            for fut in as_completed(fut_map):
+                alias = fut_map[fut]
+                try:
+                    results_by_alias[alias] = fut.result()
+                except Exception as exc:  # noqa: BLE001 — fail-open per-node isolation
+                    results_by_alias[alias] = {
+                        "alias": alias,
+                        "reachable": False,
+                        "error": f"probe exception: {exc}",
+                    }
+
+    ordered_nodes = [results_by_alias[n.alias] for n in nodes if n.alias in results_by_alias]
+    quota_res = evaluate_quota_gate(policy=eff_policy, runner=usage_runner)
+
+    cloud_info: Optional[Dict[str, Any]] = None
+    if include_cloud:
+        if cloud_status_provider is not None:
+            cloud_info = cloud_status_provider()
+        else:
+            from harness.fleet.cloud import get_cloud_status
+
+            cloud_info = get_cloud_status(repo_root=workspace_root, policy=eff_policy)
+
+    reachable_count = sum(1 for n in ordered_nodes if n.get("reachable"))
+    snapshot: Dict[str, Any] = {
+        "schema_version": "fleet.nodes.v1",
+        "generated_at": utc_now_iso(strip_microseconds=True),
+        "anchor": eff_manifest.anchor,
+        "summary": {
+            "total_nodes": len(ordered_nodes),
+            "reachable_nodes": reachable_count,
+            "unreachable_nodes": len(ordered_nodes) - reachable_count,
+            "virtual_targets_enabled": len(eff_manifest.enabled_virtual_targets()),
+        },
+        "nodes": ordered_nodes,
+        "virtual_targets": [vt.to_dict() for vt in eff_manifest.virtual_targets],
+        "quota": quota_res.to_dict(),
+    }
+    if cloud_info is not None:
+        snapshot["cloud"] = cloud_info
+
+    persisted_path: Optional[Path] = None
+    if write_snapshot:
+        try:
+            persisted_path = write_fleet_nodes_snapshot(snapshot, snapshot_path=snapshot_path)
+        except OSError:
+            persisted_path = None
+    snapshot["snapshot_path"] = str(persisted_path) if persisted_path else None
+    return snapshot
+
+
+__all__ = [
+    "LocalProbeRunner",
+    "build_node_probe_command",
+    "collect_fleet_status",
+    "parse_node_probe_output",
+    "probe_node_status",
+    "write_fleet_nodes_snapshot",
+]

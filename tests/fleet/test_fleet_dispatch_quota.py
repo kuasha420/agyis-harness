@@ -1,0 +1,589 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Hermetic tests for quota gate, parallel status snapshot, dispatch, fanout, wait, and handoff."""
+
+from __future__ import annotations
+
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import inspect
+import json
+import os
+from pathlib import Path
+import socket
+import stat
+import subprocess
+import tempfile
+import threading
+import unittest
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from harness.cli import build_parser
+from harness.fleet.dispatch import (
+    _build_visible_dispatch_cmd,
+    dispatch_task,
+    exec_on_node,
+    fanout_tasks,
+    handoff_to_node,
+    wait_for_jobs,
+)
+from harness.fleet.jobs_db import FleetJobsDB
+from harness.fleet.manifest import FleetManifest, FleetNode, default_virtual_targets
+from harness.fleet.quota import evaluate_quota_gate, parse_usage_payload, poll_agy_usage
+from harness.fleet.status import collect_fleet_status, parse_node_probe_output
+from harness.policy.models import AgyisPolicy, FleetPolicy
+
+
+class FakeRemoteRunner:
+    """Deterministic in-memory stand-in for harness.remote.runner.RemoteRunner."""
+
+    def __init__(
+        self,
+        handler: Callable[[str, str, Optional[str]], subprocess.CompletedProcess[str]],
+    ) -> None:
+        self.handler = handler
+        self.calls: List[Dict[str, Any]] = []
+
+    def run(
+        self,
+        target: str,
+        remote_cmd: Optional[str] = None,
+        input: Optional[str] = None,
+        port: Optional[int] = None,
+        timeout: Optional[int] = None,
+        login_shell: bool = False,
+        extra_options: Optional[List[str]] = None,
+        capture_output: bool = True,
+        text: bool = True,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        cmd = remote_cmd or ""
+        self.calls.append({"target": target, "cmd": cmd, "input": input, "port": port, "login_shell": login_shell})
+        return self.handler(target, cmd, input)
+
+
+def _usage_runner_from_dict(payload: Dict[str, Any], returncode: int = 0) -> Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]:
+    def _run(cmd: Sequence[str], _timeout: float) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            args=list(cmd),
+            returncode=returncode,
+            stdout=json.dumps(payload),
+            stderr="",
+        )
+
+    return _run
+
+
+class TestQuotaGate(unittest.TestCase):
+    def test_tiered_quota_allow_soft_warn_block_and_force(self) -> None:
+        policy = AgyisPolicy(fleet=FleetPolicy(quota_soft_warn_pct=20.0, quota_hard_floor_pct=5.0))
+
+        # >= 20% -> allow without downgrade
+        res_ok = evaluate_quota_gate(
+            policy=policy,
+            requested_effort="xhigh",
+            runner=_usage_runner_from_dict(
+                {"gemini": {"five_hour": {"remaining_fraction": 0.65, "reset_time": "2026-12-26T06:00:00Z"}}}
+            ),
+        )
+        self.assertEqual(res_ok.decision, "allow")
+        self.assertTrue(res_ok.allowed)
+        self.assertEqual(res_ok.remaining_pct, 65.0)
+        self.assertEqual(res_ok.recommended_effort, "xhigh")
+        self.assertFalse(res_ok.downgraded)
+
+        # 5% <= remaining < 20% -> soft_warn + downgrade xhigh -> medium
+        res_warn = evaluate_quota_gate(
+            policy=policy,
+            requested_effort="xhigh",
+            runner=_usage_runner_from_dict(
+                {"pools": [{"name": "gemini_5h", "remaining_fraction": 0.14}, {"name": "3p_5h", "remaining_fraction": 0.40}]}
+            ),
+        )
+        self.assertEqual(res_warn.decision, "soft_warn")
+        self.assertTrue(res_warn.allowed)
+        self.assertEqual(res_warn.recommended_effort, "medium")
+        self.assertTrue(res_warn.downgraded)
+
+        # < 5% -> block unless --force
+        low_runner = _usage_runner_from_dict({"pools": [{"name": "3p_5h", "remaining_fraction": 0.03}]})
+        res_block = evaluate_quota_gate(policy=policy, requested_effort="high", force=False, runner=low_runner)
+        self.assertEqual(res_block.decision, "block")
+        self.assertFalse(res_block.allowed)
+        self.assertIn("--force", res_block.reason)
+
+        res_forced = evaluate_quota_gate(policy=policy, requested_effort="high", force=True, runner=low_runner)
+        self.assertEqual(res_forced.decision, "allow_forced")
+        self.assertTrue(res_forced.allowed)
+        self.assertTrue(res_forced.forced)
+        self.assertEqual(res_forced.recommended_effort, "medium")
+
+    def test_quota_fail_open_when_agy_unavailable(self) -> None:
+        def _missing(_cmd: Sequence[str], _t: float) -> subprocess.CompletedProcess[str]:
+            raise FileNotFoundError("agy binary not found")
+
+        snap = poll_agy_usage(runner=_missing)
+        self.assertFalse(snap["available"])
+        self.assertIn("failing open", snap["warning"])
+
+        gate = evaluate_quota_gate(runner=_missing, requested_effort="high")
+        self.assertEqual(gate.decision, "allow")
+        self.assertTrue(gate.allowed)
+        self.assertTrue(gate.fail_open)
+        self.assertEqual(gate.recommended_effort, "high")
+
+        # Zero remaining fraction must parse as 0.0% (not skipped as falsy)
+        pools = parse_usage_payload({"gemini": {"remaining_fraction": 0.0}})
+        self.assertEqual(len(pools), 1)
+        self.assertEqual(pools[0].remaining_pct, 0.0)
+
+        # Bool values must be rejected (not coerced to 100%/0%)
+        self.assertEqual(parse_usage_payload({"gemini": {"remaining_fraction": True}}), [])
+        self.assertEqual(parse_usage_payload({"gemini": {"remaining_pct": False}}), [])
+
+        # Default poll_agy_usage timeout must be >= 15.0s for real agy CLI latency
+        sig = inspect.signature(poll_agy_usage)
+        self.assertGreaterEqual(sig.parameters["timeout"].default, 15.0)
+
+    def test_quota_parses_real_nested_agy_groups_buckets_schema(self) -> None:
+        real_schema = {
+            "command": {
+                "data": {
+                    "groups": [
+                        {
+                            "id": "gemini",
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {
+                                    "id": "gemini-5h",
+                                    "name": "Five Hour Limit Remaining",
+                                    "remaining_fraction": 0.78,
+                                    "reset_time": "2026-12-26T06:00:00Z",
+                                },
+                                {
+                                    "id": "gemini-weekly",
+                                    "name": "Weekly Limit Remaining",
+                                    "remaining_fraction": 0.91,
+                                },
+                            ],
+                        },
+                        {
+                            "id": "third_party",
+                            "name": "Third-Party Models",
+                            "buckets": [
+                                {
+                                    "id": "3p-5h",
+                                    "name": "Five Hour Limit Remaining",
+                                    "remaining_fraction": 0.12,
+                                },
+                            ],
+                        },
+                    ]
+                }
+            }
+        }
+        pools = parse_usage_payload(real_schema)
+        self.assertEqual([p.pool for p in pools], ["gemini-5h", "gemini-weekly", "3p-5h"])
+
+        g_gem = evaluate_quota_gate(pool_filter="gemini", runner=_usage_runner_from_dict(real_schema))
+        self.assertEqual(g_gem.decision, "allow")
+        self.assertEqual(g_gem.remaining_pct, 78.0)
+
+        g_3p = evaluate_quota_gate(pool_filter="3p", requested_effort="xhigh", runner=_usage_runner_from_dict(real_schema))
+        self.assertEqual(g_3p.decision, "soft_warn")
+        self.assertEqual(g_3p.remaining_pct, 12.0)
+        self.assertEqual(g_3p.recommended_effort, "medium")
+
+
+class TestFleetStatusAndDispatch(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self._orig_state = os.environ.get("AGYIS_HARNESS_STATE_DIR")
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.root / "state")
+        self.db = FleetJobsDB(self.root / "jobs.db")
+        self.manifest = FleetManifest(
+            anchor="anchor-1",
+            nodes=[
+                FleetNode(alias="anchor-1", ssh_host="localhost", role="anchor", repo_roots=("/srv/repo",), is_local=True),
+                FleetNode(
+                    alias="gpu-1",
+                    ssh_host="dev@gpu-1.example.test",
+                    role="compute",
+                    hardware_tags=("cuda", "ram_64gb"),
+                    repo_roots=("/srv/repo",),
+                    agentapi_port=41234,
+                ),
+                FleetNode(
+                    alias="worker-2",
+                    ssh_host="dev@worker-2.example.test",
+                    role="worker",
+                    hardware_tags=("ram_32gb",),
+                    repo_roots=("/srv/repo",),
+                ),
+            ],
+            virtual_targets=default_virtual_targets(),
+        )
+
+    def tearDown(self) -> None:
+        if self._orig_state is None:
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
+        else:
+            os.environ["AGYIS_HARNESS_STATE_DIR"] = self._orig_state
+        self.tmp.cleanup()
+
+    def test_parallel_fleet_status_and_atomic_snapshot(self) -> None:
+        sample_probe = "\n".join(
+            [
+                "HOST=gpu-1",
+                "CPU_CORES=16",
+                "LOADAVG=0.72",
+                "MEM=12000/65536",
+                "DISK=120G/1.0T (12%)",
+                "GPU=Example GPU 24GB, 1024 MiB, 24576 MiB",
+                "RC_DAEMON=active",
+                "LS_COUNT=2",
+                "GIT=/srv/repo|main|abc1234|1",
+            ]
+        )
+        parsed = parse_node_probe_output(sample_probe)
+        self.assertEqual(parsed["cpu_cores"], 16)
+        self.assertEqual(parsed["ram_total_mb"], 65536)
+        self.assertEqual(parsed["remote_control_daemon"], "active")
+        self.assertEqual(parsed["active_ls_count"], 2)
+        self.assertTrue(parsed["git_repos"][0]["dirty"])
+
+        def _ssh_handler(target: str, _cmd: str, _inp: Optional[str]) -> subprocess.CompletedProcess[str]:
+            if target == "dev@gpu-1.example.test":
+                return subprocess.CompletedProcess(args=[], returncode=0, stdout=sample_probe, stderr="")
+            return subprocess.CompletedProcess(args=[], returncode=255, stdout="", stderr="ssh: connect timeout")
+
+        def _local_probe(_cmd: str, _t: float) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(
+                args=[],
+                returncode=0,
+                stdout="HOST=anchor-1\nCPU_CORES=8\nLOADAVG=0.20\nMEM=4000/32768\nDISK=50G/500G (10%)\nGPU=none\nRC_DAEMON=active\nLS_COUNT=1\n",
+                stderr="",
+            )
+
+        snap_file = self.root / "state" / "fleet_nodes.json"
+        status = collect_fleet_status(
+            manifest=self.manifest,
+            runner=FakeRemoteRunner(_ssh_handler),  # type: ignore[arg-type]
+            local_runner=_local_probe,
+            usage_runner=_usage_runner_from_dict({"gemini": {"remaining_fraction": 0.80}}),
+            include_cloud=True,
+            cloud_status_provider=lambda: {"ok": True, "surface_4a": {"available": False, "sessions": []}, "surface_4b": {"total_jobs": 0}},
+            snapshot_path=snap_file,
+        )
+        self.assertEqual(status["summary"]["total_nodes"], 3)
+        self.assertEqual(status["summary"]["reachable_nodes"], 2)
+        self.assertEqual(status["summary"]["unreachable_nodes"], 1)
+        self.assertTrue(snap_file.is_file())
+        persisted = json.loads(snap_file.read_text(encoding="utf-8"))
+        self.assertEqual(persisted["schema_version"], "fleet.nodes.v1")
+        self.assertEqual(len(persisted["nodes"]), 3)
+        self.assertIn("cloud", persisted)
+
+    def test_exec_and_auto_visible_with_headless_fallback(self) -> None:
+        # 1. exec_on_node
+        runner = FakeRemoteRunner(
+            lambda _t, cmd, _i: subprocess.CompletedProcess(args=[], returncode=0, stdout=f"ran:{cmd}\n", stderr="")
+        )
+        ex = exec_on_node("gpu-1", "uname -a", manifest=self.manifest, runner=runner)  # type: ignore[arg-type]
+        self.assertTrue(ex["ok"])
+        self.assertIn("ran:uname -a", ex["stdout"])
+
+        # 2. auto mode succeeds via visible ConversationService over SSH stdin
+        vis_runner = FakeRemoteRunner(
+            lambda _t, _c, inp: subprocess.CompletedProcess(
+                args=[],
+                returncode=0,
+                stdout=json.dumps({"conversation": {"id": "conv_visible_101"}}),
+                stderr="",
+            )
+        )
+        res_vis = dispatch_task(
+            "gpu-1",
+            prompt="Benchmark training loop",
+            mode="auto",
+            effort="xhigh",
+            manifest=self.manifest,
+            db=self.db,
+            runner=vis_runner,  # type: ignore[arg-type]
+            usage_runner=_usage_runner_from_dict({"gemini": {"remaining_fraction": 0.15}}),
+        )
+        self.assertTrue(res_vis["ok"])
+        self.assertEqual(res_vis["effective_mode"], "visible")
+        self.assertEqual(res_vis["effective_effort"], "medium")  # soft_warn downgraded xhigh -> medium
+        self.assertEqual(res_vis["remote_conversation_id"], "conv_visible_101")
+        self.assertIsNotNone(vis_runner.calls[0]["input"])
+        self.assertIn("Benchmark training loop", vis_runner.calls[0]["input"])
+
+        # 3. auto mode falls back cleanly to headless when NO_ACTIVE_LS (exit 42)
+        def _fallback_handler(_t: str, cmd: str, inp: Optional[str]) -> subprocess.CompletedProcess[str]:
+            if "ConversationService" in cmd:
+                return subprocess.CompletedProcess(args=[], returncode=42, stdout="", stderr="NO_ACTIVE_LS\n")
+            return subprocess.CompletedProcess(
+                args=[],
+                returncode=0,
+                stdout=json.dumps({"status": "ok", "echo": inp}),
+                stderr="",
+            )
+
+        fb_runner = FakeRemoteRunner(_fallback_handler)
+        res_fb = dispatch_task(
+            "gpu-1",
+            prompt="Run headless fallback task",
+            mode="auto",
+            manifest=self.manifest,
+            db=self.db,
+            runner=fb_runner,  # type: ignore[arg-type]
+            usage_runner=_usage_runner_from_dict({"gemini": {"remaining_fraction": 0.70}}),
+        )
+        self.assertTrue(res_fb["ok"])
+        self.assertEqual(res_fb["effective_mode"], "headless")
+        self.assertEqual(res_fb["fallback_reason"], "no_active_ls")
+        self.assertEqual(len(fb_runner.calls), 2)
+        self.assertIn("agy -p --output-format stream-json", fb_runner.calls[1]["cmd"])
+
+        # 4. Quota < 5% blocks dispatch unless --force
+        res_blk = dispatch_task(
+            "gpu-1",
+            prompt="Should block",
+            manifest=self.manifest,
+            db=self.db,
+            runner=vis_runner,  # type: ignore[arg-type]
+            usage_runner=_usage_runner_from_dict({"gemini": {"remaining_fraction": 0.02}}),
+        )
+        self.assertFalse(res_blk["ok"])
+        self.assertTrue(res_blk["blocked"])
+
+    def test_fanout_barrier_wait_and_stdin_handoff(self) -> None:
+        fan_runner = FakeRemoteRunner(
+            lambda target, cmd, inp: subprocess.CompletedProcess(
+                args=[],
+                returncode=0,
+                stdout=json.dumps({"node_target": target, "received": inp}),
+                stderr="",
+            )
+        )
+        ledger_path = self.root / "fanout_ledger.md"
+        fan = fanout_tasks(
+            ["gpu-1", "worker-2"],
+            {"gpu-1": "Run CUDA tests", "worker-2": "Run integration lint"},
+            ledger_out=ledger_path,
+            manifest=self.manifest,
+            db=self.db,
+            runner=fan_runner,  # type: ignore[arg-type]
+            usage_runner=_usage_runner_from_dict({"gemini": {"remaining_fraction": 0.55}}),
+        )
+        self.assertTrue(fan["ok"])
+        self.assertEqual(fan["mode"], "headless")
+        self.assertEqual(fan["barrier"]["total"], 2)
+        self.assertTrue(fan["barrier"]["all_terminal"])
+        self.assertTrue(ledger_path.is_file())
+        self.assertIn("Anchor Operator Ledger", ledger_path.read_text(encoding="utf-8"))
+
+        # wait_for_jobs over completed group returns immediately
+        w_grp = wait_for_jobs(fan["group_id"], db=self.db, timeout=5.0, sleep_fn=lambda _s: None)
+        self.assertTrue(w_grp["ok"])
+        self.assertEqual(w_grp["kind"], "group")
+        self.assertFalse(w_grp["timed_out"])
+
+        # wait_for_jobs polls Ring 4B cloud job until completed
+        c_job = self.db.create_job(
+            ring="ring4b",
+            target="cloud:gemini-api:antigravity-preview-09-2026",
+            mode="cloud_4b",
+            status="running",
+            result={"remote_job_id": "rem_4b_99"},
+        )
+        poll_count = {"n": 0}
+
+        def _cloud_poller(cmd: Sequence[str], _cwd: Optional[Path], _t: float) -> subprocess.CompletedProcess[str]:
+            poll_count["n"] += 1
+            st = "running" if poll_count["n"] == 1 else "completed"
+            return subprocess.CompletedProcess(
+                args=list(cmd),
+                returncode=0,
+                stdout=json.dumps({"status": st, "tokens_used": 12345, "branch_or_pr": "cloud/fix-1"}),
+                stderr="",
+            )
+
+        w_cloud = wait_for_jobs(
+            c_job["job_id"],
+            db=self.db,
+            timeout=5.0,
+            poll_interval=0.0,
+            cloud_runner=_cloud_poller,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertTrue(w_cloud["ok"])
+        self.assertEqual(w_cloud["job"]["status"], "completed")
+        self.assertEqual(w_cloud["job"]["tokens_used"], 12345)
+
+        # handoff_to_node redacts secrets/paths, blocks .dirtyroom/, streams stdin, dispatches visible
+        ho_blocked = handoff_to_node(
+            "gpu-1",
+            brief="Inspect .dirtyroom/binary.so next",
+            manifest=self.manifest,
+            db=self.db,
+            runner=fan_runner,  # type: ignore[arg-type]
+        )
+        self.assertFalse(ho_blocked["ok"])
+        self.assertTrue(ho_blocked["blocked"])
+
+        ho_runner = FakeRemoteRunner(
+            lambda _t, _c, _i: subprocess.CompletedProcess(
+                args=[],
+                returncode=0,
+                stdout=json.dumps({"conversation": {"id": "conv_ho_77"}}),
+                stderr="",
+            )
+        )
+        ho = handoff_to_node(
+            "gpu-1",
+            caller_cid="cid_origin_1",
+            brief="Debug API_KEY=sk-proj-1234567890abcdefghijklmnop in /home/alice/project/app.py",
+            role_hint="builder",
+            manifest=self.manifest,
+            workspace_root=self.root,
+            db=self.db,
+            runner=ho_runner,  # type: ignore[arg-type]
+            usage_runner=_usage_runner_from_dict({"gemini": {"remaining_fraction": 0.90}}),
+        )
+        self.assertTrue(ho["ok"])
+        self.assertEqual(ho["effective_mode"], "visible")
+        self.assertIn("[CROSSTALK-V1]", ho["baton_prompt"])
+        self.assertNotIn("sk-proj-1234567890", ho["baton_prompt"])
+        self.assertNotIn("/home/alice", ho["baton_prompt"])
+        self.assertIn("[CROSSTALK-V1]", ho_runner.calls[0]["input"])
+
+        # handoff_to_node defaults to mode="auto" and falls back cleanly from visible -> headless on NO_ACTIVE_LS
+        ho_args = build_parser().parse_args(["fleet", "handoff", "gpu-1", "--brief", "hi"])
+        self.assertEqual(ho_args.mode, "auto")
+
+        def _ho_fallback_handler(_t: str, cmd: str, inp: Optional[str]) -> subprocess.CompletedProcess[str]:
+            if "python3 -s -c" in cmd:
+                return subprocess.CompletedProcess(args=[], returncode=42, stdout="", stderr="NO_ACTIVE_LS\n")
+            return subprocess.CompletedProcess(args=[], returncode=0, stdout=json.dumps({"ok": True}), stderr="")
+
+        ho_fb = handoff_to_node(
+            "gpu-1",
+            brief="Fallback baton check",
+            manifest=self.manifest,
+            workspace_root=self.root,
+            db=self.db,
+            runner=FakeRemoteRunner(_ho_fallback_handler),  # type: ignore[arg-type]
+            usage_runner=_usage_runner_from_dict({"gemini": {"remaining_fraction": 0.85}}),
+        )
+        self.assertTrue(ho_fb["ok"])
+        self.assertEqual(ho_fb["requested_mode"], "auto")
+        self.assertEqual(ho_fb["effective_mode"], "headless")
+        self.assertEqual(ho_fb["fallback_reason"], "no_active_ls")
+
+    def test_visible_dispatch_cmd_executes_real_connect_rpc_and_no_ls_fallback(self) -> None:
+        # 1. Unreachable loopback port & clean PATH -> valid Python, exits 42 with NO_ACTIVE_LS (no SyntaxError!)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            dead_port = sock.getsockname()[1]
+        node = FleetNode(alias="gpu-1", ssh_host="dev@gpu-1.example.test", agentapi_port=dead_port)
+        cmd = _build_visible_dispatch_cmd(node)
+        clean_env = {
+            "PATH": str(Path(os.path.dirname(os.path.realpath("/usr/bin/python3")))),
+            "ANTIGRAVITY_LS_ADDRESS": f"127.0.0.1:{dead_port}",
+            "ANTIGRAVITY_CSRF_TOKEN": "tok-dead",
+        }
+        proc_dead = subprocess.run(
+            ["sh", "-c", cmd],
+            input=json.dumps({"prompt": "ping", "title": "Test", "ls_address": f"127.0.0.1:{dead_port}"}),
+            capture_output=True,
+            text=True,
+            env=clean_env,
+            check=False,
+        )
+        self.assertEqual(proc_dead.returncode, 42, f"stderr={proc_dead.stderr}")
+        self.assertIn("NO_ACTIVE_LS", proc_dead.stderr)
+
+        # 2. Live loopback Connect RPC stub verifies real ConversationService/CreateConversation JSON schema
+        received: Dict[str, Any] = {}
+
+        class _ConnectHandler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                received["path"] = self.path
+                received["csrf"] = self.headers.get("x-antigravity-csrf-token")
+                received["connect_ver"] = self.headers.get("Connect-Protocol-Version")
+                received["body"] = json.loads(self.rfile.read(length).decode("utf-8"))
+                resp_bytes = json.dumps({"conversation": {"id": "conv_real_http_9"}}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp_bytes)))
+                self.end_headers()
+                self.wfile.write(resp_bytes)
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), _ConnectHandler)
+        live_port = server.server_address[1]
+        thread = threading.Thread(target=server.handle_request, daemon=True)
+        thread.start()
+        try:
+            live_node = FleetNode(alias="gpu-1", ssh_host="dev@gpu-1.example.test", agentapi_port=live_port)
+            live_cmd = _build_visible_dispatch_cmd(live_node)
+            live_env = {**clean_env, "ANTIGRAVITY_LS_ADDRESS": f"127.0.0.1:{live_port}", "ANTIGRAVITY_CSRF_TOKEN": "csrf-xyz"}
+            proc_live = subprocess.run(
+                ["sh", "-c", live_cmd],
+                input=json.dumps({"prompt": "Run live check", "title": "Live Title", "ls_address": f"127.0.0.1:{live_port}"}),
+                capture_output=True,
+                text=True,
+                env=live_env,
+                check=False,
+            )
+        finally:
+            thread.join(timeout=2.0)
+            server.server_close()
+
+        self.assertEqual(proc_live.returncode, 0, f"stderr={proc_live.stderr}")
+        self.assertEqual(received["path"], "/product.v1.ConversationService/CreateConversation")
+        self.assertEqual(received["csrf"], "csrf-xyz")
+        self.assertEqual(received["connect_ver"], "1")
+        self.assertEqual(received["body"], {"title": "Live Title", "prompt": [{"text": "Run live check"}]})
+        self.assertEqual(json.loads(proc_live.stdout)["conversation"]["id"], "conv_real_http_9")
+
+    def test_wait_for_jobs_polls_ring4b_with_default_cli_runner(self) -> None:
+        # Place an executable fake gemini-api on PATH and verify wait_for_jobs polls Ring 4B when cloud_runner=None
+        bin_dir = self.root / "fake_bin"
+        bin_dir.mkdir()
+        fake_cli = bin_dir / "gemini-api"
+        fake_cli.write_text(
+            "#!/bin/sh\necho '{\"status\":\"completed\",\"tokens_used\":4321,\"branch_or_pr\":\"cloud/done\"}'\n",
+            encoding="utf-8",
+        )
+        fake_cli.chmod(stat.S_IRWXU)
+
+        job = self.db.create_job(
+            ring="ring4b",
+            target="cloud:gemini-api:antigravity-preview-09-2026",
+            mode="cloud_4b",
+            status="running",
+            result={"remote_job_id": "rem_default_poll"},
+        )
+        orig_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{bin_dir}:{orig_path}"
+        try:
+            res = wait_for_jobs(job["job_id"], db=self.db, timeout=5.0, poll_interval=0.0, sleep_fn=lambda _s: None)
+        finally:
+            os.environ["PATH"] = orig_path
+
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["job"]["status"], "completed")
+        self.assertEqual(res["job"]["tokens_used"], 4321)
+
+
+if __name__ == "__main__":
+    unittest.main()

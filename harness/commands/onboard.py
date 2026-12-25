@@ -271,6 +271,8 @@ def cmd_onboard(
     surface: Optional[str] = None,
     artifact_dir: Optional[Union[Path, str]] = None,
     refresh: bool = False,
+    remote_agent: bool = False,
+    emit_4b_hooks: bool = False,
 ) -> int:
     """
     Onboards a repository to the Agyis harness runtime.
@@ -279,6 +281,15 @@ def cmd_onboard(
     provisions decoupled stack & role modular skills, configures exclusions,
     and optionally opens a GitHub Pull Request against the active base branch.
     """
+    if remote_agent or (isinstance(workspace, argparse.Namespace) and getattr(workspace, "remote_agent", False)):
+        from harness.commands.onboard_remote import cmd_onboard_remote
+
+        return cmd_onboard_remote(
+            workspace,
+            emit_4b_hooks=emit_4b_hooks,
+            dry_run=dry_run,
+            json_output=json_output,
+        )
     opts = parse_onboard_options(
         workspace,
         lang=lang, role=role, subproject=subproject, skills=skills,
