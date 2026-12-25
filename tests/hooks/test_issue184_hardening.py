@@ -21,7 +21,12 @@ from harness.crosstalk.crosstalk_baton import parse_crosstalk_envelope, serializ
 from harness.hooks.anti_loop_hook import check_anti_loop
 from harness.hooks.command_safety_hook import _dispatch_non_shell_tool, validate_swarm_add_args
 from harness.hooks.compaction_advisory import load_role_prompt_state
-from harness.hooks.drift_auditor import _is_mutating_shell_command, check_auditor_write_block
+from harness.hooks.drift_auditor import (
+    _is_exempt_redir_norm,
+    _is_exempt_scratch_dir_norm,
+    _is_mutating_shell_command,
+    check_auditor_write_block,
+)
 from harness.hooks.inline_script_guard import (
     INLINE_EXEC_MAX_FILES,
     _prune_inline_exec_dir,
@@ -177,14 +182,15 @@ class TestIssue184TestSmellsDiscoveryAndRust(unittest.TestCase):
             )
             self.assertTrue(any(str(s.rule_id) == "SM003" for s in audit_file_smells(py_df)))
 
-        # Rust char literal '"', raw string, string fixture containing assert!(true), and tuple helper params
+        # Rust char literal '"', raw string, string fixture containing assert!(true), tuple helper, and nested fn inside #[test]
         rs_edge = (
             "fn tuple_helper((a, b): (i32, i32)) { assert_eq!(a, b); }\n"
             "#[test]\nfn uses_tuple_helper() { let c = '\"'; let _s = r#\"assert!(true); // not comment\"#; let _ = c; tuple_helper((1, 1)); }\n"
             "#[test]\nfn string_not_tautology() { let s = \"assert!(true)\"; assert!(!s.is_empty()); }\n"
+            "#[test]\nfn outer_with_nested() {\n    fn noop() {}\n    noop();\n    assert_eq!(1 + 1, 2);\n}\n"
         )
         edge_smells, edge_count = RustTestSmellScanner("edge.rs", rs_edge).scan()
-        self.assertEqual(edge_count, 2)
+        self.assertEqual(edge_count, 3)
         self.assertEqual(edge_smells, [])
 
         # Repo inside an ancestor named `tests/` must not misclassify non-test src/lib.rs
@@ -302,6 +308,7 @@ class TestIssue184AntiLoopAndCompactionAndCompactor(unittest.TestCase):
                 "agyis rules --lint",
                 "agyis crosstalk list",
                 "agyis ext list",
+                'agyis doctor --json && echo "use --heal"',
             ):
                 rec = process_payload(
                     {
@@ -349,10 +356,13 @@ class TestIssue184PostInvocationScratchCrosstalkSwarmAndLitert(unittest.TestCase
             )
             self.assertEqual(res["injectSteps"], [])
 
-            # mkdir -p and redirection inside artifact scratch allowed; outside or sibling scratch denied
+            # mkdir -p and redirection inside artifact/repo/./scratch allowed; control-flow bypass, empty roots & sibling scratch denied
             ok_cmd = f"mkdir -p {art}/scratch && echo probe > {art}/scratch/out.txt"
             self.assertFalse(_is_mutating_shell_command("mkdir -p scratch/sub", allow_scratch=True))
+            self.assertFalse(_is_mutating_shell_command("mkdir -p ./scratch/sub && echo hi > ./scratch/out.txt", allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
             self.assertFalse(_is_mutating_shell_command(ok_cmd, allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
+            self.assertTrue(_is_mutating_shell_command("if mkdir /etc/evil; then echo ok; fi", allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
+            self.assertTrue(_is_mutating_shell_command("mkdir -p /etc/scratch/pwn", allow_scratch=True, scratch_roots=[]))
             self.assertTrue(_is_mutating_shell_command(f"mkdir -p {root}/other/scratch/sub", allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
             self.assertTrue(_is_mutating_shell_command(f"mkdir -p {ws}/src/newdir", allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
             self.assertTrue(_is_mutating_shell_command(f"mkdir -p {art}/scratch/../../escape", allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
@@ -363,6 +373,18 @@ class TestIssue184PostInvocationScratchCrosstalkSwarmAndLitert(unittest.TestCase
                 "toolCall": {"name": "run_command", "args": {"CommandLine": ok_cmd}},
             })
             self.assertIsNone(allow_blk)
+            self.assertFalse(_is_exempt_redir_norm("/tmp/foo/../etc/passwd", True))
+            self.assertFalse(_is_exempt_scratch_dir_norm("scratch/../escape"))
+            self.assertIsNone(check_auditor_write_block({
+                "role": "investigator",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "mkdir -p scratch/sub"}},
+            }))
+            deny_no_ws_abs = check_auditor_write_block({
+                "role": "investigator",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "mkdir -p /etc/scratch/pwn"}},
+            })
+            self.assertIsNotNone(deny_no_ws_abs)
+            self.assertEqual(deny_no_ws_abs["decision"], "deny")
 
     def test_crosstalk_model_tier_advisory_and_swarm_name_prevalidation(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -426,6 +448,7 @@ class TestIssue184PostInvocationScratchCrosstalkSwarmAndLitert(unittest.TestCase
             self.assertEqual(err_long["decision"], "deny")
             self.assertIn("Try '", err_long["reason"])
             self.assertIsNone(validate_swarm_add_args({"action": "add", "name": "worker-1"}))
+            self.assertEqual(validate_swarm_add_args({"action": "add", "name": "worker-1\n"})["decision"], "deny")
             err_disp = _dispatch_non_shell_tool("swarm", {"action": "add", "name": "BadName!"}, {}, ws, "cid-1")
             self.assertEqual(err_disp["decision"], "deny")
 
@@ -471,8 +494,23 @@ class TestIssue184PostInvocationScratchCrosstalkSwarmAndLitert(unittest.TestCase
             with self.assertRaises(ValueError):
                 run_local_gemma_json("x", home_dir=home, vision_backend="tpu", probe_http=False)
 
-            # Attachments must NOT silently fall back to text-only local_openai/gemini_api
+            # Attachments in auto mode with explicit llm_client route to ready LiteRT (never calling llm_client)
             fake_llm = mock.MagicMock()
+            with mock.patch("harness.llm.litert.shutil.which", return_value="/usr/bin/litert-lm"), \
+                 mock.patch("harness.llm.litert.subprocess.run", side_effect=_fake_run):
+                res_auto_att = run_local_gemma_json(
+                    "Describe media",
+                    home_dir=home,
+                    prefer_backend="auto",
+                    probe_http=False,
+                    llm_client=fake_llm,
+                    attachments=[img],
+                )
+            self.assertTrue(res_auto_att.ok)
+            self.assertEqual(res_auto_att.backend, "litert")
+            fake_llm.chat_completion.assert_not_called()
+
+            # Missing LiteRT with attachments must NOT silently fall back to text-only local_openai/gemini_api
             res_no_fb = run_local_gemma_json(
                 "Describe media",
                 home_dir=root / "empty_home",
@@ -483,7 +521,22 @@ class TestIssue184PostInvocationScratchCrosstalkSwarmAndLitert(unittest.TestCase
             )
             self.assertFalse(res_no_fb.ok)
             self.assertEqual(res_no_fb.backend, "heuristic")
+            self.assertIn("LiteRT runtime is not installed", res_no_fb.error)
             fake_llm.chat_completion.assert_not_called()
+
+            # Missing probe_http defaults to False when attachments are provided (no unnecessary HTTP probe)
+            with mock.patch(
+                "harness.llm.litert.detect_local_gemma_runtime",
+                return_value={"litert_ready": False, "litert_cli": False, "local_openai_ready": False},
+            ) as mock_detect:
+                res_probe_check = run_local_gemma_json(
+                    "Describe media",
+                    home_dir=root / "empty_home",
+                    prefer_backend="auto",
+                    attachments=[img],
+                )
+            self.assertFalse(res_probe_check.ok)
+            self.assertEqual(mock_detect.call_args.kwargs.get("probe_http"), False)
 
             res_bad_be = run_local_gemma_json(
                 "Describe media",

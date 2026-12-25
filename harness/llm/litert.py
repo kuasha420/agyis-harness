@@ -518,7 +518,9 @@ def run_local_gemma_json(
 
     ws_path = Path(workspace_root).expanduser() if workspace_root is not None else None
     eff_home = Path(home_dir).expanduser() if home_dir is not None else None
-    do_probe = bool(probe_http) if probe_http is not None else (prefer in ("auto", "local_openai") and llm_client is None)
+    do_probe = bool(probe_http) if probe_http is not None else (
+        prefer in ("auto", "local_openai") and llm_client is None and not has_attachments
+    )
     runtime_status = detect_local_gemma_runtime(workspace_root=ws_path, probe_http=do_probe, home_dir=eff_home)
 
     if has_attachments and prefer in ("local_openai", "gemini_api"):
@@ -576,8 +578,10 @@ def run_local_gemma_json(
                 return openai_res
             last_attempt = openai_res
 
-    # Honor explicit llm_client directly unless LiteRT was explicitly requested or injected.
-    try_litert = prefer == "litert" or (prefer == "auto" and (litert_runner is not None or llm_client is None))
+    # Honor explicit llm_client directly unless LiteRT was explicitly requested, injected, or needed for attachments.
+    try_litert = prefer == "litert" or (
+        prefer == "auto" and (litert_runner is not None or llm_client is None or has_attachments)
+    )
     if try_litert:
         model_path = _find_litert_model_path(workspace_root=ws_path, home_dir=eff_home)
         litert_res = _try_litert_backend(

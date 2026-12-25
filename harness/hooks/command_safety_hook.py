@@ -513,7 +513,7 @@ def _resolve_workspace_dir(payload: Dict[str, Any], tool_args: Dict[str, Any]) -
     return next((Path(c.strip()) for c in cands if isinstance(c, str) and c.strip() and Path(c.strip()).is_dir()), None)
 
 
-_SWARM_WORKER_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+_SWARM_WORKER_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*\Z")
 _SWARM_MAX_NAME_LEN = 24
 _SWARM_RESERVED_NAMES: frozenset[str] = frozenset({"all", "coordinator"})
 

@@ -36,13 +36,6 @@ SWARM_READONLY_ACTIONS: frozenset[str] = frozenset({
     "models",
 })
 
-SWARM_LIFECYCLE_MUTATION_ACTIONS: frozenset[str] = frozenset({
-    "add",
-    "kill",
-    "title",
-    "model",
-})
-
 CODE_EDIT_TOOLS = frozenset({
     "write_file",
     "edit_file",
@@ -159,12 +152,6 @@ def _swarm_signature_key(tool_name: str, tool_args: Any) -> tuple[str, str, str]
     action = str(tool_args.get("action") or tool_args.get("Action") or "").strip().lower()
     name = str(tool_args.get("name") or tool_args.get("Name") or "").strip().lower()
     return (norm, action, name)
-
-
-def _is_swarm_lifecycle_mutation(tool_name: str, tool_args: Any) -> bool:
-    """Returns True for swarm add/kill/title/model coordinator lifecycle mutations."""
-    key = _swarm_signature_key(tool_name, tool_args)
-    return bool(key is not None and key[1] in SWARM_LIFECYCLE_MUTATION_ACTIONS)
 
 
 def _signatures_match(sig1: dict, sig2: dict) -> bool:
@@ -409,7 +396,6 @@ __all__ = [
     "EXPLORATORY_SWEEP_TOOLS",
     "PATH_KEYS",
     "SPEC_DIR_PREFIXES",
-    "SWARM_LIFECYCLE_MUTATION_ACTIONS",
     "SWARM_OBSERVATION_TOOLS",
     "SWARM_READONLY_ACTIONS",
     "TEST_VERIFICATION_PATTERNS",
@@ -429,7 +415,6 @@ __all__ = [
     "_is_manage_task_status",
     "_is_peer_heartbeat",
     "_is_spec_file",
-    "_is_swarm_lifecycle_mutation",
     "_is_swarm_readonly_observation",
     "_is_task_log_inspection",
     "_is_test_verification_command",

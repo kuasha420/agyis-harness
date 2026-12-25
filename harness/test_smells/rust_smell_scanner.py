@@ -305,7 +305,7 @@ def _extract_rust_functions(content: str, masked: str) -> List[_RustFnSpan]:
         close_brace = _find_matching_brace(masked, open_brace)
         prefix_start = max(0, m.start() - 400)
         prefix_slice = masked[prefix_start : m.start()]
-        cut = max(prefix_slice.rfind("}"), prefix_slice.rfind(";"))
+        cut = max(prefix_slice.rfind("}"), prefix_slice.rfind(";"), prefix_slice.rfind("{"))
         attr_block = prefix_slice[cut + 1 :] if cut >= 0 else prefix_slice
         is_test = bool(_TEST_ATTR_RE.search(attr_block))
         has_should_panic = bool(_SHOULD_PANIC_RE.search(attr_block))

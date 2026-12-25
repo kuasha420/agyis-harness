@@ -231,12 +231,21 @@ def _expand_shell_expr(
     return "".join(parts)
 
 
+def _strip_dot_slash(path_str: str) -> str:
+    cur = path_str.replace("\\", "/").strip()
+    while cur.startswith("./"):
+        cur = cur[2:]
+    return cur
+
+
 def _is_under_scratch_roots(target_norm: str, scratch_roots: Optional[List[str]]) -> bool:
-    if not scratch_roots:
+    if scratch_roots is None:
         return True
-    stripped = target_norm.rstrip("/")
+    if not scratch_roots:
+        return False
+    stripped = _strip_dot_slash(target_norm).rstrip("/")
     for root in scratch_roots:
-        r_norm = root.replace("\\", "/").rstrip("/")
+        r_norm = _strip_dot_slash(root).rstrip("/")
         if not r_norm:
             continue
         if stripped == r_norm or stripped.startswith(r_norm + "/"):
@@ -249,23 +258,25 @@ def _is_exempt_redir_norm(
     allow_scratch: bool,
     scratch_roots: Optional[List[str]] = None,
 ) -> bool:
-    if not target_norm or ".." in Path(target_norm).parts:
+    norm = _strip_dot_slash(target_norm)
+    if not norm or ".." in Path(norm).parts:
         return False
-    if target_norm == "/dev/null" or target_norm.startswith(("/dev/null", "/tmp/", ".agents/artifacts/")):
+    if norm == "/dev/null" or norm.startswith(("/dev/null", "/tmp/", ".agents/artifacts/")):
         return True
     if not allow_scratch:
         return False
-    in_scratch = target_norm.startswith("scratch/") or "/scratch/" in target_norm
-    return bool(in_scratch and _is_under_scratch_roots(target_norm, scratch_roots))
+    in_scratch = norm.startswith("scratch/") or "/scratch/" in norm
+    return bool(in_scratch and _is_under_scratch_roots(norm, scratch_roots))
 
 
 def _is_exempt_scratch_dir_norm(
     target_norm: str,
     scratch_roots: Optional[List[str]] = None,
 ) -> bool:
-    if not target_norm or ".." in Path(target_norm).parts:
+    norm = _strip_dot_slash(target_norm)
+    if not norm or ".." in Path(norm).parts:
         return False
-    stripped = target_norm.rstrip("/")
+    stripped = norm.rstrip("/")
     in_scratch = (
         stripped == "scratch"
         or stripped.startswith("scratch/")
@@ -290,7 +301,10 @@ def _are_mkdir_segments_exempt(
             if "=" in tok and not tok.startswith("-"):
                 idx += 1
                 continue
-            if tok.lower() in ("sudo", "env", "xargs", "nohup", "exec", "time", "command", "then", "do", "else", "elif"):
+            if tok.lower() in (
+                "sudo", "env", "xargs", "nohup", "exec", "time", "command",
+                "if", "while", "until", "then", "do", "else", "elif", "!",
+            ):
                 idx += 1
                 while idx < len(tokens) and tokens[idx].group(0).startswith("-"):
                     idx += 1
@@ -344,8 +358,7 @@ def _extract_scratch_roots(payload: dict) -> List[str]:
         raw = payload.get(key)
         if isinstance(raw, str) and raw.strip():
             roots.append(str(Path(os.path.expanduser(raw.strip())) / "scratch"))
-    if roots:
-        roots.append("scratch")
+    roots.append("scratch")
     return list(dict.fromkeys(roots))
 
 

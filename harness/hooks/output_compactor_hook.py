@@ -73,7 +73,7 @@ _READONLY_AGYIS_CLI_RE = re.compile(
     r"(?:^|[;&|(\n]\s*)(?:(?:export\s+[^;\n]+;\s*)|(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+))*"
     r"(?:\./)?(?:agyis|psl|python3?(?:\.\d+)?\s+-m\s+harness(?:\.cli)?)\s+"
     r"(?:--[a-z0-9-]+(?:=[^\s]+)?\s+)*"
-    r"(?:status\b|doctor\b(?!.*--heal\b)|audit\b|intel\s+audit\b|rules\s+(?:--lint|lint|list|show)\b"
+    r"(?:status\b|doctor\b(?![^;&|\n]*--heal\b)|audit\b|intel\s+audit\b|rules\s+(?:--lint|lint|list|show)\b"
     r"|crosstalk\s+(?:list|search|status|inspect)\b"
     r"|ext\s+(?:list|status|info|show|inspect|audit|lint|check|verify)\b)",
     re.I,
