@@ -12,6 +12,7 @@ import inspect
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import stat
 import subprocess
@@ -32,7 +33,7 @@ from harness.fleet.dispatch import (
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode, default_virtual_targets
 from harness.fleet.quota import evaluate_quota_gate, parse_usage_payload, poll_agy_usage
-from harness.fleet.status import collect_fleet_status, parse_node_probe_output
+from harness.fleet.status import build_node_probe_command, collect_fleet_status, parse_node_probe_output
 from harness.policy.models import AgyisPolicy, FleetPolicy
 
 
@@ -286,6 +287,65 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         self.assertEqual(persisted["schema_version"], "fleet.nodes.v1")
         self.assertEqual(len(persisted["nodes"]), 3)
         self.assertIn("cloud", persisted)
+
+        probe_cmd = build_node_probe_command(("/srv/repo",))
+        with self.subTest("probe_command_bracket_escaped_pgrep_and_nvidia_guard"):
+            self.assertIn("pgrep -f '[a]gy remote-control'", probe_cmd)
+            self.assertNotIn("'agy remote-control'", probe_cmd)
+            self.assertIn("pgrep -fc '[l]anguage_server'", probe_cmd)
+            self.assertNotIn("'language_server'", probe_cmd)
+            self.assertIn("[ -c /dev/nvidia0 ]", probe_cmd)
+            self.assertIn("[ -e /dev/nvidiactl ]", probe_cmd)
+            self.assertIn("timeout 0.4s nvidia-smi", probe_cmd)
+
+        with self.subTest("probe_sh_exec_zero_pgrep_self_match"):
+            bin_dir = self.root / "probe_bin"
+            bin_dir.mkdir(exist_ok=True)
+            fake_systemctl = bin_dir / "systemctl"
+            fake_systemctl.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
+            fake_systemctl.chmod(stat.S_IRWXU)
+            probe_env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+
+            tok = f"agyis_rc_probe_{os.getpid()}"
+            escaped_tok = f"[{tok[0]}]{tok[1:]}"
+            scoped_probe = (
+                probe_cmd.replace("[a]gy remote-control", escaped_tok)
+                .replace("[l]anguage_server", escaped_tok)
+            )
+            proc = subprocess.run(["sh", "-c", scoped_probe], capture_output=True, text=True, env=probe_env, check=False)
+            self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}")
+            parsed_live = parse_node_probe_output(proc.stdout)
+            self.assertEqual(parsed_live["remote_control_daemon"], "inactive")
+            self.assertEqual(parsed_live["active_ls_count"], 0)
+            self.assertIn("LS_COUNT=0\n", proc.stdout)
+
+        with self.subTest("probe_nvidia_device_guard_and_timeout_wrapper"):
+            gpu_bin = self.root / "gpu_bin"
+            gpu_bin.mkdir(exist_ok=True)
+            marker = self.root / "nvidia_called.marker"
+            timeout_log = self.root / "timeout_args.log"
+            fake_nv = gpu_bin / "nvidia-smi"
+            fake_nv.write_text(f"#!/bin/sh\necho called > {marker}\necho 'Fake GPU, 1 MiB, 8192 MiB'\n", encoding="utf-8")
+            fake_nv.chmod(stat.S_IRWXU)
+            fake_to = gpu_bin / "timeout"
+            fake_to.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" > {timeout_log}\nexit 124\n", encoding="utf-8")
+            fake_to.chmod(stat.S_IRWXU)
+            gpu_env = {**os.environ, "PATH": f"{gpu_bin}:{os.environ.get('PATH', '')}"}
+
+            # Missing /dev/nvidia0 short-circuits without invoking nvidia-smi
+            missing_cmd = probe_cmd.replace("/dev/nvidia0", str(self.root / "missing_nvidia0"))
+            p_miss = subprocess.run(["sh", "-c", missing_cmd], capture_output=True, text=True, env=gpu_env, check=False)
+            self.assertEqual(p_miss.returncode, 0, f"stderr={p_miss.stderr}")
+            self.assertEqual(parse_node_probe_output(p_miss.stdout)["gpu"], "none")
+            self.assertFalse(marker.exists())
+
+            # Attached char device invokes bounded `timeout 0.4s nvidia-smi` and fails fast to GPU=none on exit 124
+            if shutil.which("sh") and Path("/dev/null").exists():
+                attached_cmd = probe_cmd.replace("/dev/nvidia0", "/dev/null").replace("/dev/nvidiactl", "/dev/null")
+                p_to = subprocess.run(["sh", "-c", attached_cmd], capture_output=True, text=True, env=gpu_env, check=False)
+                self.assertEqual(p_to.returncode, 0, f"stderr={p_to.stderr}")
+                self.assertEqual(parse_node_probe_output(p_to.stdout)["gpu"], "none")
+                self.assertTrue(timeout_log.read_text(encoding="utf-8").startswith("0.4s nvidia-smi "))
 
     def test_exec_and_auto_visible_with_headless_fallback(self) -> None:
         # 1. exec_on_node

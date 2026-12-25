@@ -55,6 +55,10 @@ _LS_DIR_MODE_RE = re.compile(r"^d[rwxstST-]{9}\b")
 _MAX_SPILL_FILES = 64
 _MAX_SPILL_READ_BYTES = 16 * 1024 * 1024
 _STRUCTURED_TOOL_THRESHOLD = 2048
+_BOARD_RAW_PASS_BYTES = 4096
+_BOARD_SMALL_FETCH_MAX_MSGS = 2
+_BOARD_SMALL_FETCH_MAX_BYTES = 6144
+_BOARD_SMALL_FETCH_PREVIEW_CHARS = 1500
 
 STRUCTURED_TOOL_NAMES = frozenset({
     "grep_search",
@@ -618,57 +622,63 @@ def _compact_list_dir(raw_output: str, spill_path: str) -> str:
     return header + "\n" + "\n".join(lines_out)
 
 
-def _compact_read_board(raw_output: str, spill_path: str) -> str:
-    stripped = raw_output.strip()
-    if stripped.startswith("{"):
-        try:
-            parsed = json.loads(stripped)
-        except (json.JSONDecodeError, ValueError):
-            parsed = None
-        if isinstance(parsed, dict) and isinstance(parsed.get("messages"), list):
-            msgs = parsed["messages"]
-            dedup_msgs: List[Dict[str, Any]] = []
-            seen_seqs: set[Any] = set()
-            for m in msgs:
-                if not isinstance(m, dict):
-                    continue
-                seq = m.get("seq")
-                if seq is not None and seq in seen_seqs:
-                    continue
-                if seq is not None:
-                    seen_seqs.add(seq)
-                dedup_msgs.append(m)
+def _parse_read_board_json(raw_output: str) -> Optional[Tuple[Dict[str, Any], List[Dict[str, Any]]]]:
+    stripped = _strip_headers(raw_output).strip()
+    if not stripped.startswith("{"):
+        return None
+    try:
+        parsed = json.loads(stripped)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("messages"), list):
+        return None
+    dedup_msgs: List[Dict[str, Any]] = []
+    seen_seqs: set[Any] = set()
+    for m in parsed["messages"]:
+        if not isinstance(m, dict):
+            continue
+        seq = m.get("seq")
+        if seq is not None and seq in seen_seqs:
+            continue
+        if seq is not None:
+            seen_seqs.add(seq)
+        dedup_msgs.append(m)
+    return parsed, dedup_msgs
 
-            max_show = 20
-            kept = dedup_msgs[-max_show:]
-            omitted = max(0, len(dedup_msgs) - len(kept))
-            tail_full_start = max(0, len(kept) - 2)
-            lines_out: List[str] = []
-            for idx, m in enumerate(kept):
-                seq = m.get("seq", "?")
-                agent = m.get("agent", "?")
-                text = str(m.get("text") or "").strip()
-                limit = 420 if idx >= tail_full_start else 140
-                one_line = " ".join(text.split())
-                if len(one_line) > limit:
-                    one_line = one_line[: limit - 3] + "..."
-                lines_out.append(f"#{seq} @{agent}: {one_line}")
-            if parsed.get("note"):
-                lines_out.append(f"note: {parsed['note']}")
-            head = parsed.get("head", "?")
-            header = (
-                f"[AGYIS:BOARD_COMPACT head={head} messages={len(dedup_msgs)} "
-                f"shown={len(kept)} omitted={omitted} spill={spill_path}]"
-            )
-            return header + "\n" + "\n".join(lines_out)
 
-    lines = [ln.strip() for ln in raw_output.splitlines() if ln.strip()]
-    dedup = list(dict.fromkeys(lines))
+def _compact_read_board(
+    raw_output: str,
+    spill_path: str,
+    parsed_board: Optional[Tuple[Dict[str, Any], List[Dict[str, Any]]]] = None,
+) -> str:
+    board = parsed_board if parsed_board is not None else _parse_read_board_json(raw_output)
+    if board is not None:
+        parsed, dedup_msgs = board
+        kept = dedup_msgs[-20:]
+        omitted = max(0, len(dedup_msgs) - len(kept))
+        is_small_fetch = len(dedup_msgs) <= _BOARD_SMALL_FETCH_MAX_MSGS
+        tail_full_start = max(0, len(kept) - 2)
+        lines_out: List[str] = []
+        for idx, m in enumerate(kept):
+            text = str(m.get("text") or "").strip()
+            limit = _BOARD_SMALL_FETCH_PREVIEW_CHARS if is_small_fetch else (420 if idx >= tail_full_start else 140)
+            one_line = " ".join(text.split())
+            if len(one_line) > limit:
+                one_line = one_line[: limit - 3] + "..."
+            lines_out.append(f"#{m.get('seq', '?')} @{m.get('agent', '?')}: {one_line}")
+        if parsed.get("note"):
+            lines_out.append(f"note: {parsed['note']}")
+        header = (
+            f"[AGYIS:BOARD_COMPACT head={parsed.get('head', '?')} messages={len(dedup_msgs)} "
+            f"shown={len(kept)} omitted={omitted} spill={spill_path}]"
+        )
+        return header + "\n" + "\n".join(lines_out)
+
+    dedup = list(dict.fromkeys(ln.strip() for ln in raw_output.splitlines() if ln.strip()))
     shown = dedup[-25:]
-    omitted = max(0, len(dedup) - len(shown))
     header = (
         f"[AGYIS:BOARD_COMPACT messages={len(dedup)} shown={len(shown)} "
-        f"omitted={omitted} spill={spill_path}]"
+        f"omitted={max(0, len(dedup) - len(shown))} spill={spill_path}]"
     )
     return header + "\n" + "\n".join(shown)
 
@@ -742,6 +752,19 @@ def compact_structured_tool(
     if tool_name not in STRUCTURED_TOOL_NAMES or len(raw_output) <= threshold:
         return raw_output, False
 
+    parsed_board: Optional[Tuple[Dict[str, Any], List[Dict[str, Any]]]] = None
+    if tool_name == "read_board":
+        raw_bytes = len(raw_output.encode("utf-8", errors="replace"))
+        if raw_bytes <= _BOARD_RAW_PASS_BYTES:
+            return raw_output, False
+        parsed_board = _parse_read_board_json(raw_output)
+        if (
+            parsed_board is not None
+            and len(parsed_board[1]) <= _BOARD_SMALL_FETCH_MAX_MSGS
+            and raw_bytes <= _BOARD_SMALL_FETCH_MAX_BYTES
+        ):
+            return raw_output, False
+
     spill_path = _write_restorable_spill(raw_output, tool_name, conv_id, step_idx, state_dir)
     if tool_name == "grep_search":
         compacted = _compact_grep_search(raw_output, spill_path)
@@ -750,7 +773,7 @@ def compact_structured_tool(
     elif tool_name == "list_dir":
         compacted = _compact_list_dir(raw_output, spill_path)
     elif tool_name == "read_board":
-        compacted = _compact_read_board(raw_output, spill_path)
+        compacted = _compact_read_board(raw_output, spill_path, parsed_board=parsed_board)
     else:
         compacted = _compact_search_web(raw_output, spill_path)
 

@@ -42,9 +42,20 @@ def build_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
         "echo LOADAVG=$(awk '{print $1}' /proc/loadavg 2>/dev/null || uptime | awk -F'load average:' '{print $2}' | awk -F',' '{gsub(/ /,\"\"); print $1}')",
         "echo MEM=$(free -m 2>/dev/null | awk '/^Mem:/ {print $3\"/\"$2}' || echo unknown)",
         "echo DISK=$(df -h / 2>/dev/null | awk 'NR==2 {print $3\"/\"$2\" (\"$5\")\"}' || echo unknown)",
-        "if command -v nvidia-smi >/dev/null 2>&1; then echo GPU=$(nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader 2>/dev/null | head -n 1); else echo GPU=none; fi",
-        "if systemctl --user is-active agy-remote-control >/dev/null 2>&1; then echo RC_DAEMON=active; elif pgrep -f 'agy remote-control' >/dev/null 2>&1; then echo RC_DAEMON=active; else echo RC_DAEMON=inactive; fi",
-        "echo LS_COUNT=$(pgrep -fc 'language_server' 2>/dev/null || echo 0)",
+        (
+            "if [ -c /dev/nvidia0 ] && [ -e /dev/nvidiactl ] && command -v nvidia-smi >/dev/null 2>&1; then "
+            "if command -v timeout >/dev/null 2>&1; then "
+            "GPU_OUT=$(timeout 0.4s nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader 2>/dev/null | head -n 1); "
+            "else GPU_OUT=$(nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader 2>/dev/null | head -n 1); fi; "
+            "echo \"GPU=${GPU_OUT:-none}\"; else echo GPU=none; fi"
+        ),
+        (
+            "if systemctl --user is-active agy-remote-control >/dev/null 2>&1 "
+            "|| systemctl --user is-active antigravity-cli-daemon >/dev/null 2>&1 "
+            "|| pgrep -f '[a]gy remote-control' >/dev/null 2>&1; "
+            "then echo RC_DAEMON=active; else echo RC_DAEMON=inactive; fi"
+        ),
+        "LS_VAL=$(pgrep -fc '[l]anguage_server' 2>/dev/null); echo LS_COUNT=${LS_VAL:-0}",
     ]
     for root in list(repo_roots)[:MAX_PROBED_REPO_ROOTS]:
         q_root = shlex.quote(root)

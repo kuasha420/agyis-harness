@@ -344,6 +344,58 @@ class TestOutputCompactorV22(unittest.TestCase):
         spill_board = rec_board["compactedOutput"].split("spill=")[1].split("]")[0]
         self.assertEqual(Path(spill_board).read_text(encoding="utf-8"), board_raw)
 
+        # 4b. read_board small-fetch passthrough & generous preview regressions
+        def _run_board(cid: str, step: int, raw: str, args: dict | None = None) -> dict:
+            return process_payload(
+                {"conversationId": cid, "stepIdx": step, "toolCall": {"name": "read_board", "args": args or {}}, "output": raw, "exitCode": 0},
+                state_dir=self.state_dir,
+            )
+
+        with self.subTest("read_board_1msg_4400b_raw_passthrough"):
+            one_raw = json.dumps({"messages": [{"seq": 140, "agent": "reviewer", "text": "x" * 4350}], "head": 140})
+            self.assertTrue(4096 < len(one_raw) <= 6144)
+            rec_one = _run_board("c-tools-140", 140, one_raw, {"seqs": [140]})
+            self.assertFalse(rec_one["wasCompacted"])
+            self.assertEqual(rec_one["compactedOutput"], one_raw)
+            hook_in = json.dumps({"conversationId": "c-tools-140", "stepIdx": 141, "toolCall": {"name": "read_board", "args": {"seqs": [140]}}, "output": one_raw, "exitCode": 0})
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}), patch("sys.stdin", io.StringIO(hook_in)), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                compactor_main()
+                self.assertEqual(mock_out.getvalue().strip(), "{}")
+
+        with self.subTest("read_board_2msg_under_6kb_raw_passthrough"):
+            two_raw = json.dumps({"messages": [{"seq": 140, "agent": "a", "text": "a" * 2800}, {"seq": 141, "agent": "b", "text": "b" * 2800}], "head": 141})
+            self.assertTrue(4096 < len(two_raw) <= 6144)
+            rec_two = _run_board("c-tools-2m", 142, two_raw)
+            self.assertFalse(rec_two["wasCompacted"])
+            self.assertEqual(rec_two["compactedOutput"], two_raw)
+
+        with self.subTest("read_board_under_4kb_multi_msg_raw_passthrough"):
+            small_raw = json.dumps({"messages": [{"seq": i, "agent": "w", "text": f"m{i} " + ("k" * 800)} for i in range(1, 5)], "head": 4})
+            self.assertTrue(2048 < len(small_raw) <= 4096)
+            rec_small = _run_board("c-tools-4k", 143, small_raw)
+            self.assertFalse(rec_small["wasCompacted"])
+            self.assertEqual(rec_small["compactedOutput"], small_raw)
+
+        with self.subTest("read_board_1msg_over_6kb_generous_preview_compaction"):
+            huge_body = ("alpha_segment " * 70) + "MARKER_PAST_1000 " + ("omega_segment " * 450)
+            huge_raw = json.dumps({"messages": [{"seq": 142, "agent": "lead", "text": huge_body}], "head": 142})
+            self.assertGreater(len(huge_raw), 6144)
+            rec_huge = _run_board("c-tools-huge", 144, huge_raw)
+            self.assertTrue(rec_huge["wasCompacted"])
+            self.assertIn("[AGYIS:BOARD_COMPACT head=142 messages=1 shown=1 omitted=0", rec_huge["compactedOutput"])
+            self.assertIn("MARKER_PAST_1000", rec_huge["compactedOutput"])
+            msg_line = rec_huge["compactedOutput"].splitlines()[1]
+            self.assertTrue(1400 < len(msg_line) <= 1530)
+            self.assertEqual(Path(rec_huge["compactedOutput"].split("spill=")[1].split("]")[0]).read_text(encoding="utf-8"), huge_raw)
+
+        with self.subTest("read_board_bulk_over_4kb_tight_compaction"):
+            bulk3_raw = json.dumps({"messages": [{"seq": i, "agent": f"w-{i}", "text": f"msg{i} " + ("payload " * 200)} for i in range(1, 4)], "head": 3})
+            self.assertTrue(4096 < len(bulk3_raw) <= 6144)
+            rec_bulk3 = _run_board("c-tools-bulk3", 145, bulk3_raw)
+            self.assertTrue(rec_bulk3["wasCompacted"])
+            self.assertIn("[AGYIS:BOARD_COMPACT head=3 messages=3 shown=3 omitted=0", rec_bulk3["compactedOutput"])
+            self.assertLessEqual(len(rec_bulk3["compactedOutput"].splitlines()[1]), 160)
+
         # 5. search_web (URL dedup + overflow count + restorable spill)
         web_obj = {
             "results": [

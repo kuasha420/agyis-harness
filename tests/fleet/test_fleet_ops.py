@@ -10,7 +10,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -210,6 +212,31 @@ class TestFleetOps(unittest.TestCase):
         self.assertTrue(rec["dirty_repos"][0]["stale_index_lock"])
         self.assertFalse(rec["stages"][3]["ok"])
         self.assertTrue(any("agy remote-control start" in r for r in rec["recommendations"]))
+
+        with self.subTest("stage4_pgrep_bracket_escaped_zero_self_match"):
+            s4_cmd = next(c["cmd"] for c in runner.calls if "DAEMON=" in c["cmd"])
+            self.assertIn("pgrep -f '[a]gy remote-control'", s4_cmd)
+            self.assertNotIn("'agy remote-control'", s4_cmd)
+            self.assertIn("pgrep -fc '[l]anguage_server'", s4_cmd)
+            self.assertNotIn("'language_server'", s4_cmd)
+
+            bin_dir = self.root / "ops_bin"
+            bin_dir.mkdir(exist_ok=True)
+            fake_sc = bin_dir / "systemctl"
+            fake_sc.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
+            fake_sc.chmod(stat.S_IRWXU)
+            tok = f"agyis_ops_probe_{os.getpid()}"
+            esc = f"[{tok[0]}]{tok[1:]}"
+            scoped = s4_cmd.replace("[a]gy remote-control", esc).replace("[l]anguage_server", esc)
+            proc = subprocess.run(
+                ["sh", "-c", scoped],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"},
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}")
+            self.assertEqual(proc.stdout.strip().splitlines(), ["DAEMON=inactive", "LS=0"])
 
     def test_route_matches_physical_and_virtual_targets(self) -> None:
         r_cuda = route_task("cuda", manifest=self.manifest)

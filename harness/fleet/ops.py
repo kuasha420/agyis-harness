@@ -247,9 +247,11 @@ def recover_node(
     # Stage 4: Antigravity remote-control daemon & language server check
     s4 = _run_shell(
         node,
-        "if systemctl --user is-active agy-remote-control >/dev/null 2>&1 || pgrep -f 'agy remote-control' >/dev/null 2>&1; "
+        "if systemctl --user is-active agy-remote-control >/dev/null 2>&1 "
+        "|| systemctl --user is-active antigravity-cli-daemon >/dev/null 2>&1 "
+        "|| pgrep -f '[a]gy remote-control' >/dev/null 2>&1; "
         "then echo DAEMON=active; else echo DAEMON=inactive; fi; "
-        "echo LS=$(pgrep -fc 'language_server' 2>/dev/null || echo 0)",
+        "LS_VAL=$(pgrep -fc '[l]anguage_server' 2>/dev/null); echo LS=${LS_VAL:-0}",
         runner=eff_runner,
         local_runner=local_runner,
         timeout=timeout,
