@@ -45,6 +45,7 @@
       <ul id="site-nav-links" class="nav-links">
         <li><a href="./" class="nav-link is-active" aria-current="page">Home</a></li>
         <li><a href="./regent/" class="nav-link">Regent</a></li>
+        <li><a href="./xray/" class="nav-link">X-Ray</a></li>
         <li><a href="./telemetry/" class="nav-link">Proof</a></li>
         <li><a href="./cognitive/" class="nav-link">Pilot's Seat</a></li>
         <li><a href="./hud-re/" class="nav-link">HUD &amp; RE</a></li>
@@ -605,8 +606,44 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
           </div>
           <p class="optics-immortal-note"><a href="./hud-re/#cleanroom-re">Project Immortal</a>: 355 Agyis sessions &middot; 14,122/14,131 decoded oracle packets &middot; 249 Rust tests.</p>
           <div class="optics-editorial-links">
+            <a href="./xray/" class="text-link">KV-Cache &amp; 4-Ring X-Ray</a>
             <a href="./hud-re/" class="text-link">HUD and RE</a>
             <a href="./blog/project-immortal-cleanroom-re/" class="text-link">Read the Project Immortal case study</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="xray-showcase" class="regent-section" aria-labelledby="xray-showcase-heading">
+      <div class="container">
+        <div class="regent-lab-card reveal-up">
+          <div class="regent-lab-header">
+            <div>
+              <p class="regent-eyebrow">v2.2 Horizon &middot; Interactive Telemetry Showpiece</p>
+              <h2 id="xray-showcase-heading">KV-Cache &amp; 4-Ring Fleet X-Ray</h2>
+              <p>Scrub the 300s 3P cache cliff, inspect Turn-0 byte prefixes, toggle 3-layer <code>read_file</code> compaction, and explore 4-Ring local-to-cloud dispatch backed by 5,766 sessions (997,903 steps / 611,111 calls).</p>
+            </div>
+            <div class="regent-controls">
+              <a href="./xray/" class="btn-primary">Launch Interactive X-Ray</a>
+            </div>
+          </div>
+          <div class="regent-kpi-strip">
+            <div class="regent-kpi-card">
+              <span class="regent-kpi-value tabular-num">38,236 tok</span>
+              <span class="regent-kpi-label">Turn-0 byte-prefix map &amp; 35 -&gt; 29 skill consolidation</span>
+            </div>
+            <div class="regent-kpi-card">
+              <span class="regent-kpi-value tabular-num">300s cliff</span>
+              <span class="regent-kpi-label">3P 0/435 -&gt; 18/18 eviction vs Gemini 55.1% survival</span>
+            </div>
+            <div class="regent-kpi-card">
+              <span class="regent-kpi-value tabular-num">77.2%-99.2%</span>
+              <span class="regent-kpi-label">L3 AST fold, L2 diff &amp; L1 dedup in 1.31-11.16 ms</span>
+            </div>
+            <div class="regent-kpi-card">
+              <span class="regent-kpi-value tabular-num">4 Rings</span>
+              <span class="regent-kpi-label">Inward, zero-SSH Crosstalk, 3-Device Fleet &amp; Cloud Burst</span>
+            </div>
           </div>
         </div>
       </div>
@@ -691,6 +728,7 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
             <ul class="footer-col-list">
               <li><a href="./" aria-current="page">Home</a></li>
               <li><a href="./regent/">Regent</a></li>
+              <li><a href="./xray/">X-Ray</a></li>
               <li><a href="./telemetry/">Proof</a></li>
               <li><a href="./cognitive/">Pilot's Seat</a></li>
               <li><a href="./hud-re/">HUD &amp; RE</a></li>
