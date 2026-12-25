@@ -8,7 +8,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Repository**: `kuasha420/agyis-harness`  
-**Last Updated**: 2026-12-25 (`v2.1.4`) — **Antigravity `v2.43.1` / `agy v1.6.4` / IDE `v2.10.0` Compat**, **Watchtower v2 Strict P0 & Fleet View**, **Hooks/Mutation/Mobile Icon Hardening**, and **5-Tier Ultra 20x Quota Pricing & `990.4M` Regent Field Study** atop `v2.1.0` "Regent"  
+**Last Updated**: 2026-12-25 (`v2.1.5`) — **Antigravity `v2.43.1` / `agy v1.6.4` / IDE `v2.10.0` Compat**, **Watchtower v2 Strict P0 & Fleet View**, **Hooks/Mutation/Mobile Icon Hardening**, and **5-Tier Ultra 20x Quota Pricing & `990.4M` Regent Field Study** atop `v2.1.0` "Regent"  
 
 ---
 
@@ -38,7 +38,7 @@ Dynamically scaled across **`256k`**, **Gemini 4 (`gemini-4-neon`, `gemini-4-hyd
 
 ---
 
-## 3. Completed Baseline (`v2.1.4` — "Regent" + Workstation Watchtower v2)
+## 3. Completed Baseline (`v2.1.5` — "Regent" + Workstation Watchtower v2)
 
 Phases 0.5 through **`v1.0.0` GA**, **`v1.1.x`–`v1.2.13`**, **`v2.0.0-rc0`–`rc4`**, **`v2.0.0` GA**, **`v2.0.1`–`v2.0.3`**, **`v2.1.0` "Regent"** (Waves 0–7; [`v2_1_0_plan.md`](docs/plans/v2_1_0_plan.md)), **`v2.1.1` Watchtower v2 & Post-Regent Polish** (Phases 1–4; `#132`, `#133`, `#134`), **`v2.1.2`** (Auto-Heal UI, Shared LiteRT & `#179`/`#180`), **`v2.1.3`** (Post-Regent Empirical Hardening & Warm LLM Routing), and **`v2.1.4`** (Antigravity `v2.43.1` Compat, Watchtower Strict P0 & `990.4M` Field Study) are complete:
 - **Verified Surface**: **32** logical CLI subcommands (**32** CLI subparsers including `automation`, `workflow`, `flags`, `upgrade`, `summarize`, `crosstalk` + `autoheal`, `gui --watchtower/--watchtower-service/--gemma-brief`, `project`, and unified `release`), **35** modular skills (including `watchtower`, `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, and `computer-use-ops`; `<=130` L, `>100` L ToC, `<24,000` B body cap, `agentskills.io` v1.0 frontmatter), **0** shipped custom `.md` agents / **9** skill-backed built-in role-pinned playbooks (`19` canonical tools `<=20` ceiling), **5** `hooks.json` blocks (**8** Python hook modules / **9** member checks via `pre-tool-use`/`post-tool-use` composite dispatch + `agyis-post-invocation`), `mcpServers: 1` (`agyis gui --mcp`, graduated **Crimson Regent Cockpit** with `get_watchtower_state`, `app_watchtower_autoheal`, `run_watchtower_brief`, `antigravity-file://` `.rekb`/`.ghidramap` viewer & RO `:40624` Watchtower v2 SSE; Electron CDP removed), **2** opt-in Desktop themes (`themes/crimson-regent-{dark,light}.json`), Antigravity `v2.43.1` (`v2.34+` compat) / `agy 1.6.4` / `IDE v2.10.0` / `REA v6.9.0` parity (empirical `cc5e97c2` routing: `Gemini Helium Medium` top quota-efficiency workhorse, skip `Gemini 4 Carbon` (`3x` surcharge — `4x` Neon / `8x` Helium) and use `Gemini 4 Neon (High / XHigh)` for hard problems, Paid Pro `3P` `$2.50/$5.00` pool), **4** cleanroom RE specifications, **7** official specs, and **4** human runbooks.
@@ -49,7 +49,7 @@ Phases 0.5 through **`v1.0.0` GA**, **`v1.1.x`–`v1.2.13`**, **`v2.0.0-rc0`–`
 
 ---
 
-## 4. Post-`v2.1.4` Horizon Priorities
+## 4. Post-`v2.1.5` Horizon Priorities
 
 | Priority Track | Scope & Target Deliverables | Acceptance Gate |
 | :--- | :--- | :--- |

@@ -17,6 +17,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.5] - 2026-12-25
+
+### Features & Architecture
+- feat(hooks,verify,llm): implement #184 hardening and #183 LiteRT multimodal flags
+  - inline_script_guard.py: ephemeral /tmp inline_exec LRU/TTL storage + pre-flight ast.parse()
+  - harness/test_smells/: manifest/crate/scripts/.agents/commands/tests discovery, Rust RS-SM001..003 scanner, image-scoped PIL VRT indicators, SM000 low-coverage warning, by_language counts
+  - anti_loop_classifiers.py & anti_loop_hook.py: named swarm add/kill keying and >=3 same-subcommand crosstalk poll threshold
+  - role_prompts.py, compaction_advisory.py, pre_invocation_steps.py: role_state_<cid>.json preservation and monotonic max_step_seen cadence
+  - output_compactor_hook.py: 8192-char tier for read-only agyis subcommands (excl. doctor --heal) and preserved headings/verdicts with length guard
+  - post_invocation_hook.py & drift_auditor.py: ctx>=40% gate for T4 RE materialization and scratch-scoped mkdir/redirection under allow_scratch=True
+  - crosstalk.py, crosstalk_baton.py, session_start_hook.py, command_safety_hook.py: origin_model SessionStart advisory (no target_model fallback) and <=24-char swarm(add) pre-validation
+  - harness/llm/litert.py: optional --attachment, --vision-backend, and --audio-backend CLI flags with fail-closed attachment routing
+  - Synced live test counts (3,301 -> 3,313), added tests/hooks/test_issue184_hardening.py (10/10 in 0.291s), and killed 20/20 staged mutants
+
+### Bug Fixes & Hardening
+- fix(hooks,verify,llm): address Stage 3 Hammer review findings (D1-D4, N1-N3)
+  - D1 (rust_smell_scanner.py): include '{' in attribute cut so nested fn helpers inside #[test] do not inherit #[test]
+  - D2 (drift_auditor.py): block control-flow prefix mkdir bypasses (if/while/until/!), strip leading ./ in scratch root checks, distinguish None vs empty scratch_roots fail-closed
+  - D3 (litert.py): route auto + explicit llm_client + attachments directly to ready LiteRT and skip HTTP probe when attachments are present
+  - D4 (docs/website): align live module/file counts (218 modules / 209+9, 318 Py AFF files) across modified docs and site
+  - N1-N3: remove dead SWARM_LIFECYCLE_MUTATION_ACTIONS/_is_swarm_lifecycle_mutation, scope doctor --heal lookahead to single command segment, anchor _SWARM_WORKER_NAME_RE with \Z
+  - Expanded tests/hooks/test_issue184_hardening.py (10/10 in 0.285s, 3,313/3,313 full suite OK, 13/13 staged mutants killed)
+
+---
+
 ## [2.1.4] - 2026-12-25
 
 ### Highlights (v2.1.4 — Antigravity `v2.43.1` Compat, Watchtower Strict P0, Hooks & 990.4M Regent Field Study)
@@ -1074,7 +1099,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.4...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.5...HEAD
+[2.1.5]: https://github.com/kuasha420/agyis-harness/compare/v2.1.4...v2.1.5
 [2.1.4]: https://github.com/kuasha420/agyis-harness/compare/v2.1.3...v2.1.4
 [2.1.3]: https://github.com/kuasha420/agyis-harness/compare/v2.1.2...v2.1.3
 [2.1.2]: https://github.com/kuasha420/agyis-harness/compare/v2.1.1...v2.1.2
