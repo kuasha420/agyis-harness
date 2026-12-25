@@ -34,6 +34,7 @@ from harness.crosstalk.crosstalk_baton import (
     read_inbound_baton,
     reconcile_inbound_baton,
     resolve_crosstalk_role_hint,
+    resolve_origin_model_tier as _resolve_origin_model_tier,
     serialize_crosstalk_envelope,
     validate_crosstalk_guards,
     write_handoff_ledgers,
@@ -437,6 +438,10 @@ def _dispatch_handoff_rpc(
         "artifacts": art_list, "brief_preview": sanitized_body[:240], "redaction": audit_summary,
         "created_at": _utc_now_iso(), "consumed": False,
     }
+    if envelope.get("origin_model"):
+        baton_record["origin_model"] = envelope["origin_model"]
+    if envelope.get("target_model"):
+        baton_record["target_model"] = envelope["target_model"]
     if ctx.get("reset_custody"):
         baton_record["custody_reset"] = True
     inbound_path, outbound_path = write_handoff_ledgers(tgt_ws_path, src_ws_path, new_cid, baton_record)
@@ -483,6 +488,7 @@ def handoff_conversation(
     lineage: Optional[Sequence[str]] = None,
     project_lineage: Optional[Sequence[str]] = None,
     model: str = "flash",
+    origin_model: Optional[str] = None,
     tags: Optional[Sequence[str]] = None,
     artifacts: Optional[Sequence[str]] = None,
     include_checkpoint: bool = False,
@@ -539,6 +545,7 @@ def handoff_conversation(
         )
 
     eff_role_hint = resolve_crosstalk_role_hint(role_hint, combined_raw_body)
+    eff_origin_model = _resolve_origin_model_tier(origin_model, eff_caller_cid)
     envelope = {
         "from_cid": eff_caller_cid, "from_project": ctx["src_project_label"], "to_project": target_project_name,
         "intent": intent, "hop": ctx["eff_hop"], "max_hops": ctx["eff_max_hops"], "role_hint": eff_role_hint,
@@ -546,6 +553,10 @@ def handoff_conversation(
         "project_lineage": ctx["next_proj_lineage"], "audit_project_lineage": ctx["audit_proj_lineage"],
         "artifacts": art_list,
     }
+    if eff_origin_model:
+        envelope["origin_model"] = eff_origin_model
+    if model:
+        envelope["target_model"] = model
     if reset_custody:
         envelope["custody_reset"] = True
     envelope_header = serialize_crosstalk_envelope(envelope)

@@ -121,6 +121,12 @@ def serialize_crosstalk_envelope(envelope: Dict[str, Any]) -> str:
     ]
     if audit_proj_lineage:
         lines.append(f"audit_project_lineage: {','.join(audit_proj_lineage)}")
+    origin_model = str(envelope.get("origin_model") or "").strip()
+    if origin_model:
+        lines.append(f"origin_model: {origin_model}")
+    target_model = str(envelope.get("target_model") or "").strip()
+    if target_model:
+        lines.append(f"target_model: {target_model}")
     lines.append(f"artifacts: {','.join(artifacts) if artifacts else 'none'}")
     if envelope.get("custody_reset"):
         lines.append("custody_reset: true")
@@ -144,7 +150,7 @@ def parse_crosstalk_envelope(text: str) -> Optional[Dict[str, Any]]:
                 continue
             key, val = raw_line.split(":", 1)
             k, v = key.strip().lower(), val.strip()
-            if k in ("from_cid", "from_project", "to_project", "intent", "role_hint", "group_id"):
+            if k in ("from_cid", "from_project", "to_project", "intent", "role_hint", "group_id", "origin_model", "target_model"):
                 parsed[k] = None if (not v or v.lower() == "none") else v
             elif k == "hop":
                 if "/" in v:
@@ -367,6 +373,32 @@ def load_checkpoint_attachment(
     return rel_or_path, excerpt
 
 
+def resolve_origin_model_tier(
+    explicit_origin_model: Optional[str],
+    eff_caller_cid: Optional[str],
+) -> Optional[str]:
+    """Resolves the originating thread's model tier from explicit arg, env, or SQLite metadata."""
+    import os
+
+    if explicit_origin_model and str(explicit_origin_model).strip():
+        return str(explicit_origin_model).strip()
+    for env_key in ("AGYIS_MODEL", "ANTIGRAVITY_MODEL", "GEMINI_MODEL"):
+        val = (os.environ.get(env_key) or "").strip()
+        if val:
+            return val
+    if eff_caller_cid:
+        try:
+            from harness.trajectory.sqlite_reader import read_db_trajectory_state
+
+            metrics = read_db_trajectory_state(eff_caller_cid, timeout=0.3)
+            model_name = str(getattr(metrics, "model_name", "") or "").strip()
+            if model_name:
+                return model_name
+        except (ImportError, OSError, ValueError, RuntimeError):
+            pass
+    return None
+
+
 __all__ = [
     "CROSSTALK_LEDGER_SUBDIR",
     "CROSSTALK_TAG_PREFIX",
@@ -378,6 +410,7 @@ __all__ = [
     "read_inbound_baton",
     "reconcile_inbound_baton",
     "resolve_crosstalk_role_hint",
+    "resolve_origin_model_tier",
     "serialize_crosstalk_envelope",
     "validate_crosstalk_guards",
     "write_handoff_ledgers",

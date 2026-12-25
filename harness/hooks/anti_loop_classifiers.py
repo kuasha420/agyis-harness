@@ -144,10 +144,35 @@ def _compact_history_args(args: Any, max_len: int = 512) -> Any:
     return args
 
 
+def _swarm_signature_key(tool_name: str, tool_args: Any) -> tuple[str, str, str] | None:
+    """Keys `swarm` tool calls by (tool, action, name) rather than bare 'swarm'."""
+    norm = (tool_name or "").strip().lower()
+    if norm != "swarm" or not isinstance(tool_args, dict):
+        return None
+    action = str(tool_args.get("action") or tool_args.get("Action") or "").strip().lower()
+    name = str(tool_args.get("name") or tool_args.get("Name") or "").strip().lower()
+    return (norm, action, name)
+
+
 def _signatures_match(sig1: dict, sig2: dict) -> bool:
     """Helper to check if two tool call signatures are identical after stripping metadata."""
-    if sig1.get("name") != sig2.get("name"):
+    n1_name = sig1.get("name")
+    n2_name = sig2.get("name")
+    if n1_name != n2_name:
         return False
+    sw1 = _swarm_signature_key(str(n1_name or ""), sig1.get("args"))
+    sw2 = _swarm_signature_key(str(n2_name or ""), sig2.get("args"))
+    # Key only named add/kill lifecycle calls by (tool, action, name) so distinct workers
+    # never collide while post/read/model/title/unnamed calls keep full arg comparison.
+    if (
+        sw1 is not None
+        and sw2 is not None
+        and sw1[1] in ("add", "kill")
+        and sw2[1] in ("add", "kill")
+        and sw1[2]
+        and sw2[2]
+    ):
+        return sw1 == sw2
     a1, a2 = sig1.get("args"), sig2.get("args")
     n1 = {k: v for k, v in a1.items() if k not in _NON_FUNCTIONAL_METADATA_KEYS} if isinstance(a1, dict) else a1
     n2 = {k: v for k, v in a2.items() if k not in _NON_FUNCTIONAL_METADATA_KEYS} if isinstance(a2, dict) else a2
@@ -329,15 +354,34 @@ def _is_task_log_inspection(sig: dict) -> bool:
     return False
 
 
-def _is_crosstalk_poll(sig: dict) -> bool:
-    """Detects cross-thread ConversationService/LS/crosstalk status polling shell commands."""
+_CROSSTALK_SUBCMD_RE = re.compile(
+    r"\b(?:agyis|psl)\s+crosstalk\s+(status|list|inspect)\b([^;&|\n]*)"
+)
+
+
+def _extract_crosstalk_poll_key(sig: dict) -> tuple[str, str] | None:
+    """Returns normalized (subcommand_or_rpc, args) key for crosstalk/LS status poll commands."""
     if sig.get("name") not in ("run_command", "execute_command", "bash"):
-        return False
+        return None
     args = sig.get("args")
     if not isinstance(args, dict):
-        return False
+        return None
     cmd = str(args.get("CommandLine") or args.get("command") or "").strip()
-    return bool(cmd and _CROSSTALK_POLL_RE.search(cmd))
+    if not cmd or not _CROSSTALK_POLL_RE.search(cmd):
+        return None
+    m_sub = _CROSSTALK_SUBCMD_RE.search(cmd)
+    if m_sub:
+        subcmd = m_sub.group(1).lower()
+        tail_args = " ".join((m_sub.group(2) or "").split())
+        return (f"crosstalk:{subcmd}", tail_args)
+    m_rpc = _CROSSTALK_POLL_RE.search(cmd)
+    rpc_tok = " ".join((m_rpc.group(0) if m_rpc else "").split()).lower()
+    return (f"rpc:{rpc_tok}", "")
+
+
+def _is_crosstalk_poll(sig: dict) -> bool:
+    """Detects cross-thread ConversationService/LS/crosstalk status polling shell commands."""
+    return _extract_crosstalk_poll_key(sig) is not None
 
 
 def _is_background_poll(sig: dict) -> bool:
@@ -360,6 +404,7 @@ __all__ = [
     "_EXPLORATORY_SHELL_BINS",
     "_NON_FUNCTIONAL_METADATA_KEYS",
     "_compact_history_args",
+    "_extract_crosstalk_poll_key",
     "_extract_preserved_classification_markers",
     "_is_background_poll",
     "_is_code_edit",
@@ -374,4 +419,5 @@ __all__ = [
     "_is_task_log_inspection",
     "_is_test_verification_command",
     "_signatures_match",
+    "_swarm_signature_key",
 ]

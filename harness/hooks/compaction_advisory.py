@@ -77,13 +77,14 @@ def should_emit_horizon_advisory(
 
 
 def load_role_prompt_state(state_dir: Optional[Path], conv_id: str, cp_idx: int) -> Dict[str, Any]:
-    """Loads per-CID role prompt/re-anchor tracking state, resetting across checkpoint transitions."""
+    """Loads per-CID role prompt/re-anchor state, preserving monotonic `max_step_seen` across checkpoints."""
     base: Dict[str, Any] = {
         "conversation_id": conv_id,
         "checkpoint": cp_idx,
         "pinned_prompt_emitted": False,
         "deferred": False,
         "last_reanchor_step": None,
+        "max_step_seen": 0,
     }
     if state_dir is None or not conv_id or conv_id == "default":
         return base
@@ -92,13 +93,17 @@ def load_role_prompt_state(state_dir: Optional[Path], conv_id: str, cp_idx: int)
         return base
     try:
         parsed = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(parsed, dict):
+        if not isinstance(parsed, dict) or parsed.get("conversation_id") != conv_id:
             return base
-        if parsed.get("conversation_id") != conv_id or parsed.get("checkpoint") != cp_idx:
+        raw_max = parsed.get("max_step_seen")
+        raw_step = parsed.get("last_reanchor_step")
+        prev_max = int(raw_max) if isinstance(raw_max, (int, float)) and not isinstance(raw_max, bool) else 0
+        prev_last = int(raw_step) if isinstance(raw_step, (int, float)) and not isinstance(raw_step, bool) else 0
+        base["max_step_seen"] = max(0, prev_max, prev_last)
+        if parsed.get("checkpoint") != cp_idx:
             return base
         base["pinned_prompt_emitted"] = bool(parsed.get("pinned_prompt_emitted", False))
         base["deferred"] = bool(parsed.get("deferred", False))
-        raw_step = parsed.get("last_reanchor_step")
         base["last_reanchor_step"] = (
             int(raw_step) if isinstance(raw_step, (int, float)) and not isinstance(raw_step, bool) else None
         )
@@ -196,7 +201,16 @@ def evaluate_red_zone_advisory(
             pct = int(round(100 * tokens / max_ctx)) if max_ctx > 0 else 0
             prep_hint = "" if is_subagent else " — run `agyis checkpoint prep` before `/compact`"
             steps.append(build_system_message_step(
-                build_compaction_advisory(role, tokens, eff_thresh, max_context_tokens=max_ctx, checkpoint_path=cp_rel, is_subagent=is_subagent),
+                build_compaction_advisory(
+                    role,
+                    tokens,
+                    eff_thresh,
+                    max_context_tokens=max_ctx,
+                    checkpoint_path=cp_rel,
+                    is_subagent=is_subagent,
+                    state_dir=state_dir,
+                    conv_id=conv_id,
+                ),
                 user_markdown=f"> **Agyis Red-Zone**: `{tokens:,} / {max_ctx:,}` tokens (`{pct}%`) — checkpoint `{cp_rel}` active{prep_hint}.",
             ))
             if alert_file and state_dir:

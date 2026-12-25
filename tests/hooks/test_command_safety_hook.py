@@ -490,13 +490,24 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
             decision, mod_cmd, reason = sanitize_command(cmd, workspace_dir=ws)
             self.assertEqual(decision, "allow")
             self.assertIsNotNone(mod_cmd)
-            self.assertIn(f"{ws}/.agents/scratch/exec_", mod_cmd)
+            self.assertIn("/inline_exec/exec_", mod_cmd)
+            self.assertFalse((ws / ".agents" / "scratch").exists())
             self.assertIn("[AGYIS COGNITIVE HINT]", reason)
 
         dec_fallback, mod_fallback, reason_fallback = sanitize_command(cmd, promote_scratch=False)
         self.assertEqual(dec_fallback, "deny")
         self.assertIsNone(mod_fallback)
         self.assertIn("PSL-INV-003 VIOLATION", reason_fallback)
+
+    def test_swarm_add_name_prevalidation_suggests_sanitized_prefix(self):
+        """swarm(add) rejects >24-char names with a sanitized <=24-char suggestion derived from input."""
+        from harness.hooks.command_safety_hook import validate_swarm_add_args
+
+        err = validate_swarm_add_args({"action": "add", "name": "TooLongWorkerNameExceeding24Chars"})
+        self.assertIsNotNone(err)
+        self.assertEqual(err["decision"], "deny")
+        self.assertIn("toolongworkernameexceedi", err["reason"])
+        self.assertIsNone(validate_swarm_add_args({"action": "add", "name": "valid-worker-1"}))
 
     def test_workspace_paths_preference_and_plugin_cwd_brain_fallback(self):
         """workspacePaths picks <ws>/scratch/ or onboarded <ws>/.agents/scratch/, else artifact/brain/state."""
@@ -545,8 +556,9 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
             )
             self.assertEqual(dec, "allow")
             self.assertIsNotNone(mod_cmd)
-            self.assertIn(str(art_dir / "scratch"), mod_cmd)
+            self.assertIn("/inline_exec/exec_", mod_cmd)
             self.assertFalse((ext_repo / ".agents").exists())
+            self.assertFalse((art_dir / "scratch").exists())
 
             # Without artifact_dir, routes to brain/<cid>/scratch (when cid != default) or state_dir
             brain = root / "brain"

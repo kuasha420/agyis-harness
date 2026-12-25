@@ -430,7 +430,7 @@ class TestCommandSafety(unittest.TestCase):
                 decision, mod_cmd, reason = sanitize_command(cmd, workspace_dir=tmp_path)
                 self.assertEqual(decision, "allow")
                 self.assertIsNotNone(mod_cmd)
-                self.assertIsNotNone(re.search(r"scratch/(?:[^/\s]+/)?exec_[0-9a-f]{8}\.py\b", mod_cmd))
+                self.assertIsNotNone(re.search(r"inline_exec/exec_[0-9a-f]{8}\.py\b", mod_cmd))
                 extracted_scripts = [tok for tok in shlex.split(mod_cmd) if tok.endswith(".py")]
                 self.assertEqual(len(extracted_scripts), 1)
                 self.assertTrue(Path(extracted_scripts[0]).is_file())
@@ -463,13 +463,13 @@ class TestCommandSafety(unittest.TestCase):
                     ci_dec, ci_mod, ci_reason = sanitize_command(cmd, workspace_dir=tmp_path)
                     self.assertEqual(ci_dec, "allow")
                     self.assertIsNotNone(ci_mod)
-                    self.assertRegex(ci_mod, r"scratch/default/exec_[0-9a-f]{8}\.py\b")
+                    self.assertRegex(ci_mod, r"inline_exec/exec_[0-9a-f]{8}\.py\b")
                     ci_scripts = [tok for tok in shlex.split(ci_mod) if tok.endswith(".py")]
                     self.assertEqual(len(ci_scripts), 1)
                     ci_script_path = Path(ci_scripts[0])
                     self.assertTrue(ci_script_path.is_file())
                     self.assertTrue(
-                        ci_script_path.resolve().is_relative_to((ci_state / "scratch" / "default").resolve())
+                        ci_script_path.resolve().is_relative_to((ci_state / "inline_exec").resolve())
                     )
                     self.assertIn("[AGYIS COGNITIVE HINT]", ci_reason or "")
                 finally:
@@ -793,7 +793,8 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
             self.assertEqual(parts[0], "python3")
             scratch_file = Path(parts[1])
             self.assertTrue(scratch_file.is_absolute())
-            self.assertTrue(scratch_file.is_relative_to(ws / ".agents" / "scratch"))
+            self.assertEqual(scratch_file.parent.name, "inline_exec")
+            self.assertEqual(list((ws / ".agents" / "scratch").iterdir()), [])
             self.assertTrue(mod_cmd.endswith(".py"))
             self.assertIn("[AGYIS COGNITIVE HINT]", reason)
             self.assertTrue(scratch_file.is_file())
@@ -814,7 +815,7 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
             self.assertEqual(dec_b, "allow")
             scratch_b = Path(mod_b.split()[1])
             self.assertEqual(mod_b.split()[0], "bash")
-            self.assertTrue(scratch_b.is_absolute() and scratch_b.is_relative_to(ws / ".agents" / "scratch"))
+            self.assertTrue(scratch_b.is_absolute() and scratch_b.parent.name == "inline_exec")
             self.assertTrue(mod_b.endswith(".sh"))
             self.assertTrue(scratch_b.is_file() and bool(scratch_b.stat().st_mode & 0o111))
             self.assertIn("# Transparently promoted by PSL command_safety_hook", scratch_b.read_text())
@@ -824,7 +825,8 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
             self.assertEqual(dec_s, "allow")
             scratch_s = Path(mod_s.split()[1])
             self.assertEqual(mod_s.split()[0], "sh")
-            self.assertTrue(scratch_s.is_absolute() and scratch_s.is_relative_to(ws / ".agents" / "scratch"))
+            self.assertTrue(scratch_s.is_absolute() and scratch_s.parent.name == "inline_exec")
+            self.assertEqual(list((ws / ".agents" / "scratch").iterdir()), [])
             self.assertTrue(mod_s.endswith(".sh") and bool(scratch_s.stat().st_mode & 0o111))
 
     def test_scratch_promotion_node_valid_js_comment(self):
@@ -840,7 +842,8 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
             self.assertEqual(dec, "allow")
             scratch_js = Path(mod.split()[1])
             self.assertEqual(mod.split()[0], "node")
-            self.assertTrue(scratch_js.is_absolute() and scratch_js.is_relative_to(ws / ".agents" / "scratch"))
+            self.assertTrue(scratch_js.is_absolute() and scratch_js.parent.name == "inline_exec")
+            self.assertEqual(list((ws / ".agents" / "scratch").iterdir()), [])
             self.assertTrue(mod.endswith(".js"))
             content = scratch_js.read_text(encoding="utf-8")
             self.assertTrue(content.startswith("// Transparently promoted by PSL command_safety_hook (PSL-INV-003)\n"))
@@ -883,9 +886,8 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
                 self.assertEqual(res["decision"], "allow")
                 ow = res["overwrite"]
                 cmd = ow["CommandLine"]
-                expected_prefix = f'cd "/opt/custom" && python3 {ws}/.agents/scratch/exec_'
-                self.assertIn(expected_prefix, cmd, f"Unexpected cmd: {cmd}")
-                self.assertTrue(cmd.endswith(".py"))
+                self.assertRegex(cmd, r'cd "/opt/custom" && python3 .*/inline_exec/exec_[0-9a-f]{8}\.py$')
+                self.assertEqual(list((ws / ".agents" / "scratch").iterdir()), [])
                 self.assertNotIn("Cwd", ow)
                 self.assertNotIn("toolAction", ow)
                 self.assertIn("prepended directory navigation", res.get("reason", ""))
@@ -904,7 +906,7 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
             self.assertEqual(dec_py, "allow")
             self.assertEqual(len(mod_py.split()), 2)
             py_file = Path(mod_py.split()[1])
-            self.assertTrue(py_file.is_absolute() and py_file.is_relative_to(ws / ".agents" / "scratch"))
+            self.assertTrue(py_file.is_absolute() and py_file.parent.name == "inline_exec")
             self.assertTrue(mod_py.endswith(".py"))
             self.assertIn("subprocess.run(['bash', '-c', 'echo 1'])", py_file.read_text())
 
@@ -913,7 +915,8 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
             self.assertEqual(dec_node, "allow")
             self.assertEqual(len(mod_node.split()), 2)
             node_file = Path(mod_node.split()[1])
-            self.assertTrue(node_file.is_absolute() and node_file.is_relative_to(ws / ".agents" / "scratch"))
+            self.assertTrue(node_file.is_absolute() and node_file.parent.name == "inline_exec")
+            self.assertEqual(list((ws / ".agents" / "scratch").iterdir()), [])
             self.assertTrue(mod_node.endswith(".js"))
             self.assertIn("cp.execSync('echo -e hello')", node_file.read_text())
 
@@ -938,8 +941,9 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
             py_file = Path(parts[1].split()[1])
             self.assertEqual(parts[0].split()[0], "bash")
             self.assertEqual(parts[1].split()[0], "python3")
-            self.assertTrue(bash_file.is_absolute() and bash_file.is_relative_to(ws / ".agents" / "scratch") and parts[0].endswith(".sh"))
-            self.assertTrue(py_file.is_absolute() and py_file.is_relative_to(ws / ".agents" / "scratch") and parts[1].endswith(".py"))
+            self.assertTrue(bash_file.is_absolute() and bash_file.parent.name == "inline_exec" and parts[0].endswith(".sh"))
+            self.assertTrue(py_file.is_absolute() and py_file.parent.name == "inline_exec" and parts[1].endswith(".py"))
+            self.assertEqual(list((ws / ".agents" / "scratch").iterdir()), [])
             self.assertIn("echo step1", bash_file.read_text())
             self.assertIn("import sys", py_file.read_text())
 

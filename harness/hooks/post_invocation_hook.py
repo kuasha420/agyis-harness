@@ -37,6 +37,7 @@ HARD_MAX_FORCE_CONTINUE: int = 2
 MAX_TRANSCRIPT_TAIL_BYTES: int = 65_536
 MAX_SPEC_FILE_BYTES, MAX_SPEC_FILES_SCANNED, MAX_SPEC_HITS_DISPLAY = 262_144, 50, 10
 DEFAULT_SEND_MESSAGE_BYTES, DEFAULT_RE_MATERIALIZE_STEPS, DEFAULT_RE_MATERIALIZE_CTX_PCT, MIN_RE_CTX_STEP_DELTA = 4096, 50, 60, 15
+MIN_RE_MATERIALIZE_CTX_GATE_PCT: float = 40.0
 _DIRTYROOM_LEAK_RE = re.compile(r"(?:\.dirtyroom[/\\]|dirtyroom\.db|dirtyroom\.env)")
 _ALLOW_MARKER = "# agyis: allow-dirtyroom-ref"
 _DISABLE_VALUES, _ENABLE_VALUES = frozenset({"0", "false", "no", "off"}), frozenset({"1", "true", "yes", "on"})
@@ -493,12 +494,27 @@ def _check_t3_oversized_send_message(
     )
 
 
+def _session_has_re_writes(tail_steps: List[Dict[str, Any]]) -> bool:
+    """Returns True when the transcript tail shows file writes targeting indexed RE artifacts."""
+    for step in tail_steps:
+        for raw_name, args, _ in _iter_step_tool_calls(step):
+            name = raw_name.removeprefix("default_api:").strip().strip("\"'")
+            if name in _SPEC_WRITE_TOOLS:
+                for key in _SPEC_PATH_KEYS:
+                    val = args.get(key)
+                    if isinstance(val, str):
+                        norm = val.strip().strip("\"'").replace("\\", "/")
+                        if ".dirtyroom" in norm or "docs/specs/" in norm:
+                            return True
+    return False
+
+
 def _check_t4_re_materialize(
     payload: Dict[str, Any], ws: Optional[Path], conv_id: str,
     state: Dict[str, Any], cfg: _PostInvocationConfig, db_dir: Optional[Path],
     *, tail_steps: Optional[List[Dict[str, Any]]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """T4: 50-step / 60%-context RE materialization nudge (no-op outside indexed RE workspaces)."""
+    """T4: 50-step / 60%-context RE materialization nudge (gated on ctx >= 40% or active RE writes)."""
     if not cfg.re_materialize_cadence or "re_materialize_cadence" in state["fired_triggers"] or not _has_indexed_re_workspace(ws):
         return None
     re_active = bool(state.get("re_active"))
@@ -526,6 +542,8 @@ def _check_t4_re_materialize(
                 max_ctx = int(metrics.max_context_tokens)
 
     ctx_pct = (tokens * 100.0 / max_ctx) if max_ctx > 0 and tokens > 0 else 0.0
+    if ctx_pct < MIN_RE_MATERIALIZE_CTX_GATE_PCT and not _session_has_re_writes(tail_steps or []):
+        return None
     prev_mat_raw = state.get("last_re_materialize_step")
     never_fired = prev_mat_raw is None
     step_delta = step_count - (0 if never_fired else max(0, _parse_int(prev_mat_raw, 0)))

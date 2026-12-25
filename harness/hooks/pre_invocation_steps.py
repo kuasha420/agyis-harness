@@ -286,46 +286,62 @@ def _maybe_emit_reanchor(
     cadence: int,
     state_dir: Optional[Path],
 ) -> bool:
-    """Evaluates soft checkpoint horizon and cadence-based periodic role re-anchoring."""
+    """Evaluates soft checkpoint horizon and strict cadence-based periodic role re-anchoring."""
+    raw_prev_max = prompt_state.get("max_step_seen")
+    prev_max_seen = (
+        max(0, int(raw_prev_max))
+        if isinstance(raw_prev_max, (int, float)) and not isinstance(raw_prev_max, bool)
+        else 0
+    )
+    regressed = step_count < prev_max_seen
+    effective_step = max(step_count, prev_max_seen)
+    max_step_changed = effective_step > prev_max_seen
+    if max_step_changed:
+        prompt_state["max_step_seen"] = effective_step
+
     horizon = get_scaled_step_horizon(max_ctx)
     horizon_cadence = max(25, horizon // 4)
     emit_horizon = False
-    if step_count >= horizon:
+    if not regressed and effective_step >= horizon:
         if conv_id == "default" or state_dir is None:
-            emit_horizon = (step_count == horizon or step_count % cadence == 0)
+            emit_horizon = (effective_step == horizon or effective_step % cadence == 0)
         else:
             emit_horizon = _should_emit_horizon_advisory(
-                state_dir, conv_id, cp_idx, step_count, horizon, horizon_cadence
+                state_dir, conv_id, cp_idx, effective_step, horizon, horizon_cadence
             )
 
     last_reanchor = prompt_state.get("last_reanchor_step")
-    if conv_id == "default" or state_dir is None:
-        should_reanchor = (step_count % cadence == 0)
+    if regressed:
+        should_reanchor = False
+    elif conv_id == "default" or state_dir is None:
+        should_reanchor = (effective_step > 0 and effective_step % cadence == 0)
     elif isinstance(last_reanchor, int) and not isinstance(last_reanchor, bool):
-        should_reanchor = (step_count - last_reanchor) >= cadence
+        should_reanchor = (
+            effective_step > 0
+            and effective_step % cadence == 0
+            and effective_step > last_reanchor
+        )
     else:
-        should_reanchor = (step_count % cadence == 0)
-        if not should_reanchor and not emit_horizon:
-            prompt_state["last_reanchor_step"] = (step_count // cadence) * cadence
-            _save_role_prompt_state(state_dir, conv_id, prompt_state)
+        should_reanchor = (effective_step > 0 and effective_step % cadence == 0)
 
     reanchor_emitted = False
     if emit_horizon:
-        reanchor = build_role_reanchor_advisory(role, step_count, cadence)
-        soft_adv = f"[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step {step_count}/{horizon} — consider verifying diff & checkpoints]"
+        reanchor = build_role_reanchor_advisory(role, effective_step, cadence)
+        soft_adv = f"[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step {effective_step}/{horizon} — consider verifying diff & checkpoints]"
         inject_steps.append(
             build_system_message_step(
                 f"{soft_adv}\n\n{reanchor}",
-                user_markdown=f"> **Agyis Horizon**: Checkpoint step `{step_count}/{horizon}` — verify diff & checkpoints.",
+                user_markdown=f"> **Agyis Horizon**: Checkpoint step `{effective_step}/{horizon}` — verify diff & checkpoints.",
             )
         )
         reanchor_emitted = True
     elif should_reanchor:
-        inject_steps.append(build_system_message_step(build_role_reanchor_advisory(role, step_count, cadence)))
+        inject_steps.append(build_system_message_step(build_role_reanchor_advisory(role, effective_step, cadence)))
         reanchor_emitted = True
 
-    if reanchor_emitted and state_dir and conv_id != "default":
-        prompt_state["last_reanchor_step"] = step_count
+    if state_dir and conv_id != "default" and (reanchor_emitted or max_step_changed):
+        if reanchor_emitted:
+            prompt_state["last_reanchor_step"] = effective_step
         _save_role_prompt_state(state_dir, conv_id, prompt_state)
     return reanchor_emitted
 
@@ -381,10 +397,14 @@ def _build_pinning_and_reanchor_steps(
         )
         pinning_or_post_compaction_emitted = True
         if state_dir and conv_id != "default":
+            raw_prev_max = prompt_state.get("max_step_seen")
+            prev_max = int(raw_prev_max) if isinstance(raw_prev_max, (int, float)) and not isinstance(raw_prev_max, bool) else 0
+            eff_step = max(prev_max, step_count if step_count is not None else 0)
             prompt_state.update({
                 "pinned_prompt_emitted": True,
                 "deferred": False,
-                "last_reanchor_step": step_count if step_count is not None else 0,
+                "last_reanchor_step": eff_step,
+                "max_step_seen": eff_step,
             })
             _save_role_prompt_state(state_dir, conv_id, prompt_state)
             existing_alert.setdefault("session_id", conv_id)

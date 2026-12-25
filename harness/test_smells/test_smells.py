@@ -25,7 +25,15 @@ import sys
 from typing import List, Optional, Set, Tuple, Union
 
 from harness.test_smells.assertion_evasion import audit_workspace_assertion_evasion
+from harness.test_smells.discovery import (
+    _discover_workspace_test_roots,
+    _find_test_files_in_dir,
+    _has_cargo_or_pyproject_project,
+    _load_manifest_test_roots,
+    _maybe_warn_low_coverage,
+)
 from harness.test_smells.python_smell_visitor import PythonTestSmellVisitor
+from harness.test_smells.rust_smell_scanner import RustTestSmellScanner, has_rust_tests
 from harness.test_smells.smell_models import (
     ADAPTER_DECORATORS,
     ADAPTER_PATTERNS,
@@ -621,7 +629,18 @@ def audit_file_smells(file_path: Union[str, Path], content: Optional[str] = None
         smells, _, _ = scanner.scan()
         return smells
 
+    elif ext == ".rs":
+        scanner = RustTestSmellScanner(str(path_obj), content)
+        smells, _ = scanner.scan()
+        return smells
+
     return []
+
+
+def _record_lang_stats(report: SmellAuditReport, lang: str, tests_count: int) -> None:
+    entry = report.by_language.setdefault(lang, {"files": 0, "tests": 0})
+    entry["files"] += 1
+    entry["tests"] += tests_count
 
 
 def _audit_target_file_into_report(tf: Path, report: SmellAuditReport) -> None:
@@ -640,10 +659,12 @@ def _audit_target_file_into_report(tf: Path, report: SmellAuditReport) -> None:
         try:
             tree = ast.parse(content, filename=str(tf))
         except SyntaxError:
+            _record_lang_stats(report, "python", 0)
             return
         visitor = PythonTestSmellVisitor(str(tf), lines, pragmas)
         visitor.visit(tree)
         report.scanned_tests += visitor.scanned_tests
+        _record_lang_stats(report, "python", visitor.scanned_tests)
         for s in visitor.smells:
             (report.hard_rejections if s.severity == SmellSeverity.HARD_REJECTION.value else report.warnings).append(s)
         report.exemptions.extend(visitor.exemptions)
@@ -651,9 +672,17 @@ def _audit_target_file_into_report(tf: Path, report: SmellAuditReport) -> None:
         scanner = TSJSTestSmellScanner(str(tf), content)
         smells, exemptions, tests_count = scanner.scan()
         report.scanned_tests += tests_count
+        _record_lang_stats(report, "ts_js", tests_count)
         for s in smells:
             (report.hard_rejections if s.severity == SmellSeverity.HARD_REJECTION.value else report.warnings).append(s)
         report.exemptions.extend(exemptions)
+    elif ext == ".rs":
+        scanner = RustTestSmellScanner(str(tf), content)
+        smells, tests_count = scanner.scan()
+        report.scanned_tests += tests_count
+        _record_lang_stats(report, "rust", tests_count)
+        for s in smells:
+            (report.hard_rejections if s.severity == SmellSeverity.HARD_REJECTION.value else report.warnings).append(s)
 
 
 def audit_workspace_test_smells(
@@ -687,16 +716,25 @@ def audit_workspace_test_smells(
         elif tp.is_dir():
             target_files = _find_test_files_in_dir(tp)
     else:
-        # Default: scan tests/ directory if present, else scan repository test files
-        tests_dir = root_dir / "tests"
-        if tests_dir.is_dir():
-            target_files = _find_test_files_in_dir(tests_dir)
+        # Discover manifest, tests/, .agents/commands/tests, crate/package, and scripts/**/tests roots
+        discovered_roots, exempt_dirs = _discover_workspace_test_roots(root_dir)
+        seen: Set[Path] = set()
+        if discovered_roots:
+            for r_path in discovered_roots:
+                found = [r_path] if r_path.is_file() else _find_test_files_in_dir(r_path, extra_exempt_dirs=exempt_dirs)
+                for fp in found:
+                    res_fp = fp.resolve()
+                    if res_fp not in seen:
+                        seen.add(res_fp)
+                        target_files.append(res_fp)
         else:
-            target_files = _find_test_files_in_dir(root_dir)
+            target_files = _find_test_files_in_dir(root_dir, extra_exempt_dirs=exempt_dirs)
 
     # 2. Audit each test file
-    for tf in target_files:
+    for tf in sorted(target_files):
         _audit_target_file_into_report(tf, report)
+
+    _maybe_warn_low_coverage(report, root_dir, target_path)
 
     if include_assertion_evasion:
         for ev_smell in audit_workspace_assertion_evasion(workspace_root=root_dir, target_path=target_path):
@@ -735,27 +773,6 @@ def audit_test_smells(
             _audit_target_file_into_report(fp, report)
     report.passed = len(report.hard_rejections) == 0
     return report
-
-
-def _find_test_files_in_dir(directory: Path) -> List[Path]:
-    """Finds test files while skipping vendor/build artifacts."""
-    excluded_dirs = {".git", "node_modules", ".agents", ".venv", "__pycache__", ".tox", "dist", "build"}
-    test_files: List[Path] = []
-
-    for root, dirs, files in os.walk(directory):
-        dirs[:] = [d for d in dirs if d not in excluded_dirs]
-        for f in files:
-            p = Path(root) / f
-            ext = p.suffix.lower()
-            name = p.name.lower()
-            if ext == ".py":
-                if name.startswith("test_") or name.endswith("_test.py"):
-                    test_files.append(p)
-            elif ext in {".ts", ".tsx", ".js", ".jsx"}:
-                if ".test." in name or ".spec." in name or name.startswith("test_"):
-                    test_files.append(p)
-
-    return sorted(test_files)
 
 
 def run_anti_synthetic_doctor(

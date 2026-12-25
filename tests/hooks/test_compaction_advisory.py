@@ -1771,13 +1771,16 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
                     r0 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 0, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
                     self.assertEqual(len(r0["injectSteps"]), 1)
                     self.assertEqual(evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 18, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws), {"injectSteps": []})
-                    r21 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 21, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
-                    self.assertEqual(len(r21["injectSteps"]), 1)
-                    self.assertIn("STEP 21 | CADENCE 20", r21["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    r20 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 20, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(len(r20["injectSteps"]), 1)
+                    self.assertIn("STEP 20 | CADENCE 20", r20["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    self.assertEqual(evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 21, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws), {"injectSteps": []})
                     self.assertEqual(evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 39, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws), {"injectSteps": []})
-                    r42 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 42, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
-                    self.assertEqual(len(r42["injectSteps"]), 1)
-                    self.assertIn("STEP 42 | CADENCE 20", r42["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    r40 = evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 40, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws)
+                    self.assertEqual(len(r40["injectSteps"]), 1)
+                    self.assertIn("STEP 40 | CADENCE 20", r40["injectSteps"][0]["systemMessage"]["systemMessage"])
+                    # Regressed step count after restart/compaction does not re-fire or lower max_step_seen
+                    self.assertEqual(evaluate_pre_invocation({"conversationId": cid_iv, "step_count": 20, "role": ROLE_FLIGHT_DIRECTOR}, db_dir=db_dir, workspace_dir=ws), {"injectSteps": []})
 
                 with self.subTest("red_zone_single_shot_and_gauge_throttling"):
                     cid_rz = "eeeeeeee-5555-4555-8555-000000000001"

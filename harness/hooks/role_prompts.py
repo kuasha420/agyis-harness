@@ -11,8 +11,10 @@ Extracted leaf module from `role_pinning.py` for AFF compliance and shared impor
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 import sys
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from harness.trajectory import (
     DEFAULT_CONTEXT_WINDOW_TOKENS,
@@ -21,6 +23,8 @@ from harness.trajectory import (
     ROLE_FLIGHT_DIRECTOR,
     ROLE_FORENSIC_AUDITOR,
     ROLE_SWARM_ORCHESTRATOR,
+    normalize_cid,
+    normalize_role_str,
 )
 
 ROLE_PERSONA_PROMPTS: Dict[str, str] = {
@@ -186,6 +190,40 @@ def build_role_reanchor_advisory(role: str, step_count: int, cadence: int) -> st
     )
 
 
+def _resolve_role_from_state_file(
+    role: str,
+    state_dir: Optional[Path],
+    conv_id: Optional[str],
+) -> Tuple[str, Optional[str]]:
+    """Resolves pinned role and display label from `role_state_<cid>.json` across compaction."""
+    eff_role = str(role or "").strip()
+    display_label: Optional[str] = None
+    if state_dir is None or not conv_id or conv_id == "default":
+        return eff_role, display_label
+    norm_cid = normalize_cid(conv_id)
+    state_path = Path(state_dir) / f"role_state_{norm_cid}.json"
+    if not state_path.is_file():
+        return eff_role, display_label
+    try:
+        if not (0 < state_path.stat().st_size <= 65_536):
+            return eff_role, display_label
+        parsed = json.loads(state_path.read_text(encoding="utf-8", errors="ignore"))
+        if not isinstance(parsed, dict) or parsed.get("conversation_id") != norm_cid:
+            return eff_role, display_label
+        if parsed.get("is_fallback"):
+            return eff_role, display_label
+        raw_pinned = str(parsed.get("pinned_role") or parsed.get("role") or "").strip()
+        raw_label = str(parsed.get("crosstalk_role") or parsed.get("agent_name") or "").strip()
+        norm_pinned = normalize_role_str(raw_pinned) if raw_pinned else None
+        if norm_pinned:
+            eff_role = norm_pinned
+        if raw_label:
+            display_label = raw_label.lower()
+    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+        return eff_role, display_label
+    return eff_role, display_label
+
+
 def build_compaction_advisory(
     role: str,
     tokens: int,
@@ -193,8 +231,13 @@ def build_compaction_advisory(
     max_context_tokens: Optional[int] = None,
     checkpoint_path: Optional[str] = None,
     is_subagent: bool = False,
+    *,
+    state_dir: Optional[Path] = None,
+    conv_id: Optional[str] = None,
 ) -> str:
     """Generates role-tailored advisory directive alerting to imminent compaction (or subagent continuity)."""
+    role, display_label = _resolve_role_from_state_file(role, state_dir, conv_id)
+    role_tag = (display_label or role or "general").upper()
     if max_context_tokens and max_context_tokens > 0:
         win = max_context_tokens
     elif threshold > RED_THRESHOLD:
@@ -205,8 +248,8 @@ def build_compaction_advisory(
     preserve = "STRICTLY PROHIBIT 'git checkout -- .', 'git reset --hard', and 'git clean -fd'. Keep all in-flight work intact on disk."
     if is_subagent:
         return (
-            f"[AGYIS SUBAGENT CONTEXT CONTINUITY: {role.upper()} (~{tokens:,} / {win:,} TOKENS)]\n"
-            f"ROLE: Background Subagent ({role}) — Transparent Auto-Compaction Managed by Antigravity\n\n"
+            f"[AGYIS SUBAGENT CONTEXT CONTINUITY: {role_tag} (~{tokens:,} / {win:,} TOKENS)]\n"
+            f"ROLE: Background Subagent ({display_label or role}) — Transparent Auto-Compaction Managed by Antigravity\n\n"
             "1. CONTINUE WITHOUT SELF-CURTAILMENT: Background subagents cannot execute `/compact` directly; Antigravity automatically compacts subagent context natively when required. Do NOT abort early or rush your deliverable.\n"
             f"2. WORK PRESERVATION CONTRACT (MANDATORY): {preserve}\n"
             f"3. CHECKPOINT & COMPLETION: Save incremental findings cleanly to `{cp_hint}` and finish your complete deliverable before reporting back."
@@ -237,16 +280,26 @@ def build_compaction_advisory(
             f"{xtalk}"
         )
     if role == ROLE_FORENSIC_AUDITOR:
+        label = (
+            f"Investigator ({display_label})"
+            if display_label and "investigator" in display_label
+            else "Forensic Auditor (Auditor / Hammer)"
+        )
         return (
-            f"{header}ROLE: Forensic Auditor (Auditor / Hammer)\n\n"
+            f"{header}ROLE: {label}\n\n"
             f"1. EVIDENCE PRESERVATION & ZERO REPO POLLUTION: Preserve defect reports in `{cp_hint}`. Zero git commits for ephemeral audit markers.\n"
             f"2. WORK PRESERVATION CONTRACT: {preserve}\n"
             "3. AUTONOMOUS POST-COMPACTION CONTINUATION: Post-compaction wake-up: re-execute verification suites on HEAD, verify exit codes, and issue formal certification.\n"
             f"{xtalk}"
         )
     if role == ROLE_FLIGHT_DIRECTOR:
+        label = (
+            f"Flight Director / {display_label.title()} (Cockpit Coordinator)"
+            if display_label and display_label not in ("flight_director", "cockpit_director")
+            else "Flight Director (Cockpit Coordinator)"
+        )
         return (
-            f"{header}ROLE: Flight Director (Cockpit Coordinator)\n\n"
+            f"{header}ROLE: {label}\n\n"
             "1. COGNITIVE STATE PRESERVATION INVARIANT & ZERO REPO DOCUMENT POLLUTION:\n"
             f"   - Materialize working memory, active task decomposition, pending subagent assignments, and operator steering decisions into session-scoped checkpoint `{cp_hint}` before compaction strikes (Zero repository pollution).\n"
             f"2. WORK PRESERVATION CONTRACT: {preserve}\n"

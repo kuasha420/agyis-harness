@@ -14,6 +14,7 @@ ANSI-C `$'...'` literals, multiline bodies, and embedded triple-quoted Python te
 
 from __future__ import annotations
 
+import ast
 from dataclasses import dataclass
 import hashlib
 import os
@@ -22,6 +23,7 @@ import re
 import shlex
 import sys
 import tempfile
+import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from harness.utils.context import get_active_brain_dir, get_active_conversation_id
@@ -61,6 +63,8 @@ _ANSI_SIMPLE_ESCAPES: Dict[str, str] = {
     "'": "'", '"': '"', "?": "?",
 }
 _CMD_SEPARATORS: frozenset[str] = frozenset({";", ";;", "&", "&&", "|", "||", "\n", "(", ")"})
+INLINE_EXEC_MAX_FILES: int = 100
+INLINE_EXEC_TTL_SECONDS: float = 24 * 3600.0
 
 
 @dataclass(frozen=True)
@@ -476,13 +480,89 @@ def _is_workspace_scratch_safe(base: Path) -> bool:
     return False
 
 
+def _get_inline_exec_dir() -> Path:
+    """Returns the bounded ephemeral /tmp state dir for auto-promoted inline scripts."""
+    try:
+        return get_state_dir() / "inline_exec"
+    except (OSError, ValueError):
+        uid = os.getuid() if hasattr(os, "getuid") else 0
+        return Path(tempfile.gettempdir()) / f"agyis_harness_state_{uid}" / "inline_exec"
+
+
+def _prune_inline_exec_dir(
+    inline_dir: Path,
+    max_files: int = INLINE_EXEC_MAX_FILES,
+    ttl_seconds: float = INLINE_EXEC_TTL_SECONDS,
+) -> int:
+    """Evicts expired (>TTL) and oldest (>max_files) auto-promoted exec_* scripts."""
+    now = time.time()
+    entries: List[Tuple[float, str, Path]] = []
+    removed = 0
+    try:
+        with os.scandir(inline_dir) as it:
+            for entry in it:
+                if not entry.name.startswith("exec_") or not entry.is_file(follow_symlinks=False):
+                    continue
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                p = Path(entry.path)
+                if ttl_seconds >= 0 and (now - st.st_mtime) > ttl_seconds:
+                    try:
+                        p.unlink(missing_ok=True)
+                        removed += 1
+                    except OSError:
+                        pass
+                    continue
+                entries.append((st.st_mtime, entry.name, p))
+    except OSError:
+        return removed
+
+    if len(entries) > max(0, max_files):
+        entries.sort(key=lambda item: (item[0], item[1]))
+        overflow = len(entries) - max(0, max_files)
+        for _, _, old_path in entries[:overflow]:
+            try:
+                old_path.unlink(missing_ok=True)
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
 def resolve_scratch_target_path(
     ext: str,
     script_hash: str,
     workspace_dir: Optional[Path] = None,
     artifact_dir: Optional[Union[Path, str]] = None,
+    *,
+    ephemeral: bool = False,
 ) -> Tuple[Path, str]:
-    """Resolves verified absolute scratch path (safe workspace -> artifact_dir -> brain -> state -> tempdir)."""
+    """Resolves verified absolute scratch path (or ephemeral /tmp inline_exec when ephemeral=True)."""
+    if ephemeral:
+        uid = os.getuid() if hasattr(os, "getuid") else 0
+        ephemeral_candidates = [
+            _get_inline_exec_dir(),
+            Path(tempfile.gettempdir()) / f"agyis_harness_state_{uid}" / "inline_exec",
+        ]
+        for inline_dir in ephemeral_candidates:
+            try:
+                inline_dir.mkdir(parents=True, exist_ok=True)
+                target = (inline_dir / f"exec_{script_hash}{ext}").resolve()
+                target.touch(exist_ok=True)
+                now = time.time()
+                try:
+                    os.utime(target, (now, now))
+                except OSError:
+                    pass
+                _prune_inline_exec_dir(inline_dir)
+                t_str = str(target)
+                return target, (shlex.quote(t_str) if any(c in t_str for c in " \t'\"$") else t_str)
+            except (OSError, PermissionError):
+                continue
+        raise OSError("Unable to resolve writable ephemeral inline_exec directory")
+
     csh = sys.modules.get("harness.hooks.command_safety_hook")
     active_cid = getattr(csh, "_ACTIVE_CONVO_ID", None) if csh is not None else None
     get_cid_fn = getattr(csh, "get_active_conversation_id", get_active_conversation_id) if csh is not None else get_active_conversation_id
@@ -536,16 +616,35 @@ def promote_inline_script_to_scratch(
     csh = sys.modules.get("harness.hooks.command_safety_hook")
     resolver_fn = getattr(csh, "resolve_scratch_target_path", resolve_scratch_target_path) if csh is not None else resolve_scratch_target_path
     try:
-        modified_cmd, promoted_paths = cmd, []
-        for item in sorted(matches, key=lambda m: m.start, reverse=True):
+        ordered = sorted(matches, key=lambda m: m.start, reverse=True)
+        prepared: List[Tuple[_InlineMatch, str]] = []
+        for item in ordered:
             script_body = item.body
             if "\n" not in script_body and r"\n" in script_body:
                 script_body = _unescape_outer_newlines(script_body)
+            if item.ext == ".py":
+                try:
+                    ast.parse(script_body)
+                except SyntaxError as exc:
+                    hint = (
+                        f"[AGYIS COGNITIVE HINT] Inline Python auto-promotion skipped due to SyntaxError "
+                        f"({exc.msg} at line {exc.lineno}). Original command passed through unmodified; "
+                        "author complex multi-line Python scripts directly in a scratch file to avoid shell escaping."
+                    )
+                    return ("allow", None, hint)
+            prepared.append((item, script_body))
+
+        modified_cmd, promoted_paths = cmd, []
+        for item, script_body in prepared:
             script_hash = hashlib.sha256(script_body.encode("utf-8")).hexdigest()[:8]
             if artifact_dir is not None:
-                target_file, exec_path = resolver_fn(item.ext, script_hash, workspace_dir, artifact_dir=artifact_dir)
+                target_file, exec_path = resolver_fn(
+                    item.ext, script_hash, workspace_dir, artifact_dir=artifact_dir, ephemeral=True
+                )
             else:
-                target_file, exec_path = resolver_fn(item.ext, script_hash, workspace_dir)
+                target_file, exec_path = resolver_fn(
+                    item.ext, script_hash, workspace_dir, ephemeral=True
+                )
             header = "//" if item.ext == ".js" else "#"
             target_file.write_text(f"{header} Transparently promoted by PSL command_safety_hook (PSL-INV-003)\n{script_body}\n", encoding="utf-8")
             if item.ext == ".sh":
@@ -554,7 +653,7 @@ def promote_inline_script_to_scratch(
             modified_cmd = modified_cmd[: item.start] + f"{item.exec_bin} {exec_path}" + modified_cmd[item.end :]
         hint = (
             f"[AGYIS COGNITIVE HINT] In accordance with PSL-INV-003, your inline script was "
-            f"transparently promoted to '{promoted_paths[-1]}' and executed. For subsequent complex scripts, "
+            f"transparently promoted to ephemeral '{promoted_paths[-1]}' and executed. For subsequent complex scripts, "
             "author directly into temporary scratch files."
         )
         return ("allow", modified_cmd, hint)

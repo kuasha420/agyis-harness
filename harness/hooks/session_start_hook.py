@@ -307,7 +307,50 @@ def _consume_inbound_baton(
     return None
 
 
-def _build_crosstalk_session_boot_step(baton: Dict[str, Any], baton_file: Path, ws: Path) -> Dict[str, Any]:
+def _model_tier_rank(model_name: str) -> int:
+    """Returns ordinal tier rank (0=unknown/unset, 1=lite, 2=flash, 3=pro/medium, 4=high/xhigh/opus/ultra)."""
+    low = (model_name or "").strip().lower()
+    if not low or low in ("default", "unset", "auto", "none", "unknown"):
+        return 0
+    if "flash_lite" in low or "flash-lite" in low or "lite" in low:
+        return 1
+    if "xhigh" in low or "opus" in low or "ultra" in low:
+        return 4
+    is_family_pro = any(tok in low for tok in ("pro", "sonnet", "carbon", "neon", "helium", "hydrogen"))
+    if is_family_pro:
+        return 4 if "high" in low else 3
+    if "flash" in low:
+        return 2
+    if "high" in low:
+        return 4
+    if "medium" in low:
+        return 3
+    if "low" in low:
+        return 2
+    return 0
+
+
+def _extract_payload_model_name(payload: Optional[Dict[str, Any]]) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    csm = payload.get("chatStartMetadata") if isinstance(payload.get("chatStartMetadata"), dict) else {}
+    cwm = payload.get("contextWindowMetadata") or csm.get("contextWindowMetadata") or {}
+    cwm_d = cwm if isinstance(cwm, dict) else {}
+    for src in (payload, csm, cwm_d):
+        for key in ("model", "modelName", "model_name"):
+            val = src.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    return ""
+
+
+def _build_crosstalk_session_boot_step(
+    baton: Dict[str, Any],
+    baton_file: Path,
+    ws: Path,
+    *,
+    payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Formats one-shot user_markdown handover banner and compact model systemMessage."""
     from_cid = str(baton.get("from_cid") or baton.get("origin_cid") or baton.get("source_cid") or "").strip()
     from_title = str(baton.get("from_title") or baton.get("origin_title") or baton.get("title") or "Origin").strip() or "Origin"
@@ -349,6 +392,21 @@ def _build_crosstalk_session_boot_step(baton: Dict[str, Any], baton_file: Path, 
     ]
     if intent:
         model_lines.append(f"Intent: {intent[:160]}")
+    origin_model = str(baton.get("origin_model") or baton.get("source_model") or "").strip()
+    if origin_model:
+        current_model = _extract_payload_model_name(payload)
+        orig_rank = _model_tier_rank(origin_model)
+        cur_rank = _model_tier_rank(current_model)
+        if not current_model or cur_rank == 0:
+            model_lines.append(
+                f"Model Advisory: Origin thread used '{origin_model}', but current UI model selector is unset — confirm intended tier before heavy turns."
+            )
+            user_markdown += f" · Model `{origin_model}` -> unset"
+        elif orig_rank > 0 and cur_rank < orig_rank:
+            model_lines.append(
+                f"Model Advisory: Origin thread used '{origin_model}', downgraded to '{current_model}' — verify tier selection."
+            )
+            user_markdown += f" · Model `{origin_model}` -> `{current_model}`"
     return build_system_message_step("\n".join(model_lines), user_markdown=user_markdown)
 
 
@@ -541,7 +599,7 @@ def evaluate_session_start(
         is_child = _is_child_subagent_session(payload, conv_id, brain_path=brain_path, db_dir=db_dir)
         if (consumed := _consume_inbound_baton(conv_id, workspaces, allow_latest=not is_child)) is not None:
             baton, baton_file, matched_ws = consumed
-            inject_steps.append(_build_crosstalk_session_boot_step(baton, baton_file, matched_ws))
+            inject_steps.append(_build_crosstalk_session_boot_step(baton, baton_file, matched_ws, payload=payload))
             raw_role = str(baton.get("role_hint") or baton.get("role") or "").strip()
             norm_role = normalize_role_str(raw_role) if raw_role else None
             existing_sticky = (

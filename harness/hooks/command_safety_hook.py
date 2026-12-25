@@ -513,6 +513,64 @@ def _resolve_workspace_dir(payload: Dict[str, Any], tool_args: Dict[str, Any]) -
     return next((Path(c.strip()) for c in cands if isinstance(c, str) and c.strip() and Path(c.strip()).is_dir()), None)
 
 
+_SWARM_WORKER_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*\Z")
+_SWARM_MAX_NAME_LEN = 24
+_SWARM_RESERVED_NAMES: frozenset[str] = frozenset({"all", "coordinator"})
+
+
+def _suggest_swarm_worker_name(raw_name: str, max_len: int = _SWARM_MAX_NAME_LEN) -> str:
+    """Computes a sanitized, <=max_len swarm worker name matching [a-z0-9][a-z0-9_-]*."""
+    cleaned = re.sub(r"[^a-z0-9_-]+", "-", (raw_name or "").strip().lower())
+    cleaned = re.sub(r"^[^a-z0-9]+", "", cleaned)
+    cleaned = re.sub(r"-{2,}", "-", cleaned)
+    if not cleaned:
+        cleaned = "worker"
+    truncated = cleaned[: max(1, max_len)].rstrip("-_")
+    if not truncated or truncated in _SWARM_RESERVED_NAMES or truncated.startswith("coordinator-"):
+        prefix = "w-" if max_len > 2 else "w"
+        truncated = (prefix + (truncated or "1"))[:max_len].rstrip("-_")
+    return truncated or "w1"
+
+
+def validate_swarm_add_args(tool_args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Pre-validates swarm(action='add') worker name length (<=24 chars) and charset."""
+    if not isinstance(tool_args, dict):
+        return None
+    action = str(tool_args.get("action") or tool_args.get("Action") or "").strip().lower()
+    if action != "add":
+        return None
+    raw_name = tool_args.get("name")
+    if raw_name is None:
+        return None
+    name = str(raw_name)
+    tasks = tool_args.get("tasks")
+    raw_n = tool_args.get("n")
+    shard_count = len(tasks) if isinstance(tasks, list) and len(tasks) > 0 else (
+        int(raw_n) if isinstance(raw_n, int) and not isinstance(raw_n, bool) and raw_n > 1 else 1
+    )
+    suffix_reserve = (1 + len(str(shard_count))) if shard_count > 1 else 0
+    max_base_len = _SWARM_MAX_NAME_LEN - suffix_reserve
+    invalid_format = not _SWARM_WORKER_NAME_RE.match(name)
+    invalid_reserved = name in _SWARM_RESERVED_NAMES or name.startswith("coordinator-")
+    too_long = len(name) > max_base_len
+    if invalid_format or invalid_reserved or too_long:
+        suggested = _suggest_swarm_worker_name(name, max_len=max_base_len)
+        suffix_note = (
+            f" (leaving room for '-<k>' suffix across {shard_count} shards)"
+            if suffix_reserve
+            else ""
+        )
+        return {
+            "decision": "deny",
+            "reason": (
+                f"[AGYIS SWARM VALIDATION] Invalid swarm(add) worker name '{name}' "
+                f"(len={len(name)}, max={max_base_len}{suffix_note}, pattern=[a-z0-9][a-z0-9_-]*). "
+                f"Try '{suggested}' instead."
+            ),
+        }
+    return None
+
+
 def _dispatch_non_shell_tool(
     tool_name: str,
     tool_args: Dict[str, Any],
@@ -521,7 +579,12 @@ def _dispatch_non_shell_tool(
     session_id: Optional[str],
 ) -> Optional[Dict[str, Any]]:
     """Handles orchestration, MCP, and write-clobber tools; returns None for shell/command tools."""
-    if tool_name in ("manage_subagents", "manage_task", "swarm", "run_workflow"):
+    if tool_name == "swarm":
+        swarm_err = validate_swarm_add_args(tool_args)
+        if swarm_err is not None:
+            return swarm_err
+        return {"decision": "allow"}
+    if tool_name in ("manage_subagents", "manage_task", "run_workflow"):
         return {"decision": "allow"}
     if tool_name == "call_mcp_tool" or tool_name.startswith("mcp_"):
         m_dec, m_ow, m_rsn = normalize_mcp_tool_call(

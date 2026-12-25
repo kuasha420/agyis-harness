@@ -32,6 +32,7 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     _EXPLORATORY_SHELL_BINS,
     _NON_FUNCTIONAL_METADATA_KEYS,
     _compact_history_args,
+    _extract_crosstalk_poll_key,
     _extract_preserved_classification_markers,
     _is_background_poll,
     _is_code_edit,
@@ -134,21 +135,31 @@ def _evaluate_crosstalk_poll(
     target_dir: Path,
 ) -> dict | None:
     """Handles advisory-only crosstalk polling notice (Decision D6 — never hard-deny)."""
-    if not _is_crosstalk_poll(raw_sig):
+    poll_key = _extract_crosstalk_poll_key(raw_sig)
+    if poll_key is None:
         return None
-    prior_crosstalk = sum(1 for item in history[-TASK_INSPECTION_WINDOW:] if _is_crosstalk_poll(item))
+    prior_same = sum(
+        1 for item in history[-TASK_INSPECTION_WINDOW:]
+        if _extract_crosstalk_poll_key(item) == poll_key
+    )
     _persist_history(conv_id, history, sig, target_dir)
-    if prior_crosstalk >= 1:
+    min_prior = 2 if poll_key[0].startswith("crosstalk:") else 1
+    if prior_same >= min_prior:
+        sub_label = (
+            poll_key[0].replace(":", " ")
+            if poll_key[0].startswith("crosstalk:")
+            else "GetConversation/ListConversations"
+        )
         adv = (
-            f"[AGYIS ANTI-LOOP] Advisory: Cross-thread status polling (GetConversation/ListConversations) "
-            f"appeared {prior_crosstalk + 1} times within the recent window. "
+            f"[AGYIS ANTI-LOOP] Advisory: Cross-thread status polling ({sub_label}) "
+            f"appeared {prior_same + 1} times within the recent window with unchanged arguments. "
             "Avoid tight polling loops; use bounded 'schedule' timers or single-shot 'agyis crosstalk status'."
         )
         emit_stderr_diagnostic(adv)
         enqueue_pending_advisory(
             conv_id,
             adv,
-            user_markdown="> **Agyis Anti-Loop Notice**: Repeated `GetConversation`/`ListConversations` polling detected; prefer bounded `schedule` timers or single-shot `agyis crosstalk status`.",
+            user_markdown=f"> **Agyis Anti-Loop Notice**: Repeated `{sub_label}` polling detected; prefer bounded `schedule` timers or single-shot `agyis crosstalk status`.",
             state_dir=target_dir,
         )
         return {"decision": "allow", "reason": adv}

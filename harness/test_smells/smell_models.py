@@ -171,6 +171,8 @@ VRT_DIFF_INDICATORS: Set[str] = {
     "matchImageSnapshot",
     "cy.matchImageSnapshot",
     "read_bytes",
+    "tobytes",
+    "getdata",
 }
 
 # Standard JS builtins in PascalCase that are not React/Vue components
@@ -348,6 +350,7 @@ class SmellAuditReport:
     hard_rejections: List[TestSmell] = field(default_factory=list)
     warnings: List[TestSmell] = field(default_factory=list)
     exemptions: List[BoundaryExemptionRecord] = field(default_factory=list)
+    by_language: Dict[str, Dict[str, int]] = field(default_factory=dict)
     passed: bool = True
 
     @property
@@ -376,6 +379,7 @@ class SmellAuditReport:
             "hard_rejections_count": len(self.hard_rejections),
             "warnings_count": len(self.warnings),
             "exemptions_count": len(self.exemptions),
+            "by_language": self.by_language,
             "passed": self.passed,
         }
         if not self.passed and self.scanned_files == 0 and self.target_path:
@@ -387,6 +391,7 @@ class SmellAuditReport:
             "total_files_scanned": self.scanned_files,
             "hard_rejects_count": len(self.hard_rejections),
             "warnings_count": len(self.warnings),
+            "by_language": self.by_language,
             "issues": [i.to_dict() for i in self.issues],
             "passed": self.passed,
             "summary": summary,
@@ -404,8 +409,8 @@ PRAGMA_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-STRICT_RULE_ID_PATTERN = re.compile(r"^SM\d{3}$", re.IGNORECASE)
-MALFORMED_RULE_PATTERN = re.compile(r"^SM[-_0-9]\S*", re.IGNORECASE)
+STRICT_RULE_ID_PATTERN = re.compile(r"^(?:RS-)?SM\d{3}$", re.IGNORECASE)
+MALFORMED_RULE_PATTERN = re.compile(r"^(?:RS-)?SM[-_0-9]\S*", re.IGNORECASE)
 
 
 def _extract_pragmas(lines: List[str]) -> Dict[int, Set[str]]:
@@ -562,7 +567,13 @@ def print_ansi_smell_report(report: SmellAuditReport) -> None:
     print(theme.banner("AGYIS WORKSTATION DOCTOR — ANTI-SYNTHETIC TEST SMELL AUDIT"))
     target_display = report.target_path or (report.workspace_root + "/tests")
     print(f"Target: {target_display}")
-    print(f"Scanned Files: {report.scanned_files} test files | Analyzed Tests: {report.scanned_tests} test cases")
+    lang_parts = [
+        f"{lang}={counts['files']} files/{counts['tests']} tests"
+        for lang, counts in sorted(report.by_language.items())
+        if counts.get("files", 0) > 0
+    ]
+    lang_suffix = f" ({', '.join(lang_parts)})" if lang_parts else ""
+    print(f"Scanned Files: {report.scanned_files} test files | Analyzed Tests: {report.scanned_tests} test cases{lang_suffix}")
     print()
 
     if report.hard_rejections:
