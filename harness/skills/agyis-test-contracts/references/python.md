@@ -1,20 +1,11 @@
----
-name: agyis-test-python
-description: Modular Python test runner contracts for hermetic pytest/unittest using TemporaryDirectory and sub-second benchmarks.
-license: Apache-2.0
-compatibility: Antigravity >=2.34, agyis-harness >=2.0
-metadata:
-  author: "Purrfect Software Limited"
-  version: "2.0.0"
----
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# PSL Test Skill: Python Test Runner & Hermetic Verification
+# Test Contracts Reference: Python Test Runner & Hermetic Verification
 
-This skill establishes standardized execution contracts and hermetic benchmarking standards for Python unit and integration testing across Agyis Harness.
+Language test runner contract supporting `agyis-test-contracts` ([SKILL.md](../SKILL.md)). Establishes standardized execution contracts and hermetic benchmarking standards for Python unit and integration testing.
 
 ---
 
@@ -35,7 +26,7 @@ This skill establishes standardized execution contracts and hermetic benchmarkin
 - Target hermetic CPython 3.12+ runtimes (`python3` or `uv run python`).
 
 ### 1.2 Sub-Second Benchmark Invariant (ADR-015)
-- Individual unit and contract test modules (and `pytest` component suites) must complete execution in strictly **under 1.0 second**, while the full repository `agyis test` sweep completes in `~24s` across all modules.
+- Individual unit and contract test modules (and `pytest` component suites) must complete execution in strictly **under 1.0 second**, while full repository test sweeps execute hermetically across all modules.
 - Enforce in-memory mocks, deterministic loops, and zero artificial `time.sleep()` delays.
 - Eliminate external network requests and unnecessary disk thrashing.
 

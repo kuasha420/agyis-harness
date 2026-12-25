@@ -8,9 +8,9 @@
 **Document Identifier**: `PSL-SPEC-2026-COCKPIT-DIRECTOR-001`  
 **Classification**: Authoritative System Living Contract & Track C Standard  
 **Governing ADRs**: ADR-012 (Artifact-First Planning), ADR-013 (Terminal Invariants), ADR-014 (Product vs. Project Bifurcation), ADR-015 (Clean-Room Testing & Verification), ADR-028 (Cleanroom Reconstruction), ADR-031A (Native Orchestration Alignment), ADR-032 (Tool-Native Primacy & Anti-Polling)  
-**System Target**: Google Antigravity (`Desktop v2.41.2` / `v2.34+` compat, `agy v1.5.32`, `IDE v2.10.0`, Gemini 4 `512k`/`1M`) & Agyis Harness (`agyis-harness v2.1.6`)  
-**Status**: APPROVED & LOCKED  
-**Date**: 2026-12-16  
+**System Target**: Google Antigravity (`Desktop v2.43+` / `v2.34+` compat, `agy v1.6.4+`, `IDE v2.10+`, Gemini 4 `512k`/`1M`) & Agyis Harness (`agyis-harness v2.2`)  
+**Status**: APPROVED & LOCKED (4-Ring Concentric Orchestration Upgrade, `v2.2 D5`)  
+**Date**: 2026-12-26  
 
 ---
 
@@ -69,6 +69,42 @@ Empirical telemetry across the Agyis telemetry corpus (`docs/taxonomy/empirical-
 - **Compaction Imminent (>=90% scaled window; `>=460k` on `512k`, `>=230k` on `256k`)**: While per-call tool error probability stays relatively flat (`1.87%–2.80%`), cumulative exposure plus late-stage loop/steering collapse historically drove `57.79` errors/session (`45.9x`) and `39.00` interventions/session (`32.0x`) at `200k+` tokens (`24.4x` errors / `14.0x` interventions past `200+` steps), with `256k`-era compactions averaging **245,941 tokens**. `pre_invocation_hook.py` emits a de-spammed nested `systemMessage` compaction directive and auto-generates CID-scoped checkpoints.
 
 Every line of product code written directly in the root cockpit, every unfiltered terminal output dumped into the pairing prompt, and every failed test trace digested in the main window accelerates the descent toward the context cliff. Track C eliminates this vulnerability by enforcing total architectural separation between Flight Direction and Specialist Execution.
+
+---
+
+## Pillar 0: 4-Ring Concentric Orchestration Architecture (`v2.2 D5`)
+
+The Cockpit Flight Director explicitly routes work across **four concentric execution rings**, governed by an always-on **`$0`-token deterministic efficiency plane** (`read_file` dedup/diff/AST compaction, role-aware model routing, `$0`-on-pass syntax guard, `agyis code` lazy SQLite+FTS5 index, and `agyis audit prefix` KV-cache hygiene):
+
+```mermaid
+flowchart TD
+    OP["Human Operator (Desktop / Antigravity Mobile / CLI)"] --> CD["cockpit-director (4-Ring Flight Director)"]
+
+    CD --> R1["Ring 1 — Inward (Single Session / Workspace)<br/>/swarm · invoke_subagent · teamwork · run_workflow<br/>Zero-Token Plane: agyis code · agyis audit prefix"]
+    CD --> R2["Ring 2 — Workstation (Single Host, Strictly Zero-SSH)<br/>crosstalk: agyis crosstalk {list,handoff,send}<br/>Horizontal succession & cross-project batons"]
+    CD --> R3["Ring 3 — Local Fleet (3 Paired Physical Devices)<br/>fleet: agyis fleet {status,dispatch,fanout,handoff,quota,sync-git,keepawake,recover,route}<br/>ControlMaster SSH · auto visible/headless · WAL jobs.db"]
+    CD --> R4["Ring 4 — Cloud Burst (Dual-Surface Remote Agents + /ultra)<br/>4A Native App/Mobile/Web (.agents/environment.json)<br/>4B Programmatic gemini-api (max_total_tokens) -> Anchor Gate 2 Harvest"]
+
+    R2 -. "Shares D6-sanitized [CROSSTALK-V1] baton schema (zero-SSH core)" .-> R3
+    R4 -. "Draft PR / tarball -> agyis fleet harvest -> Local Anchor Gate 2 & GPG Merge" .-> CD
+```
+
+### 0.1 The 4-Ring Routing Decision Matrix
+
+| Ring | Scope & Boundary | Primary Primitives | Canonical CLI & Route Aliases | Safety & Handoff Contract |
+| :---: | :--- | :--- | :--- | :--- |
+| **Ring 1 — Inward** | Single session / workspace | `/swarm`, `invoke_subagent`, `teamwork`, `run_workflow` (+ `$0`-token `agyis code` & `agyis audit prefix`) | `agyis cockpit route <A-L\|inward\|code\|prefix>`, `agyis agents prompt <role>`, `agyis subagents barrier` | Zero-Code-Thrash root pairing; explicit Turn-0 `[AGYIS-ROLE: <role>]`; `agyis_stage_transition_payload.json`; zero polling loops. |
+| **Ring 2 — Workstation** | Single host, **strictly zero-SSH** | `crosstalk` (`ConversationService`, local SQLite FTS5) | `agyis cockpit route crosstalk`, `agyis crosstalk {list,search,inspect,handoff,send,archive}` | Strictly local host (`harness/crosstalk/` never imports SSH); dry-run default; D6 hop/cycle/secret/`.dirtyroom/` guards. |
+| **Ring 3 — Local Fleet** | 3 paired physical devices over ControlMaster SSH | `fleet` (`~/.config/agyis/fleet.json`, WAL `~/.local/share/agyis/fleet/jobs.db`) | `agyis cockpit route fleet`, `agyis fleet {init,status,exec,dispatch,fanout,wait,handoff,quota,sync-git,keepawake,recover,route,sidecar}` | `--mode auto` (`visible` for interactive/single-target & `[CROSSTALK-V1]` handoff so Mobile "All devices" alerts fire; `headless` for parallel `fanout` barriers); tiered quota gate (`<20%` downgrade, `<5%` block unless `--force`). |
+| **Ring 4 — Cloud Burst** | Dual-Surface Antigravity Remote Agents + declarative `/ultra` offload | **4A** Native App/Mobile/Web (`.agents/environment.json`) · **4B** Programmatic `gemini-api` (`antigravity-preview-09-2026`, `max_total_tokens`) · `/ultra` virtual targets in `fleet.json` | `agyis cockpit route cloud\|remote-agent\|harvest`, `agyis onboard --remote-agent`, `agyis fleet dispatch --cloud`, `agyis fleet harvest <pr\|job-id>` | **Hard Cleanroom Quarantine Gate** blocks tracked `.dirtyroom/`, `data/telemetry.db`, `.env*`, private keys, and `PSL-RE-001`; cloud never holds GPG keys or auto-merges; local Anchor `fleet harvest` runs Gate 2 (`aff`, `anti-synthetic`, `audit certify`) and local GPG-signed merge (`git merge --no-ff -S`). |
+
+### 0.2 Operational 4-Ring CLI Route Aliases (`agyis cockpit route <alias>`)
+Beyond canonical Ring 1 workflow letters `A`–`L`, `agyis cockpit route` resolves operational 4-Ring and Zero-Token Efficiency Plane aliases (`--json` supported):
+- `inward` (`ring1`): Ring 1 multi-agent dispatch, liveness, and barrier coalescing.
+- `crosstalk` (`ring2`, `workstation`): Ring 2 strictly zero-SSH horizontal succession & cross-project batons.
+- `fleet` (`ring3`, `local-fleet`): Ring 3 local 3-device SSH fleet orchestration (`fleet-ops` runbook).
+- `cloud` (`ring4`, `ultra`), `remote-agent` (`4a`), `harvest` (`gate2`): Ring 4 Dual-Surface Cloud Remote Agent onboarding, programmatic burst dispatch, and local Anchor Gate 2 harvest.
+- `code` (`index`, `symbol`), `prefix` (`kv`, `cache`): Ring 1 Zero-Token Efficiency Plane (`agyis code` SQLite+FTS5 index & `agyis audit prefix` / `agyis doctor --cache`).
 
 ---
 

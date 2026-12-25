@@ -1,20 +1,11 @@
----
-name: agyis-stack-python
-description: Hermetic Python (>=3.12) development standards, runtime execution hygiene, and zero-dependency harness packaging rules.
-license: Apache-2.0
-compatibility: Antigravity >=2.34, agyis-harness >=2.0
-metadata:
-  author: "Purrfect Software Limited"
-  version: "2.0.0"
----
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# PSL Stack Skill: Python Runtime Hygiene & Test Invariants
+# Stack Standards Reference: Python Runtime Hygiene & Test Invariants
 
-This skill codifies empirical Python development standards, hermetic execution rules, and sub-second testing invariants for Agyis Harness.
+Domain standards supporting `agyis-stack-standards` ([SKILL.md](../SKILL.md)). Codifies empirical Python development standards, hermetic execution rules, and sub-second testing invariants.
 
 ---
 

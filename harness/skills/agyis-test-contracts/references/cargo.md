@@ -1,20 +1,11 @@
----
-name: agyis-test-cargo
-description: Modular Rust test runner contracts using cargo test, isolated targets, sub-second focused runs, and clippy verification.
-license: Apache-2.0
-compatibility: Antigravity >=2.34, agyis-harness >=2.0
-metadata:
-  author: "Purrfect Software Limited"
-  version: "2.0.0"
----
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# PSL Test Skill: Cargo & Rust Test Runner
+# Test Contracts Reference: Cargo & Rust Test Runner
 
-This skill establishes standardized execution contracts and hermetic testing standards for Rust and Cargo test suites across Agyis Harness.
+Language test runner contract supporting `agyis-test-contracts` ([SKILL.md](../SKILL.md)). Establishes standardized execution contracts and hermetic testing standards for Rust and Cargo test suites.
 
 ---
 

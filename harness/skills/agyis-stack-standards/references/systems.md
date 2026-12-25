@@ -1,20 +1,11 @@
----
-name: agyis-stack-systems
-description: Linux systems engineering, Wayland desktop automation, systemd user services, and bounded workstation diagnostics.
-license: Apache-2.0
-compatibility: Antigravity >=2.34, agyis-harness >=2.0
-metadata:
-  author: "Purrfect Software Limited"
-  version: "2.0.0"
----
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# PSL Stack Skill: Systems Engineering, Linux Automation & Configuration
+# Stack Standards Reference: Systems Engineering, Linux Automation & Configuration
 
-This skill codifies systems engineering best practices, Linux/Wayland desktop automation protocols, and workstation configuration invariants.
+Domain standards supporting `agyis-stack-standards` ([SKILL.md](../SKILL.md)). Codifies systems engineering best practices, Linux/Wayland desktop automation protocols, and workstation configuration invariants.
 
 ---
 
@@ -55,7 +46,6 @@ Standard Python `configparser.ConfigParser` automatically converts all keys to l
 - Write to a sibling temporary file and atomically rename:
   ```python
   import os
-  import tempfile
   from pathlib import Path
 
   target = Path("~/.config/app/settings.ini").expanduser()

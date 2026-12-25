@@ -161,8 +161,8 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
         res1 = install_workspace(ws_dir, source_dir=REPO_ROOT)
         self.assertTrue(res1.success)
         self.assertEqual(res1.stack, "typescript")
-        self.assertIn("agyis-stack-typescript", res1.skills_installed)
-        self.assertTrue((ws_dir / ".agents" / "skills" / "agyis-stack-typescript" / "SKILL.md").is_file())
+        self.assertIn("agyis-stack-standards", res1.skills_installed)
+        self.assertTrue((ws_dir / ".agents" / "skills" / "agyis-stack-standards" / "SKILL.md").is_file())
 
         # By default zero agent definitions in workspace (Layer 1 global inheritance)
         self.assertFalse((ws_dir / ".agents" / "agents").exists())
@@ -170,13 +170,13 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
         # 2. Second run with dedup=True skips identical files
         res2 = install_workspace(ws_dir, source_dir=REPO_ROOT, dedup=True)
         self.assertTrue(res2.success)
-        self.assertIn("agyis-stack-typescript", res2.skills_skipped)
+        self.assertIn("agyis-stack-standards", res2.skills_skipped)
         self.assertEqual(res2.skills_installed, [])
 
         # 3. Third run with override=True reinstalls
         res3 = install_workspace(ws_dir, source_dir=REPO_ROOT, override=True)
         self.assertTrue(res3.success)
-        self.assertIn("agyis-stack-typescript", res3.skills_installed)
+        self.assertIn("agyis-stack-standards", res3.skills_installed)
 
         # 4. Stale legacy agyis_*.md agents in .agents/agents are pruned on workspace init; 0 shipped custom .md agents
         (ws_dir / ".agents" / "agents").mkdir(parents=True)
@@ -196,10 +196,9 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
         res_rust = install_workspace(ws_rust, source_dir=REPO_ROOT)
         self.assertTrue(res_rust.success)
         self.assertEqual(res_rust.stack, "rust")
-        self.assertIn("agyis-test-cargo", res_rust.skills_installed)
-        self.assertIn("agyis-stack-systems", res_rust.skills_installed)
-        self.assertIn("agyis-stack-shell", res_rust.skills_installed)
-        self.assertTrue((ws_rust / ".agents" / "skills" / "agyis-test-cargo" / "SKILL.md").is_file())
+        self.assertIn("agyis-test-contracts", res_rust.skills_installed)
+        self.assertIn("agyis-stack-standards", res_rust.skills_installed)
+        self.assertTrue((ws_rust / ".agents" / "skills" / "agyis-test-contracts" / "SKILL.md").is_file())
 
         # Go workspace
         ws_go = self.isolated_base / "workspace_go"
@@ -209,9 +208,9 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
         res_go = install_workspace(ws_go, source_dir=REPO_ROOT)
         self.assertTrue(res_go.success)
         self.assertEqual(res_go.stack, "go")
-        self.assertIn("agyis-test-go", res_go.skills_installed)
-        self.assertNotIn("agyis-stack-backend", res_go.skills_installed)
-        self.assertTrue((ws_go / ".agents" / "skills" / "agyis-test-go" / "SKILL.md").is_file())
+        self.assertIn("agyis-test-contracts", res_go.skills_installed)
+        self.assertNotIn("db-ops", res_go.skills_installed)
+        self.assertTrue((ws_go / ".agents" / "skills" / "agyis-test-contracts" / "SKILL.md").is_file())
 
     def test_legacy_setup_detection_notice(self) -> None:
         """Legacy .agent/ or workflows/ directory triggers actionable notice recommending /agyis-harmonize."""
@@ -257,7 +256,7 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
             data = json.loads(mock_out.getvalue().strip())
             self.assertTrue(data["success"])
             self.assertEqual(data["stack"], "python")
-            self.assertIn("agyis-stack-python", data["skills_installed"])
+            self.assertIn("agyis-stack-standards", data["skills_installed"])
             self.assertTrue((ws_dir / "AGENTS.md").is_file())
 
     def test_install_workspace_with_standalone_plugin_layout(self) -> None:
@@ -441,7 +440,7 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
         self.assertTrue(res.success)
         self.assertTrue(res.dry_run)
         self.assertEqual(res.stack, "typescript")
-        self.assertIn("agyis-stack-typescript", res.skills_installed)
+        self.assertIn("agyis-stack-standards", res.skills_installed)
         self.assertEqual(res.command_dictionary.get("test"), "npm test")
 
         # Zero disk mutations
@@ -498,13 +497,12 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
             self.assertTrue(data["success"])
             self.assertEqual(data["role"], "backend")
             self.assertEqual(data["subproject"], "services/api")
-            self.assertIn("agyis-stack-python", data["skills_installed"])
-            self.assertIn("agyis-test-python", data["skills_installed"])
-            self.assertIn("agyis-stack-backend", data["skills_installed"])
+            self.assertIn("agyis-stack-standards", data["skills_installed"])
+            self.assertIn("agyis-test-contracts", data["skills_installed"])
             self.assertIn("db-ops", data["skills_installed"])
 
         # Verify files on disk in subproject
-        self.assertTrue((svc_api / ".agents" / "skills" / "agyis-stack-backend" / "SKILL.md").is_file())
+        self.assertTrue((svc_api / ".agents" / "skills" / "agyis-stack-standards" / "SKILL.md").is_file())
         self.assertTrue((svc_api / ".agents" / "skills" / "db-ops" / "SKILL.md").is_file())
         self.assertTrue((svc_api / "AGENTS.md").is_file())
 
@@ -543,13 +541,11 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
             self.assertEqual(exit_code, 0)
             data = json.loads(mock_stdout.getvalue())
             self.assertTrue(data["success"])
-            # Discovered skills from both apps/web (typescript) and services/api (python)
-            self.assertIn("agyis-stack-typescript", data["skills_installed"])
-            self.assertIn("agyis-test-node", data["skills_installed"])
-            self.assertIn("agyis-stack-python", data["skills_installed"])
-            self.assertIn("agyis-test-python", data["skills_installed"])
-            # Zero backend skills since neither has backend manifests
-            self.assertNotIn("agyis-stack-backend", data["skills_installed"])
+            # Discovered consolidated packs from both apps/web (typescript) and services/api (python)
+            self.assertIn("agyis-stack-standards", data["skills_installed"])
+            self.assertIn("agyis-test-contracts", data["skills_installed"])
+            # Zero backend db-ops skill since neither has backend manifests
+            self.assertNotIn("db-ops", data["skills_installed"])
 
     def test_cmd_init_boundary_role_cli(self) -> None:
         """cmd_init with role='cli' installs zero extraneous backend skills."""
@@ -575,9 +571,8 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
             self.assertEqual(exit_code, 0)
             data = json.loads(mock_stdout.getvalue())
             self.assertTrue(data["success"])
-            self.assertIn("agyis-stack-python", data["skills_installed"])
-            self.assertIn("agyis-test-python", data["skills_installed"])
-            self.assertNotIn("agyis-stack-backend", data["skills_installed"])
+            self.assertIn("agyis-stack-standards", data["skills_installed"])
+            self.assertIn("agyis-test-contracts", data["skills_installed"])
             self.assertNotIn("db-ops", data["skills_installed"])
 
 
@@ -689,23 +684,23 @@ class TestDeliveryEngineRemediation(unittest.TestCase):
     def test_symlink_aware_skill_provisioning(self) -> None:
         """install_workspace preserves existing symlinks under .agents/skills/."""
         # Create a mock target outside the workspace (simulating shared-mesh or shared skill)
-        shared_dir = self.ws.parent / "shared_skills" / "agyis-stack-shell"
+        shared_dir = self.ws.parent / "shared_skills" / "agyis-stack-standards"
         shared_dir.mkdir(parents=True)
         shared_skill = shared_dir / "SKILL.md"
-        shared_skill.write_text("---\nname: agyis-stack-shell\ndescription: old\n---\nOld content\n", encoding="utf-8")
+        shared_skill.write_text("---\nname: agyis-stack-standards\ndescription: old\n---\nOld content\n", encoding="utf-8")
 
         # In self.ws / ".agents" / "skills", create directory symlink ws_skill_dir pointing to shared_dir
         skills_parent = self.ws / ".agents" / "skills"
         skills_parent.mkdir(parents=True)
-        ws_skill_dir = skills_parent / "agyis-stack-shell"
+        ws_skill_dir = skills_parent / "agyis-stack-standards"
         ws_skill_dir.symlink_to(shared_dir)
 
         self.assertTrue(ws_skill_dir.is_symlink())
 
-        # Now install_workspace for agyis-stack-shell with override=True
-        res = install_workspace(self.ws, skills=["agyis-stack-shell"], override=True)
+        # Now install_workspace for agyis-stack-standards with override=True
+        res = install_workspace(self.ws, skills=["agyis-stack-standards"], override=True)
         self.assertTrue(res.success)
-        self.assertIn("agyis-stack-shell", res.skills_installed)
+        self.assertIn("agyis-stack-standards", res.skills_installed)
 
         # The symlink should STILL be a symlink!
         self.assertTrue(ws_skill_dir.is_symlink())
@@ -714,33 +709,33 @@ class TestDeliveryEngineRemediation(unittest.TestCase):
         # And the target should have been updated with fresh content
         content = (shared_dir / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("Old content", content)
-        self.assertIn("name: agyis-stack-shell", content)
+        self.assertIn("name: agyis-stack-standards", content)
 
     def test_dynamic_license_adaptation_in_install_workspace(self) -> None:
         """install_workspace adapts license to MIT when repo is MIT."""
         (self.ws / "package.json").write_text(json.dumps({"name": "mit-app", "license": "MIT"}), encoding="utf-8")
-        res = install_workspace(self.ws, skills=["agyis-stack-shell"])
+        res = install_workspace(self.ws, skills=["agyis-stack-standards"])
         self.assertTrue(res.success)
 
         agents_rule = self.ws / "AGENTS.md"
         self.assertTrue(agents_rule.is_file())
         self.assertIn("SPDX-License-Identifier: MIT", agents_rule.read_text(encoding="utf-8"))
 
-        skill_file = self.ws / ".agents" / "skills" / "agyis-stack-shell" / "SKILL.md"
+        skill_file = self.ws / ".agents" / "skills" / "agyis-stack-standards" / "SKILL.md"
         self.assertTrue(skill_file.is_file())
         self.assertIn("SPDX-License-Identifier: MIT", skill_file.read_text(encoding="utf-8"))
 
     def test_dynamic_compound_license_adaptation_in_install_workspace(self) -> None:
         """install_workspace adapts license to compound expression when repo has compound license."""
         (self.ws / "Cargo.toml").write_text('[package]\nname = "rs"\nlicense = "MIT OR Apache-2.0"\n', encoding="utf-8")
-        res = install_workspace(self.ws, skills=["agyis-stack-shell"])
+        res = install_workspace(self.ws, skills=["agyis-stack-standards"])
         self.assertTrue(res.success)
 
         agents_rule = self.ws / "AGENTS.md"
         self.assertTrue(agents_rule.is_file())
         self.assertIn("SPDX-License-Identifier: MIT OR Apache-2.0", agents_rule.read_text(encoding="utf-8"))
 
-        skill_file = self.ws / ".agents" / "skills" / "agyis-stack-shell" / "SKILL.md"
+        skill_file = self.ws / ".agents" / "skills" / "agyis-stack-standards" / "SKILL.md"
         self.assertTrue(skill_file.is_file())
         self.assertIn("SPDX-License-Identifier: MIT OR Apache-2.0", skill_file.read_text(encoding="utf-8"))
 
@@ -750,7 +745,7 @@ class TestDeliveryEngineRemediation(unittest.TestCase):
             json.dumps({"name": "ts-only", "license": "MIT", "scripts": {"test": "vitest"}}),
             encoding="utf-8",
         )
-        res = install_workspace(self.ws, stack="typescript", skills=["agyis-stack-typescript"], source_dir=REPO_ROOT)
+        res = install_workspace(self.ws, stack="typescript", skills=["agyis-stack-standards"], source_dir=REPO_ROOT)
         self.assertTrue(res.success)
 
         content = (self.ws / "AGENTS.md").read_text(encoding="utf-8")
