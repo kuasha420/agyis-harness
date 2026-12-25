@@ -1,0 +1,547 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Hermetic integration tests for `sidecars/fleet_board/` and `harness/fleet/board_server.py`."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from urllib.parse import quote
+
+from harness.fleet.board_db import FleetBoardDB
+from harness.fleet.board_server import (
+    HTML_CSP,
+    MAX_FRAME_BYTES,
+    FleetBoardServer,
+    discover_active_broker,
+    register_fleet_token,
+    start_ephemeral_broker,
+    unregister_fleet_token,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+SIDECAR_DIR = REPO_ROOT / "sidecars" / "fleet_board"
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+WEBP_MAGIC = b"RIFF\x1a\x00\x00\x00WEBPVP8 \x0e\x00\x00\x00\x00\x00\x00\x00"
+
+
+def _http_request(
+    port: int,
+    method: str,
+    path: str,
+    *,
+    headers: dict[str, str] | None = None,
+    json_body: dict | None = None,
+    raw_body: bytes | None = None,
+) -> tuple[int, dict[str, str], bytes]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3.0)
+    try:
+        req_headers = dict(headers or {})
+        payload: bytes | None = raw_body
+        if json_body is not None:
+            payload = json.dumps(json_body).encode("utf-8")
+            req_headers.setdefault("Content-Type", "application/json")
+        if payload is not None:
+            req_headers["Content-Length"] = str(len(payload))
+        conn.request(method, path, body=payload, headers=req_headers)
+        resp = conn.getresponse()
+        body = resp.read()
+        resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+        return resp.status, resp_headers, body
+    finally:
+        conn.close()
+
+
+class TestFleetSidecarBoard(unittest.TestCase):
+    """End-to-end loopback tests for FleetBoardServer, security invariants, and sidecar manifest."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmp.name)
+        self.db_path = self.base / "board.db"
+        self.brain_root = self.base / "brain"
+        self.brain_root.mkdir(parents=True, exist_ok=True)
+        self.broker_file = self.base / "fleet" / "broker.json"
+        self.token_file = self.base / "fleet" / "broker_tokens.json"
+        self.nodes_file = self.base / "fleet_nodes.json"
+        self.ui_token = "ui_secret_token_9f8e7d6c"
+        self.db = FleetBoardDB(self.db_path)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _start_server(self, **overrides) -> FleetBoardServer:
+        cfg = {
+            "port": 0,
+            "mode": "sidecar",
+            "board_db": self.db,
+            "brain_root": self.brain_root,
+            "broker_file": self.broker_file,
+            "token_file": self.token_file,
+            "nodes_file": self.nodes_file,
+            "ui_token": self.ui_token,
+            "fleet_token": "",
+        }
+        cfg.update(overrides)
+        return FleetBoardServer(**cfg).start()
+
+    def test_sidecar_manifest_schema_launcher_and_plugin_validate(self) -> None:
+        sidecar_json_path = SIDECAR_DIR / "sidecar.json"
+        launcher_path = SIDECAR_DIR / "launcher.py"
+        self.assertTrue(sidecar_json_path.is_file(), "Missing sidecars/fleet_board/sidecar.json")
+        self.assertTrue(launcher_path.is_file(), "Missing sidecars/fleet_board/launcher.py")
+
+        cfg = json.loads(sidecar_json_path.read_text(encoding="utf-8"))
+        self.assertEqual(cfg.get("command"), "python3")
+        self.assertEqual(cfg.get("args"), ["launcher.py"])
+        self.assertEqual(cfg.get("restart_policy"), "always")
+        self.assertEqual(cfg.get("display_name"), "Fleet")
+        self.assertTrue(cfg.get("has_web_ui"))
+        # Enabled-by-default invariant: MUST omit agent_permissions and arguments
+        self.assertNotIn("agent_permissions", cfg)
+        self.assertNotIn("arguments", cfg)
+        views = cfg.get("ui_config", {}).get("views", [])
+        self.assertEqual(len(views), 1)
+        self.assertEqual(views[0].get("path"), "/")
+        self.assertEqual(views[0].get("entrypoint"), "SIDECAR_UI_ENTRYPOINT_AUX_PANE")
+        self.assertEqual(views[0].get("title"), "Fleet")
+
+        # Launcher must be executable and resolve plugin root
+        mode = stat.S_IMODE(launcher_path.stat().st_mode)
+        self.assertTrue(bool(mode & stat.S_IXUSR), f"launcher.py must be executable, got {oct(mode)}")
+        launcher_src = launcher_path.read_text(encoding="utf-8")
+        self.assertIn("AGYIS_PLUGIN_ROOT", launcher_src)
+        self.assertIn("harness.fleet.board_server", launcher_src)
+
+        # Reject non-loopback host bind strictly
+        with self.assertRaises(ValueError):
+            FleetBoardServer(host="0.0.0.0", port=0, board_db=self.db, brain_root=self.brain_root)
+
+        agy_bin = shutil.which("agy")
+        if agy_bin:
+            proc = subprocess.run(
+                [agy_bin, "plugin", "validate", ".", "--strict", "--json"],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            report = json.loads(proc.stdout)
+            self.assertEqual(report.get("findings"), [])
+            self.assertEqual(report.get("components", {}).get("sidecars"), 1)
+
+    def test_static_assets_preload_alias_csp_and_health(self) -> None:
+        with self._start_server() as srv:
+            st, hdrs, body = _http_request(srv.port, "GET", "/")
+            self.assertEqual(st, 200)
+            self.assertIn("text/html", hdrs.get("content-type", ""))
+            self.assertEqual(hdrs.get("content-security-policy"), HTML_CSP)
+            self.assertEqual(hdrs.get("x-content-type-options"), "nosniff")
+            self.assertIn(b"Fleet Board", body)
+
+            st_b, hdrs_b, bridge_js = _http_request(srv.port, "GET", "/bridge.js")
+            st_p, hdrs_p, preload_js = _http_request(srv.port, "GET", "/preload.js")
+            self.assertEqual(st_b, 200)
+            self.assertEqual(st_p, 200)
+            self.assertEqual(bridge_js, preload_js)
+            self.assertIn("javascript", hdrs_p.get("content-type", ""))
+
+            for route, marker in (
+                ("/styles.css", b"--fb-"),
+                ("/app.js", b"createFleetBoardApp"),
+                ("/graph.js", b"createGraphController"),
+            ):
+                code, _, raw = _http_request(srv.port, "GET", route)
+                self.assertEqual(code, 200, f"Failed static route {route}")
+                self.assertIn(marker, raw)
+
+            st_h, _, raw_h = _http_request(srv.port, "GET", "/health")
+            self.assertEqual(st_h, 200)
+            health = json.loads(raw_h.decode("utf-8"))
+            self.assertTrue(health["ok"])
+            self.assertEqual(health["host"], "127.0.0.1")
+            self.assertEqual(health["port"], srv.port)
+            self.assertEqual(health["mode"], "sidecar")
+
+            st_404, _, _ = _http_request(srv.port, "GET", "/nonexistent")
+            self.assertEqual(st_404, 404)
+
+    def test_api_fleet_empty_full_hw_enrichment_etag_and_delta(self) -> None:
+        with self._start_server() as srv:
+            # 1) Empty DB snapshot
+            st, _, raw = _http_request(srv.port, "GET", "/api/fleet", headers={"X-Sidecar-Token": self.ui_token})
+            self.assertEqual(st, 200)
+            empty_snap = json.loads(raw.decode("utf-8"))
+            self.assertFalse(empty_snap["unchanged"])
+            self.assertIsNone(empty_snap["fleet"])
+            self.assertEqual(empty_snap["fleets"], [])
+            for key in ("unchanged", "delta", "etag", "fleets", "fleet", "plan", "channels", "members", "messages", "screenshots", "harvests", "alerts", "nodes", "quota"):
+                self.assertIn(key, empty_snap)
+
+            # Invalid UI token on /api/fleet rejected with 401
+            st_bad, _, _ = _http_request(srv.port, "GET", "/api/fleet", headers={"X-Sidecar-Token": "wrong_tok"})
+            self.assertEqual(st_bad, 401)
+
+            # 2) Populate fleet + members + cached fleet_nodes.json + screenshot
+            shot_file = self.brain_root / "conv-1" / "frame.png"
+            shot_file.parent.mkdir(parents=True, exist_ok=True)
+            shot_file.write_bytes(PNG_MAGIC)
+            self.nodes_file.write_text(
+                json.dumps(
+                    {
+                        "nodes": [
+                            {"alias": "laptop-gpu", "reachable": True, "gpu": "RTX 3050 Mobile", "ram_used_mb": 6144, "ram_total_mb": 32768, "cpu_load": "0.65", "cpu_cores": 12, "latency_ms": 4.2},
+                        ],
+                        "quota": {"available": True, "decision": "allow", "remaining_pct": 82.5, "recommended_effort": "high"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            fleet = self.db.create_fleet("Wave 6 Sidecar Test", fleet_id="flt_srv_1", coordinator_cid="cid-1", repo_root="/srv/repo")
+            self.db.set_plan(fleet["fleet_id"], {"goal": {"title": "Ship Sidecar", "line": "Pure stdlib"}, "tasks": {"worker-1": "Run tests"}, "threads": []})
+            self.db.upsert_member(fleet["fleet_id"], "coordinator", node_alias="anchor", role="coordinator", transport="local", local=True, state="working")
+            self.db.upsert_member(fleet["fleet_id"], "worker-1", node_alias="laptop-gpu", role="worker", transport="headless_stream", state="working", branch_name="fleet/flt_srv_1/worker-1")
+            self.db.record_harvest(fleet["fleet_id"], "worker-1", branch_name="fleet/flt_srv_1/worker-1", status="landed", gate2_verdict="PASS")
+            m1 = self.db.post_message(fleet["fleet_id"], "coordinator", "@worker-1 start")
+            m2 = self.db.post_message(fleet["fleet_id"], "worker-1", f"@coordinator progress\nScreenshot: {shot_file} | Live board")
+
+            st_f, _, raw_f = _http_request(srv.port, "GET", f"/api/fleet?fleet_id={fleet['fleet_id']}", headers={"X-Sidecar-Token": self.ui_token})
+            self.assertEqual(st_f, 200)
+            full = json.loads(raw_f.decode("utf-8"))
+            self.assertFalse(full["unchanged"])
+            self.assertFalse(full["delta"])
+            self.assertEqual(len(full["etag"]), 32)
+            self.assertEqual(len(full["messages"]), 2)
+            self.assertEqual(full["quota"]["remaining_pct"], 82.5)
+            self.assertEqual(full["nodes"][0]["gpu"], "RTX 3050 Mobile")
+            w1 = next(m for m in full["members"] if m["name"] == "worker-1")
+            self.assertEqual(w1["hw"]["gpu"], "RTX 3050 Mobile")
+            self.assertTrue(w1["hw"]["reachable"])
+            self.assertEqual(w1["owner"]["label"], "worker-1@laptop-gpu")
+            self.assertEqual(len(full["screenshots"]), 1)
+            self.assertIn(f"token={self.ui_token}", full["screenshots"][0]["url"])
+
+            # Without UI token, /api/fleet must never leak ui_token inside screenshot URLs
+            st_anon, _, raw_anon = _http_request(srv.port, "GET", f"/api/fleet?fleet_id={fleet['fleet_id']}")
+            self.assertEqual(st_anon, 200)
+            anon = json.loads(raw_anon.decode("utf-8"))
+            self.assertNotIn(self.ui_token, anon["screenshots"][0]["url"])
+
+            # 3) Unchanged ETag short-circuit
+            st_u, _, raw_u = _http_request(srv.port, "GET", f"/api/fleet?fleet_id={fleet['fleet_id']}&etag={full['etag']}", headers={"X-Sidecar-Token": self.ui_token})
+            self.assertEqual(st_u, 200)
+            unch = json.loads(raw_u.decode("utf-8"))
+            self.assertTrue(unch["unchanged"])
+            self.assertEqual(unch["etag"], full["etag"])
+
+            # 4) Delta polling after new post
+            m3 = self.db.post_message(fleet["fleet_id"], "worker-1", "@coordinator [done] all green")
+            st_d, _, raw_d = _http_request(
+                srv.port,
+                "GET",
+                f"/api/fleet?fleet_id={fleet['fleet_id']}&etag={full['etag']}&since={m2['seq']}",
+                headers={"X-Sidecar-Token": self.ui_token},
+            )
+            self.assertEqual(st_d, 200)
+            delta = json.loads(raw_d.decode("utf-8"))
+            self.assertFalse(delta["unchanged"])
+            self.assertTrue(delta["delta"])
+            self.assertNotEqual(delta["etag"], full["etag"])
+            self.assertEqual([m["seq"] for m in delta["messages"]], [m3["seq"]])
+            self.assertEqual(m1["seq"] + 2, m3["seq"])
+
+    def test_board_post_read_activity_auth_and_origin_guards(self) -> None:
+        fleet = self.db.create_fleet("Auth Fleet", fleet_id="flt_auth_1")
+        self.db.create_fleet("Other Fleet", fleet_id="flt_other_2")
+        self.db.upsert_member("flt_auth_1", "coordinator", role="coordinator", local=True, state="waiting")
+        self.db.upsert_member("flt_auth_1", "worker-a", node_alias="laptop", role="worker", state="waiting")
+
+        wake_events: list[tuple[str, int]] = []
+        with self._start_server(on_post=lambda fid, msg: wake_events.append((fid, msg["seq"]))) as srv:
+            tok_a = register_fleet_token("flt_auth_1", "fleet_bearer_secret_a", token_file=self.token_file)
+            tok_other = register_fleet_token("flt_other_2", "fleet_bearer_secret_b", token_file=self.token_file)
+            self.assertEqual(stat.S_IMODE(self.token_file.stat().st_mode), 0o600)
+
+            # Valid UI token + loopback Origin -> 201
+            st1, _, raw1 = _http_request(
+                srv.port, "POST", "/api/board/post",
+                headers={"X-Sidecar-Token": self.ui_token, "Origin": f"http://127.0.0.1:{srv.port}"},
+                json_body={"fleet_id": "flt_auth_1", "agent": "coordinator", "text": "@worker-a begin phase 3"},
+            )
+            self.assertEqual(st1, 201)
+            p1 = json.loads(raw1.decode("utf-8"))
+            self.assertTrue(p1["ok"])
+            self.assertEqual(p1["mentions"], ["worker-a"])
+            self.assertEqual(p1["wake_targets"], ["worker-a"])
+            self.assertEqual(wake_events, [("flt_auth_1", p1["seq"])])
+
+            # Valid Bearer token (no Origin, simulating SSH -R curl/worker) -> 201
+            st2, _, raw2 = _http_request(
+                srv.port, "POST", "/api/board/post",
+                headers={"Authorization": f"Bearer {tok_a}"},
+                json_body={"fleet_id": "flt_auth_1", "agent": "worker-a", "text": "@coordinator [done] finished"},
+            )
+            self.assertEqual(st2, 201)
+            p2 = json.loads(raw2.decode("utf-8"))
+            self.assertEqual(p2["wake_targets"], ["coordinator"])
+
+            # Invalid tokens & cross-fleet bearer token -> 401
+            for bad_hdrs in (
+                {},
+                {"X-Sidecar-Token": "bad_ui"},
+                {"Authorization": "Bearer wrong_bearer"},
+                {"Authorization": f"Bearer {tok_other}"},
+            ):
+                st_u, _, _ = _http_request(
+                    srv.port, "POST", "/api/board/post",
+                    headers=bad_hdrs,
+                    json_body={"fleet_id": "flt_auth_1", "text": "unauthorized"},
+                )
+                self.assertEqual(st_u, 401, f"Expected 401 for headers={bad_hdrs}")
+
+            # Foreign Origin MUST be rejected with 403 even with valid UI token
+            for bad_origin in ("https://evil.example", "http://192.168.1.50:8080", "http://localhost.evil.com"):
+                st_o, _, _ = _http_request(
+                    srv.port, "POST", "/api/board/post",
+                    headers={"X-Sidecar-Token": self.ui_token, "Origin": bad_origin},
+                    json_body={"fleet_id": "flt_auth_1", "text": "csrf attempt"},
+                )
+                self.assertEqual(st_o, 403, f"Expected 403 for Origin={bad_origin}")
+
+            # Bearer-authenticated /api/board/read & status view
+            st_r, _, raw_r = _http_request(
+                srv.port, "GET", "/api/board/read?fleet_id=flt_auth_1&since=0",
+                headers={"Authorization": f"Bearer {tok_a}"},
+            )
+            self.assertEqual(st_r, 200)
+            read_data = json.loads(raw_r.decode("utf-8"))
+            self.assertEqual(len(read_data["messages"]), 2)
+
+            st_r401, _, _ = _http_request(srv.port, "GET", "/api/board/read?fleet_id=flt_auth_1")
+            self.assertEqual(st_r401, 401)
+
+            # Bearer-authenticated /api/board/activity heartbeat
+            st_act, _, raw_act = _http_request(
+                srv.port, "POST", "/api/board/activity",
+                headers={"Authorization": f"Bearer {tok_a}"},
+                json_body={"fleet_id": "flt_auth_1", "member": "worker-a", "state": "working", "activity": "Running unit tests", "steps": 7, "tokens_used": 14500},
+            )
+            self.assertEqual(st_act, 200)
+            act_data = json.loads(raw_act.decode("utf-8"))
+            self.assertEqual(act_data["member"]["steps"], 7)
+            self.assertEqual(act_data["member"]["tokens_used"], 14500)
+            self.assertEqual(act_data["member"]["activity"], "Running unit tests")
+
+            # /api/board/activity rejects UI-token-only requests with 401
+            st_act_ui, _, _ = _http_request(
+                srv.port, "POST", "/api/board/activity",
+                headers={"X-Sidecar-Token": self.ui_token},
+                json_body={"fleet_id": "flt_auth_1", "member": "worker-a", "activity": "nope"},
+            )
+            self.assertEqual(st_act_ui, 401)
+
+            # Revoking token immediately rejects subsequent Bearer calls
+            self.assertTrue(unregister_fleet_token("flt_auth_1", token_file=self.token_file))
+            st_rev, _, _ = _http_request(
+                srv.port, "POST", "/api/board/post",
+                headers={"Authorization": f"Bearer {tok_a}"},
+                json_body={"fleet_id": "flt_auth_1", "text": "after revoke"},
+            )
+            self.assertEqual(st_rev, 401)
+
+    def test_api_action_kill_land_recover_and_ui_only_gate(self) -> None:
+        fleet = self.db.create_fleet("Action Fleet", fleet_id="flt_act_1")
+        self.db.upsert_member(fleet["fleet_id"], "worker-x", node_alias="deck", role="worker", state="working")
+        landed_calls: list[tuple[str, str, bool]] = []
+        recovered_calls: list[str] = []
+
+        def fake_land(fid: str, worker: str, *, run_certify: bool = False, repo_root=None) -> dict:
+            landed_calls.append((fid, worker, run_certify))
+            return {"ok": True, "gate2_passed": True, "worker_name": worker}
+
+        def fake_recover(alias: str) -> dict:
+            recovered_calls.append(alias)
+            return {"ok": True, "node": alias, "healthy": True}
+
+        with self._start_server(land_handler=fake_land, recover_handler=fake_recover) as srv:
+            bearer = register_fleet_token(fleet["fleet_id"], "worker_only_bearer", token_file=self.token_file)
+
+            # Bearer token alone MUST NOT authorize /api/action (UI-token only!)
+            st_b, _, _ = _http_request(
+                srv.port, "POST", "/api/action",
+                headers={"Authorization": f"Bearer {bearer}"},
+                json_body={"action": "kill", "fleet_id": fleet["fleet_id"], "member_name": "worker-x"},
+            )
+            self.assertEqual(st_b, 401)
+
+            # Foreign Origin rejected with 403
+            st_o, _, _ = _http_request(
+                srv.port, "POST", "/api/action",
+                headers={"X-Sidecar-Token": self.ui_token, "Origin": "https://evil.test"},
+                json_body={"action": "kill", "fleet_id": fleet["fleet_id"], "member_name": "worker-x"},
+            )
+            self.assertEqual(st_o, 403)
+
+            # Valid kill -> updates DB state to killed
+            st_k, _, raw_k = _http_request(
+                srv.port, "POST", "/api/action",
+                headers={"X-Sidecar-Token": self.ui_token, "Origin": "http://localhost:5173"},
+                json_body={"action": "kill", "fleet_id": fleet["fleet_id"], "member_name": "worker-x", "reason": "done"},
+            )
+            self.assertEqual(st_k, 200)
+            self.assertEqual(json.loads(raw_k.decode("utf-8"))["member"]["state"], "killed")
+            self.assertEqual(self.db.get_member(fleet["fleet_id"], "worker-x")["state"], "killed")
+
+            # Valid land -> invokes land_handler
+            st_l, _, raw_l = _http_request(
+                srv.port, "POST", "/api/action",
+                headers={"X-Sidecar-Token": self.ui_token, "Origin": "null"},
+                json_body={"action": "land", "fleet_id": fleet["fleet_id"], "worker_name": "worker-x", "run_certify": True},
+            )
+            self.assertEqual(st_l, 200)
+            self.assertTrue(json.loads(raw_l.decode("utf-8"))["ok"])
+            self.assertEqual(landed_calls, [(fleet["fleet_id"], "worker-x", True)])
+
+            # Valid recover -> invokes recover_handler
+            st_r, _, raw_r = _http_request(
+                srv.port, "POST", "/api/action",
+                headers={"X-Sidecar-Token": self.ui_token},
+                json_body={"action": "recover", "node_alias": "deck"},
+            )
+            self.assertEqual(st_r, 200)
+            self.assertTrue(json.loads(raw_r.decode("utf-8"))["ok"])
+            self.assertEqual(recovered_calls, ["deck"])
+
+            # Unsupported action -> 400
+            st_bad, _, _ = _http_request(
+                srv.port, "POST", "/api/action",
+                headers={"X-Sidecar-Token": self.ui_token},
+                json_body={"action": "rm_rf", "fleet_id": fleet["fleet_id"]},
+            )
+            self.assertEqual(st_bad, 400)
+
+    def test_api_frame_security_mime_traversal_symlink_and_size_cap(self) -> None:
+        valid_png = self.brain_root / "conv-a" / "ok.png"
+        valid_webp = self.brain_root / "conv-a" / "ok.webp"
+        disallowed_txt = self.brain_root / "conv-a" / "secret.txt"
+        oversized_png = self.brain_root / "conv-a" / "huge.png"
+        outside_png = self.base / "outside.png"
+        escape_link = self.brain_root / "conv-a" / "escape.png"
+
+        valid_png.parent.mkdir(parents=True, exist_ok=True)
+        valid_png.write_bytes(PNG_MAGIC)
+        valid_webp.write_bytes(WEBP_MAGIC)
+        disallowed_txt.write_text("not an image", encoding="utf-8")
+        outside_png.write_bytes(PNG_MAGIC)
+        escape_link.symlink_to(outside_png)
+        with open(oversized_png, "wb") as f:
+            f.truncate(MAX_FRAME_BYTES + 1)
+
+        with self._start_server() as srv:
+            # Valid PNG via ?token= query param
+            st_ok, hdrs_ok, raw_ok = _http_request(
+                srv.port, "GET", f"/api/frame?path={quote(str(valid_png), safe='')}&token={quote(self.ui_token, safe='')}"
+            )
+            self.assertEqual(st_ok, 200)
+            self.assertEqual(hdrs_ok.get("content-type"), "image/png")
+            self.assertEqual(raw_ok, PNG_MAGIC)
+
+            # Valid WebP via X-Sidecar-Token header
+            st_w, hdrs_w, raw_w = _http_request(
+                srv.port, "GET", f"/api/frame?path={quote(str(valid_webp), safe='')}",
+                headers={"X-Sidecar-Token": self.ui_token},
+            )
+            self.assertEqual(st_w, 200)
+            self.assertEqual(hdrs_w.get("content-type"), "image/webp")
+            self.assertEqual(raw_w, WEBP_MAGIC)
+
+            # Missing or wrong UI token -> 401
+            st_401, _, _ = _http_request(srv.port, "GET", f"/api/frame?path={quote(str(valid_png), safe='')}")
+            self.assertEqual(st_401, 401)
+
+            # Path traversal outside brain_root -> 403
+            traversal_path = f"{self.brain_root}/conv-a/../../outside.png"
+            st_trav, _, _ = _http_request(
+                srv.port, "GET", f"/api/frame?path={quote(traversal_path, safe='')}&token={self.ui_token}"
+            )
+            self.assertEqual(st_trav, 403)
+
+            # Symlink inside brain_root targeting outside brain_root -> 403
+            st_sym, _, _ = _http_request(
+                srv.port, "GET", f"/api/frame?path={quote(str(escape_link), safe='')}&token={self.ui_token}"
+            )
+            self.assertEqual(st_sym, 403)
+
+            # Non-image extension inside brain_root -> 403
+            st_ext, _, _ = _http_request(
+                srv.port, "GET", f"/api/frame?path={quote(str(disallowed_txt), safe='')}&token={self.ui_token}"
+            )
+            self.assertEqual(st_ext, 403)
+
+            # Oversized (> 8 MiB) PNG inside brain_root -> 413
+            st_big, _, _ = _http_request(
+                srv.port, "GET", f"/api/frame?path={quote(str(oversized_png), safe='')}&token={self.ui_token}"
+            )
+            self.assertEqual(st_big, 413)
+
+            # Missing PNG inside brain_root -> 404
+            missing = self.brain_root / "conv-a" / "missing.png"
+            st_404, _, _ = _http_request(
+                srv.port, "GET", f"/api/frame?path={quote(str(missing), safe='')}&token={self.ui_token}"
+            )
+            self.assertEqual(st_404, 404)
+
+    def test_discover_active_broker_ephemeral_mode_0600_and_cleanup(self) -> None:
+        self.assertIsNone(discover_active_broker(self.broker_file))
+
+        srv = start_ephemeral_broker(
+            board_db=self.db,
+            brain_root=self.brain_root,
+            broker_file=self.broker_file,
+            token_file=self.token_file,
+            nodes_file=self.nodes_file,
+            ui_token="",
+            fleet_token="ephemeral_secret",
+        )
+        try:
+            self.assertTrue(self.broker_file.is_file())
+            self.assertEqual(stat.S_IMODE(self.broker_file.stat().st_mode), 0o600)
+
+            found = discover_active_broker(self.broker_file)
+            self.assertIsNotNone(found)
+            assert found is not None
+            self.assertEqual(found["pid"], os.getpid())
+            self.assertEqual(found["host"], "127.0.0.1")
+            self.assertEqual(found["port"], srv.port)
+            self.assertEqual(found["mode"], "ephemeral")
+            self.assertEqual(found["url"], f"http://127.0.0.1:{srv.port}")
+        finally:
+            srv.stop()
+
+        # Clean shutdown removes broker.json
+        self.assertFalse(self.broker_file.exists())
+        self.assertIsNone(discover_active_broker(self.broker_file))
+
+        # Stale / non-loopback broker.json must return None
+        self.broker_file.parent.mkdir(parents=True, exist_ok=True)
+        self.broker_file.write_text(json.dumps({"pid": 9999999, "host": "127.0.0.1", "port": 44444, "mode": "sidecar"}), encoding="utf-8")
+        self.assertIsNone(discover_active_broker(self.broker_file))
+
+        self.broker_file.write_text(json.dumps({"pid": os.getpid(), "host": "0.0.0.0", "port": 44444, "mode": "sidecar"}), encoding="utf-8")
+        self.assertIsNone(discover_active_broker(self.broker_file, verify_health=False))
+
+
+if __name__ == "__main__":
+    unittest.main()
