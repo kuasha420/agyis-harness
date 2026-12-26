@@ -237,7 +237,7 @@ class TestFleetRemoteSteer(unittest.TestCase):
             cwd=repo, check=True,
         )
         subprocess.run(
-            ["git", "-c", "user.email=test@example.test", "-c", "user.name=Test", "commit", "-q", "-m", "init"],
+            ["git", "-c", "user.email=test@example.test", "-c", "user.name=Test", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"],
             cwd=repo, check=True,
         )
         return repo
@@ -631,6 +631,47 @@ class TestFleetRemoteSteer(unittest.TestCase):
         self.assertEqual(self.steer_calls[-1]["target_cid"], "cid-existing-9")
         self.assertEqual(self.steer_calls[-1]["intent"], "fleet_handoff")
         self.assertEqual(res["job"]["mode"], "fleet_handoff")
+
+    def test_handoff_to_cid_preserves_role_hint_artifacts_and_hop_lineage(self) -> None:
+        ws = self.root / "handoff_lineage_ws"
+        ws.mkdir(parents=True, exist_ok=True)
+        runner = SubprocessBridgeRunner()
+
+        res = handoff_to_node(
+            "gpu-1",
+            to_cid="cid-existing-9",
+            caller_cid="cid-author-1",
+            brief="Verify handoff lineage and attached specification",
+            role_hint="verifier",
+            artifacts=["docs/spec.md"],
+            hop=2,
+            manifest=self.manifest,
+            workspace_root=ws,
+            db=self.jobs_db,
+            runner=runner,  # type: ignore[arg-type]
+            broker_file=self.broker_file,
+        )
+        self.assertTrue(res["ok"], res)
+        self.assertTrue(res["handoff"])
+        self.assertTrue(res["steered_existing"])
+        self.assertEqual(res["target_cid"], "cid-existing-9")
+        self.assertEqual(len(runner.calls), 1)
+        self.assertEqual(len(self.steer_calls), 1)
+
+        delivered = self.steer_calls[-1]
+        self.assertEqual(delivered["target_cid"], "cid-existing-9")
+        self.assertEqual(delivered["caller_cid"], "cid-author-1")
+        self.assertEqual(delivered["hop"], 2)
+        self.assertEqual(delivered["max_hops"], 2)
+        self.assertEqual(delivered["intent"], "fleet_handoff")
+
+        payload = delivered["message"]
+        self.assertIn("[CROSSTALK-V1]", payload)
+        self.assertIn("role_hint: verifier", payload)
+        self.assertIn("hop: 2/2", payload)
+        self.assertIn("artifacts: docs/spec.md", payload)
+        self.assertIn("lineage: cid-author-1", payload)
+        self.assertIn("[/CROSSTALK-V1]", payload)
 
     def test_cli_fleet_threads_send_and_handoff_to_cid_json_and_text(self) -> None:
         ws = self.root / "cli_ws"
