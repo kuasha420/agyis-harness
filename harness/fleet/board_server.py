@@ -214,12 +214,15 @@ def _broker_payload(srv: FleetBoardServer) -> Dict[str, Any]:
 
 
 def _touch_board_wake_sentinel(db_path: Optional[Union[str, Path]], fleet_id: str, seq: int) -> None:
-    """Atomically write 0600 `board_wake.seq` sentinel (rejecting symlinks) for <50ms peer wakeups."""
+    """Atomically write 0600 `board_wake.seq` sentinel (rejecting symlinks & :memory:) for <50ms wakeups."""
     if not isinstance(db_path, (str, Path)):
         return
-    sentinel = Path(db_path).parent / "board_wake.seq"
+    raw = str(db_path).strip()
+    if not raw or raw == ":memory:" or raw.startswith("file::memory:"):
+        return
+    sentinel = Path(raw).parent / "board_wake.seq"
     try:
-        if not sentinel.parent.exists() or sentinel.is_symlink():
+        if not sentinel.parent.is_dir() or sentinel.is_symlink():
             return
         atomic_write_text(sentinel, f"{fleet_id}:{int(seq)}\n", mode=0o600, fsync=False, reject_symlink=True)
     except OSError:

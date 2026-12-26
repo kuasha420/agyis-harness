@@ -19,12 +19,14 @@ import unittest
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from harness.fleet.board_db import FleetBoardDB
-from harness.fleet.board_server import FleetBoardServer, NODES_REFRESH_TTL_S
+from harness.fleet.board_server import FleetBoardServer, NODES_REFRESH_TTL_S, _touch_board_wake_sentinel
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.fleet.peer_relay import (
     DEFAULT_POLL_INTERVAL_SECONDS,
     IDLE_POLL_INTERVAL_SECONDS,
     PeerWakeupRelay,
+    STAT_SKIP_MAX_AGE_SECONDS,
+    _stat_db_signature,
 )
 from harness.fleet.quota import (
     DEFAULT_QUOTA_CACHE_TTL_S,
@@ -439,6 +441,44 @@ class TestConcurrentStatusAndProbe(unittest.TestCase):
         self.assertTrue(parsed["cpu_load"])
         self.assertNotEqual(parsed["disk_root"], "")
 
+    def test_collect_fleet_status_isolates_quota_exceptions(self) -> None:
+        manifest = FleetManifest(
+            anchor="anchor-1",
+            nodes=[FleetNode(alias="anchor-1", ssh_host="localhost", role="anchor", is_local=True)],
+        )
+
+        def _boom_usage(_cmd: Sequence[str], _t: float) -> subprocess.CompletedProcess[str]:
+            raise RuntimeError("unexpected usage runner crash")
+
+        def _local_ok(_cmd: str, _t: float) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(
+                args=[], returncode=0,
+                stdout="HOST=anchor-1\nCPU_CORES=4\nLOADAVG=0.05\nMEM=512/4096\nDISK=5G/50G (10%)\nGPU=none\nRC_DAEMON=active\nLS_COUNT=1\n",
+                stderr="",
+            )
+
+        snap = collect_fleet_status(
+            manifest=manifest,
+            local_runner=_local_ok,
+            usage_runner=_boom_usage,
+            write_snapshot=False,
+        )
+        self.assertEqual(snap["summary"]["reachable_nodes"], 1)
+        self.assertEqual(snap["nodes"][0]["hostname"], "anchor-1")
+        self.assertTrue(snap["quota"]["allowed"])
+        self.assertTrue(snap["quota"]["fail_open"])
+        self.assertEqual(snap["quota"]["decision"], "allow")
+        self.assertIn("unexpected usage runner crash", snap["quota"]["reason"])
+
+        # Empty-nodes branch also fails open cleanly on unexpected quota exception
+        empty_snap = collect_fleet_status(
+            manifest=FleetManifest(anchor="anchor-1", nodes=[]),
+            usage_runner=_boom_usage,
+            write_snapshot=False,
+        )
+        self.assertTrue(empty_snap["quota"]["allowed"])
+        self.assertTrue(empty_snap["quota"]["fail_open"])
+
 
 class TestPeerRelayStatFastSkip(unittest.TestCase):
     """Verify WAL/DB stat fast-skip, bypass invariants, wake sentinel, and <80ms relay delivery."""
@@ -553,6 +593,65 @@ class TestPeerRelayStatFastSkip(unittest.TestCase):
         elapsed_ms = (time.monotonic() - t0) * 1000.0
         self.assertLess(elapsed_ms, 80.0, f"Peer relay delivery took {elapsed_ms:.1f}ms (expected <80ms)")
         self.assertEqual(delivered_seqs, [body["seq"]])
+
+    def test_same_mtime_same_size_direct_write_safety_net_memory_guard_and_drain_cap(self) -> None:
+        self.assertGreater(STAT_SKIP_MAX_AGE_SECONDS, 0.0)
+        self.assertLessEqual(STAT_SKIP_MAX_AGE_SECONDS, 1.0)
+        delivered: List[int] = []
+        relay = PeerWakeupRelay(
+            self.db,
+            active_targets_fn=lambda: {self.fid: ["bob"]},
+            deliver_fn=lambda _f, _w, _txt, seq=0: delivered.append(int(seq)) or {"ok": True},
+            stat_skip_max_age_s=0.05,
+        )
+        self.assertEqual(relay.poll_once(), 0)
+        sig_before = _stat_db_signature(self.db.db_path)
+        assert sig_before is not None
+        orig_st = os.stat(self.db.db_path)
+
+        # Simulate coarse-mtime FS: direct DB write with identical st_size & exact same mtime_ns!
+        msg = self.db.post_message(self.fid, "alice", "@bob coarse mtime write")
+        os.utime(self.db.db_path, ns=(orig_st.st_atime_ns, orig_st.st_mtime_ns))
+        self.assertEqual(os.stat(self.db.db_path).st_size, orig_st.st_size)
+        self.assertEqual(_stat_db_signature(self.db.db_path), sig_before)
+
+        # Within safety window it fast-skips, then once window elapses safety-net MUST deliver (never dropped!)
+        self.assertEqual(relay.poll_once(), 0)
+        self.assertEqual(delivered, [])
+        relay._last_full_poll_mono -= 0.1
+        self.assertEqual(relay.poll_once(), 1)
+        self.assertEqual(delivered, [msg["seq"]])
+
+        # Symlinked board_wake.seq is ignored safely (O_NOFOLLOW/lstat) and :memory: writes no stray file
+        victim = self.root / "outside_wake.txt"
+        victim.write_text("flt:999\n", encoding="utf-8")
+        sym_wake = self.db.db_path.parent / "board_wake.seq"
+        sym_wake.symlink_to(victim)
+        sig_sym = _stat_db_signature(self.db.db_path)
+        assert sig_sym is not None
+        self.assertEqual(sig_sym[-1], b"")
+        _touch_board_wake_sentinel(":memory:", self.fid, 1)
+        self.assertFalse((Path.cwd() / "board_wake.seq").exists())
+        sym_wake.unlink()
+
+        # Capped drain keeps _bypass_stat_skip=True so remaining unread messages are NOT stranded
+        m2 = self.db.post_message(self.fid, "alice", "@bob batch 1")
+        m3 = self.db.post_message(self.fid, "alice", "@bob batch 2")
+        orig_drain = relay._drain_fleet_messages
+        drain_calls = [0]
+
+        def _capped_once(fid: str, since: int):
+            drain_calls[0] += 1
+            if drain_calls[0] == 1:
+                return [m2], int(m2["seq"]), True
+            return orig_drain(fid, since)
+
+        relay._drain_fleet_messages = _capped_once  # type: ignore[method-assign]
+        self.assertEqual(relay.poll_once(), 1)
+        self.assertEqual(delivered, [msg["seq"], m2["seq"]])
+        # Even with unchanged DB stats & fresh safety window, next poll drains m3 immediately!
+        self.assertEqual(relay.poll_once(), 1)
+        self.assertEqual(delivered, [msg["seq"], m2["seq"], m3["seq"]])
 
 
 class TestSidecarBgNodeRefresh(unittest.TestCase):

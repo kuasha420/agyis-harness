@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 from harness.fleet.board_client import resolve_nodes_snapshot_path
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
-from harness.fleet.quota import UsageRunner, evaluate_quota_gate
+from harness.fleet.quota import QuotaGateResult, UsageRunner, evaluate_quota_gate
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
@@ -277,6 +277,26 @@ def write_fleet_nodes_snapshot(
     return target
 
 
+def _fail_open_quota_result(policy: AgyisPolicy, exc: Exception) -> QuotaGateResult:
+    """Build a fail-open QuotaGateResult so unexpected quota errors never discard node telemetry."""
+    warn = f"quota gate exception ({exc}); failing open."
+    return QuotaGateResult(
+        decision="allow",
+        allowed=True,
+        remaining_pct=None,
+        soft_warn_pct=float(policy.fleet.quota_soft_warn_pct),
+        hard_floor_pct=float(policy.fleet.quota_hard_floor_pct),
+        requested_effort=None,
+        recommended_effort=None,
+        downgraded=False,
+        forced=False,
+        fail_open=True,
+        pools=[],
+        warnings=[warn],
+        reason=warn,
+    )
+
+
 def collect_fleet_status(
     *,
     manifest: Optional[FleetManifest] = None,
@@ -334,9 +354,15 @@ def collect_fleet_status(
                         "reachable": False,
                         "error": f"probe exception: {exc}",
                     }
-            quota_res = quota_fut.result()
+            try:
+                quota_res = quota_fut.result()
+            except Exception as exc:  # noqa: BLE001 — fail-open quota isolation preserves node probes
+                quota_res = _fail_open_quota_result(eff_policy, exc)
     else:
-        quota_res = evaluate_quota_gate(policy=eff_policy, runner=usage_runner, refresh=refresh_quota)
+        try:
+            quota_res = evaluate_quota_gate(policy=eff_policy, runner=usage_runner, refresh=refresh_quota)
+        except Exception as exc:  # noqa: BLE001 — fail-open quota isolation
+            quota_res = _fail_open_quota_result(eff_policy, exc)
 
     ordered_nodes = [results_by_alias[n.alias] for n in nodes if n.alias in results_by_alias]
 
