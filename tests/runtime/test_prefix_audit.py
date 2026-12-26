@@ -105,13 +105,136 @@ class TestTurn0PrefixAudit(unittest.TestCase):
             report = audit_turn0_prefix(ws, config_dir=cfg)
             self.assertEqual(report["status"], "PASS")
             self.assertEqual(report["duplicate_skills"]["count"], 0)
+            self.assertEqual(report["duplicate_skills"]["self_repo_dual_load_count"], 1)
+            self.assertGreater(report["duplicate_skills"]["estimated_duplicate_tokens"], 0)
+            self.assertEqual(report["duplicate_skills"]["actionable_duplicate_tokens"], 0)
+            self.assertEqual(
+                report["duplicate_skills"]["self_repo_dual_load_tokens"],
+                report["duplicate_skills"]["estimated_duplicate_tokens"],
+            )
             note = report["self_repo_dual_load_note"]
             self.assertIsNotNone(note)
             self.assertEqual(note["severity"], "INFO")
             self.assertTrue(note["read_only"])
             self.assertEqual(note["workspace_skill_count"], 1)
             self.assertIn("agyis-harness", note["plugin_names"])
-            self.assertIn("INFO:", render_prefix_audit_cli(report))
+            rendered = render_prefix_audit_cli(report)
+            self.assertIn("INFO:", rendered)
+            self.assertIn("0 actionable · 1 self-repo dual-load", rendered)
+
+    def test_plugin_rules_scanned_with_fallback_dedup_disabled_and_volatile_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws = root / "app"
+            cfg = root / "config"
+            ws.mkdir()
+            (ws / "AGENTS.md").write_text("# Workspace rules\n", encoding="utf-8")
+
+            # Active plugin with canonical rules/ (and harness/rules/ mirror that must NOT be double-counted)
+            p1_rules = cfg / "plugins" / "alpha-plugin" / "rules"
+            p1_rules.mkdir(parents=True)
+            (p1_rules / "AGENTS.md").write_text(
+                "---\ntrigger: always_on\ndescription: Alpha codex\n---\n" + ("Alpha invariant line.\n" * 40),
+                encoding="utf-8",
+            )
+            (p1_rules / "template.md").write_text(
+                "---\ntrigger: manual\ndescription: Manual template\n---\n" + ("Manual only.\n" * 40),
+                encoding="utf-8",
+            )
+            p1_mirror = cfg / "plugins" / "alpha-plugin" / "harness" / "rules"
+            p1_mirror.mkdir(parents=True)
+            (p1_mirror / "AGENTS.md").write_text("Should not be scanned when rules/ exists.\n", encoding="utf-8")
+
+            # Active plugin with ONLY harness/rules/ fallback + a symlink deduplicating workspace rule
+            p2_fallback = cfg / "plugins" / "beta-plugin" / "harness" / "rules"
+            p2_fallback.mkdir(parents=True)
+            (p2_fallback / "fallback.md").write_text(
+                "Keep docs clean: avoid /home/... or https://api.example.dev/v1/Users/profile\n",
+                encoding="utf-8",
+            )
+            (p2_fallback / "ws_dup.md").symlink_to(ws / "AGENTS.md")
+
+            # Disabled via config.json (enabled: false)
+            p3_rules = cfg / "plugins" / "gamma-disabled" / "rules"
+            p3_rules.mkdir(parents=True)
+            (p3_rules / "AGENTS.md").write_text("Disabled plugin rule /home/secret/path\n" * 20, encoding="utf-8")
+
+            # Default-disabled via plugin.json (disabled: true)
+            p4_rules = cfg / "plugins" / "delta-default-off" / "rules"
+            p4_rules.mkdir(parents=True)
+            (cfg / "plugins" / "delta-default-off" / "plugin.json").write_text(
+                json.dumps({"name": "delta-default-off", "disabled": True}),
+                encoding="utf-8",
+            )
+            (p4_rules / "AGENTS.md").write_text("Default-disabled rule.\n" * 20, encoding="utf-8")
+
+            # Default-disabled in plugin.json BUT explicitly enabled in config.json -> MUST be scanned
+            p5_rules = cfg / "plugins" / "epsilon-override" / "rules"
+            p5_rules.mkdir(parents=True)
+            (cfg / "plugins" / "epsilon-override" / "plugin.json").write_text(
+                json.dumps({"name": "epsilon-override", "disabled": True}),
+                encoding="utf-8",
+            )
+            (p5_rules / "override.md").write_text("Override active rule.\n", encoding="utf-8")
+
+            (cfg / "config.json").write_text(
+                json.dumps({
+                    "plugins": {
+                        "gamma-disabled": {"enabled": False},
+                        "epsilon-override": {"enabled": True},
+                    }
+                }),
+                encoding="utf-8",
+            )
+
+            report = audit_turn0_prefix(ws, config_dir=cfg)
+            self.assertEqual(report["status"], "PASS")
+            self.assertLess(report["elapsed_ms"], 100.0)
+            self.assertEqual(report["volatile_tokens"]["count"], 0)
+            self.assertEqual(report["rules"]["count"], 4)  # ws AGENTS.md + alpha + beta fallback + epsilon override
+            self.assertEqual(report["rules"]["plugin_count"], 3)
+            self.assertEqual(report["rules"]["manual_skipped_count"], 1)
+            plugin_entries = [e for e in report["rules"]["entries"] if e["scope"] == "plugin"]
+            self.assertEqual(
+                sorted(e["plugin"] for e in plugin_entries),
+                ["alpha-plugin", "beta-plugin", "epsilon-override"],
+            )
+            self.assertGreater(report["rules"]["plugin_estimated_tokens"], 200)
+            self.assertIn("(3 plugin)", render_prefix_audit_cli(report))
+
+            # Add a real volatile token in an active plugin rule and verify detection
+            (p5_rules / "volatile.md").write_text("Built at /home/alice/private/build\n", encoding="utf-8")
+            report_vol = audit_turn0_prefix(ws, config_dir=cfg)
+            self.assertEqual(report_vol["status"], "WARNING")
+            self.assertEqual(report_vol["volatile_tokens"]["by_kind"]["local_home_path"], 1)
+            self.assertEqual(report_vol["volatile_tokens"]["findings"][0]["scope"], "plugin")
+
+    def test_plugin_vs_plugin_and_actionable_duplicate_token_breakdown(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws = root / "consumer"
+            cfg = root / "config"
+            ws.mkdir()
+            _write_skill(cfg / "plugins" / "plugin-a" / "skills", "shared-cap")
+            _write_skill(cfg / "plugins" / "plugin-b" / "skills", "shared-cap")
+            _write_skill(cfg / "plugins" / "plugin-a" / "skills", "ws-shadow")
+            _write_skill(ws / ".agents" / "skills", "ws-shadow")
+
+            report = audit_turn0_prefix(ws, config_dir=cfg)
+            self.assertEqual(report["status"], "WARNING")
+            dups = report["duplicate_skills"]
+            self.assertEqual(dups["count"], 2)
+            self.assertEqual(dups["actionable_count"], 2)
+            self.assertEqual(dups["plugin_collision_count"], 1)
+            self.assertEqual(dups["plugin_collisions"], ["shared-cap"])
+            self.assertEqual(dups["self_repo_dual_load_count"], 0)
+            self.assertGreater(dups["actionable_duplicate_tokens"], 0)
+            self.assertEqual(dups["estimated_duplicate_tokens"], dups["actionable_duplicate_tokens"])
+            self.assertTrue(any("agyis skills --prune-duplicates" in tip for tip in report["remediations"]))
+            self.assertTrue(any("plugin-vs-plugin" in tip for tip in report["remediations"]))
+            rendered = render_prefix_audit_cli(report)
+            self.assertIn("2 actionable", rendered)
+            self.assertIn("extra tok", rendered)
 
     def test_volatile_token_scanner_detects_all_four_categories_and_ignores_skill_code_fences(self) -> None:
         with tempfile.TemporaryDirectory() as td:

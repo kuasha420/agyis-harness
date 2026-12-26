@@ -392,6 +392,82 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         self_dup = check_duplicate_skills(workspace_root=REPO_ROOT, config_dir=self.cfg)
         self.assertEqual(self_dup["status"], "PASS")
         self.assertEqual(self_dup["duplicates"], [])
+        self.assertEqual(self_dup["self_repo_dual_load_count"], 4)
+
+    def test_symlink_target_canonicalization_without_frontmatter_and_dangling_alias(self) -> None:
+        """Workspace symlinks under alias names pointing to plugin skills (even without frontmatter) are detected and pruned."""
+        ws = self.root / "symlink_canon_ws"
+        ws_skills = ws / ".agents" / "skills"
+        ws_skills.mkdir(parents=True)
+
+        # Plugin skill WITHOUT YAML frontmatter name:
+        bare_plugin_skill = self.cfg / "plugins" / "bare-plugin" / "skills" / "bare-cap"
+        bare_plugin_skill.mkdir(parents=True)
+        (bare_plugin_skill / "SKILL.md").write_text("# Bare Cap\nNo frontmatter here.\n", encoding="utf-8")
+
+        # Workspace symlink with a DIFFERENT directory name pointing straight to the plugin skill
+        (ws_skills / "renamed-alias-link").symlink_to(bare_plugin_skill)
+        # Dangling symlink with an alias name whose target basename matches an active plugin skill
+        (ws_skills / "stale-alias-link").symlink_to(self.root / "deleted_plugin" / "skills" / "code-review")
+
+        detected = detect_duplicate_skills(workspace_root=ws, config_dir=self.cfg)
+        self.assertEqual(detected["status"], "WARNING")
+        self.assertIn("bare-cap", detected["duplicates"])
+        self.assertIn("code-review", detected["duplicates"])
+
+        pruned = enforce_single_source_skills(config_dir=self.cfg, workspace_dir=ws, dry_run=False)
+        self.assertEqual(len(pruned), 2)
+        self.assertFalse((ws_skills / "renamed-alias-link").is_symlink())
+        self.assertFalse((ws_skills / "stale-alias-link").is_symlink())
+        self.assertEqual(detect_duplicate_skills(workspace_root=ws, config_dir=self.cfg)["status"], "PASS")
+
+    def test_plugin_vs_plugin_collision_detected_and_cli_reports_non_prunable_warning(self) -> None:
+        """Plugin-vs-plugin skill collisions are detected across active plugins and surfaced cleanly by CLI."""
+        ws = self.root / "plugin_collision_ws"
+        ws.mkdir()
+        _write_skill(self.cfg / "plugins" / "plugin-alpha" / "skills" / "shared-ops", "shared-ops")
+        _write_skill(self.cfg / "plugins" / "plugin-beta" / "skills" / "shared_ops", "shared-ops")
+
+        # Disabled plugin colliding with plugin-alpha MUST be ignored
+        _write_skill(self.cfg / "plugins" / "plugin-gamma" / "skills" / "only-alpha", "only-alpha")
+        _write_skill(self.cfg / "plugins" / "plugin-alpha" / "skills" / "only-alpha", "only-alpha")
+        (self.cfg / "plugins" / "plugin-gamma" / "plugin.json").write_text(
+            json.dumps({"name": "plugin-gamma", "disabled": True}),
+            encoding="utf-8",
+        )
+
+        res = detect_duplicate_skills(workspace_root=ws, config_dir=self.cfg)
+        self.assertEqual(res["status"], "WARNING")
+        self.assertEqual(res["duplicates"], ["shared-ops"])
+        self.assertEqual(res["plugin_collision_count"], 1)
+        self.assertEqual(res["plugin_collisions"], ["shared-ops"])
+        self.assertIn("plugin-vs-plugin", res["remediation"])
+
+        # skills --prune-duplicates CLI must NOT falsely print "No duplicate skills found"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = cmd_skills(
+                argparse.Namespace(
+                    prune_duplicates=True,
+                    workspace=str(ws),
+                    config_dir=str(self.cfg),
+                    dry_run=True,
+                    json=False,
+                )
+            )
+        self.assertEqual(rc, 0)
+        out = buf.getvalue()
+        self.assertIn("non-prunable plugin duplicate", out)
+        self.assertNotIn("No duplicate skills found", out)
+
+        # Even inside a self-plugin repo without workspace skills, plugin-vs-plugin collision with self-plugin is caught
+        self_ws = self.root / "self_alpha"
+        self_ws.mkdir()
+        (self_ws / "plugin.json").write_text(json.dumps({"name": "plugin-alpha"}), encoding="utf-8")
+        self_res = detect_duplicate_skills(workspace_root=self_ws, config_dir=self.cfg)
+        self.assertEqual(self_res["status"], "WARNING")
+        self.assertEqual(self_res["duplicates"], ["shared-ops"])
+        self.assertEqual(self_res["plugin_collisions"], ["shared-ops"])
 
 
 if __name__ == "__main__":
