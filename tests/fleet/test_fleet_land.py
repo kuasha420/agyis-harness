@@ -20,10 +20,11 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from harness.cli import main as cli_main
 from harness.fleet.board_db import FleetBoardDB
-from harness.fleet.harvest import land_fleet_worker
+from harness.fleet.harvest import land_fleet_worker, render_harvest_operator_ledger
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.fleet.sync_git import (
+    _shell_path,
     cleanup_remote_worktree,
     fetch_remote_worker_branch,
     provision_remote_worktree,
@@ -110,6 +111,8 @@ class TestRemoteWorktreeAndLanding(unittest.TestCase):
         self.assertEqual(len(local_cmds), 1)
         self.assertIn("push ssh://dev@gpu-node.example.test:2222/srv/app HEAD:refs/fleet/flt-42/base --force", local_cmds[0])
         self.assertEqual(len(ssh_runner.calls), 1)
+        self.assertIn("rev-parse --git-path info/exclude", ssh_runner.calls[0]["cmd"])
+        self.assertIn(".worktrees/", ssh_runner.calls[0]["cmd"])
         self.assertIn("worktree add /srv/app/.worktrees/fleet-flt-42-w-core -B fleet/flt-42/w-core refs/fleet/flt-42/base", ssh_runner.calls[0]["cmd"])
         self.assertNotIn("reset --hard", ssh_runner.calls[0]["cmd"])
 
@@ -141,17 +144,44 @@ class TestRemoteWorktreeAndLanding(unittest.TestCase):
             local_cmds[-1],
         )
 
-        # 4. Safe cleanup removes worktree and prunes without git reset --hard
+        # 4. Safe cleanup removes worktree, deletes throwaway branch, prunes base ref, removes empty .worktrees
         cleaned = cleanup_remote_worktree(
             node, self.root / "anchor", "flt-42", "w-core", ssh_runner=ssh_runner, prune_base_ref=True  # type: ignore[arg-type]
         )
         self.assertTrue(cleaned["ok"])
         self.assertTrue(cleaned["pruned"])
+        self.assertTrue(cleaned["branch_deleted"])
+        self.assertTrue(cleaned["base_ref_pruned"])
         last_ssh = ssh_runner.calls[-1]["cmd"]
         self.assertIn("worktree remove --force /srv/app/.worktrees/fleet-flt-42-w-core", last_ssh)
         self.assertIn("worktree prune", last_ssh)
+        self.assertIn("branch -D fleet/flt-42/w-core", last_ssh)
         self.assertIn("update-ref -d refs/fleet/flt-42/base", last_ssh)
+        self.assertIn("rmdir /srv/app/.worktrees", last_ssh)
         self.assertNotIn("reset --hard", last_ssh)
+
+        # 5. Tilde (~/) remote_repo expands via "$HOME" in remote shell cmds and ssh://<host>/~/... in git URLs
+        self.assertEqual(_shell_path("~"), '"$HOME"')
+        self.assertEqual(_shell_path("~/dev/app"), '"$HOME"/dev/app')
+        self.assertEqual(_shell_path("~/my repo"), '"$HOME"/\'my repo\'')
+        self.assertEqual(_shell_path("/srv/app"), "/srv/app")
+        tilde_node = FleetNode(alias="deck", ssh_host="deck@steamdeck.lan", role="worker", repo_roots=("~/dev/app",))
+        tilde_ssh = _RecordingSSHRunner()
+        tilde_local: List[str] = []
+        prov_tilde = provision_remote_worktree(
+            tilde_node,
+            self.root / "anchor",
+            "flt-tilde",
+            "w1",
+            ssh_runner=tilde_ssh,  # type: ignore[arg-type]
+            local_runner=lambda c, _t: (tilde_local.append(c) or subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")),
+        )
+        self.assertTrue(prov_tilde["ok"])
+        self.assertIn("ssh://deck@steamdeck.lan/~/dev/app", tilde_local[0])
+        self.assertIn('git -C "$HOME"/dev/app worktree add "$HOME"/dev/app/.worktrees/fleet-flt-tilde-w1', tilde_ssh.calls[0]["cmd"])
+        cln_tilde = cleanup_remote_worktree(tilde_node, self.root / "anchor", "flt-tilde", "w1", ssh_runner=tilde_ssh)  # type: ignore[arg-type]
+        self.assertTrue(cln_tilde["ok"])
+        self.assertIn('rmdir "$HOME"/dev/app/.worktrees', tilde_ssh.calls[-1]["cmd"])
 
     def test_end_to_end_local_git_provision_fetch_land_gate2_and_cleanup(self) -> None:
         # Simulate Anchor and remote peer repo on local disk (zero network, real git plumbing!)
@@ -228,6 +258,10 @@ class TestRemoteWorktreeAndLanding(unittest.TestCase):
         )
         self.assertTrue(landed["ok"], f"land failed: {landed}")
         self.assertTrue(landed["gate2_passed"])
+        self.assertEqual(landed["source_kind"], "local_ref")
+        self.assertTrue(landed["ledger_markdown"].startswith("# Anchor Operator Ledger — LAN Fleet Harvest "))
+        self.assertNotIn("Cloud Harvest", landed["ledger_markdown"])
+        self.assertTrue(Path(landed["ledger_path"]).read_text(encoding="utf-8").startswith("# Anchor Operator Ledger — LAN Fleet Harvest "))
         self.assertEqual(landed["fetched_ref"], "refs/remotes/fleet/flt_e2e/w-auth")
         self.assertEqual(len(gate_cwds), 3)
         self.assertNotEqual(gate_cwds[0].resolve(), anchor.resolve())
@@ -249,8 +283,96 @@ class TestRemoteWorktreeAndLanding(unittest.TestCase):
         # Cleanup remote worktree leaves peer dirty file intact
         cleaned = cleanup_remote_worktree(peer_node, anchor, "flt_e2e", "w-auth")
         self.assertTrue(cleaned["ok"])
+        self.assertTrue(cleaned["branch_deleted"])
+        self.assertTrue(cleaned["base_ref_pruned"])
         self.assertFalse(wt_path.exists())
+        self.assertFalse((peer / ".worktrees").exists())
         self.assertEqual((peer / "peer_dirty.txt").read_text(encoding="utf-8"), "keep me safe\n")
+
+    def test_clean_peer_exclude_multi_worker_cleanup_and_lan_ledger(self) -> None:
+        anchor = self.root / "anchor_clean"
+        peer = self.root / "peer_clean"
+        _init_repo(anchor)
+        _git(self.root, "clone", str(anchor), str(peer))
+        self.assertEqual(_git(peer, "status", "--short").stdout, "")
+
+        peer_node = FleetNode(
+            alias="peer-clean",
+            ssh_host="localhost",
+            role="worker",
+            repo_roots=(str(peer),),
+            is_local=True,
+        )
+
+        # Provision two workers for the same fleet; .worktrees/ added once to .git/info/exclude & status stays clean
+        p1 = provision_remote_worktree(peer_node, anchor, "flt_multi", "w1")
+        p2 = provision_remote_worktree(peer_node, anchor, "flt_multi", "w2")
+        self.assertTrue(p1["ok"], f"p1 failed: {p1}")
+        self.assertTrue(p2["ok"], f"p2 failed: {p2}")
+
+        exclude_file = peer / ".git" / "info" / "exclude"
+        exclude_lines = exclude_file.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(exclude_lines.count(".worktrees/"), 1)
+        self.assertEqual(_git(peer, "status", "--short").stdout, "")
+
+        def _ref_exists(ref: str) -> bool:
+            proc = subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=peer, capture_output=True, text=True, check=False)
+            return proc.returncode == 0
+
+        self.assertTrue(_ref_exists("refs/heads/fleet/flt_multi/w1"))
+        self.assertTrue(_ref_exists("refs/heads/fleet/flt_multi/w2"))
+        self.assertTrue(_ref_exists("refs/fleet/flt_multi/base"))
+
+        # Cleanup w1 while w2 still exists: deletes w1 branch, preserves shared base ref & .worktrees/
+        c1 = cleanup_remote_worktree(peer_node, anchor, "flt_multi", "w1")
+        self.assertTrue(c1["ok"], f"c1 failed: {c1}")
+        self.assertTrue(c1["pruned"])
+        self.assertTrue(c1["branch_deleted"])
+        self.assertFalse(c1["base_ref_pruned"])
+        self.assertFalse(Path(p1["worktree_path"]).exists())
+        self.assertTrue(Path(p2["worktree_path"]).exists())
+        self.assertFalse(_ref_exists("refs/heads/fleet/flt_multi/w1"))
+        self.assertTrue(_ref_exists("refs/heads/fleet/flt_multi/w2"))
+        self.assertTrue(_ref_exists("refs/fleet/flt_multi/base"))
+        self.assertTrue((peer / ".worktrees").is_dir())
+        self.assertEqual(_git(peer, "status", "--short").stdout, "")
+
+        # Cleanup w2 (last worker): deletes w2 branch, prunes base ref, removes empty .worktrees/, stays 0 dirty
+        c2 = cleanup_remote_worktree(peer_node, anchor, "flt_multi", "w2")
+        self.assertTrue(c2["ok"], f"c2 failed: {c2}")
+        self.assertTrue(c2["pruned"])
+        self.assertTrue(c2["branch_deleted"])
+        self.assertTrue(c2["base_ref_pruned"])
+        self.assertFalse(Path(p2["worktree_path"]).exists())
+        self.assertFalse((peer / ".worktrees").exists())
+        self.assertFalse(_ref_exists("refs/heads/fleet/flt_multi/w2"))
+        self.assertFalse(_ref_exists("refs/fleet/flt_multi/base"))
+        self.assertEqual(_git(peer, "status", "--short").stdout, "")
+
+        # delete_branch=False preserves the throwaway branch when requested
+        p3 = provision_remote_worktree(peer_node, anchor, "flt_keepbr", "w3")
+        self.assertTrue(p3["ok"])
+        c3 = cleanup_remote_worktree(peer_node, anchor, "flt_keepbr", "w3", delete_branch=False)
+        self.assertTrue(c3["ok"])
+        self.assertFalse(c3["branch_deleted"])
+        self.assertTrue(c3["base_ref_pruned"])
+        self.assertTrue(_ref_exists("refs/heads/fleet/flt_keepbr/w3"))
+        self.assertEqual(_git(peer, "status", "--short").stdout, "")
+
+        # Direct render_harvest_operator_ledger title check for LAN vs Cloud
+        base_rep = {
+            "target": "refs/remotes/fleet/flt_multi/w1",
+            "generated_at": "2026-12-26T00:00:00Z",
+            "source_display": "refs/remotes/fleet/flt_multi/w1",
+            "source_kind": "local_ref",
+            "gate2_passed": True,
+            "worktree_path": "/tmp/wt",
+            "gates": [],
+            "gpg_merge_instructions": [],
+        }
+        self.assertIn("# Anchor Operator Ledger — LAN Fleet Harvest `refs/remotes/fleet/flt_multi/w1`", render_harvest_operator_ledger(base_rep))
+        cloud_rep = {**base_rep, "target": "#99", "source_kind": "pr", "source_display": "PR #99"}
+        self.assertIn("# Anchor Operator Ledger — Cloud Harvest `#99`", render_harvest_operator_ledger(cloud_rep))
 
     def test_land_fleet_worker_ring4_tarball_and_gate2_failure(self) -> None:
         anchor = self.root / "anchor_cloud"

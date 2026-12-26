@@ -48,8 +48,17 @@ from harness.telemetry.redaction import sanitize_crosstalk_payload
 from harness.utils.state import atomic_write_text, utc_now_iso
 
 MAX_FANOUT_WORKERS = 8
+REMOTE_PATH_EXPORT = 'export PATH="$HOME/.local/bin:$HOME/.gemini/antigravity/bin:$PATH"'
 SleepFn = Callable[[float], None]
 LocalExecRunner = Callable[[str, Optional[str], float], subprocess.CompletedProcess[str]]
+
+
+def _with_remote_path(cmd: str) -> str:
+    """Prepend standard user-bin PATH export for remote SSH shells (idempotent)."""
+    stripped = cmd.lstrip()
+    if not stripped or stripped.startswith(REMOTE_PATH_EXPORT):
+        return cmd
+    return f"{REMOTE_PATH_EXPORT}; {cmd}"
 
 
 def _run_node_command(
@@ -77,7 +86,7 @@ def _run_node_command(
     eff_runner = runner or RemoteRunner(default_timeout=timeout)
     return eff_runner.run(
         target=node.ssh_host,
-        remote_cmd=remote_cmd,
+        remote_cmd=_with_remote_path(remote_cmd),
         input=input_text,
         port=node.ssh_port,
         timeout=timeout,
@@ -756,6 +765,7 @@ def handoff_to_node(
 
 __all__ = [
     "LocalExecRunner",
+    "REMOTE_PATH_EXPORT",
     "SleepFn",
     "dispatch_task",
     "exec_on_node",

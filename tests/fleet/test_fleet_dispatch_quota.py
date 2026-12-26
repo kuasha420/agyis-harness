@@ -25,47 +25,27 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from harness.cli import build_parser
 from harness.fleet.dispatch import (
-    _build_visible_dispatch_cmd,
-    dispatch_task,
-    exec_on_node,
-    fanout_tasks,
-    handoff_to_node,
-    wait_for_jobs,
+    REMOTE_PATH_EXPORT, _build_visible_dispatch_cmd, _with_remote_path,
+    dispatch_task, exec_on_node, fanout_tasks, handoff_to_node, wait_for_jobs,
 )
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode, default_virtual_targets
 from harness.fleet.quota import evaluate_quota_gate, parse_usage_payload, poll_agy_usage
-from harness.fleet.status import (
-    _build_gpu_probe_snippet,
-    build_node_probe_command,
-    collect_fleet_status,
-    parse_node_probe_output,
-)
+from harness.fleet.status import _build_gpu_probe_snippet, build_node_probe_command, collect_fleet_status, parse_node_probe_output
 from harness.policy.models import AgyisPolicy, FleetPolicy
 
 
 class FakeRemoteRunner:
     """Deterministic in-memory stand-in for harness.remote.runner.RemoteRunner."""
 
-    def __init__(
-        self,
-        handler: Callable[[str, str, Optional[str]], subprocess.CompletedProcess[str]],
-    ) -> None:
+    def __init__(self, handler: Callable[[str, str, Optional[str]], subprocess.CompletedProcess[str]]) -> None:
         self.handler = handler
         self.calls: List[Dict[str, Any]] = []
 
     def run(
-        self,
-        target: str,
-        remote_cmd: Optional[str] = None,
-        input: Optional[str] = None,
-        port: Optional[int] = None,
-        timeout: Optional[int] = None,
-        login_shell: bool = False,
-        extra_options: Optional[List[str]] = None,
-        capture_output: bool = True,
-        text: bool = True,
-        check: bool = False,
+        self, target: str, remote_cmd: Optional[str] = None, input: Optional[str] = None, port: Optional[int] = None,
+        timeout: Optional[int] = None, login_shell: bool = False, extra_options: Optional[List[str]] = None,
+        capture_output: bool = True, text: bool = True, check: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         cmd = remote_cmd or ""
         self.calls.append({"target": target, "cmd": cmd, "input": input, "port": port, "login_shell": login_shell})
@@ -74,12 +54,7 @@ class FakeRemoteRunner:
 
 def _usage_runner_from_dict(payload: Dict[str, Any], returncode: int = 0) -> Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]:
     def _run(cmd: Sequence[str], _timeout: float) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(
-            args=list(cmd),
-            returncode=returncode,
-            stdout=json.dumps(payload),
-            stderr="",
-        )
+        return subprocess.CompletedProcess(args=list(cmd), returncode=returncode, stdout=json.dumps(payload), stderr="")
 
     return _run
 
@@ -450,15 +425,28 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
             self.assertEqual(parse_node_probe_output(p_drm.stdout)["gpu"], "AMD DRM 0x73ff")
 
     def test_exec_and_auto_visible_with_headless_fallback(self) -> None:
-        # 1. exec_on_node
+        # 1. exec_on_node prepends remote SSH PATH without double-prefixing or mutating local commands
         runner = FakeRemoteRunner(
             lambda _t, cmd, _i: subprocess.CompletedProcess(args=[], returncode=0, stdout=f"ran:{cmd}\n", stderr="")
         )
         ex = exec_on_node("gpu-1", "uname -a", manifest=self.manifest, runner=runner)  # type: ignore[arg-type]
         self.assertTrue(ex["ok"])
-        self.assertIn("ran:uname -a", ex["stdout"])
+        self.assertEqual(runner.calls[0]["cmd"], f"{REMOTE_PATH_EXPORT}; uname -a")
+        self.assertIn("uname -a", ex["stdout"])
+        ex_dup = exec_on_node("gpu-1", f"{REMOTE_PATH_EXPORT}; uname -a", manifest=self.manifest, runner=runner)  # type: ignore[arg-type]
+        self.assertTrue(ex_dup["ok"])
+        self.assertEqual(runner.calls[1]["cmd"].count(REMOTE_PATH_EXPORT), 1)
+        self.assertEqual(_with_remote_path(""), "")
+        local_cmds: List[str] = []
+        ex_local = exec_on_node(
+            "anchor-1", "uname -a", manifest=self.manifest,
+            local_runner=lambda cmd, _i, _t: (local_cmds.append(cmd) or subprocess.CompletedProcess(args=[], returncode=0, stdout=cmd, stderr="")),
+        )
+        self.assertTrue(ex_local["ok"])
+        self.assertEqual(local_cmds, ["uname -a"])
+        self.assertNotIn(REMOTE_PATH_EXPORT, ex_local["stdout"])
 
-        # 2. auto mode succeeds via visible ConversationService over SSH stdin
+        # 2. auto mode succeeds via visible ConversationService over SSH stdin (with remote PATH export)
         vis_runner = FakeRemoteRunner(
             lambda _t, _c, inp: subprocess.CompletedProcess(
                 args=[],
@@ -481,6 +469,7 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         self.assertEqual(res_vis["effective_mode"], "visible")
         self.assertEqual(res_vis["effective_effort"], "medium")  # soft_warn downgraded xhigh -> medium
         self.assertEqual(res_vis["remote_conversation_id"], "conv_visible_101")
+        self.assertTrue(vis_runner.calls[0]["cmd"].startswith(f"{REMOTE_PATH_EXPORT}; "))
         self.assertIsNotNone(vis_runner.calls[0]["input"])
         self.assertIn("Benchmark training loop", vis_runner.calls[0]["input"])
 
@@ -509,6 +498,8 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         self.assertEqual(res_fb["effective_mode"], "headless")
         self.assertEqual(res_fb["fallback_reason"], "no_active_ls")
         self.assertEqual(len(fb_runner.calls), 2)
+        self.assertTrue(fb_runner.calls[0]["cmd"].startswith(f"{REMOTE_PATH_EXPORT}; "))
+        self.assertTrue(fb_runner.calls[1]["cmd"].startswith(f"{REMOTE_PATH_EXPORT}; "))
         self.assertIn("agy -p --output-format stream-json", fb_runner.calls[1]["cmd"])
 
         # 4. Quota < 5% blocks dispatch unless --force
@@ -592,6 +583,7 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
             usage_runner=_usage_runner_from_dict({"gemini": {"remaining_fraction": 0.55}}),
         )
         self.assertTrue(fan["ok"])
+        self.assertTrue(all(c["cmd"].startswith(f"{REMOTE_PATH_EXPORT}; ") for c in fan_runner.calls))
         self.assertEqual(fan["mode"], "headless")
         self.assertEqual(fan["barrier"]["total"], 2)
         self.assertTrue(fan["barrier"]["all_terminal"])
@@ -667,6 +659,7 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
             usage_runner=_usage_runner_from_dict({"gemini": {"remaining_fraction": 0.90}}),
         )
         self.assertTrue(ho["ok"])
+        self.assertTrue(ho_runner.calls[0]["cmd"].startswith(f"{REMOTE_PATH_EXPORT}; "))
         self.assertEqual(ho["effective_mode"], "visible")
         self.assertIn("[CROSSTALK-V1]", ho["baton_prompt"])
         self.assertNotIn("sk-proj-1234567890", ho["baton_prompt"])

@@ -336,10 +336,25 @@ class TestSurface4BAndGate2Harvest(unittest.TestCase):
         self.assertFalse((anchor / "widget.py").exists())
         self.assertEqual((anchor / "local_wip.txt").read_text(encoding="utf-8"), "anchor wip\n")
 
-        # Operator ledger & GPG-signed merge instructions written
+        # Operator ledger & GPG-signed merge instructions written (cloud branch retains Cloud Harvest title)
         ledger_text = ledger_out.read_text(encoding="utf-8")
-        self.assertIn("Anchor Operator Ledger", ledger_text)
+        self.assertTrue(ledger_text.startswith(f"# Anchor Operator Ledger — Cloud Harvest `{job['job_id']}`"))
         self.assertIn("git merge --no-ff -S", ledger_text)
+
+        # Cloud PR harvest also retains Cloud Harvest ledger title
+        _git(anchor, "push", "origin", "refs/remotes/origin/cloud/fix-widget:refs/pull/42/head")
+        pr_ledger = self.root / "pr42_ledger.md"
+        pr_rep = harvest_cloud_artifact(
+            "#42",
+            workspace_root=anchor,
+            ledger_out=pr_ledger,
+            worktree_base=self.root / "wt_pool",
+            db=self.db,
+            gate_runner=_passing_gate,
+        )
+        self.assertTrue(pr_rep["ok"])
+        self.assertEqual(pr_rep["source_kind"], "pr")
+        self.assertTrue(pr_ledger.read_text(encoding="utf-8").startswith("# Anchor Operator Ledger — Cloud Harvest `#42`"))
 
         # Tracked job updated to completed with harvest metadata
         refreshed = self.db.get_job(job["job_id"])
@@ -409,6 +424,9 @@ class TestSurface4BAndGate2Harvest(unittest.TestCase):
             ),
         )
         self.assertTrue(rep["ok"])
+        self.assertEqual(rep["source_kind"], "tarball")
+        self.assertTrue(rep["ledger_markdown"].startswith("# Anchor Operator Ledger — Cloud Harvest `job_tb_1`"))
+        self.assertTrue((self.root / "tb_ledger.md").read_text(encoding="utf-8").startswith("# Anchor Operator Ledger — Cloud Harvest `job_tb_1`"))
         self.assertEqual(rep["extracted_files"], ["new_mod.py"])
         self.assertFalse((anchor / "new_mod.py").exists())
 
