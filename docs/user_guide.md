@@ -105,24 +105,63 @@ Agyis enforces **Agyis Codex v2** (`PSL-INV-001`–`008`) deterministically outs
 
 ---
 
-## 5. Inspect Context with Trajectory Debug View (`agyis gui`)
+## 5. Inspect Context & Fleet with Trajectory Debug View & Watchtower v2 (`agyis gui`)
 
-See live token utilization, burn velocity, compaction checkpoints, and subagent trees directly while you work:
+See live token utilization, burn velocity, compaction checkpoints, subagent trees, and multi-host fleet telemetry directly while you work:
 
 ```bash
-# Standalone localhost Trajectory Playback server (default: http://127.0.0.1:40624)
-agyis gui                         # Launch standalone playback server (--server, --server-port <port>)
+# Standalone localhost Trajectory Playback & Watchtower v2 server (default: http://127.0.0.1:40624)
+agyis gui                         # Launch standalone server (/ playback, /watchtower observatory)
 agyis gui --server --json         # Emit JSON startup status for automation
+agyis gui --watchtower --json     # Emit bounded watchtower.v2 JSON snapshot (incl. fleet_cloud)
 
 # Antigravity v2.40.0+ stdio MCP App sidebar preview (ui://agyis/hud.html)
 agyis gui --mcp                   # Optional: --brain-dir <path>, --mcp-dev-html <path>
 ```
 
+### Holistic Watchtower Refresh (`/watchtower` & Regent Cockpit)
+Both the read-only `:40624/watchtower` web observatory (`Alt+1–6`) and the Regent Cockpit MCP App sidebar (`ui://agyis/hud.html`, `Alt+1–7`) share the refreshed layout, live Hive rollups, and Regent design tokens:
+- **`Pulse & DAG` (`data-tab="fleet"`) vs `Fleet & Cloud` (`data-tab="fleet_cloud"`)**: `Pulse & DAG` focuses on `$0`-token live triage (`P0`/`P1`/`P2`/`Retired`), Teamwork Barrier DAG, and Local Subagents & Sessions; `Fleet & Cloud` surfaces the unified Fleet-of-Swarms Hive Summary, Shared Quota & 3P `300s`-TTL / `fork` cold-prefill governance, Ring 3 physical nodes (`fleet_nodes.json` with `scaleX()` CPU/RAM/DSK micro-bars), and Ring 4A/4B Cloud Jobs + Anchor Operator Ledger Gate 2 outcomes (`jobs.db`).
+- **6 Top KPI Tiles (KPI #6 `Active Sessions`)**: `Conversations`, `RE Named`, `Open Unknowns`, `MCP Saved`, `Obligations`, and **`Active Sessions`** (`fleet_active_count` — conversations/subagents active within `900s`).
+- **Live Read-Only `board_summary` + `sub_swarms` Rollup**: Strictly read-only, fail-open rollups of persistent WAL `board.db` (`active_fleets`, `working_members`, `latest_fleet_title`) and local Desktop/CLI `.system_generated/swarm/` state (`active_subswarms`, `active_subworkers`, per-swarm chips) — zero synthetic devices or jobs.
+- **Persistent `Open Fleet Board` Header Pill**: Pinned in both `:40624/watchtower` and Regent Cockpit headers with a live status dot and `<F>F · <S>S` (plus `<online>/<total>` nodes) badge linking directly to `sidecar://agyis-harness/fleet_board/`.
+- **Crimson Alabaster Light Theme, Motion & Regent Spirit**: Switch between default **Crimson Regent Obsidian** (dark) and **Crimson Alabaster Light** (`data-theme="light"`) via the header toggle, with full `prefers-reduced-motion: reduce` support, zero-`innerHTML` DOM construction, and the playful **Vibe** & **AI Psychosis** (`calm`/`elevated`/`singularity` pinnable tooltip card) Regent spirit intact.
+
 > **Feature-Flag Boundary**: Localhost **Trajectory Debug View** (`agyis gui`) is **always ON** across every channel. The `v2.40.0+` sidebar MCP App (`agyis gui --mcp`) is governed by the `interactive_cockpit_mcp` feature flag — **ON** by default on `rc`/`dev` channels and **OFF** by default on `stable` GA (`agyis flags enable interactive_cockpit_mcp` to opt in on `stable`).
 
 ---
 
-## 6. Long Sessions & Marathon Continuity
+## 6. Fleet-of-Swarms & Cross-Host Steering (`/fleet`)
+
+Orchestrate multi-device Ring 3 SSH nodes and Ring 4 cloud agents from a shared Anchor-hosted Fleet Board (`board.db`), delegate nested `/swarm` leads on remote hosts, and steer live conversations across hosts with D6-sanitized batons:
+
+```bash
+# 1. Start a Fleet Board session (emits the persistent Open Fleet Board UI pill)
+agyis fleet start --title "Wave 10 Multi-Host Sprint" --repo /path/to/repo
+
+# 2. Spawn a remote nested /swarm lead (role="lead" implies nested_swarm; pushes sub-swarm rollups over -R tunnel)
+agyis fleet add backend-lead --node node-a --role lead --nested-swarm --workspace share \
+  --brief "Coordinate parser and test slices on node-a and report @coordinator [done]."
+
+# 3. Discover live native sub-swarms & Desktop/CLI conversation threads on any node ($0 tokens)
+agyis fleet swarms node-a --active-only --json
+agyis fleet threads node-a --surface all --limit 25 --json
+
+# 4. Steer an existing remote lead or sub-worker via D6-sanitized [CROSSTALK-V1] sidecar baton
+agyis fleet send node-a <cid> "Focus on the failing parser fixture first." --dry-run
+agyis fleet send node-a <cid> "Focus on the failing parser fixture first." --include-checkpoint
+
+# 5. Stream a sanitized SSH-stdin handoff baton (new remote thread or steer existing --to-cid)
+agyis fleet handoff node-a --brief "Resume cleanroom verification on <host>." --include-checkpoint --mode auto
+agyis fleet handoff node-a --to-cid <cid> --brief "Attach updated spec artifact and re-run Gate 2."
+```
+
+- **Nested Leads (`role="lead"` / `nested_swarm`)**: Assigning `role="lead"` (or `--nested-swarm`) auto-prefixes Turn 1 with `/swarm ` while keeping the public board brief clean, and starts the zero-token `subswarm_watcher` so remote `.system_generated/swarm/` rollups stream straight into the Hive UI and Watchtower `Fleet & Cloud` tab.
+- **Persistent `Open Fleet Board` Workflow**: Launch or inspect the native Fleet Board Aux Pane (`sidecar://agyis-harness/fleet_board/`) at any time from the persistent `Open Fleet Board` header pill in Watchtower v2 (`:40624`) or Regent Cockpit, or from the `Open the Fleet UI` pill printed by `agyis fleet start` and `agyis fleet board-status`.
+
+---
+
+## 7. Long Sessions & Marathon Continuity
 
 Run multi-hour or multi-day builds without losing state to compaction, quota limits, or breaks:
 
@@ -143,7 +182,7 @@ agyis crosstalk handoff --to <project> --reset-custody --dry-run
 
 ---
 
-## 7. Cleanroom Reverse Engineering (`16` `agyis re` Subcommands)
+## 8. Cleanroom Reverse Engineering (`16` `agyis re` Subcommands)
 
 For opt-in binary analysis and cleanroom reconstruction under `PSL-RE-001` (`re-ops`), Agyis isolates all proprietary artifacts inside `.dirtyroom/` and accelerates Ghidra queries via disk caching, warm MCP daemon routing, and zero-copy direct mounts:
 
@@ -163,7 +202,7 @@ agyis verify --spec && agyis verify         # Verify cleanroom docs/specs/ & REA
 
 ---
 
-## 8. Feature Flags, Safe Upgrades & Optional Telemetry
+## 9. Feature Flags, Safe Upgrades & Optional Telemetry
 
 ### Feature Flags (`agyis flags`)
 Manage post-2.0 preview tracks deterministically across `stable`, `rc`, and `dev` channels (`AGYIS_FEATURE_<NAME>` > `AGYIS_FEATURES` > workspace `.agyis/config.json` > global `~/.config/agyis/config.json` > channel default):
@@ -189,7 +228,7 @@ Local transcript extraction (`agyis audit extract`) and fleet token-ROI audits (
 
 ---
 
-## 9. Quick Troubleshooting & Reference Map
+## 10. Quick Troubleshooting & Reference Map
 
 | Symptom | Fast Fix |
 | :--- | :--- |
