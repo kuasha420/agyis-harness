@@ -4,17 +4,59 @@
 /* Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) */
 
 /* v2.2 Horizon Interactive KV-Cache & 4-Ring Fleet X-Ray Showpiece Stylesheet */
-/* Inherits dual-polarity Crimson Regent design tokens from ../styles.css */
+/* Inherits dual-polarity Phosphor X-Ray design tokens from ../styles.css */
 
 .xray-hero-stage {
   position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-well);
+  aspect-ratio: 16 / 9;
+  --xray-px: 0;
+  --xray-py: 0;
+}
+
+.xray-plane {
+  position: absolute;
+  inset: -4%;
+  inline-size: 108%;
+  block-size: 108%;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.xray-plane > picture,
+.xray-plane > img,
+.xray-plane img,
+.xray-plane picture {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.xray-plane--scene {
+  z-index: 1;
+  transform: translate3d(calc(var(--xray-px) * -4px), calc(var(--xray-py) * -4px), 0) scale(1.02);
+}
+
+.xray-plane--mid {
+  z-index: 2;
+  transform: translate3d(calc(var(--xray-px) * 10px), calc(var(--xray-py) * 8px), 0);
+}
+
+.xray-plane--near {
+  z-index: 3;
+  transform: translate3d(calc(var(--xray-px) * -18px), calc(var(--xray-py) * -14px), 0);
 }
 
 .xray-hero-hud-badge {
   position: absolute;
   inset-inline: 0.85rem;
   inset-block-end: 0.85rem;
-  z-index: 3;
+  z-index: 5;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -980,6 +1022,67 @@ body[data-route="xray"] .xray-ring-group text {
   }
 }
 
+.xray-fleet-plate {
+  margin: 0;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-well);
+  overflow: hidden;
+}
+
+.xray-fleet-media {
+  aspect-ratio: 16 / 9;
+  inline-size: 100%;
+  position: relative;
+}
+
+.xray-fleet-media > picture {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.xray-fleet-plate img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.xray-fleet-caption {
+  padding: 0.65rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  border-block-start: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+@supports ((animation-timeline: view()) and (animation-range: entry)) {
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes xray-drift-mid {
+      from { translate: 0 -2%; }
+      to { translate: 0 3%; }
+    }
+
+    @keyframes xray-drift-near {
+      from { translate: 0 4%; }
+      to { translate: 0 -5%; }
+    }
+
+    .xray-plane--mid {
+      animation: xray-drift-mid linear both;
+      animation-timeline: view();
+      animation-range: entry 0% exit 100%;
+    }
+
+    .xray-plane--near {
+      animation: xray-drift-near linear both;
+      animation-timeline: view();
+      animation-range: entry 0% exit 100%;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .xray-bar-seg,
   .xray-batch-fill,
@@ -988,5 +1091,12 @@ body[data-route="xray"] .xray-ring-group text {
   .xray-preset-btn,
   .xray-toggle-btn {
     transition: none;
+  }
+
+  .xray-plane--scene,
+  .xray-plane--mid,
+  .xray-plane--near {
+    transform: none;
+    animation: none;
   }
 }

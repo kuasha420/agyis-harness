@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>The Agyis Brand | Agyis Harness 2.1.6</title>
-  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat. Official Crimson Regent marks, lockups, palette tokens, and type specimens.">
+  <meta name="description" content="Official Phosphor X-Ray marks, multi-era archive (X-Ray, Crimson Regent, Orbital Aegis), palette tokens, and art-directed visuals for Agyis Harness 2.1.6.">
   <meta property="og:title" content="The Agyis Brand">
-  <meta property="og:description" content="Official Crimson Regent marks, ecosystem lockups, color tokens, and art-directed visuals for Agyis Harness 2.1.6.">
+  <meta property="og:description" content="Official Phosphor X-Ray marks, multi-era archive (X-Ray, Crimson Regent, Orbital Aegis), palette tokens, and art-directed visuals for Agyis Harness 2.1.6.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/brand/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/brand/">
@@ -17,10 +17,10 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="The Agyis Brand | Agyis Harness 2.1.6">
-  <meta name="twitter:description" content="Official Crimson Regent marks, ecosystem lockups, color tokens, and art-directed visuals for Agyis Harness 2.1.6.">
+  <meta name="twitter:description" content="Official Phosphor X-Ray marks, multi-era archive (X-Ray, Crimson Regent, Orbital Aegis), palette tokens, and art-directed visuals for Agyis Harness 2.1.6.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
-  <meta name="theme-color" content="#faf5f6" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0b0709" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="../favicon.ico" sizes="any">
   <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
@@ -45,6 +45,7 @@
       <ul id="site-nav-links" class="nav-links">
         <li><a href="../" class="nav-link">Home</a></li>
         <li><a href="../regent/" class="nav-link">Regent</a></li>
+        <li><a href="../xray/" class="nav-link">X-Ray</a></li>
         <li><a href="../telemetry/" class="nav-link">Proof</a></li>
         <li><a href="../cognitive/" class="nav-link">Pilot's Seat</a></li>
         <li><a href="../hud-re/" class="nav-link">HUD &amp; RE</a></li>
@@ -71,17 +72,23 @@
   <main>
     <section class="brand-spotlight" aria-labelledby="main-content">
       <div class="container brand-spotlight-inner">
-        <figure class="brand-emblem-hover tilt-card" data-tilt="8">
+        <figure class="brand-emblem-hover tilt-card xray-art-native" data-tilt="8" data-no-era-filter>
           <picture>
-            <source srcset="../assets/art/brand-emblem-3d.webp" type="image/webp">
-            <img src="../assets/art/brand-emblem-3d.png" alt="Sculptural seven-sided Crimson Regent heraldic shield with porcelain split A and ruby-rose diamond keystone" width="1024" height="1024" fetchpriority="high">
+            <source srcset="../assets/art/brand-emblem-xray-3d.webp" type="image/webp">
+            <img src="../assets/art/brand-emblem-xray-3d.png" alt="Translucent seven-sided Phosphor X-Ray heraldic shield emblem with internal radiographic teal prism" width="1024" height="1024" fetchpriority="high">
           </picture>
         </figure>
         <h1 id="main-content" class="brand-page-title" tabindex="-1">The Agyis brand</h1>
-        <p>Official Crimson Regent marks, lockups, palette, and type under Apache-2.0.</p>
+        <p>Official Phosphor X-Ray marks, multi-era archive, palette, and type under Apache-2.0.</p>
         <div class="asset-links">
-          <a href="../assets/art/brand-emblem-3d.webp" download="brand-emblem-3d.webp">WebP</a>
-          <a href="../assets/art/brand-emblem-3d.png" download="brand-emblem-3d.png">PNG</a>
+          <a href="../assets/art/brand-emblem-xray-3d.webp" download="brand-emblem-xray-3d.webp">WebP</a>
+          <a href="../assets/art/brand-emblem-xray-3d.png" download="brand-emblem-xray-3d.png">PNG</a>
+          <a href="./svg/agyis-mark-xray.svg" download="agyis-mark-xray.svg">X-Ray SVG</a>
+        </div>
+        <div class="era-switcher" data-era-switcher role="group" aria-label="Preview release-era theme">
+          <button type="button" class="era-switcher-btn is-active" data-era-option="xray" aria-pressed="true">X-Ray</button>
+          <button type="button" class="era-switcher-btn" data-era-option="crimson" aria-pressed="false">Regent</button>
+          <button type="button" class="era-switcher-btn" data-era-option="aegis" aria-pressed="false">Aegis</button>
         </div>
       </div>
     </section>
@@ -250,49 +257,132 @@
     <section id="palette" class="brand-section" aria-labelledby="palette-heading">
       <div class="container">
         <div class="band-head-row">
-          <h2 id="palette-heading">Palette</h2>
+          <h2 id="palette-heading">Palette (Phosphor X-Ray)</h2>
+          <div class="era-switcher" data-era-switcher role="group" aria-label="Switch live site palette">
+            <button type="button" class="era-switcher-btn is-active" data-era-option="xray" aria-pressed="true">X-Ray</button>
+            <button type="button" class="era-switcher-btn" data-era-option="crimson" aria-pressed="false">Regent</button>
+            <button type="button" class="era-switcher-btn" data-era-option="aegis" aria-pressed="false">Aegis</button>
+          </div>
         </div>
       </div>
       <div class="palette-strips">
-        <button type="button" class="palette-strip palette-strip--obsidian" data-copy="#0B0709" data-copy-label="Copied" aria-label="Copy Obsidian Crimson #0B0709">
-          <span class="palette-strip-name">Obsidian Crimson</span>
+        <button type="button" class="palette-strip palette-strip--xray-obsidian" data-copy="#050B0C" data-copy-label="Copied" aria-label="Copy Radiograph Obsidian #050B0C">
+          <span class="palette-strip-name">Radiograph Obsidian</span>
           <span class="palette-strip-foot">
-            <span class="palette-strip-hex" data-copy-status>#0B0709</span>
+            <span class="palette-strip-hex" data-copy-status>#050B0C</span>
             <span class="palette-strip-role">Dark canvas</span>
           </span>
         </button>
 
-        <button type="button" class="palette-strip palette-strip--porcelain" data-copy="#FAF5F6" data-copy-label="Copied" aria-label="Copy Porcelain Carmine #FAF5F6">
-          <span class="palette-strip-name">Porcelain Carmine</span>
+        <button type="button" class="palette-strip palette-strip--xray-lightbox" data-copy="#F3FAF9" data-copy-label="Copied" aria-label="Copy Clinical Lightbox #F3FAF9">
+          <span class="palette-strip-name">Clinical Lightbox</span>
           <span class="palette-strip-foot">
-            <span class="palette-strip-hex" data-copy-status>#FAF5F6</span>
+            <span class="palette-strip-hex" data-copy-status>#F3FAF9</span>
             <span class="palette-strip-role">Light canvas</span>
           </span>
         </button>
 
-        <button type="button" class="palette-strip palette-strip--cobalt" data-copy="#DC143C" data-copy-label="Copied" aria-label="Copy Regent Crimson #DC143C">
-          <span class="palette-strip-name">Regent Crimson</span>
+        <button type="button" class="palette-strip palette-strip--xray-teal" data-copy="#0E7C74" data-copy-label="Copied" aria-label="Copy Phosphor Teal #0E7C74">
+          <span class="palette-strip-name">Phosphor Teal</span>
           <span class="palette-strip-foot">
-            <span class="palette-strip-hex" data-copy-status>#DC143C</span>
-            <span class="palette-strip-role">Primary accent (light: #B91032)</span>
+            <span class="palette-strip-hex" data-copy-status>#0E7C74</span>
+            <span class="palette-strip-role">Primary control (dark accent: #2DD4BF)</span>
           </span>
         </button>
 
-        <button type="button" class="palette-strip palette-strip--cyan" data-copy="#FB7185" data-copy-label="Copied" aria-label="Copy Rose Accent #FB7185">
-          <span class="palette-strip-name">Rose Accent</span>
+        <button type="button" class="palette-strip palette-strip--xray-cyan" data-copy="#67E8F9" data-copy-label="Copied" aria-label="Copy Surgical Cyan #67E8F9">
+          <span class="palette-strip-name">Surgical Cyan</span>
           <span class="palette-strip-foot">
-            <span class="palette-strip-hex" data-copy-status>#FB7185</span>
-            <span class="palette-strip-role">Optical trace (light: #9F1239)</span>
+            <span class="palette-strip-hex" data-copy-status>#67E8F9</span>
+            <span class="palette-strip-role">Optical trace (light: #0E7490)</span>
           </span>
         </button>
 
-        <button type="button" class="palette-strip palette-strip--amber" data-copy="#F59E0B" data-copy-label="Copied" aria-label="Copy Signal Amber #F59E0B">
+        <button type="button" class="palette-strip palette-strip--xray-amber" data-copy="#F59E0B" data-copy-label="Copied" aria-label="Copy Signal Amber #F59E0B">
           <span class="palette-strip-name">Signal Amber</span>
           <span class="palette-strip-foot">
             <span class="palette-strip-hex" data-copy-status>#F59E0B</span>
             <span class="palette-strip-role">Runway warning</span>
           </span>
         </button>
+      </div>
+    </section>
+
+    <section id="era-archive" class="brand-section brand-section-tint" aria-labelledby="era-archive-heading">
+      <div class="container">
+        <div class="band-head-row">
+          <h2 id="era-archive-heading">Release-era archive (ADR-036)</h2>
+        </div>
+        <div class="era-archive-grid">
+          <article class="era-archive-card">
+            <div class="era-archive-card-head">
+              <img src="./svg/agyis-mark-xray.svg" alt="Phosphor X-Ray mark" width="44" height="44">
+              <div>
+                <h3>Phosphor X-Ray</h3>
+                <span class="era-archive-badge">v2.2 active era</span>
+              </div>
+            </div>
+            <p>Surgical efficiency and observability at scale. Permanently locked on <code>/xray/</code> and the v2.2 X-Ray Field Note.</p>
+            <div class="era-archive-swatches" aria-label="Phosphor X-Ray swatches">
+              <span class="era-swatch" style="background:#050B0C" title="#050B0C"></span>
+              <span class="era-swatch" style="background:#F3FAF9" title="#F3FAF9"></span>
+              <span class="era-swatch" style="background:#0E7C74" title="#0E7C74"></span>
+              <span class="era-swatch" style="background:#2DD4BF" title="#2DD4BF"></span>
+              <span class="era-swatch" style="background:#67E8F9" title="#67E8F9"></span>
+            </div>
+            <div class="asset-links">
+              <a href="./svg/agyis-mark-xray.svg" download="agyis-mark-xray.svg">Mark SVG</a>
+              <a href="../assets/art/brand-emblem-xray-3d.webp" download="brand-emblem-xray-3d.webp">3D WebP</a>
+              <a href="../xray/">Open /xray/</a>
+            </div>
+          </article>
+
+          <article class="era-archive-card">
+            <div class="era-archive-card-head">
+              <img src="./svg/agyis-mark-regent.svg" alt="Crimson Regent mark" width="44" height="44">
+              <div>
+                <h3>Crimson Regent</h3>
+                <span class="era-archive-badge">v2.1 locked</span>
+              </div>
+            </div>
+            <p>Preserved permanently on <code>/regent/</code>, the v2.1 Field Note, the 990.4M Endurance Study, and the RE overlay.</p>
+            <div class="era-archive-swatches" aria-label="Crimson Regent swatches">
+              <span class="era-swatch" style="background:#0B0709" title="#0B0709"></span>
+              <span class="era-swatch" style="background:#FAF5F6" title="#FAF5F6"></span>
+              <span class="era-swatch" style="background:#B91032" title="#B91032"></span>
+              <span class="era-swatch" style="background:#FB7185" title="#FB7185"></span>
+              <span class="era-swatch" style="background:#F59E0B" title="#F59E0B"></span>
+            </div>
+            <div class="asset-links">
+              <a href="./svg/agyis-mark-regent.svg" download="agyis-mark-regent.svg">Mark SVG</a>
+              <a href="../assets/art/brand-emblem-3d.webp" download="brand-emblem-3d.webp">3D WebP</a>
+              <a href="../assets/art/brand-emblem-3d.png" download="brand-emblem-3d.png">3D PNG</a>
+              <a href="../regent/">Open /regent/</a>
+            </div>
+          </article>
+
+          <article class="era-archive-card">
+            <div class="era-archive-card-head">
+              <img src="./svg/agyis-mark-aegis.svg" alt="Orbital Aegis mark" width="44" height="44">
+              <div>
+                <h3>Orbital Aegis</h3>
+                <span class="era-archive-badge">Baseline reset</span>
+              </div>
+            </div>
+            <p>Permanent neutral baseline. General maintenance releases without a new frontier reset unlocked surfaces to Orbital Aegis.</p>
+            <div class="era-archive-swatches" aria-label="Orbital Aegis swatches">
+              <span class="era-swatch" style="background:#070C17" title="#070C17"></span>
+              <span class="era-swatch" style="background:#F2F5FB" title="#F2F5FB"></span>
+              <span class="era-swatch" style="background:#1B4DFF" title="#1B4DFF"></span>
+              <span class="era-swatch" style="background:#6390FF" title="#6390FF"></span>
+              <span class="era-swatch" style="background:#26D0CE" title="#26D0CE"></span>
+            </div>
+            <div class="asset-links">
+              <a href="./svg/agyis-mark-aegis.svg" download="agyis-mark-aegis.svg">Mark SVG</a>
+              <a href="../telemetry/">Open /telemetry/</a>
+            </div>
+          </article>
+        </div>
       </div>
     </section>
 
@@ -325,6 +415,46 @@
         </div>
 
         <div class="art-gallery">
+          <figure class="art-card xray-art-native" data-no-era-filter>
+            <div class="polarity-swap">
+              <picture class="polarity-dark">
+                <source srcset="../assets/art/art-xray-showcase.webp" type="image/webp">
+                <img src="../assets/art/art-xray-showcase.jpg" alt="Phosphor X-Ray optical tomography hero plate" width="1344" height="756" loading="lazy">
+              </picture>
+              <picture class="polarity-light">
+                <source srcset="../assets/art/art-xray-showcase-light.webp" type="image/webp">
+                <img src="../assets/art/art-xray-showcase-light.jpg" alt="Clinical lightbox X-Ray optical tomography plate" width="1344" height="756" loading="lazy">
+              </picture>
+            </div>
+            <figcaption>
+              <h3>X-Ray tomography</h3>
+              <div class="asset-links">
+                <a href="../assets/art/art-xray-showcase.webp" download="art-xray-showcase.webp">WebP</a>
+                <a href="../assets/art/art-xray-showcase.jpg" download="art-xray-showcase.jpg">JPG</a>
+              </div>
+            </figcaption>
+          </figure>
+
+          <figure class="art-card xray-art-native" data-no-era-filter>
+            <div class="polarity-swap">
+              <picture class="polarity-dark">
+                <source srcset="../assets/art/art-xray-fleet.webp" type="image/webp">
+                <img src="../assets/art/art-xray-fleet.jpg" alt="Phosphor X-Ray 4-Ring Fleet Beamline plate" width="1344" height="756" loading="lazy">
+              </picture>
+              <picture class="polarity-light">
+                <source srcset="../assets/art/art-xray-fleet-light.webp" type="image/webp">
+                <img src="../assets/art/art-xray-fleet-light.jpg" alt="Clinical lightbox 4-Ring Fleet Beamline plate" width="1344" height="756" loading="lazy">
+              </picture>
+            </div>
+            <figcaption>
+              <h3>4-Ring Fleet beamline</h3>
+              <div class="asset-links">
+                <a href="../assets/art/art-xray-fleet.webp" download="art-xray-fleet.webp">WebP</a>
+                <a href="../assets/art/art-xray-fleet.jpg" download="art-xray-fleet.jpg">JPG</a>
+              </div>
+            </figcaption>
+          </figure>
+
           <figure class="art-card">
             <div class="polarity-swap">
               <picture class="polarity-dark">
@@ -459,6 +589,14 @@
           <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
           <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
         </div>
+        <div class="footer-era-preview">
+          <span class="footer-era-label">Era preview</span>
+          <div class="era-switcher" data-era-switcher role="group" aria-label="Release era theme preview">
+            <button type="button" class="era-switcher-btn is-active" data-era-option="xray" aria-pressed="true">X-Ray</button>
+            <button type="button" class="era-switcher-btn" data-era-option="crimson" aria-pressed="false">Regent</button>
+            <button type="button" class="era-switcher-btn" data-era-option="aegis" aria-pressed="false">Aegis</button>
+          </div>
+        </div>
       </div>
       <nav aria-label="Footer">
         <div class="footer-columns">
@@ -467,6 +605,7 @@
             <ul class="footer-col-list">
               <li><a href="../">Home</a></li>
               <li><a href="../regent/">Regent</a></li>
+              <li><a href="../xray/">X-Ray</a></li>
               <li><a href="../telemetry/">Proof</a></li>
               <li><a href="../cognitive/">Pilot's Seat</a></li>
               <li><a href="../hud-re/">HUD &amp; RE</a></li>

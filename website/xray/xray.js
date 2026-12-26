@@ -18,9 +18,9 @@ const state = {
   batchDeltaTokens: 450,
   compMode: "l3",
   hashMode: "native",
-  activeRing: "ring1",
+  activeRing: "ring3",
   ring4Subtab: "surface4a",
-  ringScenario: "inward",
+  ringScenario: "fleet_of_swarms",
 };
 
 const SEGMENT_META = {
@@ -323,7 +323,7 @@ const COMPACTOR_TABLE_ROWS = [
 
 const HASH_MODES = {
   native: {
-    desc: "Native read_file stays 100% hash-free: per-line hashes add an 8%-38% token tax on frontier models post-trained on str_replace/edit_file. Instead, Agyis runs $0-on-pass syntax validation and injects +/-3 line fuzzy recovery snippets only on edit_file mismatch failures (86.6% of edit fails).",
+    desc: "Per-line hashes add an 8%-38% token tax to every read. v2.2 keeps native reads clean, runs syntax checks silently on pass, and exposes line hashes only when you opt in.",
     code: [
       "# Native edit_file (0 hash tax on reads; 0 tokens emitted on valid edits)",
       "read_file(\"harness/hooks/edit_guard.py\", StartLine=40, EndLine=68)",
@@ -353,77 +353,77 @@ const HASH_MODES = {
 
 const RINGS_DATA = {
   ring1: {
-    kicker: "Ring 1 · Inward (Single Session / Workspace)",
-    title: "Parallel Subagents, Native Swarm & $0 Code Index",
-    color: "#dc143c",
+    kicker: "Ring 1 · Inward",
+    title: "One repo, parallel workers, $0 hooks",
+    color: "#0e7c74",
     radius: 68,
-    summary: "Keeps the root Cockpit as an Air Traffic Control tower while dispatching disjoint work inside one repository with deterministic $0-token hooks.",
-    cli: "agyis cockpit route <A-L|code|prefix>\nagyis code {outline,symbol,slice,patch,refs,impacted}\nagyis audit prefix --json && agyis doctor --cache",
+    summary: "Splits work across local subagents and /swarm while keeping the main session lean and fast.",
+    cli: "agyis cockpit route B\nagyis code outline <file>\nagyis audit prefix",
     specs: [
-      { label: "Execution Primitives", text: "/swarm, invoke_subagent, teamwork, and run_workflow with strict Author != Verifier separation." },
-      { label: "Reasoning-Sandwich Auto-Route", text: "PreToolUse overwrite on omitted/inherit Model args for invoke_subagent (48.8% -> 0.0% unintended xhigh live) and extended to swarm{action:\"add\"} workers." },
-      { label: "$0 SQLite+FTS5 Code Index", text: "Lazy .agyis/code_index.db (27 ms warm multi-language refresh on a multi-crate Rust workspace, <10 ms symbol queries) powering agyis code and agyis test --diff." },
-      { label: "Zero-Token Efficiency Plane", text: "3-layer read compactor (live AST_FOLD -86.96%, READ_DEDUP -97.7%), $0-on-pass edit_guard (edit fails 1.59% -> 0.82%), 0 hook KV busts across 10,945 calls." },
+      { label: "Local Workers", text: "Run /swarm, invoke_subagent, and run_workflow with strict author/verifier separation." },
+      { label: "Auto Model Routing", text: "Stops omitted subagent calls from burning xhigh quota by accident (48.8% down to 0.0%)." },
+      { label: "27 ms Code Index", text: "agyis code indexes symbols, refs, and slices locally in pure Python + SQLite." },
+      { label: "Silent Efficiency", text: "3-layer read compactor, edit_guard syntax checks, and 0 hook-caused cache busts." },
     ],
   },
   ring2: {
-    kicker: "Ring 2 · Workstation (Single Host, Strictly Zero-SSH)",
-    title: "Horizontal Succession & Cross-Project Crosstalk",
+    kicker: "Ring 2 · Workstation (Zero-SSH)",
+    title: "Clean handoffs between local threads",
     color: "#e11d48",
     radius: 112,
-    summary: "Coordinates sibling threads and clean context-horizon handoffs on the same workstation without network transport or SSH coupling.",
-    cli: "agyis cockpit route crosstalk\nagyis crosstalk list && agyis crosstalk handoff --new\nagyis checkpoint prep --note \"handoff ready\"",
+    summary: "Hands off work to sibling conversations on the same machine with zero network or SSH coupling.",
+    cli: "agyis crosstalk list\nagyis crosstalk handoff --new\nagyis checkpoint prep --note \"handoff\"",
     specs: [
-      { label: "Zero-SSH Architectural Boundary", text: "harness/crosstalk/ stays 100% single-host (local ConversationService + local SQLite FTS5 + .agents/artifacts/crosstalk/), preserving AFF 100.0/100." },
-      { label: "Sanitized [CROSSTALK-V1] Batons", text: "Passes D6-redacted structured handoffs with objective, diff scope, test receipts, and explicit next-owner boundaries." },
-      { label: "Compaction Wakeup Continuity", text: "45 ms checkpoint prep writes atomic .wakeup_<cid>.json so sessions survive /compact or hand off cleanly at >=90% context." },
-      { label: "Cross-Project Visibility", text: "Inspect sibling workspace threads and bridge clean batons without copying raw transcripts or leaking secrets." },
+      { label: "Strictly Single-Host", text: "Uses local ConversationService and SQLite FTS5 with no SSH transport." },
+      { label: "Redacted Batons", text: "Passes D6-sanitized objectives, diffs, and test receipts instead of raw transcripts." },
+      { label: "Fast Checkpoints", text: "Writes atomic .wakeup_<cid>.json so threads survive /compact cleanly." },
+      { label: "Cross-Project View", text: "Inspect sibling workspace threads without leaking local secrets." },
     ],
   },
   ring3: {
-    kicker: "Ring 3 · Local 3-Device Fleet (ControlMaster SSH)",
-    title: "Smart Auto Visible/Headless Dispatch & Tiered Quota Gate",
+    kicker: "Ring 3 · Flagship /fleet (LAN)",
+    title: "One team across every machine you own",
     color: "#f59e0b",
     radius: 158,
-    summary: "Bridges 3 paired physical workstations in a 3-device LAN fleet beyond Antigravity's <=2 active WebRTC cap using multiplexed OpenSSH ControlMaster (<500 ms $0-token status), Fleet-of-Swarms nested /swarm, and direct PeerWakeupRelay (~42ms).",
-    cli: "agyis fleet status [--cloud] [--json]\nagyis fleet dispatch <node> --mode auto --prompt \"<task>\"\nagyis fleet fanout --nodes <n1,n2> --tasks \"<task>\" && agyis fleet wait <group-id>\nagyis fleet offload <task-type> --prompt \"<task>\" [--execute|--dry-run]\nagyis fleet send <node> <cid> \"<msg>\" [--dry-run]",
+    summary: "Connects your desktop, laptop, and GPU box behind a native Fleet Board sidecar, 8 fleet_* MCP tools, and 40 ms peer wakeups at $0 idle tokens.",
+    cli: "/fleet\nagyis fleet status\nagyis fleet dispatch <node> --mode auto --prompt \"<task>\"\nagyis fleet land <worker>",
     specs: [
-      { label: "Fleet-of-Swarms & PeerWakeupRelay", text: "Nested /swarm workers communicate directly via PeerWakeupRelay (~42ms zero-coordinator peer wakeups), live mid-turn CLI token streaming, bounded zero-post waiting auto-resume, and [blocker]/[need-human] escalation." },
-      { label: "Smart Transport Split (--mode auto)", text: "Interactive dispatch & handoff default to visible (remote agentapi/ConversationService) so runs appear in Antigravity Mobile 'All devices' + push alerts; multi-node fanout/wait uses headless agy -p stream-json tracked in local WAL jobs.db." },
-      { label: "Tiered Shared Quota & $0 Local LLM", text: "Polls $0-token agy usage --json before dispatch (<20% soft-warns and downgrades effort; <5% hard-blocks). On-device Gemma 4 LiteRT (gemma4-e4b) runs $0.00 macro Watchtower verdicts." },
-      { label: "ControlMaster SSH & Diff-Aware Landing", text: "Streams D6-sanitized [CROSSTALK-V1] batons over SSH stdin (zero remote temp files), keeps hosts awake via systemd-inhibit, and lands branches through fleet_land diff-aware Gate 2 AFF." },
+      { label: "Native Board & 8 Tools", text: "Live Topology and hardware bars in the Aux Pane sidecar, paired with 1:1 CLI twins." },
+      { label: "40 ms Peer Wakeup Relay", text: "Workers park at $0 idle tokens and wake peers directly without bothering the coordinator." },
+      { label: "Nested /swarm Leads", text: "Spawn a worker with nested_swarm=True and smart node=\"auto\" hardware placement." },
+      { label: "Local Custody (fleet_land)", text: "Authors edit in isolated remote worktrees. Branches land home for Gate 2 and GPG merge." },
     ],
   },
   ring4: {
-    kicker: "Ring 4 · Dual-Surface Cloud Burst (Remote Agents + Harvest)",
-    title: "4A Native Sandboxes + 4B Programmatic API -> Local Gate 2",
+    kicker: "Ring 4 · Cloud Burst (4A + 4B)",
+    title: "Sandboxed cloud runs, local Gate 2 harvest",
     color: "#0e754a",
     radius: 204,
-    summary: "Combines consumer App/Mobile/Web Remote Agents (4A) and programmatic Gemini API managed sandboxes (4B) behind a hard .dirtyroom/ cleanroom gate and local GPG-signed coordinator harvest.",
-    cli: "agyis onboard --remote-agent [--emit-4b-hooks]\nagyis fleet cloud-status [--repo .] [--json]\nagyis fleet dispatch --cloud --prompt \"<task>\" --max-tokens 150000\nagyis fleet harvest <pr|job-id> && git merge --no-ff -S <branch>",
+    summary: "Burst overflow work into App/Web Remote Agents (4A) or gemini-api sandboxes (4B). Cleanroom gates keep sensitive repos strictly local.",
+    cli: "agyis onboard --remote-agent\nagyis fleet cloud-status\nagyis fleet dispatch --cloud --prompt \"<task>\"\nagyis fleet harvest <pr|job-id>",
     subtabs: {
       surface4a: {
-        label: "4A Native App/Mobile/Web",
+        label: "4A Native App/Web",
         bullets: [
-          { label: "Bootstrap (24 KiB Frontmatter-Based)", text: "Frontmatter-based 24 KiB agyis onboard --remote-agent generates toolchain setup + zero-dep pure-stdlib agyis CLI bootstrap so agyis code, test, verify, audit aff, and rules --lint run inside cloud VMs." },
-          { label: "Headless Discovery (cloud-status)", text: "Inspect Ring 4A sessions cleanly via agyis fleet cloud-status [--repo .] [--json] (read-only SQLite + CLI discovery, zero interactive TUI). Shares Ultra 20x pool with Cloud /swarm and Network Secrets." },
-          { label: "Boundaries", text: "Fresh VM per conversation; no local stdio MCPs, no local plugins, and no interactive CLI -p headless dispatch." },
+          { label: "24 KiB Bootstrap", text: "onboard --remote-agent sets up toolchains and the zero-dep agyis CLI inside fresh cloud VMs." },
+          { label: "Headless Status", text: "Check active sessions with agyis fleet cloud-status (read-only, zero TUI)." },
+          { label: "Hard Boundary", text: "Fresh VM per chat with no local stdio MCPs or host plugins." },
         ],
       },
       surface4b: {
-        label: "4B Programmatic gemini-api",
+        label: "4B gemini-api Sandbox",
         bullets: [
-          { label: "Async Headless Burst (agent run --body)", text: "agyis fleet dispatch --cloud wraps validated gemini-api agent run --body (--agent antigravity-preview-09-2026 --background --output-format json) tracked in local WAL jobs.db." },
-          { label: "Cost Fence & Warm Cache", text: "$0 sandbox compute in preview (burns $100/mo Ultra developer credits), enforced max_total_tokens cap (cached tokens excluded), and 7-day warm environment_id snapshots." },
-          { label: "In-Sandbox Hooks & Egress", text: "Supports snake_case .agents/hooks.json (pre_tool_execution / post_tool_execution via thin wire_compat.py adapter) plus airgapped or allowlisted egress." },
+          { label: "Async Burst", text: "fleet dispatch --cloud runs background sandboxes tracked in local WAL jobs.db." },
+          { label: "Token & Warm Fences", text: "Enforces max_total_tokens caps and reuses 7-day warm environments." },
+          { label: "Sandbox Hooks", text: "Supports snake_case .agents/hooks.json and allowlisted network egress." },
         ],
       },
       harvest: {
-        label: "Cleanroom Gate & Local Harvest",
+        label: "Local Gate 2 Harvest",
         bullets: [
-          { label: "Hard Cleanroom Smuggling Gate", text: "Refuses Ring 4 on any repo with tracked .dirtyroom/, data/telemetry.db, .env* secrets, private keys (*.pem, *.key), or active PSL-RE-001 tags, and blocks tarball/patch smuggling on return." },
-          { label: "Zero Cloud Keys / Never Auto-Merge", text: "Cloud sandboxes never hold GPG or production keys and always land output as Draft PRs, remote branches, or verified sandbox tarballs." },
-          { label: "Hardened Local Gate 2", text: "agyis fleet harvest <pr|job-id> pulls into an isolated local worktree, runs diff-aware Gate 2 AFF + verify --anti-synthetic + audit certify, emits an Operator Ledger for Mobile/Desktop approval, and GPG-signs merges locally." },
+          { label: "Cleanroom Block", text: "Refuses cloud bursts for repos with tracked .dirtyroom/, telemetry DBs, or keys." },
+          { label: "Zero Cloud Keys", text: "Sandboxes never hold GPG or production credentials and never auto-merge." },
+          { label: "Home Verification", text: "fleet harvest pulls Draft PRs into a local worktree for Gate 2 checks and GPG merge." },
         ],
       },
     },
@@ -435,59 +435,59 @@ const RING_SCENARIOS = {
     ring: "ring1",
     status: "PASS · Ring 1 Inward",
     tone: "is-pass",
-    command: "agyis cockpit route B --json && agyis code impacted",
-    transport: "Native /swarm + PreToolUse Reasoning-Sandwich (workers -> Helium Medium, verifier -> Neon High)",
-    gate: "3-layer read compactor active (<12 ms) · $0 LLM hook cost · Author != Verifier fence",
+    command: "agyis cockpit route B && agyis code impacted",
+    transport: "Native /swarm with auto-routed worker models",
+    gate: "3-layer read compactor active · Author != Verifier check",
   },
   crosstalk: {
     ring: "ring2",
-    status: "PASS · Ring 2 Workstation (Zero-SSH)",
+    status: "PASS · Ring 2 Zero-SSH",
     tone: "is-pass",
-    command: "agyis checkpoint prep --note \"92% horizon\" && agyis crosstalk handoff --new",
-    transport: "Local ConversationService + D6-sanitized [CROSSTALK-V1] baton (zero SSH)",
-    gate: "45 ms atomic .wakeup_<cid>.json persisted · single-host acyclic boundary preserved",
+    command: "agyis checkpoint prep --note \"92%\" && agyis crosstalk handoff --new",
+    transport: "Local ConversationService with redacted handoff baton",
+    gate: "Atomic .wakeup_<cid>.json saved · zero SSH coupling",
   },
   fleet_visible: {
     ring: "ring3",
-    status: "PASS · Ring 3 Local Fleet (Visible Auto)",
+    status: "PASS · Ring 3 Visible Auto",
     tone: "is-pass",
-    command: "agyis fleet dispatch node-gpu --mode auto --prompt \"Run CUDA integration suite\"",
-    transport: "ControlMaster SSH -> remote agentapi/ConversationService (surfaces in Mobile 'All devices' + push)",
-    gate: "agy usage --json quota gate checked (>=20% green; <20% auto-downgrade; <5% hard stop)",
+    command: "agyis fleet dispatch node-gpu --mode auto --prompt \"Run CUDA suite\"",
+    transport: "SSH ControlMaster to remote agentapi (shows up on Mobile)",
+    gate: "Quota gate checked before launch (<5% hard-blocks)",
   },
   fleet_fanout: {
     ring: "ring3",
-    status: "PASS · Ring 3 Local Fleet (Headless Barrier)",
+    status: "PASS · Ring 3 Test Barrier",
     tone: "is-pass",
-    command: "agyis fleet fanout --nodes node-a,node-b,node-c --tasks \"./agyis test\" && agyis fleet wait grp-04",
-    transport: "Headless agy -p --output-format stream-json tracked in WAL ~/.local/share/agyis/fleet/jobs.db",
-    gate: "Tiered quota gate PASS · single consolidated Operator Ledger alert on barrier join",
+    command: "agyis fleet fanout --nodes node-a,node-b,node-c --tasks \"./agyis test\"",
+    transport: "Headless agy -p stream-json tracked in local jobs.db",
+    gate: "Quota gate PASS · single consolidated alert when done",
   },
   fleet_of_swarms: {
     ring: "ring3",
-    status: "PASS · Ring 3 Fleet-of-Swarms & Peer Relay",
+    status: "PASS · Ring 3 Nested /swarm & 40 ms Peer Relay",
     tone: "is-pass",
-    command: "fleet_add(name=\"w1\", brief=\"<task>\", node=\"auto\", nested_swarm=True, workspace=\"share\") && fleet_land(worker=\"w1\")",
-    transport: "Nested /swarm + PeerWakeupRelay (~42ms zero-coordinator direct peer comms) + live mid-turn CLI token streaming",
-    gate: "Bounded zero-post waiting auto-resume · [blocker] escalation · diff-aware Gate 2 AFF (100.0/100)",
+    command: "fleet_add(name=\"w1\", node=\"auto\", nested_swarm=True, workspace=\"share\") && fleet_land(worker=\"w1\")",
+    transport: "Nested /swarm + 40 ms PeerWakeupRelay at $0 idle wakeup tokens",
+    gate: "Isolated remote worktree -> local Gate 2 + GPG-signed merge",
   },
   cloud_4b: {
     ring: "ring4",
     subtab: "surface4b",
-    status: "PASS · Ring 4B Programmatic Cloud Burst",
+    status: "PASS · Ring 4B Cloud Burst",
     tone: "is-pass",
-    command: "agyis fleet cloud-status --json && agyis fleet dispatch --cloud --prompt \"Doc-gardening PR\" --max-tokens 150000",
-    transport: "Validated gemini-api agent run --body (7-day warm environment_id) + 24 KiB onboard --remote-agent -> Draft PR",
-    gate: "Cleanroom smuggling gate PASS -> hardened local Gate 2 agyis fleet harvest + GPG-signed merge",
+    command: "agyis fleet dispatch --cloud --prompt \"Doc-gardening PR\" --max-tokens 150000",
+    transport: "gemini-api managed sandbox with 7-day warm snapshot -> Draft PR",
+    gate: "Cleanroom gate PASS -> local fleet harvest + GPG merge",
   },
   dirtyroom_block: {
     ring: "ring4",
     subtab: "harvest",
-    status: "BLOCKED · PSL-RE-001 Hard Cleanroom Gate",
+    status: "BLOCKED · Cleanroom Gate",
     tone: "is-fail",
-    command: "agyis onboard --remote-agent  # EXIT 1: cleanroom quarantine violation",
-    transport: "Cloud upload refused; route downgraded strictly to local Ring 1 / Ring 3 workstation",
-    gate: "Detected tracked .dirtyroom/ or PSL-RE-001 binary metadata: cloud burst hard-blocked (D11)",
+    command: "agyis onboard --remote-agent  # EXIT 1: cleanroom violation",
+    transport: "Cloud upload blocked; route stays on local LAN hardware",
+    gate: "Tracked .dirtyroom/ detected. Sensitive repos never leave your desk.",
   },
 };
 
@@ -1203,7 +1203,7 @@ function bindXrayControls() {
   });
 
   if (typeof IntersectionObserver === "function") {
-    const sections = ["panel-turn0", "panel-ttl", "panel-compactor", "panel-rings"]
+    const sections = ["panel-rings", "panel-compactor", "panel-turn0", "panel-ttl"]
       .map((id) => document.getElementById(id))
       .filter(Boolean);
     const navLinks = Array.from(document.querySelectorAll("[data-xray-nav]"));
@@ -1224,7 +1224,40 @@ function bindXrayControls() {
   }
 }
 
+function initXrayParallax() {
+  const stage = document.querySelector("[data-xray-parallax]");
+  if (!stage) return;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  if (reduced || coarse) return;
+
+  let rafId = 0;
+  let targetX = 0;
+  let targetY = 0;
+
+  const commit = () => {
+    rafId = 0;
+    stage.style.setProperty("--xray-px", targetX.toFixed(3));
+    stage.style.setProperty("--xray-py", targetY.toFixed(3));
+  };
+
+  stage.addEventListener("pointermove", (event) => {
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    targetX = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
+    targetY = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
+    if (!rafId) rafId = requestAnimationFrame(commit);
+  });
+
+  stage.addEventListener("pointerleave", () => {
+    targetX = 0;
+    targetY = 0;
+    if (!rafId) rafId = requestAnimationFrame(commit);
+  });
+}
+
 function initXrayPage() {
+  initXrayParallax();
   bindXrayControls();
   renderTurn0Panel();
   renderTtlPanel();

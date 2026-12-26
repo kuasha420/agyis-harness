@@ -1,0 +1,15 @@
+{
+  "name": "Orbital Aegis",
+  "type": "custom",
+  "Background": "#070c17",
+  "Foreground": "#eef3fc",
+  "LightBlue": "#7ba4ff",
+  "AccentBlue": "#1b4dff",
+  "AccentPurple": "#38bdf8",
+  "AccentCyan": "#26d0ce",
+  "AccentGreen": "#2ad089",
+  "AccentYellow": "#f5b74f",
+  "AccentRed": "#ff6b6b",
+  "Comment": "#8da3c4",
+  "Gray": "#4f6282"
+}

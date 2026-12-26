@@ -561,6 +561,12 @@ class TestWheelInstallModesAndManifest(unittest.TestCase):
                 "assets/logo.svg": "harness/assets/logo.svg",
                 "assets/crimson-regent-home-dark.svg": "harness/assets/crimson-regent-home-dark.svg",
                 "assets/crimson-regent-home-light.svg": "harness/assets/crimson-regent-home-light.svg",
+                "assets/orbital-aegis-home-dark.svg": "harness/assets/orbital-aegis-home-dark.svg",
+                "assets/orbital-aegis-home-light.svg": "harness/assets/orbital-aegis-home-light.svg",
+                "assets/phosphor-xray-home-dark.svg": "harness/assets/phosphor-xray-home-dark.svg",
+                "assets/phosphor-xray-home-light.svg": "harness/assets/phosphor-xray-home-light.svg",
+                "assets/phosphor-xray-chat-col-dark.svg": "harness/assets/phosphor-xray-chat-col-dark.svg",
+                "assets/phosphor-xray-chat-col-light.svg": "harness/assets/phosphor-xray-chat-col-light.svg",
                 "themes": "harness/themes",
             },
         )

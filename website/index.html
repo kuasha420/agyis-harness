@@ -19,8 +19,8 @@
   <meta name="twitter:title" content="Agyis Harness 2.1.6">
   <meta name="twitter:description" content="Build at the speed of thought. Stay in the pilot's seat. Deterministic guardrails for Google Antigravity.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
-  <meta name="theme-color" content="#faf5f6" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0b0709" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="./favicon.ico" sizes="any">
   <link rel="icon" href="./assets/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
@@ -90,7 +90,8 @@
           <p class="hero-summary">Deterministic guardrails, independent verification, and clean handoffs for Google Antigravity.</p>
           <div class="hero-actions">
             <a href="#quickstart" class="btn-primary">Install in 30s</a>
-            <a href="./regent/" class="btn-secondary">Explore v2.1 Regent</a>
+            <a href="./xray/" class="btn-secondary">Explore v2.2 X-Ray</a>
+            <a href="./blog/xray-v2-2-field-note/" class="text-link">v2.2 Field Note</a>
           </div>
         </div>
 
@@ -719,6 +720,14 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
           <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
           <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
           <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        </div>
+        <div class="footer-era-preview">
+          <span class="footer-era-label">Era preview</span>
+          <div class="era-switcher" data-era-switcher role="group" aria-label="Release era theme preview">
+            <button type="button" class="era-switcher-btn is-active" data-era-option="xray" aria-pressed="true">X-Ray</button>
+            <button type="button" class="era-switcher-btn" data-era-option="crimson" aria-pressed="false">Regent</button>
+            <button type="button" class="era-switcher-btn" data-era-option="aegis" aria-pressed="false">Aegis</button>
+          </div>
         </div>
       </div>
       <nav aria-label="Footer">

@@ -1,6 +1,7 @@
 const bundleCache = new Map();
 const intFormatter = new Intl.NumberFormat("en-US");
 const THEME_STORAGE_KEY = "color-scheme";
+const SITE_ERA_STORAGE_KEY = "agyis-site-era";
 const MAX_ACTIVE_DEPTH_STAGES = 6;
 let themeGlobalsBound = false;
 
@@ -93,7 +94,40 @@ const AEGIS_LIGHT_PALETTE = [
   [14, 117, 74],   /* Emerald #0e754a */
 ];
 
+const XRAY_DARK_PALETTE = [
+  [45, 212, 191],  /* Phosphor Teal #2dd4bf */
+  [14, 124, 116],  /* Deep Phosphor #0e7c74 */
+  [103, 232, 249], /* Surgical Cyan #67e8f9 */
+  [42, 208, 137],  /* Emerald Check #2ad089 */
+  [245, 183, 79],  /* Signal Amber #f5b74f */
+];
+
+const XRAY_LIGHT_PALETTE = [
+  [15, 118, 110],  /* Clinical Teal #0f766e */
+  [14, 116, 144],  /* Deep Cyan #0e7490 */
+  [13, 107, 100],  /* Surgical Teal #0d6b64 */
+  [10, 31, 34],    /* Radiograph Ink #0a1f22 */
+  [14, 117, 74],   /* Emerald #0e754a */
+];
+
 const SITE_THEME_PALETTES = {
+  xray: {
+    dark: XRAY_DARK_PALETTE,
+    light: XRAY_LIGHT_PALETTE,
+    dotDark: "rgba(103, 232, 249, ",
+    dotLight: "rgba(15, 68, 72, ",
+    optics: {
+      beam: "#2dd4bf",
+      planeSoft: "rgba(45, 212, 191, 0.12)",
+      planeMid: "rgba(14, 124, 116, 0.45)",
+      planeFade: "rgba(14, 124, 116, 0)",
+      planeCore: (alpha) => `rgba(103, 232, 249, ${alpha})`,
+      conduit: "rgba(45, 212, 191, 0.4)",
+      packet: "#67e8f9",
+      ring: "#0e7c74",
+      wire: "#67e8f9",
+    },
+  },
   crimson: {
     dark: DARK_PALETTE,
     light: LIGHT_PALETTE,
@@ -130,16 +164,93 @@ const SITE_THEME_PALETTES = {
   },
 };
 
+function readStoredSiteEra() {
+  try {
+    const val = localStorage.getItem(SITE_ERA_STORAGE_KEY);
+    return val && Object.hasOwn(SITE_THEME_PALETTES, val) ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSiteEra(era) {
+  try {
+    if (era && Object.hasOwn(SITE_THEME_PALETTES, era)) {
+      localStorage.setItem(SITE_ERA_STORAGE_KEY, era);
+    } else {
+      localStorage.removeItem(SITE_ERA_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in private browsing.
+  }
+}
+
+function isEraLockedRoute() {
+  const body = document.body;
+  if (!body) return false;
+  return (
+    body.dataset?.route === "regent" ||
+    body.dataset?.route === "xray" ||
+    body.classList.contains("regent-theme-lock") ||
+    body.classList.contains("xray-theme-lock")
+  );
+}
+
 function getSiteThemeName() {
-  if (document.body?.dataset?.route === "regent") {
+  const body = document.body;
+  if (body?.dataset?.route === "regent" || body?.classList?.contains("regent-theme-lock")) {
     return "crimson";
   }
-  const raw = document.documentElement?.dataset?.siteTheme || "crimson";
-  return Object.hasOwn(SITE_THEME_PALETTES, raw) ? raw : "crimson";
+  if (body?.dataset?.route === "xray" || body?.classList?.contains("xray-theme-lock")) {
+    return "xray";
+  }
+  const raw = document.documentElement?.dataset?.siteTheme || readStoredSiteEra() || "xray";
+  return Object.hasOwn(SITE_THEME_PALETTES, raw) ? raw : "xray";
 }
 
 function getSiteThemePack() {
   return SITE_THEME_PALETTES[getSiteThemeName()];
+}
+
+function syncEraSwitcherButtons(activeEra) {
+  const buttons = document.querySelectorAll("[data-era-option]");
+  for (const btn of buttons) {
+    const val = btn.getAttribute("data-era-option");
+    const isActive = val === activeEra;
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-pressed", String(isActive));
+  }
+}
+
+function initEraSwitcher() {
+  const stored = readStoredSiteEra();
+  const effectiveEra = getSiteThemeName();
+
+  if (!isEraLockedRoute() && stored && document.documentElement) {
+    document.documentElement.dataset.siteTheme = stored;
+  }
+
+  syncEraSwitcherButtons(effectiveEra);
+
+  const switchers = document.querySelectorAll("[data-era-switcher]");
+  for (const switcher of switchers) {
+    if (switcher.dataset.eraBound === "1") continue;
+    switcher.dataset.eraBound = "1";
+
+    switcher.querySelectorAll("[data-era-option]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextEra = btn.getAttribute("data-era-option") || "xray";
+        if (!Object.hasOwn(SITE_THEME_PALETTES, nextEra)) return;
+        writeStoredSiteEra(nextEra);
+        if (!isEraLockedRoute() && document.documentElement) {
+          document.documentElement.dataset.siteTheme = nextEra;
+        }
+        syncEraSwitcherButtons(isEraLockedRoute() ? getSiteThemeName() : nextEra);
+        dispatchThemeChange(getActiveTheme());
+        announce(`Switched release-era preview to ${nextEra}`);
+      });
+    });
+  }
 }
 
 function applyMetaColorScheme(contentValue) {
@@ -3014,6 +3125,7 @@ function bootSharedShell() {
     document.documentElement.classList.add("is-reduced-motion");
   }
   initThemeToggle();
+  initEraSwitcher();
   initImmortalRelic();
   document.querySelectorAll("[data-tabs]").forEach((el) => initTabs(el));
   initSegmented(document);
@@ -3054,6 +3166,7 @@ window.AgyisSite = Object.freeze({
   initTilt,
   announce,
   getActiveTheme,
+  getSiteThemeName,
 });
 
 if (document.readyState === "loading") {

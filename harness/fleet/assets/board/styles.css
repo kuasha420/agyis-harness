@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 — Native Fleet Board Sidecar Styles */
 :root{
 color-scheme:dark;
---fb-bg:var(--background,#0d1016);--fb-fg:var(--foreground,#e8ecf4);
---fb-mbg:var(--muted,#171c26);--fb-mfg:var(--muted-foreground,#98a2b3);
---fb-card:var(--card,#131822);--fb-cbd:var(--card-border,var(--border,rgba(232,236,244,.12)));
---fb-bd:var(--border,rgba(232,236,244,.12));--fb-sec:var(--secondary,#1c2230);
---fb-pri:var(--primary,#dc143c);--fb-pfg:var(--primary-foreground,#ffffff);
---fb-acc:var(--accent,#222938);--fb-afg:var(--accent-foreground,#e8ecf4);
---fb-err:var(--error,#e05263);--fb-ph:var(--placeholder,#7a8496);--fb-ring:var(--ring,var(--fb-pri));
---fb-ok:#38b87c;--fb-warn:#d9a036;--fb-info:#5c9df5;--fb-peer: #2dd4bf;
+--fb-bg:var(--background,#050b0c);--fb-fg:var(--foreground,#eaf6f6);
+--fb-mbg:var(--muted,#081113);--fb-mfg:var(--muted-foreground,#8bb1b6);
+--fb-card:var(--card,#0d191c);--fb-cbd:var(--card-border,var(--border,rgba(234,246,246,.12)));
+--fb-bd:var(--border,rgba(234,246,246,.12));--fb-sec:var(--secondary,#122327);
+--fb-pri:var(--primary,#0e7c74);--fb-pfg:var(--primary-foreground,#ffffff);
+--fb-acc:var(--accent,#122327);--fb-afg:var(--accent-foreground,#eaf6f6);
+--fb-err:var(--error,#e05263);--fb-ph:var(--placeholder,#6b9196);--fb-ring:var(--ring,var(--fb-pri));
+--fb-ok:#38b87c;--fb-warn:#d9a036;--fb-info:#67e8f9;--fb-peer: #2dd4bf;
 --fb-hover:color-mix(in srgb,var(--fb-fg) 6%,var(--fb-card));
 --fb-press:color-mix(in srgb,var(--fb-fg) 11%,var(--fb-card));
 --fb-field:color-mix(in srgb,var(--fb-bg) 55%,var(--fb-card));

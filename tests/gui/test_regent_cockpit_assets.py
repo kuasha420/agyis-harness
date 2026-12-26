@@ -422,7 +422,7 @@ global.document = {
                 self.assertIn(tok, asset_text.lower(), f"Missing aegis token {tok} in {asset_name}")
         theme_js = _read_asset("hud_theme.js")
         self.assertIn("PALETTES", theme_js)
-        self.assertIn('ACTIVE_PALETTE = "crimson"', theme_js)
+        self.assertIn('ACTIVE_PALETTE = "xray"', theme_js)
         self.assertIn("RE_ACCENT", theme_js)
         self.assertIn("STEP_TYPE_PALETTE", theme_js)
         for tok in ("#070c17", "#0f172a", "#162238", "#2557ff", "#6390ff"):

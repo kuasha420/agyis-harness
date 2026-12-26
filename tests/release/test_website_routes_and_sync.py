@@ -12,6 +12,8 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import unittest
 from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import urlsplit
@@ -36,6 +38,7 @@ PRIMARY_NAV_ROUTES: Tuple[str, ...] = (
 EXPECTED_ROUTES: Tuple[str, ...] = (
     *PRIMARY_NAV_ROUTES,
     "xray/index.html",
+    "blog/xray-v2-2-field-note/index.html",
     "blog/agyis-v2-0-ga/index.html",
     "blog/self-rehab-v1-to-v2/index.html",
     "blog/nextjs-production-rescue/index.html",
@@ -720,7 +723,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         for rel_route, image_name in (
             ("index.html", "hero-v2-orbital.jpg"),
             ("regent/index.html", "art-regent-showcase.jpg"),
-            ("xray/index.html", "art-trajectory-optics.jpg"),
+            ("xray/index.html", "art-xray-showcase.jpg"),
             ("telemetry/index.html", "art-rehab-prism.jpg"),
             ("cognitive/index.html", "art-cockpit-director.jpg"),
             ("hud-re/index.html", "art-trajectory-optics.jpg"),
@@ -928,9 +931,10 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
                 self.assertIn(marker, study_text, f"{study_route} missing expected marker {marker!r}")
 
             blog_index = self._read_cached(WEBSITE_DIR / "blog" / "index.html")
+            self.assertIn("./xray-v2-2-field-note/", blog_index)
             self.assertIn("./regent-990m-field-study/", blog_index)
             self.assertIn("./antigravity-quota-telemetry-benchmark/", blog_index)
-            self.assertIn("Showing all 7 field notes", blog_index)
+            self.assertIn("Showing all 8 field notes", blog_index)
 
             quota_route = "blog/antigravity-quota-telemetry-benchmark/index.html"
             quota_text = self._read_cached(WEBSITE_DIR / quota_route)
@@ -982,6 +986,197 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             self.assertIn("agyis-immortal-relic", app_js)
             styles_css = self._read_cached(WEBSITE_DIR / "styles.css")
             self.assertIn('body[data-immortal-relic="on"]', styles_css)
+
+        with self.subTest("app_js_era_and_xray_parallax_runtime"):
+            node_bin = shutil.which("node")
+            self.assertIsNotNone(node_bin, "Node.js is required for website JS runtime verification")
+            assert node_bin is not None
+            app_js_src = self._read_cached(WEBSITE_DIR / "app.js")
+            xray_js_src = self._read_cached(WEBSITE_DIR / "xray" / "xray.js")
+            driver = (
+                "const vm = require('vm');\n"
+                f"const APP_JS = {json.dumps(app_js_src)};\n"
+                f"const XRAY_JS = {json.dumps(xray_js_src)};\n"
+                r"""
+function mkClassList(initial = []) {
+  const s = new Set(initial);
+  return {
+    add(c){ if (c) s.add(c); },
+    remove(c){ s.delete(c); },
+    toggle(c, f){ if (f === undefined) { s.has(c) ? s.delete(c) : s.add(c); } else if (f) s.add(c); else s.delete(c); },
+    contains(c){ return s.has(c); },
+  };
+}
+function mkStorage(init = {}) {
+  const data = new Map(Object.entries(init));
+  const calls = { get: [], set: [], remove: [] };
+  return {
+    calls,
+    getItem(k){ calls.get.push(k); return data.has(k) ? data.get(k) : null; },
+    setItem(k, v){ calls.set.push([k, String(v)]); data.set(k, String(v)); },
+    removeItem(k){ calls.remove.push(k); data.delete(k); },
+    dump(){ return Object.fromEntries(data.entries()); },
+  };
+}
+function makeAppCtx({ stored = {}, route = "home", bodyNull = false, bodyClasses = [], docTheme = "", eraBtns = [] } = {}) {
+  const storage = mkStorage(stored);
+  const rootEl = { dataset: docTheme ? { siteTheme: docTheme } : {}, style: { removeProperty(){} } };
+  const bodyEl = bodyNull ? null : { dataset: { route }, classList: mkClassList(bodyClasses) };
+  const switcher = {
+    dataset: {},
+    querySelectorAll(sel){ return sel === "[data-era-option]" ? eraBtns : []; },
+  };
+  const dispatched = [];
+  const sandbox = {
+    console, setTimeout, clearTimeout, URLSearchParams, Intl, Map, Set, Object, Math, Number, String, Array,
+    CustomEvent: class CustomEvent { constructor(type, opts){ this.type = type; this.detail = opts && opts.detail; } },
+    localStorage: storage,
+    document: {
+      readyState: "loading",
+      documentElement: rootEl,
+      body: bodyEl,
+      addEventListener(){},
+      querySelector(){ return null; },
+      querySelectorAll(sel){
+        if (sel === "[data-era-option]") return eraBtns;
+        if (sel === "[data-era-switcher]") return [switcher];
+        return [];
+      },
+      getElementById(){ return null; },
+      createElement(){ return { setAttribute(){}, classList: mkClassList(), style: {}, appendChild(){} }; },
+    },
+    window: {
+      location: { search: "" },
+      matchMedia(){ return { matches: false, addEventListener(){} }; },
+      dispatchEvent(ev){ dispatched.push(ev); },
+      addEventListener(){},
+    },
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(APP_JS, sandbox, { filename: "website/app.js" });
+  return { sandbox, storage, rootEl, dispatched };
+}
+
+// 1) readStoredSiteEra: valid "aegis" vs invalid "bogus" vs empty
+const cValid = makeAppCtx({ stored: { "agyis-site-era": "aegis" } });
+if (cValid.sandbox.readStoredSiteEra() !== "aegis") throw new Error("Expected readStoredSiteEra() === 'aegis'");
+const cBogus = makeAppCtx({ stored: { "agyis-site-era": "bogus" } });
+if (cBogus.sandbox.readStoredSiteEra() !== null) throw new Error("Expected readStoredSiteEra() === null for 'bogus'");
+const cEmpty = makeAppCtx({ stored: {} });
+if (cEmpty.sandbox.readStoredSiteEra() !== null) throw new Error("Expected readStoredSiteEra() === null when absent");
+
+// 2) writeStoredSiteEra via era button click + invalid/empty clear
+const btnListeners = {};
+const crimsonBtn = {
+  classList: mkClassList(),
+  getAttribute(k){ return k === "data-era-option" ? "crimson" : null; },
+  setAttribute(){},
+  addEventListener(ev, fn){ (btnListeners[ev] ||= []).push(fn); },
+};
+const cClick = makeAppCtx({ stored: { "agyis-site-era": "xray" }, route: "home", eraBtns: [crimsonBtn] });
+cClick.sandbox.initEraSwitcher();
+for (const fn of (btnListeners.click || [])) fn();
+const setCalls = cClick.storage.calls.set;
+if (!setCalls.some(([k, v]) => k === "agyis-site-era" && v === "crimson")) {
+  throw new Error("Era button click did not call localStorage.setItem('agyis-site-era', 'crimson'): " + JSON.stringify(setCalls));
+}
+if (cClick.rootEl.dataset.siteTheme !== "crimson") {
+  throw new Error("Era button click did not update documentElement.dataset.siteTheme to 'crimson'");
+}
+cClick.sandbox.writeStoredSiteEra("");
+if (!cClick.storage.calls.remove.includes("agyis-site-era")) {
+  throw new Error("writeStoredSiteEra('') did not call localStorage.removeItem('agyis-site-era')");
+}
+const rmBefore = cClick.storage.calls.remove.length;
+cClick.sandbox.writeStoredSiteEra("not-a-real-era");
+if (cClick.storage.calls.remove.length !== rmBefore + 1) {
+  throw new Error("writeStoredSiteEra('not-a-real-era') did not call localStorage.removeItem");
+}
+
+// 3) isEraLockedRoute / getSiteThemeName: null body, regent locked, home unlocked
+const cNullBody = makeAppCtx({ bodyNull: true, stored: { "agyis-site-era": "aegis" } });
+if (cNullBody.sandbox.isEraLockedRoute() !== false) throw new Error("Expected isEraLockedRoute() === false when body is null");
+if (cNullBody.sandbox.getSiteThemeName() !== "aegis") throw new Error("Expected getSiteThemeName() === 'aegis' when body is null");
+
+const cRegent = makeAppCtx({ route: "regent", stored: { "agyis-site-era": "aegis" } });
+if (cRegent.sandbox.isEraLockedRoute() !== true) throw new Error("Expected isEraLockedRoute() === true on regent route");
+if (cRegent.sandbox.getSiteThemeName() !== "crimson") throw new Error("Expected getSiteThemeName() === 'crimson' on regent route");
+
+const cHome = makeAppCtx({ route: "home", stored: { "agyis-site-era": "aegis" } });
+if (cHome.sandbox.isEraLockedRoute() !== false) throw new Error("Expected isEraLockedRoute() === false on home route");
+if (cHome.sandbox.getSiteThemeName() !== "aegis") throw new Error("Expected getSiteThemeName() === 'aegis' on home route");
+
+// 4) xray.js initXrayParallax boot, reduced-motion guard, zero-rect guard, pointermove rAF
+function runXray({ reduced = false, coarse = false, rect = { left: 0, top: 0, width: 1000, height: 500 } } = {}) {
+  const stageListeners = {};
+  const styleProps = {};
+  let rafQueue = [];
+  const stage = {
+    style: { setProperty(k, v){ styleProps[k] = v; } },
+    addEventListener(ev, fn){ (stageListeners[ev] ||= []).push(fn); },
+    getBoundingClientRect(){ return rect; },
+  };
+  const sandbox = {
+    console, setTimeout, clearTimeout, Math, Number, String, Array, Object, Map, Set,
+    requestAnimationFrame(cb){ rafQueue.push(cb); return rafQueue.length; },
+    cancelAnimationFrame(){},
+    document: {
+      readyState: "complete",
+      addEventListener(){},
+      querySelector(sel){ return sel === "[data-xray-parallax]" ? stage : null; },
+      querySelectorAll(){ return []; },
+      getElementById(){ return null; },
+    },
+    window: {
+      matchMedia(q){
+        if (String(q).includes("prefers-reduced-motion")) return { matches: reduced };
+        if (String(q).includes("pointer: coarse")) return { matches: coarse };
+        return { matches: false };
+      },
+      addEventListener(){},
+    },
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(XRAY_JS, sandbox, { filename: "website/xray/xray.js" });
+  return {
+    stageListeners,
+    styleProps,
+    flushRaf(){ while (rafQueue.length) { const cb = rafQueue.shift(); cb(); } },
+  };
+}
+
+const xReduced = runXray({ reduced: true, coarse: false });
+if ((xReduced.stageListeners.pointermove || []).length !== 0) {
+  throw new Error("xray parallax must NOT attach pointermove when reduced motion is true");
+}
+const xCoarse = runXray({ reduced: false, coarse: true });
+if ((xCoarse.stageListeners.pointermove || []).length !== 0) {
+  throw new Error("xray parallax must NOT attach pointermove when pointer is coarse");
+}
+const xZeroW = runXray({ reduced: false, coarse: false, rect: { left: 0, top: 0, width: 0, height: 100 } });
+for (const fn of (xZeroW.stageListeners.pointermove || [])) fn({ clientX: 50, clientY: 50 });
+xZeroW.flushRaf();
+if (Object.prototype.hasOwnProperty.call(xZeroW.styleProps, "--xray-px")) {
+  throw new Error("xray parallax must NOT set --xray-px when rect.width === 0");
+}
+const xLive = runXray({ reduced: false, coarse: false, rect: { left: 0, top: 0, width: 1000, height: 500 } });
+if ((xLive.stageListeners.pointermove || []).length === 0) {
+  throw new Error("xray parallax boot did not attach pointermove listener");
+}
+for (const fn of xLive.stageListeners.pointermove) fn({ clientX: 750, clientY: 375 });
+xLive.flushRaf();
+if (xLive.styleProps["--xray-px"] !== "0.500" || xLive.styleProps["--xray-py"] !== "0.500") {
+  throw new Error("Expected --xray-px and --xray-py === '0.500', got " + JSON.stringify(xLive.styleProps));
+}
+
+console.log("WEBSITE_JS_MUTANT_KILL_OK");
+"""
+            )
+            proc = subprocess.run([node_bin, "-"], input=driver, capture_output=True, text=True, timeout=5.0)
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertIn("WEBSITE_JS_MUTANT_KILL_OK", proc.stdout)
 
 
 if __name__ == "__main__":

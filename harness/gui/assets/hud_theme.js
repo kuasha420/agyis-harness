@@ -4,7 +4,7 @@
 // Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 /**
- * hud_theme.js — Obsidian Crimson (Crimson Regent) Design Tokens, Prompt Palette, Shield Mark & Hairline SVG Icons.
+ * hud_theme.js — Phosphor X-Ray default with Crimson Regent & Orbital Aegis palettes.
  * Single Source of Truth (SSOT) for HUD theming across Electron overlay & playback shell.
  */
 
@@ -12,6 +12,26 @@
     "use strict";
 
     const PALETTES = {
+        xray: {
+            bg: "#050B0C",
+            surface: "#0D191C",
+            inset: "#081113",
+            elevated: "#122327",
+            border: "#1D3A40",
+            borderStrong: "#2A565E",
+            ink: "#EAF6F6",
+            muted: "#8BB1B6",
+            subtle: "#6B9196",
+            cobalt: "#0E7C74",
+            optical: "#2DD4BF",
+            cyan: "#67E8F9",
+            accentSoft: "#2DD4BF",
+            pass: "#2AD089",
+            warn: "#F5B74F",
+            fail: "#FF6B6B",
+            fontSans: '"Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+            fontMono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+        },
         crimson: {
             bg: "#0B0709",
             surface: "#170E13",
@@ -55,6 +75,26 @@
     };
 
     const LIGHT_PALETTES = {
+        xray: {
+            bg: "#F3FAF9",
+            surface: "#FFFFFF",
+            inset: "#E6F3F1",
+            elevated: "#E6F3F1",
+            border: "#C4DFDC",
+            borderStrong: "#98C4BF",
+            ink: "#0A1F22",
+            muted: "#43666B",
+            subtle: "#43666B",
+            cobalt: "#0F766E",
+            optical: "#0D6B64",
+            cyan: "#0E7490",
+            accentSoft: "#0F766E",
+            pass: "#0F6A44",
+            warn: "#7C4A03",
+            fail: "#B4182B",
+            fontSans: '"Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+            fontMono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+        },
         crimson: {
             bg: "#FAF6F7",
             surface: "#FFFFFF",
@@ -97,7 +137,7 @@
         },
     };
 
-    const ACTIVE_PALETTE = "crimson";
+    const ACTIVE_PALETTE = "xray";
     const TOKENS = Object.assign({}, PALETTES[ACTIVE_PALETTE]);
 
     const RE_ACCENT = Object.freeze({

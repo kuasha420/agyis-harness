@@ -86,8 +86,13 @@
   function syncThemeUi() {
     var root = typeof document !== "undefined" ? document.documentElement : null;
     var isLight = Boolean(root && root.dataset && root.dataset.theme === "light");
+    var palette = String((root && root.dataset && root.dataset.agyisPalette) || "xray").toLowerCase();
+    var label;
+    if (palette === "crimson") label = isLight ? "Porcelain Carmine" : "Obsidian Crimson";
+    else if (palette === "aegis") label = isLight ? "Orbital Aegis Light" : "Orbital Aegis Dark";
+    else label = isLight ? "Clinical Lightbox" : "Radiograph Obsidian";
     if (el.themeToggle) el.themeToggle.textContent = isLight ? "Dark" : "Light";
-    if (el.themeLabel) el.themeLabel.textContent = isLight ? "Porcelain Carmine" : "Obsidian Crimson";
+    if (el.themeLabel) el.themeLabel.textContent = label;
   }
 
   function syncStickyHeaderOffset() {
@@ -683,7 +688,7 @@
     });
   }
   if (typeof MutationObserver === "function" && typeof document !== "undefined" && document.documentElement) {
-    try { new MutationObserver(syncThemeUi).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); } catch (_) {}
+    try { new MutationObserver(syncThemeUi).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-agyis-palette"] }); } catch (_) {}
   }
 
   document.querySelectorAll(".wt-tab").forEach(function (btn) {

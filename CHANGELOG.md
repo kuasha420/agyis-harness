@@ -13,7 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-*No changes.*
+### v2.2.0 "X-Ray" — Surgical Efficiency & Observability at Scale (Pre-RC on `develop`)
+
+*SemVer remains `2.1.6` until the RC cut. All changes below are staged on `develop` across `3,669` hermetic tests (`268` modules), `100.0/100` AFF (`373` Py / `24` JS, `0` baseline entries), `34` CLI subparsers, `31` modular skills, and `6` opt-in Desktop themes across `3` paired eras.*
+
+#### Added & Changed
+- **3-Layer `read_file` Compactor & Context Hygiene**: Added deterministic 3-layer `read_file` compaction (`-83.19%` / `-97.79%` / `-99.52%` savings tiers) preserving full errors and line bounds verbatim.
+- **Silent Hook Guards & KV-Cache Stability**: Introduced silent `PreInvocation`, T4, `edit_guard`, and `subagent_router_hook` guards with `0` hook-caused KV-cache busts observed across `10,945` live soak calls.
+- **Skills Diet & Prefix Audit**: Consolidated core skills (`35 -> 29`, then `+2` fleet skills -> `31` modular skills, `<=130` lines) and added `agyis audit prefix` (`71.2ms`).
+- **`agyis code` Local Code Index**: Added zero-dependency `agyis code` subcommand (`22.66ms` warm index query) bringing the CLI to `34` logical subcommands (`34` subparsers).
+- **Ring 3–4 Fleet/Cloud & Watchtower v2 Refresh**: Unified `Pulse & DAG` (`data-tab="fleet"`) and `Fleet & Cloud` (`data-tab="fleet_cloud"`) views with live read-only `board_summary` + `sub_swarms` rollups, KPI #6 `Active Sessions` (`900s` window), Ring 3 `fleet_nodes.json` micro-bars, and Ring 4 `jobs.db` Gate 2 outcomes.
+- **Flagship `/fleet` Sidecar & Nested Swarms**: Shipped pure-Python `sidecar://agyis-harness/fleet_board/` (`sidecars: 1`), WAL-backed `board.db`, stream-json SSH driver & wakeups, `8` `fleet_*` MCP tools, `role="lead"` nested `/swarm` delegation (`subswarm_watcher`), and the `fleet` + `fleet-monitor` skills.
+- **`/xray/` Observability, Live Soak & Cognitive/Brand Audit**: Published `/xray/` backed by the `6,303`-session empirical corpus, completed live soak verification (`W7–W15.1`, Tracks A–D), and performed cognitive/brand polish.
+- **Phosphor X-Ray Release-Era Theme & `ADR-036`**: Codified the **Release-Era Theme Lifecycle & Permanent Route Locks** (`ADR-036`): **Orbital Aegis** as permanent neutral baseline, **Phosphor X-Ray** (`Radiograph Obsidian` / `Clinical Lightbox`) as the v2.2 default across Watchtower/HUD/Fleet Board and unlocked site pages, `6` opt-in Desktop theme JSONs (`orbital-aegis-{dark,light}.json`, `crimson-regent-{dark,light}.json`, `phosphor-xray-{dark,light}.json`) with `8` SVG wallpapers & `3` CLI templates, 2.5D multi-plane parallax `/xray/` hero, `/blog/xray-v2-2-field-note/`, and permanent route/surface locks (`/regent/`, Regent Field Notes & `.re-accent-scope` RE Overlay stay **Crimson Regent**; `/xray/` & `xray-v2-2-field-note/` stay **Phosphor X-Ray**).
 
 ---
 

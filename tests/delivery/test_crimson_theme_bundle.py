@@ -26,7 +26,28 @@ from harness.delivery.installer import PluginInstaller
 REPO_ROOT = Path(__file__).resolve().parents[2]
 THEMES_DIR = REPO_ROOT / "themes"
 ASSETS_DIR = REPO_ROOT / "assets"
-CLI_THEME_PATH = REPO_ROOT / "harness" / "utils" / "assets" / "crimson-regent-cli.json"
+CLI_THEME_PATHS = {
+    "Crimson Regent": REPO_ROOT / "harness" / "utils" / "assets" / "crimson-regent-cli.json",
+    "Orbital Aegis": REPO_ROOT / "harness" / "utils" / "assets" / "orbital-aegis-cli.json",
+    "Phosphor X-Ray": REPO_ROOT / "harness" / "utils" / "assets" / "phosphor-xray-cli.json",
+}
+
+THEME_FAMILIES = (
+    ("crimson-regent", "Crimson Regent", False),
+    ("orbital-aegis", "Orbital Aegis", False),
+    ("phosphor-xray", "Phosphor X-Ray", True),
+)
+
+EXPECTED_WALLPAPERS = (
+    "crimson-regent-home-dark.svg",
+    "crimson-regent-home-light.svg",
+    "orbital-aegis-home-dark.svg",
+    "orbital-aegis-home-light.svg",
+    "phosphor-xray-home-dark.svg",
+    "phosphor-xray-home-light.svg",
+    "phosphor-xray-chat-col-dark.svg",
+    "phosphor-xray-chat-col-light.svg",
+)
 
 CORE_OPAQUE_SEEDS = (
     "background",
@@ -88,59 +109,67 @@ class TestCrimsonThemeBundle(unittest.TestCase):
     """Validates Crimson Regent theme JSONs, SVGs, CLI template, packaging, and agy validate."""
 
     def test_theme_json_schema_and_paired_label(self) -> None:
-        dark = json.loads((THEMES_DIR / "crimson-regent-dark.json").read_text(encoding="utf-8"))
-        light = json.loads((THEMES_DIR / "crimson-regent-light.json").read_text(encoding="utf-8"))
+        for slug, label, has_chat_column in THEME_FAMILIES:
+            dark = json.loads((THEMES_DIR / f"{slug}-dark.json").read_text(encoding="utf-8"))
+            light = json.loads((THEMES_DIR / f"{slug}-light.json").read_text(encoding="utf-8"))
 
-        self.assertEqual(dark["id"], "crimson-regent-dark")
-        self.assertEqual(light["id"], "crimson-regent-light")
-        self.assertEqual(dark["label"], "Crimson Regent")
-        self.assertEqual(light["label"], "Crimson Regent")
-        self.assertEqual(dark["mode"], "dark")
-        self.assertEqual(light["mode"], "light")
+            self.assertEqual(dark["id"], f"{slug}-dark")
+            self.assertEqual(light["id"], f"{slug}-light")
+            self.assertEqual(dark["label"], label)
+            self.assertEqual(light["label"], label)
+            self.assertEqual(dark["mode"], "dark")
+            self.assertEqual(light["mode"], "light")
 
-        for theme, expected_svg in (
-            (dark, "assets/crimson-regent-home-dark.svg"),
-            (light, "assets/crimson-regent-home-light.svg"),
-        ):
-            seeds = theme["seeds"]
-            for key in CORE_OPAQUE_SEEDS:
-                self.assertIn(key, seeds)
-                self.assertRegex(seeds[key], r"^#[0-9a-fA-F]{6}$", f"{theme['id']} seed {key}")
-            syntax = theme["syntax"]
-            for key in EXPECTED_SYNTAX_KEYS:
-                self.assertIn(key, syntax)
-                self.assertRegex(syntax[key], r"^#[0-9a-fA-F]{6}$", f"{theme['id']} syntax {key}")
-            home_wp = theme["wallpapers"]["home"]
-            self.assertEqual(home_wp["src"], expected_svg)
-            self.assertTrue((REPO_ROOT / expected_svg).is_file())
-            self.assertNotIn("chat", theme["wallpapers"])
+            for theme, mode in ((dark, "dark"), (light, "light")):
+                expected_svg = f"assets/{slug}-home-{mode}.svg"
+                seeds = theme["seeds"]
+                for key in CORE_OPAQUE_SEEDS:
+                    self.assertIn(key, seeds)
+                    self.assertRegex(seeds[key], r"^#[0-9a-fA-F]{6}$", f"{theme['id']} seed {key}")
+                syntax = theme["syntax"]
+                for key in EXPECTED_SYNTAX_KEYS:
+                    self.assertIn(key, syntax)
+                    self.assertRegex(syntax[key], r"^#[0-9a-fA-F]{6}$", f"{theme['id']} syntax {key}")
+                home_wp = theme["wallpapers"]["home"]
+                self.assertEqual(home_wp["src"], expected_svg)
+                self.assertTrue((REPO_ROOT / expected_svg).is_file())
+                self.assertNotIn("chat", theme["wallpapers"])
+                if has_chat_column:
+                    expected_col = f"assets/{slug}-chat-col-{mode}.svg"
+                    self.assertIn("chatColumn", theme["wallpapers"])
+                    self.assertEqual(theme["wallpapers"]["chatColumn"]["src"], expected_col)
+                    self.assertTrue((REPO_ROOT / expected_col).is_file())
+                else:
+                    self.assertNotIn("chatColumn", theme["wallpapers"])
 
     def test_wcag_aa_contrast(self) -> None:
-        for fname in ("crimson-regent-dark.json", "crimson-regent-light.json"):
-            theme = json.loads((THEMES_DIR / fname).read_text(encoding="utf-8"))
-            s = theme["seeds"]
-            syn = theme["syntax"]
+        for slug, _label, _has_col in THEME_FAMILIES:
+            for mode in ("dark", "light"):
+                fname = f"{slug}-{mode}.json"
+                theme = json.loads((THEMES_DIR / fname).read_text(encoding="utf-8"))
+                s = theme["seeds"]
+                syn = theme["syntax"]
 
-            text_pairs = [
-                ("fg/bg", s["foreground"], s["background"]),
-                ("fg/card", s["foreground"], s["card"]),
-                ("priFg/pri", s["primaryForeground"], s["primary"]),
-                ("code/bg", s["codeForeground"], s["background"]),
-                ("link/bg", s["link"], s["background"]),
-                ("success/card", s["success"], s["card"]),
-                ("warning/card", s["warning"], s["card"]),
-                ("error/card", s["error"], s["card"]),
-                ("comment/card", syn["comment"], s["card"]),
-            ]
-            for label, fg, bg in text_pairs:
-                ratio = _contrast_ratio(fg, bg)
-                self.assertGreaterEqual(ratio, 4.5, f"{fname} {label} contrast {ratio:.2f}:1 < 4.5:1")
+                text_pairs = [
+                    ("fg/bg", s["foreground"], s["background"]),
+                    ("fg/card", s["foreground"], s["card"]),
+                    ("priFg/pri", s["primaryForeground"], s["primary"]),
+                    ("code/bg", s["codeForeground"], s["background"]),
+                    ("link/bg", s["link"], s["background"]),
+                    ("success/card", s["success"], s["card"]),
+                    ("warning/card", s["warning"], s["card"]),
+                    ("error/card", s["error"], s["card"]),
+                    ("comment/card", syn["comment"], s["card"]),
+                ]
+                for label, fg, bg in text_pairs:
+                    ratio = _contrast_ratio(fg, bg)
+                    self.assertGreaterEqual(ratio, 4.5, f"{fname} {label} contrast {ratio:.2f}:1 < 4.5:1")
 
-            # UI primary button vs card/background surface
-            self.assertGreaterEqual(_contrast_ratio(s["primary"], s["background"]), 3.0)
+                # UI primary button vs card/background surface
+                self.assertGreaterEqual(_contrast_ratio(s["primary"], s["background"]), 3.0)
 
     def test_svg_wallpapers_well_formed_and_safe(self) -> None:
-        for name in ("crimson-regent-home-dark.svg", "crimson-regent-home-light.svg"):
+        for name in EXPECTED_WALLPAPERS:
             path = ASSETS_DIR / name
             self.assertTrue(path.is_file(), f"Missing {path}")
             raw = path.read_bytes()
@@ -158,12 +187,13 @@ class TestCrimsonThemeBundle(unittest.TestCase):
             self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
 
     def test_cli_theme_template(self) -> None:
-        self.assertTrue(CLI_THEME_PATH.is_file())
-        data = json.loads(CLI_THEME_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(data["name"], "Crimson Regent")
-        self.assertEqual(data["type"], "custom")
-        for key in ("Background", "Foreground", "AccentBlue", "AccentGreen", "AccentYellow", "AccentRed"):
-            self.assertRegex(data[key], r"^#[0-9a-fA-F]{6}$")
+        for expected_name, path in CLI_THEME_PATHS.items():
+            self.assertTrue(path.is_file(), f"Missing {path}")
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["name"], expected_name)
+            self.assertEqual(data["type"], "custom")
+            for key in ("Background", "Foreground", "AccentBlue", "AccentGreen", "AccentYellow", "AccentRed"):
+                self.assertRegex(data[key], r"^#[0-9a-fA-F]{6}$")
 
     def test_packaging_constants_copy_install_and_pyproject(self) -> None:
         self.assertIn("themes", DISTRIBUTABLE_ITEMS)
@@ -172,14 +202,8 @@ class TestCrimsonThemeBundle(unittest.TestCase):
         wheel_force = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
         self.assertIn("themes", sdist)
         self.assertEqual(wheel_force.get("themes"), "harness/themes")
-        self.assertEqual(
-            wheel_force.get("assets/crimson-regent-home-dark.svg"),
-            "harness/assets/crimson-regent-home-dark.svg",
-        )
-        self.assertEqual(
-            wheel_force.get("assets/crimson-regent-home-light.svg"),
-            "harness/assets/crimson-regent-home-light.svg",
-        )
+        for wp in EXPECTED_WALLPAPERS:
+            self.assertEqual(wheel_force.get(f"assets/{wp}"), f"harness/assets/{wp}")
 
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "plugin_out"
@@ -192,10 +216,11 @@ class TestCrimsonThemeBundle(unittest.TestCase):
             installed = copy_distributable_tree(REPO_ROOT, target, _finder, skip_harness_package=True)
             self.assertIn("themes", installed)
             self.assertIn("assets", installed)
-            self.assertTrue((target / "themes" / "crimson-regent-dark.json").is_file())
-            self.assertTrue((target / "themes" / "crimson-regent-light.json").is_file())
-            self.assertTrue((target / "assets" / "crimson-regent-home-dark.svg").is_file())
-            self.assertTrue((target / "assets" / "crimson-regent-home-light.svg").is_file())
+            for slug, _label, _has_col in THEME_FAMILIES:
+                self.assertTrue((target / "themes" / f"{slug}-dark.json").is_file())
+                self.assertTrue((target / "themes" / f"{slug}-light.json").is_file())
+            for wp in EXPECTED_WALLPAPERS:
+                self.assertTrue((target / "assets" / wp).is_file())
 
             # Verify packaged-wheel COPY install (harness/themes only) & aux_bin_dirs isolation
             wheel_src = Path(tmp) / "wheel_src"
@@ -247,7 +272,7 @@ class TestCrimsonThemeBundle(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
         payload = json.loads(proc.stdout)
         self.assertEqual(payload.get("findings"), [])
-        self.assertEqual(payload.get("components", {}).get("themes"), 2)
+        self.assertEqual(payload.get("components", {}).get("themes"), 6)
 
     def test_plugin_json_canonical_fields(self) -> None:
         manifest = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))

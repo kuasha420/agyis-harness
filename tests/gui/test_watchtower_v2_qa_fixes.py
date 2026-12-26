@@ -107,8 +107,8 @@ class TestWatchtowerV2QaFixes(unittest.TestCase):
 
         # P1 #3: Footer theme label hook + Light-theme WCAG AA (>=4.5:1) amber contrast
         self.assertIn('id="wt-theme-label"', shell)
-        self.assertIn("Porcelain Carmine", js)
-        self.assertIn("Obsidian Crimson", js)
+        self.assertIn("Clinical Lightbox", js)
+        self.assertIn("Radiograph Obsidian", js)
 
         light_wt = _extract_css_block(css, ':root[data-theme="light"]')
         m_wt_warn = re.search(r"--wt-warn:\s*(#[0-9a-fA-F]{6})", light_wt)
@@ -116,14 +116,14 @@ class TestWatchtowerV2QaFixes(unittest.TestCase):
         assert m_wt_warn is not None
         wt_warn_hex = m_wt_warn.group(1)
         self.assertGreaterEqual(_contrast_ratio(wt_warn_hex, "#ffffff"), 4.5)
-        self.assertGreaterEqual(_contrast_ratio(wt_warn_hex, "#f5ecee"), 4.5)
+        self.assertGreaterEqual(_contrast_ratio(wt_warn_hex, "#e6f3f1"), 4.5)
         self.assertGreaterEqual(_contrast_ratio(wt_warn_hex, _mix_srgb(wt_warn_hex, "#ffffff", 0.11)), 4.5)
 
         light_mcp = _extract_css_block(mcp_html, ':root[data-theme="light"]')
         m_mcp_warn = re.search(r"--accent-amber:\s*(#[0-9a-fA-F]{6})", light_mcp)
         self.assertIsNotNone(m_mcp_warn)
         assert m_mcp_warn is not None
-        self.assertGreaterEqual(_contrast_ratio(m_mcp_warn.group(1), "#f5ecee"), 4.5)
+        self.assertGreaterEqual(_contrast_ratio(m_mcp_warn.group(1), "#e6f3f1"), 4.5)
 
         # P1/P2 #4: Nowrap status/node pills, capped GPU cell, responsive sub-swarm grid, sticky chrome, zero tab lag
         self.assertIn("white-space: nowrap", _extract_css_block(css, ".wt-pill"))
@@ -198,7 +198,7 @@ function runScenario(protocol, boardHttpUrl) {
   fcTab.setAttribute("data-tab", "fleet_cloud");
   const themeBtn = mkNode("button", "wt-theme-toggle");
   const themeLbl = mkNode("span", "wt-theme-label");
-  themeLbl.textContent = "Obsidian Crimson";
+  themeLbl.textContent = "Radiograph Obsidian";
   const headerLink = mkNode("a", "wt-fleet-board-link");
   headerLink.href = "sidecar://agyis-harness/fleet_board/";
 
@@ -228,8 +228,8 @@ function runScenario(protocol, boardHttpUrl) {
 
   let lastObserver = null;
   class MockMutationObserver {
-    constructor(cb){ this.cb = cb; lastObserver = this; }
-    observe(){}
+    constructor(cb){ this.cb = cb; this.observeTarget = null; this.observeOpts = null; lastObserver = this; }
+    observe(target, opts){ this.observeTarget = target; this.observeOpts = opts; }
   }
   const sandbox = {
     console, setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {},
@@ -270,19 +270,27 @@ function walk(n, out = []) { out.push(n); for (const c of n.children || []) walk
   await new Promise((r) => setTimeout(r, 25));
 
   if (s1.cssVars["--wt-header-h"] !== "45px") throw new Error("Expected --wt-header-h=45px, got: " + s1.cssVars["--wt-header-h"]);
-  if (s1.themeLbl.textContent !== "Obsidian Crimson") throw new Error("Initial dark footer label mismatch");
+  if (s1.themeLbl.textContent !== "Radiograph Obsidian") throw new Error("Initial dark footer label mismatch");
   s1.themeBtn.dispatch("click");
-  if (s1.rootEl.dataset.theme !== "light" || s1.themeLbl.textContent !== "Porcelain Carmine" || s1.themeBtn.textContent !== "Dark") {
+  if (s1.rootEl.dataset.theme !== "light" || s1.themeLbl.textContent !== "Clinical Lightbox" || s1.themeBtn.textContent !== "Dark") {
     throw new Error("Light theme toggle failed: " + JSON.stringify({ theme: s1.rootEl.dataset.theme, lbl: s1.themeLbl.textContent, btn: s1.themeBtn.textContent }));
   }
   s1.themeBtn.dispatch("click");
-  if (s1.rootEl.dataset.theme !== "dark" || s1.themeLbl.textContent !== "Obsidian Crimson" || s1.themeBtn.textContent !== "Light") {
+  if (s1.rootEl.dataset.theme !== "dark" || s1.themeLbl.textContent !== "Radiograph Obsidian" || s1.themeBtn.textContent !== "Light") {
     throw new Error("Dark theme restore failed");
   }
-  // External attribute mutation observer also syncs footer label
+  // External attribute mutation observer also syncs footer label and watches expected attributes
+  const obs = s1.getObserver();
+  if (!obs || obs.observeTarget !== s1.rootEl || !obs.observeOpts || obs.observeOpts.attributes !== true) {
+    throw new Error("MutationObserver must observe documentElement with attributes: true, got: " + JSON.stringify(obs && obs.observeOpts));
+  }
+  const attrFilter = Array.isArray(obs.observeOpts.attributeFilter) ? obs.observeOpts.attributeFilter : [];
+  if (!attrFilter.includes("data-theme") || !attrFilter.includes("data-agyis-palette")) {
+    throw new Error("MutationObserver attributeFilter missing data-theme/data-agyis-palette: " + JSON.stringify(attrFilter));
+  }
   s1.rootEl.dataset.theme = "light";
-  s1.getObserver().cb();
-  if (s1.themeLbl.textContent !== "Porcelain Carmine") throw new Error("MutationObserver did not sync Porcelain Carmine");
+  obs.cb();
+  if (s1.themeLbl.textContent !== "Clinical Lightbox") throw new Error("MutationObserver did not sync Clinical Lightbox");
 
   // Header & Hive card links point to live loopback HTTP URL with _blank + noopener; Copy URI still copies sidecar://
   const cardLink = walk(s1.elements["panel-fleet-cloud"]).find((n) => n.id === "wt-fc-board-link");

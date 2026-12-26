@@ -4,6 +4,62 @@
 /* Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) */
 
 :root {
+  --wt-bg: #050b0c;
+  --wt-surface: #0d191c;
+  --wt-elevated: #122327;
+  --wt-hover: #183035;
+  --wt-border: #1d3a40;
+  --wt-border-strong: #2a565e;
+  --wt-ink: #eaf6f6;
+  --wt-muted: #8bb1b6;
+  --wt-crimson: #0e7c74;
+  --wt-rose: #2dd4bf;
+  --wt-quartz: #67e8f9;
+  --re-accent: #dc143c;
+  --re-accent-soft: #fb7185;
+  --re-accent-highlight: #fda4af;
+  --wt-pass: #2ad089;
+  --wt-warn: #f5b74f;
+  --wt-fail: #ff6b6b;
+  --wt-info: #67e8f9;
+  --wt-tint-ok: color-mix(in srgb, var(--wt-pass) 14%, var(--wt-surface));
+  --wt-tint-warn: color-mix(in srgb, var(--wt-warn) 14%, var(--wt-surface));
+  --wt-tint-fail: color-mix(in srgb, var(--wt-fail) 15%, var(--wt-surface));
+  --wt-tint-pri: color-mix(in srgb, var(--wt-crimson) 18%, var(--wt-surface));
+  --wt-tint-rose: color-mix(in srgb, var(--wt-rose) 14%, var(--wt-surface));
+  --wt-tint-info: color-mix(in srgb, var(--wt-info) 14%, var(--wt-surface));
+  --wt-hairline: color-mix(in srgb, var(--wt-ink) 10%, transparent);
+  --wt-surface-hover: color-mix(in srgb, var(--wt-ink) 6%, var(--wt-elevated));
+  --wt-shadow: rgba(2, 8, 9, 0.58);
+  --wt-sans: "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --wt-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color-scheme: dark;
+  accent-color: #0e7c74;
+}
+
+:root[data-theme="light"] {
+  --wt-bg: #f3faf9;
+  --wt-surface: #ffffff;
+  --wt-elevated: #e6f3f1;
+  --wt-hover: #d8ebe8;
+  --wt-border: #c4dfdc;
+  --wt-border-strong: #98c4bf;
+  --wt-ink: #0a1f22;
+  --wt-muted: #43666b;
+  --wt-crimson: #0f766e;
+  --wt-rose: #0d6b64;
+  --wt-quartz: #0e7490;
+  --wt-pass: #0f6a44;
+  --wt-warn: #7c4a03;
+  --wt-fail: #b4182b;
+  --wt-info: #0a6078;
+  --wt-tint-warn: color-mix(in srgb, var(--wt-warn) 11%, var(--wt-surface));
+  --wt-shadow: rgba(10, 31, 34, 0.14);
+  color-scheme: light;
+  accent-color: #0f766e;
+}
+
+[data-agyis-palette="crimson"] {
   --wt-bg: #0b0709;
   --wt-surface: #130c10;
   --wt-elevated: #1c1218;
@@ -15,28 +71,12 @@
   --wt-crimson: #dc143c;
   --wt-rose: #fb7185;
   --wt-quartz: #fda4af;
-  --re-accent: #dc143c;
-  --re-accent-soft: #fb7185;
-  --wt-pass: #2ad089;
-  --wt-warn: #f5b74f;
-  --wt-fail: #ff6b6b;
   --wt-info: #60a5fa;
-  --wt-tint-ok: color-mix(in srgb, var(--wt-pass) 14%, var(--wt-surface));
-  --wt-tint-warn: color-mix(in srgb, var(--wt-warn) 14%, var(--wt-surface));
-  --wt-tint-fail: color-mix(in srgb, var(--wt-fail) 15%, var(--wt-surface));
-  --wt-tint-pri: color-mix(in srgb, var(--wt-crimson) 15%, var(--wt-surface));
-  --wt-tint-rose: color-mix(in srgb, var(--wt-rose) 14%, var(--wt-surface));
-  --wt-tint-info: color-mix(in srgb, var(--wt-info) 14%, var(--wt-surface));
-  --wt-hairline: color-mix(in srgb, var(--wt-ink) 10%, transparent);
-  --wt-surface-hover: color-mix(in srgb, var(--wt-ink) 6%, var(--wt-elevated));
   --wt-shadow: rgba(6, 3, 5, 0.55);
-  --wt-sans: "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --wt-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  color-scheme: dark;
   accent-color: #dc143c;
 }
 
-:root[data-theme="light"] {
+:root[data-theme="light"][data-agyis-palette="crimson"] {
   --wt-bg: #faf6f7;
   --wt-surface: #ffffff;
   --wt-elevated: #f5ecee;
@@ -48,13 +88,8 @@
   --wt-crimson: #c21235;
   --wt-rose: #be123c;
   --wt-quartz: #9f1239;
-  --wt-pass: #168053;
-  --wt-warn: #7c4a03;
-  --wt-fail: #c81e32;
   --wt-info: #2563eb;
-  --wt-tint-warn: color-mix(in srgb, var(--wt-warn) 11%, var(--wt-surface));
   --wt-shadow: rgba(30, 18, 23, 0.14);
-  color-scheme: light;
   accent-color: #c21235;
 }
 
@@ -94,14 +129,16 @@
 #panel-mcp {
   --re-accent: #dc143c;
   --re-accent-soft: #fb7185;
+  --re-accent-highlight: #fda4af;
 }
 
 :root[data-theme="light"] .re-accent-scope,
 :root[data-theme="light"] #panel-re,
 :root[data-theme="light"] #panel-obligations,
 :root[data-theme="light"] #panel-mcp {
-  --re-accent: #dc143c;
-  --re-accent-soft: #be123c;
+  --re-accent: #b91032;
+  --re-accent-soft: #9f1239;
+  --re-accent-highlight: #9f1239;
 }
 
 .re-accent-scope .wt-card h2,

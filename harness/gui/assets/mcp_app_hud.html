@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-agyis-palette="crimson" data-agyis-version="__AGYIS_VERSION__">
+<html lang="en" data-agyis-palette="xray" data-agyis-version="__AGYIS_VERSION__">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,31 +7,32 @@
 <title>Agyis Regent Cockpit</title>
 <style>
   :root {
-    --color-background-primary: #0b0709;
-    --color-background-secondary: #130c10;
-    --color-background-tertiary: #1c1218;
-    --color-text-primary: #f6eef0;
-    --color-text-secondary: #b59aa4;
-    --color-border-primary: #3a1f2b;
-    --color-ring-primary: #dc143c;
-    --accent-rose: #fb7185;
-    --accent-quartz: #fda4af;
+    --color-background-primary: #050b0c;
+    --color-background-secondary: #0d191c;
+    --color-background-tertiary: #122327;
+    --color-text-primary: #eaf6f6;
+    --color-text-secondary: #8bb1b6;
+    --color-border-primary: #1d3a40;
+    --color-ring-primary: #0e7c74;
+    --accent-rose: #2dd4bf;
+    --accent-quartz: #67e8f9;
     --re-accent: #dc143c;
     --re-accent-soft: #fb7185;
+    --re-accent-highlight: #fda4af;
     --accent-green: #4ade9e;
     --accent-amber: #f7c45f;
     --accent-danger: #ff8585;
-    --accent-info: #7db8ff;
-    --pill-base: color-mix(in srgb, var(--color-background-primary) 75%, #060406);
+    --accent-info: #67e8f9;
+    --pill-base: color-mix(in srgb, var(--color-background-primary) 75%, #030708);
     --tint-ok: color-mix(in srgb, var(--accent-green) 14%, var(--pill-base));
     --tint-warn: color-mix(in srgb, var(--accent-amber) 14%, var(--pill-base));
     --tint-fail: color-mix(in srgb, var(--accent-danger) 14%, var(--pill-base));
-    --tint-pri: color-mix(in srgb, var(--color-ring-primary) 16%, var(--pill-base));
+    --tint-pri: color-mix(in srgb, var(--color-ring-primary) 18%, var(--pill-base));
     --tint-rose: color-mix(in srgb, var(--accent-rose) 14%, var(--pill-base));
     --tint-info: color-mix(in srgb, var(--accent-info) 14%, var(--pill-base));
     --hairline: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
     --surface-hover: color-mix(in srgb, var(--color-text-primary) 6%, var(--color-background-tertiary));
-    --shadow-elev: rgba(6, 3, 5, 0.55);
+    --shadow-elev: rgba(2, 8, 9, 0.58);
     --step-user: #60a5fa;
     --step-planner: #f5b74f;
     --step-tool: #2dd4bf;
@@ -43,23 +44,23 @@
     --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     color-scheme: dark;
-    accent-color: #dc143c;
+    accent-color: #0e7c74;
   }
 
   :root[data-theme="light"] {
-    --color-background-primary: #faf6f7;
+    --color-background-primary: #f3faf9;
     --color-background-secondary: #ffffff;
-    --color-background-tertiary: #f5ecee;
-    --color-text-primary: #1e1217;
-    --color-text-secondary: #684c56;
-    --color-border-primary: #e5d2d8;
-    --color-ring-primary: #c21235;
-    --accent-rose: #be123c;
-    --accent-quartz: #9f1239;
+    --color-background-tertiary: #e6f3f1;
+    --color-text-primary: #0a1f22;
+    --color-text-secondary: #43666b;
+    --color-border-primary: #c4dfdc;
+    --color-ring-primary: #0f766e;
+    --accent-rose: #0d6b64;
+    --accent-quartz: #0e7490;
     --accent-green: #0b5d3b;
     --accent-amber: #734200;
     --accent-danger: #a31325;
-    --accent-info: #1a44be;
+    --accent-info: #0a6078;
     --pill-base: color-mix(in srgb, var(--color-background-secondary) 35%, #ffffff);
     --tint-ok: color-mix(in srgb, var(--accent-green) 11%, var(--pill-base));
     --tint-warn: color-mix(in srgb, var(--accent-amber) 11%, var(--pill-base));
@@ -67,7 +68,7 @@
     --tint-pri: color-mix(in srgb, var(--color-ring-primary) 11%, var(--pill-base));
     --tint-rose: color-mix(in srgb, var(--accent-rose) 11%, var(--pill-base));
     --tint-info: color-mix(in srgb, var(--accent-info) 11%, var(--pill-base));
-    --shadow-elev: rgba(30, 18, 23, 0.14);
+    --shadow-elev: rgba(10, 31, 34, 0.14);
     --step-user: #2563eb;
     --step-planner: #b45309;
     --step-tool: #0f766e;
@@ -77,10 +78,36 @@
     --step-error: #c81e32;
     --step-generic: #475569;
     color-scheme: light;
-    accent-color: #c21235;
+    accent-color: #0f766e;
   }
 
   :root[data-theme="dark"] { color-scheme: dark; }
+
+  [data-agyis-palette="crimson"] {
+    --color-background-primary: #0b0709;
+    --color-background-secondary: #130c10;
+    --color-background-tertiary: #1c1218;
+    --color-text-primary: #f6eef0;
+    --color-text-secondary: #b59aa4;
+    --color-border-primary: #3a1f2b;
+    --color-ring-primary: #dc143c;
+    --accent-rose: #fb7185;
+    --accent-quartz: #fda4af;
+    accent-color: #dc143c;
+  }
+
+  :root[data-theme="light"][data-agyis-palette="crimson"] {
+    --color-background-primary: #faf6f7;
+    --color-background-secondary: #ffffff;
+    --color-background-tertiary: #f5ecee;
+    --color-text-primary: #1e1217;
+    --color-text-secondary: #684c56;
+    --color-border-primary: #e5d2d8;
+    --color-ring-primary: #c21235;
+    --accent-rose: #be123c;
+    --accent-quartz: #9f1239;
+    accent-color: #c21235;
+  }
 
   [data-agyis-palette="aegis"] {
     --color-background-primary: #070c17;
@@ -114,14 +141,16 @@
   #panel-mcp {
     --re-accent: #dc143c;
     --re-accent-soft: #fb7185;
+    --re-accent-highlight: #fda4af;
   }
 
   :root[data-theme="light"] .re-accent-scope,
   :root[data-theme="light"] #panel-re,
   :root[data-theme="light"] #panel-obligations,
   :root[data-theme="light"] #panel-mcp {
-    --re-accent: #dc143c;
-    --re-accent-soft: #be123c;
+    --re-accent: #b91032;
+    --re-accent-soft: #9f1239;
+    --re-accent-highlight: #9f1239;
   }
 
   .re-accent-scope .obs-card h3,

@@ -8,8 +8,8 @@
 **Project**: Agyis Harness for Google Antigravity™ (`agyis-harness`)  
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
-**Scope**: Self-Contained Decision Registry (`ADR-001` through `ADR-035`)  
-**Last Updated**: 2026-12-25  
+**Scope**: Self-Contained Decision Registry (`ADR-001` through `ADR-036`)  
+**Last Updated**: 2026-12-27  
 
 ---
 
@@ -19,7 +19,7 @@ This registry is the single canonical authority for architectural decisions gove
 
 ---
 
-## Master ADR Registry (`ADR-001` – `ADR-035`)
+## Master ADR Registry (`ADR-001` – `ADR-036`)
 
 | ADR | Title | Status | Date | Scope & Code Pointers | Decision & Invariant Summary | Archive / Spec Link |
 | :--- | :--- | :---: | :--- | :--- | :--- | :--- |
@@ -59,6 +59,7 @@ This registry is the single canonical authority for architectural decisions gove
 | **ADR-033** | Dynamic Context Runway, Attention Horizon & Pre-Invocation Advisory | Accepted | 2026-10-25 | `harness/hooks/pre_invocation_hook.py`, `token_proximity_guard.py`, `harness/trajectory/compaction_checkpoint.py` | Original `256k/180k/230k` baseline constants, subsequently scaled in `ADR-035` / `v1.0.0` across Gemini 4 (`512k`/`1M`) at `70%`/`90%` and `SOFT_CHECKPOINT_STEP_ADVISORY = 80` (`PSL-INV-004`); state-gated `PreInvocation` `systemMessage` advisory; read-only SQLite protobuf measurements; CID-scoped atomic checkpoints (`compaction_checkpoint_latest.md` & `cockpit_checkpoint.md`). | [lifecycle-hooks.md](../official-specs/lifecycle-hooks.md) |
 | **ADR-034** | Extensible Workspace CLI & Command Federation | Accepted | 2026-10-26 | `harness/runtime/extensions.py`, `harness/commands/ext.py`, `harness/cli.py` | Scans `.agents/commands/` & `commands.json`, transparently dispatches unknown verbs past the 34 built-in subparsers (`34` logical subcommands), injects `AGYIS_WORKSPACE`/`AGYIS_EXTENSION_COMMAND`/`WORKSPACE_ROOT`/`AGYIS_VERSION`/`PYTHONPATH`, and enforces `DEFAULT_EXTENSION_TIMEOUT = 300.0`s (`124` timeout, `128+sig` signal). | [0069329:ADR-034](../archive/README.md#adr) |
 | **ADR-035** | Unified Trajectory SSOT, Codex v2, Gemini 4 Scaling & Strict AFF | Accepted | 2026-11-25 | `harness/trajectory/`, `harness/gui/assets/`, `harness/runtime/aff.py`, `harness/hooks/`, `harness/telemetry/sync/`, `harness/subagents/` | Consolidates protobuf (`input + cacheRead`), SQLite checkpoint window splitting (`step_type` `23`), Gemini 4 (`gemini-4-neon`/`hydrogen`, `512k`/`1M`) context scaling, `SOFT_CHECKPOINT_STEP_ADVISORY = 80`, nested `systemMessage` parity, `PostToolUse` `overwriteResult` (`>2KB` cmd / `>32KB` `read_file`), Q5 read-only shell guard, modular `harness/gui/assets/*.js` HUD, Codex v2 (`PSL-INV-001`–`008` + `PSL-RE-001`), `rea@6.9.0` strict ledgers, and tightened AFF DAG/smell gates (`800`L / `25` defs / `.js` scan / `0` `@aff_exempt`). | [lifecycle-hooks.md](../official-specs/lifecycle-hooks.md) |
+| **ADR-036** | Release-Era Theme Lifecycle & Permanent Route Locks | Accepted | 2026-12-27 | `themes/`, `assets/`, `website/styles.css`, `website/app.js`, `harness/gui/assets/`, `docs/plans/v2_2_0_xray_theme_plan.md` | Three-tier era lifecycle: **Orbital Aegis** is the permanent neutral baseline (general/maintenance releases reset default theme, active `logo.svg`/OG card, and Watchtower/HUD default back to Orbital Aegis); frontier releases introduce a paired Dark/Light era theme (**Crimson Regent** v2.1, **Phosphor X-Ray** v2.2) as default for that release cycle while retaining all prior era themes in `themes/` (`6` theme JSONs in v2.2, platform cap `32`); permanent route & surface locks keep `/regent/`, Regent Field Notes, and `.re-accent-scope` RE Overlay permanently Crimson Regent, and `/xray/` and `xray-v2-2-field-note/` permanently Phosphor X-Ray. | [v2_2_0_xray_theme_plan.md](../plans/v2_2_0_xray_theme_plan.md) |
 
 ---
 

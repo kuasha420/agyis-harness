@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1344 756" width="1344" height="756" fill="none">
+  <defs>
+    <linearGradient id="xn-beam-l" x1="0" y1="378" x2="280" y2="378" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67e8f9" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#67e8f9" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="xn-beam-r" x1="1344" y1="378" x2="1064" y2="378" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/>
+    </linearGradient>
+    <style>
+      .xn-reticle { opacity: 0.9; }
+      @media (prefers-reduced-motion: reduce) {
+        .xn-reticle { animation: none; }
+      }
+    </style>
+  </defs>
+
+  <!-- Outer-border corner reticle brackets (central prism unobstructed) -->
+  <g class="xn-reticle" stroke="#2dd4bf" stroke-opacity="0.52" stroke-width="2" stroke-linecap="square">
+    <path d="M 28 84 L 28 28 L 84 28"/>
+    <path d="M 1260 28 L 1316 28 L 1316 84"/>
+    <path d="M 28 672 L 28 728 L 84 728"/>
+    <path d="M 1260 728 L 1316 728 L 1316 672"/>
+  </g>
+  <g stroke="#67e8f9" stroke-opacity="0.28" stroke-width="1">
+    <path d="M 40 72 L 40 40 L 72 40"/>
+    <path d="M 1272 40 L 1304 40 L 1304 72"/>
+    <path d="M 40 684 L 40 716 L 72 716"/>
+    <path d="M 1272 716 L 1304 716 L 1304 684"/>
+  </g>
+
+  <!-- Edge-anchored translucent scan-beam hairlines -->
+  <line x1="28" y1="378" x2="280" y2="378" stroke="url(#xn-beam-l)" stroke-width="1.2"/>
+  <line x1="1064" y1="378" x2="1316" y2="378" stroke="url(#xn-beam-r)" stroke-width="1.2"/>
+  <line x1="28" y1="196" x2="160" y2="196" stroke="#67e8f9" stroke-opacity="0.16" stroke-width="1" stroke-dasharray="4 8"/>
+  <line x1="1184" y1="560" x2="1316" y2="560" stroke="#2dd4bf" stroke-opacity="0.16" stroke-width="1" stroke-dasharray="4 8"/>
+</svg>
