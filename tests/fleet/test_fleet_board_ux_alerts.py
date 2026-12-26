@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 
 from harness.fleet.board_db import (
@@ -41,9 +42,11 @@ const { createFleetBridge } = require("./bridge.js");
   const bridge = createFleetBridge(win, doc, async () => ({ ok: true, status: 200, async json(){ return { unchanged: true }; } }));
   const app = createFleetBoardApp({ doc, win, bridge, autoPoll: false });
 
-  // 1) parseTags handles [blocker] / [need-human], ignores code spans and kind="brief"
+  // 1) parseTags handles [blocker] / [need-human], ignores code spans and kind="brief" (even with stale boolean flags)
   const pBrief = parseTags({ kind: "brief", text: "@pod-a finish; post [done], [stall], or [blocker] / [need-human]" });
   if (pBrief.length !== 0) throw new Error("Brief falsely triggered tags: " + JSON.stringify(pBrief));
+  const pBriefFlags = parseTags({ kind: "brief", is_done: true, is_stall: true, is_blocker: true, text: "@pod-a brief" });
+  if (pBriefFlags.length !== 0) throw new Error("Brief with boolean flags falsely triggered tags: " + JSON.stringify(pBriefFlags));
   const pCode = parseTags({ kind: "post", text: "Use `[blocker]` or `[need-human]` or ```\n[blocker]\n``` when stuck" });
   if (pCode.length !== 0) throw new Error("Code-spanned blocker falsely triggered tags: " + JSON.stringify(pCode));
   const pBlk = parseTags({ kind: "post", text: "@coordinator [blocker] missing credentials" });
@@ -188,6 +191,18 @@ const { createFleetBridge } = require("./bridge.js");
   }
   if (isTaskDone("w-fail", { name: "w-fail", state: "failed" }, trk, true) !== false) {
     throw new Error("Failed member must never count as done");
+  }
+  // Regression (#481): backticked `@all` in a later kind="brief" (broadcast:false or omitted) must NOT flip already-[done] workers back to in-progress
+  const trkBacktickAll = buildDoneTracker([
+    { seq: 10, agent: "pod-b", kind: "done", is_done: true, text: "@coordinator [done] finished" },
+    { seq: 11, agent: "coordinator", kind: "brief", broadcast: false, mentions: ["pod-c"], text: "@pod-c do NOT use `@all` for status" },
+    { seq: 12, agent: "coordinator", kind: "brief", mentions: ["pod-d"], text: "@pod-d avoid `@all` noise" },
+  ], [{ name: "pod-b", state: "waiting" }, { name: "pod-c", state: "waiting" }, { name: "pod-d", state: "waiting" }]);
+  if (isTaskDone("pod-b", { name: "pod-b", state: "waiting" }, trkBacktickAll, false) !== true) {
+    throw new Error("Backticked `@all` in unrelated kind=brief falsely reset done pod-b");
+  }
+  if (isTaskDone("pod-c", { name: "pod-c", state: "waiting" }, trkBacktickAll, false) !== false) {
+    throw new Error("Mentioned pod-c should remain in-progress");
   }
   const dd = dedupeHarvests([
     { id: 2, worker_name: "w1", gate2_verdict: "FAIL" },
@@ -378,6 +393,19 @@ class TestBoardViewsAlertsAndHarvests(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertEqual(extract_harvest_fail_reason(summary_ledger), "audit_aff: foo.py:42 FUNCTION_COMPLEXITY")
+
+        # Regression (#481): linear O(N) parsing on adversarial 4 KiB whitespace pipe payload (<50ms, zero ReDoS)
+        redos_ledger = self.root / "redos_ledger.md"
+        redos_ledger.write_text("|" + (" " * (MAX_LEDGER_INSPECT_BYTES - 2)) + "\n", encoding="utf-8")
+        t0 = time.monotonic()
+        self.assertEqual(extract_harvest_fail_reason(redos_ledger), "")
+        self.assertLess(time.monotonic() - t0, 0.05, "Adversarial ledger line exceeded 50ms budget")
+
+        # Regression (#481): reject ".." path-traversal segments in ledger_path
+        sub_dir = self.root / "sub"
+        sub_dir.mkdir(exist_ok=True)
+        traversal_path = str(sub_dir / ".." / fail_ledger.name)
+        self.assertEqual(extract_harvest_fail_reason(traversal_path), "")
 
         # pod-laptop-b: earlier FAIL followed by later PASS -> deduplicated to PASS, zero harvest_fail alert!
         db.record_harvest("flt_h", "pod-laptop-b", branch_name="", status="failed", gate2_verdict="FAIL", ledger_path=str(fail_ledger))

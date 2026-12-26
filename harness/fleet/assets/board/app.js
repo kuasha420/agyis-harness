@@ -37,9 +37,9 @@ function stripCodeSpans(raw) {
 }
 function parseTags(m) {
  const out = [], k = lo(m?.kind), isB = k === "brief", clean = isB ? "" : stripCodeSpans(m?.text);
- if (k === "done" || (typeof m?.is_done === "boolean" ? m.is_done : (!isB && /\[done\]/i.test(clean)))) out.push("done");
- if (k === "stall" || (typeof m?.is_stall === "boolean" ? m.is_stall : (!isB && /\[stall\]/i.test(clean)))) out.push("stall");
- if (k === "blocker" || (typeof m?.is_blocker === "boolean" ? m.is_blocker : (!isB && /\[(?:blocker|need-human)\]/i.test(clean)))) out.push("blocker");
+ if (!isB && (k === "done" || (typeof m?.is_done === "boolean" ? m.is_done : /\[done\]/i.test(clean)))) out.push("done");
+ if (!isB && (k === "stall" || (typeof m?.is_stall === "boolean" ? m.is_stall : /\[stall\]/i.test(clean)))) out.push("stall");
+ if (!isB && (k === "blocker" || (typeof m?.is_blocker === "boolean" ? m.is_blocker : /\[(?:blocker|need-human)\]/i.test(clean)))) out.push("blocker");
  if (k === "error") out.push("error");
  return out;
 }
@@ -50,11 +50,13 @@ function memberMatchesMention(memberLower, tokenLower) {
 }
 function extractExplicitMentions(m) {
  const parsed = parseMentions(m), out = new Set(parsed.names.map(lo).filter((n) => n && n !== "all"));
+ const clean = stripCodeSpans(m?.text);
  if (!out.size) {
-  const clean = stripCodeSpans(m?.text), re = /(?:^|[^\w.-])@([a-z0-9][a-z0-9_-]{0,63})(?![a-z0-9_-])/gi;
+  const re = /(?:^|[^\w.-])@([a-z0-9][a-z0-9_-]{0,63})(?![a-z0-9_-])/gi;
   let mt; while ((mt = re.exec(clean)) !== null) { const tok = lo(mt[1]); if (tok && tok !== "all") out.add(tok); }
  }
- return { names: [...out], all: parsed.all };
+ const hasAll = typeof m?.broadcast === "boolean" ? m.broadcast : (typeof m?.all === "boolean" ? m.all : /(?:^|[^\w.-])@all(?![a-z0-9_-])/i.test(clean));
+ return { names: [...out], all: hasAll };
 }
 function buildDoneTracker(messages, members) {
  const latestDoneSeq = new Map(), latestAssignSeq = new Map(), roster = arr(members).map((m) => lo(m?.name)).filter(Boolean);

@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import re
 import stat
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
@@ -24,15 +23,6 @@ from harness.fleet.board_mentions import MAIN_CHANNEL, parse_post, resolve_wake_
 MAX_LEDGER_BYTES = 16_000
 MAX_LEDGER_INSPECT_BYTES = 4096
 MAX_ALERTS = 50
-
-_LEDGER_FAIL_ROW_RE = re.compile(
-    r"^\|\s*`?([^`|\r\n]+?)`?\s*\|\s*`?FAIL`?\s*\|\s*`?([^`|\r\n]*?)`?\s*\|\s*([^|\r\n]*?)\s*\|?\s*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-_LEDGER_SUMMARY_RE = re.compile(
-    r"^\s*-\s*\*\*Gate 2 Summary\*\*:\s*`?([^\r\n`]+?)`?\s*$",
-    re.IGNORECASE | re.MULTILINE,
-)
 
 
 def _safe_json_loads(raw: Any, fallback: Any) -> Any:
@@ -138,6 +128,8 @@ def _read_regular_file_head(path_raw: Any, *, max_bytes: int = MAX_LEDGER_INSPEC
         return ""
     cap = max(1, min(int(max_bytes), MAX_LEDGER_INSPECT_BYTES))
     target = Path(raw)
+    if ".." in target.parts or ".." in raw.replace("\\", "/").split("/"):
+        return ""
     try:
         lst = os.lstat(target)
     except OSError:
@@ -167,31 +159,51 @@ def _read_regular_file_head(path_raw: Any, *, max_bytes: int = MAX_LEDGER_INSPEC
         return ""
 
 
+def _parse_ledger_fail_row(line: str) -> Optional[str]:
+    """Parse a single Gate 2 markdown table row in linear O(N) time (zero regex backtracking)."""
+    stripped = line.strip()
+    if not stripped.startswith("|"):
+        return None
+    cells = [c.strip() for c in stripped.strip("|").split("|")]
+    if len(cells) < 4:
+        return None
+    gate = cells[0].strip("`").strip()
+    status = cells[1].strip("`").strip().upper()
+    if status != "FAIL" or not gate or gate.lower() == "gate" or set(gate) <= {":", "-", " "}:
+        return None
+    rc = cells[2].strip("`").strip()
+    detail = " ".join(cells[3].strip("`").strip().split())
+    has_detail = bool(detail) and detail.lower() not in {"failed", "fail", "-"}
+    if rc and rc != "-":
+        return f"{gate} exit {rc}: {detail}" if has_detail else f"{gate} exit {rc}"
+    return f"{gate}: {detail}" if has_detail else f"{gate} failed"
+
+
+def _parse_ledger_summary_line(head: str) -> str:
+    """Extract `- **Gate 2 Summary**: ...` header line in linear O(N) time."""
+    prefix = "- **gate 2 summary**:"
+    for line in head.splitlines():
+        stripped = line.strip()
+        if stripped.lower().startswith(prefix):
+            val = stripped[len(prefix) :].strip().strip("`").strip()
+            if val:
+                return " ".join(val.split())
+    return ""
+
+
 def extract_harvest_fail_reason(ledger_path: Any) -> str:
     """Extract failing Gate 2 gate name, exit code, and detail from a harvest ledger."""
     head = _read_regular_file_head(ledger_path, max_bytes=MAX_LEDGER_INSPECT_BYTES)
     if not head:
         return ""
     parts: List[str] = []
-    for match in _LEDGER_FAIL_ROW_RE.finditer(head):
-        gate = match.group(1).strip().strip("`")
-        if not gate or gate.lower() == "gate" or set(gate) <= {":", "-", " "}:
-            continue
-        rc = match.group(2).strip().strip("`")
-        detail = " ".join(match.group(3).strip().strip("`").split())
-        has_detail = bool(detail) and detail.lower() not in {"failed", "fail", "-"}
-        if rc and rc != "-":
-            entry = f"{gate} exit {rc}: {detail}" if has_detail else f"{gate} exit {rc}"
-        else:
-            entry = f"{gate}: {detail}" if has_detail else f"{gate} failed"
-        parts.append(entry)
-        if len(parts) >= 2:
-            break
-    reason = "; ".join(parts)
-    if not reason:
-        sm = _LEDGER_SUMMARY_RE.search(head)
-        if sm is not None:
-            reason = " ".join(sm.group(1).strip().split())
+    for line in head.splitlines():
+        entry = _parse_ledger_fail_row(line)
+        if entry:
+            parts.append(entry)
+            if len(parts) >= 2:
+                break
+    reason = "; ".join(parts) or _parse_ledger_summary_line(head)
     return (reason[:159].rstrip() + "…") if len(reason) > 160 else reason
 
 
