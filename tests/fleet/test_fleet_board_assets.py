@@ -39,20 +39,26 @@ _ESM_INLINE_RE = re.compile(
 )
 
 _MOCK_DOM_FACTORY_JS = r"""
-function mkClassList(init = "") {
+const SVG_NS = "http://www.w3.org/2000/svg";
+function mkClassList(init = "", onChange = null) {
   const s = new Set(String(init).split(/\s+/).filter(Boolean));
+  const sync = () => { if (onChange) onChange([...s].join(" ")); };
   return {
-    add(...cs){ cs.forEach((c) => s.add(c)); },
-    remove(...cs){ cs.forEach((c) => s.delete(c)); },
+    add(...cs){ cs.forEach((c) => { if (c) s.add(c); }); sync(); },
+    remove(...cs){ cs.forEach((c) => s.delete(c)); sync(); },
     contains(c){ return s.has(c); },
-    toggle(c, f){ if (f === undefined) { s.has(c) ? s.delete(c) : s.add(c); } else if (f) s.add(c); else s.delete(c); },
+    toggle(c, f){ if (f === undefined) { s.has(c) ? s.delete(c) : s.add(c); } else if (f) s.add(c); else s.delete(c); sync(); },
+    _replace(str){ s.clear(); String(str || "").split(/\s+/).filter(Boolean).forEach((c) => s.add(c)); },
     toString(){ return [...s].join(" "); },
   };
 }
-function mkNode(tag, id = "") {
+function mkNode(tag, id = "", ns = null) {
+  const isSvg = ns === SVG_NS || String(tag).toLowerCase() === "svg";
   const attrs = {}, listeners = {}, styleProps = {};
+  const classList = mkClassList("", (str) => { attrs["class"] = str; });
   const node = {
-    nodeType: 1, tagName: String(tag).toUpperCase(), id, textContent: "", value: "", checked: false,
+    nodeType: 1, tagName: String(tag).toUpperCase(), namespaceURI: isSvg ? SVG_NS : "http://www.w3.org/1999/xhtml",
+    id, textContent: "", value: "", checked: false,
     disabled: false, src: "", alt: "", selected: false, max: "0", scrollTop: 0, scrollHeight: 100, clientHeight: 100,
     dataset: {}, children: [], _beginCalls: 0,
     style: {
@@ -61,9 +67,7 @@ function mkNode(tag, id = "") {
       getPropertyValue(k){ return styleProps[k] || ""; },
       _props: styleProps,
     },
-    classList: mkClassList(""),
-    get className(){ return this.classList.toString(); },
-    set className(v){ this.classList = mkClassList(v); },
+    classList,
     get firstChild(){ return this.children[0] || null; },
     appendChild(c){
       const idx = this.children.indexOf(c);
@@ -79,9 +83,16 @@ function mkNode(tag, id = "") {
       c.parentNode = this; return c;
     },
     removeChild(c){ const i = this.children.indexOf(c); if (i >= 0) { this.children.splice(i, 1); c.parentNode = null; } return c; },
-    setAttribute(k, v){ attrs[k] = String(v); },
+    setAttribute(k, v){
+      const s = String(v);
+      attrs[k] = s;
+      if (k === "class") classList._replace(s);
+    },
     getAttribute(k){ return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
-    removeAttribute(k){ delete attrs[k]; },
+    removeAttribute(k){
+      delete attrs[k];
+      if (k === "class") classList._replace("");
+    },
     addEventListener(ev, fn){ (listeners[ev] ||= []).push(fn); },
     removeEventListener(ev, fn){ listeners[ev] = (listeners[ev] || []).filter((f) => f !== fn); },
     dispatch(ev, payload = {}){ for (const fn of (listeners[ev] || []).slice()) fn({ preventDefault(){}, stopPropagation(){}, target: node, ...payload }); },
@@ -94,6 +105,19 @@ function mkNode(tag, id = "") {
     getBoundingClientRect(){ return { top: node._rectTop ?? 0, bottom: (node._rectTop ?? 0) + 40 }; },
     scrollIntoView(){ node._scrolled = true; },
   };
+  if (isSvg) {
+    Object.defineProperty(node, "className", {
+      enumerable: true,
+      get(){ return { get baseVal(){ return classList.toString(); }, get animVal(){ return classList.toString(); } }; },
+      set(){ throw new TypeError("Cannot set property className of #<SVGElement> which has only a getter"); },
+    });
+  } else {
+    Object.defineProperty(node, "className", {
+      enumerable: true,
+      get(){ return classList.toString(); },
+      set(v){ const s = String(v || ""); attrs["class"] = s; classList._replace(s); },
+    });
+  }
   return node;
 }
 function walk(n, out = []) {
@@ -126,7 +150,7 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
     "lb-compare-btn","lb-compare-stage","lb-compare-before","lb-compare-after","lb-compare-line","lb-compare-range","lb-strip",
     "toast","qs-copy-slash","qs-copy-cli","empty-retry"
   ];
-  for (const id of ids) byId[id] = mkNode((id === "fleet-graph" || id === "hive-svg") ? "svg" : "div", id);
+  for (const id of ids) byId[id] = mkNode((id === "fleet-graph" || id === "hive-svg") ? "svg" : "div", id, (id === "fleet-graph" || id === "hive-svg") ? SVG_NS : null);
   for (const hid of ["empty-state","board","graph-stage","inspector-drawer","lightbox","lb-compare-stage","toast"]) {
     byId[hid].className = hid + " hidden";
   }
@@ -163,7 +187,7 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
     body: mkNode("body", "body"),
     getElementById: (id) => byId[id] || null,
     createElement: (tag) => mkNode(tag),
-    createElementNS: (_ns, tag) => mkNode(tag),
+    createElementNS: (ns, tag) => mkNode(tag, "", ns),
     createTextNode: (t) => ({ nodeType: 3, textContent: String(t), children: [] }),
     querySelectorAll: (sel) => (sel === ".tab" ? tabBtns : []),
     addEventListener: (ev, fn) => { (docListeners[ev] ||= []).push(fn); },
@@ -381,6 +405,14 @@ class TestFleetBoardAssets(unittest.TestCase):
         self.assertNotRegex(index_html, re.compile(r"<style\b", re.IGNORECASE))
         self.assertNotRegex(index_html, re.compile(r"\son[a-z]+\s*=", re.IGNORECASE))
         self.assertIn("prefers-reduced-motion", texts["styles.css"])
+        css_txt = texts["styles.css"]
+        self.assertRegex(css_txt, re.compile(r"\.hw-mini-track\s*\{[^}]*display:\s*inline-block", re.DOTALL))
+        self.assertRegex(css_txt, re.compile(r"\.hw-mini-fill\s*\{[^}]*display:\s*block", re.DOTALL))
+        self.assertIn("--fb-peer: #2dd4bf", css_txt)
+        self.assertIn("--fb-peer: #0d9488", css_txt)
+        self.assertIn("@keyframes fb-spin-dash", css_txt)
+        for cls_name in (".header-top", ".ws-strip", ".mem-toolbar", ".g-sub", ".g-row", ".host-header"):
+            self.assertIn(cls_name, css_txt)
 
         for name, content in texts.items():
             scrubbed = content.replace("http://www.w3.org/2000/svg", "")
@@ -569,19 +601,43 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   if (!emptyVm.scheduledDelays.includes(5000)) throw new Error("[vm-empty] expected 5000ms idle poll schedule");
 
   // === Part B: CommonJS DOM harness checks (keyed diff, Steer drawer, Compare reel, XSS, regressions) ===
-  const { createFleetBoardApp } = require("./app.js");
+  const { createFleetBoardApp, formatTaskDesc } = require("./app.js");
   const { createFleetBridge, getFleetBridge } = require("./bridge.js");
-  const { reconcileList, createShimmerText, updateShimmerText, appendFeedDelta } = require("./dom.js");
+  const { patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta } = require("./dom.js");
   const { computeHiveModel, createHiveController } = require("./hive.js");
   const { computeTopologyModel, renderFleetGraph, createGraphController } = require("./graph.js");
-  for (const fn of [createFleetBoardApp, createFleetBridge, getFleetBridge, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, computeHiveModel, createHiveController, computeTopologyModel, renderFleetGraph, createGraphController]) {
+  for (const fn of [createFleetBoardApp, formatTaskDesc, createFleetBridge, getFleetBridge, patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, computeHiveModel, createHiveController, computeTopologyModel, renderFleetGraph, createGraphController]) {
     if (typeof fn !== "function") throw new Error("Missing CJS export");
   }
   if (!globalThis.FleetBoardBridge || !globalThis.FleetBoardDom || !globalThis.FleetBoardHive || !globalThis.FleetBoardGraph || !globalThis.FleetBoardApp) {
     throw new Error("Missing globalThis.FleetBoard* namespace exports");
   }
 
+  // Wave 12 Fix #1: Real Chromium SVGElement.className is read-only SVGAnimatedString; patchClass must use setAttribute("class")
+  const strictSvgEl = mkNode("g", "", SVG_NS);
+  let threwOnSvgAssign = false;
+  try { strictSvgEl.className = "should-throw"; } catch (e) { threwOnSvgAssign = e instanceof TypeError; }
+  if (!threwOnSvgAssign) throw new Error("Mock SVGElement.className did not throw TypeError on assignment");
+  if (typeof strictSvgEl.className !== "object" || strictSvgEl.className.baseVal !== "") throw new Error("Mock SVGElement.className must return SVGAnimatedString-like object");
+  if (patchClass(strictSvgEl, "hive-pod is-working") !== true) throw new Error("patchClass failed on SVGElement");
+  if (strictSvgEl.getAttribute("class") !== "hive-pod is-working" || !strictSvgEl.classList.contains("is-working") || strictSvgEl.className.baseVal !== "hive-pod is-working") {
+    throw new Error("patchClass did not update SVG class attribute cleanly");
+  }
+  if (patchClass(strictSvgEl, "hive-pod is-working") !== false) throw new Error("patchClass did not short-circuit unchanged SVG class");
+
   const { byId, hostPosts, winListeners, copied, observers, doc, win } = createBoardDom("?token=tok_xyz_99&conversationId=cid-coord-1");
+  // Direct standalone createHiveController().update() on strict SVG DOM (pods, leads, sub-workers, edges, packets, zero throws)
+  const soloSvg = mkNode("svg", "solo-hive", SVG_NS);
+  const soloCtrl = createHiveController({ doc, win, svg: soloSvg });
+  const soloModel = soloCtrl.update(SNAP);
+  const soloNodes = walk(soloSvg);
+  if (!soloModel || soloModel.pods.length < 2) throw new Error("Standalone hiveCtrl.update() failed to compute pods");
+  if (!soloNodes.some((n) => n.getAttribute && n.getAttribute("data-pod") === "anchor-node")) throw new Error("Standalone hiveCtrl missing pod");
+  if (!soloNodes.some((n) => n.getAttribute && n.getAttribute("data-member") === "coordinator")) throw new Error("Standalone hiveCtrl missing lead");
+  if (!soloNodes.some((n) => n.getAttribute && n.getAttribute("data-subworker") === "sub-ui" && n.classList.contains("hive-worker-pill"))) throw new Error("Standalone hiveCtrl missing auto-expanded sub-worker pill");
+  if (!soloNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-gpu")) throw new Error("Standalone hiveCtrl missing edge");
+  if (!soloNodes.some((n) => n.classList && n.classList.contains("hive-packet"))) throw new Error("Standalone hiveCtrl missing packet");
+  soloCtrl.destroy();
   const fetchCalls = [];
   let nextResponse = { fleet: null, fleets: [], members: [], messages: [] };
   async function mockFetch(url, init) {
@@ -622,15 +678,29 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   const firstFeedCardEl = byId["feed"].querySelector('[data-seq="1"]');
   const firstHostGroupEl = byId["members-list"].children[0];
 
-  // Open Hive, click lead -> Focused LOD expands sub-workers, click sub-worker -> opens Inspector Drawer
+  // Open Hive at 100% zoom -> active nested /swarm sub-workers auto-expand immediately + unmistakable GPU liveness classes
   app.switchTab("graph");
   const firstAnimEl = walk(byId["hive-svg"]).find((n) => n.tagName === "ANIMATEMOTION");
   if (!firstAnimEl || firstAnimEl._beginCalls !== 1) throw new Error("Hive packet did not fire once on initial render");
+  const autoExpandedPill = walk(byId["hive-svg"]).find((n) => n.getAttribute && n.getAttribute("data-subworker") === "sub-ui" && n.classList.contains("hive-worker-pill") && n.classList.contains("hive-state-working"));
+  if (!autoExpandedPill) throw new Error("Active nested /swarm sub-worker did not auto-expand at 100% zoom");
+  if (!walk(byId["hive-svg"]).some((n) => n.getAttribute && n.getAttribute("data-pod") === "anchor-node" && n.classList.contains("is-working"))) {
+    throw new Error("Active working pod missing .is-working liveness class");
+  }
+  if (!walk(byId["hive-svg"]).some((n) => n.classList && n.classList.contains("hive-sweep") && n.classList.contains("is-working"))) {
+    throw new Error("Active working lead missing .hive-sweep.is-working dashed ring");
+  }
+  if (!walk(byId["hive-svg"]).some((n) => n.classList && n.classList.contains("hive-wp-ping") && n.classList.contains("is-working"))) {
+    throw new Error("Active working sub-worker missing .hive-wp-ping.is-working emerald pulse dot");
+  }
+  const ovWorkingPill = walk(byId["ov-goal"]).find((n) => n.classList && n.classList.contains("goal-working-pill") && !n.classList.contains("hidden"));
+  if (!ovWorkingPill) throw new Error("Overview #ov-goal missing visible pulsing working pill when workers are active");
 
+  // Click lead -> Focused LOD dims unfocused pods, click sub-worker -> opens Inspector Drawer
   const leadNode = walk(byId["hive-svg"]).find((n) => n.getAttribute && n.getAttribute("data-member") === "coordinator");
   leadNode.dispatch("click");
   const expandedPill = walk(byId["hive-svg"]).find((n) => n.getAttribute && n.getAttribute("data-subworker") === "sub-ui" && n.classList.contains("hive-worker-pill"));
-  if (!expandedPill) throw new Error("Clicking lead did not expand sub-swarm worker pills in Focused LOD");
+  if (!expandedPill) throw new Error("Clicking lead did not retain expanded sub-swarm worker pills in Focused LOD");
   const dimmedPod = walk(byId["hive-svg"]).find((n) => n.getAttribute && n.getAttribute("data-pod") === "laptop-node" && n.classList.contains("is-dimmed"));
   if (!dimmedPod) throw new Error("Unfocused pod was not dimmed in Focused LOD");
 
@@ -745,6 +815,174 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   if (!taskDescs.includes("Check PATH · @steamdeck · [done]")) throw new Error("Plan task normalization failed: " + JSON.stringify(taskDescs));
   const anchorHwEl = walk(byId["members-list"]).find((n) => n.classList && n.classList.contains("host-hw"));
   if (!anchorHwEl || !anchorHwEl.textContent.includes("AMD Radeon 780M")) throw new Error("Anchor resolved_node hw fallback failed: " + anchorHwEl?.textContent);
+
+  // Wave 12 Fix #3a: Graph mode anchor/local dedup (never duplicate anchor + desktop Idle node)
+  const dedupSnap = {
+    nodes: [
+      { alias: "desktop", is_local: true, role: "anchor", ring: "ring1", reachable: true, gpu: "RX 6600 XT" },
+      { alias: "laptop", role: "worker", ring: "ring3", reachable: true, gpu: "RTX 3050" },
+    ],
+    members: [
+      { name: "coordinator", node_alias: "anchor", host_label: "anchor", local: 1, role: "coordinator", ring: "ring1", state: "working" },
+      { name: "local-helper", node_alias: "local", host_label: "local", local: 1, role: "worker", ring: "ring1", state: "working" },
+      { name: "laptop-lead", node_alias: "laptop", host_label: "laptop", local: 0, role: "worker", ring: "ring3", state: "working" },
+    ],
+    messages: [],
+  };
+  const dedupModel = computeTopologyModel(dedupSnap);
+  const r1Hosts = dedupModel.clusters.filter((c) => c.ringId === "ring1").map((c) => c.host);
+  if (r1Hosts.length !== 1 || r1Hosts[0] !== "desktop") throw new Error("Graph anchor dedup failed, Ring 1 hosts: " + JSON.stringify(r1Hosts));
+  const dedupSvg = mkNode("svg", "dedup-graph", SVG_NS);
+  renderFleetGraph(dedupSvg, dedupSnap, { doc });
+  if (collectText(dedupSvg).includes("Idle node")) throw new Error("Graph duplicated desktop as Idle node");
+
+  // Wave 12 Fix #3b: Overview done count for killed+done & fleet=done, plus live formatTaskDesc state
+  if (formatTaskDesc({ title: "Patch Hive", node: "laptop", status: "working" }, { name: "w1", state: "stopped" }, "stopped") !== "Patch Hive · @laptop · [stopped]") {
+    throw new Error("formatTaskDesc printed stale [working] instead of live [stopped]");
+  }
+  if (formatTaskDesc({ title: "Patch Hive", node: "laptop", status: "working" }, { name: "w1", state: "killed" }, "killed") !== "Patch Hive · @laptop · [killed]") {
+    throw new Error("formatTaskDesc printed stale [working] instead of live [killed]");
+  }
+  app.applySnapshot({
+    ...SNAP, etag: "etag-done-1",
+    fleet: { fleet_id: "flt-1", title: "Done Count Test", status: "active" },
+    fleets: [{ fleet_id: "flt-1", title: "Done Count Test", status: "active" }],
+    plan: {
+      goal: { title: "Done Count", line: "Verify killed+done" },
+      tasks: {
+        "worker-a": { title: "Task A", node: "laptop", status: "working" },
+        "worker-b": { title: "Task B", node: "deck", status: "working" },
+      },
+      threads: [{ id: "t-done", title: "Tasks", tasks: ["worker-a", "worker-b"] }],
+    },
+    members: [
+      { name: "worker-a", node_alias: "laptop", state: "killed", role: "worker", ring: "ring3" },
+      { name: "worker-b", node_alias: "deck", state: "killed", role: "worker", ring: "ring3" },
+    ],
+    messages: [{ seq: 1, agent: "worker-a", kind: "done", text: "@coordinator [done] finished" }],
+  });
+  if (!collectText(byId["ov-goal"]).includes("1/2")) throw new Error("Overview did not count killed+done worker-a as 1/2: " + collectText(byId["ov-goal"]));
+  const goalWorkHidden = walk(byId["ov-goal"]).find((n) => n.classList && n.classList.contains("goal-working-pill"));
+  if (!goalWorkHidden || !goalWorkHidden.classList.contains("hidden")) throw new Error("Overview working pill stayed visible with 0 active workers");
+  const liveDescs = walk(byId["ov-threads"]).filter((n) => n.classList && n.classList.contains("task-desc")).map((n) => n.textContent);
+  if (liveDescs.some((t) => t.includes("[working]"))) throw new Error("Overview printed stale static [working] status: " + JSON.stringify(liveDescs));
+  // When fleet.status === "done", both killed tasks count as completed (2/2)
+  app.applySnapshot({
+    ...SNAP, etag: "etag-done-2",
+    fleet: { fleet_id: "flt-1", title: "Done Count Test", status: "done" },
+    fleets: [{ fleet_id: "flt-1", title: "Done Count Test", status: "done" }],
+    plan: {
+      goal: { title: "Done Count", line: "Verify fleet done" },
+      tasks: { "worker-a": { title: "Task A", status: "working" }, "worker-b": { title: "Task B", status: "working" } },
+      threads: [{ id: "t-done", title: "Tasks", tasks: ["worker-a", "worker-b"] }],
+    },
+    members: [
+      { name: "worker-a", node_alias: "laptop", state: "killed", role: "worker", ring: "ring3" },
+      { name: "worker-b", node_alias: "deck", state: "killed", role: "worker", ring: "ring3" },
+    ],
+    messages: [],
+  });
+  if (!collectText(byId["ov-goal"]).includes("2/2")) throw new Error("Overview did not count killed workers on done fleet as 2/2: " + collectText(byId["ov-goal"]));
+
+  // Wave 12 Fix #5: Observable Direct Fleet-to-Fleet Peer Comms (Hive + Graph + Board)
+  const peerSnap = {
+    ...SNAP, etag: "etag-peer-1",
+    fleet: { fleet_id: "flt-peer", title: "Peer Mesh", status: "active" },
+    fleets: [{ fleet_id: "flt-peer", title: "Peer Mesh", status: "active" }],
+    messages: [
+      { seq: 10, agent: "coordinator", node_alias: "anchor-node", channel: "main", text: "@worker-gpu start", mentions: ["worker-gpu"] },
+      { seq: 11, agent: "worker-cloud", node_alias: "cloud-4b", channel: "main", text: "@worker-gpu ready for sync", mentions: ["worker-gpu"] },
+      { seq: 12, agent: "worker-gpu", node_alias: "laptop-node", channel: "main", direct_peer: true, relay_latency_ms: 14.2, text: "@worker-cloud artifacts pushed", mentions: ["worker-cloud"] },
+    ],
+  };
+  app.applySnapshot(peerSnap);
+  app.switchTab("board");
+  const peerCard12 = byId["feed"].querySelector('[data-seq="12"]');
+  const peerBadge12 = walk(peerCard12).find((n) => n.classList && n.classList.contains("pill-peer"));
+  if (!peerBadge12 || peerBadge12.textContent !== "direct · 14ms") throw new Error("Board missing direct · 14ms pill-peer badge: " + peerBadge12?.textContent);
+  const peerCard11 = byId["feed"].querySelector('[data-seq="11"]');
+  const peerBadge11 = walk(peerCard11).find((n) => n.classList && n.classList.contains("pill-peer"));
+  if (!peerBadge11 || peerBadge11.textContent !== "direct") throw new Error("Board missing inferred direct pill-peer badge: " + peerBadge11?.textContent);
+  const coordCard10 = byId["feed"].querySelector('[data-seq="10"]');
+  if (walk(coordCard10).some((n) => n.classList && n.classList.contains("pill-peer"))) throw new Error("Coordinator message falsely tagged pill-peer");
+
+  app.switchTab("graph");
+  app.setTopologyView("hive");
+  const hivePeerNodes = walk(byId["hive-svg"]);
+  const hivePeerEdge = hivePeerNodes.find((n) => n.getAttribute && n.getAttribute("data-edge") === "worker-gpu->worker-cloud");
+  if (!hivePeerEdge || hivePeerEdge.getAttribute("data-pulse-kind") !== "direct_peer" || hivePeerEdge.getAttribute("marker-end") !== "url(#hive-arr-peer)") {
+    throw new Error("Hive direct_peer edge missing marker/pulseKind");
+  }
+  const hivePeerPill12 = hivePeerNodes.find((n) => n.getAttribute && n.getAttribute("data-peer-edge") === "worker-gpu->worker-cloud");
+  if (!hivePeerPill12 || !collectText(hivePeerPill12).includes("direct · 14ms")) throw new Error("Hive missing direct · 14ms edge midpoint pill: " + (hivePeerPill12 && collectText(hivePeerPill12)));
+  const hivePeerPill11 = hivePeerNodes.find((n) => n.getAttribute && n.getAttribute("data-peer-edge") === "worker-cloud->worker-gpu");
+  if (!hivePeerPill11 || !collectText(hivePeerPill11).includes("direct ×1")) throw new Error("Hive missing direct ×1 inferred peer pill: " + (hivePeerPill11 && collectText(hivePeerPill11)));
+  const hivePeerPackets = hivePeerNodes.filter((n) => n.classList && n.classList.contains("hive-packet"));
+  if (hivePeerPackets.length !== 2 || !hivePeerPackets.some((n) => n.classList.contains("hive-packet-echo"))) {
+    throw new Error("Hive direct_peer edge did not render dual-pulse burst packets: " + hivePeerPackets.length);
+  }
+
+  app.setTopologyView("graph");
+  const graphPeerNodes = walk(byId["fleet-graph"]);
+  const graphPeerEdge = graphPeerNodes.find((n) => n.getAttribute && n.getAttribute("data-edge") === "worker-gpu->worker-cloud");
+  if (!graphPeerEdge || graphPeerEdge.getAttribute("data-pulse-kind") !== "direct_peer" || graphPeerEdge.getAttribute("marker-end") !== "url(#arr-peer)") {
+    throw new Error("Graph direct_peer edge missing #arr-peer marker or pulseKind");
+  }
+  const graphPeerPill = graphPeerNodes.find((n) => n.getAttribute && n.getAttribute("data-peer-edge") === "worker-gpu->worker-cloud");
+  if (!graphPeerPill || !collectText(graphPeerPill).includes("direct · 14ms")) throw new Error("Graph missing direct · 14ms midpoint pill");
+  const graphPeerPackets = graphPeerNodes.filter((n) => n.classList && n.classList.contains("graph-packet"));
+  if (graphPeerPackets.length !== 2) throw new Error("Graph direct_peer edge did not render dual packets: " + graphPeerPackets.length);
+
+  // Wave 12 Fix #2: Auto-Follow Active Fleet + #fleet-select sort + userPinnedFleet + loop guard
+  fetchCalls.length = 0;
+  const staleDoneSnap = {
+    etag: "etag-done-old",
+    fleet: { fleet_id: "flt-old", title: "Old Completed", status: "done" },
+    fleets: [
+      { fleet_id: "flt-old", title: "Old Completed", status: "done", updated_at: "2026-12-24 10:00:00" },
+      { fleet_id: "flt-act-older", title: "Active Older", status: "active", updated_at: "2026-12-25 10:00:00" },
+      { fleet_id: "flt-act-newest", title: "Wave 12 Live", status: "active", updated_at: "2026-12-26 10:00:00" },
+    ],
+    members: [], messages: [],
+  };
+  nextResponse = staleDoneSnap; // Deliberately return stale snapshot to verify infinite-loop guard!
+  app.applySnapshot(staleDoneSnap);
+  await new Promise((r) => setTimeout(r, 15));
+  const optValues = byId["fleet-select"].children.map((o) => o.value);
+  if (JSON.stringify(optValues) !== JSON.stringify(["flt-act-newest", "flt-act-older", "flt-old"])) {
+    throw new Error("#fleet-select options not sorted active-newest-first: " + JSON.stringify(optValues));
+  }
+  if (!byId["toast"].textContent.includes("Switched to active fleet: Wave 12 Live")) {
+    throw new Error("Missing auto-switch toast: " + byId["toast"].textContent);
+  }
+  const autoFetches = fetchCalls.filter((c) => c.url.includes("fleet_id=flt-act-newest"));
+  if (autoFetches.length !== 1) throw new Error("Auto-switch did not poll exactly once (loop guard check): " + autoFetches.length);
+
+  // Manually select non-active fleet -> userPinnedFleet = true -> must NOT auto-switch
+  fetchCalls.length = 0;
+  byId["fleet-select"].value = "flt-old";
+  byId["fleet-select"].dispatch("change");
+  await new Promise((r) => setTimeout(r, 15));
+  if (app.state.userPinnedFleet !== true) throw new Error("Manual selection of non-active fleet did not set userPinnedFleet=true");
+  if (fetchCalls.some((c) => c.url.includes("fleet_id=flt-act-newest"))) throw new Error("Pinned non-active fleet unexpectedly auto-switched");
+
+  // Manually select active fleet -> resets userPinnedFleet = false; unchanged:true with newer active fleet auto-switches
+  byId["fleet-select"].value = "flt-act-newest";
+  byId["fleet-select"].dispatch("change");
+  await new Promise((r) => setTimeout(r, 15));
+  if (app.state.userPinnedFleet !== false) throw new Error("Manual selection of active fleet did not reset userPinnedFleet=false");
+  fetchCalls.length = 0;
+  nextResponse = { unchanged: true };
+  app.applySnapshot({
+    unchanged: true,
+    fleet: { fleet_id: "flt-act-newest", title: "Wave 12 Live", status: "done" },
+    fleets: [
+      { fleet_id: "flt-act-v2", title: "Wave 13 Live", status: "active", updated_at: "2026-12-27 10:00:00" },
+      { fleet_id: "flt-act-newest", title: "Wave 12 Live", status: "done", updated_at: "2026-12-26 10:00:00" },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  if (!fetchCalls.some((c) => c.url.includes("fleet_id=flt-act-v2"))) throw new Error("unchanged:true snapshot with new active fleet did not auto-switch");
 
   app.destroy();
   bridge.destroy();

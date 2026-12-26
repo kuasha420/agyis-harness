@@ -17,7 +17,7 @@ const POLL_ACTIVE_MS = 1500, POLL_IDLE_MS = 5000, POLL_HIDDEN_MS = 60000;
 const MAX_MESSAGES = 200, MAX_SCREENSHOTS = 24, MAX_ALERTS = 32, MAX_HARVESTS = 64, MAX_NODES = 64;
 const TOKEN_RE = /(@#[a-z][a-z0-9-]{0,23}|@[\w-]+|#[1-9]\d{0,7})/gi;
 
-const { mk, add, svgEl, patchText: pt, patchAttr: pa, patchClass: pc, normState, fmtTok, reconcileList: rec, createShimmerText: mkShim, updateShimmerText: upShim, appendFeedDelta } = domMod;
+const { mk, add, svgEl, patchText: pt, patchAttr: pa, patchClass: pc, normState, fmtTok, fmtMs, isDirectPeerMsg, reconcileList: rec, createShimmerText: mkShim, updateShimmerText: upShim, appendFeedDelta } = domMod;
 const arr = (x) => (Array.isArray(x) ? x : []);
 const on = (n, ev, fn) => n?.addEventListener?.(ev, fn);
 const mkBtn = (doc, cls, text, fn) => { const b = mk(doc, "button", cls, text); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; };
@@ -47,10 +47,27 @@ function mergeMessages(prev, next) {
   const res = [...bySeq.values()].sort((a, b) => Number(a.seq || 0) - Number(b.seq || 0));
   return res.length > MAX_MESSAGES ? res.slice(res.length - MAX_MESSAGES) : res;
 }
+function fleetTs(f) {
+  const raw = f?.updated_at || f?.created_at || f?.ts || 0;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  const ms = Date.parse(String(raw).replace(" ", "T")); return Number.isFinite(ms) ? ms : 0;
+}
+function sortFleets(list) {
+  return arr(list).map((f, i) => ({ f, i })).sort((a, b) => {
+    const aA = String(a.f?.status || "").toLowerCase() === "active" ? 0 : 1, bA = String(b.f?.status || "").toLowerCase() === "active" ? 0 : 1;
+    if (aA !== bA) return aA - bA;
+    const d = fleetTs(b.f) - fleetTs(a.f); return d !== 0 ? d : a.i - b.i;
+  }).map((x) => x.f);
+}
 function formatTaskDesc(val, mem, st) {
   if (typeof val === "string" && val.trim()) return val.trim();
   if (val && typeof val === "object") {
-    const p = [val.title || val.summary || val.description || val.task || "", val.node ? `@${val.node}` : "", val.status ? `[${val.status}]` : ""].filter(Boolean).join(" · ");
+    let stDisp = val.status ? String(val.status) : "";
+    if (stDisp && mem) {
+      const planNorm = normState({ state: stDisp });
+      if (planNorm !== st) stDisp = st;
+    }
+    const p = [val.title || val.summary || val.description || val.task || "", val.node ? `@${val.node}` : "", stDisp ? `[${stDisp}]` : ""].filter(Boolean).join(" · ");
     if (p) return p;
   }
   return mem?.activity || st;
@@ -104,7 +121,7 @@ function createFleetBoardApp(options = {}) {
   })) el[k] = $(id);
 
   const state = {
-    fleetId: "", etag: "", lastSeq: 0, tab: "overview", topologyView: el.hiveSvg ? "hive" : "graph", transportMode: "polling",
+    fleetId: "", etag: "", lastSeq: 0, userPinnedFleet: false, autoSwitchedFleetId: "", tab: "overview", topologyView: el.hiveSvg ? "hive" : "graph", transportMode: "polling",
     channel: "all", search: "", follow: true, unreadAfterSeq: 0, hideKilled: false, workspaceFilter: "", highlightSeq: 0,
     snap: null, pollTimer: null, toastTimer: null, flashTimer: null, pollingInFlight: false, pendingPoll: false, destroyed: false,
     inspectTarget: null, lbShots: [], lbIdx: 0, lbCompare: false, msgBySeq: new Map(), nodeByAlias: new Map(),
@@ -163,10 +180,11 @@ function createFleetBoardApp(options = {}) {
   }
 
   function renderHeader() {
-    const snap = state.snap, fleets = arr(snap?.fleets), active = snap?.fleet || null;
+    const snap = state.snap, fleets = sortFleets(snap?.fleets), active = snap?.fleet || null;
     rec(el.fleetSelect, fleets.length ? fleets : (active ? [active] : []), (f) => String(f.fleet_id || ""), (f) => {
       const o = mk(doc, "option", "", `${f.title || f.fleet_id} (${f.status || "active"})`); o.value = String(f.fleet_id || ""); return o;
     }, (o, f) => { pt(o, `${f.title || f.fleet_id} (${f.status || "active"})`); o.value = String(f.fleet_id || ""); o.selected = Boolean(active && o.value === String(active.fleet_id || "")); });
+    if (active && el.fleetSelect) el.fleetSelect.value = String(active.fleet_id || "");
     if (active) { const t = `Fleet · ${active.title || active.fleet_id}`; if (doc && doc.title !== t) doc.title = t; bridge?.setTabTitle?.(t); }
     const q = snap?.quota || null;
     if (el.quotaPill) {
@@ -201,22 +219,37 @@ function createFleetBoardApp(options = {}) {
 
     const plan = snap?.plan || {}, goal = plan.goal && typeof plan.goal === "object" ? plan.goal : {};
     const membersArr = arr(snap?.members), byName = new Map(membersArr.map((m) => [String(m.name), m]));
+    const doneMembers = new Set();
+    for (const m of arr(snap?.messages)) if (m?.agent && parseTags(m).includes("done")) doneMembers.add(String(m.agent));
+    const fleetDone = String(snap?.fleet?.status || "").toLowerCase() === "done";
+    const isTaskDone = (name, mem) => { const st = normState(mem); return st === "stopped" || (st === "killed" && (doneMembers.has(String(name)) || fleetDone)); };
     const threads = arr(plan.threads).length ? plan.threads : (plan.tasks && typeof plan.tasks === "object" && Object.keys(plan.tasks).length ? [{ id: "default", title: "Active Assignments", goal: "", tasks: Object.keys(plan.tasks) }] : []);
     const tKeyOf = (n) => (n && typeof n === "object" ? String(n.id || n.name || n.member || "") : String(n));
     let totT = 0, doneT = 0;
-    for (const th of threads) { const ts = arr(th.tasks); totT += ts.length; doneT += ts.filter((n) => normState(byName.get(tKeyOf(n))) === "stopped").length; }
-    const pct = totT > 0 ? doneT / totT : (membersArr.length ? membersArr.filter((m) => normState(m) === "stopped").length / membersArr.length : 0);
+    for (const th of threads) { const ts = arr(th.tasks); totT += ts.length; doneT += ts.filter((n) => { const k = tKeyOf(n); return isTaskDone(k, byName.get(k)); }).length; }
+    const pct = totT > 0 ? doneT / totT : (membersArr.length ? membersArr.filter((m) => isTaskDone(m.name, m)).length / membersArr.length : 0);
+    let activeMembers = 0, activeSubs = 0;
+    for (const m of membersArr) {
+      if (normState(m) === "working") activeMembers += 1;
+      const sub = resolveSubSwarm ? resolveSubSwarm(m, snap?.sub_swarms) : (m.sub_swarm || null);
+      if (sub) activeSubs += Number(sub.active_count || 0);
+    }
+    const totalWorking = activeMembers + activeSubs;
 
     if (el.ovGoal) {
       if (!el.ovGoal._r) {
         const h2 = mk(doc, "h2", "goal-title", ""), p = mk(doc, "p", "goal-line", ""), pill = sp("pill pill-muted", "");
+        const workDot = sp("dot dot-working goal-working-dot"), workLbl = sp("", ""), workPill = add(sp("pill pill-ok goal-working-pill hidden"), workDot, workLbl);
         const rFg = svgEl(doc, "circle", { class: "goal-ring-fg", cx: "18", cy: "18", r: "14", pathLength: "1", "stroke-dasharray": "0 1" });
         const rSvg = add(svgEl(doc, "svg", { class: "goal-ring", viewBox: "0 0 36 36", "aria-hidden": "true" }), svgEl(doc, "circle", { class: "goal-ring-bg", cx: "18", cy: "18", r: "14" }), rFg);
-        add(el.ovGoal, dv("goal-row", rSvg, dv("goal-copy", h2, p), pill)); el.ovGoal._r = { h2, p, pill, rFg };
+        add(el.ovGoal, dv("goal-row", rSvg, dv("goal-copy", h2, p), dv("goal-pills", workPill, pill))); el.ovGoal._r = { h2, p, pill, workPill, workLbl, rFg };
       }
       const gLine = goal.line || goal.summary || goal.description || (typeof plan.goal === "string" ? plan.goal.trim() : "") || "No plan.json goal recorded yet. Run fleet_plan to publish threads.";
       pt(el.ovGoal._r.h2, goal.title || snap?.fleet?.title || "Fleet Goal"); pt(el.ovGoal._r.p, gLine);
-      pt(el.ovGoal._r.pill, totT ? `${doneT}/${totT}` : `${membersArr.filter((m) => normState(m) === "working").length} active`);
+      el.ovGoal._r.workPill.classList.toggle("hidden", totalWorking <= 0);
+      pa(el.ovGoal._r.workPill, "data-working-count", String(totalWorking));
+      pt(el.ovGoal._r.workLbl, activeMembers > 0 ? (activeSubs > 0 ? `${activeMembers} working · ${activeSubs} sub` : `${activeMembers} working`) : `${activeSubs} sub working`);
+      pt(el.ovGoal._r.pill, totT ? `${doneT}/${totT}` : `${activeMembers} active`);
       pa(el.ovGoal._r.rFg, "stroke-dasharray", `${Math.max(0.04, pct).toFixed(2)} 1`);
     }
 
@@ -228,7 +261,7 @@ function createFleetBoardApp(options = {}) {
         const card = dv("thread-card", dv("thread-head", title, cnt), dv("thread-bar", fill), gEl, tEl); card._r = { title, cnt, fill, gEl, tEl }; return card;
       }, (card, th) => {
         if (th._e || !card._r) return;
-        const ts = arr(th.tasks), done = ts.filter((n) => normState(byName.get(tKeyOf(n))) === "stopped").length;
+        const ts = arr(th.tasks), done = ts.filter((n) => { const k = tKeyOf(n); return isTaskDone(k, byName.get(k)); }).length;
         pt(card._r.title, th.title || th.id || "Thread"); pt(card._r.cnt, `${done}/${ts.length}`);
         card._r.fill.style.transform = `scaleX(${(ts.length ? done / ts.length : 0).toFixed(3)})`;
         const g = typeof th.goal === "string" ? th.goal : (th.goal?.line || th.goal?.summary || th.goal?.description || th.goal?.title || "");
@@ -284,6 +317,10 @@ function createFleetBoardApp(options = {}) {
     }));
     if (m.node_alias) head.appendChild(sp("pill pill-muted", m.node_alias));
     if (m.channel && m.channel !== "main") head.appendChild(sp("pill pill-muted", `#${m.channel}`));
+    if (isDirectPeerMsg(m)) {
+      const msTxt = m.relay_latency_ms != null && Number.isFinite(Number(m.relay_latency_ms)) ? `direct · ${fmtMs(m.relay_latency_ms)}ms` : "direct";
+      head.appendChild(sp("pill pill-peer", msTxt));
+    }
     for (const tag of parseTags(m)) head.appendChild(sp(`pill ${tag === "done" ? "pill-ok" : tag === "stall" ? "pill-warn" : "pill-danger"}`, `[${tag}]`));
     head.appendChild(sp("msg-time", fmtTime(m.ts || m.created_at)));
     const body = dv("msg-body"), src = String(m.text || ""); let last = 0, mt; TOKEN_RE.lastIndex = 0;
@@ -480,16 +517,29 @@ function createFleetBoardApp(options = {}) {
     if (state.tab === "raw") renderRaw();
     if (state.inspectTarget) renderInspector();
   }
+  function maybeAutoFollowActive(fleetObj, fleetsArr) {
+    if (state.userPinnedFleet || !fleetObj || String(fleetObj.status || "").toLowerCase() === "active") return false;
+    const target = sortFleets(fleetsArr).find((f) => f && String(f.status || "").toLowerCase() === "active" && String(f.fleet_id || "") !== String(fleetObj.fleet_id || ""));
+    const targetId = String(target?.fleet_id || "");
+    if (!targetId || state.autoSwitchedFleetId === targetId) return false;
+    state.autoSwitchedFleetId = targetId; state.fleetId = targetId; state.etag = ""; state.lastSeq = 0;
+    showToast(`Switched to active fleet: ${target.title || targetId}`);
+    if (!state.destroyed) { if (state.pollingInFlight) state.pendingPoll = true; else pollOnce(); }
+    return true;
+  }
   function applySnapshot(data) {
     if (!data || typeof data !== "object") return;
-    if (data.unchanged === true) { setLive("live", "Live"); return; }
+    if (data.unchanged === true) {
+      if (Array.isArray(data.fleets) && state.snap) { state.snap.fleets = data.fleets; renderHeader(); }
+      setLive("live", "Live"); maybeAutoFollowActive(data.fleet || state.snap?.fleet, data.fleets || state.snap?.fleets); return;
+    }
     const prevSeq = state.lastSeq;
     state.snap = (data.delta === true && state.snap) ? { ...state.snap, ...data, delta: false, unchanged: false, messages: mergeMessages(state.snap.messages, data.messages) } : { ...data, messages: mergeMessages([], data.messages) };
     if (state.snap.etag) state.etag = String(state.snap.etag);
     if (state.snap.fleet?.fleet_id) state.fleetId = String(state.snap.fleet.fleet_id);
     const msgs = state.snap.messages || []; state.lastSeq = msgs.length ? Number(msgs[msgs.length - 1].seq || 0) : 0;
     if (state.lastSeq > prevSeq && prevSeq > 0) flashLive();
-    setLive("live", "Live"); renderAll();
+    setLive("live", "Live"); renderAll(); maybeAutoFollowActive(state.snap.fleet, state.snap.fleets);
   }
   async function runAction(payload, btn) {
     if (btn) btn.disabled = true;
@@ -524,7 +574,12 @@ function createFleetBoardApp(options = {}) {
   on(el.gLive, "click", () => activeTopo()?.goLive?.());
   on(el.gExpandAll, "change", () => { if (state.snap) activeTopo()?.update(state.snap); });
   on(el.gHideKilled, "change", () => { if (state.snap) activeTopo()?.update(state.snap); });
-  on(el.fleetSelect, "change", () => { state.fleetId = el.fleetSelect.value; state.etag = ""; state.lastSeq = 0; pollOnce(); });
+  on(el.fleetSelect, "change", () => {
+    const pickedId = String(el.fleetSelect.value || "");
+    const picked = arr(state.snap?.fleets).find((f) => String(f?.fleet_id || "") === pickedId);
+    state.userPinnedFleet = Boolean(picked && String(picked.status || "").toLowerCase() !== "active");
+    state.autoSwitchedFleetId = ""; state.fleetId = pickedId; state.etag = ""; state.lastSeq = 0; pollOnce();
+  });
   on(el.fSearch, "input", () => { state.search = el.fSearch.value; renderBoard(); });
   on(el.fFollow, "change", () => { state.follow = Boolean(el.fFollow.checked); state.unreadAfterSeq = state.follow ? 0 : state.lastSeq; if (state.follow && el.feed) el.feed.scrollTop = el.feed.scrollHeight; el.jumpLatest?.classList.toggle("hidden", state.follow); });
   on(el.feed, "scroll", () => {
