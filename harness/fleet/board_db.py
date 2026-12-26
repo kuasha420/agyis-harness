@@ -32,15 +32,28 @@ from harness.fleet.board_mentions import (
     parse_post,
     resolve_wake_targets,
 )
+from harness.fleet.board_views import (
+    MAX_LEDGER_BYTES,
+    MAX_LEDGER_INSPECT_BYTES,
+    _build_alerts,
+    _hydrate_channel,
+    _hydrate_member,
+    _hydrate_message,
+    _render_fleet_ledger,
+    _resolve_direct_peer_targets,
+    _safe_json_loads,
+    deduplicate_harvests,
+    extract_harvest_fail_reason,
+    format_status_table,
+)
 from harness.telemetry.config import get_data_dir
 from harness.utils.sqlite import get_db_connection
 from harness.utils.state import atomic_write_text, utc_now_iso
 
 MAX_LIMIT = 200
-MAX_LEDGER_BYTES = 16_000
 VALID_FLEET_STATUSES = frozenset({"active", "done", "archived"})
 VALID_MEMBER_STATES = frozenset({"starting", "working", "waiting", "stalled", "stopped", "done", "failed", "killed"})
-VALID_MESSAGE_KINDS = frozenset({"brief", "post", "done", "stall", "control", "screenshot", "error", "system"})
+VALID_MESSAGE_KINDS = frozenset({"brief", "post", "done", "stall", "blocker", "control", "screenshot", "error", "system"})
 
 ClockFn = Callable[[], float]
 SleepFn = Callable[[float], None]
@@ -66,15 +79,6 @@ def generate_fleet_id(prefix: str = "fleet") -> str:
     return f"{prefix}_{uuid.uuid4().hex[:10]}"
 
 
-def _safe_json_loads(raw: Any, fallback: Any) -> Any:
-    if isinstance(raw, str) and raw.strip():
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return fallback
-    return fallback
-
-
 def _bound_limit(limit: int, *, default: int = 50) -> int:
     try:
         val = int(limit)
@@ -98,164 +102,6 @@ def _query_plan_row(conn: sqlite3.Connection, fleet_id: str) -> Tuple[Optional[D
         return None, ""
     parsed = _safe_json_loads(row["plan_json"], {})
     return (parsed if isinstance(parsed, dict) else {}), str(row["updated_at"] or "")
-
-
-def _hydrate_channel(row: sqlite3.Row) -> Dict[str, Any]:
-    data = dict(row)
-    data["archived"] = bool(data.get("archived", 0))
-    return data
-
-
-def _hydrate_member(row: sqlite3.Row) -> Dict[str, Any]:
-    data = dict(row)
-    data["local"] = bool(data.get("local", 0))
-    for key in ("steps", "tokens_used", "last_read_seq", "last_post_seq"):
-        data[key] = int(data.get(key) or 0)
-    channels = _safe_json_loads(data.get("channels_json"), [])
-    data["channels"] = channels if isinstance(channels, list) else []
-    meta = _safe_json_loads(data.get("metadata_json"), {})
-    data["metadata"] = meta if isinstance(meta, dict) else {}
-    return data
-
-
-def _hydrate_message(row: sqlite3.Row) -> Dict[str, Any]:
-    data = dict(row)
-    data["seq"] = int(data.get("seq") or 0)
-    parsed = _safe_json_loads(data.get("mentions_json"), None)
-    if not isinstance(parsed, dict):
-        raw_kind = data.get("kind")
-        parsed = parse_post(str(data.get("text") or ""), kind=str(raw_kind) if raw_kind is not None else None)
-    for k in ("mentions", "channel_mentions", "tags", "screenshots", "seq_refs", "peer_targets"):
-        data[k] = list(parsed.get(k) or [])
-    for k in ("broadcast", "is_done", "is_stall", "direct_peer"):
-        data[k] = bool(parsed.get(k, False))
-    data["relay_latency_ms"] = parsed.get("relay_latency_ms")
-    return data
-
-
-def _resolve_direct_peer_targets(
-    sender: str, eff_kind: str, parsed: Dict[str, Any], wake_targets: Sequence[str],
-    members: Sequence[Dict[str, Any]], channels: Sequence[Dict[str, Any]] = (),
-) -> List[str]:
-    """Identify non-coordinator peer recipients for direct peer-to-peer observability."""
-    low_sender = sender.strip().lower()
-    if not low_sender or low_sender == "coordinator" or eff_kind == "brief":
-        return []
-    if parsed.get("broadcast"):
-        non_bc = {"agent": sender, "kind": eff_kind, "mentions": parsed.get("mentions") or (), "channel_mentions": parsed.get("channel_mentions") or (), "broadcast": False}
-        eff_wakes = resolve_wake_targets(non_bc, members, channels)
-    else:
-        eff_wakes = wake_targets
-    peers, seen = [], set()
-    for target in eff_wakes:
-        clean = str(target).strip()
-        if (low_t := clean.lower()) and low_t not in {"coordinator", low_sender} and low_t not in seen:
-            seen.add(low_t)
-            peers.append(clean)
-    killed = {str(m.get("name") or "").strip().lower() for m in members if str(m.get("state") or "").strip().lower() == "killed"}
-    for tok in parsed.get("mentions") or ():
-        if not (low_m := str(tok).strip().lower()) or low_m in {"coordinator", low_sender} or low_m in seen:
-            continue
-        if any(k == low_m or k.startswith(f"{low_m}-") for k in killed) or any(p == low_m or p.startswith(f"{low_m}-") for p in seen):
-            continue
-        seen.add(low_m)
-        peers.append(low_m)
-    return peers
-
-
-def _build_alerts(
-    members: Sequence[Dict[str, Any]],
-    messages: Sequence[Dict[str, Any]],
-    harvests: Sequence[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
-    """Derive deterministic zero-LLM system alerts from fleet state."""
-    alerts: List[Dict[str, Any]] = []
-    for m in members:
-        st = str(m.get("state") or "")
-        if st in {"stalled", "failed"}:
-            alerts.append({
-                "kind": "stall" if st == "stalled" else "member_error",
-                "severity": "warning" if st == "stalled" else "error",
-                "member": m["name"], "node_alias": m.get("node_alias", ""),
-                "message": m.get("activity") or f"Member {m['name']} is {st}",
-            })
-    for msg in messages[-20:]:
-        if msg.get("is_stall") or msg.get("kind") == "stall":
-            alerts.append({
-                "kind": "stall_post", "severity": "warning", "seq": msg["seq"],
-                "member": msg["agent"], "message": str(msg.get("text") or "")[:160],
-            })
-    for h in harvests[:20]:
-        if str(h.get("gate2_verdict") or "").upper() == "FAIL" or str(h.get("status") or "").lower() == "failed":
-            alerts.append({
-                "kind": "harvest_fail", "severity": "error", "member": h.get("worker_name", ""),
-                "branch_name": h.get("branch_name", ""),
-                "message": f"Gate 2 harvest failed for {h.get('worker_name', '')} ({h.get('branch_name', '')})",
-            })
-    return alerts[:50]
-
-
-def _render_fleet_ledger(
-    fleet: Dict[str, Any],
-    plan: Optional[Dict[str, Any]],
-    members: Sequence[Dict[str, Any]],
-    messages: Sequence[Dict[str, Any]],
-    harvests: Sequence[Dict[str, Any]],
-    alerts: Sequence[Dict[str, Any]],
-    head_seq: int,
-) -> str:
-    """Render concise Mobile-ready .agents/artifacts/fleet/FLEET_LEDGER.md (<16 KiB)."""
-    lines: List[str] = [
-        f"# Fleet Operator Ledger — `{fleet['fleet_id']}`", "",
-        f"- **Title**: {fleet.get('title') or '(untitled)'}",
-        f"- **Status**: `{fleet.get('status', 'active')}` | **Head Seq**: `#{head_seq}` | **Updated**: `{fleet.get('updated_at', '')}`",
-    ]
-    if fleet.get("coordinator_cid"):
-        lines.append(f"- **Coordinator CID**: `{fleet['coordinator_cid']}`")
-    if isinstance(plan, dict) and isinstance(plan.get("goal"), dict):
-        g_title, g_line = str(plan["goal"].get("title") or "").strip(), str(plan["goal"].get("line") or "").strip()
-        if g_title or g_line:
-            lines.extend(["", "## Goal", *(p for p in ("", f"**{g_title}**" if g_title else "", g_line) if p or p == "")])
-
-    lines.extend([
-        "", "## Fleet Roster", "",
-        "| Member | Node | Role | Transport | State | Steps | Tokens | Branch | Activity |",
-        "| :--- | :--- | :--- | :--- | :--- | :---: | :---: | :--- | :--- |",
-    ])
-    for m in members:
-        act = str(m.get("activity") or "-").replace("|", "/").replace("\n", " ")[:60]
-        br = str(m.get("branch_name") or "-").replace("|", "/")[:40]
-        node = str(m.get("host_label") or m.get("node_alias") or "-").replace("|", "/")
-        lines.append(
-            f"| `{m['name']}` | `{node}` | `{m.get('role', 'worker')}` | `{m.get('transport', '')}` "
-            f"| `{m.get('state', '')}` | `{m.get('steps', 0)}` | `{m.get('tokens_used', 0)}` | `{br}` | {act} |"
-        )
-    if not members:
-        lines.append("| _(none)_ | - | - | - | - | 0 | 0 | - | - |")
-
-    if harvests:
-        lines.extend(["", "## Gate 2 Harvests", "", "| Worker | Branch | Status | Gate 2 | Ledger |", "| :--- | :--- | :--- | :---: | :--- |"])
-        for h in harvests[:20]:
-            lp = str(h.get("ledger_path") or "-").replace("|", "/")
-            lines.append(f"| `{h.get('worker_name', '')}` | `{h.get('branch_name', '')}` | `{h.get('status', '')}` | `{h.get('gate2_verdict', '') or '-'}` | `{lp}` |")
-    if alerts:
-        lines.extend(["", "## Active Alerts", ""])
-        for a in alerts[:10]:
-            lines.append(f"- **[{a.get('severity', 'warning').upper()}]** `{a.get('kind', '')}`: {a.get('message', '')}")
-    if messages:
-        lines.extend(["", "## Recent Board Activity", ""])
-        for msg in messages[-10:]:
-            snippet = str(msg.get("text") or "").replace("\n", " ").strip()[:140]
-            lines.append(f"- `#{msg['seq']}` **{msg['agent']}** (`#{msg.get('channel', MAIN_CHANNEL)}`): {snippet}")
-
-    lines.append("")
-    content = "\n".join(lines)
-    encoded = content.encode("utf-8")
-    if len(encoded) > MAX_LEDGER_BYTES:
-        suffix = "\n\n_(truncated to 16 KiB)_\n"
-        budget = max(0, MAX_LEDGER_BYTES - len(suffix.encode("utf-8")))
-        content = encoded[:budget].decode("utf-8", errors="ignore").rstrip() + suffix
-    return content
 
 
 class FleetBoardDB:
@@ -496,7 +342,10 @@ class FleetBoardDB:
             raise ValueError("Message agent must not be empty.")
         ch = (channel or MAIN_CHANNEL).strip().lower().lstrip("#") or MAIN_CHANNEL
         parsed = parse_post(text, kind=kind)
-        eff_kind = ("done" if parsed["is_done"] else ("stall" if parsed["is_stall"] else "post")) if kind is None else kind.strip().lower()
+        if kind is None:
+            eff_kind = "blocker" if parsed["is_blocker"] else ("done" if parsed["is_done"] else ("stall" if parsed["is_stall"] else "post"))
+        else:
+            eff_kind = kind.strip().lower()
         if eff_kind not in VALID_MESSAGE_KINDS:
             raise ValueError(f"Invalid message kind {kind!r}; expected {sorted(VALID_MESSAGE_KINDS)}")
 
@@ -667,24 +516,7 @@ class FleetBoardDB:
         members = self.list_members(fleet_id)
         with contextlib.closing(_connect_db(self.db_path, read_only=True)) as conn:
             head_seq = _query_head_seq(conn, fleet_id)
-        counts: Dict[str, int] = {}
-        compact: List[Dict[str, Any]] = []
-        md = [
-            f"Fleet `{fleet_id}` ({fleet.get('title') or 'untitled'}) | status=`{fleet.get('status')}` | head=`#{head_seq}`",
-            "| Member | Node | Role | State | Steps | Tokens | Last Post | Activity |",
-            "| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :--- |",
-        ]
-        for m in members:
-            st = str(m.get("state") or "waiting")
-            counts[st] = counts.get(st, 0) + 1
-            entry = {k: m.get(k) for k in ("name", "node_alias", "host_label", "role", "transport", "workspace_mode",
-                                           "branch_name", "local", "steps", "tokens_used", "last_read_seq",
-                                           "last_post_seq", "last_seen", "activity")}
-            entry["state"] = st
-            compact.append(entry)
-            act = str(entry["activity"] or "-").replace("|", "/").replace("\n", " ")[:60]
-            md.append(f"| `{entry['name']}` | `{entry['host_label'] or entry['node_alias'] or '-'}` | `{entry['role']}` | `{st}` | `{entry['steps']}` | `{entry['tokens_used']}` | `#{entry['last_post_seq']}` | {act} |")
-        return {"fleet_id": fleet_id, "title": fleet.get("title", ""), "status": fleet.get("status", "active"), "head_seq": head_seq, "etag": self.compute_etag(fleet_id), "counts": counts, "members": compact, "markdown": "\n".join(md)}
+        return format_status_table(fleet, members, head_seq=head_seq, etag=self.compute_etag(fleet_id))
 
     def resolve_active_fleet_id(self, fleet_id: Optional[str] = None) -> Optional[str]:
         """Resolve an explicit fleet_id, or return the most recently updated active/latest fleet."""
@@ -715,7 +547,8 @@ class FleetBoardDB:
             return base_empty
 
         bounded_tail = _bound_limit(tail, default=MAX_LIMIT)
-        plan, channels, members, harvests = self.get_plan(eff_id), self.list_channels(eff_id), self.list_members(eff_id), self.list_harvests(eff_id, limit=50)
+        plan, channels, members = self.get_plan(eff_id), self.list_channels(eff_id), self.list_members(eff_id)
+        harvests = deduplicate_harvests(self.list_harvests(eff_id, limit=MAX_LIMIT))
         is_delta = since is not None and int(since) > 0
         messages = self.read_messages(eff_id, since=int(since) if is_delta else None, limit=bounded_tail)
         recent = self.read_messages(eff_id, since=None, limit=MAX_LIMIT) if is_delta else messages
@@ -723,7 +556,7 @@ class FleetBoardDB:
             "unchanged": False, "delta": is_delta, "etag": current_etag, "fleets": fleets, "fleet": fleet,
             "plan": plan, "channels": channels, "members": members, "messages": messages,
             "screenshots": collect_board_screenshots(recent, members), "harvests": harvests,
-            "alerts": _build_alerts(members, recent, harvests),
+            "alerts": _build_alerts(members, recent, harvests, fleet=fleet),
         }
 
     def write_fleet_ledger(self, fleet_id: str, repo_root: Union[str, Path]) -> Path:
@@ -737,10 +570,13 @@ class FleetBoardDB:
             configure_git_exclude(root)
         except (OSError, ValueError):
             pass
-        plan, members, messages, harvests = self.get_plan(fleet_id), self.list_members(fleet_id), self.read_messages(fleet_id, since=None, limit=50), self.list_harvests(fleet_id, limit=25)
+        plan, members = self.get_plan(fleet_id), self.list_members(fleet_id)
+        messages = self.read_messages(fleet_id, since=None, limit=50)
+        harvests = deduplicate_harvests(self.list_harvests(fleet_id, limit=MAX_LIMIT))
         with contextlib.closing(_connect_db(self.db_path, read_only=True)) as conn:
             head_seq = _query_head_seq(conn, fleet_id)
-        atomic_write_text(ledger_path, _render_fleet_ledger(fleet, plan, members, messages, harvests, _build_alerts(members, messages, harvests), head_seq))
+        alerts = _build_alerts(members, messages, harvests, fleet=fleet)
+        atomic_write_text(ledger_path, _render_fleet_ledger(fleet, plan, members, messages, harvests, alerts, head_seq))
         return ledger_path
 
 
@@ -779,7 +615,7 @@ def wait_for_board_event(
                 msg["wake_targets"] = wakes
                 if any_message or not norm_target or norm_target in {t.lower() for t in wakes}:
                     matched.append(msg)
-                elif norm_target == "coordinator" and not coord_killed and str(msg.get("agent") or "").lower() != "coordinator" and (msg.get("is_done") or msg.get("is_stall")):
+                elif norm_target == "coordinator" and not coord_killed and str(msg.get("agent") or "").lower() != "coordinator" and (msg.get("is_done") or msg.get("is_stall") or msg.get("is_blocker")):
                     matched.append(msg)
             if matched:
                 return {"ok": True, "timed_out": False, "fleet_id": fleet_id, "since": since, "head_seq": cursor, "events": matched}
@@ -791,7 +627,8 @@ def wait_for_board_event(
 
 
 __all__ = [
-    "ClockFn", "FleetBoardDB", "MAX_LEDGER_BYTES", "MAX_LIMIT", "SleepFn",
+    "ClockFn", "FleetBoardDB", "MAX_LEDGER_BYTES", "MAX_LEDGER_INSPECT_BYTES", "MAX_LIMIT", "SleepFn",
     "VALID_FLEET_STATUSES", "VALID_MEMBER_STATES", "VALID_MESSAGE_KINDS",
+    "_build_alerts", "_render_fleet_ledger", "deduplicate_harvests", "extract_harvest_fail_reason",
     "generate_fleet_id", "load_board_schema_sql", "resolve_board_db_path", "wait_for_board_event",
 ]
