@@ -53,7 +53,7 @@ PRE_TOOL_HOOK_SPECS: Tuple[HookSpec, ...] = (
     (
         "subagent-router",
         "harness.hooks.subagent_router_hook",
-        re.compile(r"invoke_subagent|send_message"),
+        re.compile(r"invoke_subagent|send_message|swarm"),
     ),
     (
         "anti-loop",

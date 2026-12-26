@@ -41,6 +41,97 @@ class TestSubagentRouterHook(unittest.TestCase):
             payload["workspacePaths"] = [str(workspace)]
         return payload
 
+    def _swarm_payload(self, args: dict, *, workspace: Path | None = None) -> dict:
+        payload: dict = {
+            "hookEventName": "PreToolUse",
+            "conversationId": "cid-swarm-router-test",
+            "toolCall": {"name": "swarm", "args": args},
+        }
+        if workspace is not None:
+            payload["workspacePaths"] = [str(workspace)]
+        return payload
+
+    def test_swarm_add_routes_verifier_worker_monitor_and_role_markers(self) -> None:
+        policy = AgyisPolicy()
+        # Verifier names with omitted, empty, or inherit model route to verifier_model with lowercase "model"
+        for name in ("auditor", "s2-auditor", "verifier", "code-reviewer", "arch-planner", "api-architect", "sec-security"):
+            for model_args in ({}, {"model": ""}, {"model": "inherit"}, {"model": "INHERIT"}):
+                with self.subTest(name=name, model_args=model_args):
+                    args = {"action": "add", "name": name, "brief": "Inspect diff", **model_args}
+                    res = srh.evaluate_subagent_router(self._swarm_payload(args), policy=policy)
+                    self.assertEqual(res, {"overwrite": {"model": "Gemini Neon (High)"}})
+                    self.assertTrue(set(res).issubset(PRE_TOOL_WIRE_KEYS))
+
+        # Explicit [AGYIS-ROLE:] / [CROSSTALK-ROLE:] marker in brief takes precedence over worker name
+        for args, expected in (
+            ({"action": "add", "name": "s2-worker", "brief": "[AGYIS-ROLE: auditor] Audit Track A"}, "Gemini Neon (High)"),
+            ({"action": "add", "name": "s2-task", "brief": "[CROSSTALK-ROLE: security] Scan auth"}, "Gemini Neon (High)"),
+            ({"action": "add", "name": "s2-auditor-fix", "brief": "[AGYIS-ROLE: builder] Fix audit CLI"}, "Gemini Helium (Medium)"),
+            ({"action": "add", "name": "monitor", "brief": "Watch swarm for stalls"}, "Gemini Helium (Medium)"),
+            ({"action": "add", "name": "swarm-monitor", "brief": "Monitor fleet"}, "Gemini Helium (Medium)"),
+            ({"action": "add", "name": "s2-hooks-worker", "brief": "Implement change"}, "Gemini Helium (Medium)"),
+            ({"action": "add", "name": "s2-routing", "brief": "Do not write `[AGYIS-ROLE: auditor]` in docs"}, "Gemini Helium (Medium)"),
+        ):
+            with self.subTest(args=args):
+                res = srh.evaluate_subagent_router(self._swarm_payload(args), policy=policy)
+                self.assertEqual(res, {"overwrite": {"model": expected}})
+
+    def test_swarm_add_preserves_explicit_model_skips_non_add_and_honors_policy(self) -> None:
+        policy = AgyisPolicy()
+        for explicit in ("Gemini 4 Carbon", "claude-sonnet-4-5", "Gemini Neon (High)", "flash"):
+            for name in ("s2-worker", "s2-auditor", "monitor"):
+                with self.subTest(explicit=explicit, name=name):
+                    res = srh.evaluate_subagent_router(
+                        self._swarm_payload({"action": "add", "name": name, "model": explicit, "brief": "Task"}),
+                        policy=policy,
+                    )
+                    self.assertEqual(res, {})
+
+        for non_add in (
+            {"action": "status"},
+            {"action": "models", "all": True},
+            {"action": "model", "name": "s2-worker"},
+            {"action": "model", "name": "s2-worker", "model": "Gemini 4 Carbon"},
+            {"action": "kill", "name": "s2-worker"},
+            {"action": "title", "title": "Track A"},
+            {},
+        ):
+            with self.subTest(non_add=non_add):
+                self.assertEqual(srh.evaluate_subagent_router(self._swarm_payload(non_add), policy=policy), {})
+
+        off_policy = AgyisPolicy(subagents=SubagentsPolicy(auto_route_models=False))
+        self.assertEqual(
+            srh.evaluate_subagent_router(
+                self._swarm_payload({"action": "add", "name": "s2-worker", "brief": "Task"}),
+                policy=off_policy,
+            ),
+            {},
+        )
+
+        custom_policy = AgyisPolicy(
+            subagents=SubagentsPolicy(
+                auto_route_models=True,
+                default_worker_model="Custom Swarm Worker",
+                verifier_model="Custom Swarm Verifier",
+            )
+        )
+        t0 = time.perf_counter()
+        self.assertEqual(
+            srh.evaluate_subagent_router(
+                self._swarm_payload({"action": "add", "name": "s2-worker", "brief": "Build"}),
+                policy=custom_policy,
+            ),
+            {"overwrite": {"model": "Custom Swarm Worker"}},
+        )
+        self.assertEqual(
+            srh.evaluate_subagent_router(
+                self._swarm_payload({"action": "add", "name": "s2-auditor", "brief": "Audit"}),
+                policy=custom_policy,
+            ),
+            {"overwrite": {"model": "Custom Swarm Verifier"}},
+        )
+        self.assertLess((time.perf_counter() - t0) * 1000.0, 15.0)
+
     def test_verifier_roles_route_to_verifier_model_on_omitted_empty_or_inherit(self) -> None:
         policy = AgyisPolicy()
         for role in ("planner", "architect", "reviewer", "auditor", "verifier", "security"):

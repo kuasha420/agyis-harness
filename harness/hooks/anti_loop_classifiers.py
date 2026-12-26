@@ -36,6 +36,40 @@ SWARM_READONLY_ACTIONS: frozenset[str] = frozenset({
     "models",
 })
 
+MCP_READONLY_EXACT_TOOLS: frozenset[str] = frozenset({
+    "fleet_status",
+    "fleet_read",
+    "get_watchtower_state",
+    "verify_state",
+})
+
+MCP_READONLY_PREFIXES: tuple[str, ...] = (
+    "get_",
+    "list_",
+    "inspect_",
+    "read_",
+    "search_",
+    "query_",
+    "query-",
+    "resolve-",
+    "check_",
+    "health_",
+)
+
+_MCP_MUTATING_VERBS: frozenset[str] = frozenset({
+    "add", "append", "apply", "approve", "autoheal", "cancel", "chmod",
+    "clear", "click", "close", "commit", "copy", "create", "delete", "deny",
+    "deploy", "disable", "dispatch", "download", "drag", "drop", "edit",
+    "enable", "eval", "evaluate", "exec", "execute", "fill", "focus", "fork",
+    "grant", "heal", "hover", "init", "insert", "invoke", "kill", "land",
+    "launch", "merge", "mkdir", "modify", "move", "mutate", "navigate", "open",
+    "patch", "plan", "post", "press", "publish", "purge", "push", "put",
+    "reject", "remove", "rename", "reset", "restart", "revoke", "rm", "run",
+    "scroll", "select", "send", "set", "spawn", "start", "stop", "submit",
+    "toggle", "touch", "trigger", "type", "update", "upload", "upsert",
+    "write",
+})
+
 CODE_EDIT_TOOLS = frozenset({
     "write_file",
     "edit_file",
@@ -234,6 +268,48 @@ def _is_swarm_readonly_observation(tool_name: str, tool_args: dict) -> bool:
     return False
 
 
+def _is_readonly_mcp_subtool(subtool: str) -> bool:
+    """Return True when a normalized lowercase MCP subtool name is read-only observation."""
+    if not subtool:
+        return False
+    if subtool in MCP_READONLY_EXACT_TOOLS:
+        return True
+    return any(
+        subtool.startswith(prefix) and len(subtool) > len(prefix)
+        for prefix in MCP_READONLY_PREFIXES
+    )
+
+
+def _is_mcp_readonly_observation(tool_name: str, tool_args: dict) -> bool:
+    """Return True if tool_name/tool_args targets a read-only MCP observation tool."""
+    norm = (tool_name or "").strip().lower()
+    if norm == "call_mcp_tool":
+        if not isinstance(tool_args, dict):
+            return False
+        sub = str(
+            tool_args.get("ToolName")
+            or tool_args.get("tool_name")
+            or tool_args.get("tool")
+            or ""
+        ).strip().lower()
+        return _is_readonly_mcp_subtool(sub)
+    if norm.startswith("mcp_") and len(norm) > 4:
+        rest = norm[4:]
+        if rest in MCP_READONLY_EXACT_TOOLS:
+            return True
+        parts = rest.split("_")
+        if len(parts) < 2:
+            return False
+        for idx in range(1, min(len(parts), 4)):
+            suffix = "_".join(parts[idx:])
+            if _is_readonly_mcp_subtool(suffix):
+                return True
+            head_tok = parts[idx].split("-", 1)[0]
+            if head_tok in _MCP_MUTATING_VERBS:
+                return False
+    return False
+
+
 def _is_spec_file(tool_name: str, tool_args: dict) -> bool:
     """Helper to detect if a tool call is inspecting cleanroom specification or ledger files."""
     if tool_name not in ("view_file", "read_file") or not isinstance(tool_args, dict):
@@ -285,14 +361,18 @@ def _is_idempotent_status_command(sig: dict) -> bool:
 
 
 def _is_readonly_observation_item(sig: dict) -> bool:
-    """Returns True for idempotent status, read-only swarm observation, or read-only CUA observation calls."""
+    """Returns True for idempotent status, read-only swarm, CUA, or MCP observation calls."""
     if _is_idempotent_status_command(sig):
         return True
     name = str(sig.get("name") or "")
     args = sig.get("args")
     if not isinstance(args, dict):
         args = {}
-    return _is_swarm_readonly_observation(name, args) or _is_cua_readonly_observation(name, args)
+    return (
+        _is_swarm_readonly_observation(name, args)
+        or _is_cua_readonly_observation(name, args)
+        or _is_mcp_readonly_observation(name, args)
+    )
 
 
 def _is_manage_task_status(sig: dict) -> bool:
@@ -405,6 +485,8 @@ __all__ = [
     "COORDINATION_BASENAMES",
     "COORDINATION_DIRS",
     "EXPLORATORY_SWEEP_TOOLS",
+    "MCP_READONLY_EXACT_TOOLS",
+    "MCP_READONLY_PREFIXES",
     "PATH_KEYS",
     "SPEC_DIR_PREFIXES",
     "SWARM_OBSERVATION_TOOLS",
@@ -424,6 +506,7 @@ __all__ = [
     "_is_exploratory_sweep",
     "_is_idempotent_status_command",
     "_is_manage_task_status",
+    "_is_mcp_readonly_observation",
     "_is_peer_heartbeat",
     "_is_readonly_observation_item",
     "_is_spec_file",

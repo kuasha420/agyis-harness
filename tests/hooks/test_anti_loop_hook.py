@@ -24,11 +24,13 @@ import unittest
 from unittest.mock import patch
 
 from harness.hooks.anti_loop_hook import (
+    _is_mcp_readonly_observation,
     _is_swarm_readonly_observation,
     check_anti_loop,
     main as anti_loop_main,
     MAX_IDEMPOTENT_FREQUENCY_REPEATS,
     MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS,
+    OBSERVATION_CYCLE_MIN_REPEATS,
 )
 
 
@@ -761,6 +763,36 @@ class TestAntiLoopReaHarmonization(unittest.TestCase):
         ]
         for cmd_sig in commands:
             self.assertTrue(_is_test_verification_command(cmd_sig), f"Expected verification recognition for: {cmd_sig}")
+
+    def test_mcp_readonly_observation_and_mutating_bounds(self):
+        """Read-only MCP observation tools get 10-call window & 4-cycle budget; consecutive=3 & mutating=4/cycle=2 stay strict."""
+        ro_cases = [(("call_mcp_tool", {"ServerName": "agyis", "ToolName": s})) for s in ("fleet_status", "fleet_read", "get_watchtower_state", "get_issue", "list_pages", "inspect_dom", "read_query", "search_code", "query_db", "query-docs", "resolve-library-id", "check_health", "health_report", "verify_state")] + [(d, {}) for d in ("mcp_agyis-harness_fleet_status", "mcp_agyis_harness_fleet_read", "mcp_fleet_status", "mcp_context7_query-docs", "mcp_context7_resolve-library-id", "mcp_google_workspace_search_gmail_messages")]
+        mut_cases = [("call_mcp_tool", {"ToolName": s} if s else {}) for s in ("fleet_add", "fleet_kill", "fleet_post", "fleet_land", "fleet_plan", "fleet_init_session", "click", "type_text", "write_file", "delete_file", "create_issue", "edit_file", "", "get_")] + [(d, {}) for d in ("mcp_agyis_fleet_add", "mcp_cua-driver_click", "mcp_read_server_delete_file", "mcp_fs_write_get_config")]
+        self.assertTrue(all(_is_mcp_readonly_observation(t, a) for t, a in ro_cases))
+        self.assertFalse(any(_is_mcp_readonly_observation(t, a) for t, a in mut_cases))
+        chk = lambda n, a, c: check_anti_loop(n, a, conv_id=c, state_dir=self.state_dir)
+        ro_st, ro_rd = {"ServerName": "agyis", "ToolName": "fleet_status"}, {"ServerName": "agyis", "ToolName": "fleet_read", "Arguments": {"since": 1}}
+        self.assertEqual([chk("call_mcp_tool", ro_st, "mcp-consec")["decision"] for _ in range(3)], ["allow"] * 3)
+        d_con = chk("call_mcp_tool", ro_st, "mcp-consec")
+        self.assertEqual((d_con["decision"], "identical consecutive executions" in d_con["reason"]), ("deny", True))
+        for idx, (tn, ta) in enumerate((("call_mcp_tool", ro_st), ("mcp_agyis_fleet_read", {"since": 1}))):
+            for i in range(MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS):
+                self.assertEqual(chk(tn, ta, f"mcp-ro-{idx}")["decision"], "allow")
+                if i % 3 == 2:
+                    chk("run_command", {"CommandLine": f"echo step-{i}"}, f"mcp-ro-{idx}")
+            d_ro = chk(tn, ta, f"mcp-ro-{idx}")
+            self.assertEqual((d_ro["decision"], f"threshold is {MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS}" in d_ro["reason"]), ("deny", True))
+        for m_tool in ("fleet_add", "fleet_kill", "fleet_post", "fleet_land", "click", "write_file", "delete_file"):
+            cid, m_args = f"mcp-mut-{m_tool}", {"ServerName": "agyis", "ToolName": m_tool}
+            self.assertEqual([(chk("call_mcp_tool", m_args, cid)["decision"], chk("run_command", {"CommandLine": f"echo u-{i}"}, cid)["decision"]) for i in range(3)], [("allow", "allow")] * 3)
+            d_m = chk("call_mcp_tool", m_args, cid)
+            self.assertEqual((d_m["decision"], "threshold is 4" in d_m["reason"]), ("deny", True))
+        self.assertEqual([(chk("call_mcp_tool", ro_st, "mcp-rcyc")["decision"], chk("call_mcp_tool", ro_rd, "mcp-rcyc")["decision"]) for _ in range(OBSERVATION_CYCLE_MIN_REPEATS - 1)], [("allow", "allow")] * (OBSERVATION_CYCLE_MIN_REPEATS - 1))
+        d_rc = (chk("call_mcp_tool", ro_st, "mcp-rcyc"), chk("call_mcp_tool", ro_rd, "mcp-rcyc"))
+        self.assertEqual((d_rc[0]["decision"], d_rc[1]["decision"], f"repeating >= {OBSERVATION_CYCLE_MIN_REPEATS} consecutive cycles" in d_rc[1]["reason"]), ("allow", "deny", True))
+        m_post = {"ServerName": "agyis", "ToolName": "fleet_post", "Arguments": {"text": "hi"}}
+        m_res = [chk("call_mcp_tool", a, "mcp-mcyc") for a in (m_post, ro_rd, m_post, ro_rd)]
+        self.assertEqual(([r["decision"] for r in m_res], "repeating >= 2 consecutive cycles" in m_res[-1]["reason"]), (["allow", "allow", "allow", "deny"], True))
 
 
 if __name__ == "__main__":
