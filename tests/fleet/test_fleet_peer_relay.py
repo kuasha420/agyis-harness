@@ -834,6 +834,59 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
         self.assertEqual(updated["relay_latency_ms"], 14.4)
         self.assertIsNone(self.board_db.record_peer_relay_telemetry(fid, 999999, targets=["worker-b"], latency_ms=5.0))
 
+    def test_worker_all_broadcast_is_not_direct_peer_and_relay_preserves_flag(self) -> None:
+        fid = "flt_all_not_direct"
+        self.board_db.create_fleet("Broadcast Guard", fleet_id=fid, repo_root=str(self.ws))
+        self.board_db.create_channel(fid, "backend", topic="API")
+        self.board_db.upsert_member(fid, "coordinator", role="coordinator", state="waiting", local=True, channels=["*"])
+        driver = self._make_driver(enable_peer_relay=True, peer_relay_poll_interval=0.02)
+        assert driver.peer_relay is not None
+
+        self._register_stream_worker(driver, fid, "worker-a")
+        _, b_proc = self._register_stream_worker(driver, fid, "worker-b", channels=["main", "backend"])
+        _, c_proc = self._register_stream_worker(driver, fid, "worker-c", channels=["main"])
+
+        # 1) Pure worker @all broadcast -> direct_peer=False, peer_targets=[] even after relay delivers to b and c
+        m_all = self.board_db.post_message(fid, "worker-a", "@all pause edits for rebase")
+        self.assertTrue(m_all["broadcast"])
+        self.assertFalse(m_all["direct_peer"])
+        self.assertEqual(m_all["peer_targets"], [])
+        driver.notify_peer_relay()
+        self.assertTrue(
+            _wait_until(lambda: len(_read_user_turns(b_proc)) >= 1 and len(_read_user_turns(c_proc)) >= 1, timeout=0.5),
+            "Timed out waiting for @all relay delivery",
+        )
+        driver.peer_relay.poll_once()
+        re_all = self.board_db.read_messages(fid, seqs=[m_all["seq"]])[0]
+        self.assertFalse(re_all["direct_peer"])
+        self.assertEqual(re_all["peer_targets"], [])
+        self.assertIsNone(re_all["relay_latency_ms"])
+
+        # 2) Mixed @all + explicit @worker-b -> direct_peer=True with ONLY ["worker-b"] (excludes broadcast-only worker-c)
+        m_mix = self.board_db.post_message(fid, "worker-a", "@all @worker-b lead the rebase")
+        self.assertTrue(m_mix["broadcast"])
+        self.assertTrue(m_mix["direct_peer"])
+        self.assertEqual(m_mix["peer_targets"], ["worker-b"])
+        driver.notify_peer_relay()
+        self.assertTrue(
+            _wait_until(
+                lambda: len(_read_user_turns(b_proc)) >= 2
+                and len(_read_user_turns(c_proc)) >= 2
+                and self.board_db.read_messages(fid, seqs=[m_mix["seq"]])[0].get("relay_latency_ms") is not None,
+                timeout=0.5,
+            ),
+            "Timed out waiting for mixed @all @worker-b relay telemetry",
+        )
+        re_mix = self.board_db.read_messages(fid, seqs=[m_mix["seq"]])[0]
+        self.assertTrue(re_mix["direct_peer"])
+        self.assertEqual(re_mix["peer_targets"], ["worker-b"])
+        self.assertIsNotNone(re_mix["relay_latency_ms"])
+
+        # 3) Mixed @all + @#backend -> direct_peer=True with ONLY backend subscriber ["worker-b"]
+        m_mix_ch = self.board_db.post_message(fid, "worker-a", "@all @#backend check migration")
+        self.assertTrue(m_mix_ch["direct_peer"])
+        self.assertEqual(m_mix_ch["peer_targets"], ["worker-b"])
+
     def test_notify_sub_100ms_delivery_records_latency_and_idle_backoff(self) -> None:
         fid = "flt_notify_fast"
         self.board_db.create_fleet("Fast Notify", fleet_id=fid, repo_root=str(self.ws))

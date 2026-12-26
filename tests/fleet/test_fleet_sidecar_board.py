@@ -1146,17 +1146,20 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertEqual(tick1["fleet_id"], "flt_peer_sse")
             self.assertEqual(tick1["head_seq"], post_data["seq"])
 
-            # 2) Worker -> @coordinator post emits standard `post` tick (direct_peer=False)
-            st_c, _, raw_c = _http_request(
-                srv.port, "POST", "/api/board/post",
-                headers={"Authorization": f"Bearer {tok}"},
-                json_body={"fleet_id": "flt_peer_sse", "agent": "worker-a", "text": "@coordinator [done] ready"},
-            )
-            self.assertEqual(st_c, 201)
-            self.assertFalse(json.loads(raw_c.decode("utf-8"))["direct_peer"])
-            ev2, tick2 = _read_sse(resp.fp)
-            self.assertEqual(ev2, "tick")
-            self.assertEqual(tick2["kind"], "post")
+            # 2) Worker -> @coordinator post and pure @all broadcast emit standard `post` tick (direct_peer=False)
+            for txt in ("@coordinator [done] ready", "@all sync check"):
+                st_c, _, raw_c = _http_request(
+                    srv.port, "POST", "/api/board/post",
+                    headers={"Authorization": f"Bearer {tok}"},
+                    json_body={"fleet_id": "flt_peer_sse", "agent": "worker-a", "text": txt},
+                )
+                self.assertEqual(st_c, 201)
+                c_data = json.loads(raw_c.decode("utf-8"))
+                self.assertFalse(c_data["direct_peer"])
+                self.assertEqual(c_data["peer_targets"], [])
+                ev2, tick2 = _read_sse(resp.fp)
+                self.assertEqual(ev2, "tick")
+                self.assertEqual(tick2["kind"], "post")
 
             # 3) /api/fleet exposes direct_peer, peer_targets, and relay_latency_ms automatically
             self.db.record_peer_relay_telemetry("flt_peer_sse", post_data["seq"], targets=["worker-b"], latency_ms=9.4)

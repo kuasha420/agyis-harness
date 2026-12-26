@@ -134,14 +134,20 @@ def _hydrate_message(row: sqlite3.Row) -> Dict[str, Any]:
 
 
 def _resolve_direct_peer_targets(
-    sender: str, eff_kind: str, parsed: Dict[str, Any], wake_targets: Sequence[str], members: Sequence[Dict[str, Any]]
+    sender: str, eff_kind: str, parsed: Dict[str, Any], wake_targets: Sequence[str],
+    members: Sequence[Dict[str, Any]], channels: Sequence[Dict[str, Any]] = (),
 ) -> List[str]:
     """Identify non-coordinator peer recipients for direct peer-to-peer observability."""
     low_sender = sender.strip().lower()
     if not low_sender or low_sender == "coordinator" or eff_kind == "brief":
         return []
+    if parsed.get("broadcast"):
+        non_bc = {"agent": sender, "kind": eff_kind, "mentions": parsed.get("mentions") or (), "channel_mentions": parsed.get("channel_mentions") or (), "broadcast": False}
+        eff_wakes = resolve_wake_targets(non_bc, members, channels)
+    else:
+        eff_wakes = wake_targets
     peers, seen = [], set()
-    for target in wake_targets:
+    for target in eff_wakes:
         clean = str(target).strip()
         if (low_t := clean.lower()) and low_t not in {"coordinator", low_sender} and low_t not in seen:
             seen.add(low_t)
@@ -509,7 +515,7 @@ class FleetBoardDB:
             members = [_hydrate_member(r) for r in conn.execute("SELECT * FROM fleet_members WHERE fleet_id = ?", (fleet_id,)).fetchall()]
             channels = [_hydrate_channel(r) for r in conn.execute("SELECT * FROM fleet_channels WHERE fleet_id = ?", (fleet_id,)).fetchall()]
             wake_targets = resolve_wake_targets({"agent": sender, "kind": eff_kind, **parsed}, members, channels)
-            if peer_targets := _resolve_direct_peer_targets(sender, eff_kind, parsed, wake_targets, members):
+            if peer_targets := _resolve_direct_peer_targets(sender, eff_kind, parsed, wake_targets, members, channels):
                 parsed["direct_peer"] = True
                 parsed["peer_targets"] = peer_targets
             with conn:
