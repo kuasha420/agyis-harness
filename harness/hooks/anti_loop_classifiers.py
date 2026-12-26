@@ -57,18 +57,21 @@ MCP_READONLY_PREFIXES: tuple[str, ...] = (
 )
 
 _MCP_MUTATING_VERBS: frozenset[str] = frozenset({
-    "add", "append", "apply", "approve", "autoheal", "cancel", "chmod",
-    "clear", "click", "close", "commit", "copy", "create", "delete", "deny",
-    "deploy", "disable", "dispatch", "download", "drag", "drop", "edit",
-    "enable", "eval", "evaluate", "exec", "execute", "fill", "focus", "fork",
-    "grant", "heal", "hover", "init", "insert", "invoke", "kill", "land",
-    "launch", "merge", "mkdir", "modify", "move", "mutate", "navigate", "open",
-    "patch", "plan", "post", "press", "publish", "purge", "push", "put",
-    "reject", "remove", "rename", "reset", "restart", "revoke", "rm", "run",
-    "scroll", "select", "send", "set", "spawn", "start", "stop", "submit",
-    "toggle", "touch", "trigger", "type", "update", "upload", "upsert",
-    "write",
+    "abort", "add", "append", "apply", "approve", "autoheal", "bash", "cancel",
+    "chmod", "clear", "click", "close", "commit", "copy", "create", "delete",
+    "deny", "deploy", "destroy", "disable", "dispatch", "download", "drag",
+    "drop", "edit", "enable", "eval", "evaluate", "exec", "execute", "fill",
+    "focus", "fork", "grant", "heal", "hover", "init", "insert", "invoke",
+    "kill", "land", "launch", "merge", "mkdir", "modify", "move", "mutate",
+    "navigate", "open", "patch", "plan", "post", "press", "publish", "purge",
+    "push", "put", "reject", "remove", "rename", "replace", "reset", "restart",
+    "revoke", "rm", "run", "scroll", "select", "send", "set", "shell", "spawn",
+    "start", "stop", "submit", "sudo", "terminate", "toggle", "touch",
+    "trigger", "truncate", "type", "unlink", "update", "upload", "upsert",
+    "wipe", "write",
 })
+
+_MCP_TOKEN_SPLIT_RE = re.compile(r"[^a-z0-9]+")
 
 CODE_EDIT_TOOLS = frozenset({
     "write_file",
@@ -272,6 +275,9 @@ def _is_readonly_mcp_subtool(subtool: str) -> bool:
     """Return True when a normalized lowercase MCP subtool name is read-only observation."""
     if not subtool:
         return False
+    tokens = [tok for tok in _MCP_TOKEN_SPLIT_RE.split(subtool) if tok]
+    if any(tok in _MCP_MUTATING_VERBS for tok in tokens):
+        return False
     if subtool in MCP_READONLY_EXACT_TOOLS:
         return True
     return any(
@@ -304,8 +310,7 @@ def _is_mcp_readonly_observation(tool_name: str, tool_args: dict) -> bool:
             suffix = "_".join(parts[idx:])
             if _is_readonly_mcp_subtool(suffix):
                 return True
-            head_tok = parts[idx].split("-", 1)[0]
-            if head_tok in _MCP_MUTATING_VERBS:
+            if any(tok in _MCP_MUTATING_VERBS for tok in _MCP_TOKEN_SPLIT_RE.split(parts[idx])):
                 return False
     return False
 
