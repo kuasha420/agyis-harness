@@ -38,6 +38,7 @@ _FENCED_CODE_RE = re.compile(r"(`{3,})[\s\S]*?\1")
 _DOUBLE_INLINE_CODE_RE = re.compile(r"``[^\n]*?``")
 _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 _TERMINAL_POST_TAG_RE = re.compile(r"\[(?:done|blocker|need-human)\]", re.IGNORECASE)
+_EXEMPT_WORKER_NAME_RE = re.compile(r"^(?:coordinator|monitor|fleet-monitor|narrator)(?:-\d+)?$", re.IGNORECASE)
 
 ClockFn = Callable[[], float]
 SendTurnFn = Callable[..., Dict[str, Any]]
@@ -119,6 +120,14 @@ def read_board_head_seq(board_db: Any, fleet_id: str) -> int:
     return max((int(m.get("seq") or 0) for m in (latest or ())), default=0)
 
 
+def is_exempt_worker(role: str, worker_name: str = "") -> bool:
+    """Return True if a member's role or canonical role-worker name is exempt from auto-resume."""
+    if str(role or "").strip().lower() in EXEMPT_AUTO_RESUME_ROLES:
+        return True
+    clean_name = str(worker_name or "").strip()
+    return bool(clean_name and _EXEMPT_WORKER_NAME_RE.match(clean_name))
+
+
 def is_terminal_worker_post(msg: Mapping[str, Any]) -> bool:
     """Return True if a worker board post signals `[done]`, `[blocker]`, or `[need-human]`."""
     if not isinstance(msg, Mapping):
@@ -126,7 +135,7 @@ def is_terminal_worker_post(msg: Mapping[str, Any]) -> bool:
     kind = str(msg.get("kind") or "").strip().lower()
     if kind == "brief":
         return False
-    if bool(msg.get("is_done")) or kind == "done":
+    if bool(msg.get("is_done")) or bool(msg.get("is_blocker")) or kind in {"done", "blocker"}:
         return True
     return bool(_TERMINAL_POST_TAG_RE.search(_strip_code_spans(str(msg.get("text") or ""))))
 
@@ -168,10 +177,11 @@ def format_auto_resume_nudge(nudge_num: int, max_nudges: int) -> str:
 
 def format_stall_escalation(worker_name: str, max_nudges: int, *, steps: int, activity: str) -> str:
     """Format the single `[stall]` board escalation after exhausting auto-resume nudges."""
-    clean_act = " ".join(str(activity or "").split())[:160] or "none"
+    raw_act = " ".join(str(activity or "").split()).replace("`", "'")[:160]
+    clean_act = _TERMINAL_POST_TAG_RE.sub(r"`\g<0>`", raw_act) if raw_act else "none"
     return (
         f"@coordinator [stall] Worker '{worker_name}' entered waiting {int(max_nudges)}x "
-        f"without posting [done] or [blocker] (steps={max(0, int(steps))}; last activity: {clean_act})."
+        f"without posting `[done]` or `[blocker]` (steps={max(0, int(steps))}; last activity: {clean_act})."
     )
 
 
@@ -247,7 +257,8 @@ class AutoResumeTracker:
             return {"action": "noop", "reason": "unsupported_transport"}, 0, (0, 0)
         if not handle.is_alive():
             return {"action": "noop", "reason": "not_alive"}, 0, (0, 0)
-        if str(getattr(handle, "role", "") or "").strip().lower() in EXEMPT_AUTO_RESUME_ROLES:
+        w_name = str(getattr(handle, "worker_name", "") or "")
+        if is_exempt_worker(str(getattr(handle, "role", "") or ""), w_name):
             return {"action": "noop", "reason": "exempt_role"}, 0, (0, 0)
         if bool(getattr(handle, "auto_resume_escalated", False)):
             return {"action": "noop", "reason": "already_escalated"}, 0, (0, 0)
@@ -259,7 +270,6 @@ class AutoResumeTracker:
             return {"action": "noop", "reason": "no_turns_sent"}, 0, (0, 0)
 
         fid = str(getattr(handle, "fleet_id", "") or "")
-        w_name = str(getattr(handle, "worker_name", "") or "")
         dispatch_seq = max(0, int(getattr(handle, "last_dispatch_seq", 0) or 0))
         sat_token = (dispatch_seq, turns)
         if self._satisfied.get((fid, w_name)) == sat_token:
@@ -351,8 +361,9 @@ class AutoResumeTracker:
                 return {"action": "noop", "reason": "member_missing"}
 
             db_role = str(member.get("role") or "").strip().lower()
-            if db_role in EXEMPT_AUTO_RESUME_ROLES:
-                handle.role = db_role
+            if is_exempt_worker(db_role, w_name):
+                if db_role in EXEMPT_AUTO_RESUME_ROLES:
+                    handle.role = db_role
                 return {"action": "noop", "reason": "exempt_role"}
             if str(member.get("state") or "").strip().lower() in TERMINAL_MEMBER_STATES:
                 return {"action": "noop", "reason": "member_terminal"}
@@ -402,6 +413,7 @@ __all__ = [
     "format_auto_resume_nudge",
     "format_stall_escalation",
     "has_terminal_post_since",
+    "is_exempt_worker",
     "is_terminal_worker_post",
     "note_handle_stream_state",
     "prepare_turn_dispatch",

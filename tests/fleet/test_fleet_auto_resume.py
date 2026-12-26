@@ -29,6 +29,7 @@ from harness.fleet.auto_resume import (
     clamp_max_auto_nudges,
     format_auto_resume_nudge,
     format_stall_escalation,
+    is_exempt_worker,
     is_terminal_worker_post,
     resolve_auto_resume_config,
 )
@@ -40,6 +41,7 @@ from harness.fleet.board_driver import (
     send_turn_to_worker,
     supervise_stream_worker,
 )
+from harness.fleet.board_mentions import parse_post
 from harness.fleet.manifest import FleetNode
 from harness.remote.runner import RemoteRunner
 
@@ -118,14 +120,36 @@ class TestAutoResumeConfigAndTagMatching(unittest.TestCase):
 
     def test_terminal_worker_post_detection_ignores_briefs_and_code_spans(self) -> None:
         self.assertTrue(is_terminal_worker_post({"kind": "done", "text": "completed"}))
+        self.assertTrue(is_terminal_worker_post({"kind": "blocker", "text": "waiting on human approval"}))
         self.assertTrue(is_terminal_worker_post({"kind": "post", "is_done": True, "text": "ok"}))
+        self.assertTrue(is_terminal_worker_post({"kind": "post", "is_blocker": True, "text": "blocked"}))
         self.assertTrue(is_terminal_worker_post({"kind": "post", "text": "@coordinator [DONE] landed"}))
         self.assertTrue(is_terminal_worker_post({"kind": "post", "text": "@coordinator [blocker] missing token"}))
         self.assertTrue(is_terminal_worker_post({"kind": "post", "text": "@coordinator [need-human] confirm push"}))
-        self.assertFalse(is_terminal_worker_post({"kind": "brief", "text": "post [done] or [blocker]"}))
+        self.assertFalse(is_terminal_worker_post({"kind": "brief", "is_blocker": True, "text": "post [done] or [blocker]"}))
         self.assertFalse(is_terminal_worker_post({"kind": "post", "text": "still running; will post `[done]` later"}))
         self.assertFalse(is_terminal_worker_post({"kind": "post", "text": "```\n[blocker]\n```\nworking on tests"}))
         self.assertFalse(is_terminal_worker_post({"kind": "post", "text": "build at 50%"}))
+
+        # Stall escalation text MUST parse strictly as is_stall=True, is_done=False (even if activity mentions tags!)
+        stall_plain = format_stall_escalation("pod-a", 3, steps=4, activity="still running")
+        self.assertIn("without posting `[done]` or `[blocker]`", stall_plain)
+        parsed_plain = parse_post(stall_plain)
+        self.assertTrue(parsed_plain["is_stall"])
+        self.assertFalse(parsed_plain["is_done"])
+        self.assertEqual(parsed_plain["tags"], ["stall"])
+
+        stall_dirty_act = format_stall_escalation("pod-a", 3, steps=4, activity="echoed [done] and [blocker] and `code`")
+        parsed_dirty = parse_post(stall_dirty_act)
+        self.assertTrue(parsed_dirty["is_stall"])
+        self.assertFalse(parsed_dirty["is_done"])
+        self.assertEqual(parsed_dirty["tags"], ["stall"])
+
+        # Exempt worker name matching even when role defaults to "worker"
+        for name in ("monitor", "monitor-1", "fleet-monitor", "fleet-monitor-2", "narrator", "Narrator-3", "coordinator"):
+            self.assertTrue(is_exempt_worker("worker", name), name)
+        for name in ("pod-a", "pod-monitor-exporter", "worker-1", "verifier"):
+            self.assertFalse(is_exempt_worker("worker", name), name)
 
 
 class TestAutoResumeControllerLifecycle(unittest.TestCase):
@@ -246,15 +270,33 @@ class TestAutoResumeControllerLifecycle(unittest.TestCase):
                 self.assertEqual(h.auto_nudges_sent, 0)
                 self.assertEqual(len(_read_user_turns(launched[idx])), 1)
 
+            # Verify kind="blocker" / is_blocker=True posts without literal "[blocker]" text also stop nudging
+            h_kblk = self._spawn(db, driver, node, "pod-kblk")
+            self._emit_waiting_result(driver, h_kblk)
+            orig_read = db.read_messages
+            with patch.object(
+                db,
+                "read_messages",
+                side_effect=lambda fid, **kw: [
+                    *orig_read(fid, **kw),
+                    {"seq": h_kblk.last_dispatch_seq + 100, "agent": "pod-kblk", "kind": "blocker", "is_blocker": True, "text": "waiting on human approval"},
+                ],
+            ):
+                now[0] = 300.0
+                self.assertEqual(driver.check_auto_resume(), [])
+                self.assertEqual(h_kblk.auto_nudges_sent, 0)
+
     def test_exempt_roles_inactive_fleet_disabled_and_invalid_states_never_nudged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             db, driver, now, launched, node = self._setup_fleet(root, max_auto_nudges=3, cooldown_s=5.0)
 
-            # Monitor role (via handle + via DB role even if handle.role was defaulted to worker)
+            # Monitor role (via handle, via DB role, AND via canonical name with default role="worker")
             h_mon = self._spawn(db, driver, node, "fleet-mon", role="monitor")
             h_mon_db = self._spawn(db, driver, node, "mon-db", role="worker")
             db.upsert_member("flt_ar", "mon-db", node_alias="local", role="monitor", transport="headless_stream", state="waiting")
+            h_mon_name = self._spawn(db, driver, node, "fleet-monitor", role="worker")
+            h_narr_name = self._spawn(db, driver, node, "narrator-1", role="worker")
             h_coord = self._spawn(db, driver, node, "coord-alias", role="coordinator")
             h_no_turn = self._spawn(db, driver, node, "no-brief", brief="")
             h_no_turn.state = "waiting"
@@ -265,13 +307,15 @@ class TestAutoResumeControllerLifecycle(unittest.TestCase):
             )
             driver.registry.register(h_visible)
 
-            for h in (h_mon, h_mon_db, h_coord):
+            for h in (h_mon, h_mon_db, h_mon_name, h_narr_name, h_coord):
                 self._emit_waiting_result(driver, h)
 
             now[0] = 200.0
             self.assertEqual(driver.check_auto_resume(), [])
             self.assertEqual(h_mon.auto_nudges_sent, 0)
             self.assertEqual(h_mon_db.auto_nudges_sent, 0)
+            self.assertEqual(h_mon_name.auto_nudges_sent, 0)
+            self.assertEqual(h_narr_name.auto_nudges_sent, 0)
             self.assertEqual(h_coord.auto_nudges_sent, 0)
             self.assertEqual(h_working.auto_nudges_sent, 0)
 
@@ -372,6 +416,8 @@ class TestAutoResumeControllerLifecycle(unittest.TestCase):
             self.assertEqual(len(stall_msgs), 1)
             self.assertEqual(stall_msgs[0]["text"], expected_text)
             self.assertTrue(stall_msgs[0]["is_stall"])
+            self.assertFalse(stall_msgs[0]["is_done"])
+            self.assertEqual(stall_msgs[0]["tags"], ["stall"])
             self.assertIn("coordinator", stall_msgs[0]["mentions"])
 
             # Subsequent ticks NEVER spam extra nudges or extra [stall] messages
