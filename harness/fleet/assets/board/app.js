@@ -356,7 +356,8 @@ function createFleetBoardApp(options = {}) {
     const groups = new Map();
     for (const m of list) { const h = String(m.node_alias || m.host_label || (m.local ? "anchor" : "remote")); if (!groups.has(h)) groups.set(h, []); groups.get(h).push(m); }
     for (const [host, members] of groups.entries()) {
-      const node = state.nodeByAlias.get(host) || null, wrap = mk(doc, "div", "host-group"), hdr = mk(doc, "div", "host-header"), title = mk(doc, "span", "host-title");
+      const node = state.nodeByAlias.get(host) || state.nodeByAlias.get(members.find((m) => state.nodeByAlias.has(m.resolved_node))?.resolved_node) || members.find((m) => m.hw)?.hw || null;
+      const wrap = mk(doc, "div", "host-group"), hdr = mk(doc, "div", "host-header"), title = mk(doc, "span", "host-title");
       wrap.setAttribute("role", "listitem");
       title.appendChild(mk(doc, "span", `dot ${node?.reachable === false ? "dot-killed" : "dot-working"}`));
       title.appendChild(doc.createTextNode(host)); hdr.appendChild(title);
