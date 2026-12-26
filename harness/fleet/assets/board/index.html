@@ -122,8 +122,26 @@
    <div id="g-caption" class="g-cap hidden" aria-live="polite"></div>
   </section>
   <section id="tab-raw" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-raw" data-testid="panel-raw">
-   <div class="raw-bar"><span id="raw-meta" class="muted"></span><button id="raw-copy" type="button" class="btn btn-sm">Copy JSON</button></div>
-   <pre id="raw-json" class="raw-json" data-testid="raw-json"></pre>
+   <div class="raw-toolbar">
+    <div class="raw-bar">
+     <input id="raw-search" class="input raw-search" type="search" placeholder="Filter keys/values..." aria-label="Search JSON" autocomplete="off" data-testid="raw-search">
+     <span id="raw-matches" class="pill pill-muted hidden"></span>
+     <label class="toggle-lbl"><input id="raw-diff-only" type="checkbox" data-testid="raw-diff-only"><span>Only diff</span></label>
+     <span id="raw-diff-badge" class="pill pill-muted hidden"></span>
+     <button id="raw-pin" type="button" class="btn btn-sm" aria-pressed="false" title="Pin diff baseline">Pin</button>
+    </div>
+    <div class="raw-bar raw-bar-sub">
+     <div id="raw-sections" class="ch-pills raw-sections" role="tablist" aria-label="JSON sections" data-testid="raw-sections"></div>
+     <div class="btn-grp">
+      <button id="raw-expand" type="button" class="btn btn-sm">Expand all</button>
+      <button id="raw-collapse" type="button" class="btn btn-sm">Collapse all</button>
+      <button id="raw-copy" type="button" class="btn btn-sm">Copy JSON</button>
+      <button id="raw-copy-full" type="button" class="btn btn-sm hidden">Copy Full</button>
+     </div>
+    </div>
+    <div class="raw-meta-row"><span id="raw-meta" class="muted"></span></div>
+   </div>
+   <div id="raw-json" class="raw-json" role="tree" aria-label="Raw fleet JSON" data-testid="raw-json"></div>
   </section>
  </main>
  <aside id="inspector-drawer" class="inspector-drawer hidden" role="dialog" aria-label="Target inspector and direct steer" data-testid="inspector-drawer">
@@ -177,6 +195,7 @@
 <script src="/dom.js"></script>
 <script src="/hive.js"></script>
 <script src="/graph.js"></script>
+<script src="/raw.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

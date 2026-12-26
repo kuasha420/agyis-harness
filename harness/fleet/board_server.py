@@ -73,6 +73,7 @@ STATIC_ROUTES: Dict[str, Tuple[str, str]] = {
     "/hive.js": ("hive.js", "application/javascript; charset=utf-8"),
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
     "/graph.js": ("graph.js", "application/javascript; charset=utf-8"),
+    "/raw.js": ("raw.js", "application/javascript; charset=utf-8"),
 }
 FRAME_MIME_TYPES: Dict[str, str] = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 

@@ -185,10 +185,14 @@ class TestFleetSidecarBoard(unittest.TestCase):
                 ("/hive.js", b"resolveSubSwarm"),
                 ("/app.js", b"Live \xc2\xb7 Poll"),
                 ("/graph.js", b"createGraphController"),
+                ("/raw.js", b"createRawInspector"),
             ):
-                code, _, raw = _http_request(srv.port, "GET", route)
+                code, hdrs_r, raw = _http_request(srv.port, "GET", route)
                 self.assertEqual(code, 200, f"Failed static route {route}")
                 self.assertIn(marker, raw)
+                if route == "/raw.js":
+                    self.assertIn("application/javascript", hdrs_r.get("content-type", ""))
+                    self.assertIn(b"computeJsonDiff", raw)
 
             st_h, _, raw_h = _http_request(srv.port, "GET", "/health")
             self.assertEqual(st_h, 200)
