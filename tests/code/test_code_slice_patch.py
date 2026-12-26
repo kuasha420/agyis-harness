@@ -163,6 +163,61 @@ class TestCodeSlicePatch(unittest.TestCase):
                 [{"start_line": 1, "end_line": 3, "start_hash": h[1], "end_hash": h[3], "replacement": "x"}],
             )
 
+    def test_rejects_traversal_and_external_or_internal_symlinks(self) -> None:
+        outside = Path(self.tmp.name).parent / f".agyis_outside_{Path(self.tmp.name).name}.txt"
+        outside.write_text("SECRET_LINE\n", encoding="utf-8")
+        try:
+            ext_link = self.root / "evil_ext.py"
+            ext_link.symlink_to(outside)
+            int_link = self.root / "evil_int.py"
+            int_link.symlink_to(self.sample)
+
+            # Relative traversal outside workspace
+            with self.assertRaises(ValueError):
+                slice_file(self.root, f"../{outside.name}", 1, 1)
+            with self.assertRaises(ValueError):
+                patch_file(
+                    self.root,
+                    f"../{outside.name}",
+                    [{"line": 1, "hash": line_hash("SECRET_LINE"), "replacement": "PWNED"}],
+                )
+
+            # Absolute path outside workspace
+            with self.assertRaises(ValueError):
+                slice_file(self.root, str(outside), 1, 1)
+
+            # External and internal symlinks rejected
+            with self.assertRaises(ValueError):
+                slice_file(self.root, "evil_ext.py", 1, 1)
+            with self.assertRaises(ValueError):
+                patch_file(
+                    self.root,
+                    "evil_ext.py",
+                    [{"line": 1, "hash": line_hash("SECRET_LINE"), "replacement": "PWNED"}],
+                )
+            with self.assertRaises(ValueError):
+                slice_file(self.root, "evil_int.py", 1, 1)
+
+            self.assertEqual(outside.read_text(encoding="utf-8"), "SECRET_LINE\n")
+        finally:
+            if outside.exists():
+                outside.unlink()
+
+    def test_utf8_multibyte_and_newline_preservation(self) -> None:
+        utf_file = self.root / "i18n.txt"
+        utf_file.write_text("café = '日本語 🚀'\nno_eol = 1", encoding="utf-8")
+        sl = slice_file(self.root, "i18n.txt", 1, 2, include_hashes=True)
+        h = {item["line"]: item["hash"] for item in sl["items"]}
+
+        res = patch_file(
+            self.root,
+            "i18n.txt",
+            [{"line": 2, "hash": h[2], "replacement": "no_eol = 2  # ✓"}],
+        )
+        self.assertTrue(res["ok"])
+        # File originally lacked trailing newline; patch must preserve that
+        self.assertEqual(utf_file.read_text(encoding="utf-8"), "café = '日本語 🚀'\nno_eol = 2  # ✓")
+
 
 if __name__ == "__main__":
     unittest.main()

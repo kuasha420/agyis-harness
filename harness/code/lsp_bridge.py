@@ -18,9 +18,11 @@ import os
 from pathlib import Path
 import select
 import shutil
+import signal
 import subprocess
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from urllib.parse import unquote
 
 from harness.code.parsers import detect_language
 
@@ -179,11 +181,17 @@ def _terminate_proc(proc: subprocess.Popen[bytes]) -> None:
         pass
     if proc.poll() is None:
         try:
-            proc.terminate()
+            if os.name == "posix":
+                os.killpg(proc.pid, signal.SIGTERM)
+            else:
+                proc.terminate()
             proc.wait(timeout=0.5)
         except (OSError, subprocess.SubprocessError):
             try:
-                proc.kill()
+                if os.name == "posix":
+                    os.killpg(proc.pid, signal.SIGKILL)
+                else:
+                    proc.kill()
                 proc.wait(timeout=0.5)
             except (OSError, subprocess.SubprocessError):
                 pass
@@ -249,6 +257,7 @@ def probe_lsp_diagnostics(
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
+            start_new_session=(os.name == "posix"),
         )
     except OSError as exc:
         return {
@@ -319,7 +328,7 @@ def probe_lsp_diagnostics(
                 if method == "textDocument/publishDiagnostics":
                     params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
                     pub_uri = str(params.get("uri") or "")
-                    if not pub_uri or pub_uri == file_uri or Path(pub_uri.replace("file://", "")).name == target.name:
+                    if not pub_uri or pub_uri == file_uri or Path(unquote(pub_uri.replace("file://", ""))).name == target.name:
                         raw_diags = list(params.get("diagnostics") or [])
                         got_diagnostics = True
                         break

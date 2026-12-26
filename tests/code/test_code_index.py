@@ -305,6 +305,110 @@ class TestCodeParsersAndIndex(unittest.TestCase):
         discovered = [rel for rel, _ in discover_indexable_files(self.root)]
         self.assertEqual(discovered, ["app.py"])
 
+    def test_adversarial_multilang_and_fts5_torture(self) -> None:
+        # Rust lifetimes, raw strings, pub(crate), impl Trait for Struct
+        rs_src = (
+            "pub struct Borrowed<'a> {\n"
+            "    data: &'a str,\n"
+            "}\n"
+            "impl<'a> Borrowed<'a> {\n"
+            "    pub fn first<'b>(&'a self, other: &'b str) -> &'a str {\n"
+            "        let _s = r#\"hello \"world\" {not a brace}\"#;\n"
+            "        let _c = 'x';\n"
+            "        self.data\n"
+            "    }\n"
+            "    pub(crate) fn second(&self) -> usize {\n"
+            "        self.data.len()\n"
+            "    }\n"
+            "}\n"
+            "impl std::fmt::Display for Borrowed<'_> {\n"
+            "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n"
+            "        f.write_str(self.data)\n"
+            "    }\n"
+            "}\n"
+        )
+        rs_p = parse_source(rs_src, "src/borrowed.rs")
+        rs_q = {s.qualified_name: s for s in rs_p.symbols}
+        self.assertEqual(rs_q["Borrowed"].kind, "struct")
+        self.assertEqual(rs_q["Borrowed.first"].kind, "method")
+        self.assertEqual((rs_q["Borrowed.first"].start_line, rs_q["Borrowed.first"].end_line), (5, 9))
+        self.assertEqual(rs_q["Borrowed.second"].kind, "method")
+        self.assertIn("Borrowed.fmt", rs_q)
+
+        # Go generics, interface, receiver method
+        go_src = (
+            "package box\n"
+            'import "fmt"\n'
+            "type Reader interface {\n"
+            "    Read(p []byte) (int, error)\n"
+            "}\n"
+            "type Box[T any] struct { Val T }\n"
+            "func (b *Box[T]) Get() T { return b.Val }\n"
+            "func Helper[T comparable](a, b T) bool { return fmt.Sprint(a) == fmt.Sprint(b) }\n"
+        )
+        go_p = parse_source(go_src, "pkg/box/box.go")
+        go_q = {s.qualified_name: s for s in go_p.symbols}
+        self.assertEqual(go_q["Reader"].kind, "interface")
+        self.assertEqual(go_q["Box"].kind, "struct")
+        self.assertEqual(go_q["Box.Get"].kind, "method")
+        self.assertEqual(go_q["Helper"].kind, "function")
+
+        # TypeScript export default async function, arrow const, getters/setters
+        ts_src = (
+            "export default async function handleReq(req: Request): Promise<Response> {\n"
+            '  return new Response("ok");\n'
+            "}\n"
+            "export const add = (a: number, b: number): number => a + b;\n"
+            "export class Svc {\n"
+            "  get val(): number { return 1; }\n"
+            "  public static create(): Svc { return new Svc(); }\n"
+            "}\n"
+        )
+        ts_p = parse_source(ts_src, "src/svc.ts")
+        ts_q = {s.qualified_name: s for s in ts_p.symbols}
+        self.assertEqual(ts_q["handleReq"].kind, "function")
+        self.assertEqual(ts_q["add"].kind, "function")
+        self.assertEqual(ts_q["Svc.val"].kind, "method")
+        self.assertEqual(ts_q["Svc.create"].kind, "method")
+
+        # C/C++ nested namespace + out-of-line method qualification
+        cpp_src = (
+            "namespace a::b {\n"
+            "struct Point { int x; int y; };\n"
+            "int Foo::baz(int x) { return x; }\n"
+            "}\n"
+        )
+        cpp_p = parse_source(cpp_src, "native/foo.cpp")
+        cpp_q = {s.qualified_name: s for s in cpp_p.symbols}
+        self.assertIn("a::b::Point", cpp_q)
+        self.assertIn("a::b::Foo::baz", cpp_q)
+
+        # Python @dataclass + nested class + async def
+        py_src = (
+            "from dataclasses import dataclass\n"
+            "@dataclass\n"
+            "class Outer:\n"
+            "    class Inner:\n"
+            "        async def compute(self) -> int:\n"
+            "            return 2\n"
+        )
+        py_p = parse_source(py_src, "pkg/dc.py")
+        py_q = {s.qualified_name: s for s in py_p.symbols}
+        self.assertEqual(py_q["Outer.Inner"].kind, "class")
+        self.assertEqual(py_q["Outer.Inner.compute"].kind, "method")
+
+        # FTS5 torture battery: zero OperationalError crashes across adversarial inputs
+        (self.root / "sym.py").write_text("def handle_req():\n    pass\n", encoding="utf-8")
+        refresh_index(self.root)
+        torture = [
+            "", "   ", "-", "::", "*", '"unclosed', "NOT", "OR", "AND", "^", "(", ")",
+            "foo-bar", "crate::net::Socket", "a AND b", "a OR b", "NOT a", '"foo" NEAR "bar"',
+            "café", "日本語", "🚀", "a" * 300, "foo*", "*bar", "foo:bar", "((()))", '""',
+        ]
+        for q in torture:
+            res = query_symbol(self.root, q, refresh=False, limit=5)
+            self.assertEqual(res["v"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
