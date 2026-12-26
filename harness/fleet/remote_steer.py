@@ -17,6 +17,7 @@ through each host's loopback `fleet_board` sidecar:
 
 from __future__ import annotations
 
+import http.client
 import importlib.resources
 import json
 import math
@@ -24,6 +25,7 @@ from pathlib import Path
 import shlex
 import subprocess
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from urllib.parse import urlencode, urlparse
 
 from harness.crosstalk.crosstalk_baton import (
     MAX_CROSSTALK_HOPS,
@@ -34,6 +36,8 @@ from harness.crosstalk.crosstalk_baton import (
 )
 from harness.delivery.git_hygiene import configure_git_exclude
 from harness.fleet.board_client import (
+    LOOPBACK_HOST,
+    MAX_RESPONSE_BYTES,
     discover_active_broker,
     remote_crosstalk_send,
     remote_crosstalk_threads,
@@ -151,6 +155,256 @@ def _not_running_response(node: FleetNode, transport: str) -> Dict[str, Any]:
         "code": SIDECAR_NOT_RUNNING_CODE,
         "error": f"No live fleet_board sidecar with operator_token found on target host ({node.alias}).",
     }
+
+
+def _local_sidecar_http(
+    broker_url: str,
+    operator_token: str,
+    method: str,
+    path: str,
+    *,
+    body: Optional[Dict[str, Any]] = None,
+    timeout: float = 15.0,
+) -> Dict[str, Any]:
+    """Issue a strictly `127.0.0.1` loopback HTTP request without leaking `operator_token`."""
+    raw_url = str(broker_url or "").strip()
+    if not raw_url or any(ch.isspace() or ord(ch) < 32 for ch in raw_url):
+        return {"ok": False, "code": "INVALID_BROKER_URL", "error": "Invalid local sidecar URL."}
+    try:
+        parsed_url = urlparse(raw_url)
+        port = parsed_url.port
+    except ValueError:
+        return {"ok": False, "code": "INVALID_BROKER_URL", "error": "Invalid local sidecar URL."}
+    if (
+        parsed_url.scheme != "http"
+        or (parsed_url.hostname or "").strip().lower() != LOOPBACK_HOST
+        or parsed_url.username is not None
+        or parsed_url.password is not None
+        or parsed_url.query
+        or parsed_url.fragment
+        or parsed_url.params
+        or port is None
+        or not (1 <= int(port) <= 65535)
+    ):
+        return {"ok": False, "code": "INVALID_BROKER_URL", "error": "Local sidecar URL must be credential-free http://127.0.0.1:<port>."}
+    tok = str(operator_token or "")
+    if not tok or any(ord(ch) <= 32 or ord(ch) >= 127 for ch in tok):
+        return {"ok": False, "code": SIDECAR_NOT_RUNNING_CODE, "error": "Missing or invalid local sidecar operator_token."}
+    norm_method = str(method or "").strip().upper()
+    if norm_method not in {"GET", "POST"} or not path.startswith("/") or any(ord(ch) <= 32 or ord(ch) == 127 for ch in path):
+        return {"ok": False, "code": "INVALID_REQUEST", "error": "Invalid local sidecar HTTP method or path."}
+
+    eff_timeout = _clamp_timeout(timeout, default=15.0, low=0.2, high=300.0)
+    headers: Dict[str, str] = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
+    body_bytes: Optional[bytes] = None
+    if body is not None:
+        body_bytes = json.dumps(body, separators=(",", ":")).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+        headers["Content-Length"] = str(len(body_bytes))
+
+    conn: Optional[http.client.HTTPConnection] = None
+    try:
+        conn = http.client.HTTPConnection(LOOPBACK_HOST, int(port), timeout=eff_timeout)
+        conn.request(norm_method, path, body=body_bytes, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read(MAX_RESPONSE_BYTES + 1)
+    except ConnectionRefusedError:
+        return {"ok": False, "code": SIDECAR_NOT_RUNNING_CODE, "error": "Connection refused on local loopback sidecar."}
+    except ValueError:
+        return {"ok": False, "code": "SIDECAR_HTTP_ERROR", "error": "Local sidecar HTTP request rejected."}
+    except (OSError, OverflowError, http.client.HTTPException) as exc:
+        return {"ok": False, "code": "SIDECAR_HTTP_ERROR", "error": f"Local sidecar HTTP error: {type(exc).__name__}"}
+    finally:
+        if conn is not None:
+            conn.close()
+
+    if len(raw) > MAX_RESPONSE_BYTES:
+        return {"ok": False, "code": "RESPONSE_TOO_LARGE", "http_status": resp.status, "error": "Response exceeded size limit."}
+    raw_text = raw.decode("utf-8", errors="replace").strip()
+    if not raw_text:
+        return {"ok": False, "code": "INVALID_RESPONSE", "http_status": resp.status, "error": f"Empty response body (HTTP {resp.status})."}
+    try:
+        parsed = json.loads(raw_text)
+    except json.JSONDecodeError:
+        return {"ok": False, "code": "INVALID_RESPONSE", "http_status": resp.status, "error": f"Non-JSON response (HTTP {resp.status})."}
+    if not isinstance(parsed, dict):
+        return {"ok": False, "code": "INVALID_RESPONSE", "http_status": resp.status, "error": "Unexpected non-object JSON response."}
+    if resp.status >= 400:
+        parsed["ok"] = False
+        parsed["http_status"] = resp.status
+        parsed.setdefault("error", f"HTTP {resp.status}")
+        return parsed
+    if not (200 <= resp.status < 300):
+        parsed["ok"] = False
+        parsed["http_status"] = resp.status
+    return parsed
+
+
+def _extract_conversation_id(raw_res: Dict[str, Any]) -> str:
+    res_obj = raw_res.get("result") if isinstance(raw_res.get("result"), dict) else {}
+    conv_obj = raw_res.get("conversation") if isinstance(raw_res.get("conversation"), dict) else {}
+    res_conv = res_obj.get("conversation") if isinstance(res_obj.get("conversation"), dict) else {}
+    for cand in (raw_res.get("conversation_id"), raw_res.get("id"), conv_obj.get("id"), res_obj.get("conversation_id"), res_conv.get("id")):
+        val = str(cand or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def list_remote_subswarms(
+    node_alias: str,
+    *,
+    cid: str = "",
+    active_only: bool = False,
+    limit: int = 16,
+    manifest: Optional[FleetManifest] = None,
+    manifest_path: Optional[Union[str, Path]] = None,
+    runner: Optional[RemoteRunner] = None,
+    local_runner: Optional[LocalExecRunner] = None,
+    broker_file: Optional[Union[str, Path]] = None,
+    timeout: float = 15.0,
+) -> Dict[str, Any]:
+    """List live native sub-swarms on a local or remote Ring 3 node via its `fleet_board` sidecar."""
+    if isinstance(limit, bool):
+        eff_limit = 16
+    else:
+        try:
+            eff_limit = max(1, min(64, int(limit)))
+        except (TypeError, ValueError, OverflowError):
+            eff_limit = 16
+    clean_cid = str(cid or "").strip()
+    eff_active = bool(active_only)
+    eff_timeout = _clamp_timeout(timeout, default=15.0)
+    node, err = _resolve_node(node_alias, manifest=manifest, manifest_path=manifest_path)
+    if err is not None or node is None:
+        return {**(err or {"ok": False, "error": "Unknown node"}), "count": 0, "swarms": []}
+
+    if node.is_local and local_runner is None:
+        broker = discover_active_broker(
+            broker_file, verify_health=True, timeout=min(2.0, max(0.2, eff_timeout)), include_operator_token=True,
+        )
+        op_tok = str((broker or {}).get("operator_token") or "").strip()
+        if broker is None or not op_tok:
+            return {**_not_running_response(node, "local_sidecar"), "count": 0, "swarms": []}
+        q: Dict[str, str] = {"limit": str(eff_limit), "active_only": "1" if eff_active else "0"}
+        if clean_cid:
+            q["cid"] = clean_cid
+        raw_res = _local_sidecar_http(
+            str(broker["url"]), op_tok, "GET", f"/api/crosstalk/swarms?{urlencode(q)}", timeout=eff_timeout,
+        )
+        transport, ok = "local_sidecar", raw_res.get("ok") is True
+    else:
+        swarms_payload: Dict[str, Any] = {"limit": eff_limit, "active_only": eff_active}
+        if clean_cid:
+            swarms_payload["cid"] = clean_cid
+        bridge_req: Dict[str, Any] = {"action": "swarms", "timeout": eff_timeout, "payload": swarms_payload}
+        if broker_file is not None and str(broker_file).strip():
+            bridge_req["broker_file"] = str(broker_file).strip()
+        rc, raw_res = _invoke_bridge(node, bridge_req, runner=runner, local_runner=local_runner, timeout=eff_timeout)
+        transport, ok = "ssh_sidecar_bridge", (raw_res.get("ok") is True) and rc == 0
+
+    swarms = list(raw_res.get("swarms") or []) if isinstance(raw_res.get("swarms"), list) else []
+    raw_count = raw_res.get("count")
+    count = int(raw_count) if isinstance(raw_count, int) and not isinstance(raw_count, bool) else len(swarms)
+    out: Dict[str, Any] = {
+        "ok": ok, "node": node.alias, "ssh_host": node.ssh_host, "transport": transport,
+        "count": count, "swarms": swarms,
+    }
+    if not ok:
+        for k in ("code", "http_status"):
+            if raw_res.get(k):
+                out[k] = raw_res[k]
+        out["error"] = str(raw_res.get("error") or f"Failed to list sub-swarms on {node.alias!r}.")
+    return out
+
+
+def create_remote_visible_conversation(
+    node_alias: str,
+    prompt: str,
+    *,
+    title: str = "Fleet Dispatch",
+    project_id: str = "",
+    model: str = "",
+    tags: Optional[Sequence[str]] = None,
+    manifest: Optional[FleetManifest] = None,
+    manifest_path: Optional[Union[str, Path]] = None,
+    workspace_root: Optional[Union[str, Path]] = None,
+    runner: Optional[RemoteRunner] = None,
+    local_runner: Optional[LocalExecRunner] = None,
+    broker_file: Optional[Union[str, Path]] = None,
+    timeout: float = 20.0,
+) -> Dict[str, Any]:
+    """Create a visible Desktop/CLI conversation on a Ring 3 node via its live `fleet_board` sidecar."""
+    clean_prompt = str(prompt or "").strip()
+    if not clean_prompt:
+        return {"ok": False, "node": (node_alias or "").strip(), "code": "EMPTY_PROMPT", "error": "prompt must not be empty."}
+    src_ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
+    node, node_err = _resolve_node(node_alias, manifest=manifest, manifest_path=manifest_path, workspace_root=src_ws)
+    if node_err is not None or node is None:
+        return node_err or {"ok": False, "node": node_alias, "code": "UNKNOWN_NODE", "error": "Unknown node"}
+
+    clean_title = str(title or "").strip() or "Fleet Dispatch"
+    clean_tags = [str(t).strip() for t in (tags or ()) if str(t).strip()]
+    ok_guards, guard_code, guard_err = validate_crosstalk_guards(
+        hop=1, max_hops=MAX_CROSSTALK_HOPS, raw_text="\n".join([clean_title, clean_prompt, *clean_tags]),
+    )
+    if not ok_guards:
+        return {
+            "ok": False, "blocked": True, "status": guard_code or "guard_blocked",
+            "code": guard_code or "guard_blocked", "node": node.alias,
+            "error": guard_err or "Crosstalk baton guard rejected visible conversation payload.",
+        }
+    sanitized_prompt, local_redaction = sanitize_crosstalk_payload(clean_prompt, source_ws=src_ws)
+    sanitized_title, title_redaction = sanitize_crosstalk_payload(clean_title, source_ws=src_ws)
+    if local_redaction.get("dirtyroom_detected") or title_redaction.get("dirtyroom_detected"):
+        return {
+            "ok": False, "blocked": True, "status": "dirtyroom_leakage", "code": "dirtyroom_leakage",
+            "node": node.alias, "redaction": local_redaction,
+            "error": "Outbound payload references `.dirtyroom/` and was blocked cleanly.",
+        }
+
+    create_payload: Dict[str, Any] = {
+        "prompt": sanitized_prompt,
+        "title": sanitized_title or "Fleet Dispatch",
+        "project_id": str(project_id or "").strip(),
+        "model": str(model or "").strip(),
+        "tags": clean_tags,
+    }
+    eff_timeout = _clamp_timeout(timeout, default=20.0)
+    if node.is_local and local_runner is None:
+        broker = discover_active_broker(
+            broker_file, verify_health=True, timeout=min(2.0, max(0.2, eff_timeout)), include_operator_token=True,
+        )
+        op_tok = str((broker or {}).get("operator_token") or "").strip()
+        if broker is None or not op_tok:
+            return _not_running_response(node, "local_sidecar")
+        raw_res = _local_sidecar_http(
+            str(broker["url"]), op_tok, "POST", "/api/crosstalk/create", body=create_payload, timeout=eff_timeout,
+        )
+        transport, ok = "local_sidecar", raw_res.get("ok") is True
+    else:
+        bridge_req: Dict[str, Any] = {"action": "create", "timeout": eff_timeout, "payload": create_payload}
+        if broker_file is not None and str(broker_file).strip():
+            bridge_req["broker_file"] = str(broker_file).strip()
+        rc, raw_res = _invoke_bridge(node, bridge_req, runner=runner, local_runner=local_runner, timeout=eff_timeout)
+        transport, ok = "ssh_sidecar_bridge", (raw_res.get("ok") is True) and rc == 0
+
+    conv_id = _extract_conversation_id(raw_res)
+    transport_used = str(raw_res.get("transport_used") or "").strip() or (transport if ok else "")
+    if ok:
+        return {
+            "ok": True, "node": node.alias, "ssh_host": node.ssh_host,
+            "conversation_id": conv_id, "transport": transport, "transport_used": transport_used,
+            "redaction": local_redaction, "result": raw_res.get("result") if "result" in raw_res else raw_res,
+        }
+    out: Dict[str, Any] = {
+        "ok": False, "node": node.alias, "ssh_host": node.ssh_host, "transport": transport,
+        "error": str(raw_res.get("error") or f"Failed to create visible conversation on {node.alias!r}."),
+    }
+    for k in ("code", "blocked", "http_status", "reason"):
+        if raw_res.get(k):
+            out[k] = raw_res[k]
+    return out
 
 
 def list_remote_threads(
@@ -438,5 +692,6 @@ def send_to_remote_conversation(
 
 __all__ = [
     "FLEET_LEDGER_SUBDIR", "LocalExecRunner", "REMOTE_PATH_EXPORT",
-    "SIDECAR_NOT_RUNNING_CODE", "list_remote_threads", "send_to_remote_conversation",
+    "SIDECAR_NOT_RUNNING_CODE", "create_remote_visible_conversation",
+    "list_remote_subswarms", "list_remote_threads", "send_to_remote_conversation",
 ]

@@ -200,6 +200,76 @@ def _is_no_ls_failure(proc: subprocess.CompletedProcess[str]) -> bool:
     )
 
 
+def _execute_ring3_dispatch(
+    node: FleetNode,
+    *,
+    prompt: str,
+    requested_mode: str,
+    title: Optional[str],
+    model: Optional[str],
+    eff_effort: Optional[str],
+    json_schema: Optional[str],
+    eff_repo: Optional[str],
+    eff_manifest: FleetManifest,
+    workspace_root: Optional[Union[str, Path]],
+    runner: Optional[RemoteRunner],
+    local_runner: Optional[LocalExecRunner],
+    broker_file: Optional[Union[str, Path]],
+    timeout: int,
+) -> Dict[str, Any]:
+    """Run Ring 3 visible (sidecar-first -> visible_dispatch -> auto headless) or headless execution."""
+    effective_mode = "visible" if requested_mode in {"auto", "visible"} else "headless"
+    fallback_reason: Optional[str] = None
+    if effective_mode == "visible":
+        from harness.fleet.remote_steer import create_remote_visible_conversation
+
+        sc_res = create_remote_visible_conversation(
+            node.alias, prompt, title=title or f"Fleet: {node.alias}", model=model or "",
+            manifest=eff_manifest, workspace_root=workspace_root, runner=runner,
+            local_runner=local_runner if node.is_local else None, broker_file=broker_file, timeout=float(timeout),
+        )
+        if sc_res.get("blocked"):
+            return {"blocked": True, "status": sc_res.get("status", "blocked"), "code": sc_res.get("code"), "error": sc_res.get("error") or "Visible dispatch blocked by D6 guard."}
+        if sc_res.get("ok"):
+            return {
+                "ok": True, "effective_mode": "visible", "fallback_reason": None,
+                "remote_cid": str(sc_res.get("conversation_id") or "").strip() or None,
+                "transport_used": str(sc_res.get("transport_used") or sc_res.get("transport") or "sidecar_create"),
+                "returncode": 0, "stderr": "", "error": None,
+                "output": sc_res.get("result") if isinstance(sc_res.get("result"), dict) else sc_res,
+            }
+        vis_payload = json.dumps({
+            "prompt": prompt, "title": title or f"Fleet: {node.alias}",
+            "ls_address": f"127.0.0.1:{node.agentapi_port}" if node.agentapi_port else "",
+            "model": model or "", "effort": eff_effort or "",
+        })
+        proc = _run_node_command(
+            node, _build_visible_dispatch_cmd(node), input_text=vis_payload,
+            runner=runner, local_runner=local_runner, timeout=timeout, login_shell=True,
+        )
+        if proc.returncode != 0 and requested_mode == "auto" and _is_no_ls_failure(proc):
+            effective_mode, fallback_reason = "headless", "no_active_ls"
+            proc = _run_node_command(
+                node, _build_headless_dispatch_cmd(model=model, effort=eff_effort, json_schema=json_schema, repo_root=eff_repo),
+                input_text=prompt, runner=runner, local_runner=local_runner, timeout=timeout, login_shell=True,
+            )
+    else:
+        proc = _run_node_command(
+            node, _build_headless_dispatch_cmd(model=model, effort=eff_effort, json_schema=json_schema, repo_root=eff_repo),
+            input_text=prompt, runner=runner, local_runner=local_runner, timeout=timeout, login_shell=True,
+        )
+    parsed_out = _parse_dispatch_stdout(proc.stdout or "")
+    conv_obj = parsed_out.get("conversation") if isinstance(parsed_out.get("conversation"), dict) else parsed_out
+    ok = proc.returncode == 0
+    return {
+        "ok": ok, "effective_mode": effective_mode, "fallback_reason": fallback_reason,
+        "remote_cid": str(conv_obj.get("id") or conv_obj.get("conversation_id") or "").strip() or None,
+        "transport_used": ("visible_dispatch" if effective_mode == "visible" else "headless") if ok else None,
+        "returncode": proc.returncode, "stderr": (proc.stderr or "").strip()[:300], "output": parsed_out,
+        "error": None if ok else ((proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:300]),
+    }
+
+
 def dispatch_task(
     node_alias: Optional[str],
     *,
@@ -226,6 +296,7 @@ def dispatch_task(
     db: Optional[FleetJobsDB] = None,
     runner: Optional[RemoteRunner] = None,
     local_runner: Optional[LocalExecRunner] = None,
+    broker_file: Optional[Union[str, Path]] = None,
     usage_runner: Optional[UsageRunner] = None,
     cloud_runner: Optional[CliRunner] = None,
     git_runner: Optional[CliRunner] = None,
@@ -235,19 +306,11 @@ def dispatch_task(
     if cloud:
         ws = Path(repo_root or workspace_root or Path.cwd()).resolve()
         return dispatch_cloud_4b(
-            prompt,
-            repo_root=ws,
-            policy=eff_policy,
-            db=db,
-            model=model,
-            max_total_tokens=max_total_tokens,
-            environment_id=environment_id,
-            network_allowlist=network_allowlist,
-            airgap=airgap,
-            parent_group_id=parent_group_id,
-            dry_run=dry_run,
-            cli_runner=cloud_runner,
-            git_runner=git_runner,
+            prompt, repo_root=ws, policy=eff_policy, db=db, model=model,
+            max_total_tokens=max_total_tokens, environment_id=environment_id,
+            network_allowlist=network_allowlist, airgap=airgap,
+            parent_group_id=parent_group_id, dry_run=dry_run,
+            cli_runner=cloud_runner, git_runner=git_runner,
         )
 
     if not node_alias or not node_alias.strip():
@@ -261,21 +324,9 @@ def dispatch_task(
         return {"ok": False, "node": node_alias, "error": f"Fleet node {node_alias!r} is disabled."}
 
     # Tiered Shared Quota Pre-Dispatch Gate (D8)
-    quota_gate = evaluate_quota_gate(
-        policy=eff_policy,
-        requested_effort=effort,
-        force=force,
-        runner=usage_runner,
-    )
+    quota_gate = evaluate_quota_gate(policy=eff_policy, requested_effort=effort, force=force, runner=usage_runner)
     if not quota_gate.allowed:
-        return {
-            "ok": False,
-            "status": "blocked",
-            "blocked": True,
-            "node": node.alias,
-            "quota": quota_gate.to_dict(),
-            "error": quota_gate.reason,
-        }
+        return {"ok": False, "status": "blocked", "blocked": True, "node": node.alias, "quota": quota_gate.to_dict(), "error": quota_gate.reason}
 
     eff_effort = quota_gate.recommended_effort or effort
     requested_mode = (mode or eff_policy.fleet.default_dispatch_mode or "auto").strip().lower()
@@ -284,109 +335,41 @@ def dispatch_task(
 
     eff_repo = (repo_root or "").strip() or (node.repo_roots[0] if node.repo_roots else None)
     if dry_run:
-        planned_mode = "visible" if requested_mode == "auto" else requested_mode
         return {
-            "ok": True,
-            "dry_run": True,
-            "node": node.alias,
-            "requested_mode": requested_mode,
-            "effective_mode": planned_mode,
-            "effective_effort": eff_effort,
-            "quota": quota_gate.to_dict(),
+            "ok": True, "dry_run": True, "node": node.alias, "requested_mode": requested_mode,
+            "effective_mode": "visible" if requested_mode == "auto" else requested_mode,
+            "effective_effort": eff_effort, "quota": quota_gate.to_dict(),
         }
 
     eff_db = db if db is not None else FleetJobsDB()
-    effective_mode = "visible" if requested_mode in {"auto", "visible"} else "headless"
-    fallback_reason: Optional[str] = None
-    proc: subprocess.CompletedProcess[str]
+    exec_res = _execute_ring3_dispatch(
+        node, prompt=prompt, requested_mode=requested_mode, title=title, model=model,
+        eff_effort=eff_effort, json_schema=json_schema, eff_repo=eff_repo,
+        eff_manifest=eff_manifest, workspace_root=workspace_root, runner=runner,
+        local_runner=local_runner, broker_file=broker_file, timeout=timeout,
+    )
+    if exec_res.get("blocked"):
+        return {
+            "ok": False, "status": exec_res["status"], "blocked": True,
+            "node": node.alias, "code": exec_res.get("code"), "quota": quota_gate.to_dict(), "error": exec_res["error"],
+        }
 
-    if effective_mode == "visible":
-        vis_payload = json.dumps(
-            {
-                "prompt": prompt,
-                "title": title or f"Fleet: {node.alias}",
-                "ls_address": f"127.0.0.1:{node.agentapi_port}" if node.agentapi_port else "",
-                "model": model or "",
-                "effort": eff_effort or "",
-            }
-        )
-        proc = _run_node_command(
-            node,
-            _build_visible_dispatch_cmd(node),
-            input_text=vis_payload,
-            runner=runner,
-            local_runner=local_runner,
-            timeout=timeout,
-            login_shell=True,
-        )
-        if proc.returncode != 0 and requested_mode == "auto" and _is_no_ls_failure(proc):
-            effective_mode = "headless"
-            fallback_reason = "no_active_ls"
-            proc = _run_node_command(
-                node,
-                _build_headless_dispatch_cmd(
-                    model=model,
-                    effort=eff_effort,
-                    json_schema=json_schema,
-                    repo_root=eff_repo,
-                ),
-                input_text=prompt,
-                runner=runner,
-                local_runner=local_runner,
-                timeout=timeout,
-                login_shell=True,
-            )
-    else:
-        proc = _run_node_command(
-            node,
-            _build_headless_dispatch_cmd(
-                model=model,
-                effort=eff_effort,
-                json_schema=json_schema,
-                repo_root=eff_repo,
-            ),
-            input_text=prompt,
-            runner=runner,
-            local_runner=local_runner,
-            timeout=timeout,
-            login_shell=True,
-        )
-
-    parsed_out = _parse_dispatch_stdout(proc.stdout or "")
-    conv_obj = parsed_out.get("conversation") if isinstance(parsed_out.get("conversation"), dict) else parsed_out
-    remote_cid = str(conv_obj.get("id") or conv_obj.get("conversation_id") or "").strip() or None
-    ok = proc.returncode == 0
-    job_status = "completed" if ok else "failed"
-
+    ok, effective_mode, remote_cid = bool(exec_res["ok"]), str(exec_res["effective_mode"]), exec_res["remote_cid"]
     job = eff_db.create_job(
-        ring="ring3",
-        target=node.alias,
-        mode=effective_mode,
-        status=job_status,
-        prompt_summary=prompt[:400],
-        parent_group_id=parent_group_id,
+        ring="ring3", target=node.alias, mode=effective_mode, status="completed" if ok else "failed",
+        prompt_summary=prompt[:400], parent_group_id=parent_group_id,
         result={
-            "requested_mode": requested_mode,
-            "effective_mode": effective_mode,
-            "fallback_reason": fallback_reason,
-            "remote_conversation_id": remote_cid,
-            "returncode": proc.returncode,
-            "stderr": (proc.stderr or "").strip()[:300],
-            "output": parsed_out,
+            "requested_mode": requested_mode, "effective_mode": effective_mode,
+            "fallback_reason": exec_res["fallback_reason"], "remote_conversation_id": remote_cid,
+            "conversation_id": remote_cid, "transport_used": exec_res["transport_used"],
+            "returncode": exec_res["returncode"], "stderr": exec_res["stderr"], "output": exec_res["output"],
         },
     )
-
     return {
-        "ok": ok,
-        "node": node.alias,
-        "requested_mode": requested_mode,
-        "effective_mode": effective_mode,
-        "fallback_reason": fallback_reason,
-        "effective_effort": eff_effort,
-        "remote_conversation_id": remote_cid,
-        "quota": quota_gate.to_dict(),
-        "job": job,
-        "error": None if ok else ((proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:300]),
+        "ok": ok, "node": node.alias, "requested_mode": requested_mode, "effective_mode": effective_mode,
+        "fallback_reason": exec_res["fallback_reason"], "effective_effort": eff_effort,
+        "conversation_id": remote_cid, "remote_conversation_id": remote_cid,
+        "transport_used": exec_res["transport_used"], "quota": quota_gate.to_dict(), "job": job, "error": exec_res["error"],
     }
 
 
@@ -770,6 +753,7 @@ def handoff_to_node(
         db=db,
         runner=runner,
         local_runner=local_runner,
+        broker_file=broker_file,
         usage_runner=usage_runner,
     )
     res["handoff"] = True
