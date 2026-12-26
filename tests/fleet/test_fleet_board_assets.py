@@ -1205,27 +1205,39 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   if (fmtHostLabel("desktop", "", "desktop") !== "desktop (anchor)") throw new Error("fmtHostLabel local desktop failed");
   if (fmtHostLabel("laptop", "", "desktop") !== "laptop") throw new Error("fmtHostLabel remote failed");
 
-  // ?theme=light query param boots in light theme; #theme-toggle flips & persists to localStorage
+  // ?theme=light query param boots in light theme even when Desktop host pre-set dark --background and styleObserver fires on colorScheme write
   const lightDom = createBoardDom("?token=tok_l&theme=light");
+  lightDom.doc.documentElement.style.setProperty("--background", "#1e1e1e");
   const lightBridge = createFleetBridge(lightDom.win, lightDom.doc, mockFetch);
-  if (lightDom.doc.documentElement.dataset.theme !== "light" || lightBridge.getTheme() !== "light") {
-    throw new Error("?theme=light did not initialize light theme");
+  lightDom.observers.forEach((o) => o.trigger());
+  if (lightDom.doc.documentElement.dataset.theme !== "light" || lightDom.doc.documentElement.dataset.themeUser !== "light" || lightBridge.getTheme() !== "light") {
+    throw new Error("?theme=light reverted under pre-set dark --background + MutationObserver");
   }
   const lightApp = createFleetBoardApp({ doc: lightDom.doc, win: lightDom.win, bridge: lightBridge, autoPoll: false });
   if (lightDom.byId["theme-toggle"].textContent !== "Dark" || lightDom.byId["theme-toggle"].getAttribute("aria-pressed") !== "true") {
     throw new Error("theme-toggle initial light label mismatch: " + lightDom.byId["theme-toggle"].textContent);
   }
   lightDom.byId["theme-toggle"].dispatch("click");
+  lightDom.observers.forEach((o) => o.trigger());
   if (lightDom.doc.documentElement.dataset.theme !== "dark" || lightDom.lsStore["agyis_fleet_theme"] !== "dark" || lightDom.byId["theme-toggle"].textContent !== "Light") {
     throw new Error("theme-toggle did not flip to dark & persist localStorage");
   }
+  lightDom.byId["theme-toggle"].dispatch("click");
+  lightDom.observers.forEach((o) => o.trigger());
+  if (lightDom.doc.documentElement.dataset.theme !== "light" || lightDom.doc.documentElement.dataset.themeUser !== "light") {
+    throw new Error("setTheme('light') reverted when styleObserver fired under dark --background");
+  }
   lightApp.destroy(); lightBridge.destroy();
 
-  // localStorage theme restores on fresh boot when ?theme= is absent
+  // localStorage theme restores on fresh boot even when host pre-set dark --background and styleObserver fires
   const lsDom = createBoardDom("?token=tok_ls");
+  lsDom.doc.documentElement.style.setProperty("--background", "#1e1e1e");
   lsDom.lsStore["agyis_fleet_theme"] = "light";
   const lsBridge = createFleetBridge(lsDom.win, lsDom.doc, mockFetch);
-  if (lsDom.doc.documentElement.dataset.theme !== "light") throw new Error("localStorage light theme not restored on boot");
+  lsDom.observers.forEach((o) => o.trigger());
+  if (lsDom.doc.documentElement.dataset.theme !== "light" || lsDom.doc.documentElement.dataset.themeUser !== "light") {
+    throw new Error("localStorage light theme reverted under pre-set dark --background + MutationObserver");
+  }
   lsBridge.destroy();
 
   // Overview done fleet: emerald goal-ring-fg.is-done, suppressed sub working pill even with stale active_count, dot-done vs dot-killed

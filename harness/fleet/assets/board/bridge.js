@@ -62,7 +62,7 @@ function createFleetBridge(win = globalThis.window, doc = globalThis.document, f
  const getTheme = () => (doc?.documentElement?.dataset?.theme === "light" ? "light" : "dark");
  function setTheme(next, persist = true) {
   const t = String(next || "").trim().toLowerCase(); if (t !== "light" && t !== "dark") return null;
-  manualTheme = t;
+  manualTheme = t; lastHostBg = readHostBgVar();
   if (persist) { try { win?.localStorage?.setItem?.(THEME_KEY, t); } catch {} }
   applyTheme(t, true); emit(themeSubs, { theme: t }); return t;
  }
@@ -114,6 +114,7 @@ function createFleetBridge(win = globalThis.window, doc = globalThis.document, f
   postHost("sidecar-key-event", { eventType: "keydown", key: ev.key, code: ev.code || "", ctrlKey: Boolean(ev.ctrlKey), metaKey: Boolean(ev.metaKey), altKey: Boolean(ev.altKey), shiftKey: Boolean(ev.shiftKey), repeat: Boolean(ev.repeat) });
  }
  win?.addEventListener?.("message", onMessage); win?.addEventListener?.("keydown", onKeyDown);
+ lastHostBg = readHostBgVar();
  const storedT = getStoredTheme();
  if (cfgTheme) { manualTheme = cfgTheme; applyTheme(cfgTheme, true); }
  else if (storedT) { manualTheme = storedT; applyTheme(storedT, true); }
