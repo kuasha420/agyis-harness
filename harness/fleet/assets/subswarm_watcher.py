@@ -14,13 +14,15 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import threading
 import time
 from urllib.parse import urlparse
 
 ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 SWARM_FILES = ("swarm.json", "members.json", "plan.json", "board.jsonl")
-MAX_BOARD_BYTES, FRESH_GRACE_NS = 512 * 1024, 5_000_000_000
+MAX_JSON_BYTES, MAX_BOARD_BYTES, MAX_WORKERS = 256 * 1024, 512 * 1024, 64
+FRESH_GRACE_NS = 5_000_000_000
 _FENCED_RE = re.compile(r"(`{3,})[\s\S]*?\1")
 _INLINE_RE = re.compile(r"`[^`\n]*`")
 _MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?![A-Za-z0-9_-])")
@@ -68,11 +70,31 @@ def _watched_roots() -> list[Path]:
     return list(dict.fromkeys(raw))
 
 
+def _is_real_dir(path: Path) -> bool:
+    try:
+        st = os.lstat(path)
+        return not stat.S_ISLNK(st.st_mode) and stat.S_ISDIR(st.st_mode)
+    except OSError:
+        return False
+
+
+def _resolve_safe_swarm_dir(brain: Path, cid: str) -> Path | None:
+    if not cid or any(bad in cid for bad in ("/", "\\", "..", "\x00")):
+        return None
+    cid_dir = brain / cid
+    sys_dir = cid_dir / ".system_generated"
+    sd = sys_dir / "swarm"
+    return sd if (_is_real_dir(cid_dir) and _is_real_dir(sys_dir) and _is_real_dir(sd)) else None
+
+
 def _dir_sig(swarm_dir: Path) -> tuple[tuple[tuple[int, int], ...], int]:
     sig, max_mt = [], 0
     for name in SWARM_FILES:
         try:
-            st = (swarm_dir / name).stat()
+            st = os.lstat(swarm_dir / name)
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                sig.append((0, 0))
+                continue
             sig.append((st.st_mtime_ns, st.st_size))
             max_mt = max(max_mt, st.st_mtime_ns)
         except OSError:
@@ -86,21 +108,19 @@ def _find_latest_swarm(roots: list[Path], target_cid: str, min_mt: int) -> tuple
         low = root.name.lower()
         surface = "cli" if low.endswith("-cli") else ("ide" if low.endswith("-ide") else "desktop")
         brain = root / "brain"
-        if not brain.is_dir():
+        if not _is_real_dir(brain):
             continue
         if target_cid:
-            if any(bad in target_cid for bad in ("/", "\\", "..", "\x00")):
-                continue
-            cands = [(target_cid, brain / target_cid / ".system_generated" / "swarm")]
+            cids = [target_cid]
         else:
-            cands = []
             try:
                 with os.scandir(brain) as it:
-                    cands = [(e.name, Path(e.path) / ".system_generated" / "swarm") for e in it if e.is_dir(follow_symlinks=False)]
+                    cids = [e.name for e in it if e.is_dir(follow_symlinks=False)]
             except OSError:
                 continue
-        for cid, sd in cands:
-            if not sd.is_dir():
+        for cid in cids:
+            sd = _resolve_safe_swarm_dir(brain, cid)
+            if sd is None:
                 continue
             fsig, max_mt = _dir_sig(sd)
             if (fsig[0][0] == 0 and fsig[1][0] == 0 and fsig[3][0] == 0) or (not target_cid and max_mt < min_mt):
@@ -110,11 +130,40 @@ def _find_latest_swarm(roots: list[Path], target_cid: str, min_mt: int) -> tuple
     return (best[2], best[1], best[3], best[4], best[0]) if best is not None else None
 
 
-def _read_json(path: Path) -> dict[str, object] | None:
+def _open_regular_bytes(path: Path, max_bytes: int, *, tail: bool = False) -> bytes | None:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = -1
     try:
-        obj = json.loads(path.read_text(encoding="utf-8"))
+        st_l = os.lstat(path)
+        if stat.S_ISLNK(st_l.st_mode) or not stat.S_ISREG(st_l.st_mode):
+            return None
+        fd = os.open(path, flags)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or (not tail and st.st_size > max_bytes):
+            return None
+        with os.fdopen(fd, "rb") as fh:
+            fd = -1
+            if tail and st.st_size > max_bytes:
+                fh.seek(st.st_size - max_bytes)
+                raw = fh.read(max_bytes)
+                return raw[raw.find(b"\n") + 1 :] if b"\n" in raw else raw
+            raw = fh.read(max_bytes + 1)
+            return None if (not tail and len(raw) > max_bytes) else raw[:max_bytes]
+    except (OSError, ValueError):
+        return None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _read_json(path: Path) -> dict[str, object] | None:
+    raw = _open_regular_bytes(path, MAX_JSON_BYTES, tail=False)
+    if raw is None:
+        return None
+    try:
+        obj = json.loads(raw.decode("utf-8"))
         return obj if isinstance(obj, dict) else None
-    except (OSError, UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError):
         return None
 
 
@@ -136,16 +185,8 @@ def _derive_state(raw: dict[str, object]) -> tuple[str, bool]:
 
 def _read_board(board_path: Path) -> tuple[int, dict[str, int], dict[str, tuple[int, list[str]]], dict[str, str], list[dict[str, object]], list[dict[str, object]], list[dict[str, object]]]:
     head, lseq, lment, ltxt, msgs, edges, shots = 0, {}, {}, {}, [], [], {}
-    try:
-        size = board_path.stat().st_size
-        with open(board_path, "rb") as fh:
-            if size > MAX_BOARD_BYTES:
-                fh.seek(size - MAX_BOARD_BYTES)
-                raw = fh.read()
-                raw = raw[raw.find(b"\n") + 1 :] if b"\n" in raw else raw
-            else:
-                raw = fh.read()
-    except OSError:
+    raw = _open_regular_bytes(board_path, MAX_BOARD_BYTES, tail=True)
+    if raw is None:
         return head, lseq, lment, ltxt, msgs, edges, []
     for line in raw.splitlines():
         if not line.strip():
@@ -197,6 +238,7 @@ def _build_rollup(sd: Path, cid: str, surface: str, max_mt: int) -> dict[str, ob
         if ew and wo:
             edges.extend({"seq": lp, "from": str(name), "to": t, "kind": "waiting_on", "ts": upd} for t in wo)
     workers.sort(key=lambda w: (1 if w["killed"] else 0, 0 if w["role"] == "coordinator" else 1, str(w["name"])))
+    workers = workers[:MAX_WORKERS]
     active = sum(1 for w in workers if not w["killed"] and w["state"] not in {"killed", "stopped", "done", "failed"})
     goal = plan.get("goal") if isinstance(plan, dict) and isinstance(plan.get("goal"), dict) else {}
     return {"swarm_id": str(sm.get("swarm_id") or cid).strip() or cid, "surface": surface, "title": str(mm.get("title") or goal.get("title") or "").strip(), "head": head, "active_count": active, "total_count": len(workers), "plan": plan, "workers": workers, "recent_edges": edges[-64:], "recent_messages": msgs, "screenshots": shots, "updated_at": upd}
@@ -226,7 +268,7 @@ def main() -> int:
         return 1
     host, port, path = parsed
     try:
-        interval = max(0.02, min(30.0, float(os.environ.get("AGYIS_FLEET_WATCH_INTERVAL") or "2.0")))
+        interval = max(0.01, min(30.0, float(os.environ.get("AGYIS_FLEET_WATCH_INTERVAL") or "2.0")))
     except ValueError:
         interval = 2.0
     raw_ppid = (os.environ.get("AGYIS_FLEET_PARENT_PID") or "").strip()

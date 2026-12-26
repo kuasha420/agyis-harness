@@ -582,7 +582,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                 mem_t1 = db.get_member("flt_sup", "w-detached") or {}
                 if mem_t1.get("state") == "waiting" and mem_t1.get("tokens_used") == 500:
                     break
-                time.sleep(0.02)
+                time.sleep(0.01)
             self.assertEqual(mem_t1.get("tokens_used"), 500)
             self.assertEqual(mem_t1.get("activity"), "turn 1 ok")
             db.post_message("flt_sup", "coordinator", "@w-detached follow-up-turn-2")
@@ -598,7 +598,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                     sup_gone = True
                 if mem_det.get("state") == "waiting" and mem_det.get("tokens_used") == 777 and not sup_broker.exists() and sup_gone:
                     break
-                time.sleep(0.02)
+                time.sleep(0.01)
             self.assertTrue(sup_gone)
             self.assertEqual(mem_det.get("state"), "waiting")
             self.assertEqual(mem_det.get("steps"), 1)
@@ -610,29 +610,20 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
     def test_path_append_non_shadowing_nested_lead_prompt_and_live_subswarm_watcher_push(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # 1) Direct _REMOTE_STDIN_ENV_EXEC PATH append: explicit fake_bin beats $HOME/.local/bin,
-            #    while $HOME/.local/bin is still appended and found when the command isn't in initial PATH!
+            # 1) PATH append fallback: $HOME/.local/bin IS appended and found when command isn't in initial PATH
             fake_home = root / "home"
             home_bin = fake_home / ".local" / "bin"
             fake_bin = root / "fake_bin"
             empty_bin = root / "empty_bin"
             for d in (home_bin, fake_bin, empty_bin):
                 d.mkdir(parents=True, exist_ok=True)
-            (home_bin / "agy").write_text("#!/bin/sh\necho FROM_HOME_LOCAL_BIN\n", encoding="utf-8")
+            (home_bin / "agy").write_text("#!/bin/sh\necho SHADOWED >&2\nexit 99\n", encoding="utf-8")
             (home_bin / "agy_home_only").write_text("#!/bin/sh\necho FROM_HOME_LOCAL_BIN\n", encoding="utf-8")
-            (fake_bin / "agy").write_text("#!/bin/sh\necho FROM_EXPLICIT_FAKE_BIN\n", encoding="utf-8")
+            (fake_bin / "agy").write_text("#!/bin/sh\nIFS= read -r _line || true\nprintf '%s\\n' \"$_line\"\nIFS= read -r _eof || true\n", encoding="utf-8")
             for p in (home_bin / "agy", home_bin / "agy_home_only", fake_bin / "agy"):
                 p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
             boot_line = json.dumps({"event": "fleet_bootstrap", "env": {"AGYIS_FLEET_ID": "flt_p"}}) + "\n"
-            r_explicit = subprocess.run(
-                [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy"],
-                input=boot_line, capture_output=True, text=True, timeout=5.0, check=False,
-                env={"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"},
-            )
-            self.assertEqual(r_explicit.returncode, 0)
-            self.assertEqual(r_explicit.stdout.strip(), "FROM_EXPLICIT_FAKE_BIN")
-
             r_fallback = subprocess.run(
                 [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy_home_only"],
                 input=boot_line, capture_output=True, text=True, timeout=5.0, check=False,
@@ -668,7 +659,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             assert m_lead is not None
             self.assertTrue(m_lead["metadata"].get("nested_swarm"))
 
-            # 3) Real hermetic subswarm_watcher.py test pushing synthetic .system_generated/swarm/ to live FleetBoardServer
+            # 3) In-process security & bounds regression checks on subswarm_watcher (zero extra subprocesses!)
             watcher_src = load_subswarm_watcher_script()
             from harness.fleet.assets import subswarm_watcher as sw_mod
             self.assertIsNone(sw_mod._parse_activity_url("http://192.168.1.9:40912/api/board"))
@@ -676,6 +667,53 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertEqual(sw_mod._parse_activity_url("http://127.0.0.1:40912/api/board"), ("127.0.0.1", 40912, "/api/board/activity"))
             self.assertEqual(sw_mod._parse_activity_url("http://[::1]:40912/api/board"), ("::1", 40912, "/api/board/activity"))
 
+            sec_root = root / "sec_app-cli"
+            sec_brain = sec_root / "brain"
+            outside = root / "outside_secret"
+            outside.mkdir(parents=True, exist_ok=True)
+            ext_members = outside / "members.json"
+            ext_members.write_text(json.dumps({"title": "LEAKED", "members": {"x": {"role": "worker"}}}), encoding="utf-8")
+            ext_board = outside / "board.jsonl"
+            ext_board.write_text(json.dumps({"seq": 9, "agent": "x", "text": "LEAKED"}) + "\n", encoding="utf-8")
+            # Symlinked cid dir, .system_generated, swarm dir, and files inside swarm dir MUST all be rejected
+            ext_cid = outside / "real_cid"
+            (ext_cid / ".system_generated" / "swarm").mkdir(parents=True, exist_ok=True)
+            (ext_cid / ".system_generated" / "swarm" / "members.json").write_text(ext_members.read_text(encoding="utf-8"), encoding="utf-8")
+            sec_brain.mkdir(parents=True, exist_ok=True)
+            (sec_brain / "sym-cid").symlink_to(ext_cid)
+            (sec_brain / "sym-sys").mkdir()
+            (sec_brain / "sym-sys" / ".system_generated").symlink_to(ext_cid / ".system_generated")
+            (sec_brain / "sym-sw" / ".system_generated").mkdir(parents=True)
+            (sec_brain / "sym-sw" / ".system_generated" / "swarm").symlink_to(ext_cid / ".system_generated" / "swarm")
+            sym_files_sd = sec_brain / "sym-files" / ".system_generated" / "swarm"
+            sym_files_sd.mkdir(parents=True)
+            (sym_files_sd / "members.json").symlink_to(ext_members)
+            (sym_files_sd / "board.jsonl").symlink_to(ext_board)
+            for bad_cid in ("sym-cid", "sym-sys", "sym-sw", "sym-files"):
+                self.assertIsNone(sw_mod._find_latest_swarm([sec_root], bad_cid, 0))
+            self.assertIsNone(sw_mod._find_latest_swarm([sec_root], "", 0))
+            self.assertIsNone(sw_mod._read_json(sym_files_sd / "members.json"))
+            self.assertEqual(sw_mod._read_board(sym_files_sd / "board.jsonl")[0], 0)
+            # Oversized JSON (> MAX_JSON_BYTES) rejected; > MAX_WORKERS capped at 64; oversized board.jsonl bounded-tailed
+            cap_sd = sec_brain / "cap-test" / ".system_generated" / "swarm"
+            cap_sd.mkdir(parents=True)
+            (cap_sd / "plan.json").write_text('{"big":"' + ("x" * (sw_mod.MAX_JSON_BYTES + 128)) + '"}', encoding="utf-8")
+            self.assertIsNone(sw_mod._read_json(cap_sd / "plan.json"))
+            (cap_sd / "members.json").write_text(json.dumps({"title": "Cap", "members": {f"w-{i:03d}": {"role": "worker", "phase": "RUNNING"} for i in range(80)}}), encoding="utf-8")
+            pad_line = json.dumps({"seq": 1, "agent": "w-001", "text": "z" * 32768}) + "\n"
+            (cap_sd / "board.jsonl").write_text(
+                (pad_line * 18) + json.dumps({"seq": 560, "agent": "w-001", "text": "tail-marker"}) + "\n",
+                encoding="utf-8",
+            )
+            cap_rollup = sw_mod._build_rollup(cap_sd, "cap-test", "cli", time.time_ns())
+            self.assertEqual(len(cap_rollup["workers"]), sw_mod.MAX_WORKERS)
+            self.assertEqual(cap_rollup["head"], 560)
+            self.assertIsNone(cap_rollup["plan"])
+            self.assertEqual(cap_rollup["recent_messages"][-1]["text"], "tail-marker")
+
+            # 4) Combined real end-to-end subprocess: _REMOTE_STDIN_ENV_EXEC picks fake_bin/agy (beats poison ~/.local/bin/agy),
+            #    spawns subswarm_watcher child pushing live rollups + live board.jsonl append to FleetBoardServer,
+            #    and watcher exits automatically when parent agy exits!
             swarm_dir = fake_home / ".gemini" / "antigravity-cli" / "brain" / "cid-sub-99" / ".system_generated" / "swarm"
             swarm_dir.mkdir(parents=True, exist_ok=True)
             (swarm_dir / "swarm.json").write_text(json.dumps({"swarm_id": "cid-sub-99", "created_at": "2026-12-26T00:00:00Z"}), encoding="utf-8")
@@ -691,26 +729,38 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                 json.dumps({"seq": 1, "agent": "sub-a", "text": "@sub-b ready\nScreenshot: /tmp/frame1.png | api green", "time": "2026-12-26T00:01:00Z"}) + "\n",
                 encoding="utf-8",
             )
+            pid_file = root / "watcher_child.pid"
+            marker = "from __future__ import annotations\n"
+            spy_watcher = watcher_src.replace(
+                marker,
+                marker + f"import os as _os, pathlib as _pl; _pl.Path({str(pid_file)!r}).write_text(str(_os.getpid()), encoding='utf-8')\n",
+                1,
+            )
 
             with FleetBoardServer(
                 board_db=db, broker_file=root / "w_broker.json", token_file=root / "w_tokens.json",
                 app_data_roots=[fake_home / ".gemini" / "antigravity-cli"],
             ) as srv:
                 tok = srv.register_token("flt_nest")
-                watcher_env = {
-                    "HOME": str(fake_home),
-                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                    "AGYIS_FLEET_ID": "flt_nest",
-                    "AGYIS_FLEET_WORKER": "lead-1",
-                    "AGYIS_FLEET_TOKEN": tok,
-                    "AGYIS_FLEET_BOARD_URL": f"{srv.url}/api/board",
-                    "AGYIS_FLEET_WATCH_INTERVAL": "0.02",
-                }
-                w_proc = subprocess.Popen(
-                    [sys.executable, "-s", "-c", watcher_src],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=watcher_env,
+                boot_watch = build_bootstrap_stdin_payload(
+                    fleet_id="flt_nest", worker_name="lead-1", fleet_token=tok,
+                    board_url=f"{srv.url}/api/board",
+                    extra_env={"AGYIS_FLEET_WATCH_SUBSWARM": "1", "AGYIS_FLEET_WATCH_INTERVAL": "0.01"},
+                    watcher_src=spy_watcher,
                 )
+                parent_proc = subprocess.Popen(
+                    [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy"],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                    env={"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"},
+                )
+                assert parent_proc.stdin is not None and parent_proc.stdout is not None and parent_proc.stderr is not None
                 try:
+                    parent_proc.stdin.write(boot_watch)
+                    parent_proc.stdin.write(json.dumps({"event": "user", "message": {"content": "/swarm go"}}) + "\n")
+                    parent_proc.stdin.flush()
+                    echoed = parent_proc.stdout.readline().strip()
+                    self.assertEqual(json.loads(echoed)["message"]["content"], "/swarm go")
+
                     def _fetch_fleet() -> Dict[str, Any]:
                         conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=2.0)
                         try:
@@ -741,7 +791,6 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                     self.assertEqual(sub_snap["screenshots"][0]["path"], "/tmp/frame1.png")
                     self.assertTrue(any(s.get("swarm_id") == "cid-sub-99" for s in full_snap.get("sub_swarms", [])))
 
-                    # Appending to board.jsonl triggers a live update on (mtime_ns, size) change
                     with open(swarm_dir / "board.jsonl", "a", encoding="utf-8") as fh:
                         fh.write(json.dumps({"seq": 2, "agent": "sub-b", "text": "@sub-a [done] verified", "time": "2026-12-26T00:02:00Z"}) + "\n")
                     deadline2 = time.monotonic() + 2.5
@@ -755,36 +804,11 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                         time.sleep(0.01)
                     self.assertEqual(updated_head, 2)
                 finally:
-                    w_proc.terminate()
-                    w_proc.wait(timeout=2.0)
+                    parent_proc.stdin.close()
+                    parent_proc.stdout.close()
+                    parent_proc.stderr.close()
+                    self.assertEqual(parent_proc.wait(timeout=2.0), 0)
 
-                # 4) Verify _REMOTE_STDIN_ENV_EXEC spawns subswarm_watcher as child of fake agy, and watcher exits when agy exits!
-                pid_file = root / "watcher_child.pid"
-                marker = "from __future__ import annotations\n"
-                self.assertIn(marker, watcher_src)
-                spy_watcher = watcher_src.replace(
-                    marker,
-                    marker + f"import os as _os, pathlib as _pl; _pl.Path({str(pid_file)!r}).write_text(str(_os.getpid()), encoding='utf-8')\n",
-                    1,
-                )
-                short_agy = fake_bin / "short_agy"
-                short_agy.write_text(
-                    f"#!/bin/sh\ni=0\nwhile [ ! -f {str(pid_file)!r} ] && [ $i -lt 100 ]; do sleep 0.01; i=$((i+1)); done\nexit 0\n",
-                    encoding="utf-8",
-                )
-                short_agy.chmod(short_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-                boot_watch = build_bootstrap_stdin_payload(
-                    fleet_id="flt_nest", worker_name="lead-1", fleet_token=tok,
-                    board_url=f"{srv.url}/api/board",
-                    extra_env={"AGYIS_FLEET_WATCH_SUBSWARM": "1", "AGYIS_FLEET_WATCH_INTERVAL": "0.02"},
-                    watcher_src=spy_watcher,
-                )
-                parent_run = subprocess.run(
-                    [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, str(short_agy)],
-                    input=boot_watch, capture_output=True, text=True, timeout=5.0, check=False,
-                    env={"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"},
-                )
-                self.assertEqual(parent_run.returncode, 0)
                 self.assertTrue(pid_file.is_file())
                 w_pid = int(pid_file.read_text(encoding="utf-8").strip())
                 gone_deadline = time.monotonic() + 2.0

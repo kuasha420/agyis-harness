@@ -749,7 +749,7 @@ def supervise_stream_worker(spec: Mapping[str, Any]) -> int:
                     last_seq = max(last_seq, int(msg.get("seq") or 0))
                     if w_name in resolve_wake_targets(msg, members, channels) and handle.is_alive():
                         send_turn_to_worker(handle, f"[FLEET-BOARD #{msg['seq']} {msg['agent']} #{msg['channel']}] {msg['text']}", board_db=db)
-            stop_ev.wait(0.05)
+            stop_ev.wait(0.02)
         for t in (handle._stdout_thread, handle._stderr_thread):
             if t is not None and t.is_alive():
                 t.join(timeout=2.0)
