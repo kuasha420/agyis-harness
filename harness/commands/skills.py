@@ -70,12 +70,18 @@ def _handle_prune_duplicates(args: argparse.Namespace) -> int:
     ws_removed = [p for p in removed if _is_path_under_workspace(Path(p), ws_root)]
     cfg_removed = [p for p in removed if not _is_path_under_workspace(Path(p), ws_root)]
 
+    detected = list(dup_report.get("duplicates") or [])
+    plugin_collisions = list(dup_report.get("plugin_collisions") or [])
+    self_dual_cnt = int(dup_report.get("self_repo_dual_load_count") or 0)
+
     if getattr(args, "json", False):
         print(json.dumps({
             "workspace": str(ws_root),
             "config_dir": str(config_dir),
             "dry_run": dry_run,
-            "detected_duplicates": dup_report.get("duplicates", []),
+            "detected_duplicates": detected,
+            "plugin_collisions": plugin_collisions,
+            "self_repo_dual_load_count": self_dual_cnt,
             "pruned_workspace": ws_removed,
             "pruned_config": cfg_removed,
             "total_pruned": len(removed),
@@ -87,6 +93,22 @@ def _handle_prune_duplicates(args: argparse.Namespace) -> int:
         print(theme.badge("PASS", f"{prefix} {len(removed)} duplicate skill(s):"))
         for p in removed:
             print(f"  • {Path(p).name} ({p})")
+        if plugin_collisions:
+            print(
+                theme.badge(
+                    "WARN",
+                    f"{len(plugin_collisions)} plugin-vs-plugin collision(s) remain ({', '.join(plugin_collisions[:5])}) — disable one conflicting plugin in config.json.",
+                )
+            )
+    elif detected:
+        preview = ", ".join(detected[:5]) + ("..." if len(detected) > 5 else "")
+        remediation = dup_report.get("remediation") or "Disable one conflicting plugin in config.json."
+        print(theme.badge("WARN", f"{len(detected)} non-prunable plugin duplicate(s) detected ({preview}): {remediation}"))
+    elif self_dual_cnt > 0:
+        print(f"0 actionable duplicate skills found across workspace ({ws_root}) and config ({config_dir}).")
+        print(
+            f"INFO: {self_dual_cnt} self-repo skill(s) dual-loaded with active self-plugin (git-tracked symlinks preserved)."
+        )
     else:
         print(f"No duplicate skills found across workspace ({ws_root}) and config ({config_dir}).")
     return 0
@@ -269,13 +291,16 @@ def cmd_skills(args: argparse.Namespace) -> int:
     )
     if dup_report.get("status") == "WARNING":
         dups = dup_report.get("duplicates") or []
+        plugin_collisions = set(dup_report.get("plugin_collisions") or [])
         preview = ", ".join(dups[:5]) + ("..." if len(dups) > 5 else "")
-        print(
-            "\n"
-            + theme.badge(
-                "WARN",
-                f"Duplicate skills detected ({len(dups)}): {preview} — run 'agyis skills --prune-duplicates' to restore single-source hygiene.",
+        if set(dups) <= plugin_collisions:
+            advice = dup_report.get("remediation") or "disable one conflicting plugin in config.json."
+            msg = f"Duplicate skills detected ({len(dups)}): {preview} — {advice}"
+        else:
+            msg = (
+                f"Duplicate skills detected ({len(dups)}): {preview} — "
+                "run 'agyis skills --prune-duplicates' to restore single-source hygiene."
             )
-        )
+        print("\n" + theme.badge("WARN", msg))
     print()
     return 0

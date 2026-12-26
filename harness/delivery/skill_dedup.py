@@ -84,35 +84,79 @@ def _read_skill_frontmatter_name(skill_dir: Path) -> Optional[str]:
     return None
 
 
+_GENERIC_SKILL_DIR_NAMES: Set[str] = {"skill", "skills", ".", ""}
+
+
+def _symlink_target_name(item: Path) -> Optional[str]:
+    """Return the resolved target basename (or raw link basename if dangling) for a symlink."""
+    if not item.is_symlink():
+        return None
+    try:
+        if item.is_dir():
+            return item.resolve().name
+        return Path(os.readlink(item)).name
+    except OSError:
+        return None
+
+
 def _entry_canonical_keys(item: Path) -> Set[str]:
-    """Return canonical skill key(s) derived from directory name and optional SKILL.md frontmatter."""
+    """Return canonical skill key(s) from dir name, frontmatter ``name:``, and symlink target."""
     keys = {canonical_skill_key(item.name)}
     if item.is_dir():
         fm_name = _read_skill_frontmatter_name(item)
         if fm_name:
             keys.add(canonical_skill_key(fm_name))
+        elif item.is_symlink():
+            target_name = _symlink_target_name(item)
+            if target_name and target_name.strip().lower() not in _GENERIC_SKILL_DIR_NAMES:
+                keys.add(canonical_skill_key(target_name))
+    elif item.is_symlink():
+        target_name = _symlink_target_name(item)
+        if target_name and target_name.strip().lower() not in _GENERIC_SKILL_DIR_NAMES:
+            keys.add(canonical_skill_key(target_name))
     return {k for k in keys if k}
 
 
 def _read_disabled_plugins(cfg: Path) -> Set[str]:
-    """Return plugin names explicitly marked ``enabled: false`` in ``<cfg>/config.json``."""
+    """Return plugin names disabled via ``<cfg>/config.json`` or default-disabled in ``plugin.json``."""
+    disabled: Set[str] = set()
+    explicitly_enabled: Set[str] = set()
     cfg_file = cfg / "config.json"
-    if not cfg_file.is_file():
-        return set()
-    try:
-        data = json.loads(cfg_file.read_text(encoding="utf-8", errors="replace"))
-    except (OSError, json.JSONDecodeError, ValueError):
-        return set()
-    if not isinstance(data, dict):
-        return set()
-    plugins = data.get("plugins")
-    if not isinstance(plugins, dict):
-        return set()
-    return {
-        str(name).strip()
-        for name, entry in plugins.items()
-        if isinstance(entry, dict) and entry.get("enabled") is False
-    }
+    if cfg_file.is_file():
+        try:
+            data = json.loads(cfg_file.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, json.JSONDecodeError, ValueError):
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("plugins"), dict):
+            for name, entry in data["plugins"].items():
+                if not isinstance(entry, dict):
+                    continue
+                pname = str(name).strip()
+                if entry.get("enabled") is False:
+                    disabled.add(pname)
+                elif entry.get("enabled") is True:
+                    explicitly_enabled.add(pname)
+
+    plugins_root = cfg / "plugins"
+    if plugins_root.is_dir():
+        try:
+            for pdir in plugins_root.iterdir():
+                if not pdir.is_dir() or pdir.name.startswith("."):
+                    continue
+                if pdir.name in disabled or pdir.name in explicitly_enabled:
+                    continue
+                pjson = pdir / "plugin.json"
+                if not pjson.is_file():
+                    continue
+                try:
+                    pdata = loads_jsonc(pjson.read_text(encoding="utf-8", errors="replace"))
+                except (OSError, json.JSONDecodeError, ValueError):
+                    continue
+                if isinstance(pdata, dict) and pdata.get("disabled") is True:
+                    disabled.add(pdir.name)
+        except OSError:
+            pass
+    return disabled
 
 
 def resolve_workspace_self_plugin_names(ws_root: Path) -> Set[str]:
@@ -141,16 +185,16 @@ def _iter_plugin_skill_dirs(plugin_dir: Path) -> List[Path]:
     return roots
 
 
-def _scan_plugin_entries(
+def _scan_plugin_entries_with_names(
     cfg: Path,
     *,
     plugin_skills_dir: Optional[Path | str] = None,
     exclude_plugins: Optional[Set[str]] = None,
     workspace_root: Optional[Path] = None,
-) -> Tuple[Set[str], Dict[str, List[Path]]]:
-    """Collect raw directory names and canonical-key -> paths from active global plugins."""
+) -> Tuple[Set[str], Dict[str, List[Tuple[str, Path]]]]:
+    """Collect raw dir names and canonical-key -> ``(plugin_name, path)`` from active global plugins."""
     raw_names: Set[str] = set()
-    by_key: Dict[str, List[Path]] = {}
+    by_key: Dict[str, List[Tuple[str, Path]]] = {}
     excluded = exclude_plugins or set()
     disabled = _read_disabled_plugins(cfg)
     resolved_ws = workspace_root.resolve() if workspace_root is not None else None
@@ -166,7 +210,7 @@ def _scan_plugin_entries(
                 for key in _entry_canonical_keys(item):
                     if key not in seen_direct:
                         seen_direct.add(key)
-                        by_key.setdefault(key, []).append(item)
+                        by_key.setdefault(key, []).append(("", item))
 
     plugins_root = cfg / "plugins"
     if plugins_root.is_dir():
@@ -194,9 +238,40 @@ def _scan_plugin_entries(
                     for key in _entry_canonical_keys(item):
                         if key not in seen_in_plugin:
                             seen_in_plugin.add(key)
-                            by_key.setdefault(key, []).append(item)
+                            by_key.setdefault(key, []).append((plugin_dir.name, item))
 
     return raw_names, by_key
+
+
+def _scan_plugin_entries(
+    cfg: Path,
+    *,
+    plugin_skills_dir: Optional[Path | str] = None,
+    exclude_plugins: Optional[Set[str]] = None,
+    workspace_root: Optional[Path] = None,
+) -> Tuple[Set[str], Dict[str, List[Path]]]:
+    """Collect raw directory names and canonical-key -> paths from active global plugins."""
+    raw_names, detailed = _scan_plugin_entries_with_names(
+        cfg,
+        plugin_skills_dir=plugin_skills_dir,
+        exclude_plugins=exclude_plugins,
+        workspace_root=workspace_root,
+    )
+    return raw_names, {key: [p for _, p in entries] for key, entries in detailed.items()}
+
+
+def _build_realpath_key_map(
+    plugin_by_key: Dict[str, List[Path]],
+    standalone_by_key: Dict[str, List[Path]],
+) -> Dict[str, Set[str]]:
+    """Map resolved physical skill directories to their canonical keys for symlink matching."""
+    real_map: Dict[str, Set[str]] = {}
+    for bucket in (plugin_by_key, standalone_by_key):
+        for key, paths in bucket.items():
+            for path in paths:
+                real_key = os.path.realpath(str(path))
+                real_map.setdefault(real_key, set()).add(key)
+    return real_map
 
 
 def _scan_standalone_skills(cfg: Path) -> Dict[str, List[Path]]:
@@ -301,7 +376,7 @@ def _prune_workspace_skills(
     ws_root: Path,
     cfg: Path,
     standalone_skills_dir: Path,
-    standalone_keys: Set[str],
+    standalone_by_key: Dict[str, List[Path]],
     *,
     dry_run: bool,
     plugin_skills_dir: Optional[Path | str],
@@ -326,7 +401,8 @@ def _prune_workspace_skills(
         workspace_root=ws_root,
     )
     ws_plugin_keys = set(ws_plugin_by_key.keys())
-    global_ws_keys = ws_plugin_keys | standalone_keys
+    global_ws_keys = ws_plugin_keys | set(standalone_by_key.keys())
+    global_realpath_to_keys = _build_realpath_key_map(ws_plugin_by_key, standalone_by_key)
 
     canonical_ws_skills = ws_root / ".agents" / "skills"
     alt_ws_skills = ws_root / "_agents" / "skills"
@@ -338,6 +414,8 @@ def _prune_workspace_skills(
             if item.name.startswith(".") or not (item.is_dir() or item.is_symlink()):
                 continue
             item_keys = _entry_canonical_keys(item)
+            if item.is_symlink() and item.is_dir():
+                item_keys |= global_realpath_to_keys.get(os.path.realpath(str(item)), set())
             should_prune = (
                 bool(global_ws_keys)
                 and not (is_self_harness and _is_preserved_self_harness_symlink(ws_root, item))
@@ -362,6 +440,8 @@ def _prune_workspace_skills(
                 if item.name.startswith(".") or not (item.is_dir() or item.is_symlink()):
                     continue
                 item_keys = _entry_canonical_keys(item)
+                if item.is_symlink() and item.is_dir():
+                    item_keys |= global_realpath_to_keys.get(os.path.realpath(str(item)), set())
                 shadows_global = bool(item_keys & global_ws_keys)
                 shadows_canonical = bool(item_keys & surviving_canonical_keys)
                 if not (shadows_global or shadows_canonical):
@@ -399,9 +479,9 @@ def enforce_single_source_skills(
 
     _, all_plugin_by_key = _scan_plugin_entries(cfg, plugin_skills_dir=plugin_skills_dir)
     all_plugin_keys = set(all_plugin_by_key.keys())
+    all_plugin_realpaths = _build_realpath_key_map(all_plugin_by_key, {})
     standalone_skills_dir = cfg / "skills"
     standalone_by_key = _scan_standalone_skills(cfg)
-    standalone_keys = set(standalone_by_key.keys())
 
     if all_plugin_keys:
         candidate_dirs = [standalone_skills_dir]
@@ -429,7 +509,10 @@ def enforce_single_source_skills(
                     continue
                 if not (item.is_dir() or item.is_symlink()):
                     continue
-                if _entry_canonical_keys(item) & all_plugin_keys:
+                item_keys = _entry_canonical_keys(item)
+                if item.is_symlink() and item.is_dir():
+                    item_keys |= all_plugin_realpaths.get(os.path.realpath(str(item)), set())
+                if item_keys & all_plugin_keys:
                     if _remove_skill_entry(item, dry_run=dry_run):
                         removed.append(str(item))
 
@@ -440,7 +523,7 @@ def enforce_single_source_skills(
                 ws_root,
                 cfg,
                 standalone_skills_dir,
-                standalone_keys,
+                standalone_by_key,
                 dry_run=dry_run,
                 plugin_skills_dir=plugin_skills_dir,
             )
@@ -449,27 +532,31 @@ def enforce_single_source_skills(
     return removed
 
 
-def detect_duplicate_skills(
-    workspace_root: Optional[Path | str] = None,
-    config_dir: Optional[Path | str] = None,
-) -> Dict[str, Any]:
-    """
-    Audit ``<config_dir>/skills/``, ``<config_dir>/plugins/*/skills/``, and
-    ``<workspace>/{.agents,_agents}/skills/`` for duplicate skill registrations
-    (exact, normalized `_`/`-`, frontmatter `name:`, dangling symlink, and legacy `psl-*`).
-    """
-    cfg = get_config_dir(config_dir, respect_plugins_env=True)
-    ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
+def _resolve_self_plugin_dir_names(cfg: Path, ws: Path, self_plugin_names: Set[str]) -> Set[str]:
+    """Return active plugin directory names that belong to ``ws`` (by manifest name or symlink target)."""
+    matched = set(self_plugin_names)
+    plugins_root = cfg / "plugins"
+    if plugins_root.is_dir():
+        try:
+            for pdir in plugins_root.iterdir():
+                if not pdir.is_dir() or pdir.name.startswith("."):
+                    continue
+                try:
+                    if pdir.resolve() == ws:
+                        matched.add(pdir.name)
+                except OSError:
+                    continue
+        except OSError:
+            pass
+    return matched
 
-    self_plugin_names = resolve_workspace_self_plugin_names(ws)
-    standalone_by_key = _scan_standalone_skills(cfg)
-    _, plugin_by_key = _scan_plugin_entries(
-        cfg,
-        exclude_plugins=self_plugin_names,
-        workspace_root=ws,
-    )
-    global_keys = set(standalone_by_key.keys()) | set(plugin_by_key.keys())
 
+def _scan_workspace_skills_by_key(
+    ws: Path,
+    global_keys: Set[str],
+    global_realpath_to_keys: Dict[str, Set[str]],
+) -> Dict[str, List[Path]]:
+    """Collect canonical-key -> paths for workspace `.agents/skills` and `_agents/skills`."""
     ws_by_key: Dict[str, List[Path]] = {}
     seen_ws_dirs: Set[Path] = set()
     for ws_skills_dir in (ws / ".agents" / "skills", ws / "_agents" / "skills"):
@@ -486,24 +573,68 @@ def detect_duplicate_skills(
             if item.name.startswith("."):
                 continue
             if _is_skill_dir_entry(item):
-                for key in _entry_canonical_keys(item):
+                keys = _entry_canonical_keys(item)
+                if item.is_symlink() and item.is_dir():
+                    keys |= global_realpath_to_keys.get(os.path.realpath(str(item)), set())
+                for key in keys:
                     ws_by_key.setdefault(key, []).append(item)
             elif item.is_symlink() and not item.exists():
-                key = canonical_skill_key(item.name)
-                if key in global_keys:
-                    ws_by_key.setdefault(key, []).append(item)
+                for key in _entry_canonical_keys(item):
+                    if key in global_keys:
+                        ws_by_key.setdefault(key, []).append(item)
+    return ws_by_key
 
-    all_keys = sorted(global_keys | set(ws_by_key.keys()))
+
+def detect_duplicate_skills(
+    workspace_root: Optional[Path | str] = None,
+    config_dir: Optional[Path | str] = None,
+) -> Dict[str, Any]:
+    """
+    Audit ``<config_dir>/skills/``, ``<config_dir>/plugins/*/skills/``, and
+    ``<workspace>/{.agents,_agents}/skills/`` for duplicate skill registrations
+    (exact, normalized `_`/`-`, frontmatter `name:`, symlink-target canonicalization,
+    dangling symlink, legacy `psl-*`, and plugin-vs-plugin collisions).
+    """
+    cfg = get_config_dir(config_dir, respect_plugins_env=True)
+    ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
+
+    self_plugin_names = _resolve_self_plugin_dir_names(cfg, ws, resolve_workspace_self_plugin_names(ws))
+    standalone_by_key = _scan_standalone_skills(cfg)
+    _, all_plugin_by_key = _scan_plugin_entries_with_names(cfg)
+
+    other_plugin_by_key: Dict[str, List[Tuple[str, Path]]] = {}
+    self_plugin_by_key: Dict[str, List[Tuple[str, Path]]] = {}
+    other_plugin_paths_map: Dict[str, List[Path]] = {}
+    for key, entries in all_plugin_by_key.items():
+        for pname, path in entries:
+            if pname in self_plugin_names:
+                self_plugin_by_key.setdefault(key, []).append((pname, path))
+            else:
+                other_plugin_by_key.setdefault(key, []).append((pname, path))
+                other_plugin_paths_map.setdefault(key, []).append(path)
+
+    global_keys = set(standalone_by_key.keys()) | set(other_plugin_by_key.keys())
+    global_realpath_to_keys = _build_realpath_key_map(other_plugin_paths_map, standalone_by_key)
+    ws_by_key = _scan_workspace_skills_by_key(ws, global_keys, global_realpath_to_keys)
+
+    all_keys = sorted(global_keys | set(self_plugin_by_key.keys()) | set(ws_by_key.keys()))
     duplicate_names: List[str] = []
     dups_info: List[Dict[str, Any]] = []
+    plugin_collisions: List[str] = []
+    self_repo_dual_load_skills: List[str] = []
+    self_repo_dual_load_items: List[Dict[str, str]] = []
+    seen_dual_ws_paths: Set[str] = set()
+    has_prunable = False
 
     for key in all_keys:
-        sources: List[Dict[str, str]] = []
-        seen_paths: Set[str] = set()
+        other_plugins = other_plugin_by_key.get(key, ())
+        self_plugins = self_plugin_by_key.get(key, ())
+        all_plugins = [*other_plugins, *self_plugins]
         ws_paths = ws_by_key.get(key, ())
-        has_plugin = bool(plugin_by_key.get(key))
+        has_any_plugin = bool(all_plugins)
+
         ws_real_dirs: Set[Path] = set()
-        if not has_plugin:
+        if not has_any_plugin:
             for wp in ws_paths:
                 if not wp.is_symlink() and wp.is_dir():
                     try:
@@ -511,37 +642,93 @@ def detect_duplicate_skills(
                     except OSError:
                         pass
 
-        for src_type, bucket in (
-            ("standalone", standalone_by_key),
-            ("plugin", plugin_by_key),
-            ("workspace", ws_by_key),
+        eff_standalone: List[Path] = []
+        for path in standalone_by_key.get(key, ()):
+            if not has_any_plugin and path.is_symlink():
+                try:
+                    if path.resolve() in ws_real_dirs:
+                        continue
+                except OSError:
+                    pass
+            eff_standalone.append(path)
+
+        if (
+            len(self_plugins) == 1
+            and not other_plugins
+            and not eff_standalone
+            and len(ws_paths) == 1
         ):
-            for path in bucket.get(key, ()):
-                if src_type == "standalone" and not has_plugin and path.is_symlink():
-                    try:
-                        if path.resolve() in ws_real_dirs:
-                            continue
-                    except OSError:
-                        pass
-                p_str = str(path)
-                if p_str not in seen_paths:
-                    seen_paths.add(p_str)
-                    sources.append({"type": src_type, "path": p_str})
+            ws_p_str = str(ws_paths[0])
+            if ws_p_str not in seen_dual_ws_paths:
+                seen_dual_ws_paths.add(ws_p_str)
+                self_repo_dual_load_skills.append(key)
+                self_repo_dual_load_items.append({
+                    "skill": key,
+                    "plugin": self_plugins[0][0],
+                    "workspace_path": ws_p_str,
+                    "plugin_path": str(self_plugins[0][1]),
+                })
+            continue
+
+        sources: List[Dict[str, str]] = []
+        seen_paths: Set[str] = set()
+        for path in eff_standalone:
+            p_str = str(path)
+            if p_str not in seen_paths:
+                seen_paths.add(p_str)
+                sources.append({"type": "standalone", "path": p_str})
+
+        plugin_entries = all_plugins if (len(all_plugins) > 1 or eff_standalone) else other_plugins
+        for pname, path in plugin_entries:
+            p_str = str(path)
+            if p_str not in seen_paths:
+                seen_paths.add(p_str)
+                src_entry: Dict[str, str] = {"type": "plugin", "path": p_str}
+                if pname:
+                    src_entry["plugin"] = pname
+                sources.append(src_entry)
+
+        for path in ws_paths:
+            p_str = str(path)
+            if p_str not in seen_paths:
+                seen_paths.add(p_str)
+                sources.append({"type": "workspace", "path": p_str})
 
         if len(sources) > 1:
             duplicate_names.append(key)
             dups_info.append({"skill": key, "sources": sources})
+            if all(s["type"] == "plugin" for s in sources):
+                plugin_collisions.append(key)
+            else:
+                has_prunable = True
 
     if duplicate_names:
+        if has_prunable and plugin_collisions:
+            remediation = (
+                "Prune redundant workspace/standalone skills with 'agyis skills --prune-duplicates' "
+                "and disable one conflicting plugin in ~/.gemini/config/config.json to resolve plugin-vs-plugin collisions."
+            )
+        elif plugin_collisions:
+            remediation = (
+                "Disable one conflicting plugin in ~/.gemini/config/config.json "
+                "(e.g. 'agy plugin disable <plugin>') to resolve plugin-vs-plugin skill collisions."
+            )
+        else:
+            remediation = (
+                "Prune redundant workspace skills with 'agyis skills --prune-duplicates' "
+                "or run 'python3 -m harness.cli install' to enforce single-source plugin delivery."
+            )
         return {
             "status": "WARNING",
             "duplicates": duplicate_names,
             "details": f"Duplicate skill definitions detected across workspace, plugin, or config: {', '.join(duplicate_names)}",
             "duplicate_items": dups_info,
-            "remediation": (
-                "Prune redundant workspace skills with 'agyis skills --prune-duplicates' "
-                "or run 'python3 -m harness.cli install' to enforce single-source plugin delivery."
-            ),
+            "self_repo_dual_load_count": len(self_repo_dual_load_skills),
+            "self_repo_dual_load_skills": self_repo_dual_load_skills,
+            "self_repo_dual_load_items": self_repo_dual_load_items,
+            "plugin_collision_count": len(plugin_collisions),
+            "plugin_collisions": plugin_collisions,
+            "remediation": remediation,
         }
 
     return {
@@ -549,6 +736,11 @@ def detect_duplicate_skills(
         "duplicates": [],
         "details": "No duplicate skill registrations detected across workspace, plugin, or config.",
         "duplicate_items": [],
+        "self_repo_dual_load_count": len(self_repo_dual_load_skills),
+        "self_repo_dual_load_skills": self_repo_dual_load_skills,
+        "self_repo_dual_load_items": self_repo_dual_load_items,
+        "plugin_collision_count": 0,
+        "plugin_collisions": [],
         "remediation": None,
     }
 
