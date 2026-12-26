@@ -69,6 +69,18 @@ const { createHiveController, computeTelemetryBars } = require("./hive.js");
   if (!stripped.includes("Gate 2") || !stripped.includes("#41") || !stripped.includes("__init__.py") || !stripped.includes("crates/yx/src/lib.rs")) {
     throw new Error("stripMdInline lost essential tokens: " + stripped);
   }
+  // ReDoS regression guard: 50KB adversarial bracket/link/star payloads must complete in <100ms
+  for (const [label, evil] of [
+    ["50k-[", "[".repeat(50000)],
+    ["50k-[a](", "[a](".repeat(12500)],
+    ["50k-stars", "**a*".repeat(12500)],
+    ["50k-tilde", "~~a~".repeat(12500)],
+  ]) {
+    const t0 = Date.now();
+    stripMdInline(evil);
+    const dt = Date.now() - t0;
+    if (dt >= 100) throw new Error(`stripMdInline ReDoS regression on ${label}: ${dt}ms`);
+  }
 
   // 4) Soak Bug #2 UI companion: fmtMemberTok() returns live… only when working + steps > 0 + tokens == 0
   const liveTok = fmtMemberTok({ state: "working", steps: 7, tokens_used: 0 }, false);
