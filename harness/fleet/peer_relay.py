@@ -3,18 +3,13 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""
-Direct Sidecar -> MCP Peer-to-Peer `@worker` Wakeup Relay (`harness/fleet/peer_relay.py`).
-
-Leaf daemon polling WAL SQLite Fleet Board posts for fleets with live workers,
-resolving mentions via `resolve_wake_targets`, deduplicating in a bounded LRU
-cache, and invoking a caller-supplied delivery callback.
-"""
+"""Direct Sidecar -> MCP Peer-to-Peer `@worker` Wakeup Relay (`harness/fleet/peer_relay.py`)."""
 
 from __future__ import annotations
 
 from collections import OrderedDict
 import logging
+from pathlib import Path
 import threading
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -58,8 +53,12 @@ class PeerWakeupRelay:
         self._thread: Optional[threading.Thread] = None
         self._relayed_count, self._dedup_skips, self._errors, self._polls = 0, 0, 0, 0
 
+    def _db_missing(self) -> bool:
+        db_path = getattr(self._board_db, "db_path", None)
+        return isinstance(db_path, (str, Path)) and not Path(db_path).exists()
+
     def _record_error(self, context: str, exc: object) -> None:
-        _LOG.warning("PeerWakeupRelay %s: %s", context, exc)
+        _LOG.debug("PeerWakeupRelay %s: %s", context, exc)
         with self._lock:
             self._errors += 1
 
@@ -114,12 +113,7 @@ class PeerWakeupRelay:
     def stats(self) -> Dict[str, int]:
         """Return a thread-safe snapshot of relay counters."""
         with self._lock:
-            return {
-                "relayed_count": self._relayed_count,
-                "dedup_skips": self._dedup_skips,
-                "errors": self._errors,
-                "polls": self._polls,
-            }
+            return {"relayed_count": self._relayed_count, "dedup_skips": self._dedup_skips, "errors": self._errors, "polls": self._polls}
 
     def is_running(self) -> bool:
         """Return True when the background relay daemon thread is alive."""
@@ -214,6 +208,9 @@ class PeerWakeupRelay:
         try:
             messages, max_seq = self._drain_fleet_messages(fleet_id, since)
         except Exception as exc:  # noqa: BLE001 — isolate per-fleet DB read failures
+            if self._db_missing():
+                self._stop_event.set()
+                return 0
             self._record_error(f"read_messages failed for {fleet_id}", exc)
             return 0
         if not messages:
@@ -233,6 +230,9 @@ class PeerWakeupRelay:
 
     def poll_once(self) -> int:
         """Poll all fleets with active targets once and return total followups delivered."""
+        if self._db_missing():
+            self._stop_event.set()
+            return 0
         try:
             raw_active = self._active_targets_fn() or {}
         except Exception as exc:  # noqa: BLE001 — isolate active_targets_fn failures
