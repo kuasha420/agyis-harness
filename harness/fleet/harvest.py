@@ -16,23 +16,30 @@ markdown artifact, and emits exact local GPG-signed merge instructions.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import re
-import shlex
 import shutil
 import stat
 import subprocess
 import sys
 import tarfile
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import uuid
 import zlib
 
 from harness.delivery.git_hygiene import configure_git_exclude
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.cloud import check_cloud_cleanroom
+from harness.fleet.harvest_gates import (
+    GateRunner,
+    build_gate2_failure_summary,
+    build_gpg_merge_instructions,
+    compute_harvest_changed_files,
+    evaluate_aff_gate_diff_aware,
+    render_harvest_operator_ledger,
+    run_gate_command,
+)
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
 from harness.fleet.sync_git import LocalShellRunner, _safe_fleet_slug, fetch_remote_worker_branch
@@ -41,7 +48,6 @@ from harness.policy.models import AgyisPolicy
 from harness.utils.git import find_git_root, run_git, run_git_stdout
 from harness.utils.state import atomic_write_text, get_state_dir, sanitize_conv_id, utc_now_iso
 
-GateRunner = Callable[[Sequence[str], Path, float], subprocess.CompletedProcess[str]]
 _PR_NUM_RE = re.compile(r"^#?(\d+)$")
 _PR_URL_RE = re.compile(r"/pull/(\d+)(?:[/#?].*)?$")
 _FORBIDDEN_PATCH_MODE_RE = re.compile(
@@ -328,149 +334,6 @@ def _resolve_harvest_source(
     }
 
 
-def _run_gate_command(
-    name: str,
-    cmd: Sequence[str],
-    wt_dir: Path,
-    gate_runner: GateRunner,
-    timeout: float = 120.0,
-) -> Dict[str, Any]:
-    try:
-        proc = gate_runner(cmd, wt_dir, timeout)
-    except (FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
-        return {"gate": name, "passed": False, "returncode": 1, "command": list(cmd), "error": str(exc)}
-
-    parsed: Any = None
-    raw_out = (proc.stdout or "").strip()
-    if raw_out:
-        try:
-            parsed = json.loads(raw_out)
-        except json.JSONDecodeError:
-            parsed = None
-    return {
-        "gate": name,
-        "passed": proc.returncode == 0,
-        "returncode": proc.returncode,
-        "command": list(cmd),
-        "summary": parsed if isinstance(parsed, dict) else (raw_out[:300] if raw_out else ""),
-        "stderr": (proc.stderr or "").strip()[:300],
-    }
-
-
-def build_gpg_merge_instructions(
-    source: Dict[str, Any],
-    base_branch: str,
-    target_label: str,
-) -> List[str]:
-    """Generate exact local GPG-signed merge instructions for operator approval (never auto-merged)."""
-    remote = str(source.get("remote") or "origin")
-    q_remote = shlex.quote(remote)
-    q_base = shlex.quote(base_branch)
-    kind = source.get("kind")
-    if kind == "pr":
-        pr_num = str(source["pr_number"])
-        q_spec = shlex.quote(f"pull/{pr_num}/head:refs/heads/harvest/pr-{pr_num}")
-        q_ref = shlex.quote(f"refs/heads/harvest/pr-{pr_num}")
-        q_msg = shlex.quote(f"merge: harvest PR #{pr_num} (Gate 2 certified)")
-        return [
-            f"git fetch {q_remote} {q_spec}",
-            f"git checkout {q_base}",
-            f"git merge --no-ff -S {q_ref} -m {q_msg}",
-        ]
-    if kind == "local_ref":
-        q_ref = shlex.quote(str(source["local_ref"]))
-        q_msg = shlex.quote(f"merge: land {target_label} (Gate 2 certified)")
-        return [
-            f"git checkout {q_base}",
-            f"git merge --no-ff -S {q_ref} -m {q_msg}",
-        ]
-    if kind == "branch":
-        br = str(source["branch"])
-        q_msg = shlex.quote(f"merge: harvest {br} (Gate 2 certified)")
-        return [
-            f"git fetch {q_remote} {shlex.quote(br)}",
-            f"git checkout {q_base}",
-            f"git merge --no-ff -S {shlex.quote(f'{remote}/{br}')} -m {q_msg}",
-        ]
-    art = str(source.get("artifact_path") or target_label)
-    q_hbr = shlex.quote(f"harvest/{sanitize_conv_id(target_label)}")
-    q_art = shlex.quote(art)
-    q_msg = shlex.quote(f"feat: harvest {target_label} (Gate 2 certified)")
-    if kind == "patch":
-        return [
-            f"git checkout -b {q_hbr} {q_base}",
-            f"git apply --index -- {q_art}",
-            f"git commit -S -m {q_msg}",
-            f"git checkout {q_base} && git merge --no-ff -S {q_hbr}",
-        ]
-    return [
-        f"git checkout -b {q_hbr} {q_base}",
-        f"# Apply verified artifact from {shlex.quote(art.replace(chr(13), ' ').replace(chr(10), ' '))}, review diff, and sign commit locally:",
-        f"git commit -S -m {q_msg}",
-        f"git checkout {q_base} && git merge --no-ff -S {q_hbr}",
-    ]
-
-
-def _format_gate_detail(g: Dict[str, Any]) -> str:
-    raw = g.get("error") or g.get("note") or g.get("stderr")
-    if not raw and isinstance(g.get("summary"), dict):
-        s = g["summary"]
-        parts: List[str] = []
-        if s.get("verdict"):
-            parts.append(f"verdict={s['verdict']}")
-        if s.get("status"):
-            parts.append(f"status={s['status']}")
-        if "score" in s:
-            parts.append(f"score={s['score']}")
-        if parts:
-            raw = " ".join(parts)
-    if not raw:
-        raw = "ok" if g.get("passed") else "failed"
-    return str(raw).replace("\r", " ").replace("\n", " ").replace("|", "/")[:100]
-
-
-def render_harvest_operator_ledger(report: Dict[str, Any]) -> str:
-    """Render standardized Anchor Operator Ledger markdown artifact for Desktop/Mobile review."""
-    verdict = "PASS" if report.get("gate2_passed") else "FAIL"
-    harvest_label = "LAN Fleet Harvest" if report.get("source_kind") == "local_ref" else "Cloud Harvest"
-    lines = [
-        f"# Anchor Operator Ledger — {harvest_label} `{report['target']}`",
-        "",
-        f"- **Generated**: `{report['generated_at']}`",
-        f"- **Source**: `{report['source_display']}` (`{report['source_kind']}`)",
-        f"- **Gate 2 Verdict**: **`{verdict}`**",
-        f"- **Main Working Copy**: `untouched` (verified in isolated worktree `{report['worktree_path']}`)",
-        "- **Cloud Keys / Auto-Merge**: `disabled` (local operator GPG sign-off required)",
-        "",
-        "## Local Gate 2 Verification Results",
-        "",
-        "| Gate | Status | Exit Code | Detail |",
-        "| :--- | :--- | :---: | :--- |",
-    ]
-    for g in report.get("gates", []):
-        if g.get("status") == "hook_ready":
-            st = "HOOK_READY"
-        elif g.get("passed"):
-            st = "PASS"
-        else:
-            st = "FAIL"
-        rc = g.get("returncode", "-")
-        lines.append(f"| `{g['gate']}` | `{st}` | `{rc}` | {_format_gate_detail(g)} |")
-
-    diff_stat = (report.get("diff_stat") or "").strip()
-    if diff_stat:
-        lines.extend(["", "## Diff Summary", "", "```text", diff_stat[:1500], "```"])
-
-    lines.extend(["", "## Local GPG-Signed Merge Instructions (Operator Approval)", ""])
-    if not report.get("gate2_passed"):
-        lines.extend(["> **HOLD**: Gate 2 verdict is `FAIL`. Resolve all failing gates before executing any local GPG-signed merge.", ""])
-    lines.append("```bash")
-    lines.extend(report.get("gpg_merge_instructions", []))
-    lines.append("```")
-    lines.append("")
-    return "\n".join(lines)
-
-
 def _resolve_checkout_ref(
     source: Dict[str, Any],
     ws: Path,
@@ -506,8 +369,9 @@ def _run_gate2_checks(
     *,
     run_certify: bool,
     extra_cleanroom_paths: Sequence[str] = (),
+    changed_files: Optional[frozenset[str]] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
-    """Execute Gate 2 checks (cleanroom for cloud harvests, AFF, anti-synthetic, optional certify)."""
+    """Execute Gate 2 checks (cleanroom for cloud harvests, diff-aware AFF, anti-synthetic, optional certify)."""
     gates: List[Dict[str, Any]] = []
     cleanroom_report: Optional[Dict[str, Any]] = None
     if source_kind in _CLOUD_HARVEST_KINDS:
@@ -516,17 +380,18 @@ def _run_gate2_checks(
         if not cleanroom_gate["passed"]:
             return gates, cleanroom_report
 
-    gates.append(_run_gate_command(
+    aff_gate = run_gate_command(
         "audit_aff", [sys.executable, "-m", "harness.cli", "audit", "aff", "--strict-no-baseline", "--tests", "--json"],
         wt_dir, eff_gate_runner,
-    ))
-    gates.append(_run_gate_command(
+    )
+    gates.append(evaluate_aff_gate_diff_aware(aff_gate, wt_dir, changed_files))
+    gates.append(run_gate_command(
         "verify_anti_synthetic", [sys.executable, "-m", "harness.cli", "verify", "--anti-synthetic", "--json"],
         wt_dir, eff_gate_runner,
     ))
     cert_cmd = [sys.executable, "-m", "harness.cli", "audit", "certify", "--json"]
     if run_certify:
-        gates.append(_run_gate_command("audit_certify", cert_cmd, wt_dir, eff_gate_runner))
+        gates.append(run_gate_command("audit_certify", cert_cmd, wt_dir, eff_gate_runner))
     else:
         gates.append({
             "gate": "audit_certify", "passed": True, "status": "hook_ready", "returncode": 0,
@@ -534,6 +399,22 @@ def _run_gate2_checks(
             "note": "Pass --run-certify to execute out-of-band victory certification inside the harvest worktree.",
         })
     return gates, cleanroom_report
+
+
+def _resolve_base_refs(ws: Path, base_branch: Optional[str]) -> Tuple[str, str]:
+    """Resolve (display_base_branch, diff_base_ref) avoiding bare 'HEAD' inside detached worktrees."""
+    raw_base = (base_branch or "").strip()
+    if raw_base:
+        if raw_base == "HEAD":
+            resolved = run_git_stdout(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], cwd=ws) or ""
+            return raw_base, resolved
+        return raw_base, raw_base
+    abbrev = run_git_stdout(["rev-parse", "--abbrev-ref", "HEAD"], cwd=ws) or ""
+    if abbrev == "HEAD":
+        eff = run_git_stdout(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], cwd=ws) or "main"
+        return eff, eff
+    eff = abbrev or "main"
+    return eff, eff
 
 
 def harvest_cloud_artifact(
@@ -554,7 +435,8 @@ def harvest_cloud_artifact(
     """Fetch cloud PR/branch/tarball into an isolated Anchor worktree and run local Gate 2 verification."""
     ws = find_git_root(workspace_root or Path.cwd())
     if ws is None:
-        return {"ok": False, "target": target, "error": "Harvest requires a local git repository workspace."}
+        err = "Harvest requires a local git repository workspace."
+        return {"ok": False, "target": target, "error": err, "failure_summary": err}
 
     eff_policy = policy if policy is not None else load_policy_safe(workspace_root=ws)
     eff_db = db if db is not None else FleetJobsDB()
@@ -562,7 +444,7 @@ def harvest_cloud_artifact(
     source = _resolve_harvest_source(target, db=eff_db, remote=remote, tarball=tarball)
     job_id = str(source["job"]["job_id"]) if source.get("job") is not None else None
 
-    eff_base = (base_branch or "").strip() or run_git_stdout(["rev-parse", "--abbrev-ref", "HEAD"], cwd=ws) or "main"
+    eff_base, diff_base = _resolve_base_refs(ws, base_branch)
     safe_slug = sanitize_conv_id(target, default="harvest")
     wt_parent = Path(worktree_base).resolve() if worktree_base is not None else (get_state_dir() / "harvest_worktrees")
     wt_parent.mkdir(parents=True, exist_ok=True)
@@ -571,9 +453,10 @@ def harvest_cloud_artifact(
 
     checkout_ref, ref_err = _resolve_checkout_ref(source, ws, remote, target)
     if checkout_ref is None:
+        msg = ref_err or "Failed to resolve harvest ref"
         if job_id is not None:
-            eff_db.record_harvest_verdict(job_id, gate2_verdict="FAIL", error=ref_err)
-        return {"ok": False, "target": target, "error": ref_err or "Failed to resolve harvest ref"}
+            eff_db.record_harvest_verdict(job_id, gate2_verdict="FAIL", error=msg)
+        return {"ok": False, "target": target, "error": msg, "failure_summary": msg}
 
     wt_add = run_git(["worktree", "add", "--detach", str(wt_dir), checkout_ref], cwd=ws, timeout=30.0)
     if wt_add is None or wt_add.returncode != 0:
@@ -582,13 +465,14 @@ def harvest_cloud_artifact(
         err_out = f"Failed to create isolated worktree: {(err_msg or '').strip()}"
         if job_id is not None:
             eff_db.record_harvest_verdict(job_id, gate2_verdict="FAIL", error=err_out)
-        return {"ok": False, "target": target, "error": err_out}
+        return {"ok": False, "target": target, "error": err_out, "failure_summary": err_out}
 
     extracted_files: List[str] = []
     tarball_dirs: List[str] = []
     gates: List[Dict[str, Any]] = []
     cleanroom_report: Optional[Dict[str, Any]] = None
     diff_stat = ""
+    failure_summary = ""
     try:
         if source["kind"] == "tarball":
             try:
@@ -603,15 +487,20 @@ def harvest_cloud_artifact(
             if not applied:
                 if job_id is not None:
                     eff_db.record_harvest_verdict(job_id, gate2_verdict="FAIL", error=patch_err)
-                return {"ok": False, "target": target, "error": patch_err}
+                return {"ok": False, "target": target, "error": patch_err, "failure_summary": patch_err}
             diff_stat = run_git_stdout(["diff", "--cached", "--stat"], cwd=wt_dir) or ""
         else:
-            diff_stat = run_git_stdout(["diff", "--stat", f"{eff_base}...HEAD"], cwd=wt_dir) or ""
+            diff_stat = run_git_stdout(["diff", "--stat", f"{diff_base}...HEAD"], cwd=wt_dir) or "" if diff_base else ""
 
+        changed_files = compute_harvest_changed_files(
+            wt_dir, str(source["kind"]), diff_base, extracted_files=extracted_files,
+        )
         gates, cleanroom_report = _run_gate2_checks(
             wt_dir, str(source["kind"]), eff_policy, eff_gate_runner,
             run_certify=run_certify, extra_cleanroom_paths=[*extracted_files, *tarball_dirs],
+            changed_files=changed_files,
         )
+        failure_summary = build_gate2_failure_summary(gates, wt_dir=wt_dir)
     finally:
         if not keep_worktree:
             _cleanup_harvest_worktree(ws, wt_dir)
@@ -625,6 +514,7 @@ def harvest_cloud_artifact(
         "auto_merged": False, "require_local_gate2_merge": bool(eff_policy.cloud.require_local_gate2_merge),
         "extracted_files": extracted_files, "diff_stat": diff_stat, "gates": gates,
         "gate2_passed": gate2_passed, "gate2_verdict": gate2_verdict,
+        "failure_summary": failure_summary,
         "gpg_merge_instructions": build_gpg_merge_instructions(source, eff_base, target),
     }
     if cleanroom_report is not None:
@@ -643,8 +533,8 @@ def harvest_cloud_artifact(
     report["ledger_path"] = str(ledger_path)
     report["ledger_markdown"] = ledger_md
     if not gate2_passed:
-        failed_names = ", ".join(str(g.get("gate") or "unknown") for g in gates if not g.get("passed"))
-        report["error"] = f"Gate 2 verification failed ({failed_names}); see ledger: {ledger_path}"
+        summary_detail = failure_summary or ", ".join(str(g.get("gate") or "unknown") for g in gates if not g.get("passed"))
+        report["error"] = f"Gate 2 verification failed ({summary_detail}); see ledger: {ledger_path}"
 
     if job_id is not None:
         eff_db.record_harvest_verdict(
@@ -689,13 +579,16 @@ def land_fleet_worker(
     """Fetch a LAN fleet worker branch (or Ring 4 artifact), verify via Gate 2, and update FLEET_LEDGER.md."""
     fleet = board_db.get_fleet(fleet_id)
     if fleet is None:
-        return {"ok": False, "fleet_id": fleet_id, "worker_name": worker_name, "error": f"Unknown fleet_id: {fleet_id!r}"}
+        err = f"Unknown fleet_id: {fleet_id!r}"
+        return {"ok": False, "fleet_id": fleet_id, "worker_name": worker_name, "error": err, "failure_summary": err}
     member = board_db.get_member(fleet_id, worker_name)
     if member is None:
-        return {"ok": False, "fleet_id": fleet_id, "worker_name": worker_name, "error": f"Unknown fleet worker {worker_name!r} in fleet {fleet_id!r}"}
+        err = f"Unknown fleet worker {worker_name!r} in fleet {fleet_id!r}"
+        return {"ok": False, "fleet_id": fleet_id, "worker_name": worker_name, "error": err, "failure_summary": err}
     ws = find_git_root(repo_root or fleet.get("repo_root") or Path.cwd())
     if ws is None:
-        return {"ok": False, "fleet_id": fleet_id, "worker_name": worker_name, "error": "Landing requires a local git repository workspace."}
+        err = "Landing requires a local git repository workspace."
+        return {"ok": False, "fleet_id": fleet_id, "worker_name": worker_name, "error": err, "failure_summary": err}
 
     transport = str(member.get("transport") or "").strip().lower()
     is_cloud_source = bool(tarball) or bool(pr_or_artifact) or transport.startswith(("cloud", "ring4"))
@@ -720,6 +613,7 @@ def land_fleet_worker(
                 remote_repo=eff_remote_repo, manifest=manifest, manifest_path=manifest_path,
             )
             if not fetch_res.get("ok"):
+                fetch_err = str(fetch_res.get("error") or "Failed to fetch worker branch")
                 h_rec = board_db.record_harvest(
                     fleet_id, worker_name, branch_name=str(member.get("branch_name") or fetch_res.get("remote_branch") or ""),
                     status="failed", gate2_verdict="FAIL",
@@ -727,7 +621,7 @@ def land_fleet_worker(
                 fleet_ledger = board_db.write_fleet_ledger(fleet_id, ws)
                 return {
                     "ok": False, "fleet_id": fleet_id, "worker_name": worker_name, "stage": "fetch",
-                    "error": str(fetch_res.get("error") or "Failed to fetch worker branch"),
+                    "error": fetch_err, "failure_summary": f"fetch: {fetch_err}",
                     "harvest_record": h_rec, "fleet_ledger_path": str(fleet_ledger),
                 }
             fetched_ref = str(fetch_res["local_ref"])
@@ -757,7 +651,10 @@ __all__ = [
     "MAX_PATCH_BYTES",
     "MAX_TARBALL_BYTES",
     "MAX_TARBALL_MEMBERS",
+    "build_gate2_failure_summary",
     "build_gpg_merge_instructions",
+    "compute_harvest_changed_files",
+    "evaluate_aff_gate_diff_aware",
     "harvest_cloud_artifact",
     "land_fleet_worker",
     "render_harvest_operator_ledger",
