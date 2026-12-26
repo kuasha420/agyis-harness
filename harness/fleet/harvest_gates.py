@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import posixpath
+import re
 import shlex
 import subprocess
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -29,6 +30,8 @@ MAX_DEFECT_SAMPLE = 10
 MAX_NOTE_PREVIEW = 3
 MAX_DETAIL_LEN = 200
 MAX_FAILURE_SUMMARY_LEN = 320
+_MULTI_SLASH_RE = re.compile(r"/+")
+_UNSAFE_BASE_REF_RE = re.compile(r"^(?:HEAD(?:$|[\^~@:])|@(?:$|[\^~@:{]))", re.IGNORECASE)
 
 
 def normalize_repo_rel_path(raw_path: str, wt_dir: Optional[Path] = None) -> str:
@@ -36,11 +39,11 @@ def normalize_repo_rel_path(raw_path: str, wt_dir: Optional[Path] = None) -> str
     text = str(raw_path or "").strip()
     if not text:
         return ""
-    text = text.replace("\\", "/")
+    text = _MULTI_SLASH_RE.sub("/", text.replace("\\", "/"))
     if wt_dir is not None:
-        prefixes = [wt_dir.as_posix().rstrip("/") + "/"]
+        prefixes = [_MULTI_SLASH_RE.sub("/", wt_dir.as_posix()).rstrip("/") + "/"]
         try:
-            resolved_prefix = wt_dir.resolve().as_posix().rstrip("/") + "/"
+            resolved_prefix = _MULTI_SLASH_RE.sub("/", wt_dir.resolve().as_posix()).rstrip("/") + "/"
             if resolved_prefix not in prefixes:
                 prefixes.append(resolved_prefix)
         except OSError:
@@ -48,7 +51,7 @@ def normalize_repo_rel_path(raw_path: str, wt_dir: Optional[Path] = None) -> str
         matched = False
         for pref in prefixes:
             if text.startswith(pref):
-                text = text[len(pref) :]
+                text = text[len(pref) :].lstrip("/")
                 matched = True
                 break
         if not matched and Path(text).is_absolute():
@@ -137,10 +140,16 @@ def compute_harvest_changed_files(
         return frozenset(changed)
 
     eff_base = (base_branch or "").strip()
-    if not eff_base or eff_base == "HEAD":
+    if (
+        not eff_base
+        or eff_base.startswith("-")
+        or ".." in eff_base
+        or any(ch.isspace() or ch == "\x00" for ch in eff_base)
+        or _UNSAFE_BASE_REF_RE.match(eff_base) is not None
+    ):
         return None
     diff_proc = run_git(
-        ["-c", "core.quotePath=false", "diff", "--name-only", "-z", f"{eff_base}...HEAD"],
+        ["-c", "core.quotePath=false", "diff", "--name-only", "-z", f"{eff_base}...HEAD", "--"],
         cwd=wt_dir,
         timeout=15.0,
     )

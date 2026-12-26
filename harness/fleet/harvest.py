@@ -402,19 +402,21 @@ def _run_gate2_checks(
 
 
 def _resolve_base_refs(ws: Path, base_branch: Optional[str]) -> Tuple[str, str]:
-    """Resolve (display_base_branch, diff_base_ref) avoiding bare 'HEAD' inside detached worktrees."""
+    """Resolve (display_base_branch, immutable_diff_base_sha) in Anchor `ws` (fail-closed)."""
     raw_base = (base_branch or "").strip()
     if raw_base:
-        if raw_base == "HEAD":
-            resolved = run_git_stdout(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], cwd=ws) or ""
-            return raw_base, resolved
-        return raw_base, raw_base
+        if raw_base.startswith("-") or ".." in raw_base or any(ch.isspace() or ch == "\x00" for ch in raw_base):
+            return raw_base, ""
+        resolved = run_git_stdout(["rev-parse", "--verify", "--quiet", f"{raw_base}^{{commit}}"], cwd=ws) or ""
+        return raw_base, resolved
     abbrev = run_git_stdout(["rev-parse", "--abbrev-ref", "HEAD"], cwd=ws) or ""
+    head_sha = run_git_stdout(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], cwd=ws) or ""
     if abbrev == "HEAD":
-        eff = run_git_stdout(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], cwd=ws) or "main"
-        return eff, eff
-    eff = abbrev or "main"
-    return eff, eff
+        return head_sha or "main", head_sha
+    if abbrev:
+        return abbrev, head_sha
+    fallback_sha = run_git_stdout(["rev-parse", "--verify", "--quiet", "main^{commit}"], cwd=ws) or ""
+    return "main", fallback_sha
 
 
 def harvest_cloud_artifact(
