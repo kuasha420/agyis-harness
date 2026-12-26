@@ -679,6 +679,8 @@ def handoff_to_node(
     max_hops: int = MAX_CROSSTALK_HOPS,
     mode: str = "auto",
     force: bool = False,
+    to_cid: Optional[str] = None,
+    broker_file: Optional[Union[str, Path]] = None,
     manifest: Optional[FleetManifest] = None,
     manifest_path: Optional[Union[str, Path]] = None,
     policy: Optional[AgyisPolicy] = None,
@@ -688,8 +690,22 @@ def handoff_to_node(
     local_runner: Optional[LocalExecRunner] = None,
     usage_runner: Optional[UsageRunner] = None,
 ) -> Dict[str, Any]:
-    """Package a D6-sanitized `[CROSSTALK-V1]` baton, stream over SSH stdin, and dispatch visible."""
+    """Package a D6-sanitized `[CROSSTALK-V1]` baton, stream over SSH stdin, and dispatch or steer."""
     src_ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
+    if to_cid and str(to_cid).strip():
+        from harness.fleet.remote_steer import send_to_remote_conversation
+
+        steer_msg = (brief or "").strip() or ("" if caller_cid else f"Continue fleet handoff from workspace {src_ws.name}.")
+        res = send_to_remote_conversation(
+            node_alias, str(to_cid).strip(), steer_msg,
+            title=f"Fleet Handoff: {from_project or src_ws.name} -> {node_alias}", caller_cid=caller_cid,
+            from_project=from_project, to_project=to_project, role_hint=role_hint, intent="fleet_handoff",
+            hop=hop, max_hops=max_hops, artifacts=artifacts, include_checkpoint=include_checkpoint,
+            checkpoint_path=checkpoint_path, manifest=manifest, manifest_path=manifest_path,
+            workspace_root=src_ws, db=db, runner=runner, local_runner=local_runner, broker_file=broker_file,
+        )
+        res.update({"handoff": True, "steered_existing": True})
+        return res
     art_list = [str(a).strip() for a in (artifacts or ()) if str(a).strip()]
     body = (brief or "").strip()
     auto_checkpoint = include_checkpoint or (not body and caller_cid is not None)
