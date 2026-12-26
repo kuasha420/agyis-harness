@@ -1166,6 +1166,57 @@ class TestPslDoctor(unittest.TestCase):
             self.assertIn("broken.js", res["violations"][0]["file"])
             self.assertIsNotNone(res["remediation"])
 
+    def test_check_node_script_hygiene_guarded_umd_ok_and_unguarded_cjs_warn(self):
+        """ESM package allows typeof-guarded UMD browser scripts while catching unguarded CommonJS lines."""
+        board_dir = REPO_ROOT / "harness" / "fleet" / "assets" / "board"
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            ws = Path(tmp_dir)
+            (ws / "package.json").write_text(json.dumps({"name": "esm-umd-pkg", "type": "module"}), encoding="utf-8")
+            # Copy actual guarded UMD Fleet Board assets + synthetic exports-guarded UMD file
+            for fname in ("app.js", "bridge.js", "graph.js"):
+                (ws / fname).write_text((board_dir / fname).read_text(encoding="utf-8"), encoding="utf-8")
+            (ws / "umd_exports.js").write_text(
+                "(function (root, factory) {\n"
+                "  const dep = typeof require === 'function' ? require('./dep.js') : null;\n"
+                "  const api = factory(dep);\n"
+                "  if (typeof exports === 'object') exports.api = api;\n"
+                "  if (typeof module === 'object' && module.exports) module.exports = api;\n"
+                "})(globalThis, function () { return {}; });\n",
+                encoding="utf-8",
+            )
+
+            ok_res = check_node_script_hygiene(workspace_root=ws)
+            self.assertEqual(ok_res["status"], "OK")
+            self.assertTrue(ok_res["is_esm"])
+            self.assertEqual(ok_res["violations"], [])
+
+            # Unguarded require(, module.exports, exports., and mixed guarded/unguarded line must all trigger WARNING
+            (ws / "unguarded_req.js").write_text("const fs = require('fs');\n", encoding="utf-8")
+            (ws / "unguarded_mod.js").write_text(
+                "if (typeof module === 'object' && module.exports) module.exports = {};\n"
+                "module.exports = { leaked: true };\n",
+                encoding="utf-8",
+            )
+            (ws / "unguarded_exp.js").write_text("exports.helper = () => 1;\n", encoding="utf-8")
+            (ws / "mixed_line.js").write_text(
+                "if (typeof module === 'object' && module.exports) module.exports = require('./x.js');\n",
+                encoding="utf-8",
+            )
+
+            warn_res = check_node_script_hygiene(workspace_root=ws)
+            self.assertEqual(warn_res["status"], "WARNING")
+            self.assertTrue(warn_res["is_esm"])
+            by_file = {v["file"]: v["patterns"] for v in warn_res["violations"]}
+            self.assertEqual(
+                by_file,
+                {
+                    "unguarded_req.js": ["require("],
+                    "unguarded_mod.js": ["module.exports"],
+                    "unguarded_exp.js": ["exports."],
+                    "mixed_line.js": ["require("],
+                },
+            )
+
     def test_check_node_script_hygiene_ignores_rust_target_and_build_artifacts(self):
         """ESM package ignores CJS scripts generated in target/doc, .turbo, out, etc."""
         with tempfile.TemporaryDirectory() as tmp_dir:

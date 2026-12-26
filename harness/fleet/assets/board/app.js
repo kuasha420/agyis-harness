@@ -61,6 +61,18 @@ function mergeMessages(prev, next) {
   return arr.length > MAX_MESSAGES ? arr.slice(arr.length - MAX_MESSAGES) : arr;
 }
 const shSq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+function formatTaskDesc(val, mem, st) {
+  if (typeof val === "string" && val.trim()) return val.trim();
+  if (val && typeof val === "object") {
+    const parts = [
+      val.title || val.summary || val.description || val.task || "",
+      val.node ? `@${val.node}` : "",
+      val.status ? `[${val.status}]` : "",
+    ].filter(Boolean).join(" · ");
+    if (parts) return parts;
+  }
+  return mem?.activity || st;
+}
 function deriveAlerts(snap) {
   const out = [], seen = new Set();
   const push = (a) => {
@@ -202,11 +214,12 @@ function createFleetBoardApp(options = {}) {
         el.ovAlerts.appendChild(row);
       }
     }
-    const plan = snap?.plan || {}, goal = plan.goal || {};
+    const plan = snap?.plan || {}, goal = plan.goal && typeof plan.goal === "object" ? plan.goal : {};
     if (el.ovGoal) {
       clearEl(el.ovGoal);
+      const goalLine = goal.line || goal.summary || goal.description || (typeof plan.goal === "string" ? plan.goal.trim() : "") || "No plan.json goal recorded yet. Run fleet_plan to publish threads.";
       el.ovGoal.appendChild(mk(doc, "h2", "goal-title", goal.title || snap?.fleet?.title || "Fleet Goal"));
-      el.ovGoal.appendChild(mk(doc, "p", "goal-line", goal.line || "No plan.json goal recorded yet. Run fleet_plan to publish threads."));
+      el.ovGoal.appendChild(mk(doc, "p", "goal-line", goalLine));
     }
     const byName = new Map((Array.isArray(snap?.members) ? snap.members : []).map((m) => [String(m.name), m]));
     if (el.ovThreads) {
@@ -216,17 +229,20 @@ function createFleetBoardApp(options = {}) {
       if (!threads.length) el.ovThreads.appendChild(mk(doc, "div", "card muted", "No threads defined in plan.json."));
       for (const th of threads) {
         const card = mk(doc, "div", "thread-card"), head = mk(doc, "div", "thread-head"), tasks = Array.isArray(th.tasks) ? th.tasks : [];
-        const done = tasks.filter((n) => normState(byName.get(String(n))) === "stopped").length;
+        const taskKey = (n) => (n && typeof n === "object" ? String(n.id || n.name || n.member || "") : String(n));
+        const done = tasks.filter((n) => normState(byName.get(taskKey(n))) === "stopped").length;
         head.appendChild(mk(doc, "span", "thread-title", th.title || th.id || "Thread"));
         head.appendChild(mk(doc, "span", "pill pill-muted", `${done}/${tasks.length}`));
         card.appendChild(head);
-        if (th.goal) card.appendChild(mk(doc, "div", "muted", th.goal));
+        const thGoal = typeof th.goal === "string" ? th.goal : (th.goal?.line || th.goal?.summary || th.goal?.description || th.goal?.title || "");
+        if (thGoal) card.appendChild(mk(doc, "div", "muted", thGoal));
         const list = mk(doc, "div", "thread-tasks");
         for (const tn of tasks) {
-          const mem = byName.get(String(tn)), st = normState(mem), row = mk(doc, "div", "task-row");
+          const tKey = taskKey(tn), tVal = tn && typeof tn === "object" ? tn : plan.tasks?.[tKey];
+          const mem = byName.get(tKey), st = normState(mem), row = mk(doc, "div", "task-row");
           row.appendChild(mk(doc, "span", `dot dot-${st}`));
-          row.appendChild(mk(doc, "span", "task-member", String(tn)));
-          row.appendChild(mk(doc, "span", "task-desc", plan.tasks?.[tn] || mem?.activity || st));
+          row.appendChild(mk(doc, "span", "task-member", tKey));
+          row.appendChild(mk(doc, "span", "task-desc", formatTaskDesc(tVal, mem, st)));
           list.appendChild(row);
         }
         card.appendChild(list); el.ovThreads.appendChild(card);
@@ -505,5 +521,5 @@ function createFleetBoardApp(options = {}) {
   };
 }
 
-return { createFleetBoardApp };
+return { createFleetBoardApp, formatTaskDesc };
 });

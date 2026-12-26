@@ -88,10 +88,30 @@ def check_duplicate_skills(
     return detect_duplicate_skills(workspace_root=workspace_root, config_dir=config_dir)
 
 
+_CJS_PATTERNS: Tuple[Tuple[re.Pattern[str], re.Pattern[str], str], ...] = (
+    (re.compile(r"\brequire\s*\("), re.compile(r"\btypeof\s*\(?\s*require\b"), "require("),
+    (re.compile(r"\bmodule\.exports\b"), re.compile(r"\btypeof\s*\(?\s*(?:module|exports)\b"), "module.exports"),
+    (re.compile(r"\bexports\.[a-zA-Z0-9_$]+"), re.compile(r"\btypeof\s*\(?\s*(?:module|exports)\b"), "exports."),
+)
+
+
+def _find_unguarded_cjs_patterns(content: str) -> List[str]:
+    """Return CJS pattern labels found on lines without a preceding typeof runtime guard."""
+    matched: List[str] = []
+    lines = content.splitlines()
+    for regex, guard_re, pat_label in _CJS_PATTERNS:
+        for line in lines:
+            if any(not guard_re.search(line[:m.start()]) for m in regex.finditer(line)):
+                matched.append(pat_label)
+                break
+    return matched
+
+
 def check_node_script_hygiene(workspace_root: Optional[Path] = None) -> Dict[str, Any]:
     """
-    In packages with 'type': 'module', check .js files for CommonJS syntax (Issue #17).
-    Audits .js files for require(, module.exports, or exports., recommending .cjs or ESM syntax.
+    In packages with 'type': 'module', check .js files for unguarded CommonJS syntax (Issue #17).
+    Audits .js files per line for unguarded require(, module.exports, or exports.,
+    allowing runtime typeof-guarded UMD wrappers while recommending .cjs or ESM for CJS scripts.
     """
     ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
     pkg_json = ws / "package.json"
@@ -132,12 +152,6 @@ def check_node_script_hygiene(workspace_root: Optional[Path] = None) -> Dict[str
         ".svelte-kit", ".nuxt",
     }
 
-    cjs_patterns = [
-        (re.compile(r"\brequire\s*\("), "require("),
-        (re.compile(r"\bmodule\.exports\b"), "module.exports"),
-        (re.compile(r"\bexports\.[a-zA-Z0-9_$]+"), "exports."),
-    ]
-
     candidate_js: List[Path] = []
     for root_dir, dirs, files in os.walk(ws):
         dirs[:] = [d for d in dirs if d not in ignored_dir_names]
@@ -158,10 +172,7 @@ def check_node_script_hygiene(workspace_root: Optional[Path] = None) -> Dict[str
         except OSError:
             continue
 
-        matched_patterns = []
-        for regex, pat_label in cjs_patterns:
-            if regex.search(content):
-                matched_patterns.append(pat_label)
+        matched_patterns = _find_unguarded_cjs_patterns(content)
 
         if matched_patterns:
             try:

@@ -651,6 +651,72 @@ async function runClassicBrowserVmScenario(responsePayload, label) {
   app.applySnapshot({ ...SNAP, members: SNAP.members.map((m) => ({ ...m, state: "waiting" })) });
   if (app.nextPollDelayMs() !== 5000) throw new Error("Expected 5000ms idle poll, got " + app.nextPollDelayMs());
 
+  // Regression Polish 2.1: Overview plan.json object normalization (goal.summary/description/string, object tasks, object th.goal)
+  app.applySnapshot({
+    ...SNAP,
+    etag: "etag-plan-obj-1",
+    plan: {
+      goal: { title: "3-Node Smoke", summary: "Verify 3 nodes" },
+      tasks: {
+        "deck-check": { title: "Check PATH", node: "steamdeck", status: "done" },
+        "gpu-probe": { description: "Probe GPU", node: "laptop" },
+        "worker-gpu": {},
+      },
+      threads: [
+        {
+          id: "t-smoke",
+          title: "Node Probes",
+          goal: { summary: "Cross-node verification" },
+          tasks: ["deck-check", "gpu-probe", "worker-gpu"],
+        },
+        {
+          id: "t-empty-goal",
+          title: "Fallback Thread",
+          goal: {},
+          tasks: [],
+        },
+      ],
+    },
+  });
+  const ovGoalText = collectText(byId["ov-goal"]);
+  if (!ovGoalText.includes("3-Node Smoke") || !ovGoalText.includes("Verify 3 nodes")) {
+    throw new Error("Expected #ov-goal to render goal.title and goal.summary, got: " + ovGoalText);
+  }
+  if (ovGoalText.includes("No plan.json goal recorded yet") || ovGoalText.includes("[object Object]")) {
+    throw new Error("Unexpected fallback or [object Object] in #ov-goal: " + ovGoalText);
+  }
+  const taskDescs = walk(byId["ov-threads"])
+    .filter((n) => n.classList && n.classList.contains("task-desc"))
+    .map((n) => n.textContent);
+  if (!taskDescs.includes("Check PATH · @steamdeck · [done]")) {
+    throw new Error("Expected normalized .task-desc for deck-check, got: " + JSON.stringify(taskDescs));
+  }
+  if (!taskDescs.includes("Probe GPU · @laptop")) {
+    throw new Error("Expected normalized .task-desc for gpu-probe, got: " + JSON.stringify(taskDescs));
+  }
+  if (!taskDescs.includes("Running suite")) {
+    throw new Error("Expected empty task object to fall back to member activity, got: " + JSON.stringify(taskDescs));
+  }
+  const ovThreadsText = collectText(byId["ov-threads"]);
+  if (!ovThreadsText.includes("Cross-node verification")) {
+    throw new Error("Expected normalized object th.goal in #ov-threads, got: " + ovThreadsText);
+  }
+  if (ovThreadsText.includes("[object Object]") || collectText(byId["tab-overview"]).includes("[object Object]")) {
+    throw new Error("Rendered [object Object] in Overview: " + collectText(byId["tab-overview"]));
+  }
+
+  // Also verify string plan.goal and goal.description fallbacks
+  app.applySnapshot({ ...SNAP, etag: "etag-plan-str-2", plan: { goal: "Direct string fleet goal", tasks: {}, threads: [] } });
+  const strGoalText = collectText(byId["ov-goal"]);
+  if (!strGoalText.includes("Direct string fleet goal") || strGoalText.includes("No plan.json goal recorded yet")) {
+    throw new Error("Expected string plan.goal to render in #ov-goal, got: " + strGoalText);
+  }
+  app.applySnapshot({ ...SNAP, etag: "etag-plan-desc-3", plan: { goal: { description: "Goal description fallback" }, tasks: {}, threads: [] } });
+  const descGoalText = collectText(byId["ov-goal"]);
+  if (!descGoalText.includes("Goal description fallback")) {
+    throw new Error("Expected goal.description to render in #ov-goal, got: " + descGoalText);
+  }
+
   app.destroy();
   bridge.destroy();
   console.log("FLEET_BOARD_DOM_OK");
