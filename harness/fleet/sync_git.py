@@ -224,6 +224,16 @@ def _safe_fleet_slug(raw: str, fallback: str) -> str:
     return slug or fallback
 
 
+def _shell_path(raw: str) -> str:
+    """Quote a remote shell path while allowing leading `~` / `~/` to expand via `$HOME`."""
+    if raw == "~":
+        return '"$HOME"'
+    if raw.startswith("~/"):
+        rest = raw[2:]
+        return f'"$HOME"/{shlex.quote(rest)}' if rest else '"$HOME"'
+    return shlex.quote(raw)
+
+
 def _resolve_fleet_node(
     node: Union[FleetNode, str],
     *,
@@ -312,11 +322,17 @@ def provision_remote_worktree(
     wt_parent = f"{eff_remote_repo.rstrip('/')}/.worktrees"
     branch_name = f"fleet/{f_slug}/{w_slug}"
     base_target_ref = f"refs/fleet/{f_slug}/base"
-    q_remote = shlex.quote(eff_remote_repo)
-    q_wt = shlex.quote(wt_path)
-    q_parent = shlex.quote(wt_parent)
+    q_remote = _shell_path(eff_remote_repo)
+    q_wt = _shell_path(wt_path)
+    q_parent = _shell_path(wt_parent)
     q_branch = shlex.quote(branch_name)
     eff_base = (base_ref or "HEAD").strip() or "HEAD"
+    exclude_cmd = (
+        f"EXCL=$(git -C {q_remote} rev-parse --git-path info/exclude) && "
+        f'case "$EXCL" in /*) ;; *) EXCL={q_remote}/"$EXCL" ;; esac && '
+        'mkdir -p "$(dirname "$EXCL")" && '
+        "(grep -qxF '.worktrees/' \"$EXCL\" 2>/dev/null || printf '.worktrees/\\n' >> \"$EXCL\")"
+    )
 
     if from_origin:
         fetch_cmd = f"git -C {q_remote} fetch origin --prune"
@@ -347,11 +363,6 @@ def provision_remote_worktree(
             origin_ref = eff_base if eff_base.startswith(("origin/", "refs/")) else f"origin/{eff_base}"
             start_expr = shlex.quote(origin_ref)
             start_ref_label = origin_ref
-        wt_cmd = (
-            f"mkdir -p {q_parent} && "
-            f"if [ -d {q_wt} ]; then echo WORKTREE_EXISTS; "
-            f"else git -C {q_remote} worktree add {q_wt} -B {q_branch} {start_expr}; fi"
-        )
         push_url = "origin"
     else:
         push_url = _build_ssh_repo_url(fleet_node, eff_remote_repo)
@@ -383,12 +394,14 @@ def provision_remote_worktree(
                 "error": (push_proc.stderr or push_proc.stdout or "git push base ref failed").strip(),
             }
         start_ref_label = base_target_ref
-        q_start = shlex.quote(base_target_ref)
-        wt_cmd = (
-            f"mkdir -p {q_parent} && "
-            f"if [ -d {q_wt} ]; then echo WORKTREE_EXISTS; "
-            f"else git -C {q_remote} worktree add {q_wt} -B {q_branch} {q_start}; fi"
-        )
+        start_expr = shlex.quote(base_target_ref)
+
+    wt_cmd = (
+        f"{exclude_cmd} && "
+        f"mkdir -p {q_parent} && "
+        f"if [ -d {q_wt} ]; then echo WORKTREE_EXISTS; "
+        f"else git -C {q_remote} worktree add {q_wt} -B {q_branch} {start_expr}; fi"
+    )
 
     wt_proc = _run_node_shell(
         fleet_node,
@@ -497,6 +510,7 @@ def cleanup_remote_worktree(
     local_runner: Optional[LocalShellRunner] = None,
     remote_repo: Optional[str] = None,
     prune_base_ref: bool = False,
+    delete_branch: bool = True,
     manifest: Optional[FleetManifest] = None,
     manifest_path: Optional[Union[str, Path]] = None,
     timeout: int = 30,
@@ -510,17 +524,33 @@ def cleanup_remote_worktree(
     )
     f_slug = _safe_fleet_slug(fleet_id, "fleet")
     w_slug = _safe_fleet_slug(worker_name, "worker")
-    wt_path = f"{eff_remote_repo.rstrip('/')}/.worktrees/fleet-{f_slug}-{w_slug}"
-    q_remote = shlex.quote(eff_remote_repo)
-    q_wt = shlex.quote(wt_path)
+    wt_parent = f"{eff_remote_repo.rstrip('/')}/.worktrees"
+    wt_path = f"{wt_parent}/fleet-{f_slug}-{w_slug}"
+    branch_name = f"fleet/{f_slug}/{w_slug}"
+    base_ref_name = f"refs/fleet/{f_slug}/base"
+    q_remote = _shell_path(eff_remote_repo)
+    q_parent = _shell_path(wt_parent)
+    q_wt = _shell_path(wt_path)
+    q_branch = shlex.quote(branch_name)
+    q_base = shlex.quote(base_ref_name)
 
-    cleanup_cmd = (
-        f"if [ -d {q_wt} ]; then git -C {q_remote} worktree remove --force {q_wt}; fi && "
-        f"git -C {q_remote} worktree prune"
-    )
+    cmd_parts = [
+        f"if [ -d {q_wt} ]; then git -C {q_remote} worktree remove --force {q_wt}; fi",
+        f"git -C {q_remote} worktree prune",
+    ]
+    if delete_branch:
+        cmd_parts.append(f"(git -C {q_remote} branch -D {q_branch} >/dev/null 2>&1 || true)")
     if prune_base_ref:
-        q_base = shlex.quote(f"refs/fleet/{f_slug}/base")
-        cleanup_cmd += f" && (git -C {q_remote} update-ref -d {q_base} || true)"
+        cmd_parts.append(f"(git -C {q_remote} update-ref -d {q_base} || true)")
+    else:
+        q_wt_prefix = shlex.quote(f"/.worktrees/fleet-{f_slug}-")
+        cmd_parts.append(
+            f"WT_LIST=$(git -C {q_remote} worktree list --porcelain) && "
+            f'if ! printf \'%s\\n\' "$WT_LIST" | grep -qF -- {q_wt_prefix}; then '
+            f"(git -C {q_remote} update-ref -d {q_base} || true) && echo BASE_REF_PRUNED; fi"
+        )
+    cmd_parts.append(f"(rmdir {q_parent} 2>/dev/null || true)")
+    cleanup_cmd = " && ".join(cmd_parts)
 
     proc = _run_node_shell(
         fleet_node,
@@ -540,6 +570,7 @@ def cleanup_remote_worktree(
             "worktree_path": wt_path,
             "error": (proc.stderr or proc.stdout or "git worktree remove failed").strip(),
         }
+    out_text = (proc.stdout or "").strip()
     return {
         "ok": True,
         "node": fleet_node.alias,
@@ -548,8 +579,9 @@ def cleanup_remote_worktree(
         "remote_repo": eff_remote_repo,
         "worktree_path": wt_path,
         "pruned": True,
-        "base_ref_pruned": bool(prune_base_ref),
-        "output": (proc.stdout or "").strip(),
+        "branch_deleted": bool(delete_branch),
+        "base_ref_pruned": bool(prune_base_ref) or ("BASE_REF_PRUNED" in out_text),
+        "output": out_text,
     }
 
 

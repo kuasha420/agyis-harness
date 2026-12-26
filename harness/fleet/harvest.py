@@ -221,8 +221,9 @@ def build_gpg_merge_instructions(
 def render_harvest_operator_ledger(report: Dict[str, Any]) -> str:
     """Render standardized Anchor Operator Ledger markdown artifact for Desktop/Mobile review."""
     verdict = "PASS" if report.get("gate2_passed") else "FAIL"
+    harvest_label = "LAN Fleet Harvest" if report.get("source_kind") == "local_ref" else "Cloud Harvest"
     lines = [
-        f"# Anchor Operator Ledger — Cloud Harvest `{report['target']}`",
+        f"# Anchor Operator Ledger — {harvest_label} `{report['target']}`",
         "",
         f"- **Generated**: `{report['generated_at']}`",
         f"- **Source**: `{report['source_display']}` (`{report['source_kind']}`)",
