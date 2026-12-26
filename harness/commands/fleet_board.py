@@ -1,0 +1,394 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""CLI Subparser Registration & Handlers for `agyis fleet` Board subcommands."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+from typing import Any, Callable, Dict, Optional
+
+from harness.utils import theme
+
+BOARD_WRITE_CMDS = frozenset({"start", "add", "post", "plan", "kill"})
+BOARD_READ_LAND_CMDS = frozenset({"read", "board-status", "land", "wait-event"})
+OPEN_BOARD_PILL = "[Open the Fleet UI](sidecar://agyis-harness/fleet_board/)"
+SupervisorSpawner = Callable[[Dict[str, Any]], Dict[str, Any]]
+
+
+def emit_fleet_result(data: Dict[str, Any], *, as_json: bool, ok: bool) -> int:
+    """Emit structured JSON or concise human-readable fleet command output."""
+    if as_json:
+        print(json.dumps(data, indent=2))
+        return 0 if ok else 1
+    if not ok:
+        err = data.get("error") or data.get("reason") or "Fleet command failed."
+        sys.stderr.write(theme.badge("FAIL", str(err), stream=sys.stderr) + "\n")
+        return 1
+    if data.get("ledger_markdown"):
+        print(str(data["ledger_markdown"]).rstrip())
+        return 0
+    print(json.dumps(data, indent=2))
+    return 0
+
+
+def _add_opts(parser: argparse.ArgumentParser, specs: tuple[tuple[str, Dict[str, Any]], ...]) -> None:
+    for flag, kw in specs:
+        parser.add_argument(flag, **kw)
+
+
+def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> None:
+    """Register Fleet Board subcommands: start, add, post, read, board-status, plan, land, kill, wait-event."""
+    p_st = fleet_sub.add_parser("start", help="Initialize a multi-device Fleet Board session")
+    _add_opts(p_st, (("--title", {"type": str, "default": ""}), ("--fleet-id", {"type": str, "default": None}), ("--cid", {"type": str, "default": ""}), ("--repo", {"type": Path, "default": None})))
+
+    p_add = fleet_sub.add_parser("add", help="Register a worker on the Fleet Board and post its brief")
+    p_add.add_argument("name", type=str, help="Worker roster name")
+    p_add.add_argument("--brief", "-b", type=str, default="", help="Public assignment brief posted on the board")
+    _add_opts(p_add, (
+        ("--node", {"type": str, "default": "local"}), ("--host-label", {"type": str, "default": ""}), ("--role", {"type": str, "default": "worker"}),
+        ("--transport", {"choices": ["headless_stream", "visible", "cloud_4b", "local"], "default": "headless_stream"}),
+        ("--workspace", {"choices": ["inherit", "share", "branch"], "default": "inherit"}),
+        ("--workspace-path", {"type": str, "default": ""}), ("--branch", {"type": str, "default": ""}), ("--model", {"type": str, "default": ""}),
+        ("--effort", {"type": str, "default": ""}), ("--channel", {"action": "append", "default": []}),
+        ("--provision", {"action": argparse.BooleanOptionalAction, "default": None}), ("--launch", {"action": argparse.BooleanOptionalAction, "default": True}),
+        ("--wait", {"action": "store_true"}), ("--from-origin", {"action": "store_true"}),
+        ("--repo", {"type": Path, "default": None}), ("--manifest", {"type": Path, "default": None}),
+    ))
+
+    p_post = fleet_sub.add_parser("post", help="Post a message to the Fleet Board with @mention resolution")
+    p_post.add_argument("text", type=str, help="Message body")
+    _add_opts(p_post, (("--agent", {"type": str, "default": None}), ("--channel", {"type": str, "default": "main"}), ("--kind", {"type": str, "default": None})))
+
+    p_rd = fleet_sub.add_parser("read", help="Read Fleet Board messages or compact status table")
+    _add_opts(p_rd, (("--since", {"type": int, "default": None}), ("--seqs", {"type": str, "default": None}), ("--channel", {"type": str, "default": None}), ("--limit", {"type": int, "default": 50}), ("--status", {"action": "store_true"})))
+
+    p_bs = fleet_sub.add_parser("board-status", help="Show active Fleet Board roster, head seq, and UI pill")
+
+    p_pl = fleet_sub.add_parser("plan", help="Get or update the Fleet Board plan.json payload")
+    _add_opts(p_pl, (("--plan", {"type": str, "default": None}), ("--file", {"type": Path, "default": None}), ("--title", {"type": str, "default": None}), ("--line", {"type": str, "default": None}), ("--json", {"nargs": "?", "const": True, "default": False})))
+
+    p_ld = fleet_sub.add_parser("land", help="Fetch remote worker branch over LAN SSH and run local Gate 2")
+    p_ld.add_argument("worker", type=str, help="Worker roster name to land")
+    p_ld.add_argument("--workspace", "-w", type=Path, default=None)
+    _add_opts(p_ld, (
+        ("--remote", {"type": str, "default": "origin"}), ("--tarball", {"type": Path, "default": None}), ("--base-branch", {"type": str, "default": None}),
+        ("--keep-worktree", {"action": "store_true"}), ("--run-certify", {"action": "store_true"}), ("--skip-fetch", {"action": "store_true"}), ("--manifest", {"type": Path, "default": None}),
+    ))
+
+    p_kl = fleet_sub.add_parser("kill", help="Permanently mark a fleet worker killed and optionally remove remote worktree")
+    p_kl.add_argument("name", type=str, help="Worker roster name")
+    _add_opts(p_kl, (("--reason", {"type": str, "default": ""}), ("--cleanup-worktree", {"action": "store_true"}), ("--repo", {"type": Path, "default": None}), ("--manifest", {"type": Path, "default": None})))
+
+    p_we = fleet_sub.add_parser("wait-event", help="Zero-token WAL SQLite watcher exiting immediately with NDJSON delta")
+    _add_opts(p_we, (("--since", {"type": int, "default": 0}), ("--target", {"type": str, "default": "coordinator"}), ("--channel", {"type": str, "default": None}), ("--any", {"dest": "any_message", "action": "store_true"}), ("--timeout", {"type": float, "default": 300.0}), ("--poll-interval", {"type": float, "default": 0.5})))
+
+    for p in (p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_we):
+        p.add_argument("--fleet", type=str, default=None, help="Target fleet_id (defaults to active fleet)")
+    for p in (p_st, p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_we):
+        p.add_argument("--db", type=Path, default=None, help="Override board.db path")
+        if p is not p_pl:
+            p.add_argument("--json", action="store_true", help="Output JSON")
+
+
+def _spawn_detached_stream_supervisor(spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Launch detached supervisor owning worker pipes & ephemeral broker until exit."""
+    import select
+    import subprocess
+    import threading
+
+    sup = subprocess.Popen(
+        [sys.executable, "-m", "harness.fleet.board_driver"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, start_new_session=True, close_fds=True,
+    )
+    assert sup.stdin is not None and sup.stdout is not None
+    try:
+        sup.stdin.write(json.dumps(spec, separators=(",", ":")) + "\n")
+        sup.stdin.flush()
+    finally:
+        sup.stdin.close()
+    raw = ""
+    try:
+        ready, _, _ = select.select([sup.stdout.fileno()], [], [], 15.0)
+        if ready:
+            raw = sup.stdout.readline().strip()
+    finally:
+        sup.stdout.close()
+    if not raw:
+        rc = sup.poll()
+        if rc is None:
+            try:
+                sup.terminate()
+                sup.wait(timeout=2.0)
+            except Exception:  # noqa: BLE001
+                pass
+        return {"ok": False, "transport": "headless_stream", "error": f"Detached worker supervisor failed before readiness (rc={rc})"}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        return {"ok": False, "transport": "headless_stream", "error": f"Invalid supervisor readiness JSON: {exc}"}
+    if not isinstance(parsed, dict):
+        return {"ok": False, "transport": "headless_stream", "error": "Unexpected supervisor readiness payload"}
+    if not parsed.get("ok"):
+        try:
+            sup.wait(timeout=2.0)
+        except Exception:  # noqa: BLE001
+            pass
+    else:
+        threading.Thread(target=sup.wait, name=f"agyis-sup-reap-{sup.pid}", daemon=True).start()
+    return parsed
+
+
+def _launch_cli_worker(
+    db: Any, fid: str, args: argparse.Namespace, *, anchor_repo: Path, wt_path: str,
+    branch: str, brief_text: str, spawn_supervisor: Optional[SupervisorSpawner] = None,
+) -> Dict[str, Any]:
+    effort = (getattr(args, "effort", "") or "").strip()
+    if args.transport == "headless_stream" and not bool(getattr(args, "wait", False)):
+        return (spawn_supervisor or _spawn_detached_stream_supervisor)({
+            "db_path": str(db.db_path), "fleet_id": fid, "worker_name": args.name, "node": args.node,
+            "brief": brief_text, "workspace_path": wt_path, "branch_name": branch,
+            "model": args.model, "effort": effort, "manifest_path": str(args.manifest) if args.manifest else "",
+        })
+    from harness.fleet.board_driver import FleetBoardDriver, dispatch_visible_worker
+
+    driver = FleetBoardDriver(db, anchor_port=None, auto_start_broker=(args.transport == "headless_stream"))
+    try:
+        if args.transport == "headless_stream":
+            handle = driver.spawn_headless_stream_worker(
+                fid, args.name, args.node, brief=brief_text, workspace_path=wt_path,
+                branch_name=branch, model=args.model, effort=effort, manifest_path=args.manifest,
+            )
+            if handle.proc is not None and hasattr(handle.proc, "wait"):
+                handle.proc.wait()
+            for t in (handle._stdout_thread, handle._stderr_thread):
+                if t is not None and t.is_alive():
+                    t.join(timeout=2.0)
+            return {"ok": True, "transport": "headless_stream", "handle": handle.to_summary()}
+        if args.transport == "visible":
+            v_res = dispatch_visible_worker(
+                db, fid, args.name, args.node, brief_text or f"Work on {args.name}",
+                model=args.model or None, effort=effort or None, workspace_path=wt_path,
+                branch_name=branch, manifest_path=args.manifest, registry=driver.registry,
+            )
+            return {
+                "ok": bool(v_res.get("ok")), "transport": "visible", "job_id": v_res.get("job_id", ""),
+                "remote_conversation_id": v_res.get("remote_conversation_id", ""), "error": v_res.get("error"),
+            }
+        from harness.fleet.cloud import dispatch_cloud_4b
+
+        c_res = dispatch_cloud_4b(brief_text or f"Work on {args.name}", repo_root=anchor_repo, model=args.model or None)
+        return {"ok": bool(c_res.get("ok")), "transport": "cloud_4b", "job": c_res.get("job"), "error": c_res.get("error") or c_res.get("reason")}
+    except (OSError, RuntimeError, ValueError) as exc:
+        return {"ok": False, "transport": args.transport, "error": str(exc)}
+    finally:
+        driver.close()
+
+
+def _cmd_board_add_or_kill(
+    db: Any, fid: str, fleet: Dict[str, Any], sub: str, args: argparse.Namespace,
+    *, spawn_supervisor: Optional[SupervisorSpawner] = None,
+) -> int:
+    as_json = bool(getattr(args, "json", False))
+    anchor_repo = args.repo or (Path(fleet["repo_root"]) if fleet.get("repo_root") else Path.cwd())
+    if sub == "add":
+        branch = args.branch.strip() or (f"fleet/{fid}/{args.name}" if args.workspace == "share" else "")
+        wt_path = args.workspace_path.strip()
+        prov_res: Optional[Dict[str, Any]] = None
+        if ((args.workspace == "share") if args.provision is None else bool(args.provision)) and args.workspace == "share":
+            from harness.fleet.sync_git import provision_remote_worktree
+
+            prov_res = provision_remote_worktree(
+                args.node, anchor_repo, fid, args.name, from_origin=bool(args.from_origin), manifest_path=args.manifest
+            )
+            if not prov_res.get("ok"):
+                return emit_fleet_result(prov_res, as_json=as_json, ok=False)
+            wt_path = str(prov_res.get("worktree_path") or wt_path)
+            branch = str(prov_res.get("branch_name") or branch)
+        member = db.upsert_member(
+            fid, args.name, node_alias=args.node, host_label=args.host_label or args.node, role=args.role,
+            transport=args.transport, workspace_mode=args.workspace, workspace_path=wt_path, branch_name=branch,
+            model=args.model, state="waiting", local=args.transport == "local" or args.node in {"local", "localhost"},
+            channels=args.channel or None,
+        )
+        brief_post = None
+        if args.brief and args.brief.strip():
+            body = args.brief.strip()
+            if not body.lower().startswith(f"@{args.name.lower()}"):
+                body = f"@{args.name} {body}"
+            brief_post = db.post_message(fid, "coordinator", body, kind="brief")
+        launch_res: Optional[Dict[str, Any]] = None
+        if bool(args.launch) and args.transport in {"headless_stream", "visible", "cloud_4b"}:
+            launch_text = brief_post["text"] if brief_post else (args.brief.strip() if args.brief else "")
+            launch_res = _launch_cli_worker(
+                db, fid, args, anchor_repo=anchor_repo, wt_path=wt_path, branch=branch,
+                brief_text=launch_text, spawn_supervisor=spawn_supervisor,
+            )
+            if not launch_res.get("ok"):
+                err_txt = str(launch_res.get("error") or "Worker launch failed")
+                db.update_member_activity(fid, args.name, state="failed", activity=f"launch failed: {err_txt[:200]}", metadata_patch={"last_error": err_txt[:300]})
+                member = db.get_member(fid, args.name) or member
+                return emit_fleet_result(
+                    {"ok": False, "fleet_id": fid, "member": member, "brief_post": brief_post, "provision": prov_res, "launch": launch_res, "error": err_txt},
+                    as_json=as_json, ok=False,
+                )
+            member = db.get_member(fid, args.name) or member
+        return emit_fleet_result({"ok": True, "fleet_id": fid, "member": member, "brief_post": brief_post, "provision": prov_res, "launch": launch_res}, as_json=as_json, ok=True)
+
+    member = db.get_member(fid, args.name)
+    if member is None:
+        return emit_fleet_result({"ok": False, "error": f"Unknown fleet member {args.name!r}"}, as_json=as_json, ok=False)
+    cleanup_res = None
+    if args.cleanup_worktree and member.get("workspace_mode") == "share":
+        from harness.fleet.sync_git import cleanup_remote_worktree
+
+        cleanup_res = cleanup_remote_worktree(str(member.get("node_alias") or "local"), anchor_repo, fid, args.name, manifest_path=args.manifest)
+    killed = db.mark_member_killed(fid, args.name, reason=args.reason)
+    if fleet.get("repo_root") and Path(str(fleet["repo_root"])).is_dir():
+        db.write_fleet_ledger(fid, fleet["repo_root"])
+    return emit_fleet_result({"ok": True, "fleet_id": fid, "member": killed, "cleanup": cleanup_res}, as_json=as_json, ok=True)
+
+
+def handle_board_write_commands(
+    sub: str, args: argparse.Namespace, *, spawn_supervisor: Optional[SupervisorSpawner] = None,
+) -> int:
+    """Handle `agyis fleet {start,add,post,plan,kill}`."""
+    as_json = bool(getattr(args, "json", False))
+    if sub == "post" and args.db is None:
+        from harness.fleet.board_client import remote_board_post, resolve_remote_board_env
+
+        remote_env = resolve_remote_board_env()
+        if remote_env is not None:
+            eff_agent = (args.agent or remote_env["worker"] or "worker").strip() or "worker"
+            res = remote_board_post(
+                remote_env["board_url"], remote_env["token"], fleet_id=(args.fleet or remote_env["fleet_id"]).strip(),
+                agent=eff_agent, text=args.text, channel=args.channel, kind=args.kind,
+            )
+            return emit_fleet_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    from harness.fleet.board_db import FleetBoardDB
+    from harness.utils.git import find_git_root
+
+    db = FleetBoardDB(args.db)
+    if sub == "start":
+        ws = find_git_root(args.repo) if args.repo else find_git_root(Path.cwd())
+        repo_str = str(args.repo.resolve()) if args.repo else (str(ws) if ws else "")
+        fleet = db.create_fleet(title=args.title, fleet_id=args.fleet_id, coordinator_cid=args.cid, repo_root=repo_str)
+        db.upsert_member(
+            fleet["fleet_id"], "coordinator", node_alias="anchor", host_label="anchor", role="coordinator",
+            transport="local", workspace_mode="inherit", workspace_path=repo_str, state="working",
+            local=True, conversation_id=args.cid, channels=["*"],
+        )
+        ledger = str(db.write_fleet_ledger(fleet["fleet_id"], repo_str)) if repo_str and Path(repo_str).is_dir() else ""
+        return emit_fleet_result({"ok": True, "fleet": fleet, "fleet_ledger_path": ledger, "open_board": OPEN_BOARD_PILL}, as_json=as_json, ok=True)
+
+    fid = db.resolve_active_fleet_id(args.fleet)
+    if not fid or db.get_fleet(fid) is None:
+        return emit_fleet_result({"ok": False, "error": f"Active fleet not found: {args.fleet or '(none)'}"}, as_json=as_json, ok=False)
+    fleet = db.get_fleet(fid) or {}
+    if sub in {"add", "kill"}:
+        return _cmd_board_add_or_kill(db, fid, fleet, sub, args, spawn_supervisor=spawn_supervisor)
+    if sub == "post":
+        msg = db.post_message(fid, (args.agent or "coordinator").strip() or "coordinator", args.text, channel=args.channel, kind=args.kind)
+        if msg.get("is_done") and fleet.get("repo_root") and Path(str(fleet["repo_root"])).is_dir():
+            db.write_fleet_ledger(fid, fleet["repo_root"])
+        return emit_fleet_result({"ok": True, "fleet_id": fid, "message": msg, "wake_targets": msg.get("wake_targets", [])}, as_json=as_json, ok=True)
+    if sub == "plan":
+        inline_json_plan = args.json if isinstance(args.json, str) and args.json.strip() else None
+        if args.file or args.plan or inline_json_plan or args.title is not None or args.line is not None:
+            if args.file:
+                plan_dict = json.loads(Path(args.file).read_text(encoding="utf-8"))
+            elif args.plan or inline_json_plan:
+                plan_dict = json.loads(args.plan or inline_json_plan)
+            else:
+                plan_dict = db.get_plan(fid) or {}
+                goal = dict(plan_dict.get("goal")) if isinstance(plan_dict.get("goal"), dict) else {}
+                if args.title is not None:
+                    goal["title"] = args.title
+                if args.line is not None:
+                    goal["line"] = args.line
+                plan_dict["goal"] = goal
+            saved = db.set_plan(fid, plan_dict)
+            if fleet.get("repo_root") and Path(str(fleet["repo_root"])).is_dir():
+                db.write_fleet_ledger(fid, fleet["repo_root"])
+            return emit_fleet_result({"ok": True, **saved}, as_json=as_json, ok=True)
+        return emit_fleet_result({"ok": True, "fleet_id": fid, "plan": db.get_plan(fid)}, as_json=as_json, ok=True)
+    return 1
+
+
+def handle_board_read_land_commands(sub: str, args: argparse.Namespace) -> int:
+    """Handle `agyis fleet {read,board-status,land,wait-event}`."""
+    as_json = bool(getattr(args, "json", False))
+    if sub == "read" and args.db is None:
+        from harness.fleet.board_client import remote_board_read, resolve_remote_board_env
+
+        remote_env = resolve_remote_board_env()
+        if remote_env is not None:
+            seqs = [int(x.strip()) for x in args.seqs.split(",") if x.strip()] if args.seqs else None
+            res = remote_board_read(
+                remote_env["board_url"], remote_env["token"], fleet_id=(args.fleet or remote_env["fleet_id"]).strip(),
+                since=args.since, seqs=seqs, channel=args.channel, limit=int(args.limit), status=bool(args.status),
+            )
+            if args.status and not as_json and res.get("ok") and res.get("markdown"):
+                print(res["markdown"])
+                return 0
+            return emit_fleet_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+    from harness.fleet.board_db import FleetBoardDB, wait_for_board_event
+
+    db = FleetBoardDB(args.db)
+    fid = db.resolve_active_fleet_id(args.fleet)
+    if not fid or db.get_fleet(fid) is None:
+        return emit_fleet_result({"ok": False, "error": f"Active fleet not found: {args.fleet or '(none)'}"}, as_json=as_json, ok=False)
+    if sub == "read":
+        if args.status:
+            table = db.read_status_table(fid)
+            if not as_json:
+                print(table["markdown"])
+                return 0
+            return emit_fleet_result({"ok": True, **table}, as_json=True, ok=True)
+        seqs = [int(x.strip()) for x in args.seqs.split(",") if x.strip()] if args.seqs else None
+        return emit_fleet_result({"ok": True, "fleet_id": fid, "messages": db.read_messages(fid, since=args.since, seqs=seqs, channel=args.channel, limit=int(args.limit))}, as_json=as_json, ok=True)
+    if sub == "board-status":
+        table = db.read_status_table(fid)
+        if not as_json:
+            print(table["markdown"])
+            print(OPEN_BOARD_PILL)
+            return 0
+        return emit_fleet_result({"ok": True, "open_board": OPEN_BOARD_PILL, **table}, as_json=True, ok=True)
+    if sub == "land":
+        from harness.fleet.harvest import land_fleet_worker
+
+        res = land_fleet_worker(
+            db, fid, args.worker, repo_root=args.workspace, run_certify=bool(args.run_certify),
+            manifest_path=args.manifest, tarball=args.tarball, remote=args.remote,
+            base_branch=args.base_branch, keep_worktree=bool(args.keep_worktree), skip_fetch=bool(args.skip_fetch),
+        )
+        return emit_fleet_result(res, as_json=as_json, ok=bool(res.get("ok")))
+    if sub == "wait-event":
+        res = wait_for_board_event(
+            db, fid, since=int(args.since), target=args.target, channel=args.channel,
+            any_message=bool(args.any_message), timeout=float(args.timeout), poll_interval=float(args.poll_interval),
+        )
+        if res.get("ok"):
+            for ev in res.get("events", []):
+                print(json.dumps({
+                    "event": "message", "fleet_id": fid, "seq": ev["seq"], "agent": ev["agent"], "channel": ev["channel"],
+                    "kind": ev["kind"], "text": ev["text"], "wake_targets": ev.get("wake_targets", []), "created_at": ev["created_at"],
+                }, separators=(",", ":")))
+            return 0
+        print(json.dumps({"event": "timeout", "fleet_id": fid, "since": int(args.since), "head_seq": res.get("head_seq", 0)}, separators=(",", ":")))
+        return 1
+    return 1
+
+
+__all__ = [
+    "BOARD_READ_LAND_CMDS", "BOARD_WRITE_CMDS", "OPEN_BOARD_PILL", "emit_fleet_result",
+    "handle_board_read_land_commands", "handle_board_write_commands", "register_board_fleet_subparsers",
+]

@@ -1,0 +1,609 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Hermetic end-to-end tests for cross-host fleet steering, sidecar bridge, and CLI."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+from typing import Any, Dict, List, Optional
+
+from harness.cli import main as cli_main
+from harness.fleet.assets import sidecar_crosstalk_bridge as bridge_mod
+from harness.fleet.board_db import FleetBoardDB
+from harness.fleet.board_server import FleetBoardServer
+from harness.fleet.dispatch import handoff_to_node
+from harness.fleet.jobs_db import FleetJobsDB
+from harness.fleet.manifest import FleetManifest, FleetNode, save_manifest
+from harness.fleet.remote_steer import (
+    REMOTE_PATH_EXPORT,
+    SIDECAR_NOT_RUNNING_CODE,
+    list_remote_threads,
+    send_to_remote_conversation,
+)
+
+
+class SubprocessBridgeRunner:
+    """Executes the real `sidecar_crosstalk_bridge.py` command in a real subprocess while recording SSH calls."""
+
+    def __init__(self, *, env_override: Optional[Dict[str, str]] = None) -> None:
+        self.calls: List[Dict[str, Any]] = []
+        self.env_override = dict(env_override or {})
+
+    def run(
+        self,
+        target: str,
+        remote_cmd: Optional[str] = None,
+        input: Optional[str] = None,  # noqa: A002
+        port: Optional[int] = None,
+        timeout: Optional[int] = None,
+        login_shell: bool = False,
+        extra_options: Optional[List[str]] = None,
+        capture_output: bool = True,
+        text: bool = True,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        cmd = remote_cmd or ""
+        self.calls.append({"target": target, "cmd": cmd, "input": input, "port": port, "login_shell": login_shell})
+        env = {**os.environ, **self.env_override}
+        # Strip leading PATH export and run python3 -s -c directly without extra sh fork overhead
+        prefix = f"{REMOTE_PATH_EXPORT}; "
+        exec_cmd = cmd[len(prefix):] if cmd.startswith(prefix) else cmd
+        if exec_cmd.startswith("python3 -s -c "):
+            import shlex
+
+            argv = shlex.split(exec_cmd)
+            argv[0] = sys.executable
+            return subprocess.run(
+                argv, input=input, capture_output=capture_output, text=text,
+                timeout=timeout or 15, env=env, check=check,
+            )
+        return subprocess.run(
+            ["sh", "-c", cmd], input=input, capture_output=capture_output, text=text,
+            timeout=timeout or 15, env=env, check=check,
+        )
+
+
+class InProcessBridgeRunner:
+    """Executes real `sidecar_crosstalk_bridge.main()` in-process for fast broker validation branches."""
+
+    def __init__(self) -> None:
+        self.calls: List[Dict[str, Any]] = []
+
+    def run(
+        self,
+        target: str,
+        remote_cmd: Optional[str] = None,
+        input: Optional[str] = None,  # noqa: A002
+        port: Optional[int] = None,
+        timeout: Optional[int] = None,
+        login_shell: bool = False,
+        extra_options: Optional[List[str]] = None,
+        capture_output: bool = True,
+        text: bool = True,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        cmd = remote_cmd or ""
+        self.calls.append({"target": target, "cmd": cmd, "input": input, "port": port, "login_shell": login_shell})
+        out_buf, err_buf = io.StringIO(), io.StringIO()
+        orig_stdin = sys.stdin
+        try:
+            sys.stdin = io.StringIO(input or "")
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                rc = bridge_mod.main()
+        finally:
+            sys.stdin = orig_stdin
+        return subprocess.CompletedProcess(args=["python3", "-s", "-c", "<bridge>"], returncode=rc, stdout=out_buf.getvalue(), stderr=err_buf.getvalue())
+
+
+class TestFleetRemoteSteer(unittest.TestCase):
+    """End-to-end loopback tests against live FleetBoardServer + real sidecar_crosstalk_bridge.py."""
+
+    _saved_env: Dict[str, Optional[str]]
+    _tmp: tempfile.TemporaryDirectory[str]
+    root: Path
+    state_dir: Path
+    jobs_db_path: Path
+    board_db: FleetBoardDB
+    jobs_db: FleetJobsDB
+    broker_file: Path
+    token_file: Path
+    brain_root: Path
+    operator_token: str
+    threads_calls: List[Dict[str, Any]]
+    steer_calls: List[Dict[str, Any]]
+    server: FleetBoardServer
+    manifest: FleetManifest
+    manifest_path: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._saved_env = {
+            k: os.environ.get(k)
+            for k in (
+                "AGYIS_HARNESS_STATE_DIR",
+                "AGYIS_DATA_DIR",
+                "AGYIS_FLEET_JOBS_DB",
+                "AGYIS_FLEET_BROKER_FILE",
+                "AGYIS_FLEET_MANIFEST",
+            )
+        }
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls._tmp.name)
+        cls.state_dir = cls.root / "state"
+        cls.state_dir.mkdir(parents=True, exist_ok=True)
+        os.environ["AGYIS_HARNESS_STATE_DIR"] = str(cls.state_dir)
+        os.environ["AGYIS_DATA_DIR"] = str(cls.state_dir)
+        cls.jobs_db_path = cls.state_dir / "fleet" / "jobs.db"
+        os.environ["AGYIS_FLEET_JOBS_DB"] = str(cls.jobs_db_path)
+
+        cls.board_db = FleetBoardDB(cls.state_dir / "fleet" / "board.db")
+        cls.jobs_db = FleetJobsDB(cls.jobs_db_path)
+        cls.broker_file = cls.state_dir / "fleet" / "broker.json"
+        cls.token_file = cls.state_dir / "fleet" / "broker_tokens.json"
+        cls.brain_root = cls.root / "brain"
+        cls.brain_root.mkdir(parents=True, exist_ok=True)
+        cls.operator_token = "op_secret_token_do_not_leak_9876543210"
+        cls.threads_calls = []
+        cls.steer_calls = []
+
+        def _fake_threads(*, query=None, limit=25, surface="all", include_archived=False) -> Dict[str, Any]:
+            cls.threads_calls.append({"query": query, "limit": limit, "surface": surface, "include_archived": include_archived})
+            return {
+                "success": True,
+                "conversations": [
+                    {
+                        "conversation_id": "cid-live-1",
+                        "title": "Wave 8 Desktop Thread",
+                        "surface": "desktop",
+                        "run_state": "RUN_STATE_IDLE",
+                        "last_modified_time": "2026-12-26T09:00:00Z",
+                    },
+                    {
+                        "conversation_id": "cid-existing-9",
+                        "title": "GPU Benchmark Session",
+                        "surface": "cli",
+                        "run_state": "RUN_STATE_RUNNING",
+                        "last_modified_time": "2026-12-26T09:05:00Z",
+                    },
+                ],
+                "sqlite_counts": {"desktop": 1, "cli": 1},
+                "rpc": {"ok": True, "count": 2},
+                "surfaces_queried": ["desktop", "cli"],
+            }
+
+        def _fake_steer(target_cid: str, message: str, **kwargs: Any) -> Dict[str, Any]:
+            cls.steer_calls.append({"target_cid": target_cid, "message": message, **kwargs})
+            return {"success": True, "status": "sent", "conversation_id": target_cid, "transport_used": "agentapi"}
+
+        cls.server = FleetBoardServer(
+            port=0,
+            mode="sidecar",
+            board_db=cls.board_db,
+            brain_root=cls.brain_root,
+            broker_file=cls.broker_file,
+            token_file=cls.token_file,
+            ui_token="ui_tok_test_1234",
+            operator_token=cls.operator_token,
+            threads_handler=_fake_threads,
+            steer_handler=_fake_steer,
+        ).start()
+
+        cls.manifest = FleetManifest(
+            anchor="anchor-1",
+            nodes=[
+                FleetNode(alias="anchor-1", ssh_host="localhost", role="anchor", is_local=True),
+                FleetNode(alias="gpu-1", ssh_host="dev@gpu-1.example.test", role="compute", is_local=False),
+                FleetNode(alias="disabled-1", ssh_host="dev@off.example.test", role="worker", enabled=False),
+            ],
+        )
+        cls.manifest_path = cls.root / "fleet.json"
+        save_manifest(cls.manifest, cls.manifest_path)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.stop()
+        for k, v in cls._saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        cls._tmp.cleanup()
+
+    def setUp(self) -> None:
+        self.threads_calls.clear()
+        self.steer_calls.clear()
+
+    def _init_temp_git_repo(self) -> Path:
+        repo = self.root / "workspace_repo"
+        repo.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        (repo / "README.md").write_text("# Temp Repo\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "-c", "user.email=test@example.test", "-c", "user.name=Test", "add", "README.md"],
+            cwd=repo, check=True,
+        )
+        subprocess.run(
+            ["git", "-c", "user.email=test@example.test", "-c", "user.name=Test", "commit", "-q", "-m", "init"],
+            cwd=repo, check=True,
+        )
+        return repo
+
+    def test_list_remote_threads_bridge_and_local_direct_zero_token_leak(self) -> None:
+        runner = SubprocessBridgeRunner()
+        res_remote = list_remote_threads(
+            "gpu-1",
+            query="wave",
+            limit=10,
+            surface="desktop",
+            include_archived=True,
+            manifest=self.manifest,
+            runner=runner,  # type: ignore[arg-type]
+            broker_file=self.broker_file,
+        )
+        self.assertTrue(res_remote["ok"], res_remote)
+        self.assertEqual(res_remote["transport"], "ssh_sidecar_bridge")
+        self.assertEqual(res_remote["count"], 2)
+        self.assertEqual(res_remote["threads"][0]["conversation_id"], "cid-live-1")
+        self.assertEqual(
+            self.threads_calls[-1],
+            {"query": "wave", "limit": 10, "surface": "desktop", "include_archived": True},
+        )
+        self.assertEqual(len(runner.calls), 1)
+        self.assertTrue(runner.calls[0]["cmd"].startswith(f"{REMOTE_PATH_EXPORT}; "))
+        self.assertIn("python3 -s -c", runner.calls[0]["cmd"])
+        self.assertNotIn(self.operator_token, runner.calls[0]["cmd"])
+        self.assertNotIn(self.operator_token, runner.calls[0]["input"] or "")
+        self.assertNotIn(self.operator_token, json.dumps(res_remote))
+
+        res_local = list_remote_threads(
+            "anchor-1",
+            query="gpu",
+            limit=5,
+            surface="cli",
+            manifest=self.manifest,
+            broker_file=self.broker_file,
+        )
+        self.assertTrue(res_local["ok"], res_local)
+        self.assertEqual(res_local["transport"], "local_sidecar")
+        self.assertEqual(res_local["count"], 2)
+        self.assertNotIn(self.operator_token, json.dumps(res_local))
+        self.assertEqual(self.threads_calls[-1]["surface"], "cli")
+
+        self.assertFalse(list_remote_threads("missing-node", manifest=self.manifest)["ok"])
+        self.assertEqual(list_remote_threads("disabled-1", manifest=self.manifest)["code"], "NODE_DISABLED")
+        self.assertEqual(list_remote_threads("gpu-1", surface="mobile", manifest=self.manifest)["code"], "INVALID_SURFACE")
+
+    def test_send_to_remote_conversation_redaction_jobs_db_ledger_and_zero_dirty_git(self) -> None:
+        repo = self._init_temp_git_repo()
+        cp_dir = repo / ".agents" / "artifacts" / "checkpoints"
+        cp_dir.mkdir(parents=True, exist_ok=True)
+        (cp_dir / "cid-caller-1.md").write_text("Checkpoint note: tests green on step 4.", encoding="utf-8")
+
+        gh_secret = "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz123456"
+        oai_secret = "sk-proj-1234567890abcdefghijklmnop"
+        runner = SubprocessBridgeRunner()
+
+        res = send_to_remote_conversation(
+            "gpu-1",
+            "cid-live-1",
+            f"Deploy fix using {gh_secret} and {oai_secret} from /home/alice/project/app.py",
+            title="Wave 8 Remote Steer",
+            caller_cid="cid-caller-1",
+            role_hint="builder",
+            include_checkpoint=True,
+            manifest=self.manifest,
+            workspace_root=repo,
+            db=self.jobs_db,
+            runner=runner,  # type: ignore[arg-type]
+            broker_file=self.broker_file,
+        )
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["transport_used"], "agentapi")
+        self.assertEqual(res["delivery_transport"], "ssh_sidecar_bridge")
+        self.assertGreaterEqual(res["redaction"]["secrets_redacted"], 2)
+        self.assertGreaterEqual(res["redaction"]["paths_anonymized"], 1)
+        self.assertIn("[CROSSTALK-V1]", res["baton_prompt"])
+        self.assertIn("[CROSSTALK-HOP: 1/2]", res["baton_prompt"])
+        self.assertIn("[CROSSTALK-ROLE: builder]", res["baton_prompt"])
+        self.assertIn("Checkpoint note: tests green", res["baton_prompt"])
+
+        call_cmd = runner.calls[0]["cmd"]
+        call_stdin = runner.calls[0]["input"] or ""
+        for secret in (self.operator_token, gh_secret, oai_secret, "/home/alice"):
+            self.assertNotIn(secret, call_cmd)
+            self.assertNotIn(secret, call_stdin)
+            self.assertNotIn(secret, res["baton_prompt"])
+            self.assertNotIn(secret, self.steer_calls[-1]["message"])
+        self.assertNotIn("Deploy fix using", call_cmd)
+
+        job_id = res["job"]["job_id"]
+        saved_job = self.jobs_db.get_job(job_id)
+        self.assertIsNotNone(saved_job)
+        assert saved_job is not None
+        self.assertEqual(saved_job["target"], "gpu-1")
+        self.assertEqual(saved_job["mode"], "fleet_send")
+        self.assertEqual(saved_job["status"], "completed")
+        self.assertEqual(saved_job["result"]["remote_cid"], "cid-live-1")
+        self.assertEqual(saved_job["result"]["transport_used"], "agentapi")
+        self.assertEqual(saved_job["result"]["caller_cid"], "cid-caller-1")
+        self.assertEqual(saved_job["result"]["hop"], 1)
+        self.assertGreaterEqual(saved_job["result"]["redaction_count"], 3)
+        self.assertNotIn(gh_secret, saved_job["prompt_summary"])
+
+        ledger_path = Path(res["ledger_path"])
+        self.assertTrue(ledger_path.is_file())
+        self.assertEqual(ledger_path.name, f"crosstalk_send_{job_id}.md")
+        ledger_txt = ledger_path.read_text(encoding="utf-8")
+        self.assertIn("cid-live-1", ledger_txt)
+        self.assertNotIn(gh_secret, ledger_txt)
+        self.assertNotIn(self.operator_token, ledger_txt)
+
+        git_st = subprocess.run(["git", "status", "--short"], cwd=repo, capture_output=True, text=True, check=True)
+        self.assertEqual(git_st.stdout.strip(), "", f"Expected 0 dirty files, got: {git_st.stdout!r}")
+
+        res_local = send_to_remote_conversation(
+            "anchor-1",
+            "cid-live-1",
+            "Local anchor nudge",
+            caller_cid="cid-caller-2",
+            manifest=self.manifest,
+            workspace_root=repo,
+            db=self.jobs_db,
+            broker_file=self.broker_file,
+        )
+        self.assertTrue(res_local["ok"], res_local)
+        self.assertEqual(res_local["delivery_transport"], "local_sidecar")
+        self.assertEqual(res_local["transport_used"], "agentapi")
+        self.assertNotIn(self.operator_token, json.dumps(res_local))
+
+        prev_steers = len(self.steer_calls)
+        prev_jobs = len(self.jobs_db.list_jobs(limit=50))
+        res_dry = send_to_remote_conversation(
+            "gpu-1",
+            "cid-live-1",
+            f"Dry run with {gh_secret}",
+            dry_run=True,
+            manifest=self.manifest,
+            workspace_root=repo,
+            db=self.jobs_db,
+            runner=runner,  # type: ignore[arg-type]
+            broker_file=self.broker_file,
+        )
+        self.assertTrue(res_dry["ok"])
+        self.assertTrue(res_dry["dry_run"])
+        self.assertIsNone(res_dry["job"])
+        self.assertIsNone(res_dry["ledger_path"])
+        self.assertNotIn(gh_secret, res_dry["baton_prompt"])
+        self.assertEqual(len(self.steer_calls), prev_steers)
+        self.assertEqual(len(self.jobs_db.list_jobs(limit=50)), prev_jobs)
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_d6_guards_block_dirtyroom_hop_ceiling_and_self_target_before_ssh(self) -> None:
+        runner = SubprocessBridgeRunner()
+        prev_jobs = len(self.jobs_db.list_jobs(limit=100))
+        cases = [
+            ("dirtyroom_msg", {"message": "Inspect .dirtyroom/secrets.bin now"}, "dirtyroom_leakage"),
+            ("dirtyroom_art", {"message": "Review file", "artifacts": [".dirtyroom/dump.so"]}, "dirtyroom_leakage"),
+            ("sensitive_art", {"message": "Check key", "artifacts": ["certs/server.key"]}, "sensitive_artifact_blocked"),
+            ("hop_gt_default", {"message": "Hop overflow", "hop": 3}, "hop_limit_exceeded"),
+            ("max_hops_gt_hard", {"message": "Hard cap overflow", "hop": 1, "max_hops": 4}, "hop_limit_exceeded"),
+            ("self_target", {"message": "Loop self", "caller_cid": "cid-live-1"}, "self_target"),
+        ]
+        for label, extra, expected_code in cases:
+            with self.subTest(case=label):
+                res = send_to_remote_conversation(
+                    "gpu-1",
+                    "cid-live-1",
+                    manifest=self.manifest,
+                    workspace_root=self.root,
+                    db=self.jobs_db,
+                    runner=runner,  # type: ignore[arg-type]
+                    broker_file=self.broker_file,
+                    **extra,
+                )
+                self.assertFalse(res["ok"])
+                self.assertTrue(res.get("blocked"))
+                self.assertEqual(res.get("code"), expected_code)
+        self.assertEqual(runner.calls, [], "D6 guards must block BEFORE invoking SSH bridge")
+        self.assertEqual(self.steer_calls, [])
+        self.assertEqual(len(self.jobs_db.list_jobs(limit=100)), prev_jobs)
+
+    def test_missing_stale_and_refused_broker_returns_sidecar_not_running(self) -> None:
+        fast_runner = InProcessBridgeRunner()
+        runner = SubprocessBridgeRunner()
+        missing_broker = self.root / "nonexistent" / "broker.json"
+
+        r_miss = list_remote_threads("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file=missing_broker)  # type: ignore[arg-type]
+        self.assertFalse(r_miss["ok"])
+        self.assertEqual(r_miss.get("code"), SIDECAR_NOT_RUNNING_CODE)
+
+        l_miss = list_remote_threads("anchor-1", manifest=self.manifest, broker_file=missing_broker)
+        self.assertFalse(l_miss["ok"])
+        self.assertEqual(l_miss.get("code"), SIDECAR_NOT_RUNNING_CODE)
+
+        stale_broker = self.root / "stale_broker.json"
+        stale_broker.write_text(
+            json.dumps({"pid": 9999999, "host": "127.0.0.1", "port": self.server.port, "operator_token": "tok"}),
+            encoding="utf-8",
+        )
+        r_stale = list_remote_threads("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file=stale_broker)  # type: ignore[arg-type]
+        self.assertFalse(r_stale["ok"])
+        self.assertEqual(r_stale.get("code"), SIDECAR_NOT_RUNNING_CODE)
+
+        no_tok_broker = self.root / "no_tok_broker.json"
+        no_tok_broker.write_text(
+            json.dumps({"pid": os.getpid(), "host": "127.0.0.1", "port": self.server.port}),
+            encoding="utf-8",
+        )
+        r_notok = list_remote_threads("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file=no_tok_broker)  # type: ignore[arg-type]
+        self.assertFalse(r_notok["ok"])
+        self.assertEqual(r_notok.get("code"), SIDECAR_NOT_RUNNING_CODE)
+
+        l_notok = list_remote_threads("anchor-1", manifest=self.manifest, broker_file=no_tok_broker)
+        self.assertFalse(l_notok["ok"])
+        self.assertEqual(l_notok.get("code"), SIDECAR_NOT_RUNNING_CODE)
+
+        non_loopback_broker = self.root / "non_loopback_broker.json"
+        non_loopback_broker.write_text(
+            json.dumps({"pid": os.getpid(), "host": "0.0.0.0", "port": self.server.port, "operator_token": "tok"}),
+            encoding="utf-8",
+        )
+        r_nonlb = list_remote_threads("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file=non_loopback_broker)  # type: ignore[arg-type]
+        self.assertFalse(r_nonlb["ok"])
+        self.assertEqual(r_nonlb.get("code"), SIDECAR_NOT_RUNNING_CODE)
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            dead_port = sock.getsockname()[1]
+        refused_broker = self.root / "refused_broker.json"
+        refused_broker.write_text(
+            json.dumps({"pid": os.getpid(), "host": "127.0.0.1", "port": dead_port, "operator_token": "tok_closed"}),
+            encoding="utf-8",
+        )
+        s_refused = send_to_remote_conversation(
+            "gpu-1",
+            "cid-live-1",
+            "Ping closed sidecar",
+            manifest=self.manifest,
+            workspace_root=self.root / "refused_ws",
+            db=self.jobs_db,
+            runner=runner,  # type: ignore[arg-type]
+            broker_file=refused_broker,
+        )
+        self.assertFalse(s_refused["ok"])
+        self.assertEqual(s_refused.get("code"), SIDECAR_NOT_RUNNING_CODE)
+        self.assertEqual(s_refused["job"]["status"], "failed")
+        self.assertEqual(s_refused["job"]["result"]["code"], SIDECAR_NOT_RUNNING_CODE)
+
+        env_runner = SubprocessBridgeRunner(env_override={"AGYIS_FLEET_BROKER_FILE": str(self.broker_file)})
+        r_env = list_remote_threads("gpu-1", manifest=self.manifest, runner=env_runner)  # type: ignore[arg-type]
+        self.assertTrue(r_env["ok"], r_env)
+        self.assertEqual(r_env["count"], 2)
+
+    def test_handoff_to_node_to_cid_steers_existing_without_dispatch_task(self) -> None:
+        ws = self.root / "handoff_ws"
+        ws.mkdir(parents=True, exist_ok=True)
+        runner = SubprocessBridgeRunner()
+
+        def _failing_quota_runner(_cmd, _t):
+            raise AssertionError("dispatch_task / quota gate must NOT run when handoff --to-cid steers existing thread")
+
+        res = handoff_to_node(
+            "gpu-1",
+            to_cid="cid-existing-9",
+            caller_cid="cid-coord-0",
+            brief="Take over PR review for Wave 8",
+            role_hint="reviewer",
+            manifest=self.manifest,
+            workspace_root=ws,
+            db=self.jobs_db,
+            runner=runner,  # type: ignore[arg-type]
+            usage_runner=_failing_quota_runner,
+            broker_file=self.broker_file,
+        )
+        self.assertTrue(res["ok"], res)
+        self.assertTrue(res["handoff"])
+        self.assertTrue(res["steered_existing"])
+        self.assertEqual(res["target_cid"], "cid-existing-9")
+        self.assertEqual(res["intent"], "fleet_handoff")
+        self.assertEqual(res["transport_used"], "agentapi")
+        self.assertIn("intent: fleet_handoff", res["baton_prompt"])
+        self.assertEqual(self.steer_calls[-1]["target_cid"], "cid-existing-9")
+        self.assertEqual(self.steer_calls[-1]["intent"], "fleet_handoff")
+        self.assertEqual(res["job"]["mode"], "fleet_handoff")
+
+    def test_cli_fleet_threads_send_and_handoff_to_cid_json_and_text(self) -> None:
+        ws = self.root / "cli_ws"
+        ws.mkdir(parents=True, exist_ok=True)
+
+        def _run_cli(argv: List[str]) -> tuple[int, str, str]:
+            out_buf, err_buf = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                rc = cli_main(argv)
+            return rc, out_buf.getvalue(), err_buf.getvalue()
+
+        rc, out, err = _run_cli([
+            "fleet", "threads", "anchor-1", "--query", "wave", "--limit", "10", "--surface", "desktop",
+            "--manifest", str(self.manifest_path), "--broker-file", str(self.broker_file), "--json",
+        ])
+        self.assertEqual(rc, 0, err)
+        t_json = json.loads(out)
+        self.assertTrue(t_json["ok"])
+        self.assertEqual(t_json["count"], 2)
+        self.assertNotIn(self.operator_token, out)
+
+        rc_txt, out_txt, err_txt = _run_cli([
+            "fleet", "threads", "anchor-1", "--manifest", str(self.manifest_path), "--broker-file", str(self.broker_file),
+        ])
+        self.assertEqual(rc_txt, 0, err_txt)
+        self.assertIn("cid-live-1", out_txt)
+        self.assertIn("Wave 8 Desktop Thread", out_txt)
+
+        rc_s, out_s, err_s = _run_cli([
+            "fleet", "send", "anchor-1", "cid-live-1", "Run check with ghp_AbCdEfGhIjKlMnOpQrStUvWxYz123456",
+            "--cid", "cid-cli-0", "--role", "auditor", "--intent", "fleet_send", "--hop", "1",
+            "--manifest", str(self.manifest_path), "--broker-file", str(self.broker_file),
+            "--workspace", str(ws), "--json",
+        ])
+        self.assertEqual(rc_s, 0, err_s)
+        s_json = json.loads(out_s)
+        self.assertTrue(s_json["ok"])
+        self.assertEqual(s_json["target_cid"], "cid-live-1")
+        self.assertEqual(s_json["transport_used"], "agentapi")
+        self.assertNotIn("ghp_AbCdEfGhIjKlMnOpQrStUvWxYz123456", out_s)
+
+        rc_st, out_st, err_st = _run_cli([
+            "fleet", "send", "anchor-1", "cid-live-1", "Quick ping",
+            "--manifest", str(self.manifest_path), "--broker-file", str(self.broker_file), "--workspace", str(ws),
+        ])
+        self.assertEqual(rc_st, 0, err_st)
+        self.assertIn("Steered anchor-1:cid-live-1", out_st)
+
+        rc_dry, out_dry, err_dry = _run_cli([
+            "fleet", "send", "anchor-1", "cid-live-1", "Preview only", "--dry-run",
+            "--manifest", str(self.manifest_path), "--workspace", str(ws),
+        ])
+        self.assertEqual(rc_dry, 0, err_dry)
+        self.assertIn("[CROSSTALK-V1]", out_dry)
+
+        rc_ho, out_ho, err_ho = _run_cli([
+            "fleet", "handoff", "anchor-1", "--to-cid", "cid-existing-9", "--cid", "cid-cli-1",
+            "--brief", "Continue benchmark", "--manifest", str(self.manifest_path),
+            "--broker-file", str(self.broker_file), "--workspace", str(ws), "--json",
+        ])
+        self.assertEqual(rc_ho, 0, err_ho)
+        ho_json = json.loads(out_ho)
+        self.assertTrue(ho_json["ok"])
+        self.assertTrue(ho_json["handoff"])
+        self.assertTrue(ho_json["steered_existing"])
+        self.assertEqual(ho_json["target_cid"], "cid-existing-9")
+
+        rc_hot, out_hot, err_hot = _run_cli([
+            "fleet", "handoff", "anchor-1", "--to-cid", "cid-existing-9", "--brief", "Text mode handoff",
+            "--manifest", str(self.manifest_path), "--broker-file", str(self.broker_file), "--workspace", str(ws),
+        ])
+        self.assertEqual(rc_hot, 0, err_hot)
+        self.assertIn("Fleet Crosstalk Send Ledger", out_hot)
+
+        rc_fail, out_fail, _ = _run_cli([
+            "fleet", "threads", "anchor-1", "--manifest", str(self.manifest_path),
+            "--broker-file", str(self.root / "missing.json"), "--json",
+        ])
+        self.assertEqual(rc_fail, 1)
+        self.assertEqual(json.loads(out_fail)["code"], SIDECAR_NOT_RUNNING_CODE)
+
+
+if __name__ == "__main__":
+    unittest.main()
