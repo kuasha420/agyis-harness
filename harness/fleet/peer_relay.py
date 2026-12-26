@@ -1,0 +1,260 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Direct Sidecar -> MCP Peer-to-Peer `@worker` Wakeup Relay (`harness/fleet/peer_relay.py`)."""
+
+from __future__ import annotations
+
+from collections import OrderedDict
+import logging
+from pathlib import Path
+import threading
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from harness.fleet.board_db import FleetBoardDB
+from harness.fleet.board_mentions import resolve_wake_targets
+
+MAX_RELAY_DEDUP: int = 1024
+DEFAULT_RELAY_POLL_INTERVAL_S: float = 0.25
+
+_PAGE_LIMIT: int = 50
+_MAX_DRAIN_PAGES: int = 20
+_LOG = logging.getLogger(__name__)
+
+
+def format_peer_followup(msg: Mapping[str, Any]) -> str:
+    """Format a Fleet Board post as a peer wakeup followup string."""
+    return f"[FLEET-BOARD #{msg['seq']} {msg['agent']} #{msg.get('channel') or 'main'}] {msg['text']}"
+
+
+class PeerWakeupRelay:
+    """Bounded, thread-safe WAL polling relay for peer-to-peer `@worker` wakeups."""
+
+    def __init__(
+        self,
+        board_db: FleetBoardDB,
+        *,
+        active_targets_fn: Callable[[], Mapping[str, Sequence[str]]],
+        deliver_fn: Callable[..., Any],
+        poll_interval_s: float = DEFAULT_RELAY_POLL_INTERVAL_S,
+        max_dedup: int = MAX_RELAY_DEDUP,
+    ) -> None:
+        self._board_db = board_db
+        self._active_targets_fn = active_targets_fn
+        self._deliver_fn = deliver_fn
+        self._poll_interval_s = max(0.01, float(poll_interval_s))
+        self._max_dedup = max(1, int(max_dedup))
+        self._dedup: OrderedDict[Tuple[str, str, int], bool] = OrderedDict()
+        self._cursors: OrderedDict[str, int] = OrderedDict()
+        self._lock = threading.RLock()
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._relayed_count, self._dedup_skips, self._errors, self._polls = 0, 0, 0, 0
+
+    def _db_missing(self) -> bool:
+        db_path = getattr(self._board_db, "db_path", None)
+        return isinstance(db_path, (str, Path)) and not Path(db_path).exists()
+
+    def _record_error(self, context: str, exc: object) -> None:
+        _LOG.debug("PeerWakeupRelay %s: %s", context, exc)
+        with self._lock:
+            self._errors += 1
+
+    def _set_cursor_locked(self, fleet_id: str, seq: int) -> int:
+        cur = max(self._cursors.get(fleet_id, 0), max(0, int(seq)))
+        self._cursors[fleet_id] = cur
+        self._cursors.move_to_end(fleet_id)
+        while len(self._cursors) > MAX_RELAY_DEDUP:
+            self._cursors.popitem(last=False)
+        return cur
+
+    def seed_fleet_cursor(self, fleet_id: str, cursor: Optional[int] = None) -> int:
+        """Initialize the per-fleet cursor once so pre-registration posts are skipped."""
+        fid = str(fleet_id)
+        with self._lock:
+            if fid in self._cursors:
+                self._cursors.move_to_end(fid)
+                return self._cursors[fid]
+            if cursor is not None:
+                return self._set_cursor_locked(fid, int(cursor))
+        head_seq = 0
+        try:
+            latest = self._board_db.read_messages(fid, limit=1)
+            if latest:
+                head_seq = max(int(m.get("seq") or 0) for m in latest)
+        except Exception as exc:  # noqa: BLE001 — isolate transient DB errors on seed
+            self._record_error(f"seed_fleet_cursor failed for {fid}", exc)
+            return 0
+        with self._lock:
+            if fid in self._cursors:
+                self._cursors.move_to_end(fid)
+                return self._cursors[fid]
+            return self._set_cursor_locked(fid, head_seq)
+
+    def mark_delivered(self, fleet_id: str, worker_name: str, seq: int) -> bool:
+        """Atomically record `(fleet_id, worker_name, seq)`; return False if already recorded."""
+        key = (str(fleet_id), str(worker_name).strip().lower(), int(seq))
+        with self._lock:
+            if key in self._dedup:
+                self._dedup.move_to_end(key)
+                return False
+            self._dedup[key] = True
+            while len(self._dedup) > self._max_dedup:
+                self._dedup.popitem(last=False)
+            return True
+
+    def is_delivered(self, fleet_id: str, worker_name: str, seq: int) -> bool:
+        """Return True if `(fleet_id, worker_name, seq)` is present in the dedup cache."""
+        key = (str(fleet_id), str(worker_name).strip().lower(), int(seq))
+        with self._lock:
+            return key in self._dedup
+
+    def stats(self) -> Dict[str, int]:
+        """Return a thread-safe snapshot of relay counters."""
+        with self._lock:
+            return {"relayed_count": self._relayed_count, "dedup_skips": self._dedup_skips, "errors": self._errors, "polls": self._polls}
+
+    def is_running(self) -> bool:
+        """Return True when the background relay daemon thread is alive."""
+        with self._lock:
+            thread = self._thread
+        return bool(thread is not None and thread.is_alive())
+
+    def start(self) -> bool:
+        """Idempotently start the background polling daemon thread."""
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return False
+            self._stop_event.clear()
+            thread = threading.Thread(target=self._run, name="agyis-peer-wakeup-relay", daemon=True)
+            self._thread = thread
+            thread.start()
+            return True
+
+    def stop(self, timeout: float = 0.5) -> None:
+        """Signal the daemon thread to exit and join within `timeout` seconds (idempotent)."""
+        with self._lock:
+            self._stop_event.set()
+            thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=max(0.0, float(timeout)))
+        with self._lock:
+            if self._thread is thread and (thread is None or not thread.is_alive()):
+                self._thread = None
+
+    def _run(self) -> None:
+        while not self._stop_event.is_set():
+            try:
+                self.poll_once()
+            except Exception as exc:  # noqa: BLE001 — keep daemon loop alive on unexpected errors
+                self._record_error("poll loop error", exc)
+            if self._stop_event.wait(self._poll_interval_s):
+                break
+
+    def _drain_fleet_messages(self, fleet_id: str, since: int) -> Tuple[List[Mapping[str, Any]], int]:
+        drained: List[Mapping[str, Any]] = []
+        cursor = since
+        for _ in range(_MAX_DRAIN_PAGES):
+            page = self._board_db.read_messages(fleet_id, since=cursor, limit=_PAGE_LIMIT)
+            if not page:
+                break
+            page_max = max((int(m.get("seq") or 0) for m in page), default=cursor)
+            drained.extend(page)
+            if page_max <= cursor:
+                break
+            cursor = page_max
+            if len(page) < _PAGE_LIMIT:
+                break
+        return drained, cursor
+
+    def _deliver_message(
+        self,
+        fleet_id: str,
+        msg: Mapping[str, Any],
+        members: Sequence[Mapping[str, Any]],
+        channels: Sequence[Mapping[str, Any]],
+        target_map: Mapping[str, str],
+    ) -> int:
+        sender = str(msg.get("agent") or msg.get("sender") or "").strip().lower()
+        seq, delivered = int(msg.get("seq") or 0), 0
+        for target in resolve_wake_targets(msg, members, channels):
+            low_target = str(target).strip().lower()
+            if not low_target or low_target == sender:
+                continue
+            canonical_target = target_map.get(low_target)
+            if canonical_target is None:
+                continue
+            if not self.mark_delivered(fleet_id, canonical_target, seq):
+                with self._lock:
+                    self._dedup_skips += 1
+                continue
+            try:
+                res = self._deliver_fn(fleet_id, canonical_target, format_peer_followup(msg), seq=seq)
+            except Exception as exc:  # noqa: BLE001 — isolate per-target delivery failures
+                self._record_error(f"delivery error for {fleet_id}/{canonical_target} #{seq}", exc)
+                continue
+            if isinstance(res, Mapping) and res.get("ok") is False:
+                self._record_error(f"delivery rejected for {fleet_id}/{canonical_target} #{seq}", res.get("error") or res)
+            else:
+                with self._lock:
+                    self._relayed_count += 1
+                delivered += 1
+        return delivered
+
+    def _poll_fleet(self, fleet_id: str, target_map: Mapping[str, str]) -> int:
+        with self._lock:
+            since = self._cursors.get(fleet_id, 0)
+        try:
+            messages, max_seq = self._drain_fleet_messages(fleet_id, since)
+        except Exception as exc:  # noqa: BLE001 — isolate per-fleet DB read failures
+            if self._db_missing():
+                self._stop_event.set()
+                return 0
+            self._record_error(f"read_messages failed for {fleet_id}", exc)
+            return 0
+        if not messages:
+            return 0
+        actionable = [m for m in messages if str(m.get("kind") or "").strip().lower() != "brief"]
+        if not actionable:
+            with self._lock:
+                self._set_cursor_locked(fleet_id, max_seq)
+            return 0
+        try:
+            members = self._board_db.list_members(fleet_id)
+            channels = self._board_db.list_channels(fleet_id, include_archived=True)
+        except Exception as exc:  # noqa: BLE001 — isolate per-fleet roster/channel read failures
+            self._record_error(f"metadata read failed for {fleet_id}", exc)
+            return 0
+        delivered = sum(self._deliver_message(fleet_id, msg, members, channels, target_map) for msg in actionable)
+        with self._lock:
+            self._set_cursor_locked(fleet_id, max_seq)
+        return delivered
+
+    def poll_once(self) -> int:
+        """Poll all fleets with active targets once and return total followups delivered."""
+        if self._db_missing():
+            self._stop_event.set()
+            return 0
+        try:
+            raw_active = self._active_targets_fn() or {}
+        except Exception as exc:  # noqa: BLE001 — isolate active_targets_fn failures
+            self._record_error("active_targets_fn failed", exc)
+            return 0
+        active_fleets: List[Tuple[str, Dict[str, str]]] = []
+        for raw_fid, raw_targets in raw_active.items():
+            fid = str(raw_fid).strip()
+            if not fid or not raw_targets:
+                continue
+            target_map = {str(t).strip().lower(): str(t).strip() for t in raw_targets if str(t).strip()}
+            if target_map:
+                active_fleets.append((fid, target_map))
+        if not active_fleets:
+            return 0
+        with self._lock:
+            self._polls += 1
+        return sum(self._poll_fleet(fid, target_map) for fid, target_map in active_fleets)
+
+
+__all__ = ["DEFAULT_RELAY_POLL_INTERVAL_S", "MAX_RELAY_DEDUP", "PeerWakeupRelay", "format_peer_followup"]

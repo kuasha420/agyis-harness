@@ -25,7 +25,7 @@ from harness.fleet.board_client import (
     resolve_nodes_snapshot_path, resolve_remote_board_env,
 )
 from harness.fleet.board_db import FleetBoardDB, MAX_LIMIT
-from harness.fleet.board_driver import FleetBoardDriver, dispatch_visible_worker, send_turn_to_worker
+from harness.fleet.board_driver import FleetBoardDriver, dispatch_visible_worker
 from harness.fleet.board_wakeups import has_desktop_ls_env, should_wake_coordinator
 from harness.fleet.cloud import CliRunner, check_cloud_cleanroom, dispatch_cloud_4b
 from harness.fleet.dispatch import LocalExecRunner
@@ -562,7 +562,7 @@ def _handle_post(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
             continue
         handle = driver.registry.get(fid, target)
         if handle is not None and handle.transport == "headless_stream" and handle.is_alive():
-            t_res = send_turn_to_worker(handle, f"[FLEET-BOARD #{msg['seq']} {agent} #{channel}] {text_body}", board_db=board_db)
+            t_res = driver.deliver_followup(fid, target, f"[FLEET-BOARD #{msg['seq']} {agent} #{channel}] {text_body}", seq=int(msg["seq"]))
             dispatches.append({"target": target, "transport": "headless_stream", **t_res})
 
     ledger_path = _refresh_ledger_safe(board_db, fid, fleet, default_ws) if (msg.get("is_done") or msg.get("is_stall")) else ""
