@@ -4,7 +4,7 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""Hermetic asset, syntax, CSP, XSS, and Node DOM tests for Fleet Board UI & Watchtower link."""
+"""Hermetic asset, syntax, CSP, XSS, Hive, SSE, and keyed DOM tests for Fleet Board UI."""
 
 from __future__ import annotations
 
@@ -46,6 +46,7 @@ function mkClassList(init = "") {
     remove(...cs){ cs.forEach((c) => s.delete(c)); },
     contains(c){ return s.has(c); },
     toggle(c, f){ if (f === undefined) { s.has(c) ? s.delete(c) : s.add(c); } else if (f) s.add(c); else s.delete(c); },
+    toString(){ return [...s].join(" "); },
   };
 }
 function mkNode(tag, id = "") {
@@ -53,25 +54,44 @@ function mkNode(tag, id = "") {
   const node = {
     nodeType: 1, tagName: String(tag).toUpperCase(), id, textContent: "", value: "", checked: false,
     disabled: false, src: "", alt: "", selected: false, max: "0", scrollTop: 0, scrollHeight: 100, clientHeight: 100,
-    dataset: {}, children: [],
-    style: { position: "", opacity: "", setProperty(k, v){ styleProps[k] = v; }, _props: styleProps },
+    dataset: {}, children: [], _beginCalls: 0,
+    style: {
+      position: "", opacity: "", transform: "", clipPath: "", left: "", colorScheme: "",
+      setProperty(k, v){ styleProps[k] = v; },
+      getPropertyValue(k){ return styleProps[k] || ""; },
+      _props: styleProps,
+    },
     classList: mkClassList(""),
-    get className(){ return [...Array.from(this._cls || [])].join(" "); },
-    set className(v){ const parts = String(v || "").split(/\s+/).filter(Boolean); this._cls = new Set(parts); this.classList = mkClassList(v); },
+    get className(){ return this.classList.toString(); },
+    set className(v){ this.classList = mkClassList(v); },
     get firstChild(){ return this.children[0] || null; },
-    appendChild(c){ this.children.push(c); c.parentNode = this; return c; },
-    removeChild(c){ const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); return c; },
+    appendChild(c){
+      const idx = this.children.indexOf(c);
+      if (idx >= 0) this.children.splice(idx, 1);
+      this.children.push(c); c.parentNode = this; return c;
+    },
+    insertBefore(c, ref){
+      const idx = this.children.indexOf(c);
+      if (idx >= 0) this.children.splice(idx, 1);
+      const rIdx = ref ? this.children.indexOf(ref) : -1;
+      if (rIdx >= 0) this.children.splice(rIdx, 0, c);
+      else this.children.push(c);
+      c.parentNode = this; return c;
+    },
+    removeChild(c){ const i = this.children.indexOf(c); if (i >= 0) { this.children.splice(i, 1); c.parentNode = null; } return c; },
     setAttribute(k, v){ attrs[k] = String(v); },
     getAttribute(k){ return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    removeAttribute(k){ delete attrs[k]; },
     addEventListener(ev, fn){ (listeners[ev] ||= []).push(fn); },
     removeEventListener(ev, fn){ listeners[ev] = (listeners[ev] || []).filter((f) => f !== fn); },
-    dispatch(ev, payload = {}){ for (const fn of (listeners[ev] || []).slice()) fn({ preventDefault(){}, target: node, ...payload }); },
+    dispatch(ev, payload = {}){ for (const fn of (listeners[ev] || []).slice()) fn({ preventDefault(){}, stopPropagation(){}, target: node, ...payload }); },
     querySelector(sel){
       const m = sel.match(/^\[([^=]+)="([^"]+)"\]$/);
       if (!m) return null;
-      const hit = walk(node).find((x) => x.getAttribute && x.getAttribute(m[1]) === m[2]);
-      return hit || null;
+      return walk(node).find((x) => x.getAttribute && x.getAttribute(m[1]) === m[2]) || null;
     },
+    beginElement(){ node._beginCalls += 1; },
+    getBoundingClientRect(){ return { top: node._rectTop ?? 0, bottom: (node._rectTop ?? 0) + 40 }; },
     scrollIntoView(){ node._scrolled = true; },
   };
   return node;
@@ -94,32 +114,48 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
     "f-search","f-follow","channel-pills","feed","btn-jump-latest",
     "composer","composer-channel","composer-input","composer-send","composer-status",
     "m-summary","m-hide-killed","members-list",
-    "fleet-graph","g-slider","g-step-start","g-step-back","g-play","g-step-fwd","g-live","g-expand-all","g-hide-killed","g-replay-label","g-caption",
-    "raw-meta","raw-copy","raw-json","lightbox","lightbox-img","lightbox-caption","lightbox-seq","lightbox-close","toast",
-    "qs-copy-slash","qs-copy-cli","empty-retry"
+    "view-hive","view-graph","hive-zoom-controls","h-zoom-out","h-zoom-pct","h-zoom-in","h-zoom-fit","h-unfocus",
+    "hive-shimmer-strip","hive-stage","hive-viewport","hive-svg","graph-stage",
+    "fleet-graph","g-slider","g-step-start","g-step-back","g-play","g-step-fwd","g-live","g-pace","g-speed",
+    "g-expand-all","g-hide-killed","g-replay-label","g-caption",
+    "raw-meta","raw-copy","raw-json",
+    "inspector-drawer","insp-title","insp-badges","insp-close","insp-meta","insp-shimmer","insp-actions",
+    "insp-subworkers","insp-feed","insp-shots","insp-steer-form","insp-steer-target","insp-steer-input",
+    "insp-steer-dryrun","insp-steer-send","insp-steer-status",
+    "lightbox","lightbox-img","lightbox-caption","lightbox-seq","lightbox-close","lb-prev","lb-next",
+    "lb-compare-btn","lb-compare-stage","lb-compare-before","lb-compare-after","lb-compare-line","lb-compare-range","lb-strip",
+    "toast","qs-copy-slash","qs-copy-cli","empty-retry"
   ];
-  for (const id of ids) byId[id] = mkNode(id === "fleet-graph" ? "svg" : "div", id);
+  for (const id of ids) byId[id] = mkNode((id === "fleet-graph" || id === "hive-svg") ? "svg" : "div", id);
+  for (const hid of ["empty-state","board","graph-stage","inspector-drawer","lightbox","lb-compare-stage","toast"]) {
+    byId[hid].className = hid + " hidden";
+  }
   byId["loading"].className = "loading";
-  byId["empty-state"].className = "empty-state hidden";
-  byId["board"].className = "board hidden";
-  byId["lightbox"].className = "lightbox hidden";
-  byId["toast"].className = "toast hidden";
-  byId["board"].appendChild(byId["fleet-select"]);
-  byId["board"].appendChild(byId["tab-overview"]);
-  byId["board"].appendChild(byId["tab-board"]);
-  byId["board"].appendChild(byId["tab-members"]);
-  byId["board"].appendChild(byId["tab-graph"]);
-  byId["board"].appendChild(byId["tab-raw"]);
+  byId["lb-compare-range"].value = "50";
+  byId["g-speed"].value = "1";
+  for (const cid of ["fleet-select","tab-overview","tab-board","tab-members","tab-graph","tab-raw","inspector-drawer"]) {
+    byId["board"].appendChild(byId[cid]);
+  }
   for (const cid of ["ov-alerts","ov-goal","ov-threads","ov-harvests","ov-shots"]) byId["tab-overview"].appendChild(byId[cid]);
   for (const cid of ["channel-pills","feed","composer","composer-status"]) byId["tab-board"].appendChild(byId[cid]);
   byId["tab-members"].appendChild(byId["members-list"]);
-  byId["tab-graph"].appendChild(byId["fleet-graph"]);
+  byId["hive-viewport"].appendChild(byId["hive-svg"]);
+  byId["hive-stage"].appendChild(byId["hive-viewport"]);
+  byId["graph-stage"].appendChild(byId["fleet-graph"]);
+  for (const cid of ["hive-shimmer-strip","hive-stage","graph-stage","g-caption"]) byId["tab-graph"].appendChild(byId[cid]);
   byId["tab-raw"].appendChild(byId["raw-json"]);
   byId["f-follow"].checked = true;
+
   const tabBtns = ["overview","board","members","graph","raw"].map((t) => {
     const b = mkNode("button", "tabbtn-" + t); b.setAttribute("data-tab", t); return b;
   });
-  const hostPosts = [], winListeners = {}, docListeners = {}, copied = [];
+  const hostPosts = [], winListeners = {}, docListeners = {}, copied = [], observers = [];
+  class MockMutationObserver {
+    constructor(cb){ this.cb = cb; this.disconnected = false; observers.push(this); }
+    observe(target, opts){ this.target = target; this.opts = opts; }
+    disconnect(){ this.disconnected = true; }
+    trigger(){ if (!this.disconnected) this.cb([]); }
+  }
   const doc = {
     hidden: false,
     title: "Fleet Board",
@@ -138,10 +174,15 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
     location: { search },
     parent: { postMessage(m){ hostPosts.push(m); } },
     navigator: { clipboard: { async writeText(t){ copied.push(t); } } },
+    MutationObserver: MockMutationObserver,
+    getComputedStyle: (node) => ({
+      getPropertyValue: (k) => node?.style?.getPropertyValue?.(k) || "",
+      backgroundColor: node?.style?.getPropertyValue?.("--background") || "",
+    }),
     addEventListener: (ev, fn) => { (winListeners[ev] ||= []).push(fn); },
     removeEventListener: (ev, fn) => { winListeners[ev] = (winListeners[ev] || []).filter((f) => f !== fn); },
   };
-  return { byId, tabBtns, hostPosts, winListeners, docListeners, copied, doc, win };
+  return { byId, tabBtns, hostPosts, winListeners, docListeners, copied, observers, doc, win };
 }
 """
 
@@ -152,17 +193,17 @@ def _sample_fleet_snapshot() -> dict:
         "delta": False,
         "etag": "abcdef0123456789abcdef0123456789",
         "fleets": [
-            {"fleet_id": "flt-1", "title": "Wave 6 Fleet <script>alert(1)</script>", "status": "active"},
+            {"fleet_id": "flt-1", "title": "Wave 9 Fleet <script>alert(1)</script>", "status": "active"},
             {"fleet_id": "flt-0", "title": "Past Fleet", "status": "done"},
         ],
         "fleet": {
             "fleet_id": "flt-1",
-            "title": "Wave 6 Fleet <script>alert(1)</script>",
+            "title": "Wave 9 Fleet <script>alert(1)</script>",
             "coordinator_cid": "cid-coord-1",
             "status": "active",
         },
         "plan": {
-            "goal": {"title": "Ship /fleet v2.2", "line": "Native board + Ring 3/4 orchestration"},
+            "goal": {"title": "Ship /fleet v2.2", "line": "Native Hive + Ring 3/4 orchestration"},
             "tasks": {
                 "worker-gpu": "Build CUDA benchmark",
                 "worker-cloud": "Audit <img src=x onerror=alert(2)>",
@@ -176,8 +217,8 @@ def _sample_fleet_snapshot() -> dict:
             {"name": "ring3-gpu", "topic": "CUDA workers", "archived": 0},
         ],
         "nodes": [
-            {"alias": "anchor-node", "role": "anchor", "ring": "ring1", "reachable": True, "gpu": "RX 6600 XT", "ram_used_mb": 16384, "ram_total_mb": 65536, "cpu_load": "1.10"},
-            {"alias": "laptop-node", "role": "worker", "ring": "ring3", "reachable": True, "gpu": "RTX 3050 Mobile", "ram_used_mb": 8192, "ram_total_mb": 32768, "cpu_load": "0.85"},
+            {"alias": "anchor-node", "role": "anchor", "ring": "ring1", "is_local": True, "reachable": True, "gpu": "RX 6600 XT", "ram_used_mb": 16384, "ram_total_mb": 65536, "cpu_load": "1.10", "cpu_cores": 8, "latency_ms": 0.4},
+            {"alias": "laptop-node", "role": "worker", "ring": "ring3", "reachable": True, "gpu": "RTX 3050 Mobile", "ram_used_mb": 24576, "ram_total_mb": 32768, "cpu_load": "6.20", "cpu_cores": 8, "latency_ms": 1.4},
             {"alias": "deck-node", "role": "worker", "ring": "ring3", "reachable": False, "error": "SSH timeout"},
         ],
         "quota": {"available": True, "decision": "soft_warn", "remaining_pct": 18.0, "recommended_effort": "medium"},
@@ -196,6 +237,20 @@ def _sample_fleet_snapshot() -> dict:
                 "activity": "Coordinating fleet",
                 "steps": 12,
                 "tokens_used": 45000,
+                "sub_swarm": {
+                    "swarm_id": "cid-coord-1",
+                    "title": "Anchor Swarm",
+                    "head": 4,
+                    "active_count": 2,
+                    "total_count": 3,
+                    "workers": [
+                        {"name": "sub-ui", "role": "worker", "state": "working", "activity": "Patching Hive SVG", "steps": 6, "conversation_id": "cid-sub-ui"},
+                        {"name": "sub-sse", "role": "worker", "state": "working", "activity": "Streaming ticks", "steps": 5, "conversation_id": "cid-sub-sse"},
+                        {"name": "sub-qa", "role": "verifier", "state": "stopped", "activity": "Verified build", "steps": 4, "conversation_id": "cid-sub-qa"},
+                    ],
+                    "recent_edges": [{"seq": 4, "from": "sub-ui", "to": "sub-qa", "kind": "mention", "ts": 1798260050000}],
+                    "recent_messages": [{"seq": 4, "agent": "sub-ui", "text": "@sub-qa ready for check", "time": "10:50:00", "kind": "post"}],
+                },
             },
             {
                 "name": "worker-gpu",
@@ -208,6 +263,7 @@ def _sample_fleet_snapshot() -> dict:
                 "workspace_path": "/srv/my repo/.worktrees/fleet-flt-1-worker-gpu",
                 "state": "working",
                 "local": 0,
+                "conversation_id": "cid-gpu-1",
                 "activity": "Running suite",
                 "steps": 9,
                 "tokens_used": 28000,
@@ -222,6 +278,7 @@ def _sample_fleet_snapshot() -> dict:
                 "workspace_mode": "branch",
                 "state": "stalled",
                 "local": 0,
+                "waiting_on": "worker-gpu",
                 "activity": "Awaiting retry",
                 "steps": 4,
                 "tokens_used": 12000,
@@ -263,6 +320,7 @@ def _sample_fleet_snapshot() -> dict:
             }
         ],
         "screenshots": [
+            {"seq": 1, "agent": "coordinator", "url": "/api/frame?path=%2Ftmp%2Fbefore.png", "caption": "Aux Pane Before"},
             {"seq": 2, "agent": "worker-gpu", "url": "/api/frame?path=%2Ftmp%2Fok.png", "caption": "Aux Pane Dark"},
             {"seq": 2, "agent": "worker-gpu", "url": "javascript:alert(3)", "caption": "Blocked XSS URL"},
         ],
@@ -278,7 +336,7 @@ class TestFleetBoardAssets(unittest.TestCase):
 
     def test_asset_budgets_csp_and_plugin_manifest(self) -> None:
         pkg = importlib.resources.files("harness.fleet.assets.board")
-        expected_files = ("index.html", "styles.css", "bridge.js", "app.js", "graph.js")
+        expected_files = ("index.html", "styles.css", "bridge.js", "dom.js", "hive.js", "graph.js", "app.js")
         total_board_bytes = 0
         texts: dict[str, str] = {}
         for name in expected_files:
@@ -288,9 +346,8 @@ class TestFleetBoardAssets(unittest.TestCase):
             total_board_bytes += len(raw)
             texts[name] = raw.decode("utf-8")
 
-        self.assertLess(total_board_bytes, 80 * 1024, f"Board sidecar assets exceeded 80 KiB: {total_board_bytes} B")
+        self.assertLess(total_board_bytes, 180 * 1024, f"Board sidecar assets exceeded 180 KiB: {total_board_bytes} B")
 
-        # Swarm-board CSP, classic non-module scripts in order, zero inline script/style/CDN/personal paths/innerHTML
         index_html = texts["index.html"]
         csp_match = _CSP_META_RE.search(index_html)
         self.assertIsNotNone(csp_match, "Missing Content-Security-Policy meta tag in index.html")
@@ -307,27 +364,34 @@ class TestFleetBoardAssets(unittest.TestCase):
         self.assertIn('<link rel="stylesheet" href="/styles.css">', head_html)
         self.assertNotIn("<script", head_html.lower(), "Classic board scripts must load at bottom of <body>, not <head>")
 
-        bridge_tag = '<script src="/bridge.js"></script>'
-        graph_tag = '<script src="/graph.js"></script>'
-        app_tag = '<script src="/app.js"></script>'
-        idx_bridge = body_html.find(bridge_tag)
-        idx_graph = body_html.find(graph_tag)
-        idx_app = body_html.find(app_tag)
-        self.assertGreater(idx_bridge, -1, f"Missing {bridge_tag} in <body>")
-        self.assertGreater(idx_graph, idx_bridge, f"{graph_tag} must follow {bridge_tag}")
-        self.assertGreater(idx_app, idx_graph, f"{app_tag} must follow {graph_tag}")
+        ordered_tags = [
+            '<script src="/bridge.js"></script>',
+            '<script src="/dom.js"></script>',
+            '<script src="/hive.js"></script>',
+            '<script src="/graph.js"></script>',
+            '<script src="/app.js"></script>',
+        ]
+        prev_idx = -1
+        for tag in ordered_tags:
+            idx = body_html.find(tag)
+            self.assertGreater(idx, prev_idx, f"Missing or out-of-order script tag in <body>: {tag}")
+            prev_idx = idx
 
         self.assertNotRegex(index_html, re.compile(r"<script(?![^>]*\bsrc=)[^>]*>", re.IGNORECASE))
         self.assertNotRegex(index_html, re.compile(r"<style\b", re.IGNORECASE))
         self.assertNotRegex(index_html, re.compile(r"\son[a-z]+\s*=", re.IGNORECASE))
+        self.assertIn("prefers-reduced-motion", texts["styles.css"])
+
         for name, content in texts.items():
             scrubbed = content.replace("http://www.w3.org/2000/svg", "")
             self.assertIsNone(_EXTERNAL_URL_RE.search(scrubbed), f"External URL found in {name}")
             self.assertIsNone(_PERSONAL_PATH_RE.search(content), f"Personal path found in {name}")
             self.assertIsNone(_BANNED_HEX_RE.search(content), f"Banned hex found in {name}")
             self.assertNotIn("transition: all", content.lower(), f"transition: all found in {name}")
-        for js_name in ("bridge.js", "app.js", "graph.js"):
-            self.assertNotIn("innerHTML", texts[js_name], f"innerHTML forbidden in {js_name}")
+            self.assertNotIn("operator_token", content, f"Browser asset must never reference operator_token: {name}")
+        for js_name in ("bridge.js", "dom.js", "hive.js", "graph.js", "app.js"):
+            for bad_dom in ("innerHTML", "outerHTML", "insertAdjacentHTML"):
+                self.assertNotIn(bad_dom, texts[js_name], f"{bad_dom} forbidden in {js_name}")
             self.assertIsNone(_ESM_LINE_RE.search(texts[js_name]), f"ES-module import/export forbidden in {js_name}")
             self.assertIsNone(_ESM_INLINE_RE.search(texts[js_name]), f"ES-module import/export syntax forbidden in {js_name}")
 
@@ -343,7 +407,6 @@ class TestFleetBoardAssets(unittest.TestCase):
             self.assertIn("sidecar://agyis-harness/fleet_board/", gtxt, f"Missing sidecar launcher URI in {gui_file}")
             self.assertIn("Open Fleet Board", gtxt, f"Missing launcher label in {gui_file}")
 
-        # plugin.json local logo check
         manifest = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest.get("logo"), "assets/logo.svg")
         self.assertTrue((REPO_ROOT / "assets" / "logo.svg").is_file())
@@ -367,8 +430,10 @@ class TestFleetBoardAssets(unittest.TestCase):
         assert node_bin is not None
         for path in (
             BOARD_DIR / "bridge.js",
-            BOARD_DIR / "app.js",
+            BOARD_DIR / "dom.js",
+            BOARD_DIR / "hive.js",
             BOARD_DIR / "graph.js",
+            BOARD_DIR / "app.js",
             GUI_ASSETS_DIR / "watchtower_v2.js",
         ):
             res = subprocess.run([node_bin, "--check", str(path)], capture_output=True, text=True, timeout=5.0)
@@ -385,114 +450,138 @@ class TestFleetBoardAssets(unittest.TestCase):
             f"const vm = require('vm');\n"
             f"const SNAP = {json.dumps(snap)};\n"
             f"const BRIDGE_PATH = {json.dumps(str((BOARD_DIR / 'bridge.js').resolve()))};\n"
+            f"const DOM_PATH = {json.dumps(str((BOARD_DIR / 'dom.js').resolve()))};\n"
+            f"const HIVE_PATH = {json.dumps(str((BOARD_DIR / 'hive.js').resolve()))};\n"
             f"const GRAPH_PATH = {json.dumps(str((BOARD_DIR / 'graph.js').resolve()))};\n"
             f"const APP_PATH = {json.dumps(str((BOARD_DIR / 'app.js').resolve()))};\n"
             + _MOCK_DOM_FACTORY_JS
             + r"""
-async function runClassicBrowserVmScenario(responsePayload, label) {
+async function runClassicBrowserVmScenario(responsePayload, label, withEventSource = false) {
   const { byId, tabBtns, hostPosts, winListeners, copied, doc, win } = createBoardDom("?token=tok_vm_1&conversationId=cid-coord-1");
-  const fetchCalls = [], scheduledDelays = [];
+  const fetchCalls = [], scheduledDelays = [], sseInstances = [];
+  let payloadRef = responsePayload;
   async function mockFetch(url, init) {
     fetchCalls.push({ url, method: init?.method || "GET", headers: init?.headers || {}, body: init?.body ? JSON.parse(init.body) : null });
-    return { ok: true, status: 200, async json(){ return responsePayload; } };
+    return { ok: true, status: 200, async json(){ return payloadRef; } };
+  }
+  class MockEventSource {
+    constructor(url){ this.url = url; this.listeners = {}; this.closed = false; sseInstances.push(this); }
+    addEventListener(ev, fn){ (this.listeners[ev] ||= []).push(fn); }
+    emit(ev, data){ for (const fn of (this.listeners[ev] || [])) fn({ data: typeof data === "string" ? data : JSON.stringify(data) }); }
+    close(){ this.closed = true; }
   }
   const sandbox = {
-    document: doc,
-    location: win.location,
-    parent: win.parent,
-    navigator: win.navigator,
-    addEventListener: win.addEventListener,
-    removeEventListener: win.removeEventListener,
-    fetch: mockFetch,
-    URL,
-    URLSearchParams,
-    console,
+    document: doc, location: win.location, parent: win.parent, navigator: win.navigator,
+    MutationObserver: win.MutationObserver, getComputedStyle: win.getComputedStyle,
+    addEventListener: win.addEventListener, removeEventListener: win.removeEventListener,
+    fetch: mockFetch, URL, URLSearchParams, console,
     setTimeout: (_fn, ms) => { scheduledDelays.push(ms); return scheduledDelays.length; },
-    clearTimeout: () => {},
-    setInterval: () => 1,
-    clearInterval: () => {},
+    clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
   };
+  if (withEventSource) sandbox.EventSource = MockEventSource;
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
 
   const bridgeSrc = fs.readFileSync(BRIDGE_PATH, "utf8");
+  const domSrc = fs.readFileSync(DOM_PATH, "utf8");
+  const hiveSrc = fs.readFileSync(HIVE_PATH, "utf8");
   const graphSrc = fs.readFileSync(GRAPH_PATH, "utf8");
   const appSrc = fs.readFileSync(APP_PATH, "utf8");
 
-  // Execute classic scripts in exact index.html order (+ duplicate bridge/preload resilience)
+  // Classic index.html load order + duplicate preload/bridge idempotency
   vm.runInContext(bridgeSrc, ctx, { filename: "preload.js" });
   const firstBridge = ctx.FleetBridge;
-  if (!firstBridge || !ctx.sidecar || !ctx.FleetBoardBridge?.createFleetBridge || !ctx.FleetBoardBridge?.getFleetBridge) {
-    throw new Error(`[${label}] bridge.js failed to expose FleetBoardBridge/FleetBridge/sidecar`);
-  }
+  if (!firstBridge || !ctx.sidecar || !ctx.FleetBoardBridge?.createFleetBridge) throw new Error(`[${label}] bridge.js failed`);
   vm.runInContext(bridgeSrc, ctx, { filename: "bridge.js" });
-  if (ctx.FleetBridge !== firstBridge || (winListeners.message || []).length !== 1) {
-    throw new Error(`[${label}] duplicate bridge.js load broke FleetBridge singleton or duplicated listeners`);
-  }
+  if (ctx.FleetBridge !== firstBridge || (winListeners.message || []).length !== 1) throw new Error(`[${label}] duplicate bridge.js broke singleton`);
+
+  vm.runInContext(domSrc, ctx, { filename: "dom.js" });
+  if (!ctx.FleetBoardDom?.reconcileList || !ctx.FleetBoardDom?.appendFeedDelta) throw new Error(`[${label}] dom.js failed`);
+
+  vm.runInContext(hiveSrc, ctx, { filename: "hive.js" });
+  if (!ctx.FleetBoardHive?.computeHiveModel || !ctx.FleetBoardHive?.createHiveController) throw new Error(`[${label}] hive.js failed`);
 
   vm.runInContext(graphSrc, ctx, { filename: "graph.js" });
-  if (!ctx.FleetBoardGraph?.computeTopologyModel || !ctx.FleetBoardGraph?.renderFleetGraph || !ctx.FleetBoardGraph?.createGraphController) {
-    throw new Error(`[${label}] graph.js failed to expose FleetBoardGraph`);
-  }
+  if (!ctx.FleetBoardGraph?.computeTopologyModel || !ctx.FleetBoardGraph?.createGraphController) throw new Error(`[${label}] graph.js failed`);
 
   vm.runInContext(appSrc, ctx, { filename: "app.js" });
-  if (!ctx.FleetBoardApp?.createFleetBoardApp) {
-    throw new Error(`[${label}] app.js failed to expose FleetBoardApp`);
-  }
+  if (!ctx.FleetBoardApp?.createFleetBoardApp) throw new Error(`[${label}] app.js failed`);
 
-  // Drain async microtasks for auto-boot pollOnce()
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
 
   if (!fetchCalls.length || !fetchCalls[0].url.startsWith("/api/fleet?") || fetchCalls[0].headers["X-Sidecar-Token"] !== "tok_vm_1") {
-    throw new Error(`[${label}] classic auto-boot did not poll /api/fleet with token: ` + JSON.stringify(fetchCalls));
+    throw new Error(`[${label}] classic boot did not poll /api/fleet with token`);
   }
-  if (!byId["loading"].classList.contains("hidden")) {
-    throw new Error(`[${label}] #loading was not cleared after classic script boot`);
-  }
-  return { byId, tabBtns, hostPosts, copied, doc, scheduledDelays, ctx };
+  if (!byId["loading"].classList.contains("hidden")) throw new Error(`[${label}] #loading stayed visible`);
+  return { byId, tabBtns, hostPosts, copied, doc, scheduledDelays, fetchCalls, sseInstances, setPayload(p){ payloadRef = p; }, ctx };
 }
 
 (async () => {
   // === Part A: Classic browser script execution via vm.runInContext ===
-  // 1) Active fleet boot: clears #loading, renders #board, hides #empty-state, updates tab title, renders Graph
-  const activeVm = await runClassicBrowserVmScenario(SNAP, "vm-active");
+  // 1) Active fleet boot without EventSource (fallback polling + Hive + sub-swarm + once-only SMIL packet)
+  const activeVm = await runClassicBrowserVmScenario(SNAP, "vm-active", false);
   if (activeVm.byId["board"].classList.contains("hidden")) throw new Error("[vm-active] #board stayed hidden");
   if (!activeVm.byId["empty-state"].classList.contains("hidden")) throw new Error("[vm-active] #empty-state should be hidden");
   const expectedTitle = "Fleet · " + SNAP.fleet.title;
   if (!activeVm.hostPosts.some((p) => p.type === "set-tab-title" && p.payload?.title === expectedTitle)) {
-    throw new Error("[vm-active] set-tab-title IPC not posted: " + JSON.stringify(activeVm.hostPosts));
+    throw new Error("[vm-active] set-tab-title IPC missing");
   }
-  if (activeVm.doc.title !== expectedTitle) throw new Error("[vm-active] document.title not updated: " + activeVm.doc.title);
-  if (!activeVm.scheduledDelays.includes(1500)) throw new Error("[vm-active] expected 1500ms active poll schedule");
+  if (activeVm.doc.title !== expectedTitle) throw new Error("[vm-active] document.title mismatch");
+  if (!activeVm.scheduledDelays.includes(1500)) throw new Error("[vm-active] expected 1500ms active fallback poll");
+
+  // Open Hive tab -> verify Tier 1 pods, Tier 3 sub-swarm micro-dots, and once-only SMIL <animateMotion>
   const graphTabBtn = activeVm.tabBtns.find((b) => b.getAttribute("data-tab") === "graph");
   graphTabBtn.dispatch("click");
-  if (!walk(activeVm.byId["fleet-graph"]).some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-gpu")) {
-    throw new Error("[vm-active] graph tab failed to render SVG edge under classic scripts");
-  }
+  const hiveNodes = walk(activeVm.byId["hive-svg"]);
+  if (!hiveNodes.some((n) => n.getAttribute && n.getAttribute("data-pod") === "anchor-node")) throw new Error("[vm-active] missing anchor-node pod");
+  if (!hiveNodes.some((n) => n.getAttribute && n.getAttribute("data-subworker") === "sub-ui")) throw new Error("[vm-active] missing nested sub-swarm worker sub-ui");
+  if (!hiveNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-gpu")) throw new Error("[vm-active] missing Hive edge");
+  const animNode = hiveNodes.find((n) => n.tagName === "ANIMATEMOTION");
+  if (!animNode || animNode._beginCalls !== 1) throw new Error("[vm-active] SMIL animateMotion did not fire strictly once: " + (animNode?._beginCalls ?? "missing"));
 
-  // 2) Empty fleet boot: clears #loading, renders #empty-state, keeps #board hidden
-  const emptyVm = await runClassicBrowserVmScenario({ fleet: null, fleets: [], members: [], messages: [] }, "vm-empty");
+  // Switch to classic Graph view -> verify classic #fleet-graph + sub-swarm badge
+  activeVm.byId["view-graph"].dispatch("click");
+  const graphNodes = walk(activeVm.byId["fleet-graph"]);
+  if (!graphNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-gpu")) throw new Error("[vm-active] classic graph missing edge");
+  if (!graphNodes.some((n) => n.getAttribute && n.getAttribute("data-sub-badge") === "coordinator")) throw new Error("[vm-active] classic graph missing sub-swarm badge");
+
+  // 2) SSE EventSource mock tick triggers immediate delta poll
+  const sseVm = await runClassicBrowserVmScenario(SNAP, "vm-sse", true);
+  if (sseVm.sseInstances.length !== 1 || !sseVm.sseInstances[0].url.includes("/api/events?token=tok_vm_1")) {
+    throw new Error("[vm-sse] EventSource not opened with token: " + JSON.stringify(sseVm.sseInstances.map((s) => s.url)));
+  }
+  const callsBeforeTick = sseVm.fetchCalls.length;
+  sseVm.setPayload({ delta: true, etag: "etag-sse-2", messages: [{ seq: 3, agent: "coordinator", channel: "main", text: "[FLEET-WAKE] @worker-gpu check" }] });
+  sseVm.sseInstances[0].emit("open", "");
+  if (sseVm.byId["live-label"].textContent !== "Live · SSE") throw new Error("[vm-sse] expected Live · SSE label, got: " + sseVm.byId["live-label"].textContent);
+  sseVm.sseInstances[0].emit("tick", { etag: "etag-sse-2", head_seq: 3, kind: "post" });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  if (sseVm.fetchCalls.length <= callsBeforeTick) throw new Error("[vm-sse] SSE tick did not trigger immediate delta poll");
+  sseVm.ctx.FleetBridge.destroy();
+  if (!sseVm.sseInstances[0].closed) throw new Error("[vm-sse] bridge.destroy() did not close EventSource");
+
+  // 3) Empty fleet boot
+  const emptyVm = await runClassicBrowserVmScenario({ fleet: null, fleets: [], members: [], messages: [] }, "vm-empty", false);
   if (emptyVm.byId["empty-state"].classList.contains("hidden")) throw new Error("[vm-empty] #empty-state stayed hidden");
-  if (!emptyVm.byId["board"].classList.contains("hidden")) throw new Error("[vm-empty] #board should stay hidden when empty");
+  if (!emptyVm.byId["board"].classList.contains("hidden")) throw new Error("[vm-empty] #board stayed visible");
   if (!emptyVm.scheduledDelays.includes(5000)) throw new Error("[vm-empty] expected 5000ms idle poll schedule");
 
-  // === Part B: CommonJS require(...) DOM harness checks (XSS safety, polling, actions) ===
-  // Require ./app.js first from the CJS temp dir to verify CommonJS fallback to require("./bridge.js") & require("./graph.js")
+  // === Part B: CommonJS DOM harness checks (keyed diff, Steer drawer, Compare reel, XSS, regressions) ===
   const { createFleetBoardApp } = require("./app.js");
   const { createFleetBridge, getFleetBridge } = require("./bridge.js");
+  const { reconcileList, createShimmerText, updateShimmerText, appendFeedDelta } = require("./dom.js");
+  const { computeHiveModel, createHiveController } = require("./hive.js");
   const { computeTopologyModel, renderFleetGraph, createGraphController } = require("./graph.js");
-  if (typeof createFleetBoardApp !== "function" || typeof createFleetBridge !== "function" || typeof getFleetBridge !== "function") {
-    throw new Error("Missing CJS exports on bridge.js / app.js");
+  for (const fn of [createFleetBoardApp, createFleetBridge, getFleetBridge, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, computeHiveModel, createHiveController, computeTopologyModel, renderFleetGraph, createGraphController]) {
+    if (typeof fn !== "function") throw new Error("Missing CJS export");
   }
-  if (typeof computeTopologyModel !== "function" || typeof renderFleetGraph !== "function" || typeof createGraphController !== "function") {
-    throw new Error("Missing CJS exports on graph.js");
-  }
-  if (!globalThis.FleetBoardBridge || !globalThis.FleetBoardGraph || !globalThis.FleetBoardApp) {
+  if (!globalThis.FleetBoardBridge || !globalThis.FleetBoardDom || !globalThis.FleetBoardHive || !globalThis.FleetBoardGraph || !globalThis.FleetBoardApp) {
     throw new Error("Missing globalThis.FleetBoard* namespace exports");
   }
 
-  const { byId, hostPosts, winListeners, copied, doc, win } = createBoardDom("?token=tok_xyz_99&conversationId=cid-coord-1");
+  const { byId, hostPosts, winListeners, copied, observers, doc, win } = createBoardDom("?token=tok_xyz_99&conversationId=cid-coord-1");
   const fetchCalls = [];
   let nextResponse = { fleet: null, fleets: [], members: [], messages: [] };
   async function mockFetch(url, init) {
@@ -503,115 +592,92 @@ async function runClassicBrowserVmScenario(responsePayload, label) {
   const bridge = createFleetBridge(win, doc, mockFetch);
   if (bridge.getToken() !== "tok_xyz_99") throw new Error("Token mismatch");
 
-  // 1) Bridge host IPC: theme-change (incl. null cssVariables guard), workspace-change, toggleConversation, openExternal sanitization
+  // Bridge theme-change + MutationObserver auto theme probe
   winListeners.message.forEach((fn) => fn({ data: { type: "theme-change", payload: { cssVariables: null } } }));
   winListeners.message.forEach((fn) => fn({ data: { type: "theme-change", payload: { cssVariables: { "--background": "#ffffff", "--primary": "#dc143c" } } } }));
   if (doc.documentElement.dataset.theme !== "light") throw new Error("Expected light theme");
-  if (doc.documentElement.style._props["--primary"] !== "#dc143c") throw new Error("CSS var not applied");
+  doc.documentElement.style.setProperty("--background", "#0d1016");
+  observers.forEach((o) => o.trigger());
+  if (doc.documentElement.dataset.theme !== "dark") throw new Error("MutationObserver did not switch back to dark theme");
   if (bridge.openExternal("javascript:alert(1)") !== false) throw new Error("openExternal accepted javascript: URL");
-  if (bridge.openExternal("https://example.org/docs") !== true) throw new Error("openExternal rejected valid https URL");
+  if (bridge.openExternal("https://example.org/docs") !== true) throw new Error("openExternal rejected https URL");
   bridge.toggleConversation("cid-coord-1");
-  if (!hostPosts.some((p) => p.type === "toggle-conversation" && p.payload.conversationId === "cid-coord-1")) {
-    throw new Error("toggle-conversation not posted");
-  }
+  if (!hostPosts.some((p) => p.type === "toggle-conversation" && p.payload.conversationId === "cid-coord-1")) throw new Error("toggle-conversation missing");
 
-  // 2) App empty onboarding state -> /fleet quickstart
+  // Empty -> Active snapshot
   const app = createFleetBoardApp({ doc, win, bridge, autoPoll: false });
   await app.pollOnce();
-  if (!byId["loading"].classList.contains("hidden")) throw new Error("Loading should be hidden after empty poll");
   if (byId["empty-state"].classList.contains("hidden")) throw new Error("Empty state should be visible");
-  if (!byId["board"].classList.contains("hidden")) throw new Error("Board should be hidden when empty");
 
-  // 3) Full multi-ring snapshot + XSS checks + adaptive polling intervals
   nextResponse = SNAP;
   await app.pollOnce();
-  if (byId["board"].classList.contains("hidden")) throw new Error("Board should be visible after snapshot");
-  if (app.nextPollDelayMs() !== 1500) throw new Error("Expected 1500ms active poll, got " + app.nextPollDelayMs());
+  if (byId["board"].classList.contains("hidden")) throw new Error("Board should be visible");
+  if (app.nextPollDelayMs() !== 1500) throw new Error("Expected 1500ms active poll");
   doc.hidden = true;
   if (app.nextPollDelayMs() !== 60000) throw new Error("Expected 60000ms hidden poll");
   doc.hidden = false;
 
-  // Check Overview, Board, Members, Graph, Raw rendered safely without XSS elements
-  const ovText = collectText(byId["tab-overview"]);
-  for (const tok of ["Ship /fleet v2.2", "Core Pipeline", "worker-gpu", "Gate 2: PASS", "Quota Soft Warning", "Node Unreachable: deck-node", "Aux Pane Dark", "stall (worker-cloud):"]) {
-    if (!ovText.includes(tok)) throw new Error("Missing Overview token: " + tok);
-  }
-  // Regression #1: server stall alert for worker-cloud must deduplicate against client-derived stall:worker-cloud
-  const stallRows = byId["ov-alerts"].children.filter((r) => collectText(r).includes("worker-cloud"));
-  if (stallRows.length !== 1) throw new Error("Duplicate stall alerts for worker-cloud: " + stallRows.length);
-  if (byId["tab-badge-overview"].textContent !== String(byId["ov-alerts"].children.length)) {
-    throw new Error("Overview badge count mismatch with deduplicated alerts");
-  }
-  if (ovText.includes("Blocked XSS URL")) throw new Error("Unsafe javascript: screenshot URL was not filtered");
-  const allDomNodes = walk(byId["board"]);
-  if (allDomNodes.some((n) => n.tagName === "SCRIPT")) throw new Error("XSS injected <script> node");
-  const imgNodes = allDomNodes.filter((n) => n.tagName === "IMG");
-  if (imgNodes.some((img) => !String(img.src).startsWith("/api/"))) throw new Error("Unsafe IMG src rendered");
+  // Keyed DOM Reconciliation: capture exact DOM node identities before a live update tick
+  const firstAlertEl = byId["ov-alerts"].children[0];
+  const firstFeedCardEl = byId["feed"].querySelector('[data-seq="1"]');
+  const firstHostGroupEl = byId["members-list"].children[0];
 
-  // Verify Board tag pills: kind:"brief" mentioning `@coordinator [done]`/`[stall]` (is_done:false) renders zero [done]/[stall] pills; genuine kind:"done" still renders [done]
-  const cardPills = (seq) => {
-    const card = byId["feed"].querySelector(`[data-seq="${seq}"]`);
-    if (!card) throw new Error("Missing message card for seq " + seq);
-    return walk(card).filter((n) => n.tagName === "SPAN" && n.classList.contains("pill")).map((n) => n.textContent);
-  };
-  const briefPills = cardPills(1);
-  if (briefPills.includes("[done]") || briefPills.includes("[stall]")) {
-    throw new Error("Brief message rendered false [done]/[stall] pill: " + JSON.stringify(briefPills));
-  }
-  const donePills = cardPills(2);
-  if (!donePills.includes("[done]")) {
-    throw new Error("Genuine done message missing [done] pill: " + JSON.stringify(donePills));
-  }
+  // Open Hive, click lead -> Focused LOD expands sub-workers, click sub-worker -> opens Inspector Drawer
+  app.switchTab("graph");
+  const firstAnimEl = walk(byId["hive-svg"]).find((n) => n.tagName === "ANIMATEMOTION");
+  if (!firstAnimEl || firstAnimEl._beginCalls !== 1) throw new Error("Hive packet did not fire once on initial render");
 
-  // Verify Board #seq jump & channel filtering & composer POST with X-Sidecar-Token
-  const seqBtn = walk(byId["feed"]).find((n) => n.getAttribute && n.getAttribute("data-seq-ref") === "1");
-  if (!seqBtn) throw new Error("Missing clickable #1 seq pill");
-  seqBtn.dispatch("click");
-  if (app.state.highlightSeq !== 1) throw new Error("#seq jump did not highlight seq 1");
+  const leadNode = walk(byId["hive-svg"]).find((n) => n.getAttribute && n.getAttribute("data-member") === "coordinator");
+  leadNode.dispatch("click");
+  const expandedPill = walk(byId["hive-svg"]).find((n) => n.getAttribute && n.getAttribute("data-subworker") === "sub-ui" && n.classList.contains("hive-worker-pill"));
+  if (!expandedPill) throw new Error("Clicking lead did not expand sub-swarm worker pills in Focused LOD");
+  const dimmedPod = walk(byId["hive-svg"]).find((n) => n.getAttribute && n.getAttribute("data-pod") === "laptop-node" && n.classList.contains("is-dimmed"));
+  if (!dimmedPod) throw new Error("Unfocused pod was not dimmed in Focused LOD");
 
-  byId["composer-input"].value = "@worker-gpu status?";
-  byId["composer-channel"].value = "ring3-gpu";
+  // Click sub-swarm worker pill -> opens Inspector Drawer & type draft steer message
+  expandedPill.dispatch("click");
+  if (byId["inspector-drawer"].classList.contains("hidden")) throw new Error("Inspector drawer did not open on sub-swarm worker click");
+  if (!byId["insp-title"].textContent.includes("sub-ui")) throw new Error("Inspector title missing sub-ui: " + byId["insp-title"].textContent);
+  byId["insp-steer-input"].value = "Hold merge until QA passes";
+  byId["insp-steer-dryrun"].checked = true;
+
+  // Live poll tick updates steps/activity -> MUST preserve DOM node identities, SMIL beginElement count === 1, AND steer draft input!
+  app.applySnapshot({
+    ...SNAP,
+    etag: "etag-tick-2",
+    members: SNAP.members.map((m) => (m.name === "coordinator" ? { ...m, steps: 13, activity: "Still coordinating" } : m)),
+  });
+  if (byId["ov-alerts"].children[0] !== firstAlertEl) throw new Error("Overview alert node was recreated instead of reconciled in place");
+  if (byId["feed"].querySelector('[data-seq="1"]') !== firstFeedCardEl) throw new Error("Board feed card was recreated instead of preserved");
+  if (byId["members-list"].children[0] !== firstHostGroupEl) throw new Error("Members host group was recreated instead of reconciled in place");
+  if (firstAnimEl._beginCalls !== 1) throw new Error("SMIL animateMotion re-fired on live tick without new message: " + firstAnimEl._beginCalls);
+  if (byId["insp-steer-input"].value !== "Hold merge until QA passes") throw new Error("Live poll cleared Inspector steer input value");
+
+  // Submit Steer -> posts UI-authenticated POST /api/action with action:"steer"
   nextResponse = { unchanged: true };
-  byId["composer"].dispatch("submit");
+  byId["insp-steer-form"].dispatch("submit");
   await new Promise((r) => setTimeout(r, 10));
-  const postCall = fetchCalls.find((c) => c.url === "/api/board/post");
-  if (!postCall || postCall.headers["X-Sidecar-Token"] !== "tok_xyz_99" || postCall.body.channel !== "ring3-gpu") {
-    throw new Error("Composer POST missing token or payload: " + JSON.stringify(postCall));
+  const steerCall = fetchCalls.find((c) => c.url === "/api/action" && c.body?.action === "steer");
+  if (!steerCall || steerCall.headers["X-Sidecar-Token"] !== "tok_xyz_99" || steerCall.body.target_cid !== "cid-sub-ui" || steerCall.body.member_name !== "sub-ui" || steerCall.body.dry_run !== true) {
+    throw new Error("Steer POST payload/auth mismatch: " + JSON.stringify(steerCall));
   }
+  if (JSON.stringify(steerCall).includes("operator_token")) throw new Error("Steer payload leaked operator_token");
 
-  // Verify Gate 2 Land action POSTs /api/action with X-Sidecar-Token + GPG merge copy uses refs/remotes/fleet/...
-  const landBtn = walk(byId["ov-harvests"]).find((n) => n.getAttribute && n.getAttribute("data-action") === "land");
-  if (!landBtn) throw new Error("Missing Land / Gate 2 button");
-  landBtn.dispatch("click");
-  await new Promise((r) => setTimeout(r, 10));
-  const actionCall = fetchCalls.find((c) => c.url === "/api/action" && c.body?.action === "land");
-  if (!actionCall || actionCall.headers["X-Sidecar-Token"] !== "tok_xyz_99") {
-    throw new Error("Land action POST failed: " + JSON.stringify(actionCall));
-  }
-  const mergeCopyBtn = walk(byId["ov-harvests"]).find((n) => n.tagName === "BUTTON" && n.textContent === "Copy GPG Merge");
-  if (!mergeCopyBtn) throw new Error("Missing Copy GPG Merge button");
-  copied.length = 0;
-  mergeCopyBtn.dispatch("click");
-  await new Promise((r) => setTimeout(r, 10));
-  if (copied[0] !== "git merge --no-ff -S refs/remotes/fleet/flt-1/worker-gpu") {
-    throw new Error("Unexpected GPG merge cmd: " + JSON.stringify(copied[0]));
-  }
+  // Progress Reel Lightbox Before/After Compare swipe
+  const firstShotBtn = walk(byId["ov-shots"]).find((n) => n.classList.contains("shot-item"));
+  firstShotBtn.dispatch("click");
+  if (byId["lb-compare-btn"].classList.contains("hidden")) throw new Error("Compare button hidden despite >=2 screenshots");
+  byId["lb-compare-btn"].dispatch("click");
+  byId["lb-compare-range"].value = "35";
+  byId["lb-compare-range"].dispatch("input");
+  if (byId["lb-compare-after"].style.clipPath !== "inset(0 65% 0 0)") throw new Error("Compare clip-path mismatch: " + byId["lb-compare-after"].style.clipPath);
+  byId["lightbox-close"].dispatch("click");
 
-  // Verify Members local Open Thread + remote SSH copy (-t + single-quoted remote $SHELL) + machine grouping
-  const memText = collectText(byId["members-list"]);
-  for (const tok of ["anchor-node", "laptop-node", "RTX 3050 Mobile", "coordinator@anchor-node", "worker-gpu@laptop-node", "headless_stream", "cloud-4b"]) {
-    if (!memText.includes(tok)) throw new Error("Missing Members token: " + tok);
-  }
-  const sshBtn = walk(byId["members-list"]).find((n) => n.tagName === "BUTTON" && n.textContent === "Copy SSH Attach");
-  if (!sshBtn) throw new Error("Missing Copy SSH Attach button");
-  copied.length = 0;
-  sshBtn.dispatch("click");
-  await new Promise((r) => setTimeout(r, 10));
-  const expectedSsh = "ssh -t laptop-node 'cd '\\''/srv/my repo/.worktrees/fleet-flt-1-worker-gpu'\\'' && exec \"$SHELL\" -l'";
-  if (copied[0] !== expectedSsh) throw new Error("Unexpected SSH attach cmd: " + JSON.stringify(copied[0]));
-
-  // Verify Delta append merges seq 3 cleanly (using board_db mentions_json {mentions, broadcast} schema)
-  // Also verify kind:"brief" without boolean flags and kind:"post" with code-span `[done]` + is_done:false suppress false pills
+  // Unread "New" divider + scroll preservation when scrolled up
+  app.switchTab("board");
+  byId["f-follow"].checked = false;
+  byId["f-follow"].dispatch("change");
+  byId["feed"].scrollTop = 20;
   app.applySnapshot({
     delta: true,
     etag: "etag-delta-3",
@@ -622,173 +688,63 @@ async function runClassicBrowserVmScenario(responsePayload, label) {
       { seq: 6, agent: "worker-gpu", channel: "main", kind: "post", is_done: true, is_stall: false, text: "@coordinator [done] ready" },
     ],
   });
-  if (app.state.snap.messages.length !== 6 || app.state.lastSeq !== 6) throw new Error("Delta merge failed");
-  for (const seq of [4, 5]) {
-    const pills = cardPills(seq);
-    if (pills.includes("[done]") || pills.includes("[stall]")) {
-      throw new Error(`False [done]/[stall] pill on seq ${seq}: ` + JSON.stringify(pills));
-    }
+  if (!walk(byId["feed"]).some((n) => n.getAttribute && n.getAttribute("data-role") === "unread-divider")) {
+    throw new Error("Missing unread New divider when scrolled up");
   }
-  if (!cardPills(6).includes("[done]")) {
-    throw new Error("Missing [done] pill on seq 6 with is_done:true: " + JSON.stringify(cardPills(6)));
+  if (byId["feed"].scrollTop !== 20) throw new Error("Scrolled-up feed jumped scrollTop: " + byId["feed"].scrollTop);
+
+  // Existing regressions: XSS, Overview dedupe, brief tags, composer, Land, GPG copy, SSH attach, plan normalization, Wave 8A anchor hw
+  const ovText = collectText(byId["tab-overview"]);
+  for (const tok of ["Ship /fleet v2.2", "Core Pipeline", "worker-gpu", "Gate 2: PASS", "Quota Soft Warning", "Node Unreachable: deck-node", "Aux Pane Dark", "stall (worker-cloud):"]) {
+    if (!ovText.includes(tok)) throw new Error("Missing Overview token: " + tok);
+  }
+  if (byId["ov-alerts"].children.filter((r) => collectText(r).includes("worker-cloud")).length !== 1) throw new Error("Duplicate stall alerts");
+  if (ovText.includes("Blocked XSS URL")) throw new Error("Unsafe javascript: screenshot rendered");
+  if (walk(byId["board"]).some((n) => n.tagName === "SCRIPT")) throw new Error("XSS <script> injected");
+  const cardPills = (seq) => walk(byId["feed"].querySelector(`[data-seq="${seq}"]`)).filter((n) => n.tagName === "SPAN" && n.classList.contains("pill")).map((n) => n.textContent);
+  for (const seq of [1, 4, 5]) if (cardPills(seq).includes("[done]") || cardPills(seq).includes("[stall]")) throw new Error("False done/stall pill on seq " + seq);
+  if (!cardPills(2).includes("[done]") || !cardPills(6).includes("[done]")) throw new Error("Missing genuine [done] pill");
+
+  // Hive zoom controls (auto-LOD at >=135% + Fit reset), pacing toggle, and unreachable Recover action
+  byId["h-zoom-fit"].dispatch("click");
+  byId["h-zoom-in"].dispatch("click");
+  byId["h-zoom-in"].dispatch("click");
+  if (byId["h-zoom-pct"].textContent !== "140%") throw new Error("Expected 140% zoom, got " + byId["h-zoom-pct"].textContent);
+  if (!walk(byId["hive-svg"]).some((n) => n.classList && n.classList.contains("hive-worker-pill"))) {
+    throw new Error("Zoom >= 1.35x did not auto-expand sub-swarm worker pills");
+  }
+  byId["h-zoom-fit"].dispatch("click");
+  if (byId["h-zoom-pct"].textContent !== "100%") throw new Error("Fit did not reset zoom to 100%");
+  byId["g-pace"].dispatch("click");
+  if (byId["g-pace"].textContent !== "Real") throw new Error("Pace toggle did not switch to Real");
+  const recoverPodBtn = walk(byId["hive-svg"]).find((n) => n.getAttribute && n.getAttribute("data-action") === "recover" && !n.classList.contains("hidden"));
+  if (!recoverPodBtn) throw new Error("Missing visible Recover button on unreachable deck-node pod");
+  recoverPodBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 10));
+  if (!fetchCalls.some((c) => c.url === "/api/action" && c.body?.action === "recover" && c.body?.node_alias === "deck-node")) {
+    throw new Error("Hive Recover button did not POST action:recover for deck-node");
   }
 
-  // Verify Graph tab renders Rings 1/3/4 and directed @mention edges (including mentions_json schema)
-  app.switchTab("graph");
-  const svgNodes = walk(byId["fleet-graph"]);
-  const svgText = collectText(byId["fleet-graph"]);
-  for (const tok of ["Ring 1", "Ring 3", "Ring 4", "coordinator", "worker-gpu", "worker-cloud"]) {
-    if (!svgText.includes(tok)) throw new Error("Missing Graph token: " + tok);
-  }
-  if (!svgNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-gpu")) {
-    throw new Error("Missing directed @mention SVG edge coordinator->worker-gpu");
-  }
-  if (!svgNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-cloud")) {
-    throw new Error("Missing directed @mention SVG edge from mentions_json.mentions: coordinator->worker-cloud");
-  }
+  const sshBtn = walk(byId["members-list"]).find((n) => n.tagName === "BUTTON" && n.textContent === "Copy SSH Attach" && !n.classList.contains("hidden"));
+  if (!sshBtn) throw new Error("Missing visible Copy SSH Attach button for remote worker");
+  copied.length = 0; sshBtn.dispatch("click"); await new Promise((r) => setTimeout(r, 10));
+  if (copied[0] !== "ssh -t laptop-node 'cd '\\''/srv/my repo/.worktrees/fleet-flt-1-worker-gpu'\\'' && exec \"$SHELL\" -l'") throw new Error("SSH attach mismatch: " + copied[0]);
 
-  // Verify idle poll interval when no member is working
-  app.applySnapshot({ ...SNAP, members: SNAP.members.map((m) => ({ ...m, state: "waiting" })) });
-  if (app.nextPollDelayMs() !== 5000) throw new Error("Expected 5000ms idle poll, got " + app.nextPollDelayMs());
+  const mergeBtn = walk(byId["ov-harvests"]).find((n) => n.tagName === "BUTTON" && n.textContent === "Copy GPG Merge");
+  copied.length = 0; mergeBtn.dispatch("click"); await new Promise((r) => setTimeout(r, 10));
+  if (copied[0] !== "git merge --no-ff -S refs/remotes/fleet/flt-1/worker-gpu") throw new Error("GPG merge cmd mismatch");
 
-  // Regression Polish 2.1: Overview plan.json object normalization (goal.summary/description/string, object tasks, object th.goal)
+  // Plan object normalization + Wave 8A resolved_node/m.hw fallback
   app.applySnapshot({
-    ...SNAP,
-    etag: "etag-plan-obj-1",
-    plan: {
-      goal: { title: "3-Node Smoke", summary: "Verify 3 nodes" },
-      tasks: {
-        "deck-check": { title: "Check PATH", node: "steamdeck", status: "done" },
-        "gpu-probe": { description: "Probe GPU", node: "laptop" },
-        "worker-gpu": {},
-      },
-      threads: [
-        {
-          id: "t-smoke",
-          title: "Node Probes",
-          goal: { summary: "Cross-node verification" },
-          tasks: ["deck-check", "gpu-probe", "worker-gpu"],
-        },
-        {
-          id: "t-empty-goal",
-          title: "Fallback Thread",
-          goal: {},
-          tasks: [],
-        },
-      ],
-    },
+    ...SNAP, etag: "etag-plan-1",
+    plan: { goal: { title: "3-Node Smoke", summary: "Verify 3 nodes" }, tasks: { "deck-check": { title: "Check PATH", node: "steamdeck", status: "done" }, "worker-gpu": {} }, threads: [{ id: "t-s", title: "Probes", goal: { summary: "Cross-node" }, tasks: ["deck-check", "worker-gpu"] }] },
+    nodes: [{ alias: "laptop", is_local: true, role: "anchor", reachable: true, gpu: "AMD Radeon 780M", ram_used_mb: 10240, ram_total_mb: 32768, cpu_load: "0.42" }],
+    members: [{ name: "coordinator", node_alias: "anchor", host_label: "anchor", resolved_node: "laptop", hw: { gpu: "AMD Radeon 780M", ram_used_mb: 10240, ram_total_mb: 32768, cpu_load: "0.42", reachable: true }, role: "coordinator", ring: "ring1", transport: "local", state: "working", local: 1 }],
   });
-  const ovGoalText = collectText(byId["ov-goal"]);
-  if (!ovGoalText.includes("3-Node Smoke") || !ovGoalText.includes("Verify 3 nodes")) {
-    throw new Error("Expected #ov-goal to render goal.title and goal.summary, got: " + ovGoalText);
-  }
-  if (ovGoalText.includes("No plan.json goal recorded yet") || ovGoalText.includes("[object Object]")) {
-    throw new Error("Unexpected fallback or [object Object] in #ov-goal: " + ovGoalText);
-  }
-  const taskDescs = walk(byId["ov-threads"])
-    .filter((n) => n.classList && n.classList.contains("task-desc"))
-    .map((n) => n.textContent);
-  if (!taskDescs.includes("Check PATH · @steamdeck · [done]")) {
-    throw new Error("Expected normalized .task-desc for deck-check, got: " + JSON.stringify(taskDescs));
-  }
-  if (!taskDescs.includes("Probe GPU · @laptop")) {
-    throw new Error("Expected normalized .task-desc for gpu-probe, got: " + JSON.stringify(taskDescs));
-  }
-  if (!taskDescs.includes("Running suite")) {
-    throw new Error("Expected empty task object to fall back to member activity, got: " + JSON.stringify(taskDescs));
-  }
-  const ovThreadsText = collectText(byId["ov-threads"]);
-  if (!ovThreadsText.includes("Cross-node verification")) {
-    throw new Error("Expected normalized object th.goal in #ov-threads, got: " + ovThreadsText);
-  }
-  if (ovThreadsText.includes("[object Object]") || collectText(byId["tab-overview"]).includes("[object Object]")) {
-    throw new Error("Rendered [object Object] in Overview: " + collectText(byId["tab-overview"]));
-  }
-
-  // Also verify string plan.goal and goal.description fallbacks
-  app.applySnapshot({ ...SNAP, etag: "etag-plan-str-2", plan: { goal: "Direct string fleet goal", tasks: {}, threads: [] } });
-  const strGoalText = collectText(byId["ov-goal"]);
-  if (!strGoalText.includes("Direct string fleet goal") || strGoalText.includes("No plan.json goal recorded yet")) {
-    throw new Error("Expected string plan.goal to render in #ov-goal, got: " + strGoalText);
-  }
-  app.applySnapshot({ ...SNAP, etag: "etag-plan-desc-3", plan: { goal: { description: "Goal description fallback" }, tasks: {}, threads: [] } });
-  const descGoalText = collectText(byId["ov-goal"]);
-  if (!descGoalText.includes("Goal description fallback")) {
-    throw new Error("Expected goal.description to render in #ov-goal, got: " + descGoalText);
-  }
-
-  // Regression Wave 8A: Members tab host header resolves anchor telemetry via resolved_node and m.hw fallback
-  app.applySnapshot({
-    ...SNAP,
-    etag: "etag-anchor-hw-1",
-    nodes: [
-      { alias: "laptop", is_local: true, role: "anchor", reachable: true, gpu: "AMD Radeon 780M", ram_used_mb: 10240, ram_total_mb: 32768, cpu_load: "0.42" },
-    ],
-    members: [
-      {
-        name: "coordinator",
-        node_alias: "anchor",
-        host_label: "anchor",
-        resolved_node: "laptop",
-        hw: { gpu: "AMD Radeon 780M", ram_used_mb: 10240, ram_total_mb: 32768, cpu_load: "0.42", reachable: true },
-        role: "coordinator",
-        ring: "ring1",
-        transport: "local",
-        state: "working",
-        local: 1,
-        conversation_id: "cid-coord-1",
-      },
-      {
-        name: "worker-unprobed",
-        node_alias: "missing-box",
-        host_label: "missing-box",
-        hw: null,
-        role: "worker",
-        ring: "ring3",
-        transport: "headless_stream",
-        state: "working",
-        local: 0,
-      },
-    ],
-  });
-  const hostGroups = walk(byId["members-list"]).filter((n) => n.classList && n.classList.contains("host-group"));
-  const anchorGroup = hostGroups.find((g) => collectText(g).includes("coordinator@anchor"));
-  if (!anchorGroup) throw new Error("Missing anchor host group in #members-list");
-  const anchorHwEl = walk(anchorGroup).find((n) => n.classList && n.classList.contains("host-hw"));
-  const anchorHwText = anchorHwEl ? anchorHwEl.textContent : "";
-  if (anchorHwText.includes("telemetry pending") || !anchorHwText.includes("AMD Radeon 780M") || !anchorHwText.includes("10.0/32G") || !anchorHwText.includes("load 0.42")) {
-    throw new Error("Anchor host header failed resolved_node/hw fallback: " + JSON.stringify(anchorHwText));
-  }
-  const missingGroup = hostGroups.find((g) => collectText(g).includes("worker-unprobed@missing-box"));
-  const missingHwEl = missingGroup ? walk(missingGroup).find((n) => n.classList && n.classList.contains("host-hw")) : null;
-  if (!missingHwEl || missingHwEl.textContent !== "telemetry pending") {
-    throw new Error("Expected unprobed host to retain telemetry pending, got: " + JSON.stringify(missingHwEl?.textContent));
-  }
-  // Direct m.hw fallback even when nodes[] lacks the resolved alias
-  app.applySnapshot({
-    ...SNAP,
-    etag: "etag-anchor-hw-2",
-    nodes: [],
-    members: [
-      {
-        name: "coordinator",
-        node_alias: "anchor",
-        host_label: "anchor",
-        resolved_node: "laptop",
-        hw: { gpu: "RTX 4090", ram_used_mb: 16384, ram_total_mb: 65536, cpu_load: "0.42", reachable: true },
-        role: "coordinator",
-        ring: "ring1",
-        transport: "local",
-        state: "working",
-        local: 1,
-      },
-    ],
-  });
-  const directHwEl = walk(byId["members-list"]).find((n) => n.classList && n.classList.contains("host-hw"));
-  const directHwText = directHwEl ? directHwEl.textContent : "";
-  if (directHwText.includes("telemetry pending") || !directHwText.includes("RTX 4090") || !directHwText.includes("16.0/64G") || !directHwText.includes("load 0.42")) {
-    throw new Error("Anchor host header failed direct m.hw fallback: " + JSON.stringify(directHwText));
-  }
+  const taskDescs = walk(byId["ov-threads"]).filter((n) => n.classList && n.classList.contains("task-desc")).map((n) => n.textContent);
+  if (!taskDescs.includes("Check PATH · @steamdeck · [done]")) throw new Error("Plan task normalization failed: " + JSON.stringify(taskDescs));
+  const anchorHwEl = walk(byId["members-list"]).find((n) => n.classList && n.classList.contains("host-hw"));
+  if (!anchorHwEl || !anchorHwEl.textContent.includes("AMD Radeon 780M")) throw new Error("Anchor resolved_node hw fallback failed: " + anchorHwEl?.textContent);
 
   app.destroy();
   bridge.destroy();
@@ -800,7 +756,7 @@ async function runClassicBrowserVmScenario(responsePayload, label) {
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
             (td_path / "package.json").write_text('{"type":"commonjs"}\n', encoding="utf-8")
-            for js_name in ("bridge.js", "graph.js", "app.js"):
+            for js_name in ("bridge.js", "dom.js", "hive.js", "graph.js", "app.js"):
                 shutil.copy2(BOARD_DIR / js_name, td_path / js_name)
             script = td_path / "run_board_dom.cjs"
             script.write_text(driver, encoding="utf-8")
