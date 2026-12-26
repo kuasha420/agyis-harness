@@ -13,13 +13,13 @@ Supplementary diagrams and workflow matrix for [SKILL.md](../SKILL.md).
 flowchart TD
     OP["Human Operator (Desktop / Antigravity Mobile / CLI)"] --> FD["Cockpit Flight Director<br/>(4-Ring Air Traffic Control Tower)"]
 
-    FD --> R1["Ring 1 — Inward (Single Session / Workspace)<br/>/swarm · invoke_subagent · teamwork · run_workflow<br/>$0 Plane: agyis code · agyis audit prefix"]
-    FD --> R2["Ring 2 — Workstation (Single Host, Zero-SSH)<br/>crosstalk: horizontal succession & cross-project batons"]
-    FD --> R3["Ring 3 — Local Fleet (3 Paired Physical Devices)<br/>fleet: ControlMaster SSH · auto visible/headless · WAL jobs.db"]
-    FD --> R4["Ring 4 — Cloud Burst (Dual-Surface Remote Agents + /ultra)<br/>4A App/Mobile/Web (.agents/environment.json) · 4B gemini-api"]
+    FD --> R1["Ring 1 — Inward (Single Session / Workspace)<br/>invoke_subagent + swarm add (Reasoning-Sandwich) · teamwork · run_workflow<br/>$0 Plane: agyis code · agyis audit prefix (plugin + dual-load)"]
+    FD --> R2["Ring 2 — Workstation (Single Host, Zero-SSH)<br/>crosstalk: horizontal succession, cross-project batons & D6 guards"]
+    FD --> R3["Ring 3 — Local Fleet (3 Paired Physical Devices)<br/>fleet MCP (fleet_*) + CLI (offload/send) · nested /swarm · PeerWakeupRelay<br/>live streaming · bounded auto-resume · [blocker]/[need-human]"]
+    FD --> R4["Ring 4 — Cloud Burst (Dual-Surface Remote Agents + /ultra)<br/>4A cloud-status + 24 KiB onboard --remote-agent · 4B gemini-api agent run --body"]
 
     R2 -. "D6-sanitized [CROSSTALK-V1] baton" .-> R3
-    R4 -. "Draft PR / tarball -> agyis fleet harvest -> Anchor Gate 2 & GPG Merge" .-> FD
+    R4 -. "Draft PR / tarball -> hardened agyis fleet harvest (diff-aware AFF) -> GPG Merge" .-> FD
 ```
 
 ## 2. Dual-Plane Communication Topology

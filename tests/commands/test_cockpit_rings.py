@@ -200,11 +200,87 @@ class TestCockpitFourRings(unittest.TestCase):
             "[CROSSTALK-V1]",
             "agyis onboard --remote-agent",
             "agyis fleet dispatch --cloud",
+            "agyis fleet cloud-status",
             "agyis fleet harvest",
             "agyis code",
             "agyis audit prefix",
+            "subagent_router_hook",
+            "fleet_init_session",
+            "PeerWakeupRelay",
+            "gemini-api agent run --body",
         ):
             self.assertIn(token, text, f"cockpit-director.md missing '{token}'")
+
+    def test_v22_parity_and_zero_stale_interactive_remote_agent_tui(self) -> None:
+        """All owned cockpit modules, skills, and specs reflect v2.2 parity with zero stale `agy agentview --remote-agent`."""
+        owned_paths = [
+            REPO_ROOT / "harness" / "cockpit" / "rings.py",
+            REPO_ROOT / "harness" / "commands" / "cockpit.py",
+            REPO_ROOT / "harness" / "skills" / "cockpit-director" / "SKILL.md",
+            REPO_ROOT / "harness" / "skills" / "cockpit-director" / "references" / "cli-and-runtime-notes.md",
+            REPO_ROOT / "harness" / "skills" / "cockpit-director" / "references" / "flight-control-diagrams.md",
+            REPO_ROOT / "docs" / "official-specs" / "cockpit-director.md",
+        ]
+        for path in owned_paths:
+            content = path.read_text(encoding="utf-8")
+            self.assertNotIn(
+                "agy agentview --remote-agent",
+                content,
+                f"Stale interactive TUI command found in {path}",
+            )
+
+        inward = get_ring_route("inward")
+        self.assertIsNotNone(inward)
+        self.assertIn("subagent_router_hook", inward.invariants)
+        self.assertIn("swarm{action:\"add\"}", inward.invariants)
+        self.assertIn("read-only MCP anti-loop", inward.invariants)
+
+        prefix = get_ring_route("prefix")
+        self.assertIsNotNone(prefix)
+        self.assertIn("dual-load", prefix.invariants)
+
+        fleet = get_ring_route("fleet")
+        self.assertIsNotNone(fleet)
+        fleet_blob = " ".join(fleet.primary_commands) + " " + fleet.invariants
+        for tok in (
+            "fleet_init_session",
+            "fleet_add",
+            "fleet_post",
+            "fleet_read",
+            "fleet_plan",
+            "fleet_land",
+            "fleet_kill",
+            "agyis fleet offload",
+            "agyis fleet send",
+            "PeerWakeupRelay",
+            "nested /swarm",
+            "auto-resume",
+            "[blocker]/[need-human]",
+        ):
+            self.assertIn(tok, fleet_blob, f"Ring 3 fleet route missing '{tok}'")
+        self.assertIn('agyis fleet send <node> <cid> "<msg>" [--dry-run]', fleet_blob)
+        self.assertNotIn("--message", fleet_blob)
+        ring3 = next(r for r in CONCENTRIC_RINGS if r.ring == 3)
+        self.assertIn('agyis fleet send <node> <cid> "<msg>" [--dry-run]', ring3.primary_cli)
+        self.assertNotIn("--message", " ".join(ring3.primary_cli))
+
+        cloud = get_ring_route("cloud")
+        self.assertIsNotNone(cloud)
+        cloud_blob = " ".join(cloud.primary_commands) + " " + cloud.invariants
+        self.assertIn("agyis fleet cloud-status", cloud_blob)
+        self.assertIn("gemini-api agent run --body", cloud_blob)
+
+        remote_agent = get_ring_route("remote-agent")
+        self.assertIsNotNone(remote_agent)
+        ra_blob = " ".join(remote_agent.primary_commands) + " " + remote_agent.invariants
+        self.assertIn("agyis fleet cloud-status", ra_blob)
+        self.assertIn("frontmatter-based", ra_blob)
+        self.assertIn("24 KiB", ra_blob)
+
+        harvest = get_ring_route("harvest")
+        self.assertIsNotNone(harvest)
+        self.assertIn("cleanroom smuggling gate", harvest.invariants)
+        self.assertIn("diff-aware AFF", harvest.invariants)
 
     def test_plugin_validate_strict_zero_findings(self) -> None:
         """`agy plugin validate . --strict --json` (or pure-Python manifest parity fallback) reports 0 findings, 31 skills, and 1 sidecar."""

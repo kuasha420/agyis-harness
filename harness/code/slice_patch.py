@@ -32,12 +32,53 @@ def line_hash(line_text: str) -> str:
 def _resolve_target_path(repo_root: Path, file_path: str | Path) -> Tuple[Path, str]:
     root = Path(repo_root).resolve()
     raw = Path(file_path)
-    target = raw.resolve() if raw.is_absolute() else (root / raw).resolve()
+    joined = raw if raw.is_absolute() else (root / raw)
+    # Reject symlinks directly targeting the file before resolving
+    if joined.is_symlink():
+        raise ValueError(f"Refusing to follow symlink: {file_path}")
+    # Check lexical path containment before following any parent symlinks
+    norm_joined = Path(os.path.normpath(str(joined)))
+    try:
+        lex_rel = norm_joined.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(f"Path escapes workspace root: {file_path}") from exc
+    # Check EVERY intermediate and leaf prefix BEFORE resolve() so internal dir symlinks are rejected
+    cur = root
+    for part in lex_rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"Refusing to traverse symlink inside workspace: {file_path}")
+    target = norm_joined.resolve()
     try:
         rel = target.relative_to(root).as_posix()
-    except ValueError:
-        rel = target.as_posix()
+    except ValueError as exc:
+        raise ValueError(f"Path escapes workspace root: {file_path}") from exc
     return target, rel
+
+
+def _read_text_nofollow(target: Path, rel: str, *, strict_utf8: bool = False) -> str:
+    """Open and read a regular file with O_NOFOLLOW to prevent symlink-swap (TOCTOU) attacks."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(target, flags)
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"File not found: {rel}") from exc
+    except OSError as exc:
+        raise ValueError(f"Cannot safely open file '{rel}': {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not os.path.samestat(st, os.lstat(target)):
+            raise ValueError(f"Refusing to read changed or symlinked file: {rel}")
+        chunks: List[bytes] = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        os.close(fd)
+    raw = b"".join(chunks)
+    return raw.decode("utf-8") if strict_utf8 else raw.decode("utf-8", errors="replace")
 
 
 def slice_file(
@@ -53,7 +94,7 @@ def slice_file(
     if not target.is_file():
         raise FileNotFoundError(f"File not found: {rel}")
 
-    text = target.read_text(encoding="utf-8", errors="replace")
+    text = _read_text_nofollow(target, rel, strict_utf8=False)
     lines = text.splitlines()
     total_lines = len(lines)
 
@@ -278,7 +319,7 @@ def patch_file(
         raise FileNotFoundError(f"File not found: {rel}")
 
     edits = _parse_edit_spec(spec)
-    raw_text = target.read_text(encoding="utf-8")
+    raw_text = _read_text_nofollow(target, rel, strict_utf8=True)
     newline = "\r\n" if "\r\n" in raw_text else "\n"
     ends_with_newline = raw_text.endswith("\n")
     lines = raw_text.splitlines()

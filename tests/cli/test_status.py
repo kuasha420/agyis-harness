@@ -126,6 +126,14 @@ class TestStatusWidgetAndHtml(unittest.TestCase):
         )
         self.assertIn('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(rawId)', html)
         self.assertIn('!rawId.includes("..")', html)
+        self.assertIn('getAttribute("data-theme")', html)
+        self.assertIn("prefers-color-scheme: light", html)
+        self.assertIn('getPropertyValue("--background")', html)
+        self.assertIn("MutationObserver", html)
+        self.assertIn("grid-cols-3", html)
+        self.assertIn("#8a5a00", html)
+        self.assertNotIn("#bca136", html)
+        self.assertIn("dataset.agyisTheme", html)
 
     def test_status_widget_xss_escaping_and_unsafe_id_filtering(self) -> None:
         evil = '</script><script>alert("xss")</script><!-- &'

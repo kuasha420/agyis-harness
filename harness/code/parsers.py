@@ -83,7 +83,7 @@ _TS_IMPORT_BARE_RE = re.compile(r"^\s*import\s+['\"]([^'\"]+)['\"]")
 _TS_REQUIRE_RE = re.compile(r"\b(?:require|import)\s*\(\s*['\"]([^'\"]+)['\"]\s*\)")
 
 _RS_IMPL_RE = re.compile(
-    r"^\s*(?:unsafe\s+)?impl(?:<[^>]*>)?\s+(?:[A-Za-z_][\w:<>]*\s+for\s+)?([A-Za-z_]\w*)"
+    r"^\s*(?:unsafe\s+)?impl(?:<[^>]*>)?\s+(?:[A-Za-z_][\w:<>', ]*?\s+for\s+)?([A-Za-z_]\w*)"
 )
 _RS_FN_RE = re.compile(
     r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+\"[^\"]*\"\s+)?fn\s+([A-Za-z_]\w*)"
@@ -273,14 +273,63 @@ def _parse_python(source: str, rel_path: str) -> Tuple[List[SymbolRecord], List[
     return symbols, imports
 
 
-def _strip_c_style_comments(source: str) -> str:
+def _is_rust_char_literal(source: str, quote_idx: int) -> bool:
+    """Return True if `source[quote_idx]` opens a valid Rust char literal rather than a lifetime."""
+    n = len(source)
+    j = quote_idx + 1
+    if j >= n:
+        return False
+    if source[j] == "\\":
+        j += 2
+        while j < n and j - quote_idx <= 12 and source[j] != "'" and source[j] != "\n":
+            j += 1
+        return j < n and source[j] == "'"
+    return j + 1 < n and source[j + 1] == "'" and source[j] != "\n"
+
+
+def _strip_rust_raw_string(source: str, r_idx: int) -> Optional[Tuple[int, str]]:
+    """Consume a Rust raw string (`r"..."` or `r#"..."#`) starting at `r_idx`, preserving newlines."""
+    n = len(source)
+    j = r_idx + 1
+    hashes = 0
+    while j < n and source[j] == "#":
+        hashes += 1
+        j += 1
+    if j >= n or source[j] != '"':
+        return None
+    end_marker = '"' + ("#" * hashes)
+    j += 1
+    end_pos = source.find(end_marker, j)
+    if end_pos == -1:
+        end_pos = n
+    body = source[j:end_pos]
+    blanked = "".join("\n" if c == "\n" else " " for c in body)
+    next_i = min(n, end_pos + len(end_marker))
+    return next_i, (' ' * (j - r_idx - 1)) + '"' + blanked + ('"' if end_pos < n else "")
+
+
+def _strip_c_style_comments(source: str, *, is_rust: bool = False) -> str:
     """Strip // and /* ... */ comments while preserving string literals and newline counts."""
     out: List[str] = []
     n = len(source)
     i = 0
     while i < n:
         ch = source[i]
+        if is_rust and ch == "r" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
+            raw_res = _strip_rust_raw_string(source, i)
+            if raw_res is not None:
+                i, blanked = raw_res
+                out.append(blanked)
+                continue
+        if is_rust and ch == "'" and not _is_rust_char_literal(source, i):
+            out.append(ch)
+            i += 1
+            continue
         if ch in ("'", '"', "`"):
+            if is_rust and ch == "`":
+                out.append(ch)
+                i += 1
+                continue
             quote = ch
             out.append(ch)
             i += 1
@@ -675,7 +724,12 @@ def _parse_c_cpp(raw_lines: List[str], stripped_lines: List[str]) -> Tuple[List[
             end_line = _find_brace_end_line(stripped_lines, idx)
             in_cls = any(s[2] for s in scope_stack)
             prefix = "::".join(s[0] for s in scope_stack)
-            qname = raw_name if "::" in raw_name else (f"{prefix}::{raw_name}" if prefix else raw_name)
+            if raw_name.startswith("::"):
+                qname = raw_name[2:]
+            elif prefix and not raw_name.startswith(prefix + "::"):
+                qname = f"{prefix}::{raw_name}"
+            else:
+                qname = raw_name
             kind = "method" if (in_cls or "::" in raw_name) else "function"
             symbols.append(SymbolRecord(
                 name=leaf_name, qualified_name=qname, kind=kind,
@@ -697,7 +751,7 @@ def parse_source(source: str, rel_path: str, lang: Optional[str] = None) -> Pars
     if resolved_lang == "python":
         symbols, imports = _parse_python(source, rel_path)
     elif resolved_lang in ("typescript", "javascript", "rust", "go", "c", "cpp"):
-        stripped_lines = _strip_c_style_comments(source).splitlines()
+        stripped_lines = _strip_c_style_comments(source, is_rust=(resolved_lang == "rust")).splitlines()
         if len(stripped_lines) < line_count:
             stripped_lines.extend([""] * (line_count - len(stripped_lines)))
         if resolved_lang in ("typescript", "javascript"):

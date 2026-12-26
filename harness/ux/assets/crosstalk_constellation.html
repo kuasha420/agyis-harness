@@ -13,7 +13,7 @@
   </style>
 </head>
 <body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
-  <div id="ct-root" class="py-1.5 space-y-2 text-xs">
+  <div id="ct-root" class="py-1.5 space-y-2 text-xs overflow-x-hidden">
     <div class="pb-2 border-b border-[var(--card-border)] space-y-1.5">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
@@ -40,6 +40,14 @@
       <div id="ct-attention-list" class="space-y-1"></div>
     </div>
 
+    <div id="ct-graph-wrap" class="hidden pb-2 border-b border-[var(--card-border)] space-y-1">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Lineage Graph</span>
+        <span id="ct-graph-meta" class="font-mono ct-mono text-[var(--muted-foreground)]"></span>
+      </div>
+      <div id="ct-graph-container" class="w-full overflow-hidden rounded border border-[var(--card-border)] bg-[var(--card)]"></div>
+    </div>
+
     <div id="ct-groups-wrap" class="divide-y divide-[var(--card-border)]"></div>
     <div id="ct-empty" class="hidden py-2 text-[var(--muted-foreground)]">No matching crosstalk threads for this filter.</div>
 
@@ -64,7 +72,7 @@
 
       var ATTENTION_RANK = { decision: 0, failure: 1, review: 2, stuck: 3, quota: 4, error: 4, fyi: 5 };
       var OUTCOME_ORDER = ["blocked", "active", "idle", "done"];
-      var state = { surface: "all", showArchived: false };
+      var state = { surface: "all", showArchived: false, lastWrittenTheme: "" };
 
       function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -73,12 +81,64 @@
         return node;
       }
 
+      function svgEl(tag, attrs, text) {
+        var node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        if (attrs) {
+          Object.keys(attrs).forEach(function (k) {
+            node.setAttribute(k, String(attrs[k]));
+          });
+        }
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function parseRgb(str) {
+        if (!str) return null;
+        var s = String(str).trim().toLowerCase();
+        var hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+        if (hex) {
+          var h = hex[1];
+          if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+          return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+        }
+        var rgb = s.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/);
+        if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+        return null;
+      }
+
+      function detectLightTheme() {
+        var root = document.documentElement;
+        var body = document.body;
+        if (root.classList.contains("light") || (body && body.classList.contains("light"))) return true;
+        if (root.classList.contains("dark") || (body && body.classList.contains("dark"))) return false;
+        var rTheme = (root.getAttribute("data-theme") || "").toLowerCase();
+        if (rTheme === "light") return true;
+        if (rTheme === "dark") return false;
+        var bTheme = body ? (body.getAttribute("data-theme") || "").toLowerCase() : "";
+        if (bTheme && bTheme !== state.lastWrittenTheme) {
+          if (bTheme === "light") return true;
+          if (bTheme === "dark") return false;
+        }
+        try {
+          var bgVar = getComputedStyle(root).getPropertyValue("--background");
+          var rgb = parseRgb(bgVar);
+          if (rgb) {
+            var lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+            return lum >= 0.55;
+          }
+        } catch (_err) {}
+        try {
+          if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) return true;
+        } catch (_err) {}
+        return false;
+      }
+
       function dotPalette() {
-        var isLight = document.documentElement.classList.contains("light");
+        var isLight = detectLightTheme();
         return {
-          green: isLight ? "#63984f" : "#7aae66",
-          amber: isLight ? "#bca136" : "#cab43e",
-          red: isLight ? "#cb3d3d" : "#e05d5d",
+          green: isLight ? "#2f6f3e" : "#7aae66",
+          amber: isLight ? "#8a5a00" : "#cab43e",
+          red: isLight ? "#b42318" : "#e05d5d",
           muted: "var(--muted-foreground)"
         };
       }
@@ -173,10 +233,10 @@
               ? pal.amber
               : pal.muted;
           left.appendChild(dot);
-          left.appendChild(el("span", "px-1 py-0.5 rounded border border-[var(--card-border)] font-mono uppercase text-[var(--muted-foreground)]", kind));
+          left.appendChild(el("span", "px-1 py-0.5 rounded border border-[var(--card-border)] font-mono uppercase text-[var(--muted-foreground)] shrink-0", kind));
           left.appendChild(el("span", "font-medium text-[var(--foreground)] truncate", att.title || "Attention"));
           if (att.line) {
-            left.appendChild(el("span", "text-[var(--muted-foreground)] truncate", att.line));
+            left.appendChild(el("span", "hidden sm:inline text-[var(--muted-foreground)] truncate", att.line));
           }
           row.appendChild(left);
           var refLabel = refs.length > 0 ? ("ref: " + (refs[0].label || refs[0].target)) : "no ref";
@@ -329,10 +389,180 @@
         });
       }
 
+      function renderLineageGraph() {
+        var wrap = document.getElementById("ct-graph-wrap");
+        var meta = document.getElementById("ct-graph-meta");
+        var container = document.getElementById("ct-graph-container");
+        if (!wrap || !container) return;
+        container.textContent = "";
+        if (edges.length === 0 || entities.length === 0) {
+          wrap.classList.add("hidden");
+          return;
+        }
+        var MAX_SVG_NODES = 40;
+        var MAX_SVG_EDGES = 80;
+        var nodeMap = Object.create(null);
+        entities.forEach(function (ent) {
+          if (ent && ent.id) nodeMap[ent.id] = ent;
+        });
+        var allActiveEdges = edges.filter(function (ed) {
+          return ed && typeof ed.from === "string" && typeof ed.to === "string" && Boolean(nodeMap[ed.from]) && Boolean(nodeMap[ed.to]);
+        });
+        if (allActiveEdges.length === 0) {
+          wrap.classList.add("hidden");
+          return;
+        }
+        var activeEdges = allActiveEdges.slice(0, MAX_SVG_EDGES);
+        var omittedEdges = allActiveEdges.length - activeEdges.length;
+        wrap.classList.remove("hidden");
+        var pal = dotPalette();
+
+        var hopBuckets = Object.create(null);
+        var usedIds = Object.create(null);
+        var includedNodes = 0;
+        activeEdges.forEach(function (ed) {
+          if (!usedIds[ed.from] && includedNodes < MAX_SVG_NODES) { usedIds[ed.from] = true; includedNodes += 1; }
+          if (!usedIds[ed.to] && includedNodes < MAX_SVG_NODES) { usedIds[ed.to] = true; includedNodes += 1; }
+        });
+        activeEdges = activeEdges.filter(function (ed) { return Boolean(usedIds[ed.from] && usedIds[ed.to]); });
+        var allMatchedNodeCount = 0;
+        var totalUsed = Object.create(null);
+        allActiveEdges.forEach(function (ed) {
+          if (!totalUsed[ed.from]) { totalUsed[ed.from] = true; allMatchedNodeCount += 1; }
+          if (!totalUsed[ed.to]) { totalUsed[ed.to] = true; allMatchedNodeCount += 1; }
+        });
+        var omittedNodes = Math.max(0, allMatchedNodeCount - includedNodes);
+        var nodes = entities.filter(function (ent) { return ent && ent.id && Boolean(usedIds[ent.id]); });
+        nodes.forEach(function (ent) {
+          var rawHop = Number(ent.hop);
+          var h = Number.isFinite(rawHop) ? Math.max(0, Math.floor(rawHop)) : 0;
+          if (!hopBuckets[h]) hopBuckets[h] = [];
+          hopBuckets[h].push(ent);
+        });
+
+        var cols = [];
+        Object.keys(hopBuckets)
+          .map(function (k) { return Number(k); })
+          .sort(function (a, b) { return a - b; })
+          .forEach(function (hKey) {
+            if (hopBuckets[hKey] && hopBuckets[hKey].length > 0) cols.push(hopBuckets[hKey]);
+          });
+        var maxRows = 1;
+        cols.forEach(function (c) { if (c.length > maxRows) maxRows = c.length; });
+
+        var cw = container.clientWidth || 520;
+        var svgW = Math.max(320, cw);
+        var rowH = 38;
+        var padY = 20;
+        var svgH = Math.max(92, maxRows * rowH + padY * 2);
+        var colCount = Math.max(1, cols.length);
+        var padX = 16;
+        var usableW = svgW - padX * 2;
+        var colSlotW = usableW / colCount;
+        var nodeW = Math.max(96, Math.min(180, colSlotW - 26));
+        var nodeH = 26;
+        var maxChars = Math.max(10, Math.floor((nodeW - 24) / 7));
+
+        var pos = Object.create(null);
+        cols.forEach(function (col, ci) {
+          var cx = colCount === 1 ? (svgW / 2) : (padX + colSlotW * ci + colSlotW / 2);
+          var totalColH = col.length * rowH;
+          var startY = (svgH - totalColH) / 2 + rowH / 2;
+          col.forEach(function (ent, ri) {
+            pos[ent.id] = { x: cx, y: startY + ri * rowH, ent: ent };
+          });
+        });
+
+        var svg = svgEl("svg", {
+          viewBox: "0 0 " + svgW + " " + svgH,
+          width: "100%",
+          height: String(svgH),
+          role: "img",
+          "aria-label": "Crosstalk lineage graph with " + nodes.length + " threads and " + activeEdges.length + " edges"
+        });
+
+        var edgeLayer = svgEl("g", { fill: "none", stroke: "var(--muted-foreground)", "stroke-opacity": "0.65", "stroke-width": "1.5" });
+        activeEdges.forEach(function (ed) {
+          var p1 = pos[ed.from];
+          var p2 = pos[ed.to];
+          if (!p1 || !p2) return;
+          var x1 = p1.x + (p2.x > p1.x ? nodeW / 2 : (p2.x < p1.x ? -nodeW / 2 : 0));
+          var y1 = p1.y;
+          var x2 = p2.x + (p2.x > p1.x ? -nodeW / 2 : (p2.x < p1.x ? nodeW / 2 : 0));
+          var y2 = p2.y;
+          var mx = (x1 + x2) / 2;
+          var d = (Math.abs(p1.x - p2.x) < 2)
+            ? ("M " + x1 + " " + (y1 + nodeH / 2) + " L " + x2 + " " + (y2 - nodeH / 2))
+            : ("M " + x1 + " " + y1 + " C " + mx + " " + y1 + ", " + mx + " " + y2 + ", " + x2 + " " + y2);
+          edgeLayer.appendChild(svgEl("path", { d: d, "stroke-dasharray": ed.kind === "crosstalk" ? "4 3" : "" }));
+        });
+        svg.appendChild(edgeLayer);
+
+        var nodeLayer = svgEl("g");
+        nodes.forEach(function (ent) {
+          var p = pos[ent.id];
+          var res = resolveOutcome(ent);
+          var dotColor = pal.muted;
+          if (res.outcome === "blocked") dotColor = pal.red;
+          else if (res.outcome === "active") dotColor = pal.green;
+          else if (res.unverified) dotColor = pal.amber;
+
+          var g = svgEl("g");
+          var titleText = String(ent.title || ent.id);
+          g.appendChild(svgEl("title", null, titleText + " (" + res.outcome + ")"));
+          g.appendChild(svgEl("rect", {
+            x: (p.x - nodeW / 2).toFixed(1),
+            y: (p.y - nodeH / 2).toFixed(1),
+            width: nodeW.toFixed(1),
+            height: nodeH,
+            rx: 5,
+            fill: "var(--background)",
+            stroke: "var(--card-border)",
+            "stroke-width": "1"
+          }));
+          g.appendChild(svgEl("circle", {
+            cx: (p.x - nodeW / 2 + 10).toFixed(1),
+            cy: p.y.toFixed(1),
+            r: 3.5,
+            fill: dotColor
+          }));
+          var shortLabel = titleText.length > maxChars ? (titleText.slice(0, maxChars - 1) + "\u2026") : titleText;
+          g.appendChild(svgEl("text", {
+            x: (p.x - nodeW / 2 + 18).toFixed(1),
+            y: (p.y + 4).toFixed(1),
+            fill: "var(--foreground)",
+            "font-size": "12",
+            "font-family": "ui-sans-serif, system-ui, -apple-system, sans-serif"
+          }, shortLabel));
+          nodeLayer.appendChild(g);
+        });
+        svg.appendChild(nodeLayer);
+        container.appendChild(svg);
+        var metaParts = [nodes.length + " nodes · " + activeEdges.length + " edges"];
+        if (omittedNodes > 0 || omittedEdges > 0) {
+          var omitBits = [];
+          if (omittedNodes > 0) omitBits.push(omittedNodes + " nodes");
+          if (omittedEdges > 0) omitBits.push(omittedEdges + " edges");
+          metaParts.push("+" + omitBits.join(", ") + " omitted");
+        }
+        meta.textContent = metaParts.join(" · ");
+      }
+
       function renderAll() {
-        var isLight = document.documentElement.classList.contains("light");
-        document.body.dataset.theme = isLight ? "light" : "dark";
+        var isLight = detectLightTheme();
+        var nextTheme = isLight ? "light" : "dark";
+        var rootEl = document.getElementById("ct-root");
+        if (rootEl) rootEl.dataset.theme = nextTheme;
+        if (document.body) {
+          document.body.dataset.agyisTheme = nextTheme;
+          var curBody = (document.body.getAttribute("data-theme") || "").toLowerCase();
+          if (!curBody || curBody === state.lastWrittenTheme) {
+            state.lastWrittenTheme = nextTheme;
+            document.body.dataset.theme = nextTheme;
+          }
+        }
         renderAttention();
+        renderLineageGraph();
         renderEntities();
         renderFleetTokens();
       }
@@ -361,6 +591,21 @@
 
       renderAll();
       window.addEventListener("themechange", renderAll);
+      var resizeTimer = null;
+      window.addEventListener("resize", function () {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(renderLineageGraph, 80);
+      });
+      try {
+        if (window.matchMedia) {
+          var mq = window.matchMedia("(prefers-color-scheme: light)");
+          if (mq.addEventListener) mq.addEventListener("change", renderAll);
+        }
+      } catch (_err) {}
+      if (window.MutationObserver) {
+        var themeObs = new MutationObserver(renderAll);
+        themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
+      }
     })();
   </script>
 </body>
