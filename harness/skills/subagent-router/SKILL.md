@@ -59,10 +59,14 @@ Full visual topology and decision matrix: [Workflow Routing Table](references/wo
 ## 4. CLI Routing, Liveness, and Tiered Native UX
 
 ```bash
-agyis cockpit route <letter|alias>      # Canonical workflow route (A-L or alias)
-agyis cockpit status                    # Flight deck overview & active subagents
-agyis subagents --liveness [--json]     # Deterministic delegate heartbeat audit (never poll in loops!)
+agyis cockpit route <letter|alias>                              # Canonical workflow route (A-L or alias)
+agyis cockpit status                                            # Flight deck overview & active subagents
+agyis subagents --liveness [--json]                             # Deterministic delegate heartbeat audit (never poll in loops!)
+agyis fleet route --workflow <A-L> [--offload] [--json]         # Plan A-L across online Ring 3 nodes (Author != Verifier, Anchor custodian)
+agyis fleet offload <task-type> --prompt "<text>" [--execute]   # Hardware-aware remote offload (safe dry-run default)
 ```
+
+- **Multi-Host `/fleet` Pairing**: `agyis fleet route --workflow <A-L> --json` emits ready `fleet_plan_payload` and `fleet_add_templates` with `Author != Verifier` cross-node isolation and Anchor-pinned GPG custody; spawn smart-placed workers via `fleet_add(node="auto", task_type=..., exclude_nodes=...)`.
 
 | Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
 | :--- | :--- | :--- | :--- |

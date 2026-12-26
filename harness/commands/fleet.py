@@ -238,11 +238,32 @@ def _register_ops_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> Non
     p_rec.add_argument("--repo", type=str, default=None, help="Optional repo path override")
     p_rec.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
 
-    p_rt = fleet_sub.add_parser("route", help="Match task type across physical nodes and virtual cloud/compute/storage targets")
-    p_rt.add_argument("task_type", type=str, help="Task profile (gpu, cuda, build, test, cloud, bulk-sync, interactive, ...)")
+    p_rt = fleet_sub.add_parser("route", help="Match task type or plan /subagent-router (A-L) workflow across fleet nodes")
+    p_rt.add_argument("task_type", metavar="task_or_workflow", type=str, help="Task profile (gpu, build, test, ...) or workflow (A-L, bugfix, feature, ...)")
+    p_rt.add_argument("--workflow", action="store_true", help="Plan full /subagent-router (A-L) workflow across online nodes")
+    p_rt.add_argument("--offload", action="store_true", help="Prefer non-anchor online compute nodes to keep Anchor snappy")
+    p_rt.add_argument("--exclude", action="append", default=[], help="Exclude node alias(es) (repeatable or comma-separated)")
+    p_rt.add_argument("--include-offline", action="store_true", help="Include unreachable nodes from fleet_nodes.json snapshot")
+    p_rt.add_argument("--no-nested-swarm", action="store_true", help="Disable nested_swarm lead recommendations in workflow plan")
     p_rt.add_argument("--tags", type=str, default=None, help="Comma-separated required capability tags")
     p_rt.add_argument("--prefer-local", action="store_true", help="Prefer local anchor node when matched")
+    p_rt.add_argument("--snapshot", type=Path, default=None, help="Override fleet_nodes.json telemetry snapshot path")
     p_rt.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+
+    p_off = fleet_sub.add_parser("offload", help="Auto-route a task to the best remote compute node and preview or dispatch")
+    p_off.add_argument("task_type", type=str, help="Task profile (build, test, gpu, cuda, fuzz, research, docs, ...)")
+    p_off.add_argument("--prompt", "-p", type=str, required=True, help="Task prompt to offload")
+    p_off.add_argument("--exclude", action="append", default=[], help="Exclude node alias(es) (repeatable or comma-separated)")
+    p_off.add_argument("--tags", type=str, default=None, help="Comma-separated required capability tags")
+    p_off.add_argument("--mode", choices=["auto", "visible", "headless"], default="auto", help="Dispatch mode (default: auto)")
+    p_off.add_argument("--model", type=str, default=None, help="Model override")
+    p_off.add_argument("--effort", type=str, default=None, help="Reasoning effort (xhigh, high, medium, low)")
+    p_off.add_argument("--force", action="store_true", help="Bypass <5%% quota hard floor")
+    p_off.add_argument("--repo", type=str, default=None, help="Target repository root")
+    p_off.add_argument("--snapshot", type=Path, default=None, help="Override fleet_nodes.json telemetry snapshot path")
+    p_off.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_off.add_argument("--dry-run", action=argparse.BooleanOptionalAction, default=None, help="Preview without dispatching (default: true unless --execute/--send/--no-dry-run)")
+    p_off.add_argument("--execute", "--send", dest="execute", action="store_true", help="Execute dispatch_task on the resolved target node")
 
     p_hv = fleet_sub.add_parser("harvest", help="Fetch cloud PR/branch/tarball into isolated worktree & run local Gate 2")
     p_hv.add_argument("target", type=str, help="PR number, branch name, job_id, or local diff/tarball path")
@@ -262,7 +283,7 @@ def _register_ops_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> Non
     p_sc.add_argument("--cron", type=str, default=None, help="5-field cron expression override")
     p_sc.add_argument("--overwrite", action="store_true", help="Overwrite existing sidecar.json")
     p_sc.add_argument("--dry-run", action="store_true", help="Preview without writing")
-    for p in (p_q, p_sg, p_ka, p_rec, p_rt, p_hv, p_sc):
+    for p in (p_q, p_sg, p_ka, p_rec, p_rt, p_off, p_hv, p_sc):
         p.add_argument("--json", action="store_true", help="Output JSON")
 
 
@@ -451,6 +472,130 @@ def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
     return 1
 
 
+def _flatten_excludes(raw: Optional[Sequence[str]]) -> List[str]:
+    out: List[str] = []
+    for item in raw or ():
+        for tok in str(item).split(","):
+            clean = tok.strip()
+            if clean:
+                out.append(clean)
+    return out
+
+
+def _handle_route_command(args: argparse.Namespace, as_json: bool) -> int:
+    from harness.fleet.ops import route_task
+    from harness.fleet.workflow_router import is_unambiguous_workflow_query, plan_fleet_workflow
+
+    excludes = _flatten_excludes(getattr(args, "exclude", None))
+    if bool(getattr(args, "workflow", False)) or is_unambiguous_workflow_query(args.task_type):
+        eff_offload = True if bool(getattr(args, "offload", False)) else (not bool(getattr(args, "prefer_local", False)))
+        res = plan_fleet_workflow(
+            args.task_type,
+            offload=eff_offload,
+            prefer_nested_swarm=not bool(getattr(args, "no_nested_swarm", False)),
+            exclude_nodes=excludes,
+            include_offline=bool(getattr(args, "include_offline", False)),
+            manifest_path=args.manifest,
+            snapshot_path=getattr(args, "snapshot", None),
+        )
+        if as_json or not res.get("ok"):
+            return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+        print(theme.badge("BRAND", f"Fleet Workflow {res['workflow']}: {res['title']} (anchor={res['anchor']}, live={res['live_telemetry_used']})"))
+        rows = [
+            [
+                str(s["stage"]),
+                str(s["role"]) + ("*" if s.get("nested_swarm") else ""),
+                str(s["node"]),
+                str(s["workspace"]),
+                str(s["transport"]),
+                "fallback" if s.get("same_node_fallback") else ("anchor-pin" if s.get("pinned_anchor") else ",".join(s.get("reasons", [])[:2])),
+            ]
+            for s in (res.get("stages") or [])
+        ]
+        print(theme.format_table(["Stage", "Role", "Node", "Workspace", "Transport", "Notes"], rows))
+        return 0
+
+    req_tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else ()
+    res = route_task(
+        args.task_type,
+        required_tags=req_tags,
+        prefer_local=bool(args.prefer_local),
+        offload=bool(getattr(args, "offload", False)),
+        exclude_nodes=excludes,
+        include_offline=bool(getattr(args, "include_offline", False)),
+        manifest_path=args.manifest,
+        snapshot_path=getattr(args, "snapshot", None),
+    )
+    return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+
+def _handle_offload_command(args: argparse.Namespace, as_json: bool) -> int:
+    from harness.fleet.dispatch import dispatch_task
+    from harness.fleet.ops import route_task
+
+    excludes = _flatten_excludes(getattr(args, "exclude", None))
+    req_tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else ()
+    raw_dry = getattr(args, "dry_run", None)
+    effective_dry_run = True if raw_dry is True else (False if (raw_dry is False or bool(getattr(args, "execute", False))) else True)
+
+    routing = route_task(
+        args.task_type,
+        required_tags=req_tags,
+        exclude_nodes=excludes,
+        offload=True,
+        manifest_path=args.manifest,
+        snapshot_path=getattr(args, "snapshot", None),
+    )
+    cands = routing.get("candidates") or []
+    chosen = next((c for c in cands if c.get("kind") == "physical"), None) or routing.get("recommended")
+    if not chosen:
+        return _emit_result(
+            {"ok": False, "dry_run": effective_dry_run, "task_type": args.task_type, "routing": routing, "error": f"No online target available to offload task '{args.task_type}'."},
+            as_json=as_json, ok=False,
+        )
+
+    if effective_dry_run:
+        preview = {
+            "ok": True,
+            "dry_run": True,
+            "offload": True,
+            "task_type": args.task_type,
+            "target": chosen["target"],
+            "routed_node": chosen["target"],
+            "kind": chosen["kind"],
+            "surface": chosen["surface"],
+            "mode": args.mode,
+            "score": chosen["score"],
+            "routing_reasons": chosen.get("reasons", []),
+            "prompt_preview": args.prompt[:200],
+            "routing": routing,
+            "hint": "Pass --execute (or --no-dry-run) to dispatch.",
+        }
+        return _emit_result(preview, as_json=as_json, ok=True)
+
+    is_cloud_target = str(chosen.get("kind") or "").startswith("virtual:cloud") or str(chosen["target"]).startswith("cloud:")
+    disp = dispatch_task(
+        None if is_cloud_target else str(chosen["target"]),
+        prompt=args.prompt,
+        mode=None if is_cloud_target else args.mode,
+        cloud=is_cloud_target,
+        model=args.model,
+        effort=args.effort,
+        force=bool(args.force),
+        repo_root=args.repo,
+        manifest_path=args.manifest,
+        dry_run=False,
+    )
+    disp.update({
+        "offload": True,
+        "task_type": args.task_type,
+        "routed_node": chosen["target"],
+        "routing_reasons": chosen.get("reasons", []),
+        "routing": routing,
+    })
+    return _emit_result(disp, as_json=as_json, ok=bool(disp.get("ok")))
+
+
 def _handle_ops_commands(sub: str, args: argparse.Namespace) -> int:
     as_json = bool(getattr(args, "json", False))
     if sub == "quota":
@@ -474,11 +619,9 @@ def _handle_ops_commands(sub: str, args: argparse.Namespace) -> int:
         res = recover_node(args.node, repo_root=args.repo, manifest_path=args.manifest)
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")) and bool(res.get("healthy")))
     if sub == "route":
-        from harness.fleet.ops import route_task
-
-        req_tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else ()
-        res = route_task(args.task_type, required_tags=req_tags, prefer_local=bool(args.prefer_local), manifest_path=args.manifest)
-        return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+        return _handle_route_command(args, as_json)
+    if sub == "offload":
+        return _handle_offload_command(args, as_json)
     if sub == "harvest":
         from harness.fleet.harvest import harvest_cloud_artifact
 
@@ -509,7 +652,7 @@ def cmd_fleet(args: argparse.Namespace) -> int:
         sys.stderr.write(
             theme.badge(
                 "FAIL",
-                "Usage: agyis fleet <init|status|exec|dispatch|fanout|wait|handoff|send|threads|swarms|quota|sync-git|keepawake|recover|route|harvest|sidecar|start|add|post|read|board-status|plan|land|kill|wait-event>",
+                "Usage: agyis fleet <init|status|exec|dispatch|fanout|wait|handoff|send|threads|swarms|quota|sync-git|keepawake|recover|route|offload|harvest|sidecar|start|add|post|read|board-status|plan|land|kill|wait-event>",
                 stream=sys.stderr,
             )
             + "\n"

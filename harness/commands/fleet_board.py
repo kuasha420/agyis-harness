@@ -51,7 +51,10 @@ def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     p_add.add_argument("name", type=str, help="Worker roster name")
     p_add.add_argument("--brief", "-b", type=str, default="", help="Public assignment brief posted on the board")
     _add_opts(p_add, (
-        ("--node", {"type": str, "default": "local"}), ("--host-label", {"type": str, "default": ""}), ("--role", {"type": str, "default": "worker"}),
+        ("--node", {"type": str, "default": "local"}), ("--task-type", {"type": str, "default": "", "help": "Task capability profile when --node auto is used"}),
+        ("--exclude", {"action": "append", "default": [], "help": "Exclude node alias(es) when --node auto is used"}),
+        ("--snapshot", {"type": Path, "default": None, "help": "Override fleet_nodes.json snapshot path for --node auto"}),
+        ("--host-label", {"type": str, "default": ""}), ("--role", {"type": str, "default": "worker"}),
         ("--nested-swarm", {"action": "store_true", "help": "Prefix Turn-1 prompt with /swarm and watch nested sub-swarm"}),
         ("--transport", {"choices": ["headless_stream", "visible", "cloud_4b", "local"], "default": "headless_stream"}),
         ("--workspace", {"choices": ["inherit", "share", "branch"], "default": "inherit"}),
@@ -204,6 +207,27 @@ def _cmd_board_add_or_kill(
     as_json = bool(getattr(args, "json", False))
     anchor_repo = args.repo or (Path(fleet["repo_root"]) if fleet.get("repo_root") else Path.cwd())
     if sub == "add":
+        role = str(args.role or "worker").strip().lower() or "worker"
+        route_info: Optional[Dict[str, Any]] = None
+        if str(args.node or "").strip().lower() == "auto":
+            from harness.fleet.workflow_router import resolve_auto_node
+
+            task_hint = (getattr(args, "task_type", "") or "").strip() or ("verify" if role == "verifier" else "build")
+            route_info = resolve_auto_node(
+                "auto",
+                task_type=task_hint,
+                exclude_nodes=getattr(args, "exclude", ()),
+                offload=(role != "coordinator" and task_hint.lower() not in {"merge", "custodian", "gpg"}),
+                manifest_path=args.manifest,
+                workspace_root=anchor_repo,
+                snapshot_path=getattr(args, "snapshot", None),
+            )
+            if not route_info.get("ok"):
+                return emit_fleet_result(
+                    {"ok": False, "error": route_info.get("error") or "Auto-routing failed", "routing": route_info.get("routing")},
+                    as_json=as_json, ok=False,
+                )
+            args.node = str(route_info["node"])
         branch = args.branch.strip() or (f"fleet/{fid}/{args.name}" if args.workspace == "share" else "")
         wt_path = args.workspace_path.strip()
         prov_res: Optional[Dict[str, Any]] = None
@@ -217,7 +241,6 @@ def _cmd_board_add_or_kill(
                 return emit_fleet_result(prov_res, as_json=as_json, ok=False)
             wt_path = str(prov_res.get("worktree_path") or wt_path)
             branch = str(prov_res.get("branch_name") or branch)
-        role = str(args.role or "worker").strip().lower() or "worker"
         is_nested = bool(getattr(args, "nested_swarm", False)) or role == "lead"
         member = db.upsert_member(
             fid, args.name, node_alias=args.node, host_label=args.host_label or args.node, role=role,
@@ -247,7 +270,10 @@ def _cmd_board_add_or_kill(
                     as_json=as_json, ok=False,
                 )
             member = db.get_member(fid, args.name) or member
-        return emit_fleet_result({"ok": True, "fleet_id": fid, "member": member, "brief_post": brief_post, "provision": prov_res, "launch": launch_res}, as_json=as_json, ok=True)
+        res_payload: Dict[str, Any] = {"ok": True, "fleet_id": fid, "member": member, "brief_post": brief_post, "provision": prov_res, "launch": launch_res}
+        if route_info is not None:
+            res_payload.update({"routed_node": args.node, "routing_reasons": route_info["reasons"], "same_node_fallback": bool(route_info.get("same_node_fallback"))})
+        return emit_fleet_result(res_payload, as_json=as_json, ok=True)
 
     member = db.get_member(fid, args.name)
     if member is None:

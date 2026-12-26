@@ -9,17 +9,19 @@ Ring 3 Operational Utilities: Keepawake, 4-Stage Recovery, Capability Routing & 
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import shlex
 import subprocess
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from harness.automation.templates import (
     default_config_dir,
     detect_local_iana_timezone,
     validate_sidecar_config,
 )
+from harness.fleet.board_client import resolve_nodes_snapshot_path
 from harness.fleet.manifest import FleetManifest, FleetNode, VirtualTarget, load_manifest
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
@@ -33,15 +35,38 @@ FLEET_SIDECAR_CRON = "*/30 * * * *"
 
 _TASK_ROUTING_PROFILES: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
     # task_type -> (preferred tags/capabilities, preferred kinds/roles)
+    # GPU / Accelerator / ML
     "gpu": (("cuda", "gpu", "rocm", "vulkan", "tpu"), ("compute", "worker")),
     "cuda": (("cuda", "gpu"), ("compute", "worker")),
+    "vulkan": (("vulkan", "gpu", "rocm", "igpu"), ("compute", "worker", "handheld")),
+    "rocm": (("rocm", "amd", "gpu", "vulkan"), ("compute", "worker")),
     "ml": (("cuda", "gpu", "tpu", "ml", "train", "ram_64gb"), ("compute", "worker")),
-    "train": (("cuda", "gpu", "tpu", "train"), ("compute", "worker")),
-    "inference": (("cuda", "gpu", "vulkan", "inference"), ("compute", "worker")),
-    "build": (("ram_64gb", "ram_32gb", "build", "ci", "cpu"), ("worker", "cloud")),
-    "compile": (("ram_64gb", "ram_32gb", "build", "cpu"), ("worker", "cloud")),
-    "test": (("ci", "build", "ram_32gb", "programmatic"), ("worker", "cloud")),
-    "ci": (("ci", "programmatic", "background", "airgap"), ("cloud", "worker")),
+    "train": (("cuda", "gpu", "tpu", "train", "ram_64gb"), ("compute", "worker")),
+    "inference": (("cuda", "gpu", "vulkan", "rocm", "inference"), ("compute", "worker")),
+    "colab": (("colab", "tpu", "cuda", "gpu", "ml", "train"), ("compute",)),
+    # Heavy CPU / RAM / Build / CI / Fuzz
+    "build": (("ram_64gb", "ram_32gb", "build", "ci", "cpu"), ("worker", "compute", "cloud")),
+    "compile": (("ram_64gb", "ram_32gb", "build", "cpu"), ("worker", "compute", "cloud")),
+    "test": (("ci", "build", "ram_32gb", "programmatic", "cpu"), ("worker", "compute", "cloud")),
+    "ci": (("ci", "programmatic", "background", "airgap"), ("cloud", "worker", "compute")),
+    "fuzz": (("cpu", "ram_32gb", "ram_64gb", "ci", "build"), ("worker", "compute", "cloud")),
+    "ram": (("ram_64gb", "ram_32gb", "high_ram", "memory"), ("compute", "worker")),
+    "high-ram": (("ram_64gb", "high_ram", "ram_32gb", "memory"), ("compute", "worker")),
+    # Handheld / ARM / Lightweight
+    "handheld": (("handheld", "vulkan", "apu", "portable", "low_power"), ("handheld", "worker")),
+    "arm": (("arm", "arm64", "aarch64", "mobile", "low_power"), ("handheld", "mobile_companion", "worker")),
+    # SWE Workflow & Offload Roles
+    "research": (("research", "cpu", "ram_32gb", "docs", "swarm"), ("worker", "compute", "anchor", "cloud")),
+    "review": (("review", "audit", "verify", "mobile", "pr_triage"), ("anchor", "worker", "compute", "cloud")),
+    "audit": (("audit", "verify", "ci", "ram_32gb", "build"), ("worker", "compute", "anchor")),
+    "verify": (("verify", "audit", "ci", "build"), ("worker", "compute", "anchor")),
+    "docs": (("docs", "research", "cpu", "lightweight"), ("worker", "handheld", "anchor", "cloud")),
+    "offload": (("cpu", "ram_32gb", "ram_64gb", "build", "worker"), ("worker", "compute")),
+    # Anchor-Pinned Custody / GPG / Merge
+    "merge": (("anchor", "gpg", "custodian", "merge"), ("anchor",)),
+    "custodian": (("anchor", "gpg", "custodian"), ("anchor",)),
+    "gpg": (("anchor", "gpg"), ("anchor",)),
+    # Ring 4 Cloud & Storage
     "cloud": (("cloud", "async", "programmatic", "background", "pr_triage"), ("cloud",)),
     "async": (("async", "cloud", "background", "pr_triage"), ("cloud",)),
     "pr-triage": (("pr_triage", "cloud", "async", "mobile"), ("cloud",)),
@@ -50,8 +75,14 @@ _TASK_ROUTING_PROFILES: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
     "storage": (("storage", "bulk_sync", "archive", "backup"), ("storage",)),
     "backup": (("backup", "storage", "archive"), ("storage",)),
     "interactive": (("mobile", "swarm"), ("anchor", "cloud")),
-    "review": (("mobile", "pr_triage"), ("anchor", "cloud")),
 }
+
+_ANCHOR_PINNED_TASKS = frozenset({"merge", "custodian", "gpg"})
+_HIGH_RAM_TASKS = frozenset({"build", "compile", "ci", "ram", "high-ram", "ml", "train", "audit"})
+_GPU_TASKS = frozenset({"gpu", "cuda", "vulkan", "rocm", "ml", "train", "inference"})
+_REMOTE_HEAVY_TASKS = frozenset({"build", "compile", "ci", "test", "fuzz", "research", "docs", "offload"})
+_VIRTUAL_ONLY_TASKS = frozenset({"cloud", "async", "pr-triage", "overnight", "bulk-sync", "storage", "backup", "colab"})
+_CUDA_GPU_MARKERS = ("nvidia", "cuda", "geforce", "rtx", "gtx", "quadro", "tesla")
 
 
 def _run_shell(
@@ -281,6 +312,223 @@ def recover_node(
     }
 
 
+def _safe_float(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return float(str(val).strip())
+    except ValueError:
+        return None
+
+
+def _safe_int(val: Any) -> Optional[int]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return int(float(str(val).strip()))
+    except ValueError:
+        return None
+
+
+def _load_nodes_snapshot(
+    nodes_snapshot: Optional[Dict[str, Any]],
+    snapshot_path: Optional[Union[str, Path]],
+) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """Load explicit or cached `fleet_nodes.json`; returns `(snapshot_dict, was_explicit)`."""
+    if isinstance(nodes_snapshot, dict):
+        return nodes_snapshot, True
+    explicit_path = snapshot_path is not None and bool(str(snapshot_path).strip())
+    path = resolve_nodes_snapshot_path(snapshot_path, for_write=False)
+    if not path.is_file():
+        return None, explicit_path
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+        return (parsed if isinstance(parsed, dict) else None), explicit_path
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None, explicit_path
+
+
+def _compute_snapshot_age_s(snapshot: Optional[Mapping[str, Any]]) -> Optional[float]:
+    if not isinstance(snapshot, Mapping):
+        return None
+    raw_ts = str(snapshot.get("generated_at") or "").strip()
+    if not raw_ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return round(max(0.0, (datetime.now(timezone.utc) - dt).total_seconds()), 1)
+    except ValueError:
+        return None
+
+
+def _score_live_node_telemetry(
+    live: Mapping[str, Any],
+    norm_type: str,
+) -> Tuple[float, List[str], Dict[str, Any]]:
+    """Compute live CPU/RAM/latency/GPU headroom score delta, reasons, and telemetry summary."""
+    reachable = live.get("reachable") is not False
+    cores = _safe_int(live.get("cpu_cores"))
+    load = _safe_float(live.get("cpu_load"))
+    ram_used = _safe_float(live.get("ram_used_mb"))
+    ram_total = _safe_float(live.get("ram_total_mb"))
+    latency_ms = _safe_float(live.get("latency_ms"))
+    gpu_str = str(live.get("gpu") or "").strip()
+    gpu_low = gpu_str.lower()
+    free_gb: Optional[float] = None
+    if ram_total is not None and ram_total > 0 and ram_used is not None:
+        free_gb = max(0.0, ram_total - ram_used) / 1024.0
+    elif _safe_float(live.get("ram_free_gb")) is not None:
+        free_gb = max(0.0, float(_safe_float(live.get("ram_free_gb")) or 0.0))
+
+    summary: Dict[str, Any] = {
+        "reachable": reachable,
+        "cpu_cores": cores,
+        "cpu_load": load,
+        "ram_used_mb": int(ram_used) if ram_used is not None else None,
+        "ram_total_mb": int(ram_total) if ram_total is not None else None,
+        "ram_free_gb": round(free_gb, 1) if free_gb is not None else None,
+        "latency_ms": round(latency_ms, 1) if latency_ms is not None else None,
+        "gpu": gpu_str or "none",
+    }
+    if not reachable:
+        return -50.0, ["offline_included"], summary
+
+    delta = 0.0
+    reasons: List[str] = []
+    if load is not None and load >= 0.0:
+        eff_cores = max(1, cores or 1)
+        cpu_bonus = round((1.0 - min(1.0, load / eff_cores)) * 20.0, 1)
+        delta += cpu_bonus
+        reasons.append(f"cpu_headroom=+{cpu_bonus}")
+    if free_gb is not None:
+        ram_bonus = round(min(25.0, free_gb / 4.0), 1)
+        delta += ram_bonus
+        reasons.append(f"ram_headroom=+{ram_bonus}({free_gb:.1f}GB)")
+        if norm_type in _HIGH_RAM_TASKS and free_gb >= 16.0:
+            delta += 10.0
+            reasons.append("high_ram_bonus=+10")
+    if latency_ms is not None and latency_ms > 0.0:
+        lat_pen = round(min(10.0, latency_ms / 200.0), 1)
+        if lat_pen > 0.0:
+            delta -= lat_pen
+            reasons.append(f"latency=-{lat_pen}({latency_ms:.0f}ms)")
+    has_gpu = bool(gpu_low) and gpu_low not in {"none", "n/a", "unknown"}
+    if has_gpu and norm_type in _GPU_TASKS:
+        gpu_matched = (
+            any(tok in gpu_low for tok in _CUDA_GPU_MARKERS)
+            if norm_type == "cuda"
+            else True
+        )
+        if gpu_matched:
+            delta += 20.0
+            reasons.append(f"live_gpu={gpu_str[:40]}")
+    return delta, reasons, summary
+
+
+def _score_physical_node(
+    node: FleetNode,
+    *,
+    norm_type: str,
+    req_tags: set[str],
+    desired_tags: set[str],
+    profile_roles: Tuple[str, ...],
+    anchor_low: str,
+    prefer_local: bool,
+    offload: bool,
+    include_offline: bool,
+    live: Optional[Mapping[str, Any]],
+) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """Score one physical node; returns `(candidate_or_None, was_excluded_offline)`."""
+    node_tags = {t.lower() for t in node.hardware_tags}
+    if req_tags and not req_tags.issubset(node_tags):
+        return None, False
+    if live is not None and live.get("reachable") is False and not include_offline:
+        return None, True
+
+    is_anchor = node.is_local or node.role.lower() == "anchor" or (bool(anchor_low) and node.alias.lower() == anchor_low)
+    score = 0.0
+    reasons: List[str] = []
+    matched = sorted(desired_tags & node_tags)
+    if matched:
+        score += 30.0 * len(matched)
+        reasons.append(f"hardware_tags={','.join(matched)}")
+    if node.role.lower() in profile_roles:
+        score += 20.0
+        reasons.append(f"role={node.role}")
+
+    if norm_type in _ANCHOR_PINNED_TASKS:
+        if is_anchor:
+            score += 50.0
+            reasons.append("anchor_pinned")
+    elif prefer_local and is_anchor:
+        score += 15.0
+        reasons.append("prefer_local")
+    elif not prefer_local and not is_anchor and norm_type not in _VIRTUAL_ONLY_TASKS:
+        if offload or norm_type in _REMOTE_HEAVY_TASKS:
+            score += 15.0
+            reasons.append("offload_prefer_remote")
+        elif norm_type in _GPU_TASKS:
+            score += 5.0
+            reasons.append("offload_worker")
+
+    telemetry: Optional[Dict[str, Any]] = None
+    if live is not None:
+        t_delta, t_reasons, telemetry = _score_live_node_telemetry(live, norm_type)
+        score += t_delta
+        reasons.extend(t_reasons)
+
+    if score <= 0 and desired_tags and not (live is not None and include_offline):
+        return None, False
+    return {
+        "target": node.alias,
+        "surface": "ring3_local" if node.is_local else "ring3_ssh",
+        "kind": "physical",
+        "role": node.role,
+        "score": round(score, 1),
+        "reasons": reasons or ["fallback_physical"],
+        "telemetry": telemetry,
+    }, False
+
+
+def _score_virtual_target(
+    vt: VirtualTarget,
+    *,
+    norm_type: str,
+    req_tags: set[str],
+    desired_tags: set[str],
+    profile_roles: Tuple[str, ...],
+) -> Optional[Dict[str, Any]]:
+    """Score one declarative virtual target (Ring 4 cloud/storage/compute)."""
+    vt_caps = {c.lower() for c in vt.capabilities} | {vt.kind.lower(), vt.surface.lower()}
+    if req_tags and not req_tags.issubset(vt_caps):
+        return None
+    score = 0.0
+    reasons: List[str] = []
+    matched = sorted(desired_tags & vt_caps)
+    if matched:
+        score += 25.0 * len(matched)
+        reasons.append(f"capabilities={','.join(matched)}")
+    if vt.kind.lower() in profile_roles:
+        score += 20.0
+        reasons.append(f"kind={vt.kind}")
+    if norm_type and norm_type in vt.target_id.lower():
+        score += 15.0
+        reasons.append(f"target_match={vt.target_id}")
+    if score <= 0:
+        return None
+    return {
+        "target": vt.target_id,
+        "surface": vt.surface or vt.kind,
+        "kind": f"virtual:{vt.kind}",
+        "role": vt.kind,
+        "score": round(score, 1),
+        "reasons": reasons,
+        "telemetry": None,
+    }
+
+
 def route_task(
     task_type: str,
     *,
@@ -290,85 +538,69 @@ def route_task(
     manifest_path: Optional[Union[str, Path]] = None,
     policy: Optional[AgyisPolicy] = None,
     workspace_root: Optional[Union[str, Path]] = None,
+    nodes_snapshot: Optional[Dict[str, Any]] = None,
+    snapshot_path: Optional[Union[str, Path]] = None,
+    exclude_nodes: Sequence[str] = (),
+    include_offline: bool = False,
+    offload: bool = False,
 ) -> Dict[str, Any]:
-    """Match a task type & capability tags across physical Ring 3 nodes and virtual Ring 4/compute/storage targets."""
+    """Match a task type & capability tags across physical Ring 3 nodes and virtual targets with live telemetry."""
     eff_manifest = manifest or load_manifest(
-        manifest_path,
-        policy=policy,
-        workspace_root=workspace_root,
-        missing_ok=True,
+        manifest_path, policy=policy, workspace_root=workspace_root, missing_ok=True
     )
     norm_type = (task_type or "").strip().lower()
     req_tags = {t.strip().lower() for t in required_tags if t and t.strip()}
+    exclude_set = {e.strip().lower() for e in exclude_nodes if e and str(e).strip()}
     profile_tags, profile_roles = _TASK_ROUTING_PROFILES.get(norm_type, ((norm_type,), ()))
     desired_tags = set(profile_tags) | req_tags
 
+    snapshot, _explicit_snap = _load_nodes_snapshot(nodes_snapshot, snapshot_path)
+    live_by_alias = {
+        str(entry["alias"]).strip().lower(): entry
+        for entry in (snapshot.get("nodes") or () if isinstance(snapshot, dict) else ())
+        if isinstance(entry, dict) and str(entry.get("alias") or "").strip()
+    }
+
     candidates: List[Dict[str, Any]] = []
+    excluded_offline: List[str] = []
+    matched_live = False
+    anchor_low = (eff_manifest.anchor or "").strip().lower()
 
     for node in eff_manifest.enabled_nodes():
-        node_tags = {t.lower() for t in node.hardware_tags}
-        if req_tags and not req_tags.issubset(node_tags):
+        if node.alias.lower() in exclude_set:
             continue
-        score = 0
-        reasons: List[str] = []
-        matched = sorted(desired_tags & node_tags)
-        if matched:
-            score += 30 * len(matched)
-            reasons.append(f"hardware_tags={','.join(matched)}")
-        if node.role.lower() in profile_roles:
-            score += 20
-            reasons.append(f"role={node.role}")
-        if prefer_local and node.is_local:
-            score += 15
-            reasons.append("prefer_local")
-        elif not prefer_local and not node.is_local and norm_type in {"gpu", "cuda", "ml", "train", "build", "compile"}:
-            score += 5
-            reasons.append("offload_worker")
-        if score > 0 or not desired_tags:
-            candidates.append(
-                {
-                    "target": node.alias,
-                    "surface": "ring3_ssh" if not node.is_local else "ring3_local",
-                    "kind": "physical",
-                    "role": node.role,
-                    "score": score,
-                    "reasons": reasons or ["fallback_physical"],
-                }
-            )
+        live = live_by_alias.get(node.alias.lower())
+        if live is not None:
+            matched_live = True
+        cand, was_offline = _score_physical_node(
+            node, norm_type=norm_type, req_tags=req_tags, desired_tags=desired_tags,
+            profile_roles=profile_roles, anchor_low=anchor_low, prefer_local=prefer_local,
+            offload=offload, include_offline=include_offline, live=live,
+        )
+        if was_offline:
+            excluded_offline.append(node.alias)
+        elif cand is not None:
+            candidates.append(cand)
 
     for vt in eff_manifest.enabled_virtual_targets():
-        vt_caps = {c.lower() for c in vt.capabilities} | {vt.kind.lower(), vt.surface.lower()}
-        if req_tags and not req_tags.issubset(vt_caps):
+        if vt.target_id.lower() in exclude_set:
             continue
-        score = 0
-        reasons = []
-        matched = sorted(desired_tags & vt_caps)
-        if matched:
-            score += 25 * len(matched)
-            reasons.append(f"capabilities={','.join(matched)}")
-        if vt.kind.lower() in profile_roles:
-            score += 20
-            reasons.append(f"kind={vt.kind}")
-        if norm_type and norm_type in vt.target_id.lower():
-            score += 15
-            reasons.append(f"target_match={vt.target_id}")
-        if score > 0:
-            candidates.append(
-                {
-                    "target": vt.target_id,
-                    "surface": vt.surface or vt.kind,
-                    "kind": f"virtual:{vt.kind}",
-                    "role": vt.kind,
-                    "score": score,
-                    "reasons": reasons,
-                }
-            )
+        v_cand = _score_virtual_target(
+            vt, norm_type=norm_type, req_tags=req_tags, desired_tags=desired_tags, profile_roles=profile_roles
+        )
+        if v_cand is not None:
+            candidates.append(v_cand)
 
-    candidates.sort(key=lambda c: (-int(c["score"]), c["kind"] != "physical", c["target"]))
+    candidates.sort(key=lambda c: (-float(c["score"]), c["kind"] != "physical", c["target"]))
     return {
         "ok": bool(candidates),
         "task_type": norm_type,
         "required_tags": sorted(req_tags),
+        "offload": bool(offload),
+        "exclude_nodes": sorted(exclude_set),
+        "excluded_offline": excluded_offline,
+        "live_telemetry_used": matched_live,
+        "snapshot_age_s": _compute_snapshot_age_s(snapshot) if matched_live else None,
         "recommended": candidates[0] if candidates else None,
         "candidates": candidates,
     }
