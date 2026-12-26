@@ -86,6 +86,7 @@ class PeerWakeupRelay:
                 head_seq = max(int(m.get("seq") or 0) for m in latest)
         except Exception as exc:  # noqa: BLE001 — isolate transient DB errors on seed
             self._record_error(f"seed_fleet_cursor failed for {fid}", exc)
+            return 0
         with self._lock:
             if fid in self._cursors:
                 self._cursors.move_to_end(fid)
@@ -215,10 +216,10 @@ class PeerWakeupRelay:
             return 0
         if not messages:
             return 0
-        with self._lock:
-            self._set_cursor_locked(fleet_id, max_seq)
         actionable = [m for m in messages if str(m.get("kind") or "").strip().lower() != "brief"]
         if not actionable:
+            with self._lock:
+                self._set_cursor_locked(fleet_id, max_seq)
             return 0
         try:
             members = self._board_db.list_members(fleet_id)
@@ -226,7 +227,10 @@ class PeerWakeupRelay:
         except Exception as exc:  # noqa: BLE001 — isolate per-fleet roster/channel read failures
             self._record_error(f"metadata read failed for {fleet_id}", exc)
             return 0
-        return sum(self._deliver_message(fleet_id, msg, members, channels, target_map) for msg in actionable)
+        delivered = sum(self._deliver_message(fleet_id, msg, members, channels, target_map) for msg in actionable)
+        with self._lock:
+            self._set_cursor_locked(fleet_id, max_seq)
+        return delivered
 
     def poll_once(self) -> int:
         """Poll all fleets with active targets once and return total followups delivered."""

@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import unittest
 from unittest.mock import patch
 
+import harness.fleet.board_driver as board_driver_mod
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_driver import FleetBoardDriver, WakeupCoalescer, WorkerHandle
 from harness.fleet.jobs_db import FleetJobsDB
@@ -623,6 +624,150 @@ class TestMcpFleetPostRelayDedup(_FleetRelayTestBase):
             f"[FLEET-BOARD #{seq} alice #main] @bob review the patch",
         )
         self.assertEqual(_read_user_turns(alice_proc), [])
+
+
+class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
+    """Focused regression tests for P1-1 (cursor-seed/Turn-1 ordering) and P1-2 (cursor durability)."""
+
+    def test_multi_fleet_seeds_cursor_before_visible_and_turn1_precedes_relay(self) -> None:
+        fid_a, fid_b = "flt_race_a", "flt_race_b"
+        self.board_db.create_fleet("Fleet A", fleet_id=fid_a, repo_root=str(self.ws))
+        self.board_db.create_fleet("Fleet B", fleet_id=fid_b, repo_root=str(self.ws))
+        self.board_db.upsert_member(fid_b, "alice", node_alias="node-a", transport="headless_stream", state="working")
+        self.board_db.upsert_member(fid_b, "bob", node_alias="node-b", transport="headless_stream", state="working")
+        # Historical post on Fleet B before bob spawns MUST NOT be replayed.
+        hist = self.board_db.post_message(fid_b, "alice", "@bob historical before join")
+
+        spawned_procs: List[_FakeAliveProc] = []
+        observed_registered_during_brief: List[bool] = []
+        observed_cursor_at_insert: List[Optional[int]] = []
+
+        def _fake_popen(*_args: Any, **_kwargs: Any) -> _FakeAliveProc:
+            proc = _FakeAliveProc()
+            spawned_procs.append(proc)
+            return proc
+
+        driver = self._make_driver(peer_relay_poll_interval=0.02, popen_factory=_fake_popen)
+        assert driver.peer_relay is not None
+
+        # 1) Start relay via Fleet A so daemon thread is ALREADY running when Fleet B joins.
+        self._register_stream_worker(driver, fid_a, "worker-a")
+        self.assertTrue(driver.peer_relay.is_running())
+
+        # Spy on register insertion point + Turn-1 send ordering.
+        orig_on_register = driver.registry._on_register
+
+        def _check_after_insert(h: WorkerHandle) -> None:
+            if h.fleet_id == fid_b:
+                observed_cursor_at_insert.append(driver.peer_relay._cursors.get(fid_b))  # type: ignore[union-attr]
+            if orig_on_register is not None:
+                orig_on_register(h)
+
+        driver.registry._on_register = _check_after_insert
+        orig_send = board_driver_mod.send_turn_to_worker
+
+        def _spy_send(handle: WorkerHandle, content: str, **kwargs: Any) -> Dict[str, Any]:
+            if handle.fleet_id == fid_b and content == "Turn-1 brief":
+                observed_registered_during_brief.append(driver.registry.get(fid_b, "bob") is not None)
+            return orig_send(handle, content, **kwargs)
+
+        with patch.object(board_driver_mod, "send_turn_to_worker", side_effect=_spy_send):
+            local_node = FleetNode(alias="local", ssh_host="localhost", role="worker", is_local=True)
+            driver.spawn_headless_stream_worker(
+                fid_b, "bob", local_node, brief="Turn-1 brief", workspace_path=str(self.ws),
+            )
+
+        self.assertEqual(observed_registered_during_brief, [False])
+        self.assertEqual(observed_cursor_at_insert, [int(hist["seq"])])
+
+        # Trigger synchronous poll: historical post MUST NOT be replayed.
+        driver.peer_relay.poll_once()
+        bob_proc = spawned_procs[0]
+        turns = _read_user_turns(bob_proc)
+        self.assertEqual([t["message"]["content"] for t in turns], ["Turn-1 brief"])
+
+        # Live post after spawn arrives STRICTLY AFTER Turn-1 brief.
+        live = self.board_db.post_message(fid_b, "alice", "@bob live followup")
+        self.assertTrue(_wait_until(lambda: len(_read_user_turns(bob_proc)) >= 2, timeout=0.8))
+        final_turns = [t["message"]["content"] for t in _read_user_turns(bob_proc)]
+        self.assertEqual(
+            final_turns,
+            ["Turn-1 brief", f"[FLEET-BOARD #{live['seq']} alice #main] @bob live followup"],
+        )
+
+    def test_poll_fleet_retains_cursor_on_metadata_error_and_recovers(self) -> None:
+        fid = "flt_meta_retry"
+        self.board_db.create_fleet("Meta Retry", fleet_id=fid, repo_root=str(self.ws))
+        self.board_db.upsert_member(fid, "alice", node_alias="node-a", transport="headless_stream", state="working")
+        self.board_db.upsert_member(fid, "bob", node_alias="node-b", transport="headless_stream", state="working")
+        brief_msg = self.board_db.post_message(fid, "coordinator", "@bob initial brief", kind="brief")
+
+        delivered: List[Tuple[str, str, str, int]] = []
+        relay = PeerWakeupRelay(
+            self.board_db,
+            active_targets_fn=lambda: {fid: ["bob"]},
+            deliver_fn=lambda f, t, txt, seq=0: delivered.append((f, t, txt, int(seq))) or {"ok": True},
+        )
+        # Brief-only batch advances cursor past the brief without delivering.
+        self.assertEqual(relay.poll_once(), 0)
+        self.assertEqual(relay._cursors.get(fid), int(brief_msg["seq"]))
+        self.assertEqual(delivered, [])
+
+        msg = self.board_db.post_message(fid, "alice", "@bob survive transient lock")
+
+        orig_list_members = self.board_db.list_members
+        calls = {"n": 0}
+
+        def _flaky_list_members(fleet_id: str) -> List[Dict[str, Any]]:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("transient sqlite lock")
+            return orig_list_members(fleet_id)
+
+        with patch.object(self.board_db, "list_members", side_effect=_flaky_list_members):
+            self.assertEqual(relay.poll_once(), 0)
+            self.assertEqual(relay.stats()["errors"], 1)
+            self.assertEqual(relay._cursors.get(fid), int(brief_msg["seq"]))
+            self.assertEqual(delivered, [])
+
+            # Second poll recovers and delivers the wakeup, then advances cursor.
+            self.assertEqual(relay.poll_once(), 1)
+            self.assertEqual(len(delivered), 1)
+            self.assertEqual(delivered[0][3], int(msg["seq"]))
+            self.assertEqual(relay._cursors.get(fid), int(msg["seq"]))
+
+            # Third poll is idempotent.
+            self.assertEqual(relay.poll_once(), 0)
+            self.assertEqual(len(delivered), 1)
+
+    def test_seed_fleet_cursor_transient_error_does_not_poison_cursor(self) -> None:
+        fid = "flt_seed_retry"
+        self.board_db.create_fleet("Seed Retry", fleet_id=fid, repo_root=str(self.ws))
+        self.board_db.post_message(fid, "alice", "history 1")
+        m2 = self.board_db.post_message(fid, "alice", "history 2")
+
+        relay = PeerWakeupRelay(
+            self.board_db,
+            active_targets_fn=lambda: {},
+            deliver_fn=lambda *_a, **_kw: {"ok": True},
+        )
+        orig_read = self.board_db.read_messages
+        calls = {"n": 0}
+
+        def _flaky_read(*args: Any, **kwargs: Any) -> List[Dict[str, Any]]:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("transient sqlite busy")
+            return orig_read(*args, **kwargs)
+
+        with patch.object(self.board_db, "read_messages", side_effect=_flaky_read):
+            self.assertEqual(relay.seed_fleet_cursor(fid), 0)
+            self.assertEqual(relay.stats()["errors"], 1)
+            self.assertNotIn(fid, relay._cursors)
+
+            # Subsequent retry seeds properly to m2["seq"] instead of staying poisoned at 0.
+            self.assertEqual(relay.seed_fleet_cursor(fid), int(m2["seq"]))
+            self.assertEqual(relay._cursors[fid], int(m2["seq"]))
 
 
 if __name__ == "__main__":

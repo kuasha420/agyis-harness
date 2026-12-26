@@ -24,12 +24,12 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Callable, Dict, IO, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, IO, Iterable, List, Mapping, Optional, Tuple, Union
 
 from harness.fleet.board_client import discover_active_broker, read_token_map, register_fleet_token, resolve_token_file_path
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_mentions import resolve_wake_targets
-from harness.fleet.board_server import FleetBoardServer, start_ephemeral_broker
+from harness.fleet.board_server import start_ephemeral_broker
 from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer
 from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
 from harness.fleet.dispatch import LocalExecRunner, dispatch_task
@@ -398,17 +398,19 @@ def send_turn_to_worker(
 class WorkerRegistry:
     """Thread-safe bounded in-memory registry of active fleet worker handles (<= MAX_ACTIVE_WORKERS)."""
 
-    def __init__(self, max_workers: int = MAX_ACTIVE_WORKERS, *, on_register: Optional[Callable[[WorkerHandle], None]] = None) -> None:
+    def __init__(self, max_workers: int = MAX_ACTIVE_WORKERS, *, before_register: Optional[Callable[[WorkerHandle], None]] = None, on_register: Optional[Callable[[WorkerHandle], None]] = None) -> None:
         self.max_workers = max(1, min(int(max_workers), MAX_ACTIVE_WORKERS))
         self._handles: OrderedDict[Tuple[str, str], WorkerHandle] = OrderedDict()
         self._lock = threading.RLock()
-        self._on_register = on_register
+        self._before_register, self._on_register = before_register, on_register
 
     def __len__(self) -> int:
         with self._lock:
             return len(self._handles)
 
     def register(self, handle: WorkerHandle) -> WorkerHandle:
+        if self._before_register is not None:
+            self._before_register(handle)
         with self._lock:
             if handle.key in self._handles:
                 self._handles.move_to_end(handle.key)
@@ -509,7 +511,10 @@ class FleetBoardDriver:
         self.board_db = board_db
         self._explicit_anchor_port = anchor_port is not None
         self.anchor_port = int(anchor_port) if anchor_port is not None else DEFAULT_ANCHOR_BROKER_PORT
-        self.registry = WorkerRegistry(max_workers=max_workers, on_register=self._on_worker_registered)
+        self.registry = WorkerRegistry(
+            max_workers=max_workers, on_register=self._on_worker_registered,
+            before_register=lambda h: self.peer_relay.seed_fleet_cursor(h.fleet_id) if (self.peer_relay is not None and h.transport == "headless_stream") else None,
+        )
         self._popen, self._ssh_runner = popen_factory or subprocess.Popen, ssh_runner or RemoteRunner(default_timeout=30)
         self.wakeup = wakeup_coalescer or WakeupCoalescer(board_db=board_db)
         self._broker_file, self._token_file = broker_file, token_file
@@ -517,13 +522,10 @@ class FleetBoardDriver:
         self._start_reader_threads, self._ephemeral_broker = start_reader_threads, None
         self._fleet_tokens: OrderedDict[str, str] = OrderedDict()
         self._lock = threading.RLock()
-        self.peer_relay: Optional[PeerWakeupRelay] = (
-            PeerWakeupRelay(
-                board_db, active_targets_fn=self._active_stream_targets,
-                deliver_fn=lambda fid, target, text, seq=None: self.deliver_followup(fid, target, text, seq=seq, _from_relay=True),
-                poll_interval_s=peer_relay_poll_interval,
-            ) if enable_peer_relay else None
-        )
+        self.peer_relay: Optional[PeerWakeupRelay] = PeerWakeupRelay(
+            board_db, active_targets_fn=self._active_stream_targets, poll_interval_s=peer_relay_poll_interval,
+            deliver_fn=lambda fid, target, text, seq=None: self.deliver_followup(fid, target, text, seq=seq, _from_relay=True),
+        ) if enable_peer_relay else None
 
     def _active_stream_targets(self) -> Dict[str, List[str]]:
         targets: Dict[str, List[str]] = {}
@@ -534,7 +536,6 @@ class FleetBoardDriver:
 
     def _on_worker_registered(self, handle: WorkerHandle) -> None:
         if self.peer_relay is not None and handle.transport == "headless_stream":
-            self.peer_relay.seed_fleet_cursor(handle.fleet_id)
             self.peer_relay.start()
 
     def deliver_followup(
@@ -690,14 +691,13 @@ class FleetBoardDriver:
                 self._terminate_proc(proc)
                 detail = "; ".join(list(handle.stderr_tail)[-5:])
                 raise RuntimeError(f"Failed writing bootstrap to worker {worker_name!r}: {exc}" + (f" ({detail})" if detail else "")) from exc
-        self.registry.register(handle)
         if eff_brief := format_nested_swarm_prompt(brief, nested_swarm=nested_swarm, role=role):
             turn_res = send_turn_to_worker(handle, eff_brief, board_db=self.board_db)
             if not turn_res.get("ok"):
-                self.registry.remove(fleet_id, worker_name)
                 self._terminate_proc(proc)
                 detail = "; ".join(list(handle.stderr_tail)[-5:])
                 raise RuntimeError(str(turn_res.get("error") or "Failed sending brief") + (f" ({detail})" if detail else ""))
+        self.registry.register(handle)
         if self._start_reader_threads if self._start_reader_threads is not None else (self._popen is subprocess.Popen):
             self._start_handle_reader_threads(handle)
         return handle
