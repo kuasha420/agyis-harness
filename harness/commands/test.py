@@ -63,7 +63,7 @@ def _resolve_receipt_tier(args: argparse.Namespace, cwd: Path) -> Optional[str]:
     is_affected = bool(getattr(args, "affected", False))
     branch = getattr(args, "branch", None)
     pkg = getattr(args, "pkg", None)
-    if pkg and not is_diff and not is_affected:
+    if pkg and not is_diff and not is_affected and not branch:
         return "pkg"
     if is_diff or is_affected or branch:
         return None

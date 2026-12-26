@@ -39,6 +39,7 @@ _MAX_TEST_RECEIPT_ENTRIES = 16
 _DEFAULT_TEST_RECEIPT_MAX_AGE_S = 600.0
 _MAX_UNTRACKED_HASH_FILES = 256
 _MAX_UNTRACKED_FILE_BYTES = 4 * 1024 * 1024
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _resolve_state_dir(state_dir: Path | None) -> Path:
@@ -306,7 +307,7 @@ def load_valid_test_receipt(
             continue
         if not isinstance(tier, str) or TIER_RANKS.get(tier, 0) < TIER_RANKS["pkg"]:
             continue
-        if ts_val is not None and 0.0 <= cur_now - ts_val <= float(max_age_s) and isinstance(sig, str) and len(sig) == 64:
+        if ts_val is not None and 0.0 <= cur_now - ts_val <= float(max_age_s) and isinstance(sig, str) and bool(_HEX64_RE.fullmatch(sig)):
             candidates.append(entry)
     live_sig = compute_repo_tree_sig(top) if candidates else None
     if not live_sig:

@@ -120,6 +120,9 @@ class TestFenceCommitReceipt(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(receipt_file.stat().st_mode), 0o600)
 
         # Fresh matching receipt allows commit even with verified_tier=None in session state.
+        # Exact inclusive timestamp boundaries (age == 0.0 and age == max_age_s) are also valid.
+        self.assertIsNotNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir, max_age_s=600.0, now=saved["ts"]))
+        self.assertIsNotNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir, max_age_s=600.0, now=saved["ts"] + 600.0))
         allow_full = evaluate_commit_gate(
             state=_base_dirty_state(),
             effective_cwd=self.repo,
@@ -191,6 +194,8 @@ class TestFenceCommitReceipt(unittest.TestCase):
             {"repo_root": repo_key, "tree_sig": sig, "tier": "full", "exit_code": False, "ts": now},
             {"repo_root": repo_key, "tree_sig": sig, "tier": "diff", "exit_code": 0, "ts": now},
             {"repo_root": repo_key, "tree_sig": sig, "tier": "affected", "exit_code": 0, "ts": now},
+            {"repo_root": repo_key, "tree_sig": "\u00e9" * 64, "tier": "full", "exit_code": 0, "ts": now},
+            {"repo_root": repo_key, "tree_sig": "z" * 64, "tier": "full", "exit_code": 0, "ts": now},
         ]
         for entry in bad_entries:
             receipt_file.write_text(json.dumps({"version": 1, "entries": {repo_key: entry}}), encoding="utf-8")
@@ -271,8 +276,8 @@ class TestFenceCommitReceipt(unittest.TestCase):
         sys.modules.pop("test_app", None)
         importlib.invalidate_caches()
 
-        # 3. --dry-run, --harmonize, and --diff MUST NOT write a receipt.
-        for extra in ({"dry_run": True}, {"harmonize": True}, {"diff": True}):
+        # 3. --dry-run, --harmonize, --diff, and --pkg + --branch MUST NOT write a receipt.
+        for extra in ({"dry_run": True}, {"harmonize": True}, {"diff": True}, {"pkg": "core", "branch": "HEAD"}):
             skipped_args = argparse.Namespace(**{**vars(full_args), **extra})
             with patch.dict(os.environ, env, clear=False), \
                  patch("harness.commands.test.Path.cwd", return_value=self.repo), \
@@ -321,7 +326,9 @@ class TestFenceCommitReceipt(unittest.TestCase):
         self.assertIsNone(_resolve_receipt_tier(argparse.Namespace(start_dir=self.repo / "tests" / "sub"), self.repo))
         self.assertEqual(_resolve_receipt_tier(argparse.Namespace(start_dir=self.repo / "tests"), self.repo), "full")
         self.assertEqual(_resolve_receipt_tier(argparse.Namespace(pkg="core"), self.repo), "pkg")
+        self.assertIsNone(_resolve_receipt_tier(argparse.Namespace(pkg="core", diff=True), self.repo))
         self.assertIsNone(_resolve_receipt_tier(argparse.Namespace(pkg="core", affected=True), self.repo))
+        self.assertIsNone(_resolve_receipt_tier(argparse.Namespace(pkg="core", branch="HEAD"), self.repo))
 
         # _record_test_receipt_safe returns None when is_real_run=False.
         self.assertIsNone(_record_test_receipt_safe(self.repo, tier="full", exit_code=0, is_real_run=False))
