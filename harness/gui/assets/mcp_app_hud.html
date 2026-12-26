@@ -56,9 +56,10 @@
     --accent-rose: #be123c;
     --accent-quartz: #9f1239;
     --accent-green: #168053;
-    --accent-amber: #a16207;
+    --accent-amber: #7c4a03;
     --accent-danger: #c81e32;
     --accent-info: #2563eb;
+    --tint-warn: color-mix(in srgb, var(--accent-amber) 11%, var(--color-background-secondary));
     --shadow-elev: rgba(30, 18, 23, 0.14);
     --step-user: #2563eb;
     --step-planner: #b45309;
@@ -361,7 +362,7 @@
     font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
-    transition: color 0.15s ease, border-color 0.15s ease;
+    transition: none;
   }
   .tab-btn:hover { color: var(--color-text-primary); }
   .tab-btn.active {
@@ -511,6 +512,7 @@
     border-radius: 999px;
     font-size: 10.5px;
     font-family: var(--font-mono);
+    white-space: nowrap;
     background: var(--color-background-tertiary);
     border: 1px solid var(--color-border-primary);
     color: var(--color-text-primary);
@@ -985,10 +987,11 @@
 
   .wt-macro-banner {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    padding: 5px 8px;
+    gap: 6px 8px;
+    padding: 6px 8px;
     border-radius: 6px;
     border: 1px solid var(--color-border-primary);
     background: var(--color-background-secondary);
@@ -998,10 +1001,11 @@
 
   .wt-macro-left {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 5px 6px;
     min-width: 0;
-    flex: 1 1 auto;
+    flex: 1 1 240px;
   }
 
   .wt-macro-tag {
@@ -1010,13 +1014,19 @@
     font-size: 10.5px;
     color: var(--accent-rose);
     flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .wt-macro-verdict {
     color: var(--color-text-primary);
+    flex: 1 1 180px;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    line-height: 1.38;
   }
 
   .wt-macro-ts {
@@ -1094,6 +1104,7 @@
     flex-wrap: wrap;
     gap: 5px;
     flex-shrink: 0;
+    margin-left: auto;
   }
 
   .wt-focus-pill,
@@ -1106,10 +1117,18 @@
     font-family: var(--font-mono);
     font-size: 9.5px;
     font-weight: 600;
+    white-space: nowrap;
     flex-shrink: 0;
     border: 1px solid var(--color-border-primary);
     background: var(--color-background-tertiary);
     color: var(--accent-quartz);
+  }
+  .wt-focus-pill {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 1;
+    min-width: 0;
   }
 
   .wt-engine-pill.wt-tone-pass {
@@ -1625,10 +1644,11 @@
 
   .wt-hw-bars {
     display: inline-flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 5px;
     margin-top: 3px;
+    white-space: nowrap;
   }
   .wt-hw-mini {
     display: inline-flex;
@@ -1637,15 +1657,20 @@
     font-family: var(--font-mono);
     font-size: 9px;
     color: var(--color-text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .wt-hw-track {
-    width: 32px;
+    display: inline-block;
+    width: 28px;
     height: 4px;
     border-radius: 999px;
     background: var(--hairline);
     overflow: hidden;
+    flex-shrink: 0;
   }
   .wt-hw-fill {
+    display: block;
     height: 100%;
     width: 100%;
     transform-origin: left center;
@@ -1655,9 +1680,17 @@
   .wt-hw-fill.hw-warn { background: color-mix(in srgb, var(--accent-amber) 88%, var(--color-background-secondary)); }
   .wt-hw-fill.hw-err { background: color-mix(in srgb, var(--accent-danger) 90%, var(--color-background-secondary)); }
 
+  .wt-gpu-cell {
+    display: block;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .wt-subswarm-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
     gap: 6px;
     margin-top: 6px;
   }
@@ -1669,6 +1702,7 @@
     border-radius: 6px;
     background: var(--color-background-secondary);
     border: 1px solid var(--color-border-primary);
+    min-width: 0;
   }
   .wt-subswarm-head {
     display: flex;
@@ -1677,6 +1711,13 @@
     gap: 5px;
     font-size: 10.5px;
     font-weight: 600;
+    min-width: 0;
+  }
+  .wt-subswarm-head > .mono {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
   }
 
   .wt-empty-card {
@@ -4076,11 +4117,12 @@
           fcP("mono", (n.cpu_cores ? n.cpu_cores + "c" : "-") + (n.cpu_load ? " · " + n.cpu_load : "") + " / " + ram),
           n.reachable ? fcNodeHwBars(n) : null
         ]);
+        var gpuDisk = (n.gpu || "none") + " · " + (n.disk_root || "unknown");
         return [
           fcB("fc-pills", [fcP("mono", n.alias || "-"), n.role && fcP("pill", n.role)].concat((n.hardware_tags || []).slice(0, 3).map(function (t) { return fcP("pill rose", t); }))),
           n.reachable ? fcP("pill safe", "ONLINE · " + Number(n.latency_ms || 0).toFixed(0) + "ms") : fcP("pill crit", "OFFLINE", n.error || ""),
           cpuRamCell,
-          fcP("mono", (n.gpu || "none") + " · " + (n.disk_root || "unknown")),
+          fcP("mono wt-gpu-cell", gpuDisk, gpuDisk),
           fcB("fc-pills", [fcP(fcTone(rcs), "rc:" + rcs), fcP("pill", "LS:" + Number(n.active_ls_count || 0))]),
           rs.length ? fcB("fc-repo-stack", rs.slice(0, 3).map(function (r) { return fcB("fc-pills", [fcP("mono", (r.branch || "?") + (r.head ? "@" + r.head : "")), fcP(r.dirty ? "pill warn" : "pill safe", r.dirty ? Number(r.dirty_count || 0) + " dirty" : "clean")]); })) : (n.error || "-")
         ];
