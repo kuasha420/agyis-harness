@@ -469,7 +469,10 @@ def _score_physical_node(
         score += 15.0
         reasons.append("prefer_local")
     elif not prefer_local and not is_anchor and norm_type not in _VIRTUAL_ONLY_TASKS:
-        if offload or norm_type in _REMOTE_HEAVY_TASKS:
+        if offload:
+            score += 40.0
+            reasons.append("offload_prefer_remote")
+        elif norm_type in _REMOTE_HEAVY_TASKS:
             score += 15.0
             reasons.append("offload_prefer_remote")
         elif norm_type in _GPU_TASKS:

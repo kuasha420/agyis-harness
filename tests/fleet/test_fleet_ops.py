@@ -22,7 +22,7 @@ from harness.automation.templates import validate_sidecar_config
 from harness.cli import main as cli_main
 from harness.fleet.manifest import FleetManifest, FleetNode, VirtualTarget, save_manifest
 from harness.fleet.ops import keepawake_node, recover_node, route_task, sidecar_install, sidecar_status
-from harness.fleet.status import build_node_probe_command, parse_node_probe_output
+from harness.fleet.status import _build_gpu_probe_snippet, build_node_probe_command, parse_node_probe_output
 from harness.fleet.sync_git import sync_node_git
 
 
@@ -309,6 +309,9 @@ class TestFleetOps(unittest.TestCase):
             self.assertEqual(eparsed_u["stdout"].strip(), "--timeout --json")
 
         with self.subTest("local_sh_gpu_probe_single_line_and_bounded"):
+            gpu_snippet = _build_gpu_probe_snippet()
+            self.assertIn("timeout 0.6s lspci", gpu_snippet)
+            self.assertNotIn("timeout 0.3s lspci", gpu_snippet)
             probe_cmd = build_node_probe_command()
             proc = subprocess.run(["sh", "-c", probe_cmd], capture_output=True, text=True, check=False)
             self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}")

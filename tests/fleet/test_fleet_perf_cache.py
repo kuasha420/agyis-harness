@@ -426,9 +426,9 @@ class TestConcurrentStatusAndProbe(unittest.TestCase):
         self.assertEqual(snap["summary"]["reachable_nodes"], 2)
         self.assertEqual(snap["quota"]["remaining_pct"], 85.0)
 
-    def test_gpu_probe_lspci_0_3s_and_local_sh_output_contract(self) -> None:
+    def test_gpu_probe_lspci_0_6s_and_local_sh_output_contract(self) -> None:
         gpu_snippet = _build_gpu_probe_snippet()
-        self.assertIn("timeout 0.3s lspci", gpu_snippet)
+        self.assertIn("timeout 0.6s lspci", gpu_snippet)
         self.assertIn("timeout 0.4s nvidia-smi", gpu_snippet)
         self.assertIn("[ -c /dev/nvidia0 ]", gpu_snippet)
 
