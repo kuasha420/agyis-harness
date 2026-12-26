@@ -13,15 +13,15 @@
   </style>
 </head>
 <body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
-  <div id="sb-root" class="py-1.5 space-y-2 text-xs overflow-y-auto" style="max-height: 430px;">
-    <div class="pb-2 border-b border-[var(--card-border)] space-y-1.5">
+  <div id="sb-root" class="py-1 space-y-1 text-xs overflow-y-auto overflow-x-hidden" style="max-height: 430px;">
+    <div class="pb-1 border-b border-[var(--card-border)] space-y-1">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-2 min-w-0">
             <span id="sb-title" class="text-sm font-medium text-[var(--foreground)] truncate">Agyis Harness Status</span>
             <span id="sb-dispatch-badge" class="shrink-0 px-1.5 py-0.5 rounded border border-[var(--card-border)] font-mono text-[var(--muted-foreground)]">builtin-role-pinned</span>
           </div>
-          <p id="sb-subtitle" class="text-xs text-[var(--muted-foreground)] truncate mt-0.5"></p>
+          <p id="sb-subtitle" class="text-xs text-[var(--muted-foreground)] truncate"></p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <span id="sb-zone-badge" class="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-[var(--card-border)] font-mono text-[var(--foreground)]">
@@ -31,7 +31,7 @@
         </div>
       </div>
 
-      <div class="space-y-1">
+      <div class="space-y-0.5">
         <div class="flex items-center justify-between gap-2 font-mono sb-mono">
           <span id="sb-token-line" class="text-[var(--foreground)] truncate">0 / 512,000 (0.0%)</span>
           <span id="sb-burn-line" class="shrink-0 text-[var(--muted-foreground)]">SAFE</span>
@@ -42,7 +42,7 @@
         <div id="sb-thresholds-line" class="text-[var(--muted-foreground)] font-mono sb-mono truncate"></div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <div id="sb-tabs" role="tablist" aria-label="Status sections" class="inline-flex items-center gap-3">
           <button type="button" role="tab" data-tab="overview" aria-selected="true" class="sb-tab pb-0.5 border-b-2 border-[var(--primary)] text-[var(--foreground)] font-medium focus-visible:outline-none">Overview</button>
           <button type="button" role="tab" data-tab="subagents" aria-selected="false" class="sb-tab pb-0.5 border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none">Subagents (<span id="sb-sub-count">0</span>)</button>
@@ -52,33 +52,36 @@
       </div>
     </div>
 
-    <div id="sb-panel-overview" class="space-y-2">
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pb-2 border-b border-[var(--card-border)]">
+    <div id="sb-panel-overview" class="space-y-1">
+      <div class="grid grid-cols-3 gap-2 pb-1 border-b border-[var(--card-border)]">
         <div class="min-w-0">
-          <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Runtime</div>
+          <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider truncate">Runtime</div>
           <div id="sb-runtime-main" class="font-mono text-[var(--foreground)] truncate mt-0.5"></div>
           <div id="sb-runtime-sub" class="text-[var(--muted-foreground)] truncate"></div>
         </div>
         <div class="min-w-0">
-          <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Telemetry Sync</div>
+          <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider truncate">Telemetry Sync</div>
           <div id="sb-sync-main" class="font-mono sb-mono text-[var(--foreground)] truncate mt-0.5"></div>
           <div id="sb-sync-sub" class="text-[var(--muted-foreground)] truncate"></div>
         </div>
         <div class="min-w-0">
-          <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Stage Heartbeat</div>
+          <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider truncate">Stage Heartbeat</div>
           <div id="sb-hb-main" class="font-mono text-[var(--foreground)] truncate mt-0.5"></div>
           <div id="sb-hb-sub" class="text-[var(--muted-foreground)] truncate"></div>
         </div>
       </div>
 
-      <div id="sb-overview-subagents-wrap" class="space-y-1 pb-2 border-b border-[var(--card-border)]">
-        <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Active Subagents</div>
+      <div id="sb-overview-subagents-wrap" class="space-y-0.5 pb-1 border-b border-[var(--card-border)]">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Active Subagents</span>
+          <span id="sb-overview-more" class="hidden font-mono text-[var(--muted-foreground)]"></span>
+        </div>
         <div id="sb-overview-subagents" class="divide-y divide-[var(--card-border)]"></div>
       </div>
 
-      <div id="sb-artifacts-wrap" class="hidden space-y-1 pb-1">
+      <div id="sb-artifacts-wrap" class="hidden space-y-0.5">
         <div class="text-xs text-[var(--muted-foreground)] uppercase tracking-wider">Artifacts</div>
-        <div id="sb-artifacts-list" class="space-y-1"></div>
+        <div id="sb-artifacts-list" class="space-y-0.5"></div>
       </div>
     </div>
 
@@ -92,7 +95,7 @@
       <div id="sb-hooks-empty" class="hidden py-2 text-[var(--muted-foreground)]">No lifecycle hooks loaded from hooks.json.</div>
     </div>
 
-    <div class="pt-1 border-t border-[var(--card-border)] flex items-center justify-between gap-2 text-[var(--muted-foreground)] sb-mono">
+    <div class="pt-0.5 border-t border-[var(--card-border)] flex items-center justify-between gap-2 text-[var(--muted-foreground)] sb-mono">
       <span id="sb-footer-repo" class="truncate font-mono"></span>
       <span id="sb-footer-schema" class="shrink-0 font-mono"></span>
     </div>
@@ -103,7 +106,7 @@
     (function () {
       "use strict";
 
-      var state = { tab: "overview" };
+      var state = { tab: "overview", lastWrittenTheme: "" };
 
       function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -112,12 +115,53 @@
         return node;
       }
 
+      function parseRgb(str) {
+        if (!str) return null;
+        var s = String(str).trim().toLowerCase();
+        var hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+        if (hex) {
+          var h = hex[1];
+          if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+          return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+        }
+        var rgb = s.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/);
+        if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+        return null;
+      }
+
+      function detectLightTheme() {
+        var root = document.documentElement;
+        var body = document.body;
+        if (root.classList.contains("light") || (body && body.classList.contains("light"))) return true;
+        if (root.classList.contains("dark") || (body && body.classList.contains("dark"))) return false;
+        var rTheme = (root.getAttribute("data-theme") || "").toLowerCase();
+        if (rTheme === "light") return true;
+        if (rTheme === "dark") return false;
+        var bTheme = body ? (body.getAttribute("data-theme") || "").toLowerCase() : "";
+        if (bTheme && bTheme !== state.lastWrittenTheme) {
+          if (bTheme === "light") return true;
+          if (bTheme === "dark") return false;
+        }
+        try {
+          var bgVar = getComputedStyle(root).getPropertyValue("--background");
+          var rgb = parseRgb(bgVar);
+          if (rgb) {
+            var lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+            return lum >= 0.55;
+          }
+        } catch (_err) {}
+        try {
+          if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) return true;
+        } catch (_err) {}
+        return false;
+      }
+
       function dotPalette() {
-        var isLight = document.documentElement.classList.contains("light");
+        var isLight = detectLightTheme();
         return {
-          green: isLight ? "#63984f" : "#7aae66",
-          amber: isLight ? "#bca136" : "#cab43e",
-          red: isLight ? "#cb3d3d" : "#e05d5d",
+          green: isLight ? "#2f6f3e" : "#7aae66",
+          amber: isLight ? "#8a5a00" : "#cab43e",
+          red: isLight ? "#b42318" : "#e05d5d",
           muted: "var(--muted-foreground)"
         };
       }
@@ -175,7 +219,7 @@
       }
 
       function buildSubagentRow(sub, pal) {
-        var row = el("div", "flex items-center justify-between gap-2 py-1");
+        var row = el("div", "flex items-center justify-between gap-2 py-0.5");
         var left = el("div", "min-w-0 flex-1");
         var top = el("div", "flex items-center gap-1.5 min-w-0");
 
@@ -275,13 +319,22 @@
         }
 
         var ovSub = document.getElementById("sb-overview-subagents");
+        var ovMore = document.getElementById("sb-overview-more");
         ovSub.textContent = "";
         if (subs.length === 0) {
-          ovSub.appendChild(el("div", "py-1 text-[var(--muted-foreground)]", "No active subagents discovered."));
+          ovMore.classList.add("hidden");
+          ovSub.appendChild(el("div", "py-0.5 text-[var(--muted-foreground)]", "No active subagents discovered."));
         } else {
-          subs.slice(0, 3).forEach(function (sub) {
+          var maxPreview = 3;
+          subs.slice(0, maxPreview).forEach(function (sub) {
             ovSub.appendChild(buildSubagentRow(sub, pal));
           });
+          if (subs.length > maxPreview) {
+            ovMore.classList.remove("hidden");
+            ovMore.textContent = "+" + (subs.length - maxPreview) + " more in Subagents tab";
+          } else {
+            ovMore.classList.add("hidden");
+          }
         }
 
         var artWrap = document.getElementById("sb-artifacts-wrap");
@@ -289,10 +342,10 @@
         artList.textContent = "";
         if (arts.length > 0) {
           artWrap.classList.remove("hidden");
-          arts.slice(0, 4).forEach(function (art) {
-            var row = el("div", "flex items-center justify-between gap-2");
-            row.appendChild(el("span", "text-[var(--foreground)] truncate", art.label || art.path || "Artifact"));
-            row.appendChild(el("span", "font-mono text-[var(--muted-foreground)] truncate", art.path || ""));
+          arts.slice(0, 2).forEach(function (art) {
+            var row = el("div", "flex items-center justify-between gap-2 min-w-0");
+            row.appendChild(el("span", "shrink-0 text-[var(--foreground)]", art.label || art.path || "Artifact"));
+            row.appendChild(el("span", "min-w-0 font-mono text-[var(--muted-foreground)] truncate", art.path || ""));
             artList.appendChild(row);
           });
         } else {
@@ -361,8 +414,10 @@
       }
 
       function renderAll() {
-        var isLight = document.documentElement.classList.contains("light");
-        document.body.dataset.theme = isLight ? "light" : "dark";
+        var isLight = detectLightTheme();
+        var nextTheme = isLight ? "light" : "dark";
+        state.lastWrittenTheme = nextTheme;
+        document.body.dataset.theme = nextTheme;
         renderOverviewAndLists();
       }
 
@@ -374,6 +429,16 @@
 
       renderAll();
       window.addEventListener("themechange", renderAll);
+      try {
+        if (window.matchMedia) {
+          var mq = window.matchMedia("(prefers-color-scheme: light)");
+          if (mq.addEventListener) mq.addEventListener("change", renderAll);
+        }
+      } catch (_err) {}
+      if (window.MutationObserver) {
+        var themeObs = new MutationObserver(renderAll);
+        themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
+      }
     })();
   </script>
 </body>
