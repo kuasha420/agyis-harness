@@ -7,10 +7,15 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
+import os
+import re
+import select
 import threading
-from typing import Any, Collection, Dict, List, Mapping, Optional, Tuple, Union
+import time
+from typing import Any, Collection, Dict, IO, List, Mapping, Optional, Tuple, Union
 
 TERMINAL_OR_IDLE_STATES = frozenset({"waiting", "stopped", "done", "failed", "killed"})
 GENERIC_ACTIVITIES = frozenset({"", "working", "running", "in_progress", "started", "session initialized"})
@@ -23,6 +28,70 @@ _CACHE_READ_KEYS = ("cache_read_input_tokens", "cache_read_tokens")
 _CACHE_CREATE_KEYS = ("cache_creation_input_tokens",)
 _USAGE_CONTAINER_KEYS = ("usage", "usageMetadata", "usage_metadata", "token_usage", "tokenUsage")
 _ACTIVITY_LOCK = threading.RLock()
+_ALLOCATED_PORT_RE = re.compile(r"Allocated port (\d+)\b")
+
+
+def _match_allocated_port(line: str) -> Optional[int]:
+    m = _ALLOCATED_PORT_RE.search(line)
+    port = int(m.group(1)) if m else 0
+    return port if 1 <= port <= 65535 else None
+
+
+def _read_allocated_remote_port(stderr: Optional[IO[Any]], *, timeout: float = 5.0) -> Tuple[Optional[int], List[str]]:
+    """Parse `Allocated port <N>` from SSH stderr (real OS fd via select, or non-blocking mock stream)."""
+    captured: List[str] = []
+    if stderr is None:
+        return None, captured
+    try:
+        cand = stderr.fileno()
+        fd: Optional[int] = cand if isinstance(cand, int) and cand >= 0 else None
+    except (AttributeError, io.UnsupportedOperation, ValueError, OSError):
+        fd = None
+    if fd is None:
+        try:
+            for raw in stderr:
+                line = (raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)).rstrip("\r\n")
+                captured.append(line)
+                if (port := _match_allocated_port(line)) is not None:
+                    return port, captured
+        except (OSError, ValueError):
+            pass
+        return None, captured
+    deadline, buf = time.monotonic() + max(0.0, float(timeout)), bytearray()
+
+    def _flush_buf(*, force: bool = False) -> Optional[int]:
+        if not buf and not force:
+            return None
+        line = buf.decode("utf-8", errors="replace").rstrip("\r\n")
+        buf.clear()
+        captured.append(line)
+        return _match_allocated_port(line)
+
+    while True:
+        try:
+            ready, _, _ = select.select([fd], [], [], max(0.0, deadline - time.monotonic()))
+        except InterruptedError:
+            continue
+        except (OSError, ValueError):
+            break
+        if not ready:
+            break
+        try:
+            ch = os.read(fd, 1)
+        except (OSError, ValueError):
+            break
+        if not ch:
+            return _flush_buf(), captured
+        if ch == b"\n" or len(buf) >= 16384:
+            if ch != b"\n":
+                buf.extend(ch)
+            if (port := _flush_buf(force=True)) is not None:
+                return port, captured
+            if time.monotonic() >= deadline:
+                break
+        else:
+            buf.extend(ch)
+    return _flush_buf(), captured
 
 
 def _first_nonempty_str(*values: Any) -> str:
@@ -306,6 +375,7 @@ __all__ = [
     "MAX_INT64_SAFE",
     "TERMINAL_OR_IDLE_STATES",
     "_ACTIVITY_LOCK",
+    "_read_allocated_remote_port",
     "build_activity_lookup_response",
     "execute_activity_get",
     "execute_activity_post",
