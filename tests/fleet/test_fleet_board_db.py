@@ -15,6 +15,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from typing import Any, Dict, List
 
 from harness.cli import main as cli_main
@@ -26,6 +27,7 @@ from harness.fleet.board_db import (
     resolve_board_db_path,
     wait_for_board_event,
 )
+from harness.fleet.board_driver import WorkerHandle
 from harness.fleet.board_mentions import (
     MAX_POSTED_FRAMES,
     collect_board_screenshots,
@@ -33,6 +35,7 @@ from harness.fleet.board_mentions import (
     parse_post,
     resolve_wake_targets,
 )
+from harness.fleet.board_server import FleetBoardServer
 
 
 class TestBoardMentions(unittest.TestCase):
@@ -347,7 +350,7 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
 
         rc, out = _run_cli([
             "fleet", "add", "w1", "--fleet", "flt_cli", "--node", "laptop", "--workspace", "share",
-            "--brief", "implement parser", "--db", str(db_file), "--json",
+            "--no-provision", "--no-launch", "--brief", "implement parser", "--db", str(db_file), "--json",
         ])
         self.assertEqual(rc, 0)
         add_data = json.loads(out)
@@ -414,6 +417,118 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         rc_e, out_e = _run_cli(["fleet", "exec", "local-a", "--json", "--manifest", str(mf), "--", "echo", "--json"])
         self.assertEqual(rc_e, 0)
         self.assertEqual(json.loads(out_e)["stdout"].strip(), "--json")
+
+    def test_cli_add_auto_provision_and_launch_plus_remote_http_post_read(self) -> None:
+        db_file = self.root / "cli_live.db"
+
+        def _run_cli(argv: List[str]) -> tuple[int, str]:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cli_main(argv)
+            return rc, buf.getvalue()
+
+        rc, _ = _run_cli(["fleet", "start", "--title", "CLI Auto", "--fleet-id", "flt_auto", "--repo", str(self.root), "--db", str(db_file), "--json"])
+        self.assertEqual(rc, 0)
+
+        # 1) Default `agyis fleet add --workspace share` auto-provisions & invokes FleetBoardDriver
+        prov_calls: List[Dict[str, Any]] = []
+        driver_init_calls: List[Dict[str, Any]] = []
+        spawn_calls: List[Dict[str, Any]] = []
+
+        def _fake_provision(node: str, repo: Any, fid: str, worker: str, **kw: Any) -> Dict[str, Any]:
+            prov_calls.append({"node": node, "repo": str(repo), "fid": fid, "worker": worker, **kw})
+            return {"ok": True, "worktree_path": "/srv/wt/w-auto", "branch_name": f"fleet/{fid}/{worker}"}
+
+        class _MockDriver:
+            def __init__(self, db: Any, **kw: Any) -> None:
+                driver_init_calls.append({"db": db, **kw})
+                self.registry = None
+
+            def spawn_headless_stream_worker(self, fid: str, name: str, node: str, **kw: Any) -> WorkerHandle:
+                spawn_calls.append({"fid": fid, "name": name, "node": node, **kw})
+                return WorkerHandle(fleet_id=fid, worker_name=name, node_alias=node, state="working", workspace_path=kw.get("workspace_path", ""))
+
+            def close(self) -> None:
+                pass
+
+        with (
+            patch("harness.fleet.sync_git.provision_remote_worktree", side_effect=_fake_provision),
+            patch("harness.fleet.board_driver.FleetBoardDriver", _MockDriver),
+        ):
+            rc, out = _run_cli([
+                "fleet", "add", "w-auto", "--fleet", "flt_auto", "--node", "gpu-node",
+                "--workspace", "share", "--effort", "high", "--brief", "build kernel",
+                "--db", str(db_file), "--json",
+            ])
+        self.assertEqual(rc, 0)
+        res = json.loads(out)
+        self.assertEqual(len(prov_calls), 1)
+        self.assertEqual(prov_calls[0]["worker"], "w-auto")
+        self.assertEqual(len(driver_init_calls), 1)
+        self.assertIsNone(driver_init_calls[0]["anchor_port"])
+        self.assertTrue(driver_init_calls[0]["auto_start_broker"])
+        self.assertEqual(len(spawn_calls), 1)
+        self.assertEqual(spawn_calls[0]["workspace_path"], "/srv/wt/w-auto")
+        self.assertEqual(spawn_calls[0]["effort"], "high")
+        self.assertTrue(res["launch"]["ok"])
+        self.assertEqual(res["member"]["workspace_path"], "/srv/wt/w-auto")
+
+        # Launch failure returns exit 1 cleanly
+        class _FailDriver(_MockDriver):
+            def spawn_headless_stream_worker(self, fid: str, name: str, node: str, **kw: Any) -> WorkerHandle:
+                raise RuntimeError("ssh mux dead")
+
+        with patch("harness.fleet.board_driver.FleetBoardDriver", _FailDriver):
+            rc_fail, out_fail = _run_cli([
+                "fleet", "add", "w-fail", "--fleet", "flt_auto", "--node", "gpu-node",
+                "--workspace", "share", "--no-provision", "--db", str(db_file), "--json",
+            ])
+        self.assertEqual(rc_fail, 1)
+        fail_data = json.loads(out_fail)
+        self.assertFalse(fail_data["ok"])
+        self.assertFalse(fail_data["launch"]["ok"])
+        self.assertIn("ssh mux dead", fail_data["launch"]["error"])
+
+        # 2) CLI `agyis fleet post` & `read` forward over loopback HTTP when AGYIS_FLEET_BOARD_URL+TOKEN are set
+        anchor_db = FleetBoardDB(self.root / "anchor_http.db")
+        anchor_db.create_fleet("CLI Tunnel", fleet_id="flt_tun", repo_root=str(self.root))
+        anchor_db.upsert_member("flt_tun", "coordinator", role="coordinator", state="waiting", local=True, channels=["*"])
+        anchor_db.upsert_member("flt_tun", "remote-w2", node_alias="gpu-node", state="working")
+        never_local_db = self.root / "never_created_remote.db"
+
+        with FleetBoardServer(
+            board_db=anchor_db,
+            broker_file=self.root / "tun_broker.json",
+            token_file=self.root / "tun_tokens.json",
+        ) as srv:
+            tok = srv.register_token("flt_tun")
+            with patch.dict(
+                os.environ,
+                {
+                    "AGYIS_FLEET_BOARD_DB": str(never_local_db),
+                    "AGYIS_FLEET_BOARD_URL": f"{srv.url}/api/board",
+                    "AGYIS_FLEET_TOKEN": tok,
+                    "AGYIS_FLEET_ID": "flt_tun",
+                    "AGYIS_FLEET_WORKER": "remote-w2",
+                },
+            ):
+                rc_p, out_p = _run_cli(["fleet", "post", "@coordinator [done] via cli tunnel", "--json"])
+                self.assertEqual(rc_p, 0)
+                p_data = json.loads(out_p)
+                self.assertTrue(p_data["ok"])
+                self.assertEqual(p_data["agent"], "remote-w2")
+                self.assertFalse(never_local_db.exists())
+
+                rc_r, out_r = _run_cli(["fleet", "read", "--since", "0", "--json"])
+                self.assertEqual(rc_r, 0)
+                r_data = json.loads(out_r)
+                self.assertEqual(len(r_data["messages"]), 1)
+                self.assertEqual(r_data["messages"][0]["agent"], "remote-w2")
+
+                rc_s, out_s = _run_cli(["fleet", "read", "--status", "--json"])
+                self.assertEqual(rc_s, 0)
+                self.assertEqual(len(json.loads(out_s)["members"]), 2)
+                self.assertFalse(never_local_db.exists())
 
 
 if __name__ == "__main__":

@@ -244,9 +244,11 @@ def _register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> N
     p_add.add_argument("--workspace-path", type=str, default="", help="Explicit worker worktree path")
     p_add.add_argument("--branch", type=str, default="", help="Explicit worker branch name")
     p_add.add_argument("--model", type=str, default="", help="Model name")
+    p_add.add_argument("--effort", type=str, default="", help="Reasoning effort (xhigh, high, medium, low)")
     p_add.add_argument("--channel", action="append", default=[], help="Subscribe member to channel (repeatable)")
     p_add.add_argument("--brief", "-b", type=str, default="", help="Public assignment brief posted on the board")
-    p_add.add_argument("--provision", action="store_true", help="Provision LAN SSH remote worktree (workspace=share)")
+    p_add.add_argument("--provision", action=argparse.BooleanOptionalAction, default=None, help="Provision LAN SSH remote worktree (default: on for --workspace share)")
+    p_add.add_argument("--launch", action=argparse.BooleanOptionalAction, default=True, help="Launch worker transport after registration (default: on)")
     p_add.add_argument("--from-origin", action="store_true", help="Provision worktree from remote origin instead of LAN push")
     p_add.add_argument("--repo", type=Path, default=None, help="Anchor repository root")
     p_add.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
@@ -256,7 +258,7 @@ def _register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> N
     p_post = fleet_sub.add_parser("post", help="Post a message to the Fleet Board with @mention resolution")
     p_post.add_argument("text", type=str, help="Message body")
     p_post.add_argument("--fleet", type=str, default=None, help="Target fleet_id (defaults to active fleet)")
-    p_post.add_argument("--agent", type=str, default="coordinator", help="Posting agent name")
+    p_post.add_argument("--agent", type=str, default=None, help="Posting agent name (defaults to $AGYIS_FLEET_WORKER or coordinator)")
     p_post.add_argument("--channel", type=str, default="main", help="Target channel (default: main)")
     p_post.add_argument("--kind", type=str, default=None, help="Message kind override")
     p_post.add_argument("--db", type=Path, default=None, help="Override board.db path")
@@ -356,45 +358,30 @@ def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
         from harness.fleet.manifest import init_manifest
 
         path, manifest = init_manifest(
-            manifest_path=args.manifest,
-            anchor_alias=args.anchor,
-            repo_roots=args.repo,
-            node_specs=args.node,
-            include_virtual=not args.no_virtual,
-            overwrite=args.overwrite,
+            manifest_path=args.manifest, anchor_alias=args.anchor, repo_roots=args.repo,
+            node_specs=args.node, include_virtual=not args.no_virtual, overwrite=args.overwrite,
         )
-        payload = {"ok": True, "path": str(path), "mode": "0600", "manifest": manifest.to_dict()}
         if not as_json:
             print(theme.badge("PASS", f"Initialized fleet manifest at {path} (mode 0600, {len(manifest.nodes)} node(s))."))
             return 0
-        return _emit_result(payload, as_json=True, ok=True)
+        return _emit_result({"ok": True, "path": str(path), "mode": "0600", "manifest": manifest.to_dict()}, as_json=True, ok=True)
 
     if sub == "status":
         from harness.fleet.status import collect_fleet_status
 
         snap = collect_fleet_status(
-            manifest_path=args.manifest,
-            include_cloud=bool(args.cloud),
-            timeout=float(args.timeout),
-            write_snapshot=not bool(args.no_snapshot),
+            manifest_path=args.manifest, include_cloud=bool(args.cloud),
+            timeout=float(args.timeout), write_snapshot=not bool(args.no_snapshot),
         )
         if as_json:
             return _emit_result(snap, as_json=True, ok=True)
         summary = snap["summary"]
-        print(
-            theme.badge(
-                "BRAND",
-                f"Fleet Status: {summary['reachable_nodes']}/{summary['total_nodes']} physical reachable | "
-                f"quota={snap['quota']['decision']}",
-            )
-        )
+        print(theme.badge("BRAND", f"Fleet Status: {summary['reachable_nodes']}/{summary['total_nodes']} physical reachable | quota={snap['quota']['decision']}"))
         for n in snap["nodes"]:
             badge = "PASS" if n.get("reachable") else "FAIL"
             detail = (
-                f"load={n.get('cpu_load') or '-'} ram={n.get('ram_used_mb')}/{n.get('ram_total_mb')}MB "
-                f"rc={n.get('remote_control_daemon')} ls={n.get('active_ls_count', 0)}"
-                if n.get("reachable")
-                else str(n.get("error") or "unreachable")
+                f"load={n.get('cpu_load') or '-'} ram={n.get('ram_used_mb')}/{n.get('ram_total_mb')}MB rc={n.get('remote_control_daemon')} ls={n.get('active_ls_count', 0)}"
+                if n.get("reachable") else str(n.get("error") or "unreachable")
             )
             print(f"  {theme.badge(badge)} {n['alias']} ({n.get('role', 'worker')}): {detail}")
         return 0
@@ -405,13 +392,7 @@ def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
         tokens: List[str] = list(getattr(args, "cmd", []) or [])
         if not tokens:
             return _emit_result({"ok": False, "error": "Missing command after --"}, as_json=as_json, ok=False)
-        res = exec_on_node(
-            args.node,
-            " ".join(tokens),
-            manifest_path=args.manifest,
-            timeout=int(args.timeout),
-            login_shell=bool(args.login_shell),
-        )
+        res = exec_on_node(args.node, " ".join(tokens), manifest_path=args.manifest, timeout=int(args.timeout), login_shell=bool(args.login_shell))
         if as_json:
             return _emit_result(res, as_json=True, ok=bool(res.get("ok")))
         if res.get("stdout"):
@@ -427,21 +408,10 @@ def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
 
         allowlist = [h.strip() for h in args.network_allowlist.split(",") if h.strip()] if args.network_allowlist else None
         res = dispatch_task(
-            args.node,
-            prompt=args.prompt,
-            mode=args.mode,
-            cloud=bool(args.cloud),
-            model=args.model,
-            effort=args.effort,
-            force=bool(args.force),
-            max_total_tokens=args.max_tokens,
-            environment_id=args.environment_id,
-            network_allowlist=allowlist,
-            airgap=bool(args.airgap),
-            json_schema=args.json_schema,
-            repo_root=args.repo,
-            manifest_path=args.manifest,
-            dry_run=bool(args.dry_run),
+            args.node, prompt=args.prompt, mode=args.mode, cloud=bool(args.cloud), model=args.model,
+            effort=args.effort, force=bool(args.force), max_total_tokens=args.max_tokens,
+            environment_id=args.environment_id, network_allowlist=allowlist, airgap=bool(args.airgap),
+            json_schema=args.json_schema, repo_root=args.repo, manifest_path=args.manifest, dry_run=bool(args.dry_run),
         )
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
 
@@ -450,15 +420,8 @@ def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
 
         nodes = [n.strip() for n in args.nodes.split(",") if n.strip()]
         res = fanout_tasks(
-            nodes,
-            args.tasks,
-            wait=bool(args.wait),
-            json_schema=args.json_schema,
-            model=args.model,
-            effort=args.effort,
-            force=bool(args.force),
-            ledger_out=args.ledger_out,
-            manifest_path=args.manifest,
+            nodes, args.tasks, wait=bool(args.wait), json_schema=args.json_schema, model=args.model,
+            effort=args.effort, force=bool(args.force), ledger_out=args.ledger_out, manifest_path=args.manifest,
         )
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
 
@@ -473,15 +436,8 @@ def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
 
         arts = [a.strip() for a in args.artifacts.split(",") if a.strip()] if args.artifacts else None
         res = handoff_to_node(
-            args.node,
-            brief=args.brief,
-            caller_cid=args.cid,
-            role_hint=args.role,
-            artifacts=arts,
-            include_checkpoint=bool(args.include_checkpoint),
-            mode=args.mode,
-            force=bool(args.force),
-            manifest_path=args.manifest,
+            args.node, brief=args.brief, caller_cid=args.cid, role_hint=args.role, artifacts=arts,
+            include_checkpoint=bool(args.include_checkpoint), mode=args.mode, force=bool(args.force), manifest_path=args.manifest,
         )
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
 
@@ -495,93 +451,98 @@ def _handle_ops_commands(sub: str, args: argparse.Namespace) -> int:
 
         gate = evaluate_quota_gate(pool_filter=args.pool, requested_effort=args.effort, force=bool(args.force))
         return _emit_result(gate.to_dict(), as_json=as_json, ok=gate.allowed)
-
     if sub == "sync-git":
         from harness.fleet.sync_git import sync_node_git
 
-        res = sync_node_git(
-            args.node,
-            manifest_path=args.manifest,
-            repo_root=args.repo,
-            branch=args.branch,
-            worktree=args.worktree,
-            dry_run=bool(args.dry_run),
-        )
+        res = sync_node_git(args.node, manifest_path=args.manifest, repo_root=args.repo, branch=args.branch, worktree=args.worktree, dry_run=bool(args.dry_run))
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
-
     if sub == "keepawake":
         from harness.fleet.ops import keepawake_node
 
-        res = keepawake_node(
-            args.node,
-            minutes=args.minutes,
-            manifest_path=args.manifest,
-            dry_run=bool(args.dry_run),
-        )
+        res = keepawake_node(args.node, minutes=args.minutes, manifest_path=args.manifest, dry_run=bool(args.dry_run))
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
-
     if sub == "recover":
         from harness.fleet.ops import recover_node
 
         res = recover_node(args.node, repo_root=args.repo, manifest_path=args.manifest)
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")) and bool(res.get("healthy")))
-
     if sub == "route":
         from harness.fleet.ops import route_task
 
         req_tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else ()
-        res = route_task(
-            args.task_type,
-            required_tags=req_tags,
-            prefer_local=bool(args.prefer_local),
-            manifest_path=args.manifest,
-        )
+        res = route_task(args.task_type, required_tags=req_tags, prefer_local=bool(args.prefer_local), manifest_path=args.manifest)
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
-
     if sub == "harvest":
         from harness.fleet.harvest import harvest_cloud_artifact
 
         res = harvest_cloud_artifact(
-            args.target,
-            workspace_root=args.workspace,
-            remote=args.remote,
-            tarball=args.tarball,
-            base_branch=args.base_branch,
-            keep_worktree=bool(args.keep_worktree),
-            run_certify=bool(args.run_certify),
-            ledger_out=args.ledger_out,
+            args.target, workspace_root=args.workspace, remote=args.remote, tarball=args.tarball,
+            base_branch=args.base_branch, keep_worktree=bool(args.keep_worktree),
+            run_certify=bool(args.run_certify), ledger_out=args.ledger_out,
         )
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
-
     if sub == "sidecar":
         from harness.fleet.ops import sidecar_install, sidecar_status
 
         if args.sidecar_action == "install":
             res = sidecar_install(
-                config_dir=args.config_dir,
-                workspace_root=args.workspace,
-                tz=args.tz,
-                cron=args.cron,
-                overwrite=bool(args.overwrite),
-                dry_run=bool(args.dry_run),
+                config_dir=args.config_dir, workspace_root=args.workspace, tz=args.tz,
+                cron=args.cron, overwrite=bool(args.overwrite), dry_run=bool(args.dry_run),
             )
             return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
         res = sidecar_status(config_dir=args.config_dir)
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
-
     return 1
+
+
+def _launch_cli_worker(
+    db: Any, fid: str, args: argparse.Namespace, *, anchor_repo: Path, wt_path: str, branch: str, brief_text: str
+) -> Dict[str, Any]:
+    from harness.fleet.board_driver import FleetBoardDriver, dispatch_visible_worker
+
+    driver = FleetBoardDriver(db, anchor_port=None, auto_start_broker=(args.transport == "headless_stream"))
+    effort = (getattr(args, "effort", "") or "").strip()
+    try:
+        if args.transport == "headless_stream":
+            handle = driver.spawn_headless_stream_worker(
+                fid, args.name, args.node, brief=brief_text, workspace_path=wt_path,
+                branch_name=branch, model=args.model, effort=effort, manifest_path=args.manifest,
+            )
+            return {"ok": True, "transport": "headless_stream", "handle": handle.to_summary()}
+        if args.transport == "visible":
+            v_res = dispatch_visible_worker(
+                db, fid, args.name, args.node, brief_text or f"Work on {args.name}",
+                model=args.model or None, effort=effort or None, workspace_path=wt_path,
+                branch_name=branch, manifest_path=args.manifest, registry=driver.registry,
+            )
+            return {
+                "ok": bool(v_res.get("ok")), "transport": "visible",
+                "remote_conversation_id": v_res.get("remote_conversation_id", ""),
+                "job_id": v_res.get("job_id", ""), "error": v_res.get("error"),
+            }
+        from harness.fleet.cloud import dispatch_cloud_4b
+
+        c_res = dispatch_cloud_4b(brief_text or f"Work on {args.name}", repo_root=anchor_repo, model=args.model or None)
+        return {
+            "ok": bool(c_res.get("ok")), "transport": "cloud_4b",
+            "job": c_res.get("job"), "error": c_res.get("error") or c_res.get("reason"),
+        }
+    except (OSError, RuntimeError, ValueError) as exc:
+        driver.close()
+        return {"ok": False, "transport": args.transport, "error": str(exc)}
 
 
 def _cmd_board_add_or_kill(db: Any, fid: str, fleet: Dict[str, Any], sub: str, args: argparse.Namespace) -> int:
     as_json = bool(getattr(args, "json", False))
+    anchor_repo = args.repo or (Path(fleet["repo_root"]) if fleet.get("repo_root") else Path.cwd())
     if sub == "add":
         branch = args.branch.strip() or (f"fleet/{fid}/{args.name}" if args.workspace == "share" else "")
         wt_path = args.workspace_path.strip()
         prov_res: Optional[Dict[str, Any]] = None
-        if args.provision and args.workspace == "share":
+        should_provision = (args.workspace == "share") if args.provision is None else bool(args.provision)
+        if should_provision and args.workspace == "share":
             from harness.fleet.sync_git import provision_remote_worktree
 
-            anchor_repo = args.repo or (Path(fleet["repo_root"]) if fleet.get("repo_root") else Path.cwd())
             prov_res = provision_remote_worktree(
                 args.node, anchor_repo, fid, args.name, from_origin=bool(args.from_origin), manifest_path=args.manifest
             )
@@ -601,7 +562,17 @@ def _cmd_board_add_or_kill(db: Any, fid: str, fleet: Dict[str, Any], sub: str, a
             if not body.lower().startswith(f"@{args.name.lower()}"):
                 body = f"@{args.name} {body}"
             brief_post = db.post_message(fid, "coordinator", body, kind="brief")
-        return _emit_result({"ok": True, "fleet_id": fid, "member": member, "brief_post": brief_post, "provision": prov_res}, as_json=as_json, ok=True)
+        launch_res: Optional[Dict[str, Any]] = None
+        if bool(args.launch) and args.transport in {"headless_stream", "visible", "cloud_4b"}:
+            launch_text = brief_post["text"] if brief_post else (args.brief.strip() if args.brief else "")
+            launch_res = _launch_cli_worker(db, fid, args, anchor_repo=anchor_repo, wt_path=wt_path, branch=branch, brief_text=launch_text)
+            member = db.get_member(fid, args.name) or member
+            if not launch_res.get("ok"):
+                return _emit_result(
+                    {"ok": False, "fleet_id": fid, "member": member, "brief_post": brief_post, "provision": prov_res, "launch": launch_res, "error": launch_res.get("error") or "Worker launch failed"},
+                    as_json=as_json, ok=False,
+                )
+        return _emit_result({"ok": True, "fleet_id": fid, "member": member, "brief_post": brief_post, "provision": prov_res, "launch": launch_res}, as_json=as_json, ok=True)
 
     member = db.get_member(fid, args.name)
     if member is None:
@@ -610,7 +581,6 @@ def _cmd_board_add_or_kill(db: Any, fid: str, fleet: Dict[str, Any], sub: str, a
     if args.cleanup_worktree and member.get("workspace_mode") == "share":
         from harness.fleet.sync_git import cleanup_remote_worktree
 
-        anchor_repo = args.repo or (Path(fleet["repo_root"]) if fleet.get("repo_root") else Path.cwd())
         cleanup_res = cleanup_remote_worktree(str(member.get("node_alias") or "local"), anchor_repo, fid, args.name, manifest_path=args.manifest)
     killed = db.mark_member_killed(fid, args.name, reason=args.reason)
     if fleet.get("repo_root") and Path(str(fleet["repo_root"])).is_dir():
@@ -619,10 +589,23 @@ def _cmd_board_add_or_kill(db: Any, fid: str, fleet: Dict[str, Any], sub: str, a
 
 
 def _handle_board_write_commands(sub: str, args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", False))
+    if sub == "post" and args.db is None:
+        from harness.fleet.board_client import remote_board_post, resolve_remote_board_env
+
+        remote_env = resolve_remote_board_env()
+        if remote_env is not None:
+            eff_agent = (args.agent or remote_env["worker"] or "worker").strip() or "worker"
+            res = remote_board_post(
+                remote_env["board_url"], remote_env["token"],
+                fleet_id=(args.fleet or remote_env["fleet_id"]).strip(),
+                agent=eff_agent, text=args.text, channel=args.channel, kind=args.kind,
+            )
+            return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
     from harness.fleet.board_db import FleetBoardDB
     from harness.utils.git import find_git_root
 
-    as_json = bool(getattr(args, "json", False))
     db = FleetBoardDB(args.db)
     if sub == "start":
         ws = find_git_root(args.repo) if args.repo else find_git_root(Path.cwd())
@@ -644,7 +627,8 @@ def _handle_board_write_commands(sub: str, args: argparse.Namespace) -> int:
     if sub in {"add", "kill"}:
         return _cmd_board_add_or_kill(db, fid, fleet, sub, args)
     if sub == "post":
-        msg = db.post_message(fid, args.agent, args.text, channel=args.channel, kind=args.kind)
+        eff_agent = (args.agent or "coordinator").strip() or "coordinator"
+        msg = db.post_message(fid, eff_agent, args.text, channel=args.channel, kind=args.kind)
         if msg.get("is_done") and fleet.get("repo_root") and Path(str(fleet["repo_root"])).is_dir():
             db.write_fleet_ledger(fid, fleet["repo_root"])
         return _emit_result({"ok": True, "fleet_id": fid, "message": msg, "wake_targets": msg.get("wake_targets", [])}, as_json=as_json, ok=True)
@@ -674,9 +658,25 @@ def _handle_board_write_commands(sub: str, args: argparse.Namespace) -> int:
 
 
 def _handle_board_read_land_commands(sub: str, args: argparse.Namespace) -> int:
+    as_json = bool(getattr(args, "json", False))
+    if sub == "read" and args.db is None:
+        from harness.fleet.board_client import remote_board_read, resolve_remote_board_env
+
+        remote_env = resolve_remote_board_env()
+        if remote_env is not None:
+            seqs = [int(x.strip()) for x in args.seqs.split(",") if x.strip()] if args.seqs else None
+            res = remote_board_read(
+                remote_env["board_url"], remote_env["token"],
+                fleet_id=(args.fleet or remote_env["fleet_id"]).strip(),
+                since=args.since, seqs=seqs, channel=args.channel, limit=int(args.limit), status=bool(args.status),
+            )
+            if args.status and not as_json and res.get("ok") and res.get("markdown"):
+                print(res["markdown"])
+                return 0
+            return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
     from harness.fleet.board_db import FleetBoardDB, wait_for_board_event
 
-    as_json = bool(getattr(args, "json", False))
     db = FleetBoardDB(args.db)
     fid = db.resolve_active_fleet_id(args.fleet)
     if not fid or db.get_fleet(fid) is None:
