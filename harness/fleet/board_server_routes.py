@@ -499,6 +499,7 @@ def _resolve_steer_target(
 
 
 def _handle_action_steer(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    t0 = time.monotonic()
     raw_msg = body.get("message")
     message = str(raw_msg) if raw_msg is not None else ""
     if not message.strip():
@@ -521,7 +522,14 @@ def _handle_action_steer(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str
                 "title": str(body.get("title") or "").strip(),
             },
         )
-        out = {**res, "action": "steer", "route": "local", "node_alias": node_alias or "local", "member_name": member_name}
+        out = {
+            **res,
+            "action": "steer",
+            "route": "local",
+            "node_alias": node_alias or "local",
+            "member_name": member_name,
+            "latency_ms": round((time.monotonic() - t0) * 1000.0, 1),
+        }
         if status == 200 and out.get("ok"):
             ctrl.publish_tick(eff_id or "", kind="action:steer")
         return status, out
@@ -530,10 +538,10 @@ def _handle_action_steer(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str
         hop=1, max_hops=MAX_CROSSTALK_HOPS, target_cid=target_cid, raw_text=message,
     )
     if not allowed:
-        return 422, {"ok": False, "action": "steer", "blocked": True, "reason": reason or "guard_blocked", "node_alias": node_alias, "target_cid": target_cid, "error": guard_err or "Steer blocked"}
+        return 422, {"ok": False, "action": "steer", "blocked": True, "reason": reason or "guard_blocked", "node_alias": node_alias, "target_cid": target_cid, "latency_ms": round((time.monotonic() - t0) * 1000.0, 1), "error": guard_err or "Steer blocked"}
     sanitized_msg, redaction = sanitize_crosstalk_payload(message)
     if redaction.get("dirtyroom_detected"):
-        return 422, {"ok": False, "action": "steer", "blocked": True, "reason": "dirtyroom_leakage", "node_alias": node_alias, "target_cid": target_cid, "redaction": redaction, "error": "Outbound steer message referenced `.dirtyroom/` and was blocked cleanly."}
+        return 422, {"ok": False, "action": "steer", "blocked": True, "reason": "dirtyroom_leakage", "node_alias": node_alias, "target_cid": target_cid, "latency_ms": round((time.monotonic() - t0) * 1000.0, 1), "redaction": redaction, "error": "Outbound steer message referenced `.dirtyroom/` and was blocked cleanly."}
 
     try:
         res = (
@@ -545,7 +553,7 @@ def _handle_action_steer(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str
             else send_to_remote_conversation(node_alias, target_cid, sanitized_msg, intent="ui_steer", dry_run=dry_run)
         )
     except Exception as exc:  # noqa: BLE001 — return structured JSON error
-        return 500, {"ok": False, "action": "steer", "route": "remote", "node_alias": node_alias, "target_cid": target_cid, "error": f"Remote steer failed: {exc}"}
+        return 500, {"ok": False, "action": "steer", "route": "remote", "node_alias": node_alias, "target_cid": target_cid, "latency_ms": round((time.monotonic() - t0) * 1000.0, 1), "error": f"Remote steer failed: {exc}"}
     ok = bool(isinstance(res, dict) and (res.get("ok") or res.get("success")))
     out = {
         "ok": ok,
@@ -555,6 +563,7 @@ def _handle_action_steer(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str
         "target_cid": target_cid,
         "member_name": member_name,
         "transport_used": str((res.get("transport_used") if isinstance(res, dict) else "") or ""),
+        "latency_ms": round((time.monotonic() - t0) * 1000.0, 1),
         "redaction": redaction,
         "result": res,
     }

@@ -533,13 +533,14 @@ class FleetBoardServer:
             msg = self.board_db.post_message(eff_id, agent, text, channel=str(body.get("channel") or "main").strip() or "main", kind=str(body["kind"]).strip() if body.get("kind") is not None else None)
         except ValueError as exc:
             return 400, {"ok": False, "error": str(exc)}
-        self.publish_tick(eff_id, head_seq=int(msg.get("seq") or 0), kind="post")
+        tick_kind = "board:peer" if msg.get("direct_peer") else "post"
+        self.publish_tick(eff_id, head_seq=int(msg.get("seq") or 0), kind=tick_kind)
         if self._on_post is not None:
             try:
                 self._on_post(eff_id, msg)
             except Exception as exc:  # noqa: BLE001 — wakeup callback must never break append
                 sys.stderr.write(f"[fleet-board] on_post callback error: {exc}\n")
-        return 201, {"ok": True, "fleet_id": eff_id, **{k: msg[k] for k in ("seq", "channel", "agent", "kind", "mentions", "channel_mentions", "broadcast", "wake_targets")}, "message": msg}
+        return 201, {"ok": True, "fleet_id": eff_id, **{k: msg[k] for k in ("seq", "channel", "agent", "kind", "mentions", "channel_mentions", "broadcast", "wake_targets", "direct_peer", "peer_targets")}, "message": msg}
 
     def handle_board_wake(self, body: Dict[str, Any], *, fallback_fleet_id: str = "") -> Tuple[int, Dict[str, Any]]:
         req_fleet = str(body.get("fleet_id") or "").strip() or fallback_fleet_id or None

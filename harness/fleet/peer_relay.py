@@ -8,20 +8,46 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from datetime import datetime, timezone
 import logging
 from pathlib import Path
 import threading
+import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_mentions import resolve_wake_targets
 
 MAX_RELAY_DEDUP: int = 1024
-DEFAULT_RELAY_POLL_INTERVAL_S: float = 0.25
+DEFAULT_POLL_INTERVAL_SECONDS: float = 0.08
+DEFAULT_RELAY_POLL_INTERVAL_S: float = DEFAULT_POLL_INTERVAL_SECONDS
+IDLE_POLL_INTERVAL_SECONDS: float = 0.25
+IDLE_BACKOFF_AFTER_SECONDS: float = 10.0
+MAX_RELAY_LATENCY_MS: float = 60000.0
 
 _PAGE_LIMIT: int = 50
 _MAX_DRAIN_PAGES: int = 20
 _LOG = logging.getLogger(__name__)
+
+
+def _parse_created_at_epoch(raw: Any) -> Optional[float]:
+    """Parse an ISO-8601 UTC timestamp into a POSIX epoch float, or return None."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def _compute_relay_latency_ms(msg: Mapping[str, Any], local_elapsed_ms: float) -> float:
+    """Compute clamped relay latency in ms from `msg['created_at']` or local elapsed ms."""
+    created_epoch = _parse_created_at_epoch(msg.get("created_at"))
+    raw_ms = (time.time() - created_epoch) * 1000.0 if created_epoch is not None else local_elapsed_ms
+    return round(min(MAX_RELAY_LATENCY_MS, max(0.0, raw_ms)), 1)
 
 
 def format_peer_followup(msg: Mapping[str, Any]) -> str:
@@ -30,7 +56,7 @@ def format_peer_followup(msg: Mapping[str, Any]) -> str:
 
 
 class PeerWakeupRelay:
-    """Bounded, thread-safe WAL polling relay for peer-to-peer `@worker` wakeups."""
+    """Bounded, thread-safe adaptive WAL polling relay for peer-to-peer `@worker` wakeups."""
 
     def __init__(
         self,
@@ -38,20 +64,29 @@ class PeerWakeupRelay:
         *,
         active_targets_fn: Callable[[], Mapping[str, Sequence[str]]],
         deliver_fn: Callable[..., Any],
-        poll_interval_s: float = DEFAULT_RELAY_POLL_INTERVAL_S,
+        poll_interval_s: float = DEFAULT_POLL_INTERVAL_SECONDS,
+        idle_poll_interval_s: float = IDLE_POLL_INTERVAL_SECONDS,
+        idle_backoff_after_s: float = IDLE_BACKOFF_AFTER_SECONDS,
         max_dedup: int = MAX_RELAY_DEDUP,
     ) -> None:
         self._board_db = board_db
         self._active_targets_fn = active_targets_fn
         self._deliver_fn = deliver_fn
         self._poll_interval_s = max(0.01, float(poll_interval_s))
+        self._idle_poll_interval_s = max(self._poll_interval_s, float(idle_poll_interval_s))
+        self._idle_backoff_after_s = max(0.0, float(idle_backoff_after_s))
         self._max_dedup = max(1, int(max_dedup))
         self._dedup: OrderedDict[Tuple[str, str, int], bool] = OrderedDict()
         self._cursors: OrderedDict[str, int] = OrderedDict()
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
+        self._wake_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._last_activity_mono: float = time.monotonic()
         self._relayed_count, self._dedup_skips, self._errors, self._polls = 0, 0, 0, 0
+        self._last_latency_ms: Optional[float] = None
+        self._latency_sum_ms: float = 0.0
+        self._latency_samples: int = 0
 
     def _db_missing(self) -> bool:
         db_path = getattr(self._board_db, "db_path", None)
@@ -111,10 +146,18 @@ class PeerWakeupRelay:
         with self._lock:
             return key in self._dedup
 
-    def stats(self) -> Dict[str, int]:
-        """Return a thread-safe snapshot of relay counters."""
+    def stats(self) -> Dict[str, Any]:
+        """Return a thread-safe snapshot of relay counters and latency telemetry."""
         with self._lock:
-            return {"relayed_count": self._relayed_count, "dedup_skips": self._dedup_skips, "errors": self._errors, "polls": self._polls}
+            avg_ms = round(self._latency_sum_ms / self._latency_samples, 1) if self._latency_samples else None
+            return {
+                "relayed_count": self._relayed_count,
+                "dedup_skips": self._dedup_skips,
+                "errors": self._errors,
+                "polls": self._polls,
+                "last_latency_ms": self._last_latency_ms,
+                "avg_latency_ms": avg_ms,
+            }
 
     def is_running(self) -> bool:
         """Return True when the background relay daemon thread is alive."""
@@ -122,12 +165,25 @@ class PeerWakeupRelay:
             thread = self._thread
         return bool(thread is not None and thread.is_alive())
 
+    def notify(self) -> None:
+        """Immediately wake the background poll loop (<5ms) and reset idle backoff."""
+        with self._lock:
+            self._last_activity_mono = time.monotonic()
+        self._wake_event.set()
+
+    def _current_wait_interval(self) -> float:
+        with self._lock:
+            idle_for = time.monotonic() - self._last_activity_mono
+            return self._idle_poll_interval_s if idle_for >= self._idle_backoff_after_s else self._poll_interval_s
+
     def start(self) -> bool:
         """Idempotently start the background polling daemon thread."""
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
                 return False
             self._stop_event.clear()
+            self._wake_event.clear()
+            self._last_activity_mono = time.monotonic()
             thread = threading.Thread(target=self._run, name="agyis-peer-wakeup-relay", daemon=True)
             self._thread = thread
             thread.start()
@@ -137,6 +193,7 @@ class PeerWakeupRelay:
         """Signal the daemon thread to exit and join within `timeout` seconds (idempotent)."""
         with self._lock:
             self._stop_event.set()
+            self._wake_event.set()
             thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=max(0.0, float(timeout)))
@@ -146,12 +203,14 @@ class PeerWakeupRelay:
 
     def _run(self) -> None:
         while not self._stop_event.is_set():
+            self._wake_event.clear()
             try:
                 self.poll_once()
             except Exception as exc:  # noqa: BLE001 — keep daemon loop alive on unexpected errors
                 self._record_error("poll loop error", exc)
-            if self._stop_event.wait(self._poll_interval_s):
+            if self._stop_event.is_set():
                 break
+            self._wake_event.wait(self._current_wait_interval())
 
     def _drain_fleet_messages(self, fleet_id: str, since: int) -> Tuple[List[Mapping[str, Any]], int]:
         drained: List[Mapping[str, Any]] = []
@@ -178,7 +237,9 @@ class PeerWakeupRelay:
         target_map: Mapping[str, str],
     ) -> int:
         sender = str(msg.get("agent") or msg.get("sender") or "").strip().lower()
-        seq, delivered = int(msg.get("seq") or 0), 0
+        seq = int(msg.get("seq") or 0)
+        t0 = time.monotonic()
+        delivered_targets: List[str] = []
         for target in resolve_wake_targets(msg, members, channels):
             low_target = str(target).strip().lower()
             if not low_target or low_target == sender:
@@ -198,10 +259,24 @@ class PeerWakeupRelay:
             if isinstance(res, Mapping) and res.get("ok") is False:
                 self._record_error(f"delivery rejected for {fleet_id}/{canonical_target} #{seq}", res.get("error") or res)
             else:
-                with self._lock:
-                    self._relayed_count += 1
-                delivered += 1
-        return delivered
+                delivered_targets.append(canonical_target)
+        if delivered_targets:
+            local_elapsed_ms = max(0.0, (time.monotonic() - t0) * 1000.0)
+            relay_latency_ms = _compute_relay_latency_ms(msg, local_elapsed_ms)
+            with self._lock:
+                self._relayed_count += len(delivered_targets)
+                self._last_latency_ms = relay_latency_ms
+                self._latency_sum_ms += relay_latency_ms
+                self._latency_samples += 1
+                self._last_activity_mono = time.monotonic()
+            peer_targets = [t for t in delivered_targets if t.lower() != "coordinator"]
+            record_fn = getattr(self._board_db, "record_peer_relay_telemetry", None)
+            if sender != "coordinator" and peer_targets and callable(record_fn):
+                try:
+                    record_fn(fleet_id, seq, targets=peer_targets, latency_ms=relay_latency_ms)
+                except Exception as exc:  # noqa: BLE001 — telemetry persistence must not break relay
+                    self._record_error(f"record_peer_relay_telemetry failed for {fleet_id} #{seq}", exc)
+        return len(delivered_targets)
 
     def _poll_fleet(self, fleet_id: str, target_map: Mapping[str, str]) -> int:
         with self._lock:
@@ -216,6 +291,8 @@ class PeerWakeupRelay:
             return 0
         if not messages:
             return 0
+        with self._lock:
+            self._last_activity_mono = time.monotonic()
         actionable = [m for m in messages if str(m.get("kind") or "").strip().lower() != "brief"]
         if not actionable:
             with self._lock:
@@ -227,7 +304,13 @@ class PeerWakeupRelay:
         except Exception as exc:  # noqa: BLE001 — isolate per-fleet roster/channel read failures
             self._record_error(f"metadata read failed for {fleet_id}", exc)
             return 0
-        delivered = sum(self._deliver_message(fleet_id, msg, members, channels, target_map) for msg in actionable)
+        eff_targets = dict(target_map)
+        try:
+            fresh_raw = (self._active_targets_fn() or {}).get(fleet_id) or ()
+            eff_targets = {str(t).strip().lower(): str(t).strip() for t in fresh_raw if str(t).strip()}
+        except Exception:  # noqa: BLE001 — fall back to snapshot target_map
+            pass
+        delivered = sum(self._deliver_message(fleet_id, msg, members, channels, eff_targets) for msg in actionable)
         with self._lock:
             self._set_cursor_locked(fleet_id, max_seq)
         return delivered
@@ -257,4 +340,13 @@ class PeerWakeupRelay:
         return sum(self._poll_fleet(fid, target_map) for fid, target_map in active_fleets)
 
 
-__all__ = ["DEFAULT_RELAY_POLL_INTERVAL_S", "MAX_RELAY_DEDUP", "PeerWakeupRelay", "format_peer_followup"]
+__all__ = [
+    "DEFAULT_POLL_INTERVAL_SECONDS",
+    "DEFAULT_RELAY_POLL_INTERVAL_S",
+    "IDLE_BACKOFF_AFTER_SECONDS",
+    "IDLE_POLL_INTERVAL_SECONDS",
+    "MAX_RELAY_DEDUP",
+    "MAX_RELAY_LATENCY_MS",
+    "PeerWakeupRelay",
+    "format_peer_followup",
+]
