@@ -35,6 +35,7 @@ from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
 from harness.fleet.dispatch import LocalExecRunner, dispatch_task
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
+from harness.fleet.peer_relay import DEFAULT_RELAY_POLL_INTERVAL_S, PeerWakeupRelay
 from harness.fleet.quota import UsageRunner
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
@@ -118,12 +119,9 @@ def build_bootstrap_stdin_payload(
 
 def _shell_path(raw: str) -> str:
     """Quote a remote shell path while allowing leading `~` / `~/` to expand via `$HOME`."""
-    if raw == "~":
+    if raw in {"~", "~/"}:
         return '"$HOME"'
-    if raw.startswith("~/"):
-        rest = raw[2:]
-        return f'"$HOME"/{shlex.quote(rest)}' if rest else '"$HOME"'
-    return shlex.quote(raw)
+    return f'"$HOME"/{shlex.quote(raw[2:])}' if raw.startswith("~/") else shlex.quote(raw)
 
 
 def build_stream_ssh_command(
@@ -314,9 +312,8 @@ def apply_stream_event(
     if parsed.get("error"):
         meta_patch = {**(meta_patch or {}), "last_error": str(parsed["error"])[:300]}
     updated = board_db.update_member_activity(
-        fleet_id, worker_name, state=state, activity=activity or None,
-        steps=steps if isinstance(steps, int) else None, tokens_used=tokens_used if isinstance(tokens_used, int) else None,
-        conversation_id=conv_id or None, model=model or None, metadata_patch=meta_patch,
+        fleet_id, worker_name, state=state, activity=activity or None, steps=steps if isinstance(steps, int) else None,
+        tokens_used=tokens_used if isinstance(tokens_used, int) else None, conversation_id=conv_id or None, model=model or None, metadata_patch=meta_patch,
     )
     return {"event": parsed, "member": updated}
 
@@ -394,20 +391,18 @@ def send_turn_to_worker(
         worker_handle.state, worker_handle.last_error = "stopped", str(exc)
         return {"ok": False, "worker": worker_handle.worker_name, "error": f"Failed writing turn to stdin: {exc}"}
     if board_db is not None:
-        board_db.update_member_activity(
-            worker_handle.fleet_id, worker_handle.worker_name,
-            state="working", activity=f"turn #{worker_handle.turns_sent}: {str(content).strip()[:100]}",
-        )
+        board_db.update_member_activity(worker_handle.fleet_id, worker_handle.worker_name, state="working", activity=f"turn #{worker_handle.turns_sent}: {str(content).strip()[:100]}")
     return {"ok": True, "fleet_id": worker_handle.fleet_id, "worker": worker_handle.worker_name, "turns_sent": worker_handle.turns_sent, "payload": payload_obj}
 
 
 class WorkerRegistry:
     """Thread-safe bounded in-memory registry of active fleet worker handles (<= MAX_ACTIVE_WORKERS)."""
 
-    def __init__(self, max_workers: int = MAX_ACTIVE_WORKERS) -> None:
+    def __init__(self, max_workers: int = MAX_ACTIVE_WORKERS, *, on_register: Optional[Callable[[WorkerHandle], None]] = None) -> None:
         self.max_workers = max(1, min(int(max_workers), MAX_ACTIVE_WORKERS))
         self._handles: OrderedDict[Tuple[str, str], WorkerHandle] = OrderedDict()
         self._lock = threading.RLock()
+        self._on_register = on_register
 
     def __len__(self) -> int:
         with self._lock:
@@ -417,17 +412,18 @@ class WorkerRegistry:
         with self._lock:
             if handle.key in self._handles:
                 self._handles.move_to_end(handle.key)
-                self._handles[handle.key] = handle
-                return handle
-            if len(self._handles) >= self.max_workers:
-                for k in [k for k, h in self._handles.items() if not h.is_alive()]:
-                    del self._handles[k]
-                    if len(self._handles) < self.max_workers:
-                        break
-            if len(self._handles) >= self.max_workers:
-                raise RuntimeError(f"Active worker handle registry cap reached ({self.max_workers}/{MAX_ACTIVE_WORKERS}).")
+            else:
+                if len(self._handles) >= self.max_workers:
+                    for k in [k for k, h in self._handles.items() if not h.is_alive()]:
+                        del self._handles[k]
+                        if len(self._handles) < self.max_workers:
+                            break
+                if len(self._handles) >= self.max_workers:
+                    raise RuntimeError(f"Active worker handle registry cap reached ({self.max_workers}/{MAX_ACTIVE_WORKERS}).")
             self._handles[handle.key] = handle
-            return handle
+        if self._on_register is not None:
+            self._on_register(handle)
+        return handle
 
     def get(self, fleet_id: str, worker_name: str) -> Optional[WorkerHandle]:
         with self._lock:
@@ -454,9 +450,9 @@ def dispatch_visible_worker(
     is_nested = _is_nested_lead(nested_swarm, role)
     eff_prompt = format_nested_swarm_prompt(brief, nested_swarm=nested_swarm, role=role)
     res = dispatch_task(
-        node_alias, prompt=eff_prompt, mode="visible", model=model, effort=effort, force=force,
-        repo_root=workspace_path or None, title=f"Fleet {fleet_id}: {worker_name}", manifest=manifest,
-        manifest_path=manifest_path, policy=policy, db=jobs_db, runner=runner, local_runner=local_runner, usage_runner=usage_runner,
+        node_alias, prompt=eff_prompt, mode="visible", model=model, effort=effort, force=force, repo_root=workspace_path or None,
+        title=f"Fleet {fleet_id}: {worker_name}", manifest=manifest, manifest_path=manifest_path, policy=policy, db=jobs_db,
+        runner=runner, local_runner=local_runner, usage_runner=usage_runner,
     )
     ok, remote_cid = bool(res.get("ok")), str(res.get("remote_conversation_id") or "")
     job_id = str((res.get("job") if isinstance(res.get("job"), dict) else {}).get("job_id") or "")
@@ -465,9 +461,7 @@ def dispatch_visible_worker(
     meta_patch: Dict[str, Any] = {"visible_job_id": job_id, "effective_mode": res.get("effective_mode", "visible")}
     if is_nested:
         meta_patch["nested_swarm"] = True
-    member = board_db.update_member_activity(
-        fleet_id, worker_name, state=state, activity=activity, conversation_id=remote_cid or None, metadata_patch=meta_patch,
-    )
+    member = board_db.update_member_activity(fleet_id, worker_name, state=state, activity=activity, conversation_id=remote_cid or None, metadata_patch=meta_patch)
     handle = WorkerHandle(
         fleet_id=fleet_id, worker_name=worker_name, node_alias=node_alias, transport="visible",
         workspace_path=workspace_path, branch_name=branch_name, remote_conversation_id=remote_cid, remote_job_id=job_id, state=state,
@@ -475,9 +469,8 @@ def dispatch_visible_worker(
     if registry is not None and ok:
         registry.register(handle)
     return {
-        "ok": ok, "fleet_id": fleet_id, "worker_name": worker_name, "transport": "visible",
-        "remote_conversation_id": remote_cid, "job_id": job_id, "member": member,
-        "handle": handle.to_summary(), "dispatch": res, "error": res.get("error"),
+        "ok": ok, "fleet_id": fleet_id, "worker_name": worker_name, "transport": "visible", "remote_conversation_id": remote_cid,
+        "job_id": job_id, "member": member, "handle": handle.to_summary(), "dispatch": res, "error": res.get("error"),
     }
 
 
@@ -495,14 +488,10 @@ def ingest_cloud_4b_status(
     state_map = {"queued": "starting", "running": "working", "completed": "done", "failed": "failed", "cancelled": "stopped"}
     branch_or_pr, env_id = str(job.get("branch_or_pr") or ""), str(job.get("environment_id") or "")
     member = board_db.update_member_activity(
-        fleet_id, worker_name, state=state_map.get(raw_status, "working"),
-        activity=f"cloud_4b {raw_status}" + (f" ({branch_or_pr})" if branch_or_pr else ""), tokens_used=int(job.get("tokens_used") or 0),
-        metadata_patch={"remote_job_id": job_id, "cloud_status": raw_status, "branch_or_pr": branch_or_pr, "environment_id": env_id},
+        fleet_id, worker_name, state=state_map.get(raw_status, "working"), activity=f"cloud_4b {raw_status}" + (f" ({branch_or_pr})" if branch_or_pr else ""),
+        tokens_used=int(job.get("tokens_used") or 0), metadata_patch={"remote_job_id": job_id, "cloud_status": raw_status, "branch_or_pr": branch_or_pr, "environment_id": env_id},
     )
-    posted_msg = (
-        board_db.post_message(fleet_id, worker_name, f"@coordinator {'[done]' if raw_status == 'completed' else '[stall]'} Ring 4B job {job_id} {raw_status}" + (f" ({branch_or_pr})" if branch_or_pr else ""))
-        if post_on_terminal and raw_status in {"completed", "failed"} else None
-    )
+    posted_msg = board_db.post_message(fleet_id, worker_name, f"@coordinator {'[done]' if raw_status == 'completed' else '[stall]'} Ring 4B job {job_id} {raw_status}" + (f" ({branch_or_pr})" if branch_or_pr else "")) if (post_on_terminal and raw_status in {"completed", "failed"}) else None
     return {"ok": True, "fleet_id": fleet_id, "worker_name": worker_name, "job_id": job_id, "cloud_status": raw_status, "member": member, "posted_message": posted_msg, "job": job}
 
 
@@ -513,20 +502,52 @@ class FleetBoardDriver:
         self, board_db: FleetBoardDB, *, anchor_port: Optional[int] = None, max_workers: int = MAX_ACTIVE_WORKERS,
         popen_factory: Optional[PopenFactory] = None, ssh_runner: Optional[RemoteRunner] = None,
         wakeup_coalescer: Optional[WakeupCoalescer] = None, broker_file: Optional[Union[str, Path]] = None,
-        token_file: Optional[Union[str, Path]] = None, auto_start_broker: bool = False,
-        persist_tokens: bool = True, start_reader_threads: Optional[bool] = None,
+        token_file: Optional[Union[str, Path]] = None, auto_start_broker: bool = False, persist_tokens: bool = True,
+        start_reader_threads: Optional[bool] = None, enable_peer_relay: bool = True,
+        peer_relay_poll_interval: float = DEFAULT_RELAY_POLL_INTERVAL_S,
     ) -> None:
         self.board_db = board_db
         self._explicit_anchor_port = anchor_port is not None
         self.anchor_port = int(anchor_port) if anchor_port is not None else DEFAULT_ANCHOR_BROKER_PORT
-        self.registry, self._popen = WorkerRegistry(max_workers=max_workers), popen_factory or subprocess.Popen
-        self._ssh_runner = ssh_runner or RemoteRunner(default_timeout=30)
+        self.registry = WorkerRegistry(max_workers=max_workers, on_register=self._on_worker_registered)
+        self._popen, self._ssh_runner = popen_factory or subprocess.Popen, ssh_runner or RemoteRunner(default_timeout=30)
         self.wakeup = wakeup_coalescer or WakeupCoalescer(board_db=board_db)
         self._broker_file, self._token_file = broker_file, token_file
         self._auto_start_broker, self._persist_tokens = bool(auto_start_broker), bool(persist_tokens)
         self._start_reader_threads, self._ephemeral_broker = start_reader_threads, None
         self._fleet_tokens: OrderedDict[str, str] = OrderedDict()
         self._lock = threading.RLock()
+        self.peer_relay: Optional[PeerWakeupRelay] = (
+            PeerWakeupRelay(
+                board_db, active_targets_fn=self._active_stream_targets,
+                deliver_fn=lambda fid, target, text, seq=None: self.deliver_followup(fid, target, text, seq=seq, _from_relay=True),
+                poll_interval_s=peer_relay_poll_interval,
+            ) if enable_peer_relay else None
+        )
+
+    def _active_stream_targets(self) -> Dict[str, List[str]]:
+        targets: Dict[str, List[str]] = {}
+        for h in self.registry.list_handles():
+            if h.transport == "headless_stream" and h.is_alive():
+                targets.setdefault(h.fleet_id, []).append(h.worker_name)
+        return targets
+
+    def _on_worker_registered(self, handle: WorkerHandle) -> None:
+        if self.peer_relay is not None and handle.transport == "headless_stream":
+            self.peer_relay.seed_fleet_cursor(handle.fleet_id)
+            self.peer_relay.start()
+
+    def deliver_followup(
+        self, fleet_id: str, worker_name: str, text: str, *, seq: Optional[int] = None, _from_relay: bool = False,
+    ) -> Dict[str, Any]:
+        """Deliver a follow-up NDJSON turn to an active headless_stream worker with relay dedup."""
+        handle = self.registry.get(fleet_id, worker_name)
+        if handle is None or handle.transport != "headless_stream" or not handle.is_alive():
+            return {"ok": False, "reason": "not_running"}
+        if seq is not None and self.peer_relay is not None and not _from_relay:
+            if not self.peer_relay.mark_delivered(fleet_id, worker_name, int(seq)):
+                return {"ok": True, "deduplicated": True, "fleet_id": fleet_id, "worker_name": worker_name}
+        return send_turn_to_worker(handle, text, board_db=self.board_db)
 
     def ensure_broker(self) -> Dict[str, Any]:
         """Resolve explicit port, discover active sidecar broker, or auto-start ephemeral broker."""
@@ -538,15 +559,15 @@ class FleetBoardDriver:
         if self._auto_start_broker:
             with self._lock:
                 if self._ephemeral_broker is None or getattr(self._ephemeral_broker, "_stopped", False):
-                    self._ephemeral_broker = start_ephemeral_broker(
-                        board_db=self.board_db, broker_file=self._broker_file, token_file=self._token_file
-                    )
+                    self._ephemeral_broker = start_ephemeral_broker(board_db=self.board_db, broker_file=self._broker_file, token_file=self._token_file)
                 self.anchor_port, url = int(self._ephemeral_broker.port), self._ephemeral_broker.url
             return {"port": self.anchor_port, "mode": "ephemeral", "url": url}
         return {"port": self.anchor_port, "mode": "default"}
 
     def close(self) -> None:
-        """Stop any ephemeral broker started by this driver."""
+        """Stop any peer relay and ephemeral broker started by this driver."""
+        if self.peer_relay is not None:
+            self.peer_relay.stop()
         with self._lock:
             broker, self._ephemeral_broker = self._ephemeral_broker, None
         if broker is not None:
@@ -626,12 +647,10 @@ class FleetBoardDriver:
     ) -> WorkerHandle:
         """Spawn a persistent multi-turn stream-json worker and deliver token + optional brief on stdin."""
         self.ensure_broker()
-        if isinstance(node, FleetNode):
-            fleet_node = node
-        else:
-            alias = str(node)
-            loaded = manifest or load_manifest(manifest_path, missing_ok=True)
-            fleet_node = loaded.get_node(alias) or FleetNode(alias=alias, ssh_host="localhost" if alias in {"local", "localhost"} else alias, is_local=alias in {"local", "localhost"})
+        fleet_node = node if isinstance(node, FleetNode) else (
+            (manifest or load_manifest(manifest_path, missing_ok=True)).get_node(str(node))
+            or FleetNode(alias=str(node), ssh_host="localhost" if str(node) in {"local", "localhost"} else str(node), is_local=str(node) in {"local", "localhost"})
+        )
         is_nested, token = _is_nested_lead(nested_swarm, role), self.get_or_create_token(fleet_id)
         argv = build_stream_ssh_command(
             fleet_node, anchor_port=self.anchor_port, remote_bind_port=remote_bind_port, workspace_path=workspace_path,
@@ -659,10 +678,8 @@ class FleetBoardDriver:
             self.board_db.update_member_activity(fleet_id, worker_name, metadata_patch={"nested_swarm": True})
         if handle.stdin is not None:
             bootstrap = build_bootstrap_stdin_payload(
-                fleet_id=fleet_id, worker_name=worker_name, fleet_token=token,
-                board_url=board_url or f"http://127.0.0.1:{eff_board_port}/api/board",
-                extra_env={"AGYIS_FLEET_WATCH_SUBSWARM": "1"} if is_nested else None,
-                watcher_src=load_subswarm_watcher_script() if is_nested else "",
+                fleet_id=fleet_id, worker_name=worker_name, fleet_token=token, board_url=board_url or f"http://127.0.0.1:{eff_board_port}/api/board",
+                extra_env={"AGYIS_FLEET_WATCH_SUBSWARM": "1"} if is_nested else None, watcher_src=load_subswarm_watcher_script() if is_nested else "",
             )
             try:
                 with handle._write_lock:
@@ -718,20 +735,17 @@ def supervise_stream_worker(spec: Mapping[str, Any]) -> int:
     """Detached supervisor owning a headless_stream worker, its pipes, and ephemeral broker until exit."""
     fid, w_name = str(spec.get("fleet_id") or "").strip(), str(spec.get("worker_name") or "").strip()
     db = FleetBoardDB(spec.get("db_path") or None)
-    driver = FleetBoardDriver(db, anchor_port=None, auto_start_broker=True, start_reader_threads=True)
+    driver = FleetBoardDriver(db, anchor_port=None, auto_start_broker=True, start_reader_threads=True, enable_peer_relay=False)
     stop_ev, emitted = threading.Event(), False
     for sig in (signal.SIGINT, signal.SIGTERM):
-        try:
+        with contextlib.suppress(ValueError, OSError):
             signal.signal(sig, lambda _s, _f: stop_ev.set())
-        except (ValueError, OSError):
-            pass
     try:
         handle = driver.spawn_headless_stream_worker(
-            fid, w_name, str(spec.get("node") or "local"), brief=str(spec.get("brief") or ""),
-            workspace_path=str(spec.get("workspace_path") or ""), branch_name=str(spec.get("branch_name") or ""),
-            model=str(spec.get("model") or ""), effort=str(spec.get("effort") or ""), manifest_path=spec.get("manifest_path") or None,
-            nested_swarm=bool(spec.get("nested_swarm", False)), role=str(spec.get("role") or "worker"),
-            skip_permissions=bool(spec.get("skip_permissions", True)),
+            fid, w_name, str(spec.get("node") or "local"), brief=str(spec.get("brief") or ""), workspace_path=str(spec.get("workspace_path") or ""),
+            branch_name=str(spec.get("branch_name") or ""), model=str(spec.get("model") or ""), effort=str(spec.get("effort") or ""),
+            manifest_path=spec.get("manifest_path") or None, nested_swarm=bool(spec.get("nested_swarm", False)),
+            role=str(spec.get("role") or "worker"), skip_permissions=bool(spec.get("skip_permissions", True)),
         )
         sys.stdout.write(json.dumps({"ok": True, "transport": "headless_stream", "supervisor_pid": os.getpid(), "handle": handle.to_summary()}, separators=(",", ":")) + "\n")
         sys.stdout.flush()
@@ -766,14 +780,12 @@ def supervise_stream_worker(spec: Mapping[str, Any]) -> int:
 
 
 __all__ = [
-    "ClockFn", "DEFAULT_ANCHOR_BROKER_PORT", "DEFAULT_WAKEUP_WINDOW_SECONDS", "FleetBoardDriver",
-    "LsSenderFn", "MAX_ACTIVE_WORKERS", "MAX_FLEET_TOKENS", "MAX_PENDING_WAKE_EVENTS",
-    "MAX_STDERR_TAIL", "PopenFactory", "REMOTE_PATH_EXPORT", "WakeupCoalescer", "WorkerHandle",
-    "WorkerRegistry", "_read_allocated_remote_port", "apply_stream_event",
-    "build_bootstrap_stdin_payload", "build_reverse_tunnel_args", "build_stream_ssh_command",
-    "dispatch_visible_worker", "format_nested_swarm_prompt", "generate_fleet_token",
-    "ingest_cloud_4b_status", "load_subswarm_watcher_script", "parse_stream_json_event",
-    "send_turn_to_worker", "supervise_stream_worker",
+    "ClockFn", "DEFAULT_ANCHOR_BROKER_PORT", "DEFAULT_WAKEUP_WINDOW_SECONDS", "FleetBoardDriver", "LsSenderFn",
+    "MAX_ACTIVE_WORKERS", "MAX_FLEET_TOKENS", "MAX_PENDING_WAKE_EVENTS", "MAX_STDERR_TAIL", "PopenFactory",
+    "REMOTE_PATH_EXPORT", "WakeupCoalescer", "WorkerHandle", "WorkerRegistry", "_read_allocated_remote_port",
+    "apply_stream_event", "build_bootstrap_stdin_payload", "build_reverse_tunnel_args", "build_stream_ssh_command",
+    "dispatch_visible_worker", "format_nested_swarm_prompt", "generate_fleet_token", "ingest_cloud_4b_status",
+    "load_subswarm_watcher_script", "parse_stream_json_event", "send_turn_to_worker", "supervise_stream_worker",
 ]
 
 if __name__ == "__main__":
