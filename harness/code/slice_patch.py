@@ -39,20 +39,20 @@ def _resolve_target_path(repo_root: Path, file_path: str | Path) -> Tuple[Path, 
     # Check lexical path containment before following any parent symlinks
     norm_joined = Path(os.path.normpath(str(joined)))
     try:
-        norm_joined.relative_to(root)
+        lex_rel = norm_joined.relative_to(root)
     except ValueError as exc:
         raise ValueError(f"Path escapes workspace root: {file_path}") from exc
+    # Check EVERY intermediate and leaf prefix BEFORE resolve() so internal dir symlinks are rejected
+    cur = root
+    for part in lex_rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"Refusing to traverse symlink inside workspace: {file_path}")
     target = norm_joined.resolve()
     try:
         rel = target.relative_to(root).as_posix()
     except ValueError as exc:
         raise ValueError(f"Path escapes workspace root: {file_path}") from exc
-    # Also ensure no intermediate component inside root is a symlink
-    cur = root
-    for part in Path(rel).parts:
-        cur = cur / part
-        if cur.is_symlink():
-            raise ValueError(f"Refusing to traverse symlink inside workspace: {file_path}")
     return target, rel
 
 

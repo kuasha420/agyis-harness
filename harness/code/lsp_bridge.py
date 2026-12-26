@@ -180,15 +180,16 @@ def _terminate_proc(proc: subprocess.Popen[bytes]) -> None:
     except OSError:
         pass
     if proc.poll() is None:
+        can_killpg = os.name == "posix" and isinstance(getattr(proc, "pid", None), int) and proc.pid > 0
         try:
-            if os.name == "posix":
+            if can_killpg:
                 os.killpg(proc.pid, signal.SIGTERM)
             else:
                 proc.terminate()
             proc.wait(timeout=0.5)
         except (OSError, subprocess.SubprocessError):
             try:
-                if os.name == "posix":
+                if can_killpg:
                     os.killpg(proc.pid, signal.SIGKILL)
                 else:
                     proc.kill()

@@ -272,6 +272,26 @@ class TestCodeCliAndBridges(unittest.TestCase):
         self.assertTrue(to_res["timed_out"])
         self.assertEqual(to_res["items"], [])
 
+    def test_lsp_terminate_proc_skips_killpg_for_non_positive_pid(self) -> None:
+        from types import SimpleNamespace
+        from harness.code.lsp_bridge import _terminate_proc
+
+        for bad_pid in (0, -1, None):
+            terminated = []
+            fake_proc = SimpleNamespace(
+                pid=bad_pid,
+                stdin=None,
+                stdout=None,
+                poll=lambda: None,
+                terminate=lambda: terminated.append("terminate"),
+                kill=lambda: terminated.append("kill"),
+                wait=lambda timeout=None: 0,
+            )
+            with patch("harness.code.lsp_bridge.os.killpg") as mock_killpg:
+                _terminate_proc(fake_proc)  # type: ignore[arg-type]
+                mock_killpg.assert_not_called()
+            self.assertEqual(terminated, ["terminate"])
+
 
 if __name__ == "__main__":
     unittest.main()

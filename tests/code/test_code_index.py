@@ -326,6 +326,9 @@ class TestCodeParsersAndIndex(unittest.TestCase):
             "        f.write_str(self.data)\n"
             "    }\n"
             "}\n"
+            "impl<'a> Reader<'a> for FileBuf<'a> {\n"
+            "    fn read(&self) -> usize { 0 }\n"
+            "}\n"
         )
         rs_p = parse_source(rs_src, "src/borrowed.rs")
         rs_q = {s.qualified_name: s for s in rs_p.symbols}
@@ -334,6 +337,7 @@ class TestCodeParsersAndIndex(unittest.TestCase):
         self.assertEqual((rs_q["Borrowed.first"].start_line, rs_q["Borrowed.first"].end_line), (5, 9))
         self.assertEqual(rs_q["Borrowed.second"].kind, "method")
         self.assertIn("Borrowed.fmt", rs_q)
+        self.assertIn("FileBuf.read", rs_q)
 
         # Go generics, interface, receiver method
         go_src = (

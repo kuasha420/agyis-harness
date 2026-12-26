@@ -198,6 +198,22 @@ class TestCodeSlicePatch(unittest.TestCase):
             with self.assertRaises(ValueError):
                 slice_file(self.root, "evil_int.py", 1, 1)
 
+            # Internal parent-directory symlink must also be rejected before resolve()
+            real_dir = self.root / "real_dir"
+            real_dir.mkdir()
+            (real_dir / "nested.py").write_text("X = 1\n", encoding="utf-8")
+            dir_link = self.root / "int_dir_link"
+            dir_link.symlink_to(real_dir)
+            with self.assertRaises(ValueError):
+                slice_file(self.root, "int_dir_link/nested.py", 1, 1)
+            with self.assertRaises(ValueError):
+                patch_file(
+                    self.root,
+                    "int_dir_link/nested.py",
+                    [{"line": 1, "hash": line_hash("X = 1"), "replacement": "X = 2"}],
+                )
+            self.assertEqual((real_dir / "nested.py").read_text(encoding="utf-8"), "X = 1\n")
+
             self.assertEqual(outside.read_text(encoding="utf-8"), "SECRET_LINE\n")
         finally:
             if outside.exists():
