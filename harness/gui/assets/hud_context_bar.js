@@ -16,7 +16,8 @@
     "use strict";
 
     const _u = () => global.__agyis_utils || {};
-    const escapeHtml = (val) => (_u().escapeHtml ? _u().escapeHtml(val) : String(val ?? ""));
+    const _fallbackEscapeHtml = (val) => String(val ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    const escapeHtml = (val) => (_u().escapeHtml ? _u().escapeHtml(val) : _fallbackEscapeHtml(val));
     const cssEscape = (val) => (_u().cssEscape ? _u().cssEscape(val) : String(val ?? ""));
     const THIRD_PARTY_CACHE_TTL_S = 300;
     const THIRD_PARTY_CACHE_WARN_S = 60;
@@ -492,7 +493,7 @@
         const ttl3p = compute3pCacheTtl(activeModel, lastStepSec, nowEpochS, n);
         const ttl3pClass = ttl3p ? (ttl3p.isCold ? "agyis-hud-pill-red" : (ttl3p.state === "warning" ? "agyis-hud-pill-amber" : "agyis-hud-pill-green")) : "";
         const ttl3pBadge = ttl3p
-            ? ` <span id="agyis-3p-cache-ttl-pill" class="agyis-hud-pill ${ttl3pClass}" data-model="${escapeHtml(activeModel)}" data-last-step-s="${ttl3p.lastStepEpochS}" data-context-tokens="${n}" title="3P Claude 300s KV-cache TTL (cold rewrite +$${ttl3p.rewriteDeltaUsd.toFixed(4)} vs warm read)">${escapeHtml(ttl3p.label)}</span>`
+            ? ` <span id="agyis-3p-cache-ttl-pill" class="agyis-hud-pill ${ttl3pClass}" data-ttl-state="${escapeHtml(ttl3p.state)}" data-model="${escapeHtml(activeModel)}" data-last-step-s="${ttl3p.lastStepEpochS}" data-context-tokens="${n}" aria-live="polite" title="3P Claude 300s KV-cache TTL (cold rewrite +$${ttl3p.rewriteDeltaUsd.toFixed(4)} vs warm read)">${escapeHtml(ttl3p.label)}</span>`
             : "";
         const forkEst = n > 0 ? estimateForkColdPrefill(activeModel, n) : null;
         const forkBadge = forkEst
@@ -511,8 +512,8 @@
                 const isUnused = seg === null;
                 const isSelected = !isUnused && seg.stepIndex !== undefined && seg.stepIndex === state.selectedIndex;
                 const isHovered = !isUnused && seg.itemKey && state.hoveredItemKey === seg.itemKey;
-                const colorStyle = isUnused ? "background: #21131A;" : `background: ${seg.color};`;
-                const borderRight = isUnused ? "" : "border-right: 1px solid rgba(0, 0, 0, 0.35);";
+                const colorStyle = isUnused ? "" : `background: ${seg.color};`;
+                const borderRight = isUnused ? "" : "border-right: 1px solid var(--agyis-seg-divider, rgba(0, 0, 0, 0.35));";
                 const leftPct = (cell.startFraction * 100).toFixed(4);
                 const widthPct = (cell.widthFraction * 100).toFixed(4);
                 const stepIdxAttr = (!isUnused && seg.stepIndex !== undefined) ? `data-step-index="${seg.stepIndex}"` : "";
@@ -535,9 +536,9 @@
             }).join("");
 
             rowsHtml += `
-                <div class="agyis-context-row-wrap" style="display: flex; align-items: center; gap: 8px;">
-                    <span class="agyis-context-row-label" style="font-family: var(--agyis-font-mono, monospace); font-size: 10px; color: #B59AA4; width: 34px; text-align: right; flex-shrink: 0; user-select: none;">${Math.round((rIdx * ROW_CAPACITY) / 1000)}k</span>
-                    <div class="agyis-context-row-track" style="flex: 1; height: ${trackHeight}px; position: relative; background: #120A0E; border-radius: 4px; overflow: hidden; border: 1px solid #331B26;">
+                <div class="agyis-context-row-wrap">
+                    <span class="agyis-context-row-label">${Math.round((rIdx * ROW_CAPACITY) / 1000)}k</span>
+                    <div class="agyis-context-row-track" style="height: ${trackHeight}px;">
                         ${cellsHtml}
                     </div>
                 </div>
@@ -546,17 +547,17 @@
 
         return `
             <div class="agyis-context-bar-wrap">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0;">
-                        <span style="font-size: 11px; font-weight: 700; color: #FB7185; white-space: nowrap;">Context Window (${rowCount} row${rowCount > 1 ? "s" : ""})</span>
+                <div class="agyis-context-header">
+                    <div class="agyis-context-title-group">
+                        <span class="agyis-context-title">Context Window (${rowCount} row${rowCount > 1 ? "s" : ""})</span>
                         <div class="agyis-checkpoint-ctrl">
-                            <button id="agyis-checkpoint-prev" class="agyis-hud-btn" ${activeCpIdx <= 0 ? 'disabled style="opacity:0.4; cursor:default; font-size: 10px; padding: 2px 6px; white-space: nowrap;"' : 'style="font-size: 10px; padding: 2px 6px; white-space: nowrap;"'} title="Previous checkpoint">◀ Prev Checkpoint</button>
-                            <span style="font-size: 10px; font-family: var(--agyis-font-mono, monospace); color: #F6EEF0; padding: 0 4px; white-space: nowrap;">Checkpoint ${activeCpIdx + 1} of ${Math.max(1, checkpoints.length)} (Steps #${activeCp.start_index}-#${activeCp.end_index})</span>
-                            <button id="agyis-checkpoint-next" class="agyis-hud-btn" ${activeCpIdx >= checkpoints.length - 1 ? 'disabled style="opacity:0.4; cursor:default; font-size: 10px; padding: 2px 6px; white-space: nowrap;"' : 'style="font-size: 10px; padding: 2px 6px; white-space: nowrap;"'} title="Next checkpoint">Next Checkpoint ▶</button>
+                            <button id="agyis-checkpoint-prev" class="agyis-hud-btn" ${activeCpIdx <= 0 ? 'disabled style="opacity:0.4; cursor:default;"' : ""} title="Previous checkpoint">◀ Prev Checkpoint</button>
+                            <span class="agyis-checkpoint-label">Checkpoint ${activeCpIdx + 1} of ${Math.max(1, checkpoints.length)} (Steps #${activeCp.start_index}-#${activeCp.end_index})</span>
+                            <button id="agyis-checkpoint-next" class="agyis-hud-btn" ${activeCpIdx >= checkpoints.length - 1 ? 'disabled style="opacity:0.4; cursor:default;"' : ""} title="Next checkpoint">Next Checkpoint ▶</button>
                         </div>
                     </div>
-                    <div style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #B59AA4; display: flex; align-items: center; gap: 6px; white-space: nowrap;">
-                        <span>Active Context: <b style="color: #FDA4AF;">${n.toLocaleString()}</b> / ${p.toLocaleString()} max (${clampedFillPct}%${rawFillPct > 100.05 ? " over" : ""})</span>${estBadge}${cacheHitBadge}${burnBadge}${ttl3pBadge}${forkBadge}
+                    <div class="agyis-context-stats">
+                        <span class="agyis-context-active-summary">Active Context: <b class="agyis-context-active-count">${n.toLocaleString()}</b> / ${p.toLocaleString()} max (${clampedFillPct}%${rawFillPct > 100.05 ? " over" : ""})</span>${estBadge}${cacheHitBadge}${burnBadge}${ttl3pBadge}${forkBadge}
                     </div>
                 </div>
                 <div class="agyis-context-track" style="display: flex; flex-direction: column; gap: 3px; background: transparent; border: none;">
@@ -564,7 +565,7 @@
                 </div>
                 <div id="agyis-hover-tooltip" class="agyis-context-tooltip" style="display: none;"></div>
                 <div class="agyis-context-legend">
-                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <div class="agyis-context-legend-items">
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #A78BFA;"></span> System Prompt</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #2DD4BF;"></span> Tool Defs</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #2AD089;"></span> Checkpoint</span>
@@ -572,7 +573,7 @@
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #F5B74F;"></span> Model</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #2DD4BF;"></span> Tool</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #C084FC;"></span> System</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #3A2933;"></span> Unused</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot agyis-legend-dot-unused"></span> Unused</span>
                     </div>
                 </div>
             </div>
@@ -596,7 +597,13 @@
             if (initTtl && !initTtl.isCold) {
                 global.__agyis_3p_ttl_timer = setInterval(() => {
                     const livePill = hudEl && hudEl.querySelector ? hudEl.querySelector("#agyis-3p-cache-ttl-pill") : null;
-                    if (!livePill || (typeof document !== "undefined" && document.body && typeof document.body.contains === "function" && !document.body.contains(livePill))) {
+                    const isHidden = Boolean(hudEl && hudEl.style && hudEl.style.display === "none");
+                    const isDisconnected = !livePill || (
+                        typeof livePill.isConnected === "boolean"
+                            ? !livePill.isConnected
+                            : (typeof document !== "undefined" && document.body && typeof document.body.contains === "function" && !document.body.contains(livePill))
+                    );
+                    if (isHidden || isDisconnected) {
                         stopTtlTimer();
                         return;
                     }
@@ -608,6 +615,7 @@
                     livePill.textContent = nextTtl.label;
                     const cls = nextTtl.isCold ? "agyis-hud-pill-red" : (nextTtl.state === "warning" ? "agyis-hud-pill-amber" : "agyis-hud-pill-green");
                     livePill.className = `agyis-hud-pill ${cls}`;
+                    if (typeof livePill.setAttribute === "function") livePill.setAttribute("data-ttl-state", nextTtl.state);
                     if (nextTtl.isCold) stopTtlTimer();
                 }, 1000);
             }
@@ -656,7 +664,32 @@
 
                 if (tooltipEl) {
                     tooltipEl.style.display = "block";
-                    tooltipEl.innerHTML = `<b style="color: #FB7185;">${escapeHtml(sName)}</b><br>Tokens: ${sTok.toLocaleString()} (${escapeHtml(sPct)}%)${sTip ? `<br><span style="color: #B59AA4; font-style: italic;">${escapeHtml(sTip)}</span>` : ""}`;
+                    tooltipEl.textContent = "";
+                    const doc = tooltipEl.ownerDocument || (typeof document !== "undefined" ? document : null);
+                    if (doc && typeof doc.createElement === "function" && typeof tooltipEl.appendChild === "function") {
+                        const titleEl = doc.createElement("strong");
+                        titleEl.className = "agyis-tooltip-title";
+                        titleEl.textContent = String(sName || "");
+                        tooltipEl.appendChild(titleEl);
+                        tooltipEl.appendChild(doc.createElement("br"));
+                        const metaText = `Tokens: ${sTok.toLocaleString()} (${String(sPct || "0.0")}%)`;
+                        if (typeof doc.createTextNode === "function") {
+                            tooltipEl.appendChild(doc.createTextNode(metaText));
+                        } else {
+                            const metaEl = doc.createElement("span");
+                            metaEl.textContent = metaText;
+                            tooltipEl.appendChild(metaEl);
+                        }
+                        if (sTip) {
+                            tooltipEl.appendChild(doc.createElement("br"));
+                            const tipEl = doc.createElement("span");
+                            tipEl.className = "agyis-tooltip-detail";
+                            tipEl.textContent = String(sTip);
+                            tooltipEl.appendChild(tipEl);
+                        }
+                    } else {
+                        tooltipEl.textContent = `${String(sName || "")}\nTokens: ${sTok.toLocaleString()} (${String(sPct || "0.0")}%)${sTip ? `\n${String(sTip)}` : ""}`;
+                    }
                 }
             });
 
@@ -668,7 +701,10 @@
                         matchedEl.classList.remove("context-cell-hovered");
                     });
                 }
-                if (tooltipEl) tooltipEl.style.display = "none";
+                if (tooltipEl) {
+                    tooltipEl.style.display = "none";
+                    tooltipEl.textContent = "";
+                }
             });
 
             el.addEventListener("click", () => {

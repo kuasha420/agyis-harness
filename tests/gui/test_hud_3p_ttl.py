@@ -13,6 +13,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -264,6 +265,292 @@ console.log(JSON.stringify({
         self.assertTrue(out["gemHasForkPill"])
         self.assertEqual(out["intervalsStarted"], 2)
         self.assertEqual(out["intervalsCleared"], 2)
+
+    def test_hud_css_pills_wcag_aa_contrast_and_wrap_guards(self) -> None:
+        css = (GUI_ASSETS / "hud_styles.css").read_text(encoding="utf-8")
+        ctx_js = (GUI_ASSETS / "hud_context_bar.js").read_text(encoding="utf-8")
+        theme_js = (GUI_ASSETS / "hud_theme.js").read_text(encoding="utf-8")
+        hud_js = (GUI_ASSETS / "hud.js").read_text(encoding="utf-8")
+        mcp_html = (GUI_ASSETS / "mcp_app_hud.html").read_text(encoding="utf-8")
+
+        # Line & bundle budgets (AFF <=800L per module, <920 KiB total GUI assets)
+        for name, text in (
+            ("hud_styles.css", css),
+            ("hud_context_bar.js", ctx_js),
+            ("hud_theme.js", theme_js),
+            ("hud.js", hud_js),
+        ):
+            self.assertLessEqual(len(text.splitlines()), 800, f"{name} exceeded 800 lines")
+        gui_bytes = sum(p.stat().st_size for p in GUI_ASSETS.iterdir() if p.is_file())
+        self.assertLess(gui_bytes, 920 * 1024)
+
+        # Pure DOM tooltip: zero .innerHTML in hud_context_bar.js
+        self.assertNotIn(".innerHTML", ctx_js)
+        self.assertIn("LIGHT_PALETTES", theme_js)
+
+        # Wrap/overflow guards & responsive narrow-pane fallback
+        self.assertIn(".agyis-context-header", css)
+        self.assertIn(".agyis-context-title-group", css)
+        self.assertIn(".agyis-context-stats", css)
+        self.assertIn("max-width: min(400px, calc(100% - 28px))", css)
+        self.assertIn("@media (max-width: 760px)", css)
+        stats_block = re.search(r"\.agyis-context-stats\s*\{([^}]+)\}", css)
+        self.assertIsNotNone(stats_block)
+        assert stats_block is not None
+        self.assertIn("flex-wrap: wrap", stats_block.group(1))
+        self.assertNotIn("white-space: nowrap", stats_block.group(1))
+
+        # All 8 pill classes defined and wired to CSS variables for Dark + Light themes
+        for variant in ("cobalt", "purple", "blue", "amber", "green", "teal", "red", "zinc"):
+            self.assertIn(f".agyis-hud-pill-{variant}", css)
+            self.assertIn(f"--agyis-pill-{variant}-fg:", css)
+            self.assertIn(f"--agyis-pill-{variant}-bg:", css)
+
+        def _hex_rgb(h: str) -> tuple[float, float, float]:
+            s = h.lstrip("#")
+            return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+
+        def _parse_rgba(s: str) -> tuple[float, float, float, float]:
+            m = re.match(r"rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)", s)
+            assert m is not None, f"Unexpected rgba: {s}"
+            return (float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
+
+        def _rel_lum(rgb: tuple[float, float, float]) -> float:
+            vals = []
+            for ch in rgb:
+                c = ch / 255.0
+                vals.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+            return 0.2126 * vals[0] + 0.7152 * vals[1] + 0.0722 * vals[2]
+
+        def _contrast(fg: tuple[float, float, float], bg: tuple[float, float, float]) -> float:
+            l1, l2 = _rel_lum(fg), _rel_lum(bg)
+            return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+        def _extract_block(pattern: str, source: str) -> str:
+            m = re.search(pattern, source, re.S)
+            self.assertIsNotNone(m, f"Missing CSS block: {pattern}")
+            assert m is not None
+            return m.group(1)
+
+        dark_block = _extract_block(r"#agyis-trajectory-hud\s*\{([^}]+)\}", css)
+        light_block = _extract_block(r':root\[data-theme="light"\]\s+#agyis-trajectory-hud[^{]*\{([^}]+)\}', css)
+        for theme_name, block, surface_hex in (("dark", dark_block, "#130C10"), ("light", light_block, "#FFFFFF")):
+            surf = _hex_rgb(surface_hex)
+            for variant in ("purple", "blue", "amber", "green", "teal", "red", "zinc"):
+                fg_m = re.search(rf"--agyis-pill-{variant}-fg:\s*(#[0-9a-fA-F]{{6}})", block)
+                bg_m = re.search(rf"--agyis-pill-{variant}-bg:\s*(rgba\([^)]+\))", block)
+                self.assertIsNotNone(fg_m, f"Missing {theme_name} fg for {variant}")
+                self.assertIsNotNone(bg_m, f"Missing {theme_name} bg for {variant}")
+                assert fg_m is not None and bg_m is not None
+                fg = _hex_rgb(fg_m.group(1))
+                br, bg_g, bb, ba = _parse_rgba(bg_m.group(1))
+                eff_bg = (br * ba + surf[0] * (1 - ba), bg_g * ba + surf[1] * (1 - ba), bb * ba + surf[2] * (1 - ba))
+                ratio = _contrast(fg, eff_bg)
+                self.assertGreaterEqual(ratio, 4.5, f"{theme_name} pill-{variant} failed WCAG AA: {ratio:.2f}")
+
+        # MCP App HUD Light theme pill accents pass WCAG AA on 15% tinted light white
+        mcp_light = _extract_block(r':root\[data-theme="light"\]\s*\{([^}]+)\}', mcp_html)
+        white = _hex_rgb("#FFFFFF")
+        for var_name, alpha in (("--accent-green", 0.14), ("--accent-amber", 0.11), ("--accent-danger", 0.15), ("--accent-info", 0.14)):
+            m = re.search(rf"{re.escape(var_name)}:\s*(#[0-9a-fA-F]{{6}})", mcp_light)
+            self.assertIsNotNone(m)
+            assert m is not None
+            fg = _hex_rgb(m.group(1))
+            eff = (fg[0] * alpha + white[0] * (1 - alpha), fg[1] * alpha + white[1] * (1 - alpha), fg[2] * alpha + white[2] * (1 - alpha))
+            self.assertGreaterEqual(_contrast(fg, eff), 4.5, f"mcp_app_hud light {var_name} failed WCAG AA")
+
+    def test_hud_3p_ttl_live_transitions_tooltip_xss_and_reinject_timer(self) -> None:
+        ctx_bar_path = GUI_ASSETS / "hud_context_bar.js"
+        hud_js_path = GUI_ASSETS / "hud.js"
+
+        driver = r"""
+const fs = require("fs");
+const vm = require("vm");
+const ctxPath = process.argv[1];
+const hudPath = process.argv[2];
+
+// 1) Standalone hud_context_bar.js: XSS escaping fallback, pure DOM tooltip, warm->warning->cold ticks, hidden auto-stop
+let nowMs = 1_700_000_000_000;
+const intervals = [];
+const cleared = [];
+let nextTimerId = 1;
+const FakeDate = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [nowMs])); }
+    static now() { return nowMs; }
+};
+
+function makeNode(tag) {
+    const n = {
+        tagName: String(tag || "div").toUpperCase(),
+        id: "", className: "", textContent: "", style: { display: "flex" },
+        children: [], _attrs: {}, _listeners: {}, isConnected: true,
+        classList: {
+            _s: new Set(),
+            add(c) { this._s.add(c); },
+            remove(c) { this._s.delete(c); },
+            contains(c) { return this._s.has(c); },
+        },
+        setAttribute(k, v) { this._attrs[k] = String(v); if (k === "id") this.id = String(v); },
+        getAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k) ? this._attrs[k] : null; },
+        appendChild(ch) { this.children.push(ch); return ch; },
+        addEventListener(ev, fn) { (this._listeners[ev] = this._listeners[ev] || []).push(fn); },
+        dispatch(ev) { (this._listeners[ev] || []).forEach(fn => fn({ type: ev })); },
+        querySelector(sel) {
+            if (sel === "#agyis-3p-cache-ttl-pill") return this._ttlPill || null;
+            if (sel === "#agyis-hover-tooltip") return this._tooltip || null;
+            return null;
+        },
+        querySelectorAll(sel) {
+            if (sel === ".agyis-context-segment") return this._segments || [];
+            return [];
+        },
+    };
+    return n;
+}
+
+const doc = {
+    body: { contains: () => true },
+    createElement: (tag) => makeNode(tag),
+    createTextNode: (txt) => ({ nodeType: 3, textContent: String(txt) }),
+};
+const ctx = {
+    window: {}, document: doc, console, Date: FakeDate, Math, JSON, Number, String, Boolean, Array, Object, RegExp, parseInt,
+    setInterval(fn, ms) { const id = nextTimerId++; intervals.push({ id, fn, ms, active: true }); return id; },
+    clearInterval(id) { cleared.push(id); const it = intervals.find(x => x.id === id); if (it) it.active = false; },
+};
+ctx.global = ctx;
+ctx.globalThis = ctx;
+vm.runInNewContext(fs.readFileSync(ctxPath, "utf8"), ctx);
+
+const render = ctx.window.renderContextBar || ctx.renderContextBar;
+const bind = ctx.window.bindContextBarEvents || ctx.bindContextBarEvents;
+const api = ctx.window.__agyis_context_bar || ctx.__agyis_context_bar;
+
+// Verify standalone XSS escaping without hud_utils.js & zero dark-only inline container hex leaks
+const xssHtml = render(
+    {
+        model: "claude-opus-5-5",
+        total_tokens: 100000,
+        last_step_epoch_s: Math.floor(nowMs / 1000) - 239,
+        _now_ms: nowMs,
+        checkpoints: [{ start_index: 0, end_index: 0, total_tokens: 100000 }],
+    },
+    { activeCheckpointIndex: 0 },
+    [{ step_index: 0, type: "USER_INPUT", tokens: 100000, content: '<img src=x onerror="pwn()">' }],
+    { start_index: 0, end_index: 0, total_tokens: 100000 },
+    [{ step_index: 0, type: "USER_INPUT", tokens: 100000, content: '<img src=x onerror="pwn()">' }],
+    840000,
+    540
+);
+
+// Live warm (61s) -> warning (59s) -> cold (0s) transition
+const hudEl = makeNode("div");
+const pill = makeNode("span");
+pill.id = "agyis-3p-cache-ttl-pill";
+pill.setAttribute("data-model", "claude-opus-5-5");
+pill.setAttribute("data-last-step-s", String(Math.floor(nowMs / 1000) - 239));
+pill.setAttribute("data-context-tokens", "100000");
+const tooltip = makeNode("div");
+tooltip.id = "agyis-hover-tooltip";
+tooltip.ownerDocument = doc;
+const seg = makeNode("button");
+seg.setAttribute("data-seg-name", 'Step <script>x</script>');
+seg.setAttribute("data-seg-tokens", "12345");
+seg.setAttribute("data-seg-pct", "12.3");
+seg.setAttribute("data-tooltip", '<img src=x onerror=alert(1)>');
+hudEl._ttlPill = pill;
+hudEl._tooltip = tooltip;
+hudEl._segments = [seg];
+
+bind(hudEl, {}, {}, [], null, null);
+const activeTick = intervals[intervals.length - 1];
+
+// Tick to warning (remaining = 59s)
+nowMs += 2000;
+activeTick.fn();
+const warnSnap = { text: pill.textContent, cls: pill.className, state: pill.getAttribute("data-ttl-state"), active: activeTick.active };
+
+// Tick to cold (remaining = 0s -> auto clearInterval)
+nowMs += 60000;
+activeTick.fn();
+const coldSnap = { text: pill.textContent, cls: pill.className, state: pill.getAttribute("data-ttl-state"), active: activeTick.active };
+
+// Tooltip pure DOM build + clear on mouseleave
+seg.dispatch("mouseenter");
+const tipChildTags = tooltip.children.map(c => c.tagName || "#text");
+const tipTitle = tooltip.children[0] ? tooltip.children[0].textContent : "";
+const tipDetail = tooltip.children[4] ? tooltip.children[4].textContent : "";
+const tipVisibleOnEnter = tooltip.style.display === "block";
+seg.dispatch("mouseleave");
+const tipClearedOnLeave = tooltip.style.display === "none" && tooltip.textContent === "";
+
+// Hidden HUD stops timer on next tick
+nowMs = 1_700_000_000_000;
+bind(hudEl, {}, {}, [], null, null);
+const hideTick = intervals[intervals.length - 1];
+hudEl.style.display = "none";
+hideTick.fn();
+const stoppedWhenHidden = !hideTick.active;
+
+// 2) Verify hud.js re-injection does NOT kill the brand-new 3P TTL timer (PSL-INV-007)
+const hudSrc = fs.readFileSync(hudPath, "utf8");
+const hasClearCleanupNull = hudSrc.includes("window.__agyis_hud_route_cleanup = null;");
+const routeCleanupCount = (hudSrc.match(/window\.__agyis_hud_route_cleanup\(\)/g) || []).length;
+
+const forbiddenInlineDark = ["#21131A", "#120A0E", "#331B26", "#B59AA4", "#F6EEF0", "#FDA4AF", "#FB7185"]
+    .filter(hex => xssHtml.includes(hex));
+
+console.log(JSON.stringify({
+    rawImgLeaked: xssHtml.includes("<img src=x"),
+    escapedImgPresent: xssHtml.includes("&lt;img src=x"),
+    hasWarmStateAttr: xssHtml.includes('data-ttl-state="warm"'),
+    hasContextStatsClass: xssHtml.includes('class="agyis-context-stats"'),
+    forbiddenInlineDark,
+    warnSnap,
+    coldSnap,
+    tipChildTags,
+    tipTitle,
+    tipDetail,
+    tipVisibleOnEnter,
+    tipClearedOnLeave,
+    stoppedWhenHidden,
+    hasClearCleanupNull,
+    routeCleanupCount,
+}));
+"""
+        proc = subprocess.run(
+            ["node", "-e", driver, str(ctx_bar_path), str(hud_js_path)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        out = json.loads(proc.stdout.strip())
+        self.assertFalse(out["rawImgLeaked"])
+        self.assertTrue(out["escapedImgPresent"])
+        self.assertTrue(out["hasWarmStateAttr"])
+        self.assertTrue(out["hasContextStatsClass"])
+        self.assertEqual(out["forbiddenInlineDark"], [])
+        self.assertEqual(out["warnSnap"], {
+            "text": "3P CACHE 00:59",
+            "cls": "agyis-hud-pill agyis-hud-pill-amber",
+            "state": "warning",
+            "active": True,
+        })
+        self.assertEqual(out["coldSnap"], {
+            "text": "COLD (+$0.48 rewrite)",
+            "cls": "agyis-hud-pill agyis-hud-pill-red",
+            "state": "cold",
+            "active": False,
+        })
+        self.assertEqual(out["tipChildTags"], ["STRONG", "BR", "#text", "BR", "SPAN"])
+        self.assertEqual(out["tipTitle"], "Step <script>x</script>")
+        self.assertEqual(out["tipDetail"], "<img src=x onerror=alert(1)>")
+        self.assertTrue(out["tipVisibleOnEnter"])
+        self.assertTrue(out["tipClearedOnLeave"])
+        self.assertTrue(out["stoppedWhenHidden"])
+        self.assertTrue(out["hasClearCleanupNull"])
+        self.assertEqual(out["routeCleanupCount"], 1)
 
 
 if __name__ == "__main__":

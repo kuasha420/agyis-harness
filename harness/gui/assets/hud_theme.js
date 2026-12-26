@@ -54,6 +54,49 @@
         },
     };
 
+    const LIGHT_PALETTES = {
+        crimson: {
+            bg: "#FAF6F7",
+            surface: "#FFFFFF",
+            inset: "#F5ECEE",
+            elevated: "#F5ECEE",
+            border: "#E5D2D8",
+            borderStrong: "#CFAEB8",
+            ink: "#1E1217",
+            muted: "#684C56",
+            subtle: "#684C56",
+            cobalt: "#C21235",
+            optical: "#BE123C",
+            cyan: "#9F1239",
+            accentSoft: "#BE123C",
+            pass: "#0F6A44",
+            warn: "#7C4A03",
+            fail: "#B4182B",
+            fontSans: '"Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+            fontMono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+        },
+        aegis: {
+            bg: "#F4F7FC",
+            surface: "#FFFFFF",
+            inset: "#EAF0FA",
+            elevated: "#EAF0FA",
+            border: "#CDD9EE",
+            borderStrong: "#9FB7DE",
+            ink: "#0F172A",
+            muted: "#4B5D7A",
+            subtle: "#4B5D7A",
+            cobalt: "#1D4ED8",
+            optical: "#2563EB",
+            cyan: "#1E40AF",
+            accentSoft: "#2563EB",
+            pass: "#0F6A44",
+            warn: "#7C4A03",
+            fail: "#B4182B",
+            fontSans: '"Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+            fontMono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+        },
+    };
+
     const ACTIVE_PALETTE = "crimson";
     const TOKENS = Object.assign({}, PALETTES[ACTIVE_PALETTE]);
 
@@ -145,6 +188,7 @@
     global.__agyis_theme = {
         ACTIVE_PALETTE,
         PALETTES,
+        LIGHT_PALETTES,
         TOKENS,
         RE_ACCENT,
         STEP_TYPE_PALETTE,

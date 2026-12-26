@@ -127,6 +127,9 @@
         const isHidden = existingHud.style.display === "none";
         existingHud.style.display = isHidden ? "flex" : "none";
         if (!isHidden) {
+            if (window.__agyis_context_bar && typeof window.__agyis_context_bar.stopTtlTimer === "function") {
+                try { window.__agyis_context_bar.stopTtlTimer(); } catch (_) {}
+            }
             return { success: true, open: false, toggled: true };
         }
         // Opening via newly-injected --toggle script: purge stale DOM/styles and re-mount fresh HUD (PSL-INV-007)
@@ -138,6 +141,7 @@
     // Stale DOM Replacement: Purge existing HUD and styles on re-injection (PSL-INV-007)
     if (typeof window.__agyis_hud_route_cleanup === "function") {
         try { window.__agyis_hud_route_cleanup(); } catch (_) {}
+        window.__agyis_hud_route_cleanup = null;
     }
     if (typeof window.__agyis_splitter_cleanup === "function") {
         try { window.__agyis_splitter_cleanup(); } catch (_) {}
@@ -515,9 +519,6 @@
         }
     }
 
-    if (typeof window.__agyis_hud_route_cleanup === "function") {
-        try { window.__agyis_hud_route_cleanup(); } catch (_) {}
-    }
     if (!window.__agyis_hud_history_patched && window.history && typeof window.history.pushState === "function") {
         window.__agyis_hud_history_patched = true;
         ["pushState", "replaceState"].forEach(fnName => {
@@ -593,6 +594,8 @@
                     syncToLatestState(state);
                     renderHud();
                 }
+            } else if (window.__agyis_context_bar && typeof window.__agyis_context_bar.stopTtlTimer === "function") {
+                try { window.__agyis_context_bar.stopTtlTimer(); } catch (_) {}
             }
         }
         return true;
@@ -628,6 +631,9 @@
                     return;
                 }
                 currentHud.style.display = "none";
+                if (window.__agyis_context_bar && typeof window.__agyis_context_bar.stopTtlTimer === "function") {
+                    try { window.__agyis_context_bar.stopTtlTimer(); } catch (_) {}
+                }
             }
         };
         window.addEventListener("keydown", window.__agyis_hud_active_listener, true);
