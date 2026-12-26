@@ -36,7 +36,7 @@ MAX_PROBED_REPO_ROOTS = 5
 
 
 def _build_gpu_probe_snippet() -> str:
-    """Build a bounded (<0.4s/tier), POSIX-sh GPU probe (NVIDIA -> ROCm -> lspci -> sysfs DRM)."""
+    """Build a bounded (<=0.6s/tier), POSIX-sh GPU probe (NVIDIA -> ROCm -> lspci -> sysfs DRM)."""
     rocm_awk = (
         r"""awk -F',' '"""
         r"""$1 ~ /^card[0-9]+$/ {v=$2; gsub(/^[ \t]+|[ \t\r]+$/,"",v); if(v!="" && v!="N/A"){print v; exit}} """
@@ -75,7 +75,7 @@ def _build_gpu_probe_snippet() -> str:
             (
                 'if [ -z "$GPU_OUT" ] && command -v lspci >/dev/null 2>&1; then '
                 "GPU_OUT=$(if command -v timeout >/dev/null 2>&1; then "
-                "timeout 0.3s lspci 2>/dev/null; "
+                "timeout 0.6s lspci 2>/dev/null; "
                 "else lspci 2>/dev/null; fi | "
                 f"{lspci_awk}); fi"
             ),

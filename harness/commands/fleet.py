@@ -554,9 +554,18 @@ def _handle_offload_command(args: argparse.Namespace, as_json: bool) -> int:
         chosen = next((c for c in cands if c.get("kind") == "physical"), None) or rec
     if not chosen:
         return _emit_result(
-            {"ok": False, "dry_run": effective_dry_run, "task_type": args.task_type, "routing": routing, "error": f"No online target available to offload task '{args.task_type}'."},
+            {
+                "ok": False,
+                "dry_run": effective_dry_run,
+                "task_type": args.task_type,
+                "reasons": [],
+                "routing": routing,
+                "error": f"No online target available to offload task '{args.task_type}'.",
+            },
             as_json=as_json, ok=False,
         )
+
+    chosen_reasons = list(chosen.get("reasons") or (rec.get("reasons") if isinstance(rec, dict) else None) or [])
 
     if effective_dry_run:
         preview = {
@@ -570,7 +579,8 @@ def _handle_offload_command(args: argparse.Namespace, as_json: bool) -> int:
             "surface": chosen["surface"],
             "mode": args.mode,
             "score": chosen["score"],
-            "routing_reasons": chosen.get("reasons", []),
+            "reasons": chosen_reasons,
+            "routing_reasons": chosen_reasons,
             "prompt_preview": args.prompt[:200],
             "routing": routing,
             "hint": "Pass --execute (or --no-dry-run) to dispatch.",
@@ -594,7 +604,8 @@ def _handle_offload_command(args: argparse.Namespace, as_json: bool) -> int:
         "offload": True,
         "task_type": args.task_type,
         "routed_node": chosen["target"],
-        "routing_reasons": chosen.get("reasons", []),
+        "reasons": chosen_reasons,
+        "routing_reasons": chosen_reasons,
         "routing": routing,
     })
     return _emit_result(disp, as_json=as_json, ok=bool(disp.get("ok")))

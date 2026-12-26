@@ -261,6 +261,61 @@ class TestLiveTelemetryRouting(unittest.TestCase):
         self.assertTrue(res_disk["live_telemetry_used"])
         self.assertEqual(res_disk["recommended"]["target"], "gpu-worker")
 
+        with self.subTest("explicit_offload_beats_high_ram_96gb_anchor"):
+            mf96 = FleetManifest(
+                anchor="desktop-anchor",
+                nodes=[
+                    FleetNode(
+                        alias="desktop-anchor",
+                        ssh_host="localhost",
+                        role="anchor",
+                        hardware_tags=("ram_64gb", "cpu", "gpg"),
+                        is_local=True,
+                    ),
+                    FleetNode(
+                        alias="laptop-compute",
+                        ssh_host="dev@laptop.example.test",
+                        role="compute",
+                        hardware_tags=("cuda", "gpu"),
+                    ),
+                ],
+            )
+            snap96 = {
+                "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "nodes": [
+                    {
+                        "alias": "desktop-anchor",
+                        "reachable": True,
+                        "cpu_cores": 16,
+                        "cpu_load": "0.8",
+                        "ram_used_mb": 4096,
+                        "ram_total_mb": 98304,
+                        "latency_ms": 0.5,
+                        "gpu": "AMD Radeon RX",
+                    },
+                    {
+                        "alias": "laptop-compute",
+                        "reachable": True,
+                        "cpu_cores": 8,
+                        "cpu_load": "0.8",
+                        "ram_used_mb": 4096,
+                        "ram_total_mb": 16384,
+                        "latency_ms": 12.0,
+                        "gpu": "NVIDIA GA107M + AMD Cezanne",
+                    },
+                ],
+            }
+            res_test = route_task("test", manifest=mf96, nodes_snapshot=snap96, offload=True)
+            self.assertEqual(res_test["recommended"]["target"], "laptop-compute")
+            self.assertIn("offload_prefer_remote", res_test["recommended"]["reasons"])
+            anchor_cand = next(c for c in res_test["candidates"] if c["target"] == "desktop-anchor")
+            self.assertGreater(res_test["recommended"]["score"], anchor_cand["score"])
+
+            # Anchor-pinned tasks still stay pinned to desktop-anchor even with offload=True
+            res_merge = route_task("merge", manifest=mf96, nodes_snapshot=snap96, offload=True)
+            self.assertEqual(res_merge["recommended"]["target"], "desktop-anchor")
+            self.assertIn("anchor_pinned", res_merge["recommended"]["reasons"])
+
     def test_corrupt_nodes_nan_inf_bare_exclude_and_virtual_only_isolation(self) -> None:
         mf = _sample_manifest()
 
@@ -562,6 +617,26 @@ class TestAutoNodeMcpAndCliOffload(unittest.TestCase):
             dry_out = json.loads(buf_dry.getvalue())
             self.assertTrue(dry_out["dry_run"])
             self.assertEqual(dry_out["target"], "gpu-worker")
+            self.assertIsInstance(dry_out.get("reasons"), list)
+            self.assertTrue(dry_out["reasons"])
+            self.assertEqual(dry_out["reasons"], dry_out["routing"]["recommended"]["reasons"])
+            self.assertEqual(dispatched, [])
+
+            # Explicit `--dry-run --json` on `offload test` returns populated top-level `reasons`
+            buf_tdry = io.StringIO()
+            with contextlib.redirect_stdout(buf_tdry):
+                rc_tdry = cli_main([
+                    "fleet", "offload", "test", "--prompt", "Run targeted tests", "--dry-run",
+                    "--manifest", str(self.mf_path), "--snapshot", str(self.snap_path), "--json",
+                ])
+            self.assertEqual(rc_tdry, 0)
+            tdry_out = json.loads(buf_tdry.getvalue())
+            self.assertTrue(tdry_out["dry_run"])
+            self.assertEqual(tdry_out["target"], "gpu-worker")
+            self.assertIsInstance(tdry_out.get("reasons"), list)
+            self.assertTrue(tdry_out["reasons"])
+            self.assertIn("offload_prefer_remote", tdry_out["reasons"])
+            self.assertEqual(tdry_out["reasons"], tdry_out["routing"]["recommended"]["reasons"])
             self.assertEqual(dispatched, [])
 
             # Explicit `--execute` invokes dispatch_task on resolved remote node
@@ -574,6 +649,9 @@ class TestAutoNodeMcpAndCliOffload(unittest.TestCase):
             self.assertEqual(rc_exec, 0)
             exec_out = json.loads(buf_exec.getvalue())
             self.assertEqual(exec_out["routed_node"], "gpu-worker")
+            self.assertIsInstance(exec_out.get("reasons"), list)
+            self.assertTrue(exec_out["reasons"])
+            self.assertEqual(exec_out["reasons"], exec_out["routing"]["recommended"]["reasons"])
             self.assertEqual(len(dispatched), 1)
             self.assertEqual(dispatched[0]["a"][0], "gpu-worker")
             self.assertEqual(dispatched[0]["kw"]["mode"], "headless")
