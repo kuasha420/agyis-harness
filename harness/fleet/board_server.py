@@ -50,6 +50,7 @@ from harness.fleet.board_server_routes import (
     handle_sse_events as _route_handle_sse_events,
 )
 from harness.fleet.board_sse import BoardEventHub, DEFAULT_KEEPALIVE_SECONDS, DEFAULT_MAX_CLIENTS
+from harness.fleet.board_stream import execute_activity_get, execute_activity_post
 from harness.fleet.board_wakeups import (
     WakeupCoalescer,
     has_desktop_ls_env,
@@ -338,6 +339,10 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
             if not ok and ctrl.verify_ui_token(self._ui_token(query)):
                 ok, matched = True, req_fleet
             return self._send_json(*ctrl.handle_board_read(query, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board read"})
+        if route == "/api/board/activity":
+            req_fleet = (query.get("fleet_id") or [""])[0].strip()
+            ok, matched = ctrl.verify_bearer_token(_extract_bearer_token(self.headers.get("Authorization")), fleet_id=req_fleet)
+            return self._send_json(*ctrl.handle_board_activity_get(query, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board activity read"})
         if route == "/api/crosstalk/threads":
             if not ctrl.verify_operator_token(_extract_bearer_token(self.headers.get("Authorization"))):
                 return self._send_json(401, {"ok": False, "error": "Unauthorized crosstalk threads access"})
@@ -662,33 +667,14 @@ class FleetBoardServer:
             return 400, {"ok": False, "error": "Field 'message' must be an object"}
         return 200, _trigger_coordinator_wakeup(self, eff_id, raw_msg)
 
+    def handle_board_activity_get(self, query: Dict[str, List[str]], *, fallback_fleet_id: str) -> Tuple[int, Dict[str, Any]]:
+        return execute_activity_get(self.board_db, query, fallback_fleet_id=fallback_fleet_id)
+
     def handle_board_activity(self, body: Dict[str, Any], *, fallback_fleet_id: str) -> Tuple[int, Dict[str, Any]]:
-        req_fleet = str(body.get("fleet_id") or "").strip() or fallback_fleet_id or None
-        eff_id = _resolve_existing_fleet(self.board_db, req_fleet)
-        if not eff_id:
-            return 404, {"ok": False, "error": f"Unknown fleet_id: {req_fleet!r}"}
-        member_name = str(body.get("member") or body.get("name") or body.get("agent") or "").strip()
-        if not member_name:
-            return 400, {"ok": False, "error": "Field 'member' (or 'name'/'agent') is required"}
-        kwargs: Dict[str, Any] = {k: str(body[k]) for k in ("state", "activity", "conversation_id", "model") if body.get(k) is not None}
-        for ik in ("steps", "tokens_used", "last_read_seq", "last_post_seq"):
-            if body.get(ik) is not None:
-                try:
-                    kwargs[ik] = int(body[ik])
-                except (TypeError, ValueError):
-                    return 400, {"ok": False, "error": f"Field {ik!r} must be an integer"}
-        meta_patch = body.get("metadata_patch")
-        if isinstance(meta_patch, dict):
-            kwargs["metadata_patch"] = meta_patch
-        try:
-            updated = self.board_db.update_member_activity(eff_id, member_name, **kwargs)
-        except ValueError as exc:
-            return 400, {"ok": False, "error": str(exc)}
-        if updated is None:
-            return 404, {"ok": False, "error": f"Member {member_name!r} not found"}
-        tick_kind = "sub_swarm" if (isinstance(meta_patch, dict) and "sub_swarm" in meta_patch) else "activity"
-        self.publish_tick(eff_id, kind=tick_kind)
-        return 200, {"ok": True, "fleet_id": eff_id, "member": updated}
+        status, payload, tick = execute_activity_post(self.board_db, body, fallback_fleet_id=fallback_fleet_id)
+        if tick is not None:
+            self.publish_tick(tick[0], kind=tick[1])
+        return status, payload
 
     def start(self) -> FleetBoardServer:
         """Write 0600 broker.json and start serving on a background daemon thread (idempotent)."""
