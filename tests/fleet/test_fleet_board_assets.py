@@ -142,7 +142,7 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
     "hive-shimmer-strip","hive-stage","hive-viewport","hive-svg","graph-stage",
     "fleet-graph","g-slider","g-step-start","g-step-back","g-play","g-step-fwd","g-live","g-pace","g-speed",
     "g-expand-all","g-hide-killed","g-replay-label","g-caption",
-    "raw-meta","raw-copy","raw-json",
+    "raw-search","raw-matches","raw-diff-only","raw-diff-badge","raw-pin","raw-sections","raw-expand","raw-collapse","raw-meta","raw-copy","raw-copy-full","raw-json",
     "inspector-drawer","insp-title","insp-badges","insp-close","insp-meta","insp-shimmer","insp-actions",
     "insp-subworkers","insp-feed","insp-shots","insp-steer-form","insp-steer-target","insp-steer-input",
     "insp-steer-dryrun","insp-steer-send","insp-steer-status",
@@ -167,7 +167,8 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
   byId["hive-stage"].appendChild(byId["hive-viewport"]);
   byId["graph-stage"].appendChild(byId["fleet-graph"]);
   for (const cid of ["hive-shimmer-strip","hive-stage","graph-stage","g-caption"]) byId["tab-graph"].appendChild(byId[cid]);
-  byId["tab-raw"].appendChild(byId["raw-json"]);
+  for (const cid of ["raw-search","raw-matches","raw-diff-only","raw-diff-badge","raw-pin","raw-sections","raw-expand","raw-collapse","raw-meta","raw-copy","raw-copy-full","raw-json"]) byId["tab-raw"].appendChild(byId[cid]);
+  for (const hid of ["raw-matches","raw-diff-badge","raw-copy-full"]) byId[hid].className = "hidden";
   byId["f-follow"].checked = true;
 
   const tabBtns = ["overview","board","members","graph","raw"].map((t) => {
@@ -366,7 +367,7 @@ class TestFleetBoardAssets(unittest.TestCase):
 
     def test_asset_budgets_csp_and_plugin_manifest(self) -> None:
         pkg = importlib.resources.files("harness.fleet.assets.board")
-        expected_files = ("index.html", "styles.css", "bridge.js", "dom.js", "hive.js", "graph.js", "app.js")
+        expected_files = ("index.html", "styles.css", "bridge.js", "dom.js", "hive.js", "graph.js", "raw.js", "app.js")
         total_board_bytes = 0
         texts: dict[str, str] = {}
         for name in expected_files:
@@ -376,7 +377,7 @@ class TestFleetBoardAssets(unittest.TestCase):
             total_board_bytes += len(raw)
             texts[name] = raw.decode("utf-8")
 
-        self.assertLess(total_board_bytes, 180 * 1024, f"Board sidecar assets exceeded 180 KiB: {total_board_bytes} B")
+        self.assertLess(total_board_bytes, 220 * 1024, f"Board sidecar assets exceeded 220 KiB: {total_board_bytes} B")
 
         index_html = texts["index.html"]
         csp_match = _CSP_META_RE.search(index_html)
@@ -399,6 +400,7 @@ class TestFleetBoardAssets(unittest.TestCase):
             '<script src="/dom.js"></script>',
             '<script src="/hive.js"></script>',
             '<script src="/graph.js"></script>',
+            '<script src="/raw.js"></script>',
             '<script src="/app.js"></script>',
         ]
         prev_idx = -1
@@ -419,6 +421,10 @@ class TestFleetBoardAssets(unittest.TestCase):
         self.assertIn("@keyframes fb-spin-dash", css_txt)
         self.assertIn('id="f-expand-msgs"', index_html)
         self.assertIn('id="theme-toggle"', index_html)
+        for raw_id in ('id="raw-search"', 'id="raw-diff-only"', 'id="raw-sections"', 'id="raw-expand"', 'id="raw-collapse"', 'id="raw-pin"', 'id="raw-copy"', 'id="raw-copy-full"', 'id="raw-json"', 'data-testid="raw-json"'):
+            self.assertIn(raw_id, index_html)
+        for raw_cls in (".json-key", ".json-str", ".json-num", ".json-bool", ".json-null", ".json-punc", ".json-hit", ".diff-added", ".diff-changed", ".diff-removed", ".json-trunc"):
+            self.assertIn(raw_cls, css_txt)
         self.assertIn(".fb-shimmer.is-active .fb-shimmer-plain{color:transparent}", css_txt)
         self.assertIn(".goal-ring-fg.is-done{stroke:var(--fb-ok)}", css_txt)
         self.assertIn(".dot-done{background:var(--fb-ok)}", css_txt)
@@ -437,7 +443,7 @@ class TestFleetBoardAssets(unittest.TestCase):
             self.assertIsNone(_BANNED_HEX_RE.search(content), f"Banned hex found in {name}")
             self.assertNotIn("transition: all", content.lower(), f"transition: all found in {name}")
             self.assertNotIn("operator_token", content, f"Browser asset must never reference operator_token: {name}")
-        for js_name in ("bridge.js", "dom.js", "hive.js", "graph.js", "app.js"):
+        for js_name in ("bridge.js", "dom.js", "hive.js", "graph.js", "raw.js", "app.js"):
             for bad_dom in ("innerHTML", "outerHTML", "insertAdjacentHTML"):
                 self.assertNotIn(bad_dom, texts[js_name], f"{bad_dom} forbidden in {js_name}")
             self.assertIsNone(_ESM_LINE_RE.search(texts[js_name]), f"ES-module import/export forbidden in {js_name}")
@@ -476,16 +482,21 @@ class TestFleetBoardAssets(unittest.TestCase):
         node_bin = shutil.which("node")
         self.assertIsNotNone(node_bin, "Node.js is required for JS syntax validation")
         assert node_bin is not None
-        for path in (
-            BOARD_DIR / "bridge.js",
-            BOARD_DIR / "dom.js",
-            BOARD_DIR / "hive.js",
-            BOARD_DIR / "graph.js",
-            BOARD_DIR / "app.js",
-            GUI_ASSETS_DIR / "watchtower_v2.js",
-        ):
-            res = subprocess.run([node_bin, "--check", str(path)], capture_output=True, text=True, timeout=5.0)
-            self.assertEqual(res.returncode, 0, f"node --check failed on {path.name}: {res.stderr}")
+        js_paths = [
+            str(BOARD_DIR / "bridge.js"),
+            str(BOARD_DIR / "dom.js"),
+            str(BOARD_DIR / "hive.js"),
+            str(BOARD_DIR / "graph.js"),
+            str(BOARD_DIR / "raw.js"),
+            str(BOARD_DIR / "app.js"),
+            str(GUI_ASSETS_DIR / "watchtower_v2.js"),
+        ]
+        checker = (
+            "const fs=require('fs'),vm=require('vm');"
+            "for(const p of process.argv.slice(1)){new vm.Script(fs.readFileSync(p,'utf8'),{filename:p});}"
+        )
+        res = subprocess.run([node_bin, "-e", checker, *js_paths], capture_output=True, text=True, timeout=5.0)
+        self.assertEqual(res.returncode, 0, f"JS syntax check failed: {res.stderr}")
 
     def test_node_vm_classic_script_execution_and_cjs_dom_harness(self) -> None:
         node_bin = shutil.which("node")
@@ -501,6 +512,7 @@ class TestFleetBoardAssets(unittest.TestCase):
             f"const DOM_PATH = {json.dumps(str((BOARD_DIR / 'dom.js').resolve()))};\n"
             f"const HIVE_PATH = {json.dumps(str((BOARD_DIR / 'hive.js').resolve()))};\n"
             f"const GRAPH_PATH = {json.dumps(str((BOARD_DIR / 'graph.js').resolve()))};\n"
+            f"const RAW_PATH = {json.dumps(str((BOARD_DIR / 'raw.js').resolve()))};\n"
             f"const APP_PATH = {json.dumps(str((BOARD_DIR / 'app.js').resolve()))};\n"
             + _MOCK_DOM_FACTORY_JS
             + r"""
@@ -534,6 +546,7 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   const domSrc = fs.readFileSync(DOM_PATH, "utf8");
   const hiveSrc = fs.readFileSync(HIVE_PATH, "utf8");
   const graphSrc = fs.readFileSync(GRAPH_PATH, "utf8");
+  const rawSrc = fs.readFileSync(RAW_PATH, "utf8");
   const appSrc = fs.readFileSync(APP_PATH, "utf8");
 
   // Classic index.html load order + duplicate preload/bridge idempotency
@@ -551,6 +564,9 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
 
   vm.runInContext(graphSrc, ctx, { filename: "graph.js" });
   if (!ctx.FleetBoardGraph?.computeTopologyModel || !ctx.FleetBoardGraph?.createGraphController) throw new Error(`[${label}] graph.js failed`);
+
+  vm.runInContext(rawSrc, ctx, { filename: "raw.js" });
+  if (!ctx.FleetBoardRaw?.createRawInspector || !ctx.FleetBoardRaw?.computeJsonDiff) throw new Error(`[${label}] raw.js failed`);
 
   vm.runInContext(appSrc, ctx, { filename: "app.js" });
   if (!ctx.FleetBoardApp?.createFleetBoardApp) throw new Error(`[${label}] app.js failed`);
@@ -595,6 +611,14 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   if (!graphNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-gpu")) throw new Error("[vm-active] classic graph missing edge");
   if (!graphNodes.some((n) => n.getAttribute && n.getAttribute("data-sub-badge") === "coordinator")) throw new Error("[vm-active] classic graph missing sub-swarm badge");
 
+  // Open Raw tab in classic VM -> verify interactive syntax-highlighted JSON tree rendered
+  const rawTabBtn = activeVm.tabBtns.find((b) => b.getAttribute("data-tab") === "raw");
+  rawTabBtn.dispatch("click");
+  const vmRawNodes = walk(activeVm.byId["raw-json"]);
+  if (!vmRawNodes.some((n) => n.classList?.contains("json-key")) || !vmRawNodes.some((n) => n.classList?.contains("json-str"))) {
+    throw new Error("[vm-active] Raw tab did not render syntax-highlighted JSON tree");
+  }
+
   // 2) SSE EventSource mock tick triggers immediate delta poll
   const sseVm = await runClassicBrowserVmScenario(SNAP, "vm-sse", true);
   if (sseVm.sseInstances.length !== 1 || !sseVm.sseInstances[0].url.includes("/api/events?token=tok_vm_1")) {
@@ -623,10 +647,11 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   const { patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, trunc, fmtHostLabel } = require("./dom.js");
   const { computeHiveModel, createHiveController, resolveSubSwarm } = require("./hive.js");
   const { computeTopologyModel, renderFleetGraph, createGraphController } = require("./graph.js");
-  for (const fn of [createFleetBoardApp, formatTaskDesc, createFleetBridge, getFleetBridge, patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, trunc, fmtHostLabel, computeHiveModel, createHiveController, resolveSubSwarm, computeTopologyModel, renderFleetGraph, createGraphController]) {
+  const { createRawInspector, computeJsonDiff, collectSearchMatches, extractVisibleJson, childPath, MAX_DEPTH, MAX_RENDER_NODES, MAX_TOGGLED_PATHS } = require("./raw.js");
+  for (const fn of [createFleetBoardApp, formatTaskDesc, createFleetBridge, getFleetBridge, patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, trunc, fmtHostLabel, computeHiveModel, createHiveController, resolveSubSwarm, computeTopologyModel, renderFleetGraph, createGraphController, createRawInspector, computeJsonDiff, collectSearchMatches, extractVisibleJson, childPath]) {
     if (typeof fn !== "function") throw new Error("Missing CJS export");
   }
-  if (!globalThis.FleetBoardBridge || !globalThis.FleetBoardDom || !globalThis.FleetBoardHive || !globalThis.FleetBoardGraph || !globalThis.FleetBoardApp) {
+  if (!globalThis.FleetBoardBridge || !globalThis.FleetBoardDom || !globalThis.FleetBoardHive || !globalThis.FleetBoardGraph || !globalThis.FleetBoardRaw || !globalThis.FleetBoardApp) {
     throw new Error("Missing globalThis.FleetBoard* namespace exports");
   }
 
@@ -1370,6 +1395,187 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     throw new Error("Graph coordinator->laptop-peer did not exit horizontally past desktop box: " + coordToLap?.getAttribute("d"));
   }
 
+  // Wave 13 Raw JSON Inspector: syntax tokens, smart depth, toggle persistence across SSE, diff/Only diff/Pin, sections, search/<mark>, copy path/val/visible/full, bounds
+  const rawSnap1 = {
+    etag: "etag-raw-1",
+    fleet: { fleet_id: "flt-raw", title: "Raw Inspector <script>alert(1)</script>", status: "active", note: null },
+    quota: { available: true, remaining_pct: 84.5, recommended_effort: "high" },
+    members: [
+      { name: "coordinator", steps: 12, active: true, sub_swarm: { head: 4, workers: [{ name: "sub-1", state: "working" }] } },
+      { name: "worker-gpu", steps: 9, active: true },
+    ],
+    messages: [{ seq: 1, agent: "coordinator", text: "@worker-gpu start" }],
+    nodes: [{ alias: "desktop", reachable: true }],
+    plan: { goal: { title: "Ship Raw JSON" } },
+    harvests: [],
+  };
+  const rawSnap2 = {
+    etag: "etag-raw-2",
+    fleet: { fleet_id: "flt-raw", title: "Raw Inspector <script>alert(1)</script>", status: "active", note: null },
+    quota: { available: true, remaining_pct: 84.5 },
+    members: [
+      { name: "coordinator", steps: 15, active: true, sub_swarm: { head: 4, workers: [{ name: "sub-1", state: "working" }] } },
+      { name: "worker-gpu", steps: 9, active: true },
+    ],
+    messages: [
+      { seq: 1, agent: "coordinator", text: "@worker-gpu start" },
+      { seq: 2, agent: "worker-gpu", text: "@coordinator [done] raw ok" },
+    ],
+    nodes: [{ alias: "desktop", reachable: true }],
+    plan: { goal: { title: "Ship Raw JSON" } },
+    harvests: [],
+  };
+  app.applySnapshot(rawSnap1);
+  app.switchTab("raw");
+  const rawDom1 = walk(byId["raw-json"]);
+  for (const cls of ["json-key", "json-str", "json-num", "json-bool", "json-null", "json-punc"]) {
+    if (!rawDom1.some((n) => n.classList?.contains(cls))) throw new Error("Raw inspector missing syntax class: " + cls);
+  }
+  if (rawDom1.some((n) => n.tagName === "SCRIPT")) throw new Error("Raw inspector injected <script>");
+  if (!byId["raw-meta"].textContent.includes("ETag: etag-raw-1") || !byId["raw-meta"].textContent.includes("bytes")) {
+    throw new Error("Raw meta mismatch: " + byId["raw-meta"].textContent);
+  }
+  // Smart default expand depth (<2): $.fleet & $.members open, $.members[0] collapsed with summary count badge
+  const memNode0 = rawDom1.find((n) => n.getAttribute?.("data-path") === "$.members[0]");
+  const fleetNode = rawDom1.find((n) => n.getAttribute?.("data-path") === "$.fleet");
+  if (!fleetNode || fleetNode.getAttribute("aria-expanded") !== "true") throw new Error("Depth-1 $.fleet did not start expanded");
+  if (!memNode0 || memNode0.getAttribute("aria-expanded") !== "false") throw new Error("Depth-2 $.members[0] did not start collapsed");
+  const mem0Cnt = walk(memNode0).find((n) => n.classList?.contains("json-cnt"));
+  if (!mem0Cnt || !/^\{\d+ keys\}$/.test(mem0Cnt.textContent)) throw new Error("Collapsed $.members[0] missing {N keys} count badge: " + mem0Cnt?.textContent);
+  // Expand $.members[0] manually -> verify preserved across live SSE tick (rawSnap2)
+  const mem0Tog = walk(memNode0).find((n) => n.classList?.contains("json-tog"));
+  mem0Tog.dispatch("click");
+  if (walk(byId["raw-json"]).find((n) => n.getAttribute?.("data-path") === "$.members[0]")?.getAttribute("aria-expanded") !== "true") {
+    throw new Error("Clicking $.members[0] toggle did not expand node");
+  }
+  app.applySnapshot(rawSnap2);
+  const rawDom2 = walk(byId["raw-json"]);
+  if (rawDom2.find((n) => n.getAttribute?.("data-path") === "$.members[0]")?.getAttribute("aria-expanded") !== "true") {
+    throw new Error("Manual expanded path $.members[0] was lost on live SSE tick");
+  }
+  // Verify diff badges (+, ~, -) and diff count badge (4 diffs: etag ~, members[0].steps ~, messages[1] +, quota.recommended_effort -)
+  if (byId["raw-diff-badge"].classList.contains("hidden") || byId["raw-diff-badge"].textContent !== "4 diffs") {
+    throw new Error("Expected 4 diffs badge, got: " + byId["raw-diff-badge"].textContent);
+  }
+  if (!rawDom2.some((n) => n.getAttribute?.("data-diff") === "changed" && n.textContent === "~")) throw new Error("Missing ~ changed diff badge");
+  if (!rawDom2.some((n) => n.getAttribute?.("data-diff") === "added" && n.textContent === "+")) throw new Error("Missing + added diff badge");
+  if (!rawDom2.some((n) => n.getAttribute?.("data-diff") === "removed" && n.textContent === "-")) throw new Error("Missing - removed diff badge");
+  // Toggle Only diff -> unchanged $.plan & $.nodes pruned, changed/added/removed kept; Copy JSON copies filtered diff, Copy Full copies entire snapshot
+  byId["raw-diff-only"].checked = true;
+  byId["raw-diff-only"].dispatch("change");
+  const diffOnlyDom = walk(byId["raw-json"]);
+  if (diffOnlyDom.some((n) => n.getAttribute?.("data-path") === "$.plan" || n.getAttribute?.("data-path") === "$.nodes")) {
+    throw new Error("Only diff did not prune unchanged $.plan / $.nodes branches");
+  }
+  if (!diffOnlyDom.some((n) => n.getAttribute?.("data-path") === "$.members[0].steps") || !diffOnlyDom.some((n) => n.getAttribute?.("data-path") === "$.messages[1]")) {
+    throw new Error("Only diff hid changed/added paths");
+  }
+  if (byId["raw-copy-full"].classList.contains("hidden")) throw new Error("Copy Full stayed hidden while Only diff filtered");
+  copied.length = 0; byId["raw-copy"].dispatch("click"); await new Promise((r) => setImmediate(r));
+  const diffCopiedObj = JSON.parse(copied[0]);
+  if (diffCopiedObj.plan !== undefined || diffCopiedObj.members?.[0]?.steps !== 15) {
+    throw new Error("Copy JSON under Only diff did not copy filtered diff JSON: " + copied[0]);
+  }
+  copied.length = 0; byId["raw-copy-full"].dispatch("click"); await new Promise((r) => setImmediate(r));
+  if (!JSON.parse(copied[0]).plan?.goal?.title) throw new Error("Copy Full did not copy complete snapshot JSON");
+  // Pin baseline -> diff becomes 0 -> Only diff renders friendly empty note
+  byId["raw-pin"].dispatch("click");
+  if (byId["raw-pin"].textContent !== "Reset diff" || !collectText(byId["raw-json"]).includes("No changes since previous snapshot.")) {
+    throw new Error("Pin baseline under Only diff did not show empty diff message: " + collectText(byId["raw-json"]));
+  }
+  byId["raw-pin"].dispatch("click");
+  byId["raw-diff-only"].checked = false;
+  byId["raw-diff-only"].dispatch("change");
+  // Collapse all -> resets to depth 1 ($ open, depth-1 keys collapsed); Expand all -> deep sub_swarm open
+  byId["raw-collapse"].dispatch("click");
+  if (walk(byId["raw-json"]).find((n) => n.getAttribute?.("data-path") === "$.fleet")?.getAttribute("aria-expanded") !== "false") {
+    throw new Error("Collapse all did not collapse depth-1 $.fleet");
+  }
+  byId["raw-expand"].dispatch("click");
+  if (walk(byId["raw-json"]).find((n) => n.getAttribute?.("data-path") === "$.members[0].sub_swarm")?.getAttribute("aria-expanded") !== "true") {
+    throw new Error("Expand all did not expand nested sub_swarm");
+  }
+  // Selective section pills (present & non-empty: All, fleet, members, messages, nodes, quota, plan; empty harvests omitted)
+  const secPills = walk(byId["raw-sections"]).filter((n) => n.getAttribute?.("data-section"));
+  const secNames = secPills.map((n) => n.getAttribute("data-section"));
+  for (const s of ["all", "fleet", "members", "messages", "nodes", "quota", "plan"]) {
+    if (!secNames.includes(s)) throw new Error("Missing section pill: " + s);
+  }
+  if (secNames.includes("harvests")) throw new Error("Empty harvests array should not render a section pill");
+  secPills.find((n) => n.getAttribute("data-section") === "members").dispatch("click");
+  const memSecDom = walk(byId["raw-json"]);
+  if (memSecDom.some((n) => n.getAttribute?.("data-path") === "$.fleet") || !memSecDom.some((n) => n.getAttribute?.("data-path") === "$.members[1]")) {
+    throw new Error("Section pill 'members' did not scope tree to $.members");
+  }
+  copied.length = 0; byId["raw-copy"].dispatch("click"); await new Promise((r) => setImmediate(r));
+  if (!Array.isArray(JSON.parse(copied[0])) || JSON.parse(copied[0]).length !== 2) throw new Error("Copy JSON in members section did not copy scoped array");
+  walk(byId["raw-sections"]).find((n) => n.getAttribute?.("data-section") === "all").dispatch("click");
+  // Search & highlight (<mark class="json-hit">), match count, auto-expand, and empty search
+  byId["raw-collapse"].dispatch("click");
+  byId["raw-search"].value = "worker-gpu";
+  byId["raw-search"].dispatch("input");
+  const hitMarks = walk(byId["raw-json"]).filter((n) => n.tagName === "MARK" && n.classList?.contains("json-hit"));
+  if (hitMarks.length < 3 || !hitMarks.every((m) => m.textContent.toLowerCase() === "worker-gpu")) {
+    throw new Error("Search did not highlight worker-gpu with <mark class='json-hit'>: count=" + hitMarks.length);
+  }
+  if (byId["raw-matches"].classList.contains("hidden") || !byId["raw-matches"].textContent.includes("matches")) {
+    throw new Error("Search match counter missing: " + byId["raw-matches"].textContent);
+  }
+  byId["raw-search"].value = "no_such_raw_token_999";
+  byId["raw-search"].dispatch("input");
+  if (byId["raw-matches"].textContent !== "0 matches" || !collectText(byId["raw-json"]).includes("No matches for")) {
+    throw new Error("Empty search state mismatch: " + byId["raw-matches"].textContent);
+  }
+  byId["raw-search"].value = "";
+  byId["raw-search"].dispatch("input");
+  // Clearing search restores pre-search collapsed state ($.fleet collapsed); expand to test key/value copy
+  if (walk(byId["raw-json"]).find((n) => n.getAttribute?.("data-path") === "$.fleet")?.getAttribute("aria-expanded") !== "false") {
+    throw new Error("Clearing search did not restore pre-search collapsed $.fleet");
+  }
+  byId["raw-expand"].dispatch("click");
+  // Click key -> copy JSON path; click value copy button -> copy value
+  const statusKeyEl = walk(byId["raw-json"]).find((n) => n.classList?.contains("json-key") && n.getAttribute?.("data-path") === "$.fleet.status");
+  if (!statusKeyEl) throw new Error("Missing clickable $.fleet.status key");
+  copied.length = 0; statusKeyEl.dispatch("click"); await new Promise((r) => setImmediate(r));
+  if (copied[0] !== "$.fleet.status") throw new Error("Clicking key did not copy path: " + copied[0]);
+  const statusValCp = walk(byId["raw-json"]).find((n) => n.classList?.contains("json-val-copy") && n.getAttribute?.("data-copy-path") === "$.fleet.status");
+  if (!statusValCp) throw new Error("Missing $.fleet.status value copy button");
+  copied.length = 0; statusValCp.dispatch("click"); await new Promise((r) => setImmediate(r));
+  if (copied[0] !== "active") throw new Error("Clicking value copy did not copy value: " + copied[0]);
+  // Fleet switch resets diff baseline cleanly
+  app.applySnapshot({ ...rawSnap2, etag: "etag-other-fleet", fleet: { fleet_id: "flt-other", title: "Other Fleet", status: "active" } });
+  if (app.rawCtrl.getState().diffCount !== 0) throw new Error("Fleet switch did not reset diff baseline: " + app.rawCtrl.getState().diffCount);
+  // Bounded tree rendering: default MAX_RENDER_NODES=2000 & MAX_DEPTH=12 + "… N more items" & "… depth limit" truncation pills
+  if (MAX_RENDER_NODES !== 2000 || MAX_DEPTH !== 12 || MAX_TOGGLED_PATHS !== 512) {
+    throw new Error(`Unexpected raw inspector caps: nodes=${MAX_RENDER_NODES}, depth=${MAX_DEPTH}, toggled=${MAX_TOGGLED_PATHS}`);
+  }
+  const bigContainer = mkNode("div", "big-raw");
+  const bigInspector = createRawInspector({ container: bigContainer }, { doc, maxNodes: 40 });
+  bigInspector.update({ huge: Array.from({ length: 2100 }, (_, i) => i) });
+  const bigSt = bigInspector.getState();
+  if (bigSt.renderedNodes !== 40 || bigSt.truncated !== 2062) throw new Error("Node cap failed: " + JSON.stringify(bigSt));
+  const bigTxt = collectText(bigContainer);
+  if (!bigTxt.includes("… 2062 more items")) throw new Error("Missing truncation pill in giant payload: " + bigTxt.slice(-120));
+  const mkFastEl = (t) => ({ tagName: t.toUpperCase(), children: [], className: "", textContent: "", setAttribute(){}, addEventListener(){}, appendChild(c){ this.children.push(c); return c; }, removeChild(c){ const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); return c; }, get firstChild(){ return this.children[0] || null; } });
+  const fastDoc = { createElement: mkFastEl, createTextNode: (t) => ({ nodeType: 3, textContent: String(t), children: [] }) };
+  const defCapContainer = mkFastEl("div");
+  const defCapInspector = createRawInspector({ container: defCapContainer }, { doc: fastDoc });
+  defCapInspector.update({ huge: Array.from({ length: 2010 }, (_, i) => i) });
+  const defSt = defCapInspector.getState();
+  if (defSt.renderedNodes !== 2000 || defSt.truncated !== 12) throw new Error("Default 2000-node cap failed: " + JSON.stringify(defSt));
+  const hugeChildren = defCapContainer.children[0]?.children[1]?.children[0]?.children[1]?.children || [];
+  const lastRow = hugeChildren[hugeChildren.length - 1];
+  if (!lastRow || lastRow.children[0]?.textContent !== "… 12 more items") {
+    throw new Error("Default 2000-node truncation pill mismatch: " + lastRow?.children?.[0]?.textContent);
+  }
+  const deepObj = (() => { let o = { leaf: "deep" }; for (let i = 0; i < 16; i++) o = { nested: o }; return o; })();
+  const deepContainer = mkNode("div", "deep-raw");
+  const deepInspector = createRawInspector({ container: deepContainer }, { doc });
+  deepInspector.update(deepObj, undefined, { render: false });
+  deepInspector.expandAll();
+  if (!collectText(deepContainer).includes("… depth limit")) throw new Error("Missing depth-12 truncation pill");
+  bigInspector.destroy(); defCapInspector.destroy(); deepInspector.destroy();
+
   app.destroy();
   bridge.destroy();
   console.log("FLEET_BOARD_DOM_OK");
@@ -1380,7 +1586,7 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
             (td_path / "package.json").write_text('{"type":"commonjs"}\n', encoding="utf-8")
-            for js_name in ("bridge.js", "dom.js", "hive.js", "graph.js", "app.js"):
+            for js_name in ("bridge.js", "dom.js", "hive.js", "graph.js", "raw.js", "app.js"):
                 shutil.copy2(BOARD_DIR / js_name, td_path / js_name)
             script = td_path / "run_board_dom.cjs"
             script.write_text(driver, encoding="utf-8")

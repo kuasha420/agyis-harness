@@ -5,11 +5,12 @@
  const d = root.FleetBoardDom || (typeof require === "function" ? require("./dom.js") : null);
  const h = root.FleetBoardHive || (typeof require === "function" ? require("./hive.js") : null);
  const g = root.FleetBoardGraph || (typeof require === "function" ? require("./graph.js") : null);
- const api = factory(b, d, h, g);
+ const r = root.FleetBoardRaw || (typeof require === "function" ? require("./raw.js") : null);
+ const api = factory(b, d, h, g, r);
  root.FleetBoardApp = api;
  if (typeof module === "object" && module.exports) module.exports = api;
  if (typeof root.document !== "undefined" && root.document.getElementById?.("board")) api.createFleetBoardApp();
-})(typeof globalThis !== "undefined" ? globalThis : this, function (bridgeMod, domMod, hiveMod, graphMod) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (bridgeMod, domMod, hiveMod, graphMod, rawMod) {
 "use strict";
 const POLL_ACTIVE_MS = 1500, POLL_IDLE_MS = 5000, POLL_HIDDEN_MS = 60000;
 const MAX_MESSAGES = 200, MAX_SCREENSHOTS = 24, MAX_ALERTS = 32, MAX_HARVESTS = 64, MAX_NODES = 64;
@@ -99,7 +100,7 @@ function createFleetBoardApp(options = {}) {
   fleetId: "", etag: "", lastSeq: 0, userPinnedFleet: false, autoSwitchedFleetId: "", tab: "overview", topologyView: el.hiveSvg ? "hive" : "graph", transportMode: "polling",
   channel: "all", search: "", follow: true, unreadAfterSeq: 0, hideKilled: false, workspaceFilter: "", highlightSeq: 0,
   expandedSeqs: new Set(), expandAllMsgs: false,
-  snap: null, pollTimer: null, toastTimer: null, flashTimer: null, copyTimer: null, pollingInFlight: false, pendingPoll: false, destroyed: false,
+  snap: null, prevSnap: null, pollTimer: null, toastTimer: null, flashTimer: null, copyTimer: null, pollingInFlight: false, pendingPoll: false, destroyed: false,
   inspectTarget: null, lbShots: [], lbIdx: 0, lbCompare: false, localAnchor: "", msgBySeq: new Map(), nodeByAlias: new Map(), memberByName: new Map(),
  };
  const hiveCtrl = hiveMod?.createHiveController && el.hiveSvg ? hiveMod.createHiveController({
@@ -121,6 +122,11 @@ function createFleetBoardApp(options = {}) {
  }, { bindControls: false }) : null;
  const activeTopo = () => (state.topologyView === "hive" && hiveCtrl ? hiveCtrl : graphCtrl);
  const showToast = (msg) => { if (!el.toast) return; pt(el.toast, msg); hid(el.toast, false); if (state.toastTimer) clearTimeout(state.toastTimer); state.toastTimer = setTimeout(() => hid(el.toast, true), 2400); };
+ const rawCtrl = rawMod?.createRawInspector && el.rawJson ? rawMod.createRawInspector({
+  container: el.rawJson, meta: el.rawMeta, search: $("raw-search"), matches: $("raw-matches"),
+  diffOnly: $("raw-diff-only"), diffBadge: $("raw-diff-badge"), pinBtn: $("raw-pin"), sections: $("raw-sections"),
+  expandBtn: $("raw-expand"), collapseBtn: $("raw-collapse"), copyBtn: el.rawCopy, copyFullBtn: $("raw-copy-full"),
+ }, { doc, copyText: (txt) => bridge?.copyText?.(txt), onToast: showToast }) : null;
  const flashLive = () => { if (!el.livePill) return; el.livePill.classList.add("flash"); if (state.flashTimer) clearTimeout(state.flashTimer); state.flashTimer = setTimeout(() => el.livePill?.classList.remove("flash"), 500); };
  const setLive = (mode, label) => { if (!el.livePill || !el.liveLabel) return; el.livePill.classList.toggle("is-stale", mode === "stale"); el.livePill.classList.toggle("is-offline", mode === "offline"); pt(el.liveLabel, mode === "live" ? (state.transportMode === "sse" ? "Live · SSE" : "Live · Poll") : label); };
  const syncThemeBtn = () => {
@@ -495,7 +501,10 @@ function createFleetBoardApp(options = {}) {
   }
   pt(el.inspSteerTarget, worker ? `Steer @${worker.name} (${host || "local"})` : member ? `Steer @${member.name} (${host || "local"})` : `Steer ${host}`);
  }
- function renderRaw() { if (!el.rawJson) return; const t = JSON.stringify(state.snap || {}, null, 2); pt(el.rawJson, t); pt(el.rawMeta, `ETag: ${state.etag || "-"} · ${t.length} bytes`); }
+ function renderRaw(doRender = true) {
+  if (rawCtrl) rawCtrl.update(state.snap || {}, state.prevSnap, { etag: state.etag, render: doRender });
+  else if (doRender && el.rawJson) { const t = JSON.stringify(state.snap || {}, null, 2); pt(el.rawJson, t); pt(el.rawMeta, `ETag: ${state.etag || "-"} · ${t.length} bytes`); }
+ }
  const applyCompareSplit = (pct) => { const c = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 50)); if (el.lbCompareAfter) el.lbCompareAfter.style.clipPath = `inset(0 ${100 - c}% 0 0)`; if (el.lbCompareLine) el.lbCompareLine.style.left = `${c}%`; };
  function renderLightbox() {
   if (!el.lb || el.lb.classList.contains("hidden")) return;
@@ -526,7 +535,7 @@ function createFleetBoardApp(options = {}) {
   if (!hasFleet) return;
   rebuildIndexes(snap); renderHeader(); renderOverview(); renderBoard(); renderMembers();
   if (state.tab === "graph") activeTopo()?.update(snap);
-  if (state.tab === "raw") renderRaw();
+  renderRaw(state.tab === "raw");
   if (state.inspectTarget) renderInspector();
  }
  function maybeAutoFollowActive(fleetObj, fleetsArr) {
@@ -545,8 +554,11 @@ function createFleetBoardApp(options = {}) {
    if (Array.isArray(data.fleets) && state.snap) { state.snap.fleets = data.fleets; renderHeader(); }
    setLive("live", "Live"); maybeAutoFollowActive(data.fleet || state.snap?.fleet, data.fleets || state.snap?.fleets); return;
   }
-  const prevSeq = state.lastSeq;
-  state.snap = (data.delta === true && state.snap) ? { ...state.snap, ...data, delta: false, unchanged: false, messages: mergeMessages(state.snap.messages, data.messages) } : { ...data, messages: mergeMessages([], data.messages) };
+  const prevSeq = state.lastSeq, oldSnap = state.snap;
+  const nextSnap = (data.delta === true && oldSnap) ? { ...oldSnap, ...data, delta: false, unchanged: false, messages: mergeMessages(oldSnap.messages, data.messages) } : { ...data, messages: mergeMessages([], data.messages) };
+  const oldFid = String(oldSnap?.fleet?.fleet_id || ""), newFid = String(nextSnap?.fleet?.fleet_id || "");
+  state.prevSnap = (oldSnap && oldFid === newFid) ? oldSnap : null;
+  state.snap = nextSnap;
   if (state.snap.etag) state.etag = String(state.snap.etag);
   if (state.snap.fleet?.fleet_id) state.fleetId = String(state.snap.fleet.fleet_id);
   const msgs = state.snap.messages || []; state.lastSeq = msgs.length ? Number(msgs[msgs.length - 1].seq || 0) : 0;
@@ -630,12 +642,7 @@ function createFleetBoardApp(options = {}) {
   } catch (err) { if (el.inspSteerStatus) { pt(el.inspSteerStatus, `Steer failed: ${err?.message || "error"}`); el.inspSteerStatus.classList.remove("hidden"); el.inspSteerStatus.classList.add("is-error"); } }
   finally { if (el.inspSteerSend) el.inspSteerSend.disabled = false; }
  });
- on(el.rawCopy, "click", async () => {
-  await bridge.copyText(JSON.stringify(state.snap || {}, null, 2));
-  pt(el.rawCopy, "Copied!"); if (state.copyTimer) clearTimeout(state.copyTimer);
-  state.copyTimer = setTimeout(() => pt(el.rawCopy, "Copy JSON"), 1400);
-  showToast("Copied snapshot JSON");
- });
+ if (!rawCtrl) on(el.rawCopy, "click", async () => { await bridge.copyText(JSON.stringify(state.snap || {}, null, 2)); pt(el.rawCopy, "Copied!"); showToast("Copied snapshot JSON"); });
  on(el.themeToggle, "click", () => {
   const cur = bridge?.getTheme ? bridge.getTheme() : (doc?.documentElement?.dataset?.theme === "light" ? "light" : "dark");
   const next = cur === "light" ? "dark" : "light";
@@ -667,11 +674,11 @@ function createFleetBoardApp(options = {}) {
  }
  if (autoPoll) pollOnce().then(schedulePoll);
  return {
-  state, applySnapshot, pollOnce, switchTab, setTopologyView, jumpToSeq, openInspector, closeInspector, nextPollDelayMs,
+  state, rawCtrl, applySnapshot, pollOnce, switchTab, setTopologyView, jumpToSeq, openInspector, closeInspector, nextPollDelayMs,
   destroy() {
    state.destroyed = true;
    if (state.pollTimer) clearTimeout(state.pollTimer); if (state.toastTimer) clearTimeout(state.toastTimer); if (state.flashTimer) clearTimeout(state.flashTimer); if (state.copyTimer) clearTimeout(state.copyTimer);
-   eventStream?.close?.(); hiveCtrl?.destroy?.(); graphCtrl?.destroy?.(); unsubTheme(); unsubWs(); unsubFocus();
+   eventStream?.close?.(); hiveCtrl?.destroy?.(); graphCtrl?.destroy?.(); rawCtrl?.destroy?.(); unsubTheme(); unsubWs(); unsubFocus();
    doc?.removeEventListener?.("visibilitychange", onVis); win?.removeEventListener?.("keydown", onEsc);
   },
  };
