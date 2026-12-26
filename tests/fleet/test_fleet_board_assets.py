@@ -482,17 +482,21 @@ class TestFleetBoardAssets(unittest.TestCase):
         node_bin = shutil.which("node")
         self.assertIsNotNone(node_bin, "Node.js is required for JS syntax validation")
         assert node_bin is not None
-        for path in (
-            BOARD_DIR / "bridge.js",
-            BOARD_DIR / "dom.js",
-            BOARD_DIR / "hive.js",
-            BOARD_DIR / "graph.js",
-            BOARD_DIR / "raw.js",
-            BOARD_DIR / "app.js",
-            GUI_ASSETS_DIR / "watchtower_v2.js",
-        ):
-            res = subprocess.run([node_bin, "--check", str(path)], capture_output=True, text=True, timeout=5.0)
-            self.assertEqual(res.returncode, 0, f"node --check failed on {path.name}: {res.stderr}")
+        js_paths = [
+            str(BOARD_DIR / "bridge.js"),
+            str(BOARD_DIR / "dom.js"),
+            str(BOARD_DIR / "hive.js"),
+            str(BOARD_DIR / "graph.js"),
+            str(BOARD_DIR / "raw.js"),
+            str(BOARD_DIR / "app.js"),
+            str(GUI_ASSETS_DIR / "watchtower_v2.js"),
+        ]
+        checker = (
+            "const fs=require('fs'),vm=require('vm');"
+            "for(const p of process.argv.slice(1)){new vm.Script(fs.readFileSync(p,'utf8'),{filename:p});}"
+        )
+        res = subprocess.run([node_bin, "-e", checker, *js_paths], capture_output=True, text=True, timeout=5.0)
+        self.assertEqual(res.returncode, 0, f"JS syntax check failed: {res.stderr}")
 
     def test_node_vm_classic_script_execution_and_cjs_dom_harness(self) -> None:
         node_bin = shutil.which("node")
@@ -643,7 +647,7 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   const { patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, trunc, fmtHostLabel } = require("./dom.js");
   const { computeHiveModel, createHiveController, resolveSubSwarm } = require("./hive.js");
   const { computeTopologyModel, renderFleetGraph, createGraphController } = require("./graph.js");
-  const { createRawInspector, computeJsonDiff, collectSearchMatches, extractVisibleJson, childPath } = require("./raw.js");
+  const { createRawInspector, computeJsonDiff, collectSearchMatches, extractVisibleJson, childPath, MAX_DEPTH, MAX_RENDER_NODES, MAX_TOGGLED_PATHS } = require("./raw.js");
   for (const fn of [createFleetBoardApp, formatTaskDesc, createFleetBridge, getFleetBridge, patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, trunc, fmtHostLabel, computeHiveModel, createHiveController, resolveSubSwarm, computeTopologyModel, renderFleetGraph, createGraphController, createRawInspector, computeJsonDiff, collectSearchMatches, extractVisibleJson, childPath]) {
     if (typeof fn !== "function") throw new Error("Missing CJS export");
   }
@@ -1541,22 +1545,36 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   // Fleet switch resets diff baseline cleanly
   app.applySnapshot({ ...rawSnap2, etag: "etag-other-fleet", fleet: { fleet_id: "flt-other", title: "Other Fleet", status: "active" } });
   if (app.rawCtrl.getState().diffCount !== 0) throw new Error("Fleet switch did not reset diff baseline: " + app.rawCtrl.getState().diffCount);
-  // Bounded tree rendering: 2,100 items -> max 2000 nodes + "… N more items" truncation pill, plus depth 12 cap
+  // Bounded tree rendering: default MAX_RENDER_NODES=2000 & MAX_DEPTH=12 + "… N more items" & "… depth limit" truncation pills
+  if (MAX_RENDER_NODES !== 2000 || MAX_DEPTH !== 12 || MAX_TOGGLED_PATHS !== 512) {
+    throw new Error(`Unexpected raw inspector caps: nodes=${MAX_RENDER_NODES}, depth=${MAX_DEPTH}, toggled=${MAX_TOGGLED_PATHS}`);
+  }
   const bigContainer = mkNode("div", "big-raw");
-  const bigInspector = createRawInspector({ container: bigContainer }, { doc });
-  const deepObj = (() => { let o = { leaf: "deep" }; for (let i = 0; i < 16; i++) o = { nested: o }; return o; })();
-  bigInspector.update({ huge: Array.from({ length: 2100 }, (_, i) => i), deep: deepObj });
-  bigInspector.expandAll();
+  const bigInspector = createRawInspector({ container: bigContainer }, { doc, maxNodes: 40 });
+  bigInspector.update({ huge: Array.from({ length: 2100 }, (_, i) => i) });
   const bigSt = bigInspector.getState();
-  if (bigSt.renderedNodes > 2000 || bigSt.truncated <= 0) throw new Error("Node cap failed: " + JSON.stringify(bigSt));
+  if (bigSt.renderedNodes !== 40 || bigSt.truncated !== 2062) throw new Error("Node cap failed: " + JSON.stringify(bigSt));
   const bigTxt = collectText(bigContainer);
-  if (!/… \d+ more items/.test(bigTxt)) throw new Error("Missing truncation pill in giant payload: " + bigTxt.slice(-120));
+  if (!bigTxt.includes("… 2062 more items")) throw new Error("Missing truncation pill in giant payload: " + bigTxt.slice(-120));
+  const mkFastEl = (t) => ({ tagName: t.toUpperCase(), children: [], className: "", textContent: "", setAttribute(){}, addEventListener(){}, appendChild(c){ this.children.push(c); return c; }, removeChild(c){ const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); return c; }, get firstChild(){ return this.children[0] || null; } });
+  const fastDoc = { createElement: mkFastEl, createTextNode: (t) => ({ nodeType: 3, textContent: String(t), children: [] }) };
+  const defCapContainer = mkFastEl("div");
+  const defCapInspector = createRawInspector({ container: defCapContainer }, { doc: fastDoc });
+  defCapInspector.update({ huge: Array.from({ length: 2010 }, (_, i) => i) });
+  const defSt = defCapInspector.getState();
+  if (defSt.renderedNodes !== 2000 || defSt.truncated !== 12) throw new Error("Default 2000-node cap failed: " + JSON.stringify(defSt));
+  const hugeChildren = defCapContainer.children[0]?.children[1]?.children[0]?.children[1]?.children || [];
+  const lastRow = hugeChildren[hugeChildren.length - 1];
+  if (!lastRow || lastRow.children[0]?.textContent !== "… 12 more items") {
+    throw new Error("Default 2000-node truncation pill mismatch: " + lastRow?.children?.[0]?.textContent);
+  }
+  const deepObj = (() => { let o = { leaf: "deep" }; for (let i = 0; i < 16; i++) o = { nested: o }; return o; })();
   const deepContainer = mkNode("div", "deep-raw");
   const deepInspector = createRawInspector({ container: deepContainer }, { doc });
-  deepInspector.update(deepObj);
+  deepInspector.update(deepObj, undefined, { render: false });
   deepInspector.expandAll();
   if (!collectText(deepContainer).includes("… depth limit")) throw new Error("Missing depth-12 truncation pill");
-  bigInspector.destroy(); deepInspector.destroy();
+  bigInspector.destroy(); defCapInspector.destroy(); deepInspector.destroy();
 
   app.destroy();
   bridge.destroy();
