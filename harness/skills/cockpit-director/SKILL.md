@@ -30,10 +30,10 @@ The Root Cockpit is an Air Traffic Control Tower, not a construction site: prese
 
 | Ring | Scope & Boundary | Primary Primitives | Canonical Route & CLI |
 | :---: | :--- | :--- | :--- |
-| **Ring 1 — Inward** | Single session / workspace | `/swarm`, `invoke_subagent`, `teamwork`, `run_workflow` | `agyis cockpit route <A-L\|code\|prefix>` |
-| **Ring 2 — Workstation** | Single host, **strictly zero-SSH** | `crosstalk` (horizontal succession & cross-project batons) | `agyis cockpit route crosstalk` · `agyis crosstalk {list,handoff,send}` |
-| **Ring 3 — Local Fleet** | 3 paired physical devices (ControlMaster SSH) | `fleet` (auto visible/headless, WAL `jobs.db`, `[CROSSTALK-V1]`) | `agyis cockpit route fleet` · `agyis fleet {status,dispatch,fanout,handoff,quota,sync-git,keepawake,recover,route}` |
-| **Ring 4 — Cloud Burst** | Dual-Surface Remote Agents + `/ultra` offload | **4A** App/Mobile/Web (`.agents/environment.json`) · **4B** `gemini-api` + local Anchor harvest | `agyis cockpit route cloud\|remote-agent\|harvest` · `agyis onboard --remote-agent` · `agyis fleet dispatch --cloud` · `agyis fleet harvest` |
+| **Ring 1 — Inward** | Single session / workspace | `subagent_router_hook` Reasoning-Sandwich (`invoke_subagent` + `swarm{action:"add"}`), `teamwork`, `run_workflow`, read-only MCP anti-loop allowances | `agyis cockpit route <A-L\|code\|prefix>` · `agyis audit prefix` (plugin + self-repo dual-load) · `agyis code` |
+| **Ring 2 — Workstation** | Single host, **100% zero-SSH** | `crosstalk` (horizontal succession, cross-project batons, D6 guards) | `agyis cockpit route crosstalk` · `agyis crosstalk {list,handoff,send}` |
+| **Ring 3 — Local Fleet** | 3 paired physical devices (ControlMaster SSH) | Flagship `/fleet` MCP (`fleet_init_session`, `fleet_add` `node="auto"`/`task_type`/`nested_swarm`/`workspace="share"`, `fleet_post`, `fleet_read`, `fleet_status`, `fleet_plan`, `fleet_land` diff-aware AFF, `fleet_kill`) · nested `/swarm` · `PeerWakeupRelay` · live mid-turn streaming · bounded zero-post `waiting` auto-resume · `[blocker]`/`[need-human]` escalation | `agyis cockpit route fleet` · `agyis fleet {status,dispatch,offload,send,fanout,handoff,quota,sync-git,keepawake,recover,route}` |
+| **Ring 4 — Cloud Burst** | Dual-Surface Remote Agents + `/ultra` offload | **4A** App/Mobile/Web (frontmatter-based 24 KiB `onboard --remote-agent`, headless `cloud-status`) · **4B** `gemini-api agent run --body` (`max_total_tokens`) · hardened Anchor Gate 2 `harvest` (cleanroom smuggling gate, tarball/patch security, diff-aware AFF) | `agyis cockpit route cloud\|remote-agent\|harvest` · `agyis onboard --remote-agent` · `agyis fleet cloud-status [--repo .] [--json]` · `agyis fleet dispatch --cloud` · `agyis fleet harvest` |
 
 - **Attention Runway**: Healthy (`<70%`, `<80` steps) -> normal routing; Amber (`70%–89%` or `>=80` steps) -> converge cleanly; Red (`>=90%` or `>=16` spawns) -> `agyis checkpoint prep` + `/compact` or Ring 2 `/crosstalk`.
 - **Ring 3 & Ring 4 Runbook**: Load `fleet-ops` for local fleet dispatch, quota gates, cleanroom quarantine, and local Gate 2 cloud harvest.
@@ -73,7 +73,8 @@ agyis cockpit status [--json]                        # Attention horizon, 4-Ring
 agyis cockpit route <A-L|crosstalk|fleet|cloud|remote-agent|harvest|code|prefix> [--json]
 agyis cockpit verify [--allow-dirty]                 # Audit session against the 5 Flight Director invariants
 agyis code {outline,symbol,slice,patch,refs,impacted} # Lazy SQLite+FTS5 code index ($0-token plane)
-agyis audit prefix [--json] && agyis doctor --cache  # Turn-0 prefix, duplicate skill & KV-cache audit
+agyis audit prefix [--json] && agyis doctor --cache  # Turn-0 prefix (plugin + dual-load) & KV-cache audit
+agyis fleet {cloud-status,offload,send,harvest}      # Headless Ring 4 status, auto-route, steer & Gate 2
 agyis subagents --liveness [--json]                  # Deterministic delegate heartbeat inspection
 agyis checkpoint [prep --note "..."|status|create|prune]
 ```
