@@ -786,10 +786,12 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                     self.assertEqual(sub_snap["head"], 1)
                     self.assertEqual(sub_snap["active_count"], 2)
                     self.assertEqual(sub_snap["total_count"], 2)
-                    self.assertEqual(len(sub_snap["workers"]), 2)
-                    self.assertEqual(sub_snap["recent_edges"][0]["to"], "sub-b")
-                    self.assertEqual(sub_snap["screenshots"][0]["path"], "/tmp/frame1.png")
-                    self.assertTrue(any(s.get("swarm_id") == "cid-sub-99" for s in full_snap.get("sub_swarms", [])))
+                    self.assertNotIn("workers", sub_snap)
+                    top_sub = next((s for s in full_snap.get("sub_swarms", []) if s.get("swarm_id") == "cid-sub-99"), None)
+                    assert top_sub is not None
+                    self.assertEqual(len(top_sub["workers"]), 2)
+                    self.assertEqual(top_sub["recent_edges"][0]["to"], "sub-b")
+                    self.assertEqual(top_sub["screenshots"][0]["path"], "/tmp/frame1.png")
 
                     with open(swarm_dir / "board.jsonl", "a", encoding="utf-8") as fh:
                         fh.write(json.dumps({"seq": 2, "agent": "sub-b", "text": "@sub-a [done] verified", "time": "2026-12-26T00:02:00Z"}) + "\n")

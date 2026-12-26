@@ -170,6 +170,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertEqual(hdrs.get("content-security-policy"), HTML_CSP)
             self.assertEqual(hdrs.get("x-content-type-options"), "nosniff")
             self.assertIn(b"Fleet Board", body)
+            self.assertIn(b'id="theme-toggle"', body)
 
             st_b, hdrs_b, bridge_js = _http_request(srv.port, "GET", "/bridge.js")
             st_p, hdrs_p, preload_js = _http_request(srv.port, "GET", "/preload.js")
@@ -179,8 +180,10 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertIn("javascript", hdrs_p.get("content-type", ""))
 
             for route, marker in (
-                ("/styles.css", b"--fb-"),
-                ("/app.js", b"createFleetBoardApp"),
+                ("/styles.css", b".goal-ring-fg.is-done"),
+                ("/dom.js", b"fmtHostLabel"),
+                ("/hive.js", b"resolveSubSwarm"),
+                ("/app.js", b"Live \xc2\xb7 Poll"),
                 ("/graph.js", b"createGraphController"),
             ):
                 code, _, raw = _http_request(srv.port, "GET", route)
