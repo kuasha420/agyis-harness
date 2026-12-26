@@ -635,6 +635,18 @@ class TestFleetSidecarBoard(unittest.TestCase):
         self.broker_file.write_text(json.dumps({"pid": os.getpid(), "host": "0.0.0.0", "port": 44444, "mode": "sidecar"}), encoding="utf-8")
         self.assertIsNone(discover_active_broker(self.broker_file, verify_health=False))
 
+        # Regression Wave 8A: symlink, non-regular file, NUL-byte path, and overflowing pid must return None cleanly
+        target_broker = self.base / "fleet" / "real_broker.json"
+        target_broker.write_text(json.dumps({"pid": os.getpid(), "host": "127.0.0.1", "port": 44444, "mode": "sidecar"}), encoding="utf-8")
+        symlink_broker = self.base / "fleet" / "symlink_broker.json"
+        symlink_broker.symlink_to(target_broker)
+        self.assertIsNone(discover_active_broker(symlink_broker, verify_health=False))
+        self.assertIsNone(discover_active_broker(self.base / "fleet", verify_health=False))
+        self.assertIsNone(discover_active_broker(f"{self.broker_file}\x00bad", verify_health=False))
+
+        self.broker_file.write_text(json.dumps({"pid": 10**30, "host": "127.0.0.1", "port": 44444, "mode": "sidecar"}), encoding="utf-8")
+        self.assertIsNone(discover_active_broker(self.broker_file, verify_health=False))
+
     def test_sidecar_auto_wakeup_on_post_and_wake_endpoint(self) -> None:
         fleet = self.db.create_fleet("Wakeup Fleet", fleet_id="flt_wake_1", coordinator_cid="cid-coord-wake")
         self.db.upsert_member("flt_wake_1", "coordinator", role="coordinator", local=True, state="waiting")

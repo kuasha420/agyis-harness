@@ -1177,11 +1177,17 @@ class TestPslDoctor(unittest.TestCase):
                 (ws / fname).write_text((board_dir / fname).read_text(encoding="utf-8"), encoding="utf-8")
             (ws / "umd_exports.js").write_text(
                 "(function (root, factory) {\n"
+                "  const url = 'https://example.com';\n"
                 "  const dep = typeof require === 'function' ? require('./dep.js') : null;\n"
                 "  const api = factory(dep);\n"
                 "  if (typeof exports === 'object') exports.api = api;\n"
                 "  if (typeof module === 'object' && module.exports) module.exports = api;\n"
+                "  if (typeof module === 'object' && module.exports) module.exports.api = api;\n"
                 "})(globalThis, function () { return {}; });\n",
+                encoding="utf-8",
+            )
+            (ws / "url_before_guard.js").write_text(
+                "const u = 'https://example.com'; if (typeof require === 'function') require('./dep.js');\n",
                 encoding="utf-8",
             )
 
@@ -1190,7 +1196,7 @@ class TestPslDoctor(unittest.TestCase):
             self.assertTrue(ok_res["is_esm"])
             self.assertEqual(ok_res["violations"], [])
 
-            # Unguarded require(, module.exports, exports., and mixed guarded/unguarded line must all trigger WARNING
+            # Unguarded require(, module.exports, exports., mixed line, comment/string bypasses, and mismatched guards must trigger WARNING
             (ws / "unguarded_req.js").write_text("const fs = require('fs');\n", encoding="utf-8")
             (ws / "unguarded_mod.js").write_text(
                 "if (typeof module === 'object' && module.exports) module.exports = {};\n"
@@ -1200,6 +1206,26 @@ class TestPslDoctor(unittest.TestCase):
             (ws / "unguarded_exp.js").write_text("exports.helper = () => 1;\n", encoding="utf-8")
             (ws / "mixed_line.js").write_text(
                 "if (typeof module === 'object' && module.exports) module.exports = require('./x.js');\n",
+                encoding="utf-8",
+            )
+            (ws / "comment_bypass.js").write_text(
+                "/* typeof require */ const fs = require('fs');\n",
+                encoding="utf-8",
+            )
+            (ws / "line_comment_bypass.js").write_text(
+                "// typeof require && require('fs');\n",
+                encoding="utf-8",
+            )
+            (ws / "string_bypass.js").write_text(
+                "const s = 'typeof require'; require('fs');\n",
+                encoding="utf-8",
+            )
+            (ws / "mismatched_mod_guard.js").write_text(
+                "if (typeof exports === 'object') module.exports = {};\n",
+                encoding="utf-8",
+            )
+            (ws / "mismatched_exp_guard.js").write_text(
+                "if (typeof module === 'object') exports.foo = 1;\n",
                 encoding="utf-8",
             )
 
@@ -1214,6 +1240,11 @@ class TestPslDoctor(unittest.TestCase):
                     "unguarded_mod.js": ["module.exports"],
                     "unguarded_exp.js": ["exports."],
                     "mixed_line.js": ["require("],
+                    "comment_bypass.js": ["require("],
+                    "line_comment_bypass.js": ["require("],
+                    "string_bypass.js": ["require("],
+                    "mismatched_mod_guard.js": ["module.exports"],
+                    "mismatched_exp_guard.js": ["exports."],
                 },
             )
 

@@ -717,6 +717,79 @@ async function runClassicBrowserVmScenario(responsePayload, label) {
     throw new Error("Expected goal.description to render in #ov-goal, got: " + descGoalText);
   }
 
+  // Regression Wave 8A: Members tab host header resolves anchor telemetry via resolved_node and m.hw fallback
+  app.applySnapshot({
+    ...SNAP,
+    etag: "etag-anchor-hw-1",
+    nodes: [
+      { alias: "laptop", is_local: true, role: "anchor", reachable: true, gpu: "AMD Radeon 780M", ram_used_mb: 10240, ram_total_mb: 32768, cpu_load: "0.42" },
+    ],
+    members: [
+      {
+        name: "coordinator",
+        node_alias: "anchor",
+        host_label: "anchor",
+        resolved_node: "laptop",
+        hw: { gpu: "AMD Radeon 780M", ram_used_mb: 10240, ram_total_mb: 32768, cpu_load: "0.42", reachable: true },
+        role: "coordinator",
+        ring: "ring1",
+        transport: "local",
+        state: "working",
+        local: 1,
+        conversation_id: "cid-coord-1",
+      },
+      {
+        name: "worker-unprobed",
+        node_alias: "missing-box",
+        host_label: "missing-box",
+        hw: null,
+        role: "worker",
+        ring: "ring3",
+        transport: "headless_stream",
+        state: "working",
+        local: 0,
+      },
+    ],
+  });
+  const hostGroups = walk(byId["members-list"]).filter((n) => n.classList && n.classList.contains("host-group"));
+  const anchorGroup = hostGroups.find((g) => collectText(g).includes("coordinator@anchor"));
+  if (!anchorGroup) throw new Error("Missing anchor host group in #members-list");
+  const anchorHwEl = walk(anchorGroup).find((n) => n.classList && n.classList.contains("host-hw"));
+  const anchorHwText = anchorHwEl ? anchorHwEl.textContent : "";
+  if (anchorHwText.includes("telemetry pending") || !anchorHwText.includes("AMD Radeon 780M") || !anchorHwText.includes("10.0/32G") || !anchorHwText.includes("load 0.42")) {
+    throw new Error("Anchor host header failed resolved_node/hw fallback: " + JSON.stringify(anchorHwText));
+  }
+  const missingGroup = hostGroups.find((g) => collectText(g).includes("worker-unprobed@missing-box"));
+  const missingHwEl = missingGroup ? walk(missingGroup).find((n) => n.classList && n.classList.contains("host-hw")) : null;
+  if (!missingHwEl || missingHwEl.textContent !== "telemetry pending") {
+    throw new Error("Expected unprobed host to retain telemetry pending, got: " + JSON.stringify(missingHwEl?.textContent));
+  }
+  // Direct m.hw fallback even when nodes[] lacks the resolved alias
+  app.applySnapshot({
+    ...SNAP,
+    etag: "etag-anchor-hw-2",
+    nodes: [],
+    members: [
+      {
+        name: "coordinator",
+        node_alias: "anchor",
+        host_label: "anchor",
+        resolved_node: "laptop",
+        hw: { gpu: "RTX 4090", ram_used_mb: 16384, ram_total_mb: 65536, cpu_load: "0.42", reachable: true },
+        role: "coordinator",
+        ring: "ring1",
+        transport: "local",
+        state: "working",
+        local: 1,
+      },
+    ],
+  });
+  const directHwEl = walk(byId["members-list"]).find((n) => n.classList && n.classList.contains("host-hw"));
+  const directHwText = directHwEl ? directHwEl.textContent : "";
+  if (directHwText.includes("telemetry pending") || !directHwText.includes("RTX 4090") || !directHwText.includes("16.0/64G") || !directHwText.includes("load 0.42")) {
+    throw new Error("Anchor host header failed direct m.hw fallback: " + JSON.stringify(directHwText));
+  }
+
   app.destroy();
   bridge.destroy();
   console.log("FLEET_BOARD_DOM_OK");

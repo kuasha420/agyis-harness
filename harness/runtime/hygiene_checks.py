@@ -90,9 +90,17 @@ def check_duplicate_skills(
 
 _CJS_PATTERNS: Tuple[Tuple[re.Pattern[str], re.Pattern[str], str], ...] = (
     (re.compile(r"\brequire\s*\("), re.compile(r"\btypeof\s*\(?\s*require\b"), "require("),
-    (re.compile(r"\bmodule\.exports\b"), re.compile(r"\btypeof\s*\(?\s*(?:module|exports)\b"), "module.exports"),
-    (re.compile(r"\bexports\.[a-zA-Z0-9_$]+"), re.compile(r"\btypeof\s*\(?\s*(?:module|exports)\b"), "exports."),
+    (re.compile(r"\bmodule\.exports\b"), re.compile(r"\btypeof\s*\(?\s*module\b"), "module.exports"),
+    (re.compile(r"(?<!\.)\bexports\.[a-zA-Z0-9_$]+"), re.compile(r"\btypeof\s*\(?\s*exports\b"), "exports."),
 )
+_JS_PREFIX_STRIP_RE = re.compile(
+    r"/\*.*?(?:\*/|$)|//.*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`"
+)
+
+
+def _strip_js_prefix_comments_and_strings(prefix: str) -> str:
+    """Strip inline JS comments and string literals from a single-line prefix before guard matching."""
+    return _JS_PREFIX_STRIP_RE.sub(" ", prefix)
 
 
 def _find_unguarded_cjs_patterns(content: str) -> List[str]:
@@ -101,7 +109,10 @@ def _find_unguarded_cjs_patterns(content: str) -> List[str]:
     lines = content.splitlines()
     for regex, guard_re, pat_label in _CJS_PATTERNS:
         for line in lines:
-            if any(not guard_re.search(line[:m.start()]) for m in regex.finditer(line)):
+            if any(
+                not guard_re.search(_strip_js_prefix_comments_and_strings(line[:m.start()]))
+                for m in regex.finditer(line)
+            ):
                 matched.append(pat_label)
                 break
     return matched

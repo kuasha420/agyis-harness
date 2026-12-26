@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import stat
 import threading
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 from urllib.parse import urlencode, urlparse
@@ -34,11 +35,15 @@ ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _TOKEN_FILE_LOCK = threading.Lock()
 
 
-def _resolve_path(explicit: Optional[Union[str, Path]], env_var: str, default: Path) -> Path:
+def _raw_path(explicit: Optional[Union[str, Path]], env_var: str, default: Path) -> Path:
     if explicit is not None and str(explicit).strip():
-        return Path(str(explicit).strip()).expanduser().resolve()
+        return Path(str(explicit).strip()).expanduser()
     env_val = (os.environ.get(env_var) or "").strip()
-    return Path(env_val).expanduser().resolve() if env_val else default.resolve()
+    return Path(env_val).expanduser() if env_val else default
+
+
+def _resolve_path(explicit: Optional[Union[str, Path]], env_var: str, default: Path) -> Path:
+    return _raw_path(explicit, env_var, default).resolve()
 
 
 def resolve_fleet_data_dir() -> Path:
@@ -153,11 +158,35 @@ def discover_active_broker(
     include_operator_token: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Discover a live local sidecar or ephemeral Fleet Board broker from broker.json."""
-    path = resolve_broker_file_path(broker_file)
+    raw_path = _raw_path(broker_file, "AGYIS_FLEET_BROKER_FILE", resolve_fleet_data_dir() / "broker.json")
     try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
-        host, port, pid = str(data.get("host") or "").strip(), int(data.get("port") or 0), int(data.get("pid") or 0)
-    except (OSError, AttributeError, TypeError, ValueError, json.JSONDecodeError):
+        if raw_path.is_symlink():
+            return None
+        st = os.lstat(raw_path)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_size > 65536:
+            return None
+        fd = os.open(raw_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            fst = os.fstat(fd)
+            if not stat.S_ISREG(fst.st_mode) or fst.st_size > 65536:
+                return None
+            with os.fdopen(fd, "r", encoding="utf-8") as fh:
+                fd = -1
+                raw_text = fh.read(65537)
+        finally:
+            if fd >= 0:
+                os.close(fd)
+        if len(raw_text) > 65536:
+            return None
+        data = json.loads(raw_text)
+        if not isinstance(data, dict):
+            return None
+        raw_port, raw_pid = data.get("port"), data.get("pid")
+        if isinstance(raw_port, bool) or isinstance(raw_pid, bool):
+            return None
+        host, port, pid = str(data.get("host") or "").strip(), int(raw_port or 0), int(raw_pid or 0)
+        path = raw_path.resolve()
+    except (OSError, AttributeError, TypeError, ValueError, OverflowError, RuntimeError, json.JSONDecodeError):
         return None
     if host != LOOPBACK_HOST or not (1 <= port <= 65535) or pid <= 0:
         return None
@@ -165,7 +194,7 @@ def discover_active_broker(
         os.kill(pid, 0)
     except PermissionError:
         pass
-    except OSError:
+    except (OSError, OverflowError):
         return None
     if verify_health:
         conn: Optional[http.client.HTTPConnection] = None
