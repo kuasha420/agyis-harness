@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Zero-Node sidecar host IPC bridge (sidecar_sdk/preload.js protocol).
 
-const MAX_LISTENERS = 32;
+(function (root, factory) {
+  const api = factory();
+  root.FleetBoardBridge = api;
+  if (typeof module === "object" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const MAX_LISTENERS = 32;
 const MAX_URL_LEN = 8192;
 const PURE_MODS = new Set(["Control", "Meta", "Alt", "Shift", "AltGraph"]);
 const TABS = ["overview", "board", "members", "graph", "raw"];
@@ -43,8 +50,15 @@ function safeHttp(raw) {
   } catch { return null; }
 }
 
-export function createFleetBridge(win = globalThis.window, doc = globalThis.document, fetchFn = globalThis.fetch) {
-  const { token, conversationId } = readConfig(win);
+function createFleetBridge(win = globalThis.window, doc = globalThis.document, fetchFn = win?.fetch || globalThis.fetch) {
+  let { token, conversationId } = readConfig(win);
+  const syncConfig = () => {
+    if (!token || !conversationId) {
+      const next = readConfig(win);
+      if (!token && next.token) token = next.token;
+      if (!conversationId && next.conversationId) conversationId = next.conversationId;
+    }
+  };
   let workspaceUris = [];
   const themeSubs = new Set(), wsSubs = new Set(), focusSubs = new Set();
 
@@ -96,8 +110,8 @@ export function createFleetBridge(win = globalThis.window, doc = globalThis.docu
   win?.addEventListener?.("keydown", onKeyDown);
 
   const bridge = {
-    getToken: () => token,
-    getConversationId: () => conversationId,
+    getToken: () => { syncConfig(); return token; },
+    getConversationId: () => { syncConfig(); return conversationId; },
     getWorkspaceUris: () => [...workspaceUris],
     onThemeChange: (fn) => sub(themeSubs, fn),
     onWorkspaceChange: (fn) => sub(wsSubs, fn),
@@ -125,6 +139,7 @@ export function createFleetBridge(win = globalThis.window, doc = globalThis.docu
       return false;
     },
     async getJson(url, opts = {}) {
+      syncConfig();
       const headers = { Accept: "application/json", ...(opts.headers || {}) };
       if (token) headers["X-Sidecar-Token"] = token;
       const res = await fetchFn(url, { method: "GET", headers, signal: opts.signal });
@@ -132,6 +147,7 @@ export function createFleetBridge(win = globalThis.window, doc = globalThis.docu
       return res.json();
     },
     async postJson(url, body, opts = {}) {
+      syncConfig();
       const headers = { "Content-Type": "application/json", Accept: "application/json", ...(opts.headers || {}) };
       if (token) headers["X-Sidecar-Token"] = token;
       const res = await fetchFn(url, { method: "POST", headers, body: JSON.stringify(body ?? {}), signal: opts.signal });
@@ -149,15 +165,18 @@ export function createFleetBridge(win = globalThis.window, doc = globalThis.docu
   if (win && typeof win === "object") {
     win.FleetBridge = bridge;
     if (!win.sidecar) {
-      win.sidecar = { conversationId, getWorkspaceUris: async () => bridge.getWorkspaceUris(), onWorkspaceChange: bridge.onWorkspaceChange, ui: { toggleConversation: bridge.toggleConversation, toggleAuxPane: bridge.toggleAuxPane, setTabTitle: bridge.setTabTitle, openExternal: bridge.openExternal } };
+      win.sidecar = { get conversationId() { return bridge.getConversationId(); }, getWorkspaceUris: async () => bridge.getWorkspaceUris(), onWorkspaceChange: bridge.onWorkspaceChange, ui: { toggleConversation: bridge.toggleConversation, toggleAuxPane: bridge.toggleAuxPane, setTabTitle: bridge.setTabTitle, openExternal: bridge.openExternal } };
     }
   }
   return bridge;
 }
 
 let defaultBridge = null;
-export function getFleetBridge() {
+function getFleetBridge() {
   if (!defaultBridge && typeof globalThis.window !== "undefined") defaultBridge = globalThis.window.FleetBridge || createFleetBridge(globalThis.window, globalThis.document, globalThis.fetch);
   return defaultBridge;
 }
 if (typeof globalThis.window !== "undefined" && !globalThis.window.FleetBridge) defaultBridge = createFleetBridge(globalThis.window, globalThis.document, globalThis.fetch);
+
+return { createFleetBridge, getFleetBridge };
+});

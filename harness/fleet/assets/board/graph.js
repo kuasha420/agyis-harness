@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Interactive SVG Ring 1-4 Fleet Topology & @mention Replay Graph.
 
-const SVG_NS = "http://www.w3.org/2000/svg";
+(function (root, factory) {
+  const api = factory();
+  root.FleetBoardGraph = api;
+  if (typeof module === "object" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_GRAPH_NODES = 64;
 const MAX_GRAPH_EDGES = 256;
 const REPLAY_MS = 750;
@@ -51,7 +58,7 @@ function parseMentions(msg) {
   return { names: [], all: Boolean(msg.all || msg.broadcast) };
 }
 
-export function computeTopologyModel(snapshot, opts = {}) {
+function computeTopologyModel(snapshot, opts = {}) {
   const hideKilled = Boolean(opts.hideKilled), expandAll = Boolean(opts.expandAll);
   const nodesArr = Array.isArray(snapshot?.nodes) ? snapshot.nodes.slice(0, MAX_GRAPH_NODES) : [];
   const nodeMap = new Map(nodesArr.filter((n) => n?.alias).map((n) => [String(n.alias), n]));
@@ -114,7 +121,7 @@ export function computeTopologyModel(snapshot, opts = {}) {
   return { width, height: maxH, rings: activeRings.map((r, i) => ({ ...r, x: padX + i * (colW + colGap), w: colW })), clusters, nodePos, edges: [...edgeMap.values()], activeMsg: limit > 0 ? slice[limit - 1] : null, totalMessages: allMsgs.length, shownMessages: limit };
 }
 
-export function renderFleetGraph(svgNode, snapshot, opts = {}, callbacks = {}) {
+function renderFleetGraph(svgNode, snapshot, opts = {}, callbacks = {}) {
   if (!svgNode) return null;
   const doc = opts.doc || svgNode.ownerDocument || globalThis.document, model = computeTopologyModel(snapshot, opts);
   clearNode(svgNode);
@@ -168,7 +175,7 @@ export function renderFleetGraph(svgNode, snapshot, opts = {}, callbacks = {}) {
   return model;
 }
 
-export function createGraphController(elements, callbacks = {}) {
+function createGraphController(elements, callbacks = {}) {
   let snapshot = null, live = true, replayIdx = 0, playing = false, playTimer = null, selectedMember = "";
   const stopPlay = () => { playing = false; if (playTimer !== null) { clearInterval(playTimer); playTimer = null; } if (elements.playBtn) elements.playBtn.textContent = "Play"; };
 
@@ -224,3 +231,6 @@ export function createGraphController(elements, callbacks = {}) {
 
   return { update(nextSnap) { snapshot = nextSnap; render(); }, destroy() { stopPlay(); } };
 }
+
+return { computeTopologyModel, renderFleetGraph, createGraphController };
+});

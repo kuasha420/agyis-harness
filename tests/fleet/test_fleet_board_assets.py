@@ -27,6 +27,123 @@ _BANNED_HEX_RE = re.compile(
     r"#(?:18181b|121214|141416|202023|27272a|3f3f46|71717a|a1a1aa|f4f4f5|fbbf24|eab308|f59e0b|ef4444|38bdf8|22c55e)\b",
     re.IGNORECASE,
 )
+_TYPE_MODULE_RE = re.compile(r'type\s*=\s*["\']module["\']', re.IGNORECASE)
+_CSP_META_RE = re.compile(
+    r"""<meta\s+http-equiv=(["'])Content-Security-Policy\1\s+content=(["'])(.*?)\2""",
+    re.IGNORECASE,
+)
+_ESM_LINE_RE = re.compile(r"^\s*(?:import|export)\b", re.MULTILINE)
+_ESM_INLINE_RE = re.compile(
+    r"(?:^|[;\n])\s*(?:import\s+(?:[\w*{}\s,]+\s+from\s+)?['\"]|export\s+(?:default\b|function\b|async\s+function\b|const\b|let\b|var\b|class\b|\{|\*))",
+    re.MULTILINE,
+)
+
+_MOCK_DOM_FACTORY_JS = r"""
+function mkClassList(init = "") {
+  const s = new Set(String(init).split(/\s+/).filter(Boolean));
+  return {
+    add(...cs){ cs.forEach((c) => s.add(c)); },
+    remove(...cs){ cs.forEach((c) => s.delete(c)); },
+    contains(c){ return s.has(c); },
+    toggle(c, f){ if (f === undefined) { s.has(c) ? s.delete(c) : s.add(c); } else if (f) s.add(c); else s.delete(c); },
+  };
+}
+function mkNode(tag, id = "") {
+  const attrs = {}, listeners = {}, styleProps = {};
+  const node = {
+    nodeType: 1, tagName: String(tag).toUpperCase(), id, textContent: "", value: "", checked: false,
+    disabled: false, src: "", alt: "", selected: false, max: "0", scrollTop: 0, scrollHeight: 100, clientHeight: 100,
+    dataset: {}, children: [],
+    style: { position: "", opacity: "", setProperty(k, v){ styleProps[k] = v; }, _props: styleProps },
+    classList: mkClassList(""),
+    get className(){ return [...Array.from(this._cls || [])].join(" "); },
+    set className(v){ const parts = String(v || "").split(/\s+/).filter(Boolean); this._cls = new Set(parts); this.classList = mkClassList(v); },
+    get firstChild(){ return this.children[0] || null; },
+    appendChild(c){ this.children.push(c); c.parentNode = this; return c; },
+    removeChild(c){ const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); return c; },
+    setAttribute(k, v){ attrs[k] = String(v); },
+    getAttribute(k){ return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    addEventListener(ev, fn){ (listeners[ev] ||= []).push(fn); },
+    removeEventListener(ev, fn){ listeners[ev] = (listeners[ev] || []).filter((f) => f !== fn); },
+    dispatch(ev, payload = {}){ for (const fn of (listeners[ev] || []).slice()) fn({ preventDefault(){}, target: node, ...payload }); },
+    querySelector(sel){
+      const m = sel.match(/^\[([^=]+)="([^"]+)"\]$/);
+      if (!m) return null;
+      const hit = walk(node).find((x) => x.getAttribute && x.getAttribute(m[1]) === m[2]);
+      return hit || null;
+    },
+    scrollIntoView(){ node._scrolled = true; },
+  };
+  return node;
+}
+function walk(n, out = []) {
+  out.push(n);
+  for (const c of n.children || []) walk(c, out);
+  return out;
+}
+function collectText(n) {
+  return walk(n).map((x) => x.textContent || "").join(" ");
+}
+function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1") {
+  const byId = {};
+  const ids = [
+    "loading","empty-state","board","fleet-select","live-pill","live-label","quota-pill","nodes-pill",
+    "workspace-strip","workspace-label","workspace-clear","tab-badge-overview","tab-count-board","tab-count-members",
+    "tab-overview","tab-board","tab-members","tab-graph","tab-raw",
+    "ov-alerts","ov-goal","ov-threads","ov-harvests","ov-shots",
+    "f-search","f-follow","channel-pills","feed","btn-jump-latest",
+    "composer","composer-channel","composer-input","composer-send","composer-status",
+    "m-summary","m-hide-killed","members-list",
+    "fleet-graph","g-slider","g-step-start","g-step-back","g-play","g-step-fwd","g-live","g-expand-all","g-hide-killed","g-replay-label","g-caption",
+    "raw-meta","raw-copy","raw-json","lightbox","lightbox-img","lightbox-caption","lightbox-seq","lightbox-close","toast",
+    "qs-copy-slash","qs-copy-cli","empty-retry"
+  ];
+  for (const id of ids) byId[id] = mkNode(id === "fleet-graph" ? "svg" : "div", id);
+  byId["loading"].className = "loading";
+  byId["empty-state"].className = "empty-state hidden";
+  byId["board"].className = "board hidden";
+  byId["lightbox"].className = "lightbox hidden";
+  byId["toast"].className = "toast hidden";
+  byId["board"].appendChild(byId["fleet-select"]);
+  byId["board"].appendChild(byId["tab-overview"]);
+  byId["board"].appendChild(byId["tab-board"]);
+  byId["board"].appendChild(byId["tab-members"]);
+  byId["board"].appendChild(byId["tab-graph"]);
+  byId["board"].appendChild(byId["tab-raw"]);
+  for (const cid of ["ov-alerts","ov-goal","ov-threads","ov-harvests","ov-shots"]) byId["tab-overview"].appendChild(byId[cid]);
+  for (const cid of ["channel-pills","feed","composer","composer-status"]) byId["tab-board"].appendChild(byId[cid]);
+  byId["tab-members"].appendChild(byId["members-list"]);
+  byId["tab-graph"].appendChild(byId["fleet-graph"]);
+  byId["tab-raw"].appendChild(byId["raw-json"]);
+  byId["f-follow"].checked = true;
+  const tabBtns = ["overview","board","members","graph","raw"].map((t) => {
+    const b = mkNode("button", "tabbtn-" + t); b.setAttribute("data-tab", t); return b;
+  });
+  const hostPosts = [], winListeners = {}, docListeners = {}, copied = [];
+  const doc = {
+    hidden: false,
+    title: "Fleet Board",
+    documentElement: mkNode("html", "root"),
+    body: mkNode("body", "body"),
+    getElementById: (id) => byId[id] || null,
+    createElement: (tag) => mkNode(tag),
+    createElementNS: (_ns, tag) => mkNode(tag),
+    createTextNode: (t) => ({ nodeType: 3, textContent: String(t), children: [] }),
+    querySelectorAll: (sel) => (sel === ".tab" ? tabBtns : []),
+    addEventListener: (ev, fn) => { (docListeners[ev] ||= []).push(fn); },
+    removeEventListener: () => {},
+    execCommand: (cmd) => { if (cmd === "copy") { copied.push(doc.body.children.slice(-1)[0]?.value || ""); return true; } return false; },
+  };
+  const win = {
+    location: { search },
+    parent: { postMessage(m){ hostPosts.push(m); } },
+    navigator: { clipboard: { async writeText(t){ copied.push(t); } } },
+    addEventListener: (ev, fn) => { (winListeners[ev] ||= []).push(fn); },
+    removeEventListener: (ev, fn) => { winListeners[ev] = (winListeners[ev] || []).filter((f) => f !== fn); },
+  };
+  return { byId, tabBtns, hostPosts, winListeners, docListeners, copied, doc, win };
+}
+"""
 
 
 def _sample_fleet_snapshot() -> dict:
@@ -140,7 +257,7 @@ def _sample_fleet_snapshot() -> dict:
                 "branch_name": "fleet/flt-1/worker-gpu",
                 "status": "ready",
                 "gate2_verdict": "PASS",
-                "merge_command": "git merge --no-ff -S fleet/harvest/flt-1/worker-gpu",
+                "merge_command": "git merge --no-ff -S refs/remotes/fleet/flt-1/worker-gpu",
             }
         ],
         "screenshots": [
@@ -171,9 +288,33 @@ class TestFleetBoardAssets(unittest.TestCase):
 
         self.assertLess(total_board_bytes, 80 * 1024, f"Board sidecar assets exceeded 80 KiB: {total_board_bytes} B")
 
-        # Strict CSP & zero inline script/style, zero CDN URLs, zero personal paths, zero innerHTML in JS
+        # Swarm-board CSP, classic non-module scripts in order, zero inline script/style/CDN/personal paths/innerHTML
         index_html = texts["index.html"]
-        self.assertIn("Content-Security-Policy", index_html)
+        csp_match = _CSP_META_RE.search(index_html)
+        self.assertIsNotNone(csp_match, "Missing Content-Security-Policy meta tag in index.html")
+        assert csp_match is not None
+        self.assertEqual(csp_match.group(3), "frame-src 'none'; child-src 'none'")
+        self.assertIsNone(_TYPE_MODULE_RE.search(index_html), 'index.html must not contain type="module"')
+
+        head_end = index_html.lower().find("</head>")
+        body_end = index_html.lower().find("</body>")
+        self.assertGreater(head_end, 0)
+        self.assertGreater(body_end, head_end)
+        head_html = index_html[:head_end]
+        body_html = index_html[head_end:body_end]
+        self.assertIn('<link rel="stylesheet" href="/styles.css">', head_html)
+        self.assertNotIn("<script", head_html.lower(), "Classic board scripts must load at bottom of <body>, not <head>")
+
+        bridge_tag = '<script src="/bridge.js"></script>'
+        graph_tag = '<script src="/graph.js"></script>'
+        app_tag = '<script src="/app.js"></script>'
+        idx_bridge = body_html.find(bridge_tag)
+        idx_graph = body_html.find(graph_tag)
+        idx_app = body_html.find(app_tag)
+        self.assertGreater(idx_bridge, -1, f"Missing {bridge_tag} in <body>")
+        self.assertGreater(idx_graph, idx_bridge, f"{graph_tag} must follow {bridge_tag}")
+        self.assertGreater(idx_app, idx_graph, f"{app_tag} must follow {graph_tag}")
+
         self.assertNotRegex(index_html, re.compile(r"<script(?![^>]*\bsrc=)[^>]*>", re.IGNORECASE))
         self.assertNotRegex(index_html, re.compile(r"<style\b", re.IGNORECASE))
         self.assertNotRegex(index_html, re.compile(r"\son[a-z]+\s*=", re.IGNORECASE))
@@ -185,6 +326,8 @@ class TestFleetBoardAssets(unittest.TestCase):
             self.assertNotIn("transition: all", content.lower(), f"transition: all found in {name}")
         for js_name in ("bridge.js", "app.js", "graph.js"):
             self.assertNotIn("innerHTML", texts[js_name], f"innerHTML forbidden in {js_name}")
+            self.assertIsNone(_ESM_LINE_RE.search(texts[js_name]), f"ES-module import/export forbidden in {js_name}")
+            self.assertIsNone(_ESM_INLINE_RE.search(texts[js_name]), f"ES-module import/export syntax forbidden in {js_name}")
 
         # GUI bundle budget strictly <920 KiB + Watchtower Fleet Board launcher markers
         gui_bytes = sum(
@@ -229,245 +372,266 @@ class TestFleetBoardAssets(unittest.TestCase):
             res = subprocess.run([node_bin, "--check", str(path)], capture_output=True, text=True, timeout=5.0)
             self.assertEqual(res.returncode, 0, f"node --check failed on {path.name}: {res.stderr}")
 
-    def test_node_dom_harness_xss_safety_polling_and_actions(self) -> None:
+    def test_node_vm_classic_script_execution_and_cjs_dom_harness(self) -> None:
         node_bin = shutil.which("node")
         self.assertIsNotNone(node_bin, "Node.js is required for DOM harness tests")
         assert node_bin is not None
 
         snap = _sample_fleet_snapshot()
         driver = (
+            f"const fs = require('fs');\n"
+            f"const vm = require('vm');\n"
             f"const SNAP = {json.dumps(snap)};\n"
-            f"const BRIDGE_URL = {json.dumps((BOARD_DIR / 'bridge.js').resolve().as_uri())};\n"
-            f"const APP_URL = {json.dumps((BOARD_DIR / 'app.js').resolve().as_uri())};\n"
-            r"""
-function mkClassList(init = "") {
-  const s = new Set(String(init).split(/\s+/).filter(Boolean));
-  return {
-    add(...cs){ cs.forEach((c) => s.add(c)); },
-    remove(...cs){ cs.forEach((c) => s.delete(c)); },
-    contains(c){ return s.has(c); },
-    toggle(c, f){ if (f === undefined) { s.has(c) ? s.delete(c) : s.add(c); } else if (f) s.add(c); else s.delete(c); },
+            f"const BRIDGE_PATH = {json.dumps(str((BOARD_DIR / 'bridge.js').resolve()))};\n"
+            f"const GRAPH_PATH = {json.dumps(str((BOARD_DIR / 'graph.js').resolve()))};\n"
+            f"const APP_PATH = {json.dumps(str((BOARD_DIR / 'app.js').resolve()))};\n"
+            + _MOCK_DOM_FACTORY_JS
+            + r"""
+async function runClassicBrowserVmScenario(responsePayload, label) {
+  const { byId, tabBtns, hostPosts, winListeners, copied, doc, win } = createBoardDom("?token=tok_vm_1&conversationId=cid-coord-1");
+  const fetchCalls = [], scheduledDelays = [];
+  async function mockFetch(url, init) {
+    fetchCalls.push({ url, method: init?.method || "GET", headers: init?.headers || {}, body: init?.body ? JSON.parse(init.body) : null });
+    return { ok: true, status: 200, async json(){ return responsePayload; } };
+  }
+  const sandbox = {
+    document: doc,
+    location: win.location,
+    parent: win.parent,
+    navigator: win.navigator,
+    addEventListener: win.addEventListener,
+    removeEventListener: win.removeEventListener,
+    fetch: mockFetch,
+    URL,
+    URLSearchParams,
+    console,
+    setTimeout: (_fn, ms) => { scheduledDelays.push(ms); return scheduledDelays.length; },
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
   };
-}
-function mkNode(tag, id = "") {
-  const attrs = {}, listeners = {}, styleProps = {};
-  const node = {
-    nodeType: 1, tagName: String(tag).toUpperCase(), id, textContent: "", value: "", checked: false,
-    disabled: false, src: "", alt: "", selected: false, max: "0", scrollTop: 0, scrollHeight: 100, clientHeight: 100,
-    dataset: {}, children: [],
-    style: { position: "", opacity: "", setProperty(k, v){ styleProps[k] = v; }, _props: styleProps },
-    classList: mkClassList(""),
-    get className(){ return [...Array.from(this._cls || [])].join(" "); },
-    set className(v){ const parts = String(v || "").split(/\s+/).filter(Boolean); this._cls = new Set(parts); this.classList = mkClassList(v); },
-    get firstChild(){ return this.children[0] || null; },
-    appendChild(c){ this.children.push(c); c.parentNode = this; return c; },
-    removeChild(c){ const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); return c; },
-    setAttribute(k, v){ attrs[k] = String(v); },
-    getAttribute(k){ return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
-    addEventListener(ev, fn){ (listeners[ev] ||= []).push(fn); },
-    removeEventListener(ev, fn){ listeners[ev] = (listeners[ev] || []).filter((f) => f !== fn); },
-    dispatch(ev, payload = {}){ for (const fn of (listeners[ev] || []).slice()) fn({ preventDefault(){}, target: node, ...payload }); },
-    querySelector(sel){
-      const m = sel.match(/^\[([^=]+)="([^"]+)"\]$/);
-      if (!m) return null;
-      const hit = walk(node).find((x) => x.getAttribute && x.getAttribute(m[1]) === m[2]);
-      return hit || null;
-    },
-    scrollIntoView(){ node._scrolled = true; },
-  };
-  return node;
-}
-function walk(n, out = []) {
-  out.push(n);
-  for (const c of n.children || []) walk(c, out);
-  return out;
-}
-function collectText(n) {
-  return walk(n).map((x) => x.textContent || "").join(" ");
-}
+  sandbox.window = sandbox;
+  const ctx = vm.createContext(sandbox);
 
-const byId = {};
-const ids = [
-  "loading","empty-state","board","fleet-select","live-pill","live-label","quota-pill","nodes-pill",
-  "workspace-strip","workspace-label","workspace-clear","tab-badge-overview","tab-count-board","tab-count-members",
-  "tab-overview","tab-board","tab-members","tab-graph","tab-raw",
-  "ov-alerts","ov-goal","ov-threads","ov-harvests","ov-shots",
-  "f-search","f-follow","channel-pills","feed","btn-jump-latest",
-  "composer","composer-channel","composer-input","composer-send","composer-status",
-  "m-summary","m-hide-killed","members-list",
-  "fleet-graph","g-slider","g-step-start","g-step-back","g-play","g-step-fwd","g-live","g-expand-all","g-hide-killed","g-replay-label","g-caption",
-  "raw-meta","raw-copy","raw-json","lightbox","lightbox-img","lightbox-caption","lightbox-seq","lightbox-close","toast",
-  "qs-copy-slash","qs-copy-cli","empty-retry"
-];
-for (const id of ids) byId[id] = mkNode(id === "fleet-graph" ? "svg" : "div", id);
-byId["board"].appendChild(byId["fleet-select"]);
-byId["board"].appendChild(byId["tab-overview"]);
-byId["board"].appendChild(byId["tab-board"]);
-byId["board"].appendChild(byId["tab-members"]);
-byId["board"].appendChild(byId["tab-graph"]);
-byId["board"].appendChild(byId["tab-raw"]);
-for (const cid of ["ov-alerts","ov-goal","ov-threads","ov-harvests","ov-shots"]) byId["tab-overview"].appendChild(byId[cid]);
-for (const cid of ["channel-pills","feed","composer","composer-status"]) byId["tab-board"].appendChild(byId[cid]);
-byId["tab-members"].appendChild(byId["members-list"]);
-byId["tab-graph"].appendChild(byId["fleet-graph"]);
-byId["tab-raw"].appendChild(byId["raw-json"]);
-byId["f-follow"].checked = true;
-const tabBtns = ["overview","board","members","graph","raw"].map((t) => {
-  const b = mkNode("button", "tabbtn-" + t); b.setAttribute("data-tab", t); return b;
-});
+  const bridgeSrc = fs.readFileSync(BRIDGE_PATH, "utf8");
+  const graphSrc = fs.readFileSync(GRAPH_PATH, "utf8");
+  const appSrc = fs.readFileSync(APP_PATH, "utf8");
 
-const hostPosts = [], winListeners = {}, docListeners = {}, copied = [];
-const doc = {
-  hidden: false,
-  documentElement: mkNode("html", "root"),
-  body: mkNode("body", "body"),
-  getElementById: (id) => byId[id] || null,
-  createElement: (tag) => mkNode(tag),
-  createElementNS: (_ns, tag) => mkNode(tag),
-  createTextNode: (t) => ({ nodeType: 3, textContent: String(t), children: [] }),
-  querySelectorAll: (sel) => (sel === ".tab" ? tabBtns : []),
-  addEventListener: (ev, fn) => { (docListeners[ev] ||= []).push(fn); },
-  removeEventListener: () => {},
-  execCommand: (cmd) => { if (cmd === "copy") { copied.push(doc.body.children.slice(-1)[0]?.value || ""); return true; } return false; },
-};
-const win = {
-  location: { search: "?token=tok_xyz_99&conversationId=cid-coord-1" },
-  parent: { postMessage(m){ hostPosts.push(m); } },
-  navigator: { clipboard: { async writeText(t){ copied.push(t); } } },
-  addEventListener: (ev, fn) => { (winListeners[ev] ||= []).push(fn); },
-  removeEventListener: () => {},
-};
+  // Execute classic scripts in exact index.html order (+ duplicate bridge/preload resilience)
+  vm.runInContext(bridgeSrc, ctx, { filename: "preload.js" });
+  const firstBridge = ctx.FleetBridge;
+  if (!firstBridge || !ctx.sidecar || !ctx.FleetBoardBridge?.createFleetBridge || !ctx.FleetBoardBridge?.getFleetBridge) {
+    throw new Error(`[${label}] bridge.js failed to expose FleetBoardBridge/FleetBridge/sidecar`);
+  }
+  vm.runInContext(bridgeSrc, ctx, { filename: "bridge.js" });
+  if (ctx.FleetBridge !== firstBridge || (winListeners.message || []).length !== 1) {
+    throw new Error(`[${label}] duplicate bridge.js load broke FleetBridge singleton or duplicated listeners`);
+  }
 
-const fetchCalls = [];
-let nextResponse = { fleet: null, fleets: [], members: [], messages: [] };
-async function mockFetch(url, init) {
-  fetchCalls.push({ url, method: init?.method || "GET", headers: init?.headers || {}, body: init?.body ? JSON.parse(init.body) : null });
-  return { ok: true, status: 200, async json(){ return nextResponse; } };
+  vm.runInContext(graphSrc, ctx, { filename: "graph.js" });
+  if (!ctx.FleetBoardGraph?.computeTopologyModel || !ctx.FleetBoardGraph?.renderFleetGraph || !ctx.FleetBoardGraph?.createGraphController) {
+    throw new Error(`[${label}] graph.js failed to expose FleetBoardGraph`);
+  }
+
+  vm.runInContext(appSrc, ctx, { filename: "app.js" });
+  if (!ctx.FleetBoardApp?.createFleetBoardApp) {
+    throw new Error(`[${label}] app.js failed to expose FleetBoardApp`);
+  }
+
+  // Drain async microtasks for auto-boot pollOnce()
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  if (!fetchCalls.length || !fetchCalls[0].url.startsWith("/api/fleet?") || fetchCalls[0].headers["X-Sidecar-Token"] !== "tok_vm_1") {
+    throw new Error(`[${label}] classic auto-boot did not poll /api/fleet with token: ` + JSON.stringify(fetchCalls));
+  }
+  if (!byId["loading"].classList.contains("hidden")) {
+    throw new Error(`[${label}] #loading was not cleared after classic script boot`);
+  }
+  return { byId, tabBtns, hostPosts, copied, doc, scheduledDelays, ctx };
 }
 
-const { createFleetBridge } = await import(BRIDGE_URL);
-const { createFleetBoardApp } = await import(APP_URL);
+(async () => {
+  // === Part A: Classic browser script execution via vm.runInContext ===
+  // 1) Active fleet boot: clears #loading, renders #board, hides #empty-state, updates tab title, renders Graph
+  const activeVm = await runClassicBrowserVmScenario(SNAP, "vm-active");
+  if (activeVm.byId["board"].classList.contains("hidden")) throw new Error("[vm-active] #board stayed hidden");
+  if (!activeVm.byId["empty-state"].classList.contains("hidden")) throw new Error("[vm-active] #empty-state should be hidden");
+  const expectedTitle = "Fleet · " + SNAP.fleet.title;
+  if (!activeVm.hostPosts.some((p) => p.type === "set-tab-title" && p.payload?.title === expectedTitle)) {
+    throw new Error("[vm-active] set-tab-title IPC not posted: " + JSON.stringify(activeVm.hostPosts));
+  }
+  if (activeVm.doc.title !== expectedTitle) throw new Error("[vm-active] document.title not updated: " + activeVm.doc.title);
+  if (!activeVm.scheduledDelays.includes(1500)) throw new Error("[vm-active] expected 1500ms active poll schedule");
+  const graphTabBtn = activeVm.tabBtns.find((b) => b.getAttribute("data-tab") === "graph");
+  graphTabBtn.dispatch("click");
+  if (!walk(activeVm.byId["fleet-graph"]).some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-gpu")) {
+    throw new Error("[vm-active] graph tab failed to render SVG edge under classic scripts");
+  }
 
-const bridge = createFleetBridge(win, doc, mockFetch);
-if (bridge.getToken() !== "tok_xyz_99") throw new Error("Token mismatch");
+  // 2) Empty fleet boot: clears #loading, renders #empty-state, keeps #board hidden
+  const emptyVm = await runClassicBrowserVmScenario({ fleet: null, fleets: [], members: [], messages: [] }, "vm-empty");
+  if (emptyVm.byId["empty-state"].classList.contains("hidden")) throw new Error("[vm-empty] #empty-state stayed hidden");
+  if (!emptyVm.byId["board"].classList.contains("hidden")) throw new Error("[vm-empty] #board should stay hidden when empty");
+  if (!emptyVm.scheduledDelays.includes(5000)) throw new Error("[vm-empty] expected 5000ms idle poll schedule");
 
-// 1) Bridge host IPC: theme-change (incl. null cssVariables guard), workspace-change, toggleConversation, openExternal sanitization
-winListeners.message.forEach((fn) => fn({ data: { type: "theme-change", payload: { cssVariables: null } } }));
-winListeners.message.forEach((fn) => fn({ data: { type: "theme-change", payload: { cssVariables: { "--background": "#ffffff", "--primary": "#dc143c" } } } }));
-if (doc.documentElement.dataset.theme !== "light") throw new Error("Expected light theme");
-if (doc.documentElement.style._props["--primary"] !== "#dc143c") throw new Error("CSS var not applied");
-if (bridge.openExternal("javascript:alert(1)") !== false) throw new Error("openExternal accepted javascript: URL");
-if (bridge.openExternal("https://example.org/docs") !== true) throw new Error("openExternal rejected valid https URL");
-bridge.toggleConversation("cid-coord-1");
-if (!hostPosts.some((p) => p.type === "toggle-conversation" && p.payload.conversationId === "cid-coord-1")) {
-  throw new Error("toggle-conversation not posted");
-}
+  // === Part B: CommonJS require(...) DOM harness checks (XSS safety, polling, actions) ===
+  // Require ./app.js first from the CJS temp dir to verify CommonJS fallback to require("./bridge.js") & require("./graph.js")
+  const { createFleetBoardApp } = require("./app.js");
+  const { createFleetBridge, getFleetBridge } = require("./bridge.js");
+  const { computeTopologyModel, renderFleetGraph, createGraphController } = require("./graph.js");
+  if (typeof createFleetBoardApp !== "function" || typeof createFleetBridge !== "function" || typeof getFleetBridge !== "function") {
+    throw new Error("Missing CJS exports on bridge.js / app.js");
+  }
+  if (typeof computeTopologyModel !== "function" || typeof renderFleetGraph !== "function" || typeof createGraphController !== "function") {
+    throw new Error("Missing CJS exports on graph.js");
+  }
+  if (!globalThis.FleetBoardBridge || !globalThis.FleetBoardGraph || !globalThis.FleetBoardApp) {
+    throw new Error("Missing globalThis.FleetBoard* namespace exports");
+  }
 
-// 2) App empty onboarding state -> /fleet quickstart
-const app = createFleetBoardApp({ doc, win, bridge, autoPoll: false });
-await app.pollOnce();
-if (byId["empty-state"].classList.contains("hidden")) throw new Error("Empty state should be visible");
-if (!byId["board"].classList.contains("hidden")) throw new Error("Board should be hidden when empty");
+  const { byId, hostPosts, winListeners, copied, doc, win } = createBoardDom("?token=tok_xyz_99&conversationId=cid-coord-1");
+  const fetchCalls = [];
+  let nextResponse = { fleet: null, fleets: [], members: [], messages: [] };
+  async function mockFetch(url, init) {
+    fetchCalls.push({ url, method: init?.method || "GET", headers: init?.headers || {}, body: init?.body ? JSON.parse(init.body) : null });
+    return { ok: true, status: 200, async json(){ return nextResponse; } };
+  }
 
-// 3) Full multi-ring snapshot + XSS checks + adaptive polling intervals
-nextResponse = SNAP;
-await app.pollOnce();
-if (byId["board"].classList.contains("hidden")) throw new Error("Board should be visible after snapshot");
-if (app.nextPollDelayMs() !== 1500) throw new Error("Expected 1500ms active poll, got " + app.nextPollDelayMs());
-doc.hidden = true;
-if (app.nextPollDelayMs() !== 60000) throw new Error("Expected 60000ms hidden poll");
-doc.hidden = false;
+  const bridge = createFleetBridge(win, doc, mockFetch);
+  if (bridge.getToken() !== "tok_xyz_99") throw new Error("Token mismatch");
 
-// Check Overview, Board, Members, Graph, Raw rendered safely without XSS elements
-const ovText = collectText(byId["tab-overview"]);
-for (const tok of ["Ship /fleet v2.2", "Core Pipeline", "worker-gpu", "Gate 2: PASS", "Quota Soft Warning", "Node Unreachable: deck-node", "Aux Pane Dark", "stall (worker-cloud):"]) {
-  if (!ovText.includes(tok)) throw new Error("Missing Overview token: " + tok);
-}
-// Regression #1: server stall alert for worker-cloud must deduplicate against client-derived stall:worker-cloud
-const stallRows = byId["ov-alerts"].children.filter((r) => collectText(r).includes("worker-cloud"));
-if (stallRows.length !== 1) throw new Error("Duplicate stall alerts for worker-cloud: " + stallRows.length);
-if (byId["tab-badge-overview"].textContent !== String(byId["ov-alerts"].children.length)) {
-  throw new Error("Overview badge count mismatch with deduplicated alerts");
-}
-if (ovText.includes("Blocked XSS URL")) throw new Error("Unsafe javascript: screenshot URL was not filtered");
-const allDomNodes = walk(byId["board"]);
-if (allDomNodes.some((n) => n.tagName === "SCRIPT")) throw new Error("XSS injected <script> node");
-const imgNodes = allDomNodes.filter((n) => n.tagName === "IMG");
-if (imgNodes.some((img) => !String(img.src).startsWith("/api/"))) throw new Error("Unsafe IMG src rendered");
+  // 1) Bridge host IPC: theme-change (incl. null cssVariables guard), workspace-change, toggleConversation, openExternal sanitization
+  winListeners.message.forEach((fn) => fn({ data: { type: "theme-change", payload: { cssVariables: null } } }));
+  winListeners.message.forEach((fn) => fn({ data: { type: "theme-change", payload: { cssVariables: { "--background": "#ffffff", "--primary": "#dc143c" } } } }));
+  if (doc.documentElement.dataset.theme !== "light") throw new Error("Expected light theme");
+  if (doc.documentElement.style._props["--primary"] !== "#dc143c") throw new Error("CSS var not applied");
+  if (bridge.openExternal("javascript:alert(1)") !== false) throw new Error("openExternal accepted javascript: URL");
+  if (bridge.openExternal("https://example.org/docs") !== true) throw new Error("openExternal rejected valid https URL");
+  bridge.toggleConversation("cid-coord-1");
+  if (!hostPosts.some((p) => p.type === "toggle-conversation" && p.payload.conversationId === "cid-coord-1")) {
+    throw new Error("toggle-conversation not posted");
+  }
 
-// Verify Board #seq jump & channel filtering & composer POST with X-Sidecar-Token
-const seqBtn = walk(byId["feed"]).find((n) => n.getAttribute && n.getAttribute("data-seq-ref") === "1");
-if (!seqBtn) throw new Error("Missing clickable #1 seq pill");
-seqBtn.dispatch("click");
-if (app.state.highlightSeq !== 1) throw new Error("#seq jump did not highlight seq 1");
+  // 2) App empty onboarding state -> /fleet quickstart
+  const app = createFleetBoardApp({ doc, win, bridge, autoPoll: false });
+  await app.pollOnce();
+  if (!byId["loading"].classList.contains("hidden")) throw new Error("Loading should be hidden after empty poll");
+  if (byId["empty-state"].classList.contains("hidden")) throw new Error("Empty state should be visible");
+  if (!byId["board"].classList.contains("hidden")) throw new Error("Board should be hidden when empty");
 
-byId["composer-input"].value = "@worker-gpu status?";
-byId["composer-channel"].value = "ring3-gpu";
-nextResponse = { unchanged: true };
-byId["composer"].dispatch("submit");
-await new Promise((r) => setTimeout(r, 10));
-const postCall = fetchCalls.find((c) => c.url === "/api/board/post");
-if (!postCall || postCall.headers["X-Sidecar-Token"] !== "tok_xyz_99" || postCall.body.channel !== "ring3-gpu") {
-  throw new Error("Composer POST missing token or payload: " + JSON.stringify(postCall));
-}
+  // 3) Full multi-ring snapshot + XSS checks + adaptive polling intervals
+  nextResponse = SNAP;
+  await app.pollOnce();
+  if (byId["board"].classList.contains("hidden")) throw new Error("Board should be visible after snapshot");
+  if (app.nextPollDelayMs() !== 1500) throw new Error("Expected 1500ms active poll, got " + app.nextPollDelayMs());
+  doc.hidden = true;
+  if (app.nextPollDelayMs() !== 60000) throw new Error("Expected 60000ms hidden poll");
+  doc.hidden = false;
 
-// Verify Gate 2 Land action POSTs /api/action with X-Sidecar-Token
-const landBtn = walk(byId["ov-harvests"]).find((n) => n.getAttribute && n.getAttribute("data-action") === "land");
-if (!landBtn) throw new Error("Missing Land / Gate 2 button");
-landBtn.dispatch("click");
-await new Promise((r) => setTimeout(r, 10));
-const actionCall = fetchCalls.find((c) => c.url === "/api/action" && c.body?.action === "land");
-if (!actionCall || actionCall.headers["X-Sidecar-Token"] !== "tok_xyz_99") {
-  throw new Error("Land action POST failed: " + JSON.stringify(actionCall));
-}
+  // Check Overview, Board, Members, Graph, Raw rendered safely without XSS elements
+  const ovText = collectText(byId["tab-overview"]);
+  for (const tok of ["Ship /fleet v2.2", "Core Pipeline", "worker-gpu", "Gate 2: PASS", "Quota Soft Warning", "Node Unreachable: deck-node", "Aux Pane Dark", "stall (worker-cloud):"]) {
+    if (!ovText.includes(tok)) throw new Error("Missing Overview token: " + tok);
+  }
+  // Regression #1: server stall alert for worker-cloud must deduplicate against client-derived stall:worker-cloud
+  const stallRows = byId["ov-alerts"].children.filter((r) => collectText(r).includes("worker-cloud"));
+  if (stallRows.length !== 1) throw new Error("Duplicate stall alerts for worker-cloud: " + stallRows.length);
+  if (byId["tab-badge-overview"].textContent !== String(byId["ov-alerts"].children.length)) {
+    throw new Error("Overview badge count mismatch with deduplicated alerts");
+  }
+  if (ovText.includes("Blocked XSS URL")) throw new Error("Unsafe javascript: screenshot URL was not filtered");
+  const allDomNodes = walk(byId["board"]);
+  if (allDomNodes.some((n) => n.tagName === "SCRIPT")) throw new Error("XSS injected <script> node");
+  const imgNodes = allDomNodes.filter((n) => n.tagName === "IMG");
+  if (imgNodes.some((img) => !String(img.src).startsWith("/api/"))) throw new Error("Unsafe IMG src rendered");
 
-// Verify Members local Open Thread + remote SSH copy (-t + single-quoted remote $SHELL) + machine grouping
-const memText = collectText(byId["members-list"]);
-for (const tok of ["anchor-node", "laptop-node", "RTX 3050 Mobile", "coordinator@anchor-node", "worker-gpu@laptop-node", "headless_stream", "cloud-4b"]) {
-  if (!memText.includes(tok)) throw new Error("Missing Members token: " + tok);
-}
-const sshBtn = walk(byId["members-list"]).find((n) => n.tagName === "BUTTON" && n.textContent === "Copy SSH Attach");
-if (!sshBtn) throw new Error("Missing Copy SSH Attach button");
-copied.length = 0;
-sshBtn.dispatch("click");
-await new Promise((r) => setTimeout(r, 10));
-const expectedSsh = "ssh -t laptop-node 'cd '\\''/srv/my repo/.worktrees/fleet-flt-1-worker-gpu'\\'' && exec \"$SHELL\" -l'";
-if (copied[0] !== expectedSsh) throw new Error("Unexpected SSH attach cmd: " + JSON.stringify(copied[0]));
+  // Verify Board #seq jump & channel filtering & composer POST with X-Sidecar-Token
+  const seqBtn = walk(byId["feed"]).find((n) => n.getAttribute && n.getAttribute("data-seq-ref") === "1");
+  if (!seqBtn) throw new Error("Missing clickable #1 seq pill");
+  seqBtn.dispatch("click");
+  if (app.state.highlightSeq !== 1) throw new Error("#seq jump did not highlight seq 1");
 
-// Verify Delta append merges seq 3 cleanly (using board_db mentions_json {mentions, broadcast} schema)
-app.applySnapshot({
-  delta: true,
-  etag: "etag-delta-3",
-  messages: [{ seq: 3, agent: "coordinator", channel: "main", text: "@worker-cloud ping", mentions_json: JSON.stringify({ mentions: ["worker-cloud"], broadcast: false }) }],
-});
-if (app.state.snap.messages.length !== 3 || app.state.lastSeq !== 3) throw new Error("Delta merge failed");
+  byId["composer-input"].value = "@worker-gpu status?";
+  byId["composer-channel"].value = "ring3-gpu";
+  nextResponse = { unchanged: true };
+  byId["composer"].dispatch("submit");
+  await new Promise((r) => setTimeout(r, 10));
+  const postCall = fetchCalls.find((c) => c.url === "/api/board/post");
+  if (!postCall || postCall.headers["X-Sidecar-Token"] !== "tok_xyz_99" || postCall.body.channel !== "ring3-gpu") {
+    throw new Error("Composer POST missing token or payload: " + JSON.stringify(postCall));
+  }
 
-// Verify Graph tab renders Rings 1/3/4 and directed @mention edges (including mentions_json schema)
-app.switchTab("graph");
-const svgNodes = walk(byId["fleet-graph"]);
-const svgText = collectText(byId["fleet-graph"]);
-for (const tok of ["Ring 1", "Ring 3", "Ring 4", "coordinator", "worker-gpu", "worker-cloud"]) {
-  if (!svgText.includes(tok)) throw new Error("Missing Graph token: " + tok);
-}
-if (!svgNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-gpu")) {
-  throw new Error("Missing directed @mention SVG edge coordinator->worker-gpu");
-}
-if (!svgNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-cloud")) {
-  throw new Error("Missing directed @mention SVG edge from mentions_json.mentions: coordinator->worker-cloud");
-}
+  // Verify Gate 2 Land action POSTs /api/action with X-Sidecar-Token + GPG merge copy uses refs/remotes/fleet/...
+  const landBtn = walk(byId["ov-harvests"]).find((n) => n.getAttribute && n.getAttribute("data-action") === "land");
+  if (!landBtn) throw new Error("Missing Land / Gate 2 button");
+  landBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 10));
+  const actionCall = fetchCalls.find((c) => c.url === "/api/action" && c.body?.action === "land");
+  if (!actionCall || actionCall.headers["X-Sidecar-Token"] !== "tok_xyz_99") {
+    throw new Error("Land action POST failed: " + JSON.stringify(actionCall));
+  }
+  const mergeCopyBtn = walk(byId["ov-harvests"]).find((n) => n.tagName === "BUTTON" && n.textContent === "Copy GPG Merge");
+  if (!mergeCopyBtn) throw new Error("Missing Copy GPG Merge button");
+  copied.length = 0;
+  mergeCopyBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 10));
+  if (copied[0] !== "git merge --no-ff -S refs/remotes/fleet/flt-1/worker-gpu") {
+    throw new Error("Unexpected GPG merge cmd: " + JSON.stringify(copied[0]));
+  }
 
-// Verify idle poll interval when no member is working
-app.applySnapshot({ ...SNAP, members: SNAP.members.map((m) => ({ ...m, state: "waiting" })) });
-if (app.nextPollDelayMs() !== 5000) throw new Error("Expected 5000ms idle poll, got " + app.nextPollDelayMs());
+  // Verify Members local Open Thread + remote SSH copy (-t + single-quoted remote $SHELL) + machine grouping
+  const memText = collectText(byId["members-list"]);
+  for (const tok of ["anchor-node", "laptop-node", "RTX 3050 Mobile", "coordinator@anchor-node", "worker-gpu@laptop-node", "headless_stream", "cloud-4b"]) {
+    if (!memText.includes(tok)) throw new Error("Missing Members token: " + tok);
+  }
+  const sshBtn = walk(byId["members-list"]).find((n) => n.tagName === "BUTTON" && n.textContent === "Copy SSH Attach");
+  if (!sshBtn) throw new Error("Missing Copy SSH Attach button");
+  copied.length = 0;
+  sshBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 10));
+  const expectedSsh = "ssh -t laptop-node 'cd '\\''/srv/my repo/.worktrees/fleet-flt-1-worker-gpu'\\'' && exec \"$SHELL\" -l'";
+  if (copied[0] !== expectedSsh) throw new Error("Unexpected SSH attach cmd: " + JSON.stringify(copied[0]));
 
-app.destroy();
-bridge.destroy();
-console.log("FLEET_BOARD_DOM_OK");
+  // Verify Delta append merges seq 3 cleanly (using board_db mentions_json {mentions, broadcast} schema)
+  app.applySnapshot({
+    delta: true,
+    etag: "etag-delta-3",
+    messages: [{ seq: 3, agent: "coordinator", channel: "main", text: "@worker-cloud ping", mentions_json: JSON.stringify({ mentions: ["worker-cloud"], broadcast: false }) }],
+  });
+  if (app.state.snap.messages.length !== 3 || app.state.lastSeq !== 3) throw new Error("Delta merge failed");
+
+  // Verify Graph tab renders Rings 1/3/4 and directed @mention edges (including mentions_json schema)
+  app.switchTab("graph");
+  const svgNodes = walk(byId["fleet-graph"]);
+  const svgText = collectText(byId["fleet-graph"]);
+  for (const tok of ["Ring 1", "Ring 3", "Ring 4", "coordinator", "worker-gpu", "worker-cloud"]) {
+    if (!svgText.includes(tok)) throw new Error("Missing Graph token: " + tok);
+  }
+  if (!svgNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-gpu")) {
+    throw new Error("Missing directed @mention SVG edge coordinator->worker-gpu");
+  }
+  if (!svgNodes.some((n) => n.getAttribute && n.getAttribute("data-edge") === "coordinator->worker-cloud")) {
+    throw new Error("Missing directed @mention SVG edge from mentions_json.mentions: coordinator->worker-cloud");
+  }
+
+  // Verify idle poll interval when no member is working
+  app.applySnapshot({ ...SNAP, members: SNAP.members.map((m) => ({ ...m, state: "waiting" })) });
+  if (app.nextPollDelayMs() !== 5000) throw new Error("Expected 5000ms idle poll, got " + app.nextPollDelayMs());
+
+  app.destroy();
+  bridge.destroy();
+  console.log("FLEET_BOARD_DOM_OK");
+})().catch((err) => { console.error(err); process.exit(1); });
 """
         )
 
         with tempfile.TemporaryDirectory() as td:
-            script = Path(td) / "run_board_dom.mjs"
+            td_path = Path(td)
+            (td_path / "package.json").write_text('{"type":"commonjs"}\n', encoding="utf-8")
+            for js_name in ("bridge.js", "graph.js", "app.js"):
+                shutil.copy2(BOARD_DIR / js_name, td_path / js_name)
+            script = td_path / "run_board_dom.cjs"
             script.write_text(driver, encoding="utf-8")
             proc = subprocess.run([node_bin, str(script)], capture_output=True, text=True, timeout=8.0)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
